@@ -7,6 +7,7 @@ detects a difference of each kind, then run it on random worlds with every fleet
 
 from __future__ import annotations
 
+import dataclasses
 import math
 from dataclasses import dataclass
 from types import SimpleNamespace
@@ -18,11 +19,13 @@ from simulatte.intralogistics import FastestRouter
 from simulatte.intralogistics.agv import AGVType
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
+from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import FreeFlowController, TrafficView
 from tests.intralogistics import route_oracle
 from tests.intralogistics.random_worlds import CONTROLLERS, ROUTERS, run_world, world_spec
 from tests.intralogistics.route_oracle import (
     VARIANTS,
+    CheckedRun,
     CheckingRouter,
     RouteMismatch,
     checked_worlds,
@@ -135,10 +138,11 @@ class TestCheckingRouter:
         with pytest.raises(RouteMismatch, match=r"the router raised ValueError\(no\), the oracle found a route"):
             CheckingRouter(Raises()).route(request, view)
 
-        # A graph whose neighbours cannot be read: both raise the same error, which comes out as it is.
-        broken = SimpleNamespace(graph=SimpleNamespace(neighbors=_raise("boom")))
+        # A view that cannot say what a leg needs, asked about a request with something to avoid: every router of
+        # every version has to ask, so both raise the same error, which comes out as it is.
+        broken, blocked = exploding(view), avoiding(request)
         with pytest.raises(RuntimeError, match="^boom$"):
-            CheckingRouter(ShortestDistanceRouter()).route(request, broken)  # type: ignore[arg-type]
+            CheckingRouter(ShortestDistanceRouter()).route(blocked, broken)
 
         class Differs(ShortestDistanceRouter):
             def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
@@ -151,27 +155,63 @@ class TestCheckingRouter:
         with pytest.raises(
             RouteMismatch, match=r"the router raised RuntimeError\(bang\), the oracle RuntimeError\(boom\)"
         ):
-            CheckingRouter(Differs()).route(request, broken)  # type: ignore[arg-type]
+            CheckingRouter(Differs()).route(blocked, broken)
         with pytest.raises(RouteMismatch, match=r"the router found no route, the oracle raised RuntimeError\(boom\)"):
-            CheckingRouter(Nothing()).route(request, broken)  # type: ignore[arg-type]
+            CheckingRouter(Nothing()).route(blocked, broken)
         with pytest.raises(RouteMismatch, match=r"the router raised ValueError\(no\), the oracle RuntimeError"):
-            CheckingRouter(Raises()).route(request, broken)  # type: ignore[arg-type]
+            CheckingRouter(Raises()).route(blocked, broken)
 
-    def test_the_router_is_asked_on_a_view_that_is_not_a_built_in_one_when_asked_to(self) -> None:
+    def test_the_request_is_asked_again_on_a_view_that_differs_from_the_graph_when_asked_to(self) -> None:
         graph, n = square()
         view = free_view(graph)
-        seen: list[tuple[type, Node]] = []
+        agv = Vehicle("V", cart(), SimpleNamespace(level=1.0, capacity=1.0), None)
+        request = RouteRequest(agv, n["A"], n["D"])  # type: ignore[arg-type]
+        seen: list[tuple[type, float]] = []
 
-        class Spy(ShortestDistanceRouter):
+        class Spy(FastestRouter):
             def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
-                seen.append((type(view), request.origin))
+                seen.append((type(view), view.length(n["A"], n["B"])))
                 return super().route(request, view)
 
-        request = RouteRequest(None, n["A"], n["D"])
-        assert CheckingRouter(Spy()).route(request, view) == Route((n["A"], n["D"]), 1.5)
-        assert CheckingRouter(Spy(), wrap_view=True).route(request, view) == Route((n["A"], n["D"]), 1.5)
-        assert seen[0][0] is type(view) and seen[1][0] is not type(view)
-        assert seen[1][0].__name__ == "_ProxyView"
+        plain = CheckingRouter(Spy()).route(request, view)
+        assert [kind for kind, _ in seen] == [type(view)]
+        seen.clear()
+        checking = CheckingRouter(Spy(), wrap_view=True)
+        assert checking.route(request, view) == plain  # the answer is that of the request as made
+        (scaled, doubled), (real, length) = seen
+        assert real is type(view) and scaled is not type(view) and scaled.__name__ == "_ScaledView"
+        assert doubled == 2.0 * length == 2.0 and checking.calls == 1
+
+    def test_a_router_that_reads_the_graph_instead_of_the_view_fails_the_view_that_differs(self) -> None:
+        graph, n = square()
+        view = free_view(graph)
+        agv = Vehicle("V", cart(), SimpleNamespace(level=1.0, capacity=1.0), None)
+        request = RouteRequest(agv, n["A"], n["D"])  # type: ignore[arg-type]
+
+        class ReadsTheGraph(FastestRouter):
+            def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
+                return super().route(request, free_view(view.graph))  # the answer of the plain view, whatever the view
+
+        assert CheckingRouter(ReadsTheGraph()).route(request, view) is not None  # nothing differs on the real view
+        with pytest.raises(RouteMismatch, match="cost differs"):
+            CheckingRouter(ReadsTheGraph(), wrap_view=True).route(request, view)
+
+    def test_a_router_that_reuses_an_answer_for_any_view_fails_the_view_that_differs(self) -> None:
+        graph, n = square()
+        view = free_view(graph)
+        agv = Vehicle("V", cart(), SimpleNamespace(level=1.0, capacity=1.0), None)
+        request = RouteRequest(agv, n["A"], n["D"])  # type: ignore[arg-type]
+        kept: dict[tuple[Node, Node], Route | None] = {}
+
+        class Remembers(FastestRouter):
+            def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
+                key = (request.origin, request.destination)
+                if key not in kept:
+                    kept[key] = super().route(request, view)
+                return kept[key]
+
+        with pytest.raises(RouteMismatch, match="cost differs"):
+            CheckingRouter(Remembers(), wrap_view=True).route(request, view)
 
     def test_an_equal_copy_of_the_origin_is_asked_as_well_and_the_answer_is_that_of_the_request(self) -> None:
         graph, n = square()
@@ -191,10 +231,9 @@ class TestCheckingRouter:
 
     def test_an_exception_of_the_equal_copy_request_does_not_hide_the_request_itself(self) -> None:
         graph, n = square()
-        broken = SimpleNamespace(graph=SimpleNamespace(neighbors=_raise("boom")))
         checking = CheckingRouter(ShortestDistanceRouter(), equal_origin=True)
         with pytest.raises(RuntimeError, match="^boom$"):
-            checking.route(RouteRequest(None, n["A"], n["D"]), broken)  # type: ignore[arg-type]
+            checking.route(avoiding(RouteRequest(None, n["A"], n["D"])), exploding(free_view(graph)))
 
     def test_a_router_the_oracle_does_not_know_is_refused(self) -> None:
         graph, n = square()
@@ -202,11 +241,36 @@ class TestCheckingRouter:
             oracle_route(object(), RouteRequest(None, n["A"], n["D"]), free_view(graph))
 
 
-def _raise(message: str) -> Any:
-    def raiser(*args: Any, **kwargs: Any) -> Any:
-        raise RuntimeError(message)
+def cart() -> AGVType:
+    return AGVType(
+        name="cart",
+        speed_profile=TrapezoidalProfile(1.5, 0.8, 0.8, battery_degradation_fn=lambda level: 1.0),
+        battery_capacity=1000.0,
+        weight_capacity=100.0,
+        volume_capacity=10.0,
+    )
 
-    return raiser
+
+class Exploding:
+    """A view that answers as `view` does except that it cannot say what a leg needs: ``resources`` raises."""
+
+    def __init__(self, view: TrafficView) -> None:
+        self._view = view
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._view, name)
+
+    def resources(self, u: Node, v: Node) -> tuple[Any, ...]:
+        raise RuntimeError("boom")
+
+
+def exploding(view: TrafficView) -> TrafficView:
+    return Exploding(view)  # type: ignore[return-value]
+
+
+def avoiding(request: RouteRequest) -> RouteRequest:
+    """`request` with something to avoid (nothing the graph has), so that every leg is asked for its resources."""
+    return dataclasses.replace(request, avoid=frozenset({"nothing the graph has"}))  # type: ignore[arg-type]
 
 
 @dataclass(eq=False)
@@ -285,24 +349,70 @@ class TestLoopCut:
         assert CheckingRouter(FastestRouter()).route(request, view) == route
 
 
+_RUNS: dict[int, list[CheckedRun]] = {}
+
+
+def runs_of(seed: int) -> list[CheckedRun]:
+    """The checked runs of `seed` without variants; those of the seeds that two tests use are made once."""
+    if seed in _RUNS:
+        return _RUNS[seed]
+    runs = list(checked_worlds([seed], variants=()))
+    if seed in FIRST_FIVE:
+        _RUNS[seed] = runs
+    return runs
+
+
+# The seeded sweeps prepare a layout per run; the bundle check of the fixture at the end costs a sixth of the time, and
+# the layouts are of one family, so a fixed sample keeps it (as the other sweeps of this directory do).
+@pytest.mark.sampled_bundles(every=25)
+class TestHeadingTolerance:
+    def test_a_heading_change_below_the_tolerance_is_no_turn(self) -> None:
+        """``C`` is 1e-11 m off the line through ``A`` and ``B``: the turn at ``B`` is 1e-12 radians, which is not a
+        turn, so the ``turn_time`` that charges every positive angle charges nothing (no world draws such a node)."""
+        a, b, c = Node("A", 0.0, 0.0), Node("B", 10.0, 0.0), Node("C", 20.0, 1e-11)
+        graph = LayoutGraph([a, b, c], [Arc(a, b), Arc(b, c)])
+        agv_type = AGVType(
+            name="cart",
+            speed_profile=Plain(),
+            battery_capacity=1000.0,
+            weight_capacity=100.0,
+            volume_capacity=10.0,
+            turn_time=lambda angle: 5.0 if angle > 0.0 else 0.0,
+        )
+        agv = Vehicle("V", agv_type, SimpleNamespace(level=1.0, capacity=1.0), 0.0)
+        request = RouteRequest(agv=agv, origin=a, destination=c)  # type: ignore[arg-type]
+        view = free_view(graph)
+        route = oracle_route(FastestRouter(), request, view)
+        assert route == Route((a, b, c), 10.0)  # 20 m at 2 m/s, no turn time
+        assert CheckingRouter(FastestRouter()).route(request, view) == route
+
+
 class TestWorlds:
     @pytest.mark.parametrize("seed", SEEDS)
     def test_the_routers_give_the_oracles_routes(self, seed: int) -> None:
         """50 worlds, both controllers, three routers: every request of every fleet is checked."""
-        runs = list(checked_worlds([seed], variants=()))
+        runs = runs_of(seed)
         assert [(run.controller, run.router) for run in runs] == [(c, r) for c in CONTROLLERS for r in ROUTERS]
         assert all(run.calls > 0 for run in runs)
 
     @pytest.mark.parametrize("seed", FIRST_FIVE)
     def test_wrapping_the_routers_changes_no_record(self, seed: int) -> None:
         """The record of a run with checking routers equals that of the run without them."""
-        for run in checked_worlds([seed], variants=()):
+        for run in runs_of(seed):
+            assert run.record == run_world(world_spec(seed), router=run.router, controller=run.controller)  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("seed", FIRST_FIVE)
+    def test_asking_again_on_a_view_that_differs_changes_no_record(self, seed: int) -> None:
+        """The run is answered from the real view; the extra request on the other view is discarded."""
+        for run in checked_worlds(
+            [seed], variants=("wrapped_view",), controllers=("reservation",), routers=ROUTERS[1:]
+        ):
             assert run.record == run_world(world_spec(seed), router=run.router, controller=run.controller)  # type: ignore[arg-type]
 
     @pytest.mark.parametrize("seed", FIRST_FIVE)
     @pytest.mark.parametrize("variant", [v for v in VARIANTS if v != "shared"])
     def test_the_imposed_variants_give_the_oracles_routes(self, variant: str, seed: int) -> None:
-        routers = ("shortest", "congestion") if variant == "astar" else ROUTERS
+        routers = {"astar": ("shortest", "congestion"), "weighted": ("congestion",)}.get(variant, ROUTERS)
         runs = list(checked_worlds([seed], variants=(variant,), routers=routers))
         assert len(runs) == len(CONTROLLERS) * len(routers)
         assert all(run.calls > 0 for run in runs)

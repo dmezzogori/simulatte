@@ -3,9 +3,12 @@
 This file is never edited to follow ``routing.py``: it is the oracle against which every later version of the built-in
 routers is compared, route by route. The search functions below are copied unchanged from the baseline except for
 names (``shortest_path`` is :func:`oracle_shortest_path`; the bodies of the three ``route`` and ``_route`` methods are
-:func:`oracle_route`, :func:`_shortest_route` and :func:`_fastest_route`). It imports from ``routing.py`` only what the
-baseline's searches use and a later version keeps: the request and route types, the checked limits and turning
-values, and the two small geometry helpers. The graph and the view are used through their own methods.
+:func:`oracle_route`, :func:`_shortest_route` and :func:`_fastest_route`), and so are the helpers the searches call
+(``arc_direction``, ``heading_change``, ``checked_limits``, ``cannot_move``, ``checked_turning`` and the heading
+tolerance), so that a change to one of them in ``routing.py`` is seen as a difference. It imports from ``routing.py``
+only the request and route types (and ``KinematicProfile`` and ``Disposition``, the profile class and the enum the
+copied code tests against, from ``speed.py`` and ``traffic.py``). The graph and the view are used through their own
+methods.
 
 Below the copy are :class:`CheckingRouter`, which asks a built-in router and the oracle the same request and fails on
 any difference, and :func:`checked_worlds`, which runs random worlds with every fleet's router wrapped in one.
@@ -21,15 +24,7 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from simulatte.intralogistics.routing import (
-    Route,
-    RouteRequest,
-    arc_direction,
-    cannot_move,
-    checked_limits,
-    checked_turning,
-    heading_change,
-)
+from simulatte.intralogistics.routing import Route, RouteRequest
 from simulatte.intralogistics.speed import KinematicProfile
 from simulatte.intralogistics.traffic import Disposition
 from tests.intralogistics import random_worlds
@@ -40,8 +35,64 @@ if TYPE_CHECKING:
 
     from simulatte.intralogistics.agv import AGV, AGVType
     from simulatte.intralogistics.graph import LayoutGraph, Node
+    from simulatte.intralogistics.kinematics import Kinematics
     from simulatte.intralogistics.network import Resource
     from simulatte.intralogistics.traffic import TrafficView
+
+
+_HEADING_TOLERANCE = 1e-9
+"""Heading changes below this many radians are taken as 0 (spec §9.4)."""
+
+
+def arc_direction(source: Node, target: Node) -> float:
+    """The direction of the chord from `source` to `target` in radians.
+
+    The two nodes of an arc of a resolved network never share a position (spec L16 of the layout-only design), so
+    every such arc has a direction. For two nodes at one position, which a graph built by hand and given to a router
+    directly can still hold, it returns 0.0, the ``atan2`` of a zero vector.
+    """
+    return math.atan2(target.y - source.y, target.x - source.x)
+
+
+def heading_change(heading: float, direction: float) -> float:
+    """The change in ``[0, pi]`` from `heading` to `direction`. A change below :data:`_HEADING_TOLERANCE` is 0: rounding
+    in the coordinates of collinear nodes is not a turn."""
+    change = abs(direction - heading)
+    change = min(change, 2 * math.pi - change)
+    return 0.0 if change < _HEADING_TOLERANCE else change
+
+
+def checked_limits(profile: KinematicProfile, load_weight: float, battery_level: float) -> Kinematics:
+    """``profile.limits`` for a load and a battery level, checked: ``ValueError``, naming the profile and the values,
+    when a value is not finite, when ``decel`` is negative, or when ``decel`` is 0 for a vehicle that can move (a stop
+    cannot be planned). The executor and :class:`FastestRouter` both sample limits through this function."""
+    kin = profile.limits(load_weight, battery_level)
+    v_max, accel, decel = kin.v_max, kin.accel, kin.decel
+    if not (math.isfinite(v_max) and math.isfinite(accel) and math.isfinite(decel)):
+        problem = "every value must be finite"
+    elif decel < 0:
+        problem = "decel must not be negative"
+    elif decel == 0 and v_max > 0 and accel > 0:
+        problem = "decel must be positive for a vehicle that can move, else a stop cannot be planned"
+    else:
+        return kin
+    raise ValueError(f"{type(profile).__name__}.limits({load_weight!r}, {battery_level!r}) returned {kin!r}: {problem}")
+
+
+def cannot_move(kin: Kinematics) -> bool:
+    """Whether the limits `kin` make a vehicle that cannot move: ``v_max`` or ``accel`` is not positive (spec §9.1)."""
+    return not (kin.v_max > 0 and kin.accel > 0)
+
+
+def checked_turning(agv_type: AGVType, name: str, angle: float) -> float:
+    """What the AGV type's callable `name` (``turn_time`` or ``corner_speed``) says for the heading change `angle`:
+    ``ValueError``, naming the type, for NaN or a negative value, and for an infinite ``turn_time``. An infinite
+    ``corner_speed`` is no cap."""
+    value = float(getattr(agv_type, name)(angle))
+    if math.isnan(value) or value < 0 or (name == "turn_time" and math.isinf(value)):
+        allowed = "finite and >= 0" if name == "turn_time" else "not NaN and >= 0"
+        raise ValueError(f"AGVType {agv_type.name!r}: {name}({angle}) returned {value}; it must be {allowed}")
+    return value
 
 
 def oracle_shortest_path(
@@ -434,13 +485,26 @@ def _describe(request: RouteRequest) -> str:
 
 
 class _ProxyView:
-    """A view that forwards everything to another: not one of the built-in view classes, answering as they do."""
+    """A view that forwards everything to another: not one of the built-in view classes."""
 
     def __init__(self, view: TrafficView) -> None:
         self._view = view
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._view, name)
+
+
+class _ScaledView(_ProxyView):
+    """A view that is none of the built-in classes and answers differently from the graph: every length doubled, every
+    speed limit halved (0.7 where an arc has none). A router that reads the graph instead of the view, or reuses what
+    it found on another view, gives a route that the oracle, which asks the view, does not."""
+
+    def length(self, u: Node, v: Node) -> float:
+        return 2.0 * self._view.length(u, v)
+
+    def speed_limit(self, u: Node, v: Node) -> float | None:
+        limit = self._view.speed_limit(u, v)
+        return 0.7 if limit is None else 0.5 * limit
 
 
 class CheckingRouter:
@@ -450,9 +514,11 @@ class CheckingRouter:
     ``base`` is not. `calls` counts the requests; `differences` keeps every message, in case a caller of the router
     catches the error.
 
-    Two variants impose conditions the random worlds do not draw. With `wrap_view` the request is made on a view that
-    is none of the built-in classes. With `equal_origin` the request is made a second time from an equal copy of its
-    origin node (the answer returned is that of the request as made); both answers of both requests are checked.
+    Two variants impose conditions the random worlds do not draw, each by asking more than the request and discarding
+    the answers, so that the run itself is answered from the request as made. With `wrap_view` the request is asked
+    again on a view that is none of the built-in classes and whose lengths and speed limits differ from the graph's,
+    and the router's answer is compared with the oracle's on that view. With `equal_origin` it is asked again from an
+    equal copy of its origin node. The request as made is checked in every case.
     """
 
     def __init__(self, router: Any, *, wrap_view: bool = False, equal_origin: bool = False) -> None:
@@ -464,17 +530,20 @@ class CheckingRouter:
 
     def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
         self.calls += 1
-        if self._wrap_view:
-            view = _ProxyView(view)  # type: ignore[assignment]
         if self._equal_origin:
             copied = dataclasses.replace(request, origin=dataclasses.replace(request.origin))
-            try:
-                self._compare(copied, view)
-            except RouteMismatch:
-                raise
-            except Exception:  # raised by both, as the check of the request itself will show
-                pass
+            self._compare_and_discard(copied, view)
+        if self._wrap_view:
+            self._compare_and_discard(request, _ScaledView(view))  # type: ignore[arg-type]
         return self._compare(request, view)
+
+    def _compare_and_discard(self, request: RouteRequest, view: TrafficView) -> None:
+        try:
+            self._compare(request, view)
+        except RouteMismatch:
+            raise
+        except Exception:  # raised by both, as the check of the request as made will show
+            pass
 
     def _compare(self, request: RouteRequest, view: TrafficView) -> Route | None:
         answer = _outcome(lambda: self.router.route(request, view))
@@ -492,11 +561,13 @@ class CheckingRouter:
 
 # --- random worlds with every router checked --------------------------------------------------------------------
 
-VARIANTS = ("astar", "shared", "turning", "plain", "wrapped_view", "equal_origin")
+VARIANTS = ("astar", "shared", "turning", "plain", "weighted", "wrapped_view", "equal_origin")
 """The conditions `checked_worlds` can impose from outside the draw: A* in the shortest-distance router (and in the base
 of the congestion-aware one), one router object shared by every fleet of a world, a turning model (``turn_time`` and
-``corner_speed``) on every vehicle, a profile without limits on every vehicle, a view that is not a built-in one, and
-an origin that is an equal copy of a node."""
+``corner_speed``) on every vehicle, a profile without limits on every vehicle whose travel time depends on the load and
+the battery level, a congestion-aware router over a shortest-distance base with a ``wait_weight`` other than 0 and 1, a
+view that is not a built-in one and answers differently from the graph, and an origin that is an equal copy of a
+node."""
 
 
 @dataclass(frozen=True)
@@ -511,9 +582,25 @@ class CheckedRun:
     record: RunRecord
 
 
+WEIGHTED_WAIT_WEIGHT = 3.7
+"""The ``wait_weight`` of the ``weighted`` variant: not 0 or 1, and not a power of two."""
+
+
+class _LoadSensitivePlain(random_worlds.Plain):
+    """A profile without limits whose travel time depends on the load and on the battery level, for the ``plain``
+    variant (the drawn ``Plain`` ignores both): a share of the speed is lost to the load and to a low battery."""
+
+    def travel_time(
+        self, distance: float, load_weight: float = 0.0, battery_level: float = 1.0, speed_limit: float | None = None
+    ) -> float:
+        speed = self.speed if speed_limit is None else min(self.speed, speed_limit)
+        return distance / (speed * (1.0 - 0.01 * load_weight) * (0.5 + 0.5 * max(battery_level, 0.0)))
+
+
 def impose(spec: WorldSpec, variants: Iterable[str]) -> WorldSpec:
     """`spec` with the vehicle variants (``turning``, ``plain``) imposed on every fleet; the draw itself is not touched,
-    so the seed's world is the same one without them."""
+    so the seed's world is the same one without them. The ``plain`` profile that depends on load and level is put in
+    place by :func:`checked_worlds` for the length of the run."""
     variants = set(variants)
     fleets = []
     for fleet in spec.fleets:
@@ -558,6 +645,8 @@ def _checked_run(spec: WorldSpec, controller: str, router: str, variants: tuple[
     shared: list[Any] = []
 
     def builtin() -> Any:
+        if "weighted" in variants and router == "congestion":
+            return CongestionAwareRouter(base=ShortestDistanceRouter(), wait_weight=WEIGHTED_WAIT_WEIGHT)
         if "astar" in variants and router != "fastest":
             astar = ShortestDistanceRouter("astar")
             return astar if router == "shortest" else CongestionAwareRouter(base=astar)
@@ -576,12 +665,14 @@ def _checked_run(spec: WorldSpec, controller: str, router: str, variants: tuple[
         wrappers.append(wrapper)
         return wrapper
 
-    original = random_worlds.make_router
+    original_router, original_plain = random_worlds.make_router, random_worlds.Plain
     random_worlds.make_router = make_router
+    if "plain" in variants:
+        random_worlds.Plain = _LoadSensitivePlain  # type: ignore[misc]
     try:
         record = run_world(spec, router=router, controller=controller)  # type: ignore[arg-type]
     finally:
-        random_worlds.make_router = original
+        random_worlds.make_router, random_worlds.Plain = original_router, original_plain
     differences = [message for wrapper in wrappers for message in wrapper.differences]
     if differences:
         raise AssertionError(f"seed {spec.seed}, {controller}, {router}: {differences[0]}")
