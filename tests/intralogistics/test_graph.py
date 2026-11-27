@@ -345,3 +345,72 @@ class TestLayoutBuiltGraphIsReadOnly:
         graph._adjacency[a].clear()  # as before: only layout-built graphs refuse
         assert graph.neighbors(a) == []
         assert graph.subdivide(0.5).nodes[:2] == (a, b)
+
+
+class TestOutgoing:
+    """``outgoing`` gives the arcs that leave a node with their targets, in the order of ``neighbors``: a search reads a
+    neighbour and its arc in one step."""
+
+    def _written(self) -> tuple[list[Node], LayoutGraph]:
+        """A graph written by the user: two-way and one-way arcs, given out of id order."""
+        a, b, c, d = Node("A", 0.0, 0.0), Node("B", 1.0, 0.0), Node("C", 0.0, 1.0), Node("D", 1.0, 1.0)
+        arcs = [Arc(a, c, length=1.5), Arc(d, b, False), Arc(a, b, speed_limit=0.5), Arc(c, d), Arc(b, a, False)]
+        return [a, b, c, d], LayoutGraph([d, c, b, a], arcs)
+
+    def _built(self) -> tuple[list[Node], LayoutGraph]:
+        """The same nodes in a graph built by the layout, from directed arcs out of id order."""
+        a, b, c, d = Node("A", 0.0, 0.0), Node("B", 1.0, 0.0), Node("C", 0.0, 1.0), Node("D", 1.0, 1.0)
+        arcs = [Arc(a, c, False, None, 1.5), Arc(c, a, False, None, 1.5), Arc(d, b, False), Arc(a, b, False, 0.5)]
+        arcs += [Arc(c, d, False), Arc(d, c, False), Arc(b, a, False, 0.5)]
+        return [a, b, c, d], LayoutGraph._from_layout([d, c, b, a], arcs)
+
+    @pytest.mark.parametrize("kind", ["written", "built"])
+    def test_the_arcs_leave_in_the_order_of_neighbors(self, kind: str) -> None:
+        nodes, graph = self._written() if kind == "written" else self._built()
+        for node in nodes:
+            targets = [target for target, _ in graph.outgoing(node)]
+            assert targets == graph.neighbors(node)
+            assert all(got is want for got, want in zip(targets, graph.neighbors(node), strict=True))
+        assert [target.id for target, _ in graph.outgoing(nodes[0])] == ["C", "B"]
+
+    @pytest.mark.parametrize("kind", ["written", "built"])
+    def test_each_arc_is_the_one_the_graph_reads_for_its_length(self, kind: str) -> None:
+        nodes, graph = self._written() if kind == "written" else self._built()
+        count = 0
+        for node in nodes:
+            for target, arc in graph.outgoing(node):
+                assert arc is graph.arc_between(node, target)
+                assert arc.length == graph.length(node, target)
+                count += 1
+        assert count == 7
+        assert type(graph.outgoing(nodes[0])) is tuple
+
+    def test_a_layout_built_graph_computes_them_once_per_node(self) -> None:
+        nodes, graph = self._built()
+        assert graph.outgoing(nodes[0]) is graph.outgoing(nodes[0])
+        assert graph.outgoing(Node("A", 0.0, 0.0)) is graph.outgoing(nodes[0])  # an equal node reads the same arcs
+
+    def test_a_graph_written_by_the_user_shows_an_arc_added_after_construction(self) -> None:
+        nodes, graph = self._written()
+        a, b, c, d = nodes
+        before = graph.outgoing(a)
+        added = Arc(a, d, False)
+        graph._adjacency[a][d] = added  # the only way to change a written graph: its adjacency
+        assert graph.outgoing(a) == (*before, (d, added))
+        assert graph.outgoing(a)[-1][1] is added
+        graph._adjacency[a].clear()
+        assert graph.outgoing(a) == ()
+
+    def test_a_node_outside_the_graph_has_no_arcs(self) -> None:
+        unknown = Node("unknown", 9.0, 9.0)
+        _, built = self._built()
+        before = list(built._adjacency)
+        assert built.outgoing(unknown) == ()
+        assert list(built._adjacency) == before
+        # A written graph's adjacency is a defaultdict: reading an unknown node adds an empty entry, as `neighbors`
+        # does, so that a search that reads `outgoing` where it read `neighbors` leaves the same adjacency behind.
+        _, written = self._written()
+        _, twin = self._written()
+        assert written.outgoing(unknown) == ()
+        assert twin.neighbors(unknown) == []
+        assert list(written._adjacency) == list(twin._adjacency) and unknown in written._adjacency

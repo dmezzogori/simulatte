@@ -8,13 +8,14 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 
 from simulatte.intralogistics.speed import KinematicProfile
-from simulatte.intralogistics.traffic import Disposition
+from simulatte.intralogistics.traffic import Disposition, _FreeFlowView
+from simulatte.intralogistics.traffic_view import ReservationView
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from simulatte.intralogistics.agv import AGV, AGVType
-    from simulatte.intralogistics.graph import LayoutGraph, Node
+    from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
     from simulatte.intralogistics.kinematics import Kinematics
     from simulatte.intralogistics.network import Resource
     from simulatte.intralogistics.traffic import TrafficView
@@ -128,13 +129,14 @@ def shortest_path(
             return tuple(path), cost
         if cost > best[node]:
             continue
-        for neighbor in graph.neighbors(node):
+        for neighbor, arc in graph.outgoing(node):
             if allowed is not None and not allowed(node, neighbor):
                 continue
             extra = 0.0 if penalty is None else penalty(node, neighbor, cost)
             if extra == math.inf:
                 continue
-            new_cost = cost + (graph.length(node, neighbor) if weight is None else weight(node, neighbor)) + extra
+            # an arc's length is never None once it is constructed
+            new_cost = cost + (arc.length if weight is None else weight(node, neighbor)) + extra  # ty: ignore[unsupported-operator]
             if new_cost < best.get(neighbor, math.inf):
                 best[neighbor] = new_cost
                 previous[neighbor] = node
@@ -193,6 +195,11 @@ def _leg_filter(avoid: frozenset[Resource], view: TrafficView) -> Callable[[Node
     return allowed
 
 
+_BUILT_IN_VIEWS = (ReservationView, _FreeFlowView)
+"""The views whose ``length`` and ``speed_limit`` are those of the arc of their graph, which a search therefore reads
+itself. Any other view, a subclass of one of these included, may answer differently and is asked."""
+
+
 _State = tuple["Node", "Node | None"]
 """A state of the turning search: a node and the node the arc that entered it came from (None at the origin)."""
 
@@ -226,13 +233,24 @@ class _Timing:
         self.turn_time = self.agv_type.turn_time
         self.corner_speed = self.agv_type.corner_speed if self.kin is not None else None
         self.turning = self.turn_time is not None or self.corner_speed is not None
+        self.reads_arcs = type(view) in _BUILT_IN_VIEWS
         self._legs: dict[tuple[Node, Node], tuple[float, float]] = {}
 
-    def leg(self, u: Node, v: Node) -> tuple[float, float]:
-        """The time of the arc from `u` to `v` and its speed cap ``min(v_max, speed_limit)`` (infinite if no limits)."""
+    def leg(self, u: Node, v: Node, arc: Arc | None = None) -> tuple[float, float]:
+        """The time of the arc from `u` to `v` and its speed cap ``min(v_max, speed_limit)`` (infinite if no limits).
+
+        The length and the speed limit are the view's; a built-in view's are those of the arc, which is read instead:
+        `arc` if the caller has it, else the graph's (off the graph, where there is none, the view is asked and raises
+        as it does)."""
         leg = self._legs.get((u, v))
         if leg is None:
-            length, limit = self.view.length(u, v), self.view.speed_limit(u, v)
+            if self.reads_arcs and arc is None:
+                arc = self.view.graph.arc_between(u, v)
+            if self.reads_arcs and arc is not None:
+                length, limit = arc.length, arc.speed_limit
+                assert length is not None
+            else:
+                length, limit = self.view.length(u, v), self.view.speed_limit(u, v)
             kin = self.kin
             if kin is not None:
                 cap = kin.v_max if limit is None else min(kin.v_max, limit)
@@ -266,10 +284,12 @@ class _Timing:
             return wait
         return wait + (u - c) ** 2 / (2 * u) * (1 / self.kin.accel + 1 / self.kin.decel)
 
-    def step(self, u: Node, v: Node, heading: float | None, cap_in: float | None) -> tuple[float, float | None, float]:
-        """The cost of leaving `u` for `v` after entering it with `heading` and speed cap `cap_in` (None at rest), and
-        the heading and cap after the leg."""
-        time, cap = self.leg(u, v)
+    def step(
+        self, u: Node, v: Node, heading: float | None, cap_in: float | None, arc: Arc | None = None
+    ) -> tuple[float, float | None, float]:
+        """The cost of leaving `u` for `v` (along `arc`, if the caller has it) after entering it with `heading` and
+        speed cap `cap_in` (None at rest), and the heading and cap after the leg."""
+        time, cap = self.leg(u, v, arc)
         direction = arc_direction(u, v)
         angle = None if heading is None else heading_change(heading, direction)
         return self.turn(angle, cap_in, cap) + time, direction, cap
@@ -325,13 +345,13 @@ class _Timing:
                 entering, cap_in = heading, None
             else:
                 entering, cap_in = arc_direction(before, node), self.leg(before, node)[1]
-            for neighbor in graph.neighbors(node):
+            for neighbor, arc in graph.outgoing(node):
                 if neighbor == before or (allowed is not None and not allowed(node, neighbor)):
                     continue  # no simple route goes back to the node it came from
                 extra = 0.0 if penalty is None else penalty(node, neighbor, cost)
                 if extra == math.inf:
                     continue
-                time, _, _ = self.step(node, neighbor, entering, cap_in)
+                time, _, _ = self.step(node, neighbor, entering, cap_in, arc)
                 new_cost = cost + time + extra
                 key: _State = (neighbor, node)
                 if new_cost < best.get(key, math.inf):

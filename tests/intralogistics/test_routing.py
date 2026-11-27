@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import math
 import os
+import random
+import struct
 import subprocess
 import sys
 from collections import Counter
@@ -21,10 +23,19 @@ from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.kinematics import Kinematics
 from simulatte.intralogistics.network import Claim, ClaimItem, Corridor, Segment, Zone
 from simulatte.intralogistics.reservation import ReservationController
-from simulatte.intralogistics.routing import Route, Router, RouteRequest, ShortestDistanceRouter, shortest_path
+from simulatte.intralogistics.routing import (
+    Route,
+    Router,
+    RouteRequest,
+    ShortestDistanceRouter,
+    _Timing,
+    shortest_path,
+)
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.traffic import Disposition, FreeFlowController, Reroute, TrafficView
+from simulatte.intralogistics.traffic import Disposition, FreeFlowController, Reroute, TrafficView, _FreeFlowView
+from simulatte.intralogistics.traffic_view import ReservationView
 from simulatte.intralogistics.travel import TravelOutcome
+from tests.intralogistics.route_oracle import CheckingRouter, oracle_shortest_path
 from tests.intralogistics.test_travel import Scripted, World, diamond, vehicle, world
 from tests.intralogistics.traffic_support import (
     FullReplay,
@@ -571,6 +582,274 @@ def tied_routes() -> list[tuple[str, ...]]:
         assert route is not None
         found.append(tuple(node.id for node in route.nodes))
     return found
+
+
+# --- the inner loop: a search reads a neighbour and its arc in one step, as the oracle reads them in two -----------
+
+MESH_SEED = 9925000
+
+
+def mesh() -> tuple[LayoutGraph, list[Node]]:
+    """A 5 x 5 graph written by hand, drawn from :data:`MESH_SEED`: rows, columns and diagonals, some missing, some
+    one-way, some longer than the chord, some with a speed limit, given in a shuffled order (so that the order of the
+    neighbours is not the order of the ids, and equal-cost ties are many)."""
+    rng = random.Random(MESH_SEED)
+    at = {(i, j): Node(f"N{i}{j}", float(i), float(j)) for i in range(5) for j in range(5)}
+    arcs = []
+    for (i, j), node in at.items():
+        for di, dj in ((1, 0), (0, 1), (1, 1)):
+            other = at.get((i + di, j + dj))
+            if other is None or rng.random() < 0.15:
+                continue
+            u, v = (other, node) if rng.random() < 0.5 else (node, other)
+            stretch = rng.choice((1.0, 1.0, 1.25, 1.5, 2.0))
+            length = None if stretch == 1.0 else stretch * math.hypot(v.x - u.x, v.y - u.y)
+            speed_limit = rng.choice((None, None, 0.5, 1.2, 2.5))
+            arcs.append(Arc(u, v, rng.random() >= 0.25, speed_limit, length))
+    rng.shuffle(arcs)
+    return LayoutGraph(at.values(), arcs), list(at.values())
+
+
+def built_mesh() -> tuple[LayoutGraph, list[Node]]:
+    """:func:`mesh` declared on a layout: the same network in a layout-built graph of canonical nodes."""
+    graph = declare(Environment(), mesh()[0]).canonical_graph()
+    assert graph._layout_frozen
+    return graph, list(graph.nodes)
+
+
+def meshes() -> list[tuple[LayoutGraph, list[Node]]]:
+    return [mesh(), built_mesh()]
+
+
+def assert_alike(got: tuple[tuple[Node, ...], float] | None, want: tuple[tuple[Node, ...], float] | None) -> None:
+    """The same answer: both None, or the same node objects and the same cost to the last bit."""
+    if want is None:
+        assert got is None
+        return
+    assert got is not None
+    assert len(got[0]) == len(want[0]) and all(a is b for a, b in zip(got[0], want[0], strict=True))
+    assert struct.pack("d", got[1]) == struct.pack("d", want[1]), (got[1], want[1])
+
+
+SEARCH_OPTIONS: dict[str, dict[str, Any]] = {
+    "plain": {},
+    "allowed": {"allowed": lambda u, v: not (v.x == 2.0 and v.y in (1.0, 3.0)) and (u.y, v.y) != (0.0, 1.0)},
+    "weight": {"weight": lambda u, v: 0.7 * abs(v.x - u.x) + 1.3 * abs(v.y - u.y) + 0.1},
+    "penalty": {
+        "penalty": lambda u, v, t: math.inf if (v.x, v.y) == (2.0, 2.0) else 0.5 * math.exp(-t / 3.0) * (v.y == 1.0)
+    },
+    "heuristic": {"heuristic": True},
+    "raising": {"allowed": lambda u, v: refuse(f"no leg {u.id} -> {v.id}") if (u.x, v.x) == (2.0, 3.0) else True},
+    "together": {
+        "allowed": lambda u, v: (u.x, v.x) != (1.0, 2.0),
+        "penalty": lambda u, v, t: 0.25 * math.exp(-t / 2.0) if v.x == 3.0 else 0.0,
+        "heuristic": True,
+    },
+    "weighed_and_penalised": {
+        "weight": lambda u, v: 1.0 + 0.5 * (u.x + v.y) % 1.5,
+        "penalty": lambda u, v, t: 0.3 if u.y == 2.0 else 0.0,
+    },
+}
+
+
+def refuse(message: str) -> Any:
+    """Raise ``ArithmeticError(message)``: a callable that fails part-way through a search, naming its arguments, so
+    that the leg it fails on is seen in the message."""
+    raise ArithmeticError(message)
+
+
+def outcome(call: Callable[[], Any]) -> tuple[str, Any]:
+    """What `call` answers, or the type and message of what it raises."""
+    try:
+        return "answered", call()
+    except Exception as error:
+        return "raised", (type(error), str(error))
+
+
+@pytest.mark.parametrize("option", list(SEARCH_OPTIONS))
+def test_a_direct_search_gives_the_oracles_answer(option: str) -> None:
+    """``shortest_path`` called outside the routers, on a graph written by hand and on one built by the layout, with
+    each of its options, answers every pair of nodes (and nodes outside the graph) as the baseline's search does, and
+    raises the same exception where a callable fails part-way through it."""
+    options = SEARCH_OPTIONS[option]
+    outside = Node("outside", 9.0, 9.0)
+    for graph, nodes in meshes():
+        found = raised = 0
+        for origin in [*nodes, outside]:
+            for destination in [*nodes, outside]:
+                kind, got = outcome(lambda: shortest_path(graph, origin, destination, **options))
+                expected_kind, want = outcome(lambda: oracle_shortest_path(graph, origin, destination, **options))
+                assert kind == expected_kind
+                if kind == "raised":
+                    assert got == want
+                    raised += 1
+                else:
+                    assert_alike(got, want)
+                    found += got is not None and len(got[0]) > 2
+        assert (raised if option == "raising" else found) > 100
+
+
+def test_the_graphs_own_shortest_path_gives_the_oracles_path() -> None:
+    """``LayoutGraph.shortest_path``, the direct caller the warehouse uses, gives the baseline's path."""
+    for graph, nodes in meshes():
+        for origin in nodes:
+            for destination in nodes:
+                path = graph.shortest_path(origin, destination)
+                found = oracle_shortest_path(graph, origin, destination)
+                if found is None:
+                    assert path is None
+                else:
+                    assert path is not None and len(path) == len(found[0])
+                    assert all(a is b for a, b in zip(path, found[0], strict=True))
+
+
+class _Reweighing:
+    """Lengths and speed limits that differ from the graph's: doubled lengths on the left of the mesh, every speed limit
+    halved (0.7 where an arc has none). Mixed into a view, it is asked before the view it extends."""
+
+    def length(self, u: Node, v: Node) -> float:
+        length = super().length(u, v)  # type: ignore[misc]
+        return 2.0 * length if u.x + v.x < 4.0 else length
+
+    def speed_limit(self, u: Node, v: Node) -> float | None:
+        limit = super().speed_limit(u, v)  # type: ignore[misc]
+        return 0.7 if limit is None else 0.5 * limit
+
+
+class _Forwarding:
+    """A view that forwards everything to another, and is none of the built-in view classes."""
+
+    def __init__(self, view: TrafficView) -> None:
+        self._view = view
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._view, name)
+
+    def length(self, u: Node, v: Node) -> float:
+        return self._view.length(u, v)
+
+    def speed_limit(self, u: Node, v: Node) -> float | None:
+        return self._view.speed_limit(u, v)
+
+
+class _ReweighedView(_Reweighing, _Forwarding):
+    """A view written by the user that answers differently from the graph."""
+
+
+class _ReweighedFreeFlow(_Reweighing, _FreeFlowView):
+    """A subclass of the free-flow view that answers differently from the graph."""
+
+
+class _ReweighedReservation(_Reweighing, ReservationView):
+    """A subclass of the reservation view that answers differently from the graph."""
+
+
+TIMED_TYPES: dict[str, Callable[[], AGVType]] = {
+    "limits": lambda: cart(),
+    "limits_turning": lambda: cart(
+        corner_speed=lambda angle: 0.4 if angle > 0.5 else math.inf, turn_time=lambda angle: 1.0 * (angle > 2.0)
+    ),
+    "plain": lambda: cart(Plain()),
+    "plain_turning": lambda: cart(Plain(), turn_time=lambda angle: 0.6 if angle > 0.5 else 0.0),
+}
+"""The vehicles of the fastest router's four searches: limits or ``travel_time``, with or without a turning model."""
+
+
+def base_views() -> list[tuple[TrafficView, list[Node]]]:
+    """The free-flow view of the mesh written by hand and the reservation view of the mesh built by the layout."""
+    graph, nodes = mesh()
+    view, resolved = reservation_view(graph)
+    return [(free_view(graph), nodes), (view, [resolved[node.id] for node in nodes])]
+
+
+def ask_all(router: Router, view: TrafficView, nodes: list[Node], agv_type: AGVType) -> list[Route | None]:
+    """The checked answers of `router` on `view` for every origin of every other node and every destination, for a
+    vehicle of `agv_type` heading east; :class:`CheckingRouter` fails on any difference from the oracle."""
+    checking = CheckingRouter(router)
+    agv = Vehicle("V", agv_type, SimpleNamespace(level=0.8, capacity=1.0), 0.0)
+    return [
+        checking.route(RouteRequest(agv, origin, destination, load_weight=2.0), view)  # type: ignore[arg-type]
+        for origin in nodes[::2]
+        for destination in nodes
+    ]
+
+
+def costs_and_paths(routes: list[Route | None]) -> list[tuple[float, tuple[str, ...]] | None]:
+    return [None if route is None else (route.cost, tuple(node.id for node in route.nodes)) for route in routes]
+
+
+@pytest.mark.parametrize("agv_type", list(TIMED_TYPES))
+@pytest.mark.parametrize("router", [FastestRouter, CongestionAwareRouter])
+@pytest.mark.parametrize("kind", ["written", "subclass"])
+def test_a_view_that_is_not_built_in_is_asked_for_lengths_and_speed_limits(
+    kind: str, router: Callable[[], Router], agv_type: str
+) -> None:
+    """A view that is not exactly one of the two built-in classes, written by the user or a subclass of one of them,
+    may answer differently from the graph: the router asks it, as the baseline does, and the answers differ from
+    those on the view it wraps or extends (so a router that read the arc instead would differ from the oracle)."""
+    for base, nodes in base_views():
+        if kind == "written":
+            view: TrafficView = _ReweighedView(base)  # type: ignore[assignment]
+        elif isinstance(base, ReservationView):
+            view = _ReweighedReservation(base._controller)
+        else:
+            view = _ReweighedFreeFlow(base._controller)  # type: ignore[attr-defined]
+        assert type(view) not in (ReservationView, _FreeFlowView)
+        reweighed = costs_and_paths(ask_all(router(), view, nodes, TIMED_TYPES[agv_type]()))
+        plain = costs_and_paths(ask_all(router(), base, nodes, TIMED_TYPES[agv_type]()))
+        assert sum(route is not None for route in reweighed) > 100
+        changed_paths = sum(a is not None and b is not None and a[1] != b[1] for a, b in zip(reweighed, plain))
+        assert changed_paths > 10
+
+
+class _RefusingPlain(Plain):
+    """:class:`Plain` that fails for a leg longer than 1.3, naming the leg's length and speed limit."""
+
+    def travel_time(
+        self, distance: float, load_weight: float = 0.0, battery_level: float = 1.0, speed_limit: float | None = None
+    ) -> float:
+        if distance > 1.3:
+            refuse(f"no time for {distance!r} at {speed_limit!r}")
+        return super().travel_time(distance, load_weight, battery_level, speed_limit)
+
+
+REFUSING_TYPES: dict[str, Callable[[], AGVType]] = {
+    "plain": lambda: cart(_RefusingPlain()),
+    "plain_turning": lambda: cart(
+        Plain(), turn_time=lambda angle: refuse(f"no turn of {angle!r}") if angle > 2.0 else 0.0
+    ),
+    "limits_turning": lambda: cart(
+        corner_speed=lambda angle: refuse(f"no corner of {angle!r}") if angle > 2.0 else math.inf
+    ),
+}
+"""Vehicles whose callables fail for some legs or turns part-way through a search, each failure naming its arguments."""
+
+
+@pytest.mark.parametrize("agv_type", list(REFUSING_TYPES))
+def test_a_callable_that_fails_part_way_through_a_search_raises_the_oracles_exception(agv_type: str) -> None:
+    """Where a callable of the vehicle fails for some of the legs or turns that leave one node, the first that the
+    search costs raises: the router raises the oracle's exception, of the same type and message."""
+    for view, nodes in base_views():
+        checking = CheckingRouter(FastestRouter())
+        agv = Vehicle("V", REFUSING_TYPES[agv_type](), SimpleNamespace(level=0.8, capacity=1.0), 0.0)
+        raised = 0
+        for origin in nodes[::2]:
+            for destination in nodes:
+                try:
+                    checking.route(RouteRequest(agv, origin, destination), view)  # type: ignore[arg-type]
+                except ArithmeticError:
+                    raised += 1
+        assert raised > 50
+
+
+def test_a_leg_outside_the_graph_raises_as_the_view_does() -> None:
+    """Off the graph a built-in view raises from ``length``; the timing of a built-in view raises the same error."""
+    graph, nodes = mesh()
+    agv = Vehicle("V", cart(), SimpleNamespace(level=1.0, capacity=1.0), None)
+    far = Node("far", 9.0, 9.0)
+    for view in (free_view(graph), _ReweighedView(free_view(graph))):
+        with pytest.raises(ValueError, match="Nodes N00 and far are not connected by an arc"):
+            _Timing(agv, 0.0, view).leg(nodes[0], far)  # type: ignore[arg-type]
 
 
 # --- routers and the executor ------------------------------------------------------------------------------------

@@ -162,6 +162,8 @@ class _ReadOnlyDict(dict):
 
 class LayoutGraph:
     _layout_frozen: bool = False
+    # The arcs leaving each node, computed once for a layout-built graph (`outgoing`); None for a graph written by hand.
+    _outgoing: dict[Node, tuple[tuple[Node, Arc], ...]] | None = None
 
     def __init__(self, nodes: Iterable[Node], arcs: Iterable[Arc]) -> None:
         self._nodes: dict[Node, None] = dict.fromkeys(nodes)  # insertion-ordered (spec §5.3)
@@ -201,6 +203,7 @@ class LayoutGraph:
         graph._nodes = _ReadOnlyDict.of(dict.fromkeys(ordered))
         graph._adjacency = _ReadOnlyDict.of({node: _ReadOnlyDict.of(edges) for node, edges in adjacency.items()})
         graph._lookup = adjacency
+        graph._outgoing = {node: tuple(edges.items()) for node, edges in adjacency.items()}
         graph._layout_frozen = True
         return graph
 
@@ -214,6 +217,18 @@ class LayoutGraph:
             return list(self._lookup[node])
         except KeyError:  # only a layout-built graph raises: a node outside it has no neighbors
             return []
+
+    def outgoing(self, node: Node) -> tuple[tuple[Node, Arc], ...]:
+        """The arcs leaving ``node``, each with its target, in the order of :meth:`neighbors`; empty for a node outside
+        the graph.
+
+        A search reads a neighbour and the arc to it in one step. A layout-built graph computes them once per node; a
+        graph written by hand reads its adjacency at each call, as :meth:`neighbors` does, so a change to it shows.
+        """
+        outgoing = self._outgoing
+        if outgoing is not None:
+            return outgoing.get(node, ())
+        return tuple(self._lookup[node].items())  # like `neighbors`, adds an empty entry for an unknown node
 
     def arc_between(self, source: Node, target: Node) -> Arc | None:
         try:
