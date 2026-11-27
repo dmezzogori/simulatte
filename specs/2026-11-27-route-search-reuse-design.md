@@ -9,6 +9,8 @@
   about what a router keeps between requests: a paragraph and an amendment note. The costs of the idle search and
   of dispatch are stated in the guide (`docs/guides/intralogistics.md`), which is rewritten (§7).
 - **Decision ids:** `P1` to `P19`, in §9.
+- **Amended:** 2026-11-28, §8 point 4 and P8 (the load of the benchmark), by the controller of the implementation;
+  see §11. Not yet confirmed by Davide.
 - **Builder check:** a reviewer read the first draft on 2026-11-27 as a builder would and checked it against the
   code. Its nine corrections are in the text (P15 to P19, §3, §5.1, §5.4) and its five questions are answered by
   P3, P5, P16, P17 and P18.
@@ -229,8 +231,11 @@ state keyed by origin). The changelog's 0.18.0 entry gets one line. The traffic 
    100999 and 2000000 to 2000999) and on the fresh worlds.
 4. **The benchmark.** `benchmarks/large_fleet.py`: a seeded world of about 2,500 nodes and 100 AGVs built
    through the layout, with one-way aisles and cross-aisles, two-way spurs to the bays, parking and charging,
-   and an order stream calibrated so that in free flow the fleet is busy 60 to 80 % of the time (P8). It is
-   valid only if orders complete steadily for the 8 hours and deadlocks are occasional; a world that seizes is
+   and an order stream calibrated under reservation control: the largest rate, in whole orders per AGV per
+   hour, at which the queue of pending orders stays bounded for the 8 hours (below the fleet size at the end of
+   every simulated hour), less one step (P8, amended: §11). The fleet's busy share at that rate is recorded
+   under reservation control and in free flow. The world is valid only if the fleet keeps up with the orders
+   for the 8 hours and deadlocks are occasional; a world that seizes, or whose queue grows without end, is
    recalibrated, not measured. The 8-hour run under reservation control with the default router takes at most 10
    minutes on one quiet core of the workstation. The other two routers and free flow are measured and recorded,
    without a limit. It is not a CI gate (P9); a run of a few simulated minutes is a test, for the code path only.
@@ -257,7 +262,7 @@ Calls of the author:
   of its own.
 - **P6** A bounded number of states per router, least recently used discarded, the bound a constructor argument.
 - **P7** `travel_time` joins the callables that must be pure.
-- **P8** The benchmark world's shape and calibration.
+- **P8** The benchmark world's shape and calibration (the calibration amended on 2026-11-28: §11).
 - **P9** The 8-hour run is not a CI gate.
 - **P10** A missed target stops the work for a decision.
 - **P11** The state lives in the router object, per graph, not in the view or the fleet: a router shared by two
@@ -281,3 +286,25 @@ Calls of the author:
 
 The data layout of a state; where the faster adjacency is built and kept; the default bound within §5.5; the
 benchmark world's exact shape within P8; how the oracle is wired into the random-world harness.
+
+## 11. Amendments
+
+**2026-11-28, the load of the benchmark (§8 point 4, P8).** The first text calibrated the order stream in free
+flow, to a fleet busy 60 to 80 % of the time. Task 2 of the plan built the world and measured it at the baseline
+(50 x 50, one-way rows and columns, 100 AGVs, on the host strangelove). At 18 orders per AGV per hour the fleet is
+busy 71 % of the time in free flow and keeps up. Under reservation control the same world completes about 0.33
+orders per second against 0.5 submitted, in five layouts of the one-way family and at every rate from 13 to 18;
+1,800 simulated seconds at rates 13, 14, 16 and 17 with a cross-aisle every seventh column complete 466, 481, 492
+and 492 orders. After 8 hours at rate 18, 4,754 orders are pending. An AGV travels 282 s per completed order
+against 139 s in free flow, most of the difference empty: once no AGV is idle an order goes to the AGV that
+finishes next, not to the nearest, and the state keeps itself. From about 450 simulated seconds on no AGV is idle,
+the idle search of §1.2 does not run, and the unchanged baseline finishes the 8 hours in 1,005 s on that host. A
+target measured there is met without this work and says nothing about a run in which the fleet keeps up, which is
+the run §1.1 is about and the one §1.2 measured.
+
+The load is therefore calibrated under reservation control, to the largest rate the fleet sustains less one
+step, and the band of 60 to 80 % is no longer a condition: the busy share at the calibrated rate is recorded. The
+stable regime cannot be run at the baseline in a practical time, so the calibration is made on the first head
+that continues a search (the routes, and so the world's behaviour, are the baseline's by goal 2), and the
+baseline fingerprints are taken at the calibrated rate on spans the baseline can finish. The saturated run is
+kept in the acceptance record as a second line. Goals 1 to 3 and decisions P1 to P7 and P9 to P19 are unchanged.

@@ -89,6 +89,12 @@ under `tests/` as an oracle, and a checking router compares the two on every req
 
 ### Task 2: The benchmark of the target run
 
+> **Amended 2026-11-28** (design §11). Steps 2, 3 and 5 are done in two parts. With this task: the benchmark, its
+> test, a provisional rate and a provisional baseline record. After Task 4, on its head: the rate is calibrated
+> under reservation control (the largest rate at which the pending queue stays bounded for 8 hours, less one
+> step), the validity counts of Step 3 are taken over the 8 hours, and the baseline record of Step 5 is taken at
+> the calibrated rate from a tree with the baseline's `src`.
+
 **Files:**
 - Create: `benchmarks/large_fleet.py`
 - Create: `tests/intralogistics/test_large_fleet_benchmark.py`
