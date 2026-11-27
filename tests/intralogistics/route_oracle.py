@@ -1,0 +1,588 @@
+"""A frozen copy of the route searches of ``simulatte.intralogistics.routing`` at ``ad27ede``, and the answer they give.
+
+This file is never edited to follow ``routing.py``: it is the oracle against which every later version of the built-in
+routers is compared, route by route. The search functions below are copied unchanged from the baseline except for
+names (``shortest_path`` is :func:`oracle_shortest_path`; the bodies of the three ``route`` and ``_route`` methods are
+:func:`oracle_route`, :func:`_shortest_route` and :func:`_fastest_route`). It imports from ``routing.py`` only what the
+baseline's searches use and a later version keeps: the request and route types, the checked limits and turning
+values, and the two small geometry helpers. The graph and the view are used through their own methods.
+
+Below the copy are :class:`CheckingRouter`, which asks a built-in router and the oracle the same request and fails on
+any difference, and :func:`checked_worlds`, which runs random worlds with every fleet's router wrapped in one.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import heapq
+import math
+import struct
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from simulatte.intralogistics.routing import (
+    Route,
+    RouteRequest,
+    arc_direction,
+    cannot_move,
+    checked_limits,
+    checked_turning,
+    heading_change,
+)
+from simulatte.intralogistics.speed import KinematicProfile
+from simulatte.intralogistics.traffic import Disposition
+from tests.intralogistics import random_worlds
+from tests.intralogistics.random_worlds import CONTROLLERS, ROUTERS, RunRecord, WorldSpec, run_world
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from simulatte.intralogistics.agv import AGV, AGVType
+    from simulatte.intralogistics.graph import LayoutGraph, Node
+    from simulatte.intralogistics.network import Resource
+    from simulatte.intralogistics.traffic import TrafficView
+
+
+def oracle_shortest_path(
+    graph: LayoutGraph,
+    origin: Node,
+    destination: Node,
+    *,
+    allowed: Callable[[Node, Node], bool] | None = None,
+    heuristic: bool = False,
+    weight: Callable[[Node, Node], float] | None = None,
+    penalty: Callable[[Node, Node, float], float] | None = None,
+) -> tuple[tuple[Node, ...], float] | None:
+    """The path of least summed arc length, or ``None``; ties break by node id.
+
+    ``allowed(u, v)`` returning false excludes the leg from ``u`` to ``v``. With ``heuristic`` the search is A* with
+    the chord distance to the destination, which never overestimates because an arc is never shorter than its chord.
+    ``weight(u, v)``, non-negative, replaces the arc length as the cost of a leg; it is not meant for ``heuristic``,
+    whose estimate is a length. ``penalty(u, v, t)``, non-negative, is added to the cost of the leg from ``u`` to ``v``
+    when it is expanded at the accumulated cost ``t``; infinite excludes the leg. A penalty makes the answer a
+    heuristic: a leg costs differently at different ``t``, which a shortest-path search does not account for.
+    """
+    if origin == destination:
+        return (origin,), 0.0
+
+    def estimate(node: Node) -> float:
+        return math.hypot(destination.x - node.x, destination.y - node.y) if heuristic else 0.0
+
+    best: dict[Node, float] = {origin: 0.0}
+    previous: dict[Node, Node] = {}
+    heap: list[tuple[float, str, float, Node]] = [(estimate(origin), origin.id, 0.0, origin)]
+    while heap:
+        _, _, cost, node = heapq.heappop(heap)
+        if node == destination:
+            path = [node]
+            while path[-1] in previous:
+                path.append(previous[path[-1]])
+            path.reverse()
+            return tuple(path), cost
+        if cost > best[node]:
+            continue
+        for neighbor in graph.neighbors(node):
+            if allowed is not None and not allowed(node, neighbor):
+                continue
+            extra = 0.0 if penalty is None else penalty(node, neighbor, cost)
+            if extra == math.inf:
+                continue
+            new_cost = cost + (graph.length(node, neighbor) if weight is None else weight(node, neighbor)) + extra
+            if new_cost < best.get(neighbor, math.inf):
+                best[neighbor] = new_cost
+                previous[neighbor] = node
+                heapq.heappush(heap, (new_cost + estimate(neighbor), neighbor.id, new_cost, neighbor))
+    return None
+
+
+def _leg_filter(avoid: frozenset[Resource], view: TrafficView) -> Callable[[Node, Node], bool] | None:
+    """The `allowed` argument of :func:`shortest_path` for a request's `avoid`: a leg is excluded when its end node or
+    any resource of ``view.resources(u, v)`` is avoided; None when nothing is."""
+    if not avoid:
+        return None
+
+    def allowed(u: Node, v: Node) -> bool:
+        return v not in avoid and not any(resource in avoid for resource in view.resources(u, v))
+
+    return allowed
+
+
+_State = tuple["Node", "Node | None"]
+"""A state of the turning search: a node and the node the arc that entered it came from (None at the origin)."""
+
+
+class _Timing:
+    """The times a request's AGV needs for a leg and for a turn (spec §10.2).
+
+    The limits of a profile that has them are sampled once, at the request's load and the AGV's battery level now. A
+    leg costs ``length / min(v_max, speed_limit)`` with them, else ``travel_time`` of the profile. A turn costs the
+    ``turn_time`` of the heading change, plus, for a profile with limits, the time lost slowing from the lower cap ``u``
+    of the two arcs to the speed ``c`` the turn allows, and regaining ``u``: ``(u - c) ** 2 / (2 * u) * (1 / accel + 1 /
+    decel)`` when ``c < u``. As in the executor, ``c`` is 0 where ``turn_time`` is positive (the vehicle stops) and
+    ``corner_speed`` of the heading change otherwise. A profile without limits is at rest at every node: a turn costs
+    its ``turn_time`` only. An AGV at the origin is at rest too: the first turn costs ``turn_time`` only.
+    """
+
+    def __init__(self, agv: AGV, load_weight: float, view: TrafficView) -> None:
+        self.agv_type: AGVType = agv.agv_type
+        self.profile = self.agv_type.speed_profile
+        self.load_weight = load_weight
+        capacity = agv.battery.capacity
+        # the level now (the pure read, without accounting), as a share of the capacity like `Battery.level_pct`
+        self.level = agv.battery_level_now() / capacity if capacity > 0 else 0.0
+        self.view = view
+        self.kin = (
+            checked_limits(self.profile, load_weight, self.level)
+            if isinstance(self.profile, KinematicProfile)
+            else None
+        )
+        self.stalled = self.kin is not None and cannot_move(self.kin)
+        self.turn_time = self.agv_type.turn_time
+        self.corner_speed = self.agv_type.corner_speed if self.kin is not None else None
+        self.turning = self.turn_time is not None or self.corner_speed is not None
+        self._legs: dict[tuple[Node, Node], tuple[float, float]] = {}
+
+    def leg(self, u: Node, v: Node) -> tuple[float, float]:
+        """The time of the arc from `u` to `v` and its speed cap ``min(v_max, speed_limit)`` (infinite if no limits)."""
+        leg = self._legs.get((u, v))
+        if leg is None:
+            length, limit = self.view.length(u, v), self.view.speed_limit(u, v)
+            kin = self.kin
+            if kin is not None:
+                cap = kin.v_max if limit is None else min(kin.v_max, limit)
+                leg = (length / cap, cap)
+            else:
+                time = float(self.profile.travel_time(length, self.load_weight, self.level, speed_limit=limit))
+                if not math.isfinite(time) or time < 0:
+                    name = type(self.profile).__name__
+                    raise ValueError(
+                        f"{name}.travel_time({length!r}, {self.load_weight!r}, {self.level!r}, speed_limit={limit!r}) "
+                        f"returned {time}; it must be finite and >= 0"
+                    )
+                leg = (time, math.inf)
+            self._legs[(u, v)] = leg
+        return leg
+
+    def turn(self, angle: float | None, cap_in: float | None, cap_out: float) -> float:
+        """The time a turn of `angle` costs between arcs of caps `cap_in` (None: at rest) and `cap_out`; an unknown
+        angle turns for free."""
+        if angle is None:
+            return 0.0
+        wait = 0.0 if self.turn_time is None else checked_turning(self.agv_type, "turn_time", angle)
+        if self.kin is None or cap_in is None:
+            return wait
+        u = min(cap_in, cap_out)
+        if wait > 0.0:
+            c = 0.0
+        else:
+            c = math.inf if self.corner_speed is None else checked_turning(self.agv_type, "corner_speed", angle)
+        if c >= u:
+            return wait
+        return wait + (u - c) ** 2 / (2 * u) * (1 / self.kin.accel + 1 / self.kin.decel)
+
+    def step(self, u: Node, v: Node, heading: float | None, cap_in: float | None) -> tuple[float, float | None, float]:
+        """The cost of leaving `u` for `v` after entering it with `heading` and speed cap `cap_in` (None at rest), and
+        the heading and cap after the leg."""
+        time, cap = self.leg(u, v)
+        direction = arc_direction(u, v)
+        angle = None if heading is None else heading_change(heading, direction)
+        return self.turn(angle, cap_in, cap) + time, direction, cap
+
+    def path_cost(
+        self,
+        nodes: Sequence[Node],
+        heading: float | None,
+        penalty: Callable[[Node, Node, float], float] | None = None,
+    ) -> float:
+        """The cost of the walk `nodes`, as the search accumulates it: each leg's time, then its `penalty`."""
+        cost, cap_in = 0.0, None
+        for u, v in zip(nodes, nodes[1:]):
+            before = cost
+            time, heading, cap_in = self.step(u, v, heading, cap_in)
+            cost += time
+            if penalty is not None:
+                cost += penalty(u, v, before)
+        return cost
+
+    def search(
+        self,
+        graph: LayoutGraph,
+        origin: Node,
+        destination: Node,
+        heading: float | None,
+        allowed: Callable[[Node, Node], bool] | None,
+        penalty: Callable[[Node, Node, float], float] | None = None,
+    ) -> tuple[tuple[Node, ...], float] | None:
+        """Dijkstra over the states (node, node the entering arc came from), for a turn costs by the arc that enters the
+        node. Ties break by cost, then node id, then the id of the node the entering arc came from. `penalty` is as for
+        :func:`shortest_path`; an excluded leg is not costed at all."""
+        start: _State = (origin, None)
+        best: dict[_State, float] = {start: 0.0}
+        previous: dict[_State, _State] = {}
+        heap: list[tuple[float, str, str, _State]] = [(0.0, origin.id, "", start)]
+        while heap:
+            cost, _, _, state = heapq.heappop(heap)
+            node, before = state
+            if node == destination:
+                path = [node]
+                while state in previous:
+                    state = previous[state]
+                    path.append(state[0])
+                nodes = tuple(reversed(path))
+                if len(set(nodes)) != len(nodes):  # a perverse turn time made a loop pay: cut it, as a route is simple
+                    nodes = _without_loops(nodes)
+                    cost = self.path_cost(nodes, heading, penalty)
+                return nodes, cost
+            if cost > best[state]:
+                continue
+            if before is None:
+                entering, cap_in = heading, None
+            else:
+                entering, cap_in = arc_direction(before, node), self.leg(before, node)[1]
+            for neighbor in graph.neighbors(node):
+                if neighbor == before or (allowed is not None and not allowed(node, neighbor)):
+                    continue  # no simple route goes back to the node it came from
+                extra = 0.0 if penalty is None else penalty(node, neighbor, cost)
+                if extra == math.inf:
+                    continue
+                time, _, _ = self.step(node, neighbor, entering, cap_in)
+                new_cost = cost + time + extra
+                key: _State = (neighbor, node)
+                if new_cost < best.get(key, math.inf):
+                    best[key] = new_cost
+                    previous[key] = state
+                    heapq.heappush(heap, (new_cost, neighbor.id, node.id, key))
+        return None
+
+
+def _without_loops(path: Sequence[Node]) -> tuple[Node, ...]:
+    """`path` with every loop cut at the first visit of the node it returns to."""
+    kept: list[Node] = []
+    for node in path:
+        if node in kept:
+            del kept[kept.index(node) + 1 :]
+        else:
+            kept.append(node)
+    return tuple(kept)
+
+
+class _Congestion:
+    """The penalty of the legs for one request of :class:`CongestionAwareRouter`:
+    ``wait_weight * w * exp(-t / horizon)``, with `w` of a leg read from the view once, however many times the search
+    expands it, and infinite where the leg is excluded."""
+
+    def __init__(self, agv: AGV, view: TrafficView, wait_weight: float, horizon: float) -> None:
+        self.agv = agv
+        self.view = view
+        self.wait_weight = wait_weight
+        self.horizon = horizon
+        self._weights: dict[tuple[Node, Node], float] = {}
+
+    def weight(self, u: Node, v: Node) -> float:
+        """The largest, over the resources of the leg from `u` to `v` that are inadmissible for the AGV now, of
+        ``(blocking holders + pending claims) * mean_hold``; 0.0 when there are none, infinity when every blocking
+        holder of one of them is stranded."""
+        weight = self._weights.get((u, v))
+        if weight is None:
+            view = self.view
+            weight = 0.0
+            for resource, holders in view.blockers(self.agv, u, v):
+                if all(view.disposition(holder) is Disposition.STRANDED for holder in holders):
+                    weight = math.inf
+                    break
+                weight = max(weight, (len(holders) + view.pending(resource)) * view.mean_hold(resource))
+            self._weights[(u, v)] = weight
+        return weight
+
+    def __call__(self, u: Node, v: Node, reached: float) -> float:
+        weight = self.weight(u, v)
+        return weight if weight == math.inf else self.wait_weight * weight * math.exp(-reached / self.horizon)
+
+
+def _shortest_route(
+    algorithm: str, request: RouteRequest, view: TrafficView, penalty: Callable[[Node, Node, float], float] | None
+) -> Route | None:
+    """``ShortestDistanceRouter._route`` of the baseline, for a router of `algorithm`."""
+    graph = view.graph
+    found = oracle_shortest_path(
+        graph,
+        request.origin,
+        request.destination,
+        allowed=_leg_filter(request.avoid, view),
+        heuristic=algorithm == "astar",
+        penalty=penalty,
+    )
+    if found is None:
+        return None
+    path = found[0]
+    cost = graph.path_length(path)  # an fsum, as every other user of route cost computes it
+    if penalty is not None:
+        extras, reached = [], 0.0
+        for u, v in zip(path, path[1:]):
+            extras.append(extra := penalty(u, v, reached))
+            reached = reached + graph.length(u, v) + extra  # as the search accumulated it
+        cost += math.fsum(extras)
+    return Route(path, cost)
+
+
+def _fastest_route(
+    request: RouteRequest, view: TrafficView, penalty: Callable[[Node, Node, float], float] | None
+) -> Route | None:
+    """``FastestRouter._route`` of the baseline."""
+    agv, origin, destination = request.agv, request.origin, request.destination
+    if agv is None or origin == destination:
+        return _shortest_route("dijkstra", request, view, None)
+    timing = _Timing(agv, request.load_weight, view)
+    if timing.stalled:
+        return None
+    allowed = _leg_filter(request.avoid, view)
+    if timing.turning:
+        found = timing.search(view.graph, origin, destination, agv.heading, allowed, penalty)
+    else:
+        found = oracle_shortest_path(
+            view.graph,
+            origin,
+            destination,
+            allowed=allowed,
+            weight=lambda u, v: timing.leg(u, v)[0],
+            penalty=penalty,
+        )
+    return None if found is None else Route(*found)
+
+
+def _is(router: Any, name: str) -> bool:
+    """Whether `router` is a built-in router called `name` or a subclass of it; the classes are known by name so that
+    this file imports no router."""
+    return any(cls.__name__ == name for cls in type(router).__mro__)
+
+
+def oracle_route(router: Any, request: RouteRequest, view: TrafficView) -> Route | None:
+    """The route today's search gives for `request` under the built-in `router` (or a subclass of one, whose own
+    ``route`` is not called), computed with the code of this file only. The router's public settings (``algorithm``,
+    ``base``, ``wait_weight``, ``horizon``) are read as the baseline reads them, at each request. A router of another
+    type is a ``TypeError``."""
+    if _is(router, "ShortestDistanceRouter"):
+        return _shortest_route(router.algorithm, request, view, None)
+    if _is(router, "FastestRouter"):
+        return _fastest_route(request, view, None)
+    if _is(router, "CongestionAwareRouter"):
+        agv = request.agv
+        base = router.base
+        if agv is None or router.wait_weight == 0.0:
+            return oracle_route(base, request, view)
+        penalty = _Congestion(agv, view, router.wait_weight, router.horizon)
+        if _is(base, "ShortestDistanceRouter"):
+            return _shortest_route(base.algorithm, request, view, penalty)
+        return _fastest_route(request, view, penalty)
+    raise TypeError(f"no oracle for {type(router).__name__}")
+
+
+# --- the checking router -----------------------------------------------------------------------------------------
+
+
+class RouteMismatch(AssertionError):
+    """A router's answer differs from the oracle's."""
+
+
+def _outcome(call: Callable[[], Route | None]) -> tuple[str, Any]:
+    try:
+        return "answered", call()
+    except Exception as error:
+        return "raised", error
+
+
+def _ids(route: Route) -> list[str]:
+    return [node.id for node in route.nodes]
+
+
+def _difference(answer: tuple[str, Any], expected: tuple[str, Any]) -> str | None:
+    """How `answer` (the router's) differs from `expected` (the oracle's), or None when they are the same: the same
+    nodes by identity, the same cost to the last bit, both None, or an exception of the same type and message."""
+    (kind, got), (expected_kind, want) = answer, expected
+    if kind == "raised" or expected_kind == "raised":
+        if kind != expected_kind:
+            return f"the router {_describe_outcome(answer)}, the oracle {_describe_outcome(expected)}"
+        if type(got) is not type(want) or str(got) != str(want):
+            return f"the router raised {type(got).__name__}({got}), the oracle {type(want).__name__}({want})"
+        return None
+    if got is None or want is None:
+        if got is want:
+            return None
+        return f"the router {_describe_outcome(answer)}, the oracle {_describe_outcome(expected)}"
+    if len(got.nodes) != len(want.nodes) or not all(a is b for a, b in zip(got.nodes, want.nodes)):
+        note = " (the same ids, not the same objects)" if _ids(got) == _ids(want) else ""
+        return f"nodes differ{note}: {_ids(got)} against {_ids(want)}"
+    if struct.pack("d", got.cost) != struct.pack("d", want.cost):
+        return f"cost differs: {got.cost!r} against {want.cost!r}"
+    return None
+
+
+def _describe_outcome(outcome: tuple[str, Any]) -> str:
+    kind, value = outcome
+    if kind == "raised":
+        return f"raised {type(value).__name__}({value})"
+    return "found no route" if value is None else f"found a route of cost {value.cost!r} through {_ids(value)}"
+
+
+def _describe(request: RouteRequest) -> str:
+    agv = None if request.agv is None else getattr(request.agv, "id", request.agv)
+    return (
+        f"{request.purpose} request {request.origin.id} -> {request.destination.id} of {agv}, "
+        f"load {request.load_weight!r}, avoiding {len(request.avoid)}"
+    )
+
+
+class _ProxyView:
+    """A view that forwards everything to another: not one of the built-in view classes, answering as they do."""
+
+    def __init__(self, view: TrafficView) -> None:
+        self._view = view
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._view, name)
+
+
+class CheckingRouter:
+    """Wraps a built-in router; ``route`` asks it and the oracle the same request and raises :class:`RouteMismatch`
+    (an ``AssertionError`` naming the request) on any difference, else returns the router's own answer, or raises the
+    exception both raised. A :class:`~simulatte.intralogistics.routing.CongestionAwareRouter` is wrapped whole: its
+    ``base`` is not. `calls` counts the requests; `differences` keeps every message, in case a caller of the router
+    catches the error.
+
+    Two variants impose conditions the random worlds do not draw. With `wrap_view` the request is made on a view that
+    is none of the built-in classes. With `equal_origin` the request is made a second time from an equal copy of its
+    origin node (the answer returned is that of the request as made); both answers of both requests are checked.
+    """
+
+    def __init__(self, router: Any, *, wrap_view: bool = False, equal_origin: bool = False) -> None:
+        self.router = router
+        self.calls = 0
+        self.differences: list[str] = []
+        self._wrap_view = wrap_view
+        self._equal_origin = equal_origin
+
+    def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
+        self.calls += 1
+        if self._wrap_view:
+            view = _ProxyView(view)  # type: ignore[assignment]
+        if self._equal_origin:
+            copied = dataclasses.replace(request, origin=dataclasses.replace(request.origin))
+            try:
+                self._compare(copied, view)
+            except RouteMismatch:
+                raise
+            except Exception:  # raised by both, as the check of the request itself will show
+                pass
+        return self._compare(request, view)
+
+    def _compare(self, request: RouteRequest, view: TrafficView) -> Route | None:
+        answer = _outcome(lambda: self.router.route(request, view))
+        expected = _outcome(lambda: oracle_route(self.router, request, view))
+        problem = _difference(answer, expected)
+        if problem is not None:
+            message = f"{type(self.router).__name__} differs from the oracle on {_describe(request)}: {problem}"
+            self.differences.append(message)
+            raise RouteMismatch(message)
+        kind, value = answer
+        if kind == "raised":
+            raise value
+        return value
+
+
+# --- random worlds with every router checked --------------------------------------------------------------------
+
+VARIANTS = ("astar", "shared", "turning", "plain", "wrapped_view", "equal_origin")
+"""The conditions `checked_worlds` can impose from outside the draw: A* in the shortest-distance router (and in the base
+of the congestion-aware one), one router object shared by every fleet of a world, a turning model (``turn_time`` and
+``corner_speed``) on every vehicle, a profile without limits on every vehicle, a view that is not a built-in one, and
+an origin that is an equal copy of a node."""
+
+
+@dataclass(frozen=True)
+class CheckedRun:
+    """A run of `checked_worlds`: the world as run (variants imposed), its controller and router, the number of
+    requests the wrapped routers answered, and the record."""
+
+    spec: WorldSpec
+    controller: str
+    router: str
+    calls: int
+    record: RunRecord
+
+
+def impose(spec: WorldSpec, variants: Iterable[str]) -> WorldSpec:
+    """`spec` with the vehicle variants (``turning``, ``plain``) imposed on every fleet; the draw itself is not touched,
+    so the seed's world is the same one without them."""
+    variants = set(variants)
+    fleets = []
+    for fleet in spec.fleets:
+        vehicle = fleet.vehicle
+        if "turning" in variants:
+            vehicle = dataclasses.replace(vehicle, corner_speed=True, turn_time=True)
+        if "plain" in variants and vehicle.profile[0] != "plain":
+            vehicle = dataclasses.replace(vehicle, profile=("plain", vehicle.profile[1]))
+        fleets.append(dataclasses.replace(fleet, vehicle=vehicle))
+    return dataclasses.replace(spec, fleets=tuple(fleets))
+
+
+def checked_worlds(
+    seeds: Iterable[int],
+    *,
+    variants: Iterable[str],
+    controllers: Iterable[str] = CONTROLLERS,
+    routers: Iterable[str] = ROUTERS,
+) -> Iterator[CheckedRun]:
+    """Run the random world of each seed under each controller and router, every fleet's router wrapped in a
+    :class:`CheckingRouter`, with the `variants` (names of :data:`VARIANTS`) imposed. Each run is one
+    :func:`~tests.intralogistics.random_worlds.run_world`; the routers are wrapped from outside, by replacing the
+    ``make_router`` that ``build_world`` calls for the length of the run, so that no draw, record or fingerprint
+    changes. A difference from the oracle raises ``AssertionError`` after the run in which it happened (the first one
+    stops the run)."""
+    variants = tuple(variants)
+    unknown = set(variants) - set(VARIANTS)
+    if unknown:
+        raise ValueError(f"unknown variants {sorted(unknown)}")
+    controllers, routers = tuple(controllers), tuple(routers)
+    for seed in seeds:
+        spec = impose(random_worlds.world_spec(seed), variants)
+        for controller in controllers:
+            for router in routers:
+                yield _checked_run(spec, controller, router, variants)
+
+
+def _checked_run(spec: WorldSpec, controller: str, router: str, variants: tuple[str, ...]) -> CheckedRun:
+    from simulatte.intralogistics import CongestionAwareRouter, FastestRouter, ShortestDistanceRouter
+
+    wrappers: list[CheckingRouter] = []
+    shared: list[Any] = []
+
+    def builtin() -> Any:
+        if "astar" in variants and router != "fastest":
+            astar = ShortestDistanceRouter("astar")
+            return astar if router == "shortest" else CongestionAwareRouter(base=astar)
+        return {"shortest": ShortestDistanceRouter, "fastest": FastestRouter, "congestion": CongestionAwareRouter}[
+            router
+        ]()
+
+    def make_router(name: str) -> CheckingRouter:
+        if "shared" in variants:
+            if not shared:
+                shared.append(builtin())
+            inner = shared[0]
+        else:
+            inner = builtin()
+        wrapper = CheckingRouter(inner, wrap_view="wrapped_view" in variants, equal_origin="equal_origin" in variants)
+        wrappers.append(wrapper)
+        return wrapper
+
+    original = random_worlds.make_router
+    random_worlds.make_router = make_router
+    try:
+        record = run_world(spec, router=router, controller=controller)  # type: ignore[arg-type]
+    finally:
+        random_worlds.make_router = original
+    differences = [message for wrapper in wrappers for message in wrapper.differences]
+    if differences:
+        raise AssertionError(f"seed {spec.seed}, {controller}, {router}: {differences[0]}")
+    return CheckedRun(spec, controller, router, sum(wrapper.calls for wrapper in wrappers), record)
