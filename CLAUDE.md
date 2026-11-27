@@ -66,7 +66,7 @@ simulatte/
 │   ├── intralogistics/     # Warehouse, AGV fleet, material transport (graph, routing, traffic control, motion, fleet coordinator, metrics, policies)
 │   └── experimental/       # Unstable modules (gymnasium wrapper)
 ├── studio/                 # TypeScript workspace (pnpm): trace reader, playback, scene (the map), export, viewer app (experiments, results, compare panels, Overview panel) and offline player; harness/ (render harness), fixtures/map/ (frame fixtures), bench/, browser/ (Playwright specs and screenshot baselines)
-├── benchmarks/             # Overhead benchmarks against simulatte 0.12.0 (CI bench job); layout_overhead.py measures what a layout costs
+├── benchmarks/             # Overhead benchmarks against simulatte 0.12.0 (CI bench job); layout_overhead.py measures what a layout costs; large_fleet.py is the 100-AGV, 2,500-node world with one-way aisles that the router search is measured on (not a CI gate)
 ├── examples/               # Runnable example scripts (intralogistics_simple, _intermediate, _advanced, _traffic)
 ├── tests/
 │   ├── core/               # Tests for stable modules
