@@ -362,9 +362,6 @@ def runs_of(seed: int) -> list[CheckedRun]:
     return runs
 
 
-# The seeded sweeps prepare a layout per run; the bundle check of the fixture at the end costs a sixth of the time, and
-# the layouts are of one family, so a fixed sample keeps it (as the other sweeps of this directory do).
-@pytest.mark.sampled_bundles(every=25)
 class TestHeadingTolerance:
     def test_a_heading_change_below_the_tolerance_is_no_turn(self) -> None:
         """``C`` is 1e-11 m off the line through ``A`` and ``B``: the turn at ``B`` is 1e-12 radians, which is not a
@@ -387,6 +384,9 @@ class TestHeadingTolerance:
         assert CheckingRouter(FastestRouter()).route(request, view) == route
 
 
+# The seeded sweeps prepare a layout per run; the bundle check of the fixture at the end costs a sixth of the time, and
+# the layouts are of one family, so a fixed sample keeps it (as the other sweeps of this directory do).
+@pytest.mark.sampled_bundles(every=25)
 class TestWorlds:
     @pytest.mark.parametrize("seed", SEEDS)
     def test_the_routers_give_the_oracles_routes(self, seed: int) -> None:
