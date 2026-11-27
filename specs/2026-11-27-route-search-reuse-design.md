@@ -1,0 +1,283 @@
+# Routers that continue a search instead of repeating it
+
+- **Status:** draft for Davide's approval, 2026-11-27. He chose the approach (A plus C of §4) and the acceptance
+  (§8) in conversation on that day; everything marked "call" in §9 is the author's and is his to overturn.
+- **Baseline:** branch `feature/studio-map` at `ad27ede` (the head of the 0.18.0 stack: AGV traffic, layout-only
+  models, Studio map). Part of the 0.18.0 release.
+- **Branch:** `feature/search-performance`, from that baseline.
+- **Adds to:** the [AGV traffic design](2026-11-21-agv-traffic-design.md) §10.1 and §10.2, which say nothing today
+  about what a router keeps between requests: a paragraph and an amendment note. The costs of the idle search and
+  of dispatch are stated in the guide (`docs/guides/intralogistics.md`), which is rewritten (§7).
+- **Decision ids:** `P1` to `P19`, in §9.
+- **Builder check:** a reviewer read the first draft on 2026-11-27 as a builder would and checked it against the
+  code. Its nine corrections are in the text (P15 to P19, §3, §5.1, §5.4) and its five questions are answered by
+  P3, P5, P16, P17 and P18.
+
+## 1. Outcome and boundaries
+
+### 1.1 Intent
+
+A model of 50 to 100 AGVs on a layout of a few thousand nodes must run fast enough to be used for a fleet-sizing
+study. Davide accepted this target on 2026-11-27: 100 AGVs on a layout of about 2,500 nodes,
+`ReservationController`, the default router, 8 hours of simulated time, at a load where the fleet is busy and
+traffic waits occur, in at most 10 minutes of wall time on one core of the maintainer's workstation (an Apple
+M4 Pro).
+
+### 1.2 What was measured
+
+Scratch benchmark at `ad27ede`, a 50 x 50 lattice (2,562 nodes) with 100 AGVs; timings from loaded machines,
+so they are rough (raw outputs are kept outside the repository; §8.4 replaces them with a benchmark in it).
+
+| Case | Wall seconds per simulated second | 8 hours |
+|---|---|---|
+| Target | 0.021 | 10 min |
+| Free flow | 0.075 | about 36 min |
+| Reservation control | 2.1 | about 17 h |
+
+Under reservation control 97.7 % of the wall time is `standard_target` (the search for where an idle AGV goes),
+which asks the router once per candidate node: about 2,500 calls of 1.8 ms per search, 4.3 s per search. In free
+flow 94.8 % is `NearestIdleStrategy.select`, which asks the router once per idle AGV per output bay, and 3.2 % is
+`best_bay`. Events, entity state and SimPy together are under 1 %; the controller outside the idle search is 0.2 %.
+Inside a router call, most of the time is `graph.length` and `graph.arc_between` (four node hashes and two
+dictionary reads per relaxed arc).
+
+The idle search alone is therefore not enough: by the table's own figures the 2.3 % of the reservation run
+outside it is about 23 minutes for 8 hours. That remainder is the dispatch and bay rankings measured in free
+flow, which ask from the nodes where idle AGVs rest, so goal 1 depends on states being kept per origin across
+decisions (§5.5) and on the faster inner loop, not only on one search per idle search.
+
+An earlier read-only check found that one search from an origin, continued until every node is settled, gives
+for each destination the same path and the same cost, bit for bit, as today's search that stops at that
+destination, for `ShortestDistanceRouter` (Dijkstra), `FastestRouter` with and without a turning model and the
+penalised search of `CongestionAwareRouter`; not for `ShortestDistanceRouter(algorithm="astar")`, whose
+expansion order depends on the destination.
+
+### 1.3 Goals
+
+1. The target run of §1.1 within its time.
+2. Every route a built-in router returns is the same as today: the same nodes and the same cost to the last bit,
+   and `None` and exceptions in the same cases. Consequently every decision that reads a route is the same, and
+   every fingerprint.
+3. No change to the `Router` protocol, to `standard_target`, to the make-way and clearing rules, to dispatch
+   strategies or to any caller of a router.
+
+### 1.4 Non-goals
+
+- A faster custom router. A router written by a user is called once per candidate as today and costs what it
+  costs. The guide says how to get the same effect in a custom router (§7).
+- The stuck-wait code of `reservation.py` (the cubic propagation and the check of waits with no review left). It
+  took 0.0 % of the measured run. See P13.
+- The pending-queue check with a custom dispatch strategy.
+- Any change to what the idle search chooses. In particular the second search of make-way (the `roomy` fallback)
+  stays; it becomes cheap because it asks from the same origin.
+
+### 1.5 Anti-goals
+
+- A route that differs from today's in any bit, even where the new one would be as good.
+- A cache that returns an answer computed from inputs that have since changed.
+- Memory that grows without bound with the length of a run.
+
+## 2. Terms
+
+A **search state** is what a Dijkstra search holds when it stops: the best cost per node (or per turning state),
+the predecessor of each, the heap, and the set of nodes already popped. A search is **continued** when it resumes
+popping from its saved state until a further destination is popped. A search continued to a destination has done
+exactly the pops that today's search for that destination does, no more.
+
+## 3. Why continuing is exact
+
+Today's search for a destination pops in the order (cost, node id) and returns at the first pop of the
+destination, with relaxation by strict `<`. The pops before that first pop do not depend on the destination. So a
+search stopped at destination `a` and later continued to `b` is, pop for pop, today's search for whichever of the
+two is popped later, and the path and cost read at the first pop of each are the ones today's separate searches
+read: costs are non-negative, so the predecessor chain of a popped node never changes afterwards.
+
+Two conditions make this hold. Today the destination is returned when popped, before it is expanded, so a state
+records each node as "popped, not yet expanded" and expands it only when the search is continued past it. And a
+callable that raises during an expansion leaves a state half relaxed: such a state is discarded, so that the next
+request searches from the start and raises as today.
+
+Two consequences matter for goal 2.
+
+- **No leg is costed that today's code would not cost.** A search is never expanded beyond the farthest
+  destination asked for. A user callable (`limits`, `travel_time`, `turn_time`, `corner_speed`) that raises for
+  some leg raises for the same request as today. Callables are called fewer times, never for new arguments.
+- **A* is excluded.** `ShortestDistanceRouter(algorithm="astar")` keeps today's code path, also as the base of a
+  `CongestionAwareRouter`.
+
+## 4. Approaches
+
+- **A. Routers continue a search (chosen).** The built-in routers keep search states and answer `route()` from
+  them. The protocol and every caller stay as they are; "one router call per candidate" stays true.
+- **B. An optional single-source method on the protocol**, used by the idle search, dispatch and bay selection.
+  Rejected: it changes the callers, which is the code where four earlier rulings were withdrawn after measured
+  regressions; it changes a published statement; and dispatch needs the opposite direction (many origins, one
+  destination), so it would need a second method.
+- **C. A faster inner loop (chosen, together with A).** The search reads each neighbour and its arc length in one
+  step instead of through `graph.length`. Not enough alone (an estimated 5 to 10 times), but it also speeds the
+  routes of actual travel, A* and requests that cannot reuse a state.
+
+Davide chose A plus C on 2026-11-27.
+
+## 5. Design
+
+### 5.1 What is kept, and its key
+
+A state is kept per router object and per graph object, and only when all of these hold; otherwise the request
+is searched as today:
+
+- the graph was built by the layout (read-only, `LayoutGraph._layout_frozen`) (P1);
+- the request's `avoid` is empty (P2): only reroutes use `avoid`;
+- the view is exactly one of the two built-in views (the reservation controller's and the free-flow one), whose
+  `length` and `speed_limit` read the graph alone. `TrafficView` is a protocol and a wrapped or custom view may
+  answer differently, so it is never cached, and the direct arc read of §5.3 is not used for it (P15);
+- the request's origin is the graph's own node object. Nodes compare by value, a route's first node is the
+  request's origin object, and `_check_route` tests identity, so a state is keyed by the identity of the origin
+  (P16).
+
+The shortcut of `FastestRouter` for a request without an AGV or with `origin == destination` stays first, before
+any sampling, stall check or state lookup, as today (such a request is routed by length, `avoid` ignored when
+the two nodes are equal). The by-length states of a `FastestRouter` are its own, inside its bound: the
+module-level `_BY_LENGTH` router keeps none (P17). `algorithm`, `wait_weight`, `horizon` and `base` are public
+attributes that can be assigned after construction; a router reads them at each request as today and
+`algorithm` is part of the key (P18).
+
+| Router and case | A state is reused for requests with the same | Lives |
+|---|---|---|
+| `ShortestDistanceRouter("dijkstra")`; `FastestRouter` without an AGV | origin | as long as the graph |
+| `FastestRouter`, profile with limits, no turning model | origin, `v_max` of the sampled limits | as long as the graph |
+| `FastestRouter`, profile with limits, turning model | origin, heading at the origin, AGV type (identity), `v_max`, `accel`, `decel` | as long as the graph |
+| `FastestRouter`, profile without limits | origin, heading if turning, AGV type (identity), `load_weight`, battery level | as long as the graph; in practice reused within one instant, since the level moves |
+| `CongestionAwareRouter` with a penalty | not reused (§5.4) | — |
+
+Where today's code samples the limits (once per request that reaches `_Timing`, through `checked_limits`), it
+still does, and a stalled vehicle still has no route; the sampled values are part of the key, they are not cached
+themselves. Keys compare floats exactly.
+
+### 5.2 What a state answers
+
+If the destination is not yet popped, the search is continued to it. The `Route` is then built from the state at
+each request, a new object as today; routes are not kept, because a state per resting node with every route
+built would cost about a megabyte each on the target layout (P3). The route's cost is computed as
+today for each router: `graph.path_length` of the path (an `fsum`) for the shortest-distance router; the
+accumulated cost at the pop for the fastest router; for a turning search the first popped state at the
+destination, cut to a simple path by `_without_loops` and re-costed by `path_cost` when it repeats a node, exactly
+as `_Timing.search` does now.
+
+### 5.3 The inner loop
+
+`shortest_path` and `_Timing.search` iterate a node's outgoing arcs once, reading neighbour and arc together, in
+the graph's present neighbour order. Leg times of the fastest router are kept in the state (today's per-request
+`_legs`). Whether nodes are replaced by integer indices inside the search is the builder's choice; the pop order
+(cost, node id, and for turning the id of the node before) and every float operation stay as they are (P4).
+
+### 5.4 The congestion-aware router
+
+Its penalty reads the traffic now (`view.blockers`, `view.disposition`, `view.pending`, `view.mean_hold`) for the
+requesting AGV. The controller's existing revision does not cover those reads: the end of a both-directions
+state, a wait marked stopped and every change of an AGV's state are written without it, the last outside the
+controller. A sound revision would need hooks in the AGV and the fleet. That is not done in this work: a request
+that carries a penalty is searched as today, with the faster inner loop of §5.3 only, and the guide says so (P5).
+Requests of this router without a penalty (no AGV, or `wait_weight` 0) go to the base and are reused there. The
+target of §1.1 is on the default router and does not depend on this.
+
+### 5.5 Memory
+
+States are compact (arrays indexed by node, not dictionaries of nodes) and each router keeps at most a fixed
+number of them, discarding the least recently used (P6). Dispatch asks from every node where an idle AGV rests,
+so the default bound must exceed the number of such nodes on the target run with room to spare; the builder
+measures the size of one state on a 2,562-node graph, sets the default from it (not below 512 states) and writes
+both in the guide. The bound is a constructor argument of the two routers. Discarding a state never changes an
+answer, only its cost.
+
+### 5.6 What does not change
+
+`Router`, `RouteRequest`, `Route`; `standard_target` and its callers; `ranking_route`, the dispatch and
+repositioning strategies, `best_bay`, charger selection; the travel executor; `shortest_path`'s signature and
+results for a caller outside the routers; subclasses that override `route` (they call the inherited one and
+are counted per call as today); `agv.routed`; fingerprints, traces, pins and fixtures.
+
+## 6. Purity
+
+Reuse rests on what the guide already requires: `route` changes no state, and `limits`, `depletion_fn`,
+`corner_speed` and `turn_time` are pure. `travel_time` of a profile without limits is added to that list (P7); it
+is the only new requirement on user code, and a profile that breaks it is already unsound for rankings.
+
+## 7. Documentation
+
+The intralogistics guide's section on the cost of the idle search and of dispatch is rewritten with the new
+measurements; it says that built-in routers continue a search, what that needs from user callables, the memory
+bound, that A* and requests with `avoid` do not benefit, and how a custom router can do the same (keep its own
+state keyed by origin). The changelog's 0.18.0 entry gets one line. The traffic design gets its amendment note.
+
+## 8. Acceptance
+
+1. **Same routes.** A test oracle keeps today's search code (the search functions of `routing.py` at the
+   baseline, copied unchanged) under `tests/`. A checking router calls both for every request and fails on any
+   difference in nodes, cost bits, `None` or exception. The oracle stays in the suite on a small sample (about 50
+   worlds, sized to the suite's time); the acceptance run, recorded once, is at least 3,000 random worlds of
+   `tests/intralogistics/random_worlds.py` on seeds not used before (from 9920000 up; the seeds used so far are
+   listed in the layout-only acceptance record), under both controllers and the three routers, and a short span
+   of the large benchmark. Variants the generator does not draw (A*, one router shared by two fleets, a turning
+   model, a profile without limits, a wrapped view, an origin that is an equal copy of a node) are imposed from
+   outside the draw, so that no existing seed changes (P19). A scenario that makes the turning search cut a loop,
+   and one in which a callable raises part-way through a search, are included by construction.
+2. **Same runs.** No pinned fingerprint, fixture or digest moves. Paired runs of the base against the head on
+   those worlds give identical records. The large benchmark with `env.enable_digest()` gives the same fingerprint
+   at the base and at the head, per router, on a span the base can finish.
+3. **The safety monitor** (`benchmarks/layout_safety.py`) stays clean on both recorded ranges (seeds 100000 to
+   100999 and 2000000 to 2000999) and on the fresh worlds.
+4. **The benchmark.** `benchmarks/large_fleet.py`: a seeded world of about 2,500 nodes and 100 AGVs built
+   through the layout, with one-way aisles and cross-aisles, two-way spurs to the bays, parking and charging,
+   and an order stream calibrated so that in free flow the fleet is busy 60 to 80 % of the time (P8). It is
+   valid only if orders complete steadily for the 8 hours and deadlocks are occasional; a world that seizes is
+   recalibrated, not measured. The 8-hour run under reservation control with the default router takes at most 10
+   minutes on one quiet core of the workstation. The other two routers and free flow are measured and recorded,
+   without a limit. It is not a CI gate (P9); a run of a few simulated minutes is a test, for the code path only.
+5. **Memory** of the target run, peak, recorded, with the bound of §5.5 in force.
+6. Suite, lint, types, docs build, PyPy and CPython 3.11 lanes, the overhead gate, as for every branch of this
+   release.
+
+If the target of point 4 is missed with points 1 to 3 met, the work stops there with a profile of what remains,
+and Davide decides (P10). No further change is made to reach it.
+
+## 9. Decisions
+
+Davide's: the target (§1.1); approach A plus C; one-way lanes in the benchmark; acceptance as §8.1, §8.2 and the
+target.
+
+Calls of the author:
+
+- **P1** Only layout-built graphs are cached. A hand-built graph can be mutated, and nothing tells the router.
+- **P2** A request with `avoid` is not cached.
+- **P3** Routes are rebuilt from the state at each request and not kept (memory).
+- **P4** Indices inside the search are allowed if pop order and float operations are unchanged.
+- **P5** A request of the congestion-aware router that carries a penalty is not reused in this work; it gains
+  the faster inner loop only. Reuse there needs a traffic revision with hooks outside the controller, a work item
+  of its own.
+- **P6** A bounded number of states per router, least recently used discarded, the bound a constructor argument.
+- **P7** `travel_time` joins the callables that must be pure.
+- **P8** The benchmark world's shape and calibration.
+- **P9** The 8-hour run is not a CI gate.
+- **P10** A missed target stops the work for a decision.
+- **P11** The state lives in the router object, per graph, not in the view or the fleet: a router shared by two
+  fleets on one graph then shares it, which is exact because the keys carry everything a route depends on.
+- **P12** Reuse is exact across simulated time for the keys of §5.1 marked "as long as the graph", because
+  nothing in those searches reads the clock or the traffic.
+- **P13** The stuck-wait code is not touched in 0.18.0. It was 0.0 % of the measured run, it was rewritten two
+  days before this design, and its known cost (about 12 ms per controller entry at 160 sleeping waits) appears
+  only in a jam. The benchmark of §8.4 records the number of sleeping waits so that the question can be reopened
+  with a measurement.
+- **P14** Measurements may be taken on another machine and converted with a calibration run; the 10-minute
+  figure is confirmed on the workstation itself, quiet, before the acceptance record is written.
+
+- **P15** Only the two built-in views are cached.
+- **P16** A state is keyed by the identity of the origin node, and only the graph's own node objects are cached.
+- **P17** `_BY_LENGTH` keeps no state; a `FastestRouter` keeps its own by-length states.
+- **P18** Public settings are read at each request; `algorithm` is in the key.
+- **P19** Variants are imposed on the random worlds from outside the draw.
+
+## 10. Left to the builder
+
+The data layout of a state; where the faster adjacency is built and kept; the default bound within §5.5; the
+benchmark world's exact shape within P8; how the oracle is wired into the random-world harness.
