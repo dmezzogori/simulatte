@@ -1,6 +1,6 @@
 # Routers that continue a search instead of repeating it
 
-- **Status:** draft for Davide's approval, 2026-11-27. He chose the approach (A plus C of §4) and the acceptance
+- **Status:** approved by Davide on 2026-11-27; not implemented. Approval is not verification evidence. He chose the approach (A plus C of §4) and the acceptance
   (§8) in conversation on that day; everything marked "call" in §9 is the author's and is his to overturn.
 - **Baseline:** branch `feature/studio-map` at `ad27ede` (the head of the 0.18.0 stack: AGV traffic, layout-only
   models, Studio map). Part of the 0.18.0 release.
