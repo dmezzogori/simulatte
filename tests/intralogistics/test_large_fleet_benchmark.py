@@ -7,12 +7,13 @@ from __future__ import annotations
 import collections
 import re
 import signal
+import sys
 
 import pytest
 
 from benchmarks import large_fleet
 from simulatte.environment import Environment
-from simulatte.intralogistics import ReservationController
+from simulatte.intralogistics import ReservationController, routing
 from simulatte.intralogistics.order import OrderStatus
 
 SMALL = {"grid": 12, "agvs": 10}
@@ -326,6 +327,59 @@ def test_the_controller_and_the_router_are_the_ones_named():
     free = large_fleet.build_world(Environment(log_level="CRITICAL"), controller="free", **SMALL)
     reservation = large_fleet.build_world(Environment(log_level="CRITICAL"), controller="reservation", **SMALL)
     assert type(free.traffic) is FreeFlowController and type(reservation.traffic) is ReservationController
+
+
+class Asking:
+    """The fleet's router with a record of every request: who asked (the module of the caller), what for, and whether a
+    kept search answered it (`routing.continued` ran)."""
+
+    def __init__(self, router, answers: list[int]):
+        self.router, self.answers = router, answers
+        self.asked: list[tuple[str, str, bool, bool]] = []
+
+    def route(self, request, view):
+        before = len(self.answers)
+        route = self.router.route(request, view)
+        caller = sys._getframe(1).f_globals["__name__"].rsplit(".", 1)[-1]
+        self.asked.append((caller, request.purpose, not request.avoid, len(self.answers) > before))
+        return route
+
+
+def ask(monkeypatch, controller: str, router: str) -> tuple[Asking, large_fleet.World]:
+    answers: list[int] = []
+    continued = routing.continued
+    monkeypatch.setattr(routing, "continued", lambda *args: answers.append(1) or continued(*args))
+    env = Environment(seed=1, log_level="CRITICAL")
+    world = large_fleet.build_world(env, controller=controller, router=router, **SMALL)
+    asking = Asking(world.fleet.router, answers)
+    world.fleet.router = asking  # type: ignore[assignment]
+    env.run(until=300.0)
+    return asking, world
+
+
+@pytest.mark.parametrize("router", ["default", "fastest"])
+@pytest.mark.parametrize("controller", ["reservation", "free"])
+def test_the_librarys_own_callers_are_answered_from_kept_searches(controller, router, monkeypatch):
+    # The routers' tests call them with requests and views of their own making. This one watches the callers of the
+    # library (ranking for dispatch and bay choice, the travel, clearing a node, making way) on the benchmark world: a
+    # caller that handed the router a wrapped view, a copy of a node or a request that avoids something would lose the
+    # gain of a kept search with every route and fingerprint unchanged.
+    asking, world = ask(monkeypatch, controller, router)
+    plain = [asked for asked in asking.asked if asked[2]]
+    assert len(plain) > 150 and all(kept for *_, kept in plain)
+    callers, purposes = ({asked[0] for asked in plain}, {asked[1] for asked in plain})
+    assert callers == {"policies", "travel"}
+    assert purposes == ({"travel", "clear_node", "make_way"} if controller == "reservation" else {"travel"})
+    assert len(world.fleet.router.router._states) > 0
+
+
+@pytest.mark.parametrize("router", ["astar", "congestion"])
+@pytest.mark.parametrize("controller", ["reservation", "free"])
+def test_a_search_is_never_kept_for_astar_or_for_a_request_with_a_penalty(controller, router, monkeypatch):
+    # every request of this world has an AGV, so a congestion-aware request carries a penalty
+    asking, world = ask(monkeypatch, controller, router)
+    assert len(asking.asked) > 150 and not any(kept for *_, kept in asking.asked)
+    assert len(getattr(asking.router, "base", asking.router)._states) == 0
 
 
 def test_the_world_has_the_bays_parking_areas_chargers_and_vehicles_it_documents():
