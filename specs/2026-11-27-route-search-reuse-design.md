@@ -1,7 +1,12 @@
 # Routers that continue a search instead of repeating it
 
-- **Status:** approved by Davide on 2026-11-27; not implemented. Approval is not verification evidence. He chose the approach (A plus C of §4) and the acceptance
-  (§8) in conversation on that day; everything marked "call" in §9 is the author's and is his to overturn.
+- **Status:** approved by Davide on 2026-11-27; implemented on this branch, measured at `80310d5` in
+  [the acceptance record](research/2026-11-27-route-search-reuse-acceptance.md). Goals 2 and 3 are met (same routes,
+  same runs, the safety monitor and the fingerprints: the record's sections of those names). **Goal 1 is missed:** the
+  8 simulated hours took 1,986 s on the host strangelove against 10 minutes on the workstation, which was not measured;
+  by P10 nothing was changed to reach it and the decision is open. Approval is not verification evidence. He chose the
+  approach (A plus C of §4) and the acceptance (§8) in conversation on that day; everything marked "call" in §9 is the
+  author's and is his to overturn.
 - **Baseline:** branch `feature/studio-map` at `ad27ede` (the head of the 0.18.0 stack: AGV traffic, layout-only
   models, Studio map). Part of the 0.18.0 release.
 - **Branch:** `feature/search-performance`, from that baseline.
