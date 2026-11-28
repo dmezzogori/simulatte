@@ -204,15 +204,34 @@ def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, 
     env.unschedule = unschedule  # type: ignore[method-assign]
     env.activate()
     largest_pending = 0
+    slices = []
     t = 0.0
     while t < SPAN:
         t = min(t + SLICE, SPAN)
         env.run(until=t)
         largest_pending = max(largest_pending, len(world.fleet._pending_queue))
+        slices.append(
+            (
+                f"{env.now:.0f}",
+                str(len(world.orders)),
+                str(len(completed)),
+                str(len(world.fleet._pending_queue)),
+                str(count["stuck"]),
+                f"{world.fleet.fleet_utilization:.2f}",
+            )
+        )
 
     # the world is the stressed one the comment above describes
     assert count["waits"] > 100 and count["deadlocks"] > 5 and all(count[name] > 0 for name in present)
     assert largest_pending > 100 and most_open > 5 and stranded and 0 < len(completed) < len(world.orders)
+
+    # one line per slice (sim_s, wall_s, events, subm, done, pend, waits, stuck, dlk, mw, maxopen, strand, util,
+    # rss_mb): the calibration reads its pending and done columns
+    rows = re.findall(
+        r"^ *(\d+) +[\d.]+ +\d+ +(\d+) +(\d+) +(\d+) +\d+ +(\d+) +\d+ +\d+ +\d+ +\d+ +([\d.]+) +\d+$", out, re.M
+    )
+    assert rows == slices and len(rows) == int(SPAN / SLICE)
+    assert any(row[3] != "0" for row in rows)  # the pending column is not all zeros
 
     ((submitted, done, pending, largest),) = re.findall(
         r"orders: submitted (\d+), completed (\d+), pending queue (\d+), "
