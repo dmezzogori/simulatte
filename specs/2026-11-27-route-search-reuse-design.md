@@ -379,10 +379,11 @@ Exactness as before: the oracle of Task 1.
   node), then `fleet.router.route(...)` with today's request. The router is still asked once per candidate, in
   today's order, with today's requests: the guide's statement, custom routers and the tests that count requests
   are untouched. A candidate with a route is kept with its key `(rank, route.cost, node.id)`.
-- **Route validation in pass 1.** When `type(fleet.router)` is exactly one of the three built-in routers,
-  `_check_route` is not called in pass 1: their routes are paths of the graph's own nodes and arcs by
-  construction, which a test over the random worlds shows and the docstring states. For any other router
-  `_check_route` is called in pass 1 for every candidate, as today, so an invalid route raises as today.
+- **Route validation in pass 1.** When `type(fleet.router)` is exactly one of the three built-in routers and the
+  view's graph is the fleet's graph object, `_check_route` is not called in pass 1: such routes are paths of the
+  graph's own nodes and arcs by construction, which a test over the random worlds shows and the docstring states.
+  For any other router, or a view that shows another graph, `_check_route` is called in pass 1 for every
+  candidate, as today, so an invalid route raises as today.
 - **Pass 2**, over the kept candidates in increasing key: `_check_route` if pass 1 did not call it, then the two
   `idle` filters on the last leg (`view.resources`, `view.blockers`), then
   `view.admissible(agv, controller.next_claim(agv, route.nodes, 0))`. The first candidate that passes is returned;
@@ -392,20 +393,33 @@ Exactness as before: the oracle of Task 1.
   change nothing, and the search runs inside one instant.
 - **Costs that do not order.** Today's loop compares keys only among the candidates that passed every filter;
   the ranked pass orders every routed candidate. If the cost of any kept candidate is NaN, or is not exactly a
-  `float` or an `int` (a custom router may return anything), the function runs today's single loop instead, so
-  that no comparison is made that today's code does not make. Today's loop stays in the module as that path and as
-  the reference for the tests.
+  `float` or an `int` (a custom router may return anything; a subclass of either does not count), the candidates
+  are not ordered: the filters are applied to them in node order and the least key among those that pass is kept,
+  with exactly the comparisons today's loop makes. (The router has been asked for every candidate by then, so
+  today's loop itself could run only by asking it twice. This corrects the first wording, "runs today's single
+  loop".) Today's function stays under `tests/` as the oracle.
 - **What a user can observe.** `priority_fn` of the controller, the view's reads and `next_claim` are called for
-  fewer candidates, never for one that today's loop does not reach. If today some candidate reaches the
+  fewer candidates and, in a run where no user code raises, never for one that today's loop does not reach. With a
+  router that is not built in, every router call of a search now comes before its first filter call, and
+  `route.cost` is read for every routed candidate. If today some candidate reaches the
   admissibility test, so does the ranked pass, since it stops only at a candidate that passed it. With a built-in
   router `_check_route` runs only on examined candidates.
 - **Exceptions (a correction of the first wording, from the code).** Today's loop runs the filters of pass 2 for
   every routed candidate, so user code reached from them (a `priority_fn`, a custom view or controller) that raises
   for one candidate raises from the search whatever the others do. The ranked pass raises only if it examines that
   candidate before one that passes. A run in which no such callable raises is identical; a run in which one raises
-  may now continue where it raised before, and where both raise, the candidate involved may differ. The checking
-  wrapper of the acceptance therefore compares results in runs without raising callables, and for a raising
-  callable asserts only what holds: no call for an argument today's loop does not use.
+  may now continue where it raised before, and where both raise, the candidate involved and, with a router that is
+  not built in, the exception itself may differ (the router's, or the invalid route's, instead of a filter's). The
+  converse also occurs: today's loop stops at the first candidate in node order whose check raises, so a ranked
+  search that does not raise there goes on to candidates today's loop never reached. The checking wrapper of the
+  acceptance therefore compares results in runs without raising callables and asserts nothing about calls when
+  one raises.
+- **Purity (a requirement the review of Task 8 added, by measurement).** The user code the per-candidate checks
+  reach — a controller's `priority_fn`, the reads of a custom view or controller — must be a pure function of the
+  model's state, as §6 requires of the routers' callables. A `priority_fn` that draws from a random generator of
+  its own gave a different run in 40 of 60 random worlds, with no exception anywhere, because it is called fewer
+  times. A function of the AGV alone is safe: the ranked search calls it for an AGV exactly when today's loop
+  calls it at least once.
 - **Not changed:** every caller of `standard_target`, the make-way fallback (two searches), `fleet.py`,
   `reservation.py`, the rules of the traffic design's §7.9 and §7.10.
 
