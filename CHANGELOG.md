@@ -206,6 +206,14 @@ see "Changed", "Removed" and "Migration".
 - `simulatte.intralogistics` loads its names on first use: after a bare `import simulatte.intralogistics` its
   submodules are not attributes (import the submodule or the name), and its event types are registered when the first
   name is used. `import simulatte` still imports neither the layout nor the intralogistics graph.
+- `ShortestDistanceRouter` (Dijkstra) and `FastestRouter` keep the search from each origin and continue it for the next
+  destination, so the idle search and the rankings of a large fleet cost far less; every route, its cost and its `None`
+  and exception cases are those of a search for the request alone. A router keeps at most `max_states` searches
+  (default 1024, 0 keeps none), only for a layout-built graph, an empty `avoid`, a built-in view and the graph's own
+  origin node; A* and a request of `CongestionAwareRouter` that carries a penalty are searched as before.
+  `travel_time` of a profile without `limits` must now be pure, like `limits`, `depletion_fn`, `corner_speed` and
+  `turn_time`; `LayoutGraph.outgoing(node)` is new. The benchmark `benchmarks/large_fleet.py` (100 AGVs, 2,562 nodes)
+  measures it; see the intralogistics guide for what it does and does not reach.
 
 ### Fixed
 

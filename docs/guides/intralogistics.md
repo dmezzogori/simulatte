@@ -292,7 +292,9 @@ Each arc depletes the battery on arrival by `depletion_fn(length, load_weight, a
 
 ### Pure functions
 
-The `limits` method of a speed profile, `AGVType.depletion_fn`, `corner_speed` and `turn_time` must be pure: the same arguments give the same result and nothing else changes. The planner, the energy estimates and `FastestRouter` call them for arcs and turns that are never travelled, and the executor reuses their results within a run.
+The `limits` method of a speed profile, `AGVType.depletion_fn`, `corner_speed` and `turn_time`, and the `travel_time` of a profile without `limits`, must be pure: the same arguments give the same result and nothing else changes. The planner, the energy estimates and `FastestRouter` call them for arcs and turns that are never travelled, the executor reuses their results within a run, and the built-in routers keep the searches that used them (see [Searches kept between requests](#searches-kept-between-requests)).
+
+Do not replace one of these callables on an `AGVType` or a profile that a router has already been asked about: the searches it kept are not told. In a check, a `travel_time` that was replaced between two requests was answered with the cost of the first, and a router that keeps nothing (`max_states=0`) answered with the cost of the second. A callable that itself asks the router (a `limits` that routes a request on the same router) is answered correctly, but its request is searched on its own, with no kept search.
 
 ## Routing
 
@@ -301,6 +303,115 @@ A router answers a `RouteRequest(agv, origin, destination, load_weight, avoid=fr
 - `ShortestDistanceRouter(algorithm="dijkstra")` (the default; `"astar"` for A*) minimises the summed arc length; ties break by node id.
 - `FastestRouter()` minimises the time of the request's AGV: each arc costs `length / min(v_max, speed_limit)` with the limits for the request's load and the AGV's battery level now, or the profile's `travel_time` for a profile without limits. With a turning model, a node costs its `turn_time` plus the time lost slowing to the corner speed and regaining speed, and the search runs over (node, incoming arc) states. The cost omits the acceleration from rest at the start and the braking at the end. With turn costs the route is the least-cost walk cut to a simple path, which is not guaranteed to be the least-cost simple path. A request without an AGV is routed by length.
 - `CongestionAwareRouter(base=FastestRouter(), wait_weight=1.0, horizon=60.0)` is a heuristic. It adds to each leg `wait_weight * w * exp(-t / horizon)`, where `t` is the cost accumulated when the search reaches the leg and `w` is the largest, over the leg's resources that their holders make inadmissible for the AGV now, of `(blocking holders + pending claims) * mean_hold`. It reads `view.blockers`, `view.pending` (which counts the requesting AGV's own queued claim too) and `view.mean_hold`, the exponential average of the observed hold times of a resource kept by `ReservationController`. A leg whose resource is held only by stranded AGVs is excluded. With `wait_weight=0`, or a request without an AGV, it is its base router exactly. `base` must be exactly a `ShortestDistanceRouter` or a `FastestRouter`; any other router, or a subclass, raises `TypeError`. The penalty is a snapshot of the traffic at the instant of the request and depends on the cost at which a leg is reached, which a shortest-path search does not model: the route is a good one, not the best one, and it can be worse than `FastestRouter`'s in some states. Under this router `StandardTrafficPolicy`'s `max_detour` compares costs that include penalties, so it no longer bounds the detour in time. Under `FreeFlowController` the view is empty and the router equals its base. On randomized stress layouts used to review it, it completed more orders with fewer deadlocks than `FastestRouter` under load; this is an observation on those layouts, not a guarantee.
+
+### Searches kept between requests
+
+`ShortestDistanceRouter("dijkstra")` and `FastestRouter` keep the search they made from an origin and continue it when the next request asks from that origin for another destination, instead of starting again. The route of a request is the one a search for that request alone gives: the same nodes, the same cost to the last bit, `None` in the same cases, and a callable of yours that raises does so for the same request (it is called no more often than separate searches would call it, and never with other arguments). The repository's tests compare every route of the built-in routers with the earlier search.
+
+What a kept search serves:
+
+| Router and request | A kept search serves requests with the same |
+|---|---|
+| `ShortestDistanceRouter("dijkstra")`; `FastestRouter` for a request without an AGV | origin |
+| `FastestRouter`, profile with `limits`, no turning model | origin and `v_max` of the limits sampled for the request |
+| `FastestRouter`, profile with `limits` and a turning model | origin, heading at the origin, AGV type, `v_max`, `accel` and `decel` |
+| `FastestRouter`, profile without `limits` | origin, AGV type, load and battery level (and the heading, with a turning model) |
+| `CongestionAwareRouter` | as its base for a request without an AGV or with `wait_weight=0`; none for a request that carries a penalty |
+
+A request is answered from a kept search only if all of these hold:
+
+- the graph was built by the layout and is exactly a `LayoutGraph` (a graph written by hand and not given to a layout is searched as before);
+- `avoid` is empty;
+- the view is the reservation controller's or the free-flow one, not a view of your own or a wrapper of one;
+- the origin is the graph's own node object (`graph.nodes`, or what the layout hands out), not an equal copy of it.
+
+Otherwise the request is searched as before, with a faster loop where the graph and the view are the built-in ones. Nothing is kept, and nothing is gained from a kept search, for:
+
+- A*: `ShortestDistanceRouter("astar")` expands nodes in an order that depends on the destination. A fixed set of 2,450 requests took 1.67 s with it at this release against 2.56 s at 0.17.0, from the faster loop alone.
+- A request with `avoid`, which is what reroutes use.
+- A custom view, or a wrapper that delegates to a built-in one. A repeated dispatch decision on such a view took as long as the first (16.8 ms with the default router, against 0.26 ms on a built-in view); the first took 0.74 of 0.17.0's time with the default router and 1.04 of it with `FastestRouter` (50.6 ms against 48.9 ms).
+- Every request of `CongestionAwareRouter` that carries a penalty, that is a request with an AGV under a positive `wait_weight`: the penalty reads the traffic at the instant of the request. On the 100-AGV benchmark a congestion-aware router took 719 s for the first 180 simulated seconds against 768 s at 0.17.0, and 1,800 s for the first 277 of 8 hours; its 2,450 requests of the fixed set took 25.2 s against 29.5 s.
+- A router of your own. It is called once per candidate and costs what it costs; it can keep state the same way (see below).
+
+What a kept search needs from your code:
+
+- `limits`, `depletion_fn`, `corner_speed`, `turn_time` and `travel_time` are pure and are not replaced on a live `AGVType` or profile (see [Pure functions](#pure-functions)).
+- The numbers a key is made of are of type `float` or `int`: the `v_max`, `accel` and `decel` that `limits` returns, and the load of the request. For any other type (`Decimal`, `bool`, numpy scalars, a subclass of `float`) no state is kept and the request is searched as before: limits that return `numpy.float64` gave 0 kept states where the same values as `float` gave 1. An `int` and an equal `float` never share a state, and neither do a load of `-0.0` and one of `0.0` (the first is searched on its own).
+
+What is shared between requests, in plain words:
+
+- Limits that follow the battery share a state only while the level stands still. The default `TrapezoidalProfile` scales `v_max` with the battery level: an AGV asked twice at level 1.0 uses one state, and the first request at level 0.9 makes a second. A profile whose limits do not depend on the level keeps one state per origin whatever the level.
+- A profile without `limits` is keyed by the load and the level, so a state is shared only while both are the same.
+
+`max_states` is a keyword argument of both routers: the most states a router keeps, over all of its graphs and kinds of search together. The default is 1,024; 0 keeps none and the router searches as before; a negative or non-integer value raises `ValueError`. When the bound is exceeded the least recently used state is discarded, which changes no answer, only the cost of the next one. The bound is a count, not an amount of memory, and a state has an entry per node (per arc for a search with a turning model), so the memory at the bound grows with the layout. Measured on CPython 3.14: a state of a search by length, or by time without a turning model, takes about 13 bytes per node once the search has settled, and up to about 17 bytes per node while it is under way on graphs of 2,500 nodes or more (the heap of the nodes reached and not yet popped is the difference, and a small graph has a larger share of it); a state of a search with a turning model takes about 32 bytes per directed arc, up to about 40. On the benchmark's graph (2,562 nodes, 5,024 arcs) that is 34 to 43 kB and 162 to 204 kB per state, so the default bound of 1,024 states holds up to about 44 MB of the first kind or about 210 MB of the second. Per 1,000 nodes that is up to about 17 MB (323 MB at most on a lattice of 22,562 nodes), and for turning states about 42 MB per 1,000 arcs. A graph that has been searched also holds an index shared by all its states, 0.7 MB at 2,562 nodes and 6.9 MB at 22,562, and 1.0 MB and 9.5 MB more once it has been searched by time. Other interpreters differ. The bound counts states over all the graphs of a router, so a router that has searched several graphs holds at most 1,024 in all, and what a state costs depends on the graph it was made for. Set `max_states` for a large layout, and for a fleet whose limits follow the battery or whose profile has no limits: their key changes with the level, so a state is made per request and the store fills to the bound. The states of a graph that has been collected are freed at the router's next use. A pickled or deep-copied router starts with no states and the same bound.
+
+A router of your own can keep a state the same way. The condition is the one the built-in routers meet: the answer to a request must be the one a search for that request alone gives, so the state is keyed by everything the answer depends on, holds nothing read from the traffic, and is bounded. This one keeps the whole tree of each origin, keyed by the graph and the origin, and hands a request that avoids anything to the built-in router:
+
+```python
+from heapq import heappop, heappush
+
+from simulatte.intralogistics import ShortestDistanceRouter
+from simulatte.intralogistics.routing import Route
+
+
+class TreeRouter:
+    def __init__(self):
+        self._fallback = ShortestDistanceRouter()
+        self._trees = {}  # (id(graph), origin id) -> (graph, {node: previous node or None})
+
+    def route(self, request, view):
+        graph, origin = view.graph, request.origin
+        if request.avoid:
+            return self._fallback.route(request, view)
+        key = (id(graph), origin.id)
+        entry = self._trees.get(key)
+        if entry is None:
+            entry = self._trees[key] = (graph, self._tree(graph, origin))  # the graph is kept alive with its tree
+        previous = entry[1]
+        if request.destination not in previous:
+            return None
+        nodes = [request.destination]
+        while previous[nodes[-1]] is not None:
+            nodes.append(previous[nodes[-1]])
+        nodes.reverse()
+        return Route(tuple(nodes), graph.path_length(nodes))
+
+    @staticmethod
+    def _tree(graph, origin):
+        best, previous, done = {origin: 0.0}, {origin: None}, set()
+        heap = [(0.0, origin.id, origin)]
+        while heap:
+            cost, _, node = heappop(heap)
+            if node in done:
+                continue
+            done.add(node)
+            for neighbor in graph.neighbors(node):
+                new = cost + graph.length(node, neighbor)
+                if new < best.get(neighbor, float("inf")):
+                    best[neighbor], previous[neighbor] = new, node
+                    heappush(heap, (new, neighbor.id, neighbor))
+        return previous
+```
+
+It reads the graph, not the view, so it is right for a view whose lengths are the graph's, and the graph must not change while the router lives (a layout-built graph does not). Its trees are not bounded: bound them as `max_states` does if the layout is large. On the graphs of 60 random worlds and a 5 x 5 mesh (76,676 ordered pairs) it returned the nodes and the cost bits of `ShortestDistanceRouter`, and a run of the benchmark's world on a 16 x 16 lattice with 20 AGVs under reservation control for 1,800 s has the same fingerprint with it as with the default router.
+
+### What this gains, and what it does not
+
+Measured on a Ryzen 7 3800X with CPython 3.14.0, each run alone, the routers of 0.17.0 against this release's, alternated. The first table is one standard search of an idle AGV and one dispatch decision of `NearestIdleStrategy` (10 idle AGVs, 2 output bays) in the benchmark's world on a 30 x 30 lattice (946 nodes) under `ReservationController`, median of 7 runs, each on a fresh router; "asked again" is the same decision or search from the same origins right after:
+
+| Router | Case | 0.17.0 | this release, first time | this release, asked again |
+|---|---|---|---|---|
+| `ShortestDistanceRouter` | standard search | 717 ms | 40 ms | 39 ms |
+| `ShortestDistanceRouter` | dispatch decision | 22.6 ms | 3.9 ms | 0.26 ms |
+| `FastestRouter` | standard search | 1,362 ms | 39 ms | 36 ms |
+| `FastestRouter` | dispatch decision | 43.4 ms | 5.2 ms | 0.17 ms |
+| `CongestionAwareRouter` | standard search | 4,783 ms | 4,505 ms | 4,485 ms |
+| `CongestionAwareRouter` | dispatch decision | 161 ms | 144 ms | 143 ms |
+
+(Each figure is the mean of the medians of the two runs of that side. Asking the standard search again from the same origin saves little: most of its time is not in the router, see below.) The same fixed set of 2,450 requests between 50 nodes of a 2,500-node lattice took 7.8 s with `ShortestDistanceRouter` at 0.17.0 and 0.125 s at this release, 20.0 s and 0.18 s with `FastestRouter`, 82 s and 1.7 s with `FastestRouter` and a turning model, 2.56 s and 1.67 s with A*, and 29.5 s and 25.2 s with `CongestionAwareRouter`; the answers are equal digest for digest.
+
+On the 100-AGV benchmark (`benchmarks/large_fleet.py`, 2,562 nodes, rate 11, reservation control, default router) the first 600 simulated seconds took 863 s at 0.17.0 and 27.5 s at this release, with the same fingerprint at every slice. The whole 8 simulated hours took 1,986 s, 33 minutes, on this machine: **the aim of 8 hours in 10 minutes was not reached.** The idle search remains about nine tenths of the run (89.8 % of the first simulated hour), and the router is a quarter of it. What is left is outside the router: `path_length` of each of the 2,250 routes asked per search, which is summed to the last bit, the travel executor's check of each candidate route and the traffic controller's test of its first claim. A router that keeps its searches cannot make those cheaper, and a custom router has the same limit. The acceptance record of the release, `specs/research/2026-11-27-route-search-reuse-acceptance.md`, has the commands and the profile.
+
 
 ### Route cost in decisions
 
@@ -312,9 +423,9 @@ The coordinator's decisions rank candidates by the router's cost of the travel t
 
 Ties go to the first candidate of the sequence for bays, chargers and parking areas, and to the AGV id for dispatch. With the default router these decisions use the summed arc length; on a graph where every arc's length is its chord this is the length the coordinator always used. Under `CongestionAwareRouter` a ranking depends on the traffic at the instant of the decision.
 
-Rankings cost one route search per candidate. On a 900-node grid with 10 idle AGVs and 3 output bays, one dispatch decision took about 40 ms with the default router, 95 ms with `FastestRouter`, 330 ms with `FastestRouter` and a turning model, and 600 ms with `CongestionAwareRouter`. On large layouts with frequent decisions this can dominate the run time.
+Rankings ask the router once per candidate. With the built-in routers the candidates asked from one origin share a kept search (see [Searches kept between requests](#searches-kept-between-requests)), so a decision costs about one search per origin and not one per candidate: the table there gives one decision on a 946-node lattice with 10 idle AGVs, from 0.17 ms to 144 ms by router and state. A router of your own, a custom view, A* and the congestion penalty still pay one search per candidate, which on large layouts with frequent decisions can dominate the run time.
 
-The standard search of idle vehicles (see [Idle vehicles](#idle-vehicles-make-way-service-nodes-parking)) asks the router once per candidate node, so its cost grows with the layout: about 0.6 s per search on a 30 by 30 grid (900 nodes) with the default router. Under `ReservationController` it runs when an AGV clears a service node, makes way or steps aside; `FleetCoordinator(clear_service_nodes=False)` removes the first of the three.
+The standard search of idle vehicles (see [Idle vehicles](#idle-vehicles-make-way-service-nodes-parking)) asks the router once per candidate node, so its cost grows with the layout: on the 946-node lattice of that table it took 717 ms at 0.17.0 and 40 ms with the default router, and on the benchmark's 2,562 nodes it is still about nine tenths of a run under `ReservationController`. Under that controller it runs when an AGV clears a service node, makes way or steps aside; `FleetCoordinator(clear_service_nodes=False)` removes the first of the three.
 
 ## Traffic KPIs
 

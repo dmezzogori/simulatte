@@ -7,11 +7,12 @@ charging station hangs off the lattice on a two-way spur of one node: warehouses
 (three per side at 50 x 50), eight parking areas and six charging stations inside. Orders between warehouses arrive
 as a seeded Poisson stream. The network is declared once, through ``env.layout.set_network(Explicit(...))``.
 
-``rate`` is orders per AGV per hour. The default, 11, is the largest rate the fleet sustains under reservation control
-less one step: in 8-hour runs (seed 1, ``cross_every`` 1) the pending queue stayed at or below 20 at the end of every
-simulated hour at rates 10 to 12 and reached 325 at the end of the fourth hour, and 684 at the end, at rate 13. At 11,
-seeds 1 to 3 kept up for 8 hours, and the fleet is busy 0.73 of the time under reservation control and 0.43 in free
-flow (the utilization the runner prints, which counts empty trips to parking and chargers and traffic waits as busy).
+``rate`` is orders per AGV per hour. The default, 11, is the largest rate that seed 1's fleet sustains under reservation
+control less one step: in 8-hour runs (seed 1, ``cross_every`` 1) the pending queue stayed at or below 20 at the end of
+every simulated hour at rates 10 to 12 and reached 325 at the end of the fourth hour, and 684 at the end, at rate 13
+(rate 12 was run on seed 1 only). At 11, seeds 1 to 3 kept up for 8 hours, and seed 1's fleet is busy 0.73 of the time
+under reservation control (0.73 to 0.78 over seeds 1 to 5) and 0.43 in free flow (the utilization the runner prints,
+which counts empty trips to parking and chargers and traffic waits as busy).
 ``cross_every`` spaces the cross-aisles: 1 makes every column one, 7 only every seventh (and the last), which leaves
 long aisles between them.
 

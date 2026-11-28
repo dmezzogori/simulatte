@@ -904,6 +904,14 @@ leg's resource order) and `mean_hold(resource)`. With
 `FreeFlowController` the dynamic members report an empty network. A space-time router can later be built on the
 same request and a view extended with reservation times; nothing here depends on that.
 
+A router may keep state between requests. The protocol does not say so and a caller cannot tell: each call returns a
+new `Route`, and the answer to a request must be the one a search made for that request alone gives, whatever was
+asked before. State is therefore keyed by everything the answer depends on, and it may hold only what does not change
+while the key stays the same: the arcs of a graph that nothing edits, a vehicle's limits for a given load and battery
+level, a turning model. It must not hold anything read from the traffic (the dynamic members of the view above), which
+nothing tells the router has changed, and it must not outlive the graph. The built-in routers keep searches of this
+kind (§10.2).
+
 ### 10.2 Built-in routers
 
 - `ShortestDistanceRouter(algorithm="dijkstra")` (or `"astar"`): cost is `path_length`; tie-breaking by node id
@@ -923,6 +931,23 @@ same request and a view extended with reservation times; nothing here depends on
   capacity by stranded AGVs (every one of its blocking holders is stranded) is avoided. Without an AGV in the
   request no penalty applies, and with `wait_weight=0` the router is its base router exactly (no penalty and no
   exclusion). It is a heuristic and does not claim an optimum.
+
+**What the built-in routers keep (amended 2026-11-28; design: [routers that continue a
+search](2026-11-27-route-search-reuse-design.md)).** `ShortestDistanceRouter("dijkstra")` and `FastestRouter` keep,
+per router object and graph, the state of the Dijkstra search from an origin and continue it for the next destination
+asked from there, so that the standard search of §7.9, which asks once per candidate node from one origin, makes
+one search and not one per candidate. The answer is the one a search for that destination alone gives: the same nodes, the
+same cost to the last bit, `None` in the same cases, and the same exception from a user callable. A state is
+reused only when the graph was built by the layout and is exactly a `LayoutGraph`, `avoid` is empty, the view is
+exactly the reservation controller's or the free-flow one, and the origin is the graph's own node object; a
+request that does not meet these, A* and a request of `CongestionAwareRouter` that carries a penalty are searched as
+before (with a faster loop where the graph and the view are the built-in ones). For `FastestRouter` the key adds
+what a leg's time depends on: the limits sampled for the request (`v_max`, and with a turning model `accel`, `decel`,
+the heading at the origin and the AGV type), or for a profile without `limits` the load, the battery level and the
+AGV type. A router keeps at most `max_states` states (default 1024), the least recently used discarded; states of a
+graph that has been collected are dropped at the router's next use, and a pickled or copied router starts empty.
+`travel_time` of a profile without `limits` joins `limits`, `depletion_fn`, `corner_speed` and `turn_time` among the
+callables that must be pure.
 
 `mean_hold` is an exponential average (factor 0.1) of observed hold durations per resource, maintained by
 `ReservationController` whether or not anything observes it.
@@ -1260,3 +1285,20 @@ this specification:
 - **§13 (Studio).** The scene no longer skips `segment` and `zone` entities: it reads them, with the `reserved_by`
   lists of nodes, to tint the floor that is held. Position is still interpolated on the straight line between two
   node positions.
+
+## Route search amendment (2026-11-28)
+
+The [route search design](2026-11-27-route-search-reuse-design.md) amends this specification:
+
+- **§10.1.** A router may keep state between requests, on the conditions stated there (the answer is that of a search
+  for the request alone; the state is keyed by everything the answer depends on; nothing read from the traffic is
+  kept).
+- **§10.2.** `ShortestDistanceRouter("dijkstra")` and `FastestRouter` continue a kept search from an origin for the
+  next destination (`max_states`, default 1024). The routes, their costs and the cases of `None` and of an exception are
+  those of a search for each request alone. `CongestionAwareRouter` uses them for a request without a penalty; a
+  request that carries one is searched as before. "One router call per candidate" (the rankings of §10.4 and the idle search) still holds; what
+  changed is what a call costs. The idle search on the benchmark's 100-AGV world is faster by the factors recorded in
+  the [acceptance record](research/2026-11-27-route-search-reuse-acceptance.md), which also records that the goal of
+  8 simulated hours in 10 wall minutes was not reached.
+- **§15 and the guide.** `travel_time` of a profile without `limits` must be pure. `LayoutGraph.outgoing(node)` returns
+  the arcs leaving a node with their targets, in the order of `neighbors`.
