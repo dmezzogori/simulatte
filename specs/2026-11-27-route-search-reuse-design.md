@@ -344,3 +344,78 @@ and the types are in the key, so that 1 and 1.0 never share a state. The two zer
 user callable that asks the same router during a search would continue the state it is being called from: a state
 is taken out of the store while it is continued and returns only after a normal return, which also discards it
 when the continuation raises.
+
+## 12. Assignment 2: the cost of a route is kept, and the idle search stops at the first candidate that passes
+
+Davide read the figures of the P10 stop on 2026-11-28 (the 8 hours in 1,958 s on the host strangelove; the idle
+search still about nine tenths of the run; about a quarter of the run in the route's cost; about two thirds of the
+idle search in the per-candidate checks of its caller) and decided that 0.18.0 goes further, by E1 and E2 below.
+This lifts goal 3 for `standard_target` only and replaces decision P3 in part. Everything else of this design
+stands, P10 included: if the target is missed again, the work stops with a profile.
+
+### 12.1 E1: a kept search remembers the cost of each route it has answered
+
+For a destination already answered, `ShortestDistanceRouter` returns the cost it computed the first time
+(`graph.path_length` of the same path, the same float) instead of summing again: one float per node per state, so
+a by-length state grows by 8 bytes per node and the memory figures of §5.5 and of the docstrings are measured
+again. The path is still built per request and a new `Route` is returned. `FastestRouter` already has its cost from
+the search; if building the path or re-costing a loop-cut route shows in the profile, the same rule applies to it.
+Exactness as before: the oracle of Task 1.
+
+### 12.2 E2: the idle search examines candidates in ranked order
+
+`standard_target` keeps its signature, its documented rule and its result. It runs in two passes.
+
+- **Pass 1**, over `view.graph.nodes` in order, exactly as today up to and including the router call: the cheap
+  filters (origin, full, exclude, rank, excluded and roomy, free slots, concerned routes, pending claims on the
+  node), then `fleet.router.route(...)` with today's request. The router is still asked once per candidate, in
+  today's order, with today's requests: the guide's statement, custom routers and the tests that count requests
+  are untouched. A candidate with a route is kept with its key `(rank, route.cost, node.id)`.
+- **Route validation in pass 1.** When `type(fleet.router)` is exactly one of the three built-in routers,
+  `_check_route` is not called in pass 1: their routes are paths of the graph's own nodes and arcs by
+  construction, which a test over the random worlds shows and the docstring states. For any other router
+  `_check_route` is called in pass 1 for every candidate, as today, so an invalid route raises as today.
+- **Pass 2**, over the kept candidates in increasing key: `_check_route` if pass 1 did not call it, then the two
+  `idle` filters on the last leg (`view.resources`, `view.blockers`), then
+  `view.admissible(agv, controller.next_claim(agv, route.nodes, 0))`. The first candidate that passes is returned;
+  None if none passes.
+- **Why the result is the same.** Today's result is the candidate of least key among those that pass every
+  filter, and keys are distinct because node ids are. The filters of pass 2 read the controller and the fleet and
+  change nothing, and the search runs inside one instant.
+- **Costs that do not order.** Today's loop compares keys only among the candidates that passed every filter;
+  the ranked pass orders every routed candidate. If the cost of any kept candidate is NaN, or is not exactly a
+  `float` or an `int` (a custom router may return anything), the function runs today's single loop instead, so
+  that no comparison is made that today's code does not make. Today's loop stays in the module as that path and as
+  the reference for the tests.
+- **What a user can observe.** `priority_fn` of the controller, the view's reads and `next_claim` are called for
+  fewer candidates, never for one that today's loop does not reach. If today some candidate reaches the
+  admissibility test, so does the ranked pass, since it stops only at a candidate that passed it. With a built-in
+  router `_check_route` runs only on examined candidates.
+- **Exceptions (a correction of the first wording, from the code).** Today's loop runs the filters of pass 2 for
+  every routed candidate, so user code reached from them (a `priority_fn`, a custom view or controller) that raises
+  for one candidate raises from the search whatever the others do. The ranked pass raises only if it examines that
+  candidate before one that passes. A run in which no such callable raises is identical; a run in which one raises
+  may now continue where it raised before, and where both raise, the candidate involved may differ. The checking
+  wrapper of the acceptance therefore compares results in runs without raising callables, and for a raising
+  callable asserts only what holds: no call for an argument today's loop does not use.
+- **Not changed:** every caller of `standard_target`, the make-way fallback (two searches), `fleet.py`,
+  `reservation.py`, the rules of the traffic design's §7.9 and §7.10.
+
+### 12.3 Acceptance of E2, in addition to §8
+
+A frozen copy of today's `standard_target` under `tests/` as an oracle; a checking wrapper that, at every call of
+the search in a run, calls both and fails on a different node or a different exception type; at least 3,000 fresh
+random worlds under `ReservationController` and the three routers with 0 differences and the number of compared
+searches recorded, with how many returned None, how many took the path of costs that do not order and how many
+used each purpose; the imposed variants of Task 1 plus a custom router that returns an invalid route for one
+candidate (raises as today) and a `priority_fn` that counts its calls (fewer, never for a new argument); paired
+records base against head identical; benchmark fingerprints equal on every row; both safety ranges clean. The
+traffic design's §7.9 gets one sentence (the order in which candidates are examined is not specified; the result
+is) and the guide's section on the idle search is rewritten from measurements.
+
+### 12.4 Tasks
+
+Task 7 is E1; Task 8 is E2; Task 9 repeats the acceptance of the whole branch at the final head (§8.1 to §8.6
+and §12.3), measures the 8-hour target with a profile and writes the second part of the acceptance record, the
+guide, the changelog line and the sentences of the traffic design.
+
