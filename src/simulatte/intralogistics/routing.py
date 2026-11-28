@@ -13,6 +13,8 @@ from simulatte.intralogistics.route_search import (
     DEFAULT_MAX_STATES,
     LengthSearch,
     SearchStates,
+    TimedSearch,
+    TurningSearch,
     continued,
     reusable,
 )
@@ -230,8 +232,13 @@ class ShortestDistanceRouter:
             and reusable(graph, request, view)
         ):
             origin = request.origin
+            destination = request.destination
             path = continued(
-                states, graph, ("dijkstra", id(origin)), lambda: LengthSearch(graph, origin), request.destination
+                states,
+                graph,
+                ("dijkstra", id(origin)),
+                lambda: LengthSearch(graph, origin),
+                lambda search: search.reach(destination),
             )
             return None if path is None else Route(path, graph.path_length(path))
         found = shortest_path(
@@ -326,21 +333,24 @@ class _Timing:
                 assert length is not None
             else:
                 length, limit = self.view.length(u, v), self.view.speed_limit(u, v)
-            kin = self.kin
-            if kin is not None:
-                cap = kin.v_max if limit is None else min(kin.v_max, limit)
-                leg = (length / cap, cap)
-            else:
-                time = float(self.profile.travel_time(length, self.load_weight, self.level, speed_limit=limit))
-                if not math.isfinite(time) or time < 0:
-                    name = type(self.profile).__name__
-                    raise ValueError(
-                        f"{name}.travel_time({length!r}, {self.load_weight!r}, {self.level!r}, speed_limit={limit!r}) "
-                        f"returned {time}; it must be finite and >= 0"
-                    )
-                leg = (time, math.inf)
-            self._legs[(u, v)] = leg
+            leg = self._legs[(u, v)] = self.time_of(length, limit)
         return leg
+
+    def time_of(self, length: float, limit: float | None) -> tuple[float, float]:
+        """The time of a leg of `length` and speed limit `limit` (None: none) and its speed cap ``min(v_max, limit)``
+        (infinite if no limits)."""
+        kin = self.kin
+        if kin is not None:
+            cap = kin.v_max if limit is None else min(kin.v_max, limit)
+            return (length / cap, cap)
+        time = float(self.profile.travel_time(length, self.load_weight, self.level, speed_limit=limit))
+        if not math.isfinite(time) or time < 0:
+            name = type(self.profile).__name__
+            raise ValueError(
+                f"{name}.travel_time({length!r}, {self.load_weight!r}, {self.level!r}, speed_limit={limit!r}) "
+                f"returned {time}; it must be finite and >= 0"
+            )
+        return (time, math.inf)
 
     def turn(self, angle: float | None, cap_in: float | None, cap_out: float) -> float:
         """The time a turn of `angle` costs between arcs of caps `cap_in` (None: at rest) and `cap_out`; an unknown
@@ -366,8 +376,46 @@ class _Timing:
         speed cap `cap_in` (None at rest), and the heading and cap after the leg."""
         time, cap = self.leg(u, v, arc)
         direction = arc_direction(u, v)
-        angle = None if heading is None else heading_change(heading, direction)
-        return self.turn(angle, cap_in, cap) + time, direction, cap
+        return self.turn_from(heading, direction, cap_in, cap) + time, direction, cap
+
+    def turn_from(self, heading: float | None, direction: float, cap_in: float | None, cap_out: float) -> float:
+        """The time of the turn from `heading` (None: unknown) into a leg of `direction`, between arcs of caps `cap_in`
+        (None: at rest) and `cap_out`."""
+        return self.turn(None if heading is None else heading_change(heading, direction), cap_in, cap_out)
+
+    def key(self, origin: Node, heading: float | None) -> tuple[Any, ...] | None:
+        """The key of the kept search that answers this timing's requests from `origin` with `heading`: everything the
+        time of a leg or a turn depends on besides the graph (spec §5.1). None when a number of it is not exactly a
+        ``float`` (a value of another type can compare equal to a float and compute differently): such a request is
+        searched as if no search were kept.
+
+        - ``("timed", id(origin), v_max)``: limits, no turning model; a leg's time depends on ``v_max``.
+        - ``("turning", id(origin), heading, id(agv_type), v_max, accel, decel)``: limits and a turning model; a turn
+          depends also on the heading entering the origin, on ``turn_time`` and ``corner_speed`` (the type's) and on
+          ``accel`` and ``decel``.
+        - ``("profile", id(origin), heading if turning else None, id(agv_type), load_weight, level)``: no limits; a
+          leg's time is the type's ``travel_time`` of the load and the level, a turn its ``turn_time``; the heading
+          counts only with a turning model.
+        """
+        kin = self.kin
+        if kin is None:
+            numbers: tuple[Any, ...] = (self.load_weight, self.level)
+            key: tuple[Any, ...] = (
+                "profile",
+                id(origin),
+                heading if self.turning else None,
+                id(self.agv_type),
+                *numbers,
+            )
+        elif self.turning:
+            numbers = (kin.v_max, kin.accel, kin.decel)
+            key = ("turning", id(origin), heading, id(self.agv_type), *numbers)
+        else:
+            numbers = (kin.v_max,)
+            key = ("timed", id(origin), *numbers)
+        if self.turning and heading is not None:
+            numbers = (*numbers, heading)
+        return key if all(type(number) is float for number in numbers) else None
 
     def path_cost(
         self,
@@ -494,8 +542,21 @@ class FastestRouter:
 
     A request without an AGV is routed by length, as :class:`ShortestDistanceRouter` does, and its cost is a length:
     a cost is comparable only within one router and one kind of request. A leg is excluded when it enters an avoided
-    node or needs an avoided resource, as for :class:`ShortestDistanceRouter`. Ties break by node id. The searches by
-    length of requests without an AGV are kept and continued as that router keeps them, at most `max_states`.
+    node or needs an avoided resource, as for :class:`ShortestDistanceRouter`. Ties break by node id.
+
+    The router keeps the search from an origin and continues it for the next destination asked from there, which gives
+    the route a new search would give. It keeps at most `max_states` searches of every kind together, the least
+    recently used discarded beyond it; 0 keeps none. A request without an AGV continues a search by length, as
+    :class:`ShortestDistanceRouter` does. A request with an AGV continues the search kept for everything its times
+    depend on (:meth:`_Timing.key`): for a profile with limits the origin and ``v_max``, with a turning model also the
+    heading at the origin, the AGV type, ``accel`` and ``decel``; for a profile without limits the origin, the AGV type,
+    the load, the battery level and, with a turning model, the heading. The limits are sampled at every request as
+    before, so a vehicle that cannot move still has no route. Only a request that
+    :func:`~simulatte.intralogistics.route_search.reusable` accepts is answered from a kept search, and only if those
+    values are floats; a request of :class:`CongestionAwareRouter` that carries a penalty never is. A continued search
+    calls ``turn_time``, ``corner_speed`` and ``travel_time`` at most as often as separate searches would, and never
+    with other arguments (``limits`` once per request, as before), so ``travel_time`` of a profile without limits must
+    be pure, as the other three already must.
     """
 
     _states: SearchStates[Any] | None = None  # None for a subclass that does not call this constructor
@@ -517,8 +578,21 @@ class FastestRouter:
         timing = _Timing(agv, request.load_weight, view)
         if timing.stalled:
             return None
-        allowed = _leg_filter(request.avoid, view)
         graph = view.graph
+        states = self._states
+        if penalty is None and states is not None and states.max_states and reusable(graph, request, view):
+            heading = agv.heading
+            key = timing.key(origin, heading)
+            if key is not None:
+                agv_type = None if key[0] == "timed" else timing.agv_type  # kept alive while its id is in a key
+                make: Callable[[], TimedSearch | TurningSearch] = (
+                    (lambda: TurningSearch(graph, origin, heading, agv_type))
+                    if timing.turning
+                    else (lambda: TimedSearch(graph, origin, agv_type))
+                )
+                found = continued(states, graph, key, make, lambda search: search.reach(destination, timing))
+                return None if found is None else Route(*found)
+        allowed = _leg_filter(request.avoid, view)
         timing.read_arcs_of(graph)
         if timing.turning:
             found = timing.search(graph, origin, destination, agv.heading, allowed, penalty)

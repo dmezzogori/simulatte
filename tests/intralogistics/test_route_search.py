@@ -16,6 +16,7 @@ import math
 import pickle
 import random
 import struct
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
@@ -24,11 +25,15 @@ import pytest
 from simulatte.environment import Environment
 from simulatte.intralogistics import CongestionAwareRouter, FastestRouter
 from simulatte.intralogistics import route_search, routing
+from simulatte.intralogistics.agv import AGVType
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
+from simulatte.intralogistics.kinematics import Kinematics
 from simulatte.intralogistics.route_search import (
     DEFAULT_MAX_STATES,
     LengthSearch,
     SearchStates,
+    TimedSearch,
+    TurningSearch,
     reusable,
 )
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
@@ -37,7 +42,7 @@ from simulatte.intralogistics.traffic_view import ReservationView
 from simulatte.layout import Explicit
 from tests.intralogistics.random_worlds import graph_of, world_spec
 from tests.intralogistics.route_oracle import CheckingRouter, oracle_route, oracle_shortest_path
-from tests.intralogistics.test_routing import Vehicle, cart, mesh, reservation_view
+from tests.intralogistics.test_routing import Vehicle, cart, mesh, octagon, reservation_view
 from tests.intralogistics.traffic_support import declare
 
 WORLD_SEEDS = range(9920100, 9920300)
@@ -849,3 +854,694 @@ def test_a_state_interrupted_inside_an_expansion_is_discarded(after: int) -> Non
     left = states_of(router)
     answer_all(router, view, n)  # the routes first: they are what a kept half-relaxed state would get wrong
     assert left == 0
+
+
+# === the searches by time of the fastest router ======================================================================
+
+TIMED_WORLD_SEEDS = range(9920300, 9920500)
+"""The graphs of 200 more random worlds, for the searches by time (graphs only, nothing is run)."""
+
+
+class Log:
+    """The calls of the user's callables of one vehicle type, as ``(name, arguments)`` in the order they were made."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, tuple[Any, ...]]] = []
+
+
+class LimitedProfile:
+    """A profile with the limits ``fn(load_weight, battery_level)``, by default slower with a load."""
+
+    def __init__(self, log: Log | None = None, fn: Any = None) -> None:
+        self.log = log or Log()
+        self.fn = fn or (lambda load, level: Kinematics(1.3 - 0.02 * load, 0.6, 0.7))
+
+    def limits(self, load_weight: float, battery_level: float) -> Kinematics:
+        self.log.calls.append(("limits", (load_weight, battery_level)))
+        return self.fn(load_weight, battery_level)
+
+
+class TimedProfile:
+    """A profile without limits whose travel time depends on the load, the battery level and the speed limit; for a
+    length in `refuse` it returns NaN."""
+
+    def __init__(self, log: Log | None = None, refuse: frozenset[float] = frozenset()) -> None:
+        self.log = log or Log()
+        self.refuse = refuse
+
+    def travel_time(
+        self, distance: float, load_weight: float = 0.0, battery_level: float = 1.0, speed_limit: float | None = None
+    ) -> float:
+        self.log.calls.append(("travel_time", (distance, load_weight, battery_level, speed_limit)))
+        if distance in self.refuse:
+            return math.nan
+        speed = 1.2 if speed_limit is None else min(1.2, speed_limit)
+        return distance / (speed * (1.0 - 0.01 * load_weight) * (0.5 + 0.5 * battery_level))
+
+
+class Turning:
+    """The callable `name` of a vehicle type (``turn_time`` or ``corner_speed``): ``fn(angle)``, its calls recorded."""
+
+    def __init__(self, name: str, fn: Any, log: Log) -> None:
+        self.name, self.fn, self.log = name, fn, log
+
+    def __call__(self, angle: float) -> float:
+        self.log.calls.append((self.name, (angle,)))
+        return self.fn(angle)
+
+
+def pause(angle: float) -> float:
+    """A turn time: 2 s for a sharp turn, a little for any other."""
+    return 2.0 if angle > 1.0 else 0.3 * angle
+
+
+def cornering(angle: float) -> float:
+    """A corner speed: 0.4 m/s through a turn of more than half a radian, no cap below."""
+    return 0.4 if angle > 0.5 else math.inf
+
+
+KINDS = ("limits", "turn_time", "corner_speed", "both", "plain", "plain_turning")
+"""Vehicle types: limits without a turning model, with ``turn_time``, with ``corner_speed``, with both; no limits
+without and with ``turn_time``."""
+
+
+def kind_type(
+    kind: str, log: Log | None = None, *, profile: Any = None, turn_time: Any = pause, corner_speed: Any = cornering
+) -> AGVType:
+    """A vehicle type of `kind` whose callables record their calls in `log`; `profile` replaces the default one."""
+    log = log or Log()
+    if profile is None:
+        profile = TimedProfile(log) if kind.startswith("plain") else LimitedProfile(log)
+    turns = kind in ("turn_time", "both", "plain_turning")
+    corners = kind in ("corner_speed", "both")
+    return AGVType(
+        name=kind,
+        speed_profile=profile,
+        battery_capacity=1.0,
+        weight_capacity=50.0,
+        volume_capacity=1.0,
+        turn_time=Turning("turn_time", turn_time, log) if turns else None,
+        corner_speed=Turning("corner_speed", corner_speed, log) if corners else None,
+    )
+
+
+def driver(agv_type: AGVType, *, heading: float | None = None, level: float = 1.0, name: str = "V") -> Any:
+    return Vehicle(name, agv_type, SimpleNamespace(level=level, capacity=1.0), heading)
+
+
+def same_route(got: Route | None, want: Route | None) -> bool:
+    """Both None, or the same node objects and the same cost to the last bit."""
+    if got is None or want is None:
+        return got is None and want is None
+    nodes = len(got.nodes) == len(want.nodes) and all(a is b for a, b in zip(got.nodes, want.nodes, strict=True))
+    return nodes and struct.pack("d", got.cost) == struct.pack("d", want.cost)
+
+
+def entering(graph: LayoutGraph, origin: Node, rng: random.Random) -> float | None:
+    """A heading drawn for a vehicle at `origin`: unknown, east, any, or that of an arc into the origin."""
+    choices: list[float | None] = [None, 0.0, rng.uniform(-math.pi, math.pi)]
+    into = [node for node in graph.nodes if any(target == origin for target, _ in graph.outgoing(node))]
+    if into:
+        choices.append(routing.arc_direction(rng.choice(into), origin))
+    return rng.choice(choices)
+
+
+def interleaved(lists: list[list[Any]]) -> list[Any]:
+    """The items of `lists` taken one from each in turn."""
+    out = []
+    for i in range(max(map(len, lists), default=0)):
+        out.extend(items[i] for items in lists if i < len(items))
+    return out
+
+
+ORACLE = FastestRouter()  # read by the oracle for its type only
+
+
+def expect(agv: Any, origin: Node, destination: Node, view: TrafficView, load: float = 0.0) -> Route | None:
+    return oracle_route(ORACLE, RouteRequest(agv, origin, destination, load_weight=load), view)
+
+
+def by_cost(expected: dict[Node, Route | None], nodes: list[Node]) -> tuple[list[Node], list[Node]]:
+    """The nodes with a route by increasing cost of the oracle's route, and those without."""
+    reached = sorted((node for node in nodes if expected[node] is not None), key=lambda node: expected[node].cost)  # type: ignore[union-attr]
+    return reached, [node for node in nodes if expected[node] is None]
+
+
+# --- Step 1: a continued search by time gives the route today's search gives ---------------------------------------
+
+
+@pytest.mark.parametrize("seed", TIMED_WORLD_SEEDS)
+def test_a_continued_search_by_time_gives_the_oracles_route_in_any_order(seed: int) -> None:
+    """Six vehicle types (:data:`KINDS`), each from three origins with a heading, a load and a battery level drawn.
+    Every node and a node outside the graph are asked of one router per order, the requests of all eighteen
+    interleaved: in a random order (each destination as itself and then as an equal copy), in increasing and in
+    decreasing order of the oracle's cost (the nodes without a route and the outside node last, first), each twice in
+    a row; then all of them again. Every answer is the oracle's, nodes by identity and cost by bits, and the router
+    keeps one state per vehicle type and origin."""
+    graph = world_graph(seed)
+    view = free_view(graph)
+    nodes = graph.nodes
+    outside = Node("outside", 1e6, 1e6)
+    rng = random.Random(seed)
+    asked = []
+    for kind in KINDS:
+        agv_type = kind_type(kind)
+        for origin in rng.sample(nodes, min(3, len(nodes))):
+            agv = driver(agv_type, heading=entering(graph, origin, rng), level=rng.choice([1.0, 0.55]))
+            load = rng.choice([0.0, 4.0])
+            expected = {node: expect(agv, origin, node, view, load) for node in [*nodes, outside]}
+            asked.append((agv, origin, load, expected))
+    increasing, decreasing = [], []
+    for i, (_, _, _, expected) in enumerate(asked):
+        reached, without = by_cost(expected, nodes)
+        increasing.append([(i, node) for node in [*reached, *without, outside]])
+        decreasing.append([(i, node) for node in [outside, *without, *reversed(reached)]])
+    orders = {
+        "random": rng.sample(
+            [(i, node) for i in range(len(asked)) for node in [*nodes, outside]], len(asked) * (len(nodes) + 1)
+        ),
+        "increasing": interleaved(increasing),
+        "decreasing": interleaved(decreasing),
+    }
+    for name, order in orders.items():
+        router = FastestRouter()
+        for i, destination in order:
+            agv, origin, load, expected = asked[i]
+            twice = (
+                (destination, copy(destination))
+                if name == "random" and destination is not outside
+                else (destination,) * 2
+            )
+            for question in twice:
+                route = router.route(RouteRequest(agv, origin, question, load_weight=load), view)
+                assert same_route(route, expected[destination]), (name, agv.agv_type.name, origin, destination)
+        for agv, origin, load, expected in asked:
+            for destination, want in expected.items():
+                assert same_route(router.route(RouteRequest(agv, origin, destination, load_weight=load), view), want)
+        assert states_of(router) == len(asked)
+
+
+def test_the_sample_of_worlds_has_turns_and_destinations_without_a_route() -> None:
+    """The sweep above meets routes that turn and nodes without a route in its first 20 worlds."""
+    turned = unreachable = 0
+    for seed in TIMED_WORLD_SEEDS[:20]:
+        graph = world_graph(seed)
+        log = Log()
+        agv = driver(kind_type("both", log), heading=0.0)
+        for node in graph.nodes:
+            unreachable += expect(agv, graph.nodes[0], node, free_view(graph)) is None
+        turned += sum(name == "turn_time" and args[0] > 0.0 for name, args in log.calls)
+    assert turned > 0 and unreachable > 0
+
+
+def built_octagon() -> tuple[LayoutGraph, dict[str, Node]]:
+    """The octagon of ``test_routing`` built by a layout: a ring of eight gentle turns through ``A``, and ``X``, ``A``,
+    ``Y`` at a sharp angle."""
+    graph = declare(Environment(), octagon()[0]).canonical_graph()
+    return graph, {node.id: node for node in graph.nodes}
+
+
+@pytest.mark.parametrize(
+    "order", [("V3", "A", "Y", "V7"), ("Y", "V3", "A", "V7"), ("V7", "Y", "V1"), ("Y",)], ids=lambda o: "-".join(o)
+)
+@pytest.mark.parametrize("kind", ["plain_turning", "both"])
+def test_a_walk_cut_to_a_simple_path_is_answered_as_today_before_and_after_other_destinations(
+    kind: str, order: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """From ``X`` the search walks round the octagon to reach ``Y``, since the sharp turn at ``A`` costs more than the
+    ring; the route is the walk cut where it returns to ``A``, re-costed. Destinations on the ring are asked before and
+    after ``Y`` (``V7`` is popped before ``Y``, ``V1`` and ``V3`` long before), every one twice; each answer is the
+    oracle's, and all come from one state."""
+    graph, n = built_octagon()
+    view = free_view(graph)
+    walks: list[tuple[Node, ...]] = []
+    cut = routing._without_loops
+
+    def spy(path: Any) -> tuple[Node, ...]:
+        walks.append(tuple(path))
+        return cut(path)
+
+    monkeypatch.setattr(routing, "_without_loops", spy)
+    agv = driver(kind_type(kind, turn_time=lambda angle: 100.0 if angle > 1.0 else 0.0), heading=0.0)
+    router = FastestRouter()
+    for name in [*order, *order]:
+        route = ask(router, view, n["X"], n[name], agv=agv)
+        assert route is not None and len(set(route.nodes)) == len(route.nodes)
+    assert walks and all(walk.count(n["A"]) == 2 and walk[-1] is n["Y"] for walk in walks)
+    assert len(walks) == 2 * order.count("Y")
+    assert states_of(router) == 1
+
+
+@pytest.mark.parametrize("kind", ["turn_time", "plain_turning"])
+def test_a_search_from_a_node_outside_the_graph_or_to_its_origin(kind: str) -> None:
+    graph, n = built_mesh()
+    agv = driver(kind_type(kind), heading=0.0)
+    timing = routing._Timing(agv, 0.0, free_view(graph))
+    for search in (TimedSearch(graph, n["N22"]), TurningSearch(graph, n["N22"], 0.0)):
+        assert search.reach(n["N22"], timing) == ((n["N22"],), 0.0)
+        assert search.reach(copy(n["N22"]), timing) == ((n["N22"],), 0.0)
+    with pytest.raises(ValueError, match="node 'nowhere' is not in the graph"):
+        TimedSearch(graph, Node("nowhere", 0.0, 0.0))
+    with pytest.raises(ValueError, match="node 'nowhere' is not in the graph"):
+        TurningSearch(graph, Node("nowhere", 0.0, 0.0), None)
+
+
+# --- the user's callables are called only with the arguments today's search uses ----------------------------------
+
+
+@pytest.mark.parametrize("seed", TIMED_WORLD_SEEDS[:40])
+def test_a_continued_search_calls_the_users_callables_only_as_todays_search_would(seed: int) -> None:
+    """For each kind of vehicle, from one origin, every node asked of one router in the three orders (the random one
+    with each node twice). After each request, the arguments the router's callables have been called with are among
+    those of the oracle's searches for the requests made so far: no leg or turn beyond the farthest destination asked
+    is priced. Over the sequence they are called at most as many times as by the oracle's searches, and ``limits``
+    exactly as often, with the same arguments, in the same order."""
+    graph = world_graph(seed)
+    view = free_view(graph)
+    nodes = graph.nodes
+    rng = random.Random(seed)
+    origin = rng.choice(nodes)
+    for kind in KINDS:
+        log = Log()
+        agv = driver(kind_type(kind, log), heading=entering(graph, origin, rng), level=0.55)
+        calls: dict[Node, list[tuple[str, tuple[Any, ...]]]] = {}
+        expected: dict[Node, Route | None] = {}
+        for node in nodes:
+            log.calls.clear()
+            expected[node] = expect(agv, origin, node, view, 4.0)
+            calls[node] = list(log.calls)
+        reached, without = by_cost(expected, nodes)
+        orders = [rng.sample(nodes * 2, 2 * len(nodes)), [*reached, *without], [*without, *reversed(reached)]]
+        for order in orders:
+            router = FastestRouter()
+            allowed: set[tuple[str, tuple[Any, ...]]] = set()
+            made, oracle_made = 0, 0
+            log.calls.clear()
+            for destination in order:
+                allowed.update(calls[destination])
+                oracle_made += len(calls[destination])
+                route = router.route(RouteRequest(agv, origin, destination, load_weight=4.0), view)
+                assert same_route(route, expected[destination])
+                assert set(log.calls) <= allowed, (kind, destination)
+                made += len(log.calls)
+                assert [c for c in log.calls if c[0] == "limits"] == [c for c in calls[destination] if c[0] == "limits"]
+                log.calls.clear()
+            assert made <= oracle_made
+
+
+# --- Step 2: the keys ---------------------------------------------------------------------------------------------
+
+
+def states_after(view: TrafficView, n: dict[str, Node], vehicles: list[tuple[Any, float]]) -> int:
+    """Every node asked from ``N00`` for each of `vehicles` (``(agv, load_weight)``), the requests interleaved, each
+    checked against the oracle; the number of states the router keeps then."""
+    router = FastestRouter()
+    for destination in n.values():
+        for agv, load in vehicles:
+            ask(router, view, n["N00"], destination, agv=agv, load_weight=load)
+    for agv, load in vehicles:  # and again, from the finished states
+        for destination in n.values():
+            ask(router, view, n["N00"], destination, agv=agv, load_weight=load)
+    return states_of(router)
+
+
+def limited(fn: Any, kind: str = "limits") -> AGVType:
+    return kind_type(kind, profile=LimitedProfile(fn=fn))
+
+
+RIGHT = math.pi / 2
+
+
+@pytest.mark.parametrize(("view_kind", "view", "n"), views(), ids=["free", "reservation"])
+class TestKeys:
+    def test_a_level_that_changes_v_max_makes_another_state(
+        self, view_kind: str, view: TrafficView, n: dict[str, Node]
+    ) -> None:
+        for kind in ("limits", "both"):
+            agv_type = limited(lambda load, level: Kinematics(0.8 + level, 0.6, 0.7), kind)
+            vehicles = [(driver(agv_type, level=level, heading=0.0), 0.0) for level in (1.0, 0.5)]
+            assert states_after(view, n, vehicles) == 2
+
+    def test_a_level_that_changes_only_accel_shares_the_state_without_a_turning_model(
+        self, view_kind: str, view: TrafficView, n: dict[str, Node]
+    ) -> None:
+        """Without a turning model only ``v_max`` times a leg; with one, ``accel`` prices a turn."""
+        for kind, states in (("limits", 1), ("turn_time", 2), ("corner_speed", 2)):
+            agv_type = limited(lambda load, level: Kinematics(1.3, 0.3 + level, 0.7), kind)
+            vehicles = [(driver(agv_type, level=level, heading=0.0), 0.0) for level in (1.0, 0.5)]
+            assert states_after(view, n, vehicles) == states
+
+    def test_a_load_that_changes_v_max_makes_another_state(
+        self, view_kind: str, view: TrafficView, n: dict[str, Node]
+    ) -> None:
+        for kind in ("limits", "turn_time"):
+            agv_type = kind_type(kind)  # v_max 1.3 - 0.02 * load
+            vehicles = [(driver(agv_type, heading=0.0), load) for load in (0.0, 4.0)]
+            assert states_after(view, n, vehicles) == 2
+
+    def test_a_load_that_changes_only_decel(self, view_kind: str, view: TrafficView, n: dict[str, Node]) -> None:
+        for kind, states in (("limits", 1), ("corner_speed", 2), ("both", 2)):
+            agv_type = limited(lambda load, level: Kinematics(1.3, 0.6, 0.9 - 0.05 * load), kind)
+            vehicles = [(driver(agv_type, heading=RIGHT), load) for load in (0.0, 4.0)]
+            assert states_after(view, n, vehicles) == states
+
+    def test_a_load_or_a_level_without_limits_makes_another_state(
+        self, view_kind: str, view: TrafficView, n: dict[str, Node]
+    ) -> None:
+        for kind in ("plain", "plain_turning"):
+            agv_type = kind_type(kind)
+            vehicles = [
+                (driver(agv_type, level=level, heading=0.0), load)
+                for load, level in ((0.0, 1.0), (4.0, 1.0), (4.0, 0.5))
+            ]
+            assert states_after(view, n, vehicles) == 3
+
+    def test_the_heading_counts_only_with_a_turning_model(
+        self, view_kind: str, view: TrafficView, n: dict[str, Node]
+    ) -> None:
+        for kind, states in (("limits", 1), ("plain", 1), ("turn_time", 3), ("corner_speed", 3), ("plain_turning", 3)):
+            agv_type = kind_type(kind)
+            vehicles = [(driver(agv_type, heading=heading), 0.0) for heading in (None, 0.0, RIGHT)]
+            assert states_after(view, n, vehicles) == states
+
+    def test_two_types_with_equal_numbers(self, view_kind: str, view: TrafficView, n: dict[str, Node]) -> None:
+        """A state is the type's for a vehicle without limits or with a turning model (its callables are the type's);
+        with limits and no turning model only ``v_max`` counts, so two types share it, which is exact."""
+        for kind, states in (("plain", 2), ("plain_turning", 2), ("both", 2), ("limits", 1)):
+            vehicles = [(driver(kind_type(kind), heading=0.0, name=name), 0.0) for name in ("V1", "V2")]
+            assert states_after(view, n, vehicles) == states
+
+    def test_two_vehicles_of_one_type_share_a_state(
+        self, view_kind: str, view: TrafficView, n: dict[str, Node]
+    ) -> None:
+        """Nothing of a vehicle besides its type, the load, the battery level and, with a turning model, the heading
+        times a leg or a turn: two vehicles that agree on those share a state, exactly."""
+        for kind in KINDS:
+            agv_type = kind_type(kind)
+            vehicles = [(driver(agv_type, heading=0.0, level=0.5, name=name), 4.0) for name in ("V1", "V2")]
+            assert states_after(view, n, vehicles) == 1
+
+    def test_a_stalled_vehicle_has_no_route_before_and_after_a_moving_one(
+        self, view_kind: str, view: TrafficView, n: dict[str, Node]
+    ) -> None:
+        for kind in ("limits", "both"):
+            agv_type = limited(lambda load, level: Kinematics(1.3 if level > 0.2 else 0.0, 0.6, 0.7), kind)
+            stalled, moving = driver(agv_type, level=0.1, heading=0.0), driver(agv_type, level=0.9, heading=0.0)
+            router = FastestRouter()
+            for destination in n.values():
+                if destination is n["N00"]:
+                    continue
+                assert ask(router, view, n["N00"], destination, agv=stalled) is None
+                assert ask(router, view, n["N00"], destination, agv=moving) is not None
+                assert ask(router, view, n["N00"], destination, agv=stalled) is None
+            assert states_of(router) == 1
+
+
+# --- the numbers of a key are floats ------------------------------------------------------------------------------
+
+
+def test_a_number_that_is_not_a_float_is_searched_as_today() -> None:
+    """An ``int`` or a ``Decimal`` compares equal to a float but computes differently: a request whose key would hold
+    one is searched as if no state were kept, before and after states of the equal floats exist."""
+    graph, n = built_mesh()
+    view = free_view(graph)
+    floats = limited(lambda load, level: Kinematics(1.5, 0.6, 0.7))
+    router = FastestRouter()
+    for destination in n.values():
+        ask(router, view, n["N00"], destination, agv=driver(floats))
+    assert states_of(router) == 1
+    for values in ((2, 0.6, 0.7), (Decimal("1.5"), 0.6, 0.7)):
+        agv_type = limited(lambda load, level, values=values: Kinematics(*values))
+        for destination in n.values():
+            try:
+                ask(router, view, n["N00"], destination, agv=driver(agv_type))
+            except TypeError:  # float / Decimal, as today
+                assert type(values[0]) is Decimal and destination is not n["N00"]
+    for kind, fields in (("plain", {"load_weight": 4}), ("turn_time", {})):
+        agv = driver(kind_type(kind), heading=0 if kind == "turn_time" else None)
+        for destination in n.values():
+            ask(router, view, n["N00"], destination, agv=agv, **fields)
+    assert states_of(router) == 1
+
+
+# --- Step 3: a callable that raises --------------------------------------------------------------------------------
+
+
+def sharpest(graph: LayoutGraph) -> float:
+    """The largest heading change between two arcs that follow each other in `graph` without turning back."""
+    changes = [
+        routing.heading_change(routing.arc_direction(u, v), routing.arc_direction(v, w))
+        for u in graph.nodes
+        for v, _ in graph.outgoing(u)
+        for w, _ in graph.outgoing(v)
+        if w != u
+    ]
+    return max(changes)
+
+
+def refusing(angle: float, at: float) -> float:
+    if abs(angle - at) < 1e-9:
+        raise RuntimeError(f"no turn of {angle!r}")
+    return pause(angle)
+
+
+@pytest.mark.parametrize("order", ["increasing", "decreasing", "random"])
+@pytest.mark.parametrize(
+    "case", ["turn_time raises", "corner_speed raises", "travel_time NaN", "travel_time NaN turning"]
+)
+def test_a_callable_that_fails_for_one_leg_or_turn_raises_where_todays_search_raises(case: str, order: str) -> None:
+    """A ``turn_time`` or a ``corner_speed`` that raises for the sharpest turn of the mesh, a ``travel_time`` that
+    returns NaN for one length: every node asked twice from one router, in three orders. The first request whose search
+    reaches the failing leg or turn raises the oracle's exception, the same request repeated raises it again, and a
+    request that does not reach it is answered as the oracle answers; a state whose search raised is discarded. The
+    failing turn or leg is one of several leaving the node being expanded, so the search that raises has relaxed some
+    of them and not the others."""
+    graph, n = built_mesh()
+    view = free_view(graph)
+    at = sharpest(graph)
+    longest = max(arc.length for node in graph.nodes for _, arc in graph.outgoing(node))  # type: ignore[type-var]
+    if case == "turn_time raises":
+        agv_type = kind_type("turn_time", turn_time=functools.partial(refusing, at=at))
+    elif case == "corner_speed raises":
+        agv_type = kind_type("corner_speed", corner_speed=functools.partial(refusing, at=at))
+    else:
+        kind = "plain_turning" if case.endswith("turning") else "plain"
+        agv_type = kind_type(kind, profile=TimedProfile(refuse=frozenset({longest})))
+    agv = driver(agv_type)
+    origin = n["N22"]
+    outcomes = {}
+    for node in n.values():
+        try:
+            outcomes[node] = expect(agv, origin, node, view)
+        except (RuntimeError, ValueError):
+            outcomes[node] = "raised"
+    answered = sorted((node for node in n.values() if outcomes[node] != "raised"), key=lambda node: outcomes[node].cost)  # type: ignore[union-attr]
+    raising = [node for node in n.values() if outcomes[node] == "raised"]
+    assert len(answered) > 1 and raising
+    destinations = {
+        "increasing": [*answered, *raising],
+        "decreasing": [*raising, *reversed(answered)],
+        "random": random.Random(len(case)).sample(list(n.values()), len(n)),
+    }[order]
+    router = FastestRouter()
+    for destination in destinations:
+        for _ in range(2):
+            try:
+                ask(router, view, origin, destination, agv=agv)  # a difference from the oracle is an AssertionError
+            except (RuntimeError, ValueError):
+                assert outcomes[destination] == "raised"
+                assert states_of(router) == 0
+            else:
+                assert outcomes[destination] != "raised"
+                assert destination is origin or states_of(router) == 1
+
+
+@pytest.mark.parametrize("order", ["increasing", "random"])
+@pytest.mark.parametrize("kind", ["plain", "plain_turning"])
+def test_when_several_legs_and_turns_of_one_expansion_fail_the_first_to_fail_is_todays(kind: str, order: str) -> None:
+    """Every leg of 2 m or more has a NaN travel time (they are of three lengths) and, with the turning model, every
+    turn of more than 2 radians raises, so that many expansions meet several failures: the one that raises is the first
+    of them in the order of ``graph.outgoing``, the leg's time before the turn's, as today. Every node is asked from
+    every origin of one router, each twice."""
+    graph, n = built_mesh()
+    view = free_view(graph)
+    lengths = frozenset(arc.length for node in graph.nodes for _, arc in graph.outgoing(node) if arc.length >= 2.0)  # type: ignore[operator]
+    assert len(lengths) == 3
+
+    def sharp(angle: float) -> float:
+        if angle > 2.0:
+            raise RuntimeError(f"no turn of {angle!r}")
+        return 0.3 * angle
+
+    agv = driver(kind_type(kind, profile=TimedProfile(refuse=lengths), turn_time=sharp), heading=RIGHT)
+    router = FastestRouter()
+    raised: list[str] = []
+    rng = random.Random(9920299)
+    for origin in n.values():
+        destinations = list(n.values()) if order == "increasing" else rng.sample(list(n.values()), len(n))
+        if order == "increasing":
+            destinations.sort(key=lambda node: math.hypot(node.x - origin.x, node.y - origin.y))
+        for destination in destinations:
+            for _ in range(2):
+                try:
+                    ask(router, view, origin, destination, agv=agv)
+                except (RuntimeError, ValueError) as error:
+                    raised.append(type(error).__name__)
+    assert raised.count("ValueError") > 0 and (raised.count("RuntimeError") > 0) == (kind == "plain_turning")
+
+
+def test_limits_that_raise_are_sampled_before_any_state_is_looked_up() -> None:
+    """A ``limits`` that returns a negative ``decel`` with a load: every request with the load raises the oracle's
+    exception, again when repeated, before and after requests without it; the state of the requests without the load
+    is neither made nor discarded by them."""
+    graph, n = built_mesh()
+    view = free_view(graph)
+    agv = driver(limited(lambda load, level: Kinematics(1.3, 0.6, -0.1 if load > 5.0 else 0.7)))
+    router = FastestRouter()
+    for destination in n.values():
+        for load in (9.0, 9.0, 0.0, 9.0):
+            if destination is n["N00"]:
+                ask(router, view, n["N00"], destination, agv=agv, load_weight=load)  # the same node: no limits sampled
+                continue
+            kept = list(router._states._states.values())
+            if load > 5.0:
+                with pytest.raises(ValueError, match="decel must not be negative"):
+                    ask(router, view, n["N00"], destination, agv=agv, load_weight=load)
+                assert list(router._states._states.values()) == kept and all(
+                    a is b for a, b in zip(router._states._states.values(), kept, strict=True)
+                )
+            else:
+                ask(router, view, n["N00"], destination, agv=agv, load_weight=load)
+    assert states_of(router) == 1
+
+
+# --- (c) ties between states of the turning search --------------------------------------------------------------
+
+
+def fork() -> tuple[LayoutGraph, dict[str, Node]]:
+    """One-way arcs of 5 m, built by a layout: ``O`` to ``A`` and to ``B``, both to ``D``, ``D`` to ``E``. ``A`` is
+    above the line and ``B`` further below it, so the turns through ``A`` and through ``B`` differ, and with a turn time
+    of 0 the states (``A``, ``O``) and (``B``, ``O``) tie, and so do (``D``, ``A``) and (``D``, ``B``)."""
+    nodes = {
+        name: Node(name, x, y) for name, x, y in [("O", 0, 0), ("A", 1, 1), ("B", 1, -2), ("D", 2, 0), ("E", 3, 0)]
+    }
+    o, a, b, d, e = (nodes[name] for name in "OABDE")
+    arcs = [Arc(u, v, bidirectional=False, length=5.0) for u, v in [(o, a), (o, b), (a, d), (b, d), (d, e)]]
+    graph = declare(Environment(), LayoutGraph(nodes.values(), arcs)).canonical_graph()
+    return graph, {node.id: node for node in graph.nodes}
+
+
+@pytest.mark.parametrize("order", [("A", "B", "D", "E"), ("E", "D", "B", "A"), ("D", "A"), ("B", "D")])
+def test_tied_states_pop_by_node_id_then_by_the_node_before(order: tuple[str, ...]) -> None:
+    graph, n = fork()
+    view = free_view(graph)
+    agv = driver(kind_type("plain_turning", turn_time=lambda angle: 0.0))
+    router = FastestRouter()
+    for name in order:
+        ask(router, view, n["O"], n[name], agv=agv)
+    route = ask(router, view, n["O"], n["E"], agv=agv)
+    assert route is not None and [node.id for node in route.nodes] == ["O", "A", "D", "E"]
+    assert states_of(router) == 1
+
+
+@pytest.mark.parametrize("order", [("D", "E", "D", "E"), ("E", "D", "E", "D"), ("B", "E", "A", "D")])
+def test_a_callable_that_raises_for_one_of_two_tied_states(order: tuple[str, ...]) -> None:
+    """The turn at ``D`` towards ``E`` raises when ``D`` was entered from ``B``: (``D``, ``A``) is popped first and
+    answers ``D``; ``E`` is reached only after (``D``, ``B``) is expanded, so a request for ``E`` raises, as today."""
+    graph, n = fork()
+    view = free_view(graph)
+    from_b = routing.heading_change(routing.arc_direction(n["B"], n["D"]), routing.arc_direction(n["D"], n["E"]))
+    agv = driver(kind_type("plain_turning", turn_time=lambda angle: refusing(angle, from_b) * 0.0))
+    router = FastestRouter()
+    for name in order:
+        if name == "E":
+            with pytest.raises(RuntimeError, match="no turn of"):
+                ask(router, view, n["O"], n[name], agv=agv)
+            assert states_of(router) == 0
+        else:
+            route = ask(router, view, n["O"], n[name], agv=agv)
+            assert route is not None and states_of(router) == 1
+
+
+# --- interruptions in the middle of an expansion --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("after", [1, 2, 3, 5, 11])
+@pytest.mark.parametrize("kind", ["limits", "plain", "both", "plain_turning"])
+def test_a_search_by_time_interrupted_inside_an_expansion_is_discarded(kind: str, after: int) -> None:
+    """An interruption at ``heappush`` leaves a node or a state with a best cost and no entry in the heap: kept, the
+    search would never pop it. The next requests from that origin answer as the oracle does."""
+    graph, n = built_mesh()
+    view = free_view(graph)
+    agv = driver(kind_type(kind), heading=0.0)
+    router = FastestRouter()
+    ask(router, view, n["N00"], n["N01"], agv=agv)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(route_search, "heappush", interrupting_push(after))
+        with pytest.raises(Interrupt):
+            router.route(RouteRequest(agv, n["N00"], n["N44"]), view)
+    left = states_of(router)
+    for origin in n.values():  # the routes first: they are what a kept half-relaxed state would get wrong
+        for destination in n.values():
+            ask(router, view, origin, destination, agv=agv)
+    assert left == 0
+
+
+# --- Step 5 and (d): the congestion-aware router ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("base", [FastestRouter, ShortestDistanceRouter])
+def test_a_request_with_a_penalty_neither_makes_nor_uses_a_state_of_the_base(base: Any) -> None:
+    """The base first keeps states from requests without a penalty (no AGV; ``wait_weight`` 0, which go to the base and
+    are answered from a state); then requests with a penalty, from the same origin, leave its states as they were.
+    Every answer is the oracle's."""
+    graph, n = built_mesh()
+    view = free_view(graph)
+    router = CongestionAwareRouter(base=base(), wait_weight=2.5)
+    weightless = CongestionAwareRouter(base=router.base, wait_weight=0.0)
+    agv = driver(kind_type("both"), heading=0.0)
+    for destination in n.values():
+        ask(router, view, n["N00"], destination, agv=None)
+        ask(weightless, view, n["N00"], destination, agv=agv)
+    kept = dict(router.base._states._states)
+    assert len(kept) == (2 if base is FastestRouter else 1)
+    for origin in (n["N00"], n["N44"]):
+        for destination in n.values():
+            ask(router, view, origin, destination, agv=agv)
+    assert router.base._states._states == kept
+    assert all(router.base._states._states[key] is state for key, state in kept.items())
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_a_request_with_a_penalty_on_a_fresh_base_makes_no_state(kind: str) -> None:
+    graph, n = built_mesh()
+    view = free_view(graph)
+    router = CongestionAwareRouter(wait_weight=1.5)
+    agv = driver(kind_type(kind), heading=0.0)
+    for destination in n.values():
+        ask(router, view, n["N00"], destination, agv=agv)
+    assert states_of(router.base) == 0
+
+
+# --- (f) pickling and copying a used fastest router -----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("how", ["pickle", "deepcopy"])
+def test_a_used_fastest_router_is_pickled_and_copied_with_its_bound_and_no_state(how: str) -> None:
+    graph, n = built_mesh()
+    view = free_view(graph)
+    router = FastestRouter(max_states=9)
+    vehicles = [driver(kind_type(kind), heading=0.0) for kind in ("limits", "both", "plain")]
+    for agv in vehicles:
+        for destination in n.values():
+            ask(router, view, n["N00"], destination, agv=agv)
+    assert states_of(router) == 3
+    clone = pickle.loads(pickle.dumps(router)) if how == "pickle" else copying.deepcopy(router)
+    assert clone._states is not router._states and clone._states.max_states == 9 and states_of(clone) == 0
+    other, m = built_mesh()  # another environment's graph of equal nodes
+    for agv in vehicles:
+        for graph_view, nodes in ((view, n), (free_view(other), m)):
+            for destination in nodes.values():
+                route = ask(clone, graph_view, nodes["N00"], destination, agv=agv)
+                assert route is not None and all(node is nodes[node.id] for node in route.nodes)
+    assert states_of(clone) == 6
