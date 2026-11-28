@@ -19,6 +19,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from enum import Enum, auto
+from heapq import heapify, heappop
 from typing import TYPE_CHECKING, cast
 
 import simpy
@@ -31,8 +32,11 @@ from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.kinematics import backward_pass, plan_run
 from simulatte.intralogistics.network import Segment
 from simulatte.intralogistics.routing import (
+    CongestionAwareRouter,
+    FastestRouter,
     Route,
     RouteRequest,
+    ShortestDistanceRouter,
     cannot_move,
     checked_limits,
     checked_turning,
@@ -69,6 +73,10 @@ class TravelOutcome(Enum):
 
 _OWN_REASONS = frozenset({"make_way", "clear_node"})
 """Purposes that ``agv.routed`` reports as its reason; every other purpose is reported as ``travel``."""
+
+_BUILT_IN_ROUTERS = frozenset({ShortestDistanceRouter, FastestRouter, CongestionAwareRouter})
+"""The router types whose routes are paths of the graph's own nodes and arcs by construction: the standard search
+checks their routes only for the candidates it examines (an instance of a subclass is checked as any other router's)."""
 
 _TOLERANCE = 1e-9
 """Relative slack when comparing a clear point with the odometer at the end of an arc."""
@@ -187,6 +195,22 @@ def standard_target(
     move, spec §7.9) the candidates are the service nodes and roots of capacity above 1, under every other rule except
     one: the segment of the last leg may be named by a pending claim, since the AGV comes to rest on a node with room,
     where its trail clears (§6.6).
+
+    The order in which candidates are examined is not specified; the result is. The router is asked once for each
+    node that passes the checks that need no route, in the order of ``view.graph.nodes``, as before. The candidates
+    with a route are then examined from the least ``(rank, cost, node id)`` up (rank 0 for a parking node with a free
+    slot, else 1), and the first that passes the checks of its route is returned: the result is the candidate of least
+    key among those that pass, since keys differ in their node ids, and those checks read the controller and the
+    fleet without changing them. When the cost of a route is NaN or not exactly a ``float`` or an ``int``, the
+    candidates are examined in node order and compared among those that pass only, so that no two costs are compared
+    that the rule does not compare. A route of a router whose type is exactly one of the three built-in routers is
+    checked (a simple path of the fleet's graph from the AGV's node to the candidate, through the graph's own nodes)
+    only when its candidate is examined: those routers return paths along the arcs of the view's graph, which is the
+    fleet's graph under both controllers of the library, so the check cannot fail for them. Any other router's route
+    is checked when it is returned, as before, so an invalid one raises ``ValueError`` wherever its candidate ranks.
+    User code reached from the checks of a route (a controller's ``priority_fn``, a custom view or controller) is
+    therefore called for the examined candidates only, never for a candidate the rule does not reach, and an exception
+    it raises for a candidate leaves the search only if that candidate is examined.
     """
     controller = fleet.traffic_controller
     view = controller.view
@@ -200,8 +224,10 @@ def standard_target(
             (parking if area.available_capacity > 0 else full).add(area.node)
         full -= parking
         service = fleet.service_nodes
-    best: Node | None = None
-    best_key: tuple[int, float, str] | None = None
+    checked = type(fleet.router) not in _BUILT_IN_ROUTERS  # a built-in router's routes are checked when examined
+    keys: list[tuple[tuple[int, float, str], int]] = []  # each routed candidate's key and its index in `found`
+    found: list[tuple[Node, Route]] = []
+    ordered = True  # every cost is an exact float other than NaN or an exact int
     for node in view.graph.nodes:
         if node == origin or node in full or node in exclude:
             continue
@@ -225,21 +251,44 @@ def standard_target(
         route = fleet.router.route(RouteRequest(agv, origin, node, load_weight, purpose=purpose), view)
         if route is None:
             continue
-        _check_route(fleet, route, origin, node)
+        if checked:
+            _check_route(fleet, route, origin, node)
+        cost = route.cost
+        if ordered and not ((type(cost) is float and cost == cost) or type(cost) is int):
+            ordered = False
+        keys.append(((rank, cost, node.id), len(found)))
+        found.append((node, route))
+
+    def passes(node: Node, route: Route) -> bool:
+        """The checks of a candidate's route, in the order of the single loop the search was before it ranked its
+        candidates; both ways of examining the candidates below call this one function."""
+        if not checked:
+            _check_route(fleet, route, origin, node)
         if idle and any(
             view.pending(resource) > 0
             for resource in view.resources(route.nodes[-2], node)
             if not isinstance(resource, Node) and not (roomy and isinstance(resource, Segment))
         ):
-            continue
+            return False
         if idle and any(
             not isinstance(resource, (Node, Segment)) for resource, _ in view.blockers(agv, route.nodes[-2], node)
         ):
-            continue  # a node inside a full zone or a corridor held the other way is no free rest
-        if not view.admissible(agv, controller.next_claim(agv, route.nodes, 0)):
-            continue
-        key = (rank, route.cost, node.id)
-        if best_key is None or key < best_key:
+            return False  # a node inside a full zone or a corridor held the other way is no free rest
+        return view.admissible(agv, controller.next_claim(agv, route.nodes, 0))
+
+    if ordered:
+        heapify(keys)  # the keys differ in their node ids; the index, in node order, would break a tie as the loop does
+        while keys:
+            node, route = found[heappop(keys)[1]]
+            if passes(node, route):
+                return node
+        return None
+    # A cost that does not order: the single loop, which compares the keys of the candidates that pass only.
+    best: Node | None = None
+    best_key: tuple[int, float, str] | None = None
+    for key, index in keys:
+        node, route = found[index]
+        if passes(node, route) and (best_key is None or key < best_key):
             best, best_key = node, key
     return best
 
