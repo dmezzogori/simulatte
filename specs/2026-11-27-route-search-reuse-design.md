@@ -295,9 +295,13 @@ flow, to a fleet busy 60 to 80 % of the time. Task 2 of the plan built the world
 busy 71 % of the time in free flow and keeps up. Under reservation control the same world completes about 0.33
 orders per second against 0.5 submitted, in five layouts of the one-way family and at every rate from 13 to 18;
 1,800 simulated seconds at rates 13, 14, 16 and 17 with a cross-aisle every seventh column complete 466, 481, 492
-and 492 orders. After 8 hours at rate 18, 4,754 orders are pending. An AGV travels 282 s per completed order
-against 139 s in free flow, most of the difference empty: once no AGV is idle an order goes to the AGV that
-finishes next, not to the nearest, and the state keeps itself. From about 450 simulated seconds on no AGV is idle,
+and 492 orders. After 8 hours at rate 18, 4,754 orders are pending. Reservation control lengthens both legs of an
+order, by about 35 s each at this load (traffic waits, a tenth of the AGVs' time, explain about 30 s per order; more
+than half of the waiting is on the border lanes, where every bay is), and it is slower already while idle AGVs
+remain, so rate 18 is near what the fleet can carry before any queue forms. Once no AGV is idle an order goes to
+the AGV that finishes next, not to the nearest, and the empty leg grows from 26 s to 133 s (98 s in a free-flow
+world driven past its own capacity). The review of Task 2 reproduced these figures with a run and a diagnostic of
+its own and found no defect of the world or of the order stream. From about 450 simulated seconds on no AGV is idle,
 the idle search of §1.2 does not run, and the unchanged baseline finishes the 8 hours in 1,005 s on that host. A
 target measured there is met without this work and says nothing about a run in which the fleet keeps up, which is
 the run §1.1 is about and the one §1.2 measured.
@@ -308,3 +312,9 @@ stable regime cannot be run at the baseline in a practical time, so the calibrat
 that continues a search (the routes, and so the world's behaviour, are the baseline's by goal 2), and the
 baseline fingerprints are taken at the calibrated rate on spans the baseline can finish. The saturated run is
 kept in the acceptance record as a second line. Goals 1 to 3 and decisions P1 to P7 and P9 to P19 are unchanged.
+
+**2026-11-28, the estimate of §4 C.** Task 3 measured the faster inner loop alone on the host strangelove: a fixed
+set of route requests takes 0.66 of the baseline's time with the shortest-distance router, 0.84 to 0.89 with the
+fastest router and 0.88 with the congestion-aware router, and the benchmark's runs take 0.74 to 0.95 of the
+baseline's wall time with equal fingerprints. That is 1.1 to 1.5 times, not the 5 to 10 times §4 estimated; the
+searches that are not continued still hash nodes for their costs and predecessors. No decision changes.
