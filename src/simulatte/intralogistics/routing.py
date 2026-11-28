@@ -7,6 +7,7 @@ import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
+from simulatte.intralogistics.graph import LayoutGraph
 from simulatte.intralogistics.route_search import (
     _BUILT_IN_VIEWS,
     DEFAULT_MAX_STATES,
@@ -19,10 +20,10 @@ from simulatte.intralogistics.speed import KinematicProfile
 from simulatte.intralogistics.traffic import Disposition
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from simulatte.intralogistics.agv import AGV, AGVType
-    from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
+    from simulatte.intralogistics.graph import Arc, Node
     from simulatte.intralogistics.kinematics import Kinematics
     from simulatte.intralogistics.network import Resource
     from simulatte.intralogistics.traffic import TrafficView
@@ -98,6 +99,35 @@ def heading_changes(nodes: Sequence[Node], heading: float | None) -> tuple[float
     return tuple(changes)
 
 
+class _Leg:
+    """The leg from `source` to `target` of a graph that is not exactly a :class:`LayoutGraph`, whose ``length`` asks
+    the graph's own ``length`` when it is read: a search reads it where the search over such a graph always called
+    ``graph.length``."""
+
+    __slots__ = ("graph", "source", "target")
+
+    def __init__(self, graph: LayoutGraph, source: Node, target: Node) -> None:
+        self.graph, self.source, self.target = graph, source, target
+
+    @property
+    def length(self) -> float:
+        return self.graph.length(self.source, self.target)
+
+
+def _outgoing(graph: LayoutGraph) -> Callable[[Node], Iterable[tuple[Node, Any]]]:
+    """How a search reads the legs leaving a node of `graph`: ``graph.outgoing`` for a graph that is exactly a
+    :class:`LayoutGraph`; for any other graph object (a subclass, which may answer ``neighbors`` or ``length``
+    differently, or an object that only has those two) ``graph.neighbors`` once per expansion, each neighbour with a
+    :class:`_Leg` that asks ``graph.length`` when its length is read."""
+    if type(graph) is LayoutGraph:
+        return graph.outgoing
+
+    def legs(node: Node) -> list[tuple[Node, _Leg]]:
+        return [(neighbor, _Leg(graph, node, neighbor)) for neighbor in graph.neighbors(node)]
+
+    return legs
+
+
 def shortest_path(
     graph: LayoutGraph,
     origin: Node,
@@ -123,6 +153,7 @@ def shortest_path(
     def estimate(node: Node) -> float:
         return math.hypot(destination.x - node.x, destination.y - node.y) if heuristic else 0.0
 
+    outgoing = _outgoing(graph)
     best: dict[Node, float] = {origin: 0.0}
     previous: dict[Node, Node] = {}
     heap: list[tuple[float, str, float, Node]] = [(estimate(origin), origin.id, 0.0, origin)]
@@ -136,14 +167,13 @@ def shortest_path(
             return tuple(path), cost
         if cost > best[node]:
             continue
-        for neighbor, arc in graph.outgoing(node):
+        for neighbor, arc in outgoing(node):
             if allowed is not None and not allowed(node, neighbor):
                 continue
             extra = 0.0 if penalty is None else penalty(node, neighbor, cost)
             if extra == math.inf:
                 continue
-            # an arc's length is never None once it is constructed
-            new_cost = cost + (arc.length if weight is None else weight(node, neighbor)) + extra  # ty: ignore[unsupported-operator]
+            new_cost = cost + (arc.length if weight is None else weight(node, neighbor)) + extra
             if new_cost < best.get(neighbor, math.inf):
                 best[neighbor] = new_cost
                 previous[neighbor] = node
@@ -270,20 +300,28 @@ class _Timing:
         self.turn_time = self.agv_type.turn_time
         self.corner_speed = self.agv_type.corner_speed if self.kin is not None else None
         self.turning = self.turn_time is not None or self.corner_speed is not None
-        self.reads_arcs = type(view) in _BUILT_IN_VIEWS
+        self._built_in_view = type(view) in _BUILT_IN_VIEWS
+        self.arcs: LayoutGraph | None = None  # the graph whose arcs are read, if any: see `read_arcs_of`
         self._legs: dict[tuple[Node, Node], tuple[float, float]] = {}
+
+    def read_arcs_of(self, graph: LayoutGraph) -> None:
+        """Read the lengths and speed limits of the legs from the arcs of `graph`, the view's graph, where they are
+        the view's answers: when the view is exactly one of the two built-in views and the graph exactly a
+        :class:`LayoutGraph`. Otherwise (and until this is called) the view is asked."""
+        self.arcs = graph if self._built_in_view and type(graph) is LayoutGraph else None
 
     def leg(self, u: Node, v: Node, arc: Arc | None = None) -> tuple[float, float]:
         """The time of the arc from `u` to `v` and its speed cap ``min(v_max, speed_limit)`` (infinite if no limits).
 
-        The length and the speed limit are the view's; a built-in view's are those of the arc, which is read instead:
-        `arc` if the caller has it, else the graph's (off the graph, where there is none, the view is asked and raises
-        as it does)."""
+        The length and the speed limit are the view's. Where they are those of the arc (see :meth:`read_arcs_of`),
+        the arc is read instead: `arc` if the caller has it, else the graph's (off the graph, where there is none, the
+        view is asked and raises as it does)."""
         leg = self._legs.get((u, v))
         if leg is None:
-            if self.reads_arcs and arc is None:
-                arc = self.view.graph.arc_between(u, v)
-            if self.reads_arcs and arc is not None:
+            graph = self.arcs
+            if graph is not None and arc is None:
+                arc = graph.arc_between(u, v)
+            if graph is not None and arc is not None:
                 length, limit = arc.length, arc.speed_limit
                 assert length is not None
             else:
@@ -359,6 +397,7 @@ class _Timing:
         """Dijkstra over the states (node, node the entering arc came from), for a turn costs by the arc that enters the
         node. Ties break by cost, then node id, then the id of the node the entering arc came from. `penalty` is as for
         :func:`shortest_path`; an excluded leg is not costed at all."""
+        outgoing = _outgoing(graph)
         start: _State = (origin, None)
         best: dict[_State, float] = {start: 0.0}
         previous: dict[_State, _State] = {}
@@ -382,7 +421,7 @@ class _Timing:
                 entering, cap_in = heading, None
             else:
                 entering, cap_in = arc_direction(before, node), self.leg(before, node)[1]
-            for neighbor, arc in graph.outgoing(node):
+            for neighbor, arc in outgoing(node):
                 if neighbor == before or (allowed is not None and not allowed(node, neighbor)):
                     continue  # no simple route goes back to the node it came from
                 extra = 0.0 if penalty is None else penalty(node, neighbor, cost)
@@ -479,11 +518,13 @@ class FastestRouter:
         if timing.stalled:
             return None
         allowed = _leg_filter(request.avoid, view)
+        graph = view.graph
+        timing.read_arcs_of(graph)
         if timing.turning:
-            found = timing.search(view.graph, origin, destination, agv.heading, allowed, penalty)
+            found = timing.search(graph, origin, destination, agv.heading, allowed, penalty)
         else:
             found = shortest_path(
-                view.graph,
+                graph,
                 origin,
                 destination,
                 allowed=allowed,

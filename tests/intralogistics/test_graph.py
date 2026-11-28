@@ -398,6 +398,9 @@ class TestOutgoing:
         graph._adjacency[a][d] = added  # the only way to change a written graph: its adjacency
         assert graph.outgoing(a) == (*before, (d, added))
         assert graph.outgoing(a)[-1][1] is added
+        longer = Arc(a, d, False, None, 4.0)
+        graph._adjacency[a][d] = longer  # replaced by an arc of another length: as many arcs as before
+        assert graph.outgoing(a)[-1] == (d, longer) and graph.outgoing(a)[-1][1].length == 4.0
         graph._adjacency[a].clear()
         assert graph.outgoing(a) == ()
 

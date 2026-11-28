@@ -223,7 +223,8 @@ class LayoutGraph:
         the graph.
 
         A search reads a neighbour and the arc to it in one step. A layout-built graph computes them once per node; a
-        graph written by hand reads its adjacency at each call, as :meth:`neighbors` does, so a change to it shows.
+        graph written by hand reads its adjacency at each call, as :meth:`neighbors` does, so a change to it shows, and
+        like :meth:`neighbors` it adds an empty entry to that adjacency for a node outside the graph.
         """
         outgoing = self._outgoing
         if outgoing is not None:

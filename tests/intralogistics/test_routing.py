@@ -35,7 +35,7 @@ from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import Disposition, FreeFlowController, Reroute, TrafficView, _FreeFlowView
 from simulatte.intralogistics.traffic_view import ReservationView
 from simulatte.intralogistics.travel import TravelOutcome
-from tests.intralogistics.route_oracle import CheckingRouter, oracle_shortest_path
+from tests.intralogistics.route_oracle import CheckingRouter, _fastest_route, oracle_shortest_path
 from tests.intralogistics.test_travel import Scripted, World, diamond, vehicle, world
 from tests.intralogistics.traffic_support import (
     FullReplay,
@@ -848,8 +848,208 @@ def test_a_leg_outside_the_graph_raises_as_the_view_does() -> None:
     agv = Vehicle("V", cart(), SimpleNamespace(level=1.0, capacity=1.0), None)
     far = Node("far", 9.0, 9.0)
     for view in (free_view(graph), _ReweighedView(free_view(graph))):
+        timing = _Timing(agv, 0.0, view)  # type: ignore[arg-type]
+        timing.read_arcs_of(graph)
+        assert (timing.arcs is graph) == (type(view) is _FreeFlowView)
         with pytest.raises(ValueError, match="Nodes N00 and far are not connected by an arc"):
-            _Timing(agv, 0.0, view).leg(nodes[0], far)  # type: ignore[arg-type]
+            timing.leg(nodes[0], far)
+
+
+def opposed_mesh() -> tuple[LayoutGraph, list[Node]]:
+    """A 4 x 4 grid written by hand in which every pair of neighbours is joined by two one-way arcs of one length and
+    different speed limits (drawn from :data:`MESH_SEED`): a leg read the wrong way round has the wrong limit."""
+    rng = random.Random(MESH_SEED + 1)
+    at = {(i, j): Node(f"N{i}{j}", float(i), float(j)) for i in range(4) for j in range(4)}
+    arcs = []
+    for (i, j), node in at.items():
+        for di, dj in ((1, 0), (0, 1)):
+            other = at.get((i + di, j + dj))
+            if other is None:
+                continue
+            length = rng.choice((1.0, 1.5, 2.0))
+            first, second = rng.sample((None, 0.4, 0.9, 2.5), 2)
+            arcs += [Arc(node, other, False, first, length), Arc(other, node, False, second, length)]
+    rng.shuffle(arcs)
+    return LayoutGraph(at.values(), arcs), list(at.values())
+
+
+@pytest.mark.parametrize("agv_type", list(TIMED_TYPES))
+def test_opposite_one_way_arcs_of_different_speed_limits_give_the_oracles_routes(agv_type: str) -> None:
+    """Each leg's speed limit is that of the arc from its first node to its second, on both built-in views of a graph
+    written by hand and of one built by the layout."""
+    graph, nodes = opposed_mesh()
+    view, resolved = reservation_view(graph)
+    for base, ordered in ((free_view(graph), nodes), (view, [resolved[node.id] for node in nodes])):
+        routes = ask_all(FastestRouter(), base, ordered, TIMED_TYPES[agv_type]())
+        assert sum(route is not None for route in routes) > 100
+
+
+def excluded_where_refused(u: Node, v: Node, t: float) -> float:
+    """A penalty that excludes every leg into the third column, and no other."""
+    return math.inf if v.x == 2.0 else 0.0
+
+
+def test_a_leg_excluded_by_its_penalty_is_not_costed() -> None:
+    """A leg that the penalty excludes is never weighed: a weight that would raise for it is not called."""
+
+    def weight(u: Node, v: Node) -> float:
+        return refuse(f"weighed {u.id} -> {v.id}") if v.x == 2.0 else 1.0 + 0.25 * v.y
+
+    for graph, nodes in meshes():
+        found = 0
+        for origin in nodes:
+            for destination in nodes:
+                kind, got = outcome(
+                    lambda: shortest_path(graph, origin, destination, weight=weight, penalty=excluded_where_refused)
+                )
+                expected_kind, want = outcome(
+                    lambda: oracle_shortest_path(
+                        graph, origin, destination, weight=weight, penalty=excluded_where_refused
+                    )
+                )
+                assert (kind, expected_kind) == ("answered", "answered")
+                assert_alike(got, want)
+                found += got is not None and len(got[0]) > 2
+        assert found > 100
+
+
+@pytest.mark.parametrize("turning", [False, True])
+def test_a_leg_excluded_by_its_penalty_is_not_timed(turning: bool) -> None:
+    """A leg that the penalty excludes is never timed, with or without a turning model: a ``travel_time`` that would
+    raise for it (every leg longer than 1.3, which the penalty excludes) is not called, and the route is the
+    oracle's."""
+    agv_type = cart(_RefusingPlain(), turn_time=(lambda angle: 0.5 if angle > 0.5 else 0.0) if turning else None)
+    agv = Vehicle("V", agv_type, SimpleNamespace(level=0.8, capacity=1.0), 0.0)
+    for view, nodes in base_views():
+
+        def long_excluded(u: Node, v: Node, t: float, view: TrafficView = view) -> float:
+            return math.inf if view.length(u, v) > 1.3 else 0.0
+
+        found = 0
+        for origin in nodes[::2]:
+            for destination in nodes:
+                request = RouteRequest(agv, origin, destination)  # type: ignore[arg-type]
+                kind, got = outcome(lambda: FastestRouter()._route(request, view, long_excluded))
+                expected_kind, want = outcome(lambda: _fastest_route(request, view, long_excluded))
+                assert (kind, expected_kind) == ("answered", "answered")
+                if want is None:
+                    assert got is None
+                else:
+                    assert_alike((got.nodes, got.cost), (want.nodes, want.cost))
+                    found += len(got.nodes) > 2
+        assert found > 30
+
+
+A, B, C, D = Node("A", 0.0, 0.0), Node("B", 1.0, 0.0), Node("C", 0.0, 1.0), Node("D", 1.0, 1.0)
+
+
+def kite_arcs() -> list[Arc]:
+    """``A`` to ``D`` through ``B`` (the arc ``A``-``B`` limited to 0.5) or through ``C`` (the arc ``C``-``D`` 1.5
+    long)."""
+    return [Arc(A, B, speed_limit=0.5), Arc(B, D), Arc(A, C), Arc(C, D, length=1.5)]
+
+
+class _ClosedB(LayoutGraph):
+    """``B`` is closed: ``neighbors`` leaves it out."""
+
+    def neighbors(self, node: Node) -> list[Node]:
+        return [neighbor for neighbor in super().neighbors(node) if neighbor.id != "B"]
+
+
+class _LongerAB(LayoutGraph):
+    """``length`` counts the arc ``A``-``B`` ten times."""
+
+    def length(self, source: Node, target: Node) -> float:
+        return super().length(source, target) * (10.0 if {source.id, target.id} == {"A", "B"} else 1.0)
+
+
+class _LongerCD(LayoutGraph):
+    """``length`` counts the arc ``C``-``D`` ten times."""
+
+    def length(self, source: Node, target: Node) -> float:
+        return super().length(source, target) * (10.0 if {source.id, target.id} == {"C", "D"} else 1.0)
+
+
+class _Duck:
+    """A graph object that is no ``LayoutGraph``: ``neighbors``, ``length``, ``arc_between`` and ``path_length`` of
+    another graph, and no ``outgoing``."""
+
+    def __init__(self, graph: LayoutGraph) -> None:
+        self._graph = graph
+
+    def neighbors(self, node: Node) -> list[Node]:
+        return self._graph.neighbors(node)
+
+    def length(self, source: Node, target: Node) -> float:
+        return self._graph.length(source, target)
+
+    def arc_between(self, source: Node, target: Node) -> Arc | None:
+        return self._graph.arc_between(source, target)
+
+    def path_length(self, path: Any) -> float:
+        return self._graph.path_length(path)
+
+
+NOT_EXACT: dict[str, Callable[[], Any]] = {
+    "closed_b": lambda: _ClosedB([A, B, C, D], kite_arcs()),
+    "longer_ab": lambda: _LongerAB([A, B, C, D], kite_arcs()),
+    "longer_cd": lambda: _LongerCD([A, B, C, D], kite_arcs()),
+    "duck": lambda: _Duck(LayoutGraph([A, B, C, D], kite_arcs())),
+}
+"""Graphs that are not exactly a ``LayoutGraph``: three subclasses that answer ``neighbors`` or ``length``
+differently from their arcs, and an object that has no ``outgoing``."""
+
+ASKERS: dict[str, tuple[Callable[[], Router], AGVType | None]] = {
+    "shortest": (ShortestDistanceRouter, None),
+    "fastest_limits": (FastestRouter, cart()),
+    "fastest_limits_turning": (FastestRouter, cart(corner_speed=lambda angle: 0.4 if angle > 0.5 else math.inf)),
+    "fastest_plain": (FastestRouter, cart(Plain())),
+    "fastest_plain_turning": (FastestRouter, cart(Plain(), turn_time=lambda angle: 0.6 if angle > 0.5 else 0.0)),
+    "congestion": (CongestionAwareRouter, cart()),
+}
+
+
+def driver(agv_type: AGVType | None) -> Vehicle | None:
+    """A vehicle of `agv_type` heading east, at a full battery; None for no type."""
+    return None if agv_type is None else Vehicle("V", agv_type, SimpleNamespace(level=1.0, capacity=1.0), 0.0)
+
+
+@pytest.mark.parametrize("graph_kind", list(NOT_EXACT))
+def test_a_graph_that_is_not_exactly_a_layout_graph_is_searched_through_its_own_methods(graph_kind: str) -> None:
+    """``shortest_path`` (and a subclass's own ``shortest_path``) reads such a graph's ``neighbors`` and ``length``,
+    and every router, with and without a turning model, answers every pair of nodes as the oracle does."""
+    graph = NOT_EXACT[graph_kind]()
+    for origin in (A, B, C, D):
+        for destination in (A, B, C, D):
+            assert_alike(shortest_path(graph, origin, destination), oracle_shortest_path(graph, origin, destination))
+            if isinstance(graph, LayoutGraph):
+                found = oracle_shortest_path(graph, origin, destination)
+                path = graph.shortest_path(origin, destination)
+                assert (path is None) if found is None else (path is not None and tuple(path) == found[0])
+            for make, agv_type in ASKERS.values():
+                request = RouteRequest(driver(agv_type), origin, destination)  # type: ignore[arg-type]
+                CheckingRouter(make()).route(request, free_view(graph))
+
+
+@pytest.mark.parametrize(
+    ("graph_kind", "asker", "ids"),
+    [
+        ("closed_b", "shortest", ("A", "C", "D")),
+        ("longer_ab", "shortest", ("A", "C", "D")),
+        ("longer_cd", "fastest_limits", ("A", "B", "D")),
+        ("longer_cd", "fastest_limits_turning", ("A", "B", "D")),
+        ("longer_cd", "fastest_plain_turning", ("A", "B", "D")),
+    ],
+)
+def test_the_overridden_methods_decide_the_route(graph_kind: str, asker: str, ids: tuple[str, ...]) -> None:
+    """The routes that the overrides change: through ``C`` where ``B`` is closed or ``A``-``B`` counts ten times,
+    through ``B`` where ``C``-``D`` does (the arcs alone give the other one)."""
+    make, agv_type = ASKERS[asker]
+    request = RouteRequest(driver(agv_type), A, D)  # type: ignore[arg-type]
+    plain = make().route(request, free_view(LayoutGraph([A, B, C, D], kite_arcs())))
+    route = make().route(request, free_view(NOT_EXACT[graph_kind]()))
+    assert route is not None and plain is not None
+    assert tuple(node.id for node in route.nodes) == ids != tuple(node.id for node in plain.nodes)
 
 
 # --- routers and the executor ------------------------------------------------------------------------------------
