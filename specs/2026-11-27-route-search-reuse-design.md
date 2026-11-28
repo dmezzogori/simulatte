@@ -155,7 +155,9 @@ attributes that can be assigned after construction; a router reads them at each 
 
 Where today's code samples the limits (once per request that reaches `_Timing`, through `checked_limits`), it
 still does, and a stalled vehicle still has no route; the sampled values are part of the key, they are not cached
-themselves. Keys compare floats exactly.
+themselves. Keys compare numbers exactly, and a number is part of a key only when its type is exactly `float` or
+`int`, with its type in the key; a request with any other number, or with a load or level of -0.0 for a profile
+without limits, is searched as today (§11).
 
 ### 5.2 What a state answers
 
@@ -326,3 +328,14 @@ and raises on an object that only behaves like a graph; nothing in the repositor
 keep their results. The direct arc read of §5.3 and the kept states of §5.1 therefore apply only to a graph whose
 type is exactly `LayoutGraph` (a subclass sealed by the layout's factory is frozen too, so the flag alone is not
 enough); any other graph is searched through `neighbors` and `length` as before.
+
+**2026-11-28, the numbers of a key and a request made from inside a search (§5.1, §3).** The review of Task 5
+showed three things the first text did not cover. A key built from any number would answer a `Decimal` where the
+baseline raises and a single-precision value with other bits, so a guard is needed; a guard that admits only
+`float` drops every kept search for the library's own trapezoidal profile given an integer deceleration. A number
+is therefore part of a key when its type is exactly `float` or exactly `int` (an `int` no larger than 2 ** 53),
+and the types are in the key, so that 1 and 1.0 never share a state. The two zeros compare equal but a pure
+`travel_time` may tell them apart, so a load or a level of -0.0 is not kept for a profile without limits. And a
+user callable that asks the same router during a search would continue the state it is being called from: a state
+is taken out of the store while it is continued and returns only after a normal return, which also discards it
+when the continuation raises.
