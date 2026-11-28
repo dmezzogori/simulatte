@@ -14,8 +14,11 @@
   about what a router keeps between requests: a paragraph and an amendment note. The costs of the idle search and
   of dispatch are stated in the guide (`docs/guides/intralogistics.md`), which is rewritten (§7).
 - **Decision ids:** `P1` to `P19`, in §9.
-- **Amended:** 2026-11-28, §8 point 4 and P8 (the load of the benchmark), by the controller of the implementation;
-  see §11. Not yet confirmed by Davide.
+- **Amended:** 2026-11-28, by the controller of the implementation, in §11: §8 point 4 and P8 (the load of the
+  benchmark), §4 (the measured gain of the inner loop), §5.1 and §5.3 (graphs that are exactly a `LayoutGraph`; the
+  numbers of a key; a request made from inside a search). None of §11 is confirmed by Davide yet. §12 is his
+  decision of 2026-11-28 at the P10 stop (Assignment 2), in the release coordinator's wording with two corrections
+  from the code that are the controller's and are marked there.
 - **Builder check:** a reviewer read the first draft on 2026-11-27 as a builder would and checked it against the
   code. Its nine corrections are in the text (P15 to P19, §3, §5.1, §5.4) and its five questions are answered by
   P3, P5, P16, P17 and P18.
@@ -180,6 +183,11 @@ as `_Timing.search` does now.
 the graph's present neighbour order. Leg times of the fastest router are kept in the state (today's per-request
 `_legs`). Whether nodes are replaced by integer indices inside the search is the builder's choice; the pop order
 (cost, node id, and for turning the id of the node before) and every float operation stay as they are (P4).
+
+As built: a search by time without a turning model keeps no leg times, because each leg is timed at most once
+in a search's life; the turning search keeps them. A state is said in §5.1 to live as long as the graph: its
+memory is given back at the router's next use after the graph is collected, not at the collection itself, and
+always within the bound of §5.5.
 
 ### 5.4 The congestion-aware router
 
