@@ -201,16 +201,18 @@ def standard_target(
     with a route are then examined from the least ``(rank, cost, node id)`` up (rank 0 for a parking node with a free
     slot, else 1), and the first that passes the checks of its route is returned: the result is the candidate of least
     key among those that pass, since keys differ in their node ids, and those checks read the controller and the
-    fleet without changing them. When the cost of a route is NaN or not exactly a ``float`` or an ``int``, the
-    candidates are examined in node order and compared among those that pass only, so that no two costs are compared
-    that the rule does not compare. A route of a router whose type is exactly one of the three built-in routers is
-    checked (a simple path of the fleet's graph from the AGV's node to the candidate, through the graph's own nodes)
-    only when its candidate is examined: those routers return paths along the arcs of the view's graph, which is the
-    fleet's graph under both controllers of the library, so the check cannot fail for them. Any other router's route
-    is checked when it is returned, as before, so an invalid one raises ``ValueError`` wherever its candidate ranks.
-    User code reached from the checks of a route (a controller's ``priority_fn``, a custom view or controller) is
-    therefore called for the examined candidates only, never for a candidate the rule does not reach, and an exception
-    it raises for a candidate leaves the search only if that candidate is examined.
+    fleet without changing them. When the cost of a route is NaN or not exactly a ``float`` or an ``int`` (a subclass
+    of either does not count), the candidates are examined in node order and their keys compared among those that
+    pass only, so that no two costs are compared that the rule does not compare. When the router's type is exactly
+    one of the three built-in routers and the view's graph is the fleet's graph, a route is checked (a simple path of
+    the fleet's graph from the AGV's node to the candidate, through the graph's own nodes) only when its candidate is
+    examined: those routers return paths along the arcs of the view's graph, so the check cannot fail for them. Any
+    other router's route, and every route under a view that shows another graph, is checked when it is returned, as
+    before, so an invalid one raises ``ValueError`` wherever its candidate ranks. User code reached from the checks of
+    a route (a controller's ``priority_fn``, a custom view or controller) is therefore called for the examined
+    candidates only, and an exception it raises for a candidate leaves the search only if that candidate is examined;
+    it must be a pure function of the model's state, since it is called fewer times than when every candidate was
+    checked (a ``priority_fn`` of the AGV alone is called for an AGV exactly when it was before).
     """
     controller = fleet.traffic_controller
     view = controller.view
@@ -224,7 +226,8 @@ def standard_target(
             (parking if area.available_capacity > 0 else full).add(area.node)
         full -= parking
         service = fleet.service_nodes
-    checked = type(fleet.router) not in _BUILT_IN_ROUTERS  # a built-in router's routes are checked when examined
+    # a built-in router's routes on the fleet's own graph are checked when examined, any other route when returned
+    checked = type(fleet.router) not in _BUILT_IN_ROUTERS or view.graph is not fleet.graph
     keys: list[tuple[tuple[int, float, str], int]] = []  # each routed candidate's key and its index in `found`
     found: list[tuple[Node, Route]] = []
     ordered = True  # every cost is an exact float other than NaN or an exact int
@@ -260,7 +263,7 @@ def standard_target(
         found.append((node, route))
 
     def passes(node: Node, route: Route) -> bool:
-        """The checks of a candidate's route, in the order of the single loop the search was before it ranked its
+        """The checks of a candidate's route, in the order in which the search made them before it ranked its
         candidates; both ways of examining the candidates below call this one function."""
         if not checked:
             _check_route(fleet, route, origin, node)
@@ -283,7 +286,7 @@ def standard_target(
             if passes(node, route):
                 return node
         return None
-    # A cost that does not order: the single loop, which compares the keys of the candidates that pass only.
+    # A cost that does not order: the candidates in node order, their keys compared among those that pass only.
     best: Node | None = None
     best_key: tuple[int, float, str] | None = None
     for key, index in keys:

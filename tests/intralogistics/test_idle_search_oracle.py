@@ -20,7 +20,7 @@ import pytest
 
 from simulatte.intralogistics import travel
 from simulatte.intralogistics.agv import AGV
-from simulatte.intralogistics.graph import Node
+from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.network import Claim
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import (
@@ -42,7 +42,7 @@ from tests.intralogistics.idle_search_oracle import (
     orders,
 )
 from tests.intralogistics.random_worlds import ROUTERS, run_world, world_spec
-from tests.intralogistics.test_idle_traffic import charger_fork, lane, mission_world
+from tests.intralogistics.test_idle_traffic import bay_line, charger_fork, lane, mission_world
 from tests.intralogistics.test_travel import star
 from tests.intralogistics.traffic_support import TravelWorld, build, fake_hooks, line, world
 from tests.intralogistics.traffic_support import World as Declared
@@ -56,6 +56,13 @@ FIVE = list(SEEDS)[1:6]
 """Five worlds of the sample for the checks that run each world twice."""
 LIGHT = 9920501
 """A world of the sample that runs in well under a second with searches under every variant, for the variants."""
+DECIDING = [
+    (9938762, "congestion", "the roomy fallback takes a node whose last segment a pending claim names"),
+    (9938831, "fastest", "the node id decides between passing candidates of equal rank and cost"),
+    (9938786, "shortest", "a generic search takes a node whose last leg needs a zone or corridor held against it"),
+]
+"""Worlds in which a rule of the search decides a result, found among 9938600 to 9938999 with each of the three
+routers by running the search with the rule broken under the checking wrapper (Task 8, fix round 1)."""
 PRIORITY = [seed for seed in SEEDS if world_spec(seed).priority][:3]
 """Worlds whose controller has a ``priority_fn``."""
 TWO_FLEETS = [seed for seed in SEEDS if len(world_spec(seed).fleets) == 2][:3]
@@ -131,11 +138,52 @@ class SubRouter(ShortestDistanceRouter):
     """A subclass of a built-in router that changes nothing."""
 
 
+class Float(float):
+    """A subclass of ``float``: not exactly a float, so its cost does not order."""
+
+
+class Int(int):
+    """A subclass of ``int``: not exactly an int, so its cost does not order."""
+
+
+def row(env: Any, **network: Any) -> Declared:
+    """``X - P - FAR - Y`` along a row, 10 m apart."""
+    return build(
+        env,
+        [("X", 0, 0), ("P", 10, 0), ("FAR", 20, 0), ("Y", 30, 0)],
+        [("X", "P"), ("P", "FAR"), ("FAR", "Y")],
+        **network,
+    )
+
+
+def row_world(agvs: dict[str, str], **network: Any) -> TravelWorld:
+    """``M`` on ``X`` of :func:`row` (and the AGVs of `agvs`); no corridors, no hold-back."""
+    return world(lambda env: row(env, **network), {"M": "X", **agvs}, derive_corridors=False, hold_back_dead_ends=False)
+
+
+class OtherGraph:
+    """A view that forwards everything to another but shows `graph`, a graph other than the fleet's."""
+
+    def __init__(self, view: TrafficView, graph: LayoutGraph) -> None:
+        self._view = view
+        self._graph = graph
+
+    @property
+    def graph(self) -> LayoutGraph:
+        return self._graph
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._view, name)
+
+    def length(self, u: Node, v: Node) -> float:
+        return self._graph.length(u, v)
+
+
 @contextmanager
-def logged(monkeypatch: pytest.MonkeyPatch, router_type: type) -> Iterator[list[tuple[str, str]]]:
+def logged(monkeypatch: pytest.MonkeyPatch, router_type: type) -> Iterator[list[Any]]:
     """A log of the calls of ``router_type.route`` and of ``travel._check_route``, each with the destination id; the
     class's method is replaced on the class, so a router of that type keeps its type."""
-    log: list[tuple[str, str]] = []
+    log: list[Any] = []
     route, check = router_type.route, travel._check_route
 
     def logged_route(self: Any, request: RouteRequest, view: TrafficView) -> Route | None:
@@ -300,6 +348,15 @@ class TestScenes:
         assert search(w.fleet, m, exclude=(n["P"],)) is n["Q"]
         assert search(w.fleet, m, exclude=[n["P"], n["Q"]]) is n["T"]
 
+    def test_equal_costs_the_node_id_decides_not_the_node_order(self) -> None:
+        """B comes before A in node order, both 10 m from X: A is taken, with and without `idle`."""
+        w = world(
+            lambda env: build(env, [("X", 0, 0), ("B", 10, 0), ("A", 0, 10)], [("X", "B"), ("X", "A")]), {"M": "X"}
+        )
+        assert [node.id for node in w.fleet.graph.nodes] == ["X", "B", "A"]
+        assert search(w.fleet, w.agvs["M"]) is w.nodes["A"]
+        assert search(w.fleet, w.agvs["M"], idle=True) is w.nodes["A"]
+
     def test_a_parking_node_dearer_than_a_plain_node_wins(self) -> None:
         m = mission_world(lane, {"A": "M"}, parking={"PA": ("FAR", 1)})
         assert search(m.fleet, m.agvs["A"], idle=True) is m.nodes["FAR"]  # 25 m against 10 m to D, S and SIDE
@@ -310,6 +367,48 @@ class TestScenes:
         a = m.agvs["A"]
         assert search(m.fleet, a, idle=True, purpose="clear_node") is None
         assert search(m.fleet, a, idle=True, purpose="clear_node", roomy=True) is m.nodes["CH"]
+
+    def test_roomy_may_arrive_over_a_segment_a_pending_claim_names(self) -> None:
+        """A on BAY; B's pending claim from X to BAY names CH~Y, the last segment of A's way to the two-slot charger
+        node CH. The strict search refuses CH, the fallback takes it (``bay_line`` of ``test_idle_traffic``)."""
+        m = mission_world(bay_line, {"A": "BAY", "B": "X"}, bays={"WW": "W", "WB": "BAY"}, chargers={"CS": ("CH", 2)})
+        nodes, controller = m.nodes, m.controller
+        b = m.agvs["B"]
+        route = tuple(nodes[name] for name in ("X", "CH", "Y", "BAY"))
+        controller.request(b, controller.next_claim(b, route, 0), fake_hooks(route))
+        assert controller.view.pending(controller.network.segment(nodes["CH"], nodes["Y"])) == 1
+        options: dict[str, Any] = {"concerned": (b,), "idle": True, "purpose": "make_way"}
+        assert search(m.fleet, m.agvs["A"], **options) is None
+        assert search(m.fleet, m.agvs["A"], roomy=True, **options) is nodes["CH"]
+
+    def test_the_blockers_filter_counts_zones_and_corridors_not_segments(self) -> None:
+        """P and FAR have two slots; B on FAR holds the segment FAR~P towards P (a granted claim), which blocks M's
+        way from P to FAR. P is excluded. The blockers filter of an idle search ignores a segment (the first claim,
+        X to P, does not need it), so FAR is taken."""
+        w = row_world({"B": "FAR"}, capacities={"P": 2, "FAR": 2})
+        b, n, controller = w.agvs["B"], w.nodes, w.controller
+        route = (n["FAR"], n["P"])
+        assert controller.request(b, controller.next_claim(b, route, 0), fake_hooks(route)).granted
+        blocked = controller.view.blockers(w.agvs["M"], n["P"], n["FAR"])
+        assert [resource.id for resource, _ in blocked] == [controller.network.segment(n["P"], n["FAR"]).id]
+        assert search(w.fleet, w.agvs["M"], idle=True, exclude=(n["P"],)) is n["FAR"]
+
+    def test_the_pending_claim_filter_reads_the_last_leg_only(self) -> None:
+        """C on the two-slot node P waits for X, which M holds: its pending claim names X~P, the first leg of M's way to
+        FAR, not the last. FAR is taken."""
+        w = row_world({"C": "P"}, capacities={"P": 2})
+        c, n, controller = w.agvs["C"], w.nodes, w.controller
+        route = (n["P"], n["X"])
+        assert not controller.request(c, controller.next_claim(c, route, 0), fake_hooks(route)).granted
+        assert search(w.fleet, w.agvs["M"], idle=True, exclude=(n["P"],)) is n["FAR"]
+
+    @pytest.mark.parametrize(("idle", "expected"), [(False, "FAR"), (True, None)])
+    def test_the_blockers_filter_applies_only_with_idle(self, idle: bool, expected: str | None) -> None:
+        """The zone of FAR and Y is full (B on Y): the last leg to FAR enters it, the first claim (X to P) does not. A
+        generic search takes FAR; an idle one does not."""
+        w = row_world({"B": "Y"}, zones={"z": {"members": ["FAR", "Y"], "capacity": 1}})
+        found = search(w.fleet, w.agvs["M"], idle=idle, exclude=(w.nodes["P"],))
+        assert found is (None if expected is None else w.nodes[expected])
 
     @pytest.mark.parametrize(("capacity", "expected"), [(1, "Q"), (2, "P")])
     def test_a_node_ahead_of_a_concerned_agv_needs_room(self, capacity: int, expected: str) -> None:
@@ -370,6 +469,42 @@ class TestRouters:
         routed = [("route", node) for node in ("P", "Q", "T", "Z")]
         assert log == [*routed, ("check", "P"), ("check", "Q")]
 
+    def test_a_built_in_routers_route_is_checked_before_the_filters_of_its_candidate(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An idle search: P fails the blockers filter (the full zone), Q passes. Each examined route is checked before
+        any filter reads the view for its candidate."""
+        w = fan_world({"B": "FAR"}, **FULL_ZONE)
+        with logged(monkeypatch, ShortestDistanceRouter) as log:
+            monkeypatch.setattr(w.controller, "view", RecordingView(w.controller.view, log))
+            assert standard_target(w.fleet, w.agvs["M"], idle=True) is w.nodes["Q"]
+        examined = log[[entry[0] for entry in log].index("check") :]
+        assert [entry[:2] for entry in examined] == [
+            ("check", "P"),
+            ("resources", "X"),
+            ("blockers", "M"),
+            ("check", "Q"),
+            ("resources", "X"),
+            ("blockers", "M"),
+            ("admissible", "M"),
+        ]
+        assert [entry[-1] for entry in examined if entry[0] in ("resources", "blockers")] == ["P", "P", "Q", "Q"]
+
+    def test_a_view_that_shows_another_graph_has_every_route_checked_as_it_comes(self) -> None:
+        """The view's graph has one arc more than the fleet's, X to Z: the built-in router's route to Z is no path of
+        the fleet's graph. Its routes are checked as they come, so the search raises at Z, last in node order, as
+        today, though P ranks first and passes."""
+        w = fan_world()
+        nodes = list(w.fleet.graph.nodes)
+        by = {node.id: node for node in nodes}
+        links = [("X", "P"), ("X", "Q"), ("X", "T"), ("P", "FAR"), ("X", "Z")]  # those of `fan`, and X to Z
+        w.controller.view = OtherGraph(w.controller.view, LayoutGraph(nodes, [Arc(by[a], by[b]) for a, b in links]))
+        with pytest.raises(ValueError) as today:
+            oracle_standard_target(w.fleet, w.agvs["M"])
+        with pytest.raises(ValueError) as ranked:
+            standard_target(w.fleet, w.agvs["M"])
+        assert str(ranked.value) == str(today.value)
+
     @pytest.mark.parametrize(
         "make",
         [SubRouter, lambda: Forwarding(ShortestDistanceRouter()), Neighbours],
@@ -409,19 +544,33 @@ class TestRouters:
             (Decimal(10), True),
             (Decimal("NaN"), True),
             (True, True),
+            (Float(10.0), True),
+            (Int(10), True),
             (math.inf, False),
             (-0.0, False),
             (10, False),
         ],
-        ids=["nan", "none", "str", "decimal", "decimal-nan", "bool", "inf", "minus-zero", "int"],
+        ids=[
+            "nan",
+            "none",
+            "str",
+            "decimal",
+            "decimal-nan",
+            "bool",
+            "float-subclass",
+            "int-subclass",
+            "inf",
+            "minus-zero",
+            "int",
+        ],
     )
     @pytest.mark.parametrize("odd", ["P", "T"], ids=["fails", "passes"])
-    def test_a_cost_that_does_not_order_takes_todays_loop(
+    def test_a_cost_that_does_not_order_is_compared_only_among_candidates_that_pass(
         self, monkeypatch: pytest.MonkeyPatch, cost: Any, unordered: bool, odd: str
     ) -> None:
-        """P is inadmissible, Q and T pass. With a cost that does not order on one candidate, every routed candidate
-        reaches the admissibility test, as today, and the answer (or the exception) is today's; with one that
-        orders, the search stops at the first candidate that passes."""
+        """P is inadmissible, Q and T pass. With a cost that does not order on one candidate (NaN, or not exactly a
+        float or an int), every routed candidate reaches the admissibility test, in node order, and the answer (or the
+        exception) is today's; with one that orders, the search stops at the first candidate that passes."""
         router = Forwarding(ShortestDistanceRouter(), odd, lambda found: Route(found.nodes, cost))
         w = fan_world({"B": "FAR"}, router=router, **FULL_ZONE)
         calls: list[Any] = []
@@ -430,7 +579,7 @@ class TestRouters:
             try:
                 travel.standard_target(w.fleet, w.agvs["M"])
             except (TypeError, ArithmeticError):
-                pass  # raised by both: today's loop compares a cost that does not order with another
+                pass  # raised by both: a cost that does not order compared with another among those that pass
         assert (checked.searches, checked.unordered, checked.differences) == (1, int(unordered), [])
         examined = sum(1 for call in calls if call[0] == "admissible")
         today = 3  # P, Q and T
@@ -491,19 +640,34 @@ class TestUserCallables:
     def test_a_raising_view_raises_only_for_an_examined_candidate(
         self, monkeypatch: pytest.MonkeyPatch, fail: tuple[str, str], ranked_raises: bool
     ) -> None:
+        """Today's loop reaches every routed candidate, so it raises for P and for T; the ranked search examines P
+        only."""
         w = fan_world()
-        today: list[Any] = []
-        monkeypatch.setattr(w.controller, "view", RecordingView(w.controller.view, today, fail))
+        view = w.controller.view
+        monkeypatch.setattr(w.controller, "view", RecordingView(view, [], fail))
         with pytest.raises(LookupError):
             oracle_standard_target(w.fleet, w.agvs["M"], idle=True)
-        ranked: list[Any] = []
-        monkeypatch.setattr(w.controller, "view", RecordingView(w.controller.view._view, ranked, fail))
         if ranked_raises:
             with pytest.raises(LookupError):
                 standard_target(w.fleet, w.agvs["M"], idle=True)
         else:
             assert standard_target(w.fleet, w.agvs["M"], idle=True) is w.nodes["P"]
-        assert all(call in today for call in ranked)
+
+    def test_with_a_raising_view_the_ranked_search_reaches_a_candidate_todays_loop_does_not(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The documented difference (design §12.2, "Exceptions"): T is a parking node and ranks first; the view raises
+        for P, first in node order. Today's loop raises at P and never reads T's last leg; the ranked search reads it,
+        takes T and never reaches P."""
+        m = mission_world(fan, {"M": "X"}, parking={"PA": ("T", 1)}, controller_options={"derive_corridors": False})
+        view, today, ranked = m.controller.view, [], []
+        monkeypatch.setattr(m.controller, "view", RecordingView(view, today, ("X", "P")))
+        with pytest.raises(LookupError):
+            oracle_standard_target(m.fleet, m.agvs["M"], idle=True)
+        monkeypatch.setattr(m.controller, "view", RecordingView(view, ranked, ("X", "P")))
+        assert standard_target(m.fleet, m.agvs["M"], idle=True) is m.nodes["T"]
+        assert ("blockers", "M", "X", "T") in ranked and ("blockers", "M", "X", "T") not in today
+        assert ("blockers", "M", "X", "P") in today and ("blockers", "M", "X", "P") not in ranked
 
     @pytest.mark.parametrize("seed", PRIORITY[:2])
     def test_in_random_worlds_priority_fn_and_the_view_are_called_for_fewer_candidates(
@@ -528,11 +692,13 @@ class TestUserCallables:
         assert all(run.observed["ranked"] <= run.observed["oracle"] for run in runs)
         assert sum(run.observed["ranked"] for run in runs) < sum(run.observed["oracle"] for run in runs)
 
-    @pytest.mark.parametrize("seed", PRIORITY[:1])
-    def test_separate_runs_of_each_function_count_fewer_priority_calls(
+    @pytest.mark.parametrize("seed", PRIORITY[:2])
+    def test_a_priority_fn_of_the_agv_alone_gives_todays_run_with_fewer_calls(
         self, monkeypatch: pytest.MonkeyPatch, seed: int
     ) -> None:
-        """Counted in a run of each function alone (the wrapper calls both), the records equal."""
+        """User code the checks reach must be a pure function of the model's state (design §12.2, "Purity"): the
+        worlds' ``priority_fn``, a function of the AGV alone, gives the same record under each function, run alone
+        (the wrapper calls both), and is called fewer times."""
         priority = random_worlds._priority
         counts = []
         records = []
@@ -601,6 +767,13 @@ class TestWorlds:
         (run,) = checked_idle_worlds([seed], routers=(router_of(seed),))
         assert run.searches > 0 or seed in WITHOUT_SEARCHES
         assert run.raised == 0
+
+    @pytest.mark.parametrize(
+        ("seed", "router", "rule"), DECIDING, ids=[f"{seed}-{router}" for seed, router, _ in DECIDING]
+    )
+    def test_worlds_in_which_a_rule_of_the_search_decides_a_result(self, seed: int, router: str, rule: str) -> None:
+        (run,) = checked_idle_worlds([seed], routers=(router,))
+        assert run.searches > 0 and run.raised == 0
 
     @pytest.mark.parametrize("variant", [v for v in IDLE_VARIANTS if v != "shared"])
     def test_the_imposed_variants_give_todays_node(self, variant: str) -> None:

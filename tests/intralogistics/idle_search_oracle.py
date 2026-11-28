@@ -24,13 +24,7 @@ from simulatte.intralogistics.network import Segment
 from simulatte.intralogistics.routing import RouteRequest
 from tests.intralogistics import random_worlds
 from tests.intralogistics.random_worlds import RunRecord, WorldSpec, run_world
-from tests.intralogistics.route_oracle import (
-    VARIANTS,
-    WEIGHTED_WAIT_WEIGHT,
-    CheckingRouter,
-    _LoadSensitivePlain,
-    impose,
-)
+from tests.intralogistics.route_oracle import VARIANTS, WEIGHTED_WAIT_WEIGHT, CheckingRouter, impose
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -216,8 +210,9 @@ class CheckedSearches:
     ``simulatte`` (``travel.py`` uses it under that name, and ``fleet.py`` imports it); `bindings` lists the modules.
 
     Counts: `searches`, `none` (searches that found no node), `unordered` (searches in which some routed candidate
-    has a cost that does not order, so the search under test runs today's loop; read from the routes the router
-    returns to the search under test), `raised` and `by_purpose`. `differences` keeps every message.
+    has a cost that does not order, so the search under test examines the candidates in node order and compares keys
+    among those that pass only; read from the routes the router returns to the search under test), `raised` and
+    `by_purpose`. `differences` keeps every message.
 
     With `calls` (a list that the test's user callables append to), the calls made during the search under test must
     be, as a multiset, among those made during the oracle's search: never an argument the oracle's search does not use.
@@ -360,6 +355,18 @@ that is not of a built-in type, whose routes the search checks in pass 1, and ea
 oracle). ``wrapped_view`` and ``equal_origin`` wrap the routers too, as Task 1 does."""
 
 
+class LoadSensitivePlain(random_worlds.Plain):
+    """A profile without limits whose travel time depends on the load and on the battery level, for the ``plain``
+    variant (the drawn ``Plain`` ignores both): a share of the speed is lost to the load and to a low battery. The
+    same profile as Task 1's ``plain`` variant in ``route_oracle.py``."""
+
+    def travel_time(
+        self, distance: float, load_weight: float = 0.0, battery_level: float = 1.0, speed_limit: float | None = None
+    ) -> float:
+        speed = self.speed if speed_limit is None else min(self.speed, speed_limit)
+        return distance / (speed * (1.0 - 0.01 * load_weight) * (0.5 + 0.5 * max(battery_level, 0.0)))
+
+
 @dataclass(frozen=True)
 class CheckedIdleRun:
     """A run of `checked_idle_worlds`: the world as run (variants imposed), its controller and router, the counts of
@@ -385,14 +392,15 @@ def checked_idle_worlds(
     controllers: Iterable[str] = ("reservation",),
     calls: list[Any] | None = None,
     pure: bool = False,
+    search: Callable[..., Node | None] | None = None,
 ) -> Iterator[CheckedIdleRun]:
     """Run the random world of each seed under each controller and router with every call of the standard search
     checked by a :class:`CheckedSearches`, and the `variants` (names of :data:`IDLE_VARIANTS`) imposed. Each run is one
     :func:`~tests.intralogistics.random_worlds.run_world`; the routers are built, and the search wrapped, from outside,
     by replacing ``make_router`` of ``random_worlds`` and the bindings of the search for the length of the run, so that
     no draw, record or fingerprint changes. Without a router variant the routers are of the built-in types exactly. A
-    difference raises ``AssertionError`` after the run in which it happened (the first one stops the run). `calls` and
-    `pure` are passed to the wrapper."""
+    difference raises ``AssertionError`` after the run in which it happened (the first one stops the run). `calls`,
+    `pure` and `search` are passed to the wrapper."""
     variants = tuple(variants)
     unknown = set(variants) - set(IDLE_VARIANTS)
     if unknown:
@@ -402,11 +410,17 @@ def checked_idle_worlds(
         spec = impose(random_worlds.world_spec(seed), variants)
         for controller in controllers:
             for router in routers:
-                yield _checked_idle_run(spec, controller, router, variants, calls, pure)
+                yield _checked_idle_run(spec, controller, router, variants, calls, pure, search)
 
 
 def _checked_idle_run(
-    spec: WorldSpec, controller: str, router: str, variants: tuple[str, ...], calls: list[Any] | None, pure: bool
+    spec: WorldSpec,
+    controller: str,
+    router: str,
+    variants: tuple[str, ...],
+    calls: list[Any] | None,
+    pure: bool,
+    search: Callable[..., Node | None] | None,
 ) -> CheckedIdleRun:
     from simulatte.intralogistics import CongestionAwareRouter, FastestRouter, ShortestDistanceRouter
 
@@ -437,8 +451,8 @@ def _checked_idle_run(
     original_router, original_plain = random_worlds.make_router, random_worlds.Plain
     random_worlds.make_router = make_router
     if "plain" in variants:
-        random_worlds.Plain = _LoadSensitivePlain  # type: ignore[misc]
-    checked = CheckedSearches(calls=calls, pure=pure)
+        random_worlds.Plain = LoadSensitivePlain  # type: ignore[misc]
+    checked = CheckedSearches(search=search, calls=calls, pure=pure)
     try:
         with checked:
             record = run_world(spec, router=router, controller=controller)  # type: ignore[arg-type]
