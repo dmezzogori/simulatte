@@ -188,18 +188,19 @@ class ShortestDistanceRouter:
     avoided node, is excluded.
 
     With ``"dijkstra"`` the router keeps the search from an origin and continues it for the next destination asked from
-    there, which gives the route a new search would give. It keeps at most `max_states` searches, the least recently
-    used discarded beyond it; 0 keeps none. Only a request that :func:`~simulatte.intralogistics.route_search.reusable`
-    accepts is answered from a kept search: one that avoids nothing, on a built-in view of a layout-built graph, from
-    the graph's own node object. A* never is.
+    there, which gives the route a new search would give. A kept search also keeps the cost of each route it has
+    answered, so a destination asked again gets the float computed the first time, not a new sum. The router keeps at
+    most `max_states` searches, the least recently used discarded beyond it; 0 keeps none. Only a request that
+    :func:`~simulatte.intralogistics.route_search.reusable` accepts is answered from a kept search: one that avoids
+    nothing, on a built-in view of a layout-built graph, from the graph's own node object. A* never is.
 
     The bound is a count of searches over all the graphs the router has searched, and what a search holds grows with
-    its graph: a search by length takes 13 bytes per node settled everywhere and at most 16.7 at any point (measured
-    with ``tracemalloc`` on CPython 3.14.3, on lattices of 2,562 to 22,562 nodes). The default bound of 1,024 therefore
-    holds at most about 17 MB per 1,000 nodes (44 MB on 2,562 nodes), and the layout's default limit of 100,000 nodes
-    would give about 1.7 GB (extrapolated, not measured). A graph searched also holds, shared by its searches, an index
-    of 270 to 305 bytes per node. Pass a smaller `max_states` for a large graph; 0 keeps no search. See
-    :data:`~simulatte.intralogistics.route_search.DEFAULT_MAX_STATES`.
+    its graph: a search by length takes 21 to 22 bytes per node settled everywhere, the kept costs included, and at most
+    24.7 at any point (measured with ``tracemalloc`` on CPython 3.14.3, on lattices of 2,562 to 22,562 nodes). The
+    default bound of 1,024 therefore holds at most about 25 MB per 1,000 nodes (65 MB on 2,562 nodes), and the layout's
+    default limit of 100,000 nodes would give about 2.5 GB (extrapolated, not measured). A graph searched also holds,
+    shared by its searches, an index of 270 to 305 bytes per node. Pass a smaller `max_states` for a large graph; 0
+    keeps no search. See :data:`~simulatte.intralogistics.route_search.DEFAULT_MAX_STATES`.
     """
 
     _states: SearchStates[LengthSearch] | None = None  # None for a subclass that does not call this constructor
@@ -241,14 +242,14 @@ class ShortestDistanceRouter:
         ):
             origin = request.origin
             destination = request.destination
-            path = continued(
+            found = continued(
                 states,
                 graph,
                 ("dijkstra", id(origin)),
                 lambda: LengthSearch(graph, origin),
-                lambda search: search.reach(destination),
+                lambda search: search.reach(destination, graph.path_length),  # the cost computed once per destination
             )
-            return None if path is None else Route(path, graph.path_length(path))
+            return None if found is None else Route(*found)
         found = shortest_path(
             graph,
             request.origin,
@@ -580,11 +581,13 @@ class FastestRouter:
 
     The bound is a count of searches of every kind over all the graphs the router has searched, and what a search holds
     grows with its graph (measured with ``tracemalloc`` on CPython 3.14.3, on lattices of 2,562 to 22,562 nodes): a
-    search by length or by time takes 13 bytes per node settled everywhere and at most 16.7 at any point, and a search
-    with a turning model 32 bytes per directed arc settled everywhere and at most 40.5. The default bound of 1,024
-    therefore holds at most about 17 MB per 1,000 nodes, or about 42 MB per 1,000 arcs with a turning model (44 MB and
-    210 MB on 2,562 nodes and 5,024 arcs); the layout's default limit of 100,000 nodes would give about 1.7 GB without a
-    turning model (extrapolated, not measured). A graph searched by time also holds, shared by its searches, an index
+    search by time without a turning model takes 13 to 14 bytes per node settled everywhere and at most 16.7 at any
+    point, a search by length (for requests without an AGV, which keeps the cost of each route it has answered) 21 to
+    22 and at most 24.7, and a search with a turning model 32 bytes per directed arc settled everywhere and at most
+    40.5. The default bound of 1,024 therefore holds at most about 17 MB per 1,000 nodes in searches by time, 25 MB in
+    searches by length, or about 42 MB per 1,000 arcs with a turning model (44 MB, 65 MB and 210 MB on 2,562 nodes and
+    5,024 arcs); the layout's default limit of 100,000 nodes would give about 1.7 GB by time without a turning model and
+    2.5 GB by length (extrapolated, not measured). A graph searched by time also holds, shared by its searches, an index
     of 270 to 305 bytes per node and a table of about 210 bytes per arc. Vehicles whose limits follow the battery (the
     default :class:`~simulatte.intralogistics.speed.TrapezoidalProfile` does) or whose profile has no limits give every
     battery level a search of its own, so the router fills its bound with searches that are not asked again. Pass a

@@ -7,6 +7,7 @@ count the router's states.
 
 from __future__ import annotations
 
+import contextlib
 import copy as copying
 import dataclasses
 import functools
@@ -17,6 +18,9 @@ import pickle
 import random
 import struct
 import sys
+import weakref
+from collections import Counter
+from collections.abc import Iterator
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -38,7 +42,7 @@ from simulatte.intralogistics.route_search import (
     reusable,
 )
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
-from simulatte.intralogistics.traffic import FreeFlowController, TrafficView, _FreeFlowView
+from simulatte.intralogistics.traffic import Disposition, FreeFlowController, TrafficView, _FreeFlowView
 from simulatte.intralogistics.traffic_view import ReservationView
 from simulatte.layout import Explicit
 from tests.intralogistics.random_worlds import graph_of, world_spec
@@ -87,6 +91,12 @@ def copy(node: Node) -> Node:
     return duplicate
 
 
+def path_to(search: LengthSearch, graph: LayoutGraph, destination: Node) -> tuple[Node, ...] | None:
+    """The path `search` answers for `destination` (its cost computed by ``graph.path_length``)."""
+    found = search.reach(destination, graph.path_length)
+    return None if found is None else found[0]
+
+
 # --- Step 1: a continued search gives the path today's search gives ---------------------------------------------
 
 
@@ -119,9 +129,17 @@ def test_a_continued_search_gives_the_oracles_path_in_any_order_of_destinations(
             for destination in order:
                 asked = (destination, copy(destination)) if name == "random" else (destination, destination)
                 for question in asked:
-                    assert same_path(search.reach(question), expected[destination]), (name, origin, destination)
+                    assert same_path(path_to(search, graph, question), expected[destination]), (
+                        name,
+                        origin,
+                        destination,
+                    )
             for destination in order:
-                assert same_path(search.reach(destination), expected[destination]), (name, origin, destination)
+                assert same_path(path_to(search, graph, destination), expected[destination]), (
+                    name,
+                    origin,
+                    destination,
+                )
 
 
 def test_the_sample_of_worlds_has_destinations_without_a_route() -> None:
@@ -130,7 +148,7 @@ def test_the_sample_of_worlds_has_destinations_without_a_route() -> None:
     for seed in WORLD_SEEDS[:40]:
         graph = world_graph(seed)
         search = LengthSearch(graph, graph.nodes[0])
-        counted += sum(search.reach(node) is None for node in graph.nodes)
+        counted += sum(path_to(search, graph, node) is None for node in graph.nodes)
     assert counted > 0
 
 
@@ -149,15 +167,19 @@ def test_a_destination_outside_the_graph_or_without_a_route_is_none_before_and_a
     outside, equal = Node("outside", 50.0, 50.0), copy(n["C"])
     search = LengthSearch(graph, n["A"])
     assert oracle_shortest_path(graph, n["A"], n["D"]) is None
-    assert search.reach(n["D"]) is None and search.reach(outside) is None
+    assert path_to(search, graph, n["D"]) is None and path_to(search, graph, outside) is None
     want = oracle_shortest_path(graph, n["A"], equal)
     assert want is not None and want[0][-1] is n["C"]
-    assert same_path(search.reach(equal), want)
-    assert same_path(search.reach(n["B"]), oracle_shortest_path(graph, n["A"], n["B"]))
-    assert search.reach(n["D"]) is None and search.reach(outside) is None
+    assert same_path(path_to(search, graph, equal), want)
+    assert same_path(path_to(search, graph, n["B"]), oracle_shortest_path(graph, n["A"], n["B"]))
+    assert path_to(search, graph, n["D"]) is None and path_to(search, graph, outside) is None
     later = LengthSearch(graph, n["A"])
-    assert same_path(later.reach(n["B"]), oracle_shortest_path(graph, n["A"], n["B"]))
-    assert later.reach(n["D"]) is None and same_path(later.reach(equal), want) and later.reach(outside) is None
+    assert same_path(path_to(later, graph, n["B"]), oracle_shortest_path(graph, n["A"], n["B"]))
+    assert (
+        path_to(later, graph, n["D"]) is None
+        and same_path(path_to(later, graph, equal), want)
+        and path_to(later, graph, outside) is None
+    )
 
 
 def test_a_search_from_an_equal_copy_starts_its_paths_with_the_copy_as_todays_search_does() -> None:
@@ -166,8 +188,8 @@ def test_a_search_from_an_equal_copy_starts_its_paths_with_the_copy_as_todays_se
     search = LengthSearch(graph, origin)
     for node in graph.nodes:
         want = oracle_shortest_path(graph, origin, node)
-        assert same_path(search.reach(node), want)
-    assert search.reach(n["N00"]) == (origin,) and search.reach(n["N00"])[0] is origin  # type: ignore[index]
+        assert same_path(path_to(search, graph, node), want)
+    assert path_to(search, graph, n["N00"]) == (origin,) and path_to(search, graph, n["N00"])[0] is origin  # type: ignore[index]
 
 
 def test_a_search_from_a_node_outside_the_graph_is_refused() -> None:
@@ -194,11 +216,11 @@ def test_a_search_is_continued_only_as_far_as_the_farthest_destination_asked() -
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(route_search, "heappop", counting(route_search.heappop, "continued"))
         patch.setattr(heapq, "heappop", counting(heapq.heappop, "oracle"))
-        search.reach(near)
+        path_to(search, graph, near)
         first = len(popped)
         oracle_shortest_path(graph, origin, near)
         assert popped.count("oracle") == first
-        search.reach(far)
+        path_to(search, graph, far)
         oracle_shortest_path(graph, origin, far)
     assert 0 < first < popped.count("continued") == popped.count("oracle") - first
 
@@ -1840,3 +1862,276 @@ def test_a_used_fastest_router_is_pickled_and_copied_with_its_bound_and_no_state
                 route = ask(clone, graph_view, nodes["N00"], destination, agv=agv)
                 assert route is not None and all(node is nodes[node.id] for node in route.nodes)
     assert states_of(clone) == 6
+
+
+# === the cost of each route a kept search has answered ===============================================================
+
+
+@contextlib.contextmanager
+def counted_path_lengths(graph: LayoutGraph) -> Iterator[Counter[tuple[str, str]]]:
+    """While open, ``graph.path_length`` is the class's method counted per (first node id, last node id) of its path:
+    an attribute of the instance, which hides the method of the class."""
+    calls: Counter[tuple[str, str]] = Counter()
+    method = LayoutGraph.path_length
+
+    def path_length(path: Any) -> float:
+        calls[path[0].id, path[-1].id] += 1
+        return method(graph, path)
+
+    graph.path_length = path_length  # type: ignore[method-assign]
+    try:
+        yield calls
+    finally:
+        del graph.path_length
+
+
+BY_LENGTH = ShortestDistanceRouter()  # read by the oracle for its type and algorithm only
+
+
+def sweep_kept_costs(graph: LayoutGraph, origins: list[Node], rng: random.Random) -> None:
+    """From each of `origins`, every node of `graph` and a node outside it are asked of a new router of each kind that
+    routes by length (the shortest-distance router; the fastest router, without an AGV) in three orders: random (each
+    destination as itself and as an equal copy, one before the other in turn), increasing and decreasing cost of the
+    oracle's route (the nodes without a route and the outside node last, first). Each destination is asked again three
+    requests later, between others, and all once more at the end. Every answer is the oracle's, nodes by identity and
+    cost by bits; ``path_length`` is called once per destination that has a route, the origin included, and never for
+    one without; the state keeps a cost for exactly those destinations."""
+    view = free_view(graph)
+    nodes = graph.nodes
+    outside = Node("outside", 1e6, 1e6)
+    for origin in origins:
+        expected = {node: oracle_route(BY_LENGTH, RouteRequest(None, origin, node), view) for node in nodes}
+        expected[outside] = None
+        reached, without = by_cost(expected, list(nodes))
+        orders = {
+            "random": rng.sample([*nodes, outside], len(nodes) + 1),
+            "increasing": [*reached, *without, outside],
+            "decreasing": [outside, *without, *reversed(reached)],
+        }
+        for name, order in orders.items():
+            asked: list[Node] = []
+            for i, destination in enumerate(order):
+                if name == "random" and destination is not outside:
+                    pair = [destination, copy(destination)]
+                    asked.extend(pair if i % 2 else reversed(pair))
+                else:
+                    asked.append(destination)
+                if i >= 3:
+                    asked.append(order[i - 3])
+            asked.extend(order)
+            for router in (ShortestDistanceRouter(), FastestRouter()):
+                with counted_path_lengths(graph) as calls:
+                    for destination in asked:
+                        route = router.route(RouteRequest(None, origin, destination), view)
+                        assert same_route(route, expected[destination]), (name, type(router), origin, destination)
+                assert calls == Counter({(origin.id, node.id): 1 for node in reached})
+                (search,) = router._states._states.values()
+                assert sum(not math.isnan(cost) for cost in search._costs) == len(reached)
+
+
+@pytest.mark.parametrize("seed", WORLD_SEEDS)
+def test_a_kept_cost_is_the_oracles_however_often_and_in_whatever_order_it_is_asked(seed: int) -> None:
+    graph = world_graph(seed)
+    rng = random.Random(seed)
+    sweep_kept_costs(graph, rng.sample(graph.nodes, min(5, len(graph.nodes))), rng)
+
+
+UNEVEN = (0.1, 0.2, 0.3, 0.7)
+"""Arc lengths whose sums in some orders differ from their ``fsum``: 0.1 + 0.2 + 0.3 is 0.6000000000000001."""
+
+
+def uneven_lattice(size: int = 6) -> LayoutGraph:
+    """A `size` x `size` lattice built by a layout, nodes 0.05 m apart, both-way arcs of the lengths :data:`UNEVEN` by
+    turns."""
+    at = {(i, j): Node(f"L{i}{j}", 0.05 * i, 0.05 * j) for i in range(size) for j in range(size)}
+    arcs = []
+    for (i, j), node in at.items():
+        for turn, (di, dj) in enumerate(((1, 0), (0, 1))):
+            other = at.get((i + di, j + dj))
+            if other is not None:
+                arcs.append(Arc(node, other, length=UNEVEN[(3 * i + 5 * j + turn) % len(UNEVEN)]))
+    return declare(Environment(), LayoutGraph(at.values(), arcs)).canonical_graph()
+
+
+def test_a_kept_cost_on_a_lattice_where_the_fsum_and_the_sum_the_search_accumulates_differ() -> None:
+    graph = uneven_lattice()
+    differ = 0
+    for origin in graph.nodes:
+        for destination in graph.nodes:
+            found = oracle_shortest_path(graph, origin, destination)
+            assert found is not None
+            differ += struct.pack("d", found[1]) != struct.pack("d", graph.path_length(found[0]))
+    assert differ > 0
+    sweep_kept_costs(graph, list(graph.nodes), random.Random(len(graph.nodes)))
+
+
+def test_the_kept_cost_is_the_float_computed_first() -> None:
+    """A ``path_length`` that answers differently at each call: every later answer is the first one's float."""
+    graph, n = built_mesh()
+    view = free_view(graph)
+    answers = iter([0.30000000000000004, 0.3, 0.0, 7.0])
+    graph.path_length = lambda path: next(answers)  # type: ignore[method-assign]
+    router = ShortestDistanceRouter()
+    for _ in range(3):
+        route = router.route(RouteRequest(None, n["N00"], n["N44"]), view)
+        assert route is not None and struct.pack("d", route.cost) == struct.pack("d", 0.30000000000000004)
+    route = router.route(RouteRequest(None, n["N00"], n["N33"]), view)
+    assert route is not None and struct.pack("d", route.cost) == struct.pack("d", 0.3)
+    del graph.path_length
+
+
+@pytest.mark.parametrize("cost", [0.0, math.nan])
+def test_a_cost_of_zero_is_kept_and_a_cost_that_is_nan_is_computed_again(cost: float) -> None:
+    graph, n = built_mesh()
+    calls: list[tuple[Node, ...]] = []
+
+    def cost_of(path: tuple[Node, ...]) -> float:
+        calls.append(path)
+        return cost
+
+    search = LengthSearch(graph, n["N00"])
+    for destination in (n["N00"], n["N44"], n["N00"], copy(n["N00"]), n["N44"], copy(n["N44"])):
+        found = search.reach(destination, cost_of)
+        assert found is not None and found[0][-1] is n[destination.id]
+        assert struct.pack("d", found[1]) == struct.pack("d", cost)
+    assert len(calls) == (2 if cost == 0.0 else 6)
+
+
+def test_a_cost_of_that_raises_keeps_nothing() -> None:
+    graph, n = built_mesh()
+    search = LengthSearch(graph, n["N00"])
+
+    def refusing(path: tuple[Node, ...]) -> float:
+        raise OverflowError("intermediate overflow in fsum")
+
+    with pytest.raises(OverflowError):
+        search.reach(n["N44"], refusing)
+    assert all(math.isnan(cost) for cost in search._costs)
+    found = search.reach(n["N44"], graph.path_length)
+    assert found is not None and same_route(
+        Route(*found), oracle_route(BY_LENGTH, RouteRequest(None, n["N00"], n["N44"]), free_view(graph))
+    )
+
+
+@pytest.mark.parametrize("router_type", ROUTERS_BY_LENGTH)
+@pytest.mark.parametrize(
+    "how",
+    [
+        "bound",
+        "interruption",
+        # the fixture that checks every layout bundle keeps each prepared layout, and so its graph, until the end
+        pytest.param("collected graph", marks=pytest.mark.unchecked_bundles),
+        "pickle",
+        "deepcopy",
+    ],
+)
+def test_a_discarded_state_keeps_no_cost(router_type: Any, how: str) -> None:
+    """The costs go with the state that kept them (its array is collected; a pickled or copied router starts without
+    them while the original keeps its own), and the next request from the origin computes its cost again, once."""
+    graph, n = built_mesh()
+    view = free_view(graph)
+    router = original = router_type(max_states=1) if how == "bound" else router_type()
+    near, far = n["N01"], n["N44"]
+    ask(router, view, n["N00"], near, agv=None)
+    (search,) = router._states._states.values()
+    costs = weakref.ref(search._costs)
+    del search
+    if how == "bound":
+        ask(router, view, n["N10"], near, agv=None)
+    elif how == "interruption":
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(route_search, "heappop", interrupting(2))
+            with pytest.raises(Interrupt):
+                router.route(RouteRequest(None, n["N00"], far), view)
+    elif how == "collected graph":
+        del graph, view, n, near, far
+        gc.collect()
+        graph, n = built_mesh()
+        view = free_view(graph)
+        near = n["N01"]
+        assert len(router._states) == 0
+    else:
+        router = pickle.loads(pickle.dumps(router)) if how == "pickle" else copying.deepcopy(router)
+    gc.collect()
+    assert (costs() is not None) == (router is not original)
+    with counted_path_lengths(graph) as calls:
+        for _ in range(3):
+            route = router.route(RouteRequest(None, n["N00"], near), view)
+    assert calls == Counter({("N00", "N01"): 1})
+    assert same_route(route, oracle_route(router, RouteRequest(None, n["N00"], near), view))
+    if router is not original:
+        with counted_path_lengths(graph) as calls:
+            original.route(RouteRequest(None, n["N00"], near), view)
+        assert not calls
+
+
+@pytest.mark.parametrize("router_type", ROUTERS_BY_LENGTH)
+def test_two_origins_two_graphs_and_two_routers_keep_costs_of_their_own(router_type: Any) -> None:
+    (one, n1), (two, n2) = built_mesh(), built_mesh()
+    views = {"one": free_view(one), "two": free_view(two)}
+    first, second = router_type(), router_type()
+    with counted_path_lengths(one) as calls_one, counted_path_lengths(two) as calls_two:
+        for _ in range(3):
+            for router in (first, second):
+                for origin in ("N00", "N44"):
+                    for name, n in (("one", n1), ("two", n2)):
+                        route = router.route(RouteRequest(None, n[origin], n["N22"]), views[name])
+                        assert route is not None and route.nodes[0] is n[origin] and route.nodes[-1] is n["N22"]
+    assert calls_one == calls_two == Counter({("N00", "N22"): 2, ("N44", "N22"): 2})  # once per router
+    for name, n in (("one", n1), ("two", n2)):
+        for origin in ("N00", "N44"):
+            ask(first, views[name], n[origin], n["N22"], agv=None)
+
+
+@pytest.mark.parametrize("router_type", ROUTERS_BY_LENGTH)
+def test_a_router_that_keeps_no_search_computes_every_cost(router_type: Any) -> None:
+    graph, n = built_mesh()
+    view = free_view(graph)
+    router = router_type(max_states=0)
+    with counted_path_lengths(graph) as calls:
+        for _ in range(3):
+            for destination in (n["N44"], n["N00"], n["N12"]):
+                assert router.route(RouteRequest(None, n["N00"], destination), view) is not None
+    assert calls == Counter({("N00", "N44"): 3, ("N00", "N00"): 3, ("N00", "N12"): 3})
+
+
+def crowded(u: Node, v: Node) -> bool:
+    """The legs that the patched free-flow view of the next test calls blocked."""
+    return v.id.endswith("2") or u.id.startswith("N3")
+
+
+def test_a_congestion_aware_router_over_a_shortest_distance_base_reads_a_kept_cost_only_without_a_penalty() -> None:
+    """The free-flow view is patched so that some legs are blocked by a moving vehicle: a request with a penalty costs
+    more than its path length. Requests without a penalty (no AGV, ``wait_weight`` 0) are answered from the base's
+    kept cost; a request with a penalty calls ``path_length`` every time, its cost is the oracle's (with the penalties)
+    and it leaves the kept costs as they were."""
+    graph, n = built_mesh()
+    view = free_view(graph)
+    holder = driver(kind_type("limits"), name="holder")
+    base = ShortestDistanceRouter()
+    penalised = CongestionAwareRouter(base=base, wait_weight=2.5)
+    weightless = CongestionAwareRouter(base=base, wait_weight=0.0)
+    agv = driver(kind_type("limits"), heading=0.0)
+    destinations = [n["N44"], n["N42"], n["N24"], n["N04"]]
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_FreeFlowView, "blockers", lambda self, agv, u, v: ((u, (holder,)),) if crowded(u, v) else ())
+        patch.setattr(_FreeFlowView, "disposition", lambda self, agv: Disposition.MOVING)
+        patch.setattr(_FreeFlowView, "mean_hold", lambda self, resource: 3.0)
+        lengths = {node: ask(base, view, n["N00"], node, agv=None) for node in destinations}
+        (search,) = base._states._states.values()
+        kept = bytes(search._costs)
+        with counted_path_lengths(graph) as calls:
+            for _ in range(3):
+                for destination in destinations:
+                    assert same_route(ask(penalised, view, n["N00"], destination, agv=None), lengths[destination])
+                    assert same_route(ask(weightless, view, n["N00"], destination, agv=agv), lengths[destination])
+            assert sum(calls.values()) == 3 * 2 * len(destinations)  # the oracle's only
+            calls.clear()
+            costlier = 0
+            for _ in range(3):
+                for destination in destinations:
+                    route = ask(penalised, view, n["N00"], destination, agv=agv)
+                    assert route is not None
+                    costlier += route.cost > lengths[destination].cost  # type: ignore[union-attr]
+            assert sum(calls.values()) == 3 * 2 * len(destinations)  # the router's and the oracle's
+        assert costlier > 0 and bytes(search._costs) == kept and len(base._states) == 1

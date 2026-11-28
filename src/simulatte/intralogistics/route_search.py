@@ -48,18 +48,20 @@ DEFAULT_MAX_STATES = 1024
 """The number of search states a router keeps by default, over all graphs and kinds, the least recently used discarded
 beyond it. It is a count, not a size: what the states hold grows with the graphs they were made on.
 
-A state by length, or by time without a turning model, has an entry per node of its graph: 13 bytes (a cost, a
-predecessor and a flag that the node was popped), and while its search is under way the heap of the nodes reached but
-not yet popped. A state of the turning search has an entry per directed arc: 32 bytes settled everywhere. Measured with
-``tracemalloc`` on CPython 3.14.3 (bytes held, not resident size; other versions and PyPy differ) on the lattice of
-``benchmarks/large_fleet.py`` at 2,562 nodes and 5,024 arcs, at 10,062 and 19,924, and at 22,562 and 44,824: a state by
-length or by time takes 13.0 to 14.1 bytes per node settled everywhere and at most 16.7 at any point of a search; a
-turning state takes 32.0 to 32.3 bytes per arc settled everywhere and at most 40.5.
+A state by time without a turning model has an entry per node of its graph: 13 bytes (a cost, a predecessor and a flag
+that the node was popped), and while its search is under way the heap of the nodes reached but not yet popped. A state
+by length has 8 bytes more per node, the cost of the route to the node once it has been answered: 21 bytes. A state of
+the turning search has an entry per directed arc: 32 bytes settled everywhere. Measured with ``tracemalloc`` on CPython
+3.14.3 (bytes held, not resident size; other versions and PyPy differ) on the lattice of ``benchmarks/large_fleet.py``
+at 2,562 nodes and 5,024 arcs, at 10,062 and 19,924, and at 22,562 and 44,824: a state by length takes 21.1 to 22.2
+bytes per node settled everywhere and at most 24.7 at any point of a search; a state by time without a turning model
+13.0 to 13.8 and at most 16.7; a turning state takes 32.0 to 32.3 bytes per arc settled everywhere and at most 40.5.
 
-The default bound therefore holds, at most, about 17 MB per 1,000 nodes of a graph when every state is by length or by
-time (44 MB on 2,562 nodes) and about 42 MB per 1,000 arcs when every state is a turning one (210 MB on 5,024 arcs).
-The layout's default limit of 100,000 nodes would give about 1.7 GB of states by length or time; that figure is
-extrapolated, not measured. The bound counts the states of all the graphs a router has searched together, so a router
+The default bound therefore holds, at most, about 25 MB per 1,000 nodes of a graph when every state is by length (65 MB
+on 2,562 nodes), about 17 MB per 1,000 nodes when every state is by time without a turning model (44 MB on 2,562
+nodes) and about 42 MB per 1,000 arcs when every state is a turning one (210 MB on 5,024 arcs). The layout's default
+limit of 100,000 nodes would give about 2.5 GB of states by length, or 1.7 GB by time; those figures are extrapolated,
+not measured. The bound counts the states of all the graphs a router has searched together, so a router
 used on several graphs holds at most the same number of states in total. ``max_states`` lowers the bound and 0 keeps no
 search. A graph searched also holds, shared by every state made on it and as long as the graph lives, an index of 270 to
 305 bytes per node (0.7 MB on 2,562 nodes), and once it is searched by time a table of about 210 bytes per arc (1.1 MB
@@ -174,7 +176,7 @@ class _NodeSearch:
     in ``graph.nodes``; the search holds no reference to the graph.
     """
 
-    __slots__ = ("_best", "_heap", "_index", "_pending", "_popped", "_previous", "origin")
+    __slots__ = ("_best", "_heap", "_index", "_pending", "_popped", "_previous", "_start", "origin")
 
     def __init__(self, graph: LayoutGraph, origin: Node) -> None:
         index = _index(graph)
@@ -184,6 +186,7 @@ class _NodeSearch:
         size = len(index.nodes)
         self.origin = origin
         self._index = index
+        self._start = start
         self._best = array("d", [math.inf]) * size
         self._best[start] = 0.0
         self._previous = array("i", [-1]) * size
@@ -236,23 +239,43 @@ class _NodeSearch:
 class LengthSearch(_NodeSearch):
     """Dijkstra by arc length from `origin` over a layout-built `graph`, continued as far as each destination needs.
 
-    :meth:`reach` answers what ``shortest_path(graph, origin, destination)`` answers, path only, the same node objects.
+    :meth:`reach` answers what ``shortest_path(graph, origin, destination)`` answers, the same node objects, with the
+    cost of the path that the caller computes once per destination: the search keeps it, a float per node, for the next
+    time the destination is asked. A popped node's path never changes afterwards, so the kept cost is the cost of the
+    path every later answer gives.
     """
 
-    __slots__ = ()
+    __slots__ = ("_costs",)
 
-    def reach(self, destination: Node) -> tuple[Node, ...] | None:
-        """The path of least summed arc length from the origin to `destination`, or None when there is none (a node
-        outside the graph included, which pops every node); ties break by node id."""
+    def __init__(self, graph: LayoutGraph, origin: Node) -> None:
+        super().__init__(graph, origin)
+        self._costs = array("d", [math.nan]) * len(self._index.nodes)  # NaN: no cost computed yet
+
+    def reach(
+        self, destination: Node, cost_of: Callable[[tuple[Node, ...]], float]
+    ) -> tuple[tuple[Node, ...], float] | None:
+        """The path of least summed arc length from the origin to `destination` and ``cost_of(path)``, or None when
+        there is none (a node outside the graph included, which pops every node); ties break by node id.
+
+        `cost_of` is called the first time a destination is answered (the origin included) and its float is kept and
+        returned for that destination afterwards. A cost that is NaN is not kept: it is computed again at the next
+        request. A `cost_of` that raises keeps nothing."""
         origin = self.origin
         if origin == destination:
-            return (origin,)
-        target = self._index.positions.get(destination)
-        if target is None or not self._popped[target]:
-            target = self._continue(target, None)
-            if target < 0:
-                return None
-        return self._path(target)
+            target = self._start
+            path: tuple[Node, ...] = (origin,)
+        else:
+            target = self._index.positions.get(destination)
+            if target is None or not self._popped[target]:
+                target = self._continue(target, None)
+                if target < 0:
+                    return None
+            path = self._path(target)
+        costs = self._costs
+        cost = costs[target]
+        if cost != cost:  # NaN: not computed yet
+            cost = costs[target] = cost_of(path)
+        return path, cost
 
     def _expand(self, node: int, cost: float, context: Any) -> None:
         best, previous, heap = self._best, self._previous, self._heap
