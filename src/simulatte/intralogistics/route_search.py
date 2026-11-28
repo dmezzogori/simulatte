@@ -144,10 +144,11 @@ def reusable(graph: LayoutGraph, request: RouteRequest, view: TrafficView) -> bo
     return position is not None and index.nodes[position] is origin
 
 
-class LengthSearch:
-    """Dijkstra by arc length from `origin` over a layout-built `graph`, continued as far as each destination needs.
+class _NodeSearch:
+    """Dijkstra over the nodes of a layout-built `graph` from `origin`, continued as far as each destination needs: the
+    loop shared by :class:`LengthSearch` and :class:`TimedSearch`, which differ only in what a leg costs
+    (:meth:`_expand`) and in what :meth:`reach` returns.
 
-    :meth:`reach` answers what ``shortest_path(graph, origin, destination)`` answers, path only, the same node objects.
     The best cost, the predecessor and whether it was popped are kept per node in arrays indexed by the node's position
     in ``graph.nodes``; the search holds no reference to the graph.
     """
@@ -169,6 +170,56 @@ class LengthSearch:
         self._heap: list[tuple[float, str, int]] = [(0.0, origin.id, start)]
         self._pending = -1  # the last destination reached: popped, not yet expanded
 
+    def _continue(self, target: int | None, context: Any) -> int:
+        """Pop until the first pop of the node at `target` and return its position, or -1 when the heap runs out.
+
+        The invariants this loop shares with :meth:`TurningSearch.reach` (a fix to one belongs in the other): pops in
+        the order of the heap entries (cost, then node id); a destination is returned at its first pop and left as
+        `_pending`, popped but not expanded, and expanded first when the search is continued; an entry of a node already
+        popped was left behind by a cheaper one and is skipped; the search never pops beyond the destination asked.
+        """
+        heap, best, popped, expand = self._heap, self._best, self._popped, self._expand
+        node, self._pending = self._pending, -1
+        cost = best[node] if node >= 0 else 0.0
+        while True:
+            if node >= 0:  # the node popped last (or the destination of the last request): expand it
+                expand(node, cost, context)
+            while heap:
+                cost, _, node = heappop(heap)
+                if not popped[node]:  # else an entry left behind by a cheaper one, which was popped first
+                    break
+            else:
+                return -1
+            popped[node] = 1
+            if node == target:
+                self._pending = node
+                return node
+
+    def _expand(self, node: int, cost: float, context: Any) -> None:
+        """Relax the arcs leaving the popped `node`, reached at `cost`, with what :meth:`_continue` was given."""
+        ...
+
+    def _path(self, target: int) -> tuple[Node, ...]:
+        """The path to the popped node at `target`, from the origin object (`target` is never the origin's position)."""
+        nodes, previous = self._index.nodes, self._previous
+        path = [nodes[target]]
+        node = previous[target]
+        while previous[node] >= 0:
+            path.append(nodes[node])
+            node = previous[node]
+        path.append(self.origin)
+        path.reverse()
+        return tuple(path)
+
+
+class LengthSearch(_NodeSearch):
+    """Dijkstra by arc length from `origin` over a layout-built `graph`, continued as far as each destination needs.
+
+    :meth:`reach` answers what ``shortest_path(graph, origin, destination)`` answers, path only, the same node objects.
+    """
+
+    __slots__ = ()
+
     def reach(self, destination: Node) -> tuple[Node, ...] | None:
         """The path of least summed arc length from the origin to `destination`, or None when there is none (a node
         outside the graph included, which pops every node); ties break by node id."""
@@ -176,50 +227,24 @@ class LengthSearch:
         if origin == destination:
             return (origin,)
         target = self._index.positions.get(destination)
-        if target is not None and self._popped[target]:
-            return self._path(target)
-        heap, best, previous, popped = self._heap, self._best, self._previous, self._popped
-        arcs, ids = self._index.arcs, self._index.ids
-        node, self._pending = self._pending, -1
-        cost = best[node] if node >= 0 else 0.0
-        while True:
-            if node >= 0:  # the node popped last (or the destination of the last request): expand it
-                for neighbor, length in arcs[node]:
-                    new_cost = cost + length
-                    if new_cost < best[neighbor]:
-                        best[neighbor] = new_cost
-                        previous[neighbor] = node
-                        heappush(heap, (new_cost, ids[neighbor], neighbor))
-            while heap:
-                cost, _, node = heappop(heap)
-                if not popped[node]:  # else an entry left behind by a cheaper one, which was popped first
-                    break
-            else:
+        if target is None or not self._popped[target]:
+            target = self._continue(target, None)
+            if target < 0:
                 return None
-            popped[node] = 1
-            if node == target:
-                self._pending = node
-                return self._path(node)
+        return self._path(target)
 
-    def _path(self, target: int) -> tuple[Node, ...]:
-        return _path_to(self._index, self._previous, self.origin, target)
-
-
-def _path_to(index: _Index, previous: array[int], origin: Node, target: int) -> tuple[Node, ...]:
-    """The path to the popped node at `target` by the predecessors `previous`, from the origin object (`target` is never
-    the origin's position)."""
-    nodes = index.nodes
-    path = [nodes[target]]
-    node = previous[target]
-    while previous[node] >= 0:
-        path.append(nodes[node])
-        node = previous[node]
-    path.append(origin)
-    path.reverse()
-    return tuple(path)
+    def _expand(self, node: int, cost: float, context: Any) -> None:
+        best, previous, heap = self._best, self._previous, self._heap
+        ids = self._index.ids
+        for neighbor, length in self._index.arcs[node]:
+            new_cost = cost + length
+            if new_cost < best[neighbor]:
+                best[neighbor] = new_cost
+                previous[neighbor] = node
+                heappush(heap, (new_cost, ids[neighbor], neighbor))
 
 
-class TimedSearch:
+class TimedSearch(_NodeSearch):
     """Dijkstra by the time of each leg from `origin` over a layout-built `graph`, without a turning model, continued
     as far as each destination needs: the search of :class:`~simulatte.intralogistics.routing.FastestRouter` for a
     vehicle whose turns cost nothing.
@@ -228,29 +253,16 @@ class TimedSearch:
     `timing`, the request's :class:`~simulatte.intralogistics.routing._Timing`: the path and the cost accumulated at its
     pop. A leg is timed when its source is expanded, which happens once, by the timing of the request that continues
     the search there; so the search may be continued for a request only if its legs are timed as those of the request
-    that started it (the router's key says when). The best cost, the predecessor and whether it was popped are kept per
-    node, as for :class:`LengthSearch`. `agv_type`, if given, is only kept alive: the key of a state made for a vehicle
-    without limits holds the identity of its type, which must not be reused while the state is kept.
+    that started it (the router's key says when). `agv_type`, if given, is only kept alive: the key of a state made for
+    a vehicle without limits holds the identity of its type, which must not be reused while the state is kept.
     """
 
-    __slots__ = ("_best", "_heap", "_index", "_legs", "_pending", "_popped", "_previous", "agv_type", "origin")
+    __slots__ = ("_legs", "agv_type")
 
     def __init__(self, graph: LayoutGraph, origin: Node, agv_type: object = None) -> None:
-        index = _index(graph)
-        start = index.positions.get(origin)
-        if start is None:
-            raise ValueError(f"node {origin.id!r} is not in the graph")
-        size = len(index.nodes)
-        self.origin = origin
+        super().__init__(graph, origin)
         self.agv_type = agv_type
-        self._index = index
         self._legs = _legs(graph)
-        self._best = array("d", [math.inf]) * size
-        self._best[start] = 0.0
-        self._previous = array("i", [-1]) * size
-        self._popped = bytearray(size)
-        self._heap: list[tuple[float, str, int]] = [(0.0, origin.id, start)]
-        self._pending = -1  # the last destination reached: popped, not yet expanded
 
     def reach(self, destination: Node, timing: _Timing) -> tuple[tuple[Node, ...], float] | None:
         """The path of least time from the origin to `destination` and its time, or None when there is none (a node
@@ -259,35 +271,24 @@ class TimedSearch:
         origin = self.origin
         if origin == destination:
             return (origin,), 0.0
-        best = self._best
         target = self._index.positions.get(destination)
-        if target is not None and self._popped[target]:
-            return _path_to(self._index, self._previous, origin, target), best[target]
-        heap, previous, popped = self._heap, self._previous, self._popped
+        if target is None or not self._popped[target]:
+            target = self._continue(target, timing)
+            if target < 0:
+                return None
+        return self._path(target), self._best[target]  # the best cost of a popped node is the cost at its pop
+
+    def _expand(self, node: int, cost: float, context: _Timing) -> None:
+        best, previous, heap = self._best, self._previous, self._heap
         ids = self._index.ids
         legs = self._legs
-        leaving, lengths, limits = legs.leaving, legs.lengths, legs.limits
-        time_of = timing.time_of
-        node, self._pending = self._pending, -1
-        cost = best[node] if node >= 0 else 0.0
-        while True:
-            if node >= 0:  # the node popped last (or the destination of the last request): expand it
-                for arc, neighbor in leaving[node]:
-                    new_cost = cost + time_of(lengths[arc], limits[arc])[0]
-                    if new_cost < best[neighbor]:
-                        best[neighbor] = new_cost
-                        previous[neighbor] = node
-                        heappush(heap, (new_cost, ids[neighbor], neighbor))
-            while heap:
-                cost, _, node = heappop(heap)
-                if not popped[node]:  # else an entry left behind by a cheaper one, which was popped first
-                    break
-            else:
-                return None
-            popped[node] = 1
-            if node == target:
-                self._pending = node
-                return _path_to(self._index, previous, origin, node), cost
+        lengths, limits, time_of = legs.lengths, legs.limits, context.time_of
+        for arc, neighbor in legs.leaving[node]:
+            new_cost = cost + time_of(lengths[arc], limits[arc])[0]
+            if new_cost < best[neighbor]:
+                best[neighbor] = new_cost
+                previous[neighbor] = node
+                heappush(heap, (new_cost, ids[neighbor], neighbor))
 
 
 class TurningSearch:
@@ -372,6 +373,11 @@ class TurningSearch:
         lengths, limits, directions = legs.lengths, legs.limits, legs.directions
         time_of, turn_from = timing.time_of, timing.turn_from
         count, start = len(targets), self._start
+        # The invariants this loop shares with `_NodeSearch._continue` (a fix to one belongs in the other): pops in the
+        # order of the heap entries (cost, then node id, here then the id of the node before); a destination is
+        # returned at its first pop and left as `_pending`, popped but not expanded, and expanded first when the search
+        # is continued; an entry of a state already popped was left behind by a cheaper one and is skipped; the search
+        # never pops beyond the destination asked.
         state, self._pending = self._pending, -1
         cost = best[state] if state >= 0 else 0.0
         while True:
@@ -473,21 +479,33 @@ class SearchStates(Generic[S]):
         return len(self._states)
 
     def get(self, graph: LayoutGraph, key: Hashable, make: Callable[[], S]) -> S:
-        """The state of `key` on `graph`, made by `make` if there is none."""
+        """The state of `key` on `graph`, made by `make` if there is none; it is now the most recently used."""
+        state = self.take(graph, key)
+        if state is None:
+            state = make()
+        self.put(graph, key, state)
+        return state
+
+    def take(self, graph: LayoutGraph, key: Hashable) -> S | None:
+        """The state of `key` on `graph`, taken out of the store, or None if there is none."""
+        if self._collected:
+            self._drop_collected()
+        token = self._tokens.get(graph)
+        return None if token is None else self._states.pop((token, key), None)
+
+    def put(self, graph: LayoutGraph, key: Hashable, state: S) -> None:
+        """Keep `state` as that of `key` on `graph`, the most recently used, in place of any other; the least recently
+        used state is discarded beyond the bound. A bound of 0 keeps nothing."""
         if self._max_states == 0:
-            return make()
+            return
         if self._collected:
             self._drop_collected()
         entry = (self._token(graph), key)
         states = self._states
-        state = states.get(entry)
-        if state is None:
-            state = states[entry] = make()
-            if len(states) > self._max_states:
-                states.popitem(last=False)
-        else:
-            states.move_to_end(entry)
-        return state
+        states.pop(entry, None)
+        states[entry] = state
+        if len(states) > self._max_states:
+            states.popitem(last=False)
 
     def discard(self, graph: LayoutGraph, key: Hashable) -> None:
         """Forget the state of `key` on `graph`, if there is one."""
@@ -524,11 +542,16 @@ def continued(
     states: SearchStates[Any], graph: LayoutGraph, key: Hashable, make: Callable[[], T], ask: Callable[[T], R]
 ) -> R:
     """What `ask` answers from the state of `key` on `graph` in `states` (made by `make` if there is none); `ask`
-    continues the state for one request. A state whose continuation raised may be half relaxed: it is discarded before
-    the exception leaves, so that the next request searches from the start."""
-    state = states.get(graph, key, make)
-    try:
-        return ask(state)
-    except BaseException:
-        states.discard(graph, key)
-        raise
+    continues the state for one request.
+
+    The state is out of the store while `ask` runs, which can call user code (the timing's callables): a request that
+    this code makes of the same router under the same key searches on a state of its own, never on the one being
+    continued. The state goes back to the store, as the most recently used, only when `ask` returns. A state whose
+    continuation raised may be half relaxed: it is not put back, so it is discarded before the exception leaves, and the
+    next request searches from the start."""
+    state = states.take(graph, key)
+    if state is None:
+        state = make()
+    answer = ask(state)
+    states.put(graph, key, state)
+    return answer

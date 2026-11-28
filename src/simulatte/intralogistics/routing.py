@@ -278,6 +278,11 @@ _State = tuple["Node", "Node | None"]
 """A state of the turning search: a node and the node the arc that entered it came from (None at the origin)."""
 
 
+_EXACT_INT = 2**53
+"""The largest ``int`` a kept search by time takes as a number of its key: a speed cap is kept as a float, which holds
+every ``int`` up to this size exactly."""
+
+
 class _Timing:
     """The times a request's AGV needs for a leg and for a turn (spec §10.2).
 
@@ -385,37 +390,43 @@ class _Timing:
 
     def key(self, origin: Node, heading: float | None) -> tuple[Any, ...] | None:
         """The key of the kept search that answers this timing's requests from `origin` with `heading`: everything the
-        time of a leg or a turn depends on besides the graph (spec §5.1). None when a number of it is not exactly a
-        ``float`` (a value of another type can compare equal to a float and compute differently): such a request is
-        searched as if no search were kept.
+        time of a leg or a turn depends on besides the graph (spec §5.1), and last the types of its numbers.
 
-        - ``("timed", id(origin), v_max)``: limits, no turning model; a leg's time depends on ``v_max``.
-        - ``("turning", id(origin), heading, id(agv_type), v_max, accel, decel)``: limits and a turning model; a turn
-          depends also on the heading entering the origin, on ``turn_time`` and ``corner_speed`` (the type's) and on
-          ``accel`` and ``decel``.
-        - ``("profile", id(origin), heading if turning else None, id(agv_type), load_weight, level)``: no limits; a
-          leg's time is the type's ``travel_time`` of the load and the level, a turn its ``turn_time``; the heading
+        - ``("timed", id(origin), v_max, types)``: limits, no turning model; a leg's time depends on ``v_max``.
+        - ``("turning", id(origin), heading, id(agv_type), v_max, accel, decel, types)``: limits and a turning model; a
+          turn depends also on the heading entering the origin, on ``turn_time`` and ``corner_speed`` (the type's) and
+          on ``accel`` and ``decel``.
+        - ``("profile", id(origin), heading if turning else None, id(agv_type), load_weight, level, types)``: no limits;
+          a leg's time is the type's ``travel_time`` of the load and the level, a turn its ``turn_time``; the heading
           counts only with a turning model.
+
+        A number of the key (the heading included, when it counts) is exactly a ``float`` or exactly an ``int`` of at
+        most 2 ** 53 in size, and its type is in the key, so an ``int`` and an equal ``float`` never share a search.
+        Other numbers (a ``bool``, a ``Decimal``, a ``Fraction``, a numpy scalar, a subclass of ``float``) can compare
+        equal to a float and compute differently: the key is None and the request is searched as if no search were
+        kept. So it is too when the load or the battery level is -0.0, which equals 0.0 but reaches ``travel_time``
+        with its sign. ``v_max``, ``accel`` and ``decel`` are never -0.0 here (a vehicle with ``v_max`` or ``accel`` of
+        0 has no route, a ``decel`` of 0 is refused for a vehicle that can move); the two zeros of the heading give the
+        same heading change.
         """
         kin = self.kin
         if kin is None:
             numbers: tuple[Any, ...] = (self.load_weight, self.level)
-            key: tuple[Any, ...] = (
-                "profile",
-                id(origin),
-                heading if self.turning else None,
-                id(self.agv_type),
-                *numbers,
-            )
+            key: tuple[Any, ...] = ("profile", id(origin), heading if self.turning else None, id(self.agv_type))
         elif self.turning:
             numbers = (kin.v_max, kin.accel, kin.decel)
-            key = ("turning", id(origin), heading, id(self.agv_type), *numbers)
+            key = ("turning", id(origin), heading, id(self.agv_type))
         else:
             numbers = (kin.v_max,)
-            key = ("timed", id(origin), *numbers)
-        if self.turning and heading is not None:
-            numbers = (*numbers, heading)
-        return key if all(type(number) is float for number in numbers) else None
+            key = ("timed", id(origin))
+        counted = (*numbers, heading) if self.turning and heading is not None else numbers
+        for number in counted:
+            kind = type(number)
+            if not (kind is float or (kind is int and -_EXACT_INT <= number <= _EXACT_INT)):
+                return None
+        if kin is None and any(number == 0.0 and math.copysign(1.0, number) < 0 for number in numbers):
+            return None  # a load or a level of -0.0
+        return (*key, *numbers, tuple(type(number) for number in counted))
 
     def path_cost(
         self,
@@ -553,10 +564,11 @@ class FastestRouter:
     the load, the battery level and, with a turning model, the heading. The limits are sampled at every request as
     before, so a vehicle that cannot move still has no route. Only a request that
     :func:`~simulatte.intralogistics.route_search.reusable` accepts is answered from a kept search, and only if those
-    values are floats; a request of :class:`CongestionAwareRouter` that carries a penalty never is. A continued search
-    calls ``turn_time``, ``corner_speed`` and ``travel_time`` at most as often as separate searches would, and never
-    with other arguments (``limits`` once per request, as before), so ``travel_time`` of a profile without limits must
-    be pure, as the other three already must.
+    values are floats or ints (an ``int`` and an equal ``float`` never share a search) and the load and the level are
+    not -0.0; a request of :class:`CongestionAwareRouter` that carries a penalty never is. A continued search calls
+    ``turn_time``, ``corner_speed`` and ``travel_time`` at most as often as separate searches would, and never with
+    other arguments (``limits`` once per request, as before), so ``travel_time`` of a profile without limits must be
+    pure, as the other three already must.
     """
 
     _states: SearchStates[Any] | None = None  # None for a subclass that does not call this constructor
