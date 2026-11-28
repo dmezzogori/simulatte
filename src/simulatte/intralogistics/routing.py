@@ -5,11 +5,18 @@ from __future__ import annotations
 import heapq
 import math
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
+from simulatte.intralogistics.route_search import (
+    _BUILT_IN_VIEWS,
+    DEFAULT_MAX_STATES,
+    LengthSearch,
+    SearchStates,
+    continued,
+    reusable,
+)
 from simulatte.intralogistics.speed import KinematicProfile
-from simulatte.intralogistics.traffic import Disposition, _FreeFlowView
-from simulatte.intralogistics.traffic_view import ReservationView
+from simulatte.intralogistics.traffic import Disposition
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -146,12 +153,24 @@ def shortest_path(
 
 class ShortestDistanceRouter:
     """Cost is the path length (``graph.path_length`` of the route); a leg that needs an avoided resource, or enters an
-    avoided node, is excluded."""
+    avoided node, is excluded.
 
-    def __init__(self, algorithm: Literal["dijkstra", "astar"] = "dijkstra") -> None:
+    With ``"dijkstra"`` the router keeps the search from an origin and continues it for the next destination asked from
+    there, which gives the route a new search would give. It keeps at most `max_states` searches, the least recently
+    used discarded beyond it; 0 keeps none. Only a request that :func:`~simulatte.intralogistics.route_search.reusable`
+    accepts is answered from a kept search: one that avoids nothing, on a built-in view of a layout-built graph, from
+    the graph's own node object. A* never is.
+    """
+
+    _states: SearchStates[LengthSearch] | None = None  # None for a subclass that does not call this constructor
+
+    def __init__(
+        self, algorithm: Literal["dijkstra", "astar"] = "dijkstra", *, max_states: int = DEFAULT_MAX_STATES
+    ) -> None:
         if algorithm not in ("dijkstra", "astar"):
             raise ValueError(f"unknown algorithm {algorithm!r}")
         self.algorithm = algorithm
+        self._states = SearchStates(max_states)
 
     def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
         return self._route(request, view, None)
@@ -161,7 +180,30 @@ class ShortestDistanceRouter:
     ) -> Route | None:
         """The route with `penalty` added to the cost of each leg (see :func:`shortest_path`), for
         :class:`CongestionAwareRouter`; its cost is the path length plus the penalties of its legs."""
+        return self._search(request, view, penalty, self._states)
+
+    def _search(
+        self,
+        request: RouteRequest,
+        view: TrafficView,
+        penalty: Callable[[Node, Node, float], float] | None,
+        states: SearchStates[LengthSearch] | None,
+    ) -> Route | None:
+        """:meth:`_route`, continuing a search kept in `states` where the request allows it (no penalty, Dijkstra,
+        :func:`~simulatte.intralogistics.route_search.reusable`)."""
         graph = view.graph
+        if (
+            penalty is None
+            and states is not None
+            and states.max_states
+            and self.algorithm == "dijkstra"
+            and reusable(graph, request, view)
+        ):
+            origin = request.origin
+            path = continued(
+                states, graph, ("dijkstra", id(origin)), lambda: LengthSearch(graph, origin), request.destination
+            )
+            return None if path is None else Route(path, graph.path_length(path))
         found = shortest_path(
             graph,
             request.origin,
@@ -193,11 +235,6 @@ def _leg_filter(avoid: frozenset[Resource], view: TrafficView) -> Callable[[Node
         return v not in avoid and not any(resource in avoid for resource in view.resources(u, v))
 
     return allowed
-
-
-_BUILT_IN_VIEWS = (ReservationView, _FreeFlowView)
-"""The views whose ``length`` and ``speed_limit`` are those of the arc of their graph, which a search therefore reads
-itself. Any other view, a subclass of one of these included, may answer differently and is asked."""
 
 
 _State = tuple["Node", "Node | None"]
@@ -418,8 +455,14 @@ class FastestRouter:
 
     A request without an AGV is routed by length, as :class:`ShortestDistanceRouter` does, and its cost is a length:
     a cost is comparable only within one router and one kind of request. A leg is excluded when it enters an avoided
-    node or needs an avoided resource, as for :class:`ShortestDistanceRouter`. Ties break by node id.
+    node or needs an avoided resource, as for :class:`ShortestDistanceRouter`. Ties break by node id. The searches by
+    length of requests without an AGV are kept and continued as that router keeps them, at most `max_states`.
     """
+
+    _states: SearchStates[Any] | None = None  # None for a subclass that does not call this constructor
+
+    def __init__(self, *, max_states: int = DEFAULT_MAX_STATES) -> None:
+        self._states = SearchStates(max_states)
 
     def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
         return self._route(request, view, None)
@@ -431,7 +474,7 @@ class FastestRouter:
         :class:`CongestionAwareRouter`; its cost is the time plus the penalties of its legs."""
         agv, origin, destination = request.agv, request.origin, request.destination
         if agv is None or origin == destination:
-            return _BY_LENGTH.route(request, view)
+            return _BY_LENGTH._search(request, view, None, self._states if agv is None else None)
         timing = _Timing(agv, request.load_weight, view)
         if timing.stalled:
             return None
@@ -450,7 +493,9 @@ class FastestRouter:
         return None if found is None else Route(*found)
 
 
-_BY_LENGTH = ShortestDistanceRouter()
+_BY_LENGTH = ShortestDistanceRouter(max_states=0)
+"""The search by length of :class:`FastestRouter`'s requests that are routed by length; it keeps no search itself, a
+fastest router keeps its own."""
 
 
 class _Congestion:
