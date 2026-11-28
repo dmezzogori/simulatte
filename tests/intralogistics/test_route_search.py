@@ -545,6 +545,60 @@ class TestCongestionAwareOverShortestDistance:
         assert states_of(router.base) == 1
 
 
+class LongerInto(LayoutGraph):
+    """A graph whose ``length`` adds 2.5 to every arc that enters a node of the third column."""
+
+    def length(self, source: Node, target: Node) -> float:
+        return super().length(source, target) + (2.5 if target.id.startswith("N2") else 0.0)
+
+
+class FewerNeighbors(LayoutGraph):
+    """A graph whose ``neighbors`` leaves out every node of the second row."""
+
+    def neighbors(self, node: Node) -> list[Node]:
+        return [neighbor for neighbor in super().neighbors(node) if not neighbor.id.endswith("1")]
+
+
+def sealed(cls: type[LayoutGraph]) -> tuple[LayoutGraph, dict[str, Node]]:
+    """The layout-built mesh sealed again as `cls` with ``_from_layout``: read-only, not exactly a ``LayoutGraph``."""
+    graph, n = built_mesh()
+    arcs = [arc for node in graph.nodes for _, arc in graph.outgoing(node)]
+    subclassed = cls._from_layout(graph.nodes, arcs)
+    assert subclassed._layout_frozen and type(subclassed) is cls
+    return subclassed, n
+
+
+ROUTERS_BY_LENGTH = [ShortestDistanceRouter, FastestRouter]
+
+
+@pytest.mark.parametrize("cls", [LongerInto, FewerNeighbors])
+@pytest.mark.parametrize("router_type", ROUTERS_BY_LENGTH)
+def test_a_subclass_of_the_layout_graph_creates_no_state(cls: type[LayoutGraph], router_type: Any) -> None:
+    graph, n = sealed(cls)
+    view = free_view(graph)
+    router = router_type()
+    for origin in n.values():
+        for destination in n.values():
+            router.route(RouteRequest(None, origin, destination), view)
+    assert states_of(router) == 0
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="shortest_path reads graph.outgoing for every graph, not the overridden neighbors or length (Task 3's "
+    "finding; fixed after Task 4 by an exact-type guard in shortest_path and _Timing)",
+)
+@pytest.mark.parametrize("cls", [LongerInto, FewerNeighbors])
+@pytest.mark.parametrize("router_type", ROUTERS_BY_LENGTH)
+def test_a_subclass_of_the_layout_graph_gives_the_oracles_routes(cls: type[LayoutGraph], router_type: Any) -> None:
+    graph, n = sealed(cls)
+    view = free_view(graph)
+    router = router_type()
+    for origin in n.values():
+        for destination in n.values():
+            ask(router, view, origin, destination, agv=None)
+
+
 # --- the four conditions, directly ---------------------------------------------------------------------------------
 
 

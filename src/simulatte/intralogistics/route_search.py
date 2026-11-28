@@ -22,13 +22,14 @@ from collections import OrderedDict
 from heapq import heappop, heappush
 from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar, cast
 
+from simulatte.intralogistics.graph import LayoutGraph
 from simulatte.intralogistics.traffic import _FreeFlowView
 from simulatte.intralogistics.traffic_view import ReservationView
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Hashable
 
-    from simulatte.intralogistics.graph import LayoutGraph, Node
+    from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.routing import RouteRequest
     from simulatte.intralogistics.traffic import TrafficView
 
@@ -77,9 +78,11 @@ def _index(graph: LayoutGraph) -> _Index:
 
 def reusable(graph: LayoutGraph, request: RouteRequest, view: TrafficView) -> bool:
     """Whether `request`, asked on `view` whose graph is `graph`, may be answered from a kept search: the view is
-    exactly one of the two built-in views, the request avoids nothing, the graph was built by the layout (read-only),
-    and the origin is the graph's own node object (a state is keyed by the origin's identity)."""
-    if type(view) not in _BUILT_IN_VIEWS or request.avoid or not graph._layout_frozen:
+    exactly one of the two built-in views, the request avoids nothing, the graph was built by the layout (read-only)
+    and is exactly a :class:`~simulatte.intralogistics.graph.LayoutGraph` (a subclass may answer ``neighbors`` or
+    ``length`` differently), and the origin is the graph's own node object (a state is keyed by the origin's
+    identity)."""
+    if type(view) not in _BUILT_IN_VIEWS or request.avoid or type(graph) is not LayoutGraph or not graph._layout_frozen:
         return False
     origin = request.origin
     index = _index(graph)
