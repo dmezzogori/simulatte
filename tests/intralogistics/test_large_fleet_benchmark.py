@@ -5,12 +5,14 @@ run cut by its budget with a non-zero exit status. The 8-hour target run is a me
 from __future__ import annotations
 
 import collections
+import re
 import signal
 
 import pytest
 
 from benchmarks import large_fleet
 from simulatte.environment import Environment
+from simulatte.intralogistics import ReservationController
 from simulatte.intralogistics.order import OrderStatus
 
 SMALL = {"grid": 12, "agvs": 10}
@@ -84,6 +86,11 @@ def test_a_grid_that_is_odd_or_too_small_is_refused(grid):
         large_fleet.build_world(Environment(log_level="CRITICAL"), grid=grid, agvs=1)
 
 
+def test_an_odd_grid_is_refused_for_its_own_sake_even_when_its_cross_aisles_pair_up():
+    with pytest.raises(ValueError, match="even"):
+        large_fleet.build_world(Environment(log_level="CRITICAL"), grid=13, agvs=1, cross_every=4)
+
+
 def test_an_unknown_controller_or_router_is_refused():
     with pytest.raises(ValueError, match="controller"):
         large_fleet.build_world(Environment(log_level="CRITICAL"), controller="nope", **SMALL)
@@ -115,3 +122,198 @@ def test_a_run_cut_by_its_budget_exits_one(capsys):
     )
     assert "completed: NO, CUT SHORT" in capsys.readouterr().out
     assert signal.getsignal(signal.SIGALRM) is signal.SIG_DFL
+
+
+# The printed counts. A world of 30 AGVs on 12 x 12 at 80 orders per AGV per hour, with the charge of one AGV drained,
+# has traffic waits, deadlocks, a pending queue that only grows and a stranded AGV; seed 8 also has a deadlock reported
+# unresolved and a stuck wait, seed 5 stuck waits and make-way moves. The runner's summary is compared with counts the
+# test takes from the event stream and from its own stepping of an identical world (the runner's `events` are the events
+# processed plus those removed from the queue by `env.unschedule`).
+
+SPAN, SLICE = 600.0, 100.0
+ORIGINAL_BUILD = large_fleet.build_world
+
+
+def drained(env, **kwargs):
+    world = ORIGINAL_BUILD(env, **kwargs)
+    world.agvs[0].battery.level = 1.0  # too little to cover a route: it strands when it first has to travel
+    return world
+
+
+def printed(out: str, pattern: str) -> tuple[str, ...]:
+    found = re.search(pattern, out)
+    assert found, pattern
+    return found.groups()
+
+
+@pytest.mark.parametrize(("seed", "present"), [(8, {"unresolved", "stuck"}), (5, {"stuck", "make_way"})])
+def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, present, monkeypatch, capsys):
+    monkeypatch.setattr(large_fleet, "build_world", drained)
+    argv = ["--grid", "12", "--agvs", "30", "--rate", "80", "--seed", str(seed), "--until", str(SPAN)]
+    argv += ["--slice", str(SLICE)]
+    assert large_fleet.main(argv) == 0
+    out = capsys.readouterr().out
+
+    env = Environment(seed=seed, log_level="CRITICAL")
+    count = collections.Counter()
+    open_waits: set[str] = set()
+    most_open = 0
+    stranded: set[str] = set()
+    completed: set[str] = set()
+
+    def on_event(event):
+        nonlocal most_open
+        name = type(event).__name__
+        if name == "TrafficWaitStarted":
+            count["waits"] += 1
+            open_waits.add(event.agv)
+            most_open = max(most_open, len(open_waits))
+        elif name == "TrafficWaitEnded":
+            open_waits.discard(event.agv)
+        elif name == "TrafficWaitStuck":
+            count["stuck"] += 1
+        elif name == "TrafficDeadlock":
+            count["deadlocks"] += 1
+            count["unresolved"] += event.victim is None
+        elif name == "AgvRouted":
+            count["make_way"] += event.reason == "make_way"
+        elif name == "AgvStranded":
+            stranded.add(event.agv)
+        elif name == "OrderStatusChanged" and event.status == OrderStatus.COMPLETED.name:
+            completed.add(event.order)
+
+    env.bus.subscribe(on_event, "*")
+    world = drained(env, grid=12, agvs=30, rate=80.0, seed=seed)
+    steps = 0
+    original_step = env.step
+
+    def step():
+        nonlocal steps
+        steps += 1
+        original_step()
+
+    env.step = step  # type: ignore[method-assign]
+    unscheduled = 0
+    original_unschedule = env.unschedule
+
+    def unschedule(event):
+        nonlocal unscheduled
+        original_unschedule(event)
+        unscheduled += 1
+
+    env.unschedule = unschedule  # type: ignore[method-assign]
+    env.activate()
+    largest_pending = 0
+    t = 0.0
+    while t < SPAN:
+        t = min(t + SLICE, SPAN)
+        env.run(until=t)
+        largest_pending = max(largest_pending, len(world.fleet._pending_queue))
+
+    # the world is the stressed one the comment above describes
+    assert count["waits"] > 100 and count["deadlocks"] > 5 and all(count[name] > 0 for name in present)
+    assert largest_pending > 100 and most_open > 5 and stranded and 0 < len(completed) < len(world.orders)
+
+    ((submitted, done, pending, largest),) = re.findall(
+        r"orders: submitted (\d+), completed (\d+), pending queue (\d+), "
+        r"largest pending queue at the end of a slice (\d+)",
+        out,
+    )
+    assert (int(submitted), int(done), int(pending), int(largest)) == (
+        len(world.orders),
+        len(completed),
+        len(world.fleet._pending_queue),
+        largest_pending,
+    )
+    assert printed(out, r"events processed: (\d+)") == (str(steps + unscheduled),)
+    assert printed(
+        out,
+        r"traffic: waits (\d+), stuck waits (\d+), deadlocks (\d+) \(([\d.]+) per simulated minute\), "
+        r"make-way moves (\d+)",
+    ) == (
+        str(count["waits"]),
+        str(count["stuck"]),
+        str(count["deadlocks"]),
+        f"{count['deadlocks'] / (SPAN / 60):.3f}",
+        str(count["make_way"]),
+    )
+    standing = len(world.traffic._unresolved)
+    assert printed(
+        out,
+        r"unresolved deadlocks: reported (\d+), standing at the end (\d+); largest number of waits open at once (\d+)",
+    ) == (
+        str(count["unresolved"]),
+        str(standing),
+        str(most_open),
+    )
+    assert printed(out, r"AGVs stranded: (\d+)") == (str(len(stranded)),)
+    assert printed(out, r"fleet utilization: ([\d.]+)") == (f"{world.fleet.fleet_utilization:.3f}",)
+    assert printed(out, r"simulated time reached: ([\d.]+) s") == (f"{env.now:.1f}",)
+
+
+def test_the_runner_reports_the_peak_memory_in_megabytes(capsys):
+    pytest.importorskip("resource")
+    assert large_fleet.main(["--grid", "12", "--agvs", "10", "--until", "10", "--slice", "10"]) == 0
+    (peak,) = printed(capsys.readouterr().out, r"peak resident memory: (\d+) MB")
+    assert 20 <= int(peak) <= 8192  # an interpreter with the library loaded, not kilobytes and not bytes
+
+
+def test_rate_is_orders_per_agv_per_hour():
+    env = Environment(log_level="CRITICAL")
+    world = large_fleet.build_world(env, controller="free", rate=60.0, **SMALL)
+    env.run(until=600.0)
+    expected = 60.0 * SMALL["agvs"] * 600.0 / 3600.0  # 100 orders, a Poisson count of standard deviation 10
+    assert 70 <= len(world.orders) <= 130
+    assert expected == 100.0
+
+
+def test_both_seeds_matter():
+    def draw(seed):
+        env = Environment(seed=1, log_level="CRITICAL")
+        env.enable_digest()
+        world = large_fleet.build_world(env, seed=seed, **SMALL)
+        env.run(until=60.0)
+        return env.fingerprint().digest, tuple(agv.current_node.id for agv in world.agvs)
+
+    one, two = draw(1), draw(2)
+    assert one[0] != two[0] and one[1] != two[1]  # the starting nodes and the order stream both follow `seed`
+
+
+def test_the_order_stream_follows_the_seed():
+    def arrivals(seed):
+        env = Environment(log_level="CRITICAL")
+        world = large_fleet.build_world(env, controller="free", seed=seed, **SMALL)
+        env.run(until=300.0)
+        return [order.created_at for order in world.orders]
+
+    assert arrivals(1) == arrivals(1) and arrivals(1) != arrivals(2)
+
+
+def test_the_controller_and_the_router_are_the_ones_named():
+    from simulatte.intralogistics import routing
+    from simulatte.intralogistics.traffic import FreeFlowController
+
+    routers = {
+        "default": routing.ShortestDistanceRouter,
+        "astar": routing.ShortestDistanceRouter,
+        "fastest": routing.FastestRouter,
+        "congestion": routing.CongestionAwareRouter,
+    }
+    for name, kind in routers.items():
+        router = large_fleet.build_world(Environment(log_level="CRITICAL"), router=name, **SMALL).fleet.router
+        assert type(router) is kind
+        if kind is routing.ShortestDistanceRouter:
+            assert (router.algorithm == "astar") == (name == "astar")
+    free = large_fleet.build_world(Environment(log_level="CRITICAL"), controller="free", **SMALL)
+    reservation = large_fleet.build_world(Environment(log_level="CRITICAL"), controller="reservation", **SMALL)
+    assert type(free.traffic) is FreeFlowController and type(reservation.traffic) is ReservationController
+
+
+def test_the_world_has_the_bays_parking_areas_chargers_and_vehicles_it_documents():
+    env = Environment(log_level="CRITICAL")
+    world = large_fleet.build_world(env, grid=50, agvs=100)
+    env.activate()
+    assert (len(world.agvs), len(world.warehouses), world.nodes, world.arcs) == (100, 12, 2562, 4962)
+    assert all(len(w.input_bays) == 2 and len(w.output_bays) == 2 for w in world.warehouses)
+    assert len(world.fleet.parking_areas) == 8 and len(world.fleet.charging_stations) == 6
+    assert len({bay for w in world.warehouses for bay in (*w.input_bays, *w.output_bays)}) == 48

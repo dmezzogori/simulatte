@@ -322,8 +322,11 @@ class Watch:
 
 
 def events_processed(env: Environment) -> int:
-    """SimPy events processed so far: the ids handed out, less the queue (the count is read from its repr,
-    which does not consume an id)."""
+    """SimPy events scheduled and no longer waiting so far: those processed, and those removed by `env.unschedule`.
+
+    It is the ids handed out less the queue (the count is read from the repr of the id counter, which does not consume
+    an id).
+    """
     found = re.search(r"\d+", repr(env._eid))
     scheduled = int(found.group()) if found else 0
     return scheduled - len(env._queue)
