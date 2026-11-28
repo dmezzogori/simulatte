@@ -7,11 +7,15 @@ count the router's states.
 
 from __future__ import annotations
 
+import copy as copying
 import dataclasses
+import functools
 import gc
 import heapq
 import math
+import pickle
 import random
+import struct
 from types import SimpleNamespace
 from typing import Any
 
@@ -687,3 +691,161 @@ def test_a_route_is_a_new_object_at_each_request() -> None:
     second = ask(router, view, n["N00"], n["N44"], agv=None)
     assert first == second and first is not second
     assert first is not None and math.isfinite(first.cost)
+
+
+# --- a router is pickled and copied as one with the same settings and no kept state -------------------------------
+
+
+def used_routers() -> list[Any]:
+    return [
+        ShortestDistanceRouter(),
+        ShortestDistanceRouter("astar", max_states=7),
+        FastestRouter(max_states=5),
+        CongestionAwareRouter(base=ShortestDistanceRouter(max_states=3), wait_weight=0.0),
+        CongestionAwareRouter(),
+    ]
+
+
+def stores(router: Any) -> list[SearchStates[Any]]:
+    """The stores of `router`, and of its base for a congestion-aware one."""
+    return [router.base._states] if isinstance(router, CongestionAwareRouter) else [router._states]
+
+
+def answer_all(router: Any, view: TrafficView, n: dict[str, Node]) -> None:
+    """Every pair of nodes, without an AGV, checked against the oracle: the graph's own node objects, cost by bits."""
+    for origin in n.values():
+        for destination in n.values():
+            route = ask(router, view, origin, destination, agv=None)
+            assert route is None or all(node is n[node.id] for node in route.nodes)
+
+
+@pytest.mark.parametrize("how", ["pickle", "deepcopy"])
+@pytest.mark.parametrize("used", [False, True], ids=["unused", "used"])
+def test_a_pickled_or_deep_copied_router_has_its_settings_and_no_state(how: str, used: bool) -> None:
+    graph, n = built_mesh()
+    view = free_view(graph)
+    for router in used_routers():
+        if used:
+            answer_all(router, view, n)
+            astar = isinstance(router, ShortestDistanceRouter) and router.algorithm == "astar"
+            assert [len(store) for store in stores(router)] == [
+                0 if astar else min(len(n), store.max_states) for store in stores(router)
+            ]
+        clone = pickle.loads(pickle.dumps(router)) if how == "pickle" else copying.deepcopy(router)
+        assert type(clone) is type(router)
+        for original, copied in zip(stores(router), stores(clone), strict=True):
+            assert copied is not original and copied.max_states == original.max_states and len(copied) == 0
+        if isinstance(router, CongestionAwareRouter):
+            assert (clone.wait_weight, clone.horizon, type(clone.base)) == (
+                router.wait_weight,
+                router.horizon,
+                type(router.base),
+            )
+        if isinstance(router, ShortestDistanceRouter):
+            assert clone.algorithm == router.algorithm
+        answer_all(clone, view, n)
+        other, m = built_mesh()  # another environment's graph of equal nodes
+        answer_all(clone, free_view(other), m)
+
+
+def test_a_shallow_copy_of_a_router_shares_its_states() -> None:
+    """``copy.copy`` copies the router, not the store: the copy uses the states the original kept, which is exact as a
+    router shared by two fleets is (the keys carry everything a route depends on)."""
+    graph, n = built_mesh()
+    view = free_view(graph)
+    router = ShortestDistanceRouter()
+    answer_all(router, view, n)
+    clone = copying.copy(router)
+    assert clone._states is router._states and len(router._states) == len(n)
+    answer_all(clone, view, n)
+    assert len(router._states) == len(n)
+
+
+def build_with_router(env: Environment, router: Any) -> Any:
+    from simulatte.intralogistics.builders import build_simple_system
+
+    return build_simple_system(env, router=router)
+
+
+def extract_one(system: Any) -> int:
+    return 1
+
+
+def test_a_parallel_runner_takes_a_builder_that_carries_a_used_router() -> None:
+    """The builder of a parallel ``Runner`` is pickled into the workers, the router with it."""
+    from simulatte.runner import Runner
+
+    router = ShortestDistanceRouter()
+    graph, n = built_mesh()
+    answer_all(router, free_view(graph), n)  # it has states now
+    runner = Runner(
+        builder=functools.partial(build_with_router, router=router),
+        seeds=[1, 2],
+        parallel=True,
+        progress=False,
+        extract_fn=extract_one,
+        n_jobs=2,
+    )
+    assert runner.run(until=50.0) == [1, 1]
+
+
+def test_the_bound_of_a_store_is_fixed_at_construction() -> None:
+    states: SearchStates[str] = SearchStates(2)
+    with pytest.raises(AttributeError):
+        states.max_states = 1  # type: ignore[misc]
+    assert states.max_states == 2
+
+
+# --- the cost of a route kept from a search is that of the whole path, as today -------------------------------------
+
+
+def test_the_cost_is_the_fsum_of_the_path_not_the_cost_the_search_accumulated() -> None:
+    """Arcs of 0.1, 0.2 and 0.3 m: the search accumulates 0.6000000000000001, the route's cost is the ``fsum``, 0.6,
+    asked first and after nearer destinations from the same origin."""
+    nodes = {name: Node(name, x, 0.0) for name, x in [("A", 0.0), ("B", 0.05), ("C", 0.1), ("D", 0.15)]}
+    a, b, c, d = (nodes[name] for name in "ABCD")
+    hand = LayoutGraph(nodes.values(), [Arc(a, b, length=0.1), Arc(b, c, length=0.2), Arc(c, d, length=0.3)])
+    graph = declare(Environment(), hand).canonical_graph()
+    n = {node.id: node for node in graph.nodes}
+    view = free_view(graph)
+    assert 0.1 + 0.2 + 0.3 != math.fsum([0.1, 0.2, 0.3])
+    for order in (["D"], ["B", "C", "D"]):
+        for router in (ShortestDistanceRouter(), FastestRouter()):
+            for name in order:
+                route = ask(router, view, n["A"], n[name], agv=None)
+            assert route is not None and struct.pack("d", route.cost) == struct.pack("d", 0.6)
+            assert states_of(router) == 1
+
+
+# --- an interruption in the middle of an expansion -----------------------------------------------------------------
+
+
+def interrupting_push(after: int) -> Any:
+    """A ``heappush`` that raises :class:`Interrupt` at its `after`-th call."""
+    calls = [0]
+    original = route_search.heappush
+
+    def push(heap: list[Any], item: Any) -> None:
+        calls[0] += 1
+        if calls[0] == after:
+            raise Interrupt
+        original(heap, item)
+
+    return push
+
+
+@pytest.mark.parametrize("after", [1, 2, 3, 5, 11])
+def test_a_state_interrupted_inside_an_expansion_is_discarded(after: int) -> None:
+    """An interruption at ``heappush`` leaves a node with a best cost and no entry in the heap: kept, the state would
+    never pop it. The next requests from that origin answer as the oracle does."""
+    graph, n = built_mesh()
+    view = free_view(graph)
+    router = ShortestDistanceRouter()
+    ask(router, view, n["N00"], n["N01"], agv=None)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(route_search, "heappush", interrupting_push(after))
+        with pytest.raises(Interrupt):
+            router.route(RouteRequest(None, n["N00"], n["N44"]), view)
+    left = states_of(router)
+    answer_all(router, view, n)  # the routes first: they are what a kept half-relaxed state would get wrong
+    assert left == 0

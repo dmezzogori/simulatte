@@ -126,31 +126,26 @@ class LengthSearch:
             return self._path(target)
         heap, best, previous, popped = self._heap, self._best, self._previous, self._popped
         arcs, ids = self._index.arcs, self._index.ids
-        node = self._pending
-        if node >= 0:
-            self._pending = -1
-            cost = best[node]
-            for neighbor, length in arcs[node]:
-                new_cost = cost + length
-                if new_cost < best[neighbor]:
-                    best[neighbor] = new_cost
-                    previous[neighbor] = node
-                    heappush(heap, (new_cost, ids[neighbor], neighbor))
-        while heap:
-            cost, _, node = heappop(heap)
-            if popped[node]:  # an entry left behind by a cheaper one, which was popped first
-                continue
+        node, self._pending = self._pending, -1
+        cost = best[node] if node >= 0 else 0.0
+        while True:
+            if node >= 0:  # the node popped last (or the destination of the last request): expand it
+                for neighbor, length in arcs[node]:
+                    new_cost = cost + length
+                    if new_cost < best[neighbor]:
+                        best[neighbor] = new_cost
+                        previous[neighbor] = node
+                        heappush(heap, (new_cost, ids[neighbor], neighbor))
+            while heap:
+                cost, _, node = heappop(heap)
+                if not popped[node]:  # else an entry left behind by a cheaper one, which was popped first
+                    break
+            else:
+                return None
             popped[node] = 1
             if node == target:
                 self._pending = node
                 return self._path(node)
-            for neighbor, length in arcs[node]:
-                new_cost = cost + length
-                if new_cost < best[neighbor]:
-                    best[neighbor] = new_cost
-                    previous[neighbor] = node
-                    heappush(heap, (new_cost, ids[neighbor], neighbor))
-        return None
 
     def _path(self, target: int) -> tuple[Node, ...]:
         """The path to the popped node at `target`, from the origin object (`target` is never the origin's position)."""
@@ -171,16 +166,27 @@ _TOKENS = itertools.count()
 class SearchStates(Generic[S]):
     """A router's kept searches, by graph and key: at most `max_states` over all graphs, the least recently used
     discarded beyond it; 0 keeps none. The states of a graph that has been collected are dropped at the next use of the
-    store (not inside the collection, which can run in the middle of a change to the store)."""
+    store (not inside the collection, which can run in the middle of a change to the store). The bound is fixed at
+    construction. A pickled or copied store is an empty one with the same bound: its states hold node objects of the
+    graphs they were made on, which a copy must not answer with (``copy.copy`` of a router copies no store: the copy
+    shares it)."""
 
     def __init__(self, max_states: int) -> None:
         if type(max_states) is not int or max_states < 0:
             raise ValueError(f"max_states must be an integer >= 0, not {max_states!r}")
-        self.max_states = max_states
+        self._max_states = max_states
         self._states: OrderedDict[tuple[int, Hashable], S] = OrderedDict()
         self._tokens: weakref.WeakKeyDictionary[LayoutGraph, int] = weakref.WeakKeyDictionary()
         self._watches: dict[int, weakref.ref[LayoutGraph]] = {}
         self._collected: list[int] = []  # the tokens of graphs collected since the last use
+
+    @property
+    def max_states(self) -> int:
+        """The most states the store keeps, over all graphs."""
+        return self._max_states
+
+    def __reduce__(self) -> tuple[type[SearchStates[S]], tuple[int]]:
+        return (type(self), (self._max_states,))
 
     def __len__(self) -> int:
         if self._collected:
@@ -189,7 +195,7 @@ class SearchStates(Generic[S]):
 
     def get(self, graph: LayoutGraph, key: Hashable, make: Callable[[], S]) -> S:
         """The state of `key` on `graph`, made by `make` if there is none."""
-        if self.max_states == 0:
+        if self._max_states == 0:
             return make()
         if self._collected:
             self._drop_collected()
@@ -198,7 +204,7 @@ class SearchStates(Generic[S]):
         state = states.get(entry)
         if state is None:
             state = states[entry] = make()
-            if len(states) > self.max_states:
+            if len(states) > self._max_states:
                 states.popitem(last=False)
         else:
             states.move_to_end(entry)
