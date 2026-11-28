@@ -13,6 +13,9 @@ destination alone would not cost, and calls the user's callables only with argum
 by time of :class:`~simulatte.intralogistics.routing.FastestRouter`, without and with a turning model;
 :class:`SearchStates` is a router's bounded store of them; :func:`reusable` says whether a request may be answered from
 one.
+
+The module is internal: its names are not part of the library's interface and may change. A router is configured
+through its ``max_states`` argument.
 """
 
 from __future__ import annotations
@@ -43,14 +46,32 @@ R = TypeVar("R")
 
 DEFAULT_MAX_STATES = 1024
 """The number of search states a router keeps by default, over all graphs and kinds, the least recently used discarded
-beyond it. On a graph of 2,562 nodes and 5,024 arcs a state by length, or by time without a turning model, takes about
-34 to 43 kB, so a router holds at most about 44 MB of them; a state of the turning search has an entry per arc and
-takes about 162 to 205 kB, about 210 MB at the bound. A graph searched also holds an index of 0.7 MB, and 1.1 MB more
-once it is searched by time. One simulated hour of the 100-AGV benchmark (``benchmarks/large_fleet.py``) asks the
-default router from 301 origins whose requests can be continued, and a fastest router keeps 301 states by time there
-(its vehicles have no turning model and a constant ``v_max``). A key that changes at every request (limits that depend
-on a draining battery, a profile without limits whose battery level moves) makes a state per request, which fills the
-store to the bound."""
+beyond it. It is a count, not a size: what the states hold grows with the graphs they were made on.
+
+A state by length, or by time without a turning model, has an entry per node of its graph: 13 bytes (a cost, a
+predecessor and a flag that the node was popped), and while its search is under way the heap of the nodes reached but
+not yet popped. A state of the turning search has an entry per directed arc: 32 bytes settled everywhere. Measured with
+``tracemalloc`` on CPython 3.14.3 (bytes held, not resident size; other versions and PyPy differ) on the lattice of
+``benchmarks/large_fleet.py`` at 2,562 nodes and 5,024 arcs, at 10,062 and 19,924, and at 22,562 and 44,824: a state by
+length or by time takes 13.0 to 14.1 bytes per node settled everywhere and at most 16.7 at any point of a search; a
+turning state takes 32.0 to 32.3 bytes per arc settled everywhere and at most 40.5.
+
+The default bound therefore holds, at most, about 17 MB per 1,000 nodes of a graph when every state is by length or by
+time (44 MB on 2,562 nodes) and about 42 MB per 1,000 arcs when every state is a turning one (210 MB on 5,024 arcs).
+The layout's default limit of 100,000 nodes would give about 1.7 GB of states by length or time; that figure is
+extrapolated, not measured. The bound counts the states of all the graphs a router has searched together, so a router
+used on several graphs holds at most the same number of states in total. ``max_states`` lowers the bound and 0 keeps no
+search. A graph searched also holds, shared by every state made on it and as long as the graph lives, an index of 270 to
+305 bytes per node (0.7 MB on 2,562 nodes), and once it is searched by time a table of about 210 bytes per arc (1.1 MB
+on 5,024 arcs).
+
+One simulated hour of the 100-AGV benchmark (``benchmarks/large_fleet.py``) asks the default router from 301 origins
+whose requests can be continued, and a fastest router keeps 301 states by time there (its vehicles have no turning model
+and a constant ``v_max``). A key that changes at every request makes a state per request, which fills the store to the
+bound: limits that follow a draining battery (the default :class:`~simulatte.intralogistics.speed.TrapezoidalProfile`
+does: its ``v_max`` is scaled by its battery degradation function of the level), and a profile without limits whose
+battery level moves, each give a :class:`~simulatte.intralogistics.routing.FastestRouter` one state per origin and per
+level, most of them never used again."""
 
 _BUILT_IN_VIEWS = (ReservationView, _FreeFlowView)
 """The views whose ``length`` and ``speed_limit`` are those of the arc of their graph, which a search therefore reads
