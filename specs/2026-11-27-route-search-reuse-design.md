@@ -128,7 +128,8 @@ Davide chose A plus C on 2026-11-27.
 A state is kept per router object and per graph object, and only when all of these hold; otherwise the request
 is searched as today:
 
-- the graph was built by the layout (read-only, `LayoutGraph._layout_frozen`) (P1);
+- the graph was built by the layout (read-only, `LayoutGraph._layout_frozen`) and is exactly a `LayoutGraph`,
+  not a subclass (P1; §11);
 - the request's `avoid` is empty (P2): only reroutes use `avoid`;
 - the view is exactly one of the two built-in views (the reservation controller's and the free-flow one), whose
   `length` and `speed_limit` read the graph alone. `TrafficView` is a protocol and a wrapped or custom view may
@@ -318,3 +319,10 @@ set of route requests takes 0.66 of the baseline's time with the shortest-distan
 fastest router and 0.88 with the congestion-aware router, and the benchmark's runs take 0.74 to 0.95 of the
 baseline's wall time with equal fingerprints. That is 1.1 to 1.5 times, not the 5 to 10 times §4 estimated; the
 searches that are not continued still hash nodes for their costs and predecessors. No decision changes.
+
+**2026-11-28, graphs that are not exactly a `LayoutGraph` (§5.1, §5.3).** The review of Task 3 showed that reading
+a node's arcs directly changes the routes on a subclass of `LayoutGraph` that overrides `neighbors` or `length`,
+and raises on an object that only behaves like a graph; nothing in the repository is either, but goal 2 and §5.6
+keep their results. The direct arc read of §5.3 and the kept states of §5.1 therefore apply only to a graph whose
+type is exactly `LayoutGraph` (a subclass sealed by the layout's factory is frozen too, so the flag alone is not
+enough); any other graph is searched through `neighbors` and `length` as before.
