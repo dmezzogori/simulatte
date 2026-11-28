@@ -411,47 +411,59 @@ def main(argv: Sequence[str] | None = None) -> int:
     max_pending = 0
     profiler = cProfile.Profile() if args.profile else None
     alarm_ok = hasattr(signal, "SIGALRM") and args.budget is not None
-    if alarm_ok:
-
-        def alarm(*_: object) -> None:
-            raise OutOfBudget
-
-        previous = signal.signal(signal.SIGALRM, alarm)
-        signal.setitimer(signal.ITIMER_REAL, args.budget)
     print(
         f"{'sim_s':>8} {'wall_s':>8} {'events':>10} {'subm':>6} {'done':>6} {'pend':>5} {'waits':>6} {'stuck':>5} "
         f"{'dlk':>4} {'mw':>5} {'maxopen':>7} {'strand':>6} {'util':>5} {'rss_mb':>7}"
     )
     t0 = time.perf_counter()
-    if profiler:
-        profiler.enable()
+
+    def alarm(*_: object) -> None:
+        raise OutOfBudget
+
+    def alarm_cut() -> str:
+        return f"alarm at the budget of {args.budget:.0f} s inside a slice, at simulated {env.now:.1f} s"
+
+    # The alarm can fire at any bytecode after the timer is armed, so everything after arming is inside the outer
+    # try, and the timer is cancelled by the first statement of the cleanup. The outer except covers an alarm that
+    # fires after the inner handlers have been left; the handler is restored only once no alarm can come any more.
+    previous = signal.signal(signal.SIGALRM, alarm) if alarm_ok else None
     try:
-        reached = 0.0
-        while reached < args.until:
-            reached = min(reached + args.slice, args.until)
-            env.run(until=reached)
-            wall = time.perf_counter() - t0
-            max_pending = max(max_pending, fleet.pending_count)
-            print(
-                f"{env.now:8.0f} {wall:8.1f} {events_processed(env):10d} {len(orders):6d} {completed():6d} "
-                f"{fleet.pending_count:5d} {counts['waits']:6d} {counts['stuck_waits']:5d} {counts['deadlocks']:4d} "
-                f"{watch.make_way_moves:5d} {watch.max_open_waits:7d} {stranded():6d} {fleet.fleet_utilization:5.2f} "
-                f"{peak_memory_mb():7.0f}" + (f"  {fingerprint()}" if args.digest else ""),
-                flush=True,
-            )
-            if args.budget is not None and wall >= args.budget and reached < args.until:
-                cut = f"budget of {args.budget:.0f} s reached after the slice ending at {env.now:.0f} s"
-                break
+        try:
+            if alarm_ok:
+                signal.setitimer(signal.ITIMER_REAL, args.budget)
+            if profiler:
+                profiler.enable()
+            reached = 0.0
+            while reached < args.until:
+                reached = min(reached + args.slice, args.until)
+                env.run(until=reached)
+                wall = time.perf_counter() - t0
+                max_pending = max(max_pending, fleet.pending_count)
+                print(
+                    f"{env.now:8.0f} {wall:8.1f} {events_processed(env):10d} {len(orders):6d} {completed():6d} "
+                    f"{fleet.pending_count:5d} {counts['waits']:6d} {counts['stuck_waits']:5d} "
+                    f"{counts['deadlocks']:4d} {watch.make_way_moves:5d} {watch.max_open_waits:7d} "
+                    f"{stranded():6d} {fleet.fleet_utilization:5.2f} "
+                    f"{peak_memory_mb():7.0f}" + (f"  {fingerprint()}" if args.digest else ""),
+                    flush=True,
+                )
+                if args.budget is not None and wall >= args.budget and reached < args.until:
+                    cut = f"budget of {args.budget:.0f} s reached after the slice ending at {env.now:.0f} s"
+                    break
+        except OutOfBudget:
+            cut = alarm_cut()
+        except KeyboardInterrupt:
+            cut = f"interrupted at simulated {env.now:.1f} s"
+        finally:
+            if alarm_ok:
+                signal.setitimer(signal.ITIMER_REAL, 0)
     except OutOfBudget:
-        cut = f"alarm at the budget of {args.budget:.0f} s inside a slice, at simulated {env.now:.1f} s"
-    except KeyboardInterrupt:
-        cut = f"interrupted at simulated {env.now:.1f} s"
+        cut = alarm_cut()
     finally:
+        if alarm_ok:
+            signal.signal(signal.SIGALRM, previous)
         if profiler:
             profiler.disable()
-        if alarm_ok:
-            signal.setitimer(signal.ITIMER_REAL, 0)
-            signal.signal(signal.SIGALRM, previous)
     wall = time.perf_counter() - t0
     if profiler:
         profiler.dump_stats(args.profile)
