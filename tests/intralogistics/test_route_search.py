@@ -1496,35 +1496,112 @@ def test_a_callable_that_asks_the_router_again_never_continues_the_search_it_is_
 # --- the AGV type whose identity is in a key is kept alive by the state --------------------------------------------
 
 
+AGV_TYPES = 60
+"""The types every run of the tests below makes at least, each of callables no other has."""
+KIND_RUN = 20
+"""The types of one kind made in a row: a type's id can be given only to a type whose key it can equal, that of the
+same kind, so the one dropped just before the next is made is of its kind."""
+ID_REUSES = 5
+"""The ids of dropped types that must come round again, under a small bound, for the test of the real ids to have shown
+a type that gets the id of a dropped one."""
+AGV_TYPES_CAP = 300
+"""The types made at most while waiting for those ids to come round again."""
+
+
+def ask_with_a_new_type(router: Any, view: TrafficView, n: dict[str, Node], made: int) -> int:
+    """The `made`-th type, of callables no other has and a kind in runs of :data:`KIND_RUN`, asked from one origin for
+    some destinations (each answer checked against the oracle) and dropped; its `id`."""
+    kind = ("plain", "plain_turning", "turn_time")[made // KIND_RUN % 3]
+    agv_type = kind_type(
+        kind,
+        profile=Scaled(1.0 + made / 7) if kind.startswith("plain") else None,
+        turn_time=lambda angle, i=made: (0.1 + i / 50) * angle,
+    )
+    agv = driver(agv_type, heading=0.0)
+    for destination in list(n.values())[::4]:
+        ask(router, view, n["N00"], destination, agv=agv)
+    identity = id(agv_type)
+    del agv_type, agv
+    gc.collect()
+    return identity
+
+
 @pytest.mark.parametrize("bound", [1, 4, DEFAULT_MAX_STATES])
 def test_a_type_made_and_dropped_never_lends_its_state_to_a_type_that_gets_its_id(bound: int) -> None:
-    """Sixty types of different callables, each made, asked from one origin and dropped: a dropped type's id can be
-    given to a later one (CPython reuses it), and the state keyed by it must not answer the new type. The state keeps
-    its type alive, so the id is not given while the state is kept; every answer is the oracle's."""
+    """Types of different callables, each made, asked from one origin and dropped: a dropped type's id can be given to
+    a later one (CPython reuses addresses; when and how often depends on the allocator), and the state keyed by it
+    must not answer the new type. The state keeps its type alive, so no id is given again while the state is kept:
+    under the default bound none comes round; under a small bound states are discarded and types dropped, and types
+    are made until :data:`ID_REUSES` ids have come round again, at least :data:`AGV_TYPES` and at most
+    :data:`AGV_TYPES_CAP`. Every answer is the oracle's whether or not an id came round; if the interpreter gave too
+    few again, the test could not show a type getting a dropped type's id and is skipped for that (the next test
+    gives the ids round whatever the allocator does)."""
     graph, n = built_mesh()
     view = free_view(graph)
     router = FastestRouter(max_states=bound)
     ids: set[int] = set()
-    seen_again = 0
-    destinations = list(n.values())[::4]
-    for i in range(60):
-        kind = ("plain", "plain_turning", "turn_time")[i % 3]
-        agv_type = kind_type(
-            kind,
-            profile=Scaled(1.0 + i % 7) if kind.startswith("plain") else None,
-            turn_time=lambda angle, i=i: 0.1 * (1 + i % 5) * angle,
-        )
-        seen_again += id(agv_type) in ids
-        ids.add(id(agv_type))
-        agv = driver(agv_type, heading=0.0)
-        for destination in destinations:
-            ask(router, view, n["N00"], destination, agv=agv)
-        del agv_type, agv
-        gc.collect()
-    if sys.implementation.name == "cpython":  # ids are addresses there: a dropped type's is given again
-        # with every state kept, no type is dropped while its id is in a key; with fewer, ids come round again
-        assert (seen_again == 0) == (bound == DEFAULT_MAX_STATES)
-    assert states_of(router) == min(bound, 60)
+    seen_again = made = 0
+    small = bound < DEFAULT_MAX_STATES
+    while made < AGV_TYPES or (small and seen_again < ID_REUSES and made < AGV_TYPES_CAP):
+        identity = ask_with_a_new_type(router, view, n, made)
+        seen_again += identity in ids
+        ids.add(identity)
+        made += 1
+    assert states_of(router) == min(bound, made)
+    if not small:
+        assert seen_again == 0  # every type is kept alive by its state, so no id is given again
+    elif seen_again < ID_REUSES:
+        pytest.skip(f"{sys.implementation.name} gave {seen_again} of {made} types the id of a dropped one")
+
+
+class Recycling:
+    """An ``id`` that numbers the vehicle types as an allocator would that gives a dropped object's address to the next
+    object made: a number goes back when its type is collected and the next type takes the last one that went back. Any
+    other object has its own ``id``."""
+
+    def __init__(self) -> None:
+        self._numbers: dict[int, int] = {}
+        self._watches: dict[int, weakref.ref[Any]] = {}
+        self._free: list[int] = []
+        self._next = 1
+        self.recycled = 0
+
+    def __call__(self, obj: object) -> int:
+        if not isinstance(obj, AGVType):
+            return id(obj)
+        real = id(obj)
+        if real not in self._numbers:
+            if self._free:
+                self.recycled += 1
+                number = self._free.pop()
+            else:
+                number, self._next = self._next, self._next + 1
+            self._numbers[real] = number
+            self._watches[real] = weakref.ref(obj, lambda _, real=real: self._drop(real))
+        return self._numbers[real]
+
+    def _drop(self, real: int) -> None:
+        self._free.append(self._numbers.pop(real))
+        del self._watches[real]
+
+
+@pytest.mark.parametrize("bound", [1, 4, DEFAULT_MAX_STATES])
+def test_a_type_that_is_given_the_id_of_a_dropped_one_gets_no_answer_of_its_state(
+    bound: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same sixty types with the key of a state made from :class:`Recycling` numbers, so that the id of a dropped
+    type comes round again as often as an allocator gives an address again, on every interpreter: a state that did not
+    keep its type alive would answer the next type, and every answer is checked against the oracle. Under a small bound
+    numbers come round (states are discarded and types dropped); under the default bound none does."""
+    numbers = Recycling()
+    monkeypatch.setattr(routing, "id", numbers, raising=False)
+    graph, n = built_mesh()
+    view = free_view(graph)
+    router = FastestRouter(max_states=bound)
+    for made in range(AGV_TYPES):
+        ask_with_a_new_type(router, view, n, made)
+    assert states_of(router) == min(bound, AGV_TYPES)
+    assert (numbers.recycled == 0) == (bound == DEFAULT_MAX_STATES)
 
 
 class Scaled:
