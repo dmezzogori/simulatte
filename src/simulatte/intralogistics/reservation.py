@@ -109,6 +109,8 @@ class ReservationController:
     :class:`~simulatte.intralogistics.traffic_policy.StandardTrafficPolicy`. ``ledger`` (a
     :class:`~simulatte.intralogistics.traffic_holdings.HoldingsLedger`) holds who holds what. It is the read API of
     the holdings for views and test helpers; only the controller changes it, and nothing outside the controller may.
+    ``priority_fn`` (an AGV's priority, higher first; 0 for every AGV by default) must be a pure function of the
+    model's state, and how many times it is called is not specified.
     """
 
     controls_occupancy = True
@@ -236,8 +238,10 @@ class ReservationController:
 
         What the AGV already holds is dropped from the claim, except a corridor or a segment held in another direction
         (spec §7.2), which is claimed again; if nothing is left the request is granted at once. An item named twice
-        counts once. ``priority_fn`` is read here, once. Raises `RuntimeError` when the AGV already has a pending
-        request and `ValueError` when its type has no length; the queue is then unchanged.
+        counts once. ``priority_fn`` is read here, once; it must be a pure function of the model's state, and how many
+        times the controller calls it is not specified (the admissibility test of a claim reads it too). Raises
+        `RuntimeError` when the AGV already has a pending request and `ValueError` when its type has no length; the
+        queue is then unchanged.
         """
         extent(agv)
         if agv in self._pending:

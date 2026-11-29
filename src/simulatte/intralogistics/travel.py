@@ -76,7 +76,9 @@ _OWN_REASONS = frozenset({"make_way", "clear_node"})
 
 _BUILT_IN_ROUTERS = frozenset({ShortestDistanceRouter, FastestRouter, CongestionAwareRouter})
 """The router types whose routes are paths of the graph's own nodes and arcs by construction: the standard search
-checks their routes only for the candidates it examines (an instance of a subclass is checked as any other router's)."""
+checks their routes only for the candidates it examines (an instance of a subclass is checked as any other router's).
+For ``CongestionAwareRouter`` this holds only because its constructor refuses (``TypeError``) a base that is not exactly
+a ``ShortestDistanceRouter`` or a ``FastestRouter``: its routes are its base's paths."""
 
 _TOLERANCE = 1e-9
 """Relative slack when comparing a clear point with the odometer at the end of an arc."""
@@ -196,23 +198,31 @@ def standard_target(
     one: the segment of the last leg may be named by a pending claim, since the AGV comes to rest on a node with room,
     where its trail clears (§6.6).
 
-    The order in which candidates are examined is not specified; the result is. The router is asked once for each
-    node that passes the checks that need no route, in the order of ``view.graph.nodes``, as before. The candidates
-    with a route are then examined from the least ``(rank, cost, node id)`` up (rank 0 for a parking node with a free
-    slot, else 1), and the first that passes the checks of its route is returned: the result is the candidate of least
-    key among those that pass, since keys differ in their node ids, and those checks read the controller and the
-    fleet without changing them. When the cost of a route is NaN or not exactly a ``float`` or an ``int`` (a subclass
-    of either does not count), the candidates are examined in node order and their keys compared among those that
-    pass only, so that no two costs are compared that the rule does not compare. When the router's type is exactly
-    one of the three built-in routers and the view's graph is the fleet's graph, a route is checked (a simple path of
-    the fleet's graph from the AGV's node to the candidate, through the graph's own nodes) only when its candidate is
-    examined: those routers return paths along the arcs of the view's graph, so the check cannot fail for them. Any
-    other router's route, and every route under a view that shows another graph, is checked when it is returned, as
-    before, so an invalid one raises ``ValueError`` wherever its candidate ranks. User code reached from the checks of
-    a route (a controller's ``priority_fn``, a custom view or controller) is therefore called for the examined
-    candidates only, and an exception it raises for a candidate leaves the search only if that candidate is examined;
-    it must be a pure function of the model's state, since it is called fewer times than when every candidate was
-    checked (a ``priority_fn`` of the AGV alone is called for an AGV exactly when it was before).
+    The node returned is the candidate of least key ``(rank, cost, node id)`` among those that pass every check (rank
+    0 for the node of a parking area with a free slot when `idle`, else 1); keys differ in their node ids. The order in
+    which candidates are examined is not specified; the result is.
+
+    The search asks the router once for each node that passes the checks that need no route, in the order of
+    ``view.graph.nodes``, and keeps each node that has a route with its key. It then examines the kept candidates from
+    the least key up and returns the first that passes the checks of its route; those checks read the controller and
+    the fleet without changing them, so the first that passes is the one of least key among all that pass. When the
+    cost of a route is NaN or not exactly a ``float`` or an ``int`` (a subclass of either does not count), the
+    candidates are examined in node order instead and their keys compared among those that pass only, so that no two
+    costs are compared that the rule does not compare. A route is checked as a simple path of the fleet's graph from
+    the AGV's node to the candidate, through the graph's own nodes (``ValueError`` otherwise). When the router's type
+    is exactly one of the three built-in routers and the view's graph is the fleet's graph, a route is checked only
+    when its candidate is examined: those routers return paths along the arcs of the view's graph, so the check cannot
+    fail for them. Any other router's route, and every route under a view that shows another graph, is checked when
+    the router returns it, so an invalid one raises wherever its candidate ranks.
+
+    What user code can observe: ``route.cost`` is read for every routed candidate. Every router call of a search comes
+    before the first check of a route that reads the controller or the view (the view's ``resources``, ``blockers``
+    and ``admissible``, the controller's ``next_claim``, and a ``priority_fn`` through ``admissible``); with a router
+    that is not built in, each of its routes is checked as it is returned, between the router calls. The user code
+    those checks reach (a controller's ``priority_fn``, a custom view or controller) is called for the examined
+    candidates only, and how many times it is called is not specified, so it must be a pure function of the model's
+    state, as a function of the AGV alone is. An exception it raises for a candidate leaves the search only if that
+    candidate is examined.
     """
     controller = fleet.traffic_controller
     view = controller.view

@@ -216,7 +216,9 @@ class CheckedSearches:
 
     With `calls` (a list that the test's user callables append to), the calls made during the search under test must
     be, as a multiset, among those made during the oracle's search: never an argument the oracle's search does not use.
-    `observed` adds up the calls of each side. With `pure`, the state of :func:`controller_state` is compared before
+    The rule holds in a run where no user code raises: when such code raises, the search under test can go on to
+    candidates that the oracle's search, stopped by the exception, never reached (design §12.2). `observed` adds up
+    the calls of each side. With `pure`, the state of :func:`controller_state` is compared before
     and after each of the two functions.
     """
 

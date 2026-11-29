@@ -352,6 +352,9 @@ def ask(monkeypatch, controller: str, router: str) -> tuple[Asking, large_fleet.
     env = Environment(seed=1, log_level="CRITICAL")
     world = large_fleet.build_world(env, controller=controller, router=router, **SMALL)
     asking = Asking(world.fleet.router, answers)
+    # The wrapper is not a built-in router type, so the idle searches of the run check every route as it is returned
+    # (the path of a router that is not built in: 1,421 route checks in the reservation world against 47 unwrapped);
+    # the router gets the same requests, so the counts of kept searches are the same either way.
     world.fleet.router = asking  # type: ignore[assignment]
     env.run(until=300.0)
     return asking, world

@@ -712,6 +712,9 @@ class CongestionAwareRouter:
     ) -> None:
         if base is None:
             base = FastestRouter()
+        # The standard search (`travel._BUILT_IN_ROUTERS`) checks this router's routes only for the candidates it
+        # examines, because they are paths of the graph by construction; that holds only while the base is exactly one
+        # of these two types.
         if type(base) not in (ShortestDistanceRouter, FastestRouter):
             raise TypeError(f"base must be a ShortestDistanceRouter or a FastestRouter, not {type(base).__name__}")
         if not (math.isfinite(wait_weight) and wait_weight >= 0):
