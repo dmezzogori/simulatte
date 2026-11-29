@@ -3,15 +3,18 @@
 - **Status:** approved by Davide on 2026-11-27; implemented on this branch. Measured at `80310d5` in the first part of
   [the acceptance record](research/2026-11-27-route-search-reuse-acceptance.md) (before §12: the 8 simulated hours took
   1,986 s on the host strangelove and the target was missed, by P10 nothing was changed and the decision was Davide's)
-  and, after §12 (E1 and E2), at the final head `dfd4bfd` in its second part, dated 2026-11-29. At `dfd4bfd`: goal 2 is met
-  (same routes: 29,400 runs, 15,790,943 requests, 0 differences; same runs: 18,000 paired records identical; the fingerprints
-  equal at 86 of 86 slices; the safety monitor exits 0 on three ranges), the acceptance of §12.3 is met (15,600 runs, 696,380
-  idle searches, 0 differences from the earlier function) and goal 3 holds except for `standard_target`, which §12 lifted.
-  **Goal 1 is not shown on the workstation, which was not measured:** the 8 simulated hours took 543.6 s and 541.8 s
-  (9.06 minutes) on strangelove, against 10 minutes on the workstation; the confirmation, with its command and the
-  fingerprint it must print, is open in the record's "Open for the maintainer". Approval is not verification evidence. He
-  chose the approach (A plus C of §4) and the acceptance (§8) in conversation on 2026-11-27, and E1 and E2 (§12) on
-  2026-11-28; everything marked "call" in §9 is the author's and is his to overturn.
+  and, after §12 (E1 and E2; E1 replaces P3 in part), at the final head `dfd4bfd` in its second part, dated 2026-11-29.
+  At `dfd4bfd`, against the baseline `ad27ede`: goal 2 is met (same routes: 29,400 runs, 15,790,943 requests, 0
+  differences, seeds 9950000 to 9952999 with the variants on 9950000 to 9950299; same runs: 18,000 paired records
+  identical, seeds 9950000 to 9952999; the benchmark's fingerprints equal at 86 of 86 slices; the safety monitor exits 0
+  on seeds 100000 to 100999, 2000000 to 2000999 and 9950000 to 9950999), the acceptance of §12.3 is met (15,600 runs,
+  696,380 idle searches, 0 differences from the single loop the search replaced, same seeds) and goal 3 holds except
+  for `standard_target`, which §12 lifted. **Goal 1 is not shown on the workstation, which was not timed:** the 8
+  simulated hours took 543.6 s and 541.8 s (9.06 and 9.03 minutes) on strangelove, against 10 minutes on the
+  workstation; the confirmation, with its command and the fingerprint it must print, is open in the record's "Open for
+  the maintainer". Approval is not verification evidence. He chose the approach (A plus C of §4) and the acceptance
+  (§8) in conversation on 2026-11-27, and E1 and E2 (§12) on 2026-11-28; everything marked "call" in §9 is the author's
+  and is his to overturn.
 - **Baseline:** branch `feature/studio-map` at `ad27ede` (the head of the 0.18.0 stack: AGV traffic, layout-only
   models, Studio map). Part of the 0.18.0 release.
 - **Branch:** `feature/search-performance`, from that baseline.

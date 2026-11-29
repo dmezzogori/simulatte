@@ -1,15 +1,63 @@
-# Routers that continue a search, acceptance
+# Routers that continue a search, acceptance record in two parts
 
-Branch `feature/search-performance`, spec `specs/2026-11-27-route-search-reuse-design.md`. This file records the
-evidence that the work produced and what it did not reach. Its three goals (design §1.3) are: (1) 8 simulated hours of
-the 100-AGV benchmark under reservation control with the default router in 10 minutes of wall time on one core of the
-maintainer's workstation; (2) every route a built-in router returns is the same as before, to the last bit; (3) no
-change to the `Router` protocol, `standard_target`, the make-way and clearing rules, the dispatch strategies or any
-caller of a router.
+Branch `feature/search-performance`, design `specs/2026-11-27-route-search-reuse-design.md`. This record has two parts.
+**Part 1** describes the branch at `80310d5` (measured 2026-11-28), before Assignment 2 (design §12): routers that keep
+and continue a search, with the target missed and the work stopped by design decision P10. **Part 2**, at the end,
+describes the code's final state at `dfd4bfd` (measured 2026-11-29), after Assignment 2 added kept route costs (E1)
+and the ranked idle search (E2). Part 1's figures stay as they were measured; where a statement of Part 1 is no longer
+true of the head it carries the mark "(superseded 2026-11-29: see Part 2, <section>)".
+
+The result at the head `dfd4bfd`. Routes and runs are unchanged against the baseline `ad27ede`: 29,400 runs of random
+worlds with 15,790,943 checked requests and 0 differences, and 15,600 runs with 696,380 idle searches and 0
+differences (seeds 9950000 to 9952999, the variants on 9950000 to 9950299), 18,000 paired records identical (seeds
+9950000 to 9952999), and the benchmark's fingerprints equal at 86 of 86 slices. The 8 simulated hours of the target
+run took 543.56 s and 541.83 s on the host strangelove (AMD Ryzen 7 3800X), under the 600 s of the target. The target
+has not yet been timed on the maintainer's workstation (Part 2, Open for the maintainer, item 1).
+
+The maintainer's workstation is the host bigboss, an Apple M4 Pro (design §1.1). The gates of both parts (the suite,
+lint, format, types, the docs build, the CPython 3.11 and PyPy lanes and the overhead gate) ran there, under the loads
+stated with each: another project was loading the machine. The benchmark and the target were timed only on strangelove.
+
+## Evidence
+
+The raw evidence is outside the repository. On bigboss it is in the controller's workspace,
+`.superpowers/sdd/2026-11-27-route-search/` of the main checkout (git-ignored; `WS/` in this record): the reports of
+each task and review, the ledger `progress.md`, `memory-figures.md`, and the directories `scratch-task-6/` and
+`scratch-task-9/` with the scripts and the gate logs (`scratch-task-<n>/` below means `WS/scratch-task-<n>/`). On
+strangelove it is in `~/Developer/simulatte-perf/`: the copies of commits in `trees/<sha7>/`, the scripts in
+`scratch/task-<n>/` and every log in `out/task-<n>/`. The helper scripts named in the commands of this record
+(`cw.py` and `cwidle.py` for the oracles, `pair.py` for the paired records, `summarize9.py`, `compare_slices.py`,
+`breakdown8.py`, `search_cost.py`, `route_requests.py`, and the gate scripts `gates9.sh`, `gate9.sh`, `slgates9.sh`)
+live there, not in the repository. `cw.py` and `cwidle.py` need `TREE=<tree>` and `PYTHONPATH=<tree>/src:<tree>`, and
+assert that `simulatte` comes from that tree; `pair.py` needs `SRC=<the directory that holds simulatte>` and
+`TESTS=<the tree that holds tests/>`, with both on `PYTHONPATH`.
+
+A reader without those directories can repeat every result with the repository's own tools, from the root of a
+checkout of the head. One example of each, run on bigboss on 2026-11-29 (a difference from an oracle raises
+`AssertionError`):
+
+| Tool | Example | Printed |
+|---|---|---|
+| `tests/intralogistics/route_oracle.py::checked_worlds` | `uv run --all-extras python -c "from tests.intralogistics.route_oracle import checked_worlds; runs = list(checked_worlds(range(9950000, 9950002), variants=())); print(len(runs), sum(r.calls for r in runs))"` | 12 runs, 4,949 checked requests |
+| `tests/intralogistics/idle_search_oracle.py::checked_idle_worlds` | `uv run --all-extras python -c "from tests.intralogistics.idle_search_oracle import checked_idle_worlds; runs = list(checked_idle_worlds(range(9950000, 9950002))); print(len(runs), sum(r.searches for r in runs), sum(r.none for r in runs))"` | 6 runs, 395 searches, 306 of them None |
+| `benchmarks/layout_safety.py` | `uv run --all-extras python benchmarks/layout_safety.py --worlds 2 --first 9950000 --jobs 2` | 12 runs, 12,515 events, 0 raised, 0 not returned, 0 queue not empty, 0 violations, exit 0 |
+| `benchmarks/large_fleet.py` | `uv run --all-extras python benchmarks/large_fleet.py --until 600 --slice 30 --digest` | 42,253 events, fingerprint `bfedb59dca53f4570902cd9afee9caa411691e9bfef06588a001fd843faf5801` (the default row of Fingerprints) |
+
+---
+
+# Part 1: before Assignment 2, at `80310d5` (2026-11-28)
+
+This part records the evidence that the work produced up to `80310d5` and what it did not reach. Its three goals
+(design §1.3) are: (1) 8 simulated hours of the 100-AGV benchmark under reservation control with the default router in
+10 minutes of wall time on one core of the maintainer's workstation; (2) every route a built-in router returns is the
+same as before, to the last bit; (3) no change to the `Router` protocol, `standard_target`, the make-way and clearing
+rules, the dispatch strategies or any caller of a router.
 
 **The first goal was not reached, and no figure in this record says it was.** Goals 2 and 3 were met. By design
 decision P10 the work stops at the measurements and the profile of what remains, and nothing was changed to reach the
-target. The decision on what to do next is the maintainer's.
+target. The decision on what to do next is the maintainer's. (Superseded 2026-11-29: the maintainer decided on
+Assignment 2, design §12, which changed `standard_target` and lifted goal 3 for it; the 8 hours took 543.6 s on
+strangelove; see Part 2, The target.)
 
 Every measurement was made at commit `80310d5`, the head named in the assignment of Task 6; its `src` is that of `2d88bf3`.
 The commits that follow it (a scoped fix wave after the whole-branch review: the PyPy lane's time limit in CI, one test, memory
@@ -18,28 +66,24 @@ that wave compared the abstract syntax trees of the 156 files under `src` with d
 to this head's. Timings were taken on the host strangelove (AMD Ryzen 7 3800X, 16 threads, Ubuntu, CPython 3.14.0), each
 one alone under an exclusive lock (`flock -x`) with the one-minute load average from `uptime` printed before and after.
 The long batches of random worlds ran under a shared lock with at most 8 processes. The gates of "Gates" ran on bigboss
-(Apple M4 Pro, CPython 3.14.3), which another project was loading (load average 40 to 100 during the first gates). The overhead gate is a timing and was
-taken there, as the layout branch's gates were, and is reported with its load; no timing of the benchmark was taken on bigboss.
-Nothing in this record was measured on the maintainer's workstation.
-
-> **Note, 2026-11-29.** This is Part 1: the branch at `80310d5`, before Assignment 2 (design §12). Part 2, at the end of
-> this file, repeats the acceptance at the final head `dfd4bfd` and measures the target again. Where Part 2 differs, it
-> wins: the 8 simulated hours took 543.6 s there (1,986 s here), the idle search is about two thirds of the run (nine
-> tenths here), a state by length is about 21 bytes per node (13 here), and the Linux failure of
-> `test_large_fleet_benchmark.py` found below was fixed in `8a5b400`. Part 1's figures stay as they were measured.
+(the maintainer's workstation, Apple M4 Pro, CPython 3.14.3), which another project was loading (load average 40 to 100
+during the first gates). The overhead gate is a timing and was taken there, as the layout branch's gates were, and is
+reported with its load; no timing of the benchmark or of the target was taken on bigboss.
 
 ## Summary
 
+All rows are of `80310d5`; the timings are strangelove's.
+
 | Question | Answer | Section |
 |---|---|---|
-| Is every route the same as before? | Yes. 29,400 runs of random worlds with every request of every router checked against the earlier search: 15,589,978 requests, 0 differences. The reviewers' independent comparisons found none either in the search code. | Same routes |
-| Are the runs the same? | Yes. 18,000 records of the baseline `ad27ede` and this head are identical in every pair (3,000 worlds, six runs each); the safety monitor is clean on 18,000 runs and exits 0 on all three ranges. | Same runs; The safety monitor |
-| Do the benchmark's fingerprints equal the baseline's? | Yes, at every slice of the five runs of the baseline record. | Fingerprints |
-| Is the target met? | **No.** 8 simulated hours at the defaults took 1,986 s (33.1 minutes) on strangelove, against 10 minutes on the maintainer's workstation. It has not been measured on the workstation. | The target |
-| Where does the time go? | About nine tenths of the run is the idle search (`standard_target`), and the router is about a quarter of the run; the rest of the idle search is the travel executor's route check and the traffic controller's admissibility test, which this design does not change. | Where the time goes |
-| What did the work gain? | The router is up to 255 times faster per decision (0.26 ms against 22.7 ms for a repeated dispatch decision), the first 600 simulated seconds of the benchmark 31 times shorter (27.5 s against 863 s), and the whole run is still 1,986 s. | The gain |
-| Do the gates pass? | Suite, lint, format, types, docs build, the CPython 3.11 lane and the PyPy lane passed; one test of `test_replay.py` failed under bigboss's load and passed alone on strangelove. The overhead gate passed in all 12 comparisons, on a loaded machine. One test of `test_large_fleet_benchmark.py` fails on Linux (Tests). | Gates |
-| What is open? | The missed target, the memory of the default bound on large layouts, the benchmark's load rule, the oracle tests' share of the suite's time, a CI run that has not happened, and the confirmation on the workstation. | Open for the maintainer |
+| Is every route the same as before? | Yes. 29,400 runs of random worlds (seeds 9921000 to 9923999, the variants on 9921000 to 9921299) with every request of every router checked against the earlier search: 15,589,978 requests, 0 differences. The reviewers' independent comparisons found none either in the search code. | Same routes |
+| Are the runs the same? | Yes. 18,000 records of the baseline `ad27ede` and this head are identical in every pair (3,000 worlds, seeds 9921000 to 9923999, six runs each); the safety monitor is clean on 18,000 runs and exits 0 on all three ranges (100000 to 100999, 2000000 to 2000999, 9921000 to 9921999). | Same runs; The safety monitor |
+| Do the benchmark's fingerprints equal the baseline's? | Yes, at 86 of 86 slices of the five runs of the baseline record (rate 11, `cross_every` 1, seed 1). | Fingerprints |
+| Is the target met? | **No.** 8 simulated hours at the defaults took 1,986 s (33.1 minutes) on strangelove, against 10 minutes on the maintainer's workstation. It has not been measured on the workstation. (Superseded 2026-11-29: 543.6 s and 541.8 s on strangelove at `dfd4bfd`; see Part 2, The target.) | The target |
+| Where does the time go? | About nine tenths of the run is the idle search (`standard_target`), and the router is about a quarter of the run (first simulated hour, unprofiled); the rest of the idle search is the travel executor's route check and the traffic controller's admissibility test, which this design does not change. (Superseded 2026-11-29: the idle search is about two thirds of the run; see Part 2, Where the time goes now.) | Where the time goes |
+| What did the work gain? | A repeated dispatch decision is 87 times faster with the default router (0.26 ms against 22.7 ms) and 255 times with the fastest router (0.17 ms against 43.4 ms); the first 600 simulated seconds of the benchmark are 31 times shorter (27.5 s against 863 s), and the whole run is still 1,986 s. (Superseded 2026-11-29 for the whole run: 543.6 s; see Part 2, The gain.) | The gain |
+| Do the gates pass? | Suite, lint, format, types, docs build, the CPython 3.11 lane and the PyPy lane passed on bigboss under load; one test of `test_replay.py` failed under bigboss's load and passed alone on strangelove. The overhead gate passed in all 12 comparisons, on a loaded machine. One test of `test_large_fleet_benchmark.py` fails on Linux (Tests). (Superseded 2026-11-29: that test was fixed in `8a5b400`; see Part 2, Tests.) | Gates |
+| What is open? | The missed target, the memory of the default bound on large layouts, the benchmark's load rule, the oracle tests' share of the suite's time, a CI run that has not happened, and the confirmation on the workstation. (Superseded 2026-11-29: see Part 2, Open for the maintainer.) | Open for the maintainer |
 
 ## Same routes
 
@@ -136,13 +180,14 @@ trapezoidal profile whose speed does not follow the battery, and a seeded Poisso
 calibrated the stream in free flow, to a fleet busy 60 to 80 % of the time. At the baseline that world saturates under
 reservation control: at 18 orders per AGV per hour the fleet completes about 0.33 orders per second against 0.5
 submitted, no AGV is idle after about 450 simulated seconds, the idle search stops running, and the unmodified baseline
-finishes the 8 hours in 1,005 s. A target measured there is met without this work and says nothing about a fleet that
-keeps up. The rule is therefore: the largest rate, in whole orders per AGV per hour, at which the queue of pending
-orders stays below 100 at the end of every simulated hour of 8, less one step. The first design text is not what was
-built; this amendment is not confirmed by the maintainer.
+finishes the 8 hours in 1,005 s on strangelove (Task 2's measurement). A target measured there would time a run in which
+the idle search does not run, and says nothing about a fleet that keeps up. The rule is therefore: the largest rate, in
+whole orders per AGV per hour, at which the queue of pending orders stays below 100 at the end of every simulated hour
+of 8, less one step. The first design text is not what was built; this amendment is not confirmed by the maintainer.
 
-The calibration (Task 2b; the head of its measurements has the same `src` as this one; seed 1 unless stated;
-strangelove, untimed, shared lock):
+The calibration (Task 2b, at tree `a2aa51a`, whose `src` is that of `c4f1eb1`: it differs from this head's by Task 4's
+fix and Task 5, in `route_search.py` and `routing.py`, with the same routes; seed 1 unless stated; strangelove, untimed,
+shared lock):
 
 | rate | submitted | completed | largest pending | pending at the end | deadlocks per simulated minute | stuck waits | most waits open | utilisation |
 |---|---|---|---|---|---|---|---|---|
@@ -226,16 +271,19 @@ fingerprint: cf6f8d6e63bb50d0b3bc1d696e9c5b289ba9e0c7a5f68a1c8598793c80458324
 ```
 
 **The 8 simulated hours took 1,986 s, 33.1 minutes, on strangelove. The target is 10 minutes (600 s) on one core of the
-maintainer's workstation. On strangelove the run took 3.3 times the target.** The wall time per simulated hour is flat
-(235 to 255 s from the first hour to the eighth), so the cost does not grow with the length of the run. The Task 2b
-measurement of the same run at the head of that task (same `src`) was 1,958.02 s (load 0.93 and 1.07), with the same
-fingerprint, event count and every slice line: 1.4 % apart.
+maintainer's workstation. On strangelove the run took 3.3 times the target.** (Superseded 2026-11-29: 543.6 s and 541.8
+s at `dfd4bfd`; see Part 2, The target.) The wall time per simulated hour is flat (235 to 255 s from the first hour to
+the eighth), so the cost does not grow with the length of the run. The Task 2b measurement of the same run (tree
+`a2aa51a`, whose `src` is `c4f1eb1`'s and differs from this head's by Task 4's fix and Task 5) was 1,958.02 s (load 0.93
+and 1.07), with the same fingerprint, event count and every slice line: 1.4 % apart, between two versions of the
+default router's code.
 
 *Not measured on the workstation.* No timing was taken on bigboss (loaded by another project during this work) and no
-figure of strangelove is converted into a workstation figure here. The one calibration that exists was taken earlier,
-with bigboss loaded: a free-flow hour of an earlier scratch world took 468 s on strangelove and 268 s on bigboss; it is
-quoted as that and no more. To measure the target on the workstation, on a quiet machine, from a clean checkout of this
-head:
+figure of strangelove is converted into a workstation figure here. The one calibration between the machines is from the
+release coordinator's assignment, measured before this work on an earlier scratch world with bigboss under load: a
+free-flow hour took 468 s on strangelove and 268 s on bigboss (strangelove was the slower). No log of it is in this
+work's evidence; it is quoted as that and no more. To measure the target on the workstation, on a quiet machine, from a
+clean checkout of this head:
 
 ```
 uv run --all-extras python benchmarks/large_fleet.py --until 28800 --slice 3600 --digest
@@ -253,11 +301,12 @@ only the waits open at once, which is an upper bound of it, and 22 is far below 
 stuck-wait code costs about 12 ms per entry.
 
 Reaching the target needs the run to be 3.3 times shorter on this host, and by design P10 it was not pursued.
+(Superseded 2026-11-29: Assignment 2 pursued it; see Part 2, The target.)
 
 ## Where the time goes
 
-Two measurements of the first simulated hour at the head (same command as the target with `--until 3600 --slice 3600`),
-alone under the exclusive lock.
+Two measurements of the first simulated hour at the head (the target's command with `--until 3600 --slice 3600` and
+without `--digest`; the profiled one with `--profile FILE`), alone under the exclusive lock.
 
 *Unprofiled, with `time.perf_counter` wrappers on seven functions*
 (`scratch-task-6/breakdown.py`, the Task 2b reviewer's script): 243.1 s for the hour (load 0.99 before and 1.02 after);
@@ -279,7 +328,8 @@ of the functions call each other: the five below `standard_target` add to 140.7 
 *Profiled* (`--profile`, cProfile): 952.7 s for the same hour (3.9 times the unprofiled 243.1 s; load 0.94 before and
 1.04 after); same counts (1,061 submitted, 1,002 completed, 291,814 events, 26 deadlocks). A profile weighs calls of tiny
 functions about four times heavily here, so the own times of `Node.__hash__`, `dict.get` and `arc_between` are not
-reported; the shares below are cumulative and good to about 4 points. Total own time 939.6 s.
+reported; the shares below are cumulative and good to about 4 points, and are shares of the total own time, 939.6 s
+(867.6 s of the hour's 952.7 s of wall time is 91.1 %).
 
 | part | calls | cumulative s | share |
 |---|---|---|---|
@@ -297,20 +347,23 @@ reported; the shares below are cumulative and good to about 4 points. Total own 
 | `best_bay` (bay selection) | 2,107 | 0.4 | 0.0 % |
 | controller `release` | 92,751 | 19.0 | 2.0 % |
 
-**Reading.** The idle search is nine tenths of the run. It asks the router about 2,250 times per search (2,991,440 requests in
-the hour, some of them outside the idle search). The continued search itself is about 6 % of the profile; what the router still spends is the cost of each
-route: `graph.path_length`, an `fsum` of the arc lengths that must be returned to the last bit, is about a quarter of
-the run (22 % of the profile). The rest of the idle search is in code that goal 3 of the design keeps unchanged: the
-travel executor's check of each candidate route (`_check_route`, about a fifth), the controller's admissibility test
-of its first claim (`admissible`, `_gated`, `next_claim`, `blockers`, `resources`; about a fifth of the profile for
-`admissible` alone). Together about 65 % of the idle search is outside the router. Dispatch is 0.7 % and bay selection
-0.0 %: the costs that design §1.2 measured in free flow are gone.
+**Reading.** The idle search is nine tenths of the run (superseded 2026-11-29: about two thirds; see Part 2, Where the
+time goes now). It asks the router about 2,250 times per search (2,991,440 requests in the hour, some of them outside
+the idle search). The continued search itself is about 6 % of the profile; what the router still spends is the cost of
+each route: `graph.path_length`, an `fsum` of the arc lengths that must be returned to the last bit, is about 16 % of
+the run unprofiled (38.6 s of the hour, Task 7's unprofiled measurement at its base `358b85f`, whose `src` differs from
+this head's in docstrings only) and 22 % of the profile. The rest of the idle search is in code that goal 3 of the
+design keeps unchanged: the travel executor's check of each candidate route (`_check_route`, about a fifth), the
+controller's admissibility test of its first claim (`admissible`, `_gated`, `next_claim`, `blockers`, `resources`; about
+a fifth of the profile for `admissible` alone). Together about 65 % of the idle search is outside the router. Dispatch
+is 0.7 % and bay selection 0.0 %: the costs that design §1.2 measured in free flow are gone.
 
-If every router call were free the 8 hours would still take about 1,480 s on strangelove (1,986 x (1 - 0.254)), 2.5 times
-the target. Observation of the Task 2b reviewer, a design question and not part of this work: the 8 hours ask 24.6
-million reusable requests from 394 origins, at most about 1.0 million distinct (origin, destination) pairs, each asked
-about 24 times, and the `path_length` of each is recomputed at every request. A kept cost per pair is a float, not a
-route, so P3 does not forbid it; this work did not try it (P10).
+If every router call were free the 8 hours would still take about 1,480 s on strangelove (1,986 x (1 - 0.254), the first
+hour's share applied to the 8 hours), 2.5 times the target. Observation of the Task 2b reviewer, a design question and
+not part of this work: the 8 hours ask 24.6 million reusable requests from 394 origins, at most about 1.0 million
+distinct (origin, destination) pairs, each asked about 24 times, and the `path_length` of each is recomputed at every
+request. A kept cost per pair is a float, not a route, so P3 does not forbid it; this work did not try it (P10).
+(Superseded 2026-11-29: E1 keeps it; see Part 2, What Assignment 2 changed.)
 
 ## The other routers, free flow and the saturated run
 
@@ -325,7 +378,7 @@ Each alone under the exclusive lock on strangelove, from the tree root as `.venv
 | reservation, default, rate 18 (saturated), 8 h | `--rate 18 --until 28800 --slice 3600` | completed; 14,417 submitted, 9,566 completed, 4,754 pending at the end (pending at the end of each hour 522, 1,100, 1,691, 2,263, 2,917, 3,544, 4,174, 4,754); 733 deadlocks (1.527 per simulated minute), 59,576 waits, 9 make-way moves, none unresolved, no AGV stranded; utilisation 0.964; largest waits open at once 40; 2,988,603 events; 129 MB | 411.8 (0.0143 per simulated second) | 1.00 / 1.08 |
 
 The congestion-aware router with a penalty is not continued (design P5), and it is the slow row: at the head it takes 6.5
-wall seconds per simulated second at the start of the run, about 50 hours for the 8 simulated hours if that rate held.
+wall seconds per simulated second at the start of the run, about 52 hours for the 8 simulated hours if that rate held.
 At the baseline the same router took 767.8 s for 180 simulated seconds (4.3 s per simulated second, final baseline
 record) and the head took 718.9 s (4.0 s per simulated second, Fingerprints) in the same span; the earlier provisional
 record at rate 10 gave 645.0 s at the baseline and 607.3 s at Task 5's head. With its penalty the router costs about as much as it did: the head's time on that row is 0.94 of the baseline's.
@@ -354,7 +407,8 @@ far destination each:
 (The resident figure is the process peak, which includes the construction of the world, so the difference understates
 what the states hold.) Another agent measured the size per node and per arc at this head, with `tracemalloc` on bigboss
 (CPython 3.14.3), on lattices of 2,562, 10,062 and 22,562 nodes (`memory-figures.md` of the workspace; the docstrings of
-`route_search.py` and the two routers carry them): a state by length or by time takes 13 bytes per node once settled and
+`route_search.py` and the two routers carry them; superseded 2026-11-29 for states by length, which take about 21 bytes
+per node since E1: see Part 2, Memory): a state by length or by time takes 13 bytes per node once settled and
 at most 16.7 bytes per node at any point of a search on those graphs (34 to 43 kB at 2,562 nodes); a turning state takes
 about 32 bytes per directed arc, at most 40.5 (162 to 204 kB); the graph's index adds 0.69, 2.77 and 6.88 MB, and the
 numbered arcs of a search by time 1.05, 4.22 and 9.50 MB. The default bound of 1,024 states therefore holds up to about
@@ -386,7 +440,7 @@ still starting up), so there is no 8-hour baseline figure; the head's whole run 
 **One standard search and one dispatch decision** on the 946-node world with 10 idle AGVs (`scratch-task-6/search_cost.py`,
 7 repetitions per run, medians, two runs per side alternated base, head, head, base):
 
-| Router | Case | 0.17.0 (two runs) | this head, first time (two runs) | this head, asked again (two runs) |
+| Router | Case | `ad27ede` (two runs) | this head, first time (two runs) | this head, asked again (two runs) |
 |---|---|---|---|---|
 | default | standard search | 720.7, 713.1 ms | 40.2, 40.5 ms | 38.7, 38.8 ms |
 | default | dispatch decision | 22.7, 22.4 ms | 3.92, 3.92 ms | 0.26, 0.26 ms |
@@ -408,7 +462,7 @@ loop only with the default router.
 object for the set (`scratch-task-6/route_requests.py`, the script of Task 3's review; three runs per side, alternated;
 the answer digests are equal on both sides in every run):
 
-| Router | 0.17.0, three runs | this head, three runs |
+| Router | `ad27ede`, three runs | this head, three runs |
 |---|---|---|
 | shortest, Dijkstra | 7.80, 7.84, 7.68 s | 0.126, 0.124, 0.124 s |
 | shortest, A* | 2.56, 2.59, 2.54 s | 1.68, 1.67, 1.66 s |
@@ -422,7 +476,8 @@ time from the faster loop alone.
 
 **What the gain does not cover.** The 8-hour run is dominated by what is left of the idle search outside the router
 (Where the time goes), and goal 1 is missed by a factor of 3.3 on this machine. The gain is real where the router is the
-cost (a dispatch decision, a standard search in a small world) and small where it is not.
+cost (a dispatch decision, a standard search in a small world) and small where it is not. (Superseded 2026-11-29: see
+Part 2, The gain.)
 
 ## Tests
 
@@ -443,7 +498,8 @@ The suite before and now: 5,334 tests passed at `d0a3205` (9 min 15 s on bigboss
 oracle file's share of the suite's time was not measured in the same run: by the two figures above, on bigboss it is
 about 165 s of the 883 s, a fifth.
 
-**A finding on Linux, not fixed here (this task changes nothing under `benchmarks/` but a docstring).**
+**A finding on Linux, not fixed here (this task changes nothing under `benchmarks/` but a docstring).** (Superseded
+2026-11-29: fixed in `8a5b400`; see Part 2, Tests.)
 `tests/intralogistics/test_large_fleet_benchmark.py::test_a_run_cut_by_its_budget_exits_one` fails on strangelove
 (Ubuntu, CPython 3.14.0) at this head, six times of six, and passes on bigboss (macOS, CPython 3.14.3, in the full
 suite). The test gives `--budget 1e-9`. In `benchmarks/large_fleet.py` the alarm is armed with `signal.setitimer` before
@@ -470,9 +526,9 @@ under `.superpowers/sdd/2026-11-27-route-search/scratch-task-6/gates/`. The docu
 | 6 | CPython 3.11 | `UV_PROJECT_ENVIRONMENT=<scratch>/py311-venv uv run --python 3.11 --frozen --all-extras pytest tests/intralogistics tests/layout --no-cov -q` | `3823 passed in 493.69s (0:08:13)` (Python 3.11.13; the layout branch's acceptance ran the same command) |
 | 7 | PyPy lane (`ci.yml`) | `uv sync --dev --python pypy-3.11 --frozen` with `UV_PROJECT_ENVIRONMENT=<scratch>/pypy-venv`, then `MPLBACKEND=Agg UV_PROJECT_ENVIRONMENT=<scratch>/pypy-venv uv run --python pypy-3.11 --frozen pytest tests/core tests/execution tests/intralogistics tests/layout -o addopts="-q -p no:cacheprovider"` | `6036 passed, 24 skipped in 1375.30s (0:22:55)` (the installed `pypy-3.11`; at load 80 on bigboss) |
 | 8 | Overhead gate | the `bench` job's step "Mode none against released and stripped 0.12.0 (gate)": `--mode none --warmup 1 --repeat 5 --processes 3`, both CI workloads, three rounds, the released and stripped environments of the layout branch's Task 11, limits +5.0 % and +12.5 % | pass in all 12 comparisons (below) |
-| 9 | `benchmarks/intralogistics.py`, 0.17.0's source against this head | on strangelove, alternating, three rounds (below) | 0.82 of the time (-18 %), ungated |
+| 9 | `benchmarks/intralogistics.py`, `ad27ede`'s source against this head | on strangelove, alternating, three rounds (below) | 0.82 of the time (-18 %), ungated |
 | 10 | Studio (`pnpm typecheck`, `test`, `build`, `test:browser`) | | **Not run**: the work changes nothing under `studio/`, and its tests read only `studio/` and the trace fixtures. |
-| 11 | Lanes on Linux | the test files of this work on strangelove | see Tests: `test_large_fleet_benchmark.py` has one failing test there. |
+| 11 | Lanes on Linux | the test files of this work on strangelove | see Tests: `test_large_fleet_benchmark.py` has one failing test there (superseded 2026-11-29: fixed in `8a5b400`; see Part 2, Tests). |
 
 **Overhead gate (row 8).** `cd benchmarks`, branch side the archive copy's `.venv` (`simulatte.__file__` =
 `/private/tmp/t6-80310d5/src/simulatte/__init__.py`, CPython 3.14.3); released 0.12.0 and the stripped copy in the
@@ -502,12 +558,13 @@ exclusive lock, alternating (before first in rounds 1 and 3, after first in roun
 
 | Round | Before median (IQR) | After median (IQR) | Ratio | Load before the after run (1 min) |
 |---|---|---|---|---|
-| 1 | 9.277 s (0.111) | 7.596 s (0.107) | 0.819 | 1.15 |
-| 2 | 9.233 s (0.070) | 7.571 s (0.043) | 0.820 | 1.05 |
-| 3 | 9.233 s (0.047) | 7.528 s (0.294) | 0.815 | 3.92 (the load was 3.9 to 8.0 during that run and its IQR is 0.294: a disturbed run) |
+| 1 | 9.233 s (0.070) | 7.571 s (0.043) | 0.820 | 1.15 |
+| 2 | 9.233 s (0.047) | 7.528 s (0.294) | 0.815 | 1.05 (1.12 after; the widest IQR of the three, which the load does not explain) |
+| 3 | 9.277 s (0.111) | 7.596 s (0.107) | 0.819 | 3.92 (the 5- and 15-minute averages 6.54 and 8.02 were the tail of an earlier job; 1.36 after) |
 
-This is the scaled-up advanced example (20 AGVs, 20 shifts, free flow): the head takes 0.82 of the time of 0.17.0's
-source. The gain is that of the faster inner loop and the kept searches in a small world.
+(Rounds as `il-compare-r1.txt` to `r3.txt` give them, with the loads of `il-after-r1.log` to `r3.log`.) This is the
+scaled-up advanced example (20 AGVs, 20 shifts, free flow): the head takes 0.82 of the time of `ad27ede`'s source. The
+gain is that of the faster inner loop and the kept searches in a small world.
 
 ## Seeds used by this work
 
@@ -531,10 +588,12 @@ Random-world seeds, all in one place (the earlier ranges of the layout branch ar
 1. **The target was missed.** 8 simulated hours of the 100-AGV benchmark under reservation control took 1,986 s on
    strangelove, 3.3 times 600 s; it was not measured on the workstation. Design P10 stops the work here and leaves the
    decision to the maintainer. Where the rest of the time is (Where the time goes): `graph.path_length` of each route
-   (an `fsum` per request, about a quarter of the run); the travel executor's check of each candidate route; the
-   controller's admissibility test and claims. Together about 65 % of the idle search is in code outside the router,
-   which goal 3 keeps unchanged. If the router cost nothing the run would still take about 1,480 s here. A kept cost per
-   (origin, destination) pair is a float and not a route, so P3 allows it; this work did not try it.
+   (an `fsum` per request, about 16 % of the run unprofiled, 22 % of the profile); the travel executor's check of each
+   candidate route; the controller's admissibility test and claims. Together about 65 % of the idle search is in code
+   outside the router, which goal 3 keeps unchanged. If the router cost nothing the run would still take about 1,480 s
+   here. A kept cost per (origin, destination) pair is a float and not a route, so P3 allows it; this work did not try
+   it. (Superseded 2026-11-29: Assignment 2 kept it (E1) and ranked the idle search (E2); see Part 2, The target and
+   Open for the maintainer.)
 2. **The benchmark's load rule changed from the first design** (§11, P8 as amended): the stream is calibrated under
    reservation control, not in free flow. The amendment is the controller's and is not confirmed by the maintainer. The
    largest sustained rate (12) rests on seed 1; the default is 11, which is about 90 to 93 % of capacity.
@@ -543,7 +602,8 @@ Random-world seeds, all in one place (the earlier ranges of the layout branch ar
    layout's limit of 100,000 nodes) and about 42 MB per 1,000 arcs for turning states, and a key that moves at every request
    fills it (166 to 187 MB by `tracemalloc`, 283 to 387 MB resident for turning states, measured by the Task 5 review). The
    guide says to set `max_states` for a large layout. Whether the default should be a memory budget instead of a count
-   is a change to decision P6, which is the maintainer's.
+   is a change to decision P6, which is the maintainer's. (Superseded 2026-11-29 for states by length, about 21 bytes
+   per node since E1; see Part 2, Memory.)
 4. **The route-oracle tests' share of the suite's time**: 295 s on strangelove for `test_route_oracle.py`, about a fifth
    of the suite's time on bigboss, the largest addition of the work (Tests). The sample can be cut at the price of
    detections (the review of Task 1 showed that every smaller sample loses or thins one).
@@ -551,17 +611,18 @@ Random-world seeds, all in one place (the earlier ranges of the layout branch ar
    `ci.yml` has run it. The PyPy lane took about 22 minutes at the baseline against a limit of 30; with this branch's tests the
    whole-branch review estimates 27.5 to 29.5 minutes. On bigboss (loaded) the lane's command took 23 minutes here for
    6,036 tests. The limit is being raised to 45 minutes in a separate commit: to be confirmed by the first CI run.
+   (Superseded 2026-11-29: the limit is 45 minutes since `46bea20`; see Part 2, Open for the maintainer.)
 6. **A test that fails on Linux** (Tests): `test_a_run_cut_by_its_budget_exits_one` fails on strangelove and passes on
    bigboss. It is a defect of `benchmarks/large_fleet.py` (the alarm is armed outside the `try`), found at the end of
-   this task, not fixed here.
-7. **The confirmation on the workstation.** P14 wanted the 10-minute figure confirmed on the workstation itself, quiet,
-   before the record is final; this record is final without it. The command and the fingerprint to expect are in "The
-   target".
+   this task, not fixed here. (Superseded 2026-11-29: fixed in `8a5b400`; see Part 2, Tests.)
+7. **The confirmation on the workstation.** P14 wants the 10-minute figure confirmed on the workstation itself, quiet,
+   "before the acceptance record is written"; this record is written without it. The command and the fingerprint to
+   expect are in "The target". (Superseded 2026-11-29: see Part 2, Open for the maintainer, item 1.)
 8. **Smaller items.** `P13` asked for the number of sleeping waits; the benchmark records the waits open at once (22 over
    the target run, 47 at rates 13 and 14, 40 at rate 18), an upper bound. The unprofiled breakdown was made on the first hour
    only. The overhead gate was run on a loaded bigboss (Gates). The design's §5.1 table, §5.3 and the header's
    "Amended" line still say what the code no longer does (states "as long as the graph"; leg times kept in the state);
-   the controller aligns them after this record.
+   the controller aligns them after this record. (Superseded 2026-11-29: aligned in `0b15965`.)
 
 ---
 
@@ -571,9 +632,12 @@ Part 1 above describes the branch at `80310d5`, before the maintainer decided to
 decision P10 required (design §12, "Assignment 2"). Two changes followed, each reviewed on its own: **E1** (Task 7) makes
 a kept search by length remember the cost of each route it has answered, and **E2** (Task 8) makes the fleet's idle search
 (`standard_target`) examine its candidates cheapest first and stop at the first that passes, with the same result. The
-design's §12.2 was amended twice after reviews (what the ranked search requires of user code; its path for costs that do
-not order). This part repeats the acceptance of the whole branch at the final head and measures the target again. Part 1 is
-unchanged except for the dated note at its top.
+design's §12.2 was written on 2026-11-28 with two corrections of the release coordinator's wording, taken from the code
+(ruling R-u: costs that do not order, and exceptions raised by user code), and amended once after a review, the review
+of Task 8 (`0157834`: route validation also needs the view's graph to be the fleet's; the path of costs that do not
+order described as built; calls and exceptions when user code raises; purity). This part repeats the acceptance of the
+whole branch at the final head and measures the target again. Part 1 keeps its figures; the documents review of
+2026-11-29 corrected some of its statements and marked those that Part 2 supersedes.
 
 **Head of every measurement: `dfd4bfd`** (a `git archive` copy: `~/Developer/simulatte-perf/trees/dfd4bfd` on
 strangelove, `/tmp/t9-dfd4bfd` on bigboss). The baseline of behaviour is `ad27ede` (`trees/ad27ede` on strangelove, a
@@ -582,22 +646,25 @@ strangelove, `~/Developer/simulatte-perf/scratch/task-9/`; every log is in `~/De
 (copied to `scratch-task-9/out/`). The timings are those of strangelove (AMD Ryzen 7 3800X, 16 threads, Ubuntu,
 CPython 3.14.0), each run alone under the exclusive lock (`flock -x`) with `uptime` printed before and after in its log;
 the long batches of random worlds ran under the shared lock, 8 processes at most, in chunks of 8 jobs. The gates ran on
-bigboss (Apple M4 Pro, macOS, CPython 3.14.3), which another project was loading (one-minute load average 35 to 72 during
-the gates). **Nothing in this part was measured on the maintainer's workstation.**
+bigboss, the maintainer's workstation (Apple M4 Pro, macOS, CPython 3.14.3), which another project was loading
+(one-minute load averages from 34.8 to 63.8 in the samples saved with the gates). **The benchmark and the target were
+not timed on the maintainer's workstation.**
 
 ## Summary of Part 2
 
+All rows are of `dfd4bfd` against the baseline `ad27ede`; the timings are strangelove's unless a row says otherwise.
+
 | Question | Answer | Section |
 |---|---|---|
-| Is every route still the same as before? | Yes. 29,400 runs of random worlds with every request of every router checked against the earlier search: 15,790,943 requests, 0 differences. | Same routes |
-| Is every idle search the same as before? | Yes. 15,600 runs with every call of the idle search checked against a frozen copy of the earlier function: 696,380 searches, 0 differences (423,306 returned None, 0 took the path of costs that do not order with the built-in routers). | The same idle search |
-| Are the runs the same? | Yes. 18,000 records of `ad27ede` and of this head are identical in every pair (3,000 worlds, six runs each, 20,274,672 events at the head); the safety monitor exits 0 on 18,000 runs. | Same runs; The safety monitor |
-| Do the fingerprints equal the baseline's? | Yes, at 86 of 86 slices of the five runs of the baseline record. | Fingerprints |
-| Is the target met? | **Not measured on the workstation.** On strangelove the 8 simulated hours took 543.6 s and 541.8 s (9.06 and 9.03 minutes), under 600 s, with the fingerprint of every earlier 8-hour run. The target is 10 minutes on the workstation, which was not measured; the one rough calibration that exists is quoted in The target and no figure for the workstation is derived from it. | The target |
-| Where does the time go now? | The idle search is 64.7 % of an unprofiled hour (it was 89.8 %). Of the run, the router is 32.5 %, the check of each examined route 8.8 %, and the controller's reads for each examined candidate (`next_claim`, `resources`, `blockers`, `admissible`) 4.6, 3.7, 2.5 and 2.0 %; the idle search examines a mean of 309 candidates per search (median 1) of the 2,249 it asks the router about. | Where the time goes |
-| What is the memory cost of E1? | 8 bytes per node per kept search by length (about 21 bytes per node settled, 13 before): the 8-hour run's peak resident memory is 141 and 138 MB (129 at `80310d5`); the default bound of 1,024 states by length holds about 65 MB at 2,562 nodes (39 MB before). | Memory |
-| Do the gates pass? | Suite 6,537 passed and 1 failed (`test_replay`, load-sensitive, passes alone on strangelove) on bigboss, 6,534 passed on strangelove; lint, format, types and the docs build clean; CPython 3.11 lane 4,193 passed; PyPy lane 6,406 passed (after a first run lost to a temporary-directory race); the overhead gate passes 12 of 12. | Gates |
-| What is open? | The confirmation on the workstation; CI has never run; the memory of the default bound on large layouts; the load rule of the benchmark; the suite's time. | Open for the maintainer, at the head |
+| Is every route still the same as before? | Yes. 29,400 runs of random worlds (seeds 9950000 to 9952999, the variants on 9950000 to 9950299) with every request of every router checked against the earlier search: 15,790,943 requests, 0 differences. | Same routes |
+| Is every idle search the same as before? | Yes. 15,600 runs (seeds 9950000 to 9952999, the variants on 9950000 to 9950299) with every call of the idle search checked against a frozen copy of the earlier function: 696,380 searches, 0 differences (423,306 returned None, 0 took the path of costs that do not order with the built-in routers). | The same idle search |
+| Are the runs the same? | Yes. 18,000 records of `ad27ede` and of this head are identical in every pair (3,000 worlds, seeds 9950000 to 9952999, six runs each, 20,274,672 events at the head); the safety monitor exits 0 on 18,000 runs (seeds 100000 to 100999, 2000000 to 2000999, 9950000 to 9950999). | Same runs; The safety monitor |
+| Do the fingerprints equal the baseline's? | Yes, at 86 of 86 slices of the five runs of the baseline record (rate 11, `cross_every` 1, seed 1). | Fingerprints |
+| Is the target met? | **Not measured on the workstation.** On strangelove the 8 simulated hours took 543.6 s and 541.8 s (9.06 and 9.03 minutes), under 600 s, with the fingerprint of every earlier 8-hour run. The target is 10 minutes on the workstation (bigboss), which was not timed; the one rough calibration that exists is quoted in The target and no figure for the workstation is derived from it. | The target |
+| Where does the time go now? | In the first simulated hour, unprofiled, the idle search is 64.7 % of the run (it was 89.8 % at `80310d5`). Of the run, the router is 32.5 %, the check of each examined route 8.8 %, and the controller's reads for each examined candidate (`next_claim`, `resources`, `blockers`, `admissible`) 4.6, 3.7, 2.5 and 2.0 %; the idle search examines a mean of 309 candidates per search (median 1) of the 2,249 it asks the router about. | Where the time goes now |
+| What is the memory cost of E1? | 8 bytes per node per kept search by length (about 21 bytes per node settled, 13 before; `tracemalloc` on bigboss, CPython 3.14.3): the 8-hour run's peak resident memory is 141 and 138 MB on strangelove (129 at `80310d5`); the default bound of 1,024 states by length holds about 65 MB at 2,562 nodes (39 MB before). | Memory |
+| Do the gates pass? | On bigboss under load: suite 6,537 passed and 1 failed (`test_replay`, load-sensitive, passes alone on strangelove); lint, format, types and the docs build clean; CPython 3.11 run of `tests/intralogistics tests/layout` 4,193 passed; PyPy lane 6,406 passed (after a first run lost to a temporary-directory race); the overhead gate passes 12 of 12. On strangelove: suite 6,534 passed. CPython 3.12, 3.13 and 3.15 were not run, and CI has never run. | Gates |
+| What is open? | The confirmation of the target on the workstation; the first CI run; seven decisions of the controller that await the maintainer's confirmation, among them the purity required of `priority_fn` and of custom views; the memory of the default bound and of turning states; the suite's time; the deferred minor findings; a route built for every candidate though 13.8 % are examined. | Open for the maintainer, at the head |
 
 ## What Assignment 2 changed
 
@@ -614,16 +681,19 @@ Design §12 is the text; in short.
   route, and every route under a view that shows another graph, is checked in pass 1 as before. A cost that is NaN, or is
   not exactly a `float` or an `int`, sends the search to the order of the earlier loop (the path of costs that do not
   order).
-- **The two corrections of §12.2** (from the code, by the controller): the path of costs that do not order is not "today's
-  single loop" (the router has been asked by then) but the same checks in node order with the keys compared among the
-  candidates that pass; and an exception raised by user code reached from the per-candidate checks (a `priority_fn`, a
-  custom view or controller) is not raised "in the same situations": the earlier loop raised whenever any routed candidate
-  reached it, the ranked search only if that candidate is examined before one that passes. A run in which no such callable
-  raises is identical.
+- **The two corrections of §12.2's first wording** (from the code, by the controller, made when §12 was written; ruling
+  R-u): a kept candidate whose cost is NaN or not exactly a `float` or an `int` sends the search to the order of the
+  earlier loop, since the ranked pass would compare costs that loop never compares; and an exception raised by user code
+  reached from the per-candidate checks (a `priority_fn`, a custom view or controller) is not raised "in the same
+  situations": the earlier loop raised whenever any routed candidate reached it, the ranked search only if that
+  candidate is examined before one that passes. A run in which no such callable raises is identical. The amendment after
+  the review of Task 8 (`0157834`) described that path as built: not "today's single loop" (the router has been asked by
+  then) but the same checks in node order with the keys compared among the candidates that pass.
 - **Purity (from the review of Task 8).** User code that the per-candidate checks reach must be a pure function of the
-  model's state: a `priority_fn` that draws from a random generator of its own gave a different run in 40 of 60 worlds in
-  that review, with no exception anywhere. A function of the AGV alone is unaffected. `priority_fn` carries over from
-  0.17.0 (`CHANGELOG.md`, Migration), so a migrating user can have one that is not pure.
+  model's state: a `priority_fn` that draws from a random generator of its own gave a different run in 40 of 60 worlds
+  in that review, with no exception anywhere (a different experiment from Task 9's 15 of 20, The same idle search). A
+  function of the AGV alone is unaffected. `priority_fn` carries over from 0.17.0 (`CHANGELOG.md`, Migration), so a
+  migrating user can have one that is not pure.
 
 ## Same routes (design §8.1)
 
@@ -648,9 +718,11 @@ python cw.py LO HI VARIANT ROUTERS      (LO, HI = 9950000..9953000 in steps of 5
 | `equal_origin` | 9950000..9950299 | shortest, fastest, congestion | 1,800 | 1,004,731 | 0 |
 
 Total: 29,400 runs, 15,790,943 checked requests, 0 differences, 0 failures of the harness. The oracle compares nodes by
-identity, cost to the last bit, `None` and the exception of a request that raises, for every request of every run, with E1
-and E2 in force. (Part 1's total for the same checks at `80310d5` was 29,400 runs and 15,589,978 requests; the worlds
-differ.)
+identity, cost to the last bit, `None` and the exception of a request that raises, for every request of every run, with
+E1 and E2 in force. The cost is compared by its bits (`struct.pack("d", ...)`), not by its type: an `int` or a `bool`
+cost equal to the float would pass (a deferred finding of the review of Task 1; the built-in routers answer with `float`
+costs, and the whole-branch review of the Assignment 2 code compared the types with tools of its own). (Part 1's total
+for the same checks at `80310d5` was 29,400 runs and 15,589,978 requests; the worlds differ.)
 
 ## The same idle search (design §12.3)
 
@@ -690,7 +762,7 @@ costs, with a subclass of `float`, or with NaN for the candidates whose id has a
 because a dispatch decision refuses a NaN cost with a `ValueError`): 20 runs each, 873 to 887 searches each, 0
 differences from the earlier function, 817, 817 and 762 of the searches on the unordered path.
 
-**The suite's tests for the two cases the plan names** (`pytest --no-cov -v`, bigboss, load about 58):
+**The suite's tests for the two cases the plan names** (`pytest --no-cov -v`, bigboss, load not recorded):
 `tests/intralogistics/test_idle_search_oracle.py::TestRouters::test_an_invalid_route_of_a_custom_router_raises_as_today_wherever_it_ranks`
 (three cases: the invalid route on the cheapest candidate, on the winner and on one after it; both loops raise the same
 `ValueError`) and the eleven test cases of `::TestUserCallables`, which count the calls of a `priority_fn` and of a custom view
@@ -717,8 +789,8 @@ repeated here):
 | Review | Seeds | What was compared | Result |
 |---|---|---|---|
 | Task 7 (E1) | 9941000..9941999 | 12,000,000 repeated requests through long-lived routers against the baseline's module (2,722,564 by-length answers read their cost from the state); 10,400 runs of checked worlds (5,253,792 requests); 1,200 paired records `358b85f` against `bf45f57`; 31.7 million re-checks that an answered destination's path and cost never change; 734,834 penalised requests never touched a kept cost | 0 differences; 14 mutants, none survives the task's tests |
-| Task 8 (E2) | 9942000..9942999 | 134,710 searches on 1,000 random worlds (winner not first in key order in 9,777), 161,234 on 500 stress worlds, 85,815 on Task 1's variants, 12,440 each with coarse and NaN costs through a custom router (9,106 on the path of costs that do not order); 5,400 paired records; text logs, JSON logs and full traces | 0 differences; two Important findings, fixed (purity, thin mutants) |
-| Whole branch, Assignment 2 code | 9943000..9943659 | E1 and E2 together against `ad27ede`: 3,000 paired records; 4,536 runs with both oracles active, 180,768 idle searches and 10,352,964 route checks; three benchmark rows reproduced (default 600 s `bfedb59d` 42,253 events; fastest 360 s `69a86fec` 20,480; free 3,600 s `4d677a42` 79,125) | 3,000 of 3,000 identical, 0 differences; verdict ready, no code defect |
+| Task 8 (E2) | 9942000..9942999 | 134,710 searches on 1,000 random worlds (winner not first in key order in 9,777), 161,234 on 500 stress worlds, 85,815 on Task 1's variants, 12,440 each with coarse and NaN costs through a custom router (9,106 on the path of costs that do not order); 5,400 paired records; text logs, JSON logs and full traces | 0 differences; two Important findings: thin mutants, fixed; purity, documented (ruling R-x) and open for the maintainer |
+| Whole branch, Assignment 2 code | 9943000..9943659, fuzz seeds 9943900..9943921 | E1 and E2 together against `ad27ede`: 3,000 paired records; 4,536 runs with both oracles active, 180,768 idle searches and 10,352,964 route checks; three benchmark rows reproduced (default 600 s `bfedb59d` 42,253 events; fastest 360 s `69a86fec` 20,480; free 3,600 s `4d677a42` 79,125) | 3,000 of 3,000 identical, 0 differences; verdict ready, no Critical or Important finding (minor findings deferred: Open for the maintainer, item 6) |
 
 ## Same runs (design §8.2)
 
@@ -814,22 +886,25 @@ fingerprint: cf6f8d6e63bb50d0b3bc1d696e9c5b289ba9e0c7a5f68a1c8598793c80458324
 ```
 
 The second run printed the same table (wall seconds 67.3, 132.1, 201.6, 265.0, 337.1, 405.9, 472.6, 541.8; the same
-events, orders and slice fingerprints, peak resident memory 132 to 138 MB) and the same summary. The two runs agree to 0.3 %;
-the wall time per simulated hour is flat (67 to 70 s), so the cost does not grow with the length of the run.
+events, orders and slice fingerprints, peak resident memory 132 to 138 MB) and the same summary. The two runs agree to
+0.3 %. The wall time per simulated hour, from the slice lines, is 67.8, 65.2, 69.7, 63.7, 72.1, 69.0, 66.6 and 69.5 s in
+the first run and 67.3, 64.8, 69.5, 63.4, 72.1, 68.8, 66.7 and 69.2 s in the second: about 68 s on average, between 63.4
+and 72.1 s in any hour, with no trend, so the cost does not grow with the length of the run.
 
 **The 8 simulated hours took 9.06 minutes on strangelove, under the 10 minutes of the target, with the fingerprint of every
 earlier 8-hour run (`cf6f8d6e...`, Part 1; Task 2b's run, Task 7's and Task 8's).** The target is 10 minutes on one core
 of the maintainer's workstation. That was not measured and this record does not say it is met there. The only calibration
-between the two machines is one measurement of an earlier scratch world: a free-flow hour took 468 s on strangelove and
-268 s on a loaded bigboss (the figures are the controller's ledger's, not rerun). It is a free-flow hour of another world
-on a machine that was loaded, and no figure for the workstation is derived from it here.
+between the two machines is from the release coordinator's assignment, measured before this work on an earlier scratch
+world with bigboss under load: a free-flow hour took 468 s on strangelove and 268 s on bigboss (strangelove was the
+slower). No log of it is in this work's evidence. It is a free-flow hour of another world on a machine that was loaded,
+and no figure for the workstation is derived from it here.
 
 *Before and after* (the 8 hours of the same run on the same machine, each alone under the exclusive lock):
 
 | Head | What it holds | Wall s | Load before / after | Source |
 |---|---|---|---|---|
 | `80310d5` | the first acceptance (Part 1) | 1,986.4 | 0.96 / 1.04 | Part 1, `out/task-6/step4a-8h.log` |
-| `bf45f57` | E1 alone (Task 7, on the fix wave's base `358b85f`) | 1,689.1 | the ledger's | `WS/task-7-report.md`, `out/task-7/eight-hours-head.log` |
+| `bf45f57` | E1 alone (Task 7, on the fix wave's base `358b85f`) | 1,689.1 | 1.10 / 1.05 | `WS/task-7-report.md`, `out/task-7/eight-hours-head.log` |
 | `1a5bfc0` | E2 alone (Task 8, first version, on `358b85f`) | 826.5 | 1.29 / 1.14 | `WS/task-8-report.md`, `out/task-8/eight-hours-head.log` |
 | `dfd4bfd` | E1 and E2 together, with the fixes of both reviews | 543.6 and 541.8 | 0.89 / 1.17 and 0.97 / 1.38 | this record |
 
@@ -850,12 +925,14 @@ uv run --all-extras python benchmarks/large_fleet.py --until 28800 --slice 3600 
 ```
 
 It prints the fingerprint `cf6f8d6e63bb50d0b3bc1d696e9c5b289ba9e0c7a5f68a1c8598793c80458324` and 2,515,080 events if the
-run is the same; the wall time to compare with 600 s is the line `wall time:`.
+run is the same; the wall time to compare with 600 s is the line `wall time:`. The fingerprint and the event count hold
+for that span and slice only: another `--until` gives another fingerprint, and another `--slice` another event count
+(the runner counts two events per slice; 42,253 events at `--until 600 --slice 30` against 42,215 at `--slice 3600`).
 
 ## Where the time goes now (design §8.4, §12)
 
-Two measurements of the first simulated hour at the head (the command of the target with `--until 3600 --slice 3600`),
-each alone under the exclusive lock.
+Two measurements of the first simulated hour at the head (the target's command with `--until 3600 --slice 3600` and
+without `--digest`; the profiled one with `--profile FILE`), each alone under the exclusive lock.
 
 *Unprofiled, with `time.perf_counter` wrappers on the functions below* (`scratch-task-9/breakdown8.py`, Task 8's script,
 itself the Task 2b review's wrapper script with a count of the `_check_route` calls made inside each search): 66.77 s for
@@ -910,19 +987,21 @@ functions heavily, so own times are not reported; the shares are cumulative and 
 | `best_bay` | 2,107 | 0.2 | 0.1 % |
 | controller `release` | 92,751 | 18.9 | 7.7 % |
 
-**Reading.** The idle search is now about two thirds of the run, not nine tenths: 172.6 s of 253.2 s in the profile,
-against 867.6 s of 952.7 s. It is made of the router (about 33 points of the profile, nearly half of the search), pass 2's
-checks (21 points, of which `_check_route` and the controller's reads) and pass 1's filters (about 7 points). In the router,
-`path_length` fell from 22.0 % of the profile (Part 1) to 7.3 %: it runs once per destination answered for the first time
-(282,835 times against 2,991,317 requests). What the router still spends is building each route's nodes (`_path`, 12.6 %
-of the profile): a route is built for each of the 2.9 million candidates in pass 1 although the search examines 13.8 % of
-them, and, of `reach`, what is left once `_path` and `path_length` are taken out (continuing the Dijkstra and reading the
-state, 5.7 s, 2.3 %). Not an item of this work: a route built
-only when examined would save most of `_path`, but `Router.route` returns a `Route` and every caller of it is unchanged
+**Reading.** The idle search is now about two thirds of the run, not nine tenths: 172.6 s of the hour's 253.2 s of wall
+time in the profile (68.2 %; the table's 69.7 % is a share of the 247.5 s of total own time), against 867.6 s of 952.7 s
+(91.1 %; 92.3 % of the total own time) in Part 1. It is made of the router (about 33 points of the profile, nearly half
+of the search), pass 2's checks (21 points, of which `_check_route` and the controller's reads) and pass 1's filters
+(about 7 points). In the router, `path_length` fell from 22.0 % of the profile (Part 1) to 7.3 %: it runs once per
+destination answered for the first time (282,835 times against 2,991,317 requests). What the router still spends is
+building each route's nodes (`_path`, 12.6 % of the profile): a route is built for each of the 2.9 million candidates in
+pass 1 although the search examines 13.8 % of them, and, of `reach`, what is left once `_path` and `path_length` are
+taken out (continuing the Dijkstra and reading the state, 5.7 s, 2.3 %). Not an item of this work: a route built only
+when examined would save most of `_path`, but `Router.route` returns a `Route` and every caller of it is unchanged
 (design §1.3 and §5.6); it is noted in Open for the maintainer.
 
-*Where the 8 hours go.* 543.6 s for 8 hours is 68 s per simulated hour; the idle search is 65 % of an hour (44.5 s of
-68.8 s), so about 350 s of the run, and everything else (events, the controller's grants and releases, the travel
+*Where the 8 hours go* (the first hour's shares applied to the 8 hours; the hours after the first were not measured
+apart). 543.6 s for 8 hours is 68 s per simulated hour; the idle search is 65 % of an hour (44.5 s of 68.8 s), so about
+350 s of the run, and everything else (events, the controller's grants and releases, the travel
 executor, dispatch) about 190 s. If every router call were free the run would still take about 370 s (543.6 x
 (1 - 0.325)).
 
@@ -971,7 +1050,7 @@ turning model. The only control is `max_states`.
 ## The gain
 
 All on strangelove, each run alone under the exclusive lock, the baseline `ad27ede` against this head, alternating; the
-loads in the logs are the one-minute averages at the start of each run (0.1 to 1.1: nothing else ran).
+loads in the logs are the one-minute averages at the start of each run (0.14 to 1.21: nothing else ran).
 
 **The benchmark's spans** (Fingerprints): the first 600 simulated seconds under reservation control 863.2 s at the
 baseline and 8.95 s at this head (96 times), the first 360 s with the fastest router 896.0 and 4.42 s (203 times), free
@@ -997,7 +1076,7 @@ from the same origins). The figures are the mean of the two runs' medians:
 | congestion | dispatch decision | 164.5 ms | 145.9 ms | 145.6 ms |
 | congestion, wrapped view | dispatch decision | 166.7 ms | 167.3 ms | 167.3 ms |
 
-(Load before each run 0.1 to 1.2; logs `out/timed/cost2-*.log`.) Against Part 1 (`80310d5`): the default router's
+(Load before each run 0.14 to 1.21; logs `out/timed/cost2-*.log`.) Against Part 1 (`80310d5`): the default router's
 standard search takes 14.2 ms where it took 40.2 ms (the ranked search stops at the first candidate that passes) and the
 fastest router's 12.4 where it took 39.5; the dispatch decisions are unchanged within the noise (the first-call decision
 3.9 and 5.2 ms; asked again 0.10 and 0.17 ms against 0.26 and 0.17: the default router's drop is the cost of a repeated
@@ -1006,7 +1085,8 @@ congestion-aware router with a penalty and a wrapped view (not kept) gain nothin
 
 **A fixed set of 2,450 route requests** between 50 random nodes of a 2,500-node lattice, free-flow view, one router object
 for the set (`scratch-task-9/route_requests.py`, seed 9939001; three runs per side, alternated; the answer digests are equal
-on both sides in every run). The baseline side is the baseline tree of Task 2b (`ad27ede`'s `src`).
+on both sides in every run). The baseline side is `trees/ad27ede`, a `git archive` of the commit (the same `src` as the
+baseline tree of Task 2b).
 
 | Router | `ad27ede`, three runs | this head, three runs | Part 1 (head at `80310d5`) |
 |---|---|---|---|
@@ -1054,14 +1134,18 @@ largest addition. `test_large_fleet_benchmark.py` passes on Linux now: `test_a_r
 failed 6 of 6 on strangelove at `80310d5`, was fixed in `8a5b400` (the alarm is armed inside the `try`); 33 of 33 here, and
 in the full suite on strangelove.
 
-## Gates (design §8.6, as CI would run them)
+## Gates (design §8.6)
 
-CI has never run on this branch. Everything below ran from `git archive dfd4bfd` copies, one gate after another, nothing
-edited. The documents of this task (`docs/`, `CHANGELOG.md`, `CLAUDE.md`, `specs/`) are edited after these runs; the
-tests that read them, and the docs build, were repeated on the working tree (last row).
+CI has never run on this branch. The gates below are the lanes of `ci.yml` that this work could run locally, not all of
+them: the CPython 3.11 run is `tests/intralogistics tests/layout --no-cov` (CI's lane runs the whole suite with
+coverage), and the CPython 3.12, 3.13 and 3.15 lanes and `uv lock --check` were not run. Everything below ran from `git
+archive dfd4bfd` copies, one gate after another, nothing edited. The documents of this task (`docs/`, `CHANGELOG.md`,
+`CLAUDE.md`, `specs/`) are edited after these runs; the tests that read them, and the docs build, were repeated on the
+working tree (last row).
 
-On bigboss (Apple M4 Pro, CPython 3.14.3), copy `/tmp/t9-dfd4bfd`, one-minute load average 35 to 72 during rows 1 to 8 (another
-project's):
+On bigboss (Apple M4 Pro, CPython 3.14.3), copy `/tmp/t9-dfd4bfd`, another project loading the machine: the one-minute
+load average at the start of the gates of rows 1 to 7 was 51.1 to 63.8 (`gates/log.txt`; 43.3 at their end, no sample
+during or after the second PyPy run) and 34.8 to 56.5 during row 8 (`gates/gate9.txt`):
 
 | # | Gate | Command | Result |
 |---|---|---|---|
@@ -1071,13 +1155,14 @@ project's):
 | 4 | Docs | `uv run --all-extras zensical build` | `No issues found`, `Build finished in 4.08s` |
 | 5 | Tests and coverage | `uv run --all-extras pytest` | `Required test coverage of 99% reached. Total coverage: 99.21%`; `1 failed, 6537 passed, 1 skipped, 3 warnings in 997.85s (0:16:37)`. The failure is `tests/execution/test_replay.py::test_digest_mismatch_is_unverified_not_hidden` (the harness warns it can fail under load: `RuntimeError: Every compatible slot is busy; replay again when one is idle`); the file alone on strangelove under the shared lock at a load of 10: `6 passed in 17.23s` (`gates/replay-strangelove.txt`) |
 | 6 | CPython 3.11 | `UV_PROJECT_ENVIRONMENT=<scratch>/py311-venv uv run --python 3.11 --frozen --all-extras pytest tests/intralogistics tests/layout --no-cov -q` | `4193 passed in 542.94s (0:09:02)` (Python 3.11.13) |
-| 7 | PyPy lane (`ci.yml`) | `UV_PROJECT_ENVIRONMENT=<scratch>/pypy-venv uv sync --dev --python pypy-3.11 --frozen`, then `MPLBACKEND=Agg UV_PROJECT_ENVIRONMENT=<scratch>/pypy-venv uv run --python pypy-3.11 --frozen pytest tests/core tests/execution tests/intralogistics tests/layout -o addopts="-q -p no:cacheprovider"` | first run `6296 passed, 24 skipped, 110 errors in 1420.44s (0:23:40)`: every error is `FileNotFoundError: [Errno 2] No such file or directory: b'/private/var/folders/.../pytest-of-davide/pytest-1345'` in the temporary-directory fixture, in 2 files of `tests/intralogistics` and 9 of `tests/layout`: another pytest session of the same user on the machine removed the base temporary directory while this one used it (a race of pytest's cleanup of old directories, not of the code); the lane was run again with `TMPDIR=/tmp/t9-tmp` (a directory of its own) and the same command: `6406 passed, 24 skipped in 1372.21s (0:22:52)` (the installed `pypy-3.11`; load 54 to 72). `gates/pypy.txt`, `gates/pypy2.txt` |
+| 7 | PyPy lane (`ci.yml`) | `UV_PROJECT_ENVIRONMENT=<scratch>/pypy-venv uv sync --dev --python pypy-3.11 --frozen`, then `MPLBACKEND=Agg UV_PROJECT_ENVIRONMENT=<scratch>/pypy-venv uv run --python pypy-3.11 --frozen pytest tests/core tests/execution tests/intralogistics tests/layout -o addopts="-q -p no:cacheprovider"` | first run `6296 passed, 24 skipped, 110 errors in 1420.44s (0:23:40)`: every error is `FileNotFoundError: [Errno 2] No such file or directory: b'/private/var/folders/.../pytest-of-davide/pytest-1345'` in the temporary-directory fixture, in 2 files of `tests/intralogistics` and 9 of `tests/layout`: another pytest session of the same user on the machine removed the base temporary directory while this one used it (a race of pytest's cleanup of old directories, not of the code); the lane was run again with `TMPDIR=/tmp/t9-tmp` (a directory of its own) and the same command: `6406 passed, 24 skipped in 1372.21s (0:22:52)` (the installed `pypy-3.11`; the first run started at a load of 63.8,
+and the second has no load sample). `gates/pypy.txt`, `gates/pypy2.txt` |
 | 8 | Overhead gate | the `bench` job's step "Mode none against released and stripped 0.12.0 (gate)": `--mode none --warmup 1 --repeat 5 --processes 3`, both CI workloads, three rounds, `gate9.sh` (`scratch-task-9`), the released and stripped environments of the layout branch's Task 11, limits +5.0 % and +12.5 % | pass in all 12 comparisons (below) |
 | 9 | Studio (`pnpm typecheck`, `test`, `build`, `test:browser`) | | **Not run**: `git diff --stat ad27ede dfd4bfd -- studio` is empty, and the Studio tests read only `studio/` and the trace fixtures |
 
 **Overhead gate (row 8).** Branch side `/private/tmp/t9-dfd4bfd/src/simulatte/__init__.py` (CPython 3.14.3); released
 0.12.0 and the stripped copy in the environments of the layout branch's Task 11; each baseline run just before the branch run
-of the same workload; one-minute load average 35 to 55 during the gate (the machine's other work and the gate's own
+of the same workload; one-minute load average 34.8 to 56.5 during the gate (the machine's other work and the gate's own
 three-process runs):
 
 | Round | Workload | vs released: base, head, overhead (limit +5.0 %) | vs stripped: base, head, overhead (limit +12.5 %) | Verdict |
@@ -1099,17 +1184,26 @@ two processes; load 4 to 7 at the start, about 1 at the end):
 
 | # | Gate | Command | Result |
 |---|---|---|---|
-| 10 | Tests and coverage | `~/.local/bin/uv run --all-extras pytest` | `Required test coverage of 99% reached. Total coverage: 99.20%`; `6534 passed, 5 skipped, 3 warnings in 1368.75s (0:22:48)` (Linux skips four more tests than macOS); no failure, `test_replay.py` and `test_large_fleet_benchmark.py` included |
+| 10 | Tests and coverage | `~/.local/bin/uv run --all-extras pytest` | `Required test coverage of 99% reached. Total coverage: 99.20%`; `6534 passed, 5 skipped, 3 warnings in 1368.75s (0:22:48)` (Linux skips four more tests than macOS, named below); no failure, `test_replay.py` and `test_large_fleet_benchmark.py` included |
 | 11 | PyPy 3.11, `tests/intralogistics` | `UV_PROJECT_ENVIRONMENT=<scratch>/pypy-venv ~/.local/bin/uv run --python pypy-3.11 --frozen pytest tests/intralogistics -o addopts='-q -p no:cacheprovider'` | `3202 passed, 1 skipped in 757.33s (0:12:37)` (PyPy 3.11.16). The preceding `uv sync --dev --python pypy-3.11 --frozen` failed for lack of `cargo` (`rpds-py` could not be built: "maturin failed ... Cargo metadata failed"), so the environment is incomplete; the lane of row 7 on bigboss is the lane's result and this row is a second run of the intralogistics tests only |
 
-Rows 5 and 10 ran the same 6,539 tests; Linux skips four more of them (platform skips) and the replay test passes there.
+Rows 5 and 10 ran the same 6,539 tests; the replay test passes on Linux. Linux skips four more of them:
+`tests/core/test_g1_acceptance.py::test_golden_reference_digest_and_trace_content` and
+`tests/layout/test_environment_layout.py::test_a_production_model_keeps_its_ids_events_and_fingerprint`, whose pinned
+values are of macOS arm64 ("libm-dependent samples"), and two cases of `tests/core/test_studio_packaging.py` ("Node is
+not available"; `-rs` on strangelove from `trees/dfd4bfd`). So "no pin moved" rests for those two pins on bigboss's run
+(row 5).
 
-Working tree after the documents (nothing under `src/`, `tests/` or `benchmarks/` changed):
-`uv run --all-extras zensical build`: `No issues found`, `Build finished in 0.36s`; `uv run --all-extras pytest
-tests/layout/test_acceptance.py tests/test_docs_links.py tests/test_docs_run_blocks.py
-tests/intralogistics/test_large_fleet_benchmark.py --no-cov -q`: `41 passed in 22.55s`; `ruff check src tests benchmarks`,
-`ruff format --check` (`554 files already formatted`) and `ty check src` clean; `git diff --stat dfd4bfd -- src tests
-benchmarks` empty; `git diff ad27ede dfd4bfd -- studio` empty.
+Working tree after the documents. Task 9 repeated the docs build and the tests that read the documents on its working
+tree but kept no log of them. The fix wave after the documents review (2026-11-29; it changes docstrings and comments
+only under `src/`, `tests/` and `benchmarks/`: their abstract syntax trees with docstrings stripped equal `dfd4bfd`'s)
+ran them again on its working tree, bigboss at a load of 12.4 before and 6.2 after (log
+`WS/scratch-final-fix-2/gates-worktree.out`): `uv run --all-extras zensical build`: `No issues found`; `ruff check src
+tests benchmarks`: `All checks passed!`; `ruff format --check`: `554 files already formatted`; `ty check src`: `All
+checks passed!`; `pytest tests/intralogistics/test_large_fleet_benchmark.py
+tests/intralogistics/test_idle_search_oracle.py -q --no-cov`: `175 passed`; `pytest tests/layout/test_acceptance.py
+tests/test_docs_links.py tests/test_docs_run_blocks.py -q --no-cov`: `8 passed`. `git diff ad27ede dfd4bfd -- studio` is
+empty.
 
 ## Seeds used by Assignment 2
 
@@ -1125,61 +1219,117 @@ Random-world seeds, in addition to Part 1's table (the earlier ranges of the lay
 | 9939000..9939999 | Task 9, other uses: `idle_claims.py` (9939000..9939039, 9939000..9939019, the first 20 worlds with a `priority_fn` from 9939100) and the graph of the fixed request set (9939001) |
 | 9941000..9941999 | the review of Task 7 |
 | 9942000..9942999 | the review of Task 8 (the safety monitor on 9942700..9942999) |
-| 9943000..9943999 | the whole-branch review of the Assignment 2 code (9943000..9943659 used, its report to the controller) |
+| 9943000..9943999 | the whole-branch review of the Assignment 2 code (9943000..9943659 used, and 9943900..9943921 for its fuzz of the idle search; its report to the controller) |
 | 9944000..9944099 | the re-review of Task 8's fix |
-| 9945000..9945999 | the review of Task 9 |
+| 9945000..9945999 | the reviews of the documents and records of Tasks 6 and 9 (9945100..9945399 used by the review of the guide and the other documents) |
 | 9950000..9952999 | this part: same routes, idle search and runs; the variants on 9950000..9950299; the safety monitor on 9950000..9950999 |
 
 ## Open for the maintainer, at the head `dfd4bfd`
 
-**Closed by Assignment 2.** The target was missed in Part 1 and is now under 10 minutes on strangelove (543.6 s and
-541.8 s); the idea Part 1 left open, a kept cost per (origin, destination) pair, is E1; the test that failed on Linux
-(`test_a_run_cut_by_its_budget_exits_one`) was fixed in `8a5b400` and passes in the full suite on strangelove; the guide, the
-changelog and the traffic design say what the idle search requires of user code.
+Part 1's list, item by item: its items 1 and 7 (the target and its confirmation) are item 1 below, the 8 hours now
+being under 600 s on strangelove; its item 2 (the load rule) is in item 3; its item 3 (memory) is item 4; its item 4
+(the oracle's share of the suite's time) is item 5; its item 5 (CI) is item 2; its item 6 (the test that failed on
+Linux) is closed by `8a5b400`; of its item 8, the design's text was aligned in `0b15965`, and P13's count of sleeping
+waits is answered by the upper bound in The target. The idea Part 1 left open, a kept cost per (origin, destination)
+pair, is E1.
 
-1. **The confirmation on the workstation.** P14 wanted the 10-minute figure confirmed on the workstation itself, quiet,
-   before the record is final. It has not been measured; the figures here are strangelove's. From the repository root:
-   `uv run --all-extras python benchmarks/large_fleet.py --until 28800 --slice 3600 --digest`; it must print the fingerprint
-   `cf6f8d6e63bb50d0b3bc1d696e9c5b289ba9e0c7a5f68a1c8598793c80458324` and 2,515,080 events, and its `wall time:` line is the
-   figure to compare with 600 s. The one calibration between the machines is the single free-flow hour of an earlier scratch
-   world quoted in The target; no figure for the workstation follows from it.
-2. **The load rule of the benchmark changed from the first design** (design §11, P8 as amended): the stream is calibrated
-   under reservation control, not in free flow. The amendment is the controller's and is not confirmed by the maintainer.
-   The largest sustained rate (12) rests on seed 1; the default is 11, about 90 to 93 % of capacity. A target measured on
-   a saturated world would have been met by the baseline without this work (1,005 s).
-3. **What user code must now be.** `priority_fn` (carried over from 0.17.0) and a custom view or controller must be pure
-   functions of the model's state, and the number of times they are called is not specified, because the idle search calls
-   them for fewer candidates than before (the callables of a speed profile had to be pure already, design §6). Nothing in
-   the code detects an impure function: a `priority_fn` that draws from its own random generator gave a different run in 15
-   of 20 worlds here (40 of 60 in the review of Task 8), silently. The guide (The idle search; the controller's paragraph)
-   and the changelog (Changed, Migration) say so. Whether to keep the earlier loop for a controller that has a
-   `priority_fn`, at the price of the gain for those models, is the maintainer's.
-4. **The memory of the default bound** on large layouts: 1,024 is a count. The whole-branch review's reading of the
-   docstrings' figures (Memory) is 55 to 65 MB at 2,562 nodes, 488 to 509 MB at 22,562 and about 2.2 to 2.5 GB extrapolated
-   at the layout's limit of 100,000 nodes, per router object and per process, reached only after 1,024 distinct origins
-   (the target run uses 394); a `FastestRouter` with the default `TrapezoidalProfile` fills the bound with single-use
-   states; the only control is `max_states`, which the guide tells users to set for a large layout. Whether the default
-   should be a memory budget is a change to decision P6.
-5. **The suite's time.** 16 min 37 s on bigboss at a load of 35 to 72 and 22 min 48 s on strangelove (two processes
-   side by side); the four test files of this work take 9.05 minutes of it, alone, on strangelove (Tests). The oracle
-   sample can be cut at the price of detections (the reviews of Tasks 1 and 8 showed that every smaller sample loses or
-   thins a detection).
-6. **CI has never run on this branch.** The PyPy lane took 22 min 52 s on bigboss for 6,406 tests (at load 54 to 72); at the
-   baseline it took about 22 minutes against a limit of 30, and the whole-branch review's rough estimate of the lane at the
-   head, on CI's machine, is about 33 minutes: the limit is 45 minutes in `ci.yml`. **To be confirmed by the first CI
-   run.** The overhead gate passed in all 12 comparisons on a loaded machine, with +11.3 % as its highest comparison
-   against a limit of +12.5 %.
-7. **Smaller items.** (a) A route is built (`_path`, 12.6 % of the profile) for each of the 2.9 million candidates the
-   idle search asks the router about in an hour, although it examines 13.8 % of them; building it only when examined would
-   change what `Router.route` returns to its callers (a `Route`), which design §1.3 and §5.6 keep, so it was not
-   tried. (b) The deferred minor findings of the reviews of Tasks 7 and 8, from the ledger: the docstrings' "at most 24.7
-   bytes per node" is a maximum over sampled destinations (24.77 with dense checkpoints); no router-level test that an
-   overflowing `path_length` raises as before and leaves no state; `_start` sits on `_NodeSearch` and is unused by
-   `TimedSearch` (8 bytes per state); `route.cost` is read for every routed candidate; a `route` attribute set on a
-   built-in router instance, `CongestionAwareRouter.base` replaced after construction, or the router swapped during pass 1
-   give a node where the baseline raises `ValueError` (outside the protocol, not guarded); `WITHOUT_SEARCHES` hard-codes two
-   seeds. (c) `test_replay.py`'s two load-sensitive tests fail on a heavily loaded bigboss (one did in the suite at a load of
-   about 50) and pass alone and on strangelove. (d) The second PyPy environment, on strangelove, cannot be synced for lack of
-   `cargo` (`rpds-py`); the lane's result is bigboss's. (e) P13 asked for the number of sleeping waits; the benchmark records
-   the waits open at once (22 over the target run, 47 at rates 13 and 14, 40 at rate 18), an upper bound. (f) The Studio gate
-   was not run: nothing under `studio/` changed.
+1. **The confirmation of the target on the workstation.** P14 wants the 10-minute figure confirmed on the workstation
+   (bigboss) itself, quiet, before the acceptance record is written; it has not been timed there. From the root of a
+   checkout of the head, one process:
+   `uv run --all-extras python benchmarks/large_fleet.py --until 28800 --slice 3600 --digest`. For that span (8
+   simulated hours) and that slice (3,600 s) it must print the fingerprint
+   `cf6f8d6e63bb50d0b3bc1d696e9c5b289ba9e0c7a5f68a1c8598793c80458324` and 2,515,080 events; its `wall time:` line is the
+   figure to compare with 600 s. Another `--until` prints another fingerprint, and another `--slice` another event
+   count (The target). The one calibration between the machines is the free-flow hour of the release coordinator's
+   assignment quoted in The target; no figure for the workstation follows from it.
+2. **The first CI run.** CI has never run on this branch. The PyPy lane's limit was raised to 45 minutes (`46bea20`) on
+   an estimate: about 22 minutes at the baseline against the earlier limit of 30, about 33 minutes estimated at the head
+   by the whole-branch review of the Assignment 2 code, 22 min 52 s on a loaded bigboss here. The lanes of CPython 3.12,
+   3.13 and 3.15 and `uv lock --check` have not run; the CPython 3.11 lane ran on `tests/intralogistics tests/layout`
+   only (Gates). Also left to CI: the Studio gate (nothing under `studio/` changed), the PyPy environment on Linux
+   (strangelove cannot build `rpds-py` without `cargo`), and `test_replay.py`'s two load-sensitive tests, which failed
+   on a loaded bigboss and pass alone and on strangelove.
+3. **Decisions of the controller that await the maintainer's confirmation**, each with its place:
+   - the benchmark's load rule, calibrated under reservation control (design §11 and §8 point 4, P8; ruling R-i);
+   - kept searches and the direct arc read only for a graph that is exactly a `LayoutGraph` (design §5.1 and §11; R-l;
+     the alternative, narrowing design §5.6 to such graphs, is the maintainer's);
+   - the states of a collected graph freed at the router's next use, not at the collection (design §5.3; R-m);
+   - the numbers of a key exactly `float` or `int`, with their types in the key (design §5.1 and §11; R-o);
+   - the two corrections of §12.2's first wording, for costs that do not order and for exceptions of user code (design
+     §12.2; R-u);
+   - the purity required of `priority_fn` and of custom views and controllers (design §12.2; R-x): a run with a
+     `priority_fn` that draws from its own random generator differs in 15 of 20 random worlds (Task 9, worlds with a
+     `priority_fn` from seed 9939100) and in 40 of 60 (the review of Task 8), silently. The requirement is stated in
+     the guide (the controller's paragraph and The idle search), the changelog (Changed and Migration), the traffic
+     design (§7.9 and its amendment) and the docstrings of `standard_target` (`travel.py`) and `ReservationController`
+     (`reservation.py`). The code alternative is the earlier loop for a controller that has a `priority_fn`, at the
+     price of the gain for those models;
+   - the documentation written while the work was stopped under P10 (Task 6) and after it (Task 9 and the fix wave
+     after the documents review): the guide, the changelog, the traffic design's amendment, `CLAUDE.md` (R-n).
+4. **Memory.** The default bound of 1,024 kept searches is a count, per router object (a default router per fleet) and
+   per process; a state is allocated whole when it is made. By graph size, for states by length (the whole-branch
+   review's reading of the docstrings' figures, Memory): about 55 to 65 MB at 2,562 nodes, 219 to 232 MB at 10,062,
+   488 to 509 MB at 22,562, about 2.2 to 2.5 GB extrapolated at the layout's limit of 100,000 nodes. A `FastestRouter`
+   with the default `TrapezoidalProfile` fills the bound with states used once (about 44 MB at 2,562 nodes, 210 MB with
+   a turning model). Turning states whose key moves at every request took 166 to 187 MB by `tracemalloc` at the default
+   bound on 2,562 nodes, 283 to 387 MB resident (the review of Task 5; a bound of 205 made the same states as 1,024).
+   The only control is `max_states`; whether the default should be a memory budget is a change to decision P6.
+5. **The suite's time.** The four test files of this work take 291.99, 151.01, 59.53 and 40.61 s alone on strangelove
+   (`test_route_oracle.py`, `test_route_search.py`, `test_idle_search_oracle.py`, `test_large_fleet_benchmark.py`;
+   543.1 s together); the suite took 16 min 37 s on a loaded bigboss and 22 min 48 s on strangelove with a second job
+   beside it. What could be cut: the oracle's random-world sample, at the price of detections (the reviews of Tasks 1
+   and 8 found that every smaller sample loses or thins one), and five checked runs that `test_idle_search_oracle.py`
+   makes twice.
+6. **The deferred findings that remain** (the ledger's minor and parked lines that no later change closed, read
+   against the code at the head):
+   - `route_oracle.py` compares a cost by its bits and not its type, so an `int` or `bool` cost equal to the float
+     passes, and it compares neither the type of `nodes` nor that of the answer.
+   - `checked_worlds(routers=("default",))` raises `KeyError` (its router names are `shortest`, `fastest`,
+     `congestion`).
+   - `_checked_run` raises from a wrapper's `differences` when a caller swallowed a mismatch; no test reaches it.
+   - The oracle takes a congestion base that is not a `ShortestDistanceRouter` for a `FastestRouter`.
+   - `test_route_oracle.py`: `calls > 0` is summed over a world's fleets, not per fleet; one assertion uses
+     `pytest.approx(rel=1e-12)`; `test_wrapping_the_routers_changes_no_record` reruns runs the 50-world test made.
+   - `_ScaledView` forwards `resources`, `blockers`, `pending` and `mean_hold`, so a state reused for a view that
+     differs only there is not seen by the `wrapped_view` variant.
+   - `benchmarks/large_fleet.py`: `events_processed` parses the repr of the private `env._eid` (not run on PyPy);
+     `--slice` of 0 or below is not refused; the summary's `deadlocks` includes the unresolved reports; an alarm that
+     lands after the last slice but before it is cancelled reports a finished run as cut short.
+   - `test_large_fleet_benchmark.py`: the per-slice columns `dlk`, `mw`, `waits`, `maxopen`, `strand` and `events` are
+     not checked (the summary pins them); standing unresolved deadlocks are 0 in both stressed worlds; the printed
+     utilisation is checked against the library's own value. Parked: the caller test does not reach
+     `fleet._reachable`, the charger rankings or other repositioning policies.
+   - A callable that edits a hand-built graph during an expansion sees the arcs read at its start (a breach of purity,
+     accepted).
+   - `routing.py` lists `graph.neighbors(node)` eagerly for a graph that is not exactly a `LayoutGraph` (a subclass with
+     a generator `neighbors` would see another call order); reversing that order survives the tests; a monkeypatched
+     `LayoutGraph.length` or `length` of a built-in view instance is ignored by the arc-reading path.
+   - An unhashable destination raises `TypeError` where the baseline returns None (not reachable with a `Node`).
+   - `max_states` of type `numpy.int64` is refused, and a wrong type raises `ValueError`, not `TypeError`.
+   - `test_route_search.py`: `views()` builds two environments at collection time; mutant L6 (the stale-entry skip
+     removed from `_NodeSearch._continue`) passes every test (same routes, `travel_time` called again for arguments
+     already seen); no router-level test that an overflowing `path_length` raises and leaves no state (a state-level one
+     exists); the penalised-cost mutants are each caught by one test only.
+   - A request for a new key that raises does not evict the least recently used state (eviction is at `put`).
+   - `SearchStates.get` and `discard` are used only by tests; `route_search.py` imports from `routing` inside functions
+     (the modules depend on each other); `TurningSearch._answer` re-implements `_Timing.path_cost`; `_start` sits on
+     `_NodeSearch` and is unused by `TimedSearch` (8 bytes per state); `_NodeSearch._expand` is a silent placeholder;
+     the exact-graph rule is written in three places.
+   - A single-use state to a destination one arc away is 1.5 to 6 times slower by the median (5 to 72 microseconds);
+     the guide does not say so.
+   - No public way to read a router's bound or to empty it; the kept searches rely, unstated, on the layout giving
+     lengths and limits as Python floats; `shortest_path` and `_Timing.search` carry no note that `route_search.py`
+     holds their continued twins; the benchmark's docstring gives no expected wall time, and no fingerprint of the 12 x
+     12 world is pinned per router.
+   - Parked: the docstrings' "at most 24.7 bytes per node" is a maximum over the destinations sampled (24.77 with dense
+     checkpoints) on the graphs measured, not a bound for smaller graphs; "settled 21.1 to 22.2" is about 1 B per node
+     above the review's measurement.
+   - A `route` attribute set on a built-in router instance, `CongestionAwareRouter.base` replaced after construction, or
+     the router swapped during pass 1 give a node where the baseline raises `ValueError` (outside the protocol, not
+     guarded).
+   - `test_idle_search_oracle.py`: `WITHOUT_SEARCHES` hard-codes two seeds; `_observed` needs a router with a
+     `__dict__`.
+7. **A follow-up measured and not done.** A route is built (`_path`, 12.6 % of the profile) for every candidate the
+   idle search asks the router about, 2.9 million in the first hour, though 13.8 % of them are examined. Building it
+   only when examined would change what `Router.route` returns to its callers (a `Route`), which design §1.3 and §5.6
+   keep, so it was not tried.
