@@ -604,6 +604,11 @@ is one of those entries.
 **Standard search.** From a node, search outwards by router cost over legs, the first claim admissible now, for
 the cheapest node that has free capacity and does not lie ahead on the remaining route of an AGV in the waits
 concerned, unless the node would still have a free slot for each of them after the move. Ties break by node id.
+The order in which the candidates are examined is not specified; the result is: the router is asked once for each
+node that passes the checks that need no route, and the node returned is the one of least key (rank, cost, node id)
+among those whose route passes the rest of the rules, whichever order the checks are made in. The checks that read
+the controller and the fleet therefore run for the candidates up to the first that passes, not for every candidate
+(amended 2026-11-29, see the route search amendment at the end).
 For an AGV that will be idle on arrival (§7.10), the node of the cheapest parking area with a free slot is taken
 first; failing that, the node must not be a service node. For such an AGV a node that any pending claim names is
 not taken either, unless it would still have a free slot for each of those claims after the move: an idle AGV
@@ -944,7 +949,9 @@ request that does not meet these, A* and a request of `CongestionAwareRouter` th
 before (with a faster loop where the graph and the view are the built-in ones). For `FastestRouter` the key adds
 what a leg's time depends on: the limits sampled for the request (`v_max`, and with a turning model `accel`, `decel`,
 the heading at the origin and the AGV type), or for a profile without `limits` the load, the battery level and the
-AGV type. A router keeps at most `max_states` states (default 1024), the least recently used discarded; states of a
+AGV type. A state of a search by length also remembers the cost of each route it has answered (the cost is the
+same float as when it is summed again), so a destination asked again costs the rebuilding of its path and no more.
+A router keeps at most `max_states` states (default 1024), the least recently used discarded; states of a
 graph that has been collected are dropped at the router's next use, and a pickled or copied router starts empty.
 `travel_time` of a profile without `limits` joins `limits`, `depletion_fn`, `corner_speed` and `turn_time` among the
 callables that must be pure.
@@ -1297,8 +1304,25 @@ The [route search design](2026-11-27-route-search-reuse-design.md) amends this s
   next destination (`max_states`, default 1024). The routes, their costs and the cases of `None` and of an exception are
   those of a search for each request alone. `CongestionAwareRouter` uses them for a request without a penalty; a
   request that carries one is searched as before. "One router call per candidate" (the rankings of §10.4 and the idle search) still holds; what
-  changed is what a call costs. The idle search on the benchmark's 100-AGV world is faster by the factors recorded in
-  the [acceptance record](research/2026-11-27-route-search-reuse-acceptance.md), which also records that the goal of
-  8 simulated hours in 10 wall minutes was not reached.
+  changed is what a call costs. A kept search by length also remembers the cost of each route it has answered
+  (second part of the amendment below). The idle search on the benchmark's 100-AGV world is faster by the factors
+  recorded in the [acceptance record](research/2026-11-27-route-search-reuse-acceptance.md), which also records the
+  time of the 8 simulated hours against the goal of 10 wall minutes.
 - **§15 and the guide.** `travel_time` of a profile without `limits` must be pure. `LayoutGraph.outgoing(node)` returns
   the arcs leaving a node with their targets, in the order of `neighbors`.
+
+### Kept costs and the order of the idle search (2026-11-29)
+
+The same design's §12 adds two things to the amendment above.
+
+- **§10.2.** A kept search by length remembers the cost of each route it has answered, so that a destination asked
+  again returns the float computed the first time. Nothing a caller can see changes except the time.
+- **§7.9.** `standard_target` asks the router once for each candidate node, in node order and with the requests it
+  made before, and then examines the candidates that have a route from the least key `(rank, cost, node id)` up,
+  stopping at the first that passes the checks of its route. Its signature, its rule and its result are those of
+  §7.9; what changes is which candidates reach the checks that read the controller and the fleet (a `priority_fn`, the
+  view's `resources`, `blockers` and `admissible`, `next_claim`): the candidates up to the first that passes, not every
+  candidate. User code those checks reach must therefore be a pure function of the model's state. A route of one of
+  the three built-in routers on the fleet's own graph is checked (`_check_route`) only when its candidate is examined;
+  the route of any other router is checked when the router returns it, as before. When a cost is NaN or is not
+  exactly a `float` or an `int`, the candidates are not ordered and the search examines them in node order, as before.

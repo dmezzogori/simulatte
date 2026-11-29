@@ -210,10 +210,22 @@ see "Changed", "Removed" and "Migration".
   destination, so the idle search and the rankings of a large fleet cost far less; every route, its cost and its `None`
   and exception cases are those of a search for the request alone. A router keeps at most `max_states` searches
   (default 1024, 0 keeps none), only for a layout-built graph, an empty `avoid`, a built-in view and the graph's own
-  origin node; A* and a request of `CongestionAwareRouter` that carries a penalty are searched as before.
-  `travel_time` of a profile without `limits` must now be pure, like `limits`, `depletion_fn`, `corner_speed` and
-  `turn_time`; `LayoutGraph.outgoing(node)` is new. The benchmark `benchmarks/large_fleet.py` (100 AGVs, 2,562 nodes)
-  measures it; see the intralogistics guide for what it does and does not reach.
+  origin node; A* and a request of `CongestionAwareRouter` that carries a penalty are searched as before. A search by
+  length also keeps the cost of each route it has answered. `travel_time` of a profile without `limits` must now be
+  pure, like `limits`, `depletion_fn`, `corner_speed` and `turn_time`; `LayoutGraph.outgoing(node)` is new.
+- The idle search (`standard_target`, used to clear a service node, to make way and to step aside) asks the router
+  once for each candidate node, in node order as before, and then examines the candidates that have a route from the
+  cheapest up, stopping at the first that passes the checks of its route. The node it returns is the one the earlier
+  search returned. A user of 0.17.0 can notice three things. The controller's `priority_fn` (which carries over from
+  0.17.0), a custom view or controller, and `next_claim` are called for fewer candidates than before, and how many
+  times is not specified, so they must be pure functions of the model's state: a `priority_fn` that draws from a
+  random generator of its own gave a different run in 15 of 20 random worlds, one that depends on the AGV alone gave
+  the same run. A route of a built-in router is checked as a path of the graph only for the candidates examined, and
+  an exception raised by that user code for one candidate leaves the search only if the candidate is examined before
+  one that passes. A router whose costs are NaN or not exactly `float` or `int` (a numpy scalar, a subclass of
+  `float`) makes the search examine every candidate as before: the result is the same and the gain is not there.
+  On the benchmark `benchmarks/large_fleet.py` (100 AGVs, 2,562 nodes, reservation control) 8 simulated hours take 544
+  s on a Ryzen 7 3800X; see the intralogistics guide and the acceptance record for what it does and does not reach.
 
 ### Fixed
 
@@ -243,7 +255,7 @@ see "Changed", "Removed" and "Migration".
 |---|---|
 | `TrafficManager`, `PathCheckResult` | `TrafficController`, `Claim`, `ClaimRequest` |
 | `FreeTrafficManager` | `FreeFlowController` |
-| `ResourceBasedTrafficManager(graph=, env=, node_capacity=, deadlock_timeout=, priority_fn=)` | `ReservationController(graph=, env=, node_capacity=, priority_fn=)` (keyword-only; these four carry over); `deadlock_timeout` has no equivalent, see `StandardTrafficPolicy.reroute_after` |
+| `ResourceBasedTrafficManager(graph=, env=, node_capacity=, deadlock_timeout=, priority_fn=)` | `ReservationController(graph=, env=, node_capacity=, priority_fn=)` (keyword-only; these four carry over; `priority_fn` must be a pure function of the model's state and the number of times it is called is not specified, see "Changed"); `deadlock_timeout` has no equivalent, see `StandardTrafficPolicy.reroute_after` |
 | `PathPlanner` | `Router` |
 | `DijkstraPlanner`, `AStarPlanner` | `ShortestDistanceRouter(algorithm="dijkstra")` (the default), `ShortestDistanceRouter(algorithm="astar")` |
 | `FleetCoordinator(traffic_manager=, path_planner=)` | `FleetCoordinator(traffic_controller=, router=, clear_service_nodes=, lookahead_margin=)` |
