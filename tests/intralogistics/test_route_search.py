@@ -1534,7 +1534,8 @@ def ask_with_a_new_type(router: Any, view: TrafficView, n: dict[str, Node], made
         ask(router, view, n["N00"], destination, agv=agv)
     identity = id(agv_type)
     del agv_type, agv
-    gc.collect()
+    if sys.implementation.name != "cpython":
+        gc.collect()  # CPython frees a dropped type at once (these have no cycles); a collector that traces does not
     return identity
 
 
