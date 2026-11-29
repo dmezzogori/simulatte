@@ -1,12 +1,17 @@
 # Routers that continue a search instead of repeating it
 
-- **Status:** approved by Davide on 2026-11-27; implemented on this branch, measured at `80310d5` in
-  [the acceptance record](research/2026-11-27-route-search-reuse-acceptance.md). Goals 2 and 3 are met (same routes,
-  same runs, the safety monitor and the fingerprints: the record's sections of those names). **Goal 1 is missed:** the
-  8 simulated hours took 1,986 s on the host strangelove against 10 minutes on the workstation, which was not measured;
-  by P10 nothing was changed to reach it and the decision is open. Approval is not verification evidence. He chose the
-  approach (A plus C of §4) and the acceptance (§8) in conversation on that day; everything marked "call" in §9 is the
-  author's and is his to overturn.
+- **Status:** approved by Davide on 2026-11-27; implemented on this branch. Measured at `80310d5` in the first part of
+  [the acceptance record](research/2026-11-27-route-search-reuse-acceptance.md) (before §12: the 8 simulated hours took
+  1,986 s on the host strangelove and the target was missed, by P10 nothing was changed and the decision was Davide's)
+  and, after §12 (E1 and E2), at the final head `dfd4bfd` in its second part, dated 2026-11-29. At `dfd4bfd`: goal 2 is met
+  (same routes: 29,400 runs, 15,790,943 requests, 0 differences; same runs: 18,000 paired records identical; the fingerprints
+  equal at 86 of 86 slices; the safety monitor exits 0 on three ranges), the acceptance of §12.3 is met (15,600 runs, 696,380
+  idle searches, 0 differences from the earlier function) and goal 3 holds except for `standard_target`, which §12 lifted.
+  **Goal 1 is not shown on the workstation, which was not measured:** the 8 simulated hours took 543.6 s and 541.8 s
+  (9.06 minutes) on strangelove, against 10 minutes on the workstation; the confirmation, with its command and the
+  fingerprint it must print, is open in the record's "Open for the maintainer". Approval is not verification evidence. He
+  chose the approach (A plus C of §4) and the acceptance (§8) in conversation on 2026-11-27, and E1 and E2 (§12) on
+  2026-11-28; everything marked "call" in §9 is the author's and is his to overturn.
 - **Baseline:** branch `feature/studio-map` at `ad27ede` (the head of the 0.18.0 stack: AGV traffic, layout-only
   models, Studio map). Part of the 0.18.0 release.
 - **Branch:** `feature/search-performance`, from that baseline.
