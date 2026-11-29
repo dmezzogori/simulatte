@@ -15,14 +15,13 @@ from benchmarks import large_fleet
 from simulatte.environment import Environment
 from simulatte.intralogistics import ReservationController, routing
 from simulatte.intralogistics.order import OrderStatus
-from tests.intralogistics.coverage_marks import no_cover
 
 SMALL = {"grid": 12, "agvs": 10}
 
 # The tests of this file build a world of the benchmark or run it: the lines are the library's, covered by the rest of
 # the suite, and tracing them under coverage costs five times their time on the interpreters before 3.14, so they run
-# without it (`no_cover`, see `coverage_marks`).
-pytestmark = no_cover
+# without it (`pause_coverage`, see `tests/conftest.py`).
+pytestmark = pytest.mark.pause_coverage
 
 
 def strongly_connected(graph) -> bool:
@@ -392,8 +391,8 @@ def test_a_search_is_never_kept_for_astar_or_for_a_request_with_a_penalty(contro
 
 
 # The documented world has 2,562 nodes and 4,962 arcs; the check of its layout bundle at the end of the test (see
-# `check_bundles`; `no_cover` does not reach it) takes 47 s of the test's 51 s under CPython 3.11 with coverage on a
-# machine 2.4 times slower than a workstation, and the layout cannot be smaller or sampled: one layout.
+# `check_bundles`; `pause_coverage` does not reach it) takes 47 s of the test's 51 s under CPython 3.11 with coverage
+# on a machine 2.4 times slower than a workstation, and the layout cannot be smaller or sampled: one layout.
 @pytest.mark.timeout(240)
 def test_the_world_has_the_bays_parking_areas_chargers_and_vehicles_it_documents():
     env = Environment(log_level="CRITICAL")

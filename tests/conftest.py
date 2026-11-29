@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Iterator
 
 import pytest
@@ -11,6 +12,10 @@ from simulatte.environment import Environment
 
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
+        "markers",
+        "pause_coverage: run the test with coverage paused where that pays (see pytest_collection_modifyitems)",
+    )
+    config.addinivalue_line(
         "markers", "unchecked_bundles: do not build and check a layout bundle at every preparation (see check_bundles)"
     )
     config.addinivalue_line(
@@ -18,6 +23,32 @@ def pytest_configure(config: pytest.Config) -> None:
         "sampled_bundles(every): at the end of the test check the bundle of one prepared layout in every `every` "
         "instead of all of them (see check_bundles)",
     )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """Give the tests marked ``pause_coverage`` the ``no_cover`` mark of pytest-cov, where coverage is measuring and
+    pausing it is safe and worth it.
+
+    The marked tests are whole simulations whose lines the rest of the suite covers. Where coverage traces every line
+    with a tracer (CPython 3.11 to 3.13) it costs a world run five times its time, so they run with coverage paused.
+    From CPython 3.14 coverage measures with ``sys.monitoring``, which costs little, and pausing it does not work in a
+    whole run: ``tests/execution/test_imports.py::test_import_time_declared_data_read_is_rejected`` runs the child's
+    bootstrap in this process and leaves its audit hook traceable, and once it has, resuming the monitor from a test
+    re-enters the monitor's own lock and hangs. There the tests are traced.
+
+    The mark is added only when the ``_cov`` plugin of pytest-cov has a controller that is measuring. pytest-cov
+    registers its ``no_cover`` wrapper whenever ``--cov`` is among the options, also under ``--no-cov``, where there is
+    no controller to pause and a marked test would fail; under ``-p no:cov`` or ``-o addopts=`` there is no plugin.
+    """
+    if sys.version_info >= (3, 14):
+        return
+    plugin = config.pluginmanager.get_plugin("_cov")
+    controller = getattr(plugin, "cov_controller", None)
+    if controller is None or not controller.started:
+        return
+    for item in items:
+        if item.get_closest_marker("pause_coverage") is not None:
+            item.add_marker("no_cover")
 
 
 @pytest.fixture

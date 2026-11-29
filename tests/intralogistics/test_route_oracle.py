@@ -21,7 +21,6 @@ from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import FreeFlowController, TrafficView
-from tests.intralogistics.coverage_marks import no_cover
 from tests.intralogistics import route_oracle
 from tests.intralogistics.random_worlds import CONTROLLERS, ROUTERS, run_world, world_spec
 from tests.intralogistics.route_oracle import (
@@ -426,9 +425,9 @@ SHARED_RUNS = [param for seed in TWO_FLEETS for param in world_runs(seed)]
 # the end would add a sixth to a run's time if every layout were checked, so the check is kept on one layout per world
 # and group of runs, as the other sweeps of this directory keep a sample. The runs are whole simulations whose lines
 # the rest of the suite covers; tracing them under coverage costs five times their time on the interpreters before
-# 3.14, so they run without it (`no_cover`, see `coverage_marks`).
+# 3.14, so they run without it (`pause_coverage`, see `tests/conftest.py`).
 @pytest.mark.sampled_bundles(every=25)
-@no_cover
+@pytest.mark.pause_coverage
 class TestWorlds:
     @pytest.mark.parametrize(("seed", "controller", "router"), BASE_RUNS)
     def test_the_routers_give_the_oracles_routes(self, seed: int, controller: str, router: str) -> None:

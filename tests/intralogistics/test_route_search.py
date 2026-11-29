@@ -18,6 +18,7 @@ import pickle
 import random
 import struct
 import sys
+import time
 import weakref
 from collections import Counter
 from collections.abc import Iterator
@@ -45,7 +46,6 @@ from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistan
 from simulatte.intralogistics.traffic import Disposition, FreeFlowController, TrafficView, _FreeFlowView
 from simulatte.intralogistics.traffic_view import ReservationView
 from simulatte.layout import Explicit
-from tests.intralogistics.coverage_marks import no_cover
 from tests.intralogistics.random_worlds import graph_of, world_spec
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from tests.intralogistics.route_oracle import CheckingRouter, _ScaledView, oracle_route, oracle_shortest_path
@@ -102,8 +102,8 @@ def path_to(search: LengthSearch, graph: LayoutGraph, destination: Node) -> tupl
 
 
 # A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
-# (`no_cover`, see `coverage_marks`), which costs five times its time on the interpreters before 3.14.
-@no_cover
+# (`pause_coverage`, see `tests/conftest.py`), which costs five times its time on the interpreters before 3.14.
+@pytest.mark.pause_coverage
 @pytest.mark.parametrize("seed", WORLD_SEEDS)
 def test_a_continued_search_gives_the_oracles_path_in_any_order_of_destinations(seed: int) -> None:
     """From every origin, every node is asked in a random order (each as itself and then as an equal copy), in the
@@ -149,7 +149,7 @@ def test_a_continued_search_gives_the_oracles_path_in_any_order_of_destinations(
 # Each of these layouts is also prepared, and its bundle checked at the end, by the sweep's own item for its seed: a
 # sample is enough here.
 @pytest.mark.sampled_bundles(every=10)
-@no_cover
+@pytest.mark.pause_coverage
 def test_the_sample_of_worlds_has_destinations_without_a_route() -> None:
     """The sweep above asks for nodes that cannot be reached (one-way arcs) in some worlds, not only outside nodes."""
     counted = 0
@@ -1052,8 +1052,8 @@ def by_cost(expected: dict[Node, Route | None], nodes: list[Node]) -> tuple[list
 
 
 # A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
-# (`no_cover`, see `coverage_marks`), which costs five times its time on the interpreters before 3.14.
-@no_cover
+# (`pause_coverage`, see `tests/conftest.py`), which costs five times its time on the interpreters before 3.14.
+@pytest.mark.pause_coverage
 @pytest.mark.parametrize("seed", TIMED_WORLD_SEEDS)
 def test_a_continued_search_by_time_gives_the_oracles_route_in_any_order(seed: int) -> None:
     """Six vehicle types (:data:`KINDS`), each from three origins with a heading, a load and a battery level drawn.
@@ -1108,7 +1108,7 @@ def test_a_continued_search_by_time_gives_the_oracles_route_in_any_order(seed: i
 # Each of these layouts is also prepared, and its bundle checked at the end, by the sweep's own item for its seed: a
 # sample is enough here.
 @pytest.mark.sampled_bundles(every=10)
-@no_cover
+@pytest.mark.pause_coverage
 def test_the_sample_of_worlds_has_turns_and_destinations_without_a_route() -> None:
     """The sweep above meets routes that turn and nodes without a route in its first 20 worlds."""
     turned = unreachable = 0
@@ -1180,8 +1180,8 @@ def test_a_search_from_a_node_outside_the_graph_or_to_its_origin(kind: str) -> N
 
 
 # A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
-# (`no_cover`, see `coverage_marks`), which costs five times its time on the interpreters before 3.14.
-@no_cover
+# (`pause_coverage`, see `tests/conftest.py`), which costs five times its time on the interpreters before 3.14.
+@pytest.mark.pause_coverage
 @pytest.mark.parametrize("seed", TIMED_WORLD_SEEDS[:40])
 def test_a_continued_search_calls_the_users_callables_only_as_todays_search_would(seed: int) -> None:
     """For each kind of vehicle, from one origin, every node asked of one router in the three orders (the random one
@@ -1518,6 +1518,10 @@ ID_REUSES = 5
 a type that gets the id of a dropped one."""
 AGV_TYPES_CAP = 300
 """The types made at most while waiting for those ids to come round again."""
+AGV_TYPES_SECONDS = 30.0
+"""The time after which no more types are made while waiting for those ids (the types before that are made whatever it
+takes): under PyPy a type costs a full collection, 0.4 s on the heap of the whole suite, so 300 would take two minutes,
+past the limit of a test, before the test could skip."""
 
 
 def ask_with_a_new_type(router: Any, view: TrafficView, n: dict[str, Node], made: int) -> int:
@@ -1545,17 +1549,20 @@ def test_a_type_made_and_dropped_never_lends_its_state_to_a_type_that_gets_its_i
     a later one (CPython reuses addresses; when and how often depends on the allocator), and the state keyed by it
     must not answer the new type. The state keeps its type alive, so no id is given again while the state is kept:
     under the default bound none comes round; under a small bound states are discarded and types dropped, and types
-    are made until :data:`ID_REUSES` ids have come round again, at least :data:`AGV_TYPES` and at most
-    :data:`AGV_TYPES_CAP`. Every answer is the oracle's whether or not an id came round; if the interpreter gave too
-    few again, the test could not show a type getting a dropped type's id and is skipped for that (the next test
-    gives the ids round whatever the allocator does)."""
+    are made until :data:`ID_REUSES` ids have come round again, at least :data:`AGV_TYPES`, at most
+    :data:`AGV_TYPES_CAP` and none started after :data:`AGV_TYPES_SECONDS`. Every answer is the oracle's whether or not
+    an id came round; if the interpreter gave too few again, the test could not show a type getting a dropped type's id
+    and is skipped for that (the next test gives the ids round whatever the allocator does)."""
     graph, n = built_mesh()
     view = free_view(graph)
     router = FastestRouter(max_states=bound)
     ids: set[int] = set()
     seen_again = made = 0
     small = bound < DEFAULT_MAX_STATES
-    while made < AGV_TYPES or (small and seen_again < ID_REUSES and made < AGV_TYPES_CAP):
+    deadline = time.monotonic() + AGV_TYPES_SECONDS
+    while made < AGV_TYPES or (
+        small and seen_again < ID_REUSES and made < AGV_TYPES_CAP and time.monotonic() < deadline
+    ):
         identity = ask_with_a_new_type(router, view, n, made)
         seen_again += identity in ids
         ids.add(identity)
@@ -2026,8 +2033,8 @@ def sweep_kept_costs(graph: LayoutGraph, origins: list[Node], rng: random.Random
 
 
 # A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
-# (`no_cover`, see `coverage_marks`), which costs five times its time on the interpreters before 3.14.
-@no_cover
+# (`pause_coverage`, see `tests/conftest.py`), which costs five times its time on the interpreters before 3.14.
+@pytest.mark.pause_coverage
 @pytest.mark.parametrize("seed", WORLD_SEEDS)
 def test_a_kept_cost_is_the_oracles_however_often_and_in_whatever_order_it_is_asked(seed: int) -> None:
     graph = world_graph(seed)
