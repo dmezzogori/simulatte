@@ -43,6 +43,17 @@ see "Changed", "Removed" and "Migration".
 - Routers: the `Router` protocol with `RouteRequest` and `Route`, `ShortestDistanceRouter(algorithm=...)` (the
   default), `FastestRouter` (by travel time) and `CongestionAwareRouter` (a heuristic that penalises busy legs).
   Every route assignment emits `agv.routed`.
+- `ShortestDistanceRouter` (Dijkstra) and `FastestRouter` keep the search from each origin and continue it for the next
+  destination asked from there; every route, its cost and its `None` and exception cases are those of a search for the
+  request alone. A search is kept only for a layout-built graph, an empty `avoid`, a built-in view and the graph's own
+  origin node; A* and a request of `CongestionAwareRouter` that carries a penalty are searched on their own.
+  `ShortestDistanceRouter(max_states=)` and `FastestRouter(max_states=)` bound the number of searches a router keeps
+  (default 1024, the least recently used discarded; 0 turns keeping off). The default bound is a count, not an amount
+  of memory: up to about 25 MB per 1,000 nodes for searches by length (CPython 3.14), more with a turning model, and a
+  `FastestRouter` whose limits follow the battery (the default `TrapezoidalProfile`) fills it with searches used once;
+  a lower `max_states` lowers it. On the benchmark `benchmarks/large_fleet.py` (100 AGVs, 2,562 nodes, reservation
+  control) 8 simulated hours take 544 s on a Ryzen 7 3800X; the intralogistics guide gives the figures.
+- `LayoutGraph.outgoing(node)`: the arcs leaving a node, each with its target, in the order of `neighbors`.
 - `DispatchContext` (`graph`, `router`, `view`, `cost`), the `RepositioningContext` fields `router` and `view` and its
   `cost`, and `FleetCoordinator.best_bay`.
 - `Arc.length` (the travelled length, never shorter than the chord) and `Arc.passing` (opposite traffic may pass);
@@ -206,26 +217,14 @@ see "Changed", "Removed" and "Migration".
 - `simulatte.intralogistics` loads its names on first use: after a bare `import simulatte.intralogistics` its
   submodules are not attributes (import the submodule or the name), and its event types are registered when the first
   name is used. `import simulatte` still imports neither the layout nor the intralogistics graph.
-- `ShortestDistanceRouter` (Dijkstra) and `FastestRouter` keep the search from each origin and continue it for the next
-  destination, so the idle search and the rankings of a large fleet cost far less; every route, its cost and its `None`
-  and exception cases are those of a search for the request alone. A router keeps at most `max_states` searches
-  (default 1024, 0 keeps none), only for a layout-built graph, an empty `avoid`, a built-in view and the graph's own
-  origin node; A* and a request of `CongestionAwareRouter` that carries a penalty are searched as before. A search by
-  length also keeps the cost of each route it has answered. `travel_time` of a profile without `limits` must now be
-  pure, like `limits`, `depletion_fn`, `corner_speed` and `turn_time`; `LayoutGraph.outgoing(node)` is new.
-- The idle search (`standard_target`, used to clear a service node, to make way and to step aside) asks the router
-  once for each candidate node, in node order as before, and then examines the candidates that have a route from the
-  cheapest up, stopping at the first that passes the checks of its route. The node it returns is the one the earlier
-  search returned. A user of 0.17.0 can notice three things. The controller's `priority_fn` (which carries over from
-  0.17.0), a custom view or controller, and `next_claim` are called for fewer candidates than before, and how many
-  times is not specified, so they must be pure functions of the model's state: a `priority_fn` that draws from a
-  random generator of its own gave a different run in 15 of 20 random worlds, one that depends on the AGV alone gave
-  the same run. A route of a built-in router is checked as a path of the graph only for the candidates examined, and
-  an exception raised by that user code for one candidate leaves the search only if the candidate is examined before
-  one that passes. A router whose costs are NaN or not exactly `float` or `int` (a numpy scalar, a subclass of
-  `float`) makes the search examine every candidate as before: the result is the same and the gain is not there.
-  On the benchmark `benchmarks/large_fleet.py` (100 AGVs, 2,562 nodes, reservation control) 8 simulated hours take 544
-  s on a Ryzen 7 3800X; see the intralogistics guide and the acceptance record for what it does and does not reach.
+- `ReservationController(priority_fn=)`, which carries over from 0.17.0, must be a pure function of the model's state,
+  and the number of times it is called is not specified. The idle search (`standard_target`, which clears a service
+  node, makes way and steps aside) asks the router about every candidate node and then examines the candidates from
+  the cheapest up, stopping at the first that passes, so the `priority_fn`, a custom view or controller, and
+  `next_claim` are called for the examined candidates only. In a run of this work's acceptance a `priority_fn` that
+  draws from a random generator of its own gave a different run in 15 of 20 random worlds, and one of the AGV alone
+  gave the same run in all 20. `travel_time` of a profile without `limits` must now be pure, like `limits`,
+  `depletion_fn`, `corner_speed` and `turn_time`, since the routers keep searches that used it.
 
 ### Fixed
 

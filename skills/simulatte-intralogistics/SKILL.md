@@ -182,6 +182,9 @@ each other:
   Node capacities and zones are declared with the network
   (`Explicit(graph, capacities={"N1": 2}, zones={"z": {"capacity": 1,
   "members": ["N1", ("N1", "N2")]}})`), not on the controller.
+  `priority_fn` (an AGV's priority, higher first) must be a pure function of
+  the model's state: how many times it is called is not specified, and the idle
+  search calls it only for the candidates it examines.
 
 Design the layout for it: two vehicles cannot pass on a single lane, so give
 them passing places (a siding, or a `passing=True` arc whose end nodes have
@@ -200,10 +203,16 @@ events say what happened. A deadlock no reaction resolves stands
 for A*), `FastestRouter()` (travel time with the AGV's limits, speed limits
 and turning model) or `CongestionAwareRouter(base=FastestRouter(),
 wait_weight=1.0, horizon=60.0)` (a heuristic that penalises legs blocked
-now). Costs are comparable only within one router. Dispatch, bays, chargers
-and parking are ranked by the router's cost, one route search per candidate,
-which is slow on large layouts with `FastestRouter` and turning, or with
-`CongestionAwareRouter`.
+now). Costs are comparable only within one router. Dispatch, bays, chargers,
+parking and the idle search rank candidates by the router's cost, one router
+call per candidate. `ShortestDistanceRouter` (Dijkstra) and `FastestRouter`
+keep the search from each origin and continue it for the next destination
+(for a layout-built graph, an empty `avoid`, a built-in view and the graph's own
+origin node), so the candidates asked from one origin cost about one search.
+They keep at most `max_states` searches (default 1024; the bound is a count,
+not an amount of memory, so set it lower on a large layout). A*, a router or view of your own and
+a `CongestionAwareRouter` request that carries a penalty pay one search per
+candidate, which is slow on large layouts.
 
 ## Fleet configuration
 

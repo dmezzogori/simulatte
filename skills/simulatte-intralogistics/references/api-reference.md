@@ -91,9 +91,11 @@ class Router(Protocol):
     def route(self, request: RouteRequest, view: TrafficView) -> Route | None: ...
 
 
-ShortestDistanceRouter(algorithm="dijkstra")  # or "astar"; default router; cost = path length
-FastestRouter()  # cost = travel time with the AGV's limits, speed limits, turn_time / corner_speed
+ShortestDistanceRouter(algorithm="dijkstra", *, max_states=1024)  # or "astar"; default router; cost = path length
+FastestRouter(*, max_states=1024)  # cost = travel time with the AGV's limits, speed limits, turn_time / corner_speed
 CongestionAwareRouter(base=FastestRouter(), wait_weight=1.0, horizon=60.0)  # heuristic; base exactly one of the two
+# Dijkstra and FastestRouter keep at most max_states searches (one per origin and key; 0 keeps none); a count, not
+# memory: set it lower on a large layout. CongestionAwareRouter's searches are its base's.
 ```
 
 ## Products
@@ -188,8 +190,9 @@ class AGVType:
     idle_power: float = 0.0  # energy per unit time outside CHARGING, accounted lazily
 ```
 
-`depletion_fn`, `corner_speed`, `turn_time` and a profile's `limits` must be pure: they are also called for
-arcs and turns that are never travelled.
+`depletion_fn`, `corner_speed`, `turn_time`, a profile's `limits` and the `travel_time` of a profile without
+`limits` must be pure: they are also called for arcs and turns that are never travelled, and the routers keep
+searches that used them.
 
 Default depletion: `distance * 1.0`. Default recharge: `(target - current) * 1.0`.
 
@@ -365,7 +368,7 @@ class ReservationController:
         derive_corridors: bool = True,
         hold_back_dead_ends: bool = True,
         policy: TrafficPolicy | None = None,  # default StandardTrafficPolicy()
-        priority_fn: Callable[[AGV], float] | None = None,  # higher first
+        priority_fn: Callable[[AGV], float] | None = None,  # higher first; pure, called an unspecified number of times
     ) -> None: ...
 ```
 
