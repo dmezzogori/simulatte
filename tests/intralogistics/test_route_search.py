@@ -142,6 +142,9 @@ def test_a_continued_search_gives_the_oracles_path_in_any_order_of_destinations(
                 )
 
 
+# Each of these layouts is also prepared, and its bundle checked at the end, by the sweep's own item for its seed: a
+# sample is enough here.
+@pytest.mark.sampled_bundles(every=10)
 def test_the_sample_of_worlds_has_destinations_without_a_route() -> None:
     """The sweep above asks for nodes that cannot be reached (one-way arcs) in some worlds, not only outside nodes."""
     counted = 0
@@ -1094,6 +1097,9 @@ def test_a_continued_search_by_time_gives_the_oracles_route_in_any_order(seed: i
         assert states_of(router) == len(asked)
 
 
+# Each of these layouts is also prepared, and its bundle checked at the end, by the sweep's own item for its seed: a
+# sample is enough here.
+@pytest.mark.sampled_bundles(every=10)
 def test_the_sample_of_worlds_has_turns_and_destinations_without_a_route() -> None:
     """The sweep above meets routes that turn and nodes without a route in its first 20 worlds."""
     turned = unreachable = 0

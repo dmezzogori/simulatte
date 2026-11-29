@@ -349,17 +349,19 @@ class TestLoopCut:
         assert CheckingRouter(FastestRouter()).route(request, view) == route
 
 
-_RUNS: dict[int, list[CheckedRun]] = {}
+_RUNS: dict[tuple[int, str, str], CheckedRun] = {}
 
 
-def runs_of(seed: int) -> list[CheckedRun]:
-    """The checked runs of `seed` without variants; those of the seeds that two tests use are made once."""
-    if seed in _RUNS:
-        return _RUNS[seed]
-    runs = list(checked_worlds([seed], variants=()))
+def run_of(seed: int, controller: str, router: str) -> CheckedRun:
+    """The checked run of `seed` under `controller` and `router`, without variants; those of the seeds that two tests
+    use are made once."""
+    key = (seed, controller, router)
+    if key in _RUNS:
+        return _RUNS[key]
+    (run,) = checked_worlds([seed], variants=(), controllers=(controller,), routers=(router,))
     if seed in FIRST_FIVE:
-        _RUNS[seed] = runs
-    return runs
+        _RUNS[key] = run
+    return run
 
 
 class TestHeadingTolerance:
@@ -384,44 +386,104 @@ class TestHeadingTolerance:
         assert CheckingRouter(FastestRouter()).route(request, view) == route
 
 
+LONG_RUNS = {(9920008, "reservation", "congestion"), (9920029, "reservation", "congestion")}
+"""The runs of the sample that take longest, 6 s without coverage and about 30 s with it on a runner slower than a
+workstation, one world each: a run is not divisible, and these get a limit of their own."""
+
+
+def world_runs(
+    *prefix: Any, controllers: tuple[str, ...] = CONTROLLERS, routers: tuple[str, ...] = ROUTERS
+) -> list[Any]:
+    """The parameters of the runs one world is put through, one test item for each run: `prefix` (ending with the
+    seed), then the controller and the router. The runs of a world prepare the same layout (the world's network is
+    declared from its draw alone), and the check of one layout per world is what the sweeps kept when one item made all
+    the runs: the first run of each group keeps the check of the fixture and the others do not repeat it."""
+    pairs = [(controller, router) for controller in controllers for router in routers]
+    return [
+        pytest.param(
+            *prefix,
+            controller,
+            router,
+            id="-".join(map(str, (*prefix, controller, router))),
+            marks=[
+                *([] if i == 0 else [pytest.mark.unchecked_bundles]),
+                *([pytest.mark.timeout(180)] if (prefix[-1], controller, router) in LONG_RUNS else []),
+            ],
+        )
+        for i, (controller, router) in enumerate(pairs)
+    ]
+
+
+def imposed_runs(variant: str, seed: int) -> list[Any]:
+    routers = {"astar": ("shortest", "congestion"), "weighted": ("congestion",)}.get(variant, ROUTERS)
+    return world_runs(variant, seed, routers=routers)
+
+
 # The seeded sweeps prepare a layout per run; the bundle check of the fixture at the end costs a sixth of the time, and
 # the layouts are of one family, so a fixed sample keeps it (as the other sweeps of this directory do).
 @pytest.mark.sampled_bundles(every=25)
 class TestWorlds:
-    @pytest.mark.parametrize("seed", SEEDS)
-    def test_the_routers_give_the_oracles_routes(self, seed: int) -> None:
+    @pytest.mark.parametrize(("seed", "controller", "router"), [param for seed in SEEDS for param in world_runs(seed)])
+    def test_the_routers_give_the_oracles_routes(self, seed: int, controller: str, router: str) -> None:
         """50 worlds, both controllers, three routers: every request of every fleet is checked."""
-        runs = runs_of(seed)
-        assert [(run.controller, run.router) for run in runs] == [(c, r) for c in CONTROLLERS for r in ROUTERS]
-        assert all(run.calls > 0 for run in runs)
+        run = run_of(seed, controller, router)
+        assert (run.controller, run.router) == (controller, router)
+        assert run.calls > 0
 
-    @pytest.mark.parametrize("seed", FIRST_FIVE)
-    def test_wrapping_the_routers_changes_no_record(self, seed: int) -> None:
+    def test_a_world_is_checked_under_each_controller_and_router_in_turn(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The runs the sweep above makes one at a time are those `checked_worlds` makes of a world, in this order."""
+        made: list[tuple[int, str, str]] = []
+        monkeypatch.setattr(
+            route_oracle,
+            "_checked_run",
+            lambda spec, controller, router, variants: made.append((spec.seed, controller, router)),
+        )
+        list(checked_worlds([FIRST_FIVE[0]], variants=()))
+        assert made == [(FIRST_FIVE[0], c, r) for c in CONTROLLERS for r in ROUTERS]
+
+    @pytest.mark.parametrize(
+        ("seed", "controller", "router"), [param for seed in FIRST_FIVE for param in world_runs(seed)]
+    )
+    def test_wrapping_the_routers_changes_no_record(self, seed: int, controller: str, router: str) -> None:
         """The record of a run with checking routers equals that of the run without them."""
-        for run in runs_of(seed):
-            assert run.record == run_world(world_spec(seed), router=run.router, controller=run.controller)  # type: ignore[arg-type]
+        run = run_of(seed, controller, router)
+        assert run.record == run_world(world_spec(seed), router=run.router, controller=run.controller)  # type: ignore[arg-type]
 
-    @pytest.mark.parametrize("seed", FIRST_FIVE)
-    def test_asking_again_on_a_view_that_differs_changes_no_record(self, seed: int) -> None:
+    @pytest.mark.parametrize(
+        ("seed", "controller", "router"),
+        [param for seed in FIRST_FIVE for param in world_runs(seed, controllers=("reservation",), routers=ROUTERS[1:])],
+    )
+    def test_asking_again_on_a_view_that_differs_changes_no_record(
+        self, seed: int, controller: str, router: str
+    ) -> None:
         """The run is answered from the real view; the extra request on the other view is discarded."""
-        for run in checked_worlds(
-            [seed], variants=("wrapped_view",), controllers=("reservation",), routers=ROUTERS[1:]
-        ):
-            assert run.record == run_world(world_spec(seed), router=run.router, controller=run.controller)  # type: ignore[arg-type]
+        (run,) = checked_worlds([seed], variants=("wrapped_view",), controllers=(controller,), routers=(router,))
+        assert run.record == run_world(world_spec(seed), router=run.router, controller=run.controller)  # type: ignore[arg-type]
 
-    @pytest.mark.parametrize("seed", FIRST_FIVE)
-    @pytest.mark.parametrize("variant", [v for v in VARIANTS if v != "shared"])
-    def test_the_imposed_variants_give_the_oracles_routes(self, variant: str, seed: int) -> None:
-        routers = {"astar": ("shortest", "congestion"), "weighted": ("congestion",)}.get(variant, ROUTERS)
-        runs = list(checked_worlds([seed], variants=(variant,), routers=routers))
-        assert len(runs) == len(CONTROLLERS) * len(routers)
-        assert all(run.calls > 0 for run in runs)
+    @pytest.mark.parametrize(
+        ("variant", "seed", "controller", "router"),
+        [
+            param
+            for variant in VARIANTS
+            if variant != "shared"
+            for seed in FIRST_FIVE
+            for param in imposed_runs(variant, seed)
+        ],
+    )
+    def test_the_imposed_variants_give_the_oracles_routes(
+        self, variant: str, seed: int, controller: str, router: str
+    ) -> None:
+        (run,) = checked_worlds([seed], variants=(variant,), controllers=(controller,), routers=(router,))
+        assert run.calls > 0
 
-    @pytest.mark.parametrize("seed", TWO_FLEETS)
-    def test_one_router_shared_by_two_fleets_gives_the_oracles_routes(self, seed: int) -> None:
-        runs = list(checked_worlds([seed], variants=("shared",)))
-        assert len(runs) == len(CONTROLLERS) * len(ROUTERS)
-        assert all(run.calls > 0 for run in runs)
+    @pytest.mark.parametrize(
+        ("seed", "controller", "router"), [param for seed in TWO_FLEETS for param in world_runs(seed)]
+    )
+    def test_one_router_shared_by_two_fleets_gives_the_oracles_routes(
+        self, seed: int, controller: str, router: str
+    ) -> None:
+        (run,) = checked_worlds([seed], variants=("shared",), controllers=(controller,), routers=(router,))
+        assert run.calls > 0
 
     def test_a_variant_is_one_of_those_named_and_the_draw_is_not_touched(self) -> None:
         with pytest.raises(ValueError, match=r"unknown variants \['astarr'\]"):

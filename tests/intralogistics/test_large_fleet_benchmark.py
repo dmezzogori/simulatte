@@ -385,6 +385,9 @@ def test_a_search_is_never_kept_for_astar_or_for_a_request_with_a_penalty(contro
     assert len(getattr(asking.router, "base", asking.router)._states) == 0
 
 
+# The documented world has 2,562 nodes and 4,962 arcs; the check of its layout bundle at the end of the test (see
+# `check_bundles`) takes four times as long as the test, and the layout cannot be smaller or sampled: one layout.
+@pytest.mark.timeout(240)
 def test_the_world_has_the_bays_parking_areas_chargers_and_vehicles_it_documents():
     env = Environment(log_level="CRITICAL")
     world = large_fleet.build_world(env, grid=50, agvs=100)
