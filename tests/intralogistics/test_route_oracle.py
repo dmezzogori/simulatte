@@ -386,11 +386,6 @@ class TestHeadingTolerance:
         assert CheckingRouter(FastestRouter()).route(request, view) == route
 
 
-LONG_RUNS = {(9920008, "reservation", "congestion"), (9920029, "reservation", "congestion")}
-"""The runs of the sample that take longest, 6 s without coverage and about 30 s with it on a runner slower than a
-workstation, one world each: a run is not divisible, and these get a limit of their own."""
-
-
 def world_runs(
     *prefix: Any, controllers: tuple[str, ...] = CONTROLLERS, routers: tuple[str, ...] = ROUTERS
 ) -> list[Any]:
@@ -404,10 +399,7 @@ def world_runs(
             *prefix,
             controller,
             router,
-            marks=[
-                *([] if i == 0 else [pytest.mark.unchecked_bundles]),
-                *([pytest.mark.timeout(180)] if (prefix[-1], controller, router) in LONG_RUNS else []),
-            ],
+            marks=() if i == 0 else pytest.mark.unchecked_bundles,
         )
         for i, (controller, router) in enumerate(pairs)
     ]

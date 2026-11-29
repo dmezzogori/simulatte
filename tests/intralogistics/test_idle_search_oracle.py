@@ -54,9 +54,6 @@ WITHOUT_SEARCHES = (9920517, 9920524)
 """The worlds of the sample in which the search is not called under any of the three routers."""
 FIVE = list(SEEDS)[1:6]
 """Five worlds of the sample for the checks that run each world twice."""
-LONGEST = 9920509
-"""The world of the sample whose run takes longest, 7 s without coverage and about 35 s with it on a runner slower than
-a workstation; a run is not divisible, and this one gets a limit of its own."""
 LIGHT = 9920501
 """A world of the sample that runs in well under a second with searches under every variant, for the variants."""
 DECIDING = [
@@ -767,9 +764,7 @@ class TestWorlds:
         assert run.searches == count() > 0
         assert run.record == run_world(world_spec(seed), router=router)
 
-    @pytest.mark.parametrize(
-        "seed", [pytest.param(seed, marks=pytest.mark.timeout(180)) if seed == LONGEST else seed for seed in SEEDS]
-    )
+    @pytest.mark.parametrize("seed", SEEDS)
     def test_the_ranked_search_gives_todays_node(self, seed: int) -> None:
         """50 worlds under reservation control, the three routers in turn: every search of every fleet is checked.
         The oracle checks every route a built-in router gives the search, which the ranked search checks only for the
