@@ -12,8 +12,10 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # The slow interpreters took 18 to 29 minutes, and two runs were cut at 30.
-    timeout-minutes: 45
+    # CPython 3.11 to 3.13 trace every line under coverage and take about 62 minutes (estimated from 54 to 55 minutes on a
+    # reference machine, which runs these tests 1.02 to 1.11 times faster than the runners); 3.14, whose coverage costs
+    # little, takes about 26. The limit is the longest estimate and a half, rounded up to a multiple of 15.
+    timeout-minutes: 105
     strategy:
       fail-fast: false
       matrix:
