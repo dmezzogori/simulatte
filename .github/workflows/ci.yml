@@ -13,8 +13,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     # CPython 3.11 to 3.13 trace every line under coverage and take about 62 minutes (estimated from 54 to 55 minutes on a
-    # reference machine, which runs these tests 1.02 to 1.11 times faster than the runners); 3.14, whose coverage costs
-    # little, takes about 26. The limit is the longest estimate and a half, rounded up to a multiple of 15.
+    # reference machine, which runs these tests 1.17 (3.12) to 1.24 (3.14) times faster than the runners); 3.14, whose
+    # coverage costs little, takes about 26. The limit is the longest estimate and a half, rounded up to a multiple of 15.
     timeout-minutes: 105
     strategy:
       fail-fast: false
@@ -76,7 +76,9 @@ jobs:
   test-pypy:
     name: test (pypy-3.11)
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    # About 31 minutes (29.7 on the first run, plus the reused-id tests added since); the limit is the estimate and a
+    # half, rounded up to a multiple of 15.
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v7
