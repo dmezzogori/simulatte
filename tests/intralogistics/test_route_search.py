@@ -100,6 +100,9 @@ def path_to(search: LengthSearch, graph: LayoutGraph, destination: Node) -> tupl
 # --- Step 1: a continued search gives the path today's search gives ---------------------------------------------
 
 
+# A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
+# (`no_cover` of pytest-cov), which costs five times its time on the interpreters before 3.14.
+@pytest.mark.no_cover
 @pytest.mark.parametrize("seed", WORLD_SEEDS)
 def test_a_continued_search_gives_the_oracles_path_in_any_order_of_destinations(seed: int) -> None:
     """From every origin, every node is asked in a random order (each as itself and then as an equal copy), in the
@@ -145,6 +148,7 @@ def test_a_continued_search_gives_the_oracles_path_in_any_order_of_destinations(
 # Each of these layouts is also prepared, and its bundle checked at the end, by the sweep's own item for its seed: a
 # sample is enough here.
 @pytest.mark.sampled_bundles(every=10)
+@pytest.mark.no_cover
 def test_the_sample_of_worlds_has_destinations_without_a_route() -> None:
     """The sweep above asks for nodes that cannot be reached (one-way arcs) in some worlds, not only outside nodes."""
     counted = 0
@@ -1046,6 +1050,9 @@ def by_cost(expected: dict[Node, Route | None], nodes: list[Node]) -> tuple[list
 # --- Step 1: a continued search by time gives the route today's search gives ---------------------------------------
 
 
+# A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
+# (`no_cover` of pytest-cov), which costs five times its time on the interpreters before 3.14.
+@pytest.mark.no_cover
 @pytest.mark.parametrize("seed", TIMED_WORLD_SEEDS)
 def test_a_continued_search_by_time_gives_the_oracles_route_in_any_order(seed: int) -> None:
     """Six vehicle types (:data:`KINDS`), each from three origins with a heading, a load and a battery level drawn.
@@ -1100,6 +1107,7 @@ def test_a_continued_search_by_time_gives_the_oracles_route_in_any_order(seed: i
 # Each of these layouts is also prepared, and its bundle checked at the end, by the sweep's own item for its seed: a
 # sample is enough here.
 @pytest.mark.sampled_bundles(every=10)
+@pytest.mark.no_cover
 def test_the_sample_of_worlds_has_turns_and_destinations_without_a_route() -> None:
     """The sweep above meets routes that turn and nodes without a route in its first 20 worlds."""
     turned = unreachable = 0
@@ -1170,6 +1178,9 @@ def test_a_search_from_a_node_outside_the_graph_or_to_its_origin(kind: str) -> N
 # --- the user's callables are called only with the arguments today's search uses ----------------------------------
 
 
+# A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
+# (`no_cover` of pytest-cov), which costs five times its time on the interpreters before 3.14.
+@pytest.mark.no_cover
 @pytest.mark.parametrize("seed", TIMED_WORLD_SEEDS[:40])
 def test_a_continued_search_calls_the_users_callables_only_as_todays_search_would(seed: int) -> None:
     """For each kind of vehicle, from one origin, every node asked of one router in the three orders (the random one
@@ -2012,6 +2023,9 @@ def sweep_kept_costs(graph: LayoutGraph, origins: list[Node], rng: random.Random
                 assert sum(not math.isnan(cost) for cost in search._costs) == len(reached)
 
 
+# A sweep over many worlds' graphs whose lines the other tests of this file cover: without coverage tracing
+# (`no_cover` of pytest-cov), which costs five times its time on the interpreters before 3.14.
+@pytest.mark.no_cover
 @pytest.mark.parametrize("seed", WORLD_SEEDS)
 def test_a_kept_cost_is_the_oracles_however_often_and_in_whatever_order_it_is_asked(seed: int) -> None:
     graph = world_graph(seed)

@@ -672,6 +672,7 @@ class TestUserCallables:
         assert ("blockers", "M", "X", "T") in ranked and ("blockers", "M", "X", "T") not in today
         assert ("blockers", "M", "X", "P") in today and ("blockers", "M", "X", "P") not in ranked
 
+    @pytest.mark.no_cover  # world runs: see TestWorlds
     @pytest.mark.parametrize("seed", PRIORITY[:2])
     def test_in_random_worlds_priority_fn_and_the_view_are_called_for_fewer_candidates(
         self, monkeypatch: pytest.MonkeyPatch, seed: int
@@ -695,6 +696,7 @@ class TestUserCallables:
         assert all(run.observed["ranked"] <= run.observed["oracle"] for run in runs)
         assert sum(run.observed["ranked"] for run in runs) < sum(run.observed["oracle"] for run in runs)
 
+    @pytest.mark.no_cover  # world runs: see TestWorlds
     @pytest.mark.parametrize("seed", PRIORITY[:2])
     def test_a_priority_fn_of_the_agv_alone_gives_todays_run_with_fewer_calls(
         self, monkeypatch: pytest.MonkeyPatch, seed: int
@@ -747,7 +749,10 @@ def calls_of(code: Any) -> tuple[Callable[[], int], Callable[[], None]]:
     return (lambda: count[0]), (lambda: sys.setprofile(previous))
 
 
+# These runs are whole simulations whose lines the rest of the suite covers: they run without coverage tracing
+# (`no_cover` of pytest-cov), which costs five times their time on the interpreters before 3.14.
 @pytest.mark.sampled_bundles(every=25)
+@pytest.mark.no_cover
 class TestWorlds:
     @pytest.mark.parametrize("seed", FIVE)
     def test_the_wrapper_sees_every_search_and_changes_no_record(self, seed: int) -> None:

@@ -18,6 +18,11 @@ from simulatte.intralogistics.order import OrderStatus
 
 SMALL = {"grid": 12, "agvs": 10}
 
+# The tests of this file build a world of the benchmark or run it: the lines are the library's, covered by the rest of
+# the suite, and tracing them under coverage costs five times their time on the interpreters before 3.14, so they run
+# without it (`no_cover` of pytest-cov).
+pytestmark = pytest.mark.no_cover
+
 
 def strongly_connected(graph) -> bool:
     reverse: dict[object, list[object]] = collections.defaultdict(list)

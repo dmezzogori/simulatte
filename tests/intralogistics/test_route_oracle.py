@@ -404,7 +404,6 @@ def world_runs(
             *prefix,
             controller,
             router,
-            id="-".join(map(str, (*prefix, controller, router))),
             marks=[
                 *([] if i == 0 else [pytest.mark.unchecked_bundles]),
                 *([pytest.mark.timeout(180)] if (prefix[-1], controller, router) in LONG_RUNS else []),
@@ -419,11 +418,26 @@ def imposed_runs(variant: str, seed: int) -> list[Any]:
     return world_runs(variant, seed, routers=routers)
 
 
-# The seeded sweeps prepare a layout per run; the bundle check of the fixture at the end costs a sixth of the time, and
-# the layouts are of one family, so a fixed sample keeps it (as the other sweeps of this directory do).
+BASE_RUNS = [param for seed in SEEDS for param in world_runs(seed)]
+WRAPPING_RUNS = [param for seed in FIRST_FIVE for param in world_runs(seed)]
+AGAIN_RUNS = [
+    param for seed in FIRST_FIVE for param in world_runs(seed, controllers=("reservation",), routers=ROUTERS[1:])
+]
+VARIANT_RUNS = [
+    param for variant in VARIANTS if variant != "shared" for seed in FIRST_FIVE for param in imposed_runs(variant, seed)
+]
+SHARED_RUNS = [param for seed in TWO_FLEETS for param in world_runs(seed)]
+
+
+# Each run is an item. The runs of a world prepare one layout (see `world_runs`) and the bundle check of the fixture at
+# the end would add a sixth to a run's time if every layout were checked, so the check is kept on one layout per world
+# and group of runs, as the other sweeps of this directory keep a sample. The runs are whole simulations whose lines
+# the rest of the suite covers; tracing them under coverage costs five times their time on the interpreters before
+# 3.14, so they run without it (`no_cover` of pytest-cov).
 @pytest.mark.sampled_bundles(every=25)
+@pytest.mark.no_cover
 class TestWorlds:
-    @pytest.mark.parametrize(("seed", "controller", "router"), [param for seed in SEEDS for param in world_runs(seed)])
+    @pytest.mark.parametrize(("seed", "controller", "router"), BASE_RUNS)
     def test_the_routers_give_the_oracles_routes(self, seed: int, controller: str, router: str) -> None:
         """50 worlds, both controllers, three routers: every request of every fleet is checked."""
         run = run_of(seed, controller, router)
@@ -441,18 +455,13 @@ class TestWorlds:
         list(checked_worlds([FIRST_FIVE[0]], variants=()))
         assert made == [(FIRST_FIVE[0], c, r) for c in CONTROLLERS for r in ROUTERS]
 
-    @pytest.mark.parametrize(
-        ("seed", "controller", "router"), [param for seed in FIRST_FIVE for param in world_runs(seed)]
-    )
+    @pytest.mark.parametrize(("seed", "controller", "router"), WRAPPING_RUNS)
     def test_wrapping_the_routers_changes_no_record(self, seed: int, controller: str, router: str) -> None:
         """The record of a run with checking routers equals that of the run without them."""
         run = run_of(seed, controller, router)
         assert run.record == run_world(world_spec(seed), router=run.router, controller=run.controller)  # type: ignore[arg-type]
 
-    @pytest.mark.parametrize(
-        ("seed", "controller", "router"),
-        [param for seed in FIRST_FIVE for param in world_runs(seed, controllers=("reservation",), routers=ROUTERS[1:])],
-    )
+    @pytest.mark.parametrize(("seed", "controller", "router"), AGAIN_RUNS)
     def test_asking_again_on_a_view_that_differs_changes_no_record(
         self, seed: int, controller: str, router: str
     ) -> None:
@@ -460,30 +469,33 @@ class TestWorlds:
         (run,) = checked_worlds([seed], variants=("wrapped_view",), controllers=(controller,), routers=(router,))
         assert run.record == run_world(world_spec(seed), router=run.router, controller=run.controller)  # type: ignore[arg-type]
 
-    @pytest.mark.parametrize(
-        ("variant", "seed", "controller", "router"),
-        [
-            param
-            for variant in VARIANTS
-            if variant != "shared"
-            for seed in FIRST_FIVE
-            for param in imposed_runs(variant, seed)
-        ],
-    )
+    @pytest.mark.parametrize(("variant", "seed", "controller", "router"), VARIANT_RUNS)
     def test_the_imposed_variants_give_the_oracles_routes(
         self, variant: str, seed: int, controller: str, router: str
     ) -> None:
         (run,) = checked_worlds([seed], variants=(variant,), controllers=(controller,), routers=(router,))
         assert run.calls > 0
 
-    @pytest.mark.parametrize(
-        ("seed", "controller", "router"), [param for seed in TWO_FLEETS for param in world_runs(seed)]
-    )
+    @pytest.mark.parametrize(("seed", "controller", "router"), SHARED_RUNS)
     def test_one_router_shared_by_two_fleets_gives_the_oracles_routes(
         self, seed: int, controller: str, router: str
     ) -> None:
         (run,) = checked_worlds([seed], variants=("shared",), controllers=(controller,), routers=(router,))
         assert run.calls > 0
+
+    def test_the_set_of_runs_is_the_standing_one(self) -> None:
+        """Nothing is run here: the lists of runs that the sweeps above take their items from have the sizes the sample
+        has (50 worlds and the first five, both controllers, three routers, 6 variants of 2 to 6 runs, the worlds of two
+        fleets), and every variant of the oracle but ``shared`` is in the variants' list."""
+        assert [len(runs) for runs in (BASE_RUNS, WRAPPING_RUNS, AGAIN_RUNS, VARIANT_RUNS, SHARED_RUNS)] == [
+            300,
+            30,
+            10,
+            150,
+            30,
+        ]
+        assert {run.values[0] for run in VARIANT_RUNS} == {variant for variant in VARIANTS if variant != "shared"}
+        assert len(TWO_FLEETS) == 5 and len(FIRST_FIVE) == 5 and len(SEEDS) == 50
 
     def test_a_variant_is_one_of_those_named_and_the_draw_is_not_touched(self) -> None:
         with pytest.raises(ValueError, match=r"unknown variants \['astarr'\]"):
