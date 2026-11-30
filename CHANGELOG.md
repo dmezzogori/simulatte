@@ -2,7 +2,7 @@
 
 All notable changes to Simulatte are documented here.
 
-## 0.18.0 — 2026-11-22
+## 0.18.0 — 2026-11-30
 
 AGV traffic control, motion and routing for the intralogistics subpackage, and a layout for every model. Travel times
 and semantic digests of intralogistics models change with this release, and models are built through the layout only;
