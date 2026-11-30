@@ -161,6 +161,22 @@ GitHub Actions workflows live in `.github/workflows/`:
 - **docs.yml**: Builds and deploys documentation to GitHub Pages on push to `main`.
 - **publish.yml**: Publishes to PyPI via trusted publishing when a `v*` tag is pushed.
 
+## Releasing
+
+Releases are run by agents on the maintainer's instruction; he does not carry the steps in his head, so do all of them, in this order, and report each result.
+
+1. **Before the merge**, on the release branch, in commits of their own:
+   - `CHANGELOG.md`: the version's heading carries the day of the tag (`## X.Y.Z — YYYY-MM-DD`). A date written when the work started is stale: set it last.
+   - `CITATION.cff`: `version` and `date-released` are those of this release. Zenodo reads this file at the tagged commit for the record's metadata. It carries the concept DOI only (`10.5281/zenodo.21027366`, which resolves to the latest version); a version DOI cannot be known before the release and is not written here.
+   - `pyproject.toml`: `version`, with `uv lock` so that `uv lock --check` passes in the publish job.
+   - `publish.yml`: its `build-and-test` job runs the whole suite under coverage on CPython 3.12 before building. Compare its `timeout-minutes` with what the `test (3.12)` lane of `ci.yml` took on the release pull request and raise it if the lane came near; a job cut by the limit publishes nothing.
+2. **Merge**: all checks green on the release pull request, then squash-merge (the pull request's title and body become the commit on `main`). The push to `main` deploys the docs site (`docs.yml`): check that run.
+3. **Tag**: an annotated tag `vX.Y.Z` on the merge commit, pushed. That starts `publish.yml` (suite, lint, Studio assets, build, then PyPI by trusted publishing; the `release` environment has no approval step). Wait for it and check the version on PyPI.
+4. **GitHub release**: `gh release create vX.Y.Z` as a full release (not a draft, not a pre-release), with notes in the form of the earlier releases (a sentence, then Highlights from the changelog). This step is not optional: a webhook on the `release` event makes Zenodo archive the tag and mint the version DOI. A tag without a GitHub release gets no DOI.
+5. **After**: check the new version under the concept record (`https://zenodo.org/api/records?q=conceptrecid:21027366&all_versions=true&sort=mostrecent`) and report its DOI; re-lock `examples/uv_project` against the published version in a small pull request.
+
+Do not print the repository's webhook configuration (`gh api repos/.../hooks` shows the Zenodo hook's URL, which contains its access token); to check that the hook exists, select the `name`, `active` and `events` fields only.
+
 ## Contributing
 
 See `CONTRIBUTING.md` for the full workflow. Key rules: branch from `main` as `feature/<name>` or `fix/<name>`, open a PR, all checks must pass, squash-merge by maintainer only. Update `docs/` when adding or changing functionality.

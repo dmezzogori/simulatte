@@ -18,9 +18,6 @@ identifiers:
   - type: doi
     value: "10.5281/zenodo.21027366"
     description: "Concept DOI (all versions)"
-  - type: doi
-    value: "10.5281/zenodo.21027367"
-    description: "Version DOI (v0.12.0)"
 repository-code: "https://github.com/dmezzogori/simulatte"
 url: "https://simulatte.dev"
 keywords:
