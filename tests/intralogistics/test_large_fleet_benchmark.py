@@ -1,0 +1,404 @@
+"""`benchmarks/large_fleet.py` (spec §8.4): a small world runs under both controllers and completes orders, one seed
+gives one fingerprint, the network is one-way along the lattice and two-way on the spurs, and the runner reports a
+run cut by its budget with a non-zero exit status. The 8-hour target run is a measurement, not a test (P9)."""
+
+from __future__ import annotations
+
+import collections
+import re
+import signal
+import sys
+
+import pytest
+
+from benchmarks import large_fleet
+from simulatte.environment import Environment
+from simulatte.intralogistics import ReservationController, routing
+from simulatte.intralogistics.order import OrderStatus
+
+SMALL = {"grid": 12, "agvs": 10}
+
+# The tests of this file build a world of the benchmark or run it: the lines are the library's, covered by the rest of
+# the suite, and tracing them under coverage costs five times their time on the interpreters before 3.14, so they run
+# without it (`pause_coverage`, see `tests/conftest.py`).
+pytestmark = pytest.mark.pause_coverage
+
+
+def strongly_connected(graph) -> bool:
+    reverse: dict[object, list[object]] = collections.defaultdict(list)
+    for node in graph.nodes:
+        for other in graph.neighbors(node):
+            reverse[other].append(node)
+    for adjacent in (graph.neighbors, reverse.__getitem__):
+        seen, queue = {graph.nodes[0]}, collections.deque([graph.nodes[0]])
+        while queue:
+            for other in adjacent(queue.popleft()):
+                if other not in seen:
+                    seen.add(other)
+                    queue.append(other)
+        if len(seen) != len(graph.nodes):
+            return False
+    return True
+
+
+def run(controller: str, *, seed: int = 1, until: float = 120.0) -> tuple[large_fleet.World, str | None]:
+    env = Environment(seed=seed, log_level="CRITICAL")
+    env.enable_digest()
+    world = large_fleet.build_world(env, controller=controller, seed=seed, **SMALL)
+    env.run(until=until)
+    return world, env.fingerprint().digest
+
+
+@pytest.mark.parametrize("controller", ["reservation", "free"])
+def test_a_small_world_completes_orders_and_one_seed_gives_one_fingerprint(controller):
+    world, digest = run(controller)
+    assert any(order.status is OrderStatus.COMPLETED for order in world.orders)
+    assert digest is not None
+    assert run(controller)[1] == digest
+    assert run(controller, seed=2)[1] != digest
+
+
+def test_the_lattice_is_one_way_the_spurs_are_two_way_and_every_node_reaches_every_other():
+    env = Environment(log_level="CRITICAL")
+    world = large_fleet.build_world(env, **SMALL)
+    env.activate()
+    graph = world.fleet.graph
+    assert (world.nodes, world.arcs) == (len(graph.nodes), 294)
+    for node in graph.nodes:
+        for other in graph.neighbors(node):
+            lattice = node.id.startswith("n") and other.id.startswith("n")
+            assert (graph.arc_between(other, node) is None) == lattice
+    assert strongly_connected(graph)
+
+
+@pytest.mark.parametrize("cross_every", [1, 4, 11])
+def test_sparser_cross_aisles_keep_the_network_strongly_connected(cross_every):
+    env = Environment(log_level="CRITICAL")
+    world = large_fleet.build_world(env, cross_every=cross_every, **SMALL)
+    env.activate()
+    assert (cross_every == 1) == (world.arcs == 294)
+    assert strongly_connected(world.fleet.graph)
+
+
+@pytest.mark.parametrize("cross_every", [0, 3])
+def test_a_cross_every_that_would_disconnect_the_network_is_refused(cross_every):
+    with pytest.raises(ValueError, match="cross_every"):
+        large_fleet.build_world(Environment(log_level="CRITICAL"), cross_every=cross_every, **SMALL)
+
+
+@pytest.mark.parametrize("grid", [10, 13])
+def test_a_grid_that_is_odd_or_too_small_is_refused(grid):
+    with pytest.raises(ValueError, match="grid"):
+        large_fleet.build_world(Environment(log_level="CRITICAL"), grid=grid, agvs=1)
+
+
+def test_an_odd_grid_is_refused_for_its_own_sake_even_when_its_cross_aisles_pair_up():
+    with pytest.raises(ValueError, match="even"):
+        large_fleet.build_world(Environment(log_level="CRITICAL"), grid=13, agvs=1, cross_every=4)
+
+
+def test_an_unknown_controller_or_router_is_refused():
+    with pytest.raises(ValueError, match="controller"):
+        large_fleet.build_world(Environment(log_level="CRITICAL"), controller="nope", **SMALL)
+    with pytest.raises(ValueError, match="router"):
+        large_fleet.build_world(Environment(log_level="CRITICAL"), router="nope", **SMALL)
+
+
+@pytest.mark.parametrize("router", ["astar", "fastest", "congestion"])
+def test_every_router_runs_the_small_world(router):
+    env = Environment(log_level="CRITICAL")
+    world = large_fleet.build_world(env, router=router, **SMALL)
+    env.run(until=60.0)
+    assert world.orders
+
+
+def test_the_runner_prints_a_fingerprint_per_slice_and_exits_zero(capsys):
+    args = ["--grid", "12", "--agvs", "10", "--until", "120", "--slice", "60", "--digest", "--cross-every", "1"]
+    assert large_fleet.main(args) == 0
+    out = capsys.readouterr().out
+    digest = run("reservation")[1]
+    assert f"fingerprint: {digest}" in out
+    assert "completed: yes" in out and out.count(digest) == 2
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="the budget alarm needs SIGALRM")
+def test_a_run_cut_by_its_budget_exits_one(capsys):
+    assert (
+        large_fleet.main(["--grid", "12", "--agvs", "10", "--until", "600", "--slice", "60", "--budget", "1e-9"]) == 1
+    )
+    assert "completed: NO, CUT SHORT" in capsys.readouterr().out
+    assert signal.getsignal(signal.SIGALRM) is signal.SIG_DFL
+
+
+# The printed counts. A world of 30 AGVs on 12 x 12 at 80 orders per AGV per hour, with the charge of one AGV drained,
+# has traffic waits, deadlocks, a pending queue that only grows and a stranded AGV; seed 8 also has a deadlock reported
+# unresolved and a stuck wait, seed 5 stuck waits and make-way moves. The runner's summary is compared with counts the
+# test takes from the event stream and from its own stepping of an identical world (the runner's `events` are the events
+# processed plus those removed from the queue by `env.unschedule`).
+
+SPAN, SLICE = 600.0, 100.0
+ORIGINAL_BUILD = large_fleet.build_world
+
+
+def drained(env, **kwargs):
+    world = ORIGINAL_BUILD(env, **kwargs)
+    world.agvs[0].battery.level = 1.0  # too little to cover a route: it strands when it first has to travel
+    return world
+
+
+def printed(out: str, pattern: str) -> tuple[str, ...]:
+    found = re.search(pattern, out)
+    assert found, pattern
+    return found.groups()
+
+
+@pytest.mark.parametrize(("seed", "present"), [(8, {"unresolved", "stuck"}), (5, {"stuck", "make_way"})])
+def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, present, monkeypatch, capsys):
+    monkeypatch.setattr(large_fleet, "build_world", drained)
+    argv = ["--grid", "12", "--agvs", "30", "--rate", "80", "--seed", str(seed), "--until", str(SPAN)]
+    argv += ["--slice", str(SLICE)]
+    assert large_fleet.main(argv) == 0
+    out = capsys.readouterr().out
+
+    env = Environment(seed=seed, log_level="CRITICAL")
+    count = collections.Counter()
+    open_waits: set[str] = set()
+    most_open = 0
+    stranded: set[str] = set()
+    completed: set[str] = set()
+
+    def on_event(event):
+        nonlocal most_open
+        name = type(event).__name__
+        if name == "TrafficWaitStarted":
+            count["waits"] += 1
+            open_waits.add(event.agv)
+            most_open = max(most_open, len(open_waits))
+        elif name == "TrafficWaitEnded":
+            open_waits.discard(event.agv)
+        elif name == "TrafficWaitStuck":
+            count["stuck"] += 1
+        elif name == "TrafficDeadlock":
+            count["deadlocks"] += 1
+            count["unresolved"] += event.victim is None
+        elif name == "AgvRouted":
+            count["make_way"] += event.reason == "make_way"
+        elif name == "AgvStranded":
+            stranded.add(event.agv)
+        elif name == "OrderStatusChanged" and event.status == OrderStatus.COMPLETED.name:
+            completed.add(event.order)
+
+    env.bus.subscribe(on_event, "*")
+    world = drained(env, grid=12, agvs=30, rate=80.0, seed=seed)
+    steps = 0
+    original_step = env.step
+
+    def step():
+        nonlocal steps
+        steps += 1
+        original_step()
+
+    env.step = step  # type: ignore[method-assign]
+    unscheduled = 0
+    original_unschedule = env.unschedule
+
+    def unschedule(event):
+        nonlocal unscheduled
+        original_unschedule(event)
+        unscheduled += 1
+
+    env.unschedule = unschedule  # type: ignore[method-assign]
+    env.activate()
+    largest_pending = 0
+    slices = []
+    t = 0.0
+    while t < SPAN:
+        t = min(t + SLICE, SPAN)
+        env.run(until=t)
+        largest_pending = max(largest_pending, len(world.fleet._pending_queue))
+        slices.append(
+            (
+                f"{env.now:.0f}",
+                str(len(world.orders)),
+                str(len(completed)),
+                str(len(world.fleet._pending_queue)),
+                str(count["stuck"]),
+                f"{world.fleet.fleet_utilization:.2f}",
+            )
+        )
+
+    # the world is the stressed one the comment above describes
+    assert count["waits"] > 100 and count["deadlocks"] > 5 and all(count[name] > 0 for name in present)
+    assert largest_pending > 100 and most_open > 5 and stranded and 0 < len(completed) < len(world.orders)
+
+    # one line per slice (sim_s, wall_s, events, subm, done, pend, waits, stuck, dlk, mw, maxopen, strand, util,
+    # rss_mb): the calibration reads its pending and done columns
+    rows = re.findall(
+        r"^ *(\d+) +[\d.]+ +\d+ +(\d+) +(\d+) +(\d+) +\d+ +(\d+) +\d+ +\d+ +\d+ +\d+ +([\d.]+) +\d+$", out, re.M
+    )
+    assert rows == slices and len(rows) == int(SPAN / SLICE)
+    assert any(row[3] != "0" for row in rows)  # the pending column is not all zeros
+
+    ((submitted, done, pending, largest),) = re.findall(
+        r"orders: submitted (\d+), completed (\d+), pending queue (\d+), "
+        r"largest pending queue at the end of a slice (\d+)",
+        out,
+    )
+    assert (int(submitted), int(done), int(pending), int(largest)) == (
+        len(world.orders),
+        len(completed),
+        len(world.fleet._pending_queue),
+        largest_pending,
+    )
+    assert printed(out, r"events processed: (\d+)") == (str(steps + unscheduled),)
+    assert printed(
+        out,
+        r"traffic: waits (\d+), stuck waits (\d+), deadlocks (\d+) \(([\d.]+) per simulated minute\), "
+        r"make-way moves (\d+)",
+    ) == (
+        str(count["waits"]),
+        str(count["stuck"]),
+        str(count["deadlocks"]),
+        f"{count['deadlocks'] / (SPAN / 60):.3f}",
+        str(count["make_way"]),
+    )
+    standing = len(world.traffic._unresolved)
+    assert printed(
+        out,
+        r"unresolved deadlocks: reported (\d+), standing at the end (\d+); largest number of waits open at once (\d+)",
+    ) == (
+        str(count["unresolved"]),
+        str(standing),
+        str(most_open),
+    )
+    assert printed(out, r"AGVs stranded: (\d+)") == (str(len(stranded)),)
+    assert printed(out, r"fleet utilization: ([\d.]+)") == (f"{world.fleet.fleet_utilization:.3f}",)
+    assert printed(out, r"simulated time reached: ([\d.]+) s") == (f"{env.now:.1f}",)
+
+
+def test_the_runner_reports_the_peak_memory_in_megabytes(capsys):
+    pytest.importorskip("resource")
+    assert large_fleet.main(["--grid", "12", "--agvs", "10", "--until", "10", "--slice", "10"]) == 0
+    (peak,) = printed(capsys.readouterr().out, r"peak resident memory: (\d+) MB")
+    assert 20 <= int(peak) <= 8192  # an interpreter with the library loaded, not kilobytes and not bytes
+
+
+def test_rate_is_orders_per_agv_per_hour():
+    env = Environment(log_level="CRITICAL")
+    world = large_fleet.build_world(env, controller="free", rate=60.0, **SMALL)
+    env.run(until=600.0)
+    expected = 60.0 * SMALL["agvs"] * 600.0 / 3600.0  # 100 orders, a Poisson count of standard deviation 10
+    assert 70 <= len(world.orders) <= 130
+    assert expected == 100.0
+
+
+def test_both_seeds_matter():
+    def draw(seed):
+        env = Environment(seed=1, log_level="CRITICAL")
+        env.enable_digest()
+        world = large_fleet.build_world(env, seed=seed, **SMALL)
+        env.run(until=60.0)
+        return env.fingerprint().digest, tuple(agv.current_node.id for agv in world.agvs)
+
+    one, two = draw(1), draw(2)
+    assert one[0] != two[0] and one[1] != two[1]  # the starting nodes and the order stream both follow `seed`
+
+
+def test_the_order_stream_follows_the_seed():
+    def arrivals(seed):
+        env = Environment(log_level="CRITICAL")
+        world = large_fleet.build_world(env, controller="free", seed=seed, **SMALL)
+        env.run(until=300.0)
+        return [order.created_at for order in world.orders]
+
+    assert arrivals(1) == arrivals(1) and arrivals(1) != arrivals(2)
+
+
+def test_the_controller_and_the_router_are_the_ones_named():
+    from simulatte.intralogistics import routing
+    from simulatte.intralogistics.traffic import FreeFlowController
+
+    routers = {
+        "default": routing.ShortestDistanceRouter,
+        "astar": routing.ShortestDistanceRouter,
+        "fastest": routing.FastestRouter,
+        "congestion": routing.CongestionAwareRouter,
+    }
+    for name, kind in routers.items():
+        router = large_fleet.build_world(Environment(log_level="CRITICAL"), router=name, **SMALL).fleet.router
+        assert type(router) is kind
+        if kind is routing.ShortestDistanceRouter:
+            assert (router.algorithm == "astar") == (name == "astar")
+    free = large_fleet.build_world(Environment(log_level="CRITICAL"), controller="free", **SMALL)
+    reservation = large_fleet.build_world(Environment(log_level="CRITICAL"), controller="reservation", **SMALL)
+    assert type(free.traffic) is FreeFlowController and type(reservation.traffic) is ReservationController
+
+
+class Asking:
+    """The fleet's router with a record of every request: who asked (the module of the caller), what for, and whether a
+    kept search answered it (`routing.continued` ran)."""
+
+    def __init__(self, router, answers: list[int]):
+        self.router, self.answers = router, answers
+        self.asked: list[tuple[str, str, bool, bool]] = []
+
+    def route(self, request, view):
+        before = len(self.answers)
+        route = self.router.route(request, view)
+        caller = sys._getframe(1).f_globals["__name__"].rsplit(".", 1)[-1]
+        self.asked.append((caller, request.purpose, not request.avoid, len(self.answers) > before))
+        return route
+
+
+def ask(monkeypatch, controller: str, router: str) -> tuple[Asking, large_fleet.World]:
+    answers: list[int] = []
+    continued = routing.continued
+    monkeypatch.setattr(routing, "continued", lambda *args: answers.append(1) or continued(*args))
+    env = Environment(seed=1, log_level="CRITICAL")
+    world = large_fleet.build_world(env, controller=controller, router=router, **SMALL)
+    asking = Asking(world.fleet.router, answers)
+    # The wrapper is not a built-in router type, so the idle searches of the run check every route as it is returned
+    # (the path of a router that is not built in: 1,421 route checks in the reservation world against 47 unwrapped);
+    # the router gets the same requests, so the counts of kept searches are the same either way.
+    world.fleet.router = asking  # type: ignore[assignment]
+    env.run(until=300.0)
+    return asking, world
+
+
+@pytest.mark.parametrize("router", ["default", "fastest"])
+@pytest.mark.parametrize("controller", ["reservation", "free"])
+def test_the_librarys_own_callers_are_answered_from_kept_searches(controller, router, monkeypatch):
+    # The routers' tests call them with requests and views of their own making. This one watches the callers of the
+    # library (ranking for dispatch and bay choice, the travel, clearing a node, making way) on the benchmark world: a
+    # caller that handed the router a wrapped view, a copy of a node or a request that avoids something would lose the
+    # gain of a kept search with every route and fingerprint unchanged.
+    asking, world = ask(monkeypatch, controller, router)
+    plain = [asked for asked in asking.asked if asked[2]]
+    assert len(plain) > 150 and all(kept for *_, kept in plain)
+    callers, purposes = ({asked[0] for asked in plain}, {asked[1] for asked in plain})
+    assert callers == {"policies", "travel"}
+    assert purposes == ({"travel", "clear_node", "make_way"} if controller == "reservation" else {"travel"})
+    assert len(world.fleet.router.router._states) > 0
+
+
+@pytest.mark.parametrize("router", ["astar", "congestion"])
+@pytest.mark.parametrize("controller", ["reservation", "free"])
+def test_a_search_is_never_kept_for_astar_or_for_a_request_with_a_penalty(controller, router, monkeypatch):
+    # every request of this world has an AGV, so a congestion-aware request carries a penalty
+    asking, world = ask(monkeypatch, controller, router)
+    assert len(asking.asked) > 150 and not any(kept for *_, kept in asking.asked)
+    assert len(getattr(asking.router, "base", asking.router)._states) == 0
+
+
+# The documented world has 2,562 nodes and 4,962 arcs; the check of its layout bundle at the end of the test (see
+# `check_bundles`; `pause_coverage` does not reach it) takes 47 s of the test's 51 s under CPython 3.11 with coverage
+# on a machine 2.4 times slower than a workstation, and the layout cannot be smaller or sampled: one layout.
+@pytest.mark.timeout(240)
+def test_the_world_has_the_bays_parking_areas_chargers_and_vehicles_it_documents():
+    env = Environment(log_level="CRITICAL")
+    world = large_fleet.build_world(env, grid=50, agvs=100)
+    env.activate()
+    assert (len(world.agvs), len(world.warehouses), world.nodes, world.arcs) == (100, 12, 2562, 4962)
+    assert all(len(w.input_bays) == 2 and len(w.output_bays) == 2 for w in world.warehouses)
+    assert len(world.fleet.parking_areas) == 8 and len(world.fleet.charging_stations) == 6
+    assert len({bay for w in world.warehouses for bay in (*w.input_bays, *w.output_bays)}) == 48
