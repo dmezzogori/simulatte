@@ -25,6 +25,7 @@ def serve(config, connection) -> int:
     control = Control()
     key = None
     sender = None
+    reader = None
     stopped = threading.Event()
     try:
         if channel.receive(10).type != "hello":
@@ -82,7 +83,8 @@ def serve(config, connection) -> int:
         def send(kind, body, **kwargs):
             channel.send(kind, body, key=key, **kwargs)
 
-        threading.Thread(target=controls, daemon=True).start()
+        reader = threading.Thread(target=controls, daemon=True)
+        reader.start()
         control.check()
         if command.type == "inspect":
             from simulatte.execution.bootstrap import inspect_configuration
@@ -169,5 +171,10 @@ def serve(config, connection) -> int:
         except OSError:
             pass
         channel.close()
+        if reader is not None:
+            # The reader verifies fragment ACKs with HMAC, which is OpenSSL. On PyPy a thread that has used OpenSSL
+            # and is still ending when the process exits races OpenSSL's atexit cleanup (a double free or a use after
+            # free, SIGABRT or SIGSEGV; issue #73). The closed channel ends it promptly; the bound is a backstop.
+            reader.join(5)
         stream.close()
         connection.close()

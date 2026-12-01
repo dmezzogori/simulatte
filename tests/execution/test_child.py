@@ -279,3 +279,55 @@ def test_inspection_reference_is_bound_to_assignment_and_runtime(tmp_path, monke
         stream.close()
         left.close()
         thread.join(2)
+
+
+def test_child_returns_only_after_its_control_reader_has_ended(monkeypatch):
+    # The reader acknowledges fragments with HMAC (OpenSSL). On PyPy a thread that has used OpenSSL and ends while
+    # the process exits races OpenSSL's atexit cleanup and the child dies of SIGABRT or SIGSEGV (issue #73), so the
+    # child must not return while the reader it stopped is still ending. The delay widens the reader's own exit.
+    import time
+    from types import SimpleNamespace
+
+    started = []
+
+    def thread(*, target, daemon):
+        def slow_end():
+            try:
+                target()
+            finally:
+                time.sleep(0.3)
+
+        started.append(threading.Thread(target=slow_end, daemon=daemon))
+        return started[-1]
+
+    monkeypatch.setattr(child, "threading", SimpleNamespace(Thread=thread, Event=threading.Event))
+    monkeypatch.setattr(bootstrap, "inspect_configuration", lambda config: {"selected": "build", "models": []})
+    left, right = socket.socketpair()
+    stream = left.makefile("rwb", buffering=0)
+    channel = FramedChannel(stream, stream)
+    results = []
+    alive = []
+
+    def serve():
+        results.append(child.serve({}, right))
+        alive.extend(reader.is_alive() for reader in started)
+
+    server = threading.Thread(target=serve)
+    server.start()
+    try:
+        channel.send("hello", {})
+        assert channel.receive(2).type == "hello"
+        channel.send("inspect", {}, key=AttemptKey("a" * 64, "b" * 32, 1))
+        assert channel.receive(2).type == "model_info"
+        server.join(5)
+        assert results == [0]
+        assert alive == [False]
+    finally:
+        try:
+            left.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+        channel.close()
+        stream.close()
+        left.close()
+        server.join(5)

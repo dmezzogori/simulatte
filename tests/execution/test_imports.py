@@ -16,6 +16,13 @@ RUNTIME = Path(__file__).resolve().parents[2] / "src"
 SITE = sysconfig.get_path("purelib")
 
 
+def without_site_hooks(patch):
+    # A child starts with -I -S and never imports the site hooks; this test process may have, from outside the roots
+    # (Debian and Ubuntu link /usr/lib/python3.X/sitecustomize.py to /etc), and the in-process audit would see them.
+    for name in ("sitecustomize", "usercustomize"):
+        patch.delitem(sys.modules, name, raising=False)
+
+
 def run(tmp_path, body):
     assert importlib.util.find_spec("simulatte.execution.imports"), "isolated imports missing"
     root = tmp_path / "project"
@@ -159,6 +166,7 @@ def test_inspect_configuration_data_only_roundtrip_and_errors(tmp_path, monkeypa
         patch.setattr(sys, "meta_path", list(sys.meta_path))
         patch.setattr(sys, "dont_write_bytecode", sys.dont_write_bytecode)
         patch.chdir(Path.cwd())
+        without_site_hooks(patch)
         result = inspect_configuration(
             {
                 "project_root": str(root),
@@ -206,6 +214,7 @@ def test_bootstrap_main_real_inspection_and_bad_config(tmp_path, monkeypatch):
             patch.setattr(sys, "meta_path", list(sys.meta_path))
             patch.setattr(sys, "dont_write_bytecode", sys.dont_write_bytecode)
             patch.chdir(Path.cwd())
+            without_site_hooks(patch)
             patch.setattr(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(raw)))
             output = io.StringIO()
             patch.setattr(sys, "stdout", output)
