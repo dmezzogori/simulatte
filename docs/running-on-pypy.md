@@ -77,18 +77,36 @@ short one-shot simulations may see little benefit or a small startup cost). The 
 workload-dependent — benchmark your own model. Keep CPython as your default for development,
 plotting, and the experimental RL module.
 
-### 0.13 recording limitation on PyPy 8.0.0
+### Recording overhead on PyPy
 
-On the stock PyPy 8.0.0 / Python 3.11.16 Linux x86-64 runtime used by CI, the production benchmark's
-semantic digest, KPI trace and full trace took **7.82×, 8.31× and 9.81×**, respectively, the time of the
-same simulation with metrics and recording disabled in the 0.13 release check. These exceed Simulatte's accepted PyPy targets of 4.3×, 4.5× and
-7.0×. The recording measurements are report-only, so passing CI does not imply that these targets are met.
+Recording costs more on PyPy than Simulatte's accepted targets. On the Linux x86-64 runners used by CI, with
+PyPy 8.0.1 / Python 3.11.17, the production benchmark (`jobshop10-u90-5k`) took the following multiples of the
+time of the same simulation with metrics and recording disabled, over five CI runs on 30 November and
+1 December 2026:
 
-The tested runs retain matching trajectories and semantic digests. A same-machine comparison with an
-older PyPy release and isolated hashing measurements identify runtime-dependent BLAKE2 overhead as part
-of the slowdown; the remaining cost is still under investigation. CPython meets the recording targets
-in the release-check benchmark. If recording cost matters, compare CPython and PyPy on your own model
-and exact interpreter version.
+| Recording | PyPy 8.0.1 | PyPy target | CPython 3.14.10 |
+|---|---:|---:|---:|
+| Semantic digest | 5.4–6.3× | 4.3× | 2.9–3.1× |
+| KPI trace | 5.6–6.6× | 4.5× | 3.3–3.5× |
+| Full trace | 7.0–8.6× | 7.0× | 4.3–4.6× |
 
-This is a documented performance limitation of 0.13.0, tracked in
-[issue #59](https://github.com/dmezzogori/simulatte/issues/59). The existing targets remain unchanged.
+The recording measurements are report-only, so passing CI does not imply that the PyPy targets are met. The
+tested runs give the same trajectories and semantic digests on both interpreters.
+
+The largest single part of the cost is PyPy's own BLAKE2. The semantic digest is a BLAKE2b-256 hash computed
+with `hashlib.blake2b`, and the `_blake2` module shipped with PyPy hashes about ten times slower than
+CPython's. On an Apple M4 Pro (macOS arm64) PyPy 8.0.1 and PyPy 7.3.22 both hash about 145 MB/s where
+CPython 3.14 hashes about 1,500 MB/s; the BLAKE2b source that PyPy ships, compiled on the same machine, gives
+151 MB/s without optimization and 1,535 MB/s with `-O2`. In the production benchmark on that machine the
+digest adds 0.89 s to a run of 0.23 s (4.9×), and 0.43 s of it is spent in `hashlib.blake2b`; the rest is
+building the events (0.15 s), projecting them (0.10 s) and encoding them with MessagePack (0.22 s), which
+together take 3.0× the unrecorded run. `benchmarks/digest_split.py` reproduces this split, and its
+`--hash-probe` option measures the hash alone.
+
+Simulatte has no supported way around it: the digest is defined as BLAKE2b-256 over fixed bytes, the standard
+library is the only implementation it uses, and fewer or larger `update` calls do not change the time, which
+follows the number of bytes hashed. If recording cost matters, compare CPython and PyPy on your own model and
+exact interpreter version, and consider CPython for digest-heavy and trace-heavy runs.
+
+This is tracked in [issue #59](https://github.com/dmezzogori/simulatte/issues/59). The targets remain
+unchanged.
