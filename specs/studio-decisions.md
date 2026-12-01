@@ -675,3 +675,34 @@ rounds at the same commit gave pooled +7.19 % (u90) and +6.70 % (u95), every com
 +8.34 % and +8.45 % above. (2) What the new limit leaves undetected: about 4 points of overhead above today's pooled worst
 case (1.125 over 1.0845 is +3.7 % of run time), which the released-package limit does not catch either, as the branch is
 23 to 25 % faster than released 0.12.0.
+
+## PyPy recording budgets, 2026-12-01 (Davide, issue #59)
+
+**D107. The PyPy recording budgets are recalibrated on PyPy 8.0.1 and the digest without hashing gets its own
+budget.** Davide decided on 2026-12-01, on the measurements of issue #59, to (1) set the PyPy budgets of the recording
+modes against the branch's `none` to digest ≤ 7.3×, `kpi` ≤ 7.9× and `full` ≤ 10.5× (were 4.3×, 4.5× and 7.0×: D57,
+D59), and (2) budget the digest without hashing against `none` at ≤ 3.8× on PyPy. All stay reported in CI and not
+gated. The CPython budgets (3.2×, 3.7×, 5.3×) are unchanged. This supersedes the PyPy parts of D57 and D59.
+
+*Cause.* The budgets of D57 and D59 were measured on eva with PyPy 7.3.18. On the CI runners (Linux x86-64) with
+PyPy 8.0.1 / Python 3.11.17 (build `ec82f20141cf`) the `_blake2` module of the interpreter hashes 52 to 92 MB/s, against
+658 to 922 MB/s for CPython 3.14.10 on the same runners, with SHA-256 equal on both; the BLAKE2b source PyPy ships gives
+151 MB/s at `-O0` and 1,535 MB/s at `-O2` on an Apple M4 Pro, where PyPy's module gives about 145 MB/s. The time of
+`hashlib.blake2b` is 0.71 to 1.17 s of a digest run of 1.70 to 2.62 s on the runners. Simulatte has no supported way to
+avoid it without changing the digest (joined or buffered updates and a specialised encoder were measured and gave
+nothing; PyNaCl gives the same bytes and 3.2× on the M4 Pro but has no PyPy wheels and was not adopted).
+
+*Rule and measurements.* As in G3 report §7: the worst measured ratio plus 10 %, on `jobshop10-u90-5k`, CI runners,
+3 processes x 5 runs per mode. Ten runs (46486768537, 46492185980, 46513493710, 46514445790, 46520786642,
+46695986361, and the four attempts of 46729308811): digest 5.38 to 6.60, `kpi` 5.62 to 7.19, `full` 7.03 to 9.57;
+6.60, 7.19 and 9.57 times 1.1 are 7.26, 7.91 and 10.53, written 7.3, 7.9 and 10.5. Digest without hashing (stage
+`pack` over `none` of `benchmarks/digest_split.py`), the four attempts of 46729308811: 3.37, 3.14, 3.13 and 3.47;
+3.47 times 1.1 is 3.82, written 3.8. Four runs are few: the budget is to be checked again when twenty runs of `main`
+have reported it.
+
+*Expiry.* The three recalibrated budgets absorb the interpreter's slow BLAKE2 and hold only while it lasts. When the
+hash probe of the bench job reports BLAKE2b on PyPy within a factor of two of CPython's in the same run, they return to
+4.3×, 4.5× and 7.0× (to be measured again then, by the same rule). Until then the regression signal for Simulatte's own
+cost on PyPy is the digest without hashing. What the wider budgets leave undetected meanwhile: a regression of the
+`kpi` or `full` recording paths outside the digest of up to the difference between today's ratios and the new budgets.
+

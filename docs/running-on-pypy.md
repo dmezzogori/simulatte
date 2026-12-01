@@ -79,34 +79,38 @@ plotting, and the experimental RL module.
 
 ### Recording overhead on PyPy
 
-Recording costs more on PyPy than Simulatte's accepted targets. On the Linux x86-64 runners used by CI, with
-PyPy 8.0.1 / Python 3.11.17, the production benchmark (`jobshop10-u90-5k`) took the following multiples of the
-time of the same simulation with metrics and recording disabled, over five CI runs on 30 November and
-1 December 2026:
+Recording costs more on PyPy 8.0 than it did when Simulatte's recording budgets were first set (on
+PyPy 7.3.18). On the Linux x86-64 runners used by CI, with PyPy 8.0.1 / Python 3.11.17, the production
+benchmark (`jobshop10-u90-5k`) took the following multiples of the time of the same simulation with metrics
+and recording disabled, over ten CI runs (nine for CPython) on 30 November and 1 December 2026:
 
-| Recording | PyPy 8.0.1 | PyPy target | CPython 3.14.10 |
-|---|---:|---:|---:|
-| Semantic digest | 5.4–6.3× | 4.3× | 2.9–3.1× |
-| KPI trace | 5.6–6.6× | 4.5× | 3.3–3.5× |
-| Full trace | 7.0–8.6× | 7.0× | 4.3–4.6× |
+| Recording | PyPy 8.0.1 | PyPy budget | Budget until December 2026 | CPython 3.14.10 |
+|---|---:|---:|---:|---:|
+| Semantic digest | 5.4–6.6× | 7.3× | 4.3× | 2.9–3.1× |
+| KPI trace | 5.6–7.2× | 7.9× | 4.5× | 3.3–3.5× |
+| Full trace | 7.0–9.6× | 10.5× | 7.0× | 4.3–6.0× |
 
-The recording measurements are report-only, so passing CI does not imply that the PyPy targets are met. The
-tested runs give the same trajectories and semantic digests on both interpreters.
+The budgets are regression budgets, the worst measured ratio plus 10 %, and are reported by CI without
+failing it. They were recalibrated on this runtime in December 2026 and return to the earlier values when
+PyPy ships a faster BLAKE2 (see below). The tested runs give the same trajectories and semantic digests on
+both interpreters.
 
 The largest single part of the cost is PyPy's own BLAKE2. The semantic digest is a BLAKE2b-256 hash computed
-with `hashlib.blake2b`, and the `_blake2` module shipped with PyPy hashes about ten times slower than
-CPython's. On an Apple M4 Pro (macOS arm64) PyPy 8.0.1 and PyPy 7.3.22 both hash about 145 MB/s where
-CPython 3.14 hashes about 1,500 MB/s; the BLAKE2b source that PyPy ships, compiled on the same machine, gives
-151 MB/s without optimization and 1,535 MB/s with `-O2`. In the production benchmark on that machine the
-digest adds 0.89 s to a run of 0.23 s (4.9×), and 0.43 s of it is spent in `hashlib.blake2b`; the rest is
-building the events (0.15 s), projecting them (0.10 s) and encoding them with MessagePack (0.22 s), which
-together take 3.0× the unrecorded run. `benchmarks/digest_split.py` reproduces this split, and its
-`--hash-probe` option measures the hash alone.
+with `hashlib.blake2b`, and the `_blake2` module shipped with PyPy hashes more than ten times slower than
+CPython's: 52 to 92 MB/s against 660 to 920 MB/s on the CI runners, and about 145 MB/s against about
+1,500 MB/s on an Apple M4 Pro (PyPy 8.0.1 and PyPy 7.3.22 alike), while SHA-256 runs at the same speed on
+both interpreters. The BLAKE2b source that PyPy ships, compiled on the M4 Pro, gives 151 MB/s without
+optimization and 1,535 MB/s with `-O2`.
 
-Simulatte has no supported way around it: the digest is defined as BLAKE2b-256 over fixed bytes, the standard
-library is the only implementation it uses, and fewer or larger `update` calls do not change the time, which
-follows the number of bytes hashed. If recording cost matters, compare CPython and PyPy on your own model and
-exact interpreter version, and consider CPython for digest-heavy and trace-heavy runs.
+On the CI runners the digest takes 5.3 to 6.3× the unrecorded run, and 3.1 to 3.5× without the time spent in
+`hashlib.blake2b` (four runs); the rest is building the events, projecting them and encoding them with
+MessagePack. This part, the one Simulatte controls, has its own budget on PyPy, 3.8×, also reported by CI.
+`benchmarks/digest_split.py` measures the split, and its `--hash-probe` option the hash alone.
 
-This is tracked in [issue #59](https://github.com/dmezzogori/simulatte/issues/59). The targets remain
-unchanged.
+Simulatte has no supported way around the hash: the digest is defined as BLAKE2b-256 over fixed bytes, the
+standard library is the only implementation it uses, and fewer or larger `update` calls do not change the
+time, which follows the number of bytes hashed. In absolute time a recorded run can still be faster on PyPy
+than on CPython, since the unrecorded run is. If recording cost matters, compare CPython and PyPy on your own
+model and exact interpreter version.
+
+This is tracked in [issue #59](https://github.com/dmezzogori/simulatte/issues/59).

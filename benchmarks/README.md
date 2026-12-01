@@ -22,7 +22,7 @@ the interpreter that runs them, so each version is installed in its own virtual 
 | `layout_safety.py` | The randomized safety check of layout-built traffic models (spec §8.4): worlds of `tests/intralogistics/random_worlds.py` by seed range, both traffic controllers and the three routers, `env.run()` without `until`, under the traffic monitor; exits 1 on a violation, an exception or a run that does not return within its wall-clock limit (POSIX only). Not part of CI. |
 | `large_fleet.py` | Branch-only intralogistics world and runner: 2,562 nodes (a 50 x 50 lattice of one-way aisles and the spurs of its facilities), 100 AGVs, 12 warehouses, 8 parking areas, 6 charging stations and a seeded Poisson stream of orders (`--rate`, orders per AGV per hour), under `--controller reservation` or `free` and `--router default`, `astar`, `fastest` or `congestion`. Runs in slices of `--slice` simulated seconds and prints one line per slice (pending orders, traffic waits, deadlocks, memory) and a summary; `--digest` adds the fingerprint of every slice, `--budget` cuts the run after that many wall seconds (exit status 1), `--profile FILE` writes cProfile stats. A measurement, not a CI gate; `tests/intralogistics/test_large_fleet_benchmark.py` runs a small world. |
 | `layout_overhead.py` | Branch-only measurement of what a layout costs a production model (spec `specs/2026-11-23-layout-only-models-design.md` §9): construction, `layout.prepare()`, activation, the first bundle hash, preparation of a transport network of 16 to 1,600 nodes (`Explicit` and `Lattice`), and the run of a 10-server job shop with the layout created while building and at activation. Prints the median and minimum of `--repeat` timed repetitions in milliseconds; `--json` writes them. Not part of CI. |
-| `digest_split.py` | Branch-only measurement of where the time of mode `digest` goes (issue #59): the workload run in five stages, each in a fresh interpreter (`none`; events built and delivered only; projection; MessagePack encoding; the digest as it ships), with the median wall time of each and what it adds to the one before. The last step is the time spent in `hashlib.blake2b`. `--hash-probe` measures `hashlib.blake2b` and `hashlib.sha256` alone, in MB/s, without importing simulatte. Not part of CI. |
+| `digest_split.py` | Branch-only measurement of where the time of mode `digest` goes (issue #59): the workload run in five stages, each in fresh interpreters (`none`; events built and delivered only; projection; MessagePack encoding; the digest as it ships), with the median wall time of each and what it adds to the one before. The last step is the time spent in `hashlib.blake2b`. `--hash-probe` measures `hashlib.blake2b` and `hashlib.sha256` alone, in MB/s, without importing simulatte. `--processes` pools the samples of several interpreters per stage; `--json` and `--summary` write the result, with the digest without hashing against `none` (budget on PyPy: D107). Run by the CI bench job, reported only. |
 | `workloads/` | The committed CI-size workloads. |
 
 ## Workloads
@@ -149,13 +149,16 @@ and are reported against each baseline without a budget. The budgets are job-lev
 
 The noise bands are the runner-calibrated ones used by CI after #55. The CPython budget against the stripped copy is the pooled worst-case overhead measured over ten interleaved rounds (8.45 %) plus 2.0 points of headroom, the rule of G3 report §9 (decision D106 in `specs/studio-decisions.md`).
 The [0.13 release-check report](../specs/research/2026-10-10-013-release-checks.md) records the main-run
-margins and the accepted PyPy 8.0.0 recording limitation tracked in
-[issue #59](https://github.com/dmezzogori/simulatte/issues/59).
+margins and the PyPy 8.0.0 recording limitation of that release. The PyPy recording budgets were recalibrated on
+PyPy 8.0.1 on 2026-12-01 (decision D107, [issue #59](https://github.com/dmezzogori/simulatte/issues/59)): digest
+≤ 7.3×, `kpi` ≤ 7.9× and `full` ≤ 10.5× the branch's `none`, and the digest without hashing ≤ 3.8×; the first three
+return to 4.3×, 4.5× and 7.0× when PyPy's BLAKE2 is as fast as CPython's. None is gated.
 
 The job fails when the median mode-`none` overhead exceeds `budget + noise` against either baseline; both
 comparisons always run. The step summary has one row per baseline, workload and interpreter, with the limit and
 its two parts. Modes `default` and `default_logging` (against each baseline's own), `default_logging` against the branch's `bare`,
-modes `kpi`, `digest` and `full` (against the branch's `none`), the sampling benchmark, the intralogistics modes
+modes `kpi`, `digest` and `full` (against the branch's `none`), the digest split of `digest_split.py` (with the digest
+without hashing against `none` and the hash probe; its JSON is uploaded under `split/`), the sampling benchmark, the intralogistics modes
 (against the branch's `none`, at half the local size: `--shifts 10`) and a details table are written to the step
 summary without gating, and every result JSON is uploaded as an artifact.
 
