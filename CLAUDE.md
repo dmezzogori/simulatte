@@ -13,8 +13,9 @@ Simulatte is under active development. All APIs — including those outside `sim
 uv sync --dev --all-extras
 uv run --all-extras pre-commit install
 
-# Tests
+# Tests (serial, as CI runs them; `-n auto` runs them on every core, as the pre-commit hook does)
 uv run --all-extras pytest
+uv run --all-extras pytest -n auto
 
 # Docs
 uv run --all-extras zensical build

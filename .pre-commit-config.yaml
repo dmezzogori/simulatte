@@ -21,7 +21,8 @@ repos:
       pass_filenames: false
     - id: pytest
       name: pytest
-      entry: uv run --all-extras pytest
+      # The whole suite under the coverage floor, one pytest-xdist worker per core. CI runs it serially.
+      entry: uv run --all-extras pytest -n auto
       language: system
       types: [python]
       pass_filenames: false

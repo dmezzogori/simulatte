@@ -13,6 +13,7 @@ Simulatte is developed on GitHub. The full workflow is in [`CONTRIBUTING.md`](ht
    uv sync --dev --all-extras
    uv run --all-extras pre-commit install
    ```
+   The hooks run Ruff, `ty` and, when a Python file is staged, the whole test suite in parallel (`uv run --all-extras pytest -n auto`).
 4. **Open a pull request** against `main` with a clear description of what changed and why.
 5. **All CI checks must pass** — CI covers CPython 3.11–3.15, a PyPy 3.11 core/intralogistics lane, linting, type checking, and the documentation build.
 6. **At least one approving review is required** before merging.
