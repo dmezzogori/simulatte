@@ -12,10 +12,10 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # CPython 3.11 to 3.13 trace every line under coverage and take about 62 minutes (estimated from 54 to 55 minutes on a
-    # reference machine, which runs these tests 1.17 (3.12) to 1.24 (3.14) times faster than the runners); 3.14, whose
-    # coverage costs little, takes about 26. The limit is the longest estimate and a half, rounded up to a multiple of 15.
-    timeout-minutes: 105
+    # Every lane took 16 to 30 minutes, setup included, on the first run with 3.11 to 3.13 without coverage (pull request
+    # #101: 3.11 29.5, 3.12 23.3, 3.13 26.0, 3.14 23.6, 3.15 16.3), and one lane varies by up to 1.45 times between runs.
+    # The limit is the longest time and a half, rounded up to a multiple of 15, then raised by 15 for that variation.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -56,8 +56,13 @@ jobs:
         if: matrix.python-version == '3.14'
         run: uv run --python ${{ matrix.python-version }} --all-extras ty check src
 
-      - name: Run tests with coverage
-        run: uv run --python ${{ matrix.python-version }} --all-extras pytest
+      # Coverage is measured on 3.14 and 3.15 only. On 3.11 to 3.13 coverage traces every line with its C tracer, which
+      # made those lanes two to three times slower (45 to 63 minutes); no source line or branch depends on the
+      # interpreter version, so they measured what 3.14 measures and uploads. They run every test, without coverage.
+      - name: Run tests
+        run: >-
+          uv run --python ${{ matrix.python-version }} --all-extras pytest
+          ${{ contains(fromJSON('["3.11", "3.12", "3.13"]'), matrix.python-version) && '--no-cov' || '' }}
 
       - name: Upload coverage to Codecov
         if: matrix.python-version == '3.14'
