@@ -12,6 +12,11 @@
    uv run --all-extras pre-commit install
    ```
 
+The pre-commit hooks run Ruff, `ty` and, when a Python file is staged, the whole test suite under the
+99% coverage floor. The hook runs the suite on every core with pytest-xdist
+(`uv run --all-extras pytest -n auto`, about a minute and a half on a 12-core machine); plain
+`uv run --all-extras pytest` runs it serially, as CI does, and takes several times longer.
+
 ## Pull Requests
 
 - Open a PR against `main` with a clear description of what changed and why
