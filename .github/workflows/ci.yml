@@ -374,6 +374,11 @@ jobs:
             /tmp/head/bin/python compare.py /tmp/out/head-none-$w.json /tmp/out/head-$mode-$w.json \
               --summary "$GITHUB_STEP_SUMMARY" --no-header
           done
+          # Where the digest's time goes, and the digest without hashing against none: the part of the recording
+          # ratio that Simulatte controls (D107; PyPy's BLAKE2 build is the rest, issue #59). Reported only.
+          mkdir -p /tmp/out/split
+          /tmp/head/bin/python digest_split.py --workload workloads/$w.json --warmup ${{ matrix.warmup }} --repeat 5 \
+            --processes 3 --json /tmp/out/split/digest-split-$w.json --summary "$GITHUB_STEP_SUMMARY"
           # A real INFO logging workload: one file-backed log per job, with a matched sinks-off run.
           for mode in bare default_logging; do
             /tmp/head/bin/python run.py --mode $mode --workload workloads/$w.json --log-info $RUN \
@@ -409,4 +414,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: bench-${{ matrix.python }}
-          path: /tmp/out/*.json
+          path: |
+            /tmp/out/*.json
+            /tmp/out/split/*.json
