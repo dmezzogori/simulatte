@@ -2,6 +2,17 @@
 
 All notable changes to Simulatte are documented here.
 
+## Unreleased
+
+### Changed
+
+- The PyPy lane of CI and the PyPy row of the `bench` job run on PyPy 3.12 instead of PyPy 3.11, which PyPy no
+  longer updates ([pypy/pypy#5838](https://github.com/pypy/pypy/issues/5838)). PyPy 3.11 is no longer tested;
+  the Python floor (`>=3.11`) and the CPython 3.11 lane are unchanged. NumPy no longer supports PyPy and does not
+  install on PyPy 3.12, so the `plot`, `rl` and `all` extras are unavailable there; on PyPy the `bench` job installs
+  the branch without extras and `simulatte==0.12.0` without matplotlib and gymnasium, which the benchmarks never
+  import. See "Running on PyPy".
+
 ## 0.18.0 — 2026-11-30
 
 AGV traffic control, motion and routing for the intralogistics subpackage, and a layout for every model. Travel times
