@@ -1,0 +1,664 @@
+# Pallets, a reworked fleet layer and the plant warehouse
+
+- **Status:** approved by Davide on 2026-12-02 (revision 3, with W17 confirmed). Nothing is implemented;
+  approval is not verification evidence.
+- **Baseline:** `main` at `814bde89` (version 0.18.0 released, plus CI and dependency commits; the PyPy lanes
+  run PyPy 3.12).
+- **Branch:** `feature/warehouse`, from `main`. This work is the 0.19.0 release.
+- **Amends:** the [AGV traffic design](2026-11-21-agv-traffic-design.md) (the fleet coordinator's part in waits,
+  give-ups, make-way moves and energy), the [layout-only design](2026-11-23-layout-only-models-design.md) (the
+  closed sets of component kinds) and the [Studio map design](2026-11-25-studio-map-design.md) (the shapes it
+  reserved for this release). The last task of each plan appends an amendment section to the document it changes.
+- **Companion:** `specs/2026-12-02-plant-warehouse-model.md` (written after this design was approved) holds
+  the rules of the plant model in full: geometry, sizing formulas, demand, KPI definitions, reference scenarios
+  and acceptance cases. This document decides the architecture; the companion is the reference for numbers and
+  formulas.
+- **Plans:** nine files, listed in §11 with their task ranges: `plans/2026-12-02-warehouse-1a-groundwork.md`,
+  `-1b-fleet-layer.md`, `-1c-migration.md`, `-2-components.md`, `-3a-configuration-and-builder.md`,
+  `-3b-rules-and-slots.md`, `-3c-trace-kpis-failures.md`, `-4-demand-and-policies.md`, `-5-studio.md`. None is
+  implemented.
+- **Decision ids:** `W1` to `W58`, recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
+  were taken while the plans were written. Of those, Davide confirmed W36, W37, W46 to W50, W54 and W55 and ruled on
+  W53 on 2026-12-02; the others await his confirmation.
+- **Builder check:** a reviewer read revision 1 on 2026-12-02 as a builder would. Its seven questions, three
+  corrections and four contradictions are answered in the text (W14, W16, W17, W25 to W30, §5.3 to §5.7) and
+  listed in §15.
+
+## 1. Outcome and boundaries
+
+### 1.1 Intent
+
+Simulatte's intralogistics package moves quantities of a SKU between warehouses that hold aggregate stock, with a
+fleet coordinator that both carries out the transports and decides most of what the vehicles do. That is enough to
+study traffic. It is not enough to study how a warehouse is run: where a pallet is stored, which pallet is
+retrieved for which order, how staging areas and docks are used, when vehicles charge.
+
+Release 0.19.0 lets a user build a complete finished-goods warehouse of a plant from a configuration (production
+lines, racks, staging areas, loading docks, three fleets, parking and charging) and run their own methods on it:
+their own demand, and their own logic for every decision the system leaves open. The physical rules are fixed and
+checked by the simulator, so two methods run on the same configuration and the same demand are comparable. This is
+meant as the first shared reference model for research on warehouse operations; others can follow on the same
+generic components.
+
+### 1.2 Goals
+
+| # | Goal | Limitation of 0.18.0 it removes |
+|---|---|---|
+| 1 | Pallets are individual objects held in positions; a mission moves one pallet from one position to another | Stock is a number per SKU; nothing can be said about a particular pallet |
+| 2 | The fleet layer carries out missions and takes no decision of its own | `FleetCoordinator` decides charging, charger choice, rest, clearing and re-queueing in code the user cannot replace |
+| 3 | Every decision is taken by a slot the user fills, through one mechanism, and is validated before it is applied | Five protocols and several callbacks with different shapes; some decisions hard-coded |
+| 4 | Multi-level racks, staging areas, docks with trucks and single-position stands exist as generic components | Only `Warehouse`, `ParkingArea` and `ChargingStation` |
+| 5 | A builder turns a plant configuration into a layout and a runnable model; a sizer derives the configuration from the demand | `build_simple_system` builds one fixed five-node line |
+| 6 | KPI collectors for the plant: order service, trucks, docks, racks, staging areas, missions, vehicle time by exclusive state, traffic and energy | Fleet utilisation and order averages only; no energy, no time by state |
+| 7 | A demand contract with a recorded trace that can be replayed, so that compared methods face identical demand | No way to record and replay exogenous input |
+| 8 | Studio draws racks, staging areas, docks, trucks and production lines to scale with their fill state | The shapes are reserved and nothing draws them |
+| 9 | A built-in demand generator and named reference policies for every slot (expected in 0.19.0; the release does not wait for them, see W2) | None |
+
+### 1.3 Non-goals
+
+- Other inbound models (pallets that arrive independently of the orders, cross-docking, a transit point).
+- Free movement inside a staging area, row changes, or two vehicles in one row (W5).
+- Racks deeper than one pallet, vehicles that carry more than one pallet, a pallet grid inside the truck,
+  battery swap, lateral accesses to staging areas, reversing and manoeuvring times.
+- A slot for truck admission or for the sequence of production batches; both are fixed rules in this release.
+- A Gymnasium environment over the joint controller.
+- A pluggable source of randomness (a user's NumPy or PyTorch generator in place of `random.Random`); Davide wants it
+  in a later release.
+- Compatibility with 0.18.0 models. The API is experimental and old names are removed without aliases (W13).
+
+### 1.4 Anti-goals
+
+- Two stock models, or two ways of supplying user logic, in the same library.
+- A plant model that runs with a policy the user did not choose.
+- Vehicle behaviour that rescues a run without the method under study having asked for it.
+- Fixed rules that a user cannot find written down: every rule of the plant model is in the companion document
+  and in the guide.
+- A second fleet implementation inside the plant layer.
+
+### 1.5 Constraints
+
+- Models are built through the layout only: the network, node capacities, zones and lanes are declared on the
+  layout, components take handles, and one traffic controller owns the network's resources.
+- Every change of recorded state has an event type with matching deltas, emitted behind `env.wants`; the
+  no-subscriber overhead gate of CI holds; observers do not change results.
+- Branch coverage of at least 99 %, the import audit of `simulatte.intralogistics`, and a light
+  `import simulatte`. The minimum Python is 3.12 from this release (W32), so Python 3.12 syntax is allowed; the
+  PyPy lanes run PyPy 3.12.
+- A feature updates its guide, API pages, examples run as tests, `CLAUDE.md` and both agent skills in the same
+  release. Studio assets are rebuilt and their baselines regenerated.
+- Nothing about any use of this work outside the library appears in the repository.
+
+## 2. Evidence from the current code
+
+Read at `be77ac8f`. Paths are under `src/simulatte/intralogistics/` unless stated.
+
+- **The coordinator mixes mechanics and decisions.** `fleet.py` (1,475 lines) runs a mission as one process
+  (`_run_mission`, 673–829) and also decides, in hard-coded branches: when to charge (`battery.is_low` in `_rest`,
+  `is_critical` in the travel loops), which charger (`_find_reachable_charger`), that a charge always ends at
+  100 %, that a slot of a parking area is taken, that service nodes are cleared, and that an order given up for
+  traffic goes to the end of the queue. Dispatch, the rest target and replenishment are replaceable; the rest is not.
+- **The travel executor decides too.** `travel.py` plans runs by estimated energy (`_affordable_end`), diverts a
+  vehicle to a charger by calling the coordinator's `_charge_agv` (`_lacking_energy`, 872–917) and strands it when
+  no charger is reachable. There is no switch. The executor and the coordinator call each other's private members.
+- **Dispatch depends on the strategy's concrete type.** `type(strategy) in (NearestIdleStrategy,
+  RoundRobinStrategy)` selects a fast path; a subclass counts as custom and is offered every order on every tick.
+- **Stock is aggregate.** `Warehouse` holds a `simpy.Container` per SKU and `n_slots` pick/put slots;
+  `TransferOrder` carries a SKU, a quantity and two warehouses; `agv.current_load` is `dict[SKU, int]`.
+- **Simultaneous events have no decision barrier.** `Environment` offers no hook that runs after everything at
+  the current instant has been processed. Order within an instant is SimPy's `(time, priority, event id)`.
+- **The network is derived once and never changes.** Nothing makes a node or an arc non-traversable during a run.
+  A `Zone(capacity=1)` admits one vehicle at a time over its members; with `hold_back=True` its claim starts one
+  leg before the first member, so a vehicle does not stand at the access node while it waits for the zone
+  (`network.py`, 359–363). Claims over several resources are granted all or nothing. A dead-end branch is claimed
+  up to the route's final node inside it; that keeps out a vehicle that cannot reach its stop and does not hold
+  the way out.
+- **Component kinds are closed sets.** `bind_components` in `layout/binding.py` binds by `isinstance`; the
+  layout's `_BUILTINS`, `_BOUND_KINDS` in `layout/auto.py`, `placement_defaults` and `BOUND_KINDS` in Studio's
+  `trace/src/layout.ts` list the kinds by name. Studio's facility kinds are hard-coded in seven places of
+  `studio/packages/scene`.
+- **Experiments.** Replications share seeds across configurations; a failed replication is excluded from the
+  intervals and listed as missing, without a reason class. Model parameters are scalars; data files are declared
+  with `inputs=` and hashed.
+- **Size of the migration.** Of 3,518 test functions, between about 960 and 1,070 (depending on how
+  helpers and fixtures are counted) in about 40 modules touch `Warehouse`, `TransferOrder`, `create_order` or
+  `build_simple_system`. About 280 are about stock, pick and put,
+  replenishment or order semantics; the others use warehouses only as the two ends of a mission. Seven examples,
+  four benchmarks, ten documentation pages and both skills use them. Tests read sixteen private members of the
+  coordinator.
+
+## 3. Approaches considered
+
+1. **Add the new components beside the existing fleet layer.** A plant coordinator drives `FleetCoordinator`
+   through adapter strategies. The least change to recently stabilised code. Rejected: the coordinator keeps
+   deciding charging and rest moves in its own code, so the plant's slots would have to work against it, and the
+   library would hold two stock models and two styles of user logic.
+2. **Rework the fleet layer, then build on it.** Split the coordinator into a mission executor and decision
+   slots, make pallets and positions the only stock model, and put the plant layer on top. The largest change:
+   it touches the code that about a thousand tests exercise. **Chosen (W11).** It is the only approach in which a user
+   meets one mechanism for every decision and in which a later reference model reuses the generic layer.
+3. **A self-contained plant module on the traffic primitives.** The plant brings its own executor and registry
+   and bypasses the coordinator. The fastest route to a running plant. Rejected: two fleet implementations in one
+   library, with Studio support and KPIs written twice.
+
+## 4. Decisions
+
+Decisions W1 to W13, W31 and W32 are Davide's, taken on 2026-12-01 and 2026-12-02. W14 to W30 are the assistant's
+calls, made while writing this document; each can be overturned at approval. W33 to W58 were taken while the plans
+were written, each in the plan that names it in brackets, and are marked "planning". Davide confirmed W36, W37, W39,
+W46 to W50, W54 and W55 on 2026-12-02 and ruled on W53 the same day, replacing its second half; with W39 he decided
+W59, which is his. The rows say so. The others await his confirmation. Where one of them contradicts an earlier
+decision or a passage of §5 to §11, that passage has been corrected and the earlier decision carries a pointer to it.
+
+| Id | Decision |
+|---|---|
+| W1 | Everything lives in Simulatte, in two layers. The generic layer has pallets, positions, their holders, missions and the fleet, with no operating rules. The plant layer on top has the builder, the sizer, the fixed rules of the plant, its slots, the demand contract, the KPI collectors and the reference policies. |
+| W2 | The release needs the builder and the KPI collectors. A built-in demand generator and reference policies are expected in the same release and do not hold it up. A user can always supply their own demand generator and their own policies. |
+| W3 | The plant is a finished-goods warehouse: each truck order triggers the production of its pallets, in batches per SKU, on production lines; pallets of one SKU are interchangeable between orders. |
+| W4 | Pallets are individual objects with an identity. |
+| W5 | A staging area is a grid of positions, one network node per position. Each row is a lane that admits one vehicle at a time; a vehicle enters along its row, serves its position and leaves by the side it entered. No row changes. |
+| W6 | User logic fills decision slots. The coordinator calls a slot only after all physical updates of the current instant are done, validates each decision against the current state, applies it before asking for the next, and halts the run on an illegal decision. A slot receives a read-only view of the live state. A user fills single slots or supplies one controller that takes all decisions. |
+| W7 | The plant layer has no default policy. The builder refuses to run until every required slot is filled, and reference policies are chosen by name. |
+| W8 | What a blocked vehicle does and when, where and for how long a vehicle charges are slots. The reference implementations are "wait only" and "charge at a threshold, to full". The behaviours of 0.18.0 remain selectable by name. For every method: an unresolved deadlock or an empty battery ends the replication as failed, with a diagnosis; a loaded vehicle never abandons its pallet; vehicles do no energy planning of their own. |
+| W9 | The builder takes a complete configuration; the sizer is a separate pure function that produces one from the demand and target utilisations, computing with exact fractions. Demand is a generator of orders, recorded as a trace that can be replayed. The engine accepts orders of 1 to 33 pallets; the built-in generator and the sizer assume one size per scenario. Production and truck admission are fixed rules. KPIs follow the definitions of the companion document. Records, random streams and replications use Simulatte's existing tooling. |
+| W10 | Studio draws the new elements to scale with their fill state. No new panels. |
+| W11 | The fleet layer is reworked first (approach 2 of §3). |
+| W12 | The aggregate `Warehouse`, the quantity-based `TransferOrder` and what depends only on them are removed. |
+| W13 | The 0.18.0 API is not a constraint. Names and signatures change where that gives a simpler implementation or a better API. The release stays a minor version. |
+| W14 | Pallets and missions are not registry entities. Each is a plain object with an id; what happens to it is recorded as events, the recorded state of a holder maps each position to the pallet it holds, and the recorded state of a vehicle carries its current mission. Reason: a run has thousands of pallets and three missions per pallet; as entities each would cost a create and a retire in the trace and an item that Studio visits on every frame. |
+| W15 | The decision barrier is a new hook of the environment, `env.at_settle(callback)`, described in §5.5. |
+| W16 | A lane is a zone of capacity 1 with hold-back over the nodes of one row (§5.6): an existing mechanism, with no new claim rule. Pallets never change the network: which positions a vehicle may drive through is checked when a mission is validated. (The row's nodes include its two access nodes: W37.) |
+| W17 | The mid-travel energy logic of 0.18.0 (runs cut by estimated energy, diversion to a charger during a travel, stranding) is removed, not kept as an option: it lives inside the travel executor and no policy could reproduce it. The stock policy `EnergyAware` gives foresight at the two decision points of charging instead (§5.4). This is the one 0.18.0 behaviour that does not stay selectable; see §14. |
+| W18 | Failures of a run are a typed exception, `RunFailure`, with a kind (`invalid_decision`, `deadlock`, `battery_depleted`, `stalled`) and a diagnosis; experiments record the kind of a failed replication. |
+| W19 | The vehicle states become the eight exclusive states of the companion document (§5.7), replacing the seven of 0.18.0. |
+| W20 | The plant configuration is a frozen dataclass tree that reads from and writes to JSON. An experiment passes it as a declared input file; scalar model parameters may override single fields. |
+| W21 | The plant layer is the subpackage `simulatte.intralogistics.plant`. The generic layer stays in `simulatte.intralogistics`. |
+| W22 | Truck admission and the batch sequence stay fixed rules in 0.19.0, as the source documents have them. |
+| W23 | A small generic holder, `Buffer` (§5.2), replaces `Warehouse` as the plain end of a mission, so that the traffic, motion and routing tests keep their shape. |
+| W24 | The layout schema becomes 1.2 and the automatic placement algorithm gets a new name for bundles that contain one of the new kinds; bundles without them keep their hashes. (Amended by W36: a bundle whose only new kind is `buffer` keeps its schema and algorithm.) |
+| W25 | One `Coordinator` per environment owns the controller, the fleets, the open transport requests and the decision round (§5.3). Commands are public and validated whenever they are called; the barrier governs only when the controller is asked. Tests and scripts may call commands directly. |
+| W26 | Traffic and routing keep the shape of their 0.18.0 protocols and are called during a travel, not at the barrier. They are slots in the sense that the user chooses or writes them; the one-method shape of §5.4 applies to the slots asked at the barrier. |
+| W27 | A decision round runs only at an instant at which a trigger was raised, and asks only the slots that listen to a raised trigger. A slot may answer `Wait(until=t)` with `t` later than now to be asked again at `t` (§5.5). |
+| W28 | A mission given up by an unloaded vehicle returns to `confirmed`, can again be revoked or reassigned, and otherwise restarts after the positive delay the give-up carries (§5.7). |
+| W29 | Under shared management fleets A and B are one `Fleet` with one vehicle type; the configuration must give both the same vehicle parameters. |
+| W30 | Migrated tests of travel, motion and routing keep their expected times. Tests at mission level keep their times and may change in the order of events within one instant; every changed expectation is listed with its cause in the pull request (§9). |
+| W31 | Racks are multi-level. A rack has one or more levels of slots above each floor location, each level at its own height; lifting and lowering take time that depends on that height. A single-level rack is the case of one level, not a separate component. |
+| W32 | The minimum Python of 0.19.0 is 3.12, and the code may use Python 3.12 syntax. The PyPy lanes already run PyPy 3.12 on `main`. `requires-python`, the classifiers, the ruff target and the CI matrix still name 3.11 at the baseline; plan 1 raises them. |
+| W33 | Planning (plan 1 Task 6). The traffic module's `Wait` is renamed `TrafficWait`, so that `Wait` names only the decision of §5.4 and §5.5. |
+| W34 | Planning (plan 1 Task 6). A traffic policy's `make_way_target` may answer `StayIdle()`: the idle blocker is not asked to move, and the waits behind it are reported stuck as when the fleet refuses. `WaitOnly` answers it. |
+| W35 | Planning (plan 1 Tasks 2, 10). The stalled bound is a hard cap, whether or not the state changed: `Environment.settle_limit` (default 1,000) settle passes per instant and `Coordinator(max_round_decisions=10_000)` decisions per round; exceeding either fails the run with `RunFailure(stalled)`. Amends §5.5. |
+| W36 | Planning (plan 2 D8, Task 22); confirmed by Davide on 2026-12-02. Schema 1.2 and `layered-v3` apply exactly to bundles with a target of kind `stand`, `rack`, `staging_area`, `dock` or `production_line`; a bundle whose only new kind is `buffer` keeps its schema and `layered-v2` (a buffer is placed beside its node as a warehouse was); layout files keep 1.0 and 1.1; a `truck` is never placed. Amends W24. |
+| W37 | Planning (plan 2 D1, D2, Tasks 25, 27); confirmed by Davide on 2026-12-02. A row's lane zone covers its two access nodes as well as its positions, so that a vehicle waiting for the row stands on the node before the row's junction and the junction, the row's only way out, stays free; the junction of each access node is a service node. Amends §5.6, companion G-34, A-22 and F-13. |
+| W38 | Planning (plan 2 D4, Task 28). A `Truck` has `capacity` positions, all served from its dock's node, with no internal geometry, because a mission's destination is a position. Amends §5.2. |
+| W39 | Planning (plan 3 P3-D1, Task 37); confirmed by Davide on 2026-12-02. The interface backbones are two-lane: every backbone node admits two vehicles and every arc between consecutive backbone nodes allows passing. Known limit: two vehicles waiting on one backbone node whose occupants leave through it still close a cycle. A user policy that sends a vehicle to a row another vehicle holds can reach it; the residual deadlock is unreachable from the reference policies, which never do (W59). Amends companion G-36. |
+| W40 | Planning (plan 1 Task 10). Transport requests are recorded: events `request.opened` and `request.closed` and a `requests` field of the `coordinator` entity. Extends §5.9. |
+| W41 | Planning (plan 1 Task 9). `AGVType(battery_capacity=None)` switches the battery off for a vehicle type: nothing drains, `agv.battery` is None, and `charge` is refused with `no_battery`. States §5.7's switch. |
+| W42 | Planning (plan 1 Task 9). A router that finds no route for a travel that validation accepted raises `ValueError` naming the router: a defect of the router or the model, not a `RunFailure`. |
+| W43 | Planning (plan 1 Task 6). `max_traffic_requeues` is replaced by `StandardTrafficPolicy(max_give_ups=3, retry_after=1.0)`: the bound on give-ups and the retry delay belong to the traffic policy. States §5.8's replacement. |
+| W44 | Planning (plan 3 P3-D8). Orders, area assignments, dock queues and the yard are plain objects recorded by events only, with no entity kind and no `touches`; a truck is an entity from its admission to a dock to its departure, not while it waits in the yard. Extends W14 and §5.9. |
+| W45 | Planning (plan 3 P3-D6). `composition` is required only by the built-in generator: a run given a user generator or a demand trace does not read it, and validation checks it only when present. Amends companion §2.2. |
+| W46 | Planning (plan 2 D7, built by plan 1 Tasks 8, 9); confirmed by Davide on 2026-12-02. A holder delegates its service in phases: `Holder.service()` returns a `Service` (a time added to the vehicle's base time, and optional `before`, `after` and `leave` phases, each with a duration and a distance drained at its end), and `service_lock()` may give an exclusive lock; `leaving` is a timed phase at the holder (the return from inside a truck), not a travel to an exit node. States §5.3. |
+| W47 | Planning (plan 2 D5, built by plan 1 Task 9); confirmed by Davide on 2026-12-02. `assign` and `charge` may name a vehicle on a rest or make-way move: the move is interrupted, the vehicle stops at the first node its deceleration allows (`TravelExecutor.stop_node`), its parking reservation is released, and the new work starts there (companion F-14 in the generic fleet). |
+| W48 | Planning (plan 2 D6, built by plan 1 Task 9); confirmed by Davide on 2026-12-02. A charge naming a station with no available place records a request in the station's first-in-first-out queue and reserves nothing; the vehicle is in `charging_wait` and may be moved by the rest slot; when a place is released the oldest request gets it reserved and its vehicle is sent at once. A charging place is held until the vehicle leaves the station's node (companion E-05 to E-07 in the generic station). |
+| W49 | Planning (plan 3 P3-D3, P3-D4, built by plan 1 Tasks 9, 10); confirmed by Davide on 2026-12-02. Extension points for a layer above: `Fleet(rules=MissionRules)`, called inside the command transaction (checks after the fleet's own and before the route checks, notifications after applying), and the coordinator's hooks `before_round()`, `apply(item)` and `inputs(item)`; triggers may be members of any `StrEnum`; `InvalidDecision` carries an optional `slot`; rule names are added with `register_rules`. Extends §5.3 to §5.5. |
+| W50 | Planning (plan 3 P3-D2); confirmed by Davide on 2026-12-02. The plant's fixed rules that react to the state of an instant, production assignment (P-03, P-04) and truck admission (T-03), run once per settle pass in `before_round`, after every physical update of the instant and before the decision round, production first; applying an area assignment checks admission at once. States §6.3; companion F-21. |
+| W51 | Planning (plan 3 P3-D14). `build_plant` uses the environment's seed and never the configuration's `run.seed`; `plant_environment(config)` builds an environment from `run.seed` and `run.warm_up`, and `build_plant` refuses an environment whose warm-up differs. |
+| W52 | Planning (plan 3 P3-D15, Task 38). The plant's vehicles are not slowed as their battery drains: the builder gives every speed profile a battery degradation of 1. Companion G-37 states it. |
+| W53 | Planning (plan 4 P4-D1; plan 1's Global Constraints); ruled by Davide on 2026-12-02, which replaced the second half. A value that must be equal on every supported interpreter never comes from the built-in `sum` of floats, which CPython 3.12 and later compensate and PyPy does not: such sums are `math.fsum`. The built-in demand generator draws with the methods of `random.Random` (`random`, `gammavariate`, `binomialvariate`, `randint`, `sample`) from its named streams; Simulatte does not re-implement the standard library's samplers. The demand it generates for a seed is therefore reproducible on one interpreter version and platform, and is not guaranteed equal between interpreter versions or platforms' maths libraries; a demand trace recorded on one and replayed on the other gives two runs identical demand. States §6.5 and §9's determinism. |
+| W54 | Planning (plan 4 P4-D9, P4-D10, built by plan 1 Task 11); confirmed by Davide on 2026-12-02. `ThresholdThenFull` and `EnergyAware` answer only for an idle or ready vehicle whose level is below `until × capacity`, so they never return a charge the fleet refuses; `ThresholdThenFull` charges at the station of least route cost among those whose energy the level covers, else at the station of least route cost, and a full station queues. Amends companion §15. |
+| W55 | Planning (plan 4 P4-D8, built by plan 3 Task 41); confirmed by Davide on 2026-12-02. A vehicle that has charged becomes free only when it leaves its station, which raises `PLACE_FREED`; the plant's mission slots listen to it, and missions C also to `MISSION_REVOKED`. Amends companion F-24. |
+| W56 | Planning (plan 1 Task 9, plan 2 Tasks 25, 28). The service nodes on which no vehicle may rest are every holder's service nodes (a buffer's node, a stand's node, a rack's aisle nodes, a staging area's positions, access nodes and junctions, a dock's node) and the charging stations' nodes. Amends §5.4's list. |
+| W57 | Planning (plan 4 P4-D13). A reference policy's registry name is its class name, one per class; the routing reference is `ShortestDistanceRouter`. Amends companion §15 and §16.1. |
+| W58 | Planning (plan 3 Task 48, built by plan 1 Task 3). Experiments record a failed replication's kind, its failure instant and its KPIs over the window up to the failure; it stays out of every mean and interval. States §5.7 and §6.6. |
+| W59 | Decided by Davide on 2026-12-02, with his confirmation of W39 (built by plan 4 Tasks 56 and 57, with a hook of plan 1 Task 9 and a trigger of plan 3 Task 42). The reference mission policies, `ByAppointmentNearestVehicle` under separate and shared management and `ByAssignmentNearestVehicle`, never assign a mission whose destination or origin position lies in a staging row that another vehicle holds: a row in which another mission that is confirmed and not concluded has its staging-side position, or in which another vehicle still stands. So at most one active mission is in a row at a time and no vehicle of these policies waits at a row's junction; with three rows per column up to three vehicles still work in one area. When every row the policy could use is held it waits, and it is asked again on the triggers that free a row: a mission revoked (`MISSION_REVOKED`), a mission concluded (`VEHICLE_IDLE`) and a vehicle leaving a row (`ROW_LEFT`, new in plan 3). It is a rule of the reference policies, not a fixed rule of the plant: a user policy may queue vehicles for a row, and a deadlock that follows is a result about that policy. Companion F-34. |
+
+## 5. Design: the generic layer
+
+### 5.1 Pallets and positions
+
+A `Pallet` has an id, a SKU, its creation time and the position or vehicle that holds it. It may carry a `tags`
+mapping for the layer above (the plant uses it for the batch a pallet came from and the order it is committed to).
+
+A `Position` holds at most one pallet. It has an id, the network node from which a vehicle serves it, and a state:
+`free`, `reserved` (for a pallet that a confirmed mission will bring) or `occupied`. An occupied position may
+also carry an exit reservation: the mission that will take its pallet. A position is updated at the physical
+event, the end of the pick-up or of the drop-off, and not at the end of the whole service. A pallet being picked
+up stays at its position until the pick-up ends; a pallet being dropped off stays on the vehicle until the
+drop-off ends.
+
+Conservation holds at every event: every pallet created and not yet removed is at exactly one position, on
+exactly one vehicle or in exactly one truck.
+
+### 5.2 Holders
+
+A holder owns positions and says how they are reached and served. Holders are entities; their recorded state
+includes the map from position id to pallet id and SKU.
+
+- **`Buffer`**: positions served from one node, with a capacity; optionally an endless source or an endless sink
+  of pallets of given SKUs. It has no internal geometry; its node is a service node (W56). It is what examples and
+  tests use as the end of a mission.
+- **`Stand`**: one position at one node (a production line's output, a truck's loading point).
+- **`Rack`**: multi-level (W31). Rack slots are arranged by span, side and level along an aisle; the number of
+  levels and the height of each are parameters, and one level is allowed. All slots of one vertical are served
+  from the same aisle node and share one exclusive service: the vehicle at that node. Service time depends on the
+  level's height and the vehicle's lift and descent speeds, in a fixed sequence with no overlap between
+  horizontal and vertical motion (the companion fixes the sequence for pick-up and for drop-off).
+- **`StagingArea`**: a grid of rows and columns, one node per position, each row a lane (§5.6) with a side for
+  entering to drop off and a side for entering to pick up. The area answers, for a position and a side, whether
+  the vehicle can reach it (no occupied position between the entry and the target) and gives the path. It keeps
+  no order logic; the column sequence of the plant is a rule of the plant layer.
+- **`Dock`**: a place for one truck, with the node at which a vehicle enters the truck. A `Truck` is a holder
+  with `capacity` positions, all served from the dock's node and without internal geometry (W38): it keeps the
+  pallets dropped into it until it leaves, and they are removed with it. One vehicle at a time is inside it (an
+  exclusive service), and a drop-off into it is a service whose phases, the travel in along half the bed and the
+  travel out as `leaving`, take times computed from the truck bed length and the vehicle's speeds (W46).
+
+`ParkingArea` and `ChargingStation` stay, with reservations added: a place is reserved when a move towards it is
+confirmed, becomes occupied on arrival and is released when the vehicle has physically left. A charge naming a
+station with no available place waits in the station's first-in-first-out queue (W48).
+
+### 5.3 Missions and the fleet
+
+A `Mission` moves one pallet from its position to a destination position with one vehicle. Its states are
+`confirmed`, `unloaded_travel`, `picking_up`, `loaded_travel`, `dropping_off`, `leaving` (only where the
+destination requires the vehicle to exit before the mission ends, as in a truck) and `concluded`; a confirmed
+mission that has not started can be `revoked`. A started mission cannot be revoked, reassigned or given another
+pallet.
+
+Confirming a mission is one transaction: it checks the vehicle's compatibility, that the pallet is at its
+position and not taken by another mission, that the destination is free and reachable, and the vehicle's queue;
+then it reserves the pallet's exit, the destination and the place in the queue together. If any check fails,
+nothing changes. A vehicle has one mission in progress and may hold a queue of confirmed future missions, each
+with the mission it follows.
+
+`FleetCoordinator` is replaced by two objects. A `Fleet` owns vehicles of one type, their queues and a
+`MissionExecutor`, and exposes commands: `assign(pallet, destination, agv, after=None)`, `revoke(mission)`,
+`replace_pallet(mission, pallet)`, `send(agv, target, purpose)` for moves without a pallet (to a parking area, to a
+charger, out of the way) and `charge(agv, station, until)`. A command validates and either applies completely or
+raises `InvalidDecision`. The fleet takes no decision: it never chooses a vehicle, a charger, a parking area or a
+moment. `assign` and `charge` may name a vehicle on a rest or make-way move, which is interrupted where it can stop
+(W47). A layer above adds its own checks to the transaction through `Fleet(rules=...)` (W49).
+
+One `Coordinator` per environment owns the `Controller`, the fleets, the open transport requests
+(`coordinator.request(pallet, destination)`) and the decision round of §5.5. It is the object the traffic
+controller calls back for a make-way move. Commands may be called by any code at any time and are validated in
+the same way; a model that wants every decision to pass through its controller calls no command itself. The
+plant's coordinator is a subclass that adds the plant's rules and slots through the coordinator's hooks
+`before_round`, `apply` and `inputs` (W49).
+
+`MissionExecutor` carries out one mission: travel to the origin's service node, the pick-up service, travel to
+the destination's service node, the drop-off service, and the exit where required. Each service is delegated to
+its holder, which returns it in phases around the vehicle's base time and may serve under an exclusive lock; the
+exit is the holder's timed `leave` phase, not a travel (W46). It uses `TravelExecutor` for travel, which keeps
+claims, runs, kinematics and interrupts as in 0.18.0 and loses its energy logic (§5.4). A travel ends as arrived,
+as given up (an unloaded vehicle only, when the traffic policy says so; §5.7), or with the failure of the run;
+there is no retry loop in the executor. A router that finds no route for a travel that validation accepted raises
+`ValueError` (W42).
+
+Several fleets share one network and one traffic controller. The two-way private calls between coordinator and
+travel executor are replaced by an explicit interface that the executor is given.
+
+### 5.4 Decision slots
+
+A slot asked at the barrier is a protocol with one method that takes a read-only view and returns a decision,
+`None` for "nothing now", or `Wait(until=t)`. Dispatch, rest and charging are such slots, and so are the plant's
+(§6.4). Traffic and routing are chosen or written by the user in the same way but are called during a travel,
+synchronously, with the protocols they have in 0.18.0 (W26).
+
+| Slot | Decides | Stock implementations |
+|---|---|---|
+| Dispatch | which vehicle carries which open transport request | `NearestIdle`, `RoundRobin` (from 0.18.0) |
+| Rest | what an idle vehicle does: stay, or go to which parking area | `StayInPlace`, `NearestParking` (from 0.18.0) |
+| Charging | whether a vehicle goes to charge now, to which station, and until which level | `ThresholdThenFull` (reference); `EnergyAware` (charges before a mission whose estimated energy, plus the way to a charger, the level does not cover) |
+| Traffic | what a blocked vehicle or a deadlocked group does | `WaitOnly` (reference); `StandardTrafficPolicy` (from 0.18.0) |
+| Routing | the route of a travel | the three routers of 0.18.0, unchanged |
+
+A transport request is a pallet and a destination waiting for a vehicle; it exists for models that do not decide
+pallet, destination and vehicle together. The plant layer does not use it: its mission slots confirm missions
+directly.
+
+The view offers queries (free positions of a holder, pallets of a SKU, idle and queued vehicles, route cost
+between two nodes for a vehicle, occupancy of stations and parking areas) and no way to change anything. It
+exposes what a real control system could know: no future demand, no random streams of other components.
+
+A `Controller` bundles the slots. A user who wants to decide jointly implements `Controller.decide(view)` and
+returns a sequence of decisions; the default `Controller` asks its slots in a fixed order: charging, dispatch, rest.
+Decisions are applied one at a time, each validated against the state left by the previous one.
+
+Charging has two decision points: when a vehicle becomes idle, and before a mission of its queue starts. No
+policy interrupts a started mission. `ThresholdThenFull` checks `level / capacity <= threshold` and charges at the
+station of least route cost whose energy the level covers, else at the station of least route cost. `EnergyAware`
+uses the view's energy estimate of a route. Both answer only for an idle or ready vehicle whose level is below the
+charge's target, so they never return a charge the fleet refuses (W54). A vehicle sent to charge receives no
+mission until it has left the station.
+
+Whether idle vehicles make way for waiting ones is part of the traffic policy, as in 0.18.0:
+`StandardTrafficPolicy` asks for make-way moves and `WaitOnly` does not (its `make_way_target` answers `StayIdle()`,
+W34); the bound on give-ups and the retry delay are parameters of `StandardTrafficPolicy` (W43). A vehicle may not
+rest on a service node (a node a holder serves from: a buffer's, a stand's, a rack vertical's, a staging position,
+a row's access node or junction, a dock's; or a charger it is not using; W37, W56): the rest slot must name a
+target, and `stay` there is an illegal decision. This replaces `clear_service_nodes`.
+
+Slots that are stock behaviours of 0.18.0 keep their behaviour, not their results: digests of all intralogistics
+runs change in this release.
+
+### 5.5 The decision barrier
+
+`env.at_settle(callback)` registers a function that runs once after every event scheduled for the current
+instant has been processed, before time advances. If a callback schedules events at the current instant (a
+decision that starts a zero-time step), they are processed and the callbacks run again. A run in which settling
+repeats more than a bounded number of times at one instant, or in which one round applies more than a bounded
+number of decisions, fails with `RunFailure(stalled)`; both bounds are hard caps, whether or not the recorded state
+changed (W35).
+
+The `Coordinator` registers one callback: the decision round. Components raise triggers on it as things happen
+(a pallet is ready, a position is freed, a place is freed, a vehicle becomes idle, a mission returns, an order is
+received, a truck arrives, a timer a slot asked for fires). A round runs only at an instant with a raised trigger,
+first calls the coordinator's `before_round()`, where a layer above applies the fixed rules that react to the
+instant (W49, W50), and then asks only the slots that listen to one of the raised triggers, in a fixed and
+recorded order, until none returns a decision. Physical updates of the instant have already happened when the
+round starts. Equal conditions give equal runs.
+
+The hook costs nothing when no callback is registered. Production-only models do not use it.
+
+### 5.6 Lanes
+
+A lane is one row of a staging area: a chain of position nodes with an access node at each end, joined to the
+aisle of that side at a junction. Every row has its own two access nodes. The network declares, for each row, a
+zone of capacity 1 with hold-back over the row's nodes: its positions and its two access nodes (W37). Two existing
+properties give the guarantee W5 asks for. The zone admits one vehicle, so nothing can stand between a vehicle in
+the row and the end it entered by. Hold-back makes the claim for the leg onto the row's junction include the zone,
+granted all or nothing, so a vehicle waiting for the row stands on the node before the junction, never on the
+junction or on the access node; the vehicle inside finds its way out free or used by through traffic, which moves
+on. The junction is a service node, so no vehicle rests on it. With a zone over the positions only, the waiting
+vehicle would stand on the junction, the row's only way out, and every wait for an occupied row would end in a
+deadlock (the evidence is plan 2, Task 27).
+
+The zone is declared with the network, by whoever builds it (the plant builder; by hand in a small model). A
+`StagingArea` checks when it is bound that each of its rows is covered by such a zone and raises otherwise.
+Whether the corridors derived over the same nodes interfere with the zone is verified in plan 2; if they do, a
+row is excluded from corridor derivation.
+
+A position that holds a pallet is not an obstacle known to the traffic controller. The holder refuses, at
+validation, a mission whose path inside the row would cross an occupied position, and a route inside a row is
+the holder's path, not the router's.
+
+### 5.7 Vehicles, energy and failures
+
+Vehicle states, exclusive, with durations that sum to the observed time: `unloaded_travel`, `loaded_travel`,
+`service`, `traffic_wait`, `operational_wait` (the vehicle has a started mission and waits for something that is
+not traffic), `charging_wait` (waits for a place at a station), `charging`, `idle`. The purpose of a travel
+(mission, parking, charging, clearing) is an attribute, not a state.
+
+A vehicle carries one pallet or none. `AGVType` loses `weight_capacity`, `volume_capacity`,
+`low_battery_threshold` and `critical_battery_threshold`; thresholds are parameters of charging policies.
+Compatibility is a predicate over a pallet and over a position.
+
+The battery is drained per arc and by idle power as in 0.18.0. When a drain would take the level below zero the
+run fails with `RunFailure(battery_depleted)` at that event: no clamping and no stranded state. A battery can be
+switched off for a vehicle type (`battery_capacity=None`, W41); then nothing drains and no charging policy is
+required.
+
+When the traffic controller reports a deadlock that the traffic policy does not resolve, the run fails with
+`RunFailure(deadlock)`. A long wait is not a deadlock. `traffic.wait_stuck` remains an event, is counted, and does
+not fail the run by itself: a vehicle that waits for ever behind an idle one under `WaitOnly` shows in the KPIs. A
+policy may let an unloaded vehicle give up a travel, with a positive retry delay. Its mission then returns to
+`confirmed` at the head of the vehicle's queue and keeps its pallet and destination; it can be revoked or
+reassigned like any mission not started, and otherwise starts again after the delay. During the delay the vehicle
+is in `traffic_wait` (companion M-10). A loaded vehicle never gives up.
+
+`RunFailure` carries the instant, the vehicles, missions, positions, held and requested resources involved, and
+for `invalid_decision` the slot, the view's inputs relevant to the decision, the decision and the violated rule.
+Resources are left as they were at the failure. Experiments store the kind, the failure instant and the KPIs up to
+it with the failed replication (W58) and report counts by kind; `paired` comparisons report how many pairs a failure
+removed.
+
+### 5.8 What is removed
+
+`Warehouse`, `TransferOrder`, `OrderStatus`, `FleetCoordinator`, `DispatchStrategy.select(order, fleet, context)`
+in its present shape, `RepositioningPolicy`, `ReplenishmentPolicy`, `ReorderPointPolicy`, `LoadRecoveryStrategy`
+and its two implementations, the coordinator's hooks (`on_order_submitted` and the others; events replace them),
+`max_traffic_requeues` (replaced by `StandardTrafficPolicy(max_give_ups=, retry_after=)`, W43),
+`max_dispatch_retries` and the pending retry loop, the `STRANDED` state,
+`build_simple_system` in its present shape, `OrderEMACollector`, and the `warehouse` and `order` entity kinds with
+their events, layout placement kind and Studio renderer.
+
+`build_simple_system` is rewritten on two `Buffer`s with the same network and names, and returns a named result
+instead of a tuple.
+
+### 5.9 Layout, entities and events
+
+New entity kinds: `buffer`, `stand`, `rack`, `staging_area`, `dock`, `truck`, `production_line`, `coordinator`.
+`fleet` and `agv` keep their names with new state fields; the `agv` state carries the current mission (id,
+pallet, origin, destination, state). Binding of components to nodes becomes a registration
+that each component module makes with the layout, replacing the `isinstance` chain of `bind_components`, so that
+a component kind is added in one place on the Python side; a kind may be outlined, placed by the outline its
+registration computes. The closed sets of kinds in the layout and in Studio's reader are extended; the layout schema
+becomes 1.2 for bundles with a stand, rack, staging area, dock or production line, and a bundle whose only new kind
+is a buffer keeps its schema (W24, W36). The `coordinator` entity records its open transport requests (W40).
+
+New events: `pallet.created`, `pallet.moved`, `pallet.removed`, `position.reserved`, `position.released`,
+`mission.confirmed`, `mission.started`, `mission.state_changed`, `mission.revoked`, `mission.concluded`,
+`request.opened`, `request.closed` (W40), `service.started`, `service.phase`, `service.ended` (W46),
+`parking.reserved`, `parking.released`, `charging.reserved`, `charging.requested`, `charging.left` (W47, W48),
+`truck.arrived`, `truck.departed`, `decision.applied`, `run.failed`, and the events of the plant layer (§6.6).
+Truck entities are retired when the truck leaves. Orders, area assignments, dock queues and the yard are recorded by
+events only (W44).
+
+## 6. Design: the plant layer
+
+The rules below are stated in outline; the companion document is normative for every formula, default and
+definition.
+
+### 6.1 Configuration, sizer and builder
+
+`PlantConfig` describes one plant completely: SKUs and their production times; the pallet format; counts and
+dimensions of production lines, rack modules, staging areas per dock and docks; the three fleets with their
+speeds, lift speeds, service times and battery; how fleets A and B are managed (separate or one shared pool) and
+fleet C (shared or dedicated to a truck); the production lead `k`; the traffic settings; and, for the built-in
+generator only, the composition of the demand (W45). It validates itself and lists every problem it finds. It reads
+from and writes to JSON.
+
+`size(demand, targets, base) -> SizingReport` computes, with exact fractions, the number of docks, rack
+dimensions, lines and vehicles and an estimate of `k` from the mean demand and target utilisations, and returns a
+`PlantConfig` together with every intermediate value and warning. Any count can be given by hand and is then
+left alone. All formulas are nominal: they ignore congestion.
+
+`build_plant(env, config, *, controller, demand) -> Plant` declares the network on `env.layout` (it raises if a
+network exists), creates and places the components, the fleets and their parking areas and charging stations,
+registers the plant coordinator's decision round, and returns a `Plant` with handles to everything it built. It
+runs a preflight that lists every slot the configuration requires and the controller does not fill, and raises
+without building if the list is not empty. It uses the environment's seed, not the configuration's (W51), and its
+vehicles are not slowed as their battery drains (W52).
+
+The plant's topology is fixed: production lines on one side, the rack block, the staging areas, the docks, with
+three interface zones between them and parking and charging below. Its coordinates follow from the configuration.
+
+### 6.2 Fleets
+
+Fleet A carries pallets from lines to rack slots, fleet B from rack slots to staging positions, fleet C from
+staging positions into trucks. Under shared management A and B are one pool whose vehicles serve both legs. C is
+shared (any C vehicle may serve any truck, one inside a truck at a time) or dedicated (from its first confirmed
+mission a C vehicle serves one truck only, until the truck leaves or the vehicle goes to charge).
+
+### 6.3 Fixed rules
+
+- **Production.** An order becomes releasable at its appointment minus `k`. Releasable orders are taken in order
+  of appointment; each order's SKUs are produced as batches, in the order the demand gives them, each batch on
+  one free line chosen at random. A line produces one pallet at a time and waits until the pallet has been
+  picked up before it produces the next.
+- **Staging.** An order is assigned once to a free staging area and keeps it until its last pallet has been
+  picked up. Positions are used column by column from the truck side, three rows per column; a column opens for
+  drop-off only when all drop-offs expected in the previous column have happened; fleet C empties the column
+  nearest the truck that still has pallets to give. A position used and emptied is not used again for the same
+  order. A vehicle of fleet B that has dropped off and has no mission must leave the area.
+- **Trucks.** A truck arrives at its appointment plus a deviation and waits in a yard of unlimited capacity that
+  is not part of the network. Each dock admits trucks in the order in which their orders were assigned to its
+  staging areas; a later truck does not overtake an absent earlier one. The truck leaves, and the order is
+  complete, when its last pallet is on board and the vehicle has exited.
+- **Commitment.** A pallet is committed to a shipping order when the mission that retrieves it for that order is
+  confirmed, and stays committed until it is loaded. Production does not commit pallets to orders.
+- **When they apply.** Production assignment and truck admission are applied once per settle pass, after every
+  physical update of the instant and before the decision round, production first; applying an area assignment
+  checks admission at once (W50). The plant's checks on missions sit inside the fleet's command transaction, so
+  they hold whoever calls a command (W49).
+
+### 6.4 The plant's slots
+
+| Slot | Decides | Called when |
+|---|---|---|
+| Area assignment | which received order gets which free staging area, or to wait | an order is received, an area becomes free, stock changes |
+| Storage | the rack slot for a pallet ready on a line | fleet A's mission slot asks, a rack slot becomes free |
+| Retrieval | the pallet of a given SKU for a given order | fleet B's mission slot asks |
+| Missions A and B | which vehicle moves which pallet where, now or as a queued mission; revocation and reassignment of missions not started | a pallet is ready, a rack slot or a position becomes free, a column opens, a vehicle becomes free (idle, or a charged vehicle leaving its station, W55), a mission is revoked, a vehicle leaves a staging row (W59) |
+| Missions C | which vehicle loads which pallet of the current column into the truck | a truck is at the dock, a pallet reaches the area, a vehicle becomes free (as above), a mission is revoked (W55), a vehicle leaves a staging row (W59) |
+
+Rest, charging, traffic and routing are the generic slots of §5.4. Storage and retrieval are helper slots: the
+mission slots call them through the view when they want their answer, and a joint controller may ignore them.
+With shared management the A and B mission slot sees both kinds of demand together. The plant's round asks area
+assignment, charging, missions A and B, missions C and rest, in this order (companion F-21); the generic round asks
+charging, dispatch and rest (§5.4). The plant has no dispatch slot, since it does not use transport requests.
+
+Reference policies, chosen by name: storage at a random free slot or at a random slot among the nearest to the
+line; retrieval at random, first in first out, nearest or farthest; missions by order of appointment with the
+nearest free vehicle, never into a staging row that another vehicle holds (W59); area assignment at release with
+the first free area; rest at the nearest parking area; charging `ThresholdThenFull`; traffic `WaitOnly`; routing by
+shortest distance (`ShortestDistanceRouter`). A reference policy's name is its class name (W57).
+
+### 6.5 Demand
+
+A `DemandGenerator` yields `Order` records as the simulation asks for the next one: issue time, pallets per SKU
+in production order, appointment, deadline and the truck's arrival deviation. It receives its own random streams
+and nothing of the simulation's state. The run writes the orders it consumed to a demand trace, a hashed file
+that can be given back as the demand of another run, which then calls no generator. Policies see an order from
+its issue time, its appointment from then on, and the truck's actual arrival only when it happens. A generator may
+declare the size of its orders, which the plant then checks at each issue, and a demand factory may check the
+configuration before the plant is built.
+
+The built-in generator composes orders from weighted SKU profiles with a concentration parameter per profile, and
+can construct its profiles from the shares of three SKU classes; the companion gives the algorithm and its
+closed-form checks. It draws with the methods of `random.Random` from its named streams (W53). The demand it
+generates for a seed is reproducible on one interpreter version and platform, and is not guaranteed equal between
+interpreter versions (the standard library's `binomialvariate` changed in CPython 3.15, `randint` and `sample` changed
+in earlier releases, and PyPy 3.12 can differ) or between platforms' maths libraries. To give two runs identical
+demand across interpreters or machines, a demand trace recorded on one is replayed on the other; a replayed trace
+calls no generator.
+
+### 6.6 KPIs
+
+`PlantKPIs` and the generic `FleetKPIs` and `TrafficKPIs` report, over the window from the end of the warm-up to
+the horizon: orders with their deadline in the window, completed and not, with lateness; truck waits in the yard
+and stays at the dock; throughput; utilisation of docks, rack slots and staging areas; mission durations and
+distances; vehicle time by exclusive state; traffic waits, deadlocks, charges and energy. A replication that
+fails reports its measures up to the failure and is counted apart.
+
+## 7. Studio
+
+The map draws, from recorded state and the layout: a rack as a narrow rectangle with cross bars and a fill that
+shows occupied slots per vertical; a staging area as a dotted outline with its positions, filled where a pallet
+stands; a dock as a three-sided bracket with its truck and the count loaded; a production line with the state of
+its output; a buffer and a stand as small footprints. Pallets are drawn only as the fill of the position that
+holds them and as a mark on a loaded vehicle. The Overview panel and the click detail get one line per new
+facility. The frame budget for a plant with 100 vehicles and 2,000 rack slots is measured and recorded.
+
+## 8. Documentation
+
+A new guide for pallets, positions, holders and missions; a new guide for decision slots and the controller; a
+new guide and a tutorial for the plant, with the fixed rules written out; the traffic sections of the
+intralogistics guide revised; the event tables; API pages; the examples rewritten on buffers, plus a plant
+example with reference policies and one with a user policy; `CLAUDE.md`; both skills; the changelog with a
+migration section that maps every removed name to what replaces it.
+
+## 9. Verification
+
+- **Migration standard (W30).** The traffic, motion and routing test modules move to `Buffer` endpoints together
+  with the fleet rework, with service times equal to the pick and put times they had. Tests that drive
+  `TravelExecutor` keep every expected time. Tests at mission level keep their times; the order of events within
+  one instant may change because dispatch now happens at the barrier, and each changed expectation is listed
+  with its cause.
+- **The traffic evidence, again.** The safety and liveness evidence of the traffic design is re-run on the
+  reworked fleet, and lanes get their own cases: one vehicle per lane, the way out held, two vehicles entering
+  one area in different rows, a drop-off and a pick-up side at once.
+- **Invariants checked in tests after every event** of scenario runs: pallet conservation, at most one pallet per
+  position, no reservation without an owner, vehicle state durations summing to the observed time.
+- **The companion's acceptance cases** become named tests; the worked sizing examples reproduce their published
+  numbers exactly.
+- **Determinism.** The same configuration, demand trace, controller and seed give the same digest on all
+  supported interpreters; a subscriber does not change it. No such value is a built-in `sum` of floats (W53). Demand
+  drawn by the built-in generator is reproducible for a seed on one interpreter version and platform only (§6.5,
+  W53); a test that compares runs across interpreters gives them fixed orders or a demand trace, and no test pins the
+  generator's draws across interpreters.
+- **Gates.** Coverage, the no-subscriber overhead gate, and the large-fleet benchmark re-measured with the
+  result recorded.
+
+## 10. Acceptance
+
+The release is acceptable when: a plant built from the companion's first reference scenario runs to its horizon
+with reference policies and its KPIs match an independently derived chronology of its first order; the same run
+with a demand trace and a different retrieval policy consumes identical demand; a controller that returns an
+illegal decision, a scenario built to deadlock under `WaitOnly` and a scenario with an undersized battery each
+end with the right `RunFailure`; Studio shows the plant with fill states; no removed name remains in code, tests,
+examples or documentation.
+
+## 11. Plans
+
+Nine files in `plans/`, tasks numbered 1 to 70 across them:
+
+| # | File | Tasks | Ends with |
+|---|---|---|---|
+| 1 | `2026-12-02-warehouse-1a-groundwork.md` | 1 to 7 | Python 3.12, `env.at_settle`, `RunFailure` and failure kinds, instants and KPIs in experiments, binding by registration, energy and failure rules, `TrafficWait`, `WaitOnly`, the eight vehicle states and the travel host, all under the old coordinator |
+| 1 | `2026-12-02-warehouse-1b-fleet-layer.md` | 8 to 11 | `Buffer`, pallets, positions and holders with services in phases; missions, `Fleet` with its rules hook and `MissionExecutor`; parking and charging places with the station queue and pre-emption; `Coordinator` with its round and hooks; the controller, the view and the stock slots, tested beside the old layer |
+| 1 | `2026-12-02-warehouse-1c-migration.md` | 12 to 20 | Tests, examples, benchmarks and Studio on the new layer (buffers, the eight states, the bench); the aggregate model removed; the existing intralogistics suite passes; the traffic evidence is re-run |
+| 2 | `2026-12-02-warehouse-2-components.md` | 21 to 32 (21, 29, 30 folded into plan 1) | `Stand`, `Rack`, `StagingArea` with lanes, `Dock` and `Truck`; layout kinds, schema 1.2 and `layered-v3`; each component tested alone and in small hand-built networks; the lane evidence |
+| 3 | `2026-12-02-warehouse-3a-configuration-and-builder.md` | 33 to 39 | Configuration, validation, sizer, geometry, network with two-lane backbones, `build_plant` with its preflight and demand intake; the chronology of SR-01's first order |
+| 3 | `2026-12-02-warehouse-3b-rules-and-slots.md` | 40 to 44 | Production, the plant's round, view and slots, staging columns, commitment, the yard and admission, management modes and charging in the plant; SR-01 runs with test policies |
+| 3 | `2026-12-02-warehouse-3c-trace-kpis-failures.md` | 45 to 50 | The demand trace, the KPI collectors, SR-01 against its chronology, failures of plant runs; the sizing examples reproduce; the owner of every acceptance case |
+| 4 | `2026-12-02-warehouse-4-demand-and-policies.md` | 51 to 60 | Built-in demand generator and reference policies; the reference scenarios run with named policies only |
+| 5 | `2026-12-02-warehouse-5-studio.md` | 61 to 70 (61 folded into plan 2) | Drawing of the new kinds, fixtures and baselines; the plant is legible in Studio |
+
+Plans 1 to 3 are in sequence. Plan 5 can start once plan 2 has fixed the recorded state of the new kinds; its Task 69
+needs plan 3. Plan 4 needs plan 3.
+
+## 12. Risks
+
+- **The rework is large and touches stabilised code.** Plan 1 also adds behaviour: services in phases, parking and
+  charging places with the station queue, the pre-emption of rest and make-way moves, and the fleet's rules hook and
+  the coordinator's hooks (W46 to W49, confirmed by Davide). Mitigation: the module-by-module parity of §9 for what
+  is migrated, and each new mechanism built beside the old layer and tested alone before the migration.
+- **The settle hook changes the order of processing within an instant** for models that use it. It is opt-in, and
+  its cost when unused is gated.
+- **A row is closed to others for the whole time a vehicle is in it**, travel and service included. The cost in
+  throughput is measured in plan 2.
+- **A read-only view is a convention**, not an enforcement: user code can reach the live objects. Accepted.
+- **Digests and traces of every intralogistics run change**, as in 0.18.0.
+- **The source documents of the plant model contain rules that disagree with each other in places.** The
+  companion resolves each one explicitly and lists what it changed.
+
+## 13. Left to the builder
+
+Names of private members and of modules inside the two packages; the internal structure of the view; whether `Truck`
+and `Stand` share an implementation; the exact fields of each event; the bound on settle repetitions (W35 gives its
+default); how the migrated tests are grouped into commits.
+
+## 14. Open questions
+
+1. W17: the mid-travel energy diversion of 0.18.0 is removed and not kept selectable, against the letter of W8.
+   Keeping it would mean leaving energy-cut runs in the travel executor as a mode of the vehicle type.
+2. W14: pallets and missions as plain objects rather than registry entities.
+3. W21: the name `simulatte.intralogistics.plant`.
+4. W33 to W35, W38 to W45, W51, W52 and W56 to W58, taken while the plans were written; each plan's list of
+   decisions names those that deserve a ruling first. W36, W37, W46 to W50, W54 and W55 were confirmed and W53 ruled
+   by Davide on 2026-12-02.
+
+## 15. Builder check
+
+Questions of the reviewer and where they are answered: who owns the decision round and how work enters it (W25,
+§5.3); whether traffic and routing take the one-method shape (W26, §5.4), who triggers make-way and clearing
+(§5.4) and what a permanent wait under `WaitOnly` does (§5.7); what parity means for migrated tests (W30, §9);
+how the way out of a lane is held (W16, §5.6); what triggers a round and whether a policy can ask to be woken
+(W27, §5.5); what restarts a mission after a give-up (W28, §5.7); whether shared A and B are one fleet (W29).
+
+Corrections: a dead-end claim does not hold the way out (§2, §5.6 rewritten on zones); `Lanes` already has a
+`lanes` field (no new declaration is added); the count of affected tests (§2).
+
+Contradictions removed: the outcomes of a travel (§5.3); energy planning against the 0.18.0 diversion (W17);
+conservation and trucks (§5.1, §5.2); the reason for W14 against missions as entities (W14, §5.9).

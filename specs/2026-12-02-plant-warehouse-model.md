@@ -1,0 +1,1555 @@
+# Plant warehouse model
+
+- **Status:** draft, 2026-12-02. Companion of the [warehouse design](2026-12-02-warehouse-design.md): the design
+  decides the architecture; this document is the normative reference for the rules of the plant model. Nothing is
+  implemented.
+- **Scope:** the plant layer, `simulatte.intralogistics.plant` (design W21): geometry and network, sizing formulas,
+  parameters and defaults, demand, production, storage, staging, trucks, fleets, energy, measures, reference
+  policies, reference scenarios with worked numbers, and acceptance cases.
+- **Rule ids:** `X-` configuration, numbers and validation; `G-` geometry and network; `S-` sizing; `D-` demand;
+  `P-` production; `C-` pallets, commitment and conservation; `K-` racks and storage; `A-` staging areas; `T-` docks
+  and trucks; `F-` fleets, missions and decisions; `E-` energy and charging; `R-` runs, random streams, failures and
+  replications; `M-` measures. Reference scenarios are `SR-01` to `SR-04`; acceptance cases are `AC-01` to `AC-55`.
+  An id is never reused for another rule.
+- **Decisions:** the design's decisions are cited as `Wn`. Points that neither the design nor an earlier decision
+  settled are settled here and listed in Appendix A with their reason. Davide, as maintainer, may overturn any of
+  them. Rules amended while the plans were written (G-34, A-22, F-13, G-36, G-37, F-21, F-24, §2.2, §15, §16.1,
+  AC-06, AC-07) follow the design's planning decisions W37, W39, W45, W50, W52, W54, W55 and W57; Appendix A lists
+  each under "planning". Davide confirmed W37, W39, W50, W54 and W55 on 2026-12-02; the others await his
+  confirmation. D-04 and R-05 state what Davide ruled on W53 the same day: the built-in generator draws with the
+  methods of `random.Random`, and the demand it generates is reproducible on one interpreter version and platform.
+  F-34 states his decision W59 of the same day: the reference mission policies never send a vehicle to a staging row
+  that another vehicle holds.
+
+## 1. Conventions
+
+### 1.1 The model
+
+The plant is the finished-goods warehouse of a production plant. Pallets flow from left to right: production lines,
+a block of multi-level racks, staging areas, loading docks with trucks. Three fleets move them: fleet A from lines
+to rack slots, fleet B from rack slots to staging positions, fleet C from staging positions into trucks. Parking
+areas and charging stations lie below the layout. Each truck order triggers the production of its pallets (W3); a
+pallet of one SKU can be shipped with any order that requests that SKU. The physical rules of this document are
+fixed and checked by the simulator; every decision they leave open is taken by a slot that the user fills (W6, W7).
+
+| Term | Meaning |
+|---|---|
+| Order | Exogenous request for 1 to 33 pallets, loaded onto one truck; never split or merged |
+| Batch | The pair (order, SKU): the production of that order's quantity of that SKU, on one line |
+| Pallet | An identified physical object of one SKU (W4, W14), not a stock counter |
+| Commitment | Membership of a pallet in a shipping order, from the confirmation of its B mission until it is loaded |
+| Reservation | Exclusive claim of a pallet's exit or of a destination position by a confirmed mission |
+| Position occupancy | Physical presence of a pallet in a position, changed only at the end of a pick-up or a drop-off |
+| Node occupancy | Presence of a vehicle on a network node; independent of the pallets |
+| Available pallet | Physically at its position, compatible with the transport, with no commitment and no exit reservation |
+| Assignment | Confirmation of a decision (order to area, mission to vehicle); not the start of the work |
+| Mission start | Start of the unloaded travel to the pick-up, or start of the pick-up if the vehicle is already there |
+| Truck service | The movement inside a truck and the drop-off there, for one vehicle at a time |
+| Operational wait | A started mission waits for a condition that is not traffic; not an error |
+| Deadlock | A cycle of blocked claims reported by the traffic controller; a long wait is not a deadlock |
+
+### 1.2 Units and numbers
+
+- **X-01.** Internal units: seconds, metres, m/s, m/s², kWh, kWh/m and kWh/s. Quantities and capacities are
+  integers counted in pallets or places. No parameter or result uses another unit without an explicit conversion.
+- **X-02.** Every number is finite. A count is an integer; a boolean is not an integer and a decimal is never
+  rounded implicitly into one. Decimal values are allowed for distances, dimensions, times, speeds, accelerations,
+  energies, consumptions, probabilities and ratios.
+- **X-03.** Each value is of one kind, shown in the catalogue as **P** (a parameter given by the user), **C** (a
+  value computed from parameters before the run, by the sizer or the builder) or **S** (a value set during the
+  simulation, per order or per event). A count marked **P/C** is either given by hand or computed by the sizer.
+- **X-04.** "Required" means that the parameter has no default: validation lists it as missing. A default value
+  never selects a policy.
+- **X-05.** Simulation time is the engine's time in seconds. Two instants are simultaneous only when they are
+  equal; no comparison within an epsilon merges instants, and boundaries of the measurement window (M-01) are
+  compared exactly. Exact fractions are used only inside the sizer (S-02).
+- **X-06.** Tolerances: a set of probabilities or shares that must sum to 1 is accepted within an absolute and a
+  relative tolerance of 10⁻¹² each; geometric comparisons use a tolerance of 10⁻⁹ m, which never enlarges a
+  capacity; integer quantities have no tolerance. Weights and concentrations that must be positive admit no
+  tolerance towards zero.
+
+### 1.3 Coordinates
+
+- **G-01.** The origin is the bottom-left corner of the smallest rectangle that encloses the production lines, the
+  warehouse, the staging areas and the docks. x grows to the right, in the direction of the flow; y grows upwards.
+  The production lines lie on x = 0. Parking areas and charging stations have negative y. Distances between areas
+  (`d_1`, `d_2`, `d_3`, `g_s`, `g_d`) are free distances between footprints, not between centres.
+
+## 2. Configuration and validation
+
+### 2.1 The configuration
+
+- **X-10.** A `PlantConfig` describes one plant completely and is what the builder takes (W9, W20). The sizer
+  (§4) is a separate pure function that fills the computed counts of a configuration from the demand; a count given
+  by hand is left alone. A configuration distinguishes given values from computed ones and keeps, for each default
+  it used, the fact that it is a default.
+- **X-11.** Validation lists every problem it finds, not the first. Each message gives the parameter name, the
+  value and the violated constraint. Validation never rounds, truncates, resamples or corrects a value; the
+  roundings that the sizing formulas and the class split prescribe (§4, D-40) remain.
+- **X-12.** Before a run starts, validation checks the given parameters and the sizer's results: types and ranges
+  of §2.2 to §2.9; the distribution rules of §2.10; `L_min ≥ k ≥ 0` and `L_min + deviation_min ≥ 0` (D-12); the
+  pallet format against the staging grid and the truck bed (G-10); `N_x > n_cross_aisles` for a longitudinal
+  warehouse and `N_y > n_cross_aisles` for a transverse one; that every network element is connected (G-30); that
+  parking capacities hold the vehicles placed in them at the start (G-35); the compatibility of vehicles, services,
+  parking areas and stations (F-04); and, under shared management, that fleets A and B have the same vehicle
+  parameters (F-02). A physical or geometric violation prevents the run. A manual count below the sizer's nominal
+  estimate is a warning, not an error (S-40).
+- **X-13.** Parameters of a mode that is not selected need not be supplied, and are not checked.
+- **X-14.** Changing a count recomputes the geometry and estimates that depend on it without overwriting any other
+  count given by hand.
+
+### 2.2 Demand parameters
+
+| Parameter | Kind | Type and unit | Range | Default |
+|---|---|---|---|---|
+| `skus` | P | ordered list of SKU records: id, optional class (A, B or C), optional `pallet_production_time` | unique ids | ids `1` … `sku_count` in that order |
+| `sku_count` | P | int | > 0 | 100 |
+| `Q` | P | int, pallets | 1 … 33 | 33 |
+| `composition` | P | `profiles` or `custom` | — | required by the built-in generator; not read when a user generator or a demand trace supplies the demand (W45) |
+| `profile_count` | P | int | > 0 | required with `profiles` |
+| `profile_mode` | P | `manual` or `automatic` | — | required with `profiles` |
+| profile (manual): id, ordered SKU list, weights, `probability` | P | unique id; non-empty list of distinct known SKUs; weights > 0; probability in [0, 1] | probabilities sum to 1 (X-06) | required with `manual` |
+| `code_shares` (A, B, C) | P | three reals | each in [0, 1], sum 1 | required with `automatic` |
+| `pallet_shares` (A, B, C) | P | three reals | each in [0, 1], sum 1 | required with `automatic` |
+| `profiles_per_sku_min`, `profiles_per_sku_max` | P | int | 1 ≤ min ≤ max ≤ `profile_count` | required with `automatic`; one limit is written min = max |
+| `class_share_ratio` | P | real | ≥ 1 | 2 |
+| `profile_seed` | P | int | — | required with `automatic` |
+| `concentration_mode` | P | `simplified` or `advanced` | — | required with `profiles` |
+| `mono_sku_percentage` | P | real, % | [0, 100] | 45, with `simplified` |
+| concentration per profile `alpha_z` | P (advanced) / C (simplified) | real | > 0 | required with `advanced` |
+| custom composer: identity, version, parameters | P | serialisable record | — | required with `custom` |
+| `order_interarrival_time` | P | distribution, s | §2.10 | exponential, mean 3600 |
+| `order_lead_time` | P | distribution, s | §2.10 | uniform, min 172800, max 345600 |
+| `arrival_deviation` | P | distribution, s | §2.10; may be negative | constant 0 |
+| `loading_time_allowance` | P | real, s | ≥ 0 | 7200 |
+| `T` | C | mean of `order_interarrival_time`, s | > 0 | — |
+| `lambda_p` | C | `Q / T`, pallets/s | > 0 | — |
+| `issue`, `appointment`, `actual_arrival`, `deadline`, `release` | S | per order, s | D-10 to D-12 | — |
+
+Technical parameters of the built-in generator (D-30 to D-52); they make its methods reproducible and do not widen
+the admissible demand parameters:
+
+| Parameter | Kind | Type | Range | Default |
+|---|---|---|---|---|
+| `max_profile_attempts` | P | int | > 0 | 500 |
+| `share_split_concentration` | P | real | > 0 | 2 |
+| `base_alpha_min`, `base_alpha_max` | P | reals | > 0, min ≤ max | 0.3; 15 |
+| `scale_alpha_min`, `scale_alpha_max` | P | reals | > 0, min < max | 10⁻⁶; 10⁶ |
+| `max_iterations_alpha` | P | int | > 0 | 100 |
+| `mono_tolerance` | P | real, probability | > 0 | 10⁻⁸ |
+
+### 2.3 Production and lead parameters
+
+| Parameter | Kind | Type and unit | Range | Default |
+|---|---|---|---|---|
+| `pallet_production_time` | P | real, s; scenario value, overridden per SKU in `skus` | > 0 | 5 |
+| `N_lines` | P/C | int | > 0 | 3 when given by hand |
+| `line_utilization` | P | real | (0, 1] | 1 |
+| `k` | P/C | real, s | ≥ 0; `k` omitted and `k = 0` are different cases | omitted: estimated by the sizer (S-30) |
+| `safety_factor_k` | P | real | ≥ 1 | 1 |
+| `k_initial` | P | real, s | ≥ 0 | 86400; used only by the iteration of S-32 |
+| `max_iterations_k` | P | int | > 0 | 100 |
+
+### 2.4 Dock and staging parameters
+
+| Parameter | Kind | Type and unit | Range | Default |
+|---|---|---|---|---|
+| `N_docks` | P/C | int | > 0 | required when given by hand |
+| `staging_areas_by_dock` (`p`) | P | int | 1 or 2 | 2 |
+| `g_s` (between the areas of one dock), `g_d` (between dock groups) | P | real, m | ≥ 0 | 0.8; 0.8 |
+| `dock_utilization` | P | real | (0, 1] | 1 |
+| `L_staging`, `staging_width` | constant | m | — | 13.6; 2.4 |
+| `truck_bed_length`, `truck_bed_width` | constant | m | — | 13.6; 2.4 |
+| `truck_capacity` | constant | pallets | — | 33 |
+| staging grid | constant | rows × columns | — | 3 × 11 |
+| `n_staging_areas` | C | `p × N_docks` | — | — |
+
+### 2.5 Warehouse and pallet parameters
+
+| Parameter | Kind | Type and unit | Range | Default |
+|---|---|---|---|---|
+| `warehouse_layout` | P | `longitudinal` or `transverse` | — | required |
+| `rack_span_positions` (`R`) | P | int | 1, 2 or 3 | 3 |
+| `n_levels` | P | int, including the ground level | > 0 | 4 |
+| `pallet_side_1`, `pallet_side_2`, `pallet_height` | P | reals, m | > 0 | 0.8; 1.2; 1.5 |
+| `pallet_front` | P | the side facing the rack aisle; must equal one of the two sides | — | 0.8 |
+| `pallet_depth` | C | the other horizontal side | — | — |
+| `upright_thickness` (`s`) | P | real, m | > 0 | 0.1 |
+| `beam_height` | P | real, m | > 0 | 0.1 |
+| `inter_pallet_clearance`, `side_clearance`, `top_clearance`, `rear_clearance` | P | reals, m | ≥ 0 | 0.1 each |
+| `aisle_clear_width` | P | real, m | > 0 | 3 |
+| `n_cross_aisles` (`n`) | P | int | ≥ 0 | 0 |
+| `l_cross_aisles` | P | real, m | > 0 | 6 |
+| `N_x`, `N_y` | P/C | int | > 0 | required when given by hand |
+| `aspect_ratio` | P | real, nominal `Y_warehouse / X_warehouse` | > 0 | 1.5 longitudinal; 1 transverse |
+| `target_occupancy` | P | real | (0, 1] | 0.8 |
+| `search_radius` | P | int | ≥ 0 | required when the sizer computes `N_x`, `N_y` |
+
+### 2.6 Interface and network parameters
+
+| Parameter | Kind | Type and unit | Range | Default |
+|---|---|---|---|---|
+| `d_1` (lines to warehouse), `d_2` (warehouse to staging), `d_3` (staging to docks) | P | reals, m | > 2 (G-31) | 5 each |
+| `interface_movements` | P | `orthogonal` | only `orthogonal` in this release (§18) | `orthogonal` |
+| `node_capacity` | P | int | > 0 | 1 |
+| `cross_aisle_capacity` | P | int | > 0 | 2 |
+| `congestion` | P | bool | — | `true`; `false` selects free flow (F-33) |
+| `parking_capacity` (A, B, C) | P | ints | > 0, at least the vehicles placed there at the start | `N_A`, `N_B`, `N_C` |
+| `station_capacity` (A, B, C) | C | ints | — | `N_A`, `N_B`, `N_C` |
+
+### 2.7 Fleet parameters
+
+Each of fleets A, B and C has its own vehicle parameters. All are required; none has a default.
+
+| Parameter | Kind | Type and unit | Range | Fleets |
+|---|---|---|---|---|
+| `v_loaded`, `v_unloaded` | P | reals, m/s | > 0 | A, B, C |
+| `acceleration`, `deceleration` | P | reals, m/s² | > 0 | A, B, C |
+| `t_pickup_base`, `t_dropoff_base` | P | reals, s | ≥ 0 | A, B, C |
+| `v_lift_loaded`, `v_lift_unloaded`, `v_descent_loaded`, `v_descent_unloaded` | P | reals, m/s | > 0 | A, B |
+| `vehicle_length`, `min_gap` | P | reals, m | ≥ 0 | A, B, C; default 0 each (point vehicles) |
+| `N_A`, `N_B`, `N_C` | P/C | ints | > 0 | — |
+| `fleet_utilization[f]`, `fleet_availability[f]` | P | reals | (0, 1] | default 1 each; availability is nominal and adds no stops |
+| `management_AB` | P | `separate` or `shared` | — | required |
+| `management_C` | P | `shared` or `dedicated` | — | required |
+
+In formulas a fleet's parameter carries its letter as a suffix (`v_loaded_A`, `t_pickup_base_C`).
+
+### 2.8 Energy parameters
+
+| Parameter | Kind | Type and unit | Range | Default |
+|---|---|---|---|---|
+| `battery` | P | `active` or `inactive` | — | `inactive` |
+| `E_max` | P | real, kWh | > 0 | required when active |
+| `consumption_by_meter` | P | real, kWh/m | ≥ 0 | required when active |
+| `charging_rate` | P | real, kWh/s | > 0 | required when active |
+| `initial_charge` | P | real, fraction of `E_max` | [0, 1] | 1 |
+
+The charging threshold is a parameter of the charging policy, not of the plant (§15).
+
+### 2.9 Run parameters
+
+| Parameter | Kind | Type and unit | Range | Default |
+|---|---|---|---|---|
+| `warm_up` (`t_0`) | P | real, s | ≥ 0 | 604800 (7 days), a starting value each experiment justifies |
+| `observation_duration` (`D`) | P | real, s | > 0 | 2592000 (30 days) |
+| `replication_count` | P | int | > 0 | 10, a starting value each experiment justifies |
+| `seed` | P | int | — | required |
+
+### 2.10 Distributions
+
+- **X-20.** A distribution is given by its form and its parameters only; its mean is computed, never given beside
+  them. Forms: `constant(value)`; `exponential(mean)`; `uniform(min, max)`; `gamma(shape, scale)` with mean
+  `shape × scale`; `triangular(min, mode, max)`.
+- **X-21.** `uniform` requires `min < max`; `triangular` requires `min < max` and `min ≤ mode ≤ max`; `gamma`
+  requires `shape > 0` and `scale > 0`; `exponential` requires `mean > 0`. A single value is written `constant`: a
+  uniform or triangular with equal bounds is rejected with a message that names `constant`, and is not converted.
+- **X-22.** Allowed forms per parameter; any other form is rejected for that parameter:
+
+| Parameter | Allowed forms | Further checks |
+|---|---|---|
+| `order_interarrival_time` | constant, exponential, uniform, gamma | the support has a positive lower bound: `constant` value > 0, `uniform` min > 0; exponential and gamma are positive almost surely |
+| `order_lead_time` | constant, uniform, triangular | `L_min ≥ k` (D-12) |
+| `arrival_deviation` | constant, uniform, triangular | `L_min + deviation_min ≥ 0` (D-12) |
+
+- **X-23.** The lower bound of a support is the value of a `constant` and the `min` of a `uniform` or a
+  `triangular`.
+
+## 3. Geometry and network
+
+### 3.1 Pallets and the staging grid
+
+- **G-10.** One pallet format holds for the whole scenario (default 0.8 × 1.2 × 1.5 m). In a staging area and in a
+  truck the longer horizontal side is longitudinal (along x) and the shorter is transverse; with equal sides the
+  orientation does not matter. The orientation in the rack (`pallet_front`) is independent of it. Before the
+  layout is built: `11 × pallet_longitudinal_side ≤ min(L_staging, truck_bed_length)` and
+  `3 × pallet_transverse_side ≤ min(staging_width, truck_bed_width)`, for the whole grid even when `Q < 33`. A format
+  that fails is rejected; it is not rotated, and no capacity is reduced and no resource enlarged. The pallet height
+  sets the heights of the rack levels (K-02); the inner height of the truck and the building's height are not
+  modelled and not checked.
+- **G-11.** A staging area is a grid of 3 rows and 11 columns with one network node per position. Rows are numbered
+  r = 1, 2, 3 from the bottom; columns c = 1 … 11 from the left (warehouse side); column 11 is on the truck side.
+  The grid steps are the pallet sides, with no clearance between positions:
+  `margin_x = (L_staging − 11 × pallet_longitudinal_side) / 2`,
+  `margin_y = (staging_width − 3 × pallet_transverse_side) / 2`. The centre of position (r, c) of an area whose
+  footprint starts at `(area_start, area_base)` is
+  `x = area_start + margin_x + (c − 0.5) × pallet_longitudinal_side`,
+  `y = area_base + margin_y + (r − 0.5) × pallet_transverse_side`. With the default pallet `margin_x = 0.2` m and
+  `margin_y = 0`; for another format the margins are recomputed, not kept.
+
+### 3.2 Warehouse modules
+
+- **G-20.** A unit module is two single-depth rack spans facing each other across a service aisle. With
+  `b = R × pallet_front + (R − 1) × inter_pallet_clearance + 2 × side_clearance + s` and
+  `c = 2 × (pallet_depth + rear_clearance) + aisle_clear_width` (metres), a longitudinal warehouse has
+  `l_x = b, l_y = c` (spans along x, service aisles along x) and a transverse warehouse has `l_x = c, l_y = b` (spans
+  along y, service aisles along y). `l_x` and `l_y` are module steps, not pallet sides. The upright depth is not a
+  parameter: rack depth is set by `pallet_depth + rear_clearance`.
+- **G-21.** The `n` internal cross aisles (width `l_cross_aisles`) divide the modules along the span direction into
+  `n + 1` blocks. With `N` the number of modules along that direction (`N_x` longitudinal, `N_y` transverse), each
+  block gets `N // (n + 1)` modules and the first `N mod (n + 1)` blocks one more, counted from the left in a
+  longitudinal warehouse and from the top in a transverse one. Example: `N = 10, n = 2` gives 4, 3, 3; `N = 5,
+  n = 1` gives 3, 2. Spans are never split. `N > n` is required.
+- **G-22.** Uprights: along the span direction (increasing x longitudinal, increasing y transverse) every span starts
+  with its own upright of thickness `s`, and every block ends with one more end upright. The total upright length
+  along that direction is `(N + n + 1) × s`.
+- **G-23.** Footprint, with `n` internal cross aisles:
+
+| Layout | `X_warehouse` | `Y_warehouse` |
+|---|---|---|
+| longitudinal | `N_x × l_x + n × l_cross_aisles + (n + 1) × s` | `N_y × l_y` |
+| transverse | `N_x × l_x` | `N_y × l_y + (n + 2) × l_cross_aisles + (n + 1) × s` |
+
+  A transverse warehouse has two end aisles of width `l_cross_aisles`, one below and one above the blocks; they are
+  mandatory and not counted in `n`. A longitudinal warehouse has none. The space beside a smaller warehouse (G-24)
+  holds no racks and adds no capacity.
+- **G-24.** Placement: `Y_layout = max(Y_warehouse, Y_docks)` (S-11), in manual and automatic sizing alike; no
+  module is added to fill the height of the docks. The warehouse occupies x from `d_1` to `d_1 + X_warehouse` and y
+  from `y_offset_warehouse = (Y_layout − Y_warehouse) / 2` to `y_offset_warehouse + Y_warehouse`.
+- **G-25.** Slot positions in a longitudinal warehouse: the module in column i (from the left, across blocks) and
+  row j (from the bottom) has its lower rack, its aisle and its upper rack stacked in y; the aisle axis is
+  `y = y_offset_warehouse + j × l_y + pallet_depth + rear_clearance + aisle_clear_width / 2`. Along x, a span
+  starting at `x_s` has slot q = 1 … R centred at
+  `x_s + s + side_clearance + (q − 1) × (pallet_front + inter_pallet_clearance) + pallet_front / 2`, and blocks are
+  separated by the cross aisles. A transverse warehouse is the same with x and y exchanged: module columns stack
+  rack, aisle, rack in x from `d_1`; spans run in y from `y_offset_warehouse + l_cross_aisles` upwards, blocks
+  separated by the internal cross aisles.
+
+### 3.3 Lines, staging areas and docks
+
+- **G-26.** Production line i = 1 … `N_lines` is one node at `x = 0`,
+  `y = y_offset_warehouse + i × Y_warehouse / (N_lines + 1)`.
+- **G-27.** Staging areas and docks: dock groups occupy `Y_docks` (S-11), centred in `Y_layout` from
+  `y_offset_docks = (Y_layout − Y_docks) / 2`. Group g = 0 … `N_docks − 1` starts at
+  `y_offset_docks + g × (p × staging_width + (p − 1) × g_s + g_d)`; inside a group, area a = 0 … p − 1 has its base
+  at the group start plus `a × (staging_width + g_s)`. Every area spans x from
+  `area_start = d_1 + X_warehouse + d_2` to `area_start + L_staging`. The dock of a group is one node at
+  `x = area_start + L_staging + d_3`, y at the centre of its group.
+
+### 3.4 Network
+
+- **G-30.** The network connects lines, rack service nodes, staging positions, docks, parking areas and charging
+  stations, and nothing is reached except through it. Every arc is a straight segment with its Euclidean length;
+  every crossing of two segments is a node; a segment shared by two connections is one arc, not two. Arcs are
+  traversable in both directions. The builder generates the network from the configuration with one parametric
+  procedure for both orientations, any number of cross aisles, docks and areas, and both directions of centring;
+  no network is written by hand or selected by scenario.
+- **G-31.** Interfaces: interface A lies between x = 0 and `d_1`, B between the warehouse and the staging areas,
+  C between the staging areas and the docks. Each has a vertical backbone at its centre:
+  `x_A = d_1 / 2`, `x_B = d_1 + X_warehouse + d_2 / 2`, `x_C = d_1 + X_warehouse + d_2 + L_staging + d_3 / 2`.
+  A backbone runs from y = 0 to the highest height connected to it, with a node at y = 0 and at every height where
+  something connects; it holds no other node. At y = 0 a base segment runs from `(x_f − 1, 0)` through `(x_f, 0)` to
+  `(x_f + 1, 0)`. Because the accesses lie 1 m on each side of the backbone, every `d_f` must exceed 2 m.
+- **G-32.** Horizontal connections to the backbones, each at the height of what it connects:
+  - interface A: each line node `(0, y)` to `(x_A, y)`; each warehouse access at the left edge `(d_1, y)` to
+    `(x_A, y)`;
+  - interface B: each warehouse access at the right edge `(d_1 + X_warehouse, y)` to `(x_B, y)`; the left access
+    node of each staging row `(area_start, y_r)` to `(x_B, y_r)`;
+  - interface C: the right access node of each staging row `(area_start + L_staging, y_r)` to `(x_C, y_r)`; each
+    dock node to `(x_C, y_dock)`.
+- **G-33.** Inside the warehouse. Longitudinal: each service aisle is a horizontal chain at its axis from the
+  warehouse access `(d_1, y)` to `(d_1 + X_warehouse, y)`, with a node at every slot x (G-25) and at the centre of
+  every cross aisle it meets; each cross aisle is a vertical chain at its centre between its intersections with
+  the service aisles. Transverse: each service aisle is a vertical chain at its axis from the centre of the lower
+  end aisle to the centre of the upper end aisle, with a node at every slot y and at every cross or end aisle it
+  meets; each end aisle and internal cross aisle is a horizontal chain at its centre from `(d_1, y)` to
+  `(d_1 + X_warehouse, y)` with a node at every service aisle; the warehouse accesses are the ends of these
+  horizontal chains. The slots of both sides at one aisle node, and all their levels, are served from that node
+  (K-03). Rack levels share the ground node; there is no node per level.
+- **G-34.** Staging rows: each row is a chain left access node `(area_start, y_r)`, the 11 position nodes, right
+  access node `(area_start + L_staging, y_r)`. The connector from an access node to the nearest position is
+  `margin_x + pallet_longitudinal_side / 2` long. There is no arc between rows and no access along the long sides
+  of an area. Each row is a lane (A-20): the network declares a zone of capacity 1 with hold-back whose members are
+  the row's left access node, its 11 position nodes and its right access node, and the 12 connections between
+  consecutive ones (W37). The backbone node an access node joins is the row's junction on that side; it is a service
+  node (G-36). With the access nodes in the zone, a vehicle waiting for the row stands on the node before the
+  junction, and the junction, the row's only way out, stays free.
+- **G-35.** Parking areas and charging stations: one parking area and one station per interface, below the layout.
+  For interface f, the parking node is `(x_f, −2)` with the path `(x_f, −2)`, `(x_f − 1, −2)`, `(x_f − 1, 0)`; the
+  station node is `(x_f, −5)` with the path `(x_f, −5)`, `(x_f + 1, −5)`, `(x_f + 1, 0)`. There is no arc between a
+  parking node and a station node: their accesses are distinct and not in series. A parking area or a station is one
+  node whose capacity is its number of places; vehicles inside make no manoeuvres. Parking capacities are
+  `parking_capacity`; station capacities are `N_A`, `N_B`, `N_C` for the stations of interfaces A, B, C. Parking
+  categories: under separate management the parking area of interface A admits fleet A and that of B fleet B; under
+  shared management both admit the AB fleet; that of C admits fleet C. Stations A and B admit vehicles of fleets A
+  and B (or AB) under either management; station C admits fleet C.
+- **G-36.** Capacities: every node admits `node_capacity` vehicles, except parking and station nodes (their places),
+  the nodes on internal cross aisles, which admit `cross_aisle_capacity`, and the nodes of the interface backbones of
+  G-31, from the node at y = 0 to the top, which admit 2 (two-lane backbones, W39). A connection admits one vehicle
+  at a time, shared between its two directions; the arcs along an internal cross aisle admit `cross_aisle_capacity`
+  vehicles and allow passing, and the arcs between consecutive backbone nodes allow passing. The base segment's two
+  end nodes, the parking and station paths and the horizontal connectors keep the rules above. The end aisles of a
+  transverse warehouse are not internal cross aisles. Line nodes, rack service nodes, staging positions, the row
+  access nodes and their junctions (G-34), dock nodes and station nodes are service nodes (F-13); parking nodes are
+  not. Capacities and occupancy rules are the same for every compared policy (R-04). Two-lane backbones break the
+  cycle of a vehicle waiting for a row, the vehicle leaving it and through traffic; they do not make the network free
+  of deadlock: two vehicles waiting on one backbone node whose occupants both leave through it still close a cycle,
+  which needs four vehicles on one backbone (possible in SR-03A, not in SR-01 or SR-04). A user policy that sends a
+  vehicle to a row another vehicle holds can reach this cycle; the reference policies never do (F-34, W59).
+- **G-37.** Vehicles move only on the network, with the acceleration and deceleration of their fleet, without
+  turning, reversing or manoeuvring time, and are not slowed as their battery drains (W52). Horizontal and vertical
+  motion never overlap (K-04).
+
+## 4. Sizing
+
+### 4.1 Rules of the sizer
+
+- **S-01.** `size(demand, targets, base)` computes the counts the configuration does not give (`N_docks`; `N_x`
+  and `N_y` together; `N_lines`; `N_A`; `N_B`; `N_C`) and an estimate of `k`, and reports every intermediate value
+  and warning (S-40). Each count is given by hand or computed, separately. The geometric and process parameters are
+  required in both cases. The order of computation is: demand, docks, warehouse, nominal times, lines and fleets,
+  placement, then `k`.
+- **S-02.** Exact arithmetic. The sizer reads every decimal input as the exact rational of its decimal text: `0.8`
+  is 4/5. A `Decimal` or a decimal string is taken as written; a value read from a configuration file keeps its
+  decimal token (the JSON reader parses numbers as `Decimal`); a binary float given through the Python API is read
+  through its shortest round-trip text (`repr`), never as `Fraction(float)`. Sums, products and quotients are exact
+  fractions. For `x = a / b` with `a ≥ 0, b > 0`: `ceil(x) = (a + b − 1) // b`, `floor(x) = a // b`. For
+  `sqrt(a / b)`: the integer q with `q² × b ≤ a < (q + 1)² × b` is the floor; the ceiling is q when `q² × b = a`,
+  otherwise q + 1. No epsilon, rounding to fixed digits or float decides a ceiling, a floor or a search bound.
+  Integer results are compared exactly. The results are converted to the engine's time only after sizing.
+- **S-03.** The formulas are nominal: they use the maximum speeds, ignore acceleration and congestion, and
+  guarantee neither punctuality nor the absence of queues. A nominal utilisation of 1 does not mean no queues.
+- **S-04.** Demand inputs: `Q`, the mean interarrival time `T`, `lambda_p = Q / T`, `L_min`, `deviation_min`, and
+  the mean production time `t_prod = Σ_s p_s × pallet_production_time[s]`, where `p_s` is the share of pallets of
+  SKU s (not its frequency of presence). When every SKU with positive share has the same production time, `t_prod`
+  is that time and no shares are needed. Otherwise the shares are normalised exactly to sum 1. The built-in
+  generator supplies its shares (D-33); a custom composer or generator must declare them as decimal text, or the
+  user estimates them from a calibration trace that no compared policy produced, records its window and seed, and
+  freezes the estimate as decimal text before sizing. Equal shares are never assumed.
+
+### 4.2 Docks
+
+- **S-10.** With `p = staging_areas_by_dock`:
+
+```text
+d_transverse   = staging_width / 2 + g_s        if p = 2
+               = staging_width / 2              if p = 1
+d_C_outbound   = L_staging / 2 + d_3 + d_transverse + truck_bed_length / 2
+d_C_return     = d_C_outbound
+t_cycle_C      = t_pickup_base_C + d_C_outbound / v_loaded_C + t_dropoff_base_C + d_C_return / v_unloaded_C
+t_dock_nominal = Q × t_cycle_C
+N_docks_auto   = ceil(t_dock_nominal / (T × dock_utilization))
+```
+
+  The estimate assumes one C vehicle available at the dock and the distances of a full truck, even when `Q < 33`.
+  `d_transverse` is a declared approximation; the simulation uses the real network.
+- **S-11.** `Y_docks = N_docks × (p × staging_width + (p − 1) × g_s) + (N_docks − 1) × g_d` and
+  `Y_layout = max(Y_warehouse, Y_docks)`.
+
+### 4.3 Warehouse
+
+- **S-20.** Capacity:
+
+```text
+warehouse_coverage   = lambda_p × k
+required_capacity    = ceil(warehouse_coverage / target_occupancy)
+unit_module_capacity = 2 × R × n_levels
+module_count         = ceil(required_capacity / unit_module_capacity)
+capacity             = N_x × N_y × unit_module_capacity
+```
+
+  With `k = 0` the required capacity is zero; the warehouse is still mandatory, so `N_x` and `N_y` must then be
+  given by hand. An automatic warehouse with `k = 0` is a configuration error.
+- **S-21.** Search. With `l_x`, `l_y` of G-20:
+
+```text
+estimate_N_x = sqrt(module_count × (l_y / l_x) / aspect_ratio)
+estimate_N_y = sqrt(module_count × aspect_ratio / (l_y / l_x))
+```
+
+  Every integer pair in `[max(1, floor(estimate_N_x) − search_radius), ceil(estimate_N_x) + search_radius]` ×
+  `[max(1, floor(estimate_N_y) − search_radius), ceil(estimate_N_y) + search_radius]` is examined; radius 0 covers
+  the floor and the ceiling. A pair is admissible when `N_x × N_y × unit_module_capacity ≥ required_capacity` and
+  `N > n` holds in the span direction. Among the admissible pairs the sizer takes the smallest by
+  `(N_x × N_y, N_x)`. If none is admissible it reports the intervals and the failure; it never widens the search.
+  `aspect_ratio` only guides the estimate; the final ratio is not constrained, and `Y_docks` is not a constraint on
+  the modules. `X_warehouse` and `Y_warehouse` follow from G-23.
+
+### 4.4 Nominal times, lines and fleets
+
+- **S-22.** Level heights and the mean height:
+
+```text
+level_height(j) = j × (pallet_height + top_clearance + beam_height),   j = 0 … n_levels − 1
+h               = (pallet_height + top_clearance + beam_height) × (n_levels − 1) / 2
+```
+
+- **S-23.** Lines and fleets:
+
+```text
+d_A               = d_1 + Y_warehouse / 3 + X_warehouse / 2
+t_line_occupancy  = t_prod + d_A / v_unloaded_A + t_pickup_base_A
+N_lines_auto      = max(1, ceil(lambda_p × t_line_occupancy / line_utilization))
+t_mission_A       = d_A / v_loaded_A + d_A / v_unloaded_A + t_pickup_base_A
+                    + h / v_lift_loaded_A + h / v_descent_unloaded_A + t_dropoff_base_A
+d_B               = L_staging / 2 + d_2 + Y_layout / 3 + X_warehouse / 2
+t_mission_B       = d_B / v_unloaded_B + d_B / v_loaded_B + t_pickup_base_B
+                    + h / v_lift_unloaded_B + h / v_descent_loaded_B + t_dropoff_base_B
+t_mission_C       = t_cycle_C + (Y_layout / 3) / v_unloaded_C
+N_f_auto          = ceil(lambda_p × t_mission_f / (fleet_utilization[f] × fleet_availability[f])),  f = A, B, C
+```
+
+  `d_A` is both the unloaded distance from the warehouse to a line and the loaded distance back; `d_B` likewise for
+  fleet B. `t_line_occupancy` is an optimistic estimate of how long a pallet stays on its line, assuming a vehicle
+  starting on average from the middle of the warehouse. `Y_layout / 3` and `Y_warehouse / 3` are declared
+  approximations of the mean transverse travel; they are not exact means when the footprints differ. A and B are
+  sized separately even under shared management, which then has `N_A + N_B` vehicles. The vertical terms count
+  each lift and descent once, in the sequence of K-04.
+
+### 4.5 Production lead k
+
+- **S-30.** With `M = min(N_lines, N_A)`, `c_Q = ceil(Q / 3)` and `r_j = min(3, Q − 3 × (j − 1))`:
+
+```text
+T_production_A  = ceil(Q / M) × (t_prod + t_mission_A)
+T_B_preliminary = ceil(Q / N_B) × t_mission_B
+T_B             = Σ_{j = 1 … c_Q} ceil(r_j / N_B) × t_mission_B
+k_reference     = T_production_A + T_B
+k_estimated     = ceil(safety_factor_k × k_reference)        (whole seconds)
+k               = the value given by hand if present, otherwise k_estimated
+margin_k        = k − k_reference
+```
+
+  `k_reference` assumes one reference order of `Q` pallets, an available staging area, enough warehouse capacity,
+  and fleets A and B separate even when they are shared. It approximates production and A transport by groups of
+  `M` pallets (with a dominant SKU this overestimates parallelism; no factor removes this), starts B after the
+  whole order is in the warehouse, respects the column rule (a column's drop-offs end before the next column), and
+  excludes truck loading, congestion, charging and other orders. `T_B_preliminary` is reported for comparison.
+  `t_mission_A` and `t_mission_B` include the unloaded travel and the pick-up.
+- **S-31.** Modes. A `k` given by hand is used as given, without the safety factor and without being overwritten;
+  the estimate is computed and reported, and `k < k_reference` is a warning. A `k` omitted with the warehouse given
+  by hand is estimated once on the given counts and geometry.
+- **S-32.** A `k` omitted with the warehouse computed is a fixed point, because the warehouse depends on `k` and
+  `k_reference` on the warehouse. Starting from `k_current = k_initial`:
+
+```text
+repeat at most max_iterations_k times:
+    size the computed counts with k_current; compute geometry, times and new_k = k_estimated
+    record (k_current, counts, geometry, new_k)
+    if new_k = k_current: accept k = new_k and stop
+    if new_k was visited before, or the geometry is invalid: fail
+    k_current = new_k
+fail if the limit is reached
+```
+
+  A failure reports the recorded iterations and asks for `k` by hand or other parameters; nothing falls back to
+  another value. Convergence is not promised.
+- **S-33.** After `k` is fixed, `L_min ≥ k` is checked (D-12). A `k` above `L_min` makes the configuration invalid;
+  `k` is not truncated and the distribution not changed.
+- **S-34.** `k` governs only the release of production (P-01). Area assignment is a separate decision (A-10);
+  increasing `k` does not bring an assignment forward.
+
+### 4.6 Report
+
+- **S-40.** The sizing report holds every input as decimal text, every intermediate value of §4.2 to §4.5, the
+  candidates of S-21 with their capacities, the iterations of S-32, the mode of `k` (given, estimated once,
+  iterated), `safety_factor_k`, `k_reference` with its components, `k_estimated`, `k` and `margin_k`, and these
+  warnings: a count given by hand below its nominal estimate; `k` below `k_reference`. Errors: automatic warehouse
+  with `k = 0`; no admissible warehouse pair; `k > L_min`; a failed iteration.
+- **S-41.** The report also gives the nominal utilisations on the final counts:
+  lines `lambda_p × t_line_occupancy / N_lines`; fleet f `lambda_p × t_mission_f / N_f`; docks
+  `t_dock_nominal / (T × N_docks)`; staging areas `(k + Q × t_cycle_C) / (T × n_staging_areas)`. The last one
+  assumes that an area is held from the release of its order until the end of loading, as under the reference
+  policy `AssignAtRelease` (§15); the model itself frees an area at its last C pick-up (A-13). None of these values
+  guarantees stability or the absence of backlogs.
+
+## 5. Demand
+
+### 5.1 Orders and the generator contract
+
+- **D-01.** An order has a sequence number n = 1, 2, … (its id derives from it), an issue time, a composition, an
+  appointment, an arrival deviation and a deadline (design §6.5). The composition is an ordered list of
+  (SKU, quantity) pairs with distinct SKUs and positive integer quantities summing to the order's quantity `q`,
+  1 ≤ q ≤ 33. Its order is the order in which the batches are produced (P-02); it is never re-sorted by code,
+  quantity or class. Derived values: `actual_arrival = appointment + deviation` and `release = appointment − k`.
+- **D-02.** The engine accepts any order that satisfies D-01 (W9). It checks each order when it is issued: SKUs
+  known and distinct, quantities positive integers, `1 ≤ q ≤ 33` (and `q = Q` for the built-in generator),
+  `issue_1 > 0` and each issue strictly later than the previous one, `appointment − issue ≥ k`,
+  `actual_arrival ≥ issue`, `deadline ≥ appointment`. A violation stops the run with a demand error that names the
+  generator, the order, the output and the violated constraint (R-07); nothing is corrected, resampled, split or
+  merged, and no other generator is substituted.
+- **D-03.** A `DemandGenerator` is asked for the first order at the start and for the next order when the previous
+  one is issued. It receives the SKU list, its own parameters and its own named random streams (R-02), and nothing
+  of the simulation's state: no stock, vehicles, queues, lines, areas, docks or decisions. A new instance is made
+  for every replication; its initial state depends only on the configuration and its streams. For the same
+  configuration and seed it yields the same orders whatever the policies are.
+- **D-04.** The built-in generator has three independent components, each with its own stream: the arrival process
+  (D-10), the composition (D-20 or a user composer, D-60) and the truck times (D-11). Replacing the composer does
+  not change the draws of the other two. The generator and the profile construction (D-44, D-45) draw with the
+  methods of `random.Random` named in these rules, from their streams (design W53). For a seed, the orders they
+  produce are reproducible on one interpreter version and platform, and are not guaranteed equal between interpreter
+  versions (the standard library's `binomialvariate` changed in CPython 3.15; `randint` and `sample` changed in
+  earlier releases; PyPy 3.12 can differ) or between platforms' maths libraries. Identical demand across interpreters
+  or machines comes from a demand trace recorded on one and replayed on the other (D-71), and identical profiles from
+  the saved profiles (D-49).
+
+### 5.2 Arrival process and truck times
+
+- **D-10.** With interarrival times `Δ_n` drawn from `order_interarrival_time` (stream `demand.interarrival`):
+  `issue_1 = Δ_1` and `issue_n = issue_(n−1) + Δ_n`. The first order is issued after the first interarrival time,
+  not at 0. The process starts with the replication, runs through the warm-up and is not restarted at `t_0`. A
+  drawn interarrival time equal to zero is a demand error (D-02), not redrawn.
+- **D-11.** For each order, the lead time `L` (stream `demand.lead_time`) and the deviation (stream
+  `demand.deviation`) are drawn once: `appointment = issue + L`, `actual_arrival = appointment + deviation`,
+  `deadline = appointment + loading_time_allowance`. The deadline stays anchored to the appointment whatever the
+  actual arrival. An actual arrival equal to the issue time is allowed.
+- **D-12.** Before the run, over every combination of the supports: `L_min ≥ k ≥ 0` and
+  `L_min + deviation_min ≥ 0` (X-23). A failure rejects the configuration and names the distributions, their
+  parameters, the lower bounds and the violated constraint. A negative deviation is an early arrival.
+- **D-13.** `T` is the mean of `order_interarrival_time`: the value of a constant, the mean of an exponential,
+  `(min + max) / 2` of a uniform, `shape × scale` of a gamma.
+
+### 5.3 Composition by profiles
+
+- **D-20.** A profile z = 1 … Z has a probability `w_z ≥ 0` (the probabilities sum to 1), an ordered support `S_z`
+  of distinct SKUs (non-empty), positive weights normalised in the profile to `p_zi` (Σ_i p_zi = 1), and a
+  concentration `alpha_z > 0`. Profiles may overlap and may hold a single SKU. A profile with `w_z > 0` is active;
+  a SKU with positive expected share (D-30) is active.
+- **D-21.** For each order: draw a profile z with probabilities `w`; if `S_z` has one SKU the order is `Q` pallets
+  of it; otherwise draw `theta ~ Dirichlet(alpha_z × p_z)` over `S_z` and quantities `~ Multinomial(Q, theta)`.
+  SKUs outside `S_z` get zero; SKUs in `S_z` may get zero. Zero quantities are removed without reordering.
+- **D-22.** Sampling, with the stream `demand.composition` (a `random.Random`), in this order per order:
+  1. `u = random()`; z is the first profile in index order with `u < Σ_{y ≤ z} w_y`; if rounding leaves u above
+     the total, z is the last active profile.
+  2. For each SKU i of `S_z` in order, with `a_i = alpha_z × p_zi`: `G_i = gammavariate(a_i + 1, 1)`,
+     `U_i = 1 − random()`, `g_i = log(G_i) + log(U_i) / a_i`. Then
+     `theta_i = exp(g_i − max_j g_j) / Σ_j exp(g_j − max_j g_j)`. Working with logarithms keeps very small
+     concentrations from underflowing.
+  3. With `n = Q` and `m = 1`, for each SKU i of `S_z` except the last, in order: `x_i = binomialvariate(n,
+     min(1, max(0, theta_i / m)))`, `n = n − x_i`, `m = m − theta_i`; stop drawing when `n = 0`. The last SKU gets
+     the remaining `n`.
+- **D-23.** Profiles, weights, probabilities and concentrations are scenario configuration: fixed across
+  replications and through the warm-up, independent of the time, of earlier orders and of the operational state.
+  Concentrations are not redrawn per order. Observed frequencies may differ from the probabilities; nothing
+  compensates for that, and no order is discarded or trimmed. Sequences, time bands or seasonality need a custom
+  composer or generator.
+
+### 5.4 Summaries
+
+- **D-30.** With the rising factorial `(x)_[Q] = Π_{j = 0 … Q−1} (x + j)`, the expected summaries of the profile
+  composer are:
+
+```text
+pallet_share_s       = Σ_z w_z × p_zs                                  (p_zs = 0 for s outside S_z)
+P(presence s | z)    = 1 − (alpha_z × (1 − p_zs))_[Q] / (alpha_z)_[Q]
+P(mono | z)          = Σ_{s ∈ S_z} (alpha_z × p_zs)_[Q] / (alpha_z)_[Q]
+P(presence s)        = Σ_z w_z × P(presence s | z)
+E[quantity s | present] = Q × pallet_share_s / P(presence s)
+P(mono)              = Σ_z w_z × P(mono | z)
+```
+
+  The ratios are computed as products of `(x + j) / (alpha_z + j)` or with logarithms, and `p_zs = 0` and
+  `p_zs = 1` are treated exactly (presence 0 and 1). `E[pallets of s per order] = P(presence s) × E[quantity s |
+  present]`. A class's aggregate share is the sum of its SKUs' shares.
+- **D-31.** The generator reports, before the run, the expected pallet share, presence probability and conditional
+  mean quantity per SKU, the expected share of mono-SKU orders and the shares per class; and, from the orders
+  generated, the observed counterparts (pallet share, frequency of presence, mean quantity when present, mono-SKU
+  share, class shares). An order is mono-SKU when all its pallets are of one SKU.
+- **D-32.** A SKU with zero expected demand (absent from every active profile, even if present in a zero-probability
+  profile) stays in the master data and its class; its share and presence are reported as 0 and its conditional
+  mean as undefined. This is a notice and does not block the run; no demand is added for it. A SKU with positive
+  expected demand that never appears in the finite trace keeps its expected values; its observed count and
+  frequency are 0 and its observed conditional mean is undefined. With a custom composer that declares no
+  theoretical probabilities, only the observed absence is reported: nothing is inferred about its probability.
+- **D-33.** The built-in generator gives the sizer (S-04) the pallet shares of D-30 computed exactly from the
+  decimal text of the saved profiles, and its `T` (D-13).
+
+### 5.5 Automatic construction of profiles
+
+- **D-40.** Class counts: `sku_count × code_share` per class is rounded down; the remaining SKUs go one each to the
+  classes in decreasing order of the dropped fraction, ties in the order A, B, C. Computed with exact fractions.
+  Example: 7 SKUs with code shares 0.2, 0.3, 0.5 give 1.4, 2.1, 3.5 and the counts A = 1, B = 2, C = 4.
+- **D-41.** A class with positive pallet share and zero SKUs after rounding rejects the configuration before any
+  draw; the message gives the class, the requested code and pallet shares and the counts obtained. No SKU is moved
+  between classes and no share changed. The report gives the requested code shares and the effective ones after
+  rounding.
+- **D-42.** Target shares: for a class with share S and n > 1 SKUs ranked j = 1 … n,
+  `a_j = class_share_ratio − (class_share_ratio − 1) × (j − 1) / (n − 1)` and `p_j = S × a_j / Σ a`; with n = 1 the
+  SKU gets S. With ratio 1 all SKUs of a class share equally; with 2 the first has twice the share of the last. The
+  SKUs of a class with share 0 stay in the master data and are inactive: they enter no support.
+- **D-43.** Classes and ranks: in the master order of `skus`, the first `n_A` SKUs are class A, the next `n_B`
+  class B, the rest class C; the rank within a class is the position in the master order. Ids are compared by
+  this order, never lexicographically. Classes assigned here are never reassigned from expected or observed sales,
+  and an A SKU need not outsell a B SKU.
+- **D-44.** Supports, with the stream `random.Random(derive_seed(profile_seed, "demand.profiles"))`, kept across
+  attempts. Before any attempt: at least one active SKU, and `active SKUs × profiles_per_sku_max ≥ profile_count`;
+  otherwise the incompatibility is reported. Per attempt, for each active SKU in master order: its degree is
+  `randint(min, max)` (no draw when min = max), and its profiles a uniform subset of that size drawn without
+  replacement (`sample`). When every SKU has its subset, an attempt in which some profile is empty is discarded and
+  the next attempt starts. After `max_profile_attempts` discarded attempts the construction fails, reporting the
+  attempts; this is not a proof that no construction exists. Supports need not be distinct, need not hold two SKUs,
+  and a SKU need not be excluded from any profile. `profile_count ≤ sku_count` is not required.
+- **D-45.** Weights: for each active SKU i in master order, its target share `p_i` is split over its profiles,
+  taken in increasing index, by a symmetric Dirichlet with parameter `share_split_concentration` (normalised
+  `gammavariate(share_split_concentration, 1)` draws); with one profile it takes the whole share without a draw.
+  With `J_zi = p_i × a_zi`: `w_z = Σ_i J_zi` and `p_zi = J_zi / w_z`, which preserves `Σ_z w_z × p_zi = p_i`. The
+  construction checks the shares (X-06), finiteness and positivity; a numerical zero fails the construction rather
+  than deactivating a SKU.
+- **D-46.** The ordered support of a profile is its SKUs in master order. This order is the batch order of the
+  orders it composes (D-01).
+- **D-47.** Diagnostics, before use: the profiles; the summaries of D-30; the ranking of SKUs by expected pallet
+  share with their classes; and, for every pair of non-empty classes A–B, B–C and A–C, a notice when the minimum
+  share of the preceding class is not greater than the maximum of the following one (ties included). Notices are
+  information, not errors, and nothing is corrected.
+- **D-48.** After construction the user may edit supports, weights, probabilities and concentrations. Each edit is
+  validated, and the summaries, class shares, ranking and notices are recomputed; the report shows the deviation of
+  each SKU's and class's share from its initial target, and warns for every SKU whose initial target was positive
+  and whose expected share the edit made zero. Nothing is rebalanced. An edit requires a new calibration in
+  simplified mode (D-50) or new summaries in advanced mode.
+- **D-49.** The scenario saves the master order, classes and ranks, the initial targets, the profile indices, the
+  parameters, the seed, the number of attempts and the final profiles. Replications use the saved profiles and do
+  not rebuild them.
+
+### 5.6 Share of mono-SKU orders
+
+- **D-50.** Two exclusive modes. Simplified: the user gives `mono_sku_percentage`; its value / 100 is a target
+  probability for the whole mixture, not a count imposed on the sample; the generator calibrates the
+  concentrations, keeping `Q`, supports, weights and probabilities. Advanced: the user gives every `alpha_z`, and
+  the expected mono-SKU share is a result. For a single-SKU profile the concentration has no effect.
+- **D-51.** Bases: rank the profiles by popularity `Σ_i p_zi × pallet_share_i`, descending, ties by profile index;
+  the profile of rank r gets `b_r = base_alpha_min × (base_alpha_max / base_alpha_min)^((r − 1) / (Z − 1))`, and
+  `b = base_alpha_min` when Z = 1. No random factor. The concentrations are `alpha_z = sigma × b_z` with one common
+  scale `sigma > 0`.
+- **D-52.** Calibration: `P(mono)` of D-30 does not increase with `sigma`. Over
+  `[scale_alpha_min, scale_alpha_max]`, if `P(mono)` at the lower end is below the target, or at the upper end
+  above it, by more than `mono_tolerance`, the target is not reachable in the search interval. Otherwise bisect on
+  `log sigma` (the midpoint is the geometric mean) for at most `max_iterations_alpha` steps, and accept the first
+  `sigma` with `|P(mono) − target| ≤ mono_tolerance`. As `sigma → 0`, `P(mono) → 1`; as `sigma → ∞`,
+  `P(mono) → Σ_z w_z Σ_i p_zi^Q`. With an active profile of more than one SKU these limits are not reached by any
+  finite concentration and are never declared reached.
+- **D-53.** With `Q = 1`, or with every active profile of one SKU, `P(mono) = 1` exactly: only a target of 100 % is
+  admitted, no calibration runs, and each profile keeps `alpha_z = b_z` so that the configuration stays complete.
+- **D-54.** An unreachable target or a search that does not converge stops before any order is generated; the
+  message gives the target, the theoretical interval, the values at the ends of the search interval and the reason.
+  The target is not changed. The report gives the mode, the target, the bases, the search interval, the
+  iterations, the final error, the concentrations, the expected mono-SKU share and the observed one.
+
+### 5.7 Custom composer
+
+- **D-60.** With `composition = custom` the user supplies a composer: it receives the SKU list, `Q`, the order's
+  sequence number and issue time, its own parameters and the stream `demand.composition`, and returns an ordered
+  sequence of (SKU, quantity) pairs or an ordered mapping: no duplicate SKUs, non-negative integer quantities
+  summing to `Q`. Zeros are removed without reordering. An invalid output stops the run as in D-02. The class,
+  profile and mono-SKU rules of §5.3 to §5.6 do not apply to it.
+
+### 5.8 Trace and visibility
+
+- **D-70.** Every run writes the orders it issued to a demand trace, a hashed file (W9): sequence number, issue,
+  ordered composition, profile index when there is one, appointment, deviation and deadline. An order whose issue
+  time is at or after the end of the run is not issued and not written; the times of an issued order are kept even
+  when they fall after the end.
+- **D-71.** A run given a demand trace issues exactly its orders at their times and calls no generator; compared
+  runs use the same trace hash.
+- **D-72.** Slots see an order from its issue time: composition, appointment and deadline; they see the truck's
+  actual arrival only when the truck arrives. They never see the deviation before the arrival, future orders, the
+  trace, or the random streams of the demand (design §6.5).
+
+## 6. Production
+
+- **P-01.** An order becomes releasable at `release = appointment − k`. Releasable orders are served in order of
+  appointment, ties by sequence number (design §6.3).
+- **P-02.** Each (order, SKU) pair of a composition is one indivisible batch of the order's quantity of that SKU.
+  All pallets of a batch are produced on one line, one at a time. Batch states: pending, assigned, completed. Line
+  states: free, producing, awaiting pick-up. A line holds at most one batch and one finished pallet.
+- **P-03.** Whenever an order becomes releasable or a line becomes free, and at the start: while some line is free
+  and some releasable order has a pending batch, the first such order (P-01) gives its first pending batch in
+  composition order, and the batch is assigned to a free line (P-04). Once all batches of an order are assigned,
+  batches of the next releasable order are assigned without waiting for the earlier ones to finish. When every line
+  is busy, pending batches wait. Assignment needs no goods, no vehicle and no staging area.
+- **P-04.** The line is drawn among the free lines sorted by index, with one draw per batch from the stream
+  `plant.line_choice`: `index = floor(u × n_free)` with `u = random()`. Policies that leave different lines free
+  get different lines from the same seed; the demand is unaffected.
+- **P-05.** When a batch is assigned, its line starts the first pallet; after `pallet_production_time` of the SKU
+  the pallet is created on the line's stand and the line awaits its pick-up. At the end of the A pick-up the stand
+  is free and the line starts the next pallet of the batch at once, even while the vehicle is still on the line's
+  node. After the pick-up of the batch's last pallet, the batch is completed and the line is free.
+- **P-06.** Production commits no pallet to a shipping order. Shipping a pallet with another order than the one
+  that caused its production does not change the production plan: producing every batch satisfies every order.
+- **P-07.** Production is a fixed rule (W22), applied with the physical updates of an instant, before the decision
+  round (F-21). No slot changes the batch sequence.
+- **P-08.** At the end of the run, production timers and batches in progress stay open; no pallet is created in
+  advance.
+
+## 7. Pallets, commitment and conservation
+
+- **C-01.** A pallet has an id, a SKU, its creation time, its holder (a position, a vehicle or a truck), its batch,
+  its warehouse entry time (the end of its A drop-off) and, once committed, its shipping order (design §5.1, W14).
+- **C-02.** A position holds at most one pallet and is updated at the physical event: a pallet leaves its position
+  at the end of the base pick-up and reaches its destination at the end of the base drop-off. The vehicle's node
+  stays occupied until the vehicle leaves it.
+- **C-03.** Pallets on a line feed fleet A only, pallets in racks fleet B only, pallets in staging fleet C only.
+  There is no direct transport from a line to staging: every pallet passes through the warehouse.
+- **C-04.** For order o and SKU s, `committed[o, s]` is the number of distinct pallets committed to o, and
+  `residual[o, s] = requested[o, s] − committed[o, s] ≥ 0`. A pallet is committed when its B mission is confirmed.
+  A committed pallet is in exactly one of: in the rack awaiting pick-up, on board towards staging, in staging, on
+  board towards the truck, delivered. The states sum to `committed[o, s]`; a change of state does not count again
+  and delivery does not decrement.
+- **C-05.** Revoking a B mission before its start releases the pallet's commitment and the mission's reservations.
+  Replacing the pallet of a B mission before its start swaps it, in one step, for an available pallet of the same
+  SKU; the order's committed count does not change. Revoking a C mission releases only its reservations: the pallet
+  stays committed to its order in staging and is never offered to another order.
+- **C-06.** Neither production nor an A mission commits a pallet.
+- **C-07.** Conservation per SKU, after every event: pallets created = on lines + in racks + on vehicles + in
+  staging + in trucks, trucks that have left included (counted as delivered). A reservation never subtracts stock.
+  Physical capacity, services and traffic are separate registers.
+
+## 8. Racks and storage
+
+- **K-01.** A rack slot is identified by its module (column, row), span, side, position in the span and level, and
+  has a service node (G-33). Storage is single-depth and shared: any slot holds any SKU, one pallet at a time.
+- **K-02.** Levels j = 0 … `n_levels − 1` are at `level_height(j)` (S-22). A rack of one level is allowed (W31).
+- **K-03.** All slots served from one aisle node, both sides and all levels, share one exclusive service: one
+  vehicle serves at a time, from the start to the end of its service. Its node stays occupied until it leaves.
+- **K-04.** Services in a fixed sequence, with no overlap between horizontal and vertical motion and constant
+  vertical speeds (no acceleration):
+  - A drop-off into a slot at height `h_j`: lift loaded `h_j / v_lift_loaded_A`, base drop-off `t_dropoff_base_A`
+    (the pallet is in the slot at its end), descend unloaded `h_j / v_descent_unloaded_A`.
+  - B pick-up from a slot at height `h_j`: lift unloaded `h_j / v_lift_unloaded_B`, base pick-up `t_pickup_base_B`
+    (the pallet is on board at its end), descend loaded `h_j / v_descent_loaded_B`.
+  - Pick-up at a line, drop-off and pick-up in staging: the base time only, at height 0.
+  At level 0 the vertical times are zero. Under shared management the AB fleet's parameters apply.
+- **K-05.** Slot states: free, reserved (by a confirmed A mission), occupied; an occupied slot may carry an exit
+  reservation (by a confirmed B mission). A slot becomes occupied, and the pallet's warehouse entry time is set, at
+  the end of the base drop-off; it becomes free at the end of the base pick-up. A reserved slot is unavailable but
+  not occupied; a pallet with an exit reservation is still in stock.
+- **K-06.** An A mission can be confirmed only to a free, unreserved slot. When no slot is free the pallet waits on
+  its line, and the line waits with it (P-05).
+
+## 9. Staging areas
+
+- **A-01.** Each staging area belongs to one dock (G-27), has 33 positions in the grid of G-11 and the rows of
+  G-34, and serves at most one order at a time.
+
+### 9.1 Assignment of orders to areas
+
+- **A-10.** The area-assignment slot decides when a received order gets an area and which free area. It needs no
+  goods and no free vehicle. There is no default timing and no standard lead: any timing belongs to the policy.
+- **A-11.** An order is eligible when it has been issued, is not completed and has never been assigned. An order
+  is assigned at most once in a replication; assigning it again, to any area, is an invalid decision, also after
+  its area is freed and before its truck leaves. An area holds one order at a time. An assignment is never
+  revoked. It records its instant and a sequence number that increases over the run and orders simultaneous
+  assignments.
+- **A-12.** An assignment reserves only the area. It fixes the order's dock and its place in the dock's queue
+  (T-02), makes the order's requirements visible to the mission slots, and resets the area's position memory
+  (A-32). It selects and reserves no pallet.
+- **A-13.** The area stays assigned until the last C pick-up of its order, even while empty; empty does not mean
+  free. It can then be assigned to another order. The previous order keeps its area id and sequence number, and its
+  link to the dock lasts until its truck leaves. A vehicle of the previous order still in the area is unaffected:
+  lanes protect its way out (A-20).
+
+### 9.2 Lanes
+
+- **A-20.** Each row is a lane that admits one vehicle at a time (W5, design §5.6). A vehicle enters along its row
+  from its fleet's side (B from the left, warehouse side; C from the right, truck side), travels to its position,
+  serves it and leaves by the side it entered. There are no row changes and no lateral accesses. Up to three
+  vehicles are in an area at once, one per row, of any fleets.
+- **A-21.** A position holding a pallet cannot be crossed. A mission whose path inside its row would cross an
+  occupied position is refused at confirmation as an invalid decision. Entering a row to pick up the pallet of a
+  position, and leaving it after a drop-off, are allowed. Under the column rules of §9.3 the path of a valid B or
+  C mission inside its row is always free.
+- **A-22.** No vehicle waits on a row's access node or on its junction for that row (hold-back over the zone of
+  G-34). A loaded B vehicle that cannot enter its row waits on the node before the row's junction, with its pallet on
+  board and its mission started, in state `traffic_wait`. There are no dedicated buffers and no removal from the
+  network.
+
+### 9.3 Columns
+
+- **A-30.** The expected positions of an order of quantity q are the first q of the sequence: columns 11, 10, …, 1,
+  and in each column rows 3, 2, 1. The last column used may be partial. Each expected position records, apart from
+  its occupancy, its destination mission, whether its drop-off has happened and whether its pick-up has happened.
+- **A-31.** The open column for drop-offs is column 11 from the assignment; each next column of the sequence opens
+  when every expected drop-off of the previous column has happened, by the order's history and not by current
+  occupancy: reserved positions and pallets on the way do not count, and pallets already picked up by C do. A B
+  mission, in progress or queued, may only be confirmed to the first position of the sequence, in the open column,
+  that is neither used nor reserved. Several B missions may coexist in the open column. A revoked B mission
+  reopens its position; the sequence is never skipped.
+- **A-32.** A position used by a drop-off of the order and then emptied stays unavailable for drop-offs of that
+  order, and can be crossed again. The memory of used positions is reset when the area is assigned to a new order.
+- **A-33.** The current column for pick-ups is the column of the sequence nearest the truck whose expected
+  pick-ups are not all done. A C mission may only pick a pallet that is in that column and has no exit
+  reservation; among them the C slot chooses, in any row order. C may pick the pallets present while others of the
+  column are still to arrive, and does not move on until the column is done.
+- **A-34.** A B vehicle that has dropped off and has no mission must leave the area (design §6.3): the rest slot or
+  the charging slot must send it out (F-13); a queued mission starts from its position and leaves by the warehouse
+  side. A C vehicle with no pallet to pick, dedicated or not, waits outside the area.
+
+## 10. Docks and trucks
+
+- **T-01.** Each order has one truck, which arrives at `actual_arrival` and waits in the yard: a queue of unlimited
+  capacity outside the network, with no geometry and no interference with vehicles. No truck is refused, leaves
+  early or spends manoeuvring time.
+- **T-02.** Each dock keeps a queue of (assignment sequence number, order, truck) in the order in which orders were
+  assigned to its areas, independent of which order an area currently serves. An order appears in it once.
+- **T-03.** Admission is a fixed rule (W22), checked when a truck arrives, when an order is assigned to an area of
+  the dock and when the dock is freed. When the dock is free, only the first entry of its queue whose truck has not
+  entered is considered: the truck enters if it is in the yard; if it is not, no later truck enters. Appointment,
+  arrival order and progress of preparation do not change the precedence. A truck may enter with its area empty; it
+  waits at the dock and is loaded while B is still dropping off.
+- **T-04.** A dock holds one truck. A truck holds at most `truck_capacity` pallets and accepts only pallets of its
+  order.
+- **T-05.** One vehicle at a time is inside a truck, from its entry to its exit, under shared and dedicated C and
+  in a run with free flow (F-33). Other C vehicles wait on the network.
+- **T-06.** The truck service of a loaded C vehicle at the dock node: internal loaded travel
+  `(truck_bed_length / 2) / v_loaded_C`, base drop-off `t_dropoff_base_C` (the pallet is in the truck at its end),
+  internal unloaded return `(truck_bed_length / 2) / v_unloaded_C`, after which the vehicle has exited. The truck is
+  one node; the internal distance is `truck_bed_length` per pallet, counted once and beside the network; lateral
+  movement inside the truck is neglected. Each of the three steps begins and ends with a recorded event.
+- **T-07.** When the last pallet of its order is in the truck and the vehicle has exited, the truck leaves: the
+  order is complete, `loading_end` is the departure instant, and the dock is free, all at that instant, with no
+  manoeuvring time. At the end of the run a truck holding all its pallets whose vehicle has not exited is not
+  complete.
+
+## 11. Fleets, missions and decisions
+
+### 11.1 Fleets
+
+- **F-01.** Fleet A carries pallets from line stands to rack slots, fleet B from rack slots to staging positions,
+  fleet C from staging positions into trucks (design §6.2).
+- **F-02.** `management_AB = separate`: fleets A and B are two fleets; a vehicle serves only its own leg.
+  `shared`: A and B are one `Fleet` of one vehicle type with `N_A + N_B` vehicles, every vehicle a candidate for
+  both legs, with no hidden subgroup (W29). The configuration must then give A and B the same vehicle parameters;
+  `N_A` and `N_B` serve only the sizing and the initial placement. Fleet C is always a fleet of its own.
+- **F-03.** `management_C = shared`: any C vehicle may serve any truck, and several may serve one truck, one inside
+  at a time (T-05). `dedicated`: from its first confirmed mission for a truck, a C vehicle serves only that truck
+  and no other C vehicle serves it, until the truck leaves or the vehicle is sent to charge (E-08). The plant
+  applies the dedication when the mission is confirmed; the slot does not apply it.
+- **F-04.** Compatibility: vehicles of fleets A and B lift; they pick up at line stands and rack slots and drop off
+  in rack slots and, from the left side, in staging positions. Vehicles of fleet C do not lift; they pick up in
+  staging positions from the right side and drop off in trucks. Parking areas and stations admit the fleets of
+  G-35. Every vehicle carries any pallet of the scenario's format, one at a time.
+- **F-05.** At the start, under separate management, fleet A is in the parking area of interface A, fleet B in that
+  of B and fleet C in that of C; under shared management the first `N_A` vehicles of the AB fleet are in the
+  parking area of A and the other `N_B` in that of B. The vehicles occupy their places.
+
+### 11.2 Missions
+
+- **F-06.** A mission moves one pallet from its position to a destination with one vehicle (design §5.3): A from a
+  line stand to a rack slot; B from a rack slot to a staging position, for an order; C from a staging position into
+  its order's truck. Its states are those of the design: `confirmed`, `unloaded_travel`, `picking_up`,
+  `loaded_travel`, `dropping_off`, `leaving`, `concluded`, and `revoked` for a confirmed mission revoked before its
+  start. `picking_up` and `dropping_off` cover the whole service of K-04, lift and descent included. For C,
+  `dropping_off` covers the internal loaded travel and the drop-off in the truck and `leaving` the internal return
+  (T-06). An A mission concludes after the descent, a B mission at the end of its drop-off, a C mission when the
+  vehicle has exited the truck.
+- **F-07.** A mission starts with the unloaded travel towards the pallet, or with the pick-up when the vehicle is
+  already at the pallet's node. Confirmation, also into a queue, is not a start. The start is recorded before the
+  first motion.
+- **F-08.** Confirmation is one transaction (design §5.3). It checks, on the live state: the vehicle's fleet and
+  compatibility (F-02, F-04) and that it is not destined to charge (F-15); that the pallet is at its position and
+  available (C-03); that the destination is free and not reserved; that a route exists from the vehicle's expected
+  origin to the pallet's node and from there to the destination's node, without crossing an occupied staging
+  position (A-21); and the vehicle's queue (F-09). By type: A, the pallet is on a line stand and the destination a
+  rack slot (K-06); B, the order is assigned to an area, `residual[o, s] > 0` for the pallet's SKU, and the
+  destination is the position A-31 allows; C, the pallet is in the current column of its order (A-33), its
+  order's truck is at the dock, and the dedication of F-03 allows the vehicle. It then reserves the pallet's exit,
+  the destination and the place in the queue together, and for B commits the pallet (C-04). If any check fails
+  nothing changes. A route that exists but is blocked by vehicles at that moment does not fail the check.
+- **F-09.** A vehicle has at most one mission in progress and an ordered queue of confirmed missions, each naming
+  the mission it follows. A queued mission's expected origin is its predecessor's destination node. A revocation,
+  a reassignment or a charge inserted before a queued mission recomputes the expected origins and routes of the
+  missions after it. A queued B mission obeys A-31 as a current one does. A queued mission starts when its
+  predecessor concludes, after the charging slot has been asked (E-04). The reservations of queued missions stay
+  until revoked; their pallets are not in transit.
+- **F-10.** Before its start a mission may be revoked, reassigned to another vehicle, or, for B only, given another
+  pallet (C-05). Each is one step over the queue, the pallet, the destination, the commitment and the expected
+  origins of the following missions; if any check fails nothing changes and the decision is invalid (F-25). A
+  revoked B mission's position is reopened (A-31).
+- **F-11.** After its start a mission is never revoked, reassigned, given another pallet or interrupted, by charging
+  or anything else, and a loaded vehicle never abandons its pallet (W8). An unloaded vehicle may give up its travel
+  to the pallet when its traffic policy says so (W28): the mission returns to `confirmed` at the head of the queue
+  with its pallet and destination, can be revoked or reassigned, and otherwise starts again after the positive
+  retry delay of the give-up. Abandoning a travel never counts as a delivery or creates a mission.
+- **F-12.** A wait leaves the mission unchanged and records its reason; it is never a completion.
+
+### 11.3 Idle vehicles
+
+- **F-13.** A vehicle may not stay without a started mission on a service node: a line stand node, a rack service
+  node, a staging position, a row's access node or junction (G-34), a dock node, or a station node at which it is
+  not charging (design §5.4, W37, W56). When it is
+  on one, the rest slot must name a target (a parking area or a node that is not a service node); `stay` is
+  invalid. This makes a B vehicle leave the area after its drop-off (A-34) and a C vehicle leave the dock.
+- **F-14.** A move to a parking area or out of the way does not make the vehicle busy. When a mission or a charge
+  is confirmed for a vehicle on such a move, the move ends at the first node at which the vehicle can stop under its
+  deceleration, the parking reservation is released, the distance, time and energy spent stay counted, and the
+  mission or the charge starts from there.
+- **F-15.** A vehicle travelling to a station, holding a charging request (E-07) or charging receives no new mission
+  until it has left the station (design §5.4).
+- **F-16.** A parking place is reserved when a move to it is confirmed, occupied on arrival and released when the
+  vehicle has physically left. Available places = capacity − occupants − reservations ≥ 0. A move to a parking
+  area with no free compatible place is invalid.
+
+### 11.4 Decision round and slots
+
+- **F-20.** The plant's slots are area assignment, storage, retrieval, missions A and B, missions C, rest, charging,
+  traffic and routing (design §5.4, §6.4). The preflight lists every required slot the controller does not fill,
+  and the builder raises without building if the list is not empty (W7). Required: area assignment, missions A and
+  B, missions C, rest, traffic, routing; charging when the battery is active; storage and retrieval unless the
+  controller declares that it does not use them (a joint controller may ignore the helper slots). There is no
+  default policy; reference policies are chosen by name (§15). The management modes of F-02 and F-03 are not
+  policies.
+- **F-21.** The decision round runs at an instant at which a trigger was raised, after every physical update of
+  that instant: completions of services and travels, pallets created, production released and batches assigned
+  (P-07), trucks arrived and admitted (T-03), positions and places freed. The fixed rules that react to the state of
+  the instant run once per settle pass, after the other physical updates and before any slot is asked: production
+  assignment (P-03, P-04) first, then admission (T-03) (W50). The round then asks the slots that listen to a raised
+  trigger in this order: area assignment, charging, missions A and B, missions C, rest; and repeats the pass while
+  some slot returned a decision. Each decision is validated on the live state and applied before the next is asked
+  for (W6); applying an area assignment checks the dock's admission at once (T-03). Equal conditions give equal
+  runs; the order of calls is recorded.
+- **F-22.** Every slot asked at the barrier receives a read-only view of the live state. It holds what a real
+  control system could know: issued orders with composition, residuals and commitment states, appointment,
+  deadline, area, dock and sequence number, and the actual arrival once it has happened; pallets with SKU, holder,
+  commitment, reservations and warehouse entry; positions with state and history; lines and batches; areas with
+  open and current columns and expected positions; docks with queues and trucks; vehicles with fleet, node, load,
+  energy, mission in progress, queue with expected origins, dedication and charging request; parking areas and
+  stations with capacity, occupants, reservations and requests; the network with lengths, capacities and
+  occupancies; the route cost between two nodes for a vehicle; and the answers of the storage and retrieval
+  slots. It holds no future order, no deviation before the arrival, no demand trace and no random stream of another
+  component (D-72). An alternative shown in the view is not a reservation.
+- **F-23.** A slot returns a decision, `None` (nothing now) or `Wait(until=t)` with t later than now (W27). After
+  `None` or `Wait` it stays subscribed to its triggers.
+- **F-24.** What each slot decides and what is validated:
+
+| Slot | Triggers | Decides | Validated against |
+|---|---|---|---|
+| Area assignment | order issued, area freed, pallet stored in a rack, timer | assign an eligible order to a free area | A-10, A-11; no revocation, no pallet reserved, no change of dock precedence |
+| Storage (helper) | asked by the missions slot through the view | a free, unreserved rack slot for a pallet on a line, or several in order | reserves nothing; chooses no vehicle; adds no capacity |
+| Retrieval (helper) | asked by the missions slot through the view | an available pallet of a given SKU for a given order, or several in order | reserves nothing; chooses no area and no vehicle |
+| Missions A and B | pallet ready on a line, rack slot freed, pallet stored, area assigned, column opened, vehicle free (idle, a charged vehicle leaving its station's place, mission returned after a give-up), mission revoked, vehicle leaving a staging row (W59), timer | A and B missions now or queued; revocation and reassignment of missions not started; another pallet for a B mission not started | F-08 to F-11, F-15, A-31 (no B mission to a column not open, even queued), the fleet rules of F-02 |
+| Missions C | truck admitted, pallet dropped off in staging, column done, vehicle free (as for A and B), mission revoked (E-08), dedication ended, vehicle leaving a staging row (W59), timer | C missions now or queued; revocation and reassignment of missions not started | F-08 to F-11, F-15, A-33, T-05, F-03 |
+| Rest | vehicle idle, parking place released, timer | stay (not on a service node), or move to a parking area or a non-service node | F-13, F-16 |
+| Charging | vehicle idle (at the start, after a mission with no successor, after a charge), before a queued mission starts, timer | charge now: station and level | E-04 to E-09 |
+| Traffic | blocked vehicle or deadlocked group, during a travel | wait, make way, reroute, give up (unloaded only) | F-11, F-30 |
+| Routing | each travel | the route | F-31 |
+
+  Under shared management one missions slot sees A and B requests together; under separate management it sees
+  both and may give each only to a vehicle of its fleet.
+- **F-25.** An invalid decision is not applied: the run fails with `RunFailure(invalid_decision)` (W18), whose
+  diagnosis gives the slot, the view's inputs relevant to the decision, the decision, the violated rule, the
+  instant and the entities involved. It is never corrected or replaced by another policy. A request that waits for
+  goods, a vehicle, a place or a route free of traffic is a normal wait, not an invalid decision.
+
+### 11.5 Traffic, routing and free flow
+
+- **F-30.** The traffic slot is called by the traffic controller during a travel (W26). Reference: `WaitOnly`, in
+  which a blocked vehicle waits, with no rerouting and no make-way moves; `StandardTrafficPolicy` stays selectable.
+  For every policy: a loaded vehicle never gives up; a give-up follows F-11; a deadlock that the policy does not
+  resolve fails the run with `RunFailure(deadlock)`; a long wait is not a deadlock, and `traffic.wait_stuck` is
+  counted and does not fail the run (design §5.7).
+- **F-31.** The routing slot gives the route of each travel; the reference is shortest distance. A route uses
+  existing arcs and compatible nodes and never crosses an occupied staging position; inside a staging row the route
+  is the area's path (design §5.6). Reservations of a whole route in time are not supported.
+- **F-32.** A route and the authorisation to move are separate: a route that exists may be blocked for a while, and
+  the vehicle then waits in `traffic_wait` holding the resources it already has. Capacities and occupancy rules
+  are the same for every compared policy (G-36).
+- **F-33.** `congestion = false` selects Simulatte's `FreeFlowController`: vehicles never wait for one another in
+  circulation, so node and arc capacities and lanes are not enforced and no deadlock occurs. Every rule that is
+  not circulation still holds: one pallet per position and no crossing of an occupied staging position, all
+  reservations, the exclusive services of rack nodes and trucks (a vehicle that arrives while another is served
+  waits in `operational_wait`), one truck per dock, and parking and station places. Raising node capacities is not
+  a substitute for this mode.
+
+## 12. Energy and charging
+
+- **E-01.** With `battery = inactive` nothing drains, no vehicle charges and no charging slot is required.
+- **E-02.** Energy is drained only by horizontal motion: `consumption_by_meter × distance`, equal loaded and
+  unloaded, drained per arc by the generic layer (design §5.7). Inside a truck the distance is `truck_bed_length`
+  per pallet. Waiting, services, lifting and standing consume nothing: the plant's vehicles have no idle power.
+- **E-03.** A drain that would take a level below zero fails the run with `RunFailure(battery_depleted)` at that
+  event. Nothing is clamped, no energy is negative, and no vehicle is moved or recharged to hide it. The diagnosis
+  gives the instant, the vehicle, its mission or move, its node or arc, its level before the drain,
+  `consumption_by_meter`, the distance travelled and the planned route.
+- **E-04.** The charging slot is asked at two decision points: when a vehicle becomes idle (every vehicle at the
+  start, after a mission with no queued successor, after a charge) and before a queued mission starts. It decides
+  whether the vehicle charges now, at which station and to which level (W8). No policy interrupts a started
+  mission: a level that falls during a mission does not stop it. Vehicles do no energy planning of their own and
+  the simulator estimates no energy.
+- **E-05.** `charge(vehicle, station, until)`: the station must admit the vehicle's fleet (G-35) and be reachable,
+  and `until` must lie in (current level / `E_max`, 1]. The vehicle moves to the station (purpose charging), takes
+  its place on arrival, charges for `(until × E_max − E_arrival) / charging_rate` without interruption, and is then
+  idle at the station (E-04, F-13). Its place is released when it has physically left the station node, even after
+  reaching the level.
+- **E-06.** A place is reserved when the move to it is confirmed; available places = capacity − occupants −
+  reservations ≥ 0; no place exists beyond capacity.
+- **E-07.** A `charge` naming a compatible, reachable station with no free place records a request in that station's
+  queue, first in first out, and reserves nothing. From then the vehicle is destined to charge (F-15) and in
+  `charging_wait`; it may not stay on a service node, and the rest slot is asked for it as for an idle vehicle.
+  When a place of the station is released, the oldest request gets it reserved and its vehicle is sent there at
+  once (F-14 ends a parking move). There is no waiting buffer at a station.
+- **E-08.** When a C vehicle is sent to charge or records a request, all its C missions not started are revoked:
+  their reservations are released and their pallets stay committed to their orders in staging. Its dedication
+  ends; another C vehicle may take over, and the charged vehicle does not regain the dedication by itself. An A or
+  B vehicle keeps its queued missions, whose expected origins are recomputed after the charge.
+- **E-09.** A charge naming an incompatible or unreachable station is invalid. A vehicle that no policy sends to
+  charge may deplete, which fails the run (E-03); a policy's threshold does not guarantee that a station is
+  reached.
+
+## 13. Runs, random streams, failures and replications
+
+- **R-01.** A run starts empty: no order, pallet or truck; lines free; vehicles in their parking areas (F-05) with
+  `initial_charge × E_max`.
+- **R-02.** Randomness uses the environment's named streams, `env.rng(name)`, one per purpose, never one per
+  pallet, batch or order: `demand.interarrival`, `demand.composition`, `demand.lead_time`, `demand.deviation`,
+  `plant.line_choice`, and one stream per policy, `policy.<slot>` (for example `policy.storage`). The profile
+  construction draws from `profile_seed` outside the replication (D-44). A policy never draws from a demand or
+  production stream, so changing a policy changes no demand draw, and recording more or less changes no draw.
+- **R-03.** A run lasts from 0 to `t_1 = warm_up + observation_duration`. Events at `t_1` are not processed and
+  nothing is completed at the end.
+- **R-04.** Runs that are compared share the configuration, except the policy fields declared to vary; the demand
+  (the same trace hash, or the same seed and generator); the network capacities and occupancy rules; and the seed.
+  Line choices and trajectories may differ between them.
+- **R-05.** Records use Simulatte's events, traces and digests. The same configuration, demand trace, controller and
+  seed give the same digest on every supported interpreter; subscribers change nothing (design §9). Demand drawn by
+  the built-in generator is reproducible for a seed on one interpreter version and platform only (D-04, design W53).
+- **R-06.** A run fails with a `RunFailure` of one kind: `invalid_decision` (F-25), `deadlock` (F-30),
+  `battery_depleted` (E-03) or `stalled` (settling repeats without a change of state, design §5.5). A failure has
+  one terminal event; repeated reports of one cause are not counted twice. Resources are left as they were. A
+  deadlock diagnosis gives the instant, the vehicles and missions, their positions and loads, held and requested
+  resources with their holders, and the resolution attempts with their outcomes.
+- **R-07.** A demand error (D-02), an invalid configuration or an exception in user or library code is not a
+  `RunFailure`: the replication ends in error with its context, and no policy is blamed by default.
+- **R-08.** A failed replication reports its measures over `[t_0, min(t_stop, t_1))`, with the effective duration
+  as denominator (undefined if not positive) and the planned window kept. Orders incomplete at `t_stop` are
+  censored, not treated as incomplete at the horizon. It is counted apart, by kind, is excluded from means and
+  intervals, and is never replaced silently.
+- **R-09.** Replications run through the experiments package with the configuration as a declared input file and
+  scalar parameters overriding single fields (W20). Each KPI is computed per replication first; the summary gives
+  the mean, the standard deviation and the 95 % t interval over completed replications (at least two); paired
+  comparisons use differences on the same demand and report how many pairs a failure removed. The report gives
+  the replications planned, completed and failed by kind. Orders of one replication are not replications.
+
+## 14. Measures
+
+- **M-01.** Window `W = [t_0, t_1)` with `t_0 = warm_up`, `t_1 = t_0 + D`, `D = observation_duration`. Events at
+  `t_0` are inside and events at `t_1` outside; the final state is the state just before `t_1`. Nothing is emptied
+  or restarted at `t_0`. The part of an activity `[a, b)` inside W is `max(0, min(b, t_1) − max(a, t_0))`; an
+  activity still open uses `b = t_1` for this sum only and is not declared complete. A mean over no observations is
+  undefined, with sample size 0. Every KPI states its unit, its population and its size.
+- **M-02.** `O_W` is the set of orders whose deadline is in W, whatever their issue time. An order is completed if
+  `loading_end < t_1`. Reported: completed and incomplete counts and the incomplete share `incomplete / |O_W|`;
+  for completed orders, lateness `max(0, loading_end − deadline)` with its mean, its maximum and the late share
+  (denominator: completed orders); for incomplete orders already past their deadline, the minimum delay
+  `t_1 − deadline` with count, mean and maximum, kept apart and never called a final delay.
+- **M-03.** Backlog at `t_1`: every issued order not completed, split into past and not past its deadline, including
+  orders whose deadline is outside W.
+- **M-04.** Yard wait: `entry − actual_arrival`, complete for waits that ended in W, and open waits apart with their
+  clipped duration. Dock stay: `departure − entry`, complete for departures in W, open stays apart.
+- **M-05.** Throughput: trucks departed in W divided by D, and pallets dropped into trucks in W divided by D; not
+  limited to `O_W`.
+- **M-06.** Dock utilisation: the clipped occupation of all docks divided by `N_docks × D`.
+- **M-07.** Racks: mean occupancy, the integral over W of the pallets physically present divided by D; relative
+  occupancy, the mean divided by the capacity; the maximum; the mean number of free slots and of slots reserved for
+  drop-offs. A pallet with an exit reservation counts as present until its pick-up ends, and once only.
+- **M-08.** Staging areas, per area and in aggregate: mean pallets present; the fraction of time assigned to an
+  order; the fraction of time assigned and empty.
+- **M-09.** Missions concluded in W, per type: duration from confirmation to conclusion and from start to
+  conclusion, apart; loaded and unloaded distances; service times. Missions open at `t_1`: counts and partial
+  times apart.
+- **M-10.** Vehicle time in W by the exclusive states of the design (§5.7), summing to D per vehicle:
+  `unloaded_travel` (also moves to parking, to a station, out of the way, and the return inside a truck),
+  `loaded_travel` (also the travel inside a truck), `service` (pick-up, drop-off, lift and descent),
+  `traffic_wait` (waiting for a traffic claim, including a lane and the retry delay after a give-up),
+  `operational_wait` (a started mission waiting for a condition that is not traffic), `charging_wait` (holding a
+  charging request, E-07), `charging`, `idle`. The purpose of a travel (mission, parking, charging, clearing) is an
+  attribute, not a state. The travel inside a truck is counted once, apart from the drop-off.
+- **M-11.** Per fleet and in total: operational occupancy, the time with a started mission (its waits included)
+  divided by `N × D`; a queue of confirmed missions alone is not activity. Productive activity, the time of
+  mission travel and services divided by `N × D`, without moves to parking, to stations or out of the way.
+- **M-12.** Traffic and energy: number and total duration of traffic waits; `traffic.wait_stuck` events; deadlocks
+  detected and resolved; number and total duration of charges; energy consumed by horizontal motion, in kWh.
+
+## 15. Reference policies
+
+Reference policies are chosen by name (design §6.4, W7); none is selected by default. Policies that draw use their
+own stream `policy.<slot>` (R-02). Ties not resolved below are broken by the smaller index (vehicle, slot, pallet,
+area, station or parking area).
+
+| Slot | Name | Behaviour |
+|---|---|---|
+| Area assignment | `AssignAtRelease` | Eligible orders ordered by (appointment, sequence number); an order is assigned once `t ≥ appointment − k`, to the first free area by (dock, area) index; it answers `Wait(until=next release)` for orders not yet releasable. The use of `k` belongs to this policy, not to the model (S-34) |
+| Storage | `RandomFreeSlot` | Uniform among all free, unreserved slots |
+| Storage | `RandomNearestSlot` | Uniform among the free, unreserved slots with the least nominal time from the pallet's line: route distance to the slot's node divided by `v_loaded_A`, plus `level_height / v_lift_loaded_A` |
+| Retrieval | `RandomPallet` | Uniform among the available pallets of the SKU |
+| Retrieval | `FifoPallet` | The available pallet of the SKU with the earliest warehouse entry |
+| Retrieval | `NearestPallet`, `FarthestPallet` | The available pallet of the SKU whose node has the shortest, or the longest, route distance to the destination position |
+| Missions A and B | `ByAppointmentNearestVehicle` | A requests (pallets ready on lines, ordered by the appointment of their batch's order, then by the instant the pallet was ready) before B requests (assigned orders by appointment, then by sequence number; SKUs in composition order with positive residual; destination per A-31). For the first request that can be served: the free vehicle of the right fleet nearest by route distance to the pallet, the slot from the storage slot or the pallet from the retrieval slot; a B request whose destination lies in a held row cannot be served (F-34); one mission per answer, no queues |
+| Missions C | `ByAssignmentNearestVehicle` | Trucks at docks by assignment sequence number; pallets of the current column by decreasing row, skipping those in a held row (F-34); the free C vehicle nearest by route distance, restricted by dedication; one mission per answer, no queues |
+| Rest | `NearestParking` | The nearest compatible parking area by route distance with a free place |
+| Charging | `ThresholdThenFull(threshold=0.20)` | At a decision point, for an idle or ready vehicle whose level is below the target, if `level / E_max ≤ threshold`: charge to 1, at the compatible station of least route cost among those whose energy the level covers, or else at the compatible station of least route cost; a full station queues the vehicle (E-07) (W54) |
+| Traffic | `WaitOnly` | A blocked vehicle waits; no reroute, no make-way move |
+| Routing | `ShortestDistanceRouter` | Shortest route by length (the registry name is the class name, W57) |
+
+A free vehicle has no mission in progress and none queued, is not destined to charge, and is idle or on a move of
+F-14.
+
+- **F-34.** Rows and the reference mission policies (W59). A staging row is held, for a vehicle v, while another
+  mission that is confirmed and not concluded has its staging-side position in the row (the destination of a B
+  mission, the origin of a C mission), or while a vehicle other than v stands on one of the row's nodes (G-34: its
+  access nodes and positions), as a B vehicle does between the end of its drop-off, which concludes its mission, and
+  its exit. `ByAppointmentNearestVehicle`, under separate and shared management, and `ByAssignmentNearestVehicle`
+  never assign v a mission whose staging-side position lies in a row held for v. At most one active mission is
+  therefore in a row at a time, whichever side it enters by, and no vehicle of these policies waits for a row
+  (A-22); with three rows per column up to three vehicles still work in one area at once (A-20). A B request whose
+  destination (A-31) lies in a held row cannot be served and the policy passes to the next request; the C policy
+  passes to the next pallet of the current column (A-33). When every row it could use is held, the policy answers
+  None and is asked again on the triggers that free a row, to which both mission slots listen (F-24): a mission
+  revoked (`MISSION_REVOKED`), a mission concluded, which leaves its vehicle idle (`VEHICLE_IDLE`), and a vehicle
+  leaving a row by one of its access nodes (`ROW_LEFT`). F-34 is a rule of the reference policies, not a fixed rule
+  of the plant: the plant does not check it, a user policy may send several vehicles to one row, and a deadlock that
+  follows (G-36) is a result about that policy.
+
+The stock rest policy `StayInPlace` of the design is invalid in the plant whenever a vehicle is on a service
+node (F-13). `StandardTrafficPolicy` and `EnergyAware` (design §5.4) may be chosen too.
+
+## 16. Reference scenarios
+
+The scenarios are test data, not defaults and not a real plant. Their coordinates and numbers are oracles for the
+one parametric builder and sizer: no network or value is entered by hand or selected by scenario name. Fractions
+are exact; decimals with "…" are for reading only.
+
+### 16.1 SR-01: functional scenario
+
+| Group | Values |
+|---|---|
+| Run | seed 20261129; one replication; `warm_up` 0 s; `observation_duration` 3600 s |
+| Demand | SKUs S1, S2 in this order; `Q` = 6; custom composer that always returns [(S1, 4), (S2, 2)]; no classes |
+| Order times | interarrival constant 600 s; lead time constant 1200 s; deviation constant 0 s; `loading_time_allowance` 600 s; `k` = 1200 s given; `safety_factor_k` 1 |
+| Production | `pallet_production_time` 5 s for both SKUs; `N_lines` = 1 |
+| Counts | `N_docks` = 1; `staging_areas_by_dock` = 2; `N_A` = `N_B` = `N_C` = 1; `management_AB` separate; `management_C` shared |
+| Warehouse | longitudinal; `N_x` = 2, `N_y` = 1; `rack_span_positions` 3; `n_levels` 2; `n_cross_aisles` 0 |
+| Pallet and rack | pallet 0.8 × 1.2 × 1.5 m; `pallet_front` 0.8 m (depth 1.2 m); `upright_thickness` 0.1 m; `beam_height` 0.1 m; the four clearances 0.1 m |
+| Aisles and interfaces | `aisle_clear_width` 3 m; `l_cross_aisles` 6 m (unused); `d_1` = `d_2` = `d_3` = 5 m; `g_s` = `g_d` = 0.8 m; orthogonal |
+| Nominal parameters (sizing check) | all utilisations and availabilities 1; `target_occupancy` 0.8; `aspect_ratio` 0.5; `search_radius` 0 |
+| Vehicles, all fleets | `v_loaded` = `v_unloaded` = 1 m/s; `acceleration` = `deceleration` = 0.5 m/s²; `t_pickup_base` = `t_dropoff_base` = 4 s; `vehicle_length` = `min_gap` = 0 |
+| Vertical, fleets A and B | the four lift and descent speeds 0.5 m/s |
+| Energy | inactive |
+| Network | `congestion` true; `node_capacity` 1; parking areas and stations with 1 place each |
+| Policies | `AssignAtRelease`, `RandomNearestSlot`, `FifoPallet`, `ByAppointmentNearestVehicle`, `ByAssignmentNearestVehicle`, `NearestParking`, `WaitOnly`, `ShortestDistanceRouter` |
+
+**Demand.** Orders are issued at 600, 1200, 1800, 2400 and 3000 s; none at 3600 s, which is the end of the run.
+Appointments 1800, 2400, 3000, 3600, 4200 s; deadlines 2400, 3000, 3600, 4200, 4800 s; releases equal the issue
+times. The trace holds 5 orders and 30 pallets, 20 of S1 and 10 of S2. `O_W` holds orders 1 and 2; order 3 has
+its deadline exactly at `t_1` and is not in it. These are exogenous values; every operational count is left to the
+simulation.
+
+**Geometry.** `X_warehouse` = 5.9 m; `Y_warehouse` = `Y_docks` = `Y_layout` = 5.6 m; both offsets 0. Line L1 at
+(0, 2.8). Warehouse x ∈ [5, 10.9], y ∈ [0, 5.6], one service aisle with axis y = 2.8 and service nodes at
+x = 5.6, 6.5, 7.4, 8.5, 9.4, 10.3; level heights 0 and 1.7 m; each node serves two sides and two levels, 24 slots.
+In this small case the two sides served from one node share that node of capacity 1: this doubles neither vehicle
+nor service capacity. Staging areas x ∈ [15.9, 29.5], bases y = 0 and y = 3.2; rows at y = 0.4, 1.2, 2.0 and 3.6,
+4.4, 5.2; position centres at x = 16.7 + 1.2 × (c − 1), from 16.7 to 28.7. Dock at (34.5, 2.8). Interfaces at
+x_A = 2.5, x_B = 13.4, x_C = 32.
+
+**Network.** For each interface f: base segment (x_f − 1, 0), (x_f, 0), (x_f + 1, 0); parking (x_f, −2),
+(x_f − 1, −2), (x_f − 1, 0); station (x_f, −5), (x_f + 1, −5), (x_f + 1, 0). Backbone A from (2.5, 0) to (2.5, 2.8);
+line arc (0, 2.8)–(2.5, 2.8); aisle chain (2.5, 2.8), (5, 2.8), the six service nodes, (10.9, 2.8), (13.4, 2.8).
+Backbones B and C from y = 0 to y = 5.2 with nodes at 0, 0.4, 1.2, 2.0, 2.8, 3.6, 4.4, 5.2. Each row:
+(13.4, y_r), (15.9, y_r), the 11 positions, (29.5, y_r), (32, y_r), with 0.8 m from each access node to the
+nearest position. Dock arc (32, 2.8)–(34.5, 2.8). All arcs are straight, bidirectional, of Euclidean length,
+with no diagonals.
+
+**Worked sizing.** A separate check, with the sizer computing every count and `k` = 1200 s given:
+
+1. `T` = 600 s, `Q` = 6, `lambda_p` = 1/100 pallets/s. Equal production times give `t_prod` = 5 s.
+2. `d_transverse` = 2.4/2 + 0.8 = 2 m; `d_C_outbound` = `d_C_return` = 6.8 + 5 + 2 + 6.8 = 20.6 m;
+   `t_cycle_C` = 4 + 20.6 + 4 + 20.6 = 49.2 s; `t_dock_nominal` = 6 × 49.2 = 295.2 s;
+   `N_docks` = ceil(295.2 / 600) = 1; `Y_docks` = 2 × 2.4 + 0.8 = 5.6 m.
+3. Coverage 1/100 × 1200 = 12 pallets; `required_capacity` = ceil(12 / 0.8) = 15; `unit_module_capacity` =
+   2 × 3 × 2 = 12; `module_count` = ceil(15 / 12) = 2. `l_x` = 3 × 0.8 + 2 × 0.1 + 2 × 0.1 + 0.1 = 2.9 m;
+   `l_y` = 2 × (1.2 + 0.1) + 3 = 5.6 m.
+4. `estimate_N_x` = sqrt(224/29) ≈ 2.779233, `estimate_N_y` = sqrt(29/56) ≈ 0.719623. With radius 0,
+   `N_x` ∈ {2, 3} and `N_y` ∈ {1} (floor 0 is raised to 1). Pairs (2, 1) with capacity 24 and (3, 1) with 36;
+   (2, 1) is chosen. `X_warehouse` = 2 × 2.9 + 0.1 = 5.9 m, `Y_warehouse` = 5.6 m, `Y_layout` = 5.6 m.
+5. `h` = (1.5 + 0.1 + 0.1) × 1 / 2 = 17/20 m; `d_A` = 5 + 5.6/3 + 5.9/2 = 589/60 ≈ 9.816667 m;
+   `t_line_occupancy` = 5 + 589/60 + 4 = 1129/60 ≈ 18.816667 s; `N_lines` = ceil(1129/6000) = 1.
+6. `t_mission_A` = 2 × 589/60 + 4 + 17/10 + 17/10 + 4 = 931/30 ≈ 31.033333 s, `N_A` = ceil(931/3000) = 1;
+   `d_B` = 6.8 + 5 + 5.6/3 + 5.9/2 = 997/60 ≈ 16.616667 m; `t_mission_B` = 2 × 997/60 + 11.4 = 1339/30 ≈
+   44.633333 s, `N_B` = 1; `t_mission_C` = 49.2 + 5.6/3 = 766/15 ≈ 51.066667 s, `N_C` = 1.
+7. `M` = 1; two columns of 3. `T_production_A` = 6 × (5 + 931/30) = 1081/5 = 216.2 s; `T_B` = 2 × ceil(3/1) ×
+   1339/30 = 1339/5 = 267.8 s, equal to `T_B_preliminary` here. `k_reference` = 484 s exactly; `k_estimated` =
+   484 s; `k` stays 1200 s; `margin_k` = 716 s; `L_min` = 1200 ≥ `k`.
+
+The same computation in binary floats, `h = (1.5+0.1+0.1)/2`, `A = 2*(5+5.6/3+5.9/2)+4+h/0.5+h/0.5+4`,
+`B = 2*(6.8+5+5.6/3+5.9/2)+4+h/0.5+h/0.5+4`, `6*(5+A)+2*3*B`, gives 484.00000000000006, whose ceiling is 485: the
+defect S-02 excludes. Nominal values ignore acceleration, congestion and moves to parking and stations, and are
+not expected simulated times.
+
+**Staging areas are saturated.** The nominal staging utilisation of S-41 is (1200 + 295.2) / (600 × 2) = 623/500 =
+1.246: under `AssignAtRelease` an area is held for about `k` plus the loading time, while an order arrives every
+600 s and there are two areas. SR-01 keeps these values because it is a functional scenario of one hour, not a
+steady state: orders 1 and 2 get areas at their release (600 s and 1200 s) without waiting, and orders 3 to 5 wait
+for an area. Its acceptance rests on order 1 (AC-55); its horizon must not be extended without new values.
+
+### 16.2 SR-02: energy
+
+SR-01 with `battery` active, `E_max` 1 kWh, `consumption_by_meter` 0.0001 kWh/m, `charging_rate` 0.001 kWh/s,
+`initial_charge` 0.20, and the charging policy `ThresholdThenFull(threshold=0.20)`. At t = 0 every vehicle is idle
+with level / `E_max` = 0.20 ≤ 0.20, so each is sent to the station of its interface before any mission. The route
+from a parking area to its station is 1 + 2 + 1 + 1 + 5 + 1 = 11 m; the energy on arrival is 0.2 − 0.0011 =
+0.1989 kWh; the charge to 1 lasts (1 − 0.1989) / 0.001 = 801.1 s, not 800 s. Each vehicle receives no mission
+before it has left the station. This scenario exercises the threshold and charging; depletion and the takeover of
+a dedicated C vehicle are AC-16 and AC-11.
+
+### 16.3 SR-03: geometry and several vehicles
+
+**SR-03A** is SR-01 with: transverse warehouse, `N_x` = 2, `N_y` = 2, `n_cross_aisles` = 1, `N_lines` = 3,
+`N_docks` = 2, `staging_areas_by_dock` = 1, `N_A` = `N_B` = `N_C` = 2, `management_AB` shared (four AB vehicles),
+`management_C` shared, parking areas and stations with 2 places each; two AB vehicles start in the parking area of
+A, two in that of B, two C vehicles in that of C. Everything else is SR-01's, all counts given by hand.
+
+**SR-03A-S, static values**, derived from the formulas, not from the builder under test:
+
+- Module: `l_x` = 5.6 m, `l_y` = 2.9 m. `X_warehouse` = 2 × 5.6 = 11.2 m; `Y_warehouse` = 2 × 2.9 + (1 + 2) × 6 +
+  (1 + 1) × 0.1 = 24 m; capacity 2 × 2 × 12 = 48 pallets; blocks 1 + 1.
+- `Y_docks` = 2 × 2.4 + 0.8 = 5.6 m; `Y_layout` = 24 m; `y_offset_warehouse` = 0; `y_offset_docks` = 9.2 m.
+- Warehouse x ∈ [5, 16.2], y ∈ [0, 24]. Lines at x = 0, y = 6, 12, 18. Staging areas x ∈ [21.2, 34.8], bases
+  y = 9.2 and 12.4; docks at (39.8, 10.4) and (39.8, 13.6). First and last position centres x = 22 and 34; rows at
+  y = 9.6, 10.4, 11.2 and 12.8, 13.6, 14.4.
+- In y: lower end aisle [0, 6], lower block [6, 9], internal cross aisle [9, 15], upper block [15, 18], upper end
+  aisle [18, 24]. Each block holds one 2.9 m span and its 0.1 m end upright.
+- Service aisle axes x = 7.8 and 13.4; slot nodes at y = 6.6, 7.5, 8.4 and 15.6, 16.5, 17.4; horizontal aisle axes
+  y = 3, 12 (the internal cross aisle, nodes of capacity 2) and 21, with a node at every crossing. Levels share the
+  ground nodes.
+- Interfaces x_A = 2.5, x_B = 18.7, x_C = 37.3; parking areas at y = −2 and stations at y = −5 with the accesses of
+  G-35. Backbones connect the heights of lines, aisles and rows actually produced.
+
+**SR-03B-S** changes only `N_docks` to 9, one area per dock. `Y_docks` = 9 × 2.4 + 8 × 0.8 = 28 m; `Y_layout` = 28
+m; `y_offset_warehouse` = 2; `y_offset_docks` = 0. Warehouse y ∈ [2, 26]; lines at y = 8, 14, 20; every warehouse
+y of SR-03A moves up by 2, nodes and aisles included. For dock j = 0 … 8: area base 3.2 j, dock y 1.2 + 3.2 j, rows
+0.4 + 3.2 j, 1.2 + 3.2 j, 2 + 3.2 j; the last base is 25.6 and the last row 27.6. The x values do not change and
+the capacity stays 48: no rack is added. SR-03B-S exercises the other direction of centring and is not run.
+
+**SR-03A-D** runs SR-03A with the policies of SR-01. Under shared management `ByAppointmentNearestVehicle` takes A
+requests before B requests and gives each to the nearest free AB vehicle, one mission per answer, without queues.
+The static and the dynamic parts are judged separately.
+
+### 16.4 SR-04: load
+
+SR-04 is SR-01 with these overrides; every other field, the policies included, is SR-01's.
+
+| Field | SR-04 |
+|---|---|
+| Demand | `Q` = 33; SKUs S1, S2; custom composer that always returns [(S1, 22), (S2, 11)]; production 5 s each |
+| Order times | interarrival exponential, mean 3600 s; lead time uniform [172800, 345600] s; deviation constant 0; `loading_time_allowance` 7200 s; `k` = 7200 s given; factor 1 |
+| Run | `warm_up` 604800 s; `observation_duration` 2592000 s; three replications with seeds 20261129, 20261130, 20261131 |
+| Warehouse | longitudinal; `N_x` = 10, `N_y` = 4, `n_levels` 4, `rack_span_positions` 3, `n_cross_aisles` 0; capacity 960 |
+| Counts | `N_lines` = 2; `N_docks` = 2; two areas per dock; `N_A` = `N_B` = `N_C` = 2; AB separate; C shared; parking areas and stations with 2 places each |
+| Energy | inactive |
+
+**Geometry.** `X_warehouse` = 10 × 2.9 + 0.1 = 29.1 m; `Y_warehouse` = 4 × 5.6 = 22.4 m; `Y_docks` = 2 × 5.6 + 0.8
+= 12 m; `Y_layout` = 22.4 m; `y_offset_docks` = 5.2 m. Lines at y = 22.4/3 and 44.8/3. Warehouse x ∈ [5, 34.1];
+staging areas x ∈ [39.1, 52.7] with bases 5.2, 8.4, 11.6, 14.8; docks at x = 57.7, y = 8 and 14.4. Interfaces
+x_A = 2.5, x_B = 36.6, x_C = 55.2.
+
+**Nominal values.** `lambda_p` = 11/1200 pallets/s; `h` = 51/20 = 2.55 m; `d_A` = 1621/60 m; `d_B` = 2029/60 m;
+`t_line_occupancy` = 2161/60 s; `t_mission_A` = 2167/30 s; `t_mission_B` = 515/6 s; `t_mission_C` = 170/3 s;
+`t_cycle_C` = 49.2 s. Coverage 11/1200 × 7200 = 66 pallets; `required_capacity` = ceil(66 / 0.8) = 83 ≤ 960.
+`M` = 2; `T_production_A` = ceil(33/2) × (5 + 2167/30) = 17 × 2317/30 = 39389/30; `T_B` = 11 × ceil(3/2) × 515/6 =
+5665/3; `k_reference` = 32013/10 = 3201.3 s; `k_estimated` = 3202 s ≤ `k` = 7200 s ≤ `L_min` = 172800 s;
+`T_B_preliminary` = 17 × 515/6 = 8755/6 s. Nominal utilisations (S-41), all below 0.65:
+
+| Resource | Nominal utilisation |
+|---|---:|
+| Lines | 23771/144000 ≈ 0.16508 |
+| Fleet A | 23837/72000 ≈ 0.33107 |
+| Fleet B | 1133/2880 ≈ 0.39340 |
+| Fleet C | 187/720 ≈ 0.25972 |
+| Docks | 451/2000 = 0.2255 |
+| Staging areas | (7200 + 33 × 49.2) / (3600 × 4) = 2451/4000 = 0.61275 |
+
+Expected pallets requested: 23760 in the window and 5544 in the warm-up; these are requested, not produced.
+
+**Measurement.** Each seed is run with and without a trace subscriber. Each run reports wall-clock seconds, events
+processed, peak memory, bytes written by kind, pallets and missions, events per second, the ratio of simulated to
+wall-clock time, the final state, queues and backlogs, and the hardware, operating system, interpreter and
+versions. Time spent in policies, in routing and traffic and in recording is reported apart when it can be
+measured, with the profiling method: the reference policies scan slots and pallets linearly and that cost is part
+of the total. A faster index in a reference policy must keep its choices and ties and pass a comparison against the
+linear version. No time or memory budget is fixed before the first reproducible measurement; resources are never
+raised to make a run pass.
+
+## 17. Acceptance cases
+
+Each case becomes a named test (design §9). Small configurations given by hand avoid depending on the sizer.
+Counts, ids, assignments and the order of events at one instant are compared exactly; sizing results are compared
+as exact fractions; simulated times are compared with a tolerance fixed before the comparison. Statistical cases
+use declared samples, seeds and tolerances.
+
+| Id | Initial conditions | Action | Expected outcome |
+|---|---|---|---|
+| AC-01 | One dock, two areas; O1 assigned before O2; O1's truck not arrived, O2's truck in the yard; dock free | Run until O1's truck arrives; repeat with both assignments at one instant | The dock stays free while O1's truck is absent; O1's truck enters on arrival; O2 never overtakes; at one instant the sequence number decides |
+| AC-02 | O1 assigned to an empty area; O1 first in its dock's queue; its truck in the yard; dock free | Admission check | The truck enters and occupies the dock; no C mission is valid until a pallet is in the current column |
+| AC-03 | One available pallet P of SKU s; O1 and O2 assigned with residual of s; two free B vehicles | (a) A joint controller returns [B mission (P, O1), B mission (P, O2)]; (b) the missions slot answers (P, O1) and is asked again in the same round | (a) The first is applied; the second fails the run with `invalid_decision`, diagnosis naming P, the slot and C-03; the state holds the first mission only. (b) The second view shows P committed to O1 and not available; no failure |
+| AC-04 | A B mission confirmed in a queue, not started | Revoke it | Pallet available, commitment released (residual + 1), position reopened, queue and expected origins of the following missions updated; no reservation without owner |
+| AC-05 | A B mission started (unloaded travel), pallet still in its slot | Revoke it; replace its pallet | Both fail with `invalid_decision`, nothing applied; the pallet is in its slot with its exit reservation |
+| AC-06 | `Q` = 1; O1's last C pick-up done; the C vehicle still in row 3; O1's truck not departed | Assign O2 to the area; confirm O2's B mission to row 3 | Assignment valid; O2's B vehicle waits before the row's junction until the C vehicle has left row 3; O1 stays linked to the dock until its truck leaves; O2's truck queues behind O1's |
+| AC-07 | One area; lanes declared | (a) A B and a C vehicle want row 2; (b) B drops off in row 1 while C picks up in row 3 and a second B enters row 2; (c) a B vehicle in row 3 finishes while vehicles pass the left backbone; (d) a mission whose path in its row crosses an occupied position | (a) One at a time; the other waits before the row's junction. (b) Three vehicles in the area at once, no wait. (c) It leaves by the left access; nothing enters row 3 meanwhile. (d) `invalid_decision` at confirmation |
+| AC-08 | `Q` = 4; drop-offs at (3, 11), (2, 11), (1, 11) done; C has picked up (3, 11) | Ask which positions accept a B mission | Column 10 is open by history; only (3, 10) is accepted; column 10 is the last and holds only row 3; (3, 11) is not used again for the order |
+| AC-09 | `Q` = 4; two drop-offs in column 11 done, the third pallet on board | Confirm a B mission, current or queued, to (3, 10); let C pick up | The B mission is invalid; C picks the two pallets present and does not move to column 10 before the third is picked |
+| AC-10 | A B vehicle ends its drop-off with no mission; rest policy `NearestParking`; a new A request appears during its move | Rest; then the missions slot assigns the vehicle | It leaves the area (`stay` would be invalid); the move ends at the first node where it can stop; the parking reservation is released; time and energy of the move stay counted; the mission starts there |
+| AC-11 | Dedicated C vehicle V1 with a mission in progress and two queued C missions for truck X; battery active; `ThresholdThenFull`; V1 reaches the threshold during the mission | Let the mission end | The mission completes; V1 is sent to charge; its two queued missions are revoked, their pallets still committed to X's order in staging; V1's dedication ends; V2 can take X over; V1 is not dedicated to X again by itself |
+| AC-12 | Two lines; O1 = [(S1, 3), (S2, 1)] releasable; O2 releasable later | Run production | S1 is one batch on one line, each pallet after the pick-up of the previous one; S1 assigned before S2; O2's first batch assigned once all O1 batches are assigned and a line is free |
+| AC-13 | `Y_warehouse < Y_docks`; then `N_docks` raised by hand | Build both | `Y_layout` grows; warehouse centred; `N_x`, `N_y` and capacity unchanged; every node connected |
+| AC-14 | Same configuration and seed; two runs with different retrieval policies; a third replays the first run's demand trace with another policy | Run | Identical demand trace hash and orders; no generator called in the replay; line choices and trajectories may differ; no view before an arrival shows the actual arrival or the deviation |
+| AC-15 | (a) `Q` = 1, simplified, target 45 %; (b) `Q` = 1, target 100 %; (c) `Q` > 1 with a non-singleton active profile, target below `Σ_z w_z Σ_i p_zi^Q` | Generate | (a) Rejected with the interval; (b) accepted without calibration; (c) rejected with the theoretical and search intervals; nothing corrected |
+| AC-16 | Battery active; a vehicle without enough energy for its travel (to a pallet, loaded, or to a station) | Run | `RunFailure(battery_depleted)` at the drain that would go below zero; diagnosis of E-03; no negative level, detour or completion |
+| AC-17 | (a) Two vehicles meeting head-on on a chain of capacity-1 arcs with no way round, `WaitOnly`; (b) a truck waiting long in the yard behind an absent earlier truck | Run | (a) `RunFailure(deadlock)` with held and requested resources and attempts; (b) the run continues; no failure |
+| AC-18 | A mission, a production timer and a charge in progress at `t_1` | Reach the end | The run stops; nothing is completed; events at `t_1` are not processed; open activities are clipped |
+| AC-19 | W = [10, 20); activities [5, 15) and [15, 25); order X with deadline 12 incomplete at `t_1`; order Y with deadline 14 completed at 17 | Compute measures | Clipped durations 5 and 5; X's minimum delay 8; Y's lateness 3; separate denominators; the open activity is not complete |
+| AC-20 | Shared C; two C vehicles; one truck; the first inside dropping off, the second arriving loaded | Run | The second waits outside; one vehicle inside at a time; the truck leaves at the last exit, not at the last drop-off; the internal distance is counted once per pallet |
+| AC-21 | Two slots of one vertical at levels 0 and 1; an A drop-off and a B pick-up at that node at once | Run | One service at a time, vertical times in the sequence of K-04; the slot is freed at the end of the base pick-up, the node when the vehicle leaves |
+| AC-22 | A station and a parking area with one place each, both occupied; a second vehicle to charge and a third to park | Charging and rest decisions | The charge records a request and the vehicle is in `charging_wait`, with no place beyond capacity; the move to the full parking area is invalid; a charged vehicle that has not left keeps its place; when it leaves, the request gets the place |
+| AC-23 | Shared AB, `N_A` = `N_B` = 1; first only A requests, then only B | Run | Both vehicles serve A, then both serve B; they start one in each parking area, capacity 1 + 1; no fixed partition |
+| AC-24 | (a) `k` = 0 with the warehouse computed; (b) `k` given below `k_reference`; (c) `k` and warehouse computed with parameters that make the iteration cycle | Size | (a) Error asking for `N_x`, `N_y`; (b) a warning only; (c) failure with the iteration log, no fallback |
+| AC-25 | `L_min` = 10 with `k` = 11; `L_min` = 10 with `deviation_min` = −11; `L_min` = 10, `k` = 10, `deviation_min` = −10 | Validate | The first two are rejected before any draw, naming distributions, parameters, bounds and constraint; the third is valid |
+| AC-26 | A controller missing a required slot; separately, a slot naming an incompatible destination | Build; run | The preflight lists the missing slots and the builder raises; the invalid decision fails the run without being applied, naming slot and rule |
+| AC-27 | 7 SKUs with code shares 0.2, 0.3, 0.5; a configuration in which a class with positive pallet share gets 0 SKUs; one whose class shares overlap | Construct | 1, 2, 4; the second rejected with class, shares and counts, nothing redistributed; the third gives notices only |
+| AC-28 | A singleton profile; a zero-probability profile holding only SKU s0; an inactive SKU; an active SKU absent from a short trace | Summarise | s0 and the inactive SKU: share and presence 0, conditional mean undefined, a notice; the absent active SKU keeps its expected values with observed count 0 and observed mean undefined; classes unchanged |
+| AC-29 | A custom composer returning duplicates; an unknown SKU; a sum other than `Q`; then a valid output with S2 before S1 | Run | Errors name composer, order, output and constraint; the valid output keeps S2 before S1 and batches follow it; time draws equal those of a run with another composer |
+| AC-30 | At t = 10: a B drop-off ends, a truck arrives first in its queue, an A vehicle concludes below its policy's threshold, a pallet becomes ready | Run the instant | Physical updates first (pallet in staging, truck admitted); then area assignment, charging (the vehicle is sent to charge), missions A and B (that vehicle not available), missions C, rest; no queued mission starts before the charging slot was asked |
+| AC-31 | A valid automatic construction; several replications; then a manual weight edit | Construct, run, edit | Class shares equal the targets within X-06; the same profiles in every replication; after the edit the summaries are recomputed and deviations shown, nothing rebalanced |
+| AC-32 | A route exists but one node on it is held, later freed | Travel under `WaitOnly` | The vehicle waits in `traffic_wait` and resumes on the same route; no failure |
+| AC-33 | `N` = 10, `n` = 2, both orientations; a search with radius 0 | Build; size | Blocks 4, 3, 3 from the left (longitudinal) and from the top (transverse); end aisles only in transverse; capacity and modules as S-20; the search examines floor and ceiling only |
+| AC-34 | A replication with no order in `O_W`; another failing before `t_0` | Measure | Means undefined, counts 0; the failed one uses no nominal duration and is counted apart |
+| AC-35 | Empty start; interarrival constant 5 s | Run | The first order at 5, none at 0; the warm-up does not restart the demand; production of an order starts at `appointment − k` |
+| AC-36 | A B mission not started given another pallet of the same SKU; a C mission not started revoked; a B mission given a pallet of another SKU | Decide | One commitment kept; the C pallet stays committed to its order in staging and is offered to no other order; production plan unchanged; the other-SKU replacement is invalid |
+| AC-37 | `congestion` false; two C vehicles and one truck; a full rack slot; a full station and parking area; a staging row with a pallet on the way | Run | No vehicle waits for another in circulation; one vehicle inside the truck at a time; no drop-off into an occupied slot; no place beyond capacity; no crossing of an occupied staging position |
+| AC-38 | O1 assigned to area A1 | Assign O1 to A2; again after O1's last C pick-up (A1 free, truck not departed); again after O1 is complete; assign O2 to A1 | Every reassignment of O1 is invalid and changes nothing; O1 is once in its dock's queue; O2 gets A1; O1 keeps its history |
+| AC-39 | Same master order, class shares, `profile_seed` and degrees, with 12 SKUs and min = max | Construct twice | Same classes, ranks, supports, attempts and SKU order; SKU 10 follows SKU 9 (no lexicographic order); no duplicate in a support; zeros removed without reordering; replications reuse the saved profiles |
+| AC-40 | O1 and O2 assigned with residual of SKU s; pallets P1, P2; two free vehicles; the missions slot asks retrieval for O1, then O2 | The slot confirms (O2, P1) | Retrieval answers reserve nothing; only the confirmation commits P1 to O2; the next view excludes P1 for O1; O1 is not served first because it was asked first; an answer using P1 twice fails at its second decision |
+| AC-41 | For each slot, a minimal live state | Return every permitted decision; then one with an unknown id or outside F-24; then `Wait(until=t)` | Permitted decisions change only what F-24 lists; the others fail with a diagnosis; `Wait` wakes at t and `Wait(until=now)` is invalid; no view shows a future order, a deviation or another component's stream |
+| AC-42 | SR-01 | Generate demand; size with `k` given | 5 orders, 30 pallets (20 S1, 10 S2), dates and `O_W` of §16.1; every sizing value of §16.1 exactly; `k_reference` = 484 s; `k` = 1200 s |
+| AC-43 | One dock occupied; 100 trucks arrive | Run | All wait in the yard, none refused, no network node occupied; admitted in precedence; the number of trucks is conserved |
+| AC-44 | Pallets 0.8 × 1.2, 0.7 × 1.0 and 0.9 × 1.2, also with `Q` = 1 | Build | Margins 0.2 and 0; then 1.3 and 0.15 with positions and connectors moved; the third rejected since 3 × 0.9 > 2.4; changing `pallet_front` does not turn the staging grid; the height changes only the level heights |
+| AC-45 | Two operations ending at 0.1 + 0.2 s and at 0.3 s; events at `t_0` and at `t_1`; a chain of zero-duration decisions | Run | The instants are ordered by their engine values and not merged; the order is deterministic; the event at `t_0` is measured, the one at `t_1` not processed; the chain settles or fails with `stalled` |
+| AC-46 | uniform(5, 5); triangular(5, 5, 5); an exponential lead time; an interarrival uniform(0, 10); then constant(5) | Validate | The first four rejected with name, parameter and reason; the constant accepted, nothing converted |
+| AC-47 | One scenario and seed, with and without a trace subscriber | Run | Same digest, demand hash, decisions, KPIs and random draws |
+| AC-48 | SR-02 | Run the start | Every vehicle charges before any mission; 11 m to the station; 0.1989 kWh on arrival; charge of 801.1 s; parking places released when the vehicles leave, station places when they leave the stations |
+| AC-49 | SR-01 | Build the network | Nodes, arcs and lengths of §16.1; parking and station accesses distinct; a node at every crossing; no duplicated arc; no access on the long sides; every service node reachable both ways in an empty plant |
+| AC-50 | SR-01 sizing from decimal text; the float sequence of §16.1 | Size; run the control | Exactly 484 and ceiling 484; the float sequence gives 484.00000000000006 and 485; a sizer that computes in floats fails the test |
+| AC-51 | Texts 483.99999999999999, 484, 484.00000000000001; radicands 3.99999999999999, 4, 4.00000000000001; JSON token 0.8; a `Decimal`; the float 0.1 + 0.2 | Apply S-02 | Ceilings 484, 484, 485 and floors 483, 484, 484; root floors 1, 2, 2 and ceilings 2, 2, 3; 0.8 is 4/5; the float reads as 0.30000000000000004, not 0.3 |
+| AC-52 | SR-03A-S and SR-03B-S | Build and size statically | Every value of §16.3; `Y_layout` 24 to 28, `y_offset_warehouse` 0 to 2, `y_offset_docks` 9.2 to 0, capacity 48 in both; one procedure, no branch on the scenario |
+| AC-53 | SR-03A-D | Run | All four AB vehicles serve both kinds; lanes respected; no vehicle waits for a row (F-34); no failure |
+| AC-54 | SR-04 | Size check; run three seeds | The nominal values of §16.4 exactly, 960 ≥ 83, `k_reference` = 3201.3 s, `k_estimated` = 3202 s; the measurements of §16.4 reported |
+| AC-55 | SR-01 with its reference policies | Derive the chronology of order 1 by hand or spreadsheet, without plant code: routes by coordinates, lengths, acceleration and braking, vertical services, precedences and derivable waits; compare with the run | Issue and release, each end of production, confirmation, start, pick-up and drop-off of every A, B and C mission of order 1, truck entry, last pick-up, last drop-off, exit and departure agree; counts and order exact; a difference is explained, never absorbed by updating the reference |
+
+## 18. Later versions
+
+These are outside this release and enabled by no parameter:
+
+- A truck-admission slot: triggers (a truck arrives in the yard, an order is assigned, a truck leaves, preparation
+  progresses, a timer); decision: which truck associated with the dock enters next, or a later evaluation;
+  information: dock state, preparation of each area (pallets placed against those expected), trucks in the yard
+  and their deadlines; the simulator validates the choice and reserves the dock.
+- Revocation of an area assignment, only before the first B mission of the order starts and before its truck
+  enters: reserved pallets become available again and the order's missions are revoked.
+- A battery check before a mission: an estimate of the energy to the pallet, the transport and a compatible
+  station, counting the queued missions before it, consistent with the consumption and the planned route, repeated
+  before the start; a mission is assigned only if the vehicle stays above its threshold or can still reach a
+  station.
+- Other pallet schemes in staging areas and trucks: a free 3 × 11 grid or 2 × 15 + 3 with explicit empty
+  positions, with the loading scheme then set per order.
+- Custom batch sequences in production; appearance of goods on lines not driven by a timer; pallets arriving
+  independently of orders.
+- Manoeuvres and reversing in staging areas; lateral accesses to staging areas; diagonal movements in interfaces;
+  parking areas at positions given by hand; stations of configurable number, position and capacity.
+- Battery swap; consumption while lifting or idle.
+- Vehicles carrying two pallets; a pallet grid inside the truck; staging areas and trucks of other sizes; areas
+  reserved by vehicle class.
+- Variable order sizes in the built-in generator and the sizer (the mono-SKU calibration, the summaries and the
+  sizing then depend on the distribution of the size); a nominal estimate of `k` that simulates production by
+  batches for a reference composition.
+
+## Appendix A. Changes against the source documents
+
+The rules of this document were ported from four source documents written before the design: a list of
+requirements, a technical specification derived from it, a register of open questions and decisions, and a
+verification plan. The table lists every rule this document changed, dropped or settled. Source ids (`R-`, `PT-`,
+`D-`, `T-`, `DEC-`) refer to those documents. Reasons: a design decision (`Wn` or design section), an
+inconsistency between the sources resolved here, a source proposal adopted as the rule, or a point settled here.
+Rows whose reason begins with "Planning" were amended while the plans were written, by the design's decision named
+there, and await Davide's confirmation unless the row says he confirmed it.
+
+| This document | Source | Change | Reason |
+|---|---|---|---|
+| A-20 to A-22 | R-24, PT-15, D-02; free movement and row changes in staging | Replaced by lanes: one vehicle per row, entry and exit by one side, no row change, up to three vehicles per area | W5, design §5.6 |
+| A-34 | R-30: a dedicated C may wait on an emptied position | Dropped: it waits outside the area | W5 |
+| F-20 to F-25 | PT-20, PT-21, PT-25, PT-26, PT-27: snapshots, versions, query service, `reevaluate`, batch proposals, catalogue | Replaced by slots asked at the barrier on a read-only live view, decisions validated and applied one at a time | W6, W25 to W27 |
+| AC-03, AC-40 | T-03, T-40: concurrent proposals on a snapshot | Rewritten as validation on the live state; a second decision on a taken pallet fails the run | W6 |
+| §17 | PT-26: identical queries in one evaluation reuse their answer | Dropped | W6: answers are reproducible from seed and call order |
+| F-30 | R-33, PT-17: fixed wait without rerouting | Traffic is a slot; `WaitOnly` is the reference | W8, W26 |
+| E-04 | R-34: charging fixed at a threshold, to 100 %, checked also before assignment | Charging is a slot with two decision points; `ThresholdThenFull` is the reference; no check at assignment | W8, design §5.4 |
+| F-21 | R-38: vehicles under the threshold excluded before missions | The charging slot is asked before the mission slots in each round | W8, design §5.5 |
+| E-03 | PT-18: exhaustion interpolated on the arc | The run fails at the drain that would go below zero | W8, design §5.7 |
+| R-06, R-08 | Replication states `prepared`, `running`, `completed_at_horizon`, `interrupted_*` | `RunFailure` kinds; replication completed or failed by kind | W18; inconsistent state names in the sources |
+| R-07 | Implementation errors as a distinct halt | Demand and configuration errors and exceptions are not `RunFailure` | W18 (closed set of kinds) |
+| C-01, F-06, M-10 | Entity table; mission states `unloaded_trip`, `truck_exit`; vehicle state `charging_position_wait` | Plain objects; the design's mission and vehicle state names | W14, W19; two inconsistent sets in the sources |
+| PT-03 | Benchmark ids with a prefix; version numbers on every record | Dropped | W14; Simulatte's ids and events |
+| S-02 | NUM-01 for all nominal calculations; strict path rejecting floats; explicit import adapter | Exact fractions inside the sizer only; a float is read through its `repr` text | W9 |
+| D-01, D-02 | Q constant for every order of the engine | The engine accepts 1 to 33 pallets per order; the built-in generator and the sizer keep one `Q` | W9 |
+| D-03, D-04, D-60 | Composition generator, custom contract PT-09 | `DemandGenerator` contract; the built-in generator has three components and a replaceable composer | W9, design §6.5 |
+| D-03 | R-03: no import of complete orders with dates | A user generator may produce orders from any source | W2, W9 |
+| R-02 | PT-10: SHA-256 seed derivation; draws indexed per batch | Named environment streams, one per purpose; one line draw per batch from one stream | W9 |
+| R-05, §16.4 | PT-23 file formats and manifests; PT-28 recording levels and buffer | Simulatte's traces and digests; runs with and without a subscriber | W9 |
+| R-09 | PT-24 statistics | Adopted through the experiments package | Proposal adopted, W9 |
+| F-02 | R-27: shared A/B pool | One fleet of one vehicle type; equal vehicle parameters required | W29 |
+| F-33, AC-37 | R-33 optional no-congestion mode, DEC-01 | `FreeFlowController`; lanes lifted as circulation; all other constraints kept | Design (item 10); settled |
+| T-03, P-07 | Truck entry and batch sequence fixed | Kept as fixed rules | W22 |
+| T-01 | DEC-02 yard | Kept, outside the network | Design §6.3 |
+| K-02 | Levels given by `n_levels` | Kept; one level allowed | W31 |
+| F-08 | R-31: a path absent before assignment means waiting | Confirmation requires a route; naming an unreachable destination is invalid | Design §5.3 |
+| F-13, A-34 | R-29: after a B drop-off, parking is obligatory unless charging | The vehicle must leave the area; the rest slot chooses where | Design §6.3, §5.4 |
+| F-13 | `idle_behavior = stay_in_place` | `StayInPlace` is invalid on a service node | Design §5.4 |
+| §2.3, S-04 | Production time per SKU against one scalar | A scenario value overridable per SKU | Inconsistency resolved |
+| G-24, S-23 | `offset_warehouse` and `y_offset_warehouse`; `N_lines_auto` and `N_lines_computed`; `t_line_occupancy` and `t_line_occupancy_nominal`; `d_A` and `d_unloaded_A`/`d_loaded` | One name each: `y_offset_warehouse`, `N_lines_auto`, `t_line_occupancy`, `d_A` (and `d_B`) | Inconsistency resolved |
+| F-24 | Area-assignment trigger "AGV available" | Dropped: assignment needs no vehicle | Inconsistency resolved; design §6.4 |
+| G-20 | Upright section 0.1 × 0.1 while formulas use only the thickness | Only `upright_thickness`; no upright depth | Inconsistency resolved |
+| X-22 | Positive interarrival times against a minimum above 0 | The support needs a positive lower bound: uniform(0, x) is rejected | Inconsistency resolved |
+| §2.6 | `congestion` missing from the catalogue | Added, default `true` | Inconsistency resolved |
+| D-20, D-53 | "Active profiles" undefined | A profile with positive probability; an active SKU has positive expected share | Inconsistency resolved |
+| §16.1 | SR-01 saturates its staging areas (1.246) by the sources' own formula | Values kept; saturation stated; acceptance on order 1 | Inconsistency resolved |
+| S-41 | Staging utilisation formula given only in SR-04 | Stated as a report value with its assumption | Settled |
+| G-31 to G-35 | SR-01 connectors (backbones, ±1 m, parking at −2, stations at −5) given as test data | Adopted as the general rule; `d_f` > 2 m | Proposal adopted (PT-19, D-03, D-11) |
+| G-11 | PT-06 position centres | Adopted | Proposal adopted |
+| G-36 | D-03: capacity 2 on additional aisles without rules for passing | Cross-aisle nodes and arcs admit 2 and allow passing; end aisles are not cross aisles | Settled |
+| G-35, §18 | Manual parking positions | Dropped; capacities stay settable | Settled: no rule connects a free position to the network |
+| §2.6, §18 | `interface_movements = with_diagonals` | Not in this release | Settled: "visible nodes" has no rule that keeps crossings as nodes |
+| §2.7 | RB-01: vehicle length and gap | Parameters with default 0 (point vehicles) | Proposal adopted |
+| E-02 | No idle consumption | The plant's vehicles have no idle power | Settled against the generic idle power |
+| K-04 | PT-12 service sequence | Adopted | Proposal adopted |
+| T-06, F-06 | PT-16 truck service boundaries | Adopted; exit at the end of the internal return; `leaving` state | Proposal adopted; design §5.3 |
+| P-01 | PT-11 ties by sequence number | Adopted | Proposal adopted |
+| S-32 | PT-05, D-06: iteration of `k` | Adopted with `k_initial` 86400 s and 100 iterations | Proposal adopted |
+| X-06 | PT-04 tolerances | Adopted | Proposal adopted |
+| X-05, AC-45 | D-05: time representation | The engine's time; no merging within an epsilon | Settled |
+| D-44 to D-46 | PT-07, PT-07a, D-09 | Adopted | Proposal adopted |
+| D-51, D-52 | PT-08, D-09 | Adopted | Proposal adopted |
+| D-22 | A fixed sampling algorithm required but not given | Profile draw, log-space Dirichlet, sequential binomials | Settled |
+| S-04 | D-08: shares for custom demand | Declared, or estimated from an independent calibration trace | Proposal adopted |
+| D-02 | A zero or invalid order as a diagnosed halt | A demand error, not a `RunFailure` | Settled (W18) |
+| F-14 | R-29, D-04: recall of a parking move at the next node | Adopted: the first node where the vehicle can stop | Proposal adopted; design silent |
+| E-07 | R-35: a distinct request at a full station | A first-in-first-out request per station; `charging_wait` | Settled; design §5.7 state |
+| E-08 | R-30: revocation of queued C missions on charging | Kept as a plant rule, also for shared C | Design silent; source kept |
+| F-20 | Storage and retrieval policies required | Required unless a controller declares it does not use them | Design §6.4 (helper slots) |
+| M-10 | State during the retry delay of a give-up | `traffic_wait` | Settled |
+| M-11 | PT-22 operational occupancy | Adopted | Proposal adopted |
+| §15 | Demonstration policies `demo_*` of SR-01 | The design's reference policies with tie rules; A requests before B as in `demo_AB_order_v1`; nearest slot measured in nominal time | Design §6.4; settled |
+| §16.1 | SR-01 storage "first free slot by index" | `RandomNearestSlot`: the side drawn does not change any time | Design §6.4 |
+| §16.1 | SR-01 pallet mass and vehicle weight and volume | Dropped | Design §5.7 (no weight or volume capacity) |
+| §16.4 | PT-28 buffer, log levels, ordinary and diagnostic runs | Runs with and without a subscriber; no buffer rule | W9 |
+| §2.9 | Warm-up and replication count "to be verified" | Kept as starting values each experiment justifies | Settled |
+| AC-07 | T-07 exit protection | Rewritten as lane cases | W5 |
+| AC-47 | T-47 recording levels | Rewritten as runs with and without a subscriber | W9 |
+| AC-55 | §23.8 baseline after D-05 | Kept; tolerance fixed before the comparison | Settled |
+| §16.3 | SR-03 static conventions as test data to verify | Normative | Proposal adopted |
+| Dropped | Commit pins, branch and version references, code-reading evidence, phases, traceability matrix, revision history, delivery instructions | Not carried | Not model rules |
+| G-34, A-22, F-13, AC-06, AC-07 | This document as first written: the lane zone over the 11 positions; the wait "off the access node" | The zone covers the two access nodes too; a waiting vehicle stands on the node before the row's junction; the junction is a service node | Planning, W37 (plan 2 D1, D2; evidence in plan 2, Task 27); confirmed by Davide on 2026-12-02 |
+| G-36 | This document as first written: backbone nodes admit `node_capacity` | Backbone nodes admit 2 and backbone arcs allow passing; the residual cycle is stated | Planning, W39 (plan 3 P3-D1, evidence in plan 3, Task 37); confirmed by Davide on 2026-12-02 |
+| F-34, F-24, §15 | This document as first written: the reference mission policies send a vehicle to any position the column rules allow, also into a row another vehicle holds | They never assign a mission into a row another vehicle holds and are asked again when a row is freed (`ROW_LEFT` added to the mission slots' triggers); the residual cycle of G-36 is unreachable from them | W59, decided by Davide on 2026-12-02 with his confirmation of W39 (plan 4, Tasks 56 and 57) |
+| G-37 | This document as first written: silent on speed and battery | Vehicles are not slowed as their battery drains | Planning, W52 (plan 3, Task 38); awaiting Davide's confirmation |
+| F-21 | This document as first written: fixed rules applied "with the physical updates", in no stated order | Production assignment, then admission, once per settle pass, before the slots | Planning, W50 (plan 3 P3-D2); confirmed by Davide on 2026-12-02 |
+| F-24 | This document as first written: mission slots triggered by a vehicle "free (idle, charged, …)" | A charged vehicle becomes free when it leaves its station, which frees its place; missions C are also asked after a revoked mission | Planning, W55 (plan 4 P4-D8); confirmed by Davide on 2026-12-02 |
+| §2.2 | This document as first written: `composition` required | Required by the built-in generator only | Planning, W45 (plan 3 P3-D6); awaiting Davide's confirmation |
+| §15 | This document as first written: `ThresholdThenFull` at the nearest station with a free place, else the nearest | The station of least route cost whose energy the level covers, else of least route cost; a full station queues; an answer only for an idle or ready vehicle below its target | Planning, W54 (plan 1, Task 11; plan 4 P4-D9, P4-D10); confirmed by Davide on 2026-12-02 |
+| §15, §16.1 | This document as first written: routing reference `ShortestDistance` | `ShortestDistanceRouter`, the class name | Planning, W57 (plan 4 P4-D13); awaiting Davide's confirmation |
+| D-04, R-05 | This document as first written: silent on interpreters | The generator and the construction draw with the methods of `random.Random`; generated demand is reproducible for a seed on one interpreter version and platform; a demand trace carries it to another | W53 (plan 4 P4-D1), ruled by Davide on 2026-12-02 |
