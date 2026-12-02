@@ -265,7 +265,7 @@ def _list(value: object, field: str) -> tuple[Any, ...]:
 
 def _map(value: object, what: str) -> Mapping[str, Any]:
     if type(value) is FrozenMap or type(value) is dict:
-        return value  # ty: ignore[invalid-return-type]
+        return value  # ty: ignore[invalid-explicit-return]
     raise TypeError(f"{what} is not a map")
 
 
@@ -623,7 +623,7 @@ def _check_immutable(where: str, value: object) -> None:
         elif issubclass(t, tuple):
             stack.extend(tuple.__getitem__(item, slice(None)))
         elif issubclass(t, FrozenMap):
-            data: dict[Any, object] = item._data  # ty: ignore[unresolved-attribute]
+            data: dict[Any, object] = item._data  # ty: ignore[missing-attribute]
             if not all(type(key) is str for key in data):
                 raise TypeError(f"{where}: map keys must be str")
             stack.extend(data.values())

@@ -314,7 +314,7 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         self._last_queue_level_timestamp = self.env.now
         self._last_queue_level = len(self.queue)
 
-    def request(  # ty: ignore[invalid-method-override]
+    def request(  # ty: ignore[incompatible-method-override]
         self,
         *,
         job: BaseJob,
@@ -340,7 +340,7 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
         request.callbacks.append(self._update_queue_history)
         return request
 
-    def release(self, request: ServerPriorityRequest) -> Release:  # ty: ignore[invalid-method-override]
+    def release(self, request: ServerPriorityRequest) -> Release:  # ty: ignore[incompatible-method-override]
         """Release the server after job processing.
 
         Records the job's exit time. SimPy removes the request from ``users``
@@ -511,7 +511,7 @@ class Server(simpy.PriorityResource, Entity, kind="server"):
             location = self._server_location
             wants = env.wants(JobGranted)
             for index in range(before, len(users)):
-                job = users[index].job  # ty: ignore[unresolved-attribute]  # a ServerPriorityRequest; no cast() call
+                job = users[index].job  # ty: ignore[missing-attribute]  # a ServerPriorityRequest; no cast() call
                 job._location = location
                 if wants:
                     job_id = job.id

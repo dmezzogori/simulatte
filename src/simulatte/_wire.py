@@ -206,7 +206,7 @@ def wire_float_or_none(value: object) -> float | None:
     """:func:`wire_float`, but None where that returns NaN for want of a conversion."""
     t = type(value)
     if t is float:
-        return value  # ty: ignore[invalid-return-type]  # narrowed by the exact type check
+        return value  # ty: ignore[invalid-explicit-return]  # narrowed by the exact type check
     try:
         if t is int:
             return float(value)  # ty: ignore[invalid-argument-type]
@@ -438,7 +438,7 @@ def _check_int(value: int) -> None:
 def _check_key(key: object) -> str:
     t = type(key)
     if t is str:
-        return key  # ty: ignore[invalid-return-type]  # narrowed by the exact type check
+        return key  # ty: ignore[invalid-explicit-return]  # narrowed by the exact type check
     if issubclass(t, str):
         return str.__str__(key)
     raise TypeError(f"map keys must be str, got {t.__name__}")
@@ -465,7 +465,7 @@ def _prepare(value: object, *, canonical: bool) -> Any:
     t = type(value)
     if t is str or t is bool or value is None:
         return value
-    if t is FrozenMap and value._wire is not None:  # ty: ignore[unresolved-attribute]
+    if t is FrozenMap and value._wire is not None:  # ty: ignore[missing-attribute]
         return value
     if t is float:
         return _NAN if canonical and value != value else value
