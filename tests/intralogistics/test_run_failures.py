@@ -27,7 +27,7 @@ from simulatte.intralogistics.events import (
 )
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.traffic import KeepWaiting, Reaction, Reroute, TrafficView, Wait
+from simulatte.intralogistics.traffic import KeepWaiting, Reaction, Reroute, TrafficView, TrafficWait
 from simulatte.intralogistics.travel import TravelOutcome
 from tests.intralogistics.test_idle_traffic import lane, mission_world
 from tests.intralogistics.test_travel_motion import arrivals
@@ -181,13 +181,13 @@ class Refuses:
     """A policy whose every reaction fails: keep waiting when blocked; in a deadlock, a reroute of B, then of A, which
     the travels' hooks refuse (the line has no detour)."""
 
-    def on_blocked(self, wait: Wait, view: TrafficView) -> tuple[Reaction, ...]:
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> tuple[Reaction, ...]:
         return (KeepWaiting(),)
 
     def on_deadlock(self, waits: Any, view: TrafficView) -> list[tuple[AGV, Reaction]]:
         return [(wait.agv, Reroute()) for wait in sorted(waits, key=lambda wait: wait.agv.id, reverse=True)]
 
-    def make_way_target(self, blocker: AGV, wait: Wait, view: TrafficView) -> Node | None:
+    def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> Node | None:
         return None
 
 

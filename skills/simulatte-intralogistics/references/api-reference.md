@@ -382,20 +382,21 @@ activation. Emits `traffic.reserved`, `traffic.released`, `traffic.wait_started`
 # The value a declared zone resolves to (read it from `traffic.network.zones`); declare zones with the network.
 Zone(id: str, members: tuple[Node | tuple[Node, Node], ...], capacity: int = 1, hold_back: bool = False)
 
-StandardTrafficPolicy(*, reroute_after=30.0, max_detour=1.5, max_resolutions=8)
+StandardTrafficPolicy(*, reroute_after=30.0, max_detour=1.5, max_resolutions=8, max_give_ups=3, retry_after=1.0)
+WaitOnly()  # keeps waiting, breaks no deadlock (the run fails), answers StayIdle() to make_way_target
 
 
 class TrafficPolicy(Protocol):
-    def on_blocked(self, wait: Wait, view: TrafficView) -> Sequence[Reaction]: ...
-    def on_deadlock(self, waits: Sequence[Wait], view: TrafficView) -> Sequence[tuple[AGV, Reaction]]: ...
-    def make_way_target(self, blocker: AGV, wait: Wait, view: TrafficView) -> Node | None: ...
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> Sequence[Reaction]: ...
+    def on_deadlock(self, waits: Sequence[TrafficWait], view: TrafficView) -> Sequence[tuple[AGV, Reaction]]: ...
+    def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> Node | StayIdle | None: ...
 
 
 # Reactions
 KeepWaiting(review_after=None)
 Reroute(avoid=frozenset(), max_cost_ratio=None)
 StepAside(target=None)
-GiveUp()
+GiveUp(retry_after=1.0)  # positive and finite
 ```
 
 ### TrafficKPIs
@@ -423,7 +424,6 @@ class FleetCoordinator:
         repositioning_policy: RepositioningPolicy | None = None,  # default: StayInPlace
         load_recovery_strategy: LoadRecoveryStrategy | None = None,  # default: ReturnToOrigin
         clear_service_nodes: bool = True,  # idle AGVs move off bays and charger nodes under traffic control
-        max_traffic_requeues: int = 3,  # per order, when an AGV gives up in traffic before pickup
         lookahead_margin: float = 0.0,  # claims held ahead beyond the braking distance
         default_metrics: bool = True,  # attach OrderEMACollector as self.metrics
         on_low_battery: Callable[[AGV], ProcessGenerator | None] | None = None,

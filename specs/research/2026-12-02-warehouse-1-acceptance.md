@@ -273,6 +273,23 @@ every fleet's battery to 1e9. Fresh seeds come from 9930000 on (the ranges searc
 | `test_random_worlds.py`: `test_a_run_with_a_gate_waiver_ends_with_every_open_wait_reported`, `test_a_run_with_a_wait_behind_a_reported_wait_ends_with_every_open_wait_reported` | every hole run quiescent with no violation | each of the 36 runs ends as `HOLE_OUTCOMES` pins, with no violation: 14 reach their end, are quiescent and get the end-of-run check of the open waits; 22 fail (19 `battery_depleted`, 3 `deadlock`, kind and instant pinned) and are checked up to the failure | W8, §5.7 |
 | `test_random_worlds.py::test_a_controller_that_reports_waits_stuck_too_eagerly_does_not_clear_the_hole_runs` | all 36 hole runs show the eager rule's fault | 28 runs; the 8 of `ENDED_EARLIER` (7702388 s, 8103231 s, 7701490 f, 4300647 f, 4301217 s, 500198 f, 4312795 s, 4411943 c) no longer show it before their end or failure | W8, W17, §5.7 |
 
+### Task 6: traffic slot changes (W26, W28, W33, W34, W43, §5.4, §5.7)
+
+Apart from the rename and the parameters that moved with `max_traffic_requeues`, one expectation changes: the pinned
+fingerprint of the safety run 100040, whose `run.failed` diagnosis no longer names a member that is no longer offered a
+give-up (Evidence, Task 6).
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| Every test that names the traffic module's `Wait`: `test_deadlock.py` (`Scripted`, `a_wait`, `test_the_wait_carries_the_hooks_and_the_priority_read_at_the_request`, `test_keep_waiting_attempts_are_skipped_and_give_up_is_staged` and the other annotated helpers), `test_idle_traffic.py`, `test_travel.py`, `test_traffic_termination.py`, `test_run_failures.py`, `traffic_support.py` (`AsideOnce`), and `test_builders.py::TestImportSurface::test_controller_protocol_exports` (the exported name) | `Wait` | `TrafficWait`; same expectations | W33 |
+| `test_traffic_termination.py::test_an_order_is_requeued_for_traffic_at_most_max_traffic_requeues_times` (cases `None`, `0`, `1`) | bound by `FleetCoordinator(max_traffic_requeues=)`, refused by the `give_up` hook | renamed `test_an_order_is_requeued_for_traffic_at_most_max_give_ups_times`: the bound moved to the test's `Quitter(max_give_ups=)` (default 3), which offers a give-up while the hook's `give_ups` is below it, as `StandardTrafficPolicy` does; an answer is false when not offered or refused; same expectations | W43 |
+| `test_traffic_termination.py::test_a_give_up_through_the_standard_machinery_requeues_and_the_run_returns` | its policy offers `GiveUp()` at every wait; the hook refuses after three requeues | the policy offers it while `wait.give_ups < max_give_ups` (3); same expectations | W43 |
+| `test_traffic_termination.py`: `Quitter` in the other tests of the file | asks `give_up()` | asks `give_ups()` and then `give_up(1.0)`; same expectations | W43 |
+| `test_travel.py::test_hooks_of_a_waiting_travel` | `give_up()` is true | `give_up(2.5)` is true, and `give_ups()` is 0 for a travel without an order (assertion added) | W43, §5.7 |
+| `test_traffic.py::TestFreeFlowController::test_request_is_granted_at_once` | `WaitHooks` without `give_ups`, `give_up()` | with `give_ups` and `give_up(delay)`; same expectations | W43 |
+| `test_deadlock.py::TestWaits::test_the_wait_carries_the_hooks_and_the_priority_read_at_the_request` | the wait's fields from the hooks | also `give_ups=2` from the hooks (assertion extended) | §5.7 |
+| `test_random_worlds.py::test_a_run_of_the_safety_check_returns_with_no_violation[100040-reservation-fastest]` | fingerprint `459eda72...b636c4` | `5f7d7562...4bc32`; every event of the run is the same but `run.failed`, whose `victims_tried` is `(agv-g, agv-c, agv-b, bot-x)` instead of `(agv-d, agv-g, agv-c, agv-b, bot-x)`: agv-d's order had reached three give-ups, so the policy no longer offers it one (before, the hook refused it, which counted it as tried) | W43 |
+
 ## Evidence
 
 ### Task 5
@@ -297,6 +314,14 @@ every fleet's battery to 1e9. Fresh seeds come from 9930000 on (the ranges searc
 - Fresh seeds: 9930000 to 9930399 searched for the counter worlds (9930019, 9930309), 9930400 to 9931399 for a one-fleet
   world that ends in an unresolved deadlock after resolved ones (9930406), 9931400 to 9931699 for the no-scan mutant
   (9931677), 9931700 to 9932299 and 9932300 to 9932899 for two monitor paths that no seed showed.
+
+### Task 6
+
+- RED: with the tests written and before the source changed, `uv run --all-extras pytest tests/intralogistics/test_traffic.py tests/intralogistics/test_traffic_termination.py tests/intralogistics/test_travel.py -q --no-cov -p no:cacheprovider` gave 21 failed, 92 passed (no `give_ups` hook, `give_up` takes no delay, `GiveUp` has no `retry_after`); `test_deadlock.py` failed to import (`StayIdle`, `WaitOnly`, `TrafficWait` missing).
+- Equality with 0.18.0's `max_traffic_requeues=3`: the run 100040 of the safety check, run with the task's source and
+  with the old rule patched back in (the policy offering `GiveUp` to every unloaded member at the bound on resolutions,
+  the coordinator's hook refusing an order requeued three times), gives the same 587 events but the last: only
+  `victims_tried` of `run.failed` differs. The other pinned random-world runs keep their fingerprints.
 
 ## Gates
 

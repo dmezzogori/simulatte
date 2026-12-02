@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
@@ -60,9 +61,10 @@ class WaitHooks:
     route: Callable[[], tuple[Node, ...]]  # remaining route, current node first
     loaded: Callable[[], bool]  # cargo on board
     resolutions: Callable[[], int]
+    give_ups: Callable[[], int]  # give-ups of the travel's mission so far; 0 for a travel without a mission
     try_reroute: Callable[[frozenset[Resource], float | None], bool]
     try_step_aside: Callable[[Node | None], bool]
-    give_up: Callable[[], bool]
+    give_up: Callable[[float], bool]  # the retry delay of the GiveUp
 
 
 class ClaimRequest:
@@ -90,8 +92,9 @@ class Blocker:
 
 
 @dataclass(frozen=True)
-class Wait:
-    """A waiting AGV as the policy sees it; `priority` is the one the controller read when the request was made."""
+class TrafficWait:
+    """A waiting AGV as the policy sees it; `priority` is the one the controller read when the request was made, and
+    `give_ups` counts the give-ups of the travel's mission so far (0 for a travel without a mission)."""
 
     agv: AGV
     claim: Claim
@@ -102,6 +105,7 @@ class Wait:
     loaded: bool
     resolutions: int
     priority: float = 0.0
+    give_ups: int = 0
 
 
 @dataclass(frozen=True)
@@ -129,7 +133,22 @@ class StepAside:
 
 @dataclass(frozen=True)
 class GiveUp:
-    """Reaction: end the travel with ``GAVE_UP``, when the travel's ``give_up`` hook accepts (spec §8.2)."""
+    """Reaction: end the travel with ``GAVE_UP``, when the travel's ``give_up`` hook accepts (spec §8.2); the hook
+    receives `retry_after`, the delay after which the mission starts again (design §5.7). A loaded travel refuses.
+
+    Raises `ValueError` for a `retry_after` that is not positive and finite.
+    """
+
+    retry_after: float = 1.0
+
+    def __post_init__(self) -> None:
+        if not (math.isfinite(self.retry_after) and self.retry_after > 0):
+            raise ValueError(f"GiveUp: retry_after must be positive and finite, got {self.retry_after}")
+
+
+@dataclass(frozen=True)
+class StayIdle:
+    """An answer of ``make_way_target``: the idle blocker is not asked to move (design §5.4)."""
 
 
 Reaction = KeepWaiting | Reroute | StepAside | GiveUp
@@ -204,13 +223,15 @@ class TrafficPolicy(Protocol):
     :class:`TrafficView` raises (its ``graph`` needs the network); the library itself makes no such check.
     """
 
-    def on_blocked(self, wait: Wait, view: TrafficView) -> Sequence[Reaction]: ...
-    def on_deadlock(self, waits: Sequence[Wait], view: TrafficView) -> Sequence[tuple[AGV, Reaction]]: ...
-    def make_way_target(self, blocker: AGV, wait: Wait, view: TrafficView) -> Node | None:
-        """Where the idle `blocker` moves to clear the way for `wait`; None selects the standard search (spec §7.10).
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> Sequence[Reaction]: ...
+    def on_deadlock(self, waits: Sequence[TrafficWait], view: TrafficView) -> Sequence[tuple[AGV, Reaction]]: ...
+    def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> Node | StayIdle | None:
+        """Where the idle `blocker` moves to clear the way for `wait`; None selects the standard search (spec §7.10),
+        and ``StayIdle()`` leaves the blocker where it is without asking its fleet (design §5.4).
 
         A target the fleet's router cannot reach, or a parking area without a free slot, is refused: the blocker
-        stays, even where the standard search would have found a node, and the wait can then be reported stuck.
+        stays, even where the standard search would have found a node, and the wait can then be reported stuck. The
+        waits behind a blocker that stays idle are checked for the stuck condition as when its fleet refuses.
         """
         ...
 

@@ -35,7 +35,7 @@ from simulatte.intralogistics.traffic import (
     GiveUp,
     KeepWaiting,
     TrafficView,
-    Wait,
+    TrafficWait,
     WaitHooks,
 )
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
@@ -53,10 +53,11 @@ from tests.intralogistics.traffic_support import build, line
 
 
 class Quitter(ReservationController):
-    """Gives up whenever the coordinator accepts, for the travels whose goal id is in `quits`.
+    """Gives up whenever the coordinator accepts, for the travels whose goal id is in `quits`, while the travel's
+    give-ups are below `max_give_ups`, as ``StandardTrafficPolicy`` offers a give-up.
 
-    `asked` lists ``(agv id, goal id, answer of give_up)`` for each claim of such a travel; a refused claim goes on to
-    the real controller."""
+    `asked` lists ``(agv id, goal id, answer)`` for each claim of such a travel, the answer false for a give-up not
+    offered or refused by the ``give_up`` hook; a claim not given up goes on to the real controller."""
 
     ask_hook = True  # a subclass may end travels with GaveUp without asking the coordinator
 
@@ -65,17 +66,20 @@ class Quitter(ReservationController):
         *args: Any,
         quits: frozenset[str] = frozenset(),
         agvs: frozenset[str] | None = None,
+        max_give_ups: int = 3,
         **options: Any,
     ) -> None:
         super().__init__(*args, **options)
         self.quits = quits
         self.agvs = agvs  # the AGVs that give up; None: all
+        self.max_give_ups = max_give_ups
         self.asked: list[tuple[str, str, bool]] = []
 
     def request(self, agv: AGV, claim: Claim, hooks: WaitHooks) -> ClaimRequest:
         goal = hooks.route()[-1]
         if goal.id in self.quits and (self.agvs is None or agv.id in self.agvs):
-            answer = hooks.give_up() if self.ask_hook else True
+            offered = hooks.give_ups() < self.max_give_ups
+            answer = (offered and hooks.give_up(1.0)) if self.ask_hook else True
             self.asked.append((agv.id, goal.id, answer))
             if answer:
                 event = simpy.Event(agv.env)
@@ -90,9 +94,10 @@ def quit_world(
     *goals: str,
     only: frozenset[str] | None = None,
     controller_type: type[Quitter] = Quitter,
+    max_give_ups: int = 3,
     **kw: Any,
 ) -> Mission:
-    options = {"quits": frozenset(goals), "agvs": only}
+    options = {"quits": frozenset(goals), "agvs": only, "max_give_ups": max_give_ups}
     return mission_world(shape, agvs, controller_type=controller_type, controller_options=options, **kw)
 
 
@@ -137,8 +142,8 @@ class Snapshots:
 
 
 @pytest.mark.parametrize("limit", [None, 0, 1])
-def test_an_order_is_requeued_for_traffic_at_most_max_traffic_requeues_times(limit: int | None) -> None:
-    options = {} if limit is None else {"max_traffic_requeues": limit}
+def test_an_order_is_requeued_for_traffic_at_most_max_give_ups_times(limit: int | None) -> None:
+    options = {} if limit is None else {"max_give_ups": limit}
     bound = 3 if limit is None else limit
     m = quit_world(lane, {"A": "M"}, "S", bays={"WH-S": "S", "WH-D": "D"}, **options)
     order = m.order("WH-S", "WH-D")
@@ -162,8 +167,8 @@ def test_a_give_up_through_the_standard_machinery_requeues_and_the_run_returns()
     """A blocked unloaded travel with a policy that gives up: the real controller, the real wait, the real hook."""
 
     class GivesUp(StandardTrafficPolicy):
-        def on_blocked(self, wait: Wait, view: TrafficView) -> tuple[Any, ...]:
-            return (GiveUp(), KeepWaiting())
+        def on_blocked(self, wait: TrafficWait, view: TrafficView) -> tuple[Any, ...]:
+            return (GiveUp(), KeepWaiting()) if wait.give_ups < self.max_give_ups else (KeepWaiting(),)
 
     m = mission_world(
         lambda env: line(env, 3),
@@ -254,10 +259,10 @@ class QuittingX(StandardTrafficPolicy):
         super().__init__()
         self.target = target
 
-    def on_blocked(self, wait: Wait, view: TrafficView) -> tuple[Any, ...]:
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> tuple[Any, ...]:
         return (GiveUp(), KeepWaiting()) if wait.agv.id == "X" else (KeepWaiting(),)
 
-    def make_way_target(self, blocker: AGV, wait: Wait, view: TrafficView) -> Node | None:
+    def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> Node | None:
         return self.target if blocker.id == "X" else None
 
 

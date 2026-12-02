@@ -42,8 +42,9 @@ from simulatte.intralogistics.traffic import (
     KeepWaiting,
     Reroute,
     Rerouted,
+    StayIdle,
     SteppedAside,
-    Wait,
+    TrafficWait,
     count_traffic,
     counter_deltas,
 )
@@ -312,8 +313,9 @@ class ReservationController:
         §7.10): ask it to make way for the open waits it blocks when it is idle.
 
         The waits are taken in request order. An idle AGV's fleet is asked once, with the policy's ``make_way_target``
-        for the first wait and the AGVs of all of them as the concerned ones; a stalled AGV is not
-        asked. When the AGV does not move (it has no fleet, the fleet refused, or it is stalled) each of those waits is
+        for the first wait and the AGVs of all of them as the concerned ones; a stalled AGV is not asked, and neither
+        is the fleet when the target is ``StayIdle()`` (design §5.4). When the AGV does not move (it has no fleet, the
+        policy answered ``StayIdle()``, the fleet refused, or it is stalled) each of those waits is
         checked for the stuck condition (spec §7.9) now, with its blockers recomputed, since a sleeping wait has no
         review left to report it. This is not a review: ``on_blocked`` is not called, no review is counted and no timer
         is scheduled. Then the waits with no review left are checked (:meth:`_check_asleep`), whether or not the AGV
@@ -331,7 +333,9 @@ class ReservationController:
         first = waits[0]
         if fleet is not None and self.view.disposition(agv) is Disposition.IDLE:
             target = self._policy.make_way_target(agv, self._wait(first, self._blocking(first)), self.view)
-            if fleet.make_way(agv, target, concerned=tuple(waiting.agv for waiting in waits)):
+            if not isinstance(target, StayIdle) and fleet.make_way(
+                agv, target, concerned=tuple(waiting.agv for waiting in waits)
+            ):
                 return
         for waiting in waits:
             self._report_stuck(waiting, self._blocking(waiting))
@@ -502,10 +506,10 @@ class ReservationController:
         view = self.view
         return tuple(Blocker(holder, view.disposition(holder), tuple(resources)) for holder, resources in found.items())
 
-    def _wait(self, waiting: _Pending, blockers: tuple[Blocker, ...]) -> Wait:
+    def _wait(self, waiting: _Pending, blockers: tuple[Blocker, ...]) -> TrafficWait:
         """The policy's picture of an open wait."""
         hooks = waiting.request.hooks
-        return Wait(
+        return TrafficWait(
             agv=waiting.agv,
             claim=waiting.request.claim,
             since=waiting.since,
@@ -515,20 +519,24 @@ class ReservationController:
             loaded=hooks.loaded(),
             resolutions=hooks.resolutions(),
             priority=waiting.priority,
+            give_ups=hooks.give_ups(),
         )
 
-    def _make_way(self, wait: Wait) -> None:
-        """Ask each idle blocker of a fleet to move out of the way, once (spec §7.10)."""
+    def _make_way(self, wait: TrafficWait) -> None:
+        """Ask each idle blocker of a fleet to move out of the way, once (spec §7.10); a blocker for which the policy
+        answers ``StayIdle()`` is not asked, as if its fleet refused (design §5.4)."""
         view = self.view
         for blocker in wait.blockers:
             agv = blocker.agv
             if blocker.disposition is not Disposition.IDLE or agv.fleet is None:
                 continue
             target = self._policy.make_way_target(agv, wait, view)
+            if isinstance(target, StayIdle):
+                continue
             concerned = (wait.agv, *(other for other in view.waiting_on(agv) if other is not wait.agv))
             agv.fleet.make_way(agv, target, concerned=concerned)
 
-    def _react(self, waiting: _Pending, wait: Wait) -> KeepWaiting | None:
+    def _react(self, waiting: _Pending, wait: TrafficWait) -> KeepWaiting | None:
         """Try the reactions of ``on_blocked`` in order (spec §7.9): None when one was staged, otherwise the
         ``KeepWaiting`` that ended the sequence (``KeepWaiting()`` when it ran out)."""
         for reaction in self._policy.on_blocked(wait, self.view):
@@ -547,7 +555,7 @@ class ReservationController:
             staged = hooks.try_reroute(reaction.avoid, reaction.max_cost_ratio)
             action, reason, outcome = "reroute", "rerouted", Rerouted(cause)
         elif isinstance(reaction, GiveUp):
-            staged = hooks.give_up()
+            staged = hooks.give_up(reaction.retry_after)
             action, reason, outcome = "give_up", "gave_up", GaveUp()
         else:
             assert not isinstance(reaction, KeepWaiting)

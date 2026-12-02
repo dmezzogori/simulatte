@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 from types import SimpleNamespace
 
 import pytest
@@ -16,6 +17,7 @@ from simulatte.intralogistics.traffic import (
     ClaimRequest,
     Disposition,
     FreeFlowController,
+    GiveUp,
     Granted,
     Rerouted,
     TrafficController,
@@ -35,6 +37,17 @@ def _make_agv(env: Environment, node: NodeRef | None = None) -> AGV:
         volume_capacity=2.0,
     )
     return AGV(env=env, agv_type=agv_type, initial_node=node)
+
+
+class TestGiveUp:
+    def test_the_retry_delay_defaults_to_one(self) -> None:
+        assert GiveUp() == GiveUp(1.0)
+        assert GiveUp(2.5).retry_after == 2.5
+
+    @pytest.mark.parametrize("delay", [0.0, -1.0, math.inf, math.nan])
+    def test_the_retry_delay_is_positive_and_finite(self, delay: float) -> None:
+        with pytest.raises(ValueError, match="retry_after"):
+            GiveUp(delay)
 
 
 class TestFreeFlowController:
@@ -60,8 +73,8 @@ class TestFreeFlowController:
     def test_request_is_granted_at_once(self) -> None:
         controller, _, agv, _ = self._controller()
         hooks = WaitHooks(
-            route=lambda: (), loaded=lambda: False, resolutions=lambda: 0,
-            try_reroute=lambda avoid, ratio: False, try_step_aside=lambda target: False, give_up=lambda: False,
+            route=lambda: (), loaded=lambda: False, resolutions=lambda: 0, give_ups=lambda: 0,
+            try_reroute=lambda avoid, ratio: False, try_step_aside=lambda target: False, give_up=lambda delay: False,
         )  # fmt: skip
         claim = Claim((), 1)
         request = controller.request(agv, claim, hooks)

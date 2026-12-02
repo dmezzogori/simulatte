@@ -22,7 +22,14 @@ from simulatte.intralogistics.graph import Arc, LayoutGraph, Node, NodeBinding
 from simulatte.intralogistics.reservation import ReservationController, SegmentBinding, ZoneBinding
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.traffic import FreeFlowController, Reaction, StepAside, TrafficView, Wait, WaitHooks
+from simulatte.intralogistics.traffic import (
+    FreeFlowController,
+    Reaction,
+    StepAside,
+    TrafficView,
+    TrafficWait,
+    WaitHooks,
+)
 from simulatte.intralogistics.travel import TravelOutcome
 from simulatte.layout import Explicit, GraphRef, NodeRef
 
@@ -205,9 +212,9 @@ class FakeHooks(WaitHooks):
     calls: list[tuple[str, tuple[Any, ...]]] = field(default_factory=list)
 
 
-def fake_hooks(route: Sequence[Node] = (), loaded: bool = False, resolutions: int = 0) -> FakeHooks:
-    """Hooks returning `route`, `loaded` and `resolutions`; ``try_reroute``, ``try_step_aside`` and ``give_up`` stage
-    nothing and return false."""
+def fake_hooks(route: Sequence[Node] = (), loaded: bool = False, resolutions: int = 0, give_ups: int = 0) -> FakeHooks:
+    """Hooks returning `route`, `loaded`, `resolutions` and `give_ups`; ``try_reroute``, ``try_step_aside`` and
+    ``give_up`` stage nothing and return false."""
     calls: list[tuple[str, tuple[Any, ...]]] = []
 
     def recording(name: str, value: Any) -> Any:
@@ -221,6 +228,7 @@ def fake_hooks(route: Sequence[Node] = (), loaded: bool = False, resolutions: in
         route=recording("route", tuple(route)),
         loaded=recording("loaded", loaded),
         resolutions=recording("resolutions", resolutions),
+        give_ups=recording("give_ups", give_ups),
         try_reroute=recording("try_reroute", False),
         try_step_aside=recording("try_step_aside", False),
         give_up=recording("give_up", False),
@@ -369,7 +377,7 @@ class AsideOnce:
     def __init__(self) -> None:
         self.done = False
 
-    def on_blocked(self, wait: Wait, view: TrafficView) -> tuple[Reaction, ...]:
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> tuple[Reaction, ...]:
         if wait.agv.id == "A" and not self.done:
             self.done = True
             return (StepAside(next(n for n in view.graph.nodes if n.id == "U")),)
@@ -378,7 +386,7 @@ class AsideOnce:
     def on_deadlock(self, waits: Any, view: TrafficView) -> list[tuple[AGV, Reaction]]:
         return []
 
-    def make_way_target(self, blocker: AGV, wait: Wait, view: TrafficView) -> Node | None:
+    def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> Node | None:
         return None
 
 

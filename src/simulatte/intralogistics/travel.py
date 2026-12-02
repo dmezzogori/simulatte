@@ -507,6 +507,7 @@ class _Trip:
             route=self._remaining,
             loaded=self._carrying,
             resolutions=self._resolutions,
+            give_ups=self._give_ups,
             try_reroute=self._try_reroute,
             try_step_aside=self._try_step_aside,
             give_up=self._give_up,
@@ -1160,5 +1161,9 @@ class _Trip:
         self._stage(route)
         return True
 
-    def _give_up(self) -> bool:
+    def _give_ups(self) -> int:
+        return self.fleet._give_ups(self.agv)
+
+    def _give_up(self, retry_after: float) -> bool:
+        # The coordinator ignores the delay: an order given up goes back to its pending queue, whose loop retries it.
         return self.fleet._may_give_up(self.agv)

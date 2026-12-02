@@ -93,7 +93,8 @@ class FleetCoordinator(Entity, kind="fleet"):
 
     An AGV whose traffic controller tells it to give up a travel (spec §8.2) stops where it stands and becomes ``IDLE``,
     unless it carries cargo, which it never gives up; an order that was not picked up yet goes back to ``PENDING``
-    (reason ``traffic_requeued``), at most ``max_traffic_requeues`` times per order.
+    (reason ``traffic_requeued``). The traffic policy bounds the give-ups of an order: it reads the order's requeues as
+    the wait's ``give_ups`` (``StandardTrafficPolicy(max_give_ups=3)``).
 
     A vehicle whose speed profile reports kinematic limits moves in runs (spec §9.2, §9.3): its travels keep claims one
     arc plus its braking distance and ``lookahead_margin`` (default 0) ahead and pass nodes at speed.
@@ -167,7 +168,6 @@ class FleetCoordinator(Entity, kind="fleet"):
         repositioning_policy: RepositioningPolicy | None = None,
         load_recovery_strategy: LoadRecoveryStrategy | None = None,
         clear_service_nodes: bool = True,
-        max_traffic_requeues: int = 3,
         lookahead_margin: float = 0.0,
         default_metrics: bool = True,
         ema_alpha: float = 0.01,
@@ -203,9 +203,6 @@ class FleetCoordinator(Entity, kind="fleet"):
         self._executor = TravelExecutor(self)
         self.clear_service_nodes = clear_service_nodes
         """Whether an AGV that would become idle on a service node first moves off it (spec §7.10)."""
-        self.max_traffic_requeues = max_traffic_requeues
-        """How many times an order that has not been picked up goes back to the pending queue because its AGV gave up
-        a travel in traffic; the next give-up is refused (spec §8.2)."""
         self.lookahead_margin = lookahead_margin
         """Distance added to the braking distance of a kinematic vehicle when its travels claim ahead (spec §9.3)."""
         self._requeues: dict[str, int] = {}  # by order id: how many times the order was requeued for traffic
@@ -862,19 +859,25 @@ class FleetCoordinator(Entity, kind="fleet"):
             # Ensure status stays CANCELLED (may have been changed by _return_cargo_to_origin)
             self._set_status(order, OrderStatus.CANCELLED, "cancelled")
 
+    def _give_ups(self, agv: AGV) -> int:
+        """The give-ups of the mission of `agv`'s travel so far: the ``give_ups`` hook of the executor (design §5.7).
+
+        For an order mission before pickup (its order is ``DISPATCHED``), the times the order was requeued for
+        traffic; 0 for a travel with no such order (repositioning, make way, clearing a service node, charging after a
+        mission).
+        """
+        order = self._agv_mission.get(agv)
+        if order is None or order.status is not OrderStatus.DISPATCHED:
+            return 0
+        return self._requeues.get(order.id, 0)
+
     def _may_give_up(self, agv: AGV) -> bool:
         """Whether the travel of `agv` may give up now: the ``give_up`` hook of the executor (spec §8.2).
 
-        Never with cargo on board. An order mission before pickup (its order is ``DISPATCHED``) may while the order was
-        requeued for traffic fewer than ``max_traffic_requeues`` times. A travel with no order (repositioning, make
-        way, clearing a service node, charging after a mission) always may.
+        Never with cargo on board; otherwise always. The bound on an order's give-ups is the traffic policy's, which
+        reads them through :meth:`_give_ups`.
         """
-        if agv.current_load is not None:
-            return False
-        order = self._agv_mission.get(agv)
-        if order is None or order.status is not OrderStatus.DISPATCHED:
-            return True
-        return self._requeues.get(order.id, 0) < self.max_traffic_requeues
+        return agv.current_load is None
 
     def _refuse_give_up_with_cargo(self, agv: AGV, outcome: TravelOutcome) -> None:
         """Fail loudly when a travel with cargo on board ended with ``GAVE_UP``. The ``give_up`` hook refuses such a

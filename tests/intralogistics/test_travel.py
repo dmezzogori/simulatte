@@ -48,7 +48,7 @@ from simulatte.intralogistics.traffic import (
     Reroute,
     StepAside,
     TrafficView,
-    Wait,
+    TrafficWait,
     WaitHooks,
 )
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome, standard_target
@@ -103,9 +103,9 @@ class Scripted:
     def __init__(self, blocked: tuple[Reaction, ...] = (), deadlock: tuple[str, Reaction] | None = None) -> None:
         self.blocked = blocked
         self.deadlock = deadlock
-        self.waits: list[Wait] = []
+        self.waits: list[TrafficWait] = []
 
-    def on_blocked(self, wait: Wait, view: TrafficView) -> tuple[Reaction, ...]:
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> tuple[Reaction, ...]:
         self.waits.append(wait)
         return self.blocked
 
@@ -115,7 +115,7 @@ class Scripted:
         name, reaction = self.deadlock
         return [(wait.agv, reaction) for wait in waits if wait.agv.id == name]
 
-    def make_way_target(self, blocker: AGV, wait: Wait, view: TrafficView) -> Node | None:
+    def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> Node | None:
         return None
 
 
@@ -496,7 +496,8 @@ def test_hooks_of_a_waiting_travel() -> None:
     hooks = w.hooks("A")
     assert hooks.route() == (n["S"], n["P"], n["E"])
     assert hooks.loaded() is False
-    assert hooks.give_up() is True  # a travel with no order and no cargo may give up (spec §8.2)
+    assert hooks.give_ups() == 0  # a travel with no order has no give-ups
+    assert hooks.give_up(2.5) is True  # a travel with no order and no cargo may give up (spec §8.2)
     assert hooks.try_reroute(frozenset({n["P"], n["Q"]}), None) is False  # no route
     assert hooks.try_reroute(frozenset(), None) is False  # the first claim is not admissible
     assert hooks.try_reroute(frozenset({n["P"]}), 1.0) is False  # too long: 28.3 > 20

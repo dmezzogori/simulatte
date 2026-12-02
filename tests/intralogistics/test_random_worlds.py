@@ -89,7 +89,7 @@ SAFETY = {
     (100040, "reservation", "fastest"): (
         {"a deadlock"},
         ("deadlock", 242.798),
-        "459eda721cd61d4c9f4f879814055ba8251f6f395e5e14a47955681592b636c4",
+        "5f7d7562661fcf9a40e9e23c9fac7e5a45218a8d9e822538b6072294f024bc32",
     ),
     (100045, "free", "fastest"): (
         {"a passing segment traversed", "parking entered", "charging", "the second fleet moves"},
@@ -100,8 +100,11 @@ SAFETY = {
 """Five runs of the safety check (`benchmarks/layout_safety.py`, spec §8.4), by (seed, controller, router): what each
 exercises, the failure that ends it (design §5.7) and its ``env.fingerprint()``, pinned again for the vehicle's
 ``wait`` and ``route``, then for the capacities and the traffic counters (as :data:`FINGERPRINTS`), then for the energy
-and failure rules (twice, as :data:`FINGERPRINTS`). Together they exercise charging, a zone and a passing segment
-held by two, a deadlock, and both failure kinds, which the monitor checks up to the failure."""
+and failure rules (twice, as :data:`FINGERPRINTS`). 100040 is pinned again when the bound on give-ups moved to the
+traffic policy (design W43): every event of its run is the same, but a member whose order reached the bound is no
+longer offered a give-up, so it is not among the ``victims_tried`` of the failure. Together they exercise charging, a
+zone and a passing segment held by two, a deadlock, and both failure kinds, which the monitor checks up to the
+failure."""
 
 
 def test_world_spec_is_deterministic_per_seed():

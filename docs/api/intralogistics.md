@@ -104,6 +104,11 @@ A custom controller that emits `traffic.wait_started`, `traffic.wait_stuck` or `
       heading_level: 3
       members: false
 
+::: simulatte.intralogistics.WaitOnly
+    options:
+      heading_level: 3
+      members: false
+
 ::: simulatte.intralogistics.KeepWaiting
     options:
       heading_level: 3
@@ -120,6 +125,11 @@ A custom controller that emits `traffic.wait_started`, `traffic.wait_stuck` or `
       members: false
 
 ::: simulatte.intralogistics.GiveUp
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.StayIdle
     options:
       heading_level: 3
       members: false
@@ -158,7 +168,7 @@ The values a controller and a policy exchange with the travel executor. Custom c
       heading_level: 3
       members: false
 
-::: simulatte.intralogistics.Wait
+::: simulatte.intralogistics.TrafficWait
     options:
       heading_level: 3
       members: false

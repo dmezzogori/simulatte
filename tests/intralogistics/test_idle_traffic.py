@@ -35,7 +35,7 @@ from simulatte.intralogistics.policies import NearestParkingPolicy, Repositionin
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.sku import SKU
-from simulatte.intralogistics.traffic import FreeFlowController, KeepWaiting, StepAside, TrafficView, Wait
+from simulatte.intralogistics.traffic import FreeFlowController, KeepWaiting, StepAside, TrafficView, TrafficWait
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
 from simulatte.intralogistics.travel import TravelOutcome, standard_target
 from simulatte.intralogistics.warehouse import Warehouse
@@ -511,7 +511,7 @@ class StepAsideTo(StandardTrafficPolicy):
         super().__init__()
         self.target = target
 
-    def on_blocked(self, wait: Wait, view: TrafficView) -> Any:
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> Any:
         return (StepAside(self.target), KeepWaiting(None))
 
 
@@ -1470,7 +1470,7 @@ class Choosing(StandardTrafficPolicy):
         self.node = node
         self.asked: list[tuple[str, str]] = []
 
-    def make_way_target(self, blocker: AGV, wait: Wait, view: TrafficView) -> Node | None:
+    def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> Node | None:
         self.asked.append((blocker.id, wait.agv.id))
         return self.node
 
@@ -1514,7 +1514,7 @@ class Counting(StandardTrafficPolicy):
         super().__init__()
         self.blocked = 0
 
-    def on_blocked(self, wait: Wait, view: TrafficView) -> Any:
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> Any:
         self.blocked += 1
         return super().on_blocked(wait, view)
 

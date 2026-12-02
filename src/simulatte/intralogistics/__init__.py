@@ -59,15 +59,16 @@ if TYPE_CHECKING:
         KeepWaiting,
         Reroute,
         Rerouted,
+        StayIdle,
         StepAside,
         SteppedAside,
         TrafficController,
         TrafficPolicy,
         TrafficView,
-        Wait,
+        TrafficWait,
         WaitHooks,
     )
-    from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
+    from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
     from simulatte.intralogistics.warehouse import Warehouse
 
 _MODULES = {
@@ -127,14 +128,16 @@ _MODULES = {
     "KeepWaiting": "traffic",
     "Reroute": "traffic",
     "Rerouted": "traffic",
+    "StayIdle": "traffic",
     "StepAside": "traffic",
     "SteppedAside": "traffic",
     "TrafficController": "traffic",
     "TrafficPolicy": "traffic",
     "TrafficView": "traffic",
-    "Wait": "traffic",
+    "TrafficWait": "traffic",
     "WaitHooks": "traffic",
     "StandardTrafficPolicy": "traffic_policy",
+    "WaitOnly": "traffic_policy",
     "Warehouse": "warehouse",
 }
 """The module of each exported name."""
@@ -158,10 +161,12 @@ __all__ = [
     "FreeFlowController",
     "ReservationController",
     "StandardTrafficPolicy",
+    "WaitOnly",
     "KeepWaiting",
     "Reroute",
     "StepAside",
     "GiveUp",
+    "StayIdle",
     "Zone",
     # controller protocol values
     "Claim",
@@ -170,7 +175,7 @@ __all__ = [
     "Segment",
     "Corridor",
     "WaitHooks",
-    "Wait",
+    "TrafficWait",
     "Blocker",
     "Disposition",
     "Granted",

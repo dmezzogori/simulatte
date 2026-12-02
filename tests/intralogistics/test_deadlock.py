@@ -47,13 +47,14 @@ from simulatte.intralogistics.traffic import (
     Reaction,
     Reroute,
     Rerouted,
+    StayIdle,
     StepAside,
     SteppedAside,
     TrafficView,
-    Wait,
+    TrafficWait,
     disposition_of,
 )
-from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
+from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from tests.intralogistics.test_reservation import cart
 from tests.intralogistics.traffic_support import (
     FakeHooks,
@@ -74,10 +75,11 @@ def hooks(
     route: Sequence[Node] = (),
     loaded: bool = False,
     resolutions: int = 0,
+    give_ups: int = 0,
     accept: Sequence[str] = (),
 ) -> FakeHooks:
     """Fake hooks whose actions in `accept` succeed; every action call is also appended to `log` with `name`."""
-    made = fake_hooks(route, loaded, resolutions)
+    made = fake_hooks(route, loaded, resolutions, give_ups)
     for action in ACTIONS:
 
         def call(*args: Any, action: str = action) -> bool:
@@ -123,26 +125,26 @@ class Scripted:
 
     def __init__(
         self,
-        blocked: Sequence[Reaction] | Callable[[Wait], Sequence[Reaction]] = (KeepWaiting(),),
-        deadlock: Callable[[Sequence[Wait]], Sequence[tuple[AGV, Reaction]]] | None = None,
-        target: Node | None = None,
+        blocked: Sequence[Reaction] | Callable[[TrafficWait], Sequence[Reaction]] = (KeepWaiting(),),
+        deadlock: Callable[[Sequence[TrafficWait]], Sequence[tuple[AGV, Reaction]]] | None = None,
+        target: Node | StayIdle | None = None,
     ) -> None:
         self.blocked = blocked
         self.deadlock = deadlock
         self.target = target
         self.calls: list[tuple[str, Any]] = []
 
-    def on_blocked(self, wait: Wait, view: TrafficView) -> Sequence[Reaction]:
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> Sequence[Reaction]:
         self.calls.append(("on_blocked", wait))
         return self.blocked(wait) if callable(self.blocked) else self.blocked
 
-    def on_deadlock(self, waits: Sequence[Wait], view: TrafficView) -> Sequence[tuple[AGV, Reaction]]:
+    def on_deadlock(self, waits: Sequence[TrafficWait], view: TrafficView) -> Sequence[tuple[AGV, Reaction]]:
         self.calls.append(("on_deadlock", tuple(waits)))
         if self.deadlock is None:
             return StandardTrafficPolicy().on_deadlock(waits, view)
         return self.deadlock(waits)
 
-    def make_way_target(self, blocker: AGV, wait: Wait, view: TrafficView) -> Node | None:
+    def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> Node | StayIdle | None:
         self.calls.append(("make_way_target", (blocker.id, wait.agv.id)))
         return self.target
 
@@ -371,10 +373,10 @@ class TestWaits:
     def test_the_wait_carries_the_hooks_and_the_priority_read_at_the_request(self) -> None:
         policy = Scripted()
         w = world({"A": "N1", "B": "N0"}, policy=policy, priority_fn=lambda agv: 2.5)
-        made = hooks(route=(w.nodes["N0"], w.nodes["N1"]), loaded=True, resolutions=3)
+        made = hooks(route=(w.nodes["N0"], w.nodes["N1"]), loaded=True, resolutions=3, give_ups=2)
         request = w.wait("B", "N1", with_hooks=made)
         (wait,) = policy.of("on_blocked")
-        assert wait == Wait(
+        assert wait == TrafficWait(
             agv=w.agvs["B"],
             claim=request.claim,
             since=0.0,
@@ -384,6 +386,7 @@ class TestWaits:
             loaded=True,
             resolutions=3,
             priority=2.5,
+            give_ups=2,
         )
 
     def test_view_reports_waiting_on_and_the_waiting_disposition(self) -> None:
@@ -515,7 +518,7 @@ class TestReviews:
         assert w.env.now == 60.0
 
     def test_a_review_may_stage_a_reaction(self) -> None:
-        def react(wait: Wait) -> Sequence[Reaction]:
+        def react(wait: TrafficWait) -> Sequence[Reaction]:
             return (KeepWaiting(30.0),) if wait.reviews == 0 else (StepAside(), KeepWaiting(30.0))
 
         w = world({"A": "N1", "B": "N0"}, policy=Scripted(blocked=react))
@@ -845,7 +848,7 @@ class TestWaitsWithNoReviewLeft:
         sleeps. At 60 E's review gives up: its claim leaves the queue and nothing is granted. C is reported at that
         instant, after the review."""
 
-        def blocked(wait: Wait) -> Sequence[Reaction]:
+        def blocked(wait: TrafficWait) -> Sequence[Reaction]:
             if wait.agv.id != "E":
                 return KEEP
             return (GiveUp(),) if wait.reviews else (KeepWaiting(60.0),)
@@ -1014,6 +1017,21 @@ class TestMakeWay:
         w.env.run()
         assert [move[0] for move in w.fleets["F1"].moves] == ["A", "A"]
 
+    def test_stay_idle_asks_no_fleet_and_checks_the_waits_when_the_blocker_comes_to_rest(self) -> None:
+        """A travels when B starts to wait behind it, so nobody is asked; at 5 A comes to rest. The policy answers
+        ``StayIdle()``: the fleet, which accepts every move, is not asked, and B, whose review is still scheduled, is
+        reported stuck at once, as when the fleet refuses."""
+        policy = Scripted(blocked=(KeepWaiting(30.0),), target=StayIdle())
+        w = world({"A": ("N1", "F1"), "B": "N0"}, policy=policy)
+        w.state("A", AGVState.TRAVELING_EMPTY)
+        w.wait("B", "N1")
+        run_to(w, 5.0)
+        w.state("A", AGVState.IDLE)
+        w.controller.idle(w.agvs["A"])
+        assert policy.of("make_way_target") == [("A", "B")]
+        assert w.fleets["F1"].moves == []
+        assert stuck_reports(w) == [(5.0, "B", {"A": "IDLE"})]
+
     def test_no_fleet_or_not_idle_means_no_call(self) -> None:
         policy = Scripted()
         w = world({"A": ("N1", "F1"), "B": "N0", "C": "N3", "D": "N2"}, policy=policy)
@@ -1112,6 +1130,47 @@ class TestDetection:
         assert diagnosis.held == (("A", ("N0",)), ("B", ("N1",)))
         assert diagnosis.requested == (("A", ("N1",)), ("B", ("N0",)))
         assert dict(diagnosis.detail or {}) == {"victims_tried": ("A", "B")}
+
+
+# --- the wait-only policy (design §5.4, §5.7, W34) ------------------------------------------------------------
+
+
+class TestWaitOnly:
+    def test_its_answers(self) -> None:
+        w = world({"A": "N1", "B": "N0"})
+        policy, view = WaitOnly(), w.controller.view
+        wait = a_wait(w.agvs["B"], Blocker(w.agvs["A"], Disposition.IDLE, (w.nodes["N1"],)), reviews=3)
+        assert policy.on_blocked(wait, view) == (KeepWaiting(None),)
+        assert policy.on_deadlock([wait], view) == ()
+        assert policy.make_way_target(w.agvs["A"], wait, view) == StayIdle()
+
+    def test_the_swap_of_a_line_of_two_fails_the_run(self) -> None:
+        w = world({"A": ("N0", "F1"), "B": ("N1", "F1")}, shape=lambda env: line(env, 2), policy=WaitOnly())
+        w.wait("A", (w.seg("N0", "N1"), "forward"), "N1")
+        with pytest.raises(RunFailure) as caught:
+            w.wait("B", (w.seg("N0", "N1"), "backward"), "N0")
+        failure = caught.value
+        assert (failure.kind, failure.diagnosis.vehicles) == ("deadlock", ("A", "B"))
+        assert failure.diagnosis.detail["victims_tried"] == ()
+        assert w.deadlocks() == [(("A", "B"), None, "unresolved")]
+        assert w.fleets["F1"].moves == []
+
+    def test_a_wait_behind_an_idle_blocker_is_reported_stuck_once_and_the_run_goes_on(self) -> None:
+        """B waits behind A, idle in a fleet that accepts every make-way move: ``StayIdle`` keeps the fleet from being
+        asked, at the opening and when A comes to rest again, and B is reported stuck once, as when the fleet refuses.
+        Nothing fails: when A leaves, B's claim is granted."""
+        w = world({"A": ("N1", "F1"), "B": "N0"}, policy=WaitOnly())
+        request = w.wait("B", "N1")
+        assert stuck_reports(w) == [(0.0, "B", {"A": "IDLE"})]
+        run_to(w, 10.0)
+        w.controller.idle(w.agvs["A"])
+        w.env.run(until=50.0)
+        assert w.fleets["F1"].moves == []
+        assert stuck_reports(w) == [(0.0, "B", {"A": "IDLE"})]
+        assert timers(w) == []
+        assert not request.event.triggered
+        w.leave("A", "N2")
+        assert request.granted
 
 
 # --- deadlock resolution (spec §7.8, §7.9) ------------------------------------------------------------------
@@ -1241,7 +1300,7 @@ class TestResolution:
         assert (stuck.agv, dict(stuck.blockers)) == ("B", {"A": "IDLE"})
 
     def test_keep_waiting_attempts_are_skipped_and_give_up_is_staged(self) -> None:
-        def attempts(waits: Sequence[Wait]) -> Sequence[tuple[AGV, Reaction]]:
+        def attempts(waits: Sequence[TrafficWait]) -> Sequence[tuple[AGV, Reaction]]:
             return [(waits[0].agv, KeepWaiting(1.0)), (waits[1].agv, GiveUp())]
 
         w = world({"A": "N0", "B": "N1"}, policy=Scripted(deadlock=attempts))
@@ -1289,8 +1348,9 @@ def a_wait(
     loaded: bool = False,
     resolutions: int = 0,
     priority: float = 0.0,
-) -> Wait:
-    return Wait(agv, Claim((), 1), since, blockers, reviews, (), loaded, resolutions, priority)
+    give_ups: int = 0,
+) -> TrafficWait:
+    return TrafficWait(agv, Claim((), 1), since, blockers, reviews, (), loaded, resolutions, priority, give_ups)
 
 
 class TestStandardTrafficPolicy:
@@ -1358,6 +1418,38 @@ class TestStandardTrafficPolicy:
         policy = StandardTrafficPolicy()
         assert policy.make_way_target(w.agvs["B"], a_wait(w.agvs["A"]), w.controller.view) is None
         assert (policy.reroute_after, policy.max_detour, policy.max_resolutions) == (30.0, 1.5, 8)
+
+    @pytest.mark.parametrize(("give_ups", "offered"), [(2, True), (3, False)])
+    def test_give_up_is_offered_below_the_bound_on_give_ups(self, w: World, give_ups: int, offered: bool) -> None:
+        policy = StandardTrafficPolicy(max_resolutions=2)
+        a, b = w.agvs["A"], w.agvs["B"]
+        blocked = Blocker(a, Disposition.WAITING, (w.nodes["N0"],))
+        waits = [a_wait(a, blocked, resolutions=2, give_ups=give_ups), a_wait(b, blocked)]
+        avoid = frozenset({w.nodes["N0"]})
+        assert policy.on_deadlock(waits, w.controller.view) == [
+            *([(a, GiveUp(1.0))] if offered else []),
+            (b, Reroute(avoid)),
+            (b, StepAside()),
+        ]
+
+    def test_the_bound_on_give_ups_and_the_retry_delay(self, w: World) -> None:
+        policy = StandardTrafficPolicy()
+        assert (policy.max_give_ups, policy.retry_after) == (3, 1.0)
+        a = w.agvs["A"]
+        policy = StandardTrafficPolicy(max_resolutions=0, max_give_ups=1, retry_after=2.5)
+        assert policy.on_deadlock([a_wait(a)], w.controller.view) == [(a, GiveUp(2.5))]
+        assert policy.on_deadlock([a_wait(a, give_ups=1)], w.controller.view) == []
+        with pytest.raises(ValueError, match="retry_after"):
+            StandardTrafficPolicy(retry_after=0.0)
+
+    def test_the_retry_delay_reaches_the_hook(self) -> None:
+        w = world({"A": "N0", "B": "N1"}, shape=lambda env: line(env, 2), policy=StandardTrafficPolicy(retry_after=2.5))
+        made = hooks(resolutions=8, accept=("give_up",))
+        request = w.wait("A", (w.seg("N0", "N1"), "forward"), "N1", with_hooks=made)
+        w.wait("B", (w.seg("N0", "N1"), "backward"), "N0", with_hooks=hooks(resolutions=8))
+        assert [call for call in made.calls if call[0] in ACTIONS] == [("give_up", (2.5,))]
+        assert request.event.value == GaveUp()
+        assert w.deadlocks() == [(("A", "B"), "A", "give_up")]
 
     def test_with_the_controller_a_review_reroutes_with_the_detour_bound(self) -> None:
         w = world({"A": "N1", "B": "N0"})

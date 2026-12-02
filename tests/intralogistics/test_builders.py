@@ -40,10 +40,12 @@ class TestImportSurface:
             Reroute,
             ReservationController,
             StandardTrafficPolicy,
+            StayIdle,
             StepAside,
             TrafficController,
             TrafficPolicy,
             TrafficView,
+            WaitOnly,
             Zone,
         )
 
@@ -53,23 +55,26 @@ class TestImportSurface:
         assert FreeFlowController is not None
         assert ReservationController is not None
         assert StandardTrafficPolicy is not None
-        assert (KeepWaiting, Reroute, StepAside, GiveUp) is not None
+        assert WaitOnly is not None
+        assert (KeepWaiting, Reroute, StepAside, GiveUp, StayIdle) is not None
         assert Zone is not None
 
     def test_controller_protocol_exports(self) -> None:
         """What a third-party traffic controller needs (spec §14: ``Claim`` and ``ClaimRequest`` replace the old
         types)."""
         import simulatte.intralogistics as intralogistics
-        from simulatte.intralogistics import network, traffic
+        from simulatte.intralogistics import network, traffic, traffic_policy
 
         names = {
+            "StayIdle": traffic,
+            "WaitOnly": traffic_policy,
             "Claim": network,
             "ClaimItem": network,
             "Segment": network,
             "Corridor": network,
             "ClaimRequest": traffic,
             "WaitHooks": traffic,
-            "Wait": traffic,
+            "TrafficWait": traffic,
             "Blocker": traffic,
             "Disposition": traffic,
             "Granted": traffic,
