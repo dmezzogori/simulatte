@@ -336,7 +336,7 @@ def test_psp_release_same_instant_sequence() -> None:
         ("job.granted", 1),
         ("operation.started", 1),
     ]
-    job_id = seen[0].entity  # ty: ignore[unresolved-attribute]
+    job_id = seen[0].entity  # ty: ignore[missing-attribute]
     entered, exited = seen[1], seen[2]
     assert isinstance(entered, PspEntered)
     assert (entered.job, entered.psp, entered.position) == (job_id, psp.id, 0)

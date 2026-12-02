@@ -90,7 +90,7 @@ class EMACollector(Collector):
         self.ema_time_in_shopfloor: float = 0.0
         self.ema_total_queue_time: float = 0.0
 
-    def on_event(self, event: JobFinished) -> None:  # ty: ignore[invalid-method-override]  # subscribes to it only
+    def on_event(self, event: JobFinished) -> None:  # ty: ignore[incompatible-method-override]  # subscribes to it only
         if event.shopfloor != self._scope_id:
             return
         job: ProductionJob = self._entities.get(event.job)  # ty: ignore[invalid-assignment]  # a job id

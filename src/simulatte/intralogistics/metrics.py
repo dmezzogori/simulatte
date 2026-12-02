@@ -99,7 +99,7 @@ class OrderEMACollector(Collector):
     def _update(self, current: float | None, value: float) -> float:
         return value if current is None else current + self.alpha * (value - current)
 
-    def on_event(self, event: OrderStatusChanged) -> None:  # ty: ignore[invalid-method-override]  # subscribes to it only
+    def on_event(self, event: OrderStatusChanged) -> None:  # ty: ignore[incompatible-method-override]  # subscribes to it only
         if event.reason != "delivered":
             return
         order = _own_order(self, event)

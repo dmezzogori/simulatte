@@ -360,7 +360,7 @@ def test_kind_registration_rules() -> None:
 
     env = Environment()
     sub = Sub()
-    sub.x = 3  # ty: ignore[unresolved-attribute]
+    sub.x = 3  # ty: ignore[missing-attribute]
     assert env.entities.attach(sub) == "test_same-0"
     assert env.entities.snapshot()["test_same-0"] == {"$kind": "test_same", "x": 3, "label": "test_same-0"}
 
