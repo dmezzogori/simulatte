@@ -331,3 +331,73 @@ def test_child_returns_only_after_its_control_reader_has_ended(monkeypatch):
         stream.close()
         left.close()
         server.join(5)
+
+
+@pytest.mark.parametrize("reported", [True, False])
+def test_child_error_envelope_of_a_run_failure_carries_kind_instant_and_kpis(tmp_path, monkeypatch, reported):
+    from simulatte.execution import driver
+    from simulatte.failures import Diagnosis, RunFailure
+
+    failure = RunFailure("deadlock", "stuck", Diagnosis(time=30.0, vehicles=("a", "b")))
+
+    def execute(config, request, key, control, spool, send):
+        control.phase = "running"
+        if reported:
+            control.failure_report = {"time": 31.0, "kpis": {"cell/ticks": 3.0}}
+        raise failure
+
+    monkeypatch.setattr(driver, "execute", execute)
+    left, right = socket.socketpair()
+    stream = left.makefile("rwb", buffering=0)
+    channel = FramedChannel(stream, stream)
+    results = []
+    thread = threading.Thread(target=lambda: results.append(child.serve({"attempt_dir": str(tmp_path)}, right)))
+    thread.start()
+    key = AttemptKey("a" * 64, "b" * 32, 1)
+    try:
+        channel.send("hello", {})
+        assert channel.receive(2).type == "hello"
+        channel.send("run", {"request": {}}, key=key)
+        message = channel.receive(3)
+        assert message.type == "error"
+        body = _plain(message.body)
+        assert (body["code"], body["phase"], body["message"]) == ("run_failure", "running", "deadlock: stuck")
+        assert body["failure"] == {
+            "kind": "deadlock",
+            "diagnosis": failure.diagnosis.to_dict(),
+            "time": 31.0 if reported else 30.0,  # the driver's instant, else the diagnosis's
+            "kpis": {"cell/ticks": 3.0} if reported else None,  # unknown without the driver's record
+        }
+        thread.join(3)
+        assert results == [2]
+    finally:
+        channel.close()
+        stream.close()
+        left.close()
+        thread.join(3)
+
+
+def test_child_error_envelope_of_another_exception_has_no_failure(tmp_path, monkeypatch):
+    from simulatte.execution import driver
+
+    def execute(config, request, key, control, spool, send):
+        raise ValueError("model error")
+
+    monkeypatch.setattr(driver, "execute", execute)
+    left, right = socket.socketpair()
+    stream = left.makefile("rwb", buffering=0)
+    channel = FramedChannel(stream, stream)
+    thread = threading.Thread(target=lambda: child.serve({"attempt_dir": str(tmp_path)}, right))
+    thread.start()
+    key = AttemptKey("a" * 64, "b" * 32, 1)
+    try:
+        channel.send("hello", {})
+        assert channel.receive(2).type == "hello"
+        channel.send("run", {"request": {}}, key=key)
+        body = _plain(channel.receive(3).body)
+        assert body["code"] == "child_error" and "failure" not in body
+    finally:
+        channel.close()
+        stream.close()
+        left.close()
+        thread.join(3)

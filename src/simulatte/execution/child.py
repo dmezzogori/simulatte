@@ -11,6 +11,7 @@ import traceback
 from simulatte.execution.control import Control, Cancelled, AttemptTimeout
 from simulatte.execution.schema import AttemptKey
 from simulatte.execution.transport import FramedChannel
+from simulatte.failures import RunFailure
 
 
 def key_of(message):
@@ -141,19 +142,27 @@ def serve(config, connection) -> int:
             error.errno in (errno.ENOSPC, errno.EDQUOT) or getattr(error, "code", None) == "disk_full"
         ):
             code = "disk_full"
+        body = {
+            "phase": control.phase,
+            "code": code,
+            "message": str(error)[:4096],
+            "traceback": "".join(traceback.format_exception(error))
+            .encode("utf-8")[-65536:]
+            .decode("utf-8", errors="ignore"),
+        }
+        if isinstance(error, RunFailure):
+            # The driver read the instant and the KPIs when the failure surfaced; a failure it did not see (raised
+            # while building the model, say) has the instant of its diagnosis and unknown KPIs.
+            report = control.failure_report
+            body["code"] = "run_failure"
+            body["failure"] = {
+                "kind": error.kind,
+                "diagnosis": error.diagnosis.to_dict(),
+                "time": error.diagnosis.time if report is None else report["time"],
+                "kpis": None if report is None else report["kpis"],
+            }
         try:
-            channel.send(
-                kind,
-                {
-                    "phase": control.phase,
-                    "code": code,
-                    "message": str(error)[:4096],
-                    "traceback": "".join(traceback.format_exception(error))
-                    .encode("utf-8")[-65536:]
-                    .decode("utf-8", errors="ignore"),
-                },
-                key=key,
-            )
+            channel.send(kind, body, key=key)
             channel.drain(1)
         except (OSError, TimeoutError, ValueError, BufferError):
             pass

@@ -117,11 +117,17 @@ The results table and the paired comparisons are **separate families** with thei
 
 ### Paired comparisons and missing pairs
 
-With `--baseline LABEL`, every other configuration is compared with the baseline on each KPI. The differences are **configuration minus baseline**, paired by replication index only. An index that is missing on either side is not paired: the failed, cancelled or unreported replications on either side are listed under `missing` for that row, excluded from the interval, and shown in the list of replications without a result ("Missing pairs" in Studio), together with their status and attempt. `n` counts only the pairs that were used, so a paired row with fewer pairs has a wider interval and may be `insufficient`. Replications are never paired by position after dropping some.
+With `--baseline LABEL`, every other configuration is compared with the baseline on each KPI. The differences are **configuration minus baseline**, paired by replication index only. An index that is missing on either side is not paired: the failed, cancelled or unreported replications on either side are listed under `missing` for that row, excluded from the interval, and shown in the list of replications without a result ("Missing pairs" in Studio), together with their status and attempt. `n` counts only the pairs that were used, so a paired row with fewer pairs has a wider interval and may be `insufficient`. Replications are never paired by position after dropping some. Each paired row also reports `removed_by_failure`, the number of replication indices where either side ended with a run failure (see below).
+
+### Failed replications
+
+A model can end a replication with a typed `simulatte.RunFailure` (a deadlock, a drained battery, an invalid decision, an instant that never settles). Such a replication stays out of every mean, interval and difference, and is never replaced. The report records, for each of them, the `failure_kind`, the instant of the failure as `stopped_at`, and its KPIs over the window from the end of the warm-up up to that instant as `kpis`. `kpis` is null when the instant is known but the KPIs are not, for example when the failure was raised while the model was being built. A replication that ends with any other error is missing too, but has no kind, instant or KPIs and is not counted as a run failure. A store written before these fields existed reads null for all three.
+
+`ExperimentReport.failures()` returns the number of failed replications by kind, kinds sorted, and the JSON envelope carries it as `failures_by_kind`. `missing()` returns, for each replication without a result, a `Missing` with `configuration`, `index`, `status`, `attempt`, `failure_kind`, `stopped_at` and `kpis`.
 
 Documents are bounded: at most 1,000 missing and 1,000 replication entries are listed; `missing_total` and `replications_total` give the full counts.
 
-`ExperimentReport.to_dict(level=0.95, baseline=None, bonferroni=False, configuration=None)` returns the same data as the JSON envelope, with `pointwise`, `m`, `effective_level`, the rows, the `paired` rows and the missing replications. Opening the store directly looks like this:
+`ExperimentReport.to_dict(level=0.95, baseline=None, bonferroni=False, configuration=None)` returns the same data as the JSON envelope, with `pointwise`, `m`, `effective_level`, the rows, the `paired` rows (each with `removed_by_failure`), `failures_by_kind` and the missing replications (each with `failure_kind`, `stopped_at` and `kpis`). Opening the store directly looks like this:
 
 ```python
 from simulatte.execution.store import RunStore

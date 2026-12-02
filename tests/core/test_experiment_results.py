@@ -31,8 +31,23 @@ def seeded(configuration, index):
     return request(schema, seed=100 * configuration + index)
 
 
-def build(store, outcomes=OUTCOMES, hashes=None):
-    """A run whose replications end as ``outcomes`` says; returns ``(run_id, attempts by replication)``."""
+def failure(kind="deadlock", time=30.0, kpis=None):
+    """The details a child writes for a replication that failed with a RunFailure."""
+    return {
+        "code": "run_failure",
+        "failure": {
+            "kind": kind,
+            "diagnosis": {"time": time},
+            "time": time,
+            "kpis": {"shop/wip": 5.0} if kpis is None else kpis,
+        },
+    }
+
+
+def build(store, outcomes=OUTCOMES, hashes=None, details=None):
+    """A run whose replications end as ``outcomes`` says; returns ``(run_id, attempts by replication)``.
+
+    ``details`` maps a failed replication to the details of its attempt."""
     configurations = [
         {"label": label, "parameters": {"x": float(x)}, "layout_hash": "c" * 64, "layout_ref": None}
         for x, label in enumerate(LABELS, start=1)
@@ -54,7 +69,7 @@ def build(store, outcomes=OUTCOMES, hashes=None):
         attempts[c, i] = key.attempt_id
         if outcome == "failed":
             advance(store, key, "running")
-            store.revoke(key, "failed")
+            store.revoke(key, "failed", details=(details or {}).get((c, i)))
             store.set_replication_status(run, c, i, "failed", attempt=key.attempt_id)
             continue
         advance(store, key, "finalizing")
@@ -101,8 +116,8 @@ def test_table_reports_n_and_omits_intervals_below_two_observations(store):
 def test_missing_lists_unsuccessful_replications_with_status_and_attempt(store):
     run, attempts = build(store)
     assert ExperimentReport(store, run).missing() == [
-        Missing(configuration=1, index=1, status="failed", attempt=attempts[1, 1]),
-        Missing(configuration=1, index=3, status="pending", attempt=None),
+        Missing(1, 1, "failed", attempts[1, 1], failure_kind=None, stopped_at=None, kpis=None),
+        Missing(1, 3, "pending", None, failure_kind=None, stopped_at=None, kpis=None),
     ]
 
 
@@ -150,9 +165,26 @@ def test_to_dict_is_bounded_json_with_runtime_flags(store):
     assert json.loads(json.dumps(document, allow_nan=False)) == document
     assert document["run_id"] == run and document["status"] == "running" and document["level"] == 0.9
     assert document["missing"] == [
-        {"configuration": 1, "index": 1, "status": "failed", "attempt": attempts[1, 1]},
-        {"configuration": 1, "index": 3, "status": "pending", "attempt": None},
+        {
+            "configuration": 1,
+            "index": 1,
+            "status": "failed",
+            "attempt": attempts[1, 1],
+            "failure_kind": None,
+            "stopped_at": None,
+            "kpis": None,
+        },
+        {
+            "configuration": 1,
+            "index": 3,
+            "status": "pending",
+            "attempt": None,
+            "failure_kind": None,
+            "stopped_at": None,
+            "kpis": None,
+        },
     ]
+    assert document["failures_by_kind"] == {}
     assert document["missing_total"] == 2
     assert document["replications"][:2] == [
         {"configuration": 0, "index": 0, "status": "succeeded", "attempt": attempts[0, 0]},
@@ -168,7 +200,7 @@ def test_to_dict_is_bounded_json_with_runtime_flags(store):
         "estimate": document["rows"][0]["estimate"],
     }
     first = document["paired"][0]
-    assert set(first) == {"configuration", "label", "kpi", "n", "estimate", "missing"}
+    assert set(first) == {"configuration", "label", "kpi", "n", "estimate", "missing", "removed_by_failure"}
     assert not {"paired", "paired_m", "baseline"} & set(ExperimentReport(store, run).to_dict(0.9))
 
 
@@ -221,3 +253,84 @@ def test_run_without_results_has_no_rows(store):
     document = report.to_dict()
     assert document["m"] == 0 and document["effective_level"] == 0.95
     assert len(document["missing"]) == 2
+
+
+def test_a_run_failure_is_listed_with_kind_instant_and_kpis_and_counted_by_kind(store):
+    outcomes = {(0, 0): {"shop/wip": 10.0}, (0, 1): "failed", (1, 0): "failed", (1, 1): "failed", (1, 2): "failed"}
+    details = {
+        (0, 1): failure("deadlock", 30.0, {"shop/wip": 7.5}),
+        (1, 0): failure("battery_depleted", 12.5, {}),
+        (1, 1): failure("deadlock", 8.0),
+        (1, 2): {"code": "child_error", "message": "boom"},
+    }
+    run, attempts = build(store, outcomes, details=details)
+    report = ExperimentReport(store, run)
+    first, *others = report.missing()
+    assert first == Missing(1, 0, "failed", attempts[1, 0], "battery_depleted", 12.5, {})
+    assert [(item.failure_kind, item.stopped_at) for item in others] == [
+        ("deadlock", 30.0),
+        ("deadlock", 8.0),
+        (None, None),
+    ]
+    assert others[0].kpis == {"shop/wip": 7.5} and others[2].kpis is None
+    # Kinds sorted; the plain error is not counted; the failed replications stay out of every mean.
+    assert report.failures() == {"battery_depleted": 1, "deadlock": 2}
+    assert [row.n_succeeded for row in report.table(0.95)] == [1, 0]
+    document = report.to_dict()
+    assert json.loads(json.dumps(document, allow_nan=False)) == document
+    assert list(document["failures_by_kind"].items()) == [("battery_depleted", 1), ("deadlock", 2)]
+    assert document["missing"][0]["stopped_at"] == 12.5 and document["missing"][1]["kpis"] == {"shop/wip": 7.5}
+    assert {item["index"]: item["status"] for item in document["replications"] if item["configuration"] == 1} == {
+        0: "failed",
+        1: "failed",
+        2: "failed",
+    }
+
+
+def test_removed_by_failure_counts_indices_where_either_side_failed_with_a_run_failure(store):
+    outcomes = {
+        (0, 0): {"shop/wip": 10.0},
+        (0, 1): "failed",
+        (0, 2): {"shop/wip": 14.0},
+        (0, 3): {"shop/wip": 15.0},
+        (1, 0): {"shop/wip": 11.0},
+        (1, 1): "failed",
+        (1, 2): "failed",
+        (1, 3): "failed",
+    }
+    details = {
+        (0, 1): failure(),  # baseline fails with a RunFailure; so does the other side at 1
+        (1, 1): failure("stalled"),
+        (1, 2): failure("deadlock"),  # only the other side fails
+        (1, 3): {"code": "child_error"},  # a plain error is missing but not removed by a failure
+    }
+    run, _ = build(store, outcomes, details=details)
+    report = ExperimentReport(store, run)
+    (row,) = report.paired("x=1/base", 0.95)
+    assert row.paired.missing == [2, 3] and row.removed_by_failure == 2
+    (reverse,) = report.paired("x=2/base", 0.95)
+    assert reverse.paired.missing == [2, 3] and reverse.removed_by_failure == 2
+    assert report.to_dict(baseline="x=1/base")["paired"][0]["removed_by_failure"] == 2
+
+
+def test_a_failure_without_kpis_reads_none_not_empty(store):
+    details = {
+        (0, 0): {"code": "run_failure", "failure": {"kind": "stalled", "diagnosis": {}, "time": 4.0, "kpis": None}}
+    }
+    run, _ = build(store, {(0, 0): "failed"}, details=details)
+    (item,) = store.replications(run)
+    assert (item["failure_kind"], item["failure_kpis"], item["stopped_at"]) == ("stalled", None, 4.0)
+    (missing,) = ExperimentReport(store, run).missing()
+    assert (missing.failure_kind, missing.stopped_at, missing.kpis) == ("stalled", 4.0, None)
+
+
+def test_an_old_store_without_failure_details_reads_none(store):
+    run, _ = build(
+        store, {(0, 0): "failed", (0, 1): "failed"}, details={(0, 1): {"code": "child_error", "phase": "running"}}
+    )
+    for item in store.replications(run):
+        assert (item["failure_kind"], item["failure_kpis"], item["stopped_at"]) == (None, None, None)
+    report = ExperimentReport(store, run)
+    assert [(item.failure_kind, item.stopped_at, item.kpis) for item in report.missing()] == [(None, None, None)] * 2
+    assert report.failures() == {}
+    assert report.to_dict()["failures_by_kind"] == {}

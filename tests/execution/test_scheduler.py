@@ -344,6 +344,71 @@ def test_model_failure_is_terminal_and_not_redispatched(tmp_path):
         assert len(failed) == 2 and all(item["dispatches"] == 1 for item in failed)
 
 
+# Replication 1 (seed 1) ends at t = 30, after its third tick, as the mode says; the others tick four times.
+FAILING = """from dataclasses import dataclass
+from typing import ClassVar
+import simulatte
+from simulatte.entities import Entity, FieldSpec, StateSchema
+from simulatte.failures import Diagnosis, fail
+from simulatte.kpi import KPI, Collector
+class Cell(Entity, kind="failure_cell"):
+    state_schema: ClassVar[StateSchema] = StateSchema({"count": FieldSpec("int")})
+    def __init__(self, env):
+        self.count = 0
+        env.entities.attach(self, name="cell")
+class Ticks(Collector):
+    kpis: ClassVar[tuple[KPI, ...]] = (KPI("ticks", unit="ticks", aggregation="count", empty=0.0),)
+@dataclass(frozen=True)
+class Params:
+    mode: str = "ok"
+@simulatte.model(params=Params, horizon=45)
+def build(env, layout, params):
+    ticks = Ticks(Cell(env)).attach(env)
+    def process():
+        for _ in range(4):
+            yield env.timeout(10)
+            ticks.observe("ticks", 1.0)
+            if env.seed == 1 and env.now == 30:
+                if params.mode == "deadlock":
+                    fail(env, "deadlock", "two vehicles wait", Diagnosis(time=env.now, vehicles=("a", "b")))
+                if params.mode == "error":
+                    raise ValueError("model error")
+    env.process(process())
+"""
+
+
+def test_failed_replications_keep_their_kind_instant_and_kpis_out_of_the_means(tmp_path):
+    from simulatte.experiments import run
+    from simulatte.experiments.results import ExperimentReport
+
+    spec = project(tmp_path, FAILING)
+    path = write_experiment(spec.root, configurations={"grid": {"mode": ["ok", "deadlock", "error"]}})
+    summary = run(path, project=spec.root, slots=SlotConfig(local=2), timeout=60)
+    with m.RunStore.open(spec.root / ".simulatte") as store:
+        report = ExperimentReport(store, summary["run_id"])
+        deadlock, error = report.missing()
+        assert (deadlock.configuration, deadlock.index, deadlock.status) == (1, 1, "failed")
+        assert (deadlock.failure_kind, deadlock.stopped_at, deadlock.kpis) == ("deadlock", 30.0, {"cell/ticks": 3.0})
+        assert (error.configuration, error.status) == (2, "failed")
+        assert (error.failure_kind, error.stopped_at, error.kpis) == (None, None, None)
+        assert report.failures() == {"deadlock": 1}
+        rows = {(row.label, row.kpi): row for row in report.table(0.95)}
+        assert [rows[label, "cell/ticks"].n_succeeded for label in ("mode=ok/base", "mode=deadlock/base")] == [3, 2]
+        assert rows["mode=deadlock/base", "cell/ticks"].estimate.mean == 4.0
+        by_label = {row.label: row for row in report.paired("mode=ok/base", 0.95)}
+        assert by_label["mode=deadlock/base"].removed_by_failure == 1
+        assert by_label["mode=error/base"].removed_by_failure == 0
+        reverse = {row.label: row for row in report.paired("mode=deadlock/base", 0.95)}
+        assert [reverse[label].removed_by_failure for label in ("mode=ok/base", "mode=error/base")] == [1, 1]
+        document = report.to_dict(0.95, baseline="mode=ok/base")
+        assert document["failures_by_kind"] == {"deadlock": 1}
+        assert document["missing"][0]["stopped_at"] == 30.0 and document["missing"][0]["kpis"] == {"cell/ticks": 3.0}
+        assert [item["removed_by_failure"] for item in document["paired"]] == [1, 0]
+        failed = store.replications(summary["run_id"], status="failed")
+        assert [item["failure_kind"] for item in failed] == ["deadlock", None]
+        assert all(item["dispatches"] == 1 for item in failed)
+
+
 def test_cancel_stops_active_attempts_and_cancels_pending_within_five_seconds(tmp_path):
     spec = project(tmp_path, SLOW)
     path = write_experiment(spec.root, configurations={"grid": {"n": [1]}})

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 import threading
 import time
+from typing import Any
 
 
 class Cancelled(Exception):
@@ -24,6 +25,9 @@ class Control:
         self.ready = threading.Event()
         self.changed = threading.Condition()
         self.failure: BaseException | None = None
+        # Set by the driver when the model's run raises a RunFailure: {"time": the failure instant, "kpis": the KPIs
+        # up to it}. The child reads it for its error envelope; None means the driver did not see the failure.
+        self.failure_report: dict[str, Any] | None = None
 
     def cancel(self) -> None:
         self.cancelled.set()

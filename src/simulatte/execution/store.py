@@ -769,25 +769,40 @@ class RunStore:
         }
 
     def replications(self, run_id: str, *, status: str | None = None) -> list[dict]:
-        """Replications in dispatch order: replication-major, then configuration."""
+        """Replications in dispatch order: replication-major, then configuration.
+
+        A replication whose attempt ended with a :class:`~simulatte.failures.RunFailure` also carries its
+        ``failure_kind``, ``failure_kpis`` (the KPIs up to the failure) and ``stopped_at`` (the failure instant),
+        read from the attempt's details; they are None for every other replication, and for an attempt written
+        before the child reported them.
+        """
         with self._transaction() as db:
             rows = db.execute(
-                "SELECT * FROM replications WHERE run=? AND (? IS NULL OR status=?) ORDER BY idx,configuration",
+                "SELECT r.*, a.details AS attempt_details FROM replications r LEFT JOIN attempts a ON a.id=r.attempt "
+                "WHERE r.run=? AND (? IS NULL OR r.status=?) ORDER BY r.idx,r.configuration",
                 (run_id, status, status),
             ).fetchall()
-        return [
-            {
-                "configuration": row["configuration"],
-                "index": row["idx"],
-                "seed": int(row["seed"]),
-                "worker_kind": row["worker_kind"],
-                "request_id": row["request_id"],
-                "status": row["status"],
-                "attempt": row["attempt"],
-                "dispatches": row["dispatches"],
-            }
-            for row in rows
-        ]
+        replications = []
+        for row in rows:
+            details = None if row["attempt_details"] is None else _read(row["attempt_details"])
+            failure = details.get("failure") if isinstance(details, dict) else None
+            reported = isinstance(failure, dict)
+            replications.append(
+                {
+                    "configuration": row["configuration"],
+                    "index": row["idx"],
+                    "seed": int(row["seed"]),
+                    "worker_kind": row["worker_kind"],
+                    "request_id": row["request_id"],
+                    "status": row["status"],
+                    "attempt": row["attempt"],
+                    "dispatches": row["dispatches"],
+                    "failure_kind": failure.get("kind") if reported else None,
+                    "failure_kpis": failure.get("kpis") if reported else None,
+                    "stopped_at": failure.get("time") if reported else None,
+                }
+            )
+        return replications
 
     def replication_kpis(self, run_id: str) -> dict[tuple[int, int], dict[str, Any]]:
         """KPI scalars of the succeeded and reused replications, by ``(configuration, index)``."""

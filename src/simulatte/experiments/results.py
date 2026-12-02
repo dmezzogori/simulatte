@@ -7,6 +7,7 @@ samples inside a run are never read. Configuration labels, counts and the
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 import math
 from typing import Any
@@ -48,6 +49,7 @@ class PairedRow:
     label: str
     kpi: str
     paired: Paired
+    removed_by_failure: int  # indices where either side failed with a RunFailure
 
     def to_dict(self) -> dict[str, Any]:
         # The per-index differences stay out of the document to keep it bounded.
@@ -58,17 +60,25 @@ class PairedRow:
             "n": self.paired.n,
             "estimate": self.paired.estimate.to_dict(),
             "missing": self.paired.missing,
+            "removed_by_failure": self.removed_by_failure,
         }
 
 
 @dataclass(frozen=True)
 class Missing:
-    """A replication that has no result (failed, cancelled, lost, or not finished)."""
+    """A replication that has no result (failed, cancelled, lost, or not finished).
+
+    One that failed with a :class:`~simulatte.failures.RunFailure` also has its kind, the instant of the failure and
+    its KPIs over the window up to that instant; the three are None for every other replication.
+    """
 
     configuration: int
     index: int
     status: str
     attempt: str | None
+    failure_kind: str | None
+    stopped_at: float | None
+    kpis: Mapping[str, float] | None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -76,11 +86,26 @@ class Missing:
             "index": self.index,
             "status": self.status,
             "attempt": self.attempt,
+            "failure_kind": self.failure_kind,
+            "stopped_at": self.stopped_at,
+            "kpis": None if self.kpis is None else dict(self.kpis),
         }
 
 
 def _scalar(value: Any) -> bool:
     return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value)
+
+
+def _run_failure(item: Mapping[str, Any]) -> bool:
+    """Whether the replication ended without a result because of a RunFailure."""
+    return item["failure_kind"] is not None and item["status"] not in _SUCCESS
+
+
+def _finite(values: Mapping[str, Any] | None) -> dict[str, float] | None:
+    """The KPI scalars of a failed replication that are finite numbers, so the report stays plain JSON."""
+    if values is None:
+        return None
+    return {name: float(value) for name, value in values.items() if _scalar(value)}
 
 
 class ExperimentReport:
@@ -99,8 +124,12 @@ class ExperimentReport:
                 if _scalar(value):
                     self._observations[configuration].setdefault(name, {})[index] = float(value)
         self._succeeded = [0] * len(self._observations)
+        # The replication indices of each configuration that ended with a RunFailure.
+        self._run_failed: list[set[int]] = [set() for _ in self._observations]
         for item in self._replications:
             self._succeeded[item["configuration"]] += item["status"] in _SUCCESS
+            if _run_failure(item):
+                self._run_failed[item["configuration"]].add(item["index"])
 
     @property
     def status(self) -> str:
@@ -133,28 +162,44 @@ class ExperimentReport:
         baseline = labels.index(baseline_label)
         others = [configuration for configuration in range(len(labels)) if configuration != baseline]
         effective = self._level(level, len(others) * len(self._kpis), bonferroni)
-        return [
-            PairedRow(
-                configuration,
-                labels[configuration],
-                kpi,
-                paired(
+        rows = []
+        for configuration in others:
+            failed = self._run_failed[baseline] | self._run_failed[configuration]
+            for kpi in self._kpis:
+                pairs = paired(
                     self._observations[baseline].get(kpi, {}),
                     self._observations[configuration].get(kpi, {}),
                     level=effective,
-                ),
-            )
-            for configuration in others
-            for kpi in self._kpis
-        ]
+                )
+                rows.append(PairedRow(configuration, labels[configuration], kpi, pairs, len(failed)))
+        return rows
 
     def missing(self) -> list[Missing]:
         """Replications without a result, in dispatch order."""
         return [
-            Missing(item["configuration"], item["index"], item["status"], item["attempt"])
+            Missing(
+                item["configuration"],
+                item["index"],
+                item["status"],
+                item["attempt"],
+                item["failure_kind"],
+                item["stopped_at"],
+                _finite(item["failure_kpis"]),
+            )
             for item in self._replications
             if item["status"] not in _SUCCESS
         ]
+
+    def failures(self) -> dict[str, int]:
+        """The count of replications that failed with a RunFailure, by kind (kinds sorted).
+
+        A replication that ended in any other error is missing but is not counted here.
+        """
+        counts: dict[str, int] = {}
+        for item in self._replications:
+            if _run_failure(item):
+                counts[item["failure_kind"]] = counts.get(item["failure_kind"], 0) + 1
+        return dict(sorted(counts.items()))
 
     @staticmethod
     def _level(level: float, m: int, adjust: bool) -> float:
@@ -195,6 +240,7 @@ class ExperimentReport:
             "rows": [row.to_dict() for row in rows],
             "missing": [item.to_dict() for item in missing[:MAX_LISTED]],
             "missing_total": len(missing),
+            "failures_by_kind": self.failures(),
             # Dispatch order with attempt ids, so a client can open any committed replication.
             "replications": [
                 {key: item[key] for key in ("configuration", "index", "status", "attempt")}
