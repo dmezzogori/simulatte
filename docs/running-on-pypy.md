@@ -1,26 +1,27 @@
 # Running on PyPy
 
-The supported built-in simulation engine, release/dispatching policies, intralogistics modules, text/JSON/SQLite logging and trace recording have been exercised on PyPy 3.11 with seeded outputs matching CPython for the tested workloads.
+The supported built-in simulation engine, release/dispatching policies, intralogistics modules, text/JSON/SQLite logging and trace recording have been exercised on PyPy 3.12 with seeded outputs matching CPython for the tested workloads.
 
 You can use PyPy when it helps your workload — typically long, compute-heavy simulations and
 large multi-run studies — without changing any of your code.
 
-## Why 3.11?
+## Which PyPy?
 
-PyPy's latest release implements the **Python 3.11** language. simulatte therefore keeps its
-source within the 3.11 language (`requires-python = ">=3.11"`) so it runs on PyPy as well as on
-CPython 3.11+. When PyPy ships a 3.12 release, this floor can rise.
+Simulatte is tested on **PyPy 3.12** (the PyPy release that implements the Python 3.12 language). PyPy no
+longer updates its 3.11 line ([pypy/pypy#5838](https://github.com/pypy/pypy/issues/5838)), so CI stopped
+testing it in December 2026. Simulatte's source stays within the Python 3.11 language
+(`requires-python = ">=3.11"`, tested on CPython 3.11), so PyPy 3.11 will probably still run it, untested.
 
 ## Installation (with uv)
 
 [`uv`](https://docs.astral.sh/uv/) can download and manage a PyPy interpreter for you:
 
 ```bash
-# 1. Install a PyPy 3.11 interpreter
-uv python install pypy-3.11
+# 1. Install a PyPy 3.12 interpreter
+uv python install pypy-3.12
 
 # 2. Create a PyPy virtual environment
-uv venv --python pypy-3.11 .venv-pypy
+uv venv --python pypy-3.12 .venv-pypy
 
 # 3. Install simulatte into it
 uv pip install --python .venv-pypy simulatte
@@ -30,26 +31,28 @@ uv pip install --python .venv-pypy simulatte
 ```
 
 Your simulation scripts are unchanged — only the interpreter differs. The base install excludes NumPy,
-Matplotlib, and Gymnasium. For plots, install `simulatte[plot]`; for the experimental Gymnasium wrapper,
-install `simulatte[rl]` (or `simulatte[all]` for both).
+Matplotlib, and Gymnasium, and on PyPy 3.12 it has to: NumPy no longer supports PyPy
+([numpy/numpy#30416](https://github.com/numpy/numpy/issues/30416)) and no NumPy release installs on PyPy 3.12,
+so `simulatte[plot]`, `simulatte[rl]` and `simulatte[all]` do not install there. Plot on CPython, for example
+from a trace recorded on PyPy.
 
 ## Supported features on PyPy
 
-| Capability | PyPy 3.11 |
+| Capability | PyPy 3.12 |
 |---|---|
 | Simulation engine + all release/dispatching policies | ✅ fully supported |
 | Intralogistics (AGV fleet, warehouse, graph, routing, traffic control) | ✅ fully supported |
 | Text / JSON logging | ✅ supported |
 | Trace recording and reading (`TraceRecorder`, `Trace`) | ✅ supported |
 | SQLite logging (`Environment(log_db_path=…)`) | ✅ supported |
-| Plotting (collector `plot_*`, …) | ⚠️ works, but matplotlib/numpy run through PyPy's slower `cpyext` C-extension bridge |
-| `simulatte.experimental` (Gymnasium RL wrapper) | ⚠️ best-effort — depends on numpy/gymnasium via `cpyext`; the module is unstable regardless |
+| Plotting (collector `plot_*`, …) | ❌ matplotlib needs NumPy, which does not install on PyPy 3.12 |
+| `simulatte.experimental` (Gymnasium RL wrapper) | ❌ Gymnasium needs NumPy, which does not install on PyPy 3.12 |
 
 Notes:
 
 - The pure-Python dependencies (`simpy`, `tqdm`, `tabulate`) are first-class on PyPy.
 - `matplotlib` and `numpy` are only needed for **plotting** and the experimental RL module —
-  they are never on the simulation hot path. Headless simulations that do not use the RL wrapper
+  they are never on the simulation hot path, so their absence on PyPy 3.12 costs no simulation feature. Headless simulations that do not use the RL wrapper
   need neither extra. The PyPy CI lane runs the core and intralogistics suites without either extra;
   dependency-related skips are limited to NumPy-specific checks and the optional RL export check. Plotting and RL tests
   run on CPython with all extras installed.
@@ -112,5 +115,10 @@ standard library is the only implementation it uses, and fewer or larger `update
 time, which follows the number of bytes hashed. In absolute time a recorded run can still be faster on PyPy
 than on CPython, since the unrecorded run is. If recording cost matters, compare CPython and PyPy on your own
 model and exact interpreter version.
+
+The figures above were measured on PyPy 3.11, before CI moved to PyPy 3.12, which shares the same `_blake2`
+build. PyPy has fixed the cause upstream ([pypy/pypy#5838](https://github.com/pypy/pypy/issues/5838)): its
+bundled C extensions were compiled without optimization, and its BLAKE2 sources are now CPython's. The fix is
+expected in the next PyPy 3.12 release, not in PyPy 3.11.
 
 This is tracked in [issue #59](https://github.com/dmezzogori/simulatte/issues/59).

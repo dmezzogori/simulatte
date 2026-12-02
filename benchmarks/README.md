@@ -135,9 +135,10 @@ python compare.py /tmp/nolog.json /tmp/head.json --budget 0.105 --noise 0.02   #
 
 ## CI
 
-Job `bench` in `.github/workflows/ci.yml` runs on CPython 3.14 and PyPy 3.11. It creates three environments: the
+Job `bench` in `.github/workflows/ci.yml` runs on CPython 3.14 and PyPy 3.12. It creates three environments: the
 branch, `simulatte==0.12.0` (with the branch's dependency versions as constraints) and a stripped copy of that
-release (`strip_debug.py` on the installed package, run with `PYTHONPATH`; the job prints `simulatte.__file__` and
+release (on PyPy the branch is installed without extras and 0.12.0 without matplotlib and gymnasium, since NumPy
+does not install on PyPy 3.12; `strip_debug.py` on the installed package, run with `PYTHONPATH`; the job prints `simulatte.__file__` and
 fails unless the stripped copy is the one imported). It runs mode `none` on both CI workloads in all three and
 compares the branch with each baseline. Modes `default` and `default_logging` run on the u90 workload in all three
 and are reported against each baseline without a budget. The budgets are job-level environment variables in `ci.yml` (decision D55):
@@ -176,7 +177,7 @@ not cold OS cache. The TypeScript equivalent, including isolated wire decoding, 
 
 ```sh
 uv run python benchmarks/bench_replications.py --replications 8 --horizon 1000 --workers 2 --repeat 3
-uv run python benchmarks/calibrate_noise.py /tmp/artifacts/bench-3.14 /tmp/artifacts/bench-pypy-3.11
+uv run python benchmarks/calibrate_noise.py /tmp/artifacts/bench-3.14 /tmp/artifacts/bench-pypy-3.12
 ```
 
 The replication measurement includes Runner setup, model construction, simulation, result extraction, environment
