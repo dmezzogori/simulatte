@@ -1,6 +1,6 @@
 # Installation
 
-Simulatte requires **Python 3.11 or later** (CI tests CPython 3.11–3.15 and PyPy 3.12).
+Simulatte requires **Python 3.12 or later** (CI tests CPython 3.12–3.15 and PyPy 3.12).
 
 Install from PyPI with pip:
 

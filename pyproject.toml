@@ -8,7 +8,7 @@ authors = [
     { name = "Nicola Mercogliano", email = "nmercogl@users.noreply.github.com" },
 ]
 license = "MIT"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 keywords = ["simulation", "discrete-event", "intralogistics", "operations", "simpy"]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -16,7 +16,6 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
@@ -145,16 +144,17 @@ exclude = [
 # Same as Black.
 line-length = 120
 
-# Python 3.11 floor: PyPy's latest release is 3.11, so the package stays within the
-# 3.11 language to remain PyPy-compatible. This also disables the pyupgrade rules
-# (UP040/UP046) that would otherwise demand PEP 695 (3.12+) syntax.
-target-version = "py311"
+# The floor is Python 3.12 from 0.19.0; PyPy 3.12 implements it. Python 3.12 syntax is
+# allowed in new code. UP040, UP046 and UP047 are ignored so that existing aliases and
+# generics keep their runtime form (a PEP 695 alias is a `TypeAliasType`, not the class
+# that an `isinstance` call or a dataclass field reads).
+target-version = "py312"
 
 [tool.ruff.lint]
 # Enable pycodestyle (`E`), Pyflakes (`F`), flake8-future-annotations (`FA`),
 # pyupgrade (`UP`), and unused-noqa detection (`RUF100`).
 select = ["E", "F", "FA", "UP", "RUF100"]
-ignore = []
+ignore = ["UP040", "UP046", "UP047"]
 
 # Allow autofix for all enabled rules (when `--fix`) is provided.
 fixable = ["A", "B", "C", "D", "E", "F", "G", "I", "N", "Q", "S", "T", "W", "ANN", "ARG", "BLE", "COM", "DJ", "DTZ", "EM", "ERA", "EXE", "FBT", "ICN", "INP", "ISC", "NPY", "PD", "PGH", "PIE", "PL", "PT", "PTH", "PYI", "RET", "RSE", "RUF", "SIM", "SLF", "TCH", "TID", "TRY", "UP", "YTT"]

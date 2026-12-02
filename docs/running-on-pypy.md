@@ -8,9 +8,8 @@ large multi-run studies — without changing any of your code.
 ## Which PyPy?
 
 Simulatte is tested on **PyPy 3.12** (the PyPy release that implements the Python 3.12 language). PyPy no
-longer updates its 3.11 line ([pypy/pypy#5838](https://github.com/pypy/pypy/issues/5838)), so CI stopped
-testing it in December 2026. Simulatte's source stays within the Python 3.11 language
-(`requires-python = ">=3.11"`, tested on CPython 3.11), so PyPy 3.11 will probably still run it, untested.
+longer updates its 3.11 line ([pypy/pypy#5838](https://github.com/pypy/pypy/issues/5838)), and Simulatte
+requires Python 3.12 or later (`requires-python = ">=3.12"`, floor tested on CPython 3.12), so PyPy 3.11 is not supported.
 
 ## Installation (with uv)
 
@@ -65,7 +64,7 @@ simulations evolve the same way.
 
 Simulatte sums floating-point values that feed events, dispatching priorities, due dates or KPIs with
 `math.fsum`, which is exactly rounded on every interpreter. (The builtin `sum()` is compensated on
-CPython 3.12+ and plain on CPython 3.11 and PyPy, so it can differ in the last bit under cancellation.) The
+CPython 3.12+ and plain on PyPy, so it can differ in the last bit under cancellation.) The
 reference workloads therefore give the same semantic digest on CPython and PyPy. The guarantee covers the
 library's own sums and the tested workloads: a custom model that sums signed terms of very different
 magnitudes with `sum()` on the decision path can still diverge, and results that go through the platform's

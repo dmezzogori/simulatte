@@ -39,7 +39,7 @@ distinct servers, truncated 2-Erlang processing times (rate 2, at most 4), Poiss
 target utilization, due date arrival + Uniform(30, 45). LumsCor runs with `check_timeout=5`, norm 6 and allowance
 factor 2. Each workload stops 1,000 time units after the last arrival; every job is finished by then.
 
-The full-size files are regenerated with CPython (any 3.11+; PyPy draws different values from the same seed):
+The full-size files are regenerated with CPython (any 3.12+; PyPy draws different values from the same seed):
 
 ```bash
 python benchmarks/workload_gen.py --servers 10 --jobs 50000 --util 0.9 --seed 3 > /tmp/jobshop10-u90-50k.json

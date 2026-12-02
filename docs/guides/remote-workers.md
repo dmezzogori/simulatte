@@ -122,7 +122,7 @@ Not measured: an all-cold empty host, the 600 s provisioning timeout under load,
 ## Limits
 
 - Windows is never a remote host. A Windows coordinator keeps local experiments, but SSH workers from Windows are untested in 0.17, and `simulatte workers check` and `setup` print "SSH workers from a Windows coordinator are untested in 0.17" there.
-- A PyPy coordinator can drive remote workers. The Python request is the language version (`3.11`) as a uv request, which selects CPython, so remote replications run on CPython and a configuration split across local and remote slots is flagged `mixed_runtime`.
+- A PyPy coordinator can drive remote workers. The Python request is the language version (`3.12`) as a uv request, which selects CPython, so remote replications run on CPython and a configuration split across local and remote slots is flagged `mixed_runtime`.
 - `simulatte replay REQUEST_ID --worker local` for a replication that ran remotely fails with "Installed runtime changed after preparation" instead of `no_compatible_worker`. Replay it without `--worker` or with the original worker.
 - The login shell on the host must be POSIX-like (`sh`, `bash`, `zsh` or `fish`); `csh` and `tcsh` are not supported.
 - uv path dependencies outside the project root, remote hosts on Windows and automatic worker discovery are not supported.

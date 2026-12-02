@@ -12,14 +12,14 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # Every lane took 16 to 30 minutes, setup included, on the first run with 3.11 to 3.13 without coverage (pull request
-    # #101: 3.11 29.5, 3.12 23.3, 3.13 26.0, 3.14 23.6, 3.15 16.3), and one lane varies by up to 1.45 times between runs.
+    # Every lane took 16 to 30 minutes, setup included, on the first run with 3.12 and 3.13 without coverage (pull request
+    # #101: 3.12 23.3, 3.13 26.0, 3.14 23.6, 3.15 16.3), and one lane varies by up to 1.45 times between runs.
     # The limit is the longest time and a half, rounded up to a multiple of 15, then raised by 15 for that variation.
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
 
     steps:
       - uses: actions/checkout@v7
@@ -56,13 +56,13 @@ jobs:
         if: matrix.python-version == '3.14'
         run: uv run --python ${{ matrix.python-version }} --all-extras ty check src
 
-      # Coverage is measured on 3.14 and 3.15 only. On 3.11 to 3.13 coverage traces every line with its C tracer, which
+      # Coverage is measured on 3.14 and 3.15 only. On 3.12 and 3.13 coverage traces every line with its C tracer, which
       # made those lanes two to three times slower (45 to 63 minutes); no source line or branch depends on the
       # interpreter version, so they measured what 3.14 measures and uploads. They run every test, without coverage.
       - name: Run tests
         run: >-
           uv run --python ${{ matrix.python-version }} --all-extras pytest
-          ${{ contains(fromJSON('["3.11", "3.12", "3.13"]'), matrix.python-version) && '--no-cov' || '' }}
+          ${{ contains(fromJSON('["3.12", "3.13"]'), matrix.python-version) && '--no-cov' || '' }}
 
       - name: Upload coverage to Codecov
         if: matrix.python-version == '3.14'
@@ -74,7 +74,7 @@ jobs:
           verbose: true
 
   # PyPy compatibility lane, on PyPy 3.12: PyPy no longer updates its 3.11 line
-  # (pypy/pypy#5838). The CPython 3.11 lane guards the language floor. Coverage is disabled here
+  # (pypy/pypy#5838). The CPython 3.12 lane guards the language floor. Coverage is disabled here
   # (PyPy lacks coverage's C tracer; the CPython 3.14 lane enforces the gate).
   # No optional extras: plotting and numpy-specific tests skip, and tests/experimental
   # is excluded (it needs the rl extra). CPython tests all extras and enforces coverage.
@@ -115,7 +115,7 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            python: "3.11"
+            python: "3.12"
           - os: macos-latest
             python: "3.15"
           - os: windows-latest
