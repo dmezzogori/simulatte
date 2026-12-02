@@ -1,0 +1,272 @@
+"""Typed run failures: ``RunFailure``, its ``Diagnosis`` and ``fail`` (design W18, §5.7)."""
+
+from __future__ import annotations
+
+import json
+import pickle
+from collections.abc import Generator
+from pathlib import Path
+from typing import Any
+
+import pytest
+import simpy
+
+from simulatte import RunFailure
+from simulatte._wire import FrozenMap, freeze
+from simulatte.environment import Environment
+from simulatte.events import Event, RunFailed
+from simulatte.failures import Diagnosis, fail
+from simulatte.trace import Trace, TraceRecorder
+
+
+def full_diagnosis() -> Diagnosis:
+    return Diagnosis(
+        time=12.5,
+        vehicles=("agv-1", "agv-2"),
+        missions=("mission-3",),
+        positions=("rack-1/0", "rack-1/1"),
+        held=(("agv-1", ("segment-1", "segment-2")), ("agv-2", ("segment-3",))),
+        requested=(("agv-1", ("segment-3",)), ("agv-2", ("segment-1",))),
+        slot="dispatch",
+        inputs=freeze({"pallets": ("pallet-1",), "levels": {"agv-1": 0.5}}),  # ty: ignore[invalid-argument-type]
+        decision="assign pallet-1 to agv-1",
+        rule="a vehicle carries one pallet",
+        detail=freeze({"passes": 3, "note": "x"}),  # ty: ignore[invalid-argument-type]
+    )
+
+
+def failing_process(env: Environment, diagnosis: Diagnosis) -> Generator[simpy.Event, Any, None]:
+    yield env.timeout(2)
+    raise RunFailure("deadlock", "agv-1 and agv-2 wait for each other", diagnosis)
+
+
+def test_failure_survives_simpy_reraise() -> None:
+    env = Environment()
+    diagnosis = Diagnosis(time=2.0, vehicles=("agv-1", "agv-2"))
+    env.process(failing_process(env, diagnosis))
+    with pytest.raises(RunFailure) as caught:
+        env.run()
+    failure = caught.value
+    assert failure.kind == "deadlock"
+    assert failure.message == "agv-1 and agv-2 wait for each other"
+    assert failure.diagnosis == diagnosis
+    assert failure.args == ("deadlock", "agv-1 and agv-2 wait for each other", diagnosis)
+    original = failure.__cause__
+    assert isinstance(original, RunFailure)
+    assert original is not failure
+    assert (original.kind, original.message, original.diagnosis) == (failure.kind, failure.message, diagnosis)
+    assert str(failure) == "deadlock: agv-1 and agv-2 wait for each other"
+
+
+def test_failure_survives_a_parent_process_that_waits() -> None:
+    env = Environment()
+    diagnosis = full_diagnosis()
+
+    def parent() -> Generator[simpy.Event, Any, None]:
+        yield env.process(failing_process(env, diagnosis))
+
+    env.process(parent())
+    with pytest.raises(RunFailure) as caught:
+        env.run()
+    failure = caught.value
+    assert (failure.kind, failure.message, failure.diagnosis) == (
+        "deadlock",
+        "agv-1 and agv-2 wait for each other",
+        diagnosis,
+    )
+    assert env.now == 2.0
+    chain = []
+    cause: BaseException | None = failure
+    while cause is not None:
+        chain.append(cause)
+        cause = cause.__cause__
+    assert all(isinstance(link, RunFailure) and link.diagnosis == diagnosis for link in chain)
+    assert len(chain) == 3  # re-raised by the parent, then by the environment
+
+
+def test_fail_emits_run_failed() -> None:
+    env = Environment()
+    seen: list[Event] = []
+    env.bus.subscribe(seen.append, (RunFailed,))
+    diagnosis = full_diagnosis()
+
+    def process() -> Generator[simpy.Event, Any, None]:
+        yield env.timeout(4)
+        fail(env, "invalid_decision", "a vehicle was given two pallets", diagnosis)
+
+    env.process(process())
+    with pytest.raises(RunFailure) as caught:
+        env.run()
+    assert caught.value.kind == "invalid_decision"
+    assert len(seen) == 1
+    event = seen[0]
+    assert isinstance(event, RunFailed)
+    assert event.t == 4.0
+    assert event.kind == "invalid_decision"
+    assert event.message == "a vehicle was given two pallets"
+    assert event.diagnosis == freeze(diagnosis.to_dict())
+
+
+def test_fail_builds_nothing_without_a_subscriber(monkeypatch: pytest.MonkeyPatch) -> None:
+    env = Environment()
+    calls: list[Diagnosis] = []
+    to_dict = Diagnosis.to_dict
+
+    def counting(self: Diagnosis) -> dict[str, Any]:
+        calls.append(self)
+        return to_dict(self)
+
+    monkeypatch.setattr(Diagnosis, "to_dict", counting)
+    with pytest.raises(RunFailure):
+        fail(env, "stalled", "nothing moves", Diagnosis(time=0.0))
+    assert calls == []
+
+
+def test_diagnosis_to_dict_is_json_and_round_trips() -> None:
+    diagnosis = full_diagnosis()
+    data = diagnosis.to_dict()
+    assert list(data) == sorted(data)
+    assert json.loads(json.dumps(data)) == data
+    assert data == {
+        "decision": "assign pallet-1 to agv-1",
+        "detail": {"note": "x", "passes": 3},
+        "held": [["agv-1", ["segment-1", "segment-2"]], ["agv-2", ["segment-3"]]],
+        "inputs": {"levels": {"agv-1": 0.5}, "pallets": ["pallet-1"]},
+        "missions": ["mission-3"],
+        "positions": ["rack-1/0", "rack-1/1"],
+        "requested": [["agv-1", ["segment-3"]], ["agv-2", ["segment-1"]]],
+        "rule": "a vehicle carries one pallet",
+        "slot": "dispatch",
+        "time": 12.5,
+        "vehicles": ["agv-1", "agv-2"],
+    }
+    rebuilt = Diagnosis(
+        time=data["time"],
+        vehicles=tuple(data["vehicles"]),
+        missions=tuple(data["missions"]),
+        positions=tuple(data["positions"]),
+        held=tuple((vehicle, tuple(resources)) for vehicle, resources in data["held"]),
+        requested=tuple((vehicle, tuple(resources)) for vehicle, resources in data["requested"]),
+        slot=data["slot"],
+        inputs=freeze(data["inputs"]),  # ty: ignore[invalid-argument-type]
+        decision=data["decision"],
+        rule=data["rule"],
+        detail=freeze(data["detail"]),  # ty: ignore[invalid-argument-type]
+    )
+    assert rebuilt == diagnosis
+
+
+def test_an_empty_diagnosis_has_every_key() -> None:
+    assert Diagnosis(time=1.0).to_dict() == {
+        "decision": None,
+        "detail": None,
+        "held": [],
+        "inputs": None,
+        "missions": [],
+        "positions": [],
+        "requested": [],
+        "rule": None,
+        "slot": None,
+        "time": 1.0,
+        "vehicles": [],
+    }
+
+
+def test_diagnosis_maps_are_frozen_wire_values() -> None:
+    diagnosis = Diagnosis(time=0.0, detail=FrozenMap({"b": 1, "a": (1, 2)}))
+    assert isinstance(diagnosis.detail, FrozenMap)
+    assert list(diagnosis.detail) == ["a", "b"]
+    hash(diagnosis)
+    with pytest.raises(TypeError, match="not a wire value"):
+        Diagnosis(time=0.0, inputs=FrozenMap({"x": object()}))  # ty: ignore[invalid-argument-type]
+
+
+def test_run_failure_rejects_an_unknown_kind() -> None:
+    with pytest.raises(ValueError, match="'exploded'"):
+        RunFailure("exploded", "boom", Diagnosis(time=0.0))  # ty: ignore[invalid-argument-type]
+
+
+def test_run_failure_pickles() -> None:
+    failure = RunFailure("battery_depleted", "agv-1 ran out", full_diagnosis())
+    copy = pickle.loads(pickle.dumps(failure))
+    assert (copy.kind, copy.message, copy.diagnosis) == (failure.kind, failure.message, failure.diagnosis)
+
+
+def test_a_trace_recorder_reports_the_run_as_failed(tmp_path: Path) -> None:
+    path = tmp_path / "failed.simtrace"
+    env = Environment(seed=1)
+    recorder = TraceRecorder(env, path)
+    diagnosis = Diagnosis(time=3.0, vehicles=("agv-1",))
+
+    def process() -> Generator[simpy.Event, Any, None]:
+        yield env.timeout(3)
+        fail(env, "battery_depleted", "agv-1 ran out", diagnosis)
+
+    env.process(process())
+    with pytest.raises(RunFailure):
+        env.run(until=10)
+    recorder.close()
+    trace = Trace.open(path)
+    assert trace.outcome == "failed"
+    [event] = [event for event in trace.events() if event.type == "run.failed"]
+    assert event.t == 3.0
+    assert event.payload["kind"] == "battery_depleted"
+    assert event.payload["diagnosis"] == freeze(diagnosis.to_dict())
+
+
+def test_fail_marks_the_run_failed_when_stepping() -> None:
+    env = Environment()
+    env.activate()
+    with pytest.raises(RunFailure):
+        fail(env, "deadlock", "stuck", Diagnosis(time=0.0))
+    assert env._run_failed
+
+
+@pytest.mark.parametrize(
+    ("fields", "error"),
+    [
+        ({"vehicles": (object(),)}, TypeError),
+        ({"missions": "mission-1"}, TypeError),
+        ({"positions": (1, 2)}, TypeError),
+        ({"held": (("agv-1", (object(),)),)}, TypeError),
+        ({"requested": (("agv-1", "segment-1"),)}, TypeError),
+        ({"held": (("agv-1",),)}, TypeError),
+        ({"slot": 3}, TypeError),
+        ({"rule": b"rule"}, TypeError),
+        ({"inputs": {"x": object()}}, TypeError),
+        ({"detail": (1, 2)}, TypeError),
+        ({"time": "noon"}, TypeError),
+        ({"time": float("nan")}, ValueError),
+    ],
+)
+def test_diagnosis_rejects_a_bad_field(fields: dict[str, Any], error: type[Exception]) -> None:
+    arguments: dict[str, Any] = {"time": 0.0, **fields}
+    with pytest.raises(error):
+        Diagnosis(**arguments)
+
+
+def test_a_bad_diagnosis_fails_the_same_with_or_without_a_subscriber() -> None:
+    for subscribed in (False, True):
+        env = Environment()
+        if subscribed:
+            env.bus.subscribe(lambda _: None, (RunFailed,))
+        with pytest.raises(TypeError, match=r"Diagnosis\.vehicles"):
+            fail(env, "deadlock", "m", Diagnosis(time=0.0, vehicles=(object(),)))  # ty: ignore[invalid-argument-type]
+        assert not env._run_failed
+
+
+def test_diagnosis_normalises_its_fields() -> None:
+    class Id(str):
+        pass
+
+    diagnosis = Diagnosis(
+        time=2,
+        vehicles=[Id("agv-1")],  # ty: ignore[invalid-argument-type]
+        held=[["agv-1", ["segment-1"]]],  # ty: ignore[invalid-argument-type]
+        slot=Id("dispatch"),
+    )
+    assert diagnosis.time == 2.0 and type(diagnosis.time) is float
+    assert diagnosis.vehicles == ("agv-1",) and type(diagnosis.vehicles[0]) is str
+    assert diagnosis.held == (("agv-1", ("segment-1",)),)
+    assert type(diagnosis.slot) is str
+    assert json.loads(json.dumps(diagnosis.to_dict())) == diagnosis.to_dict()

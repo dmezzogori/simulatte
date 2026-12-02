@@ -76,6 +76,7 @@ Every `@event_type` is registered in a global catalog with its payload fields, t
 | Area | Types | Defined in |
 |---|---|---|
 | Lifecycle | `entity.created`, `entity.retired` | `simulatte.entities` |
+| Runs | `run.failed` | `simulatte.events` |
 | Pre-shop pool | `psp.entered`, `psp.exited` | `simulatte.psp` |
 | Shop floor | `shopfloor.entered`, `operation.started`, `operation.completed`, `shopfloor.wip_updated`, `job.finished` | `simulatte.shopfloor` |
 | Server | `job.queued`, `job.granted`, `job.queue_left`, `job.released`, `server.queue_reordered`, `server.work_credited` | `simulatte.server` |

@@ -51,6 +51,7 @@ __all__ = [
     "LogEvent",
     "ObserverEvent",
     "Op",
+    "RunFailed",
     "Subscription",
     "apply_deltas",
     "check_op_shape",
@@ -817,6 +818,25 @@ class EventBus:
         self._routes.clear()
         self._interest.clear()
         self._log_interest.clear()
+
+
+# ---------------------------------------------------------------------------------------------------------
+# Run events
+# ---------------------------------------------------------------------------------------------------------
+
+
+@event_type("run.failed")
+class RunFailed(DomainEvent):
+    """The run failed with a :class:`~simulatte.failures.RunFailure`; it changes no entity state.
+
+    Emitted by :func:`~simulatte.failures.fail` at the failure instant, just before the failure is raised. `kind` is
+    the failure kind, `message` its text and `diagnosis` the :meth:`Diagnosis.to_dict
+    <simulatte.failures.Diagnosis.to_dict>` of its diagnosis as a wire map.
+    """
+
+    kind: str
+    message: str
+    diagnosis: FrozenMap
 
 
 # ---------------------------------------------------------------------------------------------------------

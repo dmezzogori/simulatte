@@ -9,6 +9,7 @@ from pathlib import Path
 import simulatte
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent, Event, ObserverEvent
+from simulatte.failures import RunFailure
 from simulatte.kpi import KPI, Collector
 from simulatte.layout import Layout
 from simulatte.provenance import Provenance
@@ -34,6 +35,7 @@ EXPECTED = {
     "Layout": Layout,
     "ObserverEvent": ObserverEvent,
     "Provenance": Provenance,
+    "RunFailure": RunFailure,
     "Runner": Runner,
     "Trace": Trace,
     "TraceRecorder": TraceRecorder,

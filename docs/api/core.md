@@ -51,6 +51,33 @@ See the [architecture diagram](../introduction/architecture.md) for how these ob
       members: null
       filters: ["!^_"]
 
+## Run failures
+
+A model ends a run it cannot continue with `fail(env, kind, message, diagnosis)`, which raises a `RunFailure` (exported
+as `simulatte.RunFailure`) with one of four kinds: `invalid_decision`, `deadlock`, `battery_depleted` or `stalled`. The
+`Diagnosis` names the instant and the vehicles, missions, positions and resources involved; `fail` emits `run.failed`
+with it when a subscriber wants the event, and trace recorders report the run as `failed`. A failure raised inside a
+SimPy process reaches `env.run()` with the same kind, message and diagnosis.
+
+`env.at_settle(callback)` runs `callback` once the events of each instant are processed, before time advances. A
+callback that schedules an event at the current instant gets another pass after it; more than `env.settle_limit`
+passes (default 1000) at one instant fail the run as `stalled`. Without a callback, stepping costs what it did before.
+
+::: simulatte.failures.RunFailure
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.failures.Diagnosis
+    options:
+      heading_level: 3
+      members: null
+      filters: ["!^_"]
+
+::: simulatte.failures.fail
+    options:
+      heading_level: 3
+
 ## Extension points
 
 ::: simulatte.shopfloor.OperationHook
