@@ -3,8 +3,7 @@
 A vehicle whose profile has ``limits`` keeps claims one arc plus its braking distance ahead, plans its speed from the
 current node to the last node it holds and passes nodes at speed, so a lone AGV has the same travel time under both
 controllers and however many nodes split a line. A profile without ``limits`` keeps the rest-to-rest motion of part A.
-The energy horizon and the stop requests of spec §8.3 are pinned here for the simplest cases; ``test_stop_requests.py``
-holds the rest.
+The stop requests of spec §8.3 are pinned here for the simplest cases; ``test_stop_requests.py`` holds the rest.
 
 Every world runs :class:`FullReplay`; worlds with a ``ReservationController`` also run :class:`TrafficInvariants`.
 """
@@ -419,7 +418,7 @@ def test_a_moving_agv_blocked_by_an_idle_one_stops_at_its_horizon_and_the_idle_o
     assert (moved.t, moved.reason, moved.destination) == (stop, "make_way", "S")
 
 
-# --- stop requests and the energy horizon ------------------------------------------------------------------------
+# --- stop requests -----------------------------------------------------------------------------------------------
 
 
 def test_an_interrupt_while_moving_takes_effect_at_the_first_node_where_the_run_can_rest() -> None:
@@ -442,52 +441,6 @@ def test_an_interrupt_with_a_pending_claim_withdraws_it_at_rest_without_a_wait()
     assert w.caught == {"F": "cancelled"}
     assert w.agvs["F"].current_node == w.nodes["N2"] and w.held("F") == ["N2"]
     assert not w.controller._pending and not w.of(TrafficWaitStarted)
-
-
-def critical_type(depletion: Any = None, threshold: float = 0.9, capacity: float = 100.0) -> AGVType:
-    return AGVType(
-        name="weak",
-        speed_profile=steady(),
-        battery_capacity=capacity,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
-        depletion_fn=depletion,
-        critical_battery_threshold=threshold,
-        length=0.0,
-    )
-
-
-@pytest.mark.parametrize("reserve", [False, True])
-def test_the_plan_ends_where_the_estimated_battery_turns_critical(reserve: bool) -> None:
-    """10 of 100 per arc and a critical threshold of 0.9: the estimate foresees a critical level at N1, so the run
-    ends at rest there and the travel returns there, under both controllers (spec §9.5)."""
-    w = world(lambda env: line(env, 5), {"A": "N0"}, reserve=reserve, agv_type=critical_type())
-    w.go("A", "N4")
-    w.env.run()
-    assert w.outcomes == {"A": TravelOutcome.RETRY_FROM_CURRENT_POSITION}
-    assert w.agvs["A"].current_node == w.nodes["N1"]
-    (started,) = w.of(AgvMoveStarted)
-    assert at_rest(started.motion)
-    assert w.of(AgvMoveEnded)[0].t == pytest.approx(steady().travel_time(10.0), rel=1e-12)
-
-
-@pytest.mark.parametrize("reserve", [False, True])
-def test_the_plan_ends_at_the_last_affordable_node(reserve: bool) -> None:
-    kind = AGVType(
-        name="small",
-        speed_profile=steady(),
-        battery_capacity=25.0,  # 10 per arc: two arcs
-        weight_capacity=100.0,
-        volume_capacity=10.0,
-        length=0.0,
-    )
-    w = world(lambda env: line(env, 5), {"A": "N0"}, reserve=reserve, agv_type=kind)
-    w.go("A", "N4")
-    w.env.run()
-    assert w.outcomes == {"A": TravelOutcome.BATTERY_STRANDED}
-    assert arrivals(w) == [("N1", w.of(AgvMoveStarted)[1].t), ("N2", pytest.approx(steady().travel_time(20.0)))]
-    if reserve:
-        assert [e.resources for e in w.of(TrafficReserved)] == [("N0~N1", "N1"), ("N1~N2", "N2")]
 
 
 # --- stalls, zero-length arcs, profiles without limits ------------------------------------------------------------

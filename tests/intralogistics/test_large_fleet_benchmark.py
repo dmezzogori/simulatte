@@ -13,6 +13,7 @@ import pytest
 
 from benchmarks import large_fleet
 from simulatte.environment import Environment
+from simulatte.failures import RunFailure
 from simulatte.intralogistics import ReservationController, routing
 from simulatte.intralogistics.order import OrderStatus
 
@@ -130,20 +131,14 @@ def test_a_run_cut_by_its_budget_exits_one(capsys):
     assert signal.getsignal(signal.SIGALRM) is signal.SIG_DFL
 
 
-# The printed counts. A world of 30 AGVs on 12 x 12 at 80 orders per AGV per hour, with the charge of one AGV drained,
-# has traffic waits, deadlocks, a pending queue that only grows and a stranded AGV; seed 8 also has a deadlock reported
-# unresolved and a stuck wait, seed 5 stuck waits and make-way moves. The runner's summary is compared with counts the
-# test takes from the event stream and from its own stepping of an identical world (the runner's `events` are the events
-# processed plus those removed from the queue by `env.unschedule`).
+# The printed counts. A world of 30 AGVs on 12 x 12 at 80 orders per AGV per hour has traffic waits, deadlocks and a
+# pending queue that only grows; seed 8 ends at 236 with a deadlock reported unresolved, which fails the run (design
+# §5.7: the runner exits 1 and prints its summary up to the failure), seed 5 runs to its end with make-way moves. The
+# runner's summary is compared with counts the test takes from the event stream and from its own stepping of an
+# identical world (the runner's `events` are the events processed plus those removed from the queue by
+# `env.unschedule`).
 
 SPAN, SLICE = 600.0, 100.0
-ORIGINAL_BUILD = large_fleet.build_world
-
-
-def drained(env, **kwargs):
-    world = ORIGINAL_BUILD(env, **kwargs)
-    world.agvs[0].battery.level = 1.0  # too little to cover a route: it strands when it first has to travel
-    return world
 
 
 def printed(out: str, pattern: str) -> tuple[str, ...]:
@@ -152,19 +147,17 @@ def printed(out: str, pattern: str) -> tuple[str, ...]:
     return found.groups()
 
 
-@pytest.mark.parametrize(("seed", "present"), [(8, {"unresolved", "stuck"}), (5, {"stuck", "make_way"})])
-def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, present, monkeypatch, capsys):
-    monkeypatch.setattr(large_fleet, "build_world", drained)
+@pytest.mark.parametrize(("seed", "present", "fails"), [(8, {"unresolved"}, True), (5, {"make_way"}, False)])
+def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, present, fails, capsys):
     argv = ["--grid", "12", "--agvs", "30", "--rate", "80", "--seed", str(seed), "--until", str(SPAN)]
     argv += ["--slice", str(SLICE)]
-    assert large_fleet.main(argv) == 0
+    assert large_fleet.main(argv) == (1 if fails else 0)
     out = capsys.readouterr().out
 
     env = Environment(seed=seed, log_level="CRITICAL")
     count = collections.Counter()
     open_waits: set[str] = set()
     most_open = 0
-    stranded: set[str] = set()
     completed: set[str] = set()
 
     def on_event(event):
@@ -183,13 +176,11 @@ def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, 
             count["unresolved"] += event.victim is None
         elif name == "AgvRouted":
             count["make_way"] += event.reason == "make_way"
-        elif name == "AgvStranded":
-            stranded.add(event.agv)
         elif name == "OrderStatusChanged" and event.status == OrderStatus.COMPLETED.name:
             completed.add(event.order)
 
     env.bus.subscribe(on_event, "*")
-    world = drained(env, grid=12, agvs=30, rate=80.0, seed=seed)
+    world = large_fleet.build_world(env, grid=12, agvs=30, rate=80.0, seed=seed)
     steps = 0
     original_step = env.step
 
@@ -212,9 +203,14 @@ def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, 
     largest_pending = 0
     slices = []
     t = 0.0
-    while t < SPAN:
+    failure = None
+    while t < SPAN and failure is None:
         t = min(t + SLICE, SPAN)
-        env.run(until=t)
+        try:
+            env.run(until=t)
+        except RunFailure as error:  # the runner prints no line for the slice the failure ends
+            failure = error
+            continue
         largest_pending = max(largest_pending, len(world.fleet._pending_queue))
         slices.append(
             (
@@ -229,14 +225,19 @@ def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, 
 
     # the world is the stressed one the comment above describes
     assert count["waits"] > 100 and count["deadlocks"] > 5 and all(count[name] > 0 for name in present)
-    assert largest_pending > 100 and most_open > 5 and stranded and 0 < len(completed) < len(world.orders)
+    assert largest_pending > 50 and most_open > 5 and 0 < len(completed) < len(world.orders)
+    assert (failure is not None) is fails and (failure is None or failure.kind == "deadlock")
+    if failure is not None:
+        assert printed(out, r"completed: NO, CUT SHORT: run failed at simulated ([\d.]+) s: deadlock") == (
+            f"{env.now:.1f}",
+        )
 
-    # one line per slice (sim_s, wall_s, events, subm, done, pend, waits, stuck, dlk, mw, maxopen, strand, util,
-    # rss_mb): the calibration reads its pending and done columns
+    # one line per slice (sim_s, wall_s, events, subm, done, pend, waits, stuck, dlk, mw, maxopen, util, rss_mb): the
+    # calibration reads its pending and done columns
     rows = re.findall(
-        r"^ *(\d+) +[\d.]+ +\d+ +(\d+) +(\d+) +(\d+) +\d+ +(\d+) +\d+ +\d+ +\d+ +\d+ +([\d.]+) +\d+$", out, re.M
+        r"^ *(\d+) +[\d.]+ +\d+ +(\d+) +(\d+) +(\d+) +\d+ +(\d+) +\d+ +\d+ +\d+ +([\d.]+) +\d+$", out, re.M
     )
-    assert rows == slices and len(rows) == int(SPAN / SLICE)
+    assert rows == slices and len(rows) == (2 if fails else int(SPAN / SLICE))
     assert any(row[3] != "0" for row in rows)  # the pending column is not all zeros
 
     ((submitted, done, pending, largest),) = re.findall(
@@ -259,19 +260,13 @@ def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, 
         str(count["waits"]),
         str(count["stuck"]),
         str(count["deadlocks"]),
-        f"{count['deadlocks'] / (SPAN / 60):.3f}",
+        f"{count['deadlocks'] / (env.now / 60):.3f}",  # over the time reached: the failure's for seed 8
         str(count["make_way"]),
     )
-    standing = len(world.traffic._unresolved)
-    assert printed(
-        out,
-        r"unresolved deadlocks: reported (\d+), standing at the end (\d+); largest number of waits open at once (\d+)",
-    ) == (
+    assert printed(out, r"unresolved deadlocks: reported (\d+); largest number of waits open at once (\d+)") == (
         str(count["unresolved"]),
-        str(standing),
         str(most_open),
     )
-    assert printed(out, r"AGVs stranded: (\d+)") == (str(len(stranded)),)
     assert printed(out, r"fleet utilization: ([\d.]+)") == (f"{world.fleet.fleet_utilization:.3f}",)
     assert printed(out, r"simulated time reached: ([\d.]+) s") == (f"{env.now:.1f}",)
 

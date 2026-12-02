@@ -15,7 +15,7 @@ node        ``travel.py`` ``_end_segment``: ``agv._relocate(next_node)`` after t
 state       ``agv.py`` ``AGV.transition_to``, the only writer; every                  ``agv.state_changed``
             ``_transition_agv`` of ``_dispatch``, ``_run_mission``, the travel
             executor, ``_charge_agv`` and ``_return_cargo_to_origin`` goes through it
-battery     ``travel.py``: ``battery.deplete`` after the segment, so position and     ``agv.move_ended``
+battery     ``travel.py``: ``AGV._drain_move`` after the segment, so position and     ``agv.move_ended``
             battery change in one event
 battery     ``charging.py`` ``recharge``: ``battery.recharge``; ``swap``:              ``agv.battery_changed``
             ``battery.level = capacity``
@@ -44,19 +44,16 @@ status         ``_submit``, no idle AGV: ``PENDING``                            
 status         ``cancel``, pending order: ``CANCELLED``                                status (cancelled)
 status         ``cancel``, active order or no mission: ``CANCELLED``                   status (cancelled)
 status         ``_dispatch``: ``DISPATCHED`` with ``dispatched_at``                    status (dispatched)
-status         ``_run_mission`` empty travel stranded / failed: ``FAILED``             status (battery_stranded,
-                                                                                       travel_failed)
+status         ``_run_mission`` empty travel without a route: ``FAILED``               status (travel_failed)
 status         ``_run_mission``: ``PICKING``                                           status (arrived_at_origin)
 status         ``_run_mission``: ``IN_TRANSIT``                                        status (picked)
-status         ``_run_mission`` loaded travel stranded / failed: ``FAILED``            status (battery_stranded,
-                                                                                       travel_failed)
+status         ``_run_mission`` loaded travel without a route: ``FAILED``              status (travel_failed)
 status         ``_run_mission``: ``DELIVERING``                                        status (arrived_at_destination)
 status         ``_run_mission``: ``COMPLETED`` with ``delivered_at``                   status (delivered)
 status, agv    interrupt handler, ``load_recovery_strategy.recover`` (``policies.py``  status (load_recovery), with
                ``ReturnToOrigin``: ``PENDING``, ``assigned_agv = None``;               the ``agv`` delta; an ``agv``
                ``ResumeDelivery``: ``IN_TRANSIT``); changes seen after it returns       change alone: order.unassigned
-status         interrupt handler, resumed travel stranded / failed: ``FAILED``         status (battery_stranded,
-                                                                                       travel_failed)
+status         interrupt handler, resumed travel without a route: ``FAILED``           status (travel_failed)
 status         interrupt handler, resumed delivery: ``DELIVERING``, ``COMPLETED``      status (arrived_at_destination,
                with ``delivered_at``                                                   delivered)
 status         interrupt handler, before pickup: ``PENDING``                           status (interrupted)
@@ -285,36 +282,11 @@ def _resume_delivery(env: Environment) -> TransferOrder:
     return order
 
 
-def _resume_stranded(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env, battery=12.0, load_recovery_strategy=ResumeDelivery())
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    _interrupt_at(env, coordinator, order, 6.0, "breakdown")
-    env.run()
-    return order
-
-
 def _resume_travel_failed(env: Environment) -> TransferOrder:
     coordinator, _, wh_a, wh_b = _fleet(env, destination_bay="ISLAND", load_recovery_strategy=ResumeDelivery())
     order = _order(coordinator, wh_a, wh_b)
     coordinator.submit(order)
     _interrupt_at(env, coordinator, order, 6.0, "breakdown")
-    env.run()
-    return order
-
-
-def _stranded_empty(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env, battery=3.0)  # C1 -> OUT needs 5
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
-    env.run()
-    return order
-
-
-def _stranded_loaded(env: Environment) -> TransferOrder:
-    coordinator, _, wh_a, wh_b = _fleet(env, battery=12.0)  # strands at C1 on the way back, cargo dropped
-    order = _order(coordinator, wh_a, wh_b)
-    coordinator.submit(order)
     env.run()
     return order
 
@@ -382,16 +354,7 @@ STATUS_SITES: list[Any] = [
         [(T, PI, "load_recovery"), (DL, T, "arrived_at_destination"), (C, DL, "delivered")],
         id="resume_delivery",
     ),
-    pytest.param(
-        _resume_stranded,
-        [(T, PI, "load_recovery"), (F, T, "cargo_dropped"), (F, F, "battery_stranded")],
-        id="resume_stranded",
-    ),
     pytest.param(_resume_travel_failed, [(T, PI, "load_recovery"), (F, T, "travel_failed")], id="resume_failed"),
-    pytest.param(_stranded_empty, [(D, PA, "dispatched"), (F, D, "battery_stranded")], id="stranded_empty"),
-    pytest.param(
-        _stranded_loaded, [*DELIVERY, (F, T, "cargo_dropped"), (F, F, "battery_stranded")], id="stranded_loaded"
-    ),
     pytest.param(_travel_failed_empty, [(D, PA, "dispatched"), (F, D, "travel_failed")], id="travel_failed_empty"),
     pytest.param(_travel_failed_loaded, [*DELIVERY, (F, T, "travel_failed")], id="travel_failed_loaded"),
     pytest.param(_retries_exhausted, [(P, PA, "no_idle_agv"), (F, P, "retries_exhausted")], id="retries_exhausted"),
@@ -432,7 +395,6 @@ def test_status_sites_cover_every_reason() -> None:
         "interrupted",
         "cancelled",
         "load_recovery",
-        "battery_stranded",
         "travel_failed",
         "cargo_dropped",
         "retries_exhausted",
@@ -494,7 +456,7 @@ def test_load_recovery_changing_only_the_agv(reassign: bool) -> None:
 # --- order-AGV link ----------------------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("scenario", [_delivered, _cancel_active, _stranded_empty, _travel_failed_loaded])
+@pytest.mark.parametrize("scenario", [_delivered, _cancel_active, _travel_failed_loaded])
 def test_agv_unassigned_on_cleanup(scenario: Callable[[Environment], TransferOrder]) -> None:
     env = Environment(debug=True)
     FleetReplay(env)
@@ -659,7 +621,7 @@ def test_agv_placed_at_bound_node_and_on_direct_assignment(after_activation: boo
 def test_replay_equals_live_at_every_event_fleet() -> None:
     env = Environment(seed=5, debug=True)
     replay = FleetReplay(env)  # subscribed before any entity exists: the prelude is replayed too
-    coordinator, agvs, wh_a, wh_b, _ = build_simple_system(env, n_agvs=2, agv_battery_capacity=100.0, layout=env.layout)
+    coordinator, agvs, wh_a, wh_b, _ = build_simple_system(env, n_agvs=2, agv_battery_capacity=120.0, layout=env.layout)
     skus = list(wh_a.inventory)
     coordinator.add_replenishment_policy(ReorderPointPolicy({skus[0]: 1}, {skus[0]: 2}), wh_b, check_interval=40.0)
     early = [coordinator.create_order(sku=sku, quantity=1, origin=wh_a, destination=wh_b) for sku in skus]

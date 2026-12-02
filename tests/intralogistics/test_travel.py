@@ -883,9 +883,9 @@ def test_an_interrupt_at_the_instant_of_a_grant_drops_the_grant() -> None:
 
 
 def test_an_interrupt_during_a_multi_leg_claim_drops_the_legs_ahead() -> None:
-    """The battery affords one arc, so the run ends at rest at C1 inside the dead-end claim; there the interrupt
-    takes effect and the legs ahead go."""
-    w = world(t_layout, {"A": "STORE_OUT"}, agv_type=vehicle(battery=15.0))
+    """A vehicle without kinematic limits moves rest to rest, so the interrupt at 3.0 takes effect at C1, inside the
+    dead-end claim; there the legs ahead go."""
+    w = world(t_layout, {"A": "STORE_OUT"}, agv_type=vehicle(profile=Plain()))
     process = w.go("A", "LINE_IN")
     w.interrupt(process, 3.0)
     w.env.run()

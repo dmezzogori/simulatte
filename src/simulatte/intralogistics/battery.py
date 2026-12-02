@@ -6,6 +6,10 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 
+_TOLERANCE = 1e-9
+"""Relative slack, of the capacity, below zero that a drain may reach by rounding: the level is then 0."""
+
+
 def _default_depletion(distance: float, load_weight: float, speed: float) -> float:
     return distance * 1.0
 
@@ -14,7 +18,25 @@ def _default_recharge(current_level: float, target_level: float) -> float:
     return (target_level - current_level) * 1.0
 
 
+class Depleted(Exception):
+    """A drain of `amount` from `level` would take the battery below zero by more than the tolerance.
+
+    Internal to the package: :meth:`AGV._consume <simulatte.intralogistics.agv.AGV._consume>` turns it into a
+    ``RunFailure`` of kind ``battery_depleted`` (design §5.7).
+    """
+
+    def __init__(self, level: float, amount: float) -> None:
+        super().__init__(level, amount)
+        self.level = level
+        self.amount = amount
+
+    def __str__(self) -> str:
+        return f"a drain of {self.amount} from a level of {self.level} takes the battery below zero"
+
+
 class Battery:
+    """The energy of a vehicle: ``level`` between 0 and ``capacity``; :meth:`consume` never takes it below 0."""
+
     def __init__(
         self,
         capacity: float,
@@ -46,15 +68,19 @@ class Battery:
     def estimate_energy(self, distance: float, load_weight: float, speed: float) -> float:
         return self._depletion_fn(distance, load_weight, speed)
 
-    def deplete(self, distance: float, load_weight: float, speed: float) -> None:
-        consumed = self._depletion_fn(distance, load_weight, speed)
-        self.level = max(0.0, self.level - consumed)
+    def consume(self, amount: float) -> None:
+        """Lower the level by `amount` of energy (an arc, idle power, design §5.7).
 
-    def drain(self, amount: float) -> None:
-        """Lower the level by `amount` of energy, to 0 at the lowest (idle power, spec §9.5)."""
+        Raises `Depleted`, with the level unchanged, when the level would fall below zero by more than ``1e-9`` of the
+        capacity; a level that rounding takes below zero by less is 0. Raises `ValueError` for an amount that is
+        negative or NaN.
+        """
         if not amount >= 0:
-            raise ValueError(f"drain: amount must be >= 0, got {amount}")
-        self.level = max(0.0, self.level - amount)
+            raise ValueError(f"consume: amount must be >= 0, got {amount}")
+        level = self.level
+        if level - amount < -_TOLERANCE * self.capacity:
+            raise Depleted(level, amount)
+        self.level = max(0.0, level - amount)
 
     def recharge_time(self, target_pct: float = 1.0) -> float:
         target_level = target_pct * self.capacity

@@ -18,10 +18,11 @@ from __future__ import annotations
 
 from bisect import insort
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, NoReturn, cast
 
 from simulatte._wire import FrozenMap, freeze
 from simulatte.events import Deltas
+from simulatte.failures import Diagnosis, fail
 from simulatte.layout.binding import graph_input, pending
 from simulatte.intralogistics.events import (
     TrafficDeadlock,
@@ -144,8 +145,6 @@ class ReservationController:
         self._counter = 0
         self._changes = 0  # grants, releases and ends of a state that blocked a claim: a review is due after one (T23)
         self._revision = 0  # changes of the queue and of the holdings: the view's count of pending claims lives by it
-        self._unresolved: list[tuple[str, ...]] = []  # deadlocked sets reported unresolved that still stand
-        self._unreviewed: list[_Pending] = []  # waits that opened into such a set, in the order they opened
         self.view = ReservationView(self)
         env.on_activate(self._finalize)
 
@@ -264,10 +263,9 @@ class ReservationController:
     def stopped(self, request: ClaimRequest) -> None:
         """Open the wait of `request`, whose AGV is now at rest; nothing happens unless the request is still pending.
 
-        Emits ``traffic.wait_started``, asks idle blockers to make way (spec §7.10), runs deadlock detection (§7.8)
-        and, when the wait is still open and the AGV is not left in an unresolved deadlock, asks the policy how it
-        reacts (§7.9). A wait left in an unresolved deadlock gets its ``on_blocked`` call when no remembered set holds
-        it any longer (:meth:`_review_orphans`). Then the waits with no review left are checked (:meth:`_check_asleep`).
+        Emits ``traffic.wait_started``, asks idle blockers to make way (spec §7.10), runs deadlock detection (§7.8),
+        which fails the run for a deadlock that no resolution breaks, and, when the wait is still open, asks the policy
+        how it reacts (§7.9). Then the waits with no review left are checked (:meth:`_check_asleep`).
         """
         self._stop(request)
         self._check_asleep()
@@ -302,26 +300,19 @@ class ReservationController:
                 )
             )
         self._make_way(self._wait(waiting, blockers))
-        unresolved = self._detect()
-        if waiting in unresolved:
-            self._unreviewed.append(waiting)
-        self._review_orphans()  # a resolution may have staged a reaction of a member of a remembered set
-        if waiting in unresolved or self._pending.get(agv) is not waiting:
+        self._detect()
+        if self._pending.get(agv) is not waiting:
             return
         kept = self._react(waiting, self._wait(waiting, self._blocking(waiting)))
         if kept is not None and kept.review_after is not None:
             self._schedule(waiting, kept.review_after)
 
     def idle(self, agv: AGV) -> None:
-        """`agv` has just come to rest without a travel where it stands, ``IDLE`` or ``STRANDED``, or its run stalled
-        (spec §7.1, §7.10): ask it to make way for the open waits it blocks when it is idle, or, when it is stranded,
-        review those waits now.
+        """`agv` has just come to rest without a travel where it stands, ``IDLE``, or its run stalled (spec §7.1,
+        §7.10): ask it to make way for the open waits it blocks when it is idle.
 
-        The waits are taken in request order. A stranded AGV is not asked to move: each of those waits that is still
-        open gets one review at once, as after a release, so that the policy can reroute around the stranded blocker
-        and a wait that stays is reported stuck (spec §7.9). A review timer the wait had is dropped; the review
-        schedules the next one by the usual rule (T23). An idle AGV's fleet is asked once, with the policy's
-        ``make_way_target`` for the first wait and the AGVs of all of them as the concerned ones; a stalled AGV is not
+        The waits are taken in request order. An idle AGV's fleet is asked once, with the policy's ``make_way_target``
+        for the first wait and the AGVs of all of them as the concerned ones; a stalled AGV is not
         asked. When the AGV does not move (it has no fleet, the fleet refused, or it is stalled) each of those waits is
         checked for the stuck condition (spec §7.9) now, with its blockers recomputed, since a sleeping wait has no
         review left to report it. This is not a review: ``on_blocked`` is not called, no review is counted and no timer
@@ -335,13 +326,6 @@ class ReservationController:
         """:meth:`idle` without the check of the waits with no review left."""
         waits = self._waits_blocked_by(agv)
         if not waits:
-            return
-        if self.view.disposition(agv) is Disposition.STRANDED:
-            for waiting in waits:  # a wait that an earlier review ended has no timer, and its review returns at once
-                timer, waiting.timer, waiting.dormant = waiting.timer, None, None
-                if timer is not None:
-                    self._env.unschedule(timer)
-                self._review(waiting)
             return
         fleet = agv.fleet
         first = waits[0]
@@ -364,11 +348,8 @@ class ReservationController:
         ]
 
     def withdraw(self, request: ClaimRequest) -> None:
-        """Cancel `request` if it is still pending; an open wait ends with ``interrupted``.
-
-        When the AGV was a member of a deadlocked set left unresolved, the set is forgotten with its wait; after the
-        scan that the withdrawal allows, the members left are looked at again (:meth:`_forgotten`). Then the waits with
-        no review left are checked (:meth:`_check_asleep`): a withdrawn claim may have gated one.
+        """Cancel `request` if it is still pending; an open wait ends with ``interrupted``. Then the waits with no
+        review left are checked (:meth:`_check_asleep`): a withdrawn claim may have gated one.
         """
         self._withdraw(request)
         self._check_asleep()
@@ -378,14 +359,9 @@ class ReservationController:
         waiting = self._pending.get(request.agv)
         if waiting is None or waiting.request is not request:
             return
-        member = self._unresolved_member(waiting.agv)
         self._dequeue(waiting)
         self._end_wait(waiting, "interrupted")
         self._scan()
-        if member:
-            # The travel withdraws before it settles: the policy and the standard search see this AGV in its travel's
-            # state, with what it held while waiting; detection ignores its holdings, since it no longer waits.
-            self._forgotten()
 
     def release(self, agv: AGV, resources: Collection[Resource]) -> None:
         """Free the given resources that `agv` holds, and each zone or corridor whose last held member goes with them.
@@ -554,17 +530,12 @@ class ReservationController:
 
     def _react(self, waiting: _Pending, wait: Wait) -> KeepWaiting | None:
         """Try the reactions of ``on_blocked`` in order (spec §7.9): None when one was staged, otherwise the
-        ``KeepWaiting`` that ended the sequence (``KeepWaiting()`` when it ran out). A staged reaction of a member of a
-        deadlocked set left unresolved forgets the set, and the members left are looked at again, as after a
-        withdrawal."""
-        member = self._unresolved_member(waiting.agv)
+        ``KeepWaiting`` that ended the sequence (``KeepWaiting()`` when it ran out)."""
         for reaction in self._policy.on_blocked(wait, self.view):
             if isinstance(reaction, KeepWaiting):
                 return reaction
             if self._attempt(waiting, reaction, "blocked") is not None:
                 self._scan()
-                if member:
-                    self._forgotten()
                 return None
         return KeepWaiting()
 
@@ -632,9 +603,8 @@ class ReservationController:
         """Emit ``traffic.wait_stuck`` and log a warning, once per wait, when the wait is stuck (spec §7.9); then do
         the same, at once, for the open waits behind it.
 
-        A wait whose AGV is a member of a deadlocked set left unresolved is not reported: the deadlock report stands
-        for it. A wait behind a reported one may be stuck now and have no review left to report it (it sleeps, or it
-        joined a deadlocked set when it stopped), so each report checks the open waits that its AGV blocks, in queue
+        A wait behind a reported one may be stuck now and have no review left to report it (it sleeps), so each report
+        checks the open waits that its AGV blocks, in queue
         order, and so on along the chain. This is not a review: ``on_blocked`` is not called, no review is counted and
         no timer is scheduled.
         """
@@ -652,7 +622,7 @@ class ReservationController:
 
     def _report_one(self, waiting: _Pending, blockers: tuple[Blocker, ...]) -> bool:
         """Report the wait if it is stuck and not reported yet; whether it was reported now."""
-        if waiting.stuck or any(waiting.agv.id in ids for ids in self._unresolved):
+        if waiting.stuck:
             return False
         found = self._stuck(waiting, blockers)
         if found is None:
@@ -679,24 +649,19 @@ class ReservationController:
         Called once at the end of each controller entry that is not a plain grant or release (:meth:`stopped`,
         :meth:`withdraw`, :meth:`idle` and a review on its timer), which covers a wait that opens, a pending claim that
         ends without a grant (a withdrawal, a staged reaction), a gate that detection waives, an AGV that comes to rest
-        or stalls, and the end of each review. The waits checked are the open ones that carry no report, have no review
-        scheduled and are no member of a deadlocked set left unresolved, except a wait that a review already scheduled
-        will reach: a wait ahead of it, through waiting blockers whose waits carry no report and are no member, has a
-        review scheduled, and that review's report reaches it (:meth:`_report_stuck`). A wait checked and stuck is
-        reported as every report is, with the waits behind it; they are taken in queue order. This is not a review:
-        ``on_blocked`` is not called, no review is counted, no timer is scheduled and nothing changes but the report.
+        or stalls, and the end of each review. The waits checked are the open ones that carry no report and have no
+        review scheduled, except a wait that a review already scheduled will reach: a wait ahead of it, through waiting
+        blockers whose waits carry no report, has a review scheduled, and that review's report reaches it
+        (:meth:`_report_stuck`). A wait checked and stuck is reported as every report is, with the waits behind it; they
+        are taken in queue order. This is not a review: ``on_blocked`` is not called, no review is counted, no timer is
+        scheduled and nothing changes but the report.
 
         One pass: the blockers of the waits checked, and of every wait reached from them through waiting blockers, are
-        computed once. A wait with no blocker, or with a blocker that is none of stalled, idle, stranded or waiting, is
-        not stuck, and neither is a wait behind it; the waits left are stuck (:meth:`_stuck` agrees). Nothing is
-        computed when no wait sleeps.
+        computed once. A wait with no blocker, or with a blocker that is none of stalled, idle or waiting, is not stuck,
+        and neither is a wait behind it; the waits left are stuck (:meth:`_stuck` agrees). Nothing is computed when no
+        wait sleeps.
         """
-        members = {agv for ids in self._unresolved for agv in ids}
-        asleep = [
-            waiting
-            for waiting in self._queue
-            if waiting.stopped and waiting.timer is None and not waiting.stuck and waiting.agv.id not in members
-        ]
+        asleep = [waiting for waiting in self._queue if waiting.stopped and waiting.timer is None and not waiting.stuck]
         if not asleep:
             return
         blockers: dict[_Pending, tuple[Blocker, ...]] = {}
@@ -720,8 +685,8 @@ class ReservationController:
                     todo.append(ahead)
         self._behind_all(not_stuck, behind, lambda waiting: True)
         # The waits a scheduled review reaches: those with a timer, then the waits behind them, through waits that
-        # carry no report and are no member (the report chain does not pass those).
-        open_to_chain = {waiting: None for waiting in blockers if not waiting.stuck and waiting.agv.id not in members}
+        # carry no report (the report chain does not pass those).
+        open_to_chain = {waiting: None for waiting in blockers if not waiting.stuck}
         reached = {waiting: None for waiting in open_to_chain if waiting.timer is not None}
         self._behind_all(reached, behind, open_to_chain.__contains__)
         for waiting in asleep:
@@ -743,20 +708,20 @@ class ReservationController:
     @staticmethod
     def _at_rest(blocker: Blocker) -> str | None:
         """How the stuck rule of spec §7.9 sees `blocker`: ``STALLED`` for an AGV whose motion is stalled, else its
-        disposition name when it is idle, stranded or waiting; None when it moves or serves."""
+        disposition name when it is idle or waiting; None when it moves or serves."""
         motion = blocker.agv.motion
         if motion is not None and motion.get("stalled"):
             return "STALLED"
-        if blocker.disposition in (Disposition.IDLE, Disposition.STRANDED, Disposition.WAITING):
+        if blocker.disposition in (Disposition.IDLE, Disposition.WAITING):
             return blocker.disposition.name
         return None
 
     def _stuck(self, waiting: _Pending, blockers: tuple[Blocker, ...]) -> dict[str, str] | None:
         """The disposition of each of the given blockers of `waiting` by AGV id when the wait is stuck, otherwise None.
 
-        A wait is stuck when every blocker is stalled, idle or stranded, or is waiting in a wait that is stuck by the
-        same rule; a cycle of such waits is stuck. The waits reached through waiting blockers are taken as they stand
-        now, with their blockers recomputed: one blocker among them that is none of these (moving, serving, charging)
+        A wait is stuck when every blocker is stalled or idle, or is waiting in a wait that is stuck by the same rule; a
+        cycle of such waits is stuck. The waits reached through waiting blockers are taken as they stand now, with their
+        blockers recomputed: one blocker among them that is none of these (moving, serving, charging)
         makes every wait that reaches it not stuck, so the wait is stuck exactly when no wait it reaches has one. A wait
         with no blocker is not stuck (the next scan grants it), and neither is a wait that reaches one.
         """
@@ -789,7 +754,6 @@ class ReservationController:
             waiting.timer = None
             self._env.unschedule(timer)
         agv = waiting.agv
-        self._unresolved = [ids for ids in self._unresolved if agv.id not in ids]
         agv._close_wait()
         env = self._env
         if env.wants(TrafficWaitEnded):
@@ -819,50 +783,14 @@ class ReservationController:
                 break
         return remaining
 
-    def _unresolved_member(self, agv: AGV) -> bool:
-        """Whether `agv` is a member of a deadlocked set reported unresolved that still stands."""
-        return any(agv.id in ids for ids in self._unresolved)
-
-    def _forgotten(self) -> None:
-        """Look again at the members left of the sets that a member's wait ended by withdrawal or by a staged
-        ``on_blocked`` reaction made the controller forget (spec §7.8): run detection, then give the waits that opened
-        into a set and are in none now the ``on_blocked`` call and review they did not get.
-
-        Those two paths only scan, and nothing else would look at those waits again: members whose wait opened into the
-        set have no review, and the reviews of the others may sleep. The other ends of a member's wait need no call
-        here. A resolution staged by detection forgets sets too, but detection then reduces again by itself, and the
-        waits it leaves are reviewed after it (here, and in :meth:`stopped`). A grant cannot end a member's wait while
-        its set stands: its claim is blocked by the holdings of waiting members, which do not change while they wait.
-        This relies on that; were a waiting AGV to release by hand, the waits left would be reviewed at the next stop.
-        """
-        self._detect()
-        self._review_orphans()
-
-    def _review_orphans(self) -> None:
-        """Give each wait that opened into an unresolved deadlock and that no remembered set holds any longer what
-        :meth:`stopped` gives a wait outside a deadlock, from now: the ``on_blocked`` call and, when it keeps waiting
-        with a delay, its first review that delay from now, with the change count taken now (T23). The waits are taken
-        in the order they opened. A wait that ended, or that had a review meanwhile (a stranded blocker reviews the
-        waits it blocks), is dropped; a wait that a set still holds stays.
-        """
-        for waiting in list(self._unreviewed):
-            if self._pending.get(waiting.agv) is not waiting or waiting.reviews:
-                self._unreviewed.remove(waiting)
-            elif not self._unresolved_member(waiting.agv):
-                self._unreviewed.remove(waiting)
-                waiting.seen = self._changes
-                kept = self._react(waiting, self._wait(waiting, self._blocking(waiting)))
-                if kept is not None and kept.review_after is not None:
-                    self._schedule(waiting, kept.review_after)
-
-    def _detect(self) -> list[_Pending]:
-        """Deadlock detection and resolution among the stopped waiters (spec §7.8); returns the deadlocked set left
-        unresolved, empty when there is none.
+    def _detect(self) -> None:
+        """Deadlock detection and resolution among the stopped waiters (spec §7.8).
 
         Gating claims among the remainder of the reduction with gates are marked yielding and the queue is rescanned,
         without an event. A non-empty ``D`` goes to the policy; after a staged attempt and its rescan the reduction
-        runs again, and the resolution repeats for the new ``D`` until it is empty or no attempt succeeds. Each round
-        removes one waiter from the queue, so the rounds are bounded by their number.
+        runs again, and the resolution repeats for the new ``D`` until it is empty. Each round removes one waiter from
+        the queue, so the rounds are bounded by their number. A ``D`` that no attempt breaks fails the run
+        (:meth:`_resolve`).
         """
         waiters = [waiting for waiting in self._queue if waiting.stopped]
         deadlocked = self._reduce(waiters, gates=False)
@@ -876,22 +804,22 @@ class ReservationController:
         if yielded:
             self._scan()
         while deadlocked:
-            if not self._resolve(deadlocked):
-                return deadlocked
+            self._resolve(deadlocked)
             deadlocked = self._reduce([waiting for waiting in self._queue if waiting.stopped], gates=False)
-        return deadlocked
 
-    def _resolve(self, deadlocked: list[_Pending]) -> bool:
-        """Stage the first attempt of ``on_deadlock`` that succeeds and rescan, or report the set unresolved once (spec
-        §7.8); whether an attempt was staged."""
+    def _resolve(self, deadlocked: list[_Pending]) -> None:
+        """Stage the first attempt of ``on_deadlock`` that succeeds and rescan (spec §7.8); when none does, emit
+        ``traffic.deadlock`` with the action ``unresolved`` and fail the run (:meth:`_unresolved`)."""
         env = self._env
         ids = tuple(sorted(waiting.agv.id for waiting in deadlocked))
         members = {waiting.agv: waiting for waiting in deadlocked}
         waits = [self._wait(waiting, self._blocking(waiting)) for waiting in deadlocked]
+        tried: dict[str, None] = {}
         for agv, reaction in self._policy.on_deadlock(waits, self.view):
             waiting = members.get(agv)
             if waiting is None or isinstance(reaction, KeepWaiting):
                 continue
+            tried[agv.id] = None
             action = self._attempt(waiting, reaction, "deadlock")
             if action is not None:
                 # each fleet's counter, observed or not (map §6.6), in the order of `ids`
@@ -900,17 +828,42 @@ class ReservationController:
                     deltas = counter_deltas(Deltas.build(), "deadlocks", counted).done()
                     env.emit(TrafficDeadlock(agvs=ids, victim=agv.id, action=action, deltas=deltas))
                 self._scan()
-                return True
-        if ids in self._unresolved:
-            return False
-        self._unresolved.append(ids)
+                return
         # each fleet's counter, observed or not (map §6.6), in the order of `ids`
         counted = count_traffic("deadlocks", sorted(members, key=lambda member: member.id))
         if env.wants(TrafficDeadlock):
             deltas = counter_deltas(Deltas.build(), "deadlocks", counted).done()
             env.emit(TrafficDeadlock(agvs=ids, victim=None, action="unresolved", deltas=deltas))
         env.error(f"deadlock among {', '.join(ids)}: no resolution succeeded", component="ReservationController")
-        return False
+        self._unresolved(deadlocked, tuple(tried))
+
+    def _unresolved(self, deadlocked: list[_Pending], tried: tuple[str, ...]) -> NoReturn:
+        """Fail the run with ``RunFailure(deadlock)`` for the deadlocked set `deadlocked` that no attempt broke (design
+        §5.7): the diagnosis names its vehicles, what each holds and what its claim still needs, in vehicle id order,
+        and the vehicles whose attempts were tried (``detail["victims_tried"]``, in the order first tried). Nothing is
+        released."""
+        env, ledger = self._env, self.ledger
+        ordered = sorted(deadlocked, key=lambda waiting: waiting.agv.id)
+        ids = tuple(waiting.agv.id for waiting in ordered)
+        held = tuple(
+            (waiting.agv.id, tuple(resource.id for resource in ledger.held(waiting.agv))) for waiting in ordered
+        )
+        requested = tuple(
+            (waiting.agv.id, tuple(item.resource.id for item in ledger.needed(waiting.agv, waiting.request.claim)))
+            for waiting in ordered
+        )
+        fail(
+            env,
+            "deadlock",
+            f"deadlock among {', '.join(ids)} at time {env.now}: no resolution succeeded",
+            Diagnosis(
+                time=float(env.now),
+                vehicles=ids,
+                held=held,
+                requested=requested,
+                detail=cast(FrozenMap, freeze({"victims_tried": tried})),
+            ),
+        )
 
     # Holdings
 

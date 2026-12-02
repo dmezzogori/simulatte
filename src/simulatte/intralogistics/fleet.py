@@ -15,7 +15,6 @@ from simulatte.layout.binding import ComponentKind, graph_input, pending, readon
 from simulatte.intralogistics.agv import AGVState
 from simulatte.intralogistics.events import (
     AgvLoadChanged,
-    AgvStranded,
     FleetAgvAdded,
     FleetPendingChanged,
     OrderAssigned,
@@ -103,12 +102,11 @@ class FleetCoordinator(Entity, kind="fleet"):
     ``clear_service_nodes`` (default true) an AGV that would become idle on a service node (a bay of a warehouse or the
     node of a charging station) first moves off it, when the traffic controller controls occupancy. A move to the node
     of a parking area takes a slot of the area (``area.enter``) at the decision and gives it back (``area.leave``) when
-    the AGV next departs from that node or when the move ends without arriving, which for a move that turns to charge
-    is when it turns, unless the charger is on the area's own node: there the AGV keeps the slot (it is given back if
-    the AGV does not get there) and rests parked after the charge. A repositioning, a clearance or a make-way move that
-    charges on its way and ends elsewhere than its target is not resumed: unless an order is pending, the AGV is asked
-    once where to rest, as an AGV that ends a mission on the charger's node is (the repositioning policy, then the
-    clearance of a service node); a trip of that decision that charges again ends where the AGV charged.
+    the AGV next departs from that node or when the move ends without arriving.
+
+    An AGV charges at rest only: at the end of a mission, with a low battery, it travels to a charger and charges
+    (:meth:`_rest`). Travels do no energy planning: a battery that an arc or idle power would drain below zero fails
+    the run with ``RunFailure(battery_depleted)`` (design §5.7).
 
     Its id is ``name`` when given, otherwise ``fleet-<n>``. ``graph`` is ``layout.graph()`` of the environment's
     layout, whose preparation binds the network's nodes (sorted by id). Construction registers the fleet with its
@@ -136,8 +134,8 @@ class FleetCoordinator(Entity, kind="fleet"):
     Events (spec §6.4): ``fleet.agv_added`` per AGV at construction, ``fleet.pending_changed`` at every change of
     the pending queue, ``order.status_changed`` at every assignment of an order status, ``order.assigned`` /
     ``order.unassigned`` for the order-AGV link, and the AGV events of movement (``agv.move_started``,
-    ``agv.move_ended``, ``agv.move_interrupted``, ``agv.routed``, emitted by the travel executor), cargo
-    (``agv.load_changed``) and stranding (``agv.stranded``).
+    ``agv.move_ended``, ``agv.move_interrupted``, ``agv.routed``, emitted by the travel executor) and cargo
+    (``agv.load_changed``).
 
     Its state also counts, from the start of the run, the traffic waits, stuck waits and deadlocks of its AGVs
     (``waits``, ``stuck_waits``, ``deadlocks``, studio map spec §6.6): the traffic controller sets them with the
@@ -215,8 +213,6 @@ class FleetCoordinator(Entity, kind="fleet"):
         self._returned: dict[AGV, tuple[float, Node]] = {}  # make-way moves that ended where they started: time, node
         self._made_way_from: dict[AGV, set[Node]] = {}  # nodes each AGV made way from in its current chain of moves
         self._slots: dict[AGV, list[ParkingArea]] = {}  # the parking slots taken at a decision or held at rest
-        self._charges: dict[AGV, int] = {}  # charges each AGV completed: tells a trip that charged on its way
-        self._after_charge: set[AGV] = set()  # AGVs in the decision of where to rest that follows a charge on the way
         self._dispatch_strategy: DispatchStrategy = dispatch_strategy or NearestIdleStrategy()
         self._repositioning_policy: RepositioningPolicy = repositioning_policy or StayInPlace()
         self._load_recovery_strategy: LoadRecoveryStrategy = load_recovery_strategy or ReturnToOrigin()
@@ -492,16 +488,8 @@ class FleetCoordinator(Entity, kind="fleet"):
     # ------------------------------------------------------------------
 
     def _transition_agv(self, agv: AGV, new_state: AGVState) -> None:
-        """Transition an AGV to *new_state* (``AGV.transition_to`` emits ``agv.state_changed``).
-
-        On a transition to ``STRANDED`` the traffic controller is told that the AGV has come to rest without a travel
-        (``idle``, spec §7.1), so that the waits it blocks are reviewed: a stranding may release nothing, and without
-        it a sleeping wait behind the AGV would never be reviewed again (§7.9).
-        """
-        stranding = new_state is AGVState.STRANDED and agv.state is not AGVState.STRANDED
+        """Transition an AGV to *new_state* (``AGV.transition_to`` emits ``agv.state_changed``)."""
         agv.transition_to(new_state)
-        if stranding:
-            self.traffic_controller.idle(agv)
 
     def _set_status(self, order: TransferOrder, status: OrderStatus, reason: str) -> None:
         """Assign `status` to `order` and emit ``order.status_changed``."""
@@ -686,27 +674,16 @@ class FleetCoordinator(Entity, kind="fleet"):
             # 1. Travel empty to origin output bay
             # (order.status, dispatched_at, and AGV state are set eagerly in _dispatch)
             origin_output_bay = self.best_bay(agv, order.origin.output_bays)
-            while True:
-                outcome = yield from self._executor.travel(agv, origin_output_bay, loaded=False)
-                if outcome is TravelOutcome.ARRIVED:
-                    break
-                if outcome is TravelOutcome.BATTERY_STRANDED:
-                    self._set_status(order, OrderStatus.FAILED, "battery_stranded")
-                    return
-                if outcome is TravelOutcome.NO_ROUTE:
-                    self._set_status(order, OrderStatus.FAILED, "travel_failed")
-                    self._transition_agv(agv, AGVState.IDLE)
-                    return
-                gave_up = outcome is TravelOutcome.GAVE_UP
-                # Charging diversion or critical battery — charge first if needed
-                if not gave_up and agv.battery.is_critical and self.charging_stations:
-                    gave_up = (yield from self._charge_agv(agv)) is TravelOutcome.GAVE_UP
-                if gave_up:  # before pickup, so the order goes back to the pending queue (spec §8.2)
-                    self._requeue_for_traffic(order, agv)
-                    self._transition_agv(agv, AGVState.IDLE)
-                    notify_idle = gave_up_before_pickup = True
-                    return
-                self._transition_agv(agv, AGVState.TRAVELING_EMPTY)
+            outcome = yield from self._executor.travel(agv, origin_output_bay, loaded=False)
+            if outcome is TravelOutcome.NO_ROUTE:
+                self._set_status(order, OrderStatus.FAILED, "travel_failed")
+                self._transition_agv(agv, AGVState.IDLE)
+                return
+            if outcome is TravelOutcome.GAVE_UP:  # before pickup, so the order goes back to the pending queue (§8.2)
+                self._requeue_for_traffic(order, agv)
+                self._transition_agv(agv, AGVState.IDLE)
+                notify_idle = gave_up_before_pickup = True
+                return
 
             # 2. Pick
             self._set_status(order, OrderStatus.PICKING, "arrived_at_origin")
@@ -730,27 +707,14 @@ class FleetCoordinator(Entity, kind="fleet"):
             self._transition_agv(agv, AGVState.TRAVELING_LOADED)
 
             dest_input_bay = self.best_bay(agv, order.destination.input_bays, load_weight=_load_weight(agv))
-            while True:
-                outcome = yield from self._executor.travel(agv, dest_input_bay, loaded=True)
-                self._refuse_give_up_with_cargo(agv, outcome)
-                if outcome is TravelOutcome.ARRIVED:
-                    break
-                if outcome is TravelOutcome.BATTERY_STRANDED:
-                    if agv.current_load is not None:
-                        yield from self._return_cargo_to_origin(order, agv)
-                    self._set_status(order, OrderStatus.FAILED, "battery_stranded")
-                    self._transition_agv(agv, AGVState.STRANDED)
-                    return
-                if outcome is TravelOutcome.NO_ROUTE:
-                    if agv.current_load is not None:
-                        yield from self._return_cargo_to_origin(order, agv)
-                    self._set_status(order, OrderStatus.FAILED, "travel_failed")
-                    self._transition_agv(agv, AGVState.IDLE)
-                    return
-                # Charging diversion or critical battery — charge first if needed
-                if agv.battery.is_critical and self.charging_stations:
-                    yield from self._charge_agv(agv)
-                self._transition_agv(agv, AGVState.TRAVELING_LOADED)
+            outcome = yield from self._executor.travel(agv, dest_input_bay, loaded=True)
+            self._refuse_give_up_with_cargo(agv, outcome)
+            if outcome is TravelOutcome.NO_ROUTE:
+                if agv.current_load is not None:
+                    yield from self._return_cargo_to_origin(order, agv)
+                self._set_status(order, OrderStatus.FAILED, "travel_failed")
+                self._transition_agv(agv, AGVState.IDLE)
+                return
 
             # 4. Deliver
             self._set_status(order, OrderStatus.DELIVERING, "arrived_at_destination")
@@ -764,8 +728,7 @@ class FleetCoordinator(Entity, kind="fleet"):
             # 5. Post-mission
             for cb in self._hooks_on_delivery_complete:
                 cb(order, agv)
-            if (yield from self._rest(agv)) is TravelOutcome.BATTERY_STRANDED:
-                return
+            yield from self._rest(agv)
 
             # Go IDLE
             self._transition_agv(agv, AGVState.IDLE)
@@ -789,44 +752,47 @@ class FleetCoordinator(Entity, kind="fleet"):
             notify_idle = True
 
         finally:
-            # Cleanup mission tracking
-            self._cancelled_missions.discard(order.id)
-            if self._active_missions.get(order.id) is mission:
-                self._active_missions.pop(order.id)
-            if self._agv_mission.get(agv) is order:
-                self._agv_mission.pop(agv)
-            if agv.order is order:
-                agv.order = None
-                env = self.env
-                if env.wants(OrderUnassigned):
-                    env.emit(
-                        OrderUnassigned(
-                            order=order.id, agv=agv.id, deltas=Deltas.build().set(agv.id, "order", None).done()
+            # A failed run is left as it was at the failure (design §5.7): its failure is propagating through this
+            # mission, which cleans up nothing and emits nothing.
+            if self.env.failure is None:
+                # Cleanup mission tracking
+                self._cancelled_missions.discard(order.id)
+                if self._active_missions.get(order.id) is mission:
+                    self._active_missions.pop(order.id)
+                if self._agv_mission.get(agv) is order:
+                    self._agv_mission.pop(agv)
+                if agv.order is order:
+                    agv.order = None
+                    env = self.env
+                    if env.wants(OrderUnassigned):
+                        env.emit(
+                            OrderUnassigned(
+                                order=order.id, agv=agv.id, deltas=Deltas.build().set(agv.id, "order", None).done()
+                            )
                         )
-                    )
-            # A generator closed unfinished (the process is discarded, e.g. garbage-collected) retires nothing.
-            closed = isinstance(sys.exc_info()[1], GeneratorExit)
-            if not closed:
-                self._retire_if_terminal(order)
-
-            # Hooks may dispatch immediately, so all old mission ownership must
-            # be gone before the AGV is offered to user code.
-            if notify_idle:
-                for cb in self._hooks_on_agv_idle:
-                    cb(agv)
-            if gave_up_before_pickup:
-                # The controller is told first, so that the AGV can make way, and the pending-queue check of this
-                # instant does not hand the order back to the AGV that gave it up (spec §8.2).
-                self._notify_idle(agv)
-                self._withheld = (order, agv)
-                try:
-                    self._check_pending_queue()
-                finally:
-                    self._withheld = None
-            else:
-                self._check_pending_queue()
+                # A generator closed unfinished (the process is discarded, e.g. garbage-collected) retires nothing.
+                closed = isinstance(sys.exc_info()[1], GeneratorExit)
                 if not closed:
+                    self._retire_if_terminal(order)
+
+                # Hooks may dispatch immediately, so all old mission ownership must
+                # be gone before the AGV is offered to user code.
+                if notify_idle:
+                    for cb in self._hooks_on_agv_idle:
+                        cb(agv)
+                if gave_up_before_pickup:
+                    # The controller is told first, so that the AGV can make way, and the pending-queue check of this
+                    # instant does not hand the order back to the AGV that gave it up (spec §8.2).
                     self._notify_idle(agv)
+                    self._withheld = (order, agv)
+                    try:
+                        self._check_pending_queue()
+                    finally:
+                        self._withheld = None
+                else:
+                    self._check_pending_queue()
+                    if not closed:
+                        self._notify_idle(agv)
 
     def _recover_mission(self, order: TransferOrder, agv: AGV) -> ProcessGenerator:
         """Finish an interrupted mission without exposing rollback to more interrupts."""
@@ -854,21 +820,12 @@ class FleetCoordinator(Entity, kind="fleet"):
                     # S6: ResumeDelivery — re-travel to destination from current position
                     dest_input_bay = self.best_bay(agv, order.destination.input_bays, load_weight=_load_weight(agv))
                     self._transition_agv(agv, AGVState.TRAVELING_LOADED)
-                    while True:
-                        outcome = yield from self._executor.travel(agv, dest_input_bay, loaded=True)
-                        self._refuse_give_up_with_cargo(agv, outcome)
-                        if outcome is TravelOutcome.ARRIVED:
-                            break
-                        if outcome is TravelOutcome.BATTERY_STRANDED or outcome is TravelOutcome.NO_ROUTE:
-                            # H1 fix: fall back to return-to-origin, then drop
-                            yield from self._return_cargo_to_origin(order, agv)
-                            stranded = outcome is TravelOutcome.BATTERY_STRANDED
-                            reason = "battery_stranded" if stranded else "travel_failed"
-                            self._set_status(order, OrderStatus.FAILED, reason)
-                            break
-                        if agv.battery.is_critical and self.charging_stations:
-                            yield from self._charge_agv(agv)
-                        self._transition_agv(agv, AGVState.TRAVELING_LOADED)
+                    outcome = yield from self._executor.travel(agv, dest_input_bay, loaded=True)
+                    self._refuse_give_up_with_cargo(agv, outcome)
+                    if outcome is TravelOutcome.NO_ROUTE:
+                        # H1 fix: fall back to return-to-origin, then drop
+                        yield from self._return_cargo_to_origin(order, agv)
+                        self._set_status(order, OrderStatus.FAILED, "travel_failed")
 
                     if order.status == OrderStatus.CANCELLED:
                         yield from self._return_cargo_to_origin(order, agv)
@@ -905,18 +862,12 @@ class FleetCoordinator(Entity, kind="fleet"):
             # Ensure status stays CANCELLED (may have been changed by _return_cargo_to_origin)
             self._set_status(order, OrderStatus.CANCELLED, "cancelled")
 
-    def _stranded(self, agv: AGV, node: Node, reason: str) -> None:
-        env = self.env
-        if env.wants(AgvStranded):
-            env.emit(AgvStranded(agv=agv.id, node=node.id, reason=reason))
-
     def _may_give_up(self, agv: AGV) -> bool:
         """Whether the travel of `agv` may give up now: the ``give_up`` hook of the executor (spec §8.2).
 
-        Never with cargo on board, whatever the travel (a charging diversion travels unloaded and still refuses). An
-        order mission before pickup (its order is ``DISPATCHED``), including a charging diversion inside it, may while
-        the order was requeued for traffic fewer than ``max_traffic_requeues`` times. A travel with no order
-        (repositioning, make way, clearing a service node, charging after a mission) always may.
+        Never with cargo on board. An order mission before pickup (its order is ``DISPATCHED``) may while the order was
+        requeued for traffic fewer than ``max_traffic_requeues`` times. A travel with no order (repositioning, make
+        way, clearing a service node, charging after a mission) always may.
         """
         if agv.current_load is not None:
             return False
@@ -969,10 +920,8 @@ class FleetCoordinator(Entity, kind="fleet"):
         chain therefore starts from a new node, which bounds a chain by the number of nodes. The chain ends when the
         AGV starts an order mission or becomes idle where it blocks no wait. Otherwise
         the AGV leaves ``IDLE`` at once (``TRAVELING_EMPTY``), a travel with purpose ``make_way`` runs as a process, and
-        when it ends, whatever the outcome (a stranded AGV stays stranded), the AGV is ``IDLE`` again and the
-        ``on_agv_idle`` hooks and the pending-queue check run as after any mission. A move that charges on its way and
-        ends elsewhere than its target, with no order pending, is first followed once by the decision of where to rest
-        of an AGV that ends a mission there.
+        when it ends, whatever the outcome, the AGV is ``IDLE`` again and the ``on_agv_idle`` hooks and the
+        pending-queue check run as after any mission.
         """
         origin = agv.current_node
         if agv.state is not AGVState.IDLE or origin is None:
@@ -1006,9 +955,7 @@ class FleetCoordinator(Entity, kind="fleet"):
     def _make_way_move(self, agv: AGV, target: Node) -> ProcessGenerator:
         """The process of one make-way move: the travel, then the idle bookkeeping of a finished mission."""
         origin = self._require_current_node(agv)
-        outcome = yield from self._idle_travel(agv, target, "make_way")
-        if outcome is TravelOutcome.BATTERY_STRANDED:
-            return
+        yield from self._idle_travel(agv, target, "make_way")
         if agv.current_node == origin:
             self._returned[agv] = (float(self.env.now), origin)
         self._transition_agv(agv, AGVState.IDLE)
@@ -1033,10 +980,7 @@ class FleetCoordinator(Entity, kind="fleet"):
         """Decide where `agv` rests at the end of a mission, where it stands (spec §7.10): with a low battery it charges
         (and then only clears a service node); otherwise the repositioning policy is asked and the AGV travels to the
         node it names, taking a parking slot there; where the policy names none, a service node is cleared. The caller
-        makes the AGV ``IDLE``. Returns ``BATTERY_STRANDED`` when the AGV stranded, else None.
-
-        A trip of this decision, or of a make-way move, that charges on its way and ends away from its target is
-        followed by this decision once, from the charger's node, unless an order is pending (:meth:`_idle_travel`)."""
+        makes the AGV ``IDLE``."""
         # Battery check after mission
         target = None
         gave_up = False
@@ -1056,11 +1000,8 @@ class FleetCoordinator(Entity, kind="fleet"):
             target = self._repositioning_policy.reposition(agv, repo_ctx)
             if target is not None and target != agv.current_node:
                 if self._take_slot(agv, target):
-                    if agv.state is not AGVState.TRAVELING_EMPTY:  # after a charge on the way it travels already
-                        self._transition_agv(agv, AGVState.TRAVELING_EMPTY)
+                    self._transition_agv(agv, AGVState.TRAVELING_EMPTY)
                     outcome = yield from self._idle_travel(agv, target)
-                    if outcome is TravelOutcome.BATTERY_STRANDED:
-                        return outcome
                     if outcome is TravelOutcome.NO_ROUTE:
                         self.env.warning(
                             f"Repositioning failed for {agv.agv_id} — no path to {target.id}",
@@ -1071,20 +1012,16 @@ class FleetCoordinator(Entity, kind="fleet"):
 
         # Clear a service node the AGV would otherwise idle on (not after a travel that gave up: it idles in place)
         if not gave_up and target is None:
-            if (yield from self._clear_service_node(agv)) is TravelOutcome.BATTERY_STRANDED:
-                return TravelOutcome.BATTERY_STRANDED
-        return None
+            yield from self._clear_service_node(agv)
 
     def _clear_service_node(self, agv: AGV) -> ProcessGenerator:
         """Move `agv` off the service node it would idle on, to the standard-search node (spec §7.10).
 
         Only with ``clear_service_nodes``, a traffic controller that controls occupancy and an empty pending queue (the
         AGV is about to be dispatched where it stands). Returns the outcome of the travel, or None when the AGV stays
-        (stranded, not on a service node, or no target).
+        (not on a service node, or no target).
         """
         if not self.clear_service_nodes or not self.traffic_controller.controls_occupancy or self._pending_queue:
-            return None
-        if agv.state is AGVState.STRANDED:  # a charging travel after the mission ended stranded
             return None
         if agv.current_node not in self.service_nodes:
             return None
@@ -1097,17 +1034,7 @@ class FleetCoordinator(Entity, kind="fleet"):
     def _idle_travel(self, agv: AGV, target: Node, purpose: str = "travel") -> ProcessGenerator:
         """Travel `agv` unloaded to `target` and return the outcome. The parking slot that :meth:`_take_slot` took for
         `target` is given back, whatever the outcome and for an interrupt, unless the AGV stands on `target` (an
-        interrupt takes effect at the first node where the AGV can be at rest, which may be `target`); a travel that
-        turns to charge gave it back already, as it turned (:meth:`_charge_agv`), unless the charger is on `target`
-        itself, where the slot is kept and given back here only if the AGV does not stand there.
-
-        A travel that turns to charge and charges is not resumed. When it ends away from `target`, the pending queue is
-        empty and the travel is not itself a trip of such a decision, the AGV is asked where to rest as an AGV that
-        ends a mission on the charger's node (:meth:`_rest`), and the outcome is that decision's ``BATTERY_STRANDED``,
-        or else the travel's. Otherwise the caller makes the AGV ``IDLE`` where it charged: with an order pending, the
-        pending-queue check that follows runs; a trip of that decision that charges again ends there, so the
-        decision is made at most once per move (a repositioning, a clearance or a make-way move)."""
-        charges = self._charges.get(agv, 0)
+        interrupt takes effect at the first node where the AGV can be at rest, which may be `target`)."""
         try:
             outcome = yield from self._executor.travel(agv, target, loaded=False, purpose=purpose)
         except simpy.Interrupt:
@@ -1115,19 +1042,6 @@ class FleetCoordinator(Entity, kind="fleet"):
             raise
         if outcome is not TravelOutcome.ARRIVED:
             self._release_slots_unless_there(agv, target)
-        if (
-            outcome is TravelOutcome.RETRY_FROM_CURRENT_POSITION
-            and self._charges.get(agv, 0) != charges
-            and agv.current_node != target
-            and not self._pending_queue
-            and agv not in self._after_charge
-        ):
-            self._after_charge.add(agv)
-            try:
-                if (yield from self._rest(agv)) is TravelOutcome.BATTERY_STRANDED:
-                    return TravelOutcome.BATTERY_STRANDED
-            finally:
-                self._after_charge.discard(agv)
         return outcome
 
     # Parking slots (spec §7.10)
@@ -1165,15 +1079,6 @@ class FleetCoordinator(Entity, kind="fleet"):
         if not areas:
             del self._slots[agv]
 
-    def _release_slots_elsewhere(self, agv: AGV, charger: Node) -> None:
-        """Give back the slots `agv` holds in parking areas away from its node and from `charger`, the node it turns to
-        charge on: those of a trip to park that ends without arriving because the AGV turns to charge elsewhere (spec
-        §7.10). A slot of the node it stands on goes when it departs; one of the charger's node is kept, and the AGV
-        rests there, parked, after the charge."""
-        kept = (agv.current_node, charger)
-        for area in [area for area in self._slots.get(agv, ()) if area.node not in kept]:
-            self._release_slots(agv, area.node)
-
     def _initial_placement(self) -> None:
         """Activation initializer: place every AGV that has a node with the traffic controller (S1).
 
@@ -1187,8 +1092,7 @@ class FleetCoordinator(Entity, kind="fleet"):
         """Navigate to a charging station and recharge.
 
         Returns ``TravelOutcome.GAVE_UP`` when the travel to the station gave up (the AGV stands where it stopped,
-        nothing was charged), and None otherwise. A charge made, at the station or by the ``on_low_battery`` callback
-        in its place, is counted in ``_charges``.
+        nothing was charged), and None otherwise.
         """
         if station is None:
             station = self._find_reachable_charger(agv) or self._find_nearest_charger(agv)
@@ -1199,7 +1103,6 @@ class FleetCoordinator(Entity, kind="fleet"):
             )
             return
 
-        self._release_slots_elsewhere(agv, station.node)  # a trip to park that turns to charge elsewhere ends here
         self._low_battery_flags.add(agv)
 
         for cb in self._hooks_on_battery_low:
@@ -1212,7 +1115,6 @@ class FleetCoordinator(Entity, kind="fleet"):
             result = self._on_low_battery(agv)
             if result is not None:
                 yield from result
-                self._charges[agv] = self._charges.get(agv, 0) + 1
                 self._low_battery_flags.discard(agv)
                 return
 
@@ -1224,8 +1126,6 @@ class FleetCoordinator(Entity, kind="fleet"):
         if current_node != station.node:
             self._transition_agv(agv, AGVState.TRAVELING_EMPTY)
             outcome = yield from self._executor.travel(agv, station.node, loaded=False)
-            if agv.current_load is not None:  # a diversion with cargo travels unloaded but refuses to give up
-                self._refuse_give_up_with_cargo(agv, outcome)
             if outcome is not TravelOutcome.ARRIVED:
                 self._low_battery_flags.discard(agv)
                 return outcome if outcome is TravelOutcome.GAVE_UP else None
@@ -1240,7 +1140,6 @@ class FleetCoordinator(Entity, kind="fleet"):
         for cb in self._hooks_on_charging_complete:
             cb(agv, station)
 
-        self._charges[agv] = self._charges.get(agv, 0) + 1
         self._low_battery_flags.discard(agv)
 
     def _drop_cargo(self, agv: AGV) -> None:
@@ -1312,8 +1211,9 @@ class FleetCoordinator(Entity, kind="fleet"):
         ``charging_stations`` among equal costs; None when none is reachable.
 
         The energy is estimated on the route the router gives for the unloaded travel to the station, the route the
-        executor will travel, from the arc lengths: arc by arc at the arc cap for a profile with limits (the
-        executor's estimate, spec §9.5), else from the route's length at the profile's average speed.
+        executor will travel, from the arc lengths: arc by arc at the arc cap for a profile with limits
+        (:func:`~simulatte.intralogistics.travel.estimate_arc_energy`, spec §9.5), else from the route's length at the
+        profile's average speed.
         """
         if not self.charging_stations or agv.current_node is None:
             return None
@@ -1332,7 +1232,7 @@ class FleetCoordinator(Entity, kind="fleet"):
             # Estimate energy cost to get there
             profile = agv.agv_type.speed_profile
             if isinstance(profile, KinematicProfile):
-                # the executor's estimate, arc by arc at the arc cap (spec §9.5): the check at rest and this one agree
+                # arc by arc at the arc cap (spec §9.5)
                 kin = profile.limits(0.0, level_pct)
                 parts: list[float] = []
                 for u, v in zip(path, path[1:]):

@@ -30,6 +30,8 @@ def test_clean_runs_exit_zero_and_are_counted(capsys):
     assert "worlds 2 (seeds 5..6), runs 12," in out
     assert "runs that raised 0, runs that did not return within the limit 0" in out
     assert "runs with monitor violations 0\n" in out and "known limit" not in out
+    # world 5 runs out of battery under all six: a failure is counted by kind, not as a raised run (design §5.7)
+    assert "runs that failed 6: invalid_decision 0, deadlock 0, battery_depleted 6, stalled 0\n" in out
 
 
 def test_a_run_that_raises_exits_one(monkeypatch, capsys):

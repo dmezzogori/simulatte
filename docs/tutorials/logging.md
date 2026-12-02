@@ -162,7 +162,7 @@ Classes in `simulatte.intralogistics.events`. The coordinator keeps its warnings
 | `order.status_changed` | `OrderStatusChanged` | `order`, `status`, `previous`, `reason` (for example `dispatched`, `picked`, `delivered`, `cancelled`, `travel_failed` when the router found no route, `traffic_requeued` when the AGV gave up its travel in traffic before pickup) |
 | `order.assigned` | `OrderAssigned` | `order`, `agv` |
 | `order.unassigned` | `OrderUnassigned` | `order`, `agv` (re-queue after an interruption, mission cleanup) |
-| `agv.state_changed` | `AgvStateChanged` | `agv`, `state`, `previous` (every `AGV.transition_to`; also clears the AGV's `route` when the travel ended without an event of its own to clear it: a retry from the current position, a stranding, a give-up, the turn to a charger, and a travel that ends on its goal with a one-node route; when the fleet's `on_low_battery` callback replaces the charge, the route stays set until the state change after the callback) |
+| `agv.state_changed` | `AgvStateChanged` | `agv`, `state`, `previous` (every `AGV.transition_to`; also clears the AGV's `route` when the travel ended without an event of its own to clear it: a give-up and a travel that ends on its goal with a one-node route; when the fleet's `on_low_battery` callback replaces the charge, the route stays set until the state change after the callback) |
 | `agv.placed` | `AgvPlaced` | `agv`, `node`, `previous` (created at a bound node, or `current_node` assigned directly; the heading becomes unknown) |
 | `agv.routed` | `AgvRouted` | `agv`, `origin`, `destination`, `nodes`, `cost` (in the router's unit), `reason` (`travel`, `blocked`, `deadlock`, `step_aside`, `make_way` or `clear_node`); sets the AGV's `route` to `{nodes, destination, reason}` |
 | `agv.move_started` | `AgvMoveStarted` | `agv`, `from_node`, `to_node`, `t_end`, `motion` (the motion description; `piecewise` for a vehicle with kinematic limits), `loaded` |
@@ -170,7 +170,6 @@ Classes in `simulatte.intralogistics.events`. The coordinator keeps its warnings
 | `agv.move_interrupted` | `AgvMoveInterrupted` | `agv`, `node` (the node where the interrupted AGV came to rest), `reason`; clears the AGV's `route` |
 | `agv.load_changed` | `AgvLoadChanged` | `agv`, `load` (SKU id to quantity, or null) |
 | `agv.battery_changed` | `AgvBatteryChanged` | `agv`, `battery` (recharge, battery swap, or idle power accounted outside a move) |
-| `agv.stranded` | `AgvStranded` | `agv`, `node` (where it stands), `reason` (`no_reachable_charger`, `insufficient_after_charging` or `charger_not_reached`) |
 
 An order retires (`entity.retired`) when it reaches `COMPLETED`, `CANCELLED` or `FAILED`, after its mission cleanup.
 
@@ -184,8 +183,8 @@ Classes in `simulatte.intralogistics.events`:
 | `traffic.released` | `TrafficReleased` | `agv`, `resources` (entity ids); one event per release |
 | `traffic.wait_started` | `TrafficWaitStarted` | `agv`, `node` (the next node the AGV means to enter), `resources` (still needed), `blockers` (AGV ids), `reason` (`occupied`); sets the AGV's `wait` to `{since, node, resources, blockers}` and adds one to `waits` of its fleet |
 | `traffic.wait_ended` | `TrafficWaitEnded` | `agv`, `node`, `reason` (`granted`, `rerouted`, `stepped_aside`, `gave_up` or `interrupted`); sets the AGV's `wait` to null |
-| `traffic.wait_stuck` | `TrafficWaitStuck` | `agv`, `blockers` (AGV id to disposition: `IDLE`, `STRANDED`, `WAITING` or `STALLED`); once per wait; adds one to `stuck_waits` of the AGV's fleet |
-| `traffic.deadlock` | `TrafficDeadlock` | `agvs` (sorted ids), `victim` (id or null), `action` (`reroute`, `step_aside`, `give_up` or `unresolved`); adds one to `deadlocks` of each fleet with an AGV in the set, once per fleet |
+| `traffic.wait_stuck` | `TrafficWaitStuck` | `agv`, `blockers` (AGV id to disposition: `IDLE`, `WAITING` or `STALLED`); once per wait; adds one to `stuck_waits` of the AGV's fleet |
+| `traffic.deadlock` | `TrafficDeadlock` | `agvs` (sorted ids), `victim` (id or null), `action` (`reroute`, `step_aside`, `give_up` or `unresolved`, after which the run fails with `run.failed`); adds one to `deadlocks` of each fleet with an AGV in the set, once per fleet |
 | `warehouse.inventory_changed` | `WarehouseInventoryChanged` | `warehouse`, `sku`, `level`, `delta` (positive for a put, negative for a pick) |
 | `warehouse.slot_changed` | `WarehouseSlotChanged` | `warehouse`, `in_use` (a pick or put slot acquired or released) |
 | `charging.started` | `ChargingStarted` | `station`, `agv`, `mode` (`recharge` or `swap`; the AGV was granted a slot) |

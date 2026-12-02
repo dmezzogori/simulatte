@@ -7,7 +7,9 @@ warehouses, chargers, parking areas, low batteries, cancellations and interrupti
 the same traffic controller. No two nodes share a position. `build_world` builds it through ``Explicit`` and the
 handles of the environment's layout; AGVs are constructed with ``agv_id=`` and every component is named. `run_world`
 runs a world with a `Monitor` and a `StreamRecorder` and returns a `RunRecord`, which compares equal for equal runs.
-`present` and `exercised` name the features a spec contains and those a recorded run used.
+`present` and `exercised` name the features a spec contains and those a recorded run used. A run that fails with a
+``RunFailure`` (an empty battery, an unresolved deadlock) ends there: its record carries the kind and the instant, and
+the monitor checks every event up to the failure and nothing after it.
 
 The `Monitor` takes its geometry from the spec (`reference_graph`), not from the graph the run built, and reports a
 built graph that differs from it. It keeps its own body model of every vehicle, driven by the motion events only, and
@@ -32,11 +34,12 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from typing import Any, Literal
 
 from simulatte.environment import Environment
-from simulatte.events import Event, apply_deltas
+from simulatte.events import Event, RunFailed, apply_deltas
+from simulatte.failures import RunFailure
 from simulatte.intralogistics import (
     AGV,
     SKU,
@@ -63,7 +66,6 @@ from simulatte.intralogistics.events import (
     AgvMoveStarted,
     AgvRouted,
     AgvStateChanged,
-    AgvStranded,
     ChargingStarted,
     OrderStatusChanged,
     ParkingEntered,
@@ -344,7 +346,7 @@ def world_spec(seed: int) -> WorldSpec:
     chargers = tuple((f"C{c}", draw.pick(), rnd.randint(1, 2)) for c in range(rnd.randint(1, 2)))
     parking = tuple((f"P{p}", draw.pick(), rnd.randint(1, 2)) for p in range(rnd.randint(0, 3)))
     corner_speed, turn_time = rnd.random() < 0.25, rnd.random() < 0.2
-    # A low battery holds 1 to 5 times the span of the grid: missions drain it, so AGVs charge and some strand. The
+    # A low battery holds 1 to 5 times the span of the grid: missions drain it, so AGVs charge and some run out. The
     # span is at least four grid spacings, so a full battery always covers the longest arc (1.3 spacings).
     low = rnd.random() < 0.5
     vehicle = VehicleSpec(
@@ -413,6 +415,13 @@ def world_spec(seed: int) -> WorldSpec:
         parking,
         tuple(fleets),
     )
+
+
+def ample(spec: WorldSpec) -> WorldSpec:
+    """`spec` with the batteries of every fleet made ample (1e9), so that no vehicle runs out: for the tests whose
+    subject is not energy, on worlds whose low batteries would now end the run (design §5.7)."""
+    fleets = tuple(replace(fleet, vehicle=replace(fleet.vehicle, battery_capacity=1e9)) for fleet in spec.fleets)
+    return replace(spec, fleets=fleets)
 
 
 def _starts(draw: _Draw, zones: Sequence[ZoneSpec], count: int, placed: Sequence[str] = ()) -> list[str]:
@@ -736,10 +745,13 @@ class RunRecord:
     final_state: Mapping[str, Mapping[str, Any]]
     now: float
     quiescent: bool
-    """Whether the event queue was empty when the run ended (always true without ``until``)."""
+    """Whether the event queue was empty when the run ended (always true without ``until`` for a run that did not
+    fail)."""
     violations: tuple[tuple[Any, ...], ...]
     fingerprint: str
     """``env.fingerprint()`` at the end of the run, as the parity tests of ``tests/layout`` compare it."""
+    failure: tuple[str, float] | None = None
+    """``(kind, time)`` of the ``RunFailure`` that ended the run, or None for a run that did not fail."""
 
 
 def run_world(
@@ -749,7 +761,8 @@ def run_world(
     controller: Literal["reservation", "free"] = "reservation",
     until: float | None = None,
 ) -> RunRecord:
-    """Build and run `spec` with a `Monitor`; the final checks run when the run ended with an empty queue."""
+    """Build and run `spec` with a `Monitor`; the final checks run when the run ended with an empty queue. A run that
+    raises ``RunFailure`` ends there, with ``failure`` set and the queue not looked at."""
     env = Environment(seed=spec.seed, log_level="CRITICAL")
     with env:
         world = build_world(env, spec, router=router, controller=controller)
@@ -759,8 +772,12 @@ def run_world(
         # The horizon is an event that can be recognised: SimPy puts it back into the queue when it stops the run, so
         # the run ended on its own when nothing else is left there.
         horizon = None if until is None else env.timeout(until)
-        env.run(until=horizon)
-        quiescent = all(entry[-1] is horizon for entry in env._queue)
+        failure = None
+        try:
+            env.run(until=horizon)
+        except RunFailure as error:
+            failure = (error.kind, float(env.now))
+        quiescent = failure is None and all(entry[-1] is horizon for entry in env._queue)
         if quiescent:
             monitor.final()
         return RunRecord(
@@ -771,6 +788,7 @@ def run_world(
             quiescent,
             tuple(monitor.violations),
             env.fingerprint(),
+            failure,
         )
 
 
@@ -794,7 +812,6 @@ FEATURES = (
     "an order cancelled",
     "a breakdown",
     "charging",
-    "stranding",
     "a traffic wait",
     "a stuck wait",
     "a deadlock",
@@ -853,7 +870,7 @@ def present(spec: WorldSpec) -> frozenset[str]:
     if not all(disturbances):
         found.add("a breakdown")
     if any(fleet.vehicle.battery_capacity < 1e9 for fleet in spec.fleets):
-        found.update(("charging", "stranding"))
+        found.add("charging")
     return frozenset(found)
 
 
@@ -921,8 +938,6 @@ def exercised(spec: WorldSpec, events: Sequence[tuple[type, tuple[tuple[str, Any
             found.add("parking entered")
         elif kind is ChargingStarted:
             found.add("charging")
-        elif kind is AgvStranded:
-            found.add("stranding")
         elif kind is TrafficWaitStuck:
             found.add("a stuck wait")
         elif kind is TrafficDeadlock:
@@ -1066,7 +1081,10 @@ class Monitor:
     ledger with the entities (`_check_ledger`, the holdings of `_exact` and the bodies' coverage), for the pending claim
     of an AGV that is not travelling (`_exact`), and for the review timers and pending claims at quiescence (`final`);
     events cannot show those. It also waits for the ledger to have placed every AGV before it builds the bodies, and
-    wraps each fleet's travel executor to check the holdings at every exit of a travel.
+    wraps each fleet's travel executor to check the holdings at every exit of a travel. It checks the events of a run
+    up to its ``run.failed``, that event included (``failed``): a ``RunFailure`` leaves the model as it was at the
+    failure, in the middle of an instant, and the travels it ends do not exit. Any event after ``run.failed`` is a
+    violation: a failed run stops there.
     """
 
     def __init__(self, world: BuiltWorld, *, replay: bool = True) -> None:
@@ -1076,6 +1094,7 @@ class Monitor:
         self.reservation = isinstance(world.controller, ReservationController)
         self.replay = replay
         self.violations: list[tuple[Any, ...]] = []
+        self.failed = False  # a run.failed was seen: nothing after it is checked
         self.events = 0
         self.checked = 0
         self.state = {entity: dict(fields) for entity, fields in self.env.entities.snapshot().items()}
@@ -1286,6 +1305,10 @@ class Monitor:
     # Per event
 
     def on(self, event: Any) -> None:
+        if self.failed:  # a failed run stops at its failure (design §5.7): nothing may follow run.failed
+            self.violation("event after run.failed", type(event).__name__)
+            return
+        self.failed = isinstance(event, RunFailed)
         env = self.env
         self.events += 1
         t = float(env.now)
@@ -1697,7 +1720,7 @@ class Monitor:
         """A ``traffic.wait_stuck`` names an open wait that had no report, at least one blocker, and each blocker in
         the disposition it gives, as an observer knows it; and the rule of spec §7.9 holds as far as the holdings decide
         it: every holder that blocks the wait is listed, and no wait reached from it through waiting blockers is
-        blocked by a holder that is neither stalled, waiting, idle nor stranded. The AGVs whose earlier claims gate a
+        blocked by a holder that is neither stalled, waiting nor idle. The AGVs whose earlier claims gate a
         wait (§7.4) emit nothing and are not checked."""
         assert self.bodies is not None
         wait = self.waits.get(event.agv)
@@ -1736,7 +1759,7 @@ class Monitor:
                     found = self._disposition(holder)
                     if found == "WAITING":
                         todo.append(holder)
-                    elif found not in ("STALLED", "IDLE", "STRANDED"):
+                    elif found not in ("STALLED", "IDLE"):
                         self.violation(
                             "stuck report of a wait that reaches a blocker not at rest",
                             event.agv,
@@ -1786,7 +1809,7 @@ class Monitor:
             self.violation("pending request while not travelling", where, agv.id)
 
     def _exit(self, agv: AGV, outcome: str) -> None:
-        if self.bodies is not None:
+        if self.bodies is not None and not self.failed:
             self._exact(agv, "exit:" + outcome)
 
     def _check(self, event: Any, t: float) -> None:

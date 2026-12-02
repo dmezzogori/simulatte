@@ -3,14 +3,15 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from enum import Enum, auto
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, NoReturn, cast
 
-from simulatte._wire import wire_float
+from simulatte._wire import FrozenMap, freeze, wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
+from simulatte.failures import Diagnosis, fail
 from simulatte.layout.binding import ComponentKind, node_input, pending, register_kind
 from simulatte.layout.errors import LayoutNotReady
-from simulatte.intralogistics.battery import Battery
+from simulatte.intralogistics.battery import Battery, Depleted
 from simulatte.intralogistics.events import AgvBatteryChanged, AgvPlaced, AgvStateChanged
 
 if TYPE_CHECKING:
@@ -18,7 +19,6 @@ if TYPE_CHECKING:
 
     from simulatte.environment import Environment
     from simulatte.intralogistics.fleet import FleetCoordinator
-    from simulatte._wire import FrozenMap
     from simulatte.events import DeltaBuilder
     from simulatte.intralogistics.graph import Node, NodeBinding
     from simulatte.intralogistics.network import ClaimItem
@@ -37,7 +37,6 @@ class AGVState(Enum):
     TRAVELING_LOADED = auto()
     WAITING_UNLOAD = auto()
     CHARGING = auto()
-    STRANDED = auto()
 
 
 _UTILIZED_STATES = frozenset(
@@ -62,10 +61,10 @@ class AGVType:
     volume_capacity: float
     compatibility_fn: Callable[[Any], bool] = field(default=lambda sku: True)
     depletion_fn: Callable[[float, float, float], float] | None = None
-    """Energy for ``(distance, load_weight, speed)``; None for one unit per unit of distance. It must be pure (the same
-    arguments give the same energy, and nothing else changes): the travel executor may call it fewer times than once
-    per arc and reuse the result within a run, and the energy estimates of the planner and of the charger choice call
-    it for arcs that are not travelled."""
+    """Energy for ``(distance, load_weight, speed)``; None for one unit per unit of distance. The travel executor drains
+    it at the end of each arc, at the arc's average speed; an energy that is negative or NaN raises ``ValueError``
+    naming the arc. It must be pure (the same arguments give the same energy,
+    and nothing else changes): the charger choice of the fleet coordinator calls it for arcs that are not travelled."""
     recharge_fn: Callable[[float, float], float] | None = None
     low_battery_threshold: float = 0.2
     critical_battery_threshold: float = 0.05
@@ -180,6 +179,7 @@ class AGV(Entity, kind="agv"):
         self._wait: tuple[float, str, Sequence[ClaimItem], Sequence[Blocker]] | None = None
         self._route: tuple[Sequence[Node], str] | None = None
         self._route_over = False  # the travel ended without an event to clear the route: the next state change does
+        self._route_from = 0  # the position in the route of the node the travel has reached (diagnoses only)
         self._battery_capacity = wire_float(agv_type.battery_capacity)
         """The type's battery capacity, a constant of the state written once in the initial state (studio map §6.4)."""
 
@@ -373,6 +373,7 @@ class AGV(Entity, kind="agv"):
         cannot change the state without a delta."""
         self._route = (nodes if type(nodes) is tuple else tuple(nodes), reason)
         self._route_over = False
+        self._route_from = 0
 
     def _clear_route(self) -> bool:
         """Clear the route now and return whether there was one: the caller's event sets ``route`` to null."""
@@ -417,23 +418,27 @@ class AGV(Entity, kind="agv"):
     def accrue_idle_power(self) -> None:
         """Bring the battery level up to date with the idle power drained since it was last accounted (spec §9.5).
 
-        Called at each event of the AGV that reads or changes the level: the energy check of a travel, the start of a
+        Called at each event of the AGV that reads or changes the level: the start of a run at rest, the start of a
         charge, the check after a mission. It drains ``idle_power * (now - accounted)`` and emits
-        ``agv.battery_changed`` when the level changes; the level is updated whether or not anything observes it. Time
-        spent ``CHARGING`` does not drain: the accounting moves to now. During a move nothing happens: the move folds
-        its drain into ``agv.move_ended`` (:meth:`fold_idle_power`). Without idle power it does nothing.
+        ``agv.battery_changed`` when the level changes; the level is updated whether or not anything observes it. A
+        drain that would take the level below zero fails the run (:meth:`_consume`), with the level and the accounting
+        unchanged. Time spent ``CHARGING`` does not drain: the accounting moves to now. During a move nothing happens:
+        the move drains it with its arc, in ``agv.move_ended`` (:meth:`_drain_move`). Without idle power it does
+        nothing.
         """
         power = self.agv_type.idle_power
         if not power or self.motion is not None:
             return
         env = self.env
         now = env.now
-        since, self._accrued_at = self._accrued_at, now
+        since = self._accrued_at
         if self._state is AGVState.CHARGING or now == since:
+            self._accrued_at = now
             return
         battery = self.battery
         before = battery.level
-        battery.drain(power * (now - since))
+        self._consume(power * (now - since), "idle")
+        self._accrued_at = now
         if battery.level != before and env.wants(AgvBatteryChanged):
             level = wire_float(battery.level)
             env.emit(
@@ -444,7 +449,7 @@ class AGV(Entity, kind="agv"):
 
     def battery_level_now(self) -> float:
         """The battery level now: ``battery.level``, the level as last accounted, less the idle power drained since,
-        floored at 0, which :meth:`accrue_idle_power` would account now (spec §9.5).
+        floored at 0, which :meth:`accrue_idle_power` would account now (spec §9.5); below 0 that accrual fails the run.
 
         A pure read: it changes no state and emits nothing, so reports, dispatch strategies and low-battery callbacks
         may use it. While charging or moving it is ``battery.level`` (a move accounts its drain on arrival), and without
@@ -455,14 +460,101 @@ class AGV(Entity, kind="agv"):
             return level
         return max(0.0, level - power * (self.env.now - self._accrued_at))
 
-    def fold_idle_power(self, duration: float) -> None:
-        """Drain the idle power of a move of `duration`, which ends now, without an event: the caller emits
-        ``agv.move_ended`` with the level after the arc's depletion and this drain (spec §9.5). The accounting was up to
-        the start of the move; it moves to now. Without idle power it does nothing."""
+    def _drain_move(
+        self, energy: float, duration: float, *, purpose: str, arc: tuple[Node, Node], distance: float
+    ) -> None:
+        """Drain the `energy` of the arc `arc`, of `distance` metres, and the idle power of its move of `duration`,
+        which ends now, as one change that ``agv.move_ended`` reports (spec §9.5); the accounting moves to now.
+
+        When either drain would take the level below zero the run fails with ``battery_depleted`` (:meth:`_consume`),
+        and neither is kept: the level stays the one before the move's end. A failure of the idle power's drain names
+        the cause ``idle``, the arc, its distance, the recorded level and the energy of the whole move."""
+        battery = self.battery
+        before = battery.level
+        self._consume(energy, "arc", purpose=purpose, arc=arc, distance=distance)
         power = self.agv_type.idle_power
-        if power:
-            self.battery.drain(power * duration)
-            self._accrued_at = self.env.now
+        if not power:
+            return
+        idle = power * duration
+        try:
+            battery.consume(idle)
+        except Depleted:
+            battery.level = before  # the arc's drain is not kept either: no event reports it
+            self._depleted(Depleted(before, energy + idle), "idle", purpose, arc, distance, ())
+        self._accrued_at = self.env.now
+
+    def _consume(
+        self,
+        amount: float,
+        cause: str,
+        *,
+        purpose: str = "travel",
+        arc: tuple[Node, Node] | None = None,
+        distance: float = 0.0,
+        route: Sequence[Node] = (),
+    ) -> None:
+        """Drain `amount` of energy from the battery (``Battery.consume``), or fail the run with ``battery_depleted``
+        when the drain would take the level below zero (design §5.7, companion E-03).
+
+        `cause` is ``"arc"`` (the depletion of the arc `arc`, of `distance` metres), ``"idle"`` (idle power) or
+        ``"service"`` (the drain of a service phase); `purpose` is the travel's, or ``"service"``; `route` is the
+        travel's remaining planned route, by default (empty) the one of the travel under way, which is read only when
+        the drain fails. The level, the vehicle's node, its motion and its holdings are left as they
+        are. The diagnosis names the vehicle, its holdings in the traffic controller's ledger (when it has one), and
+        in ``detail`` the level before the drain, the energy needed, the cause, the mission (None: the vehicle records
+        none), the purpose, the arc as ``"<u id>-><v id>"`` (None without one), the distance, the
+        node ids of the route and the vehicle's node.
+        """
+        try:
+            self.battery.consume(amount)
+        except Depleted as depleted:
+            self._depleted(depleted, cause, purpose, arc, distance, route)
+
+    def _depleted(
+        self,
+        depleted: Depleted,
+        cause: str,
+        purpose: str,
+        arc: tuple[Node, Node] | None,
+        distance: float,
+        route: Sequence[Node],
+    ) -> NoReturn:
+        """Fail the run for the drain `depleted` refused (:meth:`_consume`)."""
+        env, node = self.env, self._current_node
+        held: tuple[tuple[str, tuple[str, ...]], ...] = ()
+        fleet = self.fleet
+        if fleet is not None:
+            from simulatte.intralogistics.traffic_holdings import HoldingsLedger
+
+            ledger = getattr(fleet.traffic_controller, "ledger", None)
+            if isinstance(ledger, HoldingsLedger):
+                held = ((self.id, tuple(resource.id for resource in ledger.held(self))),)
+        detail = {
+            "level": depleted.level,
+            "needed": depleted.amount,
+            "cause": cause,
+            "mission": None,
+            "purpose": purpose,
+            "arc": None if arc is None else f"{arc[0].id}->{arc[1].id}",
+            "distance": distance,
+            "route": tuple(step.id for step in (route or self._remaining_route())),
+            "node": None if node is None else node.id,
+        }
+        where = f"on {detail['arc']}" if arc is not None else f"at {detail['node']}"
+        fail(
+            env,
+            "battery_depleted",
+            f"{self.id} needs {depleted.amount} of energy {where} ({cause}) with a level of {depleted.level}",
+            Diagnosis(time=float(env.now), vehicles=(self.id,), held=held, detail=cast(FrozenMap, freeze(detail))),
+        )
+
+    def _remaining_route(self) -> tuple[Node, ...]:
+        """The nodes of the route of the travel under way from the node it has reached (``_route_from``, kept by the
+        travel executor) on, or empty when no travel is under way."""
+        route = self._route
+        if route is None or self._route_over:
+            return ()
+        return tuple(route[0][self._route_from :])
 
     def skip_idle_power(self) -> None:
         """Declare the level up to date as of now without draining: the time since it was last accounted was spent

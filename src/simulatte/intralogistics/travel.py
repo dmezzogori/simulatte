@@ -6,9 +6,9 @@ pending. A vehicle whose profile reports kinematic limits moves in runs: it keep
 distance ahead, plans its speeds from its node to the last node it holds and passes nodes at speed (§9.2, §9.3). A
 profile without limits traverses each arc rest to rest with its travel time and motion description. At a node the
 AGV type's ``corner_speed`` caps the speed and its ``turn_time`` makes the vehicle stop and wait at rest before it
-leaves (§9.4). A stop request received while moving (an interrupt, a battery found critical at a node passed at speed)
-truncates the plan at the first node of the horizon where the vehicle can be at rest; the energy horizon cuts the plan
-at the arcs whose estimate at the arc cap the battery affords (§8.3, §9.5).
+leaves (§9.4). An interrupt received while moving truncates the plan at the first node of the horizon where the vehicle
+can be at rest (§8.3). A run plans to its claim horizon whatever the battery level: each arc's energy is drained on
+arrival, and a drain that would take the level below zero fails the run (design §5.7).
 With a controller that controls occupancy it keeps a trail of the nodes and segments behind the vehicle and
 releases each when the tail clears it (§6.6). A waiting travel answers the controller through its
 :class:`~simulatte.intralogistics.traffic.WaitHooks`: it accepts a reroute or a step aside by staging the new route.
@@ -26,7 +26,6 @@ import simpy
 
 from simulatte._wire import FrozenMap, freeze, frozen_map, wire_float
 from simulatte.events import Deltas
-from simulatte.intralogistics.agv import AGVState
 from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveInterrupted, AgvMoveStarted, AgvRouted
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.kinematics import backward_pass, plan_run
@@ -65,8 +64,6 @@ class TravelOutcome(Enum):
     """How a travel ended (spec §8.2)."""
 
     ARRIVED = auto()
-    RETRY_FROM_CURRENT_POSITION = auto()
-    BATTERY_STRANDED = auto()
     NO_ROUTE = auto()
     GAVE_UP = auto()
 
@@ -83,10 +80,6 @@ a ``ShortestDistanceRouter`` or a ``FastestRouter``: its routes are its base's p
 _TOLERANCE = 1e-9
 """Relative slack when comparing a clear point with the odometer at the end of an arc."""
 
-_ENERGY_SLACK = 1e-12
-"""Relative slack (of the battery capacity) on the level a plan expects at a node: a level lower by more than this makes
-the energy horizon worth recomputing."""
-
 _STOP_SLACK = 1e-12
 """Relative slack on the braking distance when a stop request looks for the first node at which the AGV can be at rest,
 the slack :func:`~simulatte.intralogistics.kinematics.plan_run` allows an entry speed."""
@@ -96,8 +89,8 @@ def estimate_arc_energy(
     battery: Battery, kin: Kinematics, length: float, load_weight: float, speed_limit: float | None
 ) -> float:
     """The energy estimated for an arc of `length` under the limits `kin` (spec §9.5): the battery's depletion function
-    at the arc cap ``u = min(v_max, speed_limit)``, at speed 0 for a vehicle that cannot move. The check at rest, the
-    energy horizon and the reachability of a charger all use it, so that they cannot disagree."""
+    at the arc cap ``u = min(v_max, speed_limit)``, at speed 0 for a vehicle that cannot move. The fleet coordinator's
+    choice of a reachable charger uses it."""
     cap = kin.v_max if speed_limit is None else min(kin.v_max, speed_limit)
     return battery.estimate_energy(length, load_weight, max(cap, 0.0))
 
@@ -137,11 +130,6 @@ def _check_route(fleet: FleetCoordinator, route: Route, origin: Node, destinatio
         raise ValueError(
             f"{type(fleet.router).__name__} returned an invalid route from {origin.id} to {destination.id}: {problem}"
         )
-
-
-def _critical(battery: Battery, level: float) -> bool:
-    """Whether `level` is critical for `battery`, as :attr:`Battery.is_critical` judges its current level."""
-    return (level / battery.capacity if battery.capacity > 0 else 0.0) <= battery.critical_threshold
 
 
 def _described(profile: ArcProfile) -> MotionDescription:
@@ -337,7 +325,6 @@ class TravelExecutor:
         self.fleet = fleet
         self._trails: dict[AGV, _Trail] = {}
         self._resolutions: dict[tuple[AGV, Node], int] = {}
-        self._diverting: dict[AGV, Node] = {}  # AGVs on a charging diversion, with the node it started from
 
     def travel(self, agv: AGV, goal: Node, *, loaded: bool, purpose: str = "travel") -> ProcessGenerator:
         """Move `agv` to `goal` and return a :class:`TravelOutcome`.
@@ -362,7 +349,9 @@ class TravelExecutor:
             del trip.hooks
             # Every travel ends here. A route still set was not cleared by an event of the trip (``agv.move_ended`` at
             # its last node, ``agv.move_interrupted``): the AGV's next ``agv.state_changed`` clears it (map spec §6.2).
-            agv._end_route()
+            # A travel that a failure ends leaves the vehicle as it was (design §5.7).
+            if self.fleet.env.failure is None:
+                agv._end_route()
 
     def _trail(self, agv: AGV) -> _Trail:
         trail = self._trails.get(agv)
@@ -510,16 +499,10 @@ class _Trip:
         self.profiles: tuple[ArcProfile, ...] = ()
         self.stop_at: int | None = None  # the first node where the AGV can be at rest after a stop request while moving
         self.arrival_speed = 0.0  # the planned speed at the end of the arc being traversed
-        self.expected: tuple[float, ...] = ()  # the level the estimate foresees at each node of the plan
-        # The levels the last energy-horizon scan of this plan carried, from the node at position `floor_from` on, when
-        # it found the plan affordable: a level not below them would find the same (:meth:`_energy_stop`).
-        self.floor: list[float] | None = None
-        self.floor_from = 0
         self.load_weight = 0.0  # the load weight of the run, read when it starts from rest
-        # Per route and run: the arc caps ``min(v_max, speed_limit)`` under the run's limits, and the energy estimates
-        # of the arcs, filled when first asked for and dropped when the route or the limits change.
+        # Per route and run: the arc caps ``min(v_max, speed_limit)`` under the run's limits, filled when first asked
+        # for and dropped when the route or the limits change.
         self.arc_caps: list[float] | None = None
-        self.costs: dict[int, float] = {}
         self.hooks = WaitHooks(
             route=self._remaining,
             loaded=self._carrying,
@@ -550,18 +533,15 @@ class _Trip:
 
             current, next_node = self.route[self.index], self.route[self.index + 1]
             plan: _ArcPlan | None = None
-            if self.speed == 0.0:  # at rest: the energy check before the next arc, the turn, then a run starts here
+            if self.speed == 0.0:  # at rest: the turn, then a run starts here
                 agv.accrue_idle_power()  # idle power over the waits at rest is accounted before the level is read
                 self.load_weight = self._load()
                 kin: Kinematics | None = None
                 if self.kinematic:
                     kin = self._limits()
-                    energy_cost = self._estimate(self.index, kin)
                 else:
-                    plan, energy_cost = self._rest_plan(current, next_node)
-                if agv.battery.level < energy_cost:
-                    return (yield from self._lacking_energy(current, energy_cost))
-                if self.turned != self.index:  # spec §8.1 step 5, after the energy check of step 4
+                    plan = self._rest_plan(current, next_node)
+                if self.turned != self.index:  # spec §8.1 step 5
                     self.turned = self.index
                     wait = self._turn_wait(self.index)
                     if wait > 0.0:
@@ -583,19 +563,14 @@ class _Trip:
                 plan = self._run_plan()
             yield from self._traverse(current, next_node, plan)
             if self.speed > 0.0:  # passed at speed: a stop request takes effect where the run ends at rest
-                self._energy_stop()
                 continue
             if self.interrupt is not None:
                 self._settle()
                 self.executor._interrupted(agv, self.interrupt.cause)
                 raise self.interrupt
-            if agv.battery.is_critical and next_node != self.goal:
-                self._settle()
-                return TravelOutcome.RETRY_FROM_CURRENT_POSITION
 
-    def _rest_plan(self, current: Node, next_node: Node) -> tuple[_ArcPlan, float]:
-        """The rest-to-rest plan of the arc from the profile's ``travel_time`` and motion description, with the energy
-        the executor estimates for it (spec §9.1)."""
+    def _rest_plan(self, current: Node, next_node: Node) -> _ArcPlan:
+        """The rest-to-rest plan of the arc from the profile's ``travel_time`` and motion description (spec §9.1)."""
         agv = self.agv
         graph = self.fleet.graph
         distance = graph.length(current, next_node)
@@ -608,9 +583,7 @@ class _Trip:
         travel_time = profile.travel_time(distance, load_weight, battery_pct, speed_limit=speed_limit)
         # Described now, with the arguments the travel time was just computed from (spec §6.5).
         description = describe_motion(profile, distance, load_weight, battery_pct, speed_limit)
-        avg_speed = distance / travel_time if travel_time > 0 else 0.0
-        energy_cost = agv.battery.estimate_energy(distance, load_weight, avg_speed)
-        return _ArcPlan(distance, load_weight, travel_time, description, lambda covered: travel_time), energy_cost
+        return _ArcPlan(distance, load_weight, travel_time, description, lambda covered: travel_time)
 
     # Turning (spec §9.4)
 
@@ -654,9 +627,7 @@ class _Trip:
         direction, so the AGV turns again towards it, measured from the heading it still has (a wait does not change
         it), even if it had turned already towards the first arc of the route it left.
 
-        The idle power drained during the wait is accounted after it, so it is not in the energy check before the next
-        arc, which precedes the turn (spec §9.4): the AGV can leave with a level below that arc's estimate, at most one
-        arc per turn node, and the depletion floors at 0.
+        The idle power drained during the wait is accounted after it, before the limits of the run are sampled.
         """
         agv = self.agv
         try:
@@ -678,23 +649,6 @@ class _Trip:
         profile = cast("KinematicProfile", self.agv.agv_type.speed_profile)
         return checked_limits(profile, self.load_weight, self.agv.battery.level_pct)
 
-    def _estimate(self, k: int, kin: Kinematics) -> float:
-        """The energy estimated for arc `k` of the route under the limits `kin` (spec §9.5): the depletion function at
-        the arc cap ``u = min(v_max, speed_limit)``, 0 for a vehicle that cannot move."""
-        return estimate_arc_energy(self.agv.battery, kin, self.lengths[k], self.load_weight, self.speed_limits[k])
-
-    def _arc_cost(self, k: int) -> float:
-        """:meth:`_estimate` of arc `k` under the run's limits, computed once per route and run.
-
-        The reuse assumes that the battery's depletion function is pure: the same arguments give the same estimate.
-        """
-        cost = self.costs.get(k)
-        if cost is None:
-            kin = self.kin
-            assert kin is not None
-            cost = self.costs[k] = self._estimate(k, kin)
-        return cost
-
     def _arc_caps(self) -> list[float]:
         """The cap ``min(v_max, speed_limit)`` of every arc of the route under the run's limits, computed once per route
         and run (spec §9.2)."""
@@ -706,50 +660,18 @@ class _Trip:
             caps = self.arc_caps = [v_max if limit is None else min(v_max, limit) for limit in self.speed_limits]
         return caps
 
-    def _forget_route_costs(self) -> None:
-        """Drop the arc caps and estimates of :meth:`_arc_caps` and :meth:`_arc_cost`: the route or the limits
-        changed."""
+    def _forget_arc_caps(self) -> None:
+        """Drop the arc caps of :meth:`_arc_caps`: the route or the limits changed."""
         self.arc_caps = None
-        self.costs = {}
-
-    def _affordable_end(self, limit: int, levels: list[float] | None = None) -> int:
-        """The furthest node, up to position `limit`, such that the estimated energy of the arcs from the AGV's node to
-        it fits the battery level, and not beyond the first node other than the goal at which the estimated level is
-        critical (the energy horizon of spec §9.5, with the estimate of :meth:`_estimate` under the run's limits).
-
-        The level is carried arc by arc as the depletion on arrival carries it, so that the check at rest, which
-        compares the actual level with an arc's estimate, agrees with this horizon to the last bit when the estimate is
-        exact. The estimate does not include the idle power of the time the run ahead takes (spec §9.5): the level it
-        starts from is the one after the idle power accounted so far, and a battery that idle power empties during the
-        run is met by the energy check at rest.
-
-        With `levels`, the level carried to each node it reaches is appended to it.
-        """
-        battery = self.agv.battery
-        level, end = battery.level, self.index
-        costs, route, goal = self.costs, self.route, self.goal
-        while end < limit:
-            cost = costs.get(end)
-            if cost is None:
-                cost = self._arc_cost(end)
-            if level < cost:
-                break
-            level = max(0.0, level - cost)
-            end += 1
-            if levels is not None:
-                levels.append(level)
-            if route[end] != goal and _critical(battery, level):
-                break  # the AGV comes to rest where the critical-battery branch runs
-        return end
 
     def _start_run(self, kin: Kinematics | None = None) -> None:
         """A run starts from rest at the AGV's node: sample the limits of a kinematic profile for the whole run, set the
         look-ahead (its braking distance plus the fleet's margin, 0 when the limits cannot move the AGV or for a
         profile without limits) and drop the previous plan (spec §9.2, §9.3).
 
-        `kin` are limits the profile gave for the same load and battery level just before (the energy check at rest,
-        with no turn wait since): they are taken as the run's instead of asking the profile again, which assumes that
-        its ``limits`` is pure.
+        `kin` are limits the profile gave for the same load and battery level just before (at rest, with no turn wait
+        since): they are taken as the run's instead of asking the profile again, which assumes that its ``limits`` is
+        pure.
         """
         self.end = self.plan_from = self.index
         self.profiles = ()
@@ -757,18 +679,19 @@ class _Trip:
         if not self.kinematic:
             return
         kin = self.kin = self._limits() if kin is None else kin
-        self._forget_route_costs()
+        self._forget_arc_caps()
         self.stalled = cannot_move(kin)
         self.lookahead = 0.0 if self.stalled else kin.v_max**2 / (2 * kin.decel) + self.fleet.lookahead_margin
 
     def _run_plan(self) -> _ArcPlan:
         """The plan of the next arc of a run (spec §9.2).
 
-        The run is planned from the AGV's node and planned speed to the end node, which is the horizon as far as the
-        energy horizon allows, and never nearer than the end of the plan in force; after a stop request it is the node
-        where the AGV can be at rest (:meth:`_stop`), whatever the plan in force was. The plan is kept while that end
-        does not move, so under free flow it is computed once per run. Arc caps are ``min(v_max, speed_limit)``, node
-        caps the smaller cap of the two arcs at the node. A stalled run gets an arc that is never left.
+        The run is planned from the AGV's node and planned speed to the end node, which is the horizon, and never nearer
+        than the end of the plan in force; after a stop request it is the node where the AGV can be at rest
+        (:meth:`_stop`), whatever the plan in force was. The battery level does not shorten it (design §5.7). The plan
+        is kept while that end does not move, so under free flow it is computed once per run. Arc caps are
+        ``min(v_max, speed_limit)``, node caps the smaller cap of the two arcs at the node. A stalled run gets an arc
+        that is never left.
         """
         index, agv = self.index, self.agv
         length, load_weight, speed_limit = self.lengths[index], self.load_weight, self.speed_limits[index]
@@ -778,27 +701,12 @@ class _Trip:
             profile = agv.agv_type.speed_profile
             description = describe_motion(profile, length, load_weight, agv.battery.level_pct, speed_limit)
             return _ArcPlan(length, load_weight, math.inf, description, lambda covered: math.inf)
-        if self.stop_at is not None:
-            end = self.stop_at
-        else:
-            end = max(self.end, index + 1)
-            if end < self.horizon:
-                end = max(end, self._affordable_end(self.horizon))
+        end = self.stop_at if self.stop_at is not None else max(self.end, self.horizon)
         if end != self.end or not self.profiles:
             caps = self._arc_caps()[index:end]
             node_caps = [self.speed, *self._interior_caps(index + 1, caps), 0.0]
             self.profiles = plan_run(self.speed, self.lengths[index:end], caps, node_caps, kin)
             self.plan_from, self.end = index, end
-            self.floor = None
-            level = agv.battery.level
-            idle_power = agv.agv_type.idle_power
-            expected = [level]
-            for k in range(index, end):  # arc by arc, as the depletion on arrival and the fold of idle power compute it
-                level = max(0.0, level - self._arc_cost(k))  # the scan above has estimated most of these arcs
-                if idle_power:
-                    level = max(0.0, level - idle_power * self.profiles[k - index].duration)
-                expected.append(level)
-            self.expected = tuple(expected)
         profile = self.profiles[index - self.plan_from]
         return _ArcPlan(length, load_weight, profile.duration, _described(profile), profile.time_at, profile.v_out)
 
@@ -810,53 +718,14 @@ class _Trip:
             return [min(before, after) for before, after in zip(arcs, arcs[1:])]
         return [min(before, after, self._node_cap(first + i)) for i, (before, after) in enumerate(zip(arcs, arcs[1:]))]
 
-    def _energy_stop(self) -> None:
-        """At a node passed at speed, a level that is critical, or below the estimate of the next arc, is a stop request
-        whatever level the plan expected there (spec §8.3): the plan is cut at the first node where the AGV can be at
-        rest. This check is O(1) and scans nothing. (At the goal the plan ends at rest anyway.)
-
-        Otherwise the energy horizon is a stop request when it is nearer than the end of the plan in force (spec §8.3,
-        §9.5): the level is lower than the estimate foresaw. The plan is cut at the later of the affordable node and the
-        first node where the AGV can be at rest, with either controller.
-
-        The plan keeps the level it expects at each node, computed arc by arc as the depletion on arrival computes it
-        (``expected``), with the idle power of the arc's planned duration taken off as the fold at ``agv.move_ended``
-        takes it: with a depletion that ignores the speed the actual level is the expected one bit for bit, with or
-        without idle power.
-        The affordable end is recomputed only when the level is below it by more than a relative slack: nothing is
-        scanned at a node where the level is as expected. A scan that finds the plan still affordable keeps the levels
-        it carried to each node (``floor``); at a later node of the same plan a level not below the floor's is not
-        scanned again, since the scan would carry levels at least as high over the same estimates and find the same
-        end (a level and a critical test that only grow with the level). After a deficit that does not grow, as for a
-        depletion the estimate under-predicts only on the arcs from and to rest, nothing is scanned again.
-        """
-        battery, index = self.agv.battery, self.index
-        level = battery.level
-        if self.route[index] != self.goal and (battery.is_critical or level < self._arc_cost(index)):
-            self._stop(index, self.speed)
-            return
-        if self.expected[index - self.plan_from] - level > _ENERGY_SLACK * battery.capacity:
-            floor = self.floor
-            if floor is not None and level >= floor[index - self.floor_from]:
-                return
-            levels = [level]
-            affordable = self._affordable_end(self.end, levels)
-            if affordable < self.end:
-                self._stop(index, self.speed, affordable)
-            else:
-                self.floor, self.floor_from = levels, index
-
-    def _stop(self, node: int, speed: float, floor: int = 0) -> None:
-        """A stop request received while moving (an interrupt, a level found critical or below the next arc's estimate
-        at a node passed at speed, or the energy horizon), spec §8.3. `node` is the position of the next node event,
-        where the AGV passes at the planned speed `speed`: the end of the arc being traversed, or the node it has just
-        reached.
+    def _stop(self, node: int, speed: float) -> None:
+        """A stop request received while moving (an interrupt), spec §8.3. `node` is the position of the next node
+        event, where the AGV passes at the planned speed `speed`: the end of the arc being traversed.
 
         No further claim is requested. The plan is cut at the first node from `node` on, within the plan in force, whose
         distance from `node` is at least the braking distance ``speed ** 2 / (2 * decel)``, or at `node` for an AGV
-        that arrives at rest, and not before position `floor`. The next node event replans to it; the profile of the arc
-        being traversed is not changed. Requests combine: the stop node is the nearest of the nodes they ask for, each
-        taken no nearer than the first node where the AGV can be at rest when it is made, and it never moves farther.
+        that arrives at rest. The next node event replans to it; the profile of the arc being traversed is not changed.
+        Only the first interrupt of a travel makes a request (:meth:`_sleep`).
         """
         stop = node
         if speed > 0.0:
@@ -865,56 +734,7 @@ class _Trip:
             braking = speed**2 / (2 * kin.decel) * (1 - _STOP_SLACK)
             while stop < self.end and self.offsets[stop] - self.offsets[node] < braking:
                 stop += 1
-        stop = max(stop, floor)
-        if self.stop_at is None or stop < self.stop_at:
-            self.stop_at = stop
-
-    def _lacking_energy(self, current: Node, energy_cost: float) -> ProcessGenerator:
-        """The charging-or-stranded branch before an arc the battery cannot cover, as before the executor.
-
-        A charging diversion that cannot leave the node it started from (the route it takes has a first arc the battery
-        cannot cover, though the charger counted as reachable) does not divert again: the AGV is stranded there. After
-        a diversion the level is compared with the arc at `current` again; an AGV that still cannot cover it strands
-        where the diversion left it, with the reason ``insufficient_after_charging`` when it charged on the way
-        (:meth:`FleetCoordinator._charge_agv` counted a charge, a nested diversion's included) and
-        ``charger_not_reached`` when it did not (its level turned critical on the way, or the travel found no route).
-        """
-        fleet, agv, env = self.fleet, self.agv, self.env
-        self._settle()
-        agv._end_route()  # the trip is not resumed after this branch (ruling A3-m): its route goes at the turn
-        diverting = self.executor._diverting
-        charger = None if diverting.get(agv) is current else fleet._find_reachable_charger(agv)
-        if charger is not None:
-            prior_state = agv.state
-            outer = diverting.get(agv)  # a diversion that diverts again from another node restores the guard it found
-            diverting[agv] = current
-            charges = fleet._charges.get(agv, 0)
-            try:
-                outcome = yield from fleet._charge_agv(agv, charger)
-            finally:
-                if outer is None:
-                    del diverting[agv]
-                else:
-                    diverting[agv] = outer
-            if outcome is TravelOutcome.GAVE_UP:
-                return TravelOutcome.GAVE_UP  # the diversion gave up: this travel ends where the AGV stopped
-            if agv.state is AGVState.STRANDED:
-                return TravelOutcome.BATTERY_STRANDED  # the diversion stranded the AGV where it stands
-            fleet._transition_agv(agv, prior_state)
-            if agv.battery.level < energy_cost:
-                here = fleet._require_current_node(agv)
-                charged = fleet._charges.get(agv, 0) != charges
-                fleet._transition_agv(agv, AGVState.STRANDED)
-                fleet._stranded(agv, here, "insufficient_after_charging" if charged else "charger_not_reached")
-                cause = "insufficient energy even after charging" if charged else "the charger was not reached"
-                env.error(f"{agv.agv_id} STRANDED at {here.id} — {cause}", component="FleetCoordinator")
-                return TravelOutcome.BATTERY_STRANDED
-            return TravelOutcome.RETRY_FROM_CURRENT_POSITION
-
-        fleet._transition_agv(agv, AGVState.STRANDED)
-        fleet._stranded(agv, current, "no_reachable_charger")
-        env.error(f"{agv.agv_id} STRANDED at {current.id} — no reachable charger", component="FleetCoordinator")
-        return TravelOutcome.BATTERY_STRANDED
+        self.stop_at = stop
 
     # Routes
 
@@ -968,7 +788,7 @@ class _Trip:
             limits.append(arc.speed_limit)
             offsets.append(offsets[-1] + arc.length)
         self.lengths, self.speed_limits, self.offsets = tuple(lengths), tuple(limits), tuple(offsets)
-        self._forget_route_costs()
+        self._forget_arc_caps()
         # Heading changes matter only to a type that turns (spec §9.4); for any other they are never read.
         self.turns = heading_changes(nodes, self.agv.heading) if self.turning else ()
         self.turned = -1
@@ -1027,8 +847,7 @@ class _Trip:
         """Whether the route has legs beyond the horizon and the horizon still shapes the speed at the end of the next
         arc, the one entered at the next node event (spec §9.3): the horizon lies less than the look-ahead beyond that
         arc's end, or the backward pass from it does not yet give a cap there (:meth:`_capped`). Not after a stop
-        request, and not over an arc beyond the energy horizon (the next arc from rest has passed the energy check
-        already)."""
+        request."""
         horizon = self.horizon
         if self.stop_at is not None or horizon >= len(self.route) - 1:
             return False
@@ -1037,7 +856,7 @@ class _Trip:
             beyond = self.offsets[horizon] - self.offsets[node + 1]  # held beyond the end of the next arc
             if beyond >= self.lookahead and self._capped(node + 1):
                 return False
-        return horizon == self.index or self._affordable_end(horizon + 1) == horizon + 1
+        return True
 
     def _capped(self, first: int) -> bool:
         """Whether the backward pass of :func:`plan_run` over the arcs held, from rest at the horizon back to node
@@ -1221,11 +1040,20 @@ class _Trip:
                 self._release(trail, resources)
         yield from self._sleep(arrival)
         self.moving = False
+        # The arc's energy, then the move's idle power, are drained before ``agv.move_ended``, which reports the level
+        # after both; a drain below zero fails the run here, with the AGV on `current` and its motion set (§5.7).
         avg_speed = distance / travel_time if travel_time > 0 else 0.0
-        agv.battery.deplete(distance, plan.load_weight, avg_speed)
-        agv.fold_idle_power(travel_time)  # the move's idle drain is part of the level ``agv.move_ended`` reports
+        energy = agv.battery.estimate_energy(distance, plan.load_weight, avg_speed)
+        if not energy >= 0:
+            raise ValueError(
+                f"AGVType {agv.agv_type.name!r}: depletion_fn returned {energy} for the arc "
+                f"{current.id}->{next_node.id} (distance {distance}, load {plan.load_weight}, speed {avg_speed}); "
+                "it must be >= 0"
+            )
+        agv._drain_move(energy, travel_time, purpose=self.purpose, arc=(current, next_node), distance=distance)
         executor._end_segment(agv, next_node, source=current, last=self.index + 1 == len(self.route) - 1)
         self.index += 1
+        agv._route_from = self.index  # where a failure's diagnosis starts the route (agv._remaining_route)
         self.speed = plan.exit_speed
         if trail is not None:
             trail.odometer += distance

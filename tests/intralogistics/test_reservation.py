@@ -17,6 +17,7 @@ import pytest
 
 from simulatte._wire import freeze
 from simulatte.environment import Environment
+from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.events import Deltas
@@ -506,25 +507,26 @@ class TestBothDirections:
 
     def test_a_waiting_holder_in_the_state_closes_a_deadlock(self) -> None:
         """A holds ``N1~N2`` in the state and waits for N3, held by B; B waits for ``N1~N2`` backward, which only the
-        state refuses. Detection reads the state among the members: the two are deadlocked."""
+        state refuses. Detection reads the state among the members: the two are deadlocked, and with no resolution the
+        run fails (design §5.7)."""
         w = world(lambda env: line(env, 5), {"A": "N2", "B": "N3"})
         segment = self.reversed_on(w, "A", "N1", "N2")
         mine = w.ask("A", w.nodes["N3"])
         w.controller.stopped(mine)
         theirs = w.ask("B", (segment, "backward"))
-        w.controller.stopped(theirs)
+        with pytest.raises(RunFailure) as caught:
+            w.controller.stopped(theirs)
+        assert (caught.value.kind, caught.value.diagnosis.vehicles) == ("deadlock", ("A", "B"))
         (deadlock,) = [e for e in w.replay.events if e.type_name == "traffic.deadlock"]
         assert (deadlock.agvs, deadlock.victim, deadlock.action) == (("A", "B"), None, "unresolved")
         assert not mine.event.triggered and not theirs.event.triggered
 
-    @pytest.mark.parametrize("disposition", ["IDLE", "STRANDED", "STALLED"])
+    @pytest.mark.parametrize("disposition", ["IDLE", "STALLED"])
     def test_a_wait_blocked_only_by_a_holder_at_rest_in_the_state_is_reported_stuck(self, disposition: str) -> None:
         w = world(lambda env: line(env, 5), {"A": "N2", "B": "N3"})
         segment = self.reversed_on(w, "A", "N1", "N2")
         a = w.agvs["A"]
-        if disposition == "STRANDED":
-            a.transition_to(AGVState.STRANDED)
-        elif disposition == "STALLED":
+        if disposition == "STALLED":
             a.transition_to(AGVState.TRAVELING_EMPTY)
             motion = freeze({"from": "N2", "to": "N1", "t_start": 0.0, "t_end": math.inf, "stalled": True})
             a.motion = motion

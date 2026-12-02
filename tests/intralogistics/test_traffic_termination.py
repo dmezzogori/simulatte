@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 import simpy
 
+from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.events import (
     AgvRouted,
@@ -190,50 +191,6 @@ def charge_lane(env: Environment) -> Declared:
     return build(env, [("M", 0, 0), ("D", 10, 0), ("CH", 0, 4)], [("M", "D"), ("M", "CH")])
 
 
-def test_a_charging_diversion_before_pickup_is_part_of_the_order_mission() -> None:
-    """A at M cannot cover the 10 m to the origin bay on 8 units but reaches the charger 4 m away."""
-    m = quit_world(
-        charge_lane,
-        {"A": "M"},
-        "CH",
-        bays={"WH-D": "D", "WH-M": "M"},
-        chargers={"CS": ("CH", 1)},
-        agv_type=vehicle(battery=100.0),
-        battery={"A": 8.0},
-    )
-    order = m.order("WH-D", "WH-M")
-    snapshots = Snapshots(m)
-    m.env.run()
-    assert asked(m) == [("A", "CH", True)] * 3 + [("A", "CH", False)]
-    assert reasons(m, order).count("traffic_requeued") == 3
-    for tick, seen in enumerate(snapshots.seen[:3]):  # one attempt per retry tick
-        assert seen == (float(tick), AGVState.IDLE, "M", OrderStatus.PENDING, None, [order.id], None)
-    assert len(m.events(ChargingStarted)) == 1  # the fourth time the AGV charges
-    assert order.status is OrderStatus.COMPLETED
-
-
-def test_a_charging_diversion_after_a_critical_arrival_gives_up_too() -> None:
-    """A arrives critical at M, which is not its goal, and the mission charges first: that travel gives up."""
-    m = quit_world(
-        lambda env: build(
-            env, [("S", 0, 0), ("M", 10, 0), ("D", 20, 0), ("CH", 10, 2)], [("S", "M"), ("M", "D"), ("M", "CH")]
-        ),
-        {"A": "S"},
-        "CH",
-        bays={"WH-D": "D", "WH-S": "S"},
-        chargers={"CS": ("CH", 1)},
-        agv_type=vehicle(battery=100.0),
-        battery={"A": 14.0},
-    )
-    order = m.order("WH-D", "WH-S")
-    snapshots = Snapshots(m)
-    m.env.run()
-    assert asked(m) == [("A", "CH", True)] * 3 + [("A", "CH", False)]
-    assert snapshots.seen[0][1:4] == (AGVState.IDLE, "M", OrderStatus.PENDING)  # idle where it stopped, not at S
-    assert reasons(m, order).count("traffic_requeued") == 3
-    assert order.status is OrderStatus.COMPLETED
-
-
 # --- refusals ---------------------------------------------------------------------------------------------------
 
 
@@ -242,25 +199,6 @@ def test_an_agv_with_cargo_does_not_give_up_a_delivery() -> None:
     order = m.order("WH-S", "WH-D")
     m.env.run()
     assert asked(m) == [("A", "D", False)]
-    assert order.status is OrderStatus.COMPLETED
-    assert "traffic_requeued" not in reasons(m, order)
-
-
-def test_an_agv_with_cargo_does_not_give_up_a_charging_diversion() -> None:
-    """The diversion travels unloaded, but the cargo is on board: 8 units do not cover the loaded 10 m to D."""
-    m = quit_world(
-        charge_lane,
-        {"A": "M"},
-        "CH",
-        bays={"WH-M": "M", "WH-D": "D"},
-        chargers={"CS": ("CH", 1)},
-        agv_type=vehicle(battery=100.0),
-        battery={"A": 8.0},
-    )
-    order = m.order("WH-M", "WH-D")
-    m.env.run()
-    assert asked(m) == [("A", "CH", False)]
-    assert len(m.events(ChargingStarted)) == 1
     assert order.status is OrderStatus.COMPLETED
     assert "traffic_requeued" not in reasons(m, order)
 
@@ -351,9 +289,11 @@ def swap() -> Mission:
     return m
 
 
-def test_two_agvs_swapping_on_a_line_leave_one_unresolved_deadlock_and_the_run_returns() -> None:
+def test_two_agvs_swapping_on_a_line_fail_the_run_with_one_unresolved_deadlock() -> None:
     m = swap()
-    m.env.run()
+    with pytest.raises(RunFailure) as caught:
+        m.env.run()
+    assert (caught.value.kind, caught.value.diagnosis.vehicles) == ("deadlock", ("A", "B"))
     (deadlock,) = m.events(TrafficDeadlock)
     assert (deadlock.agvs, deadlock.victim, deadlock.action) == (("A", "B"), None, "unresolved")
     assert [o.status for o in m.orders] == [OrderStatus.IN_TRANSIT, OrderStatus.IN_TRANSIT]  # none failed
@@ -362,7 +302,8 @@ def test_two_agvs_swapping_on_a_line_leave_one_unresolved_deadlock_and_the_run_r
 def test_a_serviceable_pending_order_does_not_keep_the_run_alive() -> None:
     m = swap()
     third = m.order("W1", "W0")  # both AGVs are busy
-    m.env.run()
+    with pytest.raises(RunFailure):  # the deadlock ends the run: the pending order does not keep it going
+        m.env.run()
     assert third.status is OrderStatus.PENDING  # still waiting, not failed
     assert m.fleet.pending_count == 1
     assert OrderStatus.FAILED not in [o.status for o in m.orders]
@@ -393,23 +334,23 @@ def diamond(env: Environment) -> Declared:
 
 @pytest.mark.parametrize("corridors", [False, True], ids=["plain", "corridors"])
 def test_a_travel_between_standing_blockers_is_rerouted_at_most_max_resolutions_times(corridors: bool) -> None:
-    """spec §7.9: stranded AGVs on b1 and b2; the loaded AGV is rerouted between the two chains until its resolutions
-    reach the bound, then waits, reported stuck once, and the run returns."""
+    """spec §7.9: AGVs serving for ever on b1 and b2; with a detour bound that admits the other chain, the loaded AGV
+    is rerouted between the two chains at its reviews until its resolutions reach the bound, then waits, and the run
+    returns. A serving blocker does not make the wait stuck."""
     m = mission_world(
         diamond,
         {"X": "s", "S1": "b1", "S2": "b2"},
         bays={"A": "s", "B": "t"},
         agv_type=vehicle(battery=1e7),
-        controller_options={"derive_corridors": corridors},
+        controller_options={"derive_corridors": corridors, "policy": StandardTrafficPolicy(max_detour=10.0)},
     )
     for name in ("S1", "S2"):
-        m.fleet._transition_agv(m.agvs[name], AGVState.STRANDED)
+        m.fleet._transition_agv(m.agvs[name], AGVState.WAITING_LOAD)
     order = m.order("A", "B", at=1.0)
     m.env.run()
     rerouted = [reason for reason, _, _ in m.routed("X") if reason == "blocked"]
     assert len(rerouted) == StandardTrafficPolicy().max_resolutions
-    (stuck,) = m.events(TrafficWaitStuck)
-    assert (stuck.agv, dict(stuck.blockers)) == ("X", {"S1": "STRANDED"})
+    assert not m.events(TrafficWaitStuck)
     assert m.agvs["X"].current_node == m.nodes["a1"]
     assert order.status is OrderStatus.IN_TRANSIT
     assert m.env.peek() == float("inf")
@@ -588,25 +529,3 @@ def test_a_loaded_travel_ended_with_gave_up_is_a_controller_error() -> None:
     with pytest.raises(RuntimeError, match=r"Bypass.*A.*cargo"):
         m.env.run()
     assert order.status is not OrderStatus.FAILED  # not mapped like a missing route
-
-
-def test_a_charging_diversion_with_cargo_after_a_critical_arrival_is_a_controller_error() -> None:
-    """A arrives critical at M with its load, M is not its goal, and the mission charges first: that travel carries
-    cargo, so ending it with ``GaveUp`` is an error, as for any other loaded travel."""
-    m = quit_world(
-        lambda env: build(
-            env, [("S", 0, 0), ("M", 10, 0), ("D", 12, 0), ("CH", 10, 2)], [("S", "M"), ("M", "D"), ("M", "CH")]
-        ),
-        {"A": "S"},
-        "CH",
-        bays={"WH-S": "S", "WH-D": "D"},
-        chargers={"CS": ("CH", 1)},
-        agv_type=vehicle(battery=100.0),
-        battery={"A": 14.0},
-        controller_type=Bypass,
-    )
-    order = m.order("WH-S", "WH-D")
-    with pytest.raises(RuntimeError, match=r"Bypass.*A.*cargo"):
-        m.env.run()
-    assert order.status is not OrderStatus.FAILED
-    assert m.events(ChargingStarted) == []

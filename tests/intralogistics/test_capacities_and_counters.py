@@ -11,6 +11,7 @@ entities after every event.
 
 from __future__ import annotations
 
+import contextlib
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
@@ -18,6 +19,7 @@ from typing import Any
 import pytest
 
 from simulatte.environment import Environment
+from simulatte.failures import RunFailure
 from simulatte.events import DomainEvent
 from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.charging import ChargingStation
@@ -130,11 +132,11 @@ def test_the_constants_and_the_counters_are_in_the_schemas_the_snapshots_and_the
     assert (live["Lot"]["capacity"], live["Charger"]["slots"], live["A"]["battery_capacity"]) == (2, 3, 500.0)
 
 
-@pytest.mark.parametrize("seed", [182, 272])
+@pytest.mark.parametrize("seed", [9930309, 9930019])
 def test_a_random_world_writes_no_constant_in_a_delta_and_counts_every_traffic_event(seed: int) -> None:
-    """182 has two fleets, two chargers and two parking areas; 272 one fleet and one charger. Both have waits, stuck
-    waits and deadlocks. The constants of the initial state are those of the objects; the final counters are the events
-    counted per fleet."""
+    """9930309 has two fleets, two chargers and two parking areas; 9930019 one fleet and one charger. Both have waits,
+    stuck waits and deadlocks, and run to their end. The constants of the initial state are those of the objects; the
+    final counters are the events counted per fleet."""
     spec = world_spec(seed)
     env = Environment(seed=spec.seed, log_level="CRITICAL")
     built = build_world(env, spec)
@@ -149,7 +151,7 @@ def test_a_random_world_writes_no_constant_in_a_delta_and_counts_every_traffic_e
         assert initial[station.id]["slots"] == station.n_slots
     for area in built.parking:
         assert initial[area.id]["capacity"] == area.capacity
-    assert (len(built.fleets), len(built.chargers), len(built.parking)) == ((2, 2, 2) if seed == 182 else (1, 1, 0))
+    assert (len(built.fleets), len(built.chargers), len(built.parking)) == ((2, 2, 2) if seed == 9930309 else (1, 1, 0))
     for fleet in built.fleets:
         assert initial[fleet.id]["waits"] == initial[fleet.id]["stuck_waits"] == initial[fleet.id]["deadlocks"] == 0
         assert tally.counters(fleet.id) == tuple(tally.counted[counter][fleet.id] for counter in COUNTERS.values())
@@ -202,11 +204,20 @@ def test_a_deadlock_of_two_vehicles_of_one_fleet_counts_once(case: str) -> None:
     tally = Tally(w.env)
     for agv, goal in goals.items():
         w.go(agv, goal)
-    w.env.run(until=500.0)
+    run_to(w.env, 500.0, fails=action == "unresolved")
     deadlock, *_ = tally.of(TrafficDeadlock)
     assert (deadlock.agvs, deadlock.action) == (("A", "B"), action)
     assert deadlock.deltas.ops == (("set", w.fleet.id, "deadlocks", 1),)
     assert tally.counters(w.fleet.id)[2] == len(tally.of(TrafficDeadlock)) == 1
+
+
+def run_to(env: Environment, until: float, *, fails: bool) -> None:
+    """Run `env` to `until`; with `fails`, the run ends earlier with a ``RunFailure`` (an unresolved deadlock)."""
+    if fails:
+        with pytest.raises(RunFailure):
+            env.run(until=until)
+    else:
+        env.run(until=until)
 
 
 def two_fleets(
@@ -258,7 +269,7 @@ def test_a_deadlock_of_vehicles_of_two_fleets_counts_once_in_each(case: str) -> 
     tally = Tally(env)
     go(env, fleets["one"], agvs["A"], nodes[goals["A"]])
     go(env, fleets["two"], agvs["B"], nodes[goals["B"]])
-    env.run(until=500.0)
+    run_to(env, 500.0, fails=action == "unresolved")
     deadlock, *_ = tally.of(TrafficDeadlock)
     assert (deadlock.agvs, deadlock.action) == (("A", "B"), action)
     assert deadlock.deltas.ops == (("set", "one", "deadlocks", 1), ("set", "two", "deadlocks", 1))
@@ -271,7 +282,8 @@ def test_three_vehicles_of_two_fleets_in_a_deadlock_count_once_in_each() -> None
     tally = Tally(w.env)
     w.wait("A", "N1")
     w.wait("B", "N2")
-    w.wait("C", "N0")
+    with pytest.raises(RunFailure):  # no resolution: the run fails at the report
+        w.wait("C", "N0")
     (deadlock,) = tally.of(TrafficDeadlock)
     assert deadlock.agvs == ("A", "B", "C")
     assert deadlock.deltas.ops == (("set", "F1", "deadlocks", 1), ("set", "F2", "deadlocks", 1))
@@ -291,7 +303,8 @@ def test_a_vehicle_without_a_fleet_counts_nowhere() -> None:
     assert [op[:3] for op in started.deltas.ops] == [("set", "B", "wait")]
     (stuck,) = tally.of(TrafficWaitStuck)
     assert stuck.agv == "B" and stuck.deltas.ops == ()
-    w.wait("A", "N0")  # A waits for B's node while B waits for A's: a deadlock of A (F1) and B (no fleet)
+    with pytest.raises(RunFailure):  # A waits for B's node while B waits for A's: a deadlock of A (F1) and B (no fleet)
+        w.wait("A", "N0")
     deadlock, *_ = tally.of(TrafficDeadlock)
     assert deadlock.agvs == ("A", "B")
     assert deadlock.deltas.ops == (("set", "F1", "deadlocks", 1),)
@@ -303,34 +316,36 @@ def test_a_vehicle_without_a_fleet_counts_nowhere() -> None:
 
 def random_run(seed: int, *, events: list[DomainEvent] | None = None, until: float | None = None) -> Environment:
     """Random world `seed`; with `events`, a ``"*"`` subscriber appends every event to it, otherwise nothing
-    subscribes. The run stops at `until`."""
+    subscribes. The run stops at `until`, or where a ``RunFailure`` ends it."""
     spec = world_spec(seed)
     env = Environment(seed=spec.seed, log_level="CRITICAL")
     if events is not None:
         env.bus.subscribe(events.append, "*")
     build_world(env, spec)
     assert env.wants(TrafficWaitStarted) is (events is not None)
-    env.run(until=until)
+    with contextlib.suppress(RunFailure):
+        env.run(until=until)
     return env
 
 
 def test_the_counters_are_kept_without_subscribers() -> None:
-    """Random world 272, with no subscriber and with a ``"*"`` subscriber, stopped one second after its first deadlock
-    (a resolved one) and run to its end: every entity's snapshot is the same at both instants. At the end the run has
-    counted waits, stuck waits, resolved and unresolved deadlocks, so each emit site that counts is reached."""
+    """Random world 9930406, with no subscriber and with a ``"*"`` subscriber, stopped one second after its first
+    deadlock (a resolved one) and run to its end, an unresolved deadlock that fails it: every entity's snapshot is the
+    same at both instants. At the end the run has counted waits, stuck waits, resolved and unresolved deadlocks, so each
+    emit site that counts is reached."""
     events: list[DomainEvent] = []
-    end = random_run(272, events=events).now
+    end = random_run(9930406, events=events).now
     deadlocks = [event for event in events if isinstance(event, TrafficDeadlock)]
     assert {event.action == "unresolved" for event in deadlocks} == {True, False}
     at = deadlocks[0].t + 1.0
     assert at < end
     for until in (at, None):
-        bare, observed = random_run(272, until=until), random_run(272, events=[], until=until)
+        bare, observed = random_run(9930406, until=until), random_run(9930406, events=[], until=until)
         snapshot = bare.entities.snapshot()
         assert snapshot == observed.entities.snapshot()
         (fleet,) = [fields for fields in snapshot.values() if fields["$kind"] == "fleet"]
         assert fleet["waits"] > 0 and fleet["deadlocks"] > 0
-    assert (fleet["waits"], fleet["stuck_waits"], fleet["deadlocks"]) == (22, 4, 5)
+    assert (fleet["waits"], fleet["stuck_waits"], fleet["deadlocks"]) == (58, 13, 38)
 
 
 def test_the_facility_constants_keep_their_constructed_values() -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from simulatte.intralogistics.traffic import Disposition, GiveUp, KeepWaiting, Reroute, StepAside
+from simulatte.intralogistics.traffic import GiveUp, KeepWaiting, Reroute, StepAside
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -24,11 +24,10 @@ def _avoid(blockers: Sequence[Blocker]) -> frozenset[Resource]:
 class StandardTrafficPolicy:
     """Wait, then look for a detour; break deadlocks by moving the least important member.
 
-    ``on_blocked``: with a stranded blocker, reroute around its resources at once; on the first call otherwise keep
-    waiting; at a review, reroute around every blocked resource when the detour costs at most `max_detour` times the
-    remaining route. A reroute is offered only while the wait's resolutions are below `max_resolutions`, so a travel
-    between standing blockers is not rerouted back and forth without end. Every sequence ends with
-    ``KeepWaiting(reroute_after)``.
+    ``on_blocked``: on the first call keep waiting; at a review, reroute around every blocked resource when the detour
+    costs at most `max_detour` times the remaining route. A reroute is offered only while the wait's resolutions are
+    below `max_resolutions`, so a travel between standing blockers is not rerouted back and forth without end. Every
+    sequence ends with ``KeepWaiting(reroute_after)``.
 
     ``on_deadlock``: members by priority (lowest first), unloaded before loaded, latest wait first, then id. First
     ``GiveUp`` for each unloaded member whose resolutions reached `max_resolutions`, then ``Reroute`` around what
@@ -46,12 +45,7 @@ class StandardTrafficPolicy:
 
     def on_blocked(self, wait: Wait, view: TrafficView) -> Sequence[Reaction]:
         keep = KeepWaiting(self.reroute_after)
-        if wait.resolutions >= self.max_resolutions:
-            return (keep,)
-        stranded = [blocker for blocker in wait.blockers if blocker.disposition is Disposition.STRANDED]
-        if stranded:
-            return (Reroute(_avoid(stranded)), keep)
-        if wait.reviews == 0:
+        if wait.resolutions >= self.max_resolutions or wait.reviews == 0:
             return (keep,)
         return (Reroute(_avoid(wait.blockers), self.max_detour), keep)
 

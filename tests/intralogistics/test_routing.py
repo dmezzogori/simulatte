@@ -32,7 +32,7 @@ from simulatte.intralogistics.routing import (
     shortest_path,
 )
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.traffic import Disposition, FreeFlowController, Reroute, TrafficView, _FreeFlowView
+from simulatte.intralogistics.traffic import FreeFlowController, Reroute, TrafficView, _FreeFlowView
 from simulatte.intralogistics.traffic_view import ReservationView
 from simulatte.intralogistics.travel import TravelOutcome
 from tests.intralogistics.route_oracle import CheckingRouter, _fastest_route, oracle_shortest_path
@@ -1143,7 +1143,7 @@ def test_executor_rejects_invalid_routes(name: str, ids: tuple[str, ...], proble
 
 class Crowd:
     """The view of a graph with a scripted crowd: what ``blockers`` returns for a leg, the pending claims and the mean
-    hold of a resource, and which holders are stranded. It counts the reads of the congestion state."""
+    hold of a resource. It counts the reads of the congestion state."""
 
     def __init__(
         self,
@@ -1151,13 +1151,11 @@ class Crowd:
         blocked: dict[tuple[str, str], tuple[tuple[Node, tuple[Any, ...]], ...]] | None = None,
         pending: dict[Node, int] | None = None,
         holds: dict[Node, float] | None = None,
-        stranded: tuple[Any, ...] = (),
     ) -> None:
         self.free = free_view(graph)
         self.blocked = blocked or {}
         self.pending_claims = pending or {}
         self.holds = holds or {}
-        self.stranded = stranded
         self.blockers_reads: Counter[tuple[str, str]] = Counter()
         self.pending_reads: Counter[Node] = Counter()
         self.mean_hold_reads: Counter[Node] = Counter()
@@ -1176,9 +1174,6 @@ class Crowd:
     def mean_hold(self, resource: Node) -> float:
         self.mean_hold_reads[resource] += 1
         return self.holds.get(resource, 0.0)
-
-    def disposition(self, agv: Any) -> Disposition:
-        return Disposition.STRANDED if agv in self.stranded else Disposition.MOVING
 
 
 def congested(
@@ -1300,31 +1295,12 @@ class TestCongestionAwareRouter:
             assert route is not None and route.nodes[1] is n[arm]
             assert route.cost == pytest.approx(cost, rel=1e-12)
 
-    def test_a_leg_held_to_capacity_by_stranded_agvs_is_excluded(self) -> None:
-        graph, n = arms()
-        legs = {("S", "Q"): ((n["Q"], (H1,)),)}
-        crowd = Crowd(graph, legs, stranded=(H1,))
-        route = congested(graph, n["S"], n["E"], crowd)
-        assert route is not None and route.nodes[1] is n["P"] and route.cost == 40.0  # the base cost of that arm
-        only = Crowd(graph, {**legs, ("S", "P"): ((n["P"], (H2,)),)}, stranded=(H1, H2))
-        assert congested(graph, n["S"], n["E"], only) is None
-
-    def test_a_resource_with_a_blocking_holder_that_is_not_stranded_is_penalised_only(self) -> None:
+    def test_a_resource_with_blocking_holders_is_penalised_only(self) -> None:
         graph, n = arms()
         legs = {("S", "Q"): ((n["Q"], (H1, H2)),)}
-        crowd = Crowd(graph, legs, holds={n["Q"]: 1.0}, stranded=(H1,))
+        crowd = Crowd(graph, legs, holds={n["Q"]: 1.0})
         route = congested(graph, n["S"], n["E"], crowd)
         assert route is not None and route.nodes[1] is n["Q"] and route.cost == pytest.approx(20.0 + 2.0, rel=1e-12)
-
-    def test_a_stranded_leg_is_excluded_by_the_turning_search_too(self) -> None:
-        graph, n = corner(direct=26.0)
-        turns = cart(turn_time=lambda angle: 4.0)
-        stranded = Crowd(graph, {("A", "C"): ((n["C"], (H1,)),)}, stranded=(H1,))
-        route = congested(graph, n["A"], n["C"], stranded, agv_type=turns)
-        assert route is not None and route.nodes == (n["A"], n["B"], n["C"])
-        only, ids = corner()
-        cut = Crowd(only, {("B", "C"): ((ids["C"], (H1,)),)}, stranded=(H1,))
-        assert congested(only, ids["A"], ids["C"], cut, agv_type=turns) is None
 
     def test_the_turning_search_adds_the_penalty_to_the_cost(self) -> None:
         graph, n = corner(direct=26.0)
@@ -1370,10 +1346,10 @@ class TestCongestionAwareRouter:
     def test_no_penalty_without_an_agv_or_with_a_zero_weight(self) -> None:
         graph, n = arms()
         legs = {("S", "Q"): ((n["Q"], (H1,)),), ("Q", "E"): ((n["E"], (H2,)),)}
-        crowd = Crowd(graph, legs, holds={n["Q"]: 100.0, n["E"]: 100.0}, stranded=(H1,))
+        crowd = Crowd(graph, legs, holds={n["Q"]: 100.0, n["E"]: 100.0})
         base = fastest(graph, n["S"], n["E"])
         assert base is not None and base.nodes[1] is n["Q"]
-        assert congested(graph, n["S"], n["E"], crowd, wait_weight=0.0) == base  # not even the stranded exclusion
+        assert congested(graph, n["S"], n["E"], crowd, wait_weight=0.0) == base
         request = RouteRequest(None, n["S"], n["E"])
         assert CongestionAwareRouter().route(request, crowd) == FastestRouter().route(request, crowd)  # type: ignore[arg-type]
         assert not crowd.blockers_reads
@@ -1426,17 +1402,6 @@ class TestCongestionAwareRouter:
         assert route is not None and route.nodes == (nodes["S"], nodes["P"], nodes["E"])
         assert route.cost == pytest.approx(2 * 10.0 / 1.5 + 40.0, rel=1e-12)
         assert w.controller.view.mean_hold(w.nodes["P"]) == 40.0
-
-    def test_a_node_filled_by_a_stranded_agv_is_avoided_and_may_be_the_only_way(self) -> None:
-        w, route = occupied_arm(50.0, AGVState.STRANDED)
-        assert route is not None and route.nodes == (w.nodes["S"], w.nodes["Q"], w.nodes["E"])
-        assert route.cost == pytest.approx(2 * 50.0 / 1.5, rel=1e-12)
-        w = world(lambda env: line(env, 3), {"V": "N0", "B": "N1"}, derive_corridors=False, hold_back_dead_ends=False)
-        request = RouteRequest(w.agvs["V"], w.nodes["N0"], w.nodes["N2"])
-        assert CongestionAwareRouter().route(request, w.controller.view) is not None  # B is not stranded
-        w.agvs["B"]._state = AGVState.STRANDED
-        assert CongestionAwareRouter().route(request, w.controller.view) is None
-        assert FastestRouter().route(request, w.controller.view) is not None
 
 
 def congested_run(*, probe: bool = False, check: bool = False, router: Router | None = None) -> str:

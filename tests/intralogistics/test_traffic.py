@@ -195,7 +195,6 @@ class TestFreeFlowController:
         ("state", "moving", "expected"),
         [
             (AGVState.IDLE, False, Disposition.IDLE),
-            (AGVState.STRANDED, False, Disposition.STRANDED),
             (AGVState.WAITING_LOAD, False, Disposition.SERVING),
             (AGVState.WAITING_UNLOAD, False, Disposition.SERVING),
             (AGVState.CHARGING, False, Disposition.SERVING),

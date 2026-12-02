@@ -140,6 +140,7 @@ class Environment(simpy.Environment):
         self._stopping_policy: Wire | None = None
         self._wall_clock_start: str | None = None
         self._run_failed = False  # some run() raised
+        self._failure: RunFailure | None = None  # the failure reported by fail(): the run stops there
         self._interrupted = False  # some run() was stopped by KeyboardInterrupt (see step)
         self._recorders: list[TraceRecorder] = []  # closed by close()
         self._run_seconds = 0.0
@@ -485,6 +486,8 @@ class Environment(simpy.Environment):
                     self.__dict__[name] = value
             if self._settle_callbacks:  # at_settle() called during the build found step blocked
                 self.__dict__.setdefault("step", self._settling_step)
+            if self._failure is not None:  # a failure reported during the build stops the run all the same
+                self.__dict__["step"] = self._failed_step
 
     def _run_initializer(self, fn: Callable[[], object]) -> None:
         """Call `fn` with scheduling blocked, and fail if it advanced simulated time."""
@@ -761,12 +764,40 @@ class Environment(simpy.Environment):
             Diagnosis(time=float(self._now), detail=cast(FrozenMap, freeze(detail))),
         )
 
+    @property
+    def failure(self) -> RunFailure | None:
+        """The :class:`~simulatte.failures.RunFailure` that ended the run, or None (design §5.7).
+
+        Set when :func:`~simulatte.failures.fail` reports it, before it is raised: code that runs while the failure
+        propagates (the ``finally`` of a process) reads it to leave the model as it was at the failure, without catching
+        anything."""
+        return self._failure
+
     def _report_failure(self, failure: RunFailure) -> None:
-        """Mark the run failed and emit ``run.failed`` when wanted (see :func:`simulatte.failures.fail`)."""
+        """Mark the run failed, emit ``run.failed`` when wanted and stop the run at the failure (see
+        :func:`simulatte.failures.fail`).
+
+        The first failure of a run is the run's: it is kept in :attr:`failure`, ``run.failed`` is emitted for it only,
+        and :meth:`step` is shadowed on this instance by a step that processes no further event and raises it again,
+        ahead of the settling step. So nothing happens after the failure, not even the events already scheduled at its
+        instant, and every later :meth:`run` or :meth:`step` raises the same failure; only the other callbacks of the
+        event being processed when the failure was reported still run (SimPy calls them in one step). A later failure
+        among them changes none of this. Until a failure the step is untouched.
+        """
         self._run_failed = True
+        if self._failure is not None:
+            return
+        self._failure = failure
+        self.__dict__["step"] = self._failed_step
         if self.wants(RunFailed):
             diagnosis = cast(FrozenMap, freeze(failure.diagnosis.to_dict()))
             self.emit(RunFailed(kind=failure.kind, message=failure.message, diagnosis=diagnosis))
+
+    def _failed_step(self) -> NoReturn:
+        """The step of a failed run: it processes nothing and raises the run's failure (:meth:`_report_failure`)."""
+        failure = self._failure
+        assert failure is not None
+        raise failure
 
     def step(self) -> None:
         """

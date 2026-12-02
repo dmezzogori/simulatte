@@ -18,25 +18,22 @@ from typing import Any
 import pytest
 
 from simulatte.environment import Environment
-from simulatte.intralogistics.agv import AGV, AGVType
-from simulatte.intralogistics.charging import ChargingStation
+from simulatte.intralogistics.agv import AGVType
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
     AgvMoveInterrupted,
     AgvMoveStarted,
     AgvRouted,
-    AgvStranded,
     TrafficReleased,
     TrafficReserved,
     TrafficWaitEnded,
     TrafficWaitStarted,
 )
-from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import Disposition, Reroute
 from simulatte.intralogistics.travel import TravelOutcome
 from tests.intralogistics.test_travel import ARC, Plain, Scripted, World, vehicle, world
-from tests.intralogistics.traffic_support import FullReplay, StillFleet, TrafficInvariants, build
+from tests.intralogistics.traffic_support import build
 from tests.intralogistics.traffic_support import World as Declared
 
 RIGHT = math.pi / 2
@@ -410,58 +407,6 @@ def test_rounding_in_the_coordinates_does_not_turn_a_straight_continuation(reser
     assert results[0] == results[1]  # exactly the line without turning, passed at speed
     assert all(v0 > 0 for v0 in results[0][1][1:])
     assert spy.angles and set(spy.angles) == {0.0}
-
-
-def charger_world(turn: bool) -> World:
-    """The L route with a charging station on ``N1``; the vehicle holds 11 units and an arc takes 10."""
-    env = Environment(debug=True)
-    replay = FullReplay(env)
-    declared = l_shape(env)
-    controller = ReservationController(env=env, graph=declared.graph)
-    agv_type = turning(turn_time=proportional if turn else None, battery_capacity=11.0)
-    agv = AGV(env=env, agv_type=agv_type, agv_id="A", initial_node=declared.ref("N0"))
-    station = ChargingStation(env=env, name="CS", node=declared.ref("N1"), n_slots=1)
-    fleet = StillFleet(
-        env=env,
-        graph=declared.graph,
-        fleet=[agv],
-        warehouses=[],
-        charging_stations=[station],
-        traffic_controller=controller,
-        default_metrics=False,
-    )
-    TrafficInvariants(env, controller)
-    env.activate()
-    nodes = {node.id: node for node in declared.canonical_graph().nodes}
-    return World(env, fleet, nodes, {"A": agv}, replay, len(replay.events))
-
-
-def test_the_energy_check_comes_before_the_turn_wait_and_strands_at_once() -> None:
-    """The vehicle arrives at N1 with 1 unit left. The travel to N2 turns 90 degrees (2 s) and the arc needs 10: the
-    check comes first, so ``agv.stranded`` is emitted when the travel starts, not after the turn."""
-    w = world(l_shape, {"A": "N0"}, agv_type=turning(turn_time=proportional, battery_capacity=11.0))
-    w.go("A", "N1")
-    w.env.run()
-    assert w.agvs["A"].battery.level == 1.0
-    w.go("A", "N2", at=20.0)
-    w.env.run()
-    assert w.outcomes["A"] is TravelOutcome.BATTERY_STRANDED
-    (stranded,) = w.of(AgvStranded)
-    assert (stranded.node, stranded.t) == ("N1", 20.0)
-
-
-def test_a_charging_diversion_does_not_serve_the_turn_towards_the_abandoned_arc() -> None:
-    ends = []
-    for turn in (True, False):
-        w = charger_world(turn)
-        w.go("A", "N1")
-        w.env.run()
-        w.go("A", "N2", at=20.0)
-        w.env.run()
-        assert w.outcomes["A"] is TravelOutcome.RETRY_FROM_CURRENT_POSITION
-        assert w.agvs["A"].battery.level > 1.0  # charged
-        ends.append(w.env.now)
-    assert ends[0] == ends[1]  # the turn (2 s) was not served before the diversion
 
 
 def blocked_corner(leaves: float) -> World:

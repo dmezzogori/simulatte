@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from simulatte.environment import Environment
+from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.battery import Battery
 from simulatte.intralogistics.events import AgvBatteryChanged
@@ -25,7 +26,6 @@ class TestAGVState:
             "TRAVELING_LOADED",
             "WAITING_UNLOAD",
             "CHARGING",
-            "STRANDED",
         }
 
 
@@ -242,7 +242,7 @@ class TestIdlePower:
         agv.accrue_idle_power()
         assert agv.battery_level_now() == agv.battery.level == 90.0
         env.run(until=300.0)
-        assert agv.battery_level_now() == 0.0  # floored at 0, as the accrual floors it
+        assert agv.battery_level_now() == 0.0  # floored at 0: the accrual would fail the run
 
     def test_the_level_now_is_the_accounted_level_without_idle_power_and_while_charging(
         self, env: Environment, simple_speed_profile: TrapezoidalProfile
@@ -263,17 +263,20 @@ class TestIdlePower:
         agv.accrue_idle_power()
         assert agv.battery.level == 90.0
 
-    def test_the_level_never_goes_below_zero_and_an_empty_battery_emits_nothing(
+    def test_an_accrual_that_would_overdraw_fails_the_run_and_changes_nothing(
         self, env: Environment, simple_speed_profile: TrapezoidalProfile
     ) -> None:
         seen = self._listen(env)
-        agv = AGV(env=env, agv_type=self._type(simple_speed_profile, idle_power=2.0))
-        env.run(until=70.0)
-        agv.accrue_idle_power()
+        agv = AGV(env=env, agv_type=self._type(simple_speed_profile, idle_power=2.0), agv_id="A")
+        env.run(until=50.0)
+        agv.accrue_idle_power()  # exactly empty: legal
         assert agv.battery.level == 0.0
-        env.run(until=90.0)
-        agv.accrue_idle_power()  # already empty: the level does not change
-        assert agv.battery.level == 0.0
+        env.run(until=60.0)
+        with pytest.raises(RunFailure) as caught:
+            agv.accrue_idle_power()
+        assert caught.value.kind == "battery_depleted" and caught.value.diagnosis.vehicles == ("A",)
+        assert dict(caught.value.diagnosis.detail or {})["needed"] == 20.0
+        assert agv.battery.level == 0.0 and agv._accrued_at == 50.0
         assert [e.battery for e in seen] == [0.0]
 
     def test_time_spent_charging_does_not_drain(
@@ -309,25 +312,12 @@ class TestIdlePower:
         self, env: Environment, simple_speed_profile: TrapezoidalProfile
     ) -> None:
         agv = AGV(env=env, agv_type=self._type(simple_speed_profile, idle_power=1.0))
-        for state in (AGVState.TRAVELING_EMPTY, AGVState.WAITING_LOAD, AGVState.STRANDED, AGVState.IDLE):
+        for state in (AGVState.TRAVELING_EMPTY, AGVState.WAITING_LOAD, AGVState.IDLE):
             agv.transition_to(state)
             before = agv.battery.level
             env.run(until=env.now + 1.0)
             agv.accrue_idle_power()
             assert agv.battery.level == before - 1.0
-
-    def test_the_fold_of_a_move_drains_for_its_duration_silently(
-        self, env: Environment, simple_speed_profile: TrapezoidalProfile
-    ) -> None:
-        seen = self._listen(env)
-        agv = AGV(env=env, agv_type=self._type(simple_speed_profile, idle_power=0.5))
-        env.run(until=8.0)
-        agv.fold_idle_power(8.0)
-        assert agv.battery.level == 96.0
-        assert not seen  # the caller folds the level into the delta of ``agv.move_ended``
-        env.run(until=12.0)
-        agv.accrue_idle_power()
-        assert agv.battery.level == 94.0  # the fold moved the accounting to the end of the move
 
     def test_an_accrual_during_a_move_is_left_to_its_fold(
         self, env: Environment, simple_speed_profile: TrapezoidalProfile
@@ -347,12 +337,11 @@ class TestIdlePower:
         def forbidden(self: Battery, amount: float) -> None:
             raise AssertionError("the battery was drained")
 
-        monkeypatch.setattr(Battery, "drain", forbidden)
+        monkeypatch.setattr(Battery, "consume", forbidden)
         agv = AGV(env=env, agv_type=self._type(simple_speed_profile))
         env.run(until=10.0)
         agv.accrue_idle_power()
         agv.transition_to(AGVState.CHARGING)
-        agv.fold_idle_power(5.0)
         agv.transition_to(AGVState.IDLE)
         agv.skip_idle_power()
         assert agv.battery.level == 100.0 and not seen

@@ -6,9 +6,8 @@ names (``shortest_path`` is :func:`oracle_shortest_path`; the bodies of the thre
 :func:`oracle_route`, :func:`_shortest_route` and :func:`_fastest_route`), and so are the helpers the searches call
 (``arc_direction``, ``heading_change``, ``checked_limits``, ``cannot_move``, ``checked_turning`` and the heading
 tolerance), so that a change to one of them in ``routing.py`` is seen as a difference. It imports from ``routing.py``
-only the request and route types (and ``KinematicProfile`` and ``Disposition``, the profile class and the enum the
-copied code tests against, from ``speed.py`` and ``traffic.py``). The graph and the view are used through their own
-methods.
+only the request and route types (and ``KinematicProfile``, the profile class the copied code tests against, from
+``speed.py``). The graph and the view are used through their own methods.
 
 Below the copy are :class:`CheckingRouter`, which asks a built-in router and the oracle the same request and fails on
 any difference, and :func:`checked_worlds`, which runs random worlds with every fleet's router wrapped in one.
@@ -26,7 +25,6 @@ from typing import TYPE_CHECKING, Any
 
 from simulatte.intralogistics.routing import Route, RouteRequest
 from simulatte.intralogistics.speed import KinematicProfile
-from simulatte.intralogistics.traffic import Disposition
 from tests.intralogistics import random_worlds
 from tests.intralogistics.random_worlds import CONTROLLERS, ROUTERS, RunRecord, WorldSpec, run_world
 
@@ -332,16 +330,12 @@ class _Congestion:
 
     def weight(self, u: Node, v: Node) -> float:
         """The largest, over the resources of the leg from `u` to `v` that are inadmissible for the AGV now, of
-        ``(blocking holders + pending claims) * mean_hold``; 0.0 when there are none, infinity when every blocking
-        holder of one of them is stranded."""
+        ``(blocking holders + pending claims) * mean_hold``; 0.0 when there are none."""
         weight = self._weights.get((u, v))
         if weight is None:
             view = self.view
             weight = 0.0
             for resource, holders in view.blockers(self.agv, u, v):
-                if all(view.disposition(holder) is Disposition.STRANDED for holder in holders):
-                    weight = math.inf
-                    break
                 weight = max(weight, (len(holders) + view.pending(resource)) * view.mean_hold(resource))
             self._weights[(u, v)] = weight
         return weight

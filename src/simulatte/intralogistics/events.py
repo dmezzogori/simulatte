@@ -21,7 +21,6 @@ __all__ = [
     "AgvPlaced",
     "AgvRouted",
     "AgvStateChanged",
-    "AgvStranded",
     "ChargingEnded",
     "ChargingPoolChanged",
     "ChargingStarted",
@@ -81,8 +80,8 @@ class OrderStatusChanged(DomainEvent):
     ``awaiting_activation``, ``no_idle_agv``, ``dispatched``, ``arrived_at_origin``, ``picked``,
     ``arrived_at_destination``, ``delivered``, ``interrupted`` (re-queued before pickup), ``traffic_requeued``
     (re-queued before pickup because the AGV gave up its travel in traffic, spec §8.2), ``cancelled``,
-    ``load_recovery`` (set by the load-recovery strategy), ``battery_stranded``, ``travel_failed`` (the router found
-    no route), ``cargo_dropped`` or ``retries_exhausted``.
+    ``load_recovery`` (set by the load-recovery strategy), ``travel_failed`` (the router found no route),
+    ``cargo_dropped`` or ``retries_exhausted``.
     """
 
     order: str
@@ -119,9 +118,8 @@ class OrderUnassigned(DomainEvent):
 class AgvStateChanged(DomainEvent):
     """``AGV.transition_to`` ran; `previous` equals `state` when a mission re-enters its state (after charging).
 
-    Its deltas also clear the AGV's ``route`` when a travel ended without an event of its own to clear it: a retry
-    from the current position, a stranding, a give-up, the turn to a charger, a route of one node (studio map spec
-    §6.2).
+    Its deltas also clear the AGV's ``route`` when a travel ended without an event of its own to clear it: a give-up,
+    a route of one node (studio map spec §6.2).
     """
 
     agv: str
@@ -230,21 +228,6 @@ class AgvBatteryChanged(DomainEvent):
     battery: float
 
 
-@event_type("agv.stranded")
-class AgvStranded(DomainEvent):
-    """The AGV is stranded at `node`, the node it stands on, without enough energy for its next segment.
-
-    `reason` is ``"no_reachable_charger"`` (no charger is reachable from `node`), ``"insufficient_after_charging"`` (it
-    diverted to a charger and charged, and still cannot cover the segment it turned at) or ``"charger_not_reached"``
-    (it diverted to a charger and stopped before reaching it, its level critical on the way or without a route). It
-    changes no state: the preceding ``agv.state_changed`` to ``STRANDED`` carries the state change.
-    """
-
-    agv: str
-    node: str
-    reason: str
-
-
 # --- traffic -----------------------------------------------------------------------------------------------
 
 
@@ -315,10 +298,10 @@ class TrafficWaitEnded(DomainEvent):
 
 @event_type("traffic.wait_stuck", touches={"fleet": ("stuck_waits",)})
 class TrafficWaitStuck(DomainEvent):
-    """The AGV's wait is stuck (spec §7.9): every blocker is idle, stranded or stalled, or waits in a wait that is
-    stuck by the same rule.
+    """The AGV's wait is stuck (spec §7.9): every blocker is idle or stalled, or waits in a wait that is stuck by the
+    same rule.
 
-    `blockers` maps each blocker's id to its disposition name (``IDLE``, ``STRANDED``, ``WAITING``), or ``STALLED``
+    `blockers` maps each blocker's id to its disposition name (``IDLE``, ``WAITING``), or ``STALLED``
     for an AGV whose motion is stalled. It is emitted at a review that keeps the wait waiting, when a blocker comes to
     rest or stalls and does not move (``idle``), for the waits behind a wait just reported, and for a wait with no
     review scheduled when the controller is entered for something other than a grant or a release (a wait opens, a
@@ -337,10 +320,11 @@ class TrafficDeadlock(DomainEvent):
     """The waiting AGVs `agvs` (sorted ids) are deadlocked (spec §7.8).
 
     `victim` is the AGV whose reaction was staged and `action` that reaction (``"reroute"``, ``"step_aside"`` or
-    ``"give_up"``); when no attempt succeeded `victim` is null and `action` is ``"unresolved"``, emitted once while
-    the same set stands. Its deltas add one to ``deadlocks`` of each distinct fleet that has an AGV in the set, once
-    however many of its AGVs are in it (studio map spec §6.6); a custom controller that emits it must carry the same
-    deltas and count with :func:`~simulatte.intralogistics.traffic.count_traffic` whether or not the event is wanted.
+    ``"give_up"``); when no attempt succeeded `victim` is null and `action` is ``"unresolved"``, and the run then fails
+    with ``RunFailure(deadlock)`` (design §5.7). Its deltas add one to ``deadlocks`` of each distinct fleet that has an
+    AGV in the set, once however many of its AGVs are in it (studio map spec §6.6); a custom controller that emits it
+    must carry the same deltas and count with :func:`~simulatte.intralogistics.traffic.count_traffic` whether or not
+    the event is wanted.
     """
 
     agvs: tuple[str, ...]

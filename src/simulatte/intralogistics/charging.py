@@ -131,7 +131,8 @@ class ChargingStation(Entity, kind="charging_station"):
 
         Uses the station's ``recharge_time`` if set, otherwise falls back to the
         AGV battery's own ``recharge_time`` method. Interrupting the operation cancels its waiting request or
-        releases its granted slot.
+        releases its granted slot. Idle power that would drain the battery below zero before the charge starts fails
+        the run (design §5.7), and the slot is left as it was at the failure.
         """
         req = _SlotRequest(self._slots, agv, "recharge")
         try:
@@ -159,11 +160,12 @@ class ChargingStation(Entity, kind="charging_station"):
             self.total_occupied_time += occupied
             self.total_recharges += 1
         finally:
-            if req.triggered:
-                agv.skip_idle_power()  # the time since the slot was granted was spent charging: it does not drain
-                self._slots.release(req)
-            else:
-                req.cancel()
+            if self.env.failure is None:  # a failed run is left as it was at the failure (design §5.7)
+                if req.triggered:
+                    agv.skip_idle_power()  # the time since the slot was granted was spent charging: it does not drain
+                    self._slots.release(req)
+                else:
+                    req.cancel()
 
     def swap(self, agv: AGV) -> ProcessGenerator:
         """Swap the AGV's depleted battery with a pre-charged one from the pool.

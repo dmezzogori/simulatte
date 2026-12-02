@@ -20,6 +20,7 @@ from simulatte._wire import FrozenMap, freeze
 from simulatte.entities import Entity, StateSchema
 from simulatte.environment import Environment
 from simulatte.events import Deltas
+from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.events import (
     AgvMoveStarted,
@@ -32,7 +33,7 @@ from simulatte.intralogistics.events import (
     TrafficWaitStuck,
 )
 from simulatte.intralogistics.fleet import FleetCoordinator
-from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
+from simulatte.intralogistics.graph import LayoutGraph, Node
 from simulatte.intralogistics.network import Claim, ClaimItem, Segment
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic import (
@@ -58,8 +59,6 @@ from tests.intralogistics.traffic_support import (
     FakeHooks,
     FullReplay,
     TrafficInvariants,
-    build,
-    declare,
     fake_hooks,
     line,
 )
@@ -612,15 +611,14 @@ class TestReviews:
         (stuck,) = w.replay.of(TrafficWaitStuck)
         assert (stuck.t, stuck.agv, dict(stuck.blockers)) == (60.0, "B", {"A": "IDLE"})
 
-    def test_stranded_and_stalled_blockers_make_a_stuck_wait(self) -> None:
-        w = world({"A": "N1", "C": "N2", "B": "N0"}, policy=Scripted(blocked=(KeepWaiting(5.0),)))
-        w.state("A", AGVState.STRANDED)
+    def test_idle_and_stalled_blockers_make_a_stuck_wait(self) -> None:
+        w = world({"A": "N1", "C": "N2", "B": "N0"}, policy=Scripted(blocked=(KeepWaiting(5.0),)))  # A idle, no fleet
         w.state("C", AGVState.TRAVELING_LOADED)
         w.stall("C")
         w.wait("B", "N1", "N2")
         w.env.run()
         (stuck,) = w.replay.of(TrafficWaitStuck)
-        assert dict(stuck.blockers) == {"A": "STRANDED", "C": "STALLED"}
+        assert dict(stuck.blockers) == {"A": "IDLE", "C": "STALLED"}
 
     @pytest.mark.parametrize("waiting", [False, True], ids=["moving", "waiting"])
     def test_a_moving_or_waiting_blocker_is_not_stuck(self, waiting: bool) -> None:
@@ -668,28 +666,6 @@ class TestReviews:
         ]
         assert w.deadlocks() == []
 
-    def test_a_wait_behind_a_member_of_an_unresolved_deadlock_is_reported_stuck_once(self) -> None:
-        """A (holding ``N1~N2`` forward) and B block each other: an unresolved deadlock. C waits for a slot of ``N1``
-        (capacity 2), held by A and by X, which is idle: C is not in the deadlocked set, and its wait is stuck. It is
-        reported once, at its review, and not again when X becomes idle; the members of the set are never reported
-        stuck, and the deadlock is reported as before, once."""
-        w = world(
-            {"A": "N1", "X": "N1", "B": "N2", "C": "N0"},
-            shape=lambda env: line(env, 5, capacities={"N1": 2}),
-            policy=Scripted(blocked=(KeepWaiting(30.0),)),
-        )
-        assert w.ask("A", (w.seg("N1", "N2"), "forward")).granted
-        w.wait("A", "N2")
-        w.wait("B", (w.seg("N1", "N2"), "backward"), "N1")
-        assert w.deadlocks() == [(("A", "B"), None, "unresolved")]
-        w.wait("C", "N1")
-        w.env.run()
-        assert w.env.now == 30.0
-        w.controller.idle(w.agvs["X"])  # X blocks B and C: neither is reported again
-        (stuck,) = w.replay.of(TrafficWaitStuck)
-        assert (stuck.t, stuck.agv, dict(stuck.blockers)) == (30.0, "C", {"A": "WAITING", "X": "IDLE"})
-        assert w.deadlocks() == [(("A", "B"), None, "unresolved")]
-
     def test_a_stuck_report_reaches_the_waits_behind_it_when_the_blocker_becomes_idle(self) -> None:
         """C waits on B, B on A. A is serving during both first reviews, so neither is stuck and both sleep without a
         timer. When A becomes idle where it stands (nobody moves it), B is reported, and the report reaches C at the
@@ -710,27 +686,6 @@ class TestReviews:
         ]
         assert timers(w) == []  # no review is scheduled
         assert len(policy.of("on_blocked")) == 4  # two openings and two first reviews: the reports are not reviews
-
-    def test_a_former_member_of_a_dissolved_deadlock_behind_a_reported_wait_is_reported(self) -> None:
-        """A and B form an unresolved deadlock, which A's stop completes: A's wait has no review and no timer. B
-        withdraws, which dissolves the set: A gets the on_blocked call and the review it did not have. B then waits
-        for N3, held by X, idle. At 30 A's review comes first (it was scheduled first) and reports A, whose chain runs
-        through B to X; B's review reports B."""
-        w = world({"A": "N1", "B": "N2", "X": "N3"}, policy=Scripted(blocked=(KeepWaiting(30.0),)))
-        assert w.ask("A", (w.seg("N1", "N2"), "forward")).granted
-        swap = w.wait("B", (w.seg("N1", "N2"), "backward"), "N1")
-        w.wait("A", "N2")
-        assert w.deadlocks() == [(("A", "B"), None, "unresolved")]
-        assert timers(w) == [30.0]  # B's review only
-        w.controller.withdraw(swap)
-        assert timers(w) == [30.0]  # A's first review; B's went with its wait
-        w.wait("B", "N3")
-        w.env.run()
-        assert w.env.now == 30.0
-        assert [(e.t, e.agv, dict(e.blockers)) for e in w.replay.of(TrafficWaitStuck)] == [
-            (30.0, "A", {"B": "WAITING"}),
-            (30.0, "B", {"X": "IDLE"}),
-        ]
 
     def test_a_stuck_report_does_not_reach_a_wait_with_a_moving_blocker_of_its_own(self) -> None:
         w = world({"A": "N2", "B": "N1", "C": "N0", "M": "N4"}, policy=Scripted(blocked=(KeepWaiting(30.0),)))
@@ -791,9 +746,9 @@ def stuck_reports(w: World) -> list[tuple[float, str, dict[str, str]]]:
 
 
 def gate_world(policy: Any) -> tuple[World, Segment]:
-    """S stranded on N0; X on N2 holding ``N1~N2`` forward, travelling (between two arcs); C on N3; E on N4."""
+    """S idle on N0, with no fleet to move it; X on N2 holding ``N1~N2`` forward, travelling (between two arcs); C on
+    N3; E on N4."""
     w = world({"S": "N0", "X": "N2", "C": "N3", "E": "N4"}, policy=policy)
-    w.state("S", AGVState.STRANDED)
     w.state("X", AGVState.TRAVELING_EMPTY)
     seg = w.seg("N1", "N2")
     assert w.ask("X", (seg, "forward")).granted
@@ -843,60 +798,12 @@ class TestWaitsWithNoReviewLeft:
         assert stuck_reports(w)[-1] == (95.0, "I", {"J": "IDLE"})
         assert len(policy.of("on_blocked")) == 6
 
-    def test_behind_a_reported_wait_when_its_blocker_strands(self) -> None:
-        """Hole R at a stranding. As above, I serves after X's report; Y sleeps from 62. At 70 I strands: X gets its
-        review at once (spec §7.10), is reported already, and Y is reported at that instant."""
-        policy = Scripted(blocked=KEEP)
-        w = world({"I": "N2", "X": "N1", "Y": "N0"}, policy=policy)
-        w.wait("X", "N2")
-        w.env.run()
-        w.state("I", AGVState.WAITING_UNLOAD)
-        run_to(w, 32.0)
-        w.wait("Y", "N1")
-        run_to(w, 70.0)
-        w.state("I", AGVState.STRANDED)
-        w.controller.idle(w.agvs["I"])
-        assert stuck_reports(w) == [(30.0, "X", {"I": "IDLE"}), (70.0, "Y", {"X": "WAITING"})]
-        assert len(policy.of("on_blocked")) == 5  # X's review at the stranding is the only new call
-        assert timers(w) == []
-
-    def test_behind_a_member_of_an_unresolved_deadlock_through_its_gate(self) -> None:
-        """Hole C. ``N1~N2`` is a passing segment of 10 m and every extent is 4 m. H and M hold it backward; M and X
-        block each other, an unresolved deadlock. X's claim for the segment backward gates Y's claim forward, and
-        detection does not waive that gate (among the waiting AGVs alone X would be admissible there). Y also waits
-        for N0, where S rests idle. While H serves Y's review finds X's wait not stuck and sleeps; at 40 H is idle:
-        X is a member and is not reported, and Y is reported at that instant."""
-
-        def shape(env: Environment) -> Declared:
-            nodes = [Node(f"N{i}", 10 * i, 0) for i in range(6)]
-            arcs = [Arc(nodes[i], nodes[i + 1], passing=(i == 1)) for i in range(5)]
-            return declare(env, LayoutGraph(nodes, arcs))
-
-        policy = Scripted(blocked=KEEP)
-        w = world({"S": "N0", "H": "N1", "M": "N2", "X": "N3", "Y": "N4"}, shape=shape, policy=policy)
-        seg = w.seg("N1", "N2")
-        assert w.ask("H", (seg, "backward")).granted
-        assert w.ask("M", (seg, "backward")).granted
-        w.state("H", AGVState.WAITING_UNLOAD)
-        w.wait("M", "N3")
-        w.wait("X", (seg, "backward"), "N2")
-        assert w.deadlocks() == [(("M", "X"), None, "unresolved")]
-        w.wait("Y", (seg, "forward"), "N0")
-        run_to(w, 40.0)
-        assert stuck_reports(w) == []
-        w.state("H", AGVState.IDLE)
-        w.controller.idle(w.agvs["H"])
-        assert stuck_reports(w) == [(40.0, "Y", {"S": "IDLE", "X": "WAITING"})]
-        assert w.deadlocks() == [(("M", "X"), None, "unresolved")]
-        assert len(policy.of("on_blocked")) == 4  # M and Y at their openings and first reviews
-        assert timers(w) == []
-
     def test_when_detection_waives_a_gate(self) -> None:
         """Hole A (seed 7702388). E waits for ``N1~N2`` backward behind X, which travels. C stops at 1 for the segment
-        forward, gated by E, and for N0, where S is stranded; both reviews find E's wait not stuck and sleep. At 40 X
+        forward, gated by E, and for N0, where S rests idle; both reviews find E's wait not stuck and sleep. At 40 X
         stops for C's node: the three form a cycle only through E's gate, detection waives it, and nothing is granted.
-        C's only blocker is now the stranded S: C is reported at that instant, and the report reaches X and E, which
-        wait behind it."""
+        C's only blocker is now the idle S: C is reported at that instant, and the report reaches X and E, which wait
+        behind it."""
         policy = Scripted(blocked=KEEP)
         w, seg = gate_world(policy)
         w.wait("E", (seg, "backward"))
@@ -907,7 +814,7 @@ class TestWaitsWithNoReviewLeft:
         w.wait("X", "N3")
         assert w.controller._pending[w.agvs["E"]].yielding
         assert stuck_reports(w) == [
-            (40.0, "C", {"S": "STRANDED"}),
+            (40.0, "C", {"S": "IDLE"}),
             (40.0, "X", {"C": "WAITING"}),
             (40.0, "E", {"X": "WAITING"}),
         ]
@@ -915,7 +822,7 @@ class TestWaitsWithNoReviewLeft:
         assert len(policy.of("on_blocked")) == 5
 
     def test_when_a_gating_claim_is_withdrawn(self) -> None:
-        """Hole B, a withdrawal. As above up to 31: C sleeps behind E's gate and the stranded S. At 40 E's wait is
+        """Hole B, a withdrawal. As above up to 31: C sleeps behind E's gate and the idle S. At 40 E's wait is
         withdrawn (a breakdown, a cancellation) and nothing is granted: C is reported at that instant. E then rests
         idle on N4, where it blocks nobody."""
         policy = Scripted(blocked=KEEP)
@@ -925,11 +832,11 @@ class TestWaitsWithNoReviewLeft:
         w.wait("C", (seg, "forward"), "N0")
         run_to(w, 40.0)
         w.controller.withdraw(gate)
-        assert stuck_reports(w) == [(40.0, "C", {"S": "STRANDED"})]
+        assert stuck_reports(w) == [(40.0, "C", {"S": "IDLE"})]
         w.controller.retain(w.agvs["E"], [w.nodes["N4"]])
         w.state("E", AGVState.IDLE)
         w.controller.idle(w.agvs["E"])
-        assert stuck_reports(w) == [(40.0, "C", {"S": "STRANDED"})]
+        assert stuck_reports(w) == [(40.0, "C", {"S": "IDLE"})]
         assert len(policy.of("on_blocked")) == 4
         assert timers(w) == []
 
@@ -951,7 +858,7 @@ class TestWaitsWithNoReviewLeft:
         w.env.run()
         assert w.env.now == 60.0
         assert gate.event.value == GaveUp()
-        assert stuck_reports(w) == [(60.0, "C", {"S": "STRANDED"})]
+        assert stuck_reports(w) == [(60.0, "C", {"S": "IDLE"})]
         assert len(policy.of("on_blocked")) == 4
         assert timers(w) == []
 
@@ -1023,28 +930,6 @@ class TestWaitsWithNoReviewLeft:
         controller.idle(w.agvs["A"])
         assert stuck_reports(w) == []
 
-    def test_a_former_member_asleep_when_its_set_is_forgotten(self) -> None:
-        """Audit (i) 3.7: A sleeps behind B from 30 (B travels). B stops at 40 for A's node: {A, B} is an unresolved
-        deadlock, and B's wait opened into it. At 50 B's wait is withdrawn: the set is forgotten, and A, a former member
-        whose own review sleeps, is stuck from the instant B rests idle. ``idle(B)`` reports it, as the waits an idle
-        AGV blocks always were; the check after the withdrawal finds B still travelling and reports nothing."""
-        policy = Scripted(blocked=KEEP)
-        w = world({"A": "N0", "B": "N1"}, policy=policy)
-        w.state("B", AGVState.TRAVELING_EMPTY)
-        w.wait("A", "N1")
-        run_to(w, 40.0)
-        swap = w.wait("B", "N0")
-        assert w.deadlocks() == [(("A", "B"), None, "unresolved")]
-        run_to(w, 50.0)
-        w.controller.withdraw(swap)
-        assert w.controller._unresolved == []
-        assert stuck_reports(w) == []
-        assert timers(w) == []  # A's review sleeps
-        w.state("B", AGVState.IDLE)
-        w.controller.idle(w.agvs["B"])
-        assert stuck_reports(w) == [(50.0, "A", {"B": "IDLE"})]
-        assert len(policy.of("on_blocked")) == 2
-
     def test_a_stalled_agv_is_not_asked_to_make_way(self) -> None:
         """A, of a fleet that accepts every make-way move, travels and stalls on N1 at 40 with B asleep behind it. The
         controller does not ask the policy for a target nor the fleet for a move; B is reported at once."""
@@ -1076,39 +961,6 @@ class TestWaitsWithNoReviewLeft:
         w.controller.idle(w.agvs["I"])
         assert stuck_reports(w) == [(30.0, "X", {"I": "IDLE"}), (70.0, "Y", {"X": "WAITING"})]
         assert policy.of("make_way_target") == []
-
-    def test_behind_a_member_that_keeps_its_review_timer(self) -> None:
-        """Hole C with a member whose own review is scheduled: a change at 10 (Z moves on) gives M, a member of the
-        unresolved {M, X}, a review at 30 that schedules another at 60. Y sleeps behind X, a member, through its gate,
-        and is stuck from the instant H rests idle (55). M's review will not report Y (its chain does not pass a
-        member), so Y is not left to it: Y is reported at 55, not at 60."""
-
-        def shape(env: Environment) -> Declared:
-            nodes = [Node(f"N{i}", 10 * i, 0) for i in range(8)]
-            arcs = [Arc(nodes[i], nodes[i + 1], passing=(i == 1)) for i in range(7)]
-            return declare(env, LayoutGraph(nodes, arcs))
-
-        policy = Scripted(blocked=KEEP)
-        w = world({"S": "N0", "H": "N1", "M": "N2", "X": "N3", "Y": "N4", "Z": "N6"}, shape=shape, policy=policy)
-        seg = w.seg("N1", "N2")
-        assert w.ask("H", (seg, "backward")).granted
-        assert w.ask("M", (seg, "backward")).granted
-        w.state("H", AGVState.WAITING_UNLOAD)
-        w.state("Z", AGVState.TRAVELING_EMPTY)
-        w.wait("M", "N3")
-        w.wait("X", (seg, "backward"), "N2")
-        assert w.deadlocks() == [(("M", "X"), None, "unresolved")]
-        run_to(w, 10.0)
-        w.leave("Z", "N7")
-        run_to(w, 20.0)
-        w.wait("Y", (seg, "forward"), "N0")
-        run_to(w, 55.0)
-        assert timers(w) == [60.0]  # M's review; Y sleeps since its review at 50
-        w.state("H", AGVState.IDLE)
-        w.controller.idle(w.agvs["H"])
-        assert stuck_reports(w) == [(55.0, "Y", {"S": "IDLE", "X": "WAITING"})]
-        w.env.run()
-        assert stuck_reports(w) == [(55.0, "Y", {"S": "IDLE", "X": "WAITING"})]
 
     def test_under_a_policy_without_reviews_a_wait_made_stuck_by_a_release_is_reported_at_the_next_entry(self) -> None:
         """The limit of spec §7.9 for a policy that asks for no review: B waits for N1, held by M, which travels, and
@@ -1181,7 +1033,9 @@ class TestDetection:
         w = world({"A": "N0", "B": "N1"}, shape=lambda env: line(env, 2), policy=policy)
         w.wait("A", (w.seg("N0", "N1"), "forward"), "N1")
         assert policy.of("on_deadlock") == []
-        w.wait("B", (w.seg("N0", "N1"), "backward"), "N0")
+        with pytest.raises(RunFailure) as caught:
+            w.wait("B", (w.seg("N0", "N1"), "backward"), "N0")
+        assert (caught.value.kind, caught.value.diagnosis.vehicles) == ("deadlock", ("A", "B"))
         (waits,) = policy.of("on_deadlock")
         assert [wait.agv.id for wait in waits] == ["A", "B"]
         assert w.deadlocks() == [(("A", "B"), None, "unresolved")]
@@ -1192,15 +1046,18 @@ class TestDetection:
         w.wait("A", "N1")
         w.wait("B", "N2")
         assert w.deadlocks() == []
-        w.wait("C", "N0")
+        with pytest.raises(RunFailure):
+            w.wait("C", "N0")
         assert w.deadlocks() == [(("A", "B", "C"), None, "unresolved")]
 
     def test_a_waiter_behind_a_cycle_belongs_to_it(self) -> None:
         w = world({"A": "N0", "B": "N1", "C": "N2"}, policy=Scripted())
         w.wait("C", "N1")
         w.wait("A", "N1")
-        w.wait("B", "N0")
+        with pytest.raises(RunFailure) as caught:
+            w.wait("B", "N0")
         assert w.deadlocks() == [(("A", "B", "C"), None, "unresolved")]
+        assert caught.value.diagnosis.vehicles == ("A", "B", "C")
 
     def test_a_free_slot_held_by_a_moving_agv_is_not_a_deadlock(self) -> None:
         policy = Scripted()
@@ -1219,7 +1076,8 @@ class TestDetection:
         late = w.ask("B", "N0")  # B's look-ahead: pending, but B is not at rest
         w.wait("A", "N1")
         assert policy.of("on_deadlock") == []
-        w.controller.stopped(late)
+        with pytest.raises(RunFailure):
+            w.controller.stopped(late)
         assert len(policy.of("on_deadlock")) == 1
 
     def test_a_cycle_only_through_a_gate_is_waived(self) -> None:
@@ -1239,258 +1097,21 @@ class TestDetection:
         assert policy.of("on_deadlock") == []
         assert w.controller._pending[w.agvs["E"]].yielding
 
-    def test_an_unresolved_deadlock_is_reported_once_per_set(self) -> None:
-        w = world({"A": "N0", "B": "N1", "C": "N3", "M": "N4", "D": "N2"}, policy=Scripted())
+    def test_an_unresolved_deadlock_is_reported_and_logged_then_fails_the_run(self) -> None:
+        """C waits on a moving AGV, outside the set; B's stop closes {A, B}: the report, the error logged, then
+        ``RunFailure(deadlock)`` with the set's holdings and claims only (design §5.7)."""
+        w = world({"A": "N0", "B": "N1", "C": "N3", "M": "N4"}, policy=Scripted())
         w.state("M", AGVState.TRAVELING_EMPTY)
         w.wait("A", "N1")
-        w.wait("B", "N0")
-        w.wait("C", "N4")  # waits on a moving AGV: the deadlocked set is still {A, B}
+        w.wait("C", "N4")
+        with pytest.raises(RunFailure) as caught:
+            w.wait("B", "N0")
         assert w.deadlocks() == [(("A", "B"), None, "unresolved")]
         assert w.logged("ERROR") == [("deadlock among A, B: no resolution succeeded", "ReservationController")]
-        w.wait("D", "N1")  # waits on B: the set grows
-        assert w.deadlocks()[-1] == (("A", "B", "D"), None, "unresolved")
-        assert len(w.deadlocks()) == 2
-        w.env.run()
-        assert timers(w) == []
-
-    def test_a_set_that_broke_and_formed_again_is_reported_again(self) -> None:
-        w = world({"A": "N0", "B": "N1"}, policy=Scripted())
-        w.wait("A", "N1")
-        request = w.wait("B", "N0")
-        w.controller.withdraw(request)
-        w.wait("B", "N0")
-        assert len(w.deadlocks()) == 2
-
-    def test_what_is_left_of_a_set_when_a_members_wait_is_withdrawn_is_examined_again(self) -> None:
-        """C waits behind the cycle of A and B, and the set {A, B, C} stands unresolved. C's withdrawal ends the set
-        the controller remembered, but A and B still block each other: detection runs again and reports them, since
-        neither has a review left that would."""
-        policy = Scripted()  # KeepWaiting() with no review: nothing but detection looks at these waits again
-        w = world({"A": "N0", "B": "N1", "C": "N2"}, policy=policy)
-        behind = w.wait("C", "N1")
-        w.wait("A", "N1")
-        w.wait("B", "N0")
-        assert w.deadlocks() == [(("A", "B", "C"), None, "unresolved")]
-        w.controller.withdraw(behind)
-        assert w.deadlocks() == [(("A", "B", "C"), None, "unresolved"), (("A", "B"), None, "unresolved")]
-        assert [[wait.agv.id for wait in waits] for waits in policy.of("on_deadlock")] == [["C", "A", "B"], ["A", "B"]]
-        assert w.controller._unresolved == [("A", "B")]
-        # B opened into the set; detection comes first and finds it in {A, B} again, so it gets no on_blocked call
-        assert [wait.agv.id for wait in policy.of("on_blocked")] == ["C", "A"]
-        w.env.run()
-        assert timers(w) == []
-        assert w.env.now == 0.0
-
-    def test_a_members_withdrawal_that_leaves_no_deadlock_asks_the_policy_nothing(self) -> None:
-        policy = Scripted()
-        w = world({"A": "N0", "B": "N1"}, policy=policy)
-        w.wait("A", "N1")
-        request = w.wait("B", "N0")
-        assert len(policy.of("on_deadlock")) == 1
-        w.controller.withdraw(request)  # A still waits on B's node, but B no longer waits: no deadlock
-        assert len(policy.of("on_deadlock")) == 1
-        assert [wait.agv.id for wait in policy.of("on_blocked")] == ["A"]  # A had its on_blocked call and keeps it
-        assert w.deadlocks() == [(("A", "B"), None, "unresolved")]
-        assert w.controller._unresolved == []
-
-    def test_the_withdrawal_of_a_waiter_outside_every_unresolved_set_does_not_detect(self) -> None:
-        policy = Scripted()
-        w = world({"A": "N0", "B": "N1", "M": "N3", "D": "N2"}, policy=policy)
-        w.state("M", AGVState.TRAVELING_EMPTY)
-        w.wait("A", "N1")
-        w.wait("B", "N0")
-        outside = w.wait("D", "N3")  # waits on a moving AGV; its stop asks the policy about {A, B} once more
-        assert len(policy.of("on_deadlock")) == 2
-        w.controller.withdraw(outside)
-        assert len(policy.of("on_deadlock")) == 2
-        assert w.deadlocks() == [(("A", "B"), None, "unresolved")]
-        assert w.controller._unresolved == [("A", "B")]
-
-    def test_what_is_left_of_a_set_when_a_review_stages_a_members_reaction_is_examined_again(self) -> None:
-        """As above, but C's wait ends because its own review reroutes it (a member that was already waiting keeps
-        its reviews); the end of the wait comes from the reaction, which also only scans."""
-
-        def blocked(wait: Wait) -> Sequence[Reaction]:
-            if wait.agv.id != "C":
-                return (KeepWaiting(),)
-            return (KeepWaiting(1.0),) if wait.reviews == 0 else (Reroute(frozenset()), KeepWaiting())
-
-        policy = Scripted(blocked=blocked, deadlock=lambda waits: [])
-        w = world({"A": "N0", "B": "N1", "C": "N2"}, policy=policy)
-        behind = w.wait("C", "N1", with_hooks=hooks(name="C", accept=("try_reroute",)))
-        w.wait("A", "N1")
-        w.wait("B", "N0")
-        assert w.deadlocks() == [(("A", "B", "C"), None, "unresolved")]
-        run_to(w, 2.0)
-        assert behind.event.value == Rerouted("blocked")
-        assert w.deadlocks() == [(("A", "B", "C"), None, "unresolved"), (("A", "B"), None, "unresolved")]
-        assert w.controller._unresolved == [("A", "B")]
-        w.env.run()
-        assert timers(w) == []
-
-    def test_the_withdrawal_scans_before_it_detects_again(self) -> None:
-        """C's pending claim gates W, which is moving; the withdrawal of C first grants what C's claim held back, then
-        looks at the deadlock left, as a stop does after its request's scan."""
-        w = world({"A": "N0", "B": "N1", "C": "N2", "W": "N3"}, policy=Scripted())
-        seg = w.seg("N1", "N2")
-        assert w.ask("B", (seg, "forward")).granted
-        w.state("W", AGVState.TRAVELING_EMPTY)
-        behind = w.wait("C", (seg, "backward"), "N1")
-        w.wait("A", "N1")
-        w.wait("B", "N0")
-        assert w.deadlocks() == [(("A", "B", "C"), None, "unresolved")]
-        late = w.ask("W", (seg, "forward"))  # gated by C's claim
-        assert not late.event.triggered
-        count = len(w.replay.events)
-        w.controller.withdraw(behind)
-        assert late.granted
-        tail = [(e.type_name, getattr(e, "agv", None) or e.agvs) for e in w.replay.events[count:]]
-        assert tail == [("traffic.wait_ended", "C"), ("traffic.reserved", "W"), ("traffic.deadlock", ("A", "B"))]
-
-    def test_a_staged_reaction_of_a_waiter_outside_every_unresolved_set_does_not_detect(self) -> None:
-        def blocked(wait: Wait) -> Sequence[Reaction]:
-            if wait.agv.id != "D":
-                return (KeepWaiting(),)
-            return (KeepWaiting(1.0),) if wait.reviews == 0 else (Reroute(frozenset()), KeepWaiting())
-
-        policy = Scripted(blocked=blocked)
-        w = world({"A": "N0", "B": "N1", "M": "N3", "D": "N2"}, policy=policy)
-        w.state("M", AGVState.TRAVELING_EMPTY)
-        w.wait("A", "N1")
-        w.wait("B", "N0")
-        outside = w.wait("D", "N3", with_hooks=hooks(name="D", accept=("try_reroute",)))  # waits on a moving AGV
-        assert len(policy.of("on_deadlock")) == 2
-        run_to(w, 2.0)
-        assert outside.event.value == Rerouted("blocked")
-        assert len(policy.of("on_deadlock")) == 2
-        assert w.controller._unresolved == [("A", "B")]
-
-    @staticmethod
-    def two_opened_into_sets(
-        policy: Scripted, q_hooks: FakeHooks | None = None
-    ) -> tuple[World, dict[str, ClaimRequest]]:
-        """On ``line(6)``: X stops first (on_blocked, outside a deadlock), then Q closes {Q, X}, then P, which requested
-        before Q, stops behind X and closes {P, Q, X}. Q and P opened into a set: no on_blocked, no review. Z, on N5,
-        is free to move."""
-        w = world({"P": "N1", "X": "N2", "Q": "N3", "Z": "N5"}, shape=lambda env: line(env, 6), policy=policy)
-        requests = {"X": w.wait("X", "N3")}
-        late = w.ask("P", "N2")  # P requests before Q and stops after it
-        requests["Q"] = w.wait("Q", "N2", with_hooks=q_hooks)
-        w.controller.stopped(late)
-        requests["P"] = late
-        assert w.deadlocks() == [(("Q", "X"), None, "unresolved"), (("P", "Q", "X"), None, "unresolved")]
-        assert [wait.agv.id for wait in policy.of("on_blocked")] == ["X"]
-        return w, requests
-
-    def test_former_members_left_outside_a_deadlock_get_on_blocked_and_a_review_in_the_order_their_waits_opened(
-        self,
-    ) -> None:
-        policy = Scripted(blocked=(KeepWaiting(5.0),))
-        w, requests = self.two_opened_into_sets(policy)
-        run_to(w, 1.0)
-        w.leave("Z", "N4")  # a change before the sets are forgotten
-        w.controller.withdraw(requests["X"])  # both sets are forgotten; P and Q no longer block each other
-        assert w.controller._unresolved == []
-        assert len(policy.of("on_deadlock")) == 2  # nothing is asked of the policy: the waits left are no deadlock
-        assert [wait.agv.id for wait in policy.of("on_blocked")] == ["X", "Q", "P"]  # Q opened before P
-        assert timers(w) == [6.0, 6.0]  # their first reviews, from the instant the sets were forgotten
-        w.env.run()  # nothing changed since then: one review each, then they sleep (T23)
-        assert w.env.now == 6.0
-        assert [wait.agv.id for wait in policy.of("on_blocked")] == ["X", "Q", "P", "Q", "P"]
-
-    def test_a_former_member_whose_on_blocked_call_stages_a_reaction_gets_no_review(self) -> None:
-        def blocked(wait: Wait) -> Sequence[Reaction]:
-            return (Reroute(frozenset()), KeepWaiting()) if wait.agv.id == "Q" else (KeepWaiting(5.0),)
-
-        policy = Scripted(blocked=blocked, deadlock=lambda waits: [])
-        w, requests = self.two_opened_into_sets(policy, hooks(name="Q", accept=("try_reroute",)))
-        w.controller.withdraw(requests["X"])
-        assert [wait.agv.id for wait in policy.of("on_blocked")] == ["X", "Q", "P"]
-        assert requests["Q"].event.value == Rerouted("blocked")
-        assert w.waits()[-1] == ("traffic.wait_ended", "Q", "rerouted")
-        assert timers(w) == [5.0]  # P's first review only
-
-    def test_a_former_member_left_by_a_resolution_at_a_later_stop_gets_on_blocked_before_the_stopping_wait(
-        self,
-    ) -> None:
-        """{A, B} stands unresolved, B's wait opened into it. X stops behind B and the policy now reroutes A: the set is
-        forgotten, B is in no deadlock and gets its on_blocked call and a review, before X gets its own."""
-        calls = {"n": 0}
-
-        def deadlock(waits: Sequence[Wait]) -> Sequence[tuple[AGV, Reaction]]:
-            calls["n"] += 1
-            return [] if calls["n"] == 1 else [(wait.agv, Reroute(frozenset())) for wait in waits if wait.agv.id == "A"]
-
-        policy = Scripted(blocked=(KeepWaiting(5.0),), deadlock=deadlock)
-        w = world({"A": "N0", "B": "N1", "X": "N2"}, policy=policy)
-        rerouted = w.wait("A", "N1", with_hooks=hooks(name="A", accept=("try_reroute",)))
-        w.wait("B", "N0")
-        assert w.deadlocks() == [(("A", "B"), None, "unresolved")]
-        assert [wait.agv.id for wait in policy.of("on_blocked")] == ["A"]
-        w.wait("X", "N1")
-        assert w.deadlocks() == [(("A", "B"), None, "unresolved"), (("A", "B", "X"), "A", "reroute")]
-        assert rerouted.event.value == Rerouted("deadlock")
-        assert w.controller._unresolved == []
-        assert [wait.agv.id for wait in policy.of("on_blocked")] == ["A", "B", "X"]
-        assert w.controller._pending[w.agvs["B"]].timer is not None
-        assert timers(w) == [5.0, 5.0]  # B's and X's first reviews; A's went with its wait
-
-    def test_a_former_member_with_a_review_or_still_in_a_remembered_set_gets_no_new_one(self) -> None:
-        policy = Scripted(blocked=(KeepWaiting(5.0),))
-        w, requests = self.two_opened_into_sets(policy)
-        w.controller.withdraw(requests["P"])  # forgets {P, Q, X}; {Q, X} stands, and Q is in it
-        assert w.controller._unresolved == [("Q", "X")]
-        assert [wait.agv.id for wait in policy.of("on_blocked")] == ["X"]
-        w.controller.withdraw(requests["Q"])  # forgets {Q, X}: X had its review, and keeps it
-        assert w.controller._unresolved == []
-        assert [wait.agv.id for wait in policy.of("on_blocked")] == ["X"]
-        assert timers(w) == [5.0]
-
-    def test_a_former_member_reviewed_since_its_wait_opened_gets_no_new_on_blocked_call(self) -> None:
-        """A's wait opens into {A, B}; S, which also blocks A, strands and A gets a review then (spec §7.10). When B's
-        wait is withdrawn, A already had its on_blocked call and keeps its own review schedule."""
-        policy = Scripted(blocked=(KeepWaiting(30.0),))
-        w = world({"A": "N0", "B": "N1", "S": "N2"}, policy=policy)
-        withdrawn = w.wait("B", "N0")
-        w.wait("A", "N1", "N2")
-        assert w.deadlocks() == [(("A", "B"), None, "unresolved")]
-        w.state("S", AGVState.STRANDED)
-        w.controller.idle(w.agvs["S"])
-        assert [wait.agv.id for wait in policy.of("on_blocked")] == ["B", "A"]
-        w.controller.withdraw(withdrawn)
-        assert [wait.agv.id for wait in policy.of("on_blocked")] == ["B", "A"]
-
-    @pytest.mark.parametrize("rest", [AGVState.STRANDED, AGVState.IDLE])
-    def test_a_former_member_whose_blocker_comes_to_rest_elsewhere_is_reported_stuck(self, rest: AGVState) -> None:
-        """The reviewer's case: A and B deadlocked, A also blocked by S at rest; B's wait is withdrawn and B makes way.
-        A opened into the set and had no review; it gets one when the set is forgotten, and is reported stuck."""
-
-        def tee(env: Environment) -> Declared:
-            nodes = [("N0", 0, 0), ("N1", 10, 0), ("N2", 20, 0), ("N3", 10, 10)]
-            return build(env, nodes, [("N0", "N1"), ("N1", "N2"), ("N1", "N3")])
-
-        w = world({"A": "N0", "B": ("N1", "F1"), "S": "N2"}, shape=tee, policy=StandardTrafficPolicy())
-        if rest is AGVState.STRANDED:
-            w.state("S", rest)
-        w.state("B", AGVState.TRAVELING_EMPTY)
-        w.state("A", AGVState.TRAVELING_EMPTY)
-        withdrawn = w.wait("B", "N0")
-        w.wait("A", "N1", "N2")
-        assert w.deadlocks() == [(("A", "B"), None, "unresolved")]
-        assert timers(w) == [30.0]  # B's review; A has none
-        w.controller.withdraw(withdrawn)
-        assert timers(w) == [30.0]  # B's review went with its wait; this is A's first
-        w.state("B", AGVState.IDLE)
-        w.controller.idle(w.agvs["B"])
-        assert w.fleets["F1"].moves == [("B", None, ("A",))]
-        w.leave("B", "N3")
-        w.state("B", AGVState.IDLE)
-        w.controller.idle(w.agvs["B"])
-        w.env.run()  # B's move is a change after A's review started: one more review, then A's review sleeps (T23)
-        assert w.env.now == 60.0
-        (stuck,) = w.replay.of(TrafficWaitStuck)
-        assert (stuck.t, stuck.agv, dict(stuck.blockers)) == (30.0, "A", {"S": rest.name})
-        assert timers(w) == []
+        diagnosis = caught.value.diagnosis
+        assert diagnosis.held == (("A", ("N0",)), ("B", ("N1",)))
+        assert diagnosis.requested == (("A", ("N1",)), ("B", ("N0",)))
+        assert dict(diagnosis.detail or {}) == {"victims_tried": ("A", "B")}
 
 
 # --- deadlock resolution (spec §7.8, §7.9) ------------------------------------------------------------------
@@ -1525,11 +1146,13 @@ class TestResolution:
         run_to(w, 2.0)
         w.wait("A", "N1", with_hooks=hooks(log, name="A"))
         run_to(w, 3.0)
-        w.wait("D", "N0", with_hooks=hooks(log, name="D"))
+        with pytest.raises(RunFailure) as caught:
+            w.wait("D", "N0", with_hooks=hooks(log, name="D"))
         tried = [(name, action) for name, action, _ in log]
         expected = [(name, "try_reroute") for name in "DCBA"] + [(name, "try_step_aside") for name in "DCBA"]
         assert tried[-8:] == expected
         assert w.deadlocks() == [(("A", "B", "C", "D"), None, "unresolved")]
+        assert dict(caught.value.diagnosis.detail or {}) == {"victims_tried": ("D", "C", "B", "A")}
 
     def test_deadlock_across_fleets_uses_each_fleets_hooks(self) -> None:
         log: list[tuple[str, str, tuple[Any, ...]]] = []
@@ -1552,32 +1175,40 @@ class TestResolution:
 
     @staticmethod
     def behind_a_cycle(
-        policy: Any, accept_a: Sequence[str] = (), accept_b: Sequence[str] = ()
+        policy: Any, accept_a: Sequence[str] = (), accept_b: Sequence[str] = (), *, fails: bool = False
     ) -> tuple[World, dict[str, ClaimRequest]]:
         """The reviewer's case on ``line(5)``: C (unloaded, accepts a reroute) waits behind the cycle of A and B (both
-        loaded); B's stop closes the set {A, B, C}."""
+        loaded); B's stop closes the set {A, B, C}. With `fails`, B's stop raises ``RunFailure``: no round breaks the
+        set."""
         w = world({"A": "N0", "B": "N1", "C": "N2"}, policy=policy)
         requests = {
             "C": w.wait("C", "N1", with_hooks=hooks(name="C", accept=("try_reroute",))),
             "A": w.wait("A", "N1", with_hooks=hooks(name="A", loaded=True, accept=accept_a)),
-            "B": w.wait("B", "N0", with_hooks=hooks(name="B", loaded=True, accept=accept_b)),
         }
+        requests["B"] = w.ask("B", "N0", with_hooks=hooks(name="B", loaded=True, accept=accept_b))
+        if fails:
+            with pytest.raises(RunFailure):
+                w.controller.stopped(requests["B"])
+        else:
+            w.controller.stopped(requests["B"])
         return w, requests
 
     def test_a_victim_that_does_not_break_the_set_is_followed_by_another_round(self) -> None:
         policy = Scripted()
-        w, requests = self.behind_a_cycle(policy)
+        w, requests = self.behind_a_cycle(policy, fails=True)
         assert requests["C"].event.value == Rerouted("deadlock")
         assert w.deadlocks() == [(("A", "B", "C"), "C", "reroute"), (("A", "B"), None, "unresolved")]
         assert [[wait.agv.id for wait in waits] for waits in policy.of("on_deadlock")] == [["C", "A", "B"], ["A", "B"]]
         assert w.logged("ERROR") == [("deadlock among A, B: no resolution succeeded", "ReservationController")]
         assert [wait.agv.id for wait in policy.of("on_blocked")] == ["C", "A"]  # B is left deadlocked: no on_blocked
-        tail = [(e.type_name, getattr(e, "agv", None)) for e in w.replay.events[-3:]]
-        assert tail == [("traffic.wait_ended", "C"), ("traffic.deadlock", None), ("traffic.deadlock", None)]
+        tail = [(e.type_name, getattr(e, "agv", None)) for e in w.replay.events[-4:]]
+        assert tail == [
+            ("traffic.wait_ended", "C"),
+            ("traffic.deadlock", None),
+            ("traffic.deadlock", None),
+            ("run.failed", None),
+        ]
         assert not requests["A"].event.triggered and not requests["B"].event.triggered
-        w.env.run()
-        assert timers(w) == []
-        assert len(w.deadlocks()) == 2
 
     @pytest.mark.parametrize("victim", ["A", "B"])
     def test_a_second_round_can_resolve_what_is_left(self, victim: str) -> None:
@@ -1591,7 +1222,6 @@ class TestResolution:
         other = "B" if victim == "A" else "A"
         assert not requests[other].event.triggered
         assert w.logged("ERROR") == []
-        assert w.controller._unresolved == []
         assert w.controller._reduce([p for p in w.controller._queue if p.stopped], gates=False) == []
         # B closed the set: it is reviewed as usual only if its wait is still open
         assert [wait.agv.id for wait in policy.of("on_blocked")] == ["C", "A", *(["B"] if victim == "A" else [])]
@@ -1621,18 +1251,6 @@ class TestResolution:
         assert w.deadlocks() == [(("A", "B"), "B", "give_up")]
         assert timers(w) == []
 
-    def test_an_unresolved_deadlock_stands_and_schedules_nothing(self) -> None:
-        w = world({"A": "N0", "B": "N1"})  # the standard policy, hooks that refuse everything
-        w.wait("A", "N1")
-        w.wait("B", "N0")
-        assert w.deadlocks() == [(("A", "B"), None, "unresolved")]
-        w.env.run()  # A's first review, then nothing
-        assert w.env.now == 30.0
-        assert timers(w) == []
-        assert w.env.peek() == math.inf  # nothing left to happen (T23)
-        assert len(w.deadlocks()) == 1
-        assert len(w.logged("ERROR")) == 1
-
     def test_without_observers_the_outcomes_are_the_same(self) -> None:
         env = Environment()
         declared = line(env, 3)
@@ -1648,17 +1266,16 @@ class TestResolution:
         nodes = {node.id: node for node in graph.nodes}
         claim = Claim((ClaimItem(nodes["N1"]),), 1)
         controller.stopped(waiting := controller.request(a, claim, fake_hooks()))
-        refused = controller.request(b, Claim((ClaimItem(nodes["N0"]),), 1), fake_hooks())
-        controller.stopped(refused)
-        assert controller._unresolved == [("A", "B")]
-        controller.withdraw(refused)
-        assert controller._unresolved == []
         rerouted = controller.request(b, Claim((ClaimItem(nodes["N0"]),), 1), hooks(accept=("try_reroute",)))
         controller.stopped(rerouted)
         assert rerouted.event.value == Rerouted("deadlock")
         env.run()
         assert controller._pending[a].stuck  # B is idle and nobody moves it
         assert not waiting.event.triggered
+        refused = controller.request(b, Claim((ClaimItem(nodes["N0"]),), 1), fake_hooks())
+        with pytest.raises(RunFailure) as caught:  # fails with no subscriber, as with one
+            controller.stopped(refused)
+        assert (caught.value.kind, caught.value.diagnosis.vehicles) == ("deadlock", ("A", "B"))
 
 
 # --- StandardTrafficPolicy (spec §7.9) ----------------------------------------------------------------------
@@ -1692,26 +1309,13 @@ class TestStandardTrafficPolicy:
             KeepWaiting(30.0),
         )
 
-    def test_a_stranded_blocker_is_avoided_at_once(self, w: World) -> None:
-        policy = StandardTrafficPolicy(reroute_after=None, max_detour=2.0)
-        stranded = Blocker(w.agvs["B"], Disposition.STRANDED, (w.nodes["N1"],))
-        other = Blocker(w.agvs["C"], Disposition.MOVING, (w.nodes["N2"],))
-        assert policy.on_blocked(a_wait(w.agvs["A"], other, stranded), w.controller.view) == (
-            Reroute(frozenset({w.nodes["N1"]})),
-            KeepWaiting(None),
-        )
-
     @pytest.mark.parametrize("resolutions", [7, 8, 9])
     def test_reroutes_are_offered_only_below_the_resolution_bound(self, w: World, resolutions: int) -> None:
         policy = StandardTrafficPolicy()
         view = w.controller.view
-        stranded = Blocker(w.agvs["B"], Disposition.STRANDED, (w.nodes["N1"],))
         moving = Blocker(w.agvs["C"], Disposition.MOVING, (w.nodes["N2"],))
         keep = KeepWaiting(30.0)
         below = resolutions < policy.max_resolutions
-        assert policy.on_blocked(a_wait(w.agvs["A"], stranded, resolutions=resolutions), view) == (
-            (Reroute(frozenset({w.nodes["N1"]})), keep) if below else (keep,)
-        )
         assert policy.on_blocked(a_wait(w.agvs["A"], moving, reviews=2, resolutions=resolutions), view) == (
             (Reroute(frozenset({w.nodes["N2"]}), 1.5), keep) if below else (keep,)
         )

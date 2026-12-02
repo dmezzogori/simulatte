@@ -236,44 +236,6 @@ class TestConcurrentOrders:
 
 
 # ===========================================================================
-# 3. Battery management — mid-mission charging
-# ===========================================================================
-
-
-class TestBatteryManagement:
-    """AGV with limited battery must charge mid-mission and still complete."""
-
-    def test_mid_mission_charge(self, env: Environment) -> None:
-        # Battery capacity 15.  Default depletion = 1.0 * distance.
-        # Trip: B(5,0)->A(0,0) = 5 units travel (empty).
-        #   battery: 15 - 5 = 10
-        # Pick at A (no battery cost) -> loaded.
-        # A->B = 5 loaded -> battery: 10 - 5 = 5
-        # B->C = 5 loaded -> battery: 5 - 5 = 0
-        # Pre-arc C->D: cost=5, battery=0 -> diverts to charger AT C -> recharges
-        # Then continues D->E, delivery.
-        coordinator, agvs, wh_a, wh_b, _, sku, _ = _build_test_system(
-            env,
-            battery_capacity=15.0,
-        )
-        agv = agvs[0]
-
-        order = coordinator.create_order(
-            sku=sku,
-            quantity=1,
-            origin=wh_a,
-            destination=wh_b,
-        )
-        coordinator.submit(order)
-        env.run()
-
-        assert order.status == OrderStatus.COMPLETED
-        assert agv.state == AGVState.IDLE
-        # The AGV must have spent time in the CHARGING state
-        assert agv.state_durations[AGVState.CHARGING] > 0
-
-
-# ===========================================================================
 # 4. Replenishment policy
 # ===========================================================================
 
@@ -286,6 +248,7 @@ class TestReplenishmentPolicy:
         coordinator, agvs, wh_a, wh_b, _, sku, _ = _build_test_system(
             env,
             n_agvs=2,
+            battery_capacity=1000.0,  # no vehicle needs to charge within the horizon
             initial_inventory_a=200,
             initial_inventory_b=100,
         )
@@ -310,18 +273,21 @@ class TestReplenishmentPolicy:
             coordinator.submit(o)
             orders_to_drain.append(o)
 
+        submitted: list[TransferOrder] = []
+        coordinator.on_order_submitted(submitted.append)
+
         # Run long enough for drain + replenishment check + replenishment mission.
         env.run(until=200.0)
 
-        # Four drain orders are delivered and WH_B falls to 40, below the threshold; the policy then submits an order
-        # of 30 from WH_A to WH_B at each check. None is served inside the horizon: each AGV starts its last drain
-        # mission with 25 (above the low threshold, so it does not charge), reaches WH_B with 5 and runs empty at D on
-        # the way back, where the charger on C is one arc it cannot afford, and strands at 166.12.
-        assert wh_b.get_inventory_level(sku) == 40
-        assert [o.status for o in orders_to_drain].count(OrderStatus.COMPLETED) == 4
-        replenishments = list(coordinator._pending_queue)
-        assert replenishments
+        # The six drain orders are delivered and WH_B falls to 40, below the threshold; the policy submits an order of
+        # 30 from WH_A to WH_B at each check while it stays below, at 70, 75 and 80, all three delivered by 132.5.
+        assert [o.status for o in orders_to_drain] == [OrderStatus.COMPLETED] * 6
+        drains = {o.id for o in orders_to_drain}
+        replenishments = [o for o in submitted if o.id not in drains]
+        assert [o.created_at for o in replenishments] == [70.0, 75.0, 80.0]
         assert all((o.origin, o.destination, o.sku, o.quantity) == (wh_a, wh_b, sku, 30) for o in replenishments)
+        assert [o.status for o in replenishments] == [OrderStatus.COMPLETED] * 3
+        assert wh_b.get_inventory_level(sku) == 40 + 3 * 30
 
 
 # ===========================================================================

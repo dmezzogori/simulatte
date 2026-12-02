@@ -5,6 +5,7 @@ from typing import Any
 import pytest
 
 from simulatte.environment import Environment
+from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.fleet import FleetCoordinator
@@ -506,7 +507,7 @@ class TestCancellation:
 
 
 class TestBattery:
-    """Battery management: low-battery charging, pre-arc checks, stranded detection."""
+    """Battery management: low-battery charging at rest, and an empty battery that fails the run."""
 
     def test_low_battery_after_mission_triggers_charge(
         self, env: Environment, sku_a: SKU, simple_speed: TrapezoidalProfile
@@ -530,94 +531,22 @@ class TestBattery:
         # Battery should have been recharged
         assert agv.battery.level_pct > 0.2
 
-    def test_pre_arc_insufficient_energy_stranded(
+    def test_pre_arc_insufficient_energy_fails_the_run(
         self, env: Environment, sku_a: SKU, simple_speed: TrapezoidalProfile
     ) -> None:
-        """AGV runs out of battery mid-travel with no charger reachable -> STRANDED."""
+        """An AGV whose battery cannot cover its first arc: the run fails at the arrival, with the AGV on the node it
+        left and the order as it was (design §5.7)."""
         coordinator, agv, wh_a, wh_b = _build_simple_system(
             env, sku_a, simple_speed, battery_capacity=100.0, initial_battery=1.0
         )
-        # No charging stations available
         order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_a, destination=wh_b)
         coordinator.submit(order)
-        env.run()
+        with pytest.raises(RunFailure) as caught:
+            env.run()
 
-        # AGV can't reach the destination — STRANDED, order FAILED
-        assert agv.state == AGVState.STRANDED
-        assert order.status == OrderStatus.FAILED
-
-    def test_pre_arc_divert_to_charger(self, env: Environment, sku_a: SKU, simple_speed: TrapezoidalProfile) -> None:
-        """AGV with insufficient energy for next arc diverts to nearby charger."""
-        # Place charger at WH_A_OUT (same as AGV starting position)
-        node_a_out = Node(id="WH_A_OUT", x=0.0, y=0.0)
-        node_corridor = Node(id="CORRIDOR", x=5.0, y=0.0)
-        node_b_in = Node(id="WH_B_IN", x=10.0, y=0.0)
-        arcs = [
-            Arc(source=node_a_out, target=node_corridor),
-            Arc(source=node_corridor, target=node_b_in),
-        ]
-        graph = LayoutGraph([node_a_out, node_corridor, node_b_in], arcs)
-        world = declare(env, graph)
-
-        wh_a = Warehouse(
-            env=env,
-            name="WH-A",
-            input_bays=[world.ref("WH_A_OUT")],
-            output_bays=[world.ref("WH_A_OUT")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 100},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        wh_b = Warehouse(
-            env=env,
-            name="WH-B",
-            input_bays=[world.ref("WH_B_IN")],
-            output_bays=[world.ref("WH_B_IN")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 0},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-
-        # Charger is at the same node as the AGV (no travel needed to reach it)
-        charger = ChargingStation(
-            env=env,
-            name="CS-1",
-            node=world.ref("WH_A_OUT"),
-            n_slots=1,
-        )
-
-        agv_type = AGVType(
-            name="test-type",
-            speed_profile=simple_speed,
-            battery_capacity=100.0,
-            weight_capacity=100.0,
-            volume_capacity=10.0,
-            load_time=1.0,
-            unload_time=1.0,
-        )
-        # Battery starts at 3.0 — enough for nothing (5-unit arc costs 5 energy)
-        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("WH_A_OUT"))
-        agv.battery.level = 3.0
-
-        coordinator = FleetCoordinator(
-            env=env,
-            graph=world.graph,
-            fleet=[agv],
-            warehouses=[wh_a, wh_b],
-            charging_stations=[charger],
-        )
-
-        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_a, destination=wh_b)
-        coordinator.submit(order)
-        env.run()
-
-        # After diverting to charge (co-located), it should have enough to complete
-        assert order.status == OrderStatus.COMPLETED
-        assert agv.state == AGVState.IDLE
+        assert caught.value.kind == "battery_depleted" and caught.value.diagnosis.vehicles == ("AGV-1",)
+        assert agv.state == AGVState.TRAVELING_LOADED and agv.battery.level == 1.0
+        assert order.status == OrderStatus.IN_TRANSIT
 
 
 # ===========================================================================
@@ -1199,86 +1128,6 @@ class TestTravelCorrectness:
 
         assert traffic.view.holders(world.node("START")) == (agv,)
         assert env.entities.bind_node(world.node("START")).reserved_by == ["AGV-1"]
-
-    def test_mid_travel_charging_diversion_completes_from_charger(self, env: Environment, sku_a: SKU) -> None:
-        """H6: An AGV that diverts to a charger mid-travel should re-plan
-        from the charger's position and complete the mission."""
-        # Graph: A -- charger_node -- B -- C
-        # AGV starts at A with just enough battery to reach charger_node but
-        # not enough to complete the trip without charging.
-        node_a = Node(id="A", x=0.0, y=0.0)
-        node_charger = Node(id="CHARGER", x=5.0, y=0.0)
-        node_b = Node(id="B", x=10.0, y=0.0)
-        node_c = Node(id="C", x=15.0, y=0.0)
-
-        arcs = [
-            Arc(source=node_a, target=node_charger),
-            Arc(source=node_charger, target=node_b),
-            Arc(source=node_b, target=node_c),
-        ]
-        graph = LayoutGraph([node_a, node_charger, node_b, node_c], arcs)
-        world = declare(env, graph)
-
-        speed = TrapezoidalProfile(max_speed=10.0, acceleration=1000.0, deceleration=1000.0)
-
-        wh_a = Warehouse(
-            env=env,
-            name="WH-A",
-            input_bays=[world.ref("A")],
-            output_bays=[world.ref("A")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 100},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        wh_c = Warehouse(
-            env=env,
-            name="WH-C",
-            input_bays=[world.ref("C")],
-            output_bays=[world.ref("C")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 0},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-
-        charger = ChargingStation(env=env, name="CS-1", node=world.ref("CHARGER"), n_slots=1)
-
-        agv_type = AGVType(
-            name="test-type",
-            speed_profile=speed,
-            battery_capacity=100.0,
-            weight_capacity=100.0,
-            volume_capacity=10.0,
-            load_time=1.0,
-            unload_time=1.0,
-            low_battery_threshold=0.2,
-            critical_battery_threshold=0.05,
-        )
-        # Battery at 7.0: enough for the first 5-unit arc (costs 5.0) but
-        # after arriving at charger_node, battery=2.0 is not enough for the
-        # next 5-unit arc (costs 5.0) -- triggers charging diversion.
-        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("A"))
-        agv.battery.level = 7.0
-
-        coordinator = FleetCoordinator(
-            env=env,
-            graph=world.graph,
-            fleet=[agv],
-            warehouses=[wh_a, wh_c],
-            charging_stations=[charger],
-        )
-
-        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_a, destination=wh_c)
-        coordinator.submit(order)
-        env.run()
-
-        assert order.status == OrderStatus.COMPLETED
-        assert agv.state == AGVState.IDLE
-        # AGV should have ended at the destination
-        assert agv.current_node == world.node("C")
 
     def test_two_agvs_share_the_bays_of_a_diamond(
         self, env: Environment, sku_a: SKU, simple_speed: TrapezoidalProfile
@@ -1964,134 +1813,6 @@ class TestInterruptSafety:
 # ===========================================================================
 
 
-class TestCriticalBatteryInterruption:
-    """S3: is_critical triggers immediate mission interruption and charging."""
-
-    def test_critical_battery_triggers_charge_during_travel(self, env: Environment, sku_a: SKU) -> None:
-        """AGV hits critical battery mid-travel, diverts to charge, then
-        completes the mission via the retry loop."""
-        # Graph: A -- B(charger) -- C
-        # Arc length = 5.  Default depletion = distance * 1.0.
-        # capacity=100, critical_threshold=0.05 -> critical at level ≤ 5.
-        # initial_battery=7: pre-arc check for A->B: cost=5, 7>=5 OK.
-        # After deplete: level=2, pct=0.02 ≤ 0.05 -> is_critical.
-        # _travel returns False. Retry loop charges, then re-plans from B.
-        node_a = Node(id="A", x=0.0, y=0.0)
-        node_b = Node(id="B", x=5.0, y=0.0)
-        node_c = Node(id="C", x=10.0, y=0.0)
-
-        arcs = [
-            Arc(source=node_a, target=node_b),
-            Arc(source=node_b, target=node_c),
-        ]
-        graph = LayoutGraph([node_a, node_b, node_c], arcs)
-        world = declare(env, graph)
-
-        speed = TrapezoidalProfile(max_speed=10.0, acceleration=1000.0, deceleration=1000.0)
-
-        wh_a = Warehouse(
-            env=env,
-            name="WH-A",
-            input_bays=[world.ref("A")],
-            output_bays=[world.ref("A")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 100},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        wh_c = Warehouse(
-            env=env,
-            name="WH-C",
-            input_bays=[world.ref("C")],
-            output_bays=[world.ref("C")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 0},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-
-        charger = ChargingStation(env=env, name="CS-1", node=world.ref("B"), n_slots=1)
-
-        agv_type = AGVType(
-            name="test-type",
-            speed_profile=speed,
-            battery_capacity=100.0,
-            weight_capacity=100.0,
-            volume_capacity=10.0,
-            load_time=1.0,
-            unload_time=1.0,
-            low_battery_threshold=0.2,
-            critical_battery_threshold=0.05,
-        )
-        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("A"))
-        agv.battery.level = 7.0
-
-        coordinator = FleetCoordinator(
-            env=env,
-            graph=world.graph,
-            fleet=[agv],
-            warehouses=[wh_a, wh_c],
-            charging_stations=[charger],
-        )
-
-        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_a, destination=wh_c)
-        coordinator.submit(order)
-        env.run()
-
-        # The mission should complete after the AGV charges at B
-        assert order.status == OrderStatus.COMPLETED
-        assert agv.state == AGVState.IDLE
-        # Station should have been used for recharging
-        assert charger.total_recharges >= 1
-
-    def test_critical_battery_on_the_way_to_the_origin_charges_first(self, env: Environment, sku_a: SKU) -> None:
-        """Critical on arrival at B, before the origin bay at C: the empty travel returns to the mission, which charges
-        at B and travels on. Critical on arrival at the goal itself would end the travel there (spec §8.1)."""
-        node_a, node_b, node_c, node_d = (Node(id=name, x=5.0 * i, y=0.0) for i, name in enumerate("ABCD"))
-        graph = LayoutGraph(
-            [node_a, node_b, node_c, node_d],
-            [Arc(source=node_a, target=node_b), Arc(source=node_b, target=node_c), Arc(source=node_c, target=node_d)],
-        )
-        world = declare(env, graph)
-        wh_c, wh_d = (
-            Warehouse(
-                env=env,
-                name=name,
-                input_bays=[world.ref(node)],
-                output_bays=[world.ref(node)],
-                n_slots=1,
-                products=[sku_a],
-                initial_inventory={sku_a: level},
-                pick_time=1.0,
-                put_time=1.0,
-            )
-            for name, node, level in (("WH-C", "C", 100), ("WH-D", "D", 0))
-        )
-        charger = ChargingStation(env=env, name="CS-B", node=world.ref("B"), n_slots=1)
-        agv_type = AGVType(
-            name="test-type",
-            speed_profile=TrapezoidalProfile(max_speed=10.0, acceleration=1000.0, deceleration=1000.0),
-            battery_capacity=100.0,
-            weight_capacity=100.0,
-            volume_capacity=10.0,
-            critical_battery_threshold=0.05,
-        )
-        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("A"))
-        agv.battery.level = 7.0  # 2 left at B: critical
-        coordinator = FleetCoordinator(
-            env=env, graph=world.graph, fleet=[agv], warehouses=[wh_c, wh_d], charging_stations=[charger]
-        )
-        order = coordinator.create_order(sku=sku_a, quantity=1, origin=wh_c, destination=wh_d)
-        coordinator.submit(order)
-        env.run()
-
-        assert order.status == OrderStatus.COMPLETED
-        assert charger.total_recharges == 1
-        assert agv.current_node == world.node("D")
-
-
 class TestCriticalBatteryAtTheGoal:
     """A critical battery found on arrival at the goal does not end the travel early (spec §8.2, §8.3): the travel
     arrives and the energy check before the next arc decides. Battery 100, critical at 5, 1 per metre."""
@@ -2142,15 +1863,6 @@ class TestCriticalBatteryAtTheGoal:
         env.run()
         return agv, order, station, log
 
-    def test_critical_at_the_origin_bay_picks_first_and_charges_on_the_way(self, env: Environment, sku_a: SKU) -> None:
-        # 2 left at O: critical. The loaded arc O -> D needs 5: the energy check diverts to the charger at O.
-        agv, order, station, log = self._run(
-            env, sku_a, {"S": 0.0, "O": 5.0, "D": 10.0}, "SO OD", origin="O", destination="D", charger="O"
-        )
-        assert order.status is OrderStatus.COMPLETED and agv.current_node is not None and agv.current_node.id == "D"
-        assert log.index("picked") < log.index("charging.started")  # before the executor it charged first
-        assert station.total_recharges == 1
-
     def test_critical_at_the_destination_delivers_then_charges(self, env: Environment, sku_a: SKU) -> None:
         # The AGV starts on the origin bay; 2 left at D: critical, it delivers and then charges (battery low).
         agv, order, station, log = self._run(
@@ -2159,22 +1871,6 @@ class TestCriticalBatteryAtTheGoal:
         assert order.status is OrderStatus.COMPLETED
         assert log[-2:] == ["delivered", "charging.started"]
         assert station.total_recharges == 1
-
-    def test_a_charging_diversion_arriving_critical_charges_and_completes(self, env: Environment, sku_a: SKU) -> None:
-        """S to O (10) costs more than the 7 left; the charger at X (5) is reachable and the AGV arrives there with 2.
-        Before the executor the diversion ended there without charging and the AGV was stranded."""
-        agv, order, station, log = self._run(
-            env,
-            sku_a,
-            {"X": -5.0, "S": 0.0, "O": 10.0, "D": 15.0},
-            "XS SO OD",
-            origin="O",
-            destination="D",
-            charger="X",
-        )
-        assert order.status is OrderStatus.COMPLETED
-        assert station.total_recharges == 1
-        assert agv.state is AGVState.IDLE and agv.current_node is not None and agv.current_node.id == "D"
 
 
 class TestChargingHookSignature:
@@ -2813,207 +2509,6 @@ class TestRepositioningFailure:
         assert agv.current_node == world.node("B")
 
 
-class TestResumeDeliveryChargingRetry:
-    """Resume delivery with critical battery during re-travel (lines 441-443)."""
-
-    def test_resume_delivery_charges_during_retry(self, env: Environment, sku_a: SKU) -> None:
-        """Interrupt during loaded travel. ResumeDelivery recovery.
-        During re-travel, battery becomes critical. Charges and completes."""
-        from simulatte.intralogistics.policies import ResumeDelivery
-
-        # Graph: ORIGIN -- MID -- CHARGER -- DEST
-        node_origin = Node(id="ORIGIN", x=0.0, y=0.0)
-        node_mid = Node(id="MID", x=5.0, y=0.0)
-        node_charger = Node(id="CHARGER", x=10.0, y=0.0)
-        node_dest = Node(id="DEST", x=15.0, y=0.0)
-
-        arcs = [
-            Arc(source=node_origin, target=node_mid),
-            Arc(source=node_mid, target=node_charger),
-            Arc(source=node_charger, target=node_dest),
-        ]
-        graph = LayoutGraph([node_origin, node_mid, node_charger, node_dest], arcs)
-        world = declare(env, graph)
-
-        speed = TrapezoidalProfile(max_speed=10.0, acceleration=1000.0, deceleration=1000.0)
-
-        wh_origin = Warehouse(
-            env=env,
-            name="WH-ORIGIN",
-            input_bays=[world.ref("ORIGIN")],
-            output_bays=[world.ref("ORIGIN")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 100},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        wh_dest = Warehouse(
-            env=env,
-            name="WH-DEST",
-            input_bays=[world.ref("DEST")],
-            output_bays=[world.ref("DEST")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 0},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-
-        charger = ChargingStation(env=env, name="CS-1", node=world.ref("CHARGER"), n_slots=1)
-
-        agv_type = AGVType(
-            name="test-type",
-            # rest to rest: the interrupt takes effect at MID, and the resumed travel arrives critical at CHARGER, a
-            # node other than its goal (with runs the first plan ends at CHARGER, where the battery turns critical,
-            # so the interrupt would take effect there and the resumed travel would not need this retry)
-            speed_profile=RestToRest(speed),
-            battery_capacity=100.0,
-            weight_capacity=100.0,
-            volume_capacity=10.0,
-            load_time=1.0,
-            unload_time=1.0,
-            low_battery_threshold=0.2,
-            critical_battery_threshold=0.05,
-        )
-        # Battery=22: Pick(0 travel, at origin). Pick time + load time = 2.
-        # Loaded travel ORIGIN->MID: 5 dist, cost 5. Level=17.
-        # Loaded travel MID->CHARGER: 5 dist, cost 5. Level=12.
-        # Loaded travel CHARGER->DEST: 5 dist, cost 5. Level=7.
-        # No critical during normal travel.
-        # Interrupt at t=3.0 (during loaded travel ORIGIN->MID, which takes 0.5s).
-        # After interrupt, AGV at ORIGIN (didn't complete MID yet).
-        # Wait, travel time for 5 dist at speed 10 = 0.5s. Pick done at t=2.
-        # So travel starts at t=2. ORIGIN->MID: enter at t=2, timeout 0.5, finish at t=2.5.
-        # Interrupt at t=3.0 is after MID is reached. ORIGIN->MID depletes 5.
-        # At t=2.5: level=17. Continue to MID->CHARGER: t=3.0 is mid-travel.
-        # Interrupt at t=2.7. AGV state: between enter(CHARGER) and arrive.
-        # reached_next=False -> leave_node(CHARGER), raise.
-        #
-        # Better: give battery just enough for first few arcs of normal travel,
-        # then interrupt, and during resume the battery goes critical.
-        # Initial battery=12. Normal: picks, travels ORIGIN->MID (cost 5, level=7).
-        # Interrupt at t=2.3 (during travel ORIGIN->MID, mid-arc).
-        # After interrupt: agv.current_load is set (picked_at happened at t=2).
-        # ResumeDelivery sets IN_TRANSIT. Resume travel from MID (if reached) or ORIGIN.
-        # Actually the interrupt flow: if not reached_next, leave next_node.
-        # Level at interrupt: 12 - partial. But deplete only happens after timeout.
-        # So level is still 12 at interrupt time.
-        # Resume from ORIGIN: travel to DEST.
-        # With level=12: ORIGIN->MID costs 5 (7 remaining), MID->CHARGER costs 5 (2 remaining).
-        # pct=2/100=0.02 critical. S3 fires. _travel returns False.
-        # Resume retry: not stranded, is_critical, has stations -> line 441-443!
-        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("ORIGIN"))
-        agv.battery.level = 12.0
-
-        coordinator = FleetCoordinator(
-            env=env,
-            graph=world.graph,
-            fleet=[agv],
-            warehouses=[wh_origin, wh_dest],
-            charging_stations=[charger],
-            load_recovery_strategy=ResumeDelivery(),
-        )
-
-        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_origin, destination=wh_dest)
-        coordinator.submit(order)
-
-        # Interrupt after pickup during loaded travel
-        def interrupt_later():
-            yield env.timeout(2.3)
-            process = coordinator._active_missions.get(order.id)
-            if process is not None and process.is_alive:
-                process.interrupt("test_resume_charge")
-
-        interrupted: list[AgvMoveInterrupted] = []
-        env.bus.subscribe(interrupted.append, (AgvMoveInterrupted,))
-        env.process(interrupt_later())
-        env.run()
-
-        assert [e.node for e in interrupted] == ["MID"]
-        assert order.status == OrderStatus.COMPLETED
-        assert charger.total_recharges >= 1
-
-    def test_resume_delivery_charges_during_retry_for_a_kinematic_vehicle(self, env: Environment, sku_a: SKU) -> None:
-        """The kinematic counterpart of the test above, on a line of 5 m arcs ``ORIGIN, M1, M2, CHARGER, DEST`` and a
-        battery of 17. The first plan ends at CHARGER, where the estimated level (2) turns critical. Cancelled on the
-        first arc, the vehicle passes M1 at speed and rests at M2, the first node 0.05 m beyond it (spec §8.3); the
-        resumed delivery ends at CHARGER (critical), charges there inside the retry loop and completes."""
-        from simulatte.intralogistics.policies import ResumeDelivery
-
-        nodes = {
-            name: Node(id=name, x=5.0 * i, y=0.0) for i, name in enumerate(("ORIGIN", "M1", "M2", "CHARGER", "DEST"))
-        }
-        names = list(nodes)
-        graph = LayoutGraph(nodes.values(), [Arc(source=nodes[u], target=nodes[v]) for u, v in zip(names, names[1:])])
-        world = declare(env, graph)
-        wh_origin = Warehouse(
-            env=env,
-            name="WH-ORIGIN",
-            input_bays=[world.ref("ORIGIN")],
-            output_bays=[world.ref("ORIGIN")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 100},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        wh_dest = Warehouse(
-            env=env,
-            name="WH-DEST",
-            input_bays=[world.ref("DEST")],
-            output_bays=[world.ref("DEST")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 0},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        charger = ChargingStation(env=env, name="CS-1", node=world.ref("CHARGER"), n_slots=1)
-        speed = TrapezoidalProfile(max_speed=10.0, acceleration=1000.0, deceleration=1000.0)
-        agv_type = AGVType(
-            name="test-type",
-            speed_profile=speed,
-            battery_capacity=100.0,
-            weight_capacity=100.0,
-            volume_capacity=10.0,
-            load_time=1.0,
-            unload_time=1.0,
-            low_battery_threshold=0.2,
-            critical_battery_threshold=0.05,
-        )
-        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("ORIGIN"))
-        agv.battery.level = 17.0
-        coordinator = FleetCoordinator(
-            env=env,
-            graph=world.graph,
-            fleet=[agv],
-            warehouses=[wh_origin, wh_dest],
-            charging_stations=[charger],
-            load_recovery_strategy=ResumeDelivery(),
-        )
-        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_origin, destination=wh_dest)
-        coordinator.submit(order)
-
-        def interrupt_later():
-            yield env.timeout(2.3)  # the vehicle left ORIGIN at 2.0
-            process = coordinator._active_missions.get(order.id)
-            if process is not None and process.is_alive:
-                process.interrupt("test_resume_charge")
-
-        interrupted: list[AgvMoveInterrupted] = []
-        charging: list[ChargingStarted] = []
-        env.bus.subscribe(interrupted.append, (AgvMoveInterrupted,))
-        env.bus.subscribe(charging.append, (ChargingStarted,))
-        env.process(interrupt_later())
-        env.run()
-
-        assert [e.node for e in interrupted] == ["M2"]
-        assert [e.station for e in charging] == ["CS-1"] and charging[0].t > interrupted[0].t
-        assert order.status == OrderStatus.COMPLETED
-        assert charger.total_recharges == 1
-
-
 class TestResumeDeliveryStranded:
     """ResumeDelivery path when re-travel results in STRANDED (lines 438-443)."""
 
@@ -3545,81 +3040,6 @@ class TestOnIdleHookAfterInterrupt:
         assert idle_events[-1] is agv
 
 
-class TestStrandedAfterCharging:
-    """AGV stranded after charging when still insufficient (lines 584-589)."""
-
-    def test_stranded_after_charging_capacity_too_low(self, env: Environment, sku_a: SKU) -> None:
-        """AGV's battery capacity is too small for next arc even after full charge."""
-        node_a = Node(id="A", x=0.0, y=0.0)
-        node_b = Node(id="B", x=2.0, y=0.0)
-        node_c = Node(id="C", x=100.0, y=0.0)
-
-        arcs = [
-            Arc(source=node_a, target=node_b),
-            Arc(source=node_b, target=node_c),
-        ]
-        graph = LayoutGraph([node_a, node_b, node_c], arcs)
-        world = declare(env, graph)
-
-        speed = TrapezoidalProfile(max_speed=10.0, acceleration=1000.0, deceleration=1000.0)
-
-        wh_a = Warehouse(
-            env=env,
-            name="WH-A",
-            input_bays=[world.ref("A")],
-            output_bays=[world.ref("A")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 100},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        wh_c = Warehouse(
-            env=env,
-            name="WH-C",
-            input_bays=[world.ref("C")],
-            output_bays=[world.ref("C")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 0},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-
-        charger = ChargingStation(env=env, name="CS-1", node=world.ref("B"), n_slots=1)
-
-        agv_type = AGVType(
-            name="test-type",
-            speed_profile=speed,
-            # battery_capacity=50: A->B costs 2, B->C costs 98.
-            # After A->B: level=48 < 98 -> divert to charger at B.
-            # Charger charges to capacity=50. Pre-arc B->C: cost=98, 50 < 98. STRANDED.
-            battery_capacity=50.0,
-            weight_capacity=100.0,
-            volume_capacity=10.0,
-            load_time=1.0,
-            unload_time=1.0,
-            low_battery_threshold=0.2,
-            critical_battery_threshold=0.05,
-        )
-        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("A"))
-
-        coordinator = FleetCoordinator(
-            env=env,
-            graph=world.graph,
-            fleet=[agv],
-            warehouses=[wh_a, wh_c],
-            charging_stations=[charger],
-        )
-
-        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_a, destination=wh_c)
-        coordinator.submit(order)
-        env.run()
-
-        assert order.status == OrderStatus.FAILED
-        assert agv.state == AGVState.STRANDED
-
-
 class TestChargeAgvNoStation:
     """_charge_agv with no reachable station (lines 697-701, 635->638)."""
 
@@ -3756,10 +3176,13 @@ class TestChargeTravelFailure:
 
         order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_a, destination=wh_b)
         coordinator.submit(order)
-        env.run()
+        with pytest.raises(RunFailure) as caught:
+            env.run()
 
-        # Mission completes, low battery detected, travel to charger fails
+        # Mission completes, low battery detected, the battery dies on the way to the charger: the run fails
         assert order.status == OrderStatus.COMPLETED
+        assert caught.value.kind == "battery_depleted"
+        assert dict(caught.value.diagnosis.detail or {})["arc"] == "B->CS"
 
 
 class TestOnLowBatteryReturnsNone:
@@ -3871,176 +3294,6 @@ class TestEventDrivenReplenishmentUnrelatedWarehouse:
         # Order completes fine; WH-C policy is not triggered because WH-C
         # is neither origin nor destination of the delivered order
         assert order.status == OrderStatus.COMPLETED
-
-
-class TestCriticalBatteryDuringLoadedTravel:
-    """Critical battery during loaded travel triggers retry (line 319, 350-352)."""
-
-    def test_critical_battery_during_loaded_travel_charges_and_retries(self, env: Environment, sku_a: SKU) -> None:
-        """AGV hits critical battery during loaded travel, charges at next node, retries."""
-        # Graph: A -- B -- C(charger) -- D
-        # AGV starts at A (origin). Destination D.
-        # Critical hits at C (charger co-located), charges, resumes to D.
-        node_a = Node(id="A", x=0.0, y=0.0)
-        node_b = Node(id="B", x=5.0, y=0.0)
-        node_c = Node(id="C", x=10.0, y=0.0)
-        node_d = Node(id="D", x=15.0, y=0.0)
-
-        arcs = [
-            Arc(source=node_a, target=node_b),
-            Arc(source=node_b, target=node_c),
-            Arc(source=node_c, target=node_d),
-        ]
-        graph = LayoutGraph([node_a, node_b, node_c, node_d], arcs)
-        world = declare(env, graph)
-
-        speed = TrapezoidalProfile(max_speed=10.0, acceleration=1000.0, deceleration=1000.0)
-
-        wh_a = Warehouse(
-            env=env,
-            name="WH-A",
-            input_bays=[world.ref("A")],
-            output_bays=[world.ref("A")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 100},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        wh_d = Warehouse(
-            env=env,
-            name="WH-D",
-            input_bays=[world.ref("D")],
-            output_bays=[world.ref("D")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 0},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-
-        # Charger co-located at C
-        charger = ChargingStation(env=env, name="CS-1", node=world.ref("C"), n_slots=1)
-
-        agv_type = AGVType(
-            name="test-type",
-            speed_profile=speed,
-            battery_capacity=100.0,
-            weight_capacity=100.0,
-            volume_capacity=10.0,
-            load_time=1.0,
-            unload_time=1.0,
-            low_battery_threshold=0.2,
-            critical_battery_threshold=0.05,
-        )
-        # Battery at 12: empty travel (0, at origin). Pick.
-        # Loaded: A->B: cost 5, level=7, pct=0.07 > 0.05.
-        # Loaded: B->C: cost 5, level=2, pct=0.02 <= 0.05. Critical.
-        # _travel returns False. AGV now at C. Retry: critical -> charges at C.
-        # After charge: full. Resume loaded travel from C->D.
-        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("A"))
-        agv.battery.level = 12.0
-
-        coordinator = FleetCoordinator(
-            env=env,
-            graph=world.graph,
-            fleet=[agv],
-            warehouses=[wh_a, wh_d],
-            charging_stations=[charger],
-        )
-
-        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_a, destination=wh_d)
-        coordinator.submit(order)
-        env.run()
-
-        assert order.status == OrderStatus.COMPLETED
-        assert charger.total_recharges >= 1
-
-
-class TestChargingDiversionDuringEmptyTravel:
-    """Charging diversion (H6) during empty travel triggers retry with non-critical battery (317->319)."""
-
-    def test_charging_diversion_during_empty_travel(self, env: Environment, sku_a: SKU) -> None:
-        """AGV diverts to charger mid-empty-travel (H6), then retries non-critical."""
-        # Graph: FAR -- CHARGER -- ORIGIN -- DEST
-        # AGV at FAR. Origin at ORIGIN.
-        # Battery: enough for FAR->CHARGER (5), but not for CHARGER->ORIGIN (5).
-        # Pre-arc check at CHARGER: energy < cost. Diverts to charger (co-located at CHARGER).
-        # After charging: not critical. _travel returns False with cancel. H6 path.
-        # Retry loop: not stranded, not critical -> skip charging, line 319 transition.
-        node_far = Node(id="FAR", x=0.0, y=0.0)
-        node_charger = Node(id="CHARGER", x=5.0, y=0.0)
-        node_origin = Node(id="ORIGIN", x=10.0, y=0.0)
-        node_dest = Node(id="DEST", x=15.0, y=0.0)
-
-        arcs = [
-            Arc(source=node_far, target=node_charger),
-            Arc(source=node_charger, target=node_origin),
-            Arc(source=node_origin, target=node_dest),
-        ]
-        graph = LayoutGraph([node_far, node_charger, node_origin, node_dest], arcs)
-        world = declare(env, graph)
-
-        speed = TrapezoidalProfile(max_speed=10.0, acceleration=1000.0, deceleration=1000.0)
-
-        wh_origin = Warehouse(
-            env=env,
-            name="WH-ORIGIN",
-            input_bays=[world.ref("ORIGIN")],
-            output_bays=[world.ref("ORIGIN")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 100},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        wh_dest = Warehouse(
-            env=env,
-            name="WH-DEST",
-            input_bays=[world.ref("DEST")],
-            output_bays=[world.ref("DEST")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 0},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-
-        # Charger co-located at FAR so the diversion doesn't need travel
-        charger = ChargingStation(env=env, name="CS-1", node=world.ref("FAR"), n_slots=1)
-
-        agv_type = AGVType(
-            name="test-type",
-            speed_profile=speed,
-            battery_capacity=100.0,
-            weight_capacity=100.0,
-            volume_capacity=10.0,
-            load_time=1.0,
-            unload_time=1.0,
-            low_battery_threshold=0.2,
-            critical_battery_threshold=0.05,
-        )
-        # Battery=4: pre-arc FAR->CHARGER costs 5. 4<5 -> H6 pre-arc check fails.
-        # _find_reachable_charger: charger at FAR. Distance=0, cost=0, reachable.
-        # Charge at FAR. Level=100. Return False from _travel via H6.
-        # Retry loop: not stranded, not critical -> 317->319 (skip charging).
-        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("FAR"))
-        agv.battery.level = 4.0
-
-        coordinator = FleetCoordinator(
-            env=env,
-            graph=world.graph,
-            fleet=[agv],
-            warehouses=[wh_origin, wh_dest],
-            charging_stations=[charger],
-        )
-
-        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_origin, destination=wh_dest)
-        coordinator.submit(order)
-        env.run()
-
-        assert order.status == OrderStatus.COMPLETED
-        assert charger.total_recharges >= 1
 
 
 class TestReturnToOriginRecoveryPath:
@@ -4884,19 +4137,17 @@ class TestCancelWithCargoReturn:
         assert wh_origin.get_inventory_level(sku_a) == 100
 
 
-class TestRepositioningStranded:
-    """M2: AGV that becomes BATTERY_STRANDED during repositioning stays STRANDED (not IDLE)."""
+class TestRepositioningBeyondTheBattery:
+    """An AGV whose repositioning its battery cannot cover fails the run (design §5.7)."""
 
-    def test_stranded_during_repositioning_stays_stranded(
+    def test_a_repositioning_beyond_the_battery_fails_the_run(
         self, env: Environment, sku_a: SKU, simple_speed: TrapezoidalProfile
     ) -> None:
         """AGV has just enough battery for delivery but not for a long reposition.
 
         After delivery, NearestParkingPolicy sends the AGV to a distant parking
         area.  The first repositioning arc requires more energy than remaining
-        battery.  Because no charging stations exist, ``_find_reachable_charger``
-        returns ``None`` and ``_travel`` transitions the AGV to STRANDED.  With
-        the M2 fix the ``return`` prevents the subsequent ``IDLE`` transition.
+        battery: the run fails at its arrival, with the AGV on the node it left.
         """
         from simulatte.intralogistics.parking import ParkingArea
         from simulatte.intralogistics.policies import NearestParkingPolicy
@@ -4943,7 +4194,7 @@ class TestRepositioningStranded:
         # Default depletion = distance * 1.0.
         # Loaded travel A->B costs 10 -> remaining = 240.
         # 240/1000 = 24% > low_threshold (20%) -> no charging diversion.
-        # Reposition B->PARK costs 300 > 240 -> STRANDED.
+        # Reposition B->PARK costs 300 > 240 -> the run fails.
         agv_type = _make_agv_type(simple_speed)
         agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("A"))
         agv.battery.level = 250.0
@@ -4953,21 +4204,22 @@ class TestRepositioningStranded:
             graph=world.graph,
             fleet=[agv],
             warehouses=[wh_a, wh_b],
-            charging_stations=[],  # No chargers -> _find_reachable_charger returns None
+            charging_stations=[],
             repositioning_policy=NearestParkingPolicy(),
             parking_areas=[parking],
         )
 
         order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_a, destination=wh_b)
         coordinator.submit(order)
-        env.run()
+        with pytest.raises(RunFailure) as caught:
+            env.run()
 
         # Order should complete (delivery succeeded)
         assert order.status == OrderStatus.COMPLETED
-        # AGV must stay STRANDED (not IDLE) — the M2 fix returns before IDLE transition
-        assert agv.state == AGVState.STRANDED
-        # AGV remains at B (could not reach parking)
-        assert agv.current_node == world.node("B")
+        assert caught.value.kind == "battery_depleted"
+        assert dict(caught.value.diagnosis.detail or {})["arc"] == "B->PARK"
+        # AGV remains at B (could not reach parking), on its way there
+        assert agv.state == AGVState.TRAVELING_EMPTY and agv.current_node == world.node("B")
 
 
 # ===========================================================================

@@ -8,12 +8,14 @@ through the layout and run under both traffic controllers and the three routers:
 world under one controller and one router, with ``env.run()`` and no ``until``, under the monitor of that module: an
 independent body model of every vehicle, the holdings ledger, a replay of the deltas at every event, and the checks
 at the end of a run that ended on its own. The wall-clock limit of each run is a failure when it is reached: a run
-that is cut is never a pass.
+that is cut is never a pass. A run that fails with a ``RunFailure`` (an empty battery, an unresolved deadlock, design
+§5.7) is an outcome of the model, not an error of the run: the monitor has checked it up to the failure.
 
 The script prints the counts of worlds, runs and events, the runs that raised, the runs that did not return within the
-limit, the monitor's violations by kind with their seeds, and, per feature of the worlds, how many worlds contain it, in
-how many a run exercised it, and how many runs exercised it. The exit status is 1 when a run raised, did not return or
-shows a violation. The wall-clock limit uses ``SIGALRM``, so the script runs on POSIX only.
+limit, the runs that failed by failure kind, the monitor's violations by kind with their seeds, and, per feature of the
+worlds, how many worlds contain it, in how many a run exercised it, and how many runs exercised it. The exit status is
+1 when a run raised, did not return or shows a violation; failed runs do not change it. The wall-clock limit uses
+``SIGALRM``, so the script runs on POSIX only.
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from simulatte.failures import FAILURE_KINDS  # noqa: E402
 from tests.intralogistics.random_worlds import (  # noqa: E402
     CONTROLLERS,
     FEATURES,
@@ -79,7 +82,8 @@ def world(seed: int, limit: float) -> list[dict[str, Any]]:
                 row["failed"] = found
             else:
                 row["events"] = len(found.events)
-                row["returned"] = found.quiescent
+                row["returned"] = found.quiescent or found.failure is not None
+                row["failure"] = found.failure
                 row["violations"] = [(round(at, 3), kind, *rest) for at, kind, *rest in found.violations]
                 row["exercised"] = exercised(spec, found.events)
             rows.append(row)
@@ -114,6 +118,7 @@ def main(argv: list[str] | None = None) -> int:
                 rows.extend(found)
     failed: dict[str, list[dict[str, Any]]] = {"raised": [], "did not return": []}
     violations: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    failures: Counter[str] = Counter()
     counts: Counter[str] = Counter()
     for row in rows:
         counts["runs"] += 1
@@ -123,6 +128,8 @@ def main(argv: list[str] | None = None) -> int:
             continue
         counts["not returned on their own"] += not row["returned"]
         counts["with violations"] += bool(row["violations"])
+        if row["failure"] is not None:
+            failures[row["failure"][0]] += 1
         for violation in row["violations"]:
             violations[violation[1]].append({**row, "violation": violation})
     print(
@@ -134,6 +141,8 @@ def main(argv: list[str] | None = None) -> int:
         f"runs that ended with the queue not empty {counts['not returned on their own']}, "
         f"runs with monitor violations {counts['with violations']}"
     )
+    by_kind = ", ".join(f"{kind} {failures[kind]}" for kind in FAILURE_KINDS)
+    print(f"runs that failed {sum(failures.values())}: {by_kind}")
     print(f"wall-clock limit {args.limit:g} s per run, {time.perf_counter() - started:.0f} s")
     print("feature: worlds that contain it, worlds where a run exercised it, runs that exercised it")
     for feature in FEATURES:

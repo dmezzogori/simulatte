@@ -84,6 +84,50 @@ def test_failure_survives_a_parent_process_that_waits() -> None:
     assert len(chain) == 3  # re-raised by the parent, then by the environment
 
 
+def test_a_reported_failure_stops_the_run_where_it_is() -> None:
+    """Two processes wait on one event and both fail when it is processed: the first failure is the run's, with one
+    ``run.failed``; an event already scheduled at that instant is not processed, and a later run raises the same
+    failure (design §5.7)."""
+    env = Environment()
+    seen: list[RunFailed] = []
+    env.bus.subscribe(seen.append, (RunFailed,))
+    gate = env.event()
+    ticks: list[float] = []
+
+    def failing(name: str) -> Generator[simpy.Event, Any, None]:
+        yield gate
+        fail(env, "deadlock", name, Diagnosis(time=float(env.now)))
+
+    def ticker() -> Generator[simpy.Event, Any, None]:
+        yield env.timeout(0)  # scheduled at the gate's instant, after it
+        ticks.append(float(env.now))
+
+    def opener() -> Generator[simpy.Event, Any, None]:
+        yield env.timeout(1)
+        gate.succeed()
+        env.process(ticker())
+
+    env.process(failing("first"))
+    env.process(failing("second"))
+    env.process(opener())
+    with pytest.raises(RunFailure) as caught:
+        env.run()
+    assert caught.value.message == "first" and env.failure is caught.value
+    assert [event.message for event in seen] == ["first"] and ticks == []
+    with pytest.raises(RunFailure) as again:
+        env.run()
+    assert again.value is caught.value and env.now == 1.0
+
+
+def test_a_failure_reported_while_a_model_is_built_stops_the_run() -> None:
+    env = Environment()
+    with pytest.raises(RunFailure) as caught, env._building():
+        fail(env, "stalled", "during the build", Diagnosis(time=0.0))
+    with pytest.raises(RunFailure) as again:
+        env.run()
+    assert again.value is caught.value
+
+
 def test_fail_emits_run_failed() -> None:
     env = Environment()
     seen: list[Event] = []

@@ -20,9 +20,10 @@ Command line (run from the repository root)::
 
     uv run --all-extras python benchmarks/large_fleet.py --until 28800 --slice 600 --digest
 
-The run advances in slices of ``--slice`` simulated seconds and prints one line per slice. It stops at ``--until``
-or when ``--budget`` wall seconds have passed (checked after each slice, and enforced by an alarm inside a slice
-where the platform has one); the exit status is then 1. With ``--digest`` the fingerprint of the run so far is
+The run advances in slices of ``--slice`` simulated seconds and prints one line per slice. It stops at ``--until``,
+when ``--budget`` wall seconds have passed (checked after each slice, and enforced by an alarm inside a slice where the
+platform has one), or when the run fails (``RunFailure``: an empty battery or an unresolved deadlock); the exit status
+is then 1. With ``--digest`` the fingerprint of the run so far is
 printed after every slice and at the end, so one run cut short gives the fingerprint at each slice it completed.
 It is a measurement, not a CI gate (spec P9); ``tests/intralogistics/test_large_fleet_benchmark.py`` runs a
 few simulated minutes of a small world for the code path.
@@ -43,6 +44,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from simulatte.environment import Environment
+from simulatte.failures import RunFailure
 from simulatte.intralogistics import (
     AGV,
     SKU,
@@ -55,7 +57,6 @@ from simulatte.intralogistics import (
     Warehouse,
 )
 from simulatte.intralogistics import routing
-from simulatte.intralogistics.agv import AGVState
 from simulatte.intralogistics.events import AgvRouted, TrafficDeadlock, TrafficWaitEnded, TrafficWaitStarted
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.order import OrderStatus, TransferOrder
@@ -348,11 +349,6 @@ def peak_memory_mb() -> float:
     return peak / (1024 * 1024 if sys.platform == "darwin" else 1024)  # bytes on macOS, kilobytes elsewhere
 
 
-def standing_unresolved(traffic: TrafficController) -> int:
-    """Deadlocked sets reported unresolved that still stand (the reservation controller keeps them)."""
-    return len(getattr(traffic, "_unresolved", ()))
-
-
 class OutOfBudget(Exception):
     pass
 
@@ -401,9 +397,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     def completed() -> int:
         return sum(order.status is OrderStatus.COMPLETED for order in orders)
 
-    def stranded() -> int:
-        return sum(agv.state is AGVState.STRANDED for agv in world.agvs)
-
     def fingerprint() -> str:
         return env.fingerprint().digest or "-"
 
@@ -413,7 +406,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     alarm_ok = hasattr(signal, "SIGALRM") and args.budget is not None
     print(
         f"{'sim_s':>8} {'wall_s':>8} {'events':>10} {'subm':>6} {'done':>6} {'pend':>5} {'waits':>6} {'stuck':>5} "
-        f"{'dlk':>4} {'mw':>5} {'maxopen':>7} {'strand':>6} {'util':>5} {'rss_mb':>7}"
+        f"{'dlk':>4} {'mw':>5} {'maxopen':>7} {'util':>5} {'rss_mb':>7}"
     )
     t0 = time.perf_counter()
 
@@ -443,7 +436,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                     f"{env.now:8.0f} {wall:8.1f} {events_processed(env):10d} {len(orders):6d} {completed():6d} "
                     f"{fleet.pending_count:5d} {counts['waits']:6d} {counts['stuck_waits']:5d} "
                     f"{counts['deadlocks']:4d} {watch.make_way_moves:5d} {watch.max_open_waits:7d} "
-                    f"{stranded():6d} {fleet.fleet_utilization:5.2f} "
+                    f"{fleet.fleet_utilization:5.2f} "
                     f"{peak_memory_mb():7.0f}" + (f"  {fingerprint()}" if args.digest else ""),
                     flush=True,
                 )
@@ -452,6 +445,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                     break
         except OutOfBudget:
             cut = alarm_cut()
+        except RunFailure as failure:  # an empty battery or an unresolved deadlock ends the run (design §5.7)
+            cut = f"run failed at simulated {env.now:.1f} s: {failure}"
         except KeyboardInterrupt:
             cut = f"interrupted at simulated {env.now:.1f} s"
         finally:
@@ -486,10 +481,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"({counts['deadlocks'] / minutes:.3f} per simulated minute), make-way moves {watch.make_way_moves}"
     )
     print(
-        f"unresolved deadlocks: reported {watch.unresolved_reports}, standing at the end "
-        f"{standing_unresolved(world.traffic)}; largest number of waits open at once {watch.max_open_waits}"
+        f"unresolved deadlocks: reported {watch.unresolved_reports}; "
+        f"largest number of waits open at once {watch.max_open_waits}"
     )
-    print(f"AGVs stranded: {stranded()}")
     print(f"fleet utilization: {fleet.fleet_utilization:.3f}")
     print(f"peak resident memory: {peak_memory_mb():.0f} MB")
     print(f"fingerprint: {fingerprint() if args.digest else 'digest not enabled (run with --digest)'}")

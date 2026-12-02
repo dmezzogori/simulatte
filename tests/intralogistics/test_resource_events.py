@@ -576,7 +576,7 @@ def _run_congested(monkeypatch: pytest.MonkeyPatch) -> FullReplay:
     agv_type = AGVType(
         name="small",
         speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
-        battery_capacity=60.0,
+        battery_capacity=200.0,
         weight_capacity=100.0,
         volume_capacity=10.0,
         depletion_fn=lambda distance, load, speed: distance * 0.5,

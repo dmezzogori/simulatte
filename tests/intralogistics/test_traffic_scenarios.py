@@ -30,6 +30,7 @@ import simulatte.intralogistics as intralogistics
 import simulatte.intralogistics.builders as builders
 from simulatte import Layout
 from simulatte.environment import Environment
+from simulatte.failures import RunFailure
 from simulatte.intralogistics import (
     AGV,
     AGVType,
@@ -658,7 +659,8 @@ def test_a_vehicle_does_not_wait_on_a_roomy_port_where_a_resting_agv_holds_the_o
 
 def test_a_swap_past_a_resting_agv_on_a_roomy_root_is_a_reported_deadlock() -> None:
     """The reviewer's second plug: ``x1, a, P, b, x2`` with an AGV parked on the parking area of capacity 2 on P, and
-    two AGVs swapping ends. There is no way past: the deadlock is reported unresolved, once, and the run returns."""
+    two AGVs swapping ends. There is no way past: the deadlock is reported unresolved, once, and the run fails
+    (design §5.7)."""
     m, invariants = scenario(
         lambda env: passing_place(env, "dead_ends"),
         {"I": "P", "A": "x1", "B": "x2"},
@@ -667,9 +669,10 @@ def test_a_swap_past_a_resting_agv_on_a_roomy_root_is_a_reported_deadlock() -> N
     )
     m.order("WA", "WB", at=1.0)
     m.order("WB", "WA", at=1.0)
-    m.env.run()
+    with pytest.raises(RunFailure) as caught:
+        m.env.run()
+    assert (caught.value.kind, caught.value.diagnosis.vehicles) == ("deadlock", ("A", "B"))
     assert invariants.checked > 0
-    assert m.env.peek() == float("inf")
     assert [(e.agvs, e.action) for e in m.events(TrafficDeadlock)][-1:] == [(("A", "B"), "unresolved")]
     assert len([e for e in m.events(TrafficDeadlock) if e.action == "unresolved"]) == 1
     assert [o.status for o in m.orders] == [OrderStatus.IN_TRANSIT] * 2
@@ -835,6 +838,11 @@ def test_a_reroute_asked_of_an_agv_on_its_goal_during_a_step_aside_does_not_rais
     }
 
 
+BUILDER_BATTERY = 200.0
+"""A battery for the builder's AGVs that covers a mission from the level at which they charge at rest: the builder's
+default of 100 relied on charging in the middle of a mission, which travels no longer do (design §5.7)."""
+
+
 def test_the_default_builder_completes_twenty_transfer_orders_with_no_deadlock_and_no_stuck_wait() -> None:
     """``build_simple_system`` with its two AGVs: its parking node N1 and charging node N2 have capacity 2 and are the
     passing places. The orders go from A to B, so each AGV charges when its battery asks for it."""
@@ -843,7 +851,9 @@ def test_the_default_builder_completes_twenty_transfer_orders_with_no_deadlock_a
     replay = FullReplay(env)
     controller = ReservationController(env=env, graph=layout.graph())
     invariants = TrafficInvariants(env, controller)
-    fleet, _, origin, destination, _ = build_simple_system(env, traffic_controller=controller, agv_length=1.0)
+    fleet, _, origin, destination, _ = build_simple_system(
+        env, traffic_controller=controller, agv_length=1.0, agv_battery_capacity=BUILDER_BATTERY
+    )
     sku = next(iter(origin.inventory))
     orders = [fleet.create_order(sku=sku, quantity=1, origin=origin, destination=destination) for _ in range(20)]
     for order in orders:

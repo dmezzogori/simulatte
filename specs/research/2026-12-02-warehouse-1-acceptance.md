@@ -1,0 +1,320 @@
+# Warehouse release, plan 1: acceptance record
+
+Branch `feature/warehouse`, design `specs/2026-12-02-warehouse-design.md`, plans `plans/2026-12-02-warehouse-1*.md`.
+Each task of plan 1 that changes or deletes a test, or runs a gate, adds to this record.
+
+## Result
+
+Open: the record is filled task by task.
+
+Task 5 (energy and failure rules): travels do no energy planning, an empty battery or an unresolved deadlock fails the
+run with a typed `RunFailure`; the whole suite passes with coverage 99.22 %, and the safety gate exits 0 with 236
+failed runs of 600, counted by kind (Gates).
+
+## Changed expectations
+
+Every test whose expected value changes, and every test deleted, with the old expectation, the new one and the cause
+(a decision of the design's §4 table or a design section). W30 is the standard: tests of travel, motion and routing
+keep every expected time; mission-level tests keep their times and may change the order of events within one instant.
+
+### Task 5: energy and failure rules (W8, W17, §5.7)
+
+#### Step 1 list (written before any test was changed)
+
+The tests that exercise the removed behaviour, found with the grep of the plan and by a run of the whole suite on the
+source of Task 5 (the run imported the test modules through a throwaway shim outside the repository that defined the
+removed names, so that each test ran to its own failure). Reasons:
+
+- **E-horizon**: the energy horizon, the energy check at rest, the stop at a node where the level is critical or
+  below the next arc's estimate, and `RETRY_FROM_CURRENT_POSITION` (removed, W17, §5.7).
+- **E-divert**: a charging diversion during a travel, and the coordinator's decision of where to rest after a charge
+  on the way (removed, W17).
+- **E-strand**: stranding: `AGVState.STRANDED`, `agv.stranded`, `BATTERY_STRANDED`, the order reason
+  `battery_stranded` (removed, W8, §5.7, §5.8).
+- **E-clamp**: a drain clamped at 0, `Battery.deplete` and `Battery.drain` (replaced by `Battery.consume`, which fails
+  the run beyond the tolerance, §5.7, E-03).
+- **T-strand**: stranded blockers in traffic: `Disposition.STRANDED`, the review at once of the waits a stranded AGV
+  blocks, the reroute at once around it, the congestion router's exclusion of legs it holds (removed with the state,
+  §5.8).
+- **T-unresolved**: a run that goes on after an unresolved deadlock: remembered sets, the waits that opened into one,
+  the sets forgotten at a withdrawal or a staged reaction (an unresolved deadlock fails the run, W8, §5.7).
+- **Small battery**: a test whose subject is not energy and that only happens to use a battery too small for its
+  missions without mid-travel charging: it gets a larger battery.
+- **Standing blocker**: a test that uses `STRANDED` only to make a blocker stand still: the blocker stands in another
+  way.
+- **World failure**: a test of a random world (or of the scripts that run them) whose run now ends with a
+  `RunFailure`, or whose output now counts failures by kind.
+
+| Test | Reason |
+|---|---|
+| `test_agv.py::TestAGVState::test_all_states_exist` | E-strand |
+| `test_agv.py::TestIdlePower::test_idle_power_accrues_in_every_state_but_charging` | E-strand |
+| `test_agv.py::TestIdlePower::test_the_level_never_goes_below_zero_and_an_empty_battery_emits_nothing` | E-clamp |
+| `test_agv.py::TestIdlePower::test_without_idle_power_nothing_is_computed_or_emitted` | E-clamp (spies on `drain`) |
+| `test_battery.py::TestBattery::test_deplete_default_fn` | E-clamp |
+| `test_battery.py::TestBattery::test_deplete_custom_fn` | E-clamp |
+| `test_battery.py::TestBattery::test_deplete_clamps_at_zero` | E-clamp |
+| `test_battery.py::TestDrain::test_drain_lowers_the_level` | E-clamp |
+| `test_battery.py::TestDrain::test_drain_floors_the_level_at_zero` | E-clamp |
+| `test_battery.py::TestDrain::test_drain_of_nothing_leaves_the_level` | E-clamp |
+| `test_battery.py::TestDrain::test_drain_rejects_a_negative_or_nan_amount` | E-clamp |
+| `test_capacities_and_counters.py::test_a_deadlock_of_two_vehicles_of_one_fleet_counts_once[unresolved]` | T-unresolved |
+| `test_capacities_and_counters.py::test_a_deadlock_of_vehicles_of_two_fleets_counts_once_in_each[unresolved]` | T-unresolved |
+| `test_capacities_and_counters.py::test_three_vehicles_of_two_fleets_in_a_deadlock_count_once_in_each` | T-unresolved |
+| `test_capacities_and_counters.py::test_a_vehicle_without_a_fleet_counts_nowhere` | T-unresolved |
+| `test_capacities_and_counters.py::test_the_counters_are_kept_without_subscribers` | World failure |
+| `test_capacities_and_counters.py::test_a_random_world_writes_no_constant_in_a_delta_and_counts_every_traffic_event` | World failure |
+| `test_coordinator.py::TestBattery::test_pre_arc_divert_to_charger` | E-divert |
+| `test_coordinator.py::TestBattery::test_pre_arc_insufficient_energy_stranded` | E-strand |
+| `test_coordinator.py::TestChargeTravelFailure::test_charge_travel_fails` | E-strand |
+| `test_coordinator.py::TestChargingDiversionDuringEmptyTravel::test_charging_diversion_during_empty_travel` | E-divert |
+| `test_coordinator.py::TestCriticalBatteryAtTheGoal::test_a_charging_diversion_arriving_critical_charges_and_completes` | E-divert |
+| `test_coordinator.py::TestCriticalBatteryAtTheGoal::test_critical_at_the_origin_bay_picks_first_and_charges_on_the_way` | E-horizon |
+| `test_coordinator.py::TestCriticalBatteryDuringLoadedTravel::test_critical_battery_during_loaded_travel_charges_and_retries` | E-horizon |
+| `test_coordinator.py::TestCriticalBatteryInterruption::test_critical_battery_on_the_way_to_the_origin_charges_first` | E-horizon |
+| `test_coordinator.py::TestCriticalBatteryInterruption::test_critical_battery_triggers_charge_during_travel` | E-horizon |
+| `test_coordinator.py::TestRepositioningStranded::test_stranded_during_repositioning_stays_stranded` | E-strand |
+| `test_coordinator.py::TestResumeDeliveryChargingRetry::test_resume_delivery_charges_during_retry` | E-horizon |
+| `test_coordinator.py::TestResumeDeliveryChargingRetry::test_resume_delivery_charges_during_retry_for_a_kinematic_vehicle` | E-horizon |
+| `test_coordinator.py::TestStrandedAfterCharging::test_stranded_after_charging_capacity_too_low` | E-strand |
+| `test_coordinator.py::TestTravelCorrectness::test_mid_travel_charging_diversion_completes_from_charger` | E-divert |
+| `test_deadlock.py::TestReviews::test_stranded_and_stalled_blockers_make_a_stuck_wait` | T-strand |
+| `test_deadlock.py::TestReviews::test_a_wait_behind_a_member_of_an_unresolved_deadlock_is_reported_stuck_once` | T-unresolved |
+| `test_deadlock.py::TestReviews::test_a_former_member_of_a_dissolved_deadlock_behind_a_reported_wait_is_reported` | T-unresolved |
+| `test_deadlock.py::TestWaitsWithNoReviewLeft::test_behind_a_reported_wait_when_its_blocker_strands` | T-strand |
+| `test_deadlock.py::TestWaitsWithNoReviewLeft::test_behind_a_member_of_an_unresolved_deadlock_through_its_gate` | T-unresolved |
+| `test_deadlock.py::TestWaitsWithNoReviewLeft::test_when_detection_waives_a_gate` | Standing blocker |
+| `test_deadlock.py::TestWaitsWithNoReviewLeft::test_when_a_gating_claim_is_withdrawn` | Standing blocker |
+| `test_deadlock.py::TestWaitsWithNoReviewLeft::test_when_a_gating_claim_ends_with_a_staged_reaction` | Standing blocker |
+| `test_deadlock.py::TestWaitsWithNoReviewLeft::test_a_former_member_asleep_when_its_set_is_forgotten` | T-unresolved |
+| `test_deadlock.py::TestWaitsWithNoReviewLeft::test_behind_a_member_that_keeps_its_review_timer` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_two_agvs_swapping_are_deadlocked_when_the_second_stops` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_a_three_agv_cycle` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_a_waiter_behind_a_cycle_belongs_to_it` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_agvs_that_are_not_stopped_are_ignored` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_a_set_that_broke_and_formed_again_is_reported_again` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_an_unresolved_deadlock_is_reported_once_per_set` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_what_is_left_of_a_set_when_a_members_wait_is_withdrawn_is_examined_again` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_a_members_withdrawal_that_leaves_no_deadlock_asks_the_policy_nothing` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_the_withdrawal_of_a_waiter_outside_every_unresolved_set_does_not_detect` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_what_is_left_of_a_set_when_a_review_stages_a_members_reaction_is_examined_again` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_the_withdrawal_scans_before_it_detects_again` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_a_staged_reaction_of_a_waiter_outside_every_unresolved_set_does_not_detect` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_former_members_left_outside_a_deadlock_get_on_blocked_and_a_review_in_the_order_their_waits_opened` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_a_former_member_left_by_a_resolution_at_a_later_stop_gets_on_blocked_before_the_stopping_wait` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_a_former_member_with_a_review_or_still_in_a_remembered_set_gets_no_new_one` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_a_former_member_reviewed_since_its_wait_opened_gets_no_new_on_blocked_call` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_a_former_member_whose_on_blocked_call_stages_a_reaction_gets_no_review` | T-unresolved |
+| `test_deadlock.py::TestDetection::test_a_former_member_whose_blocker_comes_to_rest_elsewhere_is_reported_stuck` | T-unresolved, T-strand |
+| `test_deadlock.py::TestResolution::test_victims_are_tried_in_the_standard_order` | T-unresolved |
+| `test_deadlock.py::TestResolution::test_a_victim_that_does_not_break_the_set_is_followed_by_another_round` | T-unresolved |
+| `test_deadlock.py::TestResolution::test_a_second_round_can_resolve_what_is_left` | T-unresolved (reads `_unresolved`) |
+| `test_deadlock.py::TestResolution::test_an_unresolved_deadlock_stands_and_schedules_nothing` | T-unresolved |
+| `test_deadlock.py::TestResolution::test_without_observers_the_outcomes_are_the_same` | T-unresolved |
+| `test_deadlock.py::TestStandardTrafficPolicy::test_a_stranded_blocker_is_avoided_at_once` | T-strand |
+| `test_deadlock.py::TestStandardTrafficPolicy::test_reroutes_are_offered_only_below_the_resolution_bound` | T-strand |
+| `test_fleet_events.py::test_agv_unassigned_on_cleanup` | E-strand |
+| `test_fleet_events.py::test_every_order_status_assignment_emits` | E-strand |
+| `test_fleet_events.py::test_status_sites_cover_every_reason` | E-strand |
+| `test_fleet_events.py::test_replay_equals_live_at_every_event_fleet` | Small battery |
+| `test_idle_power.py::test_without_idle_power_nothing_is_emitted_and_no_level_is_computed` | E-clamp (spies on `drain`) |
+| `test_idle_power.py::test_with_idle_power_the_levels_at_node_events_are_the_expected_ones` | E-horizon |
+| `test_idle_power.py::test_a_battery_that_idle_power_empties_during_a_run_floors_at_zero_and_is_met_at_the_next_check` | E-clamp, E-horizon |
+| `test_idle_power.py::test_a_critical_level_at_a_node_passed_at_speed_is_a_stop_request_whatever_the_plan_expected` | E-horizon |
+| `test_idle_power.py::test_with_idle_power_the_two_controllers_stop_at_the_same_node` | E-horizon |
+| `test_idle_power.py::test_without_idle_power_the_critical_check_at_a_node_passed_at_speed_changes_nothing` | E-horizon |
+| `test_idle_power.py::test_the_affordable_end_does_not_include_the_idle_power_of_the_run_ahead` | E-horizon |
+| `test_idle_traffic.py`: the 18 tests of a charge on the way and the decision after it (`test_a_trip_to_park_that_charges_on_the_way_*`, `test_a_trip_to_park_interrupted_during_its_charge_*`, `test_a_trip_to_park_that_turns_to_a_charger_on_the_parking_node_keeps_its_slot`, `test_a_parked_agv_that_leaves_to_charge_gives_the_slot_back_as_it_departs`, `test_an_agv_that_charged_on_its_way_to_park_*`, `test_a_clearance_that_charged_on_the_way_*`, `test_a_make_way_move_that_charged_*` (two), `test_a_make_way_move_to_a_node_out_of_reach_is_followed_by_one_decision`, `test_after_a_charge_on_the_way_*` (four), `test_after_two_moves_that_charge_on_their_way_*`, `test_a_charge_by_the_low_battery_callback_on_the_way_*`, `test_a_charge_during_an_order_resumes_the_order_*`, `test_a_retry_without_a_charge_is_not_followed_by_the_decision`) | E-divert |
+| `test_idle_traffic.py`: `test_a_stranded_make_way_stays_stranded`, `test_a_make_way_move_that_must_retry_ends_idle`, `test_a_clearing_move_that_is_stranded_ends_the_mission_stranded`, `test_an_agv_stranded_on_its_way_to_the_charger_after_a_mission_is_not_cleared`, `test_a_trip_to_park_that_strands_gives_the_slot_back_as_it_strands`, `test_a_trip_after_a_charge_on_the_way_that_strands_leaves_the_agv_stranded`, `test_a_stranding_after_a_charge_on_the_way_is_not_followed_by_the_decision` | E-strand, E-horizon |
+| `test_idle_traffic.py`: `test_a_wait_behind_a_blocker_that_strands_is_reviewed_at_once`, `test_a_stranding_before_the_first_review_takes_its_timer` | T-strand |
+| `test_idle_traffic.py`: `test_a_step_aside_through_the_goal_keeps_the_parking_slot_of_the_goal`, `test_an_idle_agv_is_not_shuttled_between_two_waits`, `test_an_idle_agv_is_not_shuttled_between_two_zones`, `test_an_agv_does_not_make_way_back_within_a_chain_of_moves_until_its_next_mission`, `test_a_node_named_by_a_pending_claim_is_taken_when_a_slot_remains_for_each`, `test_the_step_aside_search_and_its_move_ask_the_router_alike`, `test_the_end_of_a_make_way_move_that_blocks_another_wait_makes_way_at_once`, `test_idle_does_not_review_or_schedule_and_reports_a_stuck_wait_once` | Standing blocker |
+| `test_integration.py::TestBatteryManagement::test_mid_mission_charge` | E-horizon |
+| `test_large_fleet_benchmark.py::test_the_printed_summary_equals_the_counts_of_an_independent_observer` | E-strand, T-unresolved (printed columns) |
+| `test_layout_safety.py::test_clean_runs_exit_zero_and_are_counted` | World failure |
+| `test_random_worlds.py`: `test_waits_left_after_a_member_of_an_unresolved_deadlock_was_withdrawn_are_resolved_or_reported`, `test_a_member_left_outside_a_deadlock_when_its_set_is_forgotten_gets_its_review` | T-unresolved |
+| `test_random_worlds.py`: `test_a_trip_to_park_that_turns_to_charge_gives_its_parking_slot_back_as_it_turns`, `test_a_slot_kept_while_its_agv_travels_to_a_charger_elsewhere_is_a_violation_as_the_travel_starts` | E-divert |
+| `test_random_worlds.py`: `test_a_controller_that_reports_waits_stuck_too_eagerly_does_not_clear_the_hole_runs`, `test_a_wrong_or_missing_traffic_report_is_a_violation` | T-strand, World failure |
+| `test_random_worlds.py`: `test_a_run_of_the_safety_check_returns_with_no_violation`, `test_a_world_reproduces_the_run_both_modes_agreed_on`, `test_a_run_where_a_vehicle_reverses_on_a_segment_admits_no_vehicle_against_its_body`, `test_a_run_with_a_gate_waiver_ends_with_every_open_wait_reported`, `test_a_run_with_a_wait_behind_a_reported_wait_ends_with_every_open_wait_reported`, `test_a_both_directions_state_that_is_wrong_is_a_violation`, `test_a_slot_given_back_while_its_agv_rests_parked_is_a_violation`, `test_a_trip_to_park_without_a_slot_after_a_slot_given_back_in_the_same_instant_is_a_violation`, `test_an_open_wait_with_no_report_is_a_violation` | World failure |
+| `test_reservation.py::TestBothDirections::test_a_waiting_holder_in_the_state_closes_a_deadlock` | T-unresolved |
+| `test_reservation.py::TestBothDirections::test_a_wait_blocked_only_by_a_holder_at_rest_in_the_state_is_reported_stuck[STRANDED]` | T-strand |
+| `test_resource_events.py::test_replay_equals_live_full_registry_fleet_example` | Small battery |
+| `test_routing.py::TestCongestionAwareRouter::test_a_leg_held_to_capacity_by_stranded_agvs_is_excluded` | T-strand |
+| `test_routing.py::TestCongestionAwareRouter::test_a_stranded_leg_is_excluded_by_the_turning_search_too` | T-strand |
+| `test_routing.py::TestCongestionAwareRouter::test_a_node_filled_by_a_stranded_agv_is_avoided_and_may_be_the_only_way` | T-strand |
+| `test_stop_requests.py`: the 22 tests of the energy horizon, the energy check at rest, battery stop requests and diversions (`test_a_level_critical_on_arrival_*`, `test_a_battery_stop_and_an_interrupt_*`, `test_energy_for_two_and_a_half_arcs_*` (two), `test_the_energy_horizon_*` (two), `test_the_energy_check_*` (two), `test_a_vehicle_that_cannot_move_estimates_its_energy_at_speed_zero`, `test_the_charger_is_reachable_by_the_same_estimate_*`, `test_a_diversion_whose_first_arc_*`, `test_a_charger_on_the_node_where_the_estimate_turns_critical_*`, `test_a_lone_agv_*falling_depletion` / `*falls_with_speed` (two), `test_an_interrupt_after_an_energy_stop_request_*`, `test_an_affordable_end_that_comes_nearer_*`, `test_a_nested_diversion_*`, `test_the_charger_estimate_is_made_on_the_routers_route`, `test_after_a_deficit_that_does_not_grow_*`, `test_float_ties_in_the_energy_horizon_*`, `test_a_stranding_after_a_*` (two)) | E-horizon, E-divert, E-strand |
+| `test_traffic.py::TestFreeFlowController::test_view_disposition[STRANDED]` | E-strand |
+| `test_traffic_scenarios.py::test_a_swap_past_a_resting_agv_on_a_roomy_root_is_a_reported_deadlock` | T-unresolved |
+| `test_traffic_scenarios.py::test_the_default_builder_completes_twenty_transfer_orders_with_no_deadlock_and_no_stuck_wait` | Small battery |
+| `test_traffic_termination.py`: `test_a_charging_diversion_before_pickup_is_part_of_the_order_mission`, `test_a_charging_diversion_after_a_critical_arrival_gives_up_too`, `test_an_agv_with_cargo_does_not_give_up_a_charging_diversion`, `test_a_charging_diversion_with_cargo_after_a_critical_arrival_is_a_controller_error` | E-divert |
+| `test_traffic_termination.py`: `test_two_agvs_swapping_on_a_line_leave_one_unresolved_deadlock_and_the_run_returns`, `test_a_serviceable_pending_order_does_not_keep_the_run_alive` | T-unresolved |
+| `test_traffic_termination.py::test_a_travel_between_standing_blockers_is_rerouted_at_most_max_resolutions_times` | Standing blocker |
+| `test_travel.py::test_an_interrupt_during_a_multi_leg_claim_drops_the_legs_ahead` | Small battery |
+| `test_travel_motion.py::test_the_plan_ends_where_the_estimated_battery_turns_critical` | E-horizon |
+| `test_travel_motion.py::test_the_plan_ends_at_the_last_affordable_node` | E-horizon |
+| `test_turning.py::test_the_energy_check_comes_before_the_turn_wait_and_strands_at_once` | E-horizon, E-strand |
+| `test_turning.py::test_a_charging_diversion_does_not_serve_the_turn_towards_the_abandoned_arc` | E-divert |
+| `test_wait_route_state.py`: `test_a_retry_from_the_current_position_clears_the_route_at_the_next_state_change`, `test_a_stranding_clears_the_route_at_the_turn`, `test_the_turn_to_a_charger_clears_the_route_of_a_trip_that_is_not_resumed`, `test_a_diversion_to_a_charger_elsewhere_has_its_own_route`, `test_a_charge_that_a_callback_replaces_keeps_the_route_until_the_next_state_change` | E-horizon, E-divert, E-strand |
+
+Added to the list when its file was read, before it was changed: `test_stop_requests.py::test_an_energy_request_after_an_interrupt_never_moves_the_stop_farther`
+(E-horizon: it still passed, because no energy request exists any more).
+
+Grep matches that are not on the list: `unresolved` of the layout status (`test_provenance.py`, `layout/test_trace.py`,
+`layout/test_handles_only.py`), "stranded" in a docstring of `test_lumscor.py` and `test_travel.py`, the action name
+`unresolved` read by `test_collectors.py` (scripted events) and `test_examples.py` (a count of 0), and the assertions
+of no unresolved deadlock in `test_traffic_scenarios.py`; they pass unchanged.
+
+#### Changes
+
+Every test on the list was deleted or changed as below; every test not on the list passes with its expectation
+unchanged. A "small battery" test keeps its expectations with a larger battery; a "standing blocker" test keeps them
+with a blocker that stands in another way. Where a random world now ends with a `RunFailure`, the monitor checks it up
+to the failure (`RunRecord.failure`); worlds given "ample batteries" are built with `random_worlds.ample`, which sets
+every fleet's battery to 1e9. Fresh seeds come from 9930000 on (the ranges searched are named where they are used).
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_battery.py::TestBattery::test_deplete_default_fn` | `deplete` lowers the level | deleted: `deplete` is gone; the depletion function is covered by `test_estimate_energy_default_depletion` | §5.7 (`Battery.consume`) |
+| `test_battery.py::TestBattery::test_deplete_custom_fn` | `deplete` with a custom function | deleted: covered by `test_estimate_energy_custom_depletion` | §5.7 |
+| `test_battery.py::TestBattery::test_deplete_clamps_at_zero` | a drain beyond the level leaves 0 | replaced by `TestConsume::test_consume_below_zero_raises_and_leaves_the_level` and `test_consume_beyond_the_tolerance_raises`: `Depleted`, level unchanged | §5.7, E-03 |
+| `test_battery.py::TestDrain::test_drain_lowers_the_level` | `drain(12.5)` gives 87.5 | `TestConsume::test_consume_lowers_the_level`, `consume(12.5)` gives 87.5 | §5.7 |
+| `test_battery.py::TestDrain::test_drain_floors_the_level_at_zero` | `drain(25)` from 10 gives 0 | `test_consume_below_zero_raises_and_leaves_the_level`: `Depleted(10, 25)`, level 10; `test_consume_to_zero_or_below_by_the_tolerance_leaves_zero` for the legal cases | §5.7, E-03 |
+| `test_battery.py::TestDrain::test_drain_of_nothing_leaves_the_level` | `drain(0)` | `consume(0)`, same expectation | §5.7 |
+| `test_battery.py::TestDrain::test_drain_rejects_a_negative_or_nan_amount` | `ValueError` naming `drain` | `ValueError` naming `consume` | §5.7 |
+| `test_agv.py::TestAGVState::test_all_states_exist` | seven states with `STRANDED` | six states | W8, §5.8 |
+| `test_agv.py::TestIdlePower::test_idle_power_accrues_in_every_state_but_charging` | iterates `STRANDED` too | without `STRANDED` | §5.8 |
+| `test_agv.py::TestIdlePower::test_the_level_never_goes_below_zero_and_an_empty_battery_emits_nothing` | an accrual of 140 from 100 leaves 0 and emits 0 once | renamed `test_an_accrual_that_would_overdraw_fails_the_run_and_changes_nothing`: an accrual to exactly 0 is legal and emitted; the next one raises `RunFailure(battery_depleted)` with the level and the accounting unchanged and nothing emitted | §5.7, E-03 |
+| `test_agv.py::TestIdlePower::test_without_idle_power_nothing_is_computed_or_emitted` | `Battery.drain` is never called | `Battery.consume` is never called | §5.7 |
+| `test_coordinator.py::TestBattery::test_pre_arc_insufficient_energy_stranded` | the AGV strands (`STRANDED`), the order `FAILED` | renamed `test_pre_arc_insufficient_energy_fails_the_run`: `RunFailure(battery_depleted)`, the AGV `TRAVELING_LOADED` with its level of 1, the order `IN_TRANSIT` | W8, §5.7 |
+| `test_coordinator.py::TestBattery::test_pre_arc_divert_to_charger` | the travel diverts to a charger before an arc it cannot cover | deleted | W17 |
+| `test_coordinator.py::TestTravelCorrectness::test_mid_travel_charging_diversion_completes_from_charger` | a diversion mid-travel, then the mission completes | deleted | W17 |
+| `test_coordinator.py::TestCriticalBatteryInterruption` (both tests) | a critical level at a node interrupts the travel and the mission charges | deleted | W17 |
+| `test_coordinator.py::TestCriticalBatteryAtTheGoal::test_critical_at_the_origin_bay_picks_first_and_charges_on_the_way` | the energy check at rest diverts the loaded travel | deleted | W17 |
+| `test_coordinator.py::TestCriticalBatteryAtTheGoal::test_a_charging_diversion_arriving_critical_charges_and_completes` | a diversion that arrives critical charges | deleted | W17 |
+| `test_coordinator.py::TestResumeDeliveryChargingRetry` (both tests) | a resumed delivery charges in its retry loop | deleted | W17 |
+| `test_coordinator.py::TestStrandedAfterCharging::test_stranded_after_charging_capacity_too_low` | strands after a charge that cannot cover the arc | deleted | W8, W17 |
+| `test_coordinator.py::TestChargeTravelFailure::test_charge_travel_fails` | the order completes; the travel to the charger strands | the order completes; the travel to the charger fails the run with `battery_depleted` on `B->CS` | W8, §5.7 |
+| `test_coordinator.py::TestCriticalBatteryDuringLoadedTravel` | a critical level during a loaded travel charges and retries | deleted | W17 |
+| `test_coordinator.py::TestChargingDiversionDuringEmptyTravel` | a diversion during an empty travel retries | deleted | W17 |
+| `test_coordinator.py::TestRepositioningStranded::test_stranded_during_repositioning_stays_stranded` | the AGV strands on B and stays `STRANDED` | renamed `TestRepositioningBeyondTheBattery::test_a_repositioning_beyond_the_battery_fails_the_run`: the order completes, then `RunFailure(battery_depleted)` on `B->PARK`, the AGV on B, `TRAVELING_EMPTY` | W8, §5.7 |
+| `test_idle_power.py::test_without_idle_power_nothing_is_emitted_and_no_level_is_computed` | `Battery.drain` is never called | every `AGV._consume` has the cause `arc` (three arcs): no idle power is drained | §5.7 |
+| `test_idle_power.py::test_with_idle_power_the_levels_at_node_events_are_the_expected_ones` | the plan's expected levels and the scans of the affordable end | deleted | W17 |
+| `test_idle_power.py::test_a_battery_that_idle_power_empties_during_a_run_floors_at_zero_and_is_met_at_the_next_check` | the level floors at 0 at N7, the AGV stops at N8 with a retry, then strands | renamed `test_a_battery_that_idle_power_empties_during_a_run_fails_it_at_that_arrival`: the run fails at the arrival at N7 (cause `idle`), the AGV on N6 with the level it had there, no level below 0; the detail gives that recorded level, the arc `N6->N7`, its 10 m, the remaining route and the energy of the whole move (fix round 1) | W8, W17, §5.7 |
+| `test_idle_power.py::test_a_critical_level_at_a_node_passed_at_speed_is_a_stop_request_whatever_the_plan_expected` | a critical level at a node passed at speed stops the AGV | deleted | W17 |
+| `test_idle_power.py::test_with_idle_power_the_two_controllers_stop_at_the_same_node` | both controllers rest at N19 with a retry and the same arrivals | renamed `test_with_idle_power_the_two_controllers_fail_at_the_same_arrival`: the same arrivals, and both fail at the same instant with the same detail, on N18 | W17, §5.7 |
+| `test_idle_power.py::test_without_idle_power_the_critical_check_at_a_node_passed_at_speed_changes_nothing` | battery 420 arrives with 20 (unchanged); battery 250 rests at N24 with 10 and a retry | renamed `test_without_idle_power_a_critical_level_does_not_stop_the_vehicle`: 420 unchanged; 250 reaches N25 with 0 and fails on `N25->N26` | W17, §5.7 |
+| `test_idle_power.py::test_the_affordable_end_does_not_include_the_idle_power_of_the_run_ahead` | the plan ends at the affordable node N2 | deleted | W17 |
+| `test_stop_requests.py`: `test_a_level_critical_on_arrival_stops_the_agv_at_the_first_feasible_node`, `test_a_battery_stop_and_an_interrupt_share_the_first_stop_node`, `test_energy_for_two_and_a_half_arcs_ends_the_plan_at_the_second_node_and_the_charger_takes_over`, `test_energy_for_two_and_a_half_arcs_strands_the_agv_when_no_charger_is_reachable`, `test_the_energy_horizon_uses_the_arc_cap`, `test_the_energy_check_at_rest_uses_the_arc_cap`, `test_a_vehicle_that_cannot_move_estimates_its_energy_at_speed_zero`, `test_the_charger_is_reachable_by_the_same_estimate_as_the_check_at_rest`, `test_a_diversion_whose_first_arc_is_not_affordable_strands_without_recursing`, `test_the_energy_horizon_shortens_the_plan_at_a_node_event_under_both_controllers`, `test_a_charger_on_the_node_where_the_estimate_turns_critical_is_not_passed_at_speed`, `test_a_lone_agv_has_the_same_arrivals_under_both_controllers_with_a_falling_depletion`, `test_an_interrupt_after_an_energy_stop_request_takes_effect_at_its_own_first_feasible_node`, `test_an_affordable_end_that_comes_nearer_at_a_later_node_event_is_honoured`, `test_a_lone_agv_ends_alike_under_both_controllers_for_a_depletion_that_falls_with_speed`, `test_a_nested_diversion_from_a_second_node_strands_without_raising`, `test_the_charger_estimate_is_made_on_the_routers_route`, `test_the_energy_check_at_node_events_ignores_a_level_as_expected`, `test_after_a_deficit_that_does_not_grow_the_energy_horizon_is_not_scanned_again`, `test_float_ties_in_the_energy_horizon_change_nothing_for_the_default_depletion`, `test_a_stranding_after_a_diversion_names_where_the_agv_stands_and_why`, `test_a_stranding_after_a_nested_diversion_names_the_charger_it_charged_on` | the energy horizon, the energy check at rest, battery stop requests, diversions and strandings | deleted (22 tests, with the helpers only they used) | W17, W8 |
+| `test_stop_requests.py::test_an_energy_request_after_an_interrupt_never_moves_the_stop_farther` | an energy stop request after an interrupt does not move the stop farther | deleted: it still passed, but only because no energy request exists any more (added to the list when the file was read) | W17 |
+| `test_turning.py::test_the_energy_check_comes_before_the_turn_wait_and_strands_at_once` | the energy check precedes the turn wait; `agv.stranded` at 20 | deleted | W17, W8 |
+| `test_turning.py::test_a_charging_diversion_does_not_serve_the_turn_towards_the_abandoned_arc` | a diversion does not serve the turn | deleted | W17 |
+| `test_wait_route_state.py`: `test_a_retry_from_the_current_position_clears_the_route_at_the_next_state_change`, `test_a_stranding_clears_the_route_at_the_turn`, `test_the_turn_to_a_charger_clears_the_route_of_a_trip_that_is_not_resumed`, `test_a_diversion_to_a_charger_elsewhere_has_its_own_route`, `test_a_charge_that_a_callback_replaces_keeps_the_route_until_the_next_state_change` | the route of a travel that retries, strands or diverts | deleted (the route's other ends keep their tests: arrival, interrupt, give-up, no route) | W17, W8 |
+| `test_travel_motion.py::test_the_plan_ends_where_the_estimated_battery_turns_critical` | the run ends at rest at N1, where the estimate turns critical, with a retry | deleted | W17 |
+| `test_travel_motion.py::test_the_plan_ends_at_the_last_affordable_node` | the plan ends at the last affordable node, then strands | deleted (with `critical_type`, used by it alone) | W17, W8 |
+| `test_travel.py::test_an_interrupt_during_a_multi_leg_claim_drops_the_legs_ahead` | a battery of 15 ended the run at rest at C1, where the interrupt took effect | the same expectations (the dead-end claim, the release of the legs ahead, C1 held), with a vehicle without kinematic limits, which rests at C1 by itself | W17 (the battery no longer shortens a run) |
+| `test_traffic.py::TestFreeFlowController::test_view_disposition` | a case `STRANDED` -> `Disposition.STRANDED` | the case removed | §5.8 |
+| `test_routing.py::TestCongestionAwareRouter::test_a_leg_held_to_capacity_by_stranded_agvs_is_excluded` | a leg whose blocking holders are all stranded is excluded | deleted | §5.8 |
+| `test_routing.py::TestCongestionAwareRouter::test_a_stranded_leg_is_excluded_by_the_turning_search_too` | the same, under the turning search | deleted | §5.8 |
+| `test_routing.py::TestCongestionAwareRouter::test_a_node_filled_by_a_stranded_agv_is_avoided_and_may_be_the_only_way` | a node filled by a stranded AGV is avoided | deleted | §5.8 |
+| `test_routing.py::TestCongestionAwareRouter::test_a_resource_with_a_blocking_holder_that_is_not_stranded_is_penalised_only` | penalised only (one holder stranded in the scripted view) | renamed `test_a_resource_with_blocking_holders_is_penalised_only`; the scripted view has no stranded holder; same expectation | §5.8 |
+| `test_routing.py::TestCongestionAwareRouter::test_no_penalty_without_an_agv_or_with_a_zero_weight` | scripted view with a stranded holder | the view without it; same expectations | §5.8 |
+| `test_reservation.py::TestBothDirections::test_a_waiting_holder_in_the_state_closes_a_deadlock` | B's stop reports the unresolved deadlock {A, B} and returns | the same report, then B's stop raises `RunFailure(deadlock)` naming A and B | W8, §5.7 |
+| `test_reservation.py::TestBothDirections::test_a_wait_blocked_only_by_a_holder_at_rest_in_the_state_is_reported_stuck` | cases `IDLE`, `STRANDED`, `STALLED` | cases `IDLE`, `STALLED` | §5.8 |
+| `test_traffic_termination.py`: `test_a_charging_diversion_before_pickup_is_part_of_the_order_mission`, `test_a_charging_diversion_after_a_critical_arrival_gives_up_too`, `test_an_agv_with_cargo_does_not_give_up_a_charging_diversion`, `test_a_charging_diversion_with_cargo_after_a_critical_arrival_is_a_controller_error` | give-ups and refusals of a charging diversion | deleted | W17 |
+| `test_traffic_termination.py::test_two_agvs_swapping_on_a_line_leave_one_unresolved_deadlock_and_the_run_returns` | one unresolved `traffic.deadlock`, the run returns, both orders `IN_TRANSIT` | renamed `test_two_agvs_swapping_on_a_line_fail_the_run_with_one_unresolved_deadlock`: the same report and orders, and `env.run()` raises `RunFailure(deadlock)` naming A and B | W8, §5.7 |
+| `test_traffic_termination.py::test_a_serviceable_pending_order_does_not_keep_the_run_alive` | the run returns with the third order pending and no retry loop | the run raises `RunFailure(deadlock)`; the third order pending, no retry loop, one deadlock report | W8, §5.7 |
+| `test_traffic_termination.py::test_a_travel_between_standing_blockers_is_rerouted_at_most_max_resolutions_times` | stranded blockers on b1 and b2: rerouted at once, 8 reroutes, a stuck report `{S1: STRANDED}` | blockers serving for ever and `StandardTrafficPolicy(max_detour=10)`: 8 reroutes at the reviews, X on a1, the order `IN_TRANSIT`, nothing left to process, and no stuck report (a serving blocker is not at rest) | §5.8 |
+| `test_capacities_and_counters.py::test_a_random_world_writes_no_constant_in_a_delta_and_counts_every_traffic_event` | seeds 182 and 272 | seeds 9930309 (two fleets, two chargers, two parking areas) and 9930019 (one fleet, one charger), which run to their end with waits, stuck waits and deadlocks; 182 now ends in an unresolved deadlock and 272 with an empty battery; same assertions | W8, §5.7 |
+| `test_capacities_and_counters.py::test_a_deadlock_of_two_vehicles_of_one_fleet_counts_once[unresolved]` | the run to 500 returns | the run raises `RunFailure` at the report; the same counter assertions | W8, §5.7 |
+| `test_capacities_and_counters.py::test_a_deadlock_of_vehicles_of_two_fleets_counts_once_in_each[unresolved]` | as above | as above | W8, §5.7 |
+| `test_capacities_and_counters.py::test_three_vehicles_of_two_fleets_in_a_deadlock_count_once_in_each` | C's stop reports the unresolved cycle | the same report, and C's stop raises `RunFailure`; the same counters | W8, §5.7 |
+| `test_capacities_and_counters.py::test_a_vehicle_without_a_fleet_counts_nowhere` | A's stop reports the deadlock of A and B | the same report, and A's stop raises `RunFailure`; the same counters | W8, §5.7 |
+| `test_capacities_and_counters.py::test_the_counters_are_kept_without_subscribers` | world 272 runs to its end; counters (22, 4, 5) | world 9930406, which ends in an unresolved deadlock that fails it after resolved ones and stuck waits; the snapshots with and without a subscriber are equal at both instants; counters (58, 13, 38) | W8, §5.7 |
+| `test_fleet_events.py::test_every_order_status_assignment_emits[resume_stranded, stranded_empty, stranded_loaded]` | the reason `battery_stranded` at three sites | the three cases deleted, with their scenarios | W8, §5.8 |
+| `test_fleet_events.py::test_status_sites_cover_every_reason` | the reasons include `battery_stranded` | without it | W8, §5.8 |
+| `test_fleet_events.py::test_agv_unassigned_on_cleanup[_stranded_empty]` | the cleanup of a stranded mission | the case deleted | W8 |
+| `test_fleet_events.py::test_replay_equals_live_at_every_event_fleet` | `build_simple_system` with batteries of 100, which charged in the middle of missions | batteries of 120, which charge at rest only (twice); same assertions | W17 (small battery) |
+| `test_resource_events.py::test_replay_equals_live_full_registry_fleet_example[congested]` | vehicles with a battery of 60, which charged and swapped in the middle of missions | a battery of 200, which charges and swaps at rest only (every expected event type still occurs); same assertions | W17 (small battery) |
+| `test_integration.py::TestBatteryManagement::test_mid_mission_charge` | a battery of 15 runs out at C and the travel diverts to the charger there, then the order completes | deleted | W17 |
+| `test_traffic_scenarios.py::test_a_swap_past_a_resting_agv_on_a_roomy_root_is_a_reported_deadlock` | one unresolved report, the run returns with nothing left to process | the same report, and the run raises `RunFailure(deadlock)` naming A and B; both orders `IN_TRANSIT` | W8, §5.7 |
+| `test_traffic_scenarios.py::test_the_default_builder_completes_twenty_transfer_orders_with_no_deadlock_and_no_stuck_wait` | `build_simple_system` with its default battery of 100 | a battery of 200 (`BUILDER_BATTERY`): the AGVs still charge at rest (four charges); same assertions | W17 (small battery) |
+| `test_deadlock.py`: the 20 tests of a run that goes on after an unresolved deadlock (`TestReviews::test_a_wait_behind_a_member_of_an_unresolved_deadlock_is_reported_stuck_once`, `TestReviews::test_a_former_member_of_a_dissolved_deadlock_behind_a_reported_wait_is_reported`, `TestWaitsWithNoReviewLeft::test_behind_a_member_of_an_unresolved_deadlock_through_its_gate`, `::test_a_former_member_asleep_when_its_set_is_forgotten`, `::test_behind_a_member_that_keeps_its_review_timer`, `TestDetection::test_a_set_that_broke_and_formed_again_is_reported_again`, `::test_what_is_left_of_a_set_when_a_members_wait_is_withdrawn_is_examined_again`, `::test_a_members_withdrawal_that_leaves_no_deadlock_asks_the_policy_nothing`, `::test_the_withdrawal_of_a_waiter_outside_every_unresolved_set_does_not_detect`, `::test_what_is_left_of_a_set_when_a_review_stages_a_members_reaction_is_examined_again`, `::test_the_withdrawal_scans_before_it_detects_again`, `::test_a_staged_reaction_of_a_waiter_outside_every_unresolved_set_does_not_detect`, `::test_former_members_left_outside_a_deadlock_get_on_blocked_and_a_review_in_the_order_their_waits_opened`, `::test_a_former_member_left_by_a_resolution_at_a_later_stop_gets_on_blocked_before_the_stopping_wait`, `::test_a_former_member_with_a_review_or_still_in_a_remembered_set_gets_no_new_one`, `::test_a_former_member_reviewed_since_its_wait_opened_gets_no_new_on_blocked_call`, `::test_a_former_member_whose_on_blocked_call_stages_a_reaction_gets_no_review`, `::test_a_former_member_whose_blocker_comes_to_rest_elsewhere_is_reported_stuck` (both cases), `TestResolution::test_an_unresolved_deadlock_stands_and_schedules_nothing`) | remembered unresolved sets, the waits that opened into one, sets forgotten at a withdrawal or a staged reaction, reviews after them | deleted, with the helper `two_opened_into_sets` | W8, §5.7 |
+| `test_deadlock.py::TestReviews::test_stranded_and_stalled_blockers_make_a_stuck_wait` | blockers `{A: STRANDED, C: STALLED}` | renamed `test_idle_and_stalled_blockers_make_a_stuck_wait`: A idle with no fleet, `{A: IDLE, C: STALLED}` | §5.8 |
+| `test_deadlock.py::TestWaitsWithNoReviewLeft::test_behind_a_reported_wait_when_its_blocker_strands` | a stranding reviews the waits at once | deleted (the idle form, `test_behind_a_reported_wait_when_its_blocker_comes_to_rest`, stays) | §5.8 |
+| `test_deadlock.py::TestWaitsWithNoReviewLeft`: `test_when_detection_waives_a_gate`, `test_when_a_gating_claim_is_withdrawn`, `test_when_a_gating_claim_ends_with_a_staged_reaction` | S stranded on N0; reports name `{S: STRANDED}` | S idle on N0 with no fleet (`gate_world`); the same reports at the same times, naming `{S: IDLE}` | §5.8 |
+| `test_deadlock.py::TestDetection`: `test_two_agvs_swapping_are_deadlocked_when_the_second_stops`, `test_a_three_agv_cycle`, `test_a_waiter_behind_a_cycle_belongs_to_it`, `test_agvs_that_are_not_stopped_are_ignored` | the closing stop reports the unresolved set and returns | the same reports and policy calls; the closing stop raises `RunFailure(deadlock)` | W8, §5.7 |
+| `test_deadlock.py::TestDetection::test_an_unresolved_deadlock_is_reported_once_per_set` | the set {A, B} is reported once, logged, and a growing set {A, B, D} again | renamed `test_an_unresolved_deadlock_is_reported_and_logged_then_fails_the_run`: {A, B} reported and logged, then `RunFailure` with the holdings, the claims and `victims_tried` of A and B only (C waits outside the set) | W8, §5.7 |
+| `test_deadlock.py::TestResolution::test_victims_are_tried_in_the_standard_order` | the attempts in the standard order, then the unresolved report | the same, then `RunFailure` with `victims_tried == ("D", "C", "B", "A")` | W8, §5.7 |
+| `test_deadlock.py::TestResolution::test_a_victim_that_does_not_break_the_set_is_followed_by_another_round` | two rounds, the second unresolved; the run then goes on with nothing scheduled | the same two rounds and reports, then `run.failed` as the last event; no continuation | W8, §5.7 |
+| `test_deadlock.py::TestResolution::test_a_second_round_can_resolve_what_is_left` | also asserted the controller's `_unresolved` empty | that assertion removed (the list is gone); the rest unchanged | W8 |
+| `test_deadlock.py::TestResolution::test_without_observers_the_outcomes_are_the_same` | without subscribers: a remembered unresolved set, forgotten at a withdrawal, then a resolution | without subscribers: the resolution and the stuck wait as before, then an unresolved deadlock that raises `RunFailure` naming A and B | W8, §5.7 |
+| `test_deadlock.py::TestStandardTrafficPolicy::test_a_stranded_blocker_is_avoided_at_once` | `on_blocked` reroutes around a stranded blocker at once | deleted | §5.8 |
+| `test_deadlock.py::TestStandardTrafficPolicy::test_reroutes_are_offered_only_below_the_resolution_bound` | also the reroute at once around a stranded blocker | that case removed; the moving-blocker cases unchanged | §5.8 |
+| `test_idle_traffic.py`: the 18 tests of a charge on the way and the decision after it (`test_a_trip_to_park_that_charges_on_the_way_gives_the_slot_back_as_it_turns_to_charge`, `test_a_trip_to_park_interrupted_during_its_charge_gave_the_slot_back_as_it_turned`, `test_a_trip_to_park_that_turns_to_a_charger_on_the_parking_node_keeps_its_slot`, `test_a_parked_agv_that_leaves_to_charge_gives_the_slot_back_as_it_departs`, `test_an_agv_that_charged_on_its_way_to_park_is_asked_again_and_parks`, `test_a_clearance_that_charged_on_the_way_is_followed_by_the_idle_decision`, `test_a_make_way_move_that_charged_on_the_way_is_followed_by_the_idle_decision`, `test_a_make_way_move_that_charged_where_it_stood_leaves_the_waits_it_was_for_to_the_idle_rules`, `test_a_make_way_move_to_a_node_out_of_reach_is_followed_by_one_decision`, `test_after_a_charge_on_the_way_the_decision_is_made_once`, `test_after_a_charge_on_the_way_the_decision_is_made_once_also_through_two_chargers`, `test_after_a_charge_on_the_way_with_an_order_pending_the_agv_takes_the_order`, `test_after_a_charge_on_the_way_an_agv_with_nowhere_to_go_stays_on_the_charger`, `test_after_two_moves_that_charge_on_their_way_the_decision_is_made_after_each`, `test_a_charge_by_the_low_battery_callback_on_the_way_is_followed_by_the_decision`, `test_a_charge_during_an_order_resumes_the_order_and_the_policy_is_asked_after_the_delivery`, `test_a_retry_without_a_charge_is_not_followed_by_the_decision`) | charges on the way, slots given back as the travel turns to charge, the decision of where to rest after a charge | deleted, with the helpers only they used | W17 |
+| `test_idle_traffic.py`: `test_a_stranded_make_way_stays_stranded`, `test_a_make_way_move_that_must_retry_ends_idle`, `test_a_clearing_move_that_is_stranded_ends_the_mission_stranded`, `test_an_agv_stranded_on_its_way_to_the_charger_after_a_mission_is_not_cleared`, `test_a_trip_to_park_that_strands_gives_the_slot_back_as_it_strands`, `test_a_trip_after_a_charge_on_the_way_that_strands_leaves_the_agv_stranded`, `test_a_stranding_after_a_charge_on_the_way_is_not_followed_by_the_decision` | moves that strand or retry | deleted | W8, W17 |
+| `test_idle_traffic.py`: `test_a_wait_behind_a_blocker_that_strands_is_reviewed_at_once`, `test_a_stranding_before_the_first_review_takes_its_timer` | a stranding reviews the waits it blocks at once | deleted, with `stranding_world` | §5.8 |
+| `test_idle_traffic.py`: `test_a_step_aside_through_the_goal_keeps_the_parking_slot_of_the_goal`, `test_an_agv_does_not_make_way_back_within_a_chain_of_moves_until_its_next_mission`, `test_a_node_named_by_a_pending_claim_is_taken_when_a_slot_remains_for_each`, `test_the_step_aside_search_and_its_move_ask_the_router_alike`, `test_the_end_of_a_make_way_move_that_blocks_another_wait_makes_way_at_once`, `test_idle_does_not_review_or_schedule_and_reports_a_stuck_wait_once` | a blocker made to stand by `STRANDED` | the blocker serves for ever (`WAITING_LOAD`), which is not asked to make way either; same expectations | §5.8 |
+| `test_idle_traffic.py`: `test_an_idle_agv_is_not_shuttled_between_two_waits`, `test_an_idle_agv_is_not_shuttled_between_two_zones` | stranded leaf holders; at most one make-way move, and W1, W2 reported stuck | the leaf holders serve for ever; at most one move as before, the run returns, and no stuck report (a serving blocker is not at rest) | §5.8 |
+| `test_layout_safety.py::test_clean_runs_exit_zero_and_are_counted` | the counts of runs, raised runs and violations | the same, and the new line of failures by kind (world 5 runs out of battery under all six runs); the exit status stays 0 | W8, §5.7 (assertion added) |
+| `test_large_fleet_benchmark.py::test_the_printed_summary_equals_the_counts_of_an_independent_observer` | one AGV drained to strand it; seeds 8 and 5 with stuck waits; the columns and lines `strand`, `AGVs stranded`, `standing at the end` | no drained AGV (it would fail the run at once); seed 8 ends at 236 in an unresolved deadlock (exit 1, summary up to the failure, two slices), seed 5 runs to its end with make-way moves; no stranding column or line; the deadlocks per minute over the time reached; the pending queue above 50 instead of 100 | W8, §5.7, §5.8 |
+| `test_integration.py::TestReplenishmentPolicy::test_replenishment_triggered` | batteries of 100: four drain orders delivered, WH_B at 40, the replenishments pending because the AGVs strand at 166.12 | batteries of 1000 (no vehicle charges within the horizon): the six drain orders delivered, replenishments of 30 from WH_A submitted at 70, 75 and 80 and delivered, WH_B at 130 (with batteries of 100 the run now fails at 216.07, after the horizon of 200, so the old expectations held only by the stranding) | W8, W17 (small battery; fix round 1) |
+| `test_agv.py::TestIdlePower::test_the_fold_of_a_move_drains_for_its_duration_silently` | `fold_idle_power` drains a move's idle power without an event | deleted with `fold_idle_power`, which no code calls: the travel executor drains a move with `AGV._drain_move` (fix round 1) | §5.7 |
+| `test_agv.py::TestIdlePower::test_without_idle_power_nothing_is_computed_or_emitted` | also called `fold_idle_power(5.0)` | that call removed with the method (fix round 1); the rest unchanged | §5.7 |
+| `test_random_worlds.py::test_a_world_reproduces_the_run_both_modes_agreed_on` | runs 26, 88, 182, 236, 272 quiescent, with their fingerprints and exercised features (`stranding` among them) | 88 unchanged (pin and features); 26 and 272 end with `battery_depleted` at 288.874 and 291.151, 182 and 236 with `deadlock` at 381.973 and 739.746 (`FAILED`), with no violation up to the failure; their fingerprints pinned again, and again in fix round 1 when a failed run stopped at its failure; the features they no longer reach dropped (`stranding` everywhere, 26 `a zone held by two`, 272 `a deadlock`) | W8, W17, §5.7 |
+| `test_random_worlds.py::test_a_run_of_the_safety_check_returns_with_no_violation` | five quiescent runs, features with `stranding`, fingerprints | each run ends with a `RunFailure` (four `battery_depleted`, 100040 `deadlock`), now part of `SAFETY`; no violation up to it; fingerprints pinned again, twice (as above); features they no longer reach dropped (`stranding`; 100017 `charging`; 100040 `a zone held by two`, `charging`; 100083 `a deadlock`) | W8, W17, §5.7 |
+| `test_random_worlds.py::test_a_trip_to_park_that_turns_to_charge_gives_its_parking_slot_back_as_it_turns` | the slot of seed 619 goes back as the travel turns to charge; pin of 619 | deleted, with the pin of 619 | W17 |
+| `test_random_worlds.py::test_a_slot_kept_while_its_agv_travels_to_a_charger_elsewhere_is_a_violation_as_the_travel_starts` | the fix of the slots of a travel that turns to charge, undone | deleted (`_release_slots_elsewhere` is gone) | W17 |
+| `test_random_worlds.py::test_waits_left_after_a_member_of_an_unresolved_deadlock_was_withdrawn_are_resolved_or_reported` (both cases), `test_a_member_left_outside_a_deadlock_when_its_set_is_forgotten_gets_its_review` | waits left by a forgotten unresolved set | deleted | W8, §5.7 |
+| `test_random_worlds.py::test_an_open_wait_with_no_report_is_a_violation` | cases `_suppress_stuck_reports` on 26, 2000228 (shortest, congestion), `_no_scan_after_a_release` on 2000255, `_blind_after_a_members_withdrawal` on 2000173, 2000245, 2000254 | `_suppress_stuck_reports` on 26 with ample batteries, `_no_scan_after_a_release` on the fresh seed 9931677; each run reaches its end; the 2000228 and 2000255 runs now end in an unresolved deadlock before the end-of-run check, and the blind mutant needs remembered sets | W8, §5.7 |
+| `test_random_worlds.py::test_a_wrong_or_missing_traffic_report_is_a_violation` | world 26 for every traffic mutant; a case `_forget_unresolved_deadlocks` on 2000228 | the mutants whose fault 26 shows only after its battery runs out (`AMPLE`: an unresolved report instead of a stuck one, no blocker, dispositions swapped, a report repeated, an unknown blocker) run 26 with ample batteries; the others keep world 26 as it is; the `_forget_unresolved_deadlocks` case deleted (no set is remembered); the mutants that named `STRANDED` (`_stuck_reported_with_dispositions_swapped`, `_stuck_on_direct_blockers_only`, `_stuck_with_a_moving_blocker_left_out`) and `_report_unresolved_instead_of_stuck` rewritten without it; `_deadlocks_resolved_in_name_only` stops detection itself (the controller's loop no longer returns on an unresolved set); same violations expected | W8, §5.7, §5.8 |
+| `test_random_worlds.py::test_a_slot_given_back_while_its_agv_rests_parked_is_a_violation` | seed 619: agv-b on P1, reported at 163.078 and 168.078 | seed 619 with ample batteries (its battery now ends the run at 141.668): agv-a on P0, reported at 115.340 and 120.340 | W8, §5.7 |
+| `test_random_worlds.py::test_a_trip_to_park_without_a_slot_after_a_slot_given_back_in_the_same_instant_is_a_violation` | seed 4316044 shows the case | deleted: 4316044 no longer reaches it (as it is or with ample batteries), and 600 fresh seeds (9931700 to 9932299) show none | W8, §5.7 |
+| `test_random_worlds.py::test_a_both_directions_state_that_is_wrong_is_a_violation[_no_end_at_a_rest_with_room]` | run 4411251 (fastest) shows the end at a rest with room | case deleted, with its mutant: the run now ends with an empty battery at 175.956 (with ample batteries, a deadlock at 452.069) before that end, and 600 fresh seeds (9932300 to 9932899) show none | W8, §5.7 |
+| `test_random_worlds.py::test_a_run_where_a_vehicle_reverses_on_a_segment_admits_no_vehicle_against_its_body` | both runs quiescent with no violation | both end with an unresolved deadlock (8101904 at 611.381, after the reversal at 471.171; 4412263 at 1012.024), with no violation up to it | W8, §5.7 |
+| `test_random_worlds.py`: `test_a_run_with_a_gate_waiver_ends_with_every_open_wait_reported`, `test_a_run_with_a_wait_behind_a_reported_wait_ends_with_every_open_wait_reported` | every hole run quiescent with no violation | each of the 36 runs ends as `HOLE_OUTCOMES` pins, with no violation: 14 reach their end, are quiescent and get the end-of-run check of the open waits; 22 fail (19 `battery_depleted`, 3 `deadlock`, kind and instant pinned) and are checked up to the failure | W8, §5.7 |
+| `test_random_worlds.py::test_a_controller_that_reports_waits_stuck_too_eagerly_does_not_clear_the_hole_runs` | all 36 hole runs show the eager rule's fault | 28 runs; the 8 of `ENDED_EARLIER` (7702388 s, 8103231 s, 7701490 f, 4300647 f, 4301217 s, 500198 f, 4312795 s, 4411943 c) no longer show it before their end or failure | W8, W17, §5.7 |
+
+## Evidence
+
+### Task 5
+
+- The new tests, `tests/intralogistics/test_run_failures.py`, run against the source of the base 5fcb0fac (`git
+  archive`, on `PYTHONPATH`): 7 of 8 fail (no `RunFailure` raised; the rounding case strands; the low battery ends the
+  plan with a retry); the drain to exactly zero was already legal. All 8 pass on the task's source.
+- `FullReplay` found one fault during the work: when an arc's drain succeeded and the idle power of its move then
+  overdrew, the level had changed without an event. A move's two drains are now one change (`AGV._drain_move`): when
+  either fails, neither is kept.
+- The pinned random-world runs were probed as they are and with ample batteries (`random_worlds.ample`) before their
+  tests were changed; the table above names, for each, the failure that now ends it. Of the worlds of
+  `test_a_world_reproduces_the_run_both_modes_agreed_on`, 88, whose batteries never run low, keeps its fingerprint:
+  travels with enough energy keep every time (W30).
+- Fix round 1 (review of Task 5): a failed run stops at its failure (`Environment._report_failure` shadows `step` with
+  one that raises the run's failure and processes nothing; `Environment.failure`), and cleanup code that runs while the
+  failure propagates (the mission's `finally`, the travel's, a recharge's) leaves the model as it was. The tests of
+  `test_run_failures.py` for a failed mission, an unrelated arrival at the failure instant and two batteries emptied at
+  one instant fail on the source before the round (`run.failed` is not the last event, the arrival is processed, two
+  `run.failed`). The random-world monitor now reports any event after `run.failed`; the gate shows none, and the
+  failed runs of the gate have 510 events fewer than before the round (595359 instead of 595869).
+- Fresh seeds: 9930000 to 9930399 searched for the counter worlds (9930019, 9930309), 9930400 to 9931399 for a one-fleet
+  world that ends in an unresolved deadlock after resolved ones (9930406), 9931400 to 9931699 for the no-scan mutant
+  (9931677), 9931700 to 9932299 and 9932300 to 9932899 for two monitor paths that no seed showed.
+
+## Gates
+
+### Task 5
+
+`uv run --all-extras python benchmarks/layout_safety.py --worlds 100 --first 100000`, on the tree of the Task 5 commit
+(parent 5fcb0fac), after fix round 1, on bigboss (Apple M4 Pro, CPython 3.14.3, load average 4.16 at the start, 12
+worker processes): exit status 0, 20 s.
+
+```
+worlds 100 (seeds 100000..100099), runs 600, events 595359
+runs that raised 0, runs that did not return within the limit 0, runs that ended with the queue not empty 0, runs with monitor violations 0
+runs that failed 236: invalid_decision 0, deadlock 64, battery_depleted 172, stalled 0
+```
+
+Whole suite with coverage (`uv run --all-extras pytest -n auto`) after fix round 1: 6874 passed, 1 skipped, coverage
+99.22 %. `tests/execution/test_replay.py::test_kpi_replication_replayed_at_full_is_verified` failed in two earlier runs
+under the load of a parallel run ("Every compatible slot is busy") and passes alone and in the final run, as noted at
+Task 3.
+
+## Benchmark
