@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from .bundle import ResolvedLayout, finalize_layout, validate_file_eligibility
 from .auto import _BOUND_KINDS, AutoLayer, NetworkGeometry, TargetMetadata, auto_layout
-from .binding import _loaded, bind_components
+from .binding import _loaded, bind_components, registered
 from .dependencies import MISSING, DependencyClosure
 from .errors import LayoutDiagnostic, LayoutError, LayoutNotReady, sort_diagnostics
 from .io import load_layout, save_layout
@@ -36,20 +36,12 @@ _CANONICAL_NODE = (
 )
 """Where the canonical node an AGV moves to comes from (spec §5.4)."""
 
-_BUILTINS = {
-    "server",
-    "psp",
-    "warehouse",
-    "charging_station",
-    "parking_area",
-    "agv",
-    "node",
-    "shopfloor",
-    "router",
-    "fleet",
-    "job",
-    "order",
-}
+_PRODUCTION_KINDS = frozenset({"server", "psp", "node", "shopfloor", "router", "job", "order"})
+"""The kinds of the production layer that are targets; the kinds of components are targets once registered."""
+
+
+def _is_builtin(kind: str) -> bool:
+    return kind in _PRODUCTION_KINDS or registered(kind) is not None
 
 
 def _data(value: Any, owner: object) -> Any:
@@ -132,7 +124,7 @@ class Layout:
             binding_guard=env._scheduling_blocked,
         )
         for entity in env.entities.live():
-            if entity.kind in _BUILTINS:
+            if _is_builtin(entity.kind):
                 self._coordinator.attach_target(entity.id, entity.kind)
         env._layout = self
 
@@ -152,7 +144,7 @@ class Layout:
         result = {
             entity.id: entity.kind
             for entity in self.env.entities.live()
-            if entity.kind in _BUILTINS or entity.id in self._placed
+            if _is_builtin(entity.kind) or entity.id in self._placed
         }
         coordinator = getattr(self, "_coordinator", None)
         if coordinator is not None:
@@ -410,7 +402,7 @@ class Layout:
         if self._binding_node is not None and _binds(obj, self._binding_node):
             return
         coordinator._mutable()
-        if obj.kind in _BUILTINS or entity_id in self._placed:
+        if _is_builtin(obj.kind) or entity_id in self._placed:
             self._attaching_target = (entity_id, obj.kind)
             try:
                 coordinator.attach_target(entity_id, obj.kind)
@@ -494,7 +486,8 @@ class Layout:
             if entity.id not in coordinator.values.targets:
                 continue
             node_id = None
-            for field in ("node", "input_bays", "output_bays"):
+            spec = registered(entity.kind)
+            for field in () if spec is None else spec.nodes:
                 refs = getattr(entity, "_pending_" + field, None)
                 for ref in refs if isinstance(refs, tuple) else (() if refs is None else (refs,)):
                     coordinator._owner(ref)

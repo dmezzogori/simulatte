@@ -11,6 +11,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from .errors import LayoutError
+from .kinds import PLACEMENTS
 from .refs import Address, NodeRef
 
 if TYPE_CHECKING:
@@ -455,7 +456,6 @@ def placement_defaults(kind: str, *, explicitly_placed: bool = False) -> Placeme
         return PlacementDefaults(False, False, None)
     return PlacementDefaults(
         True,
-        kind in ("server", "psp", "warehouse", "charging_station", "parking_area")
-        or (explicitly_placed and kind not in ("agv", "node")),
+        kind in ("server", "psp") or kind in PLACEMENTS or (explicitly_placed and kind not in ("agv", "node")),
         Footprint(0.1, 0.1) if kind == "node" else Footprint(1, 1),
     )

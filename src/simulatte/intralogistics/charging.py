@@ -8,7 +8,7 @@ from simpy.resources.resource import Request
 from simulatte._wire import wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
-from simulatte.layout.binding import node_input, pending, readonly
+from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
 from simulatte.intralogistics._resources import NotifyingContainer, NotifyingResource
 from simulatte.intralogistics.events import AgvBatteryChanged, ChargingEnded, ChargingPoolChanged, ChargingStarted
 
@@ -251,3 +251,6 @@ class ChargingStation(Entity, kind="charging_station"):
         yield self.env.timeout(self.swap_recharge_time)
         assert self._swap_pool is not None
         yield self._swap_pool.put(1)
+
+
+register_kind(ComponentKind("charging_station", nodes=("node",), placement="centred"))

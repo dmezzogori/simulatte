@@ -11,7 +11,7 @@ from simulatte._wire import FrozenMap, freeze, wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.environment import deferrable
 from simulatte.events import Deltas
-from simulatte.layout.binding import graph_input, pending, readonly
+from simulatte.layout.binding import ComponentKind, graph_input, pending, readonly, register_kind
 from simulatte.intralogistics.agv import AGVState
 from simulatte.intralogistics.events import (
     AgvLoadChanged,
@@ -1473,3 +1473,6 @@ class FleetCoordinator(Entity, kind="fleet"):
             new_orders = policy.check(warehouse, self.warehouses, self._in_transit_orders())
             for order in new_orders:
                 self.submit(order)
+
+
+register_kind(ComponentKind("fleet", graph=True))

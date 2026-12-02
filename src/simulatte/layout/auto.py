@@ -21,14 +21,15 @@ from typing import Any
 
 from .errors import LayoutDiagnostic, LayoutError
 from .identity import AUTO_ALGORITHMS
+from .kinds import PLACEMENTS
 from .layers import ResolvedValues, _thaw
 from .topology import StaticTopology, id_key
 from .types import LayoutLimits, Point, _freeze, normalize_rotation, number, placement_defaults
 
-_BOUND_KINDS = frozenset({"warehouse", "parking_area", "charging_station"})
+_BOUND_KINDS = frozenset(PLACEMENTS)
 """The kinds whose target may carry ``node_ids``."""
 _TARGET_FIELDS = frozenset({"kind", "explicitly_placed", "graph_position", "node_id", "size", "node_ids"})
-_CENTRED = frozenset({"parking_area", "charging_station"})
+_CENTRED = frozenset(kind for kind, placement in PLACEMENTS.items() if placement == "centred")
 """Bound kinds centred on their node with a default footprint of 3 m by 3 m (studio map spec §6.3, M21)."""
 _NOT_OBSTACLES = frozenset({"node", *_CENTRED})
 """Explicit placements a node-placed warehouse may overlap."""

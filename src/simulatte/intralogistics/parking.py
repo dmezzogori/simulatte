@@ -9,7 +9,7 @@ from simpy.events import ProcessGenerator
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
-from simulatte.layout.binding import node_input, pending, readonly
+from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
 from simulatte.intralogistics.events import ParkingEntered, ParkingLeft
 
 if TYPE_CHECKING:
@@ -146,3 +146,6 @@ class ParkingArea(Entity, kind="parking_area"):
     def __repr__(self) -> str:
         node = "unbound" if self._node is None else repr(self._node.id)  # unbound until the layout is prepared
         return f"ParkingArea(name={self.name!r}, node={node}, capacity={self._resource.capacity})"
+
+
+register_kind(ComponentKind("parking_area", nodes=("node",), placement="centred"))

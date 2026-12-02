@@ -1,4 +1,8 @@
+import ast
 import types
+from dataclasses import replace
+from pathlib import Path
+from typing import ClassVar
 
 from simulatte import Environment, Layout
 from simulatte.intralogistics.agv import AGV, AGVType
@@ -8,7 +12,9 @@ from simulatte.intralogistics.reservation import ReservationController
 from simulatte.layout import Explicit, LayoutNotReady
 from simulatte import Trace, TraceRecorder
 from simulatte._wire import FrozenMap
-from simulatte.entities import EntityCreated
+from simulatte.entities import Entity, EntityCreated, FieldSpec, StateSchema
+from simulatte.layout import binding
+from simulatte.layout.binding import ComponentKind, node_input, register_kind, registered
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.fleet import FleetCoordinator
 from simulatte.intralogistics.parking import ParkingArea
@@ -819,3 +825,106 @@ def test_assigning_the_node_of_an_agv_whose_node_is_pending_names_the_assignment
             cart.current_node = node
         message = str(raised.value)
         assert "before assigning it" in message and "reading" not in message, message
+
+
+# --- binding by registration (spec §5.9) ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("kind", "spec"),
+    [
+        ("agv", ComponentKind("agv", nodes=("node",), relocate=True)),
+        ("warehouse", ComponentKind("warehouse", nodes=("input_bays", "output_bays"), placement="beside")),
+        ("charging_station", ComponentKind("charging_station", nodes=("node",), placement="centred")),
+        ("parking_area", ComponentKind("parking_area", nodes=("node",), placement="centred")),
+        ("fleet", ComponentKind("fleet", graph=True)),
+    ],
+)
+def test_every_component_kind_is_registered_with_its_fields(kind, spec):
+    assert registered(kind) == spec
+
+
+def test_a_kind_that_nothing_registered_is_unknown():
+    assert registered("no_such_kind") is None
+
+
+def test_register_kind_twice(monkeypatch):
+    monkeypatch.setattr(binding, "_KINDS", dict(binding._KINDS))
+    spec = registered("warehouse")
+    register_kind(replace(spec))  # an equal spec: no-op
+    assert registered("warehouse") == spec
+    with pytest.raises(ValueError, match="'warehouse'.*different fields"):
+        register_kind(replace(spec, nodes=("input_bays",)))
+    assert registered("warehouse") == spec
+
+
+def test_a_placement_must_agree_with_the_static_table(monkeypatch):
+    monkeypatch.setattr(binding, "_KINDS", dict(binding._KINDS))
+    with pytest.raises(ValueError, match="'probe'.*PLACEMENTS"):
+        register_kind(ComponentKind("probe", nodes=("node",), placement="beside"))
+    with pytest.raises(ValueError, match="'warehouse'.*PLACEMENTS"):
+        register_kind(ComponentKind("warehouse", nodes=("input_bays", "output_bays")))
+
+
+def test_an_outline_goes_with_the_outlined_placement_only(monkeypatch):
+    monkeypatch.setattr(binding, "_KINDS", dict(binding._KINDS))
+
+    def outline(entity, nodes, network):  # pragma: no cover - never called
+        raise AssertionError
+
+    with pytest.raises(ValueError, match="'probe'.*outline is required"):
+        register_kind(ComponentKind("probe", nodes=("node",), placement="outlined"))
+    with pytest.raises(ValueError, match="'warehouse'.*outline is required"):
+        register_kind(
+            ComponentKind("warehouse", nodes=("input_bays", "output_bays"), placement="beside", outline=outline)
+        )
+    assert registered("probe") is None
+
+
+def test_a_relocated_component_binds_the_single_field_node(monkeypatch):
+    monkeypatch.setattr(binding, "_KINDS", dict(binding._KINDS))
+    with pytest.raises(ValueError, match="'probe'.*single field 'node'"):
+        register_kind(ComponentKind("probe", nodes=("a", "b"), relocate=True))
+
+
+class Probe(Entity, kind="probe"):
+    """A component kind known only to this test: one node field and no entry in any table of the layout package."""
+
+    state_schema: ClassVar[StateSchema] = StateSchema({"node": FieldSpec("str")})
+
+    def __init__(self, env, node):
+        self.env = env
+        self._node, self._pending_node = node_input(env, node, component="Probe", parameter="node")
+        env.entities.attach(self)
+
+    @property
+    def node(self):
+        return self._node
+
+    def snapshot(self):
+        return {"node": None if self._node is None else self._node.id}
+
+
+def test_a_kind_registered_by_a_test_is_bound_and_listed_as_a_target(monkeypatch):
+    monkeypatch.setattr(binding, "_KINDS", dict(binding._KINDS))
+    register_kind(ComponentKind("probe", nodes=("node",)))
+    env = Environment()
+    layout = line(env)
+    probe = Probe(env, layout.node("B"))
+    assert probe.node is None
+    prepared = layout.prepare()
+    assert probe.node is prepared.network.node(layout.node("B").address)
+    assert prepared.values.targets[probe.id] == "probe"
+
+
+def test_bind_components_has_no_isinstance_chain():
+    source = Path(binding.__file__).read_text()
+    function = next(
+        node
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.FunctionDef) and node.name == "bind_components"
+    )
+    calls = [
+        node.func.id for node in ast.walk(function) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+    ]
+    assert "isinstance" not in calls

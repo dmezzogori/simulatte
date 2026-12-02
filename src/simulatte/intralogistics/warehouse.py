@@ -7,7 +7,7 @@ import simpy
 from simulatte._wire import wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
-from simulatte.layout.binding import node_input, pending, readonly
+from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
 from simulatte.intralogistics._resources import NotifyingContainer, NotifyingResource
 from simulatte.intralogistics.events import WarehouseInventoryChanged, WarehouseSlotChanged
 
@@ -217,3 +217,6 @@ class Warehouse(Entity, kind="warehouse"):
 
     def __repr__(self) -> str:
         return f"Warehouse(name={self.name!r})"
+
+
+register_kind(ComponentKind("warehouse", nodes=("input_bays", "output_bays"), placement="beside"))

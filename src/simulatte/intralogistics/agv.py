@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from simulatte._wire import wire_float
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
-from simulatte.layout.binding import node_input, pending
+from simulatte.layout.binding import ComponentKind, node_input, pending, register_kind
 from simulatte.layout.errors import LayoutNotReady
 from simulatte.intralogistics.battery import Battery
 from simulatte.intralogistics.events import AgvBatteryChanged, AgvPlaced, AgvStateChanged
@@ -509,3 +509,6 @@ class AGV(Entity, kind="agv"):
 
     def __repr__(self) -> str:
         return f"AGV(id={self.agv_id!r}, state={self._state.name})"
+
+
+register_kind(ComponentKind("agv", nodes=("node",), relocate=True))
