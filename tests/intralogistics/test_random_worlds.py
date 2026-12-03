@@ -184,6 +184,54 @@ def test_a_battery_emptied_while_queued_fails_the_run_whatever_the_router(monkey
     assert not record.violations
 
 
+def test_the_battery_mapping_refuses_a_share_that_is_not_positive(monkeypatch):
+    monkeypatch.setattr(random_worlds, "THRESHOLD", 0.1)
+    with pytest.raises(ValueError, match="no capacity"):
+        battery_mapping(world_spec(100005))
+
+
+def test_a_mapped_world_charges_queues_at_a_full_station_and_reaches_its_end():
+    """100005 under ``ReservationController`` and the shortest-distance router: its mapped batteries are charged three
+    times, a vehicle enters ``CHARGING_WAIT`` twice to wait for a place at a full station (W62), and the run reaches its
+    end with no violation."""
+    spec = world_spec(100005)
+    assert spec.fleets[0].vehicle.battery_capacity < battery_mapping(spec)[0]
+    record = run_world(spec, controller="reservation", router="shortest")
+    assert record.failure is None and record.quiescent and not record.violations
+    kinds = [kind for kind, _ in record.events]
+    queued = [
+        f
+        for kind, f in record.events
+        if kind is logistics_events.AgvStateChanged and dict(f)["state"] == "CHARGING_WAIT"
+    ]
+    assert (kinds.count(logistics_events.ChargingStarted), len(queued)) == (3, 2)
+
+
+def test_the_monitor_reports_a_pallet_reservation_owned_by_a_mission_that_is_over(monkeypatch):
+    """The pallet invariants after every event: with every mission read as over, a reservation has no live owner."""
+    from simulatte.intralogistics.mission import Mission
+
+    monkeypatch.setattr(Mission, "live", property(lambda self: False))
+    assert "pallet invariants" in _kinds(run_world(world_spec(88), controller="reservation"))
+
+
+def test_the_monitor_reports_state_durations_that_do_not_sum_to_the_time(monkeypatch):
+    """A vehicle whose accounted duration of a state loses 0.5 when it leaves the state."""
+    from simulatte.intralogistics.agv import AGV
+
+    transition = AGV.transition_to
+
+    def losing(self, new_state):
+        old = self.state
+        transition(self, new_state)
+        self.state_durations[old] -= 0.5
+
+    monkeypatch.setattr(AGV, "transition_to", losing)
+    assert "state durations differ from the time observed" in _kinds(
+        run_world(world_spec(88), controller="reservation")
+    )
+
+
 def test_the_measures_of_a_run_count_its_events():
     record = run_world(world_spec(88), controller="reservation")
     found = measures(record)
@@ -208,7 +256,7 @@ def test_every_world_has_vehicles_in_every_fleet():
 
 
 @pytest.mark.parametrize("seed", sorted(EXERCISED))
-def test_a_world_reproduces_the_run_both_modes_agreed_on(seed):
+def test_a_world_reproduces_its_pinned_run(seed):
     spec = world_spec(seed)
     layout = run_world(spec, controller="reservation")
     assert layout.events and not layout.violations
@@ -672,7 +720,7 @@ def test_a_trip_to_park_without_a_slot_is_a_violation_as_it_starts(monkeypatch, 
 
 def test_a_segment_granted_against_a_body_is_a_violation(monkeypatch):
     """Seed 54: a ledger that ignores agv-a's holdings of single-lane segments admits a vehicle head-on against its
-    body."""
+    body, and the two bodies then lie head-on on the segment."""
     admit = HoldingsLedger.blockers
 
     def blockers(self, agv, item, among=None):
@@ -682,7 +730,8 @@ def test_a_segment_granted_against_a_body_is_a_violation(monkeypatch):
         return found
 
     monkeypatch.setattr(HoldingsLedger, "blockers", blockers)
-    assert "ADMITTED against a body on a segment" in _kinds(run_world(world_spec(54), controller="reservation"))
+    kinds = _kinds(run_world(world_spec(54), controller="reservation"))
+    assert {"ADMITTED against a body on a segment", "PHYSICAL opposite directions on a segment"} <= kinds
 
 
 REVERSAL = (8101904, "fastest")
@@ -912,35 +961,39 @@ def test_a_both_directions_state_that_admission_does_not_read_lets_a_second_hold
 
 
 REPLACED = {
-    (7702388, "shortest"): (9933164, "fastest"),
-    (8103231, "shortest"): (9933153, "shortest"),
-    (7701490, "fastest"): (9933064, "fastest"),
-    (4100399, "congestion"): (9933042, "congestion"),
-    (4102230, "shortest"): (9933162, "shortest"),
-    (4103675, "fastest"): (9933094, "fastest"),
-    (4106591, "shortest"): (9933180, "shortest"),
-    (4106711, "congestion"): (9933149, "congestion"),
-    (4109857, "fastest"): (9933107, "fastest"),
-    (4109857, "congestion"): (9933192, "congestion"),
-    (500064, "congestion"): (9933263, "congestion"),
-    (4310551, "congestion"): (9933276, "congestion"),
-    (4312795, "shortest"): (9933182, "shortest"),
-    (4315085, "fastest"): (9933123, "fastest"),
-    (4316274, "shortest"): (9933186, "shortest"),
-    (4410006, "shortest"): (9933211, "shortest"),
-    (4410659, "fastest"): (9933283, "fastest"),
-    (4410659, "shortest"): (9933289, "shortest"),
-    (4411325, "congestion"): (9933280, "congestion"),
-    (4411943, "congestion"): (9933294, "congestion"),
+    (7702388, "shortest"): (9933246, "shortest"),
+    (8103231, "shortest"): (9933008, "shortest"),
+    (7701490, "fastest"): (9933024, "fastest"),
+    (4100399, "congestion"): (9933162, "congestion"),
+    (4102230, "shortest"): (9933017, "shortest"),
+    (4103675, "fastest"): (9933172, "fastest"),
+    (4106591, "shortest"): (9933023, "shortest"),
+    (4106711, "congestion"): (9933263, "congestion"),
+    (4109857, "fastest"): (9933174, "fastest"),
+    (4109857, "congestion"): (9933276, "congestion"),
+    (500064, "congestion"): (9933187, "congestion"),
+    (4310551, "congestion"): (9933031, "congestion"),
+    (4312795, "shortest"): (9933041, "shortest"),
+    (4315085, "fastest"): (9933293, "fastest"),
+    (4316274, "shortest"): (9933087, "shortest"),
+    (4410006, "shortest"): (9933142, "shortest"),
+    (4410659, "fastest"): (9933041, "fastest"),
+    (4410659, "shortest"): (9933222, "shortest"),
+    (4411325, "congestion"): (9933295, "congestion"),
+    (4411943, "congestion"): (9933336, "congestion"),
 }
-"""The hole runs that no longer reach their end on fleets, buffers and requests, each replaced by a fresh seed from
-9933000 on (plan 1c, Task 13). All twenty fail with a deadlock no resolution breaks, which the battery mapping does
-not touch. A replacement reaches its end under ``ReservationController`` and shows the case of the run it replaces
-(:func:`_hole_case`): the gate waiver, a detection in which the waits form a cycle only through fairness gates, with a
-wait open at the end (only 9933164 under ``fastest`` shows it among seeds 9933000 to 9933299, so this replacement
-keeps no router of its own); a wait behind a reported wait, open at the end with a stuck report that names a waiting
-blocker whose wait is open too, in a run under the same router. Each also shows the fault of the eager stuck rule
-below."""
+"""The hole runs that no longer reach their end on fleets, buffers and requests, each replaced by a fresh run from
+9933000 on under the same router (plan 1c, Task 13). All twenty fail with a deadlock no resolution breaks, which the
+battery mapping does not touch. A replacement reaches its end under ``ReservationController`` and needs the fix of its
+hole: with that fix undone it ends with an open wait that carries no report
+(:func:`test_a_replacement_hole_run_needs_the_fix_of_its_hole`). Hole A was fixed by the check of the waits with no
+review left (``ReservationController._check_asleep``), hole R by the cascade of a stuck report to the waits behind
+(``_report_stuck``); the two cover each other, so a run of hole R is chosen that reports with both undone. Among
+seeds 9933000 to 9933359 (1,080 runs) 39 runs need them: 35 in worlds of ``WaitOnly`` (the check alone undone makes
+them report), 4 under ``StandardTrafficPolicy`` (9933162 shortest and congestion, 9933263 and 9933276 congestion: only
+both undone); no run needs the cascade alone, and no run that needs the check has a gate waiver (9933164 fastest, the
+only waiver with waits open at the end, needs neither). The replacements are taken from those 39, distinct seeds but
+one (9933041, under two routers)."""
 
 
 def _hole(run):
@@ -1020,52 +1073,28 @@ def test_a_run_with_a_wait_behind_a_reported_wait_ends_with_every_open_wait_repo
     assert_hole_run(seed, router)
 
 
-def _behind_a_reported_wait(record):
-    """The AGVs whose wait is open at the end of the run with a stuck report naming a waiting blocker whose own wait is
-    open at the end, from the recorded events."""
-    open_waits: set[str] = set()
-    stuck: dict[str, dict[str, str]] = {}
-    for kind, payload in record.events:
-        fields = dict(payload)
-        if kind is logistics_events.TrafficWaitStarted:
-            open_waits.add(fields["agv"])
-            stuck.pop(fields["agv"], None)
-        elif kind is logistics_events.TrafficWaitEnded:
-            open_waits.discard(fields["agv"])
-            stuck.pop(fields["agv"], None)
-        elif kind is logistics_events.TrafficWaitStuck:
-            stuck[fields["agv"]] = dict(fields["blockers"])
-    return sorted(
-        agv
-        for agv, blockers in stuck.items()
-        if agv in open_waits and any(state == "WAITING" and other in open_waits for other, state in blockers.items())
+def _without_the_check_of_sleeping_waits(monkeypatch):
+    """Hole A's fix undone: the waits with no review left are never checked."""
+    monkeypatch.setattr(ReservationController, "_check_asleep", lambda self: None)
+
+
+def _without_the_cascade(monkeypatch):
+    """Hole R's fix undone: a stuck report reaches no wait behind it."""
+    monkeypatch.setattr(
+        ReservationController, "_report_stuck", lambda self, waiting, blockers: self._report_one(waiting, blockers)
     )
 
 
-def _hole_case(monkeypatch, run):
-    """The run of a replacement with the gate waivers its controller detects: ``(record, waiver times)``."""
-    waivers = []
-
-    class Waivers(ReservationController):
-        def _detect(self):
-            waiters = [waiting for waiting in self._queue if waiting.stopped]
-            if not self._reduce(waiters, gates=False) and self._reduce(waiters, gates=True):
-                waivers.append(float(self._env.now))
-            return super()._detect()
-
-    monkeypatch.setattr(random_worlds, "ReservationController", Waivers)
-    return assert_hole_run(*run), waivers
-
-
 @pytest.mark.parametrize(("replaced", "run"), sorted(REPLACED.items()))
-def test_a_replacement_hole_run_shows_the_case_of_the_run_it_replaces(monkeypatch, replaced, run):
-    record, waivers = _hole_case(monkeypatch, run)
-    if replaced == (7702388, "shortest"):
-        started = sum(kind is logistics_events.TrafficWaitStarted for kind, _ in record.events)
-        ended = sum(kind is logistics_events.TrafficWaitEnded for kind, _ in record.events)
-        assert waivers and started > ended
-    else:
-        assert run[1] == replaced[1] and _behind_a_reported_wait(record)
+def test_a_replacement_hole_run_needs_the_fix_of_its_hole(monkeypatch, replaced, run):
+    """With the fix of its hole undone (the check of the sleeping waits for hole A; that check and the cascade for hole
+    R, which cover each other) the replacement ends with an open wait that carries no report; with the fixes it is
+    clean (above)."""
+    _without_the_check_of_sleeping_waits(monkeypatch)
+    if replaced != (7702388, "shortest"):
+        _without_the_cascade(monkeypatch)
+    record = run_world(world_spec(run[0]), controller="reservation", router=run[1])
+    assert record.failure is None and "open wait with no report" in _kinds(record)
 
 
 EAGER_UNSEEN = {
@@ -1081,9 +1110,15 @@ EAGER_UNSEEN = {
     (4317874, "fastest"),
     (4317874, "congestion"),
     (4412497, "fastest"),
+    *(
+        run
+        for run in REPLACED.values()
+        if run not in {(9933162, "congestion"), (9933263, "congestion"), (9933276, "congestion")}
+    ),
 }
-"""Hole runs kept from 0.18.0 in which the eager stuck rule below no longer shows its fault: they run differently on
-fleets, buffers and requests. Every replacement shows it."""
+"""Hole runs in which the eager stuck rule below does not show its fault: twelve runs kept from 0.18.0, which run
+differently on fleets, buffers and requests, and the seventeen replacements in worlds of ``WaitOnly``. The three
+replacements under ``StandardTrafficPolicy`` show it, with four kept runs."""
 
 
 @pytest.mark.parametrize(

@@ -580,12 +580,11 @@ class NearestParking(_RestSlot):
     leaving out an area on the vehicle's own node, an area on a node where it may not rest (a service node under a
     controller of occupancy, ``view.on_service_node``), from which it would have to move again, and an area on a node
     the vehicle made way from in its current chain of make-way moves (``view.made_way_from``), where it would be asked
-    to make way again. When no area with a
-    place has a route, it falls back to :class:`StayInPlace`'s rule for that vehicle (which moves it off a service
-    node, and off its station once charged, when the standard search finds a node). A vehicle whose charge request is
-    queued is never sent to a parking area, whose distance its level was not budgeted for: it gets
-    :class:`StayInPlace`'s rule only, the move off a service node under a controller of occupancy, without the parking
-    areas' nodes.
+    to make way again. When no area with a place has a route, it falls back to :class:`StayInPlace`'s rule for that
+    vehicle (which moves it off a service node, and off its station once charged, when the standard search finds a
+    node). A vehicle whose charge request is queued is never sent to a parking area, whose distance its level was not
+    budgeted for: it gets :class:`StayInPlace`'s rule only, the move off a service node under a controller of
+    occupancy, without the parking areas' nodes.
 
     A vehicle that must move and gets no move makes it answer ``Wait(until=now + retry_after)`` when some vehicle is
     busy outside a wait, and None otherwise, as :class:`StayInPlace` does; `retry_after` is keyword-only, finite and

@@ -906,7 +906,17 @@ def battery_mapping(spec: WorldSpec) -> tuple[float, float]:
       ``MAKE_WAY`` is an allowance, and a world that depletes outside `UNDERSIZED` is investigated.
 
     So ``THRESHOLD * C >= T * (1 + OFF_SERVICE + MAKE_WAY) + max(M, p * IDLE) + p * (n - 1) * (C + LEAVE) + FLOOR * C``
-    with ``T`` a travel, ``M`` a mission and ``n`` the fleet's vehicles, which gives the least ``C``.
+    with ``T`` a travel, ``M`` a mission and ``n`` the fleet's vehicles, which gives the least ``C``; a draw whose
+    share ``THRESHOLD - FLOOR - p * (n - 1)`` is not positive has no such ``C`` and raises ``ValueError`` (none of the
+    draws has one: ``p <= 0.05`` and ``n <= 6`` keep it at least 0.35).
+
+    Not in the bound, and left to the slack the allowances give (the safety check finds no vehicle of a mapped world
+    below 0.46 of its capacity over seeds 100000 to 100199): the time each vehicle ahead in a station's queue takes to
+    reach the station while its place waits for it (``LEAVE`` covers only its leaving), and the unloaded travels of a
+    mission given up and started again (at most ``max_give_ups``, 3 under ``StandardTrafficPolicy``, more travels).
+    The run stays finite because ``(1 - THRESHOLD) * C``, at least three travels by the bound, exceeds the energy of a
+    rest move (one travel): a vehicle does not charge again after every rest move, as ``ThresholdThenFull`` warns a
+    threshold above the level a rest move leaves would make it.
     Making the batteries ample (1e9) instead is no substitute: under the default profile it changes the speeds, so it
     gives a different run (0.18.0's ``ample`` is gone with its last user).
     """
@@ -936,6 +946,8 @@ def battery_mapping(spec: WorldSpec) -> tuple[float, float]:
     others = len(fleet.agvs) - 1
     need = travel * (1 + OFF_SERVICE + MAKE_WAY) + max(mission, power * IDLE) + power * others * LEAVE
     share = THRESHOLD - FLOOR - power * others
+    if not share > 0:
+        raise ValueError(f"world {spec.seed}: the battery mapping has no capacity for a share of {share}")
     return max(drawn, need / share), THRESHOLD
 
 
