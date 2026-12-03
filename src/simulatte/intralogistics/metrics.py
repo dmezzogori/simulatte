@@ -218,6 +218,7 @@ class FleetTimeSeries(Collector):
             for agv in fleet.vehicles
         }
         self._fills: dict[str, int] | None = None  # pallets per buffer id, from activation
+        self._open_requests: int | None = None  # the coordinator's open requests, from the first request event
         self.fleet_utilization_ts: list[tuple[float, float]] = []
         self.open_requests_ts: list[tuple[float, int]] = []
         self.throughput_ts: list[tuple[float, int]] = [(0.0, 0)]
@@ -240,15 +241,27 @@ class FleetTimeSeries(Collector):
             if event.agv in self._clocks:
                 self.throughput_ts.append((event.t, self.throughput_ts[-1][1] + 1))
         elif isinstance(event, (RequestOpened, RequestClosed)):
-            coordinator = cast("Coordinator | None", self._fleet.coordinator)
-            if coordinator is not None:
-                self.open_requests_ts.append((event.t, len(coordinator.requests)))
+            self._request_event(event)
         elif isinstance(event, PalletMoved):
             self._fill(_holder_of(event.source), -1, event.t)
             self._fill(_holder_of(event.target), 1, event.t)
         else:
             assert isinstance(event, (PalletCreated, PalletRemoved))
             self._fill(event.holder, 1 if isinstance(event, PalletCreated) else -1, event.t)
+
+    def _request_event(self, event: RequestOpened | RequestClosed) -> None:
+        """The coordinator's count of open requests after `event`: read once, at the first request event the
+        collector sees, then kept from the events."""
+        count = self._open_requests
+        if count is None:
+            coordinator = cast("Coordinator | None", self._fleet.coordinator)
+            if coordinator is None:
+                return
+            count = len(coordinator.requests)
+        else:
+            count += 1 if isinstance(event, RequestOpened) else -1
+        self._open_requests = count
+        self.open_requests_ts.append((event.t, count))
 
     def _fill(self, holder: str, change: int, t: float) -> None:
         """The buffer `holder` gained (1) or lost (-1) a pallet at `t`; nothing for another holder or a vehicle, or
@@ -420,10 +433,13 @@ class FleetKPIs(Collector):
     the fleet, over the requests so closed in the window; a request whose mission is later revoked (``mission.revoked``)
     is dropped and counted nowhere. Energy and charges, of the events at or after the warm-up:
 
-    - ``energy_consumed`` and ``energy_charged``: the sums of the falls and of the rises of the vehicles' battery levels
-      as the events report them (``agv.move_ended``, ``agv.battery_changed``), each from the vehicle's level before,
-      starting from the levels at activation (idle power not yet accounted at the end of the window is not counted:
-      the lazy rule of spec §9.5);
+    - ``energy_consumed`` and ``energy_charged``: the sums of the falls and of the rises of the vehicles' battery
+      levels, each from the vehicle's level before, starting from the levels at activation: the changes the events
+      report (``agv.move_ended``, ``agv.battery_changed``), and at the window's end the fall from each vehicle's last
+      reported level to its level now (``AGV.battery_level_now``, a pure read), the idle power not yet accounted (spec
+      §9.5). A change is counted whole at the event that reports it, so the first event at or after the warm-up carries
+      the change since the vehicle's previous event, part of which may precede the warm-up; a charge still running at
+      the window's end adds nothing to ``energy_charged``, since the level rises when the charge ends;
     - ``charges``: the ``charging.started`` events of the fleet's vehicles.
 
     A KPI without observations, or over an empty window, is left out of :meth:`scalars`; ``missions``, ``charges`` and
@@ -494,7 +510,10 @@ class FleetKPIs(Collector):
         self._arcs: dict[str, tuple[str, str]] = {}  # vehicle id -> the arc of its move in progress
         self._nodes: dict[str, Node] | None = None  # the fleet graph's nodes by id, read at the first arc
         self._opened: dict[str, float] = {}  # request id -> its opening time
-        self._waits: dict[str, float] = {}  # mission id -> the wait of the request it closed in the window
+        self._waits: dict[str, float] = {}  # mission id -> the wait of the request it closed in the window, until the
+        # mission concludes; then the wait is in the sum below, as no revocation can drop it any more
+        self._settled_waits = _ExactSum()
+        self._settled = 0
 
     def on_activate(self) -> None:
         start = self.window.start
@@ -567,6 +586,10 @@ class FleetKPIs(Collector):
         if t >= self.env.warmup:
             self._concluded += 1
         self._current.pop(event.agv, None)
+        wait = self._waits.pop(event.mission, None)
+        if wait is not None:
+            self._settled_waits.add(wait)
+            self._settled += 1
         run = self._runs.pop(event.mission, None)
         if run is None:  # confirmed before the collector was attached: counted, its times unknown
             return
@@ -622,11 +645,20 @@ class FleetKPIs(Collector):
             "missions": float(self._concluded) if length > 0 else None,
             "charges": float(self._charges) if length > 0 else None,
         }
-        waits = self._waits.values()
-        values["request_wait"] = math.fsum(waits) / len(waits) if waits else None
-        if self._levels and length > 0:
-            values["energy_consumed"] = self._consumed.value()
-            values["energy_charged"] = self._charged.value()
+        waits = self._settled_waits.copy()
+        for wait in self._waits.values():
+            waits.add(wait)
+        count = self._settled + len(self._waits)
+        values["request_wait"] = waits.value() / count if count else None
+        levels = self._levels
+        if levels and length > 0:
+            consumed, charged = self._consumed.copy(), self._charged.copy()
+            for agv in self._fleet.vehicles:  # the levels now: the idle power not yet accounted
+                last, now = levels.get(agv.id), agv.battery_level_now()
+                if last is not None and now is not None and now != last:
+                    (charged if now > last else consumed).add(abs(now - last))
+            values["energy_consumed"] = consumed.value()
+            values["energy_charged"] = charged.value()
         if states is not None and busy is not None and size:
             for name, signal in states.items():
                 mean = signal.mean(window.start, window.end)

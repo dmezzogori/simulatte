@@ -252,7 +252,11 @@ class Scripted:
 
 
 def scripted(
-    *, warmup: float = 0.0, starts: dict[str, str] | None = None, levels: dict[str, float] | None = None
+    *,
+    warmup: float = 0.0,
+    starts: dict[str, str] | None = None,
+    levels: dict[str, float] | None = None,
+    idle_power: float = 0.0,
 ) -> Scripted:
     env = Environment(debug=True)
     env.configure_kpis(warmup=warmup)
@@ -272,6 +276,7 @@ def scripted(
         recharge_fn=lambda current, target: (target - current) / 10.0,
         load_time=1.0,
         unload_time=1.0,
+        idle_power=idle_power,
     )
     agvs = {
         name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=ref(node))
@@ -339,8 +344,21 @@ def test_fleet_kpis_of_a_scripted_run() -> None:
     assert {name: values[name] for name in TIME_KPIS} == pytest.approx(
         {f"time_{name.lower()}": share for name, share in expected_shares.items()}, rel=1e-12
     )
-    assert values["time_charging"] == pytest.approx(5 / 140, rel=1e-12)
-    assert values["time_service"] == pytest.approx((3 + 2 + 3 + 4) / 140, rel=1e-12)
+    # by hand: v0 loaded 3-23, v1 to B 6-16 and to A 16-26, loaded 29-59; services 0-3, 23-25, 26-29, 59-63; the charge
+    # 0-5; idle the rest (v0 25-70, v1 5-6 and 63-70)
+    assert {name: values[name] for name in TIME_KPIS} == pytest.approx(
+        {
+            "time_idle": 53 / 140,
+            "time_unloaded_travel": 20 / 140,
+            "time_loaded_travel": 50 / 140,
+            "time_service": (3 + 2 + 3 + 4) / 140,
+            "time_traffic_wait": 0.0,
+            "time_operational_wait": 0.0,
+            "time_charging_wait": 0.0,
+            "time_charging": 5 / 140,
+        },
+        rel=1e-12,
+    )
     assert math.fsum(values[name] for name in TIME_KPIS) == pytest.approx(1.0, rel=1e-15)
     busy = math.fsum(expected_shares[state.name] for state in BUSY_STATES)
     assert values["utilization"] == pytest.approx(busy, rel=1e-12)
@@ -478,6 +496,46 @@ def test_a_revoked_mission_is_counted_nowhere() -> None:
     values = {key.removeprefix("fleet/"): value for key, value in kpis.scalars().items()}
     assert queued[0].mission is not None and queued[0].mission.state.value == "revoked"
     assert values["missions"] == 1.0 and values["request_wait"] == 0.0
+
+
+def test_energy_consumed_counts_the_idle_power_not_yet_accounted() -> None:
+    """Two vehicles idle for 100 s at 0.1 lose 10 each, though no event reports it: their levels now are read at the
+    window's end (a pure read)."""
+    world = scripted(idle_power=0.1)
+    kpis = FleetKPIs(world.fleet).attach(world.env)
+    world.env.run(until=100)
+    assert [agv.battery_level_now() for agv in world.agvs.values()] == [90.0, 90.0]
+    assert kpis.scalars()["fleet/energy_consumed"] == 20.0
+    assert all(agv.battery is not None and agv.battery.level == 100.0 for agv in world.agvs.values())  # unaccounted
+
+
+def test_energy_consumed_after_a_mission_and_a_long_idle_is_the_fall_of_the_levels() -> None:
+    """``v0`` carries a pallet 20 m and then stands idle with ``v1`` until 1000, at an idle power of 0.05: the
+    batteries lost 20 by the arcs and 0.05 per second each, 120 in all."""
+    world = scripted(idle_power=0.05)
+    kpis = FleetKPIs(world.fleet).attach(world.env)
+    world.request("SINK")
+    world.env.run(until=1000)
+    fall = math.fsum(100.0 - (agv.battery_level_now() or 0.0) for agv in world.agvs.values())
+    consumed = kpis.scalars()["fleet/energy_consumed"]
+    assert consumed == pytest.approx(fall, rel=1e-12) and consumed == pytest.approx(120.0, rel=1e-12)
+    assert kpis.scalars()["fleet/energy_charged"] == 0.0
+
+
+def test_reading_the_idle_power_leaves_the_digest_alone() -> None:
+    def digest(observed: bool) -> tuple[str | None, list[float | None]]:
+        world = scripted(idle_power=0.05)
+        world.env.enable_digest()
+        if observed:
+            kpis = FleetKPIs(world.fleet).attach(world.env)
+        world.request("SINK")
+        world.env.run(until=500)
+        if observed:
+            kpis.scalars()  # reads the levels now
+        world.env.run(until=1000)
+        return world.env.fingerprint().digest, [agv.battery_level_now() for agv in world.agvs.values()]
+
+    assert digest(True) == digest(False)
 
 
 def test_a_mission_confirmed_before_the_collector_counts_without_its_times() -> None:
@@ -809,6 +867,36 @@ def test_traffic_kpis_on_a_scripted_scenario() -> None:
         key + "make_way_moves": 1.0,
         key + "give_ups": 1.0,
     }
+
+
+@pytest.mark.pause_coverage
+def test_traffic_kpis_of_a_run_that_fails_with_waits_open() -> None:
+    """The stressed world of ``benchmarks/large_fleet.py`` (12 x 12, 30 vehicles, 80 transfers per vehicle per hour,
+    seed 35) fails with an unresolved deadlock at about 241 with waits open: ``blocked_time`` is the sum of the waits
+    clipped to ``[60, failure]``, counted apart from the collector."""
+    from benchmarks import large_fleet
+
+    env = Environment(seed=35, log_level="CRITICAL")
+    env.configure_kpis(warmup=60.0)
+    world = large_fleet.build_world(env, grid=12, agvs=30, rate=80.0, seed=35)
+    kpis = TrafficKPIs(world.fleet).attach(env)
+    started: dict[str, float] = {}
+    spans: list[float] = []
+
+    def observe(event: Any) -> None:
+        if isinstance(event, TrafficWaitStarted):
+            started[event.agv] = float(event.t)
+        elif event.agv in started:
+            spans.append(max(0.0, float(event.t) - max(started.pop(event.agv), 60.0)))
+
+    env.bus.subscribe(observe, (TrafficWaitStarted, TrafficWaitEnded))
+    with pytest.raises(RunFailure) as failure:
+        env.run(until=600)
+    assert failure.value.kind == "deadlock" and started
+    spans += [max(0.0, float(env.now) - max(t, 60.0)) for t in started.values()]
+    values = kpis.scalars()
+    assert values["fleet/blocked_time"] == math.fsum(spans)
+    assert values["fleet/deadlocks_unresolved"] == 1.0 and values["fleet/waits"] > 100
 
 
 def _blocked_time(warmup: float, until: float, steps: list[tuple[float, Any]]) -> float:
