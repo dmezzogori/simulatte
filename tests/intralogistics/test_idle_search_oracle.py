@@ -44,8 +44,7 @@ from tests.intralogistics.idle_search_oracle import (
 from tests.intralogistics.random_worlds import ROUTERS, run_world, world_spec
 from tests.intralogistics.test_idle_traffic import bay_line, charger_fork, lane, mission_world
 from tests.intralogistics.test_travel import star
-from tests.intralogistics.traffic_support import TravelWorld, build, fake_hooks, line
-from tests.intralogistics.traffic_support import legacy_world as world
+from tests.intralogistics.traffic_support import TravelWorld, build, fake_hooks, line, world
 from tests.intralogistics.traffic_support import World as Declared
 
 SEEDS = range(9920500, 9920550)
@@ -244,8 +243,8 @@ class TestCheckedSearches:
     def test_an_answer_like_the_oracles_is_returned_and_counted(self) -> None:
         w = fan_world()
         with CheckedSearches() as checked:
-            assert travel.standard_target(w.fleet, w.agvs["M"], idle=True, purpose="make_way") is w.nodes["P"]
-            assert travel.standard_target(w.fleet, w.agvs["M"], exclude=tuple(w.nodes.values())) is None
+            assert travel.standard_target(w.fleet.executor, w.agvs["M"], idle=True, purpose="make_way") is w.nodes["P"]
+            assert travel.standard_target(w.fleet.executor, w.agvs["M"], exclude=tuple(w.nodes.values())) is None
         assert (checked.searches, checked.none, checked.unordered, checked.raised) == (2, 1, 0, 0)
         assert checked.by_purpose == {"make_way": 1, "step_aside": 1}
 
@@ -262,7 +261,7 @@ class TestCheckedSearches:
     def test_another_answer_is_a_mismatch(self, wrong: Callable[..., Any], problem: str) -> None:
         w = fan_world()
         with CheckedSearches(search=wrong) as checked, pytest.raises(SearchMismatch, match=problem):
-            travel.standard_target(w.fleet, w.agvs["M"])
+            travel.standard_target(w.fleet.executor, w.agvs["M"])
         assert len(checked.differences) == 1
 
     def test_exceptions_of_one_type_are_the_same_answer_whatever_their_message(self) -> None:
@@ -273,14 +272,14 @@ class TestCheckedSearches:
             raise ValueError("another message")
 
         with CheckedSearches(search=other_message) as checked, pytest.raises(ValueError, match="another message"):
-            travel.standard_target(w.fleet, w.agvs["M"])
+            travel.standard_target(w.fleet.executor, w.agvs["M"])
         assert (checked.raised, checked.differences) == (1, [])
 
         def other_type(fleet: Any, agv: AGV, **options: Any) -> Node | None:
             raise LookupError("does not end at P")
 
         with CheckedSearches(search=other_type), pytest.raises(SearchMismatch, match="the oracle raised ValueError"):
-            travel.standard_target(w.fleet, w.agvs["M"])
+            travel.standard_target(w.fleet.executor, w.agvs["M"])
 
     def test_a_call_the_oracle_does_not_make_is_a_mismatch(self) -> None:
         w = fan_world()
@@ -291,7 +290,7 @@ class TestCheckedSearches:
             return standard_target(fleet, agv, **options)
 
         with CheckedSearches(search=extra, calls=calls), pytest.raises(SearchMismatch, match="calls the oracle"):
-            travel.standard_target(w.fleet, w.agvs["M"])
+            travel.standard_target(w.fleet.executor, w.agvs["M"])
 
     def test_a_change_of_state_is_a_mismatch(self) -> None:
         w = fan_world()
@@ -301,12 +300,12 @@ class TestCheckedSearches:
             return standard_target(fleet, agv, **options)
 
         with CheckedSearches(search=changing, pure=True), pytest.raises(SearchMismatch, match="changed the state"):
-            travel.standard_target(w.fleet, w.agvs["M"])
+            travel.standard_target(w.fleet.executor, w.agvs["M"])
 
     def test_it_is_used_as_a_context_manager(self) -> None:
         w = fan_world()
         with pytest.raises(AssertionError, match="context manager"):
-            CheckedSearches()(w.fleet, w.agvs["M"])
+            CheckedSearches()(w.fleet.executor, w.agvs["M"])
 
     def test_orders_admits_exact_floats_other_than_nan_and_exact_ints(self) -> None:
         class Float(float):
@@ -329,7 +328,7 @@ class TestScenes:
         """P (10 m, first by id) lies in the full zone: without `idle` its first claim is inadmissible, with `idle` the
         blockers filter refuses it first. Q is next."""
         w = fan_world({"B": "FAR"}, **FULL_ZONE)
-        assert search(w.fleet, w.agvs["M"], idle=idle) is w.nodes["Q"]
+        assert search(w.fleet.executor, w.agvs["M"], idle=idle) is w.nodes["Q"]
 
     def test_the_cheapest_fails_the_pending_claim_filter_of_its_last_leg(self) -> None:
         """C on the two-slot node P waits for X, which M holds: its pending claim names the segment X~P, the last leg
@@ -339,15 +338,15 @@ class TestScenes:
         route = (w.nodes["P"], w.nodes["X"])
         request = w.controller.request(c, w.controller.next_claim(c, route, 0), fake_hooks(route))
         assert not request.granted
-        assert search(w.fleet, w.agvs["M"], idle=True) is w.nodes["Q"]
-        assert search(w.fleet, w.agvs["M"]) is w.nodes["P"]
+        assert search(w.fleet.executor, w.agvs["M"], idle=True) is w.nodes["Q"]
+        assert search(w.fleet.executor, w.agvs["M"]) is w.nodes["P"]
 
     def test_equal_costs_the_node_id_decides_and_exclude_is_never_taken(self) -> None:
         w = fan_world()
         m, n = w.agvs["M"], w.nodes
-        assert search(w.fleet, m) is n["P"]
-        assert search(w.fleet, m, exclude=(n["P"],)) is n["Q"]
-        assert search(w.fleet, m, exclude=[n["P"], n["Q"]]) is n["T"]
+        assert search(w.fleet.executor, m) is n["P"]
+        assert search(w.fleet.executor, m, exclude=(n["P"],)) is n["Q"]
+        assert search(w.fleet.executor, m, exclude=[n["P"], n["Q"]]) is n["T"]
 
     def test_equal_costs_the_node_id_decides_not_the_node_order(self) -> None:
         """B comes before A in node order, both 10 m from X: A is taken, with and without `idle`."""
@@ -355,8 +354,8 @@ class TestScenes:
             lambda env: build(env, [("X", 0, 0), ("B", 10, 0), ("A", 0, 10)], [("X", "B"), ("X", "A")]), {"M": "X"}
         )
         assert [node.id for node in w.fleet.graph.nodes] == ["X", "B", "A"]
-        assert search(w.fleet, w.agvs["M"]) is w.nodes["A"]
-        assert search(w.fleet, w.agvs["M"], idle=True) is w.nodes["A"]
+        assert search(w.fleet.executor, w.agvs["M"]) is w.nodes["A"]
+        assert search(w.fleet.executor, w.agvs["M"], idle=True) is w.nodes["A"]
 
     def test_a_parking_node_dearer_than_a_plain_node_wins(self) -> None:
         m = mission_world(lane, {"A": "M"}, parking={"PA": ("FAR", 1)})
@@ -392,7 +391,7 @@ class TestScenes:
         assert controller.request(b, controller.next_claim(b, route, 0), fake_hooks(route)).granted
         blocked = controller.view.blockers(w.agvs["M"], n["P"], n["FAR"])
         assert [resource.id for resource, _ in blocked] == [controller.network.segment(n["P"], n["FAR"]).id]
-        assert search(w.fleet, w.agvs["M"], idle=True, exclude=(n["P"],)) is n["FAR"]
+        assert search(w.fleet.executor, w.agvs["M"], idle=True, exclude=(n["P"],)) is n["FAR"]
 
     def test_the_pending_claim_filter_reads_the_last_leg_only(self) -> None:
         """C on the two-slot node P waits for X, which M holds: its pending claim names X~P, the first leg of M's way to
@@ -401,22 +400,22 @@ class TestScenes:
         c, n, controller = w.agvs["C"], w.nodes, w.controller
         route = (n["P"], n["X"])
         assert not controller.request(c, controller.next_claim(c, route, 0), fake_hooks(route)).granted
-        assert search(w.fleet, w.agvs["M"], idle=True, exclude=(n["P"],)) is n["FAR"]
+        assert search(w.fleet.executor, w.agvs["M"], idle=True, exclude=(n["P"],)) is n["FAR"]
 
     @pytest.mark.parametrize(("idle", "expected"), [(False, "FAR"), (True, None)])
     def test_the_blockers_filter_applies_only_with_idle(self, idle: bool, expected: str | None) -> None:
         """The zone of FAR and Y is full (B on Y): the last leg to FAR enters it, the first claim (X to P) does not. A
         generic search takes FAR; an idle one does not."""
         w = row_world({"B": "Y"}, zones={"z": {"members": ["FAR", "Y"], "capacity": 1}})
-        found = search(w.fleet, w.agvs["M"], idle=idle, exclude=(w.nodes["P"],))
+        found = search(w.fleet.executor, w.agvs["M"], idle=idle, exclude=(w.nodes["P"],))
         assert found is (None if expected is None else w.nodes[expected])
 
     @pytest.mark.parametrize(("capacity", "expected"), [(1, "Q"), (2, "P")])
     def test_a_node_ahead_of_a_concerned_agv_needs_room(self, capacity: int, expected: str) -> None:
-        w, nodes = star(capacity, make=world)
+        w, nodes = star(capacity)
         m, c = w.agvs["M"], w.agvs["C"]
-        assert search(w.fleet, m, concerned=(c,)) is nodes[expected]
-        assert search(w.fleet, m, concerned=(c,), idle=True, purpose="make_way") is nodes[expected]
+        assert search(w.fleet.executor, m, concerned=(c,)) is nodes[expected]
+        assert search(w.fleet.executor, m, concerned=(c,), idle=True, purpose="make_way") is nodes[expected]
 
     @pytest.mark.parametrize("idle", [False, True])
     def test_no_candidate_passes(self, idle: bool) -> None:
@@ -427,7 +426,7 @@ class TestScenes:
             derive_corridors=False,
             hold_back_dead_ends=False,
         )
-        assert search(w.fleet, w.agvs["A"], idle=idle) is None
+        assert search(w.fleet.executor, w.agvs["A"], idle=idle) is None
 
     def test_no_candidate_has_a_route(self, monkeypatch: pytest.MonkeyPatch) -> None:
         w = world(
@@ -435,7 +434,7 @@ class TestScenes:
             {"M": "X", "B": "Y"},
         )
         with logged(monkeypatch, ShortestDistanceRouter) as log:
-            assert search(w.fleet, w.agvs["M"]) is None
+            assert search(w.fleet.executor, w.agvs["M"]) is None
         assert log == [("route", "Z"), ("route", "Z")]  # asked by the search and by the oracle, never checked
 
     @pytest.mark.parametrize("scene", ["zone", "pending"])
@@ -449,8 +448,8 @@ class TestScenes:
             c, route = w.agvs["C"], (w.nodes["P"], w.nodes["X"])
             w.controller.request(c, w.controller.next_claim(c, route, 0), fake_hooks(route))
         with CheckedSearches(pure=True) as checked:
-            travel.standard_target(w.fleet, w.agvs["M"], idle=True)
-            travel.standard_target(w.fleet, w.agvs["M"])
+            travel.standard_target(w.fleet.executor, w.agvs["M"], idle=True)
+            travel.standard_target(w.fleet.executor, w.agvs["M"])
         assert (checked.searches, checked.differences) == (2, [])
 
 
@@ -466,7 +465,7 @@ class TestRouters:
         and examined, T is not."""
         w = fan_world({"B": "FAR"}, router=router_type(), **FULL_ZONE)
         with logged(monkeypatch, router_type) as log:
-            assert standard_target(w.fleet, w.agvs["M"]) is w.nodes["Q"]
+            assert standard_target(w.fleet.executor, w.agvs["M"]) is w.nodes["Q"]
         routed = [("route", node) for node in ("P", "Q", "T", "Z")]
         assert log == [*routed, ("check", "P"), ("check", "Q")]
 
@@ -478,7 +477,7 @@ class TestRouters:
         w = fan_world({"B": "FAR"}, **FULL_ZONE)
         with logged(monkeypatch, ShortestDistanceRouter) as log:
             monkeypatch.setattr(w.controller, "view", RecordingView(w.controller.view, log))
-            assert standard_target(w.fleet, w.agvs["M"], idle=True) is w.nodes["Q"]
+            assert standard_target(w.fleet.executor, w.agvs["M"], idle=True) is w.nodes["Q"]
         examined = log[[entry[0] for entry in log].index("check") :]
         assert [entry[:2] for entry in examined] == [
             ("check", "P"),
@@ -501,9 +500,9 @@ class TestRouters:
         links = [("X", "P"), ("X", "Q"), ("X", "T"), ("P", "FAR"), ("X", "Z")]  # those of `fan`, and X to Z
         w.controller.view = OtherGraph(w.controller.view, LayoutGraph(nodes, [Arc(by[a], by[b]) for a, b in links]))
         with pytest.raises(ValueError) as today:
-            oracle_standard_target(w.fleet, w.agvs["M"])
+            oracle_standard_target(w.fleet.executor, w.agvs["M"])
         with pytest.raises(ValueError) as ranked:
-            standard_target(w.fleet, w.agvs["M"])
+            standard_target(w.fleet.executor, w.agvs["M"])
         assert str(ranked.value) == str(today.value)
 
     @pytest.mark.parametrize(
@@ -517,7 +516,7 @@ class TestRouters:
         router = make()
         w = fan_world({"B": "FAR"}, router=router, **FULL_ZONE)
         with logged(monkeypatch, type(router)) as log:
-            assert search(w.fleet, w.agvs["M"]) is w.nodes["Q"]
+            assert search(w.fleet.executor, w.agvs["M"]) is w.nodes["Q"]
         once = [("route", "P"), ("check", "P"), ("route", "Q"), ("check", "Q"), ("route", "T"), ("check", "T")]
         once.append(("route", "Z"))
         assert log[: len(once)] == once  # the search's own calls, before the oracle's
@@ -527,9 +526,9 @@ class TestRouters:
         router = Forwarding(ShortestDistanceRouter(), odd, lambda found: Route(found.nodes[:1], found.cost))
         w = fan_world({"B": "FAR"}, router=router, **FULL_ZONE)
         with pytest.raises(ValueError) as today:
-            oracle_standard_target(w.fleet, w.agvs["M"])
+            oracle_standard_target(w.fleet.executor, w.agvs["M"])
         with pytest.raises(ValueError) as ranked:
-            standard_target(w.fleet, w.agvs["M"])
+            standard_target(w.fleet.executor, w.agvs["M"])
         assert (
             str(ranked.value)
             == str(today.value)
@@ -578,7 +577,7 @@ class TestRouters:
         monkeypatch.setattr(w.controller, "view", RecordingView(w.controller.view, calls))
         with CheckedSearches(calls=calls) as checked:
             try:
-                travel.standard_target(w.fleet, w.agvs["M"])
+                travel.standard_target(w.fleet.executor, w.agvs["M"])
             except (TypeError, ArithmeticError):
                 pass  # raised by both: a cost that does not order compared with another among those that pass
         assert (checked.searches, checked.unordered, checked.differences) == (1, int(unordered), [])
@@ -602,7 +601,7 @@ class TestUserCallables:
 
         w = fan_world(controller={"priority_fn": priority})
         with CheckedSearches(calls=calls) as checked:
-            assert travel.standard_target(w.fleet, w.agvs["M"]) is w.nodes["P"]
+            assert travel.standard_target(w.fleet.executor, w.agvs["M"]) is w.nodes["P"]
         assert checked.observed == {"ranked": 1, "oracle": 4}  # P; today P, Q, T and FAR
 
     @pytest.mark.parametrize(("raises_at", "ranked_raises"), [(1, True), (2, False)])
@@ -618,13 +617,13 @@ class TestUserCallables:
 
         w = fan_world(controller={"priority_fn": priority})
         with pytest.raises(RuntimeError):
-            oracle_standard_target(w.fleet, w.agvs["M"])
+            oracle_standard_target(w.fleet.executor, w.agvs["M"])
         count[0] = 0
         if ranked_raises:
             with pytest.raises(RuntimeError):
-                standard_target(w.fleet, w.agvs["M"])
+                standard_target(w.fleet.executor, w.agvs["M"])
         else:
-            assert standard_target(w.fleet, w.agvs["M"]) is w.nodes["P"]
+            assert standard_target(w.fleet.executor, w.agvs["M"]) is w.nodes["P"]
         assert count[0] == 1
 
     def test_a_custom_view_is_read_for_fewer_candidates_never_for_a_new_one(
@@ -634,7 +633,7 @@ class TestUserCallables:
         calls: list[Any] = []
         monkeypatch.setattr(w.controller, "view", RecordingView(w.controller.view, calls))
         with CheckedSearches(calls=calls) as checked:
-            assert travel.standard_target(w.fleet, w.agvs["M"], idle=True) is w.nodes["P"]
+            assert travel.standard_target(w.fleet.executor, w.agvs["M"], idle=True) is w.nodes["P"]
         assert checked.observed == {"ranked": 3, "oracle": 4 * 3}  # resources, blockers, admissible: P; P, Q, T, FAR
 
     @pytest.mark.parametrize(("fail", "ranked_raises"), [(("X", "P"), True), (("X", "T"), False)])
@@ -647,12 +646,12 @@ class TestUserCallables:
         view = w.controller.view
         monkeypatch.setattr(w.controller, "view", RecordingView(view, [], fail))
         with pytest.raises(LookupError):
-            oracle_standard_target(w.fleet, w.agvs["M"], idle=True)
+            oracle_standard_target(w.fleet.executor, w.agvs["M"], idle=True)
         if ranked_raises:
             with pytest.raises(LookupError):
-                standard_target(w.fleet, w.agvs["M"], idle=True)
+                standard_target(w.fleet.executor, w.agvs["M"], idle=True)
         else:
-            assert standard_target(w.fleet, w.agvs["M"], idle=True) is w.nodes["P"]
+            assert standard_target(w.fleet.executor, w.agvs["M"], idle=True) is w.nodes["P"]
 
     def test_with_a_raising_view_the_ranked_search_reaches_a_candidate_todays_loop_does_not(
         self, monkeypatch: pytest.MonkeyPatch

@@ -674,6 +674,26 @@ from two runs to 50.0) is unchanged.
 
 Result: 869 passed. Number literals: the diff has none. No expectation changed.
 
+**`tests/intralogistics/route_oracle.py` and `test_route_oracle.py`**: every test kept as is, not edited (no diff). The
+oracle is a frozen copy of the route searches and reads no fleet; `CheckingRouter` wraps a router; the world runs
+(`checked_worlds`, `TestWorlds`) go through `random_worlds.run_world` with `random_worlds.make_router` replaced, so
+they move to the new layer with `random_worlds.py` in part 4 of this task, which must keep `make_router` as the hook
+`checked_worlds` replaces. Both pass alone.
+
+**`tests/intralogistics/idle_search_oracle.py` and `test_idle_search_oracle.py`** (classification written before the
+files were edited):
+
+| Part | Class |
+|---|---|
+| `idle_search_oracle.oracle_standard_target` and `oracle_check_route` | kept, every rule as frozen; one change of the host's interface, not of `travel.py`: the read of the vehicle's node, `fleet._require_current_node(agv)`, becomes a copy of that method in the module (`_require_current_node`, the same `RuntimeError` and message), since the new host, `MissionExecutor`, has no such method; the annotations name a `TravelHost`. Both hosts (`MissionExecutor` and the 0.18.0 `FleetCoordinator` of the random worlds) are answered alike |
+| `CheckedSearches`, `controller_state`, `checked_idle_worlds` | kept as is; they read the host's `env`, `router`, `traffic_controller` and `graph`, which both hosts have |
+| the scenes on `world()` (`fan_world`, `row_world`, `star`, `world`): `TestCheckedSearches`, most of `TestScenes`, `TestRouters` and `TestUserCallables` | kept as is, the expected node of each unchanged: back on the migrated `world()` from the temporary `legacy_world`, and the host passed to the searches is the fleet's `executor` (the `TravelHost`; it was the coordinator) |
+| the scenes on `test_idle_traffic.mission_world` (`test_a_parking_node_dearer_than_a_plain_node_wins`, `test_roomy_looks_at_service_nodes_with_room`, `test_roomy_may_arrive_over_a_segment_a_pending_claim_names` and the parking test of `TestUserCallables`) | not edited: `mission_world` is migrated with `test_idle_traffic.py` in part 3, which passes its host then |
+| the random-world runs (`checked_idle_worlds`, `run_world`) and `test_it_reaches_every_binding_of_the_library_and_restores_them` | not edited: the worlds move with `random_worlds.py` in part 4; the bindings stay those of `fleet.py` and `travel.py` until Task 18 removes the old layer (the coordinator calls the search through `travel`'s module attribute, which the wrapper replaces) |
+
+Result: 142 passed. Number literals: no changed line of either file holds one; no expected node, count or time
+changed.
+
 ## Evidence
 
 ### Task 5
