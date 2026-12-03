@@ -194,6 +194,8 @@ class Position:
             raise ValueError(f"position {self.id} is {self.state.value}, a pallet is placed in a reserved position")
         if vehicle is None or isinstance(vehicle, Position):
             raise ValueError(f"{pallet.id} is not on a vehicle: it is at {getattr(vehicle, 'id', 'no holder')}")
+        if vehicle.pallet is not pallet:
+            raise ValueError(f"{vehicle.id} does not carry {pallet.id}")
         self._reserved_by = None
         self._released(mission, "arrived", exit=False)
         self._pallet = pallet

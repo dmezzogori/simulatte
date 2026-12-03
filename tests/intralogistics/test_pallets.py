@@ -220,6 +220,20 @@ def test_take_and_place_refuse_what_the_state_does_not_allow(rig: Rig) -> None:
         free._place(pallet)  # on a position now
 
 
+def test_a_place_refuses_a_pallet_its_vehicle_does_not_carry(rig: Rig) -> None:
+    """``_place`` empties the vehicle's pallet: when the vehicle that holds the pallet carries another one, that one
+    would be lost and the pallet left on the vehicle. The library never makes this state; the check names it."""
+    agv, target = rig.agv, rig.right.positions[0]
+    carried = create_pallet(rig.left.positions[0], A)
+    rig.left.positions[0]._take(agv)
+    other = create_pallet(rig.left.positions[1], B)
+    target.reserve(FakeMission("m-0"))
+    other._holder = agv  # the pallet says it is on the vehicle, the vehicle carries another
+    with pytest.raises(ValueError, match="vehicle-0 does not carry pallet-1"):
+        target._place(other)
+    assert target.state is PositionState.RESERVED and agv.pallet is carried and not rig.replay.of(PalletMoved)[1:]
+
+
 def script(rig: Rig) -> None:
     """Every command: a replacement, two physical moves, a removal and a creation with tags."""
     agv = rig.agv
