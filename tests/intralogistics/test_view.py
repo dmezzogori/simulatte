@@ -13,6 +13,7 @@ from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import StationUse
 from simulatte.intralogistics.control import Trigger, register_rules
 from simulatte.intralogistics.coordinator import Coordinator
+from simulatte.intralogistics.events import AgvStateChanged
 from simulatte.intralogistics.pallet import Operation, Position
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import RouteRequest
@@ -32,6 +33,8 @@ QUERIES = {
     "idle_vehicles",
     "ready_vehicles",
     "moving_vehicles",
+    "busy",
+    "charging",
     "queue",
     "node",
     "level",
@@ -113,6 +116,39 @@ def test_charging_and_retry_vehicles_are_neither_idle_nor_ready() -> None:
     assert view.station_use(station) == StationUse(occupied=0, reserved=1, queued=1, places=1)
     assert agvs["vehicle-0"] not in view.idle_vehicles() and agvs["vehicle-3"] not in view.idle_vehicles()
     assert view.stations(fleet) == (station,) and view.parking(fleet) == (w.areas["PA"],)
+
+
+def test_busy_and_charging_vehicles() -> None:
+    """``busy``: a mission in progress, a move, or a charge travelling or charging; ``charging``: a charge, from the
+    decision until the vehicle leaves the station's node. A vehicle queued at a full station is charging and not busy,
+    and so is a charged vehicle that has not left the station."""
+    w, c = world()
+    view, fleet, agvs = c.view, w.fleet, w.agvs
+    v0, v1, v2, v3 = (agvs[f"vehicle-{i}"] for i in range(4))
+    pallet = w.source.positions[0].pallet
+    assert pallet is not None
+    fleet.assign(pallet, w.sink.positions[0], v1)  # ready: neither busy nor charging until the round starts it
+    fleet.send(v2, w.areas["PA"], "rest")
+    fleet.charge(v0, w.stations["CS"])  # a place: travelling to charge
+    fleet.charge(v3, w.stations["CS"])  # queued, standing still
+    assert [(view.busy(agv), view.charging(agv)) for agv in (v0, v1, v2, v3)] == [
+        (True, True),
+        (False, False),
+        (True, False),
+        (False, True),
+    ]
+    w.env.run(until=1.0)
+    assert view.busy(v1) and not view.charging(v1)  # its mission started
+    ended: list[tuple[bool, bool]] = []
+
+    def charged(event: AgvStateChanged) -> None:
+        if event.agv == "vehicle-0" and event.previous == "CHARGING":
+            ended.append((view.busy(v0), view.charging(v0)))
+
+    w.env.bus.subscribe(charged, (AgvStateChanged,))
+    w.env.run()
+    assert ended == [(False, True)]  # charged, on the station's node
+    assert (view.busy(v0), view.charging(v0)) == (False, True)
 
 
 def test_a_vehicle_in_the_retry_delay_of_a_give_up_is_neither_idle_nor_ready() -> None:

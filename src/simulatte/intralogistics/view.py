@@ -99,6 +99,18 @@ class View:
         """The vehicles of `fleet`, or of every fleet, on a rest or make-way move."""
         return tuple(agv for owner, agv in self._vehicles(fleet) if owner.moving(agv))
 
+    def busy(self, agv: AGV) -> bool:
+        """Whether `agv` has a mission in progress, a rest or make-way move, or a charge travelling or charging
+        (``Fleet.busy``). A vehicle whose charge request is queued while it stands still, and a charged vehicle that has
+        not left the station, are not busy: with an empty :meth:`queue` they have nothing in progress, though they are
+        not idle."""
+        return self._fleet(agv).busy(agv)
+
+    def charging(self, agv: AGV) -> bool:
+        """Whether `agv` has a charge, from the charge decision until it leaves the station's node (``Fleet.charging``):
+        the fleet refuses it a mission or another charge meanwhile."""
+        return self._fleet(agv).charging(agv)
+
     def queue(self, agv: AGV) -> tuple[Mission, ...]:
         """The confirmed missions of `agv` not started, in the order they will start."""
         return self._fleet(agv).queue(agv)

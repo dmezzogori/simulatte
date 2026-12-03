@@ -6,19 +6,26 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from enum import StrEnum
+
     from simpy.events import ProcessGenerator
 
-    from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.charging import ChargingStation
+    from simulatte.intralogistics.coordinator import TransportRequest
+    from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import LayoutGraph, Node
     from simulatte.intralogistics.parking import ParkingArea
     from simulatte.intralogistics.routing import Route, Router
     from simulatte.intralogistics.sku import SKU
     from simulatte.intralogistics.traffic import TrafficView
+    from simulatte.intralogistics.view import View
     from simulatte.intralogistics.warehouse import Warehouse
 
-from simulatte.intralogistics.agv import AGVState
+from simulatte.intralogistics.agv import AGV, AGVState
+from simulatte.intralogistics.control import Assign, Charge, Send, Trigger
 from simulatte.intralogistics.order import OrderStatus, TransferOrder
+from simulatte.intralogistics.pallet import Position
 from simulatte.intralogistics.routing import RouteRequest
 
 if TYPE_CHECKING:
@@ -178,9 +185,33 @@ class RepositioningPolicy(Protocol):
 
 
 class StayInPlace:
-    """AGV stays at its current node after completing a task."""
+    """The idle vehicle stays where it is, unless it may not rest there (design §5.4, W56).
+
+    As a rest slot of the decision round (:meth:`decide`, asked at ``VEHICLE_IDLE``): for the first vehicle, in id
+    order, that was raised ``VEHICLE_IDLE`` this round, still has nothing in progress and no queued mission, has a node
+    of the standard search (``view.standard_target``) and either stands on a service node (``view.on_service_node``,
+    never under free flow) or has charged and stands on its station's node, it answers ``Send(agv, target, "rest")``;
+    otherwise None, and staying elsewhere is the absence of a decision. "Nothing in progress" is read as not
+    ``view.busy`` with an empty ``view.queue``, so a vehicle queued at a full station in ``CHARGING_WAIT`` is moved off
+    a service node too. A charged vehicle is moved off its station under any traffic controller: it holds the place and
+    takes no mission until it leaves the station's node (W48, W55). A target that is the node of a parking area of the
+    vehicle's fleet with a place available is sent as that area, so that the place is reserved. When the standard search
+    finds no node the vehicle stays where it is, a charged one on its station, holding the place.
+
+    As a repositioning policy of the old ``FleetCoordinator`` (:meth:`reposition`) it names no node.
+    """
+
+    listens: frozenset[StrEnum] = frozenset({Trigger.VEHICLE_IDLE})
 
     def reposition(self, agv: AGV, context: RepositioningContext) -> Node | None:
+        return None
+
+    def decide(self, view: View) -> Send | None:
+        for agv in _raised(view, Trigger.VEHICLE_IDLE):
+            if _at_rest(view, agv):
+                send = _off_service_node(view, agv)
+                if send is not None:
+                    return send
         return None
 
 
@@ -324,3 +355,327 @@ class ResumeDelivery:
         order.status = OrderStatus.IN_TRANSIT
         return
         yield  # pragma: no cover – unreachable; makes this a generator
+
+
+# ── Stock slots of the decision round (design §5.4, W8, W54, W56) ──────
+
+
+def _raised(view: View, *triggers: Trigger) -> list[AGV]:
+    """The vehicles of the view's fleets raised with one of `triggers` this round, once each, in id order (a subject
+    raised by user code that is not such a vehicle is ignored)."""
+    ours = {id(agv) for fleet in view.fleets() for agv in fleet.vehicles}
+    found: dict[str, AGV] = {}
+    for trigger, subject in view.raised():
+        if isinstance(subject, AGV) and id(subject) in ours and any(trigger is member for member in triggers):
+            found[subject.id] = subject
+    return [found[ident] for ident in sorted(found)]
+
+
+def _fleet(view: View, agv: AGV) -> Fleet:
+    """The fleet of the view that holds `agv`, one of the vehicles :func:`_raised` returns."""
+    return next(fleet for fleet in view.fleets() if any(agv is vehicle for vehicle in fleet.vehicles))
+
+
+def _at_rest(view: View, agv: AGV) -> bool:
+    """Whether `agv` has nothing in progress and no queued mission: idle, queued at a full station standing still, or
+    charged and not yet gone from the station."""
+    return not view.busy(agv) and not view.queue(agv)
+
+
+def _contains(vehicles: tuple[AGV, ...], agv: AGV) -> bool:
+    return any(agv is vehicle for vehicle in vehicles)
+
+
+def _charged_on_station(view: View, agv: AGV) -> bool:
+    """Whether `agv`, at rest, has charged and still stands on its station's node: it has a charge (held until it leaves
+    that node) and is ``IDLE``, not waiting in ``CHARGING_WAIT`` for a place."""
+    if not view.charging(agv) or agv.state is not AGVState.IDLE:
+        return False
+    node = view.node(agv)
+    return any(station.node == node for station in view.stations(_fleet(view, agv)))
+
+
+def _off_service_node(view: View, agv: AGV) -> Send | None:
+    """The rest move of :class:`StayInPlace` for `agv`, which is at rest: to the node of the standard search when it
+    stands on a service node or has charged and stands on its station's node; a node of a parking area with a place
+    available is named as that area. None when it may stay or the search finds no node."""
+    if not (view.on_service_node(agv) or _charged_on_station(view, agv)):
+        return None
+    target = view.standard_target(agv)
+    if target is None:
+        return None
+    for area in view.parking(_fleet(view, agv)):
+        if area.node == target and view.parking_free(area) > 0:
+            return Send(agv, area, "rest")
+    return Send(agv, target, "rest")
+
+
+# Dispatch
+
+
+_DISPATCH_TRIGGERS: frozenset[StrEnum] = frozenset(
+    {Trigger.REQUEST_OPENED, Trigger.VEHICLE_IDLE, Trigger.POSITION_FREED, Trigger.PALLET_CREATED, Trigger.TIMER}
+)
+
+
+def _servable(view: View) -> Iterator[tuple[TransportRequest, Position, list[tuple[AGV, float]]]]:
+    """The open requests that can be served now, in opening order, each with the position it would take and its
+    candidates: the idle vehicles whose type is compatible with the pallet and the position, that have a route to the
+    pallet and from the pallet to the position with its weight (the routes ``Fleet.assign`` requires), in fleet then id
+    order, with the cost of the route to the pallet (unloaded, from ``view.node``)."""
+    for request in view.requests():
+        pallet = request.pallet
+        origin = pallet.holder
+        if not isinstance(origin, Position) or origin.exit_reserved_by is not None:
+            continue
+        position = view.first_free(request.destination)
+        if position is None:
+            continue
+        candidates: list[tuple[AGV, float]] = []
+        for fleet in view.fleets():
+            for agv in view.idle_vehicles(fleet):
+                compatible = agv.agv_type.compatible
+                if not (compatible(pallet) and compatible(position)):
+                    continue
+                cost = view.route_cost(agv, view.node(agv), origin, loaded=False)
+                if not math.isfinite(cost):
+                    continue
+                weight = float(pallet.sku.weight)
+                if math.isfinite(view.route_cost(agv, origin, position, load_weight=weight, loaded=True)):
+                    candidates.append((agv, cost))
+        if candidates:
+            yield request, position, candidates
+
+
+class NearestIdle:
+    """Dispatch slot: the nearest idle vehicle carries the oldest request it can serve (design §5.4).
+
+    Asked at ``REQUEST_OPENED``, ``VEHICLE_IDLE``, ``POSITION_FREED``, ``PALLET_CREATED`` and ``TIMER``. It takes the
+    open requests in opening order and answers for the first one it can serve: its pallet stands at a position with no
+    exit reservation, ``view.first_free(destination)`` is a position, and some idle vehicle of a fleet whose type is
+    compatible with the pallet and that position has a finite ``view.route_cost`` from ``view.node(agv)`` to the
+    pallet's position (unloaded) and from there to the position (with the pallet's weight). The vehicle of least
+    ``(cost, id)`` gets ``Assign(pallet, position, agv, request=request)``. A request whose destination is full stays
+    open and is served at a later round, such as the one a freed position raises; None when no request can be served.
+    """
+
+    listens: frozenset[StrEnum] = _DISPATCH_TRIGGERS
+
+    def decide(self, view: View) -> Assign | None:
+        for request, position, candidates in _servable(view):
+            agv = min(candidates, key=lambda candidate: (candidate[1], candidate[0].id))[0]
+            return Assign(request.pallet, position, agv, request=request)
+        return None
+
+
+class RoundRobin:
+    """Dispatch slot: the idle vehicles take the requests in turn (design §5.4).
+
+    The requests and the candidates of :class:`NearestIdle` (idle, compatible, with a route to the pallet), in fleet
+    then id order; the vehicle is ``candidates[cursor % len(candidates)]`` and the cursor advances by one with each
+    answer. As in 0.18.0, strict turns are not kept when the set of candidates changes between answers.
+    """
+
+    listens: frozenset[StrEnum] = _DISPATCH_TRIGGERS
+
+    def __init__(self) -> None:
+        self._cursor = 0
+
+    def decide(self, view: View) -> Assign | None:
+        for request, position, candidates in _servable(view):
+            agv = candidates[self._cursor % len(candidates)][0]
+            self._cursor += 1
+            return Assign(request.pallet, position, agv, request=request)
+        return None
+
+
+# Rest
+
+
+class NearestParking:
+    """Rest slot: an idle vehicle goes to the nearest parking area with a place (design §5.4).
+
+    Asked at ``VEHICLE_IDLE``. For each vehicle raised ``VEHICLE_IDLE`` this round that still has nothing in progress
+    and no queued mission (as :class:`StayInPlace` reads it), in id order, and that does not stand on the node of a
+    parking area of its fleet: ``Send(agv, area, "rest")`` to the area with a place available
+    (``view.parking_free``) of least ``view.route_cost`` (purpose ``rest``), ties by the fleet's order of its areas.
+    When no area with a place has a route, it falls back to :class:`StayInPlace` for that vehicle (which moves it off a
+    service node, and off its station once charged, when the standard search finds a node). None when no vehicle needs
+    a move.
+    """
+
+    listens: frozenset[StrEnum] = frozenset({Trigger.VEHICLE_IDLE})
+
+    def decide(self, view: View) -> Send | None:
+        for agv in _raised(view, Trigger.VEHICLE_IDLE):
+            if not _at_rest(view, agv):
+                continue
+            node = view.node(agv)
+            areas = view.parking(_fleet(view, agv))
+            if any(area.node == node for area in areas):
+                continue
+            best: tuple[float, ParkingArea] | None = None
+            for area in areas:
+                if view.parking_free(area) < 1:
+                    continue
+                cost = view.route_cost(agv, node, area.node, purpose="rest")
+                if math.isfinite(cost) and (best is None or cost < best[0]):
+                    best = (cost, area)
+            send = _off_service_node(view, agv) if best is None else Send(agv, best[1], "rest")
+            if send is not None:
+                return send
+        return None
+
+
+# Charging
+
+
+_CHARGING_TRIGGERS: frozenset[StrEnum] = frozenset({Trigger.VEHICLE_IDLE, Trigger.VEHICLE_READY})
+
+
+def _check_until(until: float) -> None:
+    if not (0.0 < until <= 1.0):
+        raise ValueError(f"until must lie in (0, 1], got {until!r}")
+
+
+def _check_share(name: str, value: float) -> None:
+    if not (0.0 <= value <= 1.0):
+        raise ValueError(f"{name} must lie in [0, 1], got {value!r}")
+
+
+def _chargeable(view: View, until: float) -> Iterator[tuple[AGV, float, float, bool]]:
+    """The vehicles a charging slot may answer for (W54), in id order: raised ``VEHICLE_IDLE`` or ``VEHICLE_READY`` this
+    round, idle or ready now, without a charge, with a battery whose level is below ``until * capacity``. Each comes
+    with its level, its capacity and whether it is ready. The fleet accepts a ``Charge`` of such a vehicle to `until`
+    (``level_reached`` and ``vehicle_charging`` cannot occur)."""
+    idle, ready = view.idle_vehicles(), view.ready_vehicles()
+    for agv in _raised(view, Trigger.VEHICLE_IDLE, Trigger.VEHICLE_READY):
+        is_ready = _contains(ready, agv)
+        if not (is_ready or _contains(idle, agv)) or view.charging(agv):
+            continue
+        level, capacity = view.level(agv), view.capacity(agv)
+        if level is None or capacity is None or not level < until * capacity:
+            continue
+        yield agv, level, capacity, is_ready
+
+
+def _station(view: View, agv: AGV, level: float) -> ChargingStation | None:
+    """The station `agv` charges at: of least ``view.route_cost`` from ``view.node(agv)`` (purpose ``charging``) among
+    those whose ``view.energy`` the level covers, else of least route cost; ties by the fleet's order of its stations.
+    None when no station has a route."""
+    node = view.node(agv)
+    nearest: tuple[float, ChargingStation] | None = None
+    covered: tuple[float, ChargingStation] | None = None
+    for station in view.stations(_fleet(view, agv)):
+        cost = view.route_cost(agv, node, station.node, purpose="charging")
+        if not math.isfinite(cost):
+            continue
+        if nearest is None or cost < nearest[0]:
+            nearest = (cost, station)
+        if view.energy(agv, node, station.node) <= level and (covered is None or cost < covered[0]):
+            covered = (cost, station)
+    chosen = covered if covered is not None else nearest
+    return None if chosen is None else chosen[1]
+
+
+def _way_to_station(view: View, agv: AGV, origin: Node | Position) -> float:
+    """The energy of `agv` from `origin` to the nearest station (least ``view.route_cost``, purpose ``charging``, ties
+    by the fleet's order); ``inf`` when no station has a route from there."""
+    nearest: tuple[float, ChargingStation] | None = None
+    for station in view.stations(_fleet(view, agv)):
+        cost = view.route_cost(agv, origin, station.node, purpose="charging")
+        if math.isfinite(cost) and (nearest is None or cost < nearest[0]):
+            nearest = (cost, station)
+    return math.inf if nearest is None else view.energy(agv, origin, nearest[1].node)
+
+
+class ThresholdThenFull:
+    """Charging slot, the reference: charge at a threshold, up to `until` of the capacity (design §5.4, W8, W54).
+
+    Asked at ``VEHICLE_IDLE`` and ``VEHICLE_READY``. It answers only for a vehicle raised with one of them this round
+    that is idle or ready, has no charge and has a battery whose level is below ``until * capacity``, so that it never
+    returns a charge the fleet refuses. For the first such vehicle, in id order, whose ``level / capacity <=
+    threshold``, it answers ``Charge(agv, station, until)`` at the station of least route cost among those whose energy
+    (``view.energy`` from ``view.node(agv)``) the level covers, else at the station of least route cost, ties by the
+    fleet's order; a vehicle for which no station has a route is skipped. A full station queues the vehicle. A ready
+    vehicle keeps its mission confirmed and starts it when the charge has ended.
+
+    `threshold` lies in ``[0, 1]`` and `until` in ``(0, 1]``, else ``ValueError``. A threshold at or above the level a
+    rest move leaves (``threshold=1.0`` always) charges again after every rest move of a model that makes them.
+    """
+
+    listens: frozenset[StrEnum] = _CHARGING_TRIGGERS
+
+    def __init__(self, threshold: float = 0.2, until: float = 1.0) -> None:
+        _check_share("threshold", threshold)
+        _check_until(until)
+        self.threshold = threshold
+        self.until = until
+
+    def decide(self, view: View) -> Charge | None:
+        for agv, level, capacity, _ in _chargeable(view, self.until):
+            if not level / capacity <= self.threshold:
+                continue
+            station = _station(view, agv, level)
+            if station is not None:
+                return Charge(agv, station, self.until)
+        return None
+
+
+class EnergyAware:
+    """Charging slot: charge before a mission the level does not cover, and an idle vehicle that has just the way to a
+    station left (design §5.4, W54).
+
+    Asked at ``VEHICLE_IDLE`` and ``VEHICLE_READY``, for the vehicles of :class:`ThresholdThenFull` (raised, idle or
+    ready, without a charge, below ``until * capacity``), in id order. A ready vehicle is charged when its level is
+    below the energy (``view.energy``, summed with ``math.fsum``) from its node to its next mission's origin
+    (unloaded), from the origin to the destination (with the pallet's weight, ``loaded=True``) and from the destination
+    to the nearest station (least route cost), plus ``reserve * capacity``. An idle vehicle is charged when its level
+    is at most the energy from its node to the nearest station plus ``reserve * capacity``: with ``reserve=0.0``, a
+    vehicle below that energy could no longer reach the station, so the idle rule compares with "at most". The
+    station is chosen as :class:`ThresholdThenFull` chooses it, and the charge goes up to `until`.
+
+    The reserve covers the moves that follow a charging decision, which neither rule sees: the rest slot is asked after
+    the charging slot in the same round and moves a vehicle the charging slot left uncharged, and a make-way move may
+    come at any time. ``reserve * capacity`` must cover the most energy a rest or make-way move of the model adds to
+    the way to a station: the move, plus the way from its target to the nearest station, less the way from where it
+    started. The default 0.0 covers a model without such moves only: after a mission that leaves just the way to the
+    station, a move away from it can empty the battery. The charging slot is asked again at the ``VEHICLE_IDLE`` that
+    ends a move. A ``Charge`` answered in a round makes the vehicle busy, so the rest slot asked after it in the same
+    round does not move it.
+
+    `reserve` lies in ``[0, 1]`` and `until` in ``(0, 1]``, else ``ValueError``.
+    """
+
+    listens: frozenset[StrEnum] = _CHARGING_TRIGGERS
+
+    def __init__(self, reserve: float = 0.0, until: float = 1.0) -> None:
+        _check_share("reserve", reserve)
+        _check_until(until)
+        self.reserve = reserve
+        self.until = until
+
+    def decide(self, view: View) -> Charge | None:
+        for agv, level, capacity, ready in _chargeable(view, self.until):
+            node = view.node(agv)
+            reserve = self.reserve * capacity
+            if ready:
+                mission = view.queue(agv)[0]
+                origin, destination = mission.origin, mission.destination
+                weight = float(mission.pallet.sku.weight)
+                need = math.fsum(
+                    (
+                        view.energy(agv, node, origin),
+                        view.energy(agv, origin, destination, load_weight=weight, loaded=True),
+                        _way_to_station(view, agv, destination),
+                        reserve,
+                    )
+                )
+                if not level < need:
+                    continue
+            elif not level <= math.fsum((_way_to_station(view, agv, node), reserve)):
+                continue
+            station = _station(view, agv, level)
+            if station is not None:
+                return Charge(agv, station, self.until)
+        return None

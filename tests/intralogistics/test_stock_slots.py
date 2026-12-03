@@ -1,0 +1,968 @@
+"""The stock slots of the decision round (design §5.4, W8, W34, W54, W56): the dispatch slots ``NearestIdle`` and
+``RoundRobin``, the rest slots ``StayInPlace`` and ``NearestParking``, the charging slots ``ThresholdThenFull`` and
+``EnergyAware``, and the gate of part B: three transfers on the new layer at the delivery times of 0.18.0.
+
+Every world is a hand-built one with a full replay and the pallet invariants after every event; expected values are
+computed from the model's rules (the default depletion is one unit of energy per metre, the default recharge one unit
+per unit of time). Under the default speed profile a vehicle slows with its battery (Open 1 of the stage 1 review): no
+test pins a time or an outcome of a vehicle travelling just above an empty battery.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Iterable
+from typing import Any
+
+import pytest
+
+from simulatte.environment import Environment
+from simulatte.intralogistics.agv import AGV, AGVState
+from simulatte.intralogistics.buffer import Buffer
+from simulatte.intralogistics.charging import ChargingStation
+from simulatte.intralogistics.control import Controller, Trigger
+from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
+from simulatte.intralogistics.events import (
+    AgvRouted,
+    AgvStateChanged,
+    ChargingEnded,
+    ChargingStarted,
+    DecisionApplied,
+    MissionConcluded,
+    MissionStarted,
+    MissionStateChanged,
+    TrafficWaitStarted,
+    TrafficWaitStuck,
+)
+from simulatte.intralogistics.fleet import Fleet
+from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
+from simulatte.intralogistics.mission import MissionState
+from simulatte.intralogistics.pallet import Pallet, remove_pallet
+from simulatte.intralogistics.parking import ParkingArea
+from simulatte.intralogistics.policies import (
+    EnergyAware,
+    NearestIdle,
+    NearestParking,
+    RoundRobin,
+    StayInPlace,
+    ThresholdThenFull,
+)
+from simulatte.intralogistics.reservation import ReservationController
+from simulatte.intralogistics.routing import FastestRouter
+from simulatte.intralogistics.sku import SKU
+from simulatte.intralogistics.speed import TrapezoidalProfile
+from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
+from simulatte.intralogistics.travel import standard_target
+from simulatte.layout import Explicit
+
+from tests.intralogistics.pallet_support import LINE, SKU_A, FleetWorld, PalletInvariants, builder_type, line_world
+from tests.intralogistics.test_idle_traffic import Unreachable
+from tests.intralogistics.test_missions import GiveUpOnce
+from tests.intralogistics.traffic_support import FullReplay
+
+DISPATCH = frozenset(
+    {Trigger.REQUEST_OPENED, Trigger.VEHICLE_IDLE, Trigger.POSITION_FREED, Trigger.PALLET_CREATED, Trigger.TIMER}
+)
+CHARGING = frozenset({Trigger.VEHICLE_IDLE, Trigger.VEHICLE_READY})
+
+
+def coordinated(
+    slots: Controller,
+    *,
+    idle: Iterable[str] = (),
+    before: Callable[[FleetWorld, Coordinator], object] | None = None,
+    after: Callable[[FleetWorld, Coordinator], object] | None = None,
+    activate: bool = True,
+    **world: Any,
+) -> tuple[FleetWorld, Coordinator]:
+    """The line of ``pallet_support`` with a coordinator deciding by `slots`; the vehicles named in `idle` are raised
+    ``VEHICLE_IDLE`` before activation (no vehicle trigger is raised at activation), after `before` has run; `after`
+    runs once the world is activated, at time 0 before the run (the commands that check routes need the traffic
+    network of the activation)."""
+    w = line_world(activate=False, **world)
+    c = Coordinator(env=w.env, fleets=[w.fleet], controller=slots)
+    if before is not None:
+        before(w, c)
+    for name in idle:
+        c.raise_trigger(Trigger.VEHICLE_IDLE, w.agvs[name])
+    if activate:
+        w.env.activate()
+        if after is not None:
+            after(w, c)
+    return w, c
+
+
+def reserving(policy: Any = None) -> Callable[[Environment, Any], ReservationController]:
+    return lambda env, graph: ReservationController(env=env, graph=graph, policy=policy)
+
+
+def source_pallets(w: FleetWorld) -> list[Pallet]:
+    found = [position.pallet for position in w.source.positions]
+    assert all(pallet is not None for pallet in found)
+    return found  # type: ignore[return-value]
+
+
+def applied(w: FleetWorld, slot: str | None = None) -> list[tuple[float, str, str, tuple[str, ...]]]:
+    """The decisions applied: ``(time, slot, decision, subjects)``, of `slot` when given."""
+    return [
+        (float(e.t), e.slot, e.decision, tuple(e.subjects))
+        for e in w.of(DecisionApplied)
+        if slot is None or e.slot == slot
+    ]
+
+
+def routed(w: FleetWorld, agv: str) -> list[tuple[float, str, str, str]]:
+    """The routes of `agv`: ``(time, reason, origin, destination)``."""
+    return [(float(e.t), e.reason, e.origin, e.destination) for e in w.of(AgvRouted, agv=agv)]
+
+
+def level(agv: AGV) -> float:
+    value = agv.battery_level_now()
+    assert value is not None
+    return value
+
+
+# --- parameters and triggers ------------------------------------------------------------------------------------------
+
+
+def test_the_slots_listen_to_their_triggers() -> None:
+    assert NearestIdle().listens == RoundRobin().listens == DISPATCH
+    assert StayInPlace().listens == NearestParking().listens == frozenset({Trigger.VEHICLE_IDLE})
+    assert ThresholdThenFull().listens == EnergyAware().listens == CHARGING
+    assert StayInPlace().reposition(None, None) is None  # type: ignore[arg-type]  # the old strategy is kept
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        lambda: ThresholdThenFull(threshold=-0.1),
+        lambda: ThresholdThenFull(threshold=1.5),
+        lambda: ThresholdThenFull(threshold=math.nan),
+        lambda: ThresholdThenFull(until=0.0),
+        lambda: ThresholdThenFull(until=1.01),
+        lambda: EnergyAware(reserve=-0.01),
+        lambda: EnergyAware(reserve=1.01),
+        lambda: EnergyAware(until=0.0),
+        lambda: EnergyAware(until=math.nan),
+    ],
+)
+def test_thresholds_reserves_and_targets_out_of_range_are_refused(build: Callable[[], object]) -> None:
+    with pytest.raises(ValueError):
+        build()
+
+
+def test_the_bounds_of_the_ranges_are_accepted() -> None:
+    assert (ThresholdThenFull(threshold=0.0, until=1.0).threshold, ThresholdThenFull(threshold=1.0).until) == (0.0, 1.0)
+    assert (EnergyAware(reserve=0.0).reserve, EnergyAware(reserve=1.0, until=0.5).until) == (0.0, 0.5)
+
+
+# --- dispatch ---------------------------------------------------------------------------------------------------------
+
+
+def test_nearest_idle_takes_the_vehicle_of_least_cost_ties_by_id() -> None:
+    """``vehicle-0`` on ``WH_B_IN`` is 20 m from the pallets, ``vehicle-1`` and ``vehicle-2`` on ``N1`` 5 m: the two
+    requests go to ``vehicle-1`` (the tie broken by id), then ``vehicle-2``; the sink is then full."""
+    requests: list[TransportRequest] = []
+
+    def open_two(w: FleetWorld, c: Coordinator) -> None:
+        requests.extend(c.request(pallet, w.sink) for pallet in source_pallets(w))
+
+    w, c = coordinated(
+        Controller(dispatch=NearestIdle()),
+        vehicles={"vehicle-0": "WH_B_IN", "vehicle-1": "N1", "vehicle-2": "N1"},
+        before=open_two,
+    )
+    view, origin = c.view, w.source.positions[0]
+    costs = [view.route_cost(w.agvs[f"vehicle-{i}"], view.node(w.agvs[f"vehicle-{i}"]), origin) for i in range(3)]
+    assert costs == [20.0, 5.0, 5.0]
+    w.env.run(until=0.5)
+    assert applied(w) == [
+        (0.0, "dispatch", "assign", ("mission-0", "vehicle-1", "pallet-0", "WH-B/0", "request-0")),
+        (0.0, "dispatch", "assign", ("mission-1", "vehicle-2", "pallet-1", "WH-B/1", "request-1")),
+    ]
+    assert c.requests == () and [r.mission.agv.id for r in requests] == ["vehicle-1", "vehicle-2"]  # type: ignore[union-attr]
+
+
+def test_nearest_idle_skips_a_request_whose_pallet_was_taken() -> None:
+    """``pallet-0`` has an open request and is then taken by a mission given directly to ``vehicle-0``: the slot serves
+    the next request instead."""
+
+    def open_and_take(w: FleetWorld, c: Coordinator) -> None:
+        first, second = source_pallets(w)
+        c.request(first, w.sink)
+        w.fleet.assign(first, w.holders["DST"].positions[0], w.agvs["vehicle-0"])
+        c.request(second, w.sink)
+
+    w, c = coordinated(
+        Controller(dispatch=NearestIdle()),
+        vehicles={"vehicle-0": "N1", "vehicle-1": "N2"},
+        holders=lambda env, ref: {"DST": Buffer(env=env, name="DST", node=ref("N3"), capacity=1)},
+        before=open_and_take,
+    )
+    w.env.run(until=0.5)
+    assert applied(w) == [(0.0, "dispatch", "assign", ("mission-1", "vehicle-1", "pallet-1", "WH-B/0", "request-1"))]
+    assert [request.id for request in c.requests] == ["request-0"]
+
+
+def test_a_request_to_a_full_destination_is_served_at_the_round_of_the_freed_position() -> None:
+    """Review Focus 5: ``DST`` holds a pallet in its one position, so ``request-0`` stays open and the slot serves
+    ``request-1``; at 3.0 the pallet of ``DST`` is removed and the round raised by ``POSITION_FREED`` serves
+    ``request-0`` with the vehicle left idle."""
+    seen: list[tuple[str, ...]] = []
+
+    def open_two(w: FleetWorld, c: Coordinator) -> None:
+        first, second = source_pallets(w)
+        c.request(first, w.holders["DST"])
+        c.request(second, w.sink)
+
+    w, c = coordinated(
+        Controller(dispatch=NearestIdle()),
+        vehicles={"vehicle-0": "N1", "vehicle-1": "N2"},
+        holders=lambda env, ref: {
+            "DST": Buffer(env=env, name="DST", node=ref("N3"), capacity=1, initial={SKU_A: 1}, put_time=1.0)
+        },
+        before=open_two,
+    )
+    dst = w.holders["DST"].positions[0]
+    w.at(2.0, lambda: seen.append(tuple(request.id for request in c.requests)))
+    w.at(3.0, lambda: remove_pallet(dst.pallet))  # type: ignore[arg-type]
+    w.env.run()
+    assert seen == [("request-0",)]
+    assert applied(w) == [
+        (0.0, "dispatch", "assign", ("mission-0", "vehicle-0", "pallet-1", "WH-B/0", "request-1")),
+        (3.0, "dispatch", "assign", ("mission-1", "vehicle-1", "pallet-0", "DST/0", "request-0")),
+    ]
+    assert len(w.of(MissionConcluded)) == 2 and c.requests == ()
+
+
+def test_nearest_idle_answers_nothing_when_no_vehicle_can_serve() -> None:
+    """An incompatible type, then a router that finds no route to the pallets: the request stays open."""
+    for compatible in (False, True):
+        w, c = coordinated(
+            Controller(dispatch=NearestIdle()),
+            agv_type=builder_type(compatible=lambda item: compatible),
+            before=lambda w, c: c.request(source_pallets(w)[0], w.sink),
+        )
+        if compatible:
+            w.fleet.router = Unreachable(w.nodes["WH_A_OUT"])
+        w.env.run()
+        assert applied(w) == [] and [request.id for request in c.requests] == ["request-0"]
+
+
+def test_dispatch_skips_a_destination_the_pallet_cannot_reach() -> None:
+    """``ISLE`` has a single arc into ``N1``: no route leads there from the pallet, so the request to the buffer on it
+    is skipped (``Fleet.assign`` would refuse it, ``unreachable``) and the next one is served; no run fails."""
+
+    def open_two(w: FleetWorld, c: Coordinator) -> None:
+        first, second = source_pallets(w)
+        c.request(first, w.holders["DST"])
+        c.request(second, w.sink)
+
+    for slot in (NearestIdle, RoundRobin):
+        w, c = coordinated(
+            Controller(dispatch=slot()),
+            one_way=[("ISLE", 5.0, -5.0, "N1")],
+            holders=lambda env, ref: {"DST": Buffer(env=env, name="DST", node=ref("ISLE"), capacity=1)},
+            before=open_two,
+        )
+        agv, origin = w.agvs["vehicle-0"], w.source.positions[0]
+        assert c.view.route_cost(agv, origin, w.holders["DST"].positions[0], loaded=True) == math.inf
+        w.env.run()
+        assert applied(w) == [
+            (0.0, "dispatch", "assign", ("mission-0", "vehicle-0", "pallet-1", "WH-B/0", "request-1"))
+        ]
+        assert [request.id for request in c.requests] == ["request-0"] and len(w.of(MissionConcluded)) == 1
+
+
+def test_round_robin_cycles_over_the_idle_vehicles() -> None:
+    """Three idle vehicles and a request every 30.0 (each transfer is over before the next request): the cursor gives
+    ``vehicle-0``, ``vehicle-1``, ``vehicle-2`` and ``vehicle-0`` again, whatever the costs."""
+    vehicles = {"vehicle-0": "N1", "vehicle-1": "N1", "vehicle-2": "N1"}
+    w, c = coordinated(Controller(dispatch=RoundRobin()), vehicles=vehicles, source_capacity=4)
+
+    def request() -> None:
+        c.request(c.view.pallets(SKU_A, holder=w.source, available=True)[0], w.sink)
+
+    for time in (0.0, 30.0, 60.0, 90.0):
+        w.at(time, request)
+    w.env.run()
+    assert [(time, subjects[1]) for time, _, _, subjects in applied(w, "dispatch")] == [
+        (0.0, "vehicle-0"),
+        (30.0, "vehicle-1"),
+        (60.0, "vehicle-2"),
+        (90.0, "vehicle-0"),
+    ]
+    assert len(w.of(MissionConcluded)) == 4
+
+
+def test_round_robin_answers_nothing_without_a_vehicle() -> None:
+    w, c = coordinated(
+        Controller(dispatch=RoundRobin()),
+        agv_type=builder_type(compatible=lambda item: False),
+        before=lambda w, c: c.request(source_pallets(w)[0], w.sink),
+    )
+    w.env.run()
+    assert applied(w) == [] and len(c.requests) == 1
+
+
+@pytest.mark.parametrize(
+    ("slot", "chosen"), [(NearestIdle, ["vehicle-0", "vehicle-1"]), (RoundRobin, ["vehicle-9", "vehicle-1"])]
+)
+def test_dispatch_candidates_come_in_fleet_then_id_order(slot: type, chosen: list[str]) -> None:
+    """Two fleets, ``second`` (``vehicle-9``) joined first, then the line's (``vehicle-0``, ``vehicle-1``), all on
+    ``N1``: ``NearestIdle`` breaks the tie of cost by id across fleets; ``RoundRobin`` takes its candidates in fleet
+    then id order, ``vehicle-9`` at the cursor 0 and, with ``vehicle-0`` and ``vehicle-1`` left, ``vehicle-1`` at the
+    cursor 1. A vehicle of no fleet of the coordinator raised idle by user code is ignored."""
+    w = line_world(
+        activate=False, vehicles={"vehicle-0": "N1", "vehicle-1": "N1"}, strays={"vehicle-9": "N1", "x": "N3"}
+    )
+    second = Fleet(env=w.env, graph=w.env.layout.graph(), vehicles=[w.agvs["vehicle-9"]], name="second")
+    c = Coordinator(env=w.env, fleets=[second, w.fleet], controller=Controller(dispatch=slot(), rest=StayInPlace()))
+    for pallet in source_pallets(w):
+        c.request(pallet, w.sink)
+    c.raise_trigger(Trigger.VEHICLE_IDLE, w.agvs["x"])
+    w.env.activate()
+    w.env.run(until=0.5)
+    assert [subjects[1] for _, _, _, subjects in applied(w)] == chosen
+
+
+# --- rest -------------------------------------------------------------------------------------------------------------
+
+
+def test_stay_in_place_moves_a_vehicle_off_a_service_node_under_a_controller_of_occupancy() -> None:
+    """After its delivery ``vehicle-0`` is idle on ``WH_B_IN``, the sink's node: it is sent, for ``rest``, to the node
+    of the standard search, computed here at the conclusion."""
+    expected: list[Node | None] = []
+
+    def assign(w: FleetWorld, c: Coordinator) -> None:
+        w.fleet.assign(source_pallets(w)[0], w.sink.positions[0], w.agvs["vehicle-0"])
+
+    w, _ = coordinated(
+        Controller(rest=StayInPlace()), agv_type=builder_type(length=0.0), controller=reserving(), after=assign
+    )
+    agv = w.agvs["vehicle-0"]
+    w.env.bus.subscribe(
+        lambda event: expected.append(standard_target(w.fleet.executor, agv, idle=True, purpose="rest")),
+        (MissionConcluded,),
+    )
+    w.env.run()
+    (target,) = expected
+    assert target is not None and target not in w.fleet.service_nodes
+    (concluded,) = w.of(MissionConcluded)
+    assert routed(w, "vehicle-0")[-1] == (float(concluded.t), "rest", "WH_B_IN", target.id)
+    assert applied(w, "rest") == [(float(concluded.t), "rest", "send", ("vehicle-0", target.id))]
+    assert agv.current_node == target and agv.state is AGVState.IDLE
+
+
+def test_stay_in_place_leaves_a_vehicle_for_which_the_standard_search_finds_no_node() -> None:
+    """Every other node of the line is taken: ``vehicle-0`` stays on ``WH_B_IN`` and the round's rest rule allows it."""
+    w, c = coordinated(
+        Controller(rest=StayInPlace()),
+        vehicles={"vehicle-0": "WH_B_IN", "vehicle-1": "N1", "vehicle-2": "N2", "vehicle-3": "N3"},
+        agv_type=builder_type(length=0.0),
+        controller=reserving(),
+        idle=["vehicle-0"],
+    )
+    assert c.view.on_service_node(w.agvs["vehicle-0"]) and c.view.standard_target(w.agvs["vehicle-0"]) is None
+    w.env.run()
+    assert applied(w) == [] and w.agvs["vehicle-0"].current_node == w.nodes["WH_B_IN"]
+
+
+def test_stay_in_place_leaves_a_vehicle_on_a_service_node_under_free_flow() -> None:
+    """Under free flow no node is a service node for the rest rule: the vehicle stays on the sink's node."""
+
+    def assign(w: FleetWorld, c: Coordinator) -> None:
+        w.fleet.assign(source_pallets(w)[0], w.sink.positions[0], w.agvs["vehicle-0"])
+
+    w, _ = coordinated(Controller(rest=StayInPlace()), after=assign)
+    w.env.run()
+    assert applied(w) == [] and w.agvs["vehicle-0"].current_node == w.nodes["WH_B_IN"]
+
+
+def test_stay_in_place_sends_to_a_parking_area_the_standard_search_finds() -> None:
+    """The standard search for an idle vehicle takes the node of a parking area with a free place first: the slot names
+    the area, so that a place is reserved."""
+    w, _ = coordinated(
+        Controller(rest=StayInPlace()),
+        vehicles={"vehicle-0": "WH_B_IN"},
+        agv_type=builder_type(length=0.0),
+        controller=reserving(),
+        sides=[("P", 10.0, 5.0, "N2")],
+        areas={"PA": ("P", 1)},
+        idle=["vehicle-0"],
+    )
+    w.env.run()
+    assert applied(w) == [(0.0, "rest", "send", ("vehicle-0", "PA"))]
+    assert w.areas["PA"].parked == (w.agvs["vehicle-0"],)
+
+
+def test_nearest_parking_takes_a_place_and_falls_back_to_stay_in_place() -> None:
+    """``vehicle-0`` on ``WH_B_IN`` takes the one place of ``PA``; ``vehicle-1`` on ``WH_A_OUT``, a service node, finds
+    no place and is sent to the node of the standard search, computed here when the place is reserved."""
+    expected: list[Node | None] = []
+    w, _ = coordinated(
+        Controller(rest=NearestParking()),
+        vehicles={"vehicle-0": "WH_B_IN", "vehicle-1": "WH_A_OUT"},
+        agv_type=builder_type(length=0.0),
+        controller=reserving(),
+        sides=[("P", 15.0, 5.0, "N3")],
+        areas={"PA": ("P", 1)},
+        idle=["vehicle-0", "vehicle-1"],
+        activate=False,
+    )
+    v1 = w.agvs["vehicle-1"]
+
+    def first_send(event: Any) -> None:
+        if not expected:
+            expected.append(standard_target(w.fleet.executor, v1, idle=True, purpose="rest"))
+
+    w.env.bus.subscribe(first_send, (DecisionApplied,))
+    w.env.activate()
+    w.env.run()
+    (target,) = expected
+    assert target is not None and target not in w.fleet.service_nodes and target.id != "P"
+    assert applied(w) == [
+        (0.0, "rest", "send", ("vehicle-0", "PA")),
+        (0.0, "rest", "send", ("vehicle-1", target.id)),
+    ]
+    assert w.areas["PA"].parked == (w.agvs["vehicle-0"],) and v1.current_node == target
+
+
+def test_nearest_parking_ties_by_the_area_order_and_leaves_a_parked_vehicle() -> None:
+    """Two areas at 10 m from ``WH_B_IN``: the first of the fleet's order wins. A vehicle on a parking node stays."""
+    w, _ = coordinated(
+        Controller(rest=NearestParking()),
+        vehicles={"vehicle-0": "WH_B_IN", "vehicle-1": "Q"},
+        sides=[("P", 15.0, 5.0, "N3"), ("Q", 15.0, -5.0, "N3")],
+        areas={"PB": ("Q", 2), "PA": ("P", 1)},
+        idle=["vehicle-0", "vehicle-1"],
+    )
+    view = Coordinator.of(w.env).view  # type: ignore[union-attr]
+    origin = w.nodes["WH_B_IN"]
+    assert view.route_cost(w.agvs["vehicle-0"], origin, w.nodes["P"]) == view.route_cost(
+        w.agvs["vehicle-0"], origin, w.nodes["Q"]
+    )
+    w.env.run()
+    assert applied(w) == [(0.0, "rest", "send", ("vehicle-0", "PB"))]
+
+
+def test_nearest_parking_with_no_place_and_off_a_service_node_answers_nothing() -> None:
+    w, _ = coordinated(
+        Controller(rest=NearestParking()),
+        vehicles={"vehicle-0": "N2"},
+        sides=[("P", 15.0, 5.0, "N3")],
+        areas={"PA": ("P", 1)},
+        idle=["vehicle-0"],
+    )
+    w.fleet.router = Unreachable(w.nodes["P"])
+    w.env.run()
+    assert applied(w) == []
+
+
+def test_wait_only_with_stay_in_place_leaves_an_idle_blocker_and_the_wait_is_stuck() -> None:
+    """``vehicle-1``, idle on ``N1``, is in the way of ``vehicle-0``'s travel to ``WH_A_OUT``: ``StayInPlace`` leaves it
+    there (``N1`` is not a service node) and ``WaitOnly`` does not ask it to move (W34)."""
+
+    def assign(w: FleetWorld, c: Coordinator) -> None:
+        w.fleet.assign(source_pallets(w)[0], w.sink.positions[0], w.agvs["vehicle-0"])
+
+    w, _ = coordinated(
+        Controller(rest=StayInPlace()),
+        vehicles={"vehicle-0": "N2", "vehicle-1": "N1"},
+        agv_type=builder_type(length=0.0),
+        controller=reserving(WaitOnly()),
+        sides=[("SIDE", 5.0, 5.0, "N1")],
+        idle=["vehicle-1"],
+        after=assign,
+    )
+    w.env.run()
+    assert [e.agv for e in w.of(TrafficWaitStuck)] == ["vehicle-0"]
+    assert routed(w, "vehicle-1") == [] and w.agvs["vehicle-1"].current_node == w.nodes["N1"]
+    assert applied(w) == []
+
+
+# --- charging ---------------------------------------------------------------------------------------------------------
+
+
+def station_world(slots: Controller, **options: Any) -> tuple[FleetWorld, Coordinator]:
+    """``vehicle-0`` on ``N1``, raised idle, and the station ``CS`` of one place on ``C``, a side node off ``N2``: 10 m
+    from ``N1``."""
+    world: dict[str, Any] = {"sides": [("C", 10.0, 5.0, "N2")], "stations": {"CS": ("C", 1)}, "idle": ["vehicle-0"]}
+    world.update(options)
+    return coordinated(slots, **world)
+
+
+@pytest.mark.parametrize(("start", "charged"), [(30.0, True), (math.nextafter(30.0, math.inf), False)])
+def test_threshold_then_full_charges_at_the_threshold_and_not_above(start: float, charged: bool) -> None:
+    w, _ = station_world(Controller(charging=ThresholdThenFull(threshold=0.3)), levels={"vehicle-0": start})
+    w.env.run()
+    agv = w.agvs["vehicle-0"]
+    if charged:
+        assert applied(w) == [(0.0, "charging", "charge", ("vehicle-0", "CS"))]
+        (ended,) = w.of(ChargingEnded)
+        assert level(agv) == 100.0 and agv.current_node == w.nodes["C"]
+        assert float(ended.t) > 0.0
+    else:
+        assert applied(w) == [] and level(agv) == start
+
+
+def test_a_charged_vehicle_leaves_its_station_under_free_flow_and_then_serves_a_request() -> None:
+    """Under free flow ``vehicle-0`` (20.0) charges at ``CS``; charged, it holds the place and could take no mission
+    until it leaves the station's node, so the rest slot moves it off, and the request opened at 300.0 is served by it
+    then."""
+    w, c = station_world(
+        Controller(charging=ThresholdThenFull(), dispatch=NearestIdle(), rest=StayInPlace()), levels={"vehicle-0": 20.0}
+    )
+    agv = w.agvs["vehicle-0"]
+    w.at(300.0, lambda: c.request(source_pallets(w)[0], w.sink))
+    w.env.run()
+    (ended,) = w.of(ChargingEnded)
+    end = float(ended.t)
+    assert end < 300.0
+    (left,) = [move for move in routed(w, "vehicle-0") if move[1] == "rest"]
+    assert left[:3] == (end, "rest", "C") and w.nodes[left[3]] not in w.fleet.service_nodes
+    assert [d[:3] for d in applied(w)] == [
+        (0.0, "charging", "charge"),
+        (end, "rest", "send"),
+        (300.0, "dispatch", "assign"),
+    ]
+    assert len(w.of(MissionConcluded)) == 1 and c.requests == () and not c.view.charging(agv)
+
+
+def test_a_queued_vehicle_gets_the_place_when_the_charged_one_leaves_under_free_flow() -> None:
+    """A one-place station and two vehicles at 20.0 under free flow: ``vehicle-1`` is queued behind ``vehicle-0``; when
+    ``vehicle-0`` has charged the rest slot moves it off and its departure gives the place to ``vehicle-1``."""
+    w, _ = station_world(
+        Controller(charging=ThresholdThenFull(), rest=StayInPlace()),
+        vehicles={"vehicle-0": "C", "vehicle-1": "N1"},
+        levels={"vehicle-0": 20.0, "vehicle-1": 20.0},
+        idle=["vehicle-0", "vehicle-1"],
+    )
+    w.env.run()
+    first, second = w.of(ChargingEnded)
+    assert (first.agv, second.agv) == ("vehicle-0", "vehicle-1")
+    assert [move[:3] for move in routed(w, "vehicle-0")] == [(float(first.t), "rest", "C")]
+    assert [move[:3] for move in routed(w, "vehicle-1")] == [
+        (float(first.t), "charging", "N1"),
+        (float(second.t), "rest", "C"),
+    ]
+    assert all(level(agv) > 90.0 for agv in w.agvs.values())
+
+
+def test_threshold_then_full_charges_to_its_until() -> None:
+    w, _ = station_world(Controller(charging=ThresholdThenFull(until=0.8)), levels={"vehicle-0": 20.0})
+    w.env.run()
+    assert level(w.agvs["vehicle-0"]) == 80.0
+
+
+def fastest_world(start: float) -> tuple[Environment, Fleet, Coordinator, FullReplay]:
+    """``vehicle-0`` on ``N1`` between the station ``FAR`` 30 m away at full speed and the station ``NEAR`` 10 m away
+    on an arc limited to 0.2 m/s, under ``FastestRouter``: ``FAR`` costs less time, ``NEAR`` less energy. The type
+    keeps its speed whatever its level, so that the costs do not depend on it."""
+    env = Environment(debug=True)
+    n1, far, near = Node("N1", 0.0, 0.0), Node("FAR", 30.0, 0.0), Node("NEAR", 0.0, 10.0)
+    arcs = [Arc(n1, far, bidirectional=True), Arc(n1, near, bidirectional=True, speed_limit=0.2)]
+    env.layout.set_network(Explicit(LayoutGraph([n1, far, near], arcs)))
+    ref = env.layout.node
+    profile = TrapezoidalProfile(2.0, 1.0, 1.0, battery_degradation_fn=lambda level: 1.0)
+    agv = AGV(env=env, agv_type=builder_type(speed_profile=profile), agv_id="vehicle-0", initial_node=ref("N1"))
+    assert agv.battery is not None
+    agv.battery.level = start
+    replay = FullReplay(env, from_snapshot=True)
+    stations = [ChargingStation(env=env, name=f"CS-{name}", node=ref(name), n_slots=1) for name in ("FAR", "NEAR")]
+    fleet = Fleet(env=env, graph=env.layout.graph(), vehicles=[agv], charging_stations=stations, router=FastestRouter())
+    c = Coordinator(env=env, fleets=[fleet], controller=Controller(charging=ThresholdThenFull()))
+    c.raise_trigger(Trigger.VEHICLE_IDLE, agv)
+    env.activate()
+    return env, fleet, c, replay
+
+
+@pytest.mark.parametrize(("start", "station"), [(20.0, "CS-NEAR"), (5.0, "CS-FAR")])
+def test_threshold_then_full_prefers_a_station_the_level_reaches(start: float, station: str) -> None:
+    """With 20 the level covers ``NEAR`` (10) and not ``FAR`` (30): ``NEAR``, though ``FAR`` costs less. With 5 it
+    covers neither: the station of least cost, ``FAR``."""
+    env, fleet, c, replay = fastest_world(start)
+    view, agv = c.view, fleet.vehicles[0]
+    far, near = fleet.charging_stations
+    here = view.node(agv)
+    assert view.route_cost(agv, here, far.node) < view.route_cost(agv, here, near.node)
+    assert (view.energy(agv, here, far.node), view.energy(agv, here, near.node)) == (30.0, 10.0)
+    env.run(until=0.5)  # the decision only: with 5 the vehicle could not get there
+    (decision,) = [e for e in replay.of(DecisionApplied)]
+    assert (decision.decision, tuple(decision.subjects)) == ("charge", ("vehicle-0", station))
+
+
+def test_threshold_then_full_answers_nothing_when_no_station_has_a_route() -> None:
+    w, _ = station_world(Controller(charging=ThresholdThenFull()), levels={"vehicle-0": 10.0})
+    w.fleet.router = Unreachable(w.nodes["C"])
+    w.env.run()
+    assert applied(w) == [] and w.agvs["vehicle-0"].state is AGVState.IDLE
+
+
+def test_threshold_then_full_to_a_full_station_queues_the_vehicle() -> None:
+    """``vehicle-0`` charges on ``C``; ``vehicle-1`` is then queued at the full station and waits in ``CHARGING_WAIT``
+    where it stands."""
+    w, c = station_world(
+        Controller(charging=ThresholdThenFull()),
+        vehicles={"vehicle-0": "C", "vehicle-1": "N1"},
+        levels={"vehicle-0": 20.0, "vehicle-1": 20.0},
+        idle=["vehicle-0", "vehicle-1"],
+    )
+    w.env.run(until=1.0)
+    station, v1 = w.stations["CS"], w.agvs["vehicle-1"]
+    assert applied(w) == [
+        (0.0, "charging", "charge", ("vehicle-0", "CS")),
+        (0.0, "charging", "charge", ("vehicle-1", "CS")),
+    ]
+    assert station.queue == (v1,) and v1.state is AGVState.CHARGING_WAIT and v1.current_node == w.nodes["N1"]
+    assert w.agvs["vehicle-0"].state is AGVState.CHARGING
+
+
+def test_a_queued_vehicle_is_moved_off_a_service_node() -> None:
+    """``vehicle-1`` is queued at the full station while it stands on ``WH_B_IN``: ``StayInPlace`` moves it off the
+    sink's node in ``CHARGING_WAIT``. When ``vehicle-0`` has charged, it is idle on the station's node, a service node
+    it no longer uses (W56): the rest slot moves it off, and its departure gives the place to ``vehicle-1``."""
+    w, c = station_world(
+        Controller(charging=ThresholdThenFull(), rest=StayInPlace()),
+        vehicles={"vehicle-0": "C", "vehicle-1": "WH_B_IN"},
+        levels={"vehicle-0": 20.0, "vehicle-1": 20.0},
+        idle=["vehicle-0", "vehicle-1"],
+        agv_type=builder_type(length=0.0),
+        controller=reserving(),
+    )
+    v1 = w.agvs["vehicle-1"]
+    seen: list[Any] = []
+    w.at(1.0, lambda: seen.append((v1.state, w.stations["CS"].queue, c.view.moving_vehicles())))
+    w.env.run()
+    assert seen == [(AGVState.UNLOADED_TRAVEL, (v1,), (v1,))]  # on its rest move, its request still queued
+    assert [state[1:] for state in w.states("vehicle-1")[:3]] == [
+        ("IDLE", "CHARGING_WAIT"),
+        ("CHARGING_WAIT", "UNLOADED_TRAVEL"),
+        ("UNLOADED_TRAVEL", "CHARGING_WAIT"),
+    ]
+    moves = routed(w, "vehicle-1")
+    assert moves[0][:3] == (0.0, "rest", "WH_B_IN")
+    rested = moves[0][3]
+    assert w.nodes[rested] not in w.fleet.service_nodes
+    (first_end, second_end) = w.of(ChargingEnded)
+    assert (first_end.agv, second_end.agv) == ("vehicle-0", "vehicle-1")
+    left = [move for move in routed(w, "vehicle-0") if move[1] == "rest"]
+    assert left[0][:3] == (float(first_end.t), "rest", "C")
+    assert moves[1][1:3] == ("charging", rested)
+    assert moves[2][1:3] == ("rest", "C")  # charged in its turn, it leaves the station too
+
+
+def test_a_queued_vehicle_makes_way() -> None:
+    """``vehicle-1`` is queued at the station, occupied by ``vehicle-0``, while it stands on ``N1``, in the way of
+    ``vehicle-2``'s travel to ``WH_A_OUT``: ``StandardTrafficPolicy`` asks it to make way, and the coordinator moves
+    it to ``SIDE`` in its queue. The side nodes ``R1`` and ``R2`` give the rest slot room for the vehicles that leave
+    the sink and the station; when ``vehicle-0`` leaves, ``vehicle-1`` gets the place and charges."""
+
+    def assign(w: FleetWorld, c: Coordinator) -> None:
+        w.fleet.assign(source_pallets(w)[0], w.sink.positions[0], w.agvs["vehicle-2"])
+
+    w, c = coordinated(
+        Controller(charging=ThresholdThenFull(threshold=0.5), rest=StayInPlace()),
+        vehicles={"vehicle-0": "C", "vehicle-1": "N1", "vehicle-2": "N2"},
+        levels={"vehicle-0": 50.0, "vehicle-1": 50.0},
+        sides=[("C", 15.0, 5.0, "N3"), ("SIDE", 5.0, 5.0, "N1"), ("R1", 10.0, -5.0, "N2"), ("R2", 15.0, -5.0, "N3")],
+        stations={"CS": ("C", 1)},
+        idle=["vehicle-0", "vehicle-1"],
+        agv_type=builder_type(length=0.0),
+        controller=reserving(StandardTrafficPolicy()),
+        after=assign,
+    )
+    w.env.run()
+    (waited,) = w.of(TrafficWaitStarted)
+    assert (waited.agv, float(waited.t)) == ("vehicle-2", 0.0)
+    assert routed(w, "vehicle-1")[0] == (0.0, "make_way", "N1", "SIDE")
+    assert w.states("vehicle-1")[:3] == [
+        (0.0, "IDLE", "CHARGING_WAIT"),
+        (0.0, "CHARGING_WAIT", "UNLOADED_TRAVEL"),
+        (w.states("vehicle-1")[2][0], "UNLOADED_TRAVEL", "CHARGING_WAIT"),  # queued still, on SIDE
+    ]
+    assert [e.agv for e in w.of(MissionConcluded)] == ["vehicle-2"]
+    first, second = w.of(ChargingEnded)
+    assert (first.agv, second.agv) == ("vehicle-0", "vehicle-1")
+    assert routed(w, "vehicle-1")[1] == (float(first.t), "charging", "SIDE", "C")
+
+
+class Recorded(ThresholdThenFull):
+    """``ThresholdThenFull`` that records each question: ``(now, answer)``."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.asked: list[tuple[float, Any]] = []
+
+    def decide(self, view: Any) -> Any:
+        answer = super().decide(view)
+        self.asked.append((view.now, answer))
+        return answer
+
+
+class GiveUpThenClear(GiveUpOnce):
+    """``GiveUpOnce``, and at the give-up the idle blocker is raised ``VEHICLE_IDLE`` (so that a round, and the charging
+    slot, run at that instant) and sent to ``SIDE`` 1.0 later, out of the way during the retry delay."""
+
+    def __init__(self, w: Any) -> None:
+        super().__init__()
+        self.w = w
+
+    def on_blocked(self, wait: Any, view: Any) -> tuple[Any, ...]:
+        first = not self.given
+        reactions = super().on_blocked(wait, view)
+        if first and self.given:
+            w = self.w
+            blocker = w.agvs["vehicle-1"]
+            Coordinator.of(w.env).raise_trigger(Trigger.VEHICLE_IDLE, blocker)  # type: ignore[union-attr]
+            w.env.timeout(1.0).callbacks.append(lambda _: w.fleet.send(blocker, w.nodes["SIDE"], "rest"))
+        return reactions
+
+
+def test_a_charge_after_a_give_up_keeps_the_mission_confirmed() -> None:
+    """Review Focus 4. ``vehicle-0`` (22.0, above the threshold 0.2 when its mission starts) leaves ``N3`` for the
+    pallet and gives up its unloaded travel on ``N2``, behind the idle ``vehicle-1`` on ``N1``, with 17.0 left (5 m
+    travelled). The charging slot asked at that instant answers nothing: the mission is back at the head of the queue
+    and the vehicle stands out the retry delay, neither idle nor ready. When the delay ends the vehicle is ready and the
+    charging slot is asked before the mission restarts: it charges at ``CS``, the mission stays confirmed, and it starts
+    when the charge has ended."""
+    charging = Recorded()
+    policy: list[GiveUpThenClear] = []
+
+    def controller(env: Environment, graph: Any) -> ReservationController:
+        return ReservationController(env=env, graph=graph, policy=policy[0])
+
+    def assign(w: FleetWorld, c: Coordinator) -> None:
+        w.fleet.assign(source_pallets(w)[0], w.sink.positions[0], w.agvs["vehicle-0"])
+
+    def make_policy(w: FleetWorld, c: Coordinator) -> None:
+        policy[0].w = w
+
+    policy.append(GiveUpThenClear(None))
+    w, c = coordinated(
+        Controller(charging=charging),
+        vehicles={"vehicle-0": "N3", "vehicle-1": "N1"},
+        levels={"vehicle-0": 22.0},
+        sides=[("C", 15.0, 5.0, "N3"), ("SIDE", 5.0, 5.0, "N1")],
+        stations={"CS": ("C", 1)},
+        agv_type=builder_type(length=0.0),
+        controller=controller,
+        before=make_policy,
+        after=assign,
+    )
+    agv = w.agvs["vehicle-0"]
+    (mission,) = w.fleet.queue(agv)
+    states: list[Any] = []
+    w.env.bus.subscribe(
+        lambda event: (
+            states.append((mission.state, w.fleet.queue(agv), level(agv))) if event.slot == "charging" else None
+        ),
+        (DecisionApplied,),
+    )
+    w.env.run()
+    (returned,) = [e for e in w.of(MissionStateChanged) if e.reason == "gave_up"]
+    gave_up = float(returned.t)
+    assert (gave_up, None) in charging.asked  # asked at the give-up: nothing
+    assert applied(w, "charging") == [(gave_up + 2.5, "charging", "charge", ("vehicle-0", "CS"))]
+    assert states == [(MissionState.CONFIRMED, (mission,), 17.0)]
+    (ended,) = w.of(ChargingEnded)
+    assert [float(e.t) for e in w.of(MissionStarted)] == [0.0, float(ended.t)]
+    assert mission.state is MissionState.CONCLUDED and mission.give_ups == 1
+
+
+def mission_world(slots: Controller, start: float, **options: Any) -> tuple[FleetWorld, Coordinator]:
+    """``vehicle-0`` on ``N1`` at the level `start`, a request of the pallet on ``WH-A/0`` to ``WH-B`` opened before
+    activation and served by ``NearestIdle``, and the station ``CS`` on ``C``, a node beyond ``WH_B_IN`` (5 m from
+    it). The mission's energy is 5 m to the pallet and 20 m to the sink, 25.0, and 5.0 more from the sink to ``CS``."""
+    world: dict[str, Any] = {
+        "levels": {"vehicle-0": start},
+        "sides": [("C", 25.0, 0.0, "WH_B_IN")],
+        "stations": {"CS": ("C", 1)},
+        "before": lambda w, c: c.request(source_pallets(w)[0], w.sink),
+    }
+    world.update(options)
+    return coordinated(slots, **world)
+
+
+@pytest.mark.parametrize(("start", "charged"), [(54.0, True), (55.0, False)])
+def test_energy_aware_charges_before_a_mission_it_cannot_cover(start: float, charged: bool) -> None:
+    """``reserve=0.25``: the ready vehicle's mission needs 25.0, the way on to the station 5.0 and the reserve 25.0;
+    below 55.0 it charges first, its mission confirmed, and the mission starts when the charge has ended; at 55.0 the
+    mission starts at once."""
+    w, c = mission_world(Controller(charging=EnergyAware(reserve=0.25), dispatch=NearestIdle()), start)
+    agv = w.agvs["vehicle-0"]
+    view, request = c.view, c.requests[0]
+    pallet = request.pallet
+    origin, sink = pallet.holder, w.sink.positions[0]
+    parts = (
+        view.energy(agv, w.nodes["N1"], origin),  # type: ignore[arg-type]
+        view.energy(agv, origin, sink, load_weight=pallet.sku.weight, loaded=True),  # type: ignore[arg-type]
+        view.energy(agv, sink, w.nodes["C"]),
+    )
+    assert parts == (5.0, 20.0, 5.0)
+    w.env.run()
+    (started,) = w.of(MissionStarted)
+    decisions = [d for d in applied(w) if d[0] <= float(started.t)]
+    if charged:
+        assert [d[2] for d in decisions] == ["assign", "charge"]
+        ended = w.of(ChargingEnded)
+        assert float(started.t) == float(ended[0].t) > 0.0
+    else:
+        assert [d[2] for d in decisions] == ["assign"] and float(started.t) == 0.0
+    assert len(w.of(MissionConcluded)) == 1
+
+
+@pytest.mark.parametrize(("start", "charged"), [(10.0, True), (10.5, False)])
+def test_energy_aware_charges_an_idle_vehicle_with_just_the_way_left(start: float, charged: bool) -> None:
+    """``reserve=0.0``: an idle vehicle charges when its level is at most the energy to the nearest station, 10.0 from
+    ``N1`` to ``CS``; the decision only, since that travel ends at an empty battery."""
+    w, c = station_world(
+        Controller(charging=EnergyAware()),
+        levels={"vehicle-0": start},
+        sides=[("C", 10.0, 5.0, "N2"), ("D", 15.0, 5.0, "N3")],
+        stations={"CS": ("C", 1), "DS": ("D", 1)},
+    )
+    agv = w.agvs["vehicle-0"]
+    assert (c.view.energy(agv, w.nodes["N1"], w.nodes["C"]), c.view.energy(agv, w.nodes["N1"], w.nodes["D"])) == (
+        10.0,
+        15.0,
+    )
+    w.env.run(until=0.5)
+    assert applied(w) == ([(0.0, "charging", "charge", ("vehicle-0", "CS"))] if charged else [])
+
+
+def test_energy_aware_answers_nothing_when_no_station_has_a_route() -> None:
+    w, _ = station_world(Controller(charging=EnergyAware()), levels={"vehicle-0": 10.0})
+    w.fleet.router = Unreachable(w.nodes["C"])
+    w.env.run()
+    assert applied(w) == [] and w.agvs["vehicle-0"].state is AGVState.IDLE
+
+
+def test_energy_aware_reserve_covers_the_rest_move_after_a_mission() -> None:
+    """The rest move that ``StayInPlace`` makes from ``WH_B_IN`` under ``ReservationController`` adds to the way to
+    ``CS`` the energy of the move plus the way from its node to ``CS``, less the way from ``WH_B_IN`` (5.0): computed
+    here from the move the slot makes.
+
+    With ``reserve=0.0`` and 36.0 at the start the mission leaves 11.0, the way to the station plus 6.0, less than the
+    move adds: neither rule charges and the rest slot moves the vehicle. This documents the limit of the default
+    reserve, not a behaviour wanted, and is asserted only up to the send and the start of the move.
+
+    With a reserve that covers the move, the level at the start is the mission's 25.0 plus 5.0 plus the reserve: the
+    ready rule does not charge (the level is not below that sum) and the idle rule does at the end of the mission (what
+    is left, 5.0 plus the reserve, is at most 5.0 plus the reserve): the charge is answered in the round that ends the
+    mission, the rest slot does not move the vehicle, and it reaches the station. Across a mission the two rules compare
+    the same sums, so with that reserve and a level below the boundary the vehicle would charge before the mission."""
+    options = {"agv_type": builder_type(length=0.0), "controller": reserving()}
+    slots = Controller(charging=EnergyAware(), dispatch=NearestIdle(), rest=StayInPlace())
+    w, c = mission_world(slots, 36.0, **options)
+    agv = w.agvs["vehicle-0"]
+    moved = w.env.event()
+    w.env.bus.subscribe(lambda e: moved.succeed() if e.reason == "rest" and not moved.triggered else None, (AgvRouted,))
+    w.env.run(until=moved)
+    (concluded,) = w.of(MissionConcluded)
+    end = float(concluded.t)
+    assert level(agv) == 36.0 - 25.0 and applied(w, "charging") == []
+    (send,) = applied(w, "rest")
+    target = w.nodes[send[3][1]]
+    assert send[:3] == (end, "rest", "send") and target not in w.fleet.service_nodes
+    assert routed(w, "vehicle-0")[-1] == (end, "rest", "WH_B_IN", target.id)
+    view, here, station = c.view, w.nodes["WH_B_IN"], w.nodes["C"]
+    extra = math.fsum(
+        (view.energy(agv, here, target), view.energy(agv, target, station), -view.energy(agv, here, station))
+    )
+    assert level(agv) - view.energy(agv, here, station) < extra
+
+    reserve = extra / 100.0
+    assert reserve * 100.0 == extra
+    start = math.fsum((25.0, 5.0, extra))
+    slots = Controller(charging=EnergyAware(reserve=reserve), dispatch=NearestIdle(), rest=StayInPlace())
+    w, c = mission_world(slots, start, **options)
+    agv = w.agvs["vehicle-0"]
+    w.env.run()
+    (concluded,) = w.of(MissionConcluded)
+    end = float(concluded.t)
+    assert applied(w, "charging") == [(end, "charging", "charge", ("vehicle-0", "CS"))]
+    assert [send for send in applied(w, "rest") if send[0] <= end] == []  # later, charged, it leaves the station
+    (started,) = w.of(ChargingStarted)
+    assert started.agv == "vehicle-0" and (end, "charging", "WH_B_IN", "C") in routed(w, "vehicle-0")
+    assert len(w.of(ChargingEnded)) == 1
+
+
+def test_stock_charging_slots_answer_only_legal_charges() -> None:
+    """Review Focus 7 and W54: no ``Charge`` the fleet would refuse is answered, and no run fails, for a full battery
+    under ``ThresholdThenFull(threshold=1.0)``; for a vehicle queued at a full station and raised idle again when its
+    rest move ends; for ``EnergyAware(until=0.3)`` before a mission that needs more than 30.0 with its reserve."""
+    w, _ = station_world(Controller(charging=ThresholdThenFull(threshold=1.0)))
+    w.env.run()
+    assert applied(w) == [] and level(w.agvs["vehicle-0"]) == 100.0
+
+    w, _ = station_world(
+        Controller(charging=ThresholdThenFull(threshold=1.0), rest=StayInPlace()),
+        vehicles={"vehicle-0": "C", "vehicle-1": "WH_B_IN"},
+        levels={"vehicle-0": 10.0, "vehicle-1": 50.0},
+        idle=["vehicle-0", "vehicle-1"],
+        agv_type=builder_type(length=0.0),
+        controller=reserving(),
+    )
+    v1 = w.agvs["vehicle-1"]
+    queued: list[float] = []
+    w.env.bus.subscribe(
+        lambda e: queued.append(float(e.t)) if e.agv == "vehicle-1" and e.state == "CHARGING_WAIT" else None,
+        (AgvStateChanged,),
+    )
+    w.env.run(until=50.0)  # vehicle-0 charges from 10.0 to 100.0 meanwhile
+    assert len(queued) == 2 and queued[1] > 0.0  # queued at 0, then again (and raised idle) where its move ended
+    assert [d[1:] for d in applied(w)] == [
+        ("charging", "charge", ("vehicle-0", "CS")),
+        ("charging", "charge", ("vehicle-1", "CS")),
+        ("rest", "send", ("vehicle-1", routed(w, "vehicle-1")[0][3])),
+    ]
+    assert v1.state is AGVState.CHARGING_WAIT and w.agvs["vehicle-0"].state is AGVState.CHARGING
+
+    w, _ = mission_world(Controller(charging=EnergyAware(reserve=0.5, until=0.3), dispatch=NearestIdle()), 60.0)
+    w.env.run()
+    assert [d[2] for d in applied(w)] == ["assign"]
+    assert len(w.of(MissionConcluded)) == 1 and level(w.agvs["vehicle-0"]) == 35.0
+
+
+# --- the gate of part B -----------------------------------------------------------------------------------------------
+
+SKU_B = SKU("B", 2.0, 0.2)
+
+
+def test_three_transfers_keep_the_018_times() -> None:
+    """The builder's line and components built by hand on the new layer: two vehicles on ``N1``, the source ``WH-A``
+    of ``A`` and ``B`` (capacity 100) and the sink ``WH-B`` (capacity 2), pick, put, load and unload 1.0, the
+    station ``CS-CENTER`` on ``N2`` and the parking area ``PA-N1``, battery 100 and the trapezoidal profile at 2 m/s and
+    1 m/s². Three requests of ``A`` at time 0: two are served at once, the third when the sink frees a position, by
+    ``vehicle-0`` (the tie at ``WH_B_IN`` broken by id). The missions conclude at the delivery times of 0.18.0. No
+    level reaches 0, so neither a depletion nor a stall bears on the run."""
+    env = Environment(debug=True)
+    nodes = {name: Node(name, 5.0 * i, 0.0) for i, name in enumerate(LINE)}
+    arcs = [Arc(nodes[a], nodes[b], bidirectional=True) for a, b in zip(LINE, LINE[1:], strict=False)]
+    env.layout.set_network(Explicit(LayoutGraph(nodes.values(), arcs)))
+    ref = env.layout.node
+    kind = builder_type()
+    agvs = [AGV(env=env, agv_type=kind, agv_id=f"vehicle-{i}", initial_node=ref("N1")) for i in range(2)]
+    replay = FullReplay(env, from_snapshot=True)
+    invariants = PalletInvariants(env)
+    source = Buffer(env=env, name="WH-A", node=ref("WH_A_OUT"), capacity=100, source=[SKU_A, SKU_B], pick_time=1.0)
+    sink = Buffer(env=env, name="WH-B", node=ref("WH_B_IN"), capacity=2, sink=True, put_time=1.0)
+    station = ChargingStation(env=env, name="CS-CENTER", node=ref("N2"), n_slots=2)
+    area = ParkingArea(env=env, name="PA-N1", node=ref("N1"), capacity=2)
+    fleet = Fleet(env=env, graph=env.layout.graph(), vehicles=agvs, parking_areas=[area], charging_stations=[station])
+    slots = Controller(charging=ThresholdThenFull(), dispatch=NearestIdle(), rest=StayInPlace())
+    c = Coordinator(env=env, fleets=[fleet], controller=slots)
+    requests = [c.request(pallet, sink) for pallet in source.pallets(SKU_A)[:3]]
+    env.run()
+    missions = [request.mission for request in requests]
+    assert all(mission is not None for mission in missions)
+    concluded = [(mission.concluded_at, mission.agv.id) for mission in missions]  # type: ignore[union-attr]
+    assert concluded == [
+        (20.976315789473684, "vehicle-0"),
+        (20.976315789473684, "vehicle-1"),
+        (59.7914673046252, "vehicle-0"),
+    ]
+    assert [level(agv) for agv in agvs] == [35.0, 75.0]
+    assert [e.decision for e in replay.of(DecisionApplied)] == ["assign"] * 3
+    assert c.requests == () and invariants.checked > 0

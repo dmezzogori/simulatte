@@ -281,6 +281,10 @@ class Controller:
 
     A user who decides jointly subclasses it, overrides :meth:`decide` to yield or return decisions, and sets
     :attr:`asking` to the name the round should report.
+
+    A charged vehicle holds its station's place, and takes no new mission, until it leaves the station's node: leaving
+    is the rest slot's decision (the stock rest slots move it off), so a model with charging and no rest slot keeps its
+    charged vehicles on their stations until a mission queued for them starts.
     """
 
     def __init__(

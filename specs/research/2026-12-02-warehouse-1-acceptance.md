@@ -402,6 +402,19 @@ migrates the file:
 |---|---|---|---|
 | `test_a_make_way_move_that_ends_at_once_is_not_repeated_at_the_same_instant` | the move fails at once because the router's second answer is "no route" (`Scripted(True, False, True, True)`); the make-way routes are `[2.0]` | the move fails at once because its first claim gives up (a `FreeFlowController` that ends the first travel with `GaveUp`); the make-way routes are `[0.0, 2.0]`, since the failed move was routed before it gave up | W42 (a travel without a route that validation accepted raises `ValueError` in the new executor) |
 
+### Task 11: stock dispatch, rest and charging slots (W8, W34, W54, W56, §5.4)
+
+One expected value of an existing test changes; no test is deleted. The old strategies, `StayInPlace.reposition` and
+every test of `FleetCoordinator` are unchanged.
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `tests/intralogistics/test_view.py::test_the_view_exposes_queries_only` | the view's public attributes are the 22 queries of Task 10 | the same and `busy` and `charging` (24) | §5.4: the rest slots read "nothing in progress and no queued mission" (not `busy`, empty `queue`), which `idle_vehicles` does not tell for a vehicle queued at a full station or charged and not yet gone from it; the charging slots skip a vehicle with a charge (`charging`), which a ready vehicle may have (W54) |
+
+The gate of part B, `test_stock_slots.py::test_three_transfers_keep_the_018_times`, reproduces the 0.18.0 delivery
+times of the builder's three transfers on the new layer: 20.976315789473684, 20.976315789473684 and 59.7914673046252
+on `vehicle-0`, `vehicle-1` and `vehicle-0`, final levels 35.0 and 75.0.
+
 ## Evidence
 
 ### Task 5

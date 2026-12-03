@@ -57,8 +57,11 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.policies import (
         DispatchContext,
         DispatchStrategy,
+        EnergyAware,
         LoadRecoveryStrategy,
+        NearestIdle,
         NearestIdleStrategy,
+        NearestParking,
         NearestParkingPolicy,
         ReorderPointPolicy,
         ReplenishmentPolicy,
@@ -66,8 +69,10 @@ if TYPE_CHECKING:
         RepositioningPolicy,
         ResumeDelivery,
         ReturnToOrigin,
+        RoundRobin,
         RoundRobinStrategy,
         StayInPlace,
+        ThresholdThenFull,
     )
     from simulatte.intralogistics.reservation import ReservationController
     from simulatte.intralogistics.routing import (
@@ -178,6 +183,11 @@ _MODULES = {
     "ReturnToOrigin": "policies",
     "RoundRobinStrategy": "policies",
     "StayInPlace": "policies",
+    "NearestIdle": "policies",
+    "RoundRobin": "policies",
+    "NearestParking": "policies",
+    "ThresholdThenFull": "policies",
+    "EnergyAware": "policies",
     "ReservationController": "reservation",
     "CongestionAwareRouter": "routing",
     "FastestRouter": "routing",
@@ -330,6 +340,11 @@ __all__ = [
     "Charge",
     "Stay",
     "Wait",
+    "NearestIdle",
+    "RoundRobin",
+    "NearestParking",
+    "ThresholdThenFull",
+    "EnergyAware",
     # metrics
     "OrderEMACollector",
     "FleetTimeSeries",
