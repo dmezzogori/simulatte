@@ -16,7 +16,7 @@ from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.events import AgvStateChanged
 from simulatte.intralogistics.pallet import Operation, Position
 from simulatte.intralogistics.reservation import ReservationController
-from simulatte.intralogistics.routing import RouteRequest
+from simulatte.intralogistics.routing import Route, RouteRequest
 from simulatte.intralogistics.travel import estimate_arc_energy, standard_target
 
 from tests.intralogistics.pallet_support import SKU_A, FleetWorld, builder_type, line_world
@@ -242,6 +242,24 @@ def test_route_costs_and_energies() -> None:
         assert view.energy(agv, nodes["N1"], nodes["WH_B_IN"], load_weight=weight) == expected
         assert view.energy(agv, nodes["N1"], w.sink.positions[0], load_weight=weight, loaded=True) == expected
     assert view.energy(agv, nodes["N1"], nodes["WH_B_IN"]) > 0
+
+
+def test_an_invalid_route_raises_naming_the_router() -> None:
+    """A router's answer that visits a node twice is refused by the route queries with the ``ValueError`` a travel's
+    route raises (0.18.0's charger estimate refused it so); without the check the energy estimate failed on an
+    assertion."""
+
+    class Detour:
+        def route(self, request: RouteRequest, view: Any) -> Route:
+            return Route((request.origin, request.origin, request.destination), 1.0)
+
+    w, c = world(router=Detour())
+    agv, nodes = w.agvs["vehicle-0"], w.nodes
+    message = "Detour returned an invalid route from N1 to WH_B_IN: it visits a node twice"
+    with pytest.raises(ValueError, match=message):
+        c.view.route_cost(agv, nodes["N1"], nodes["WH_B_IN"])
+    with pytest.raises(ValueError, match=message):
+        c.view.energy(agv, nodes["N1"], nodes["WH_B_IN"])
 
 
 def test_places_service_nodes_and_the_standard_search() -> None:

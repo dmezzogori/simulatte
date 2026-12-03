@@ -219,7 +219,9 @@ class View:
     ) -> float:
         """The cost of the route the fleet's router gives `agv` from `origin` to `destination`; ``inf`` without one.
         Costs compare within one router only. A vehicle whose idle power has emptied its battery fails the run with
-        ``battery_depleted`` here (``AGV._fail_if_emptied``), as with :meth:`energy` and :meth:`standard_target`."""
+        ``battery_depleted`` here (``AGV._fail_if_emptied``), as with :meth:`energy` and :meth:`standard_target`. A
+        route that is not a simple path of the graph's arcs from `origin` to `destination` raises ``ValueError`` naming
+        the router, here and in :meth:`energy`, as a travel's route does."""
         route = self._route(agv, origin, destination, load_weight, purpose, loaded)
         return math.inf if route is None else route.cost
 
@@ -279,7 +281,10 @@ class View:
         start = _end(origin, "pick_up" if loaded else "drop_off")
         goal = _end(destination, "drop_off" if loaded else "pick_up")
         request = RouteRequest(agv, start, goal, load_weight, purpose=purpose)
-        return fleet.router.route(request, fleet.traffic_controller.view)
+        route = fleet.router.route(request, fleet.traffic_controller.view)
+        if route is not None:  # an invalid answer raises ValueError naming the router, as a travel's does
+            travel._check_route(fleet.executor, route, start, goal)
+        return route
 
     # Facilities
 
