@@ -232,6 +232,55 @@ def test_a_revocation_during_a_make_way_move_in_the_delay(revoke_at: float, idle
     assert w.source.positions[0].exit_reserved_by is None and w.sink.positions[0].reserved_by is None
 
 
+def test_a_charge_decided_during_a_make_way_move_in_the_delay_ends_the_delay() -> None:
+    """W61 and W48: ``vehicle-0`` (50 of 100), sent out of the way to ``N3`` during the delay of its give-up (until
+    10.0), is told to charge at ``CS`` on the way (2.0). The delay ends at the decision, the move stops at ``N3`` (7.5)
+    and the charge travel starts there, in the state the vehicle is in, with no wait again; the delay's own end, at
+    10.0, changes nothing. The mission, still at the head of the queue, starts when the charge ends, and is concluded."""
+    w = line_world(
+        vehicles={"vehicle-0": "N2", "vehicle-1": "N1"},
+        agv_type=builder_type(length=0.0),
+        sides=[("SIDE", 5.0, 5.0, "N1"), ("C", 15.0, 5.0, "N3")],
+        stations={"CS": ("C", 1)},
+        levels={"vehicle-0": 50.0},
+        controller=reserving(GiveUpOnce(10.0)),
+    )
+    agv, station = w.agvs["vehicle-0"], w.stations["CS"]
+    pallet = w.source.positions[0].pallet
+    assert pallet is not None
+    mission = w.fleet.assign(pallet, w.sink.positions[0], agv)
+    seen: list[tuple[bool, bool, bool]] = []
+
+    def make_way() -> None:
+        w.fleet.send(agv, w.nodes["N3"], "make_way")
+        w.fleet.send(w.agvs["vehicle-1"], w.nodes["SIDE"], "rest")  # the blocker leaves too
+
+    def charge() -> None:
+        seen.append((w.fleet.delayed(agv), w.fleet.moving(agv), w.fleet.charging(agv)))
+        w.fleet.charge(agv, station)
+        seen.append((w.fleet.delayed(agv), w.fleet.moving(agv), w.fleet.charging(agv)))
+
+    w.at(1.0, make_way)
+    w.at(2.0, charge)
+    w.env.run()
+    assert seen == [(True, True, False), (False, True, True)]
+    (interrupted,) = w.of(AgvMoveInterrupted)
+    assert (float(interrupted.t), interrupted.node) == (7.5, "N3")
+    (ended,) = w.of(ChargingEnded)
+    states = w.states(agv.id)
+    assert states[:5] == [
+        (0.0, "IDLE", "UNLOADED_TRAVEL"),
+        (0.0, "UNLOADED_TRAVEL", "TRAFFIC_WAIT"),
+        (1.0, "TRAFFIC_WAIT", "UNLOADED_TRAVEL"),
+        (states[3][0], "UNLOADED_TRAVEL", "CHARGING"),
+        (float(ended.t), "CHARGING", "IDLE"),
+    ]
+    assert 7.5 < states[3][0] and not any(change[0] == 10.0 for change in states)
+    assert [float(e.t) for e in w.of(MissionStarted)] == [0.0, float(ended.t)]
+    assert mission.state is MissionState.CONCLUDED and mission.give_ups == 1 and not w.fleet.delayed(agv)
+    assert [e.reason for e in w.of(AgvRouted, agv=agv.id)][:3] == ["travel", "make_way", "charging"]
+
+
 def test_the_give_up_bound_ends_in_a_deadlock_failure() -> None:
     """A head-on pair on a line of two nodes, where neither member has a node to be moved to: ``B`` picks up at ``N1``
     and carries its pallet to ``N0``; ``A`` goes from ``N0`` for the other pallet at ``N1``. Each meeting is a deadlock;
