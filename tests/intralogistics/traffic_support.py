@@ -119,8 +119,8 @@ def loop_with_side_node(env: Environment, **network: Any) -> World:
 class LegacyStillFleet(FleetCoordinator):
     """A 0.18.0 coordinator whose idle AGVs never make way (spec §7.10): an idle blocker stays where it stands.
 
-    Legacy, for the modules not migrated to fleets yet (``test_capacities_and_counters``, ``test_coordinator``,
-    ``test_idle_power``, ``tests/layout/test_traffic_fields``); removed with the old layer (Task 18) once they are. On
+    Legacy, for the modules not migrated to fleets yet (``test_coordinator``, ``test_idle_power``,
+    ``tests/layout/test_traffic_fields``); removed with the old layer (Task 18) once they are. On
     the new layer a `Fleet` without a coordinator refuses every make-way request, which is what this class did."""
 
     def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool:

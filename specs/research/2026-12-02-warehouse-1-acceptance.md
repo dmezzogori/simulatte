@@ -996,6 +996,23 @@ stocks became buffer capacities (3, 2, 100).
 `traffic_support.py`: the temporary `legacy_mission_world` (with `LegacyMission`, `LegacyAlways` and `LEGACY_SKU_A`),
 added by the commit of `test_idle_traffic.py` for these two modules, is removed with their migration.
 
+**`tests/intralogistics/test_capacities_and_counters.py`** (10 tests, 13 cases; classification written before the file
+was edited). Its three tests on `world()` have run on the migrated `world()` (one `Fleet`) since commit `622b19df`,
+unchanged and passing; this part classifies them.
+
+| Tests | Class |
+|---|---|
+| `test_a_wait_counts_for_the_fleet_of_its_vehicle`, `test_a_stuck_wait_counts_for_the_fleet_of_its_vehicle`, `test_a_deadlock_of_two_vehicles_of_one_fleet_counts_once` (2) | kept as is (on `world()`) |
+| `test_three_vehicles_of_two_fleets_in_a_deadlock_count_once_in_each`, `test_a_vehicle_without_a_fleet_counts_nowhere` | kept as is (on `test_deadlock`'s stub fleets, which take `Fleet`'s schema, snapshot and counting since this part) |
+| `test_the_constants_and_the_counters_are_in_the_schemas_the_snapshots_and_the_initial_state`, `test_the_facility_constants_keep_their_constructed_values` | kept: `facilities_world` builds a `Fleet` without a coordinator in place of `StillFleet` (the same facilities, vehicle and names); the counters' schema is `Fleet.state_schema` (the same `FLEET_STATE`) |
+| `test_a_deadlock_of_vehicles_of_two_fleets_counts_once_in_each` (2) | kept: `two_fleets` builds two `Fleet`s without a coordinator on one controller in place of two `StillFleet`s (one vehicle each, W29 needs no change), the travels through `fleet.executor.travels`, and each fleet's `executor.may_give_up` is `traffic_support.may_give_up` (0.18.0's rule for these raw travels, as `world()` has it) |
+| `test_a_random_world_writes_no_constant_in_a_delta_and_counts_every_traffic_event` (2), `test_the_counters_are_kept_without_subscribers` (with `random_run`) | not edited: they run `random_worlds.build_world`, which part 4 of this task moves to the new layer; their seeds and the pinned counts `(58, 13, 38)` are re-derived there. `random_run` already asserts the failure kind it expects (`fails=`, stage 1 review M2) |
+
+Result: 13 passed. Number literals: the diff has no changed number but in two docstrings (the battery capacity 500
+kept); no expectation changed. `traffic_support.LegacyStillFleet` stays for `test_coordinator.py`, `test_idle_power.py`
+and `tests/layout/test_traffic_fields.py` (Tasks 14 to 16), and `legacy_world`, `LegacyTravelWorld` and
+`legacy_claimed_again_twice` for `test_random_worlds.py` (part 4); their docstrings and comments say so.
+
 ## Evidence
 
 ### Task 5

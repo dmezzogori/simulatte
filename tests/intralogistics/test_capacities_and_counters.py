@@ -23,7 +23,7 @@ from simulatte.events import DomainEvent
 from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.events import TrafficDeadlock, TrafficWaitStarted, TrafficWaitStuck
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic import KeepWaiting
@@ -32,9 +32,9 @@ from tests.intralogistics.test_deadlock import Scripted
 from tests.intralogistics.test_deadlock import world as stub_world
 from tests.intralogistics.traffic_support import (
     FullReplay,
-    LegacyStillFleet as StillFleet,
     TrafficInvariants,
     line,
+    may_give_up,
     t_layout,
     vehicle,
     world,
@@ -89,23 +89,21 @@ class Tally:
 # --- the constants -------------------------------------------------------------------------------------------------
 
 
-def facilities_world() -> tuple[Environment, FleetCoordinator]:
+def facilities_world() -> tuple[Environment, Fleet]:
     """A line of three nodes with a parking area of 2 on N0, a charging station of 3 slots on N2 and an AGV whose type
-    declares the integer battery capacity 500."""
+    declares the integer battery capacity 500, in a fleet without a coordinator."""
     env = Environment(debug=True)
     FullReplay(env)
     declared = line(env, 3)
     area = ParkingArea(env=env, name="Lot", node=declared.ref("N0"), capacity=2)
     station = ChargingStation(env=env, name="Charger", node=declared.ref("N2"), n_slots=3)
     agv = AGV(env=env, agv_type=vehicle(length=1.0, battery=500), agv_id="A", initial_node=declared.ref("N1"))
-    fleet = StillFleet(
+    fleet = Fleet(
         env=env,
         graph=declared.graph,
-        fleet=[agv],
-        warehouses=[],
+        vehicles=[agv],
         charging_stations=[station],
         parking_areas=[area],
-        default_metrics=False,
         name="fleet",
     )
     env.activate()
@@ -120,7 +118,7 @@ def test_the_constants_and_the_counters_are_in_the_schemas_the_snapshots_and_the
         # a vehicle type without a battery has no capacity (W41): the agv's constant is nullable
         assert (spec.wire_type, spec.nullable) == (("float", True) if kind == "agv" else ("int", False))
     for counter in COUNTERS.values():
-        spec = FleetCoordinator.state_schema[counter]
+        spec = Fleet.state_schema[counter]
         assert (spec.wire_type, spec.nullable) == ("int", False)
     initial = env.initial_state
     assert initial is not None
@@ -222,9 +220,10 @@ def run_to(env: Environment, until: float, *, fails: bool) -> None:
 
 def two_fleets(
     shape: Callable[[Environment], Declared], starts: dict[str, str]
-) -> tuple[Environment, dict[str, AGV], dict[str, FleetCoordinator], dict[str, Any]]:
+) -> tuple[Environment, dict[str, AGV], dict[str, Fleet], dict[str, Any]]:
     """`shape` with one ``ReservationController`` shared by the fleets ``one`` (the first AGV of `starts`) and
-    ``two`` (the others), whose idle AGVs never make way."""
+    ``two`` (the others), without a coordinator, so that their idle AGVs never make way; each fleet's travels may give
+    up as in 0.18.0 (``traffic_support.may_give_up``)."""
     env = Environment(debug=True)
     FullReplay(env)
     declared = shape(env)
@@ -235,28 +234,21 @@ def two_fleets(
     }
     first, *others = agvs.values()
     fleets = {
-        name: StillFleet(
-            env=env,
-            graph=declared.graph,
-            fleet=members,
-            warehouses=[],
-            charging_stations=[],
-            traffic_controller=controller,
-            default_metrics=False,
-            name=name,
-        )
+        name: Fleet(env=env, graph=declared.graph, vehicles=members, traffic_controller=controller, name=name)
         for name, members in (("one", [first]), ("two", others))
     }
+    for fleet in fleets.values():
+        fleet.executor.may_give_up = may_give_up(fleet)
     TrafficInvariants(env, controller)
     env.activate()
     nodes = {node.id: node for node in declared.canonical_graph().nodes}
     return env, agvs, fleets, nodes
 
 
-def go(env: Environment, fleet: FleetCoordinator, agv: AGV, goal: Any) -> None:
+def go(env: Environment, fleet: Fleet, agv: AGV, goal: Any) -> None:
     def mission() -> Any:
         agv.transition_to(AGVState.UNLOADED_TRAVEL)
-        yield from fleet._executor.travel(agv, goal, loaded=False)
+        yield from fleet.executor.travels.travel(agv, goal, loaded=False)
         agv.transition_to(AGVState.IDLE)
 
     env.process(mission())
