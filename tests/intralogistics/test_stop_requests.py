@@ -19,9 +19,9 @@ import re
 from typing import Any
 
 import pytest
+import simpy
 
-from simulatte.environment import Environment
-from simulatte.intralogistics.agv import AGV, AGVState, AGVType
+from simulatte.intralogistics.agv import AGVState, AGVType
 from simulatte.intralogistics.events import (
     AgvMoveInterrupted,
     AgvMoveStarted,
@@ -29,19 +29,12 @@ from simulatte.intralogistics.events import (
     TrafficReserved,
     TrafficWaitStarted,
 )
-from simulatte.intralogistics.fleet import FleetCoordinator
 from simulatte.intralogistics.kinematics import Kinematics
-from simulatte.intralogistics.order import OrderStatus
-from simulatte.intralogistics.reservation import ReservationController
-from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.traffic import FreeFlowController
 from simulatte.intralogistics.travel import TravelOutcome
-from simulatte.intralogistics.warehouse import Warehouse
-from tests.intralogistics.test_travel import Plain, World, run_of, steady, vehicle
-from tests.intralogistics.traffic_support import legacy_world as world
+from tests.intralogistics.test_travel import Plain, World, run_of, steady, vehicle, world
 from tests.intralogistics.test_travel_motion import arrivals, at_rest, side_line
-from tests.intralogistics.traffic_support import FullReplay, TrafficInvariants, build, line
+from tests.intralogistics.traffic_support import build, line
 
 CASES = [(False, 0.0), (True, 0.0), (True, 25.0)]
 """``(reserve, lookahead_margin)``: free flow; reservation with the braking distance; reservation holding 25 m more."""
@@ -281,40 +274,15 @@ def test_a_stop_request_rests_at_the_first_node_a_braking_distance_beyond_the_en
         assert at_rest(started[f"P{stop - 1}"].motion) or stop == ref  # the plan ends at rest at the stop node
 
 
-# --- the mission recovers as before -------------------------------------------------------------------------------
+# --- the travel of a mission stopped --------------------------------------------------------------------------
 
 
-def mission_world(
-    reserve: bool, *, loaded: bool
-) -> tuple[Environment, FleetCoordinator, Any, Warehouse, AGV, FullReplay, SKU]:
-    """Six 10 m arcs, a warehouse at each end; the order goes from ``N0`` to ``N6`` and the AGV starts on ``N0`` (to
-    carry cargo) or on ``N6`` (to drive empty to the origin)."""
-    env = Environment(debug=True)
-    replay = FullReplay(env)
-    declared = line(env, 7)
-    sku = SKU(id="SKU-A", weight=5.0, volume=0.1)
-    origin = Warehouse(
-        env=env,
-        name="WH-ORIGIN",
-        input_bays=[declared.ref("N0")],
-        output_bays=[declared.ref("N0")],
-        n_slots=2,
-        products=[sku],
-        initial_inventory={sku: 100},
-        pick_time=1.0,
-        put_time=1.0,
-    )
-    destination = Warehouse(
-        env=env,
-        name="WH-DEST",
-        input_bays=[declared.ref("N6")],
-        output_bays=[declared.ref("N6")],
-        n_slots=2,
-        products=[sku],
-        initial_inventory={sku: 0},
-        pick_time=1.0,
-        put_time=1.0,
-    )
+@pytest.mark.parametrize("reserve", [False, True])
+@pytest.mark.parametrize("loaded", [True, False])
+def test_a_stopped_travel_of_a_mission_rests_at_the_first_feasible_node(reserve: bool, loaded: bool) -> None:
+    """Six 10 m arcs; the travel of a mission from ``N0`` to ``N6``, loaded from ``N0`` (from 2.0, after a pick-up and
+    a load of 1 s each) or unloaded from ``N6`` to ``N0`` (from 0.0), is stopped on arc 2 at cruising speed. The AGV
+    rests at N3 either way."""
     kind = AGVType(
         name="cart",
         speed_profile=steady(),
@@ -325,45 +293,28 @@ def mission_world(
         unload_time=1.0,
         length=0.0,
     )
-    agv = AGV(env=env, agv_type=kind, agv_id="A", initial_node=declared.ref("N0" if loaded else "N6"))
-    controller: Any = ReservationController(env=env, graph=declared.graph) if reserve else FreeFlowController()
-    fleet = FleetCoordinator(
-        env=env,
-        graph=declared.graph,
-        fleet=[agv],
-        warehouses=[origin, destination],
-        charging_stations=[],
-        traffic_controller=controller,
-        default_metrics=False,
-    )
-    if reserve:
-        TrafficInvariants(env, controller)
-    order = fleet.create_order(sku=sku, quantity=10, origin=origin, destination=destination)
-    fleet.submit(order)
-    return env, fleet, order, origin, agv, replay, sku
-
-
-@pytest.mark.parametrize("reserve", [False, True])
-@pytest.mark.parametrize("loaded", [True, False])
-def test_a_cancelled_mission_recovers_after_a_stop_at_the_first_feasible_node(reserve: bool, loaded: bool) -> None:
-    """The order is cancelled on arc 2 of the six, at cruising speed. The AGV rests at N3 (from N0) or N3 (from N6),
-    returns the cargo it carries to the origin, and ends idle with the order ``CANCELLED``."""
-    env, fleet, order, origin, agv, replay, sku = mission_world(reserve, loaded=loaded)
+    start, goal = ("N0", "N6") if loaded else ("N6", "N0")
+    w = world(lambda env: line(env, 7), {"A": start}, reserve=reserve, agv_type=kind)
     t0 = 2.0 if loaded else 0.0  # the AGV that starts at the origin picks (1) and loads (1) first
+    agv, env = w.agvs["A"], w.env
 
-    def cancel() -> Any:
-        yield env.timeout(t0 + 12.0)
-        fleet.cancel(order)
+    def travel() -> Any:
+        yield env.timeout(t0)
+        agv.transition_to(AGVState.LOADED_TRAVEL if loaded else AGVState.UNLOADED_TRAVEL)
+        try:
+            yield from w.fleet.executor.travels.travel(agv, w.nodes[goal], loaded=loaded)
+        except simpy.Interrupt as interrupt:
+            w.caught["A"] = interrupt.cause
+        agv.transition_to(AGVState.IDLE)
 
-    env.process(cancel())
+    w.interrupt(env.process(travel()), t0 + 12.0)
     env.run()
-    moves = [e for e in replay.events if isinstance(e, AgvMoveStarted)]
+    moves = w.of(AgvMoveStarted)
     assert moves[0].t == t0 and moves[0].loaded is loaded
-    (interrupted,) = [e for e in replay.events if isinstance(e, AgvMoveInterrupted)]
+    (interrupted,) = w.of(AgvMoveInterrupted)
     assert (interrupted.node, interrupted.reason) == ("N3", "cancelled")
     assert interrupted.t == pytest.approx(t0 + 7.604166666666667 + 6.666666666666667 + 7.604166666666667, rel=1e-12)
-    assert order.status is OrderStatus.CANCELLED and agv.state is AGVState.IDLE and agv.current_load is None
-    assert origin.get_inventory_level(sku) == 100  # the cargo is back (or was never taken)
+    assert w.caught == {"A": "cancelled"} and agv.state is AGVState.IDLE and agv.current_node == w.nodes["N3"]
     assert agv.battery.level < 1000.0
 
 
@@ -483,7 +434,7 @@ def test_an_agv_stopped_on_a_roomy_node_holds_only_that_node() -> None:
         assert w.agvs["A"].current_node == w.nodes["N2"] and w.caught == {"A": "cancelled"}
         results[roomy] = holds(w)
         if roomy:
-            assert not w.fleet._executor._trail(w.agvs["A"]).entries and not w.controller._pending
+            assert not w.fleet.executor.travels._trail(w.agvs["A"]).entries and not w.controller._pending
     assert results[None] == everything
     assert results["N2"] == ["N2"]
 
@@ -499,7 +450,7 @@ def test_a_later_travel_over_the_old_trail_holds_nothing_ahead_of_it() -> None:
     w.env.run()
     w.go("A", "N4", at=w.env.now)
     w.env.run()
-    assert holds(w) == ["N4"] and not w.fleet._executor._trail(agv).entries
+    assert holds(w) == ["N4"] and not w.fleet.executor.travels._trail(agv).entries
     process = w.go("A", "N0", at=w.env.now)
     w.interrupt(process, 1.0)
     w.env.run()

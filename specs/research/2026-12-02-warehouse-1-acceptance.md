@@ -634,6 +634,23 @@ above and of the warehouses (slots 2, stock 100 and 0, quantity 10), and the buf
 **`tests/intralogistics/test_motion_piecewise.py`**: every test kept as is; the module reads the kinematics, the
 motion fraction and the committed fixture only, and builds no fleet. Not edited (no diff); it passes alone.
 
+**`tests/intralogistics/test_stop_requests.py`** (classification written before the file was edited):
+
+| Tests | Class |
+|---|---|
+| every test on `world()` (41 of the 45 collected cases, the battery and limits tests included) | kept as is, times unchanged: back on the migrated `world()` from the temporary `legacy_world`; the two that read `fleet._executor` read `fleet.executor.travels` |
+| `test_a_cancelled_mission_recovers_after_a_stop_at_the_first_feasible_node` (2 controllers x loaded or not) | restated at travel level, times unchanged, as `test_a_stopped_travel_of_a_mission_rests_at_the_first_feasible_node`: the travel of the old mission that the cancel stopped (loaded `N0 -> N6` from 2.0, after the pick-up and the load; unloaded `N6 -> N0` from 0.0), stopped at `t0 + 12.0`, rests at `N3` at `t0 + 7.604166666666667 + 6.666666666666667 + 7.604166666666667` with the reason `cancelled`, idle and with a battery below 1000. Deleted: the order `CANCELLED`, the cargo back at the origin (stock 100), since no command interrupts a started mission (design §5.4) and load recovery is removed (§5.8) |
+
+Changes in `test_stop_requests.py`:
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_a_cancelled_mission_recovers_after_a_stop_at_the_first_feasible_node`, renamed `test_a_stopped_travel_of_a_mission_rests_at_the_first_feasible_node` (4 cases) | after the stop: the order `CANCELLED`, the vehicle idle without cargo, the origin's stock 100 | the travel's process caught `cancelled`; the vehicle idle on `N3`; the start time, the stop node, the reason, the stop time and the drained battery unchanged | no command interrupts a started mission (design §5.4); load recovery removed (§5.8) |
+
+Result: 45 passed. Number literals: no expected time changed; the numbers removed are the warehouses' (slots 2, stock
+100 and 0), the SKU's weight 5.0 and the order's quantity 10 (the speed profile reads no load, so the times do not
+depend on them); `t0 + 12.0` is still the instant of the stop request.
+
 ## Evidence
 
 ### Task 5
