@@ -5,7 +5,35 @@ Each task of plan 1 that changes or deletes a test, or runs a gate, adds to this
 
 ## Result
 
-Open: the record is filled task by task.
+**Draft, written at Task 20 before its release gates and its large-fleet benchmark ran.** It becomes the result once
+Gates and Benchmark hold their Task 20 entries, finding 1 of the evidence is ruled, and the safety ranges are run again
+after that ruling.
+
+Plan 1 (Tasks 1 to 20) replaces 0.18.0's aggregate model and `FleetCoordinator` with pallets in positions, `Buffer`,
+missions, a `Fleet` with its `MissionExecutor`, one `Coordinator` per environment with its decision round, and the stock
+dispatch, rest and charging slots. Travels do no energy planning; an unresolved deadlock, an emptied battery, an
+illegal decision or a stalled instant fails the run with a typed `RunFailure`. Tests, examples, benchmarks, Studio and
+documentation run on the new layer, and the removal grep finds nothing (Task 18). Task 20, item by item:
+
+- Traffic evidence (Evidence, Task 20, on `40a7bcce`): 18,000 runs over three ranges of 1,000 worlds, none raised,
+  timed out or broke the monitor. The 2000000 and 9930000 ranges exit 0; the 100000 range exits 1 for finding 1 alone
+  (100381 `reservation` congestion, `battery_depleted` after a livelock of rest moves given up in a deadlock), which
+  waits for Davide's ruling and may change a rule of the traffic policy or of the rest slot. Seeds 100000 to 100099
+  meet Task 13's floors (10,963 waits and 3,339 resolved deadlocks under `ReservationController`). The liveness claim
+  holds for every run but that one. Fix round 1 of Task 20a narrowed an exemption of the monitor after these runs (it can
+  only report more); the ranges were not run again.
+- §17 items, Appendix A, lone-vehicle parity, digests across observers and `PYTHONHASHSEED`, the PyPy lane: recorded,
+  passing. `benchmarks/intralogistics.py`, every mode against `none`: recorded (report only).
+- Gates of Task 20: not run yet (the gates of Tasks 5 to 19 are under Gates).
+- Large-fleet benchmark: not run yet.
+- Amendments: the traffic, layout-only and Studio map designs each end with a "Warehouse amendment (2026-12-03)"
+  section. The traffic amendment holds a placeholder for the rule finding 1 may change.
+- Changed expectations: checked against the reports and reviews of Tasks 5 to 18; four entries are missing, two are
+  inexact and one class of additions is left out, listed at the head of that section.
+- Design questions: 67 in the last section; 9 confirmed or ruled by Davide, 55 awaiting his confirmation (6 of them
+  flagged in this record), 3 open for his ruling.
+
+The lines below were written task by task.
 
 Task 5 (energy and failure rules): travels do no energy planning, an empty battery or an unresolved deadlock fails the
 run with a typed `RunFailure`; the whole suite passes with coverage 99.22 %, and the safety gate exits 0 with 236
@@ -49,6 +77,37 @@ finds nothing; a 0.18.0 bundle or trace with a warehouse is refused naming the k
 Every test whose expected value changes, and every test deleted, with the old expectation, the new one and the cause
 (a decision of the design's §4 table or a design section). W30 is the standard: tests of travel, motion and routing
 keep every expected time; mission-level tests keep their times and may change the order of events within one instant.
+
+**Check at Task 20, Tasks 5 to 18.** Every test that the reports of Tasks 5 to 18 and of their fix rounds name as
+changed, renamed or deleted is in a section below (each report's test names searched in this record). The reviews of
+those tasks found the following entries missing or inexact and left them to later; none is corrected here, and the
+values are the reviews' (not run again):
+
+1. Missing, Task 13 part 3 (review, Minor 2): `test_traffic_scenarios.py::test_two_fleets_share_a_controller`. Its row
+   says "as before", but the restated test has no rest slot (`Controller(dispatch=NearestIdle())`), so the two clearing
+   moves that 0.18.0 made after the deliveries do not run: 14 arcs and the last event at 91.067 before, 10 arcs and
+   73.097 now; "exactly one wait" no longer covers the moves after the deliveries. With `rest=StayInPlace()` the test
+   passes unchanged.
+2. Missing, Task 13 part 3 (Minor 3):
+   `test_traffic_scenarios.py::test_an_agv_parked_on_a_roomy_port_is_dispatched_through_the_empty_corridor_at_once`.
+   Its direct `fleet.make_way(I2, J2)` at 60.0 now answers False and does nothing: the rest slot has already sent I2 from
+   the source's node to the parking area at 32.303. From 200 on the run equals 0.18.0's.
+3. Missing, Task 13 part 3 (Minor 5): the two tests
+   `test_idle_traffic.py::test_an_interrupted_idle_move_..._gives_the_slot_back_even_if_it_ends_on_the_target` assert
+   the release and where the vehicle came to rest, and no longer the area's state after the release (0.18.0:
+   `available_capacity`, `ParkingLeft`).
+4. Missing, Task 13 part 2 (Minor 9): `test_stop_requests.py::test_a_stopped_travel_of_a_mission_rests_at_the_first_feasible_node`
+   asserts the start of the move at `t0`, the test's own timeout, as `test_motion.py` asserts 2.0.
+5. Inexact, Task 13 part 2 (Minor 5): the row of `test_replay_equals_live_full_registry_fleet_example[congested]` says
+   "orders at the same random instants"; the processes removed shared the stream, so every request after the first
+   moves (0.18.0: 4.943, 12.871, 16.386; now 4.943, 8.233, 14.729). "From the same distributions" is right.
+6. Inexact, Task 13 part 2 (Minor 1): the row of `test_vehicle_states.py::test_a_recharge_waits_in_charging_wait_and_charges_in_charging`
+   gives the end of the run as 108.54166666666667; the test asserts only `> 100.0` and pins B's first three state
+   changes, not the later ones.
+7. Missing, Tasks 6 and 7 (their fix rounds): names added to export tests, which change no other value.
+   `test_builders.py::TestImportSurface::test_traffic_exports` and `test_controller_protocol_exports` gained `StayIdle`
+   and `WaitOnly`, and `test_agv_exports` gained `BUSY_STATES`. The stage 1 result left additions of this kind out of
+   the record (`RunFailure` in `test_public_api.py`, Task 2).
 
 ### Task 5: energy and failure rules (W8, W17, §5.7)
 
@@ -2861,3 +2920,87 @@ no tree can reproduce now and was removed. The benchmark text of the intralogist
 by a description.
 
 ## Benchmark
+
+## Design questions decided by plan 1
+
+The report of the plan's author is not in the repository; the questions are collected from the decisions of the
+design's §4 that name plan 1 (taken while the plans were written, or built by plan 1), from the rulings of the stage 1
+and stage 2 result notes (`specs/research/2026-12-02-warehouse-stage-1-result.md` and `-stage-2-result.md`, "Decisions
+the plans did not fix", numbered as there; P1 to P5 are the stage 2 note's), and from the controller rulings of stage 3
+recorded above and in the stage's ledger. Rulings about method only are left out: stage 1 rulings 1, 7 and 9, stage 2
+P1, P3 to P5, 22 and 30, and the stage 3 rulings on the order of work and the coverage floor. Status: **Davide** where
+he confirmed or ruled it (with the date); **awaiting** where it awaits his confirmation (**flagged** where the record
+asked for it in so many words); **open** where it waits for his ruling and nothing was decided.
+
+| # | Source | Question | Decision | Status |
+|---|---|---|---|---|
+| 1 | W33 (Task 6) | Two meanings of `Wait` | The traffic module's `Wait` is `TrafficWait`; `Wait` is the decision of a slot | awaiting |
+| 2 | W34 (Task 6) | How a policy leaves an idle blocker alone | `make_way_target` may answer `StayIdle()`; `WaitOnly` does | awaiting |
+| 3 | W35 (Tasks 2, 10) | The stalled bound | Hard caps: `Environment.settle_limit` 1,000 passes per instant, `Coordinator(max_round_decisions=10_000)` items per round; beyond either, `RunFailure(stalled)` | awaiting |
+| 4 | W40 (Task 10) | Whether transport requests are recorded | `request.opened`, `request.closed` and the coordinator's `requests` field | awaiting |
+| 5 | W41 (Task 9) | A vehicle type without a battery | `AGVType(battery_capacity=None)`: nothing drains, `charge` refused `no_battery` | awaiting |
+| 6 | W42 (Task 9) | A validated travel that finds no route | `ValueError` naming the router, not a `RunFailure` | awaiting |
+| 7 | W43 (Task 6) | Where the bound on give-ups lives | `StandardTrafficPolicy(max_give_ups=3, retry_after=1.0)` replaces `max_traffic_requeues` | awaiting |
+| 8 | W46 (built by Tasks 8, 9) | Services in phases | `Holder.service()` returns a `Service` in phases, with an optional exclusive lock | Davide, 2026-12-02 |
+| 9 | W47 (Task 9) | Work given to a vehicle on a rest or make-way move | The move is interrupted at `stop_node`, its parking reservation released | Davide, 2026-12-02 |
+| 10 | W48 (Task 9) | A charge at a full station; when a place is free | A first-in-first-out request queue; a place held until the vehicle leaves the node | Davide, 2026-12-02 |
+| 11 | W49 (Tasks 9, 10) | Extension points for a layer above | `Fleet(rules=)`, the coordinator's `before_round`, `apply`, `inputs`; triggers of any `StrEnum` | Davide, 2026-12-02 |
+| 12 | W53 (Global Constraints) | Sums equal on every interpreter | `math.fsum`, never the built-in `sum` of floats | Davide, 2026-12-02 (ruled) |
+| 13 | W54 (Task 11) | Charges the stock slots may answer | Only for an idle or ready vehicle below `until`; the station of least cost whose energy the level covers | Davide, 2026-12-02 |
+| 14 | W56 (Task 9) | Which nodes are service nodes | Every holder's service nodes and the fleet's stations' nodes | awaiting |
+| 15 | W58 (built by Task 3) | What experiments keep of a failed replication | Kind, failure instant and KPIs up to it; out of every mean | awaiting |
+| 16 | W60 (stage 1 review, Open 1) | The default speed profile and an undersized battery | It keeps slowing a vehicle with its level; a drain beyond the level, or a start at rest at 0 or short of the next arc, fails the run | Davide, 2026-12-03 (ruled) |
+| 17 | W61 (stage 1 review, Open 2) | A vehicle in a give-up's retry delay | It may be made way; its delay keeps running | Davide, 2026-12-03 (ruled) |
+| 18 | W62 (stage 2, ruling 26) | A vehicle queued at a full station | Only moved off a service node by the rest slot, never sent to park | Davide, 2026-12-03 |
+| 19 | Stage 1, ruling 2 | Whether the travel host lists the vehicles | No: the executor does not need them | awaiting |
+| 20 | Stage 1, ruling 3 | A `Diagnosis` that serialises only with a subscriber | Every field validated at construction; describe errors go to `detail["describe_errors"]` | awaiting |
+| 21 | Stage 1, ruling 4 | How the driver hands a failure to the child | `Control.failure_report`; a failure raised during the build reads `kpis: None` | awaiting |
+| 22 | Stage 1, ruling 5 (R1) | What a failed run does after its failure | It stops: no further event, `run.failed` once, `Environment.failure` read-only | awaiting |
+| 23 | Stage 1, ruling 6 (R2) | Cleanup code after a failure | `finally` blocks do nothing when `env.failure` is set; no library code catches `RunFailure` | awaiting |
+| 24 | Stage 1, ruling 8 | When `TRAFFIC_WAIT` ends | In the controller, right after `traffic.wait_ended`; the executor as fallback | awaiting |
+| 25 | Stage 1, ruling 10 | `departed`, the log component, a failure after `run` | `departed` for every node left, the goal included; `TravelExecutor(host, *, component=None)`; `Environment.run` raises a reported failure | awaiting |
+| 26 | Stage 1, ruling 11 | The state of the vehicle that completes an unresolved deadlock | Left in its travel state (zero duration) | awaiting |
+| 27 | Stage 1 review, follow-up | The default of `build_simple_system` | Battery 100 with `ThresholdThenFull(threshold=0.6)`, `NearestIdle`, `StayInPlace` | awaiting |
+| 28 | Stage 2, P2 | Who may write a pallet's request | `Pallet._request`, private, written by the coordinator | awaiting |
+| 29 | Stage 2, ruling 6 | A pick-up's physical event | `Position._take(agv)` moves the pallet onto the vehicle in one step; `position.released` before `pallet.moved` | awaiting |
+| 30 | Stage 2, ruling 7 | The pallet book | Pallets held by weak reference | awaiting |
+| 31 | Stage 2, ruling 8 | `InvalidDecision` through SimPy's re-raise | `slot` carried in `args` | awaiting |
+| 32 | Stage 2, ruling 9 | The fleet's layout check | Private at first; public `Layout.validate_fleet` since Task 18 | awaiting |
+| 33 | Stage 2, ruling 10 | Which rule a replacement asks | `rules.check_replace`, not `check_revoke` | awaiting |
+| 34 | Stage 2, ruling 11 | The touch of `charging.ended` | None (kept until Task 18 for the old coordinator) | awaiting |
+| 35 | Stage 2, ruling 12 | Events of a revocation | `mission.revoked` and no `mission.state_changed` | awaiting |
+| 36 | Stage 2, ruling 13 | `send` to another fleet's area or station; a station as a target | Refused `unknown_station`; a station named by `send` stands for its node; a purpose outside the three raises `ValueError` | awaiting |
+| 37 | Stage 2, ruling 14 | What the fleet reads of its executor | Public queries (`busy`, `moving`, `charging`, `waiting_to_charge`, `delayed`) and notifications; a move pre-empted before its process ran does not travel | awaiting |
+| 38 | Stage 2, ruling 15 | A mission revoked before the interrupted move comes to rest; a move's give-up | The mission never starts; a move's give-up keeps no retry delay | awaiting |
+| 39 | Stage 2, ruling 16 | The SimPy floor | `simpy>=4.1.2` | awaiting |
+| 40 | Stage 2, ruling 17 | A round after an exception from `apply` | `_in_round` reset in a `finally` | awaiting |
+| 41 | Stage 2, ruling 18 | The life of a transport request | Closed by an `Assign` for good; `remove_pallet` refuses a pallet with an open request; `request_mismatch` in the round | awaiting |
+| 42 | Stage 2, ruling 19 | Private crossings of the coordinator | It writes `pallet._request` and imports `control._register_coordinator` | awaiting |
+| 43 | Stage 2, ruling 20 | Coordinator details | Built before activation; `max_round_decisions` counts `Wait`; a make-way target on a parking node is sent as that area | awaiting |
+| 44 | Stage 2, ruling 21 | The view's queries and the dispatch slots | The view gains `busy`, `charging`, `standard_target`, `on_service_node`; dispatch skips a request without a loaded route; `EnergyAware`'s nearest station by route cost | awaiting |
+| 45 | Stage 2, ruling 23 | Who moves a charged vehicle off its station; rest slots without a target | The rest slots, under any controller; they examine every vehicle that must move, listen to `VEHICLE_IDLE` and `PLACE_FREED`, and answer `Wait(now + retry_after)` while a vehicle makes progress; a vehicle with no target stays (the "no target" exception) | awaiting |
+| 46 | Stage 2, ruling 24 | A revoke of a ready vehicle's head mission | Raises `VEHICLE_IDLE` or `VEHICLE_READY` | awaiting |
+| 47 | Stage 2, ruling 25 | Where service events are emitted | `Holder._begin_service` and `_end_service`, with `deltas=` | awaiting |
+| 48 | Stage 2, ruling 27 | `send` to a bare node that is a parking node | A send to that area (reservation, `parking_full`) | awaiting |
+| 49 | Stage 2, ruling 28 | Retries and rest targets | One pending timer per slot, the earliest; `NearestParking` names no area on a node its vehicle may not rest on; `View.standard_target` excludes parking nodes that are service nodes | awaiting |
+| 50 | Stage 2, ruling 29 | What W61 leaves open | `send(..., "rest")` still refuses a vehicle in its delay; the delay runs during the move; a charge clears it; the `CHARGING_WAIT` exception whatever the queue | awaiting |
+| 51 | Plan 1c, B1 | `battery_depleted` in the random worlds | Zero outside the undersized worlds, with a stated margin; Davide notified with the figures if it cannot be reached | awaiting |
+| 52 | Plan 1c, B2 | 0.18.0 bundles and traces with a warehouse | The Python reader of 0.19.0 refuses them naming the kind (`TraceCorrupted` for a trace); Studio's reader opens them | awaiting |
+| 53 | Plan 1c, item 27 | The slot a swap frees | Reported by `charging.left` after `charging.ended` | awaiting |
+| 54 | Task 13, fix round 1 of part 1 | A vehicle whose rest move came back at this instant, on a service node | `stay_on_service_node` does not fail it at that instant; `View.move_returned` tells it | flagged |
+| 55 | Task 13, part 4 (`7de6fc5c`, `11ae8dc2`) | When a make-way chain ends | When the vehicle starts a mission or is idle where it blocks no wait and may stay, off a service node; meanwhile its nodes are no rest target | flagged |
+| 56 | Task 13, part 4 | The "no target" exception under the chain rule | A vehicle may stay on a service node while a free rest node exists, when that node is one it made way from | flagged |
+| 57 | Task 13, part 4 | Whether the chain is public | `View.made_way_from(agv)` (26 queries) | flagged |
+| 58 | Task 13, part 4, fix rounds 1 to 3 | An emptied battery under a router by time | Fails `battery_depleted` when a decision looks at the vehicle's route, whatever the router; a vehicle at 0 on its fleet's station node fails a request to move it, and a route query about it answers no route | flagged |
+| 59 | Task 13, part 4 (`d55932b1`) | The standard search for a step aside without a target | Leaves out a node from which the router finds no route to the goal (recorded as a plain correction of spec §7.9) | awaiting |
+| 60 | Task 13, part 4 (`08cfe5b2`) | A move of a vehicle whose next travel is decided | No make-way or rest target from which its next goal has no route (`MissionExecutor.reaches_next`) | awaiting |
+| 61 | Task 14 | When a pallet changes hands | At the end of the pick-up and of the drop-off services (W46), so it moves across instants against 0.18.0 | flagged |
+| 62 | Tasks 14, 15 | A route cost that is negative, NaN or infinite | `View.route_cost` passes it on; the stock slots refuse negative and NaN, and read infinite as no route | awaiting |
+| 63 | Task 17 | 0.18.0 `warehouse` and `order` entities on a map | Neither drawn nor picked; other unknown kinds keep their glyph | awaiting |
+| 64 | Task 20 (finding 2) | A random world whose fleet cannot reach a charger everywhere | A battery capacity for the whole run (`charge_unreachable`) | awaiting |
+| 65 | Task 17, review Minor 2 | Transport requests no vehicle has taken, in the Overview | Not shown | open |
+| 66 | Task 18, review Minors 2 and 3 | `swap` on the old slot protocol, and the two meanings of `charging.ended` | Left as they are | open |
+| 67 | Task 20 (finding 1) | The 100381 livelock of rest moves given up in a deadlock | Nothing decided: pending Davide's ruling on the 100381 livelock (Evidence, Task 20, finding 1) | open |
+
+Counts: 67 questions; 9 confirmed or ruled by Davide (W46 to W49, W53, W54 on 2026-12-02; W60 to W62 on 2026-12-03);
+55 awaiting his confirmation, 6 of them flagged in this record (rows 54 to 58 and 61); 3 open for his ruling.

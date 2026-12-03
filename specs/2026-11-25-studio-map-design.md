@@ -663,3 +663,72 @@ GPU-backed renderer on macOS and flags software rendering.
 
 **§9.** Stage 1 was developed against JSON frame fixtures and a render harness (`studio/harness`), not against a
 patched trace; Stage 2 replaced the hand-added fields by recorded ones.
+
+## Warehouse amendment (2026-12-03)
+
+The [warehouse design](2026-12-02-warehouse-design.md) (W12, W14, W19, W23, W24, §5.8, §5.9, §7) and Task 17 of plan 1
+amend this specification: the map draws 0.19.0's generic layer, and the sprites, panel lines and detail of 0.18.0's
+warehouses and orders give way to buffers, pallets and missions. The figures are in the Task 17 gates of the [acceptance
+record](research/2026-12-02-warehouse-1-acceptance.md). Rulings made during the work are marked; they await Davide's
+confirmation unless the text says otherwise.
+
+**§5.4, vehicles: the eight states (W19).** The first row of this table that applies decides the shown state; the 0.18.0
+names keep their rows for older recordings.
+
+| Shown state | Recorded condition | Colour | Mark |
+|---|---|---|---|
+| stranded | `STRANDED` (recordings made before 0.19.0) | red | cross |
+| waiting for traffic | `wait` not null | amber | pause bars and a dashed ring |
+| moving | `motion` not null | blue | none |
+| working | `SERVICE` (`WAITING_LOAD` or `WAITING_UNLOAD` before 0.19.0) | blue | a small square at the nose |
+| idle | `IDLE` | grey | none |
+| charging | `CHARGING` | green | bolt |
+| at rest | `UNLOADED_TRAVEL`, `LOADED_TRAVEL`, `TRAFFIC_WAIT`, `OPERATIONAL_WAIT`, `CHARGING_WAIT` (`TRAVELING_*` before 0.19.0) | blue | none |
+
+A vehicle whose `pallet` is set (before 0.19.0, whose `load` is not empty) carries the load mark. Its goal is the holder
+of its mission's origin before the pick-up (mission states `confirmed`, `unloaded_travel`, `picking_up`) and of its
+destination after it (`loaded_travel`, `dropping_off`, `leaving`), else the facility of its route's last node. The
+`<what>` of its label is `to <goal>` for a vehicle that moves or is at rest with a goal, else the first that applies:
+`stranded`; `waiting <n> s for <first blocker>`; `charging`; `picking up`, `dropping off` or `leaving` from its
+mission's state in `SERVICE` (`in service` without a mission; `loading` and `unloading` before 0.19.0); `moving`;
+`waiting for service` (`OPERATIONAL_WAIT`); `waiting to charge` (`CHARGING_WAIT`); `stopped`; `idle`; the recorded state
+in lower case.
+
+- **§5.4, the buffer in place of the warehouse (W23, design §7).** A buffer is drawn as a small footprint: a box with a
+  bar that rises from its lower edge in proportion to its fill, its name above and `<occupied> / <capacity>` below,
+  counted from the positions `"<id>/<n>"` of its recorded `pallets`. The box is 20 px at symbol level and its footprint
+  at true size (1 m by 1 m unless declared). A white bay square is drawn on the node it is bound to, and the box is
+  moved 4 px clear of it. Several buffers on one node, which is normal (a source and a sink share a bay), stand in a row
+  away from the node in natural id order, 2 px apart, with their texts beyond the end of the row. The warehouse's shelf
+  pattern, its stock line and its badge of waiting orders are gone. A buffer is placed by the layout beside its node
+  (the layout-only design's warehouse amendment). Racks, staging areas and docks stay reserved for plan 5; stands and
+  production lines are added there too.
+- **§5.5, §5.7 and M12: missions in place of orders (W12, W14).** A mission is a field of its vehicle, not an entity, so
+  the goods line belongs to a selected vehicle with a mission: a curved arrow from the buffer of the origin position to
+  the buffer of the destination position, with both ends outside the drawn boxes by `FLOW_GAP_PX` and the tip on the
+  destination's box (fix round 1 of Task 17). There is no order to select. The vehicle's detail gives its pallet or
+  "Empty" and its mission (id, state, origin, destination, the two holders as links); a buffer's detail gives its
+  pallets out of its capacity by SKU, its node, the vehicles at it and the missions from and to it. The order detail is
+  removed. A selected buffer still relates the vehicles bound for its node (relating them by mission is plan 5).
+- **§5.6, the Overview.** A vehicle line names what it carries (`loaded <pallet id>` or `empty`) and its goal, for
+  example `AGV-1 · loaded pallet-0 → East-In · stopped`. **Goods** counts the missions under way by mission state and
+  lists no line per mission (the vehicle's line names its pallet and goal); with none it says "No missions under way".
+  Transport requests that no vehicle has taken are not shown (left for Davide by the review of Task 17, Minor 2).
+  **Facilities** gives `<label> · <occupied> / <capacity>` and the pallets of each SKU for a buffer. **Traffic** reads
+  the counters of the `fleet` entities, which since 0.19.0 have a state of their own (`waits`, `stuck_waits`,
+  `deadlocks`; no `pending`).
+- **M24 and §5.9: recordings made by 0.18.0 (controller ruling on Review Focus 3 of plan 1c).** On a map, a `warehouse`
+  or `order` entity is neither drawn nor picked (with `fleet` and `coordinator`, the kinds that have no place on the
+  floor); any other kind the map does not know keeps its plain glyph. On a trace without a network every glyph is drawn
+  as before, the coordinator's included. Studio's reader keeps `warehouse` among its bound kinds, so such a trace opens
+  and its network, vehicles, parking areas and charging stations are drawn; the frozen frame
+  `studio/fixtures/frozen/corridor-wait-0.18.0.json` pins it. The fixtures of `studio/fixtures/map` are recorded from
+  the migrated examples; the baselines `corridor-symbol`, `corridor-select-agv`, `advanced-symbol`, `sprites-symbol` and
+  `no-layout` were regenerated.
+- **§8.4, the bench on the new layer.** The workloads of `studio/bench/glyphs.py` are rewritten on `Buffer`, `Fleet` and
+  `Coordinator`: `fleet100` is 100 vehicles on a 20 x 20 `Lattice` under `ReservationController`, carrying between 12
+  sites that are each a source and a sink buffer on one node, with `NearestIdle` dispatch; `lanes1000` is 1,000 vehicles
+  on 50 `Lanes` under free flow, one fleet of 20 per lane under one coordinator, with a source and a sink at each end.
+  Measured at Task 17 (ANGLE Metal, three runs each): `fleet100` scene p95 4.3 to 4.4 ms, `lanes1000` 19.9 to 23.9 ms,
+  against 4.2 and 22.1 ms for the 0.18.0 workloads of the same names, whose recordings differ. The 1,000-vehicle
+  workload stays above the 16.7 ms budget, the known limit Davide accepted for 0.18.0 (§14, §8.4).
