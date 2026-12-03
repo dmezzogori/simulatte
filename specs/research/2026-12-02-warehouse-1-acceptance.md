@@ -2116,6 +2116,24 @@ uncommitted documentation work of Task 19 in the worktree (no docs test failed).
 src tests benchmarks examples studio/bench` (435 files; `docs` left out, being edited by Task 19) and `ty check src`:
 clean. The removal grep, on a `git archive` of the round's commit: no output.
 
+### Task 20: fixes of the safety evidence (findings 2 to 4 of "Evidence", Task 20)
+
+Classification of `tests/intralogistics/test_random_worlds.py` before it was edited: every test kept as is but
+`test_a_replacement_hole_run_needs_the_fix_of_its_hole[(4100399, congestion)]` (its replacement run changes) and the
+eager-rule test's set of runs (follows `REPLACED`); four new tests. `random_worlds.py` changes the battery mapping of
+the worlds `charge_unreachable` names and two checks of the monitor; no number literal of a travel, motion or routing
+module changed.
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_random_worlds.py::REPLACED` (`test_a_replacement_hole_run_needs_the_fix_of_its_hole`, the hole runs) | 4100399 congestion replaced by 9933162 congestion (`StandardTrafficPolicy`) | 9936628 congestion (`WaitOnly`; reports the open wait only with both fixes undone, like 9933187) | the whole-run battery rule maps world 9933162 for the whole run, and its congestion run no longer shows the case with the fixes undone. No other run under the congestion router and `StandardTrafficPolicy` shows it among seeds 9933000 to 9933999 and 9936500 to 9937299 but 9933263 and 9933276, already taken |
+| `test_random_worlds.py::test_a_controller_that_reports_waits_stuck_too_eagerly_does_not_clear_the_hole_runs` | 7 runs (4 kept, 3 replacements under `StandardTrafficPolicy`) | 6 runs (4 kept, 9933263 and 9933276 congestion); `EAGER_UNSEEN` adds 9936628 congestion, which does not show the eager rule's fault | as above |
+
+New tests: `test_a_world_whose_fleet_cannot_reach_a_charger_everywhere_gets_a_capacity_for_the_whole_run`,
+`test_the_world_that_could_not_charge_reaches_its_end_with_the_whole_run_capacity` (6),
+`test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel` (2),
+`test_a_trip_to_park_pre_empted_in_its_instant_needs_no_slot`; each fails before its fix.
+
 ## Evidence
 
 ### Task 5
@@ -2173,178 +2191,211 @@ clean. The removal grep, on a `git archive` of the round's commit: no output.
 
 ### Task 20
 
-Run on the tree of `b62c51e8` (its `src/`, `tests/` but `tests/test_docs_run_blocks.py`, `benchmarks/` and `examples/`
-equal those of `cb197d94`; the commits after it are documentation), bigboss (Apple M4 Pro, 12 cores, CPython 3.14.3),
-10 worker processes. **Status: the evidence does not pass.** Two of the three runs exit 1; the findings are under "Failures
-and violations investigated" below, none is fixed here (each needs a ruling or a change to a design rule or to the
-random worlds' rules).
+Measured first on the tree of `b62c51e8` (its `src/`, `tests/` but `tests/test_docs_run_blocks.py`, `benchmarks/` and
+`examples/` equal those of `cb197d94`; the commits after it are documentation), then, after the fixes of findings 2 to
+4 below (`514f1a02`, `7a6afda8`, `40a7bcce`, all in `tests/intralogistics/random_worlds.py` and its tests; `src/` is
+unchanged), on `40a7bcce`. Bigboss (Apple M4 Pro, 12 cores, CPython 3.14.3), 10 worker processes. **Status: one
+finding is open** (finding 1, 100381 congestion, waiting for Davide's ruling), so the 100000 range still exits 1; the
+other two exit 0.
 
-#### Traffic evidence (`benchmarks/layout_safety.py`, six runs per world)
+#### Traffic evidence (`benchmarks/layout_safety.py`, six runs per world), on `40a7bcce`
 
 | | `--first 100000` | `--first 2000000` | `--first 9930000` |
 |---|---|---|---|
-| exit status | 1 | 1 | 0 |
-| wall-clock | 639 s | 388 s (410 s on the re-run) | 327 s |
+| exit status | 1 (finding 1 only) | 0 | 0 |
+| wall-clock | 388 s | 399 s | 318 s |
 | worlds, runs | 1,000, 6,000 | 1,000, 6,000 | 1,000, 6,000 |
-| events | 7,700,334 | 7,681,144 | 6,581,754 |
+| events | 7,684,812 | 7,678,631 | 6,576,608 |
 | raised, not returned within 120 s, queue not empty | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
-| runs with monitor violations | 0 | 3 | 0 |
-| failed `deadlock` (runs, worlds) | 986, 448 | 978, 447 | 1,401, 560 |
-| failed `battery_depleted` | 19: the 18 runs of 100017, 100041, 100087 (undersized) and **100381 `reservation` congestion** | **6: 2000877, all six runs** | 0 |
+| runs with monitor violations | 0 | 0 | 0 |
+| failed `deadlock` (runs, worlds) | 994, 449 | 971, 445 | 1,399, 559 |
+| failed `battery_depleted` | 19: the 18 runs of 100017, 100041, 100087 (undersized) and **100381 `reservation` congestion** (finding 1) | 0 | 0 |
 | failed `stalled`, `invalid_decision` | 0, 0 | 0, 0 | 0, 0 |
-| runs that failed with a kind that is a defect of these worlds | 1 | 6 | 0 |
+| runs that failed with a kind that is a defect of these worlds | 1 (100381 congestion) | 0 | 0 |
+| worlds mapped for the whole run (finding 2) | 109 | 95 | 101 |
 
 Measures (reached the end, arcs, traffic waits, resolved deadlocks, stuck waits, missions concluded, simulated time):
 
 | Group | `--first 100000` | `--first 2000000` | `--first 9930000` |
 |---|---|---|---|
-| all runs (6,000) | 4,995; 1,347,022; 109,389; 33,032; 4,948; 100,133; 4,109,054 | 5,016; 1,359,496; 111,012; 32,755; 5,066; 98,684; 4,193,526 | 4,599; 1,164,206; 84,541; 24,272; 5,246; 90,956; 3,793,998 |
-| `ReservationController` runs (3,000) | 2,004; 676,093; 109,389; 33,032; 4,948; 39,543; 2,032,370 | 2,019; 689,561; 111,012; 32,755; 5,066; 39,713; 2,094,187 | 1,599; 513,371; 84,541; 24,272; 5,246; 31,287; 1,700,396 |
+| all runs (6,000) | 4,987; 1,344,349; 109,063; 32,960; 4,952; 100,084; 4,070,154 | 5,029; 1,358,755; 111,176; 32,867; 5,048; 98,769; 4,142,779 | 4,601; 1,163,215; 84,613; 24,334; 5,268; 90,950; 3,767,089 |
+| `ReservationController` runs (3,000) | 1,996; 673,827; 109,063; 32,960; 4,952; 39,494; 2,012,119 | 2,029; 689,532; 111,176; 32,867; 5,048; 39,789; 2,068,054 | 1,601; 512,795; 84,613; 24,334; 5,268; 31,281; 1,687,677 |
 | runs of the undersized worlds | 18: 0; 2,486; 216; 48; 0; 178; 7,719 (all 18 `battery_depleted`) | none in the range | none in the range |
-| `ReservationController` runs of the other worlds | 2,991: 2,004; 674,867; 109,173; 32,984; 4,948; 39,469; 2,027,934 | as all reservation runs | as all reservation runs |
-| reservation runs under `StandardTrafficPolicy` | 3,000 (all) | 3,000 (all) | 2,199 (733 worlds): 1,498; 480,331; 80,822; 24,272; 3,735; 28,945; 1,506,495 |
-| reservation runs under `WaitOnly` | none (drawn from 9930000 on) | none | 801 (267 worlds): 101; 33,040; 3,719; 0; 1,511; 2,342; 193,901 |
+| `ReservationController` runs of the other worlds | 2,991: 1,996; 672,601; 108,847; 32,912; 4,952; 39,420; 2,007,682 | as all reservation runs | as all reservation runs |
+| reservation runs under `StandardTrafficPolicy` | 3,000 (all) | 3,000 (all) | 2,199 (733 worlds): 1,500; 479,803; 80,893; 24,334; 3,757; 28,939; 1,496,638 |
+| reservation runs under `WaitOnly` | none (drawn from 9930000 on) | none | 801 (267 worlds): 101; 32,992; 3,720; 0; 1,511; 2,342; 191,039 |
 
-Features (worlds that contain it, worlds where a run exercised it, runs that exercised it), 100000 / 2000000 / 9930000:
+Features (worlds that contain it, worlds where a run exercised it, runs that exercised it):
 
 | Feature | `--first 100000` | `--first 2000000` | `--first 9930000` |
 |---|---|---|---|
 | an AGV moves | 1000, 995, 5960 | 1000, 992, 5952 | 1000, 995, 5967 |
 | the second fleet moves | 294, 282, 1631 | 277, 268, 1560 | 309, 294, 1666 |
-| a recorded length traversed | 556, 514, 2590 | 553, 506, 2555 | 551, 506, 2512 |
-| a block piece traversed | 416, 415, 2481 | 427, 424, 2529 | 394, 388, 2296 |
-| a one-way arc traversed | 353, 292, 1341 | 322, 271, 1275 | 349, 276, 1280 |
-| a passing segment traversed | 620, 586, 3194 | 605, 573, 3024 | 609, 554, 2900 |
-| a passing segment held by two | 620, 75, 150 | 605, 60, 114 | 609, 57, 115 |
-| a node of capacity 2 held by two | 737, 529, 1384 | 764, 533, 1393 | 760, 435, 1098 |
-| a zone reserved | 679, 611, 1794 | 669, 596, 1749 | 681, 589, 1700 |
-| a zone waited for | 679, 529, 1467 | 669, 520, 1417 | 681, 512, 1348 |
+| a recorded length traversed | 556, 514, 2586 | 553, 506, 2555 | 551, 506, 2508 |
+| a block piece traversed | 416, 415, 2481 | 427, 424, 2529 | 394, 388, 2293 |
+| a one-way arc traversed | 353, 293, 1340 | 322, 271, 1273 | 349, 276, 1280 |
+| a passing segment traversed | 620, 586, 3193 | 605, 573, 3021 | 609, 554, 2901 |
+| a passing segment held by two | 620, 76, 151 | 605, 61, 116 | 609, 57, 117 |
+| a node of capacity 2 held by two | 737, 528, 1382 | 764, 531, 1387 | 760, 435, 1098 |
+| a zone reserved | 679, 611, 1794 | 669, 596, 1747 | 681, 589, 1700 |
+| a zone waited for | 679, 527, 1465 | 669, 519, 1416 | 681, 512, 1345 |
 | a zone held by two | 679, 195, 515 | 669, 144, 359 | 681, 143, 353 |
-| a hold-back zone reserved | 427, 375, 1094 | 423, 367, 1067 | 419, 343, 977 |
+| a hold-back zone reserved | 427, 375, 1094 | 423, 367, 1065 | 419, 343, 977 |
 | a corridor reserved | 892, 801, 2397 | 905, 835, 2500 | 912, 821, 2446 |
-| parking entered | 751, 708, 3452 | 770, 724, 3528 | 743, 672, 3139 |
-| a request cancelled or a mission revoked | 349, 118, 473 | 324, 112, 454 | 361, 109, 491 |
-| charging | 530, 262, 988 | 504, 238, 911 | 509, 210, 813 |
-| a traffic wait | 0, 974, 2913 | 0, 965, 2879 | 0, 965, 2889 |
-| a stuck wait | 0, 609, 1360 | 0, 581, 1322 | 0, 654, 1589 |
+| parking entered | 751, 707, 3440 | 770, 723, 3519 | 743, 671, 3134 |
+| a request cancelled or a mission revoked | 349, 118, 473 | 324, 111, 452 | 361, 109, 490 |
+| charging | 530, 231, 868 | 504, 203, 771 | 509, 190, 735 |
+| a traffic wait | 0, 974, 2913 | 0, 964, 2878 | 0, 965, 2889 |
+| a stuck wait | 0, 609, 1360 | 0, 579, 1315 | 0, 654, 1591 |
 | a deadlock | 0, 918, 2598 | 0, 908, 2574 | 0, 912, 2599 |
-| a make-way move | 0, 852, 2379 | 0, 827, 2300 | 0, 615, 1711 |
+| a make-way move | 0, 849, 2375 | 0, 828, 2304 | 0, 615, 1712 |
 
-The 2000000 range ran while the project environment was briefly replaced (a `uv run --python pypy-3.12` without a
-separate environment, stopped at once); it was run again on the restored environment and printed the same, line for
-line but the wall-clock time (410 s). The PyPy lane below then ran with `UV_PROJECT_ENVIRONMENT` set apart.
+Fewer runs exercise charging than before the fixes (868, 771, 735 against 988, 911, 813): a world mapped for the whole
+run has batteries large enough that its vehicles stay above the threshold.
 
-Seeds of the `deadlock` failures (offset from the range's first seed; the letters are the routers whose reservation run
-failed: `s` shortest, `f` fastest, `c` congestion; no free-flow run fails `deadlock`):
+**Before the fixes** (on `b62c51e8`): 100000 range exit 1, 7,700,334 events, 986 `deadlock`, 19 `battery_depleted`
+(the undersized 18 and 100381 congestion), no violation; 2000000 range exit 1, 7,681,144 events, 978 `deadlock`, 6
+`battery_depleted` (2000877, all six runs), 3 runs with violations (2000040 shortest, 2000422 fastest, 2000575
+fastest); 9930000 range exit 0, 6,581,754 events, 1,401 `deadlock`. The 2000000 range ran while the project
+environment was briefly replaced (a `uv run --python pypy-3.12` without a separate environment, stopped at once) and
+was run again on the restored environment: the same output but the wall-clock time. The PyPy lane below ran with
+`UV_PROJECT_ENVIRONMENT` set apart.
 
-<details><summary>986 + 978 + 1,401 runs</summary>
+Seeds of the `deadlock` failures on `40a7bcce` (offset from the range's first seed; the letters are the routers whose
+reservation run failed: `s` shortest, `f` fastest, `c` congestion; no free-flow run fails `deadlock`):
+
+<details><summary>994 + 971 + 1,399 runs</summary>
 
 ```
-100000: 448 worlds, 986 runs
-1c 3s 6sfc 7sf 10sf 13sfc 14sfc 19c 20sf 21c 23sfc 24fc 28s 29sc 31sfc 33sfc 35s 36sfc 39sfc 40sfc 44sf 45sfc 50sfc 59s 64sc 66sfc 69sfc 73sf 76sf 80f 92sfc 101c 102sfc 106sf 108sc 115f 117c 118sf 119sfc 120fc 121sfc 126s 127f 129sfc 131sf 133c 134sfc 135sc 136sfc 138sf 141sfc 142sfc 144f 148sfc 149sfc 154sfc 156sf 157s 159sf 169sc 172sfc 174sf 179sf 182f 185sfc 187sfc 189s 190sf 191f 193sfc 194sfc 197sfc 198sfc 200sf 202sfc 204fc 210sfc 211sfc 212c 214c 215f 218sf 219sfc 221sc 222sfc 224sfc 227fc 230sfc 232fc 233sfc 234f 235sfc 238s 239c 241sfc 242f 246s 247sfc 248c 249s 250sfc 258sfc 259s 264sfc 268sfc 270sf 271f 274sfc 276sf 280f 281c 282sfc 285f 286c 289sfc 291f 292sf 293sfc 298sfc 299s 300f 301sfc 306sfc 308sf 311f 314sfc 321sfc 326fc 327sfc 328sfc 329s 330sfc 331sfc 332s 338sfc 341s 342sfc 344sfc 346sfc 348s 352f 354sfc 355sf 357sc 358s 362sfc 363f 365f 369f 370s 371sfc 372sc 374sf 377sfc 384sfc 385fc 386s 387sf 390sf 393sfc 394fc 402sfc 403c 404sfc 405sfc 406sf 407s 408sfc 413sf 414sfc 415sfc 418sfc 423sc 428sfc 429sf 432sf 433sfc 437sfc 439sfc 440f 441sfc 443sfc 444f 450f 451sfc 452sf 453fc 454s 456sfc 457sfc 458sfc 460sfc 461sfc 462sf 466sfc 469sf 470sf 471fc 476sfc 477fc 478s 479sf 480sfc 482c 486sfc 496sf 499s 502sfc 503sf 510sfc 513f 516sfc 518sfc 519c 521sfc 522sfc 523sfc 524f 525sfc 526f 527f 528s 531fc 533sfc 536sfc 537sfc 540sfc 541sf 542sfc 543f 545sfc 546s 549sfc 554s 555sf 556sf 557sfc 560sfc 561sfc 565sfc 566sf 571sf 572c 573sfc 574sfc 575sfc 576s 578sfc 580fc 583sfc 586sfc 588sfc 589c 591sf 592sc 593f 594sfc 596sfc 599sfc 601sfc 604f 605sf 606s 607f 608f 610sfc 618fc 620sfc 621sfc 624fc 625sf 627sfc 631s 632sfc 635c 636sfc 638sfc 643sfc 645f 646sfc 648f 650sfc 652sf 653f 658s 660sf 664sfc 665fc 667sc 670f 673sfc 675sf 681sfc 682sc 684sfc 686sfc 688sfc 689c 692sc 693f 695f 696sfc 697sf 698sf 700f 703sf 704f 705sfc 707sfc 709sfc 710sc 713s 714sc 716sf 718sfc 719sf 722sf 723f 724f 725sfc 727sfc 728sfc 729sfc 732fc 733sfc 734sfc 736f 737sfc 739sfc 741sfc 742sfc 744c 746sf 750sfc 751c 753f 755sc 756sfc 760sc 763sfc 764sfc 765sf 769sf 770sfc 777sfc 778sf 781sfc 782sf 784sfc 785fc 788sf 789fc 791fc 794c 801sfc 802f 803sc 804sfc 806fc 809sf 810sfc 812sf 813sfc 814sfc 816sfc 817sfc 818sf 819sf 821f 823sf 829sfc 831c 832f 834sfc 835sfc 836sc 838sfc 840sfc 844sfc 848sf 850sfc 851c 853sfc 854sfc 856fc 861sfc 862sfc 863s 866sf 868sf 869sf 875s 876sc 877sfc 879sfc 880sf 881sfc 882sf 884sc 885sfc 886f 887sfc 888sfc 889s 890f 891sfc 892f 894s 898sfc 899sfc 902c 905s 908sf 913f 916s 917sfc 920s 922sfc 925sfc 926sf 927s 928sf 930sfc 933sfc 935sf 944sfc 947sf 948sfc 950sfc 951f 952sfc 953f 954sfc 955s 956sfc 957f 960sfc 961sfc 962sf 964sfc 965sf 979sfc 980sfc 982sfc 983sfc 986sfc 988fc 994sc
+100000: 449 worlds, 994 runs
+1c 3s 6sfc 7sf 10sf 13sfc 14sfc 19c 20sf 21c 23sfc 24fc 28s 29sc 31sfc 33sfc 35s 36sfc 39sfc 40sfc 44sf 45sfc 50sfc 59s 64sc 66sfc 69sfc 73sf 76sf 80f 92sfc 101c 102sfc 106sf 108sc 115f 117c 118sf 119sfc 120fc 121sfc 126s 127f 129sfc 131sf 133c 134sfc 135sc 136sfc 138sf 141sfc 142sfc 144f 148sfc 149sfc 154sfc 156sf 157s 159sf 169sc 172sfc 174sf 179sf 182f 185sfc 187sfc 189s 190sfc 191f 193sfc 194sfc 197sfc 198sfc 200sf 202sfc 204fc 210sfc 211sfc 212c 214c 215f 218sf 219sfc 221sc 222sfc 224sfc 227fc 230sfc 232fc 233sfc 234f 235sfc 238s 239c 241sfc 242f 246s 247sfc 248c 249s 250sfc 258sfc 259s 264sfc 268sfc 270sf 271f 274sfc 276sf 280f 281c 282sfc 285f 286c 289sfc 291f 292sf 293sfc 298sfc 299s 300f 301sfc 306sfc 308sf 311f 314sfc 321sfc 326fc 327sfc 328sfc 329s 330sfc 331sfc 332s 338sfc 341s 342sfc 344sfc 346sfc 348s 352f 354sfc 355sf 357sc 358s 362sfc 363f 365f 369f 370s 371sfc 372sc 374sf 377sfc 384sfc 385fc 386s 387sf 390sf 393sfc 394fc 402sfc 403c 404sfc 405sfc 406sf 407c 408sfc 413sf 414sfc 415sfc 418sfc 423sc 428sfc 429sf 432sf 433sfc 437sfc 439sfc 440f 441sfc 443sfc 444f 450f 451sfc 452sf 453fc 454s 456sfc 457sfc 458sfc 460sfc 461sfc 462sf 466sfc 469sf 470sf 471fc 476sfc 477fc 478s 479sf 480sfc 482c 486sfc 496sf 499s 502sfc 503sf 510sfc 513f 516sfc 518sfc 519sfc 521sfc 522sfc 523sfc 524f 525sfc 526f 527f 528s 531fc 533sfc 536sfc 537sfc 540sfc 541sf 542sfc 543f 545sfc 546s 549sfc 554s 555sf 556sf 557sfc 560sfc 561sfc 565sfc 566sf 571sf 572c 573sfc 574sfc 575sfc 576s 578sfc 580fc 583sfc 586sfc 588sfc 589c 591sf 592sc 593f 594sfc 596sfc 599sfc 601sfc 604f 605sf 606sf 607f 608f 610sfc 618fc 620sfc 621sfc 624fc 625sf 627sfc 631s 632sfc 635c 636sfc 638sfc 643sfc 645f 646sfc 648f 650sfc 652sf 653f 656s 658s 660sf 664sfc 665fc 667sc 670f 673sfc 675sf 681sfc 682sc 684sfc 686sfc 688sfc 689c 692sc 693f 695f 696sfc 697sf 698sf 700sfc 703sf 704f 705sfc 707sfc 709sfc 710sc 713s 714sc 716sf 718sfc 719sf 722sf 723f 724f 725sfc 727sfc 728sfc 729sfc 732fc 733sfc 734sfc 736f 737sfc 739sfc 741sfc 742sfc 744c 746sf 750sfc 751c 753f 755sc 756sfc 760sc 763sfc 764sfc 765sf 769sf 770sfc 777sfc 778sf 781sfc 782sf 784sfc 785fc 788sf 789fc 791fc 794c 801sfc 802f 803sc 804sfc 806fc 809sf 810sfc 812sf 813sfc 814sfc 816sfc 817sfc 818sf 819sf 821f 823sf 829sfc 831c 832f 834sfc 835sfc 836sc 838sfc 840sfc 844sfc 848sf 850sfc 851c 853sfc 854sfc 856fc 861sfc 862sfc 863s 866sf 868sf 869sf 875s 876sc 877sfc 879sfc 880sf 881sfc 882sf 884sc 885sfc 886f 887sfc 888sfc 889s 890f 891sfc 892f 894s 898sfc 899sfc 902c 905s 908sf 913f 916s 917sfc 920s 922sfc 925sfc 926sf 927s 928sf 930sfc 933sfc 935sfc 944sfc 947sf 948sfc 950sfc 951f 952sfc 953f 954sfc 955s 956sfc 957f 960sfc 961sfc 962sf 964sfc 965sf 979sfc 980sfc 982sfc 983sfc 986sfc 988fc 994sc
 
-2000000: 447 worlds, 978 runs
-0sfc 1sf 2sfc 4sf 5sfc 6c 8sfc 9f 12sfc 13fc 14f 16sc 17sf 21sfc 22sf 24sf 28sfc 32sfc 35f 38sfc 40s 41sf 44f 47f 50sf 51sc 52sf 53sfc 56sfc 57sf 59sfc 60sfc 61sf 63sfc 64sf 70sfc 71sfc 75sf 77sfc 81sf 82sf 83sf 84sfc 86sfc 87sfc 90fc 91sfc 92c 94f 95f 96sf 102sfc 103sfc 105sfc 106sfc 109sf 110sfc 112c 113sfc 117f 118fc 120sfc 121s 122sfc 123sfc 125f 126sf 127sfc 129sfc 131sfc 136sfc 137sc 142sf 143sfc 149sfc 152sf 153c 154sfc 155sf 158f 159sfc 163f 164sfc 165sfc 166s 167sfc 168f 170sfc 171s 173s 174c 176sc 179sfc 180sfc 184sf 192sfc 204s 205sfc 208f 210sfc 211sfc 212sfc 213sf 214s 216sfc 217fc 218c 219s 224sc 226f 228sfc 229s 230sfc 232sfc 233sfc 238sfc 240sfc 243sf 244sfc 247sfc 250sfc 252s 254sfc 256c 258sfc 259f 260f 264f 274sfc 278sfc 280sfc 286f 288sfc 289s 292sfc 295c 296sf 298sf 299sfc 301sfc 306sf 308sfc 313sf 317sfc 318sfc 319sf 320sfc 321s 324sfc 326s 328fc 330sfc 332sfc 335f 337sfc 338sf 340sfc 344sfc 347f 350c 352sc 353sfc 355f 357sfc 364fc 365f 366sfc 367sfc 369c 375fc 376f 379sfc 380s 381sfc 383f 386sc 389f 390sfc 395fc 397sf 400sfc 402c 403c 404sfc 409sfc 413sfc 415sfc 417sfc 420s 423c 427s 428sfc 430f 431sfc 434sfc 435sfc 436s 437fc 438sfc 439sf 445s 447sfc 448sc 452sfc 453sf 457sfc 458f 460c 465f 466f 469sfc 471sfc 473sf 476sfc 477sf 478sf 480sfc 481sfc 484sf 487sfc 492sc 495f 496f 501sfc 502sf 506sfc 507sfc 510sfc 511sfc 512sfc 514c 515f 516sfc 518sf 528f 534sfc 537c 538sfc 542sfc 545sfc 546c 549f 550c 551sfc 553c 557sfc 559f 560s 565sfc 566sf 573c 574sfc 577sfc 578f 581sf 582f 583f 590s 592sfc 593sfc 596f 597sf 603sfc 604sc 606sfc 607s 608f 609sfc 611f 612s 616sfc 623sfc 624sc 625s 627sfc 629sfc 630sfc 631s 633f 637sf 638sfc 639sc 642f 643sfc 645sfc 649f 654fc 658sfc 660sfc 661f 664sfc 665f 666sfc 667sfc 668sc 671sfc 672sfc 673s 674sfc 675sfc 676sf 681sf 682sfc 684c 685f 686sfc 688sfc 692sfc 693sfc 694sfc 700sfc 701sfc 702sfc 704sfc 707sfc 708sfc 712sf 713sfc 715f 718sfc 723sf 726sfc 727sfc 729sfc 731sfc 732s 734fc 740fc 741sfc 743fc 746sc 748c 750sfc 752sfc 753sf 755sfc 757sfc 759sfc 763sfc 767sfc 769sfc 771fc 772f 775s 776sfc 777sfc 778sf 780c 781sfc 791f 792fc 793f 794sfc 795f 796sc 797f 798c 806f 808s 812sfc 813sfc 816sfc 818sfc 819sfc 821sfc 822sfc 824sfc 826s 829sfc 830sfc 832sfc 833f 835sfc 838sf 839sf 842sfc 847sfc 848c 849f 856f 858fc 862sf 863s 867s 868sf 873f 875sc 879f 880f 882s 884s 886sf 891sfc 892fc 893s 896c 899sfc 901sf 906sfc 908sfc 910sfc 913sfc 915sf 916c 917sfc 918sf 919sfc 920sfc 923sf 924sfc 925fc 933sfc 935f 936sfc 939sf 941f 942sf 943c 944sfc 945s 948sfc 951sfc 952sfc 953sfc 955sfc 956sf 957sfc 959sf 964sfc 965sfc 966sfc 967f 968sf 971sfc 973f 974s 976sfc 980s 983sf 984f 986s 988sf 989sfc 993sfc 994sfc 998f 999sfc
+2000000: 445 worlds, 971 runs
+0sfc 1sf 2sfc 4sf 5sfc 6c 8sfc 9f 12sfc 13fc 14f 16sc 17sf 21sfc 22sf 24sf 28sfc 32sfc 35f 38sfc 40s 41sf 44f 47f 50sf 51sc 52sf 53sfc 56sfc 57sf 59sfc 60sfc 61sf 63sfc 64sf 70sfc 71sfc 75sf 77sfc 81sf 82sf 83sf 84sfc 86sfc 87sfc 90fc 91sfc 92c 94f 95f 96sf 102sfc 103sfc 105sfc 106sfc 109sf 110sfc 112c 113sfc 117f 118fc 120sfc 121s 122sfc 123sfc 125f 126sf 127sfc 129sfc 131sfc 136sfc 137sc 142sf 143sfc 149sfc 152sf 153c 154sfc 155sf 158f 159sfc 163f 164sfc 165sfc 166s 167sfc 168f 170sfc 171s 173s 174c 176sc 179sfc 180sfc 184sf 192sfc 204s 205sfc 208f 210sfc 211sfc 212sfc 213sf 214s 217fc 218c 219sf 224sc 226f 228sfc 229s 230sfc 232sfc 233sfc 238sfc 240sfc 243sf 244sfc 247sfc 250sfc 252s 254sfc 256c 258sfc 259f 260f 264f 274sfc 278sfc 280sfc 286f 288sfc 289s 292sfc 295c 296sf 298sf 299sfc 301sfc 306sf 308sfc 313sf 317sfc 318sfc 319sf 320sfc 321s 324sfc 326s 328fc 330sfc 332sfc 335f 337sfc 338sf 340sfc 344sfc 347f 350c 352sc 353sfc 355f 357sfc 364fc 365f 366c 367sfc 369c 375fc 376f 379sfc 380s 381sfc 383f 386sc 389f 390sfc 395fc 397sf 400sfc 402c 403c 404sfc 406c 409sfc 413sfc 415sfc 417sfc 420s 423c 427s 428sfc 430f 431sfc 434sfc 435sfc 436s 437fc 438sfc 439sf 445s 447sfc 448sc 452sfc 453sf 457sfc 458f 460c 465f 466f 469sfc 471sfc 473sf 476sfc 477sf 478sf 480sfc 481sfc 484sf 487sfc 492sc 495f 496f 501sfc 502sf 506sfc 507sfc 510sfc 511sfc 512sfc 514c 515f 516sfc 518sf 528f 534sfc 537c 538sfc 542sfc 545sfc 546c 549f 550c 551sfc 553c 557sfc 559f 560s 565sfc 566sf 573c 574sfc 577sfc 578f 581sf 582f 583f 590s 592sfc 593sfc 596f 597sf 603sfc 604sc 606sfc 607s 608f 609sfc 611f 612s 616sfc 623sfc 624sc 625s 627sfc 629sfc 630sfc 631s 633f 637sf 638sfc 639sc 642f 643sfc 645sfc 649f 654fc 658sfc 660sfc 661f 664sfc 665f 666sfc 667sfc 668sc 671sfc 672sfc 673s 674sfc 675sfc 676sf 681sf 682sfc 684c 685f 686sfc 688sfc 692sfc 693sfc 694sfc 700sfc 701sfc 702sfc 704sfc 707sfc 708sfc 712sf 713sfc 715f 718sfc 723sf 726sfc 727sfc 729sfc 731sfc 732s 734fc 740fc 741sfc 743fc 746sc 748c 750sfc 752sfc 753sf 754s 755sfc 757sfc 759sfc 763sfc 767sfc 769sfc 771fc 772f 775s 776sfc 777sfc 778sf 780c 781sfc 791f 792f 793f 794sfc 795f 796sc 797f 798c 808s 812sfc 813sfc 816sfc 818sfc 819sfc 821sfc 822sfc 824sfc 826s 829sfc 830sfc 832sfc 833f 835sfc 838sf 839sf 842sfc 847sfc 848c 849f 856f 858fc 862sf 863s 867s 868sf 873f 875sc 879f 880c 882s 884s 886sf 891sfc 892fc 893s 899sfc 901sf 906fc 908sfc 910sfc 913sfc 915sf 916c 917sfc 918sf 919sfc 920sfc 923sf 924sfc 925fc 933sfc 935f 936sfc 939sf 942sf 943c 944sfc 945s 948sfc 951sfc 952sfc 953sfc 955sfc 956sf 957sfc 959sf 964sfc 965sfc 966sfc 967f 968sf 971sfc 973f 974s 976sfc 980s 983sf 984f 986s 988sf 989sfc 993sfc 994sfc 998f 999sfc
 
-9930000: 560 worlds, 1401 runs
-1sfc 2sfc 4sfc 5sfc 6sfc 8sf 9sfc 10f 12sfc 13sfc 15sf 16sf 19f 20sfc 22s 25sfc 27sf 32sfc 35sf 37sfc 39sfc 42sfc 43sfc 44sfc 46sfc 49sfc 50sfc 51f 55sfc 56sfc 57sfc 60sfc 61sfc 62sfc 63sfc 65sfc 70sfc 71sfc 72sfc 75sc 76sfc 77sf 78sfc 79sf 81sf 82sf 84sfc 85sfc 86sfc 89sfc 91sfc 92sfc 95sfc 98sf 100sfc 101fc 102sfc 103f 106sf 108sfc 109f 112sfc 115sf 117sfc 119sfc 120sfc 122sfc 123sc 124s 125sfc 127sfc 129sfc 132sfc 133sfc 134sc 136sfc 137sc 139sfc 140sfc 144sfc 145sfc 146sfc 147sfc 148sfc 149s 152sfc 153sf 154f 155sfc 156c 157sfc 159sfc 162sf 164sfc 167sfc 169sfc 173sfc 177sf 178sfc 180sfc 182sfc 184sfc 186sfc 187sfc 188sfc 189sfc 194sfc 195sfc 196sfc 197sfc 198c 199s 201f 202sfc 203sfc 204sfc 205c 206sfc 207f 208sfc 212sfc 221sfc 223sf 225s 226sfc 227fc 229sfc 231sfc 233sfc 236sfc 237sf 239sfc 242sfc 245c 246sfc 248sfc 249sf 250sfc 253sf 254s 255f 257s 259sfc 260sfc 267sfc 268sfc 270sfc 271f 273s 275c 276sfc 278sfc 279sfc 280f 284sfc 285f 288sfc 291sfc 295f 297sfc 298fc 301sfc 302f 303sf 304s 306sfc 307sfc 309sc 310sfc 311sfc 312sfc 315sf 317sfc 318sfc 324sfc 326c 327sf 328sf 329f 330sf 332sfc 333sfc 335sfc 337sf 339sfc 341sfc 343sfc 344sfc 345sfc 346sfc 347fc 349s 350sfc 352sfc 353sc 354sfc 355sfc 356sf 357sfc 358sf 360sf 362sf 365sfc 367sfc 368sf 369sfc 371f 372sfc 375sfc 376sfc 377sfc 381sf 384sfc 386sfc 390sc 391sfc 392sfc 395sf 396sfc 398fc 401sfc 402sfc 405sfc 406sfc 407sfc 408sfc 409sfc 410sfc 411sfc 412sfc 413sf 414sfc 415sfc 418sfc 419sfc 420f 421sf 422sfc 423sfc 424sfc 425c 427sfc 429sfc 431f 433sfc 434sfc 436sfc 437sfc 442sfc 444sf 446sfc 447sfc 448sfc 450sf 451sfc 452sfc 453sfc 454sfc 455sfc 459sfc 460sfc 461sf 462sfc 463c 464s 465sfc 466sf 467c 470f 472fc 473sfc 476f 477sfc 478sfc 480sfc 481fc 483sfc 486sfc 487sf 491sfc 493sfc 495f 498f 499sf 500sfc 501s 502sfc 506sfc 507sfc 508sfc 509sfc 511sc 512f 515sf 516sfc 517sfc 518sfc 526sf 528sfc 529fc 530sfc 531s 532sfc 535sf 537c 539sfc 540f 541sf 542sfc 543sfc 545sfc 546sfc 548sfc 553sfc 554sfc 555sfc 556f 557f 559sfc 560sfc 563sfc 564sfc 568sf 572sfc 573sfc 578sfc 581sfc 584s 586s 587fc 588f 591sfc 592f 594f 597sfc 598fc 600fc 601sfc 607sf 608f 609sfc 612s 614sfc 615sfc 618sfc 619sfc 621sfc 623sfc 625sfc 626sfc 627sfc 628c 629sfc 632sfc 633sfc 635sfc 639sfc 641sfc 642sfc 643f 646sf 647sfc 648sfc 649sfc 650sf 652sfc 653f 654s 655sf 657sfc 658sfc 660sf 661s 662sfc 665sfc 666sfc 667sfc 668sfc 671sfc 672sfc 673fc 674sfc 676sf 677sf 682sfc 683sfc 685sf 686sfc 688sfc 690s 691sfc 692sfc 693c 694sf 695sfc 701sfc 706sfc 709sfc 711sf 714sfc 716sc 717f 718fc 721sfc 722sfc 723sfc 725sfc 726sfc 727sf 728sfc 730sfc 734sfc 735sfc 738sc 742sfc 744sfc 746sfc 747sfc 748sf 749c 750sfc 752sfc 753sfc 754sfc 755sfc 757sfc 758sfc 759sf 760sfc 763sfc 764sfc 766c 767sfc 770sf 771sfc 772sfc 774s 775sfc 779sfc 781sfc 782sfc 783sfc 784sfc 786sfc 788sfc 789sfc 791sfc 792sf 793sfc 794c 795sf 796sc 797c 802sfc 803sfc 807s 809s 810sf 811sf 812sc 816sfc 818f 820sfc 823sfc 825sfc 829sfc 830sfc 831sfc 834sfc 836sf 838sfc 840sfc 841sfc 844sfc 845sfc 846sf 847sf 850sfc 854sfc 855sfc 856sfc 857sfc 858sfc 859sfc 866sfc 868sfc 872sf 873sfc 874sfc 875sfc 876f 877sc 879sfc 880sfc 881sfc 884sfc 885sfc 886c 888s 889sfc 890s 892sfc 897sfc 898sfc 900sf 901sfc 902sfc 905sfc 906s 907sfc 909f 910sfc 912sfc 914sfc 918sf 919sfc 920sfc 922sfc 924sfc 925f 926f 927sfc 928s 930sfc 932sfc 935c 936sfc 938sfc 939sfc 945sfc 946sfc 949sfc 950sfc 951sfc 955sfc 956sf 959sf 961f 962sc 963sf 964sf 966sfc 967sfc 968sfc 969c 971sfc 974sfc 978f 979sfc 980sfc 981s 982sfc 987c 991f 992sfc 993sc 996sfc 997sfc 998sfc 999f
+9930000: 559 worlds, 1399 runs
+1sfc 2sfc 4sfc 5sfc 6sfc 8sf 9sfc 10f 12sfc 13sfc 15sf 16sf 19f 20sfc 22s 25sfc 27sf 32sfc 35sf 37sfc 39sfc 42sfc 43sfc 44sfc 46sfc 49sfc 50sfc 51f 55sfc 56sfc 57sfc 60sfc 61sfc 62sfc 63sfc 65sfc 70sfc 71sfc 72sfc 75sc 76sfc 77sf 78sfc 79sf 81sf 82sf 84sfc 85sfc 86sfc 89sfc 91sfc 92sfc 95sfc 98sf 100sfc 101f 102sfc 103f 106sf 108sfc 109f 112sfc 115sf 117sfc 119sfc 120sfc 122sfc 123sc 124s 125sfc 127sfc 129sfc 132sfc 133sfc 134sc 136sfc 137sc 139sfc 140sfc 144sfc 145sfc 146sfc 147sfc 148sfc 149s 152sfc 153sf 154f 155sfc 156c 157sfc 159sfc 162sf 164sfc 167sfc 169sfc 173sfc 177sf 178sfc 180sfc 182sfc 184sfc 186sfc 187sfc 188sfc 189sfc 194sfc 195sfc 196sfc 197sfc 198c 199s 201f 202sfc 203sfc 204sfc 205c 206sfc 207f 208sfc 212sfc 221sfc 223sf 225s 226sfc 227fc 229sfc 231sfc 233sfc 236sfc 237sf 239sfc 242sfc 245c 246sfc 248sfc 249sf 250sfc 253sf 254s 255f 257s 259sfc 260sfc 267sfc 268sfc 270sfc 271f 275c 276sfc 278sfc 279sfc 280f 284sfc 285f 288sfc 291sfc 295f 297sfc 298fc 301sfc 302f 303sf 304s 306sfc 307sfc 309sc 310sfc 311sfc 312sfc 315sf 317sfc 318sfc 324sfc 326c 327sf 328sf 329f 330sf 332sfc 333sfc 335sfc 337sf 339sfc 341sfc 343sfc 344sfc 345sfc 346sfc 347fc 349s 350sfc 352sfc 353sc 354sfc 355sfc 356sf 357sfc 358sf 360sf 362sf 365sfc 367sfc 368sf 369sfc 371f 372sfc 375sfc 376sfc 377sfc 381sf 384sfc 386sfc 390sc 391sfc 392sfc 395sf 396sfc 398fc 401sfc 402sfc 405sfc 406sfc 407sfc 408sfc 409sfc 410sfc 411sfc 412sfc 413sf 414sfc 415sfc 418sfc 419sfc 420f 421sf 422sfc 423sfc 424sfc 425c 427sfc 429sfc 431f 433sfc 434sfc 436sfc 437sfc 442sfc 444sf 446sfc 447sfc 448sfc 450sf 451sfc 452sfc 453sfc 454sfc 455sfc 459sfc 460sfc 461sf 462sfc 463c 464s 465sfc 466sf 467c 470f 472fc 473sfc 476f 477sfc 478sfc 480sfc 481fc 483sfc 486sfc 487sf 491sfc 493sfc 495f 498f 499sf 500sfc 501s 502sfc 506sfc 507sfc 508sfc 509sfc 511sc 512f 515sf 516sfc 517sfc 518sfc 526sf 528sfc 529fc 530sfc 531s 532sfc 535sf 537c 539sfc 540f 541sf 542sfc 543sfc 545sfc 546sfc 548sfc 553sfc 554sfc 555sfc 556f 557f 559sfc 560sfc 563sfc 564sfc 568sf 572sfc 573sfc 578sfc 581sfc 584s 586s 587fc 588f 591sfc 592f 594f 597sfc 598fc 600fc 601sfc 607sf 608f 609sfc 612s 614sfc 615sfc 618sfc 619sfc 621sfc 623sfc 625sfc 626sfc 627sfc 628c 629sfc 632sfc 633sfc 635sfc 639sfc 641sfc 642sfc 643f 646sf 647sfc 648sfc 649sfc 650sf 652sfc 653f 654s 655sf 657sfc 658sfc 660sf 661s 662sfc 665sfc 666sfc 667sfc 668sfc 671sfc 672sfc 673fc 674sfc 676sf 677sf 682sfc 683sfc 685sf 686sfc 688sfc 690s 691sfc 692sfc 693c 694sf 695sfc 701sfc 706sfc 709sfc 711sf 714sfc 716sc 717f 718fc 721sfc 722sfc 723sfc 725sfc 726sfc 727sf 728sfc 730sfc 734sfc 735sfc 738sc 742sfc 744sfc 746sfc 747sfc 748sf 749c 750sfc 752sfc 753sfc 754sfc 755sfc 757sfc 758sfc 759sf 760sfc 763sfc 764sfc 766c 767sfc 770sf 771sfc 772sfc 774s 775sfc 779sfc 781sfc 782sfc 783sfc 784sfc 786sfc 788sfc 789sfc 791sfc 792sf 793sfc 794c 795sf 796sc 797c 802sfc 803sfc 807s 809s 810sf 811sf 812sc 816sfc 818f 820sfc 823sfc 825sfc 829sfc 830sfc 831sfc 834sfc 836sf 838sfc 840sfc 841sfc 844sfc 845sfc 846sf 847sf 850sfc 854sfc 855sfc 856sfc 857sfc 858sfc 859sfc 866sfc 868sfc 872sf 873sfc 874sfc 875sfc 876f 877sc 879sfc 880sfc 881sfc 884sfc 885sfc 886c 888s 889sfc 890s 892sfc 897sfc 898sfc 900sf 901sfc 902sfc 905sfc 906s 907sfc 909f 910sfc 912sfc 914sfc 918sf 919sfc 920sfc 922sfc 924sfc 925f 926f 927sfc 928s 930sfc 932sfc 935c 936sfc 938sfc 939sfc 945sfc 946sfc 949sfc 950sfc 951sfc 955sfc 956sf 959sf 961f 962sc 963sf 964sf 966sfc 967sfc 968sfc 969c 971sfc 974sfc 978f 979sfc 980sfc 981s 982sfc 987c 991f 992sfc 993sc 996sfc 997sfc 998sfc 999f
 ```
 
 </details>
 
 **Comparison with the layout-only acceptance** (`2026-11-23-layout-only-models-acceptance.md`, final head `5b3bb91`,
 the 0.18.0 layer): seeds 100000 to 100999, 6,000 runs and 6,570,230 events, seeds 2000000 to 2000999, 6,000 runs and
-6,720,024 events; no run raised, timed out or showed a violation, no failure kind existed then. Here 7,700,334 and
-7,681,144 events (+17 % and +14 %: runs that are no longer cut short, buffers and requests), the same zero counts of
-raises and timeouts, and the violations and failures above. The range 9930000 was not part of that acceptance.
+6,720,024 events; no run raised, timed out or showed a violation, no failure kind existed then. Here 7,684,812 and
+7,678,631 events (+17 % and +14 %: runs that are no longer cut short, buffers and requests), the same zero counts of
+raises, timeouts and violations, and the failures above. The range 9930000 was not part of that acceptance.
 
-**Seeds 100000 to 100099** (the first hundred worlds of the first run, read from its per-run records) give exactly the
-Task 13 gate: 600 runs, 807,732 events, 514 reach their end, 147,815 arcs, 10,010 missions, simulated time 413,248; under
-`ReservationController` 10,970 waits, 3,331 resolved deadlocks, 516 stuck waits; 68 `deadlock` and 18
-`battery_depleted` (the undersized worlds). Beside the stage 1 review's base column:
+**Seeds 100000 to 100099.** The whole-run rule maps 12 of these worlds differently (100002, 100003, 100015, 100018,
+100037, 100046, 100051, 100052, 100055, 100071, 100089, 100097), so the gate of Task 13 moves.
+`uv run --all-extras python benchmarks/layout_safety.py --worlds 100 --first 100000` on `40a7bcce`, exit 0, 45 s:
 
-| Measure, seeds 100000 to 100099 | base `07fbc29a` | Task 13 | Task 20 | floor |
+```
+worlds 100 (seeds 100000..100099), runs 600, events 807615
+runs that raised 0, runs that did not return within the limit 0, runs that ended with the queue not empty 0, runs with monitor violations 0
+runs that failed 86: invalid_decision 0, deadlock 68, battery_depleted 18, stalled 0
+runs that failed with a kind that is a defect of these worlds 0
+  all runs 600: reached the end 514, arcs 147808, traffic waits 10963, resolved deadlocks 3339, stuck waits 514, missions concluded 10009, simulated time 411441; failed: invalid_decision 0, deadlock 68, battery_depleted 18, stalled 0
+  ReservationController runs 300: reached the end 223, arcs 75889, traffic waits 10963, resolved deadlocks 3339, stuck waits 514, missions concluded 4160, simulated time 208743; failed: invalid_decision 0, deadlock 68, battery_depleted 9, stalled 0
+  runs of the undersized worlds 18: reached the end 0, arcs 2486, traffic waits 216, resolved deadlocks 48, stuck waits 0, missions concluded 178, simulated time 7719; failed: invalid_decision 0, deadlock 0, battery_depleted 18, stalled 0
+  ReservationController runs of the other worlds 291: reached the end 223, arcs 74663, traffic waits 10747, resolved deadlocks 3291, stuck waits 514, missions concluded 4086, simulated time 204307; failed: invalid_decision 0, deadlock 68, battery_depleted 0, stalled 0
+```
+
+(the lines of the measures header, the undersized worlds and the feature table left out.) Beside the stage 1 review's
+base column:
+
+| Measure, seeds 100000 to 100099 | base `07fbc29a` | Task 13 | Task 20 (`40a7bcce`) | floor |
 |---|---|---|---|---|
 | runs that reach their end (of 600) | 600 | 514 | 514 | |
-| arcs travelled | 118,276 | 147,815 | 147,815 | |
-| traffic waits (`ReservationController`) | 9,939 | 10,970 | 10,970 | >= 9,939: met |
-| deadlocks resolved (`ReservationController`) | 3,263 | 3,331 | 3,331 | >= 3,263: met |
-| stuck waits (`ReservationController`) | 610 | 516 | 516 | |
-| orders delivered / missions concluded | 9,053 | 10,010 | 10,010 | |
-| simulated time | 421,298 | 413,248 | 413,248 | |
-| runs that fail `battery_depleted` | 0 | 18 (undersized) | 18 (undersized) | 0 outside them: met in this hundred |
+| arcs travelled | 118,276 | 147,815 | 147,808 | |
+| traffic waits (`ReservationController`) | 9,939 | 10,970 | 10,963 | >= 9,939: met |
+| deadlocks resolved (`ReservationController`) | 3,263 | 3,331 | 3,339 | >= 3,263: met |
+| stuck waits (`ReservationController`) | 610 | 516 | 514 | |
+| orders delivered / missions concluded | 9,053 | 10,010 | 10,009 | |
+| simulated time | 421,298 | 413,248 | 411,441 | |
+| runs that fail `battery_depleted` | 0 | 18 (undersized) | 18 (undersized) | 0 outside them: met |
 | runs that fail `deadlock` | 0 | 68 | 68 | |
 
-Without the 9 reservation runs of the undersized worlds: 10,754 waits and 3,283 resolved deadlocks over 291 runs. Per
-world over the whole ranges, under `ReservationController`: 109.4, 111.0 and 84.5 waits; 33.0, 32.8 and 24.3 resolved
-deadlocks (the base hundred: 99.4 and 32.6).
+Without the 9 reservation runs of the undersized worlds: 10,747 waits and 3,291 resolved deadlocks over 291 runs. On
+`b62c51e8` the hundred gave the Task 13 output exactly. Per world over the whole ranges, under
+`ReservationController`: 109.1, 111.2 and 84.6 waits; 33.0, 32.9 and 24.3 resolved deadlocks (the base hundred: 99.4
+and 32.6).
 
-**Share of `ReservationController` runs that end in `deadlock`**, beside stage 1's 64 of 300 (seeds 100000 to 100099,
-all under `StandardTrafficPolicy()`):
+**Share of `ReservationController` runs that end in `deadlock`** (on `40a7bcce`), beside stage 1's 64 of 300 (seeds
+100000 to 100099, all under `StandardTrafficPolicy()`):
 
 | Run set | `StandardTrafficPolicy` | `WaitOnly` |
 |---|---|---|
 | 100000 to 100099 | 68 of 300 (22.7 %) | none drawn |
-| 100000 to 100999 | 986 of 3,000 (32.9 %; 986 of the 2,991 outside the undersized worlds) | none drawn |
-| 2000000 to 2000999 | 978 of 3,000 (32.6 %) | none drawn |
-| 9930000 to 9930999 | 701 of 2,199 (31.9 %) | 700 of 801 (87.4 %) |
+| 100000 to 100999 | 994 of 3,000 (33.1 %; 994 of the 2,991 outside the undersized worlds) | none drawn |
+| 2000000 to 2000999 | 971 of 3,000 (32.4 %) | none drawn |
+| 9930000 to 9930999 | 699 of 2,199 (31.8 %) | 700 of 801 (87.4 %) |
 
-**Liveness claim of the new layer (stage 1 review, point 6).** In the 18,000 runs every run returned: 14,610 at their end
-with every open wait reported (`Monitor.final`: no wait open without a stuck report or a standing unresolved report, no
-review timer, no pending claim of a moving vehicle), 3,365 with `RunFailure(deadlock)` whose deadlock the monitor found
-by its own reduction at the failure instant (`Monitor.at_failure`; no "deadlock of the failure not found by the
-monitor"), 18 with `battery_depleted` in an undersized world, and 7 with `battery_depleted` outside them (below). The
-claim does not hold for one of those 7: 100381 `reservation` congestion returns only because its battery runs out. It is
-a livelock of deadlock resolutions that the battery ends (finding 1); with an ample battery nothing would end it.
+**Liveness claim of the new layer (stage 1 review, point 6).** In the 18,000 runs on `40a7bcce` every run returned:
+14,617 at their end with every open wait reported (`Monitor.final`: no wait open without a stuck report or a standing
+unresolved report, no review timer, no pending claim of a moving vehicle), 3,364 with `RunFailure(deadlock)` whose
+deadlock the monitor found by its own reduction at the failure instant (`Monitor.at_failure`; no "deadlock of the
+failure not found by the monitor"), 18 with `battery_depleted` in an undersized world, and one, 100381 `reservation`
+congestion, with `battery_depleted` outside them. The claim does not hold for that one: it returns only because its
+battery runs out, a livelock of deadlock resolutions (finding 1); with an ample battery nothing would end it.
 
 #### Failures and violations investigated
 
-All reproduce alone (`run_world(world_spec(seed), router=..., controller=...)`) on the restored environment.
+All reproduce alone (`run_world(world_spec(seed), router=..., controller=...)`).
 
-1. **100381 `reservation` congestion, `battery_depleted` at 2729.129 (a library defect; touches design rules, not
-   fixed).** Mapped world (capacity 220.14, drawn 47.98; `StandardTrafficPolicy`). From 1029.389 to the failure only
-   `agv-f` moves: it is queued at the full station `C0` (`CHARGING_WAIT`) and the rest slot sends it on 94 rest moves,
-   alternately to `s10` and `s14`, the two ends of the corridor `c06`-`c07`-`c08`. Each move stops at the far end
-   (`g2_1`, where `agv-b` and `agv-d` hold the dead end `s09`-`s10`, or `c08`, where `bot-x` holds `g3_1`), closes the
-   same deadlock `{agv-b, agv-d, agv-f, bot-x, bot-y}`, and the policy picks `agv-f` as victim every time (93 `give_up`,
-   4 `reroute`, 4 `step_aside`); the moves never leave the corridor that `bot-y` waits for, so nothing else moves. The
-   last mission concluded at 953.4; the battery goes from 150 to 0.09 and the run fails on `c08->c07` (cause `arc`,
-   purpose `rest`). Cause: `StandardTrafficPolicy` offers `GiveUp` to an unloaded member at the bound on resolutions
-   while its *mission's* give-ups are below `max_give_ups`; a rest move has no mission (`give_ups` 0), and
-   `_resolutions[(agv, goal)]` persists, so a rest move at the bound gives up at once, and the rest slot sends the next
-   one at the same instant. This is the follow-up the Task 13 record left open ("a move's give-ups are not counted
-   against `max_give_ups`, and `_resolutions[(agv, goal)]` persists") and the risk the Task 13 fix round named ("an
-   exchange over two rest nodes is not excluded by an argument, and none was met"). A fix bounds the give-ups of moves,
-   or keeps the rest slot from sending a move the deadlock gave up, or lets the deadlock stand (it would then fail
-   `deadlock`, an expected outcome); each changes a rule of the policy or of the rest slot (W28, W43, W56, W61, W62).
-2. **2000877, all six runs, `battery_depleted` (1716.0 to 1912.6) (a defect of the random worlds' battery mapping, not of
-   the library).** The only charger, `C0` on `c03`, lies in a part of the network that 15 of the 20 nodes, among them
-   `agv-f`'s start `g2_1` and all its buffers, cannot reach; `agv-a` starts in the other part and never moves. `agv-f`
-   serves the 30 requests alone, never charges (no station has a route, so `ThresholdThenFull` skips it), and the mapped
-   capacity, 472.84 (drawn 85.85), is not enough for the whole run. `battery_mapping` takes the network's diameter over
-   the pairs that have a route and assumes a reachable station; it does not bound a world whose fleet cannot reach one.
-   Worlds of the first fleet with a mapped battery and a vehicle that starts where no charger is reachable: 61 in
-   100000 to 100999, 57 in 2000000 to 2000999 and 61 in 9930000 to 9930999; only 2000877 runs out. The fix (for
-   instance, `UNDERSIZED`-like treatment or a capacity for the whole run in such worlds) is a rule of the random
-   worlds.
-3. **2000040 `reservation` shortest (396.493, 398.195) and 2000422 `reservation` fastest (72.963, 74.838, 76.713):
-   "parking slot given back during a travel to the area's node" (a gap of the monitor, not of the library).** A vehicle
-   standing out the retry delay of a mission's give-up is sent on a make-way move to a parking area (W61; slot reserved),
-   the move gives up in a deadlock, the slot is released with reason `stopped`, and the vehicle goes back to
-   `TRAFFIC_WAIT` (the retry delay) rather than `IDLE`. The monitor marks a travel as ended only on a state outside
-   `TRAVELING`, and its `TRAFFIC_WAIT` branch runs first, so the travel to the area's node still looks open. The same
-   give-up from a move that ends `IDLE` (2000040 at 395.089) is not reported. The fix is in `Monitor.observe`: a change
-   to `TRAFFIC_WAIT` with no open wait ends the travel (as `_travel_state` already reads it).
-4. **2000575 `reservation` fastest, 991.355: "trip to park without a slot" (a gap of the monitor).** `agv-a`, queued at
-   the full station `C0`, is sent on a make-way move to `P0` on `g3_1` (slot reserved); in the same instant a place
-   frees and the charging slot reserves it from the queue (`charging.reserved`, `from_queue`), which pre-empts the move
-   (`parking.released`, reason `preempted`, W47); the vehicle stops at `c04` at 998.792 (`agv.move_interrupted`) and is
-   routed to charge. `_check_slots` already treats a pre-empted release as the end of the trip; `_check_trips` does not
-   and reports the trip routed in that instant. The fix is in `_check_trips`: skip a trip whose slot was given back with
-   reason `preempted` in the instant.
+1. **Open, waiting for Davide's ruling. 100381 `reservation` congestion, `battery_depleted` at 2729.129 (a library
+   defect; touches design rules).** Mapped world (capacity 220.14, drawn 47.98; `StandardTrafficPolicy`). From
+   1029.389 to the failure only `agv-f` moves: it is queued at the full station `C0` (`CHARGING_WAIT`) and the rest slot
+   sends it on 94 rest moves, alternately to `s10` and `s14`, the two ends of the corridor `c06`-`c07`-`c08`. Each move
+   stops at the far end (`g2_1`, where `agv-b` and `agv-d` hold the dead end `s09`-`s10`, or `c08`, where `bot-x` holds
+   `g3_1`), closes the same deadlock `{agv-b, agv-d, agv-f, bot-x, bot-y}`, and the policy picks `agv-f` as victim every
+   time (93 `give_up`, 4 `reroute`, 4 `step_aside`); the moves never leave the corridor that `bot-y` waits for, so
+   nothing else moves. The last mission concluded at 953.4; the battery goes from 150 to 0.09 and the run fails on
+   `c08->c07` (cause `arc`, purpose `rest`). Cause: `StandardTrafficPolicy` offers `GiveUp` to an unloaded member at
+   the bound on resolutions while its *mission's* give-ups are below `max_give_ups`; a rest move has no mission
+   (`give_ups` 0), and `_resolutions[(agv, goal)]` persists, so a rest move at the bound gives up at once, and the rest
+   slot sends the next one at the same instant. This is the follow-up the Task 13 record left open ("a move's give-ups
+   are not counted against `max_give_ups`, and `_resolutions[(agv, goal)]` persists") and the risk the Task 13 fix
+   round named ("an exchange over two rest nodes is not excluded by an argument, and none was met"). A fix bounds the
+   give-ups of moves, or keeps the rest slot from sending a move the deadlock gave up, or lets the deadlock stand (it
+   would then fail `deadlock`, an expected outcome); each changes a rule of the policy or of the rest slot (W28, W43,
+   W56, W61, W62). The world is not affected by the whole-run rule of finding 2: the run is the same on `40a7bcce`.
+2. **Fixed (`40a7bcce`). 2000877, all six runs, `battery_depleted` (1716.0 to 1912.6) (a defect of the random worlds'
+   battery mapping, not of the library).** The only charger, `C0` on `c03`, lies in a part of the network that 15 of
+   the 20 nodes, among them `agv-f`'s start `g2_1` and all its buffers, cannot reach; `agv-a` starts in the other part
+   and never moves. `agv-f` serves the 30 requests alone, never charges (no station has a route, so
+   `ThresholdThenFull` skips it), and the mapped capacity, 472.84 (drawn 85.85), was not enough for the whole run.
+   `battery_mapping` took the network's diameter over the pairs that have a route and assumed a reachable station.
+   Controller ruling: a world in which the first fleet uses no station, or the start of one of its vehicles or the node
+   of one of its buffers has no route to any station (`random_worlds.charge_unreachable`), gets a capacity for the
+   whole run, `H * (v + p) / (1 - FLOOR)`, with `v` the top speed of the type's profile (an arc's energy is at most its
+   length), `p` its idle power and `H` the time of the fleet's last request plus `1 + GIVE_UPS` (4) missions per
+   request at their longest plus `IDLE` (the docstring of `battery_mapping` derives it; `H` is an allowance, since a
+   run has no horizon); never less than the threshold rule's. 2000877 now gets 296,224.98. Worlds mapped so: 109 in
+   100000 to 100999 (12 in 100000 to 100099, listed above), 95 in 2000000 to 2000999, 101 in 9930000 to 9930999; in 0
+   to 999, 83. Of the pinned runs of the tests only the hole run 9933162 congestion moved (see "Task 20" under
+   "Changed expectations"). Tests: `test_random_worlds.py::
+   test_a_world_whose_fleet_cannot_reach_a_charger_everywhere_gets_a_capacity_for_the_whole_run`,
+   `::test_the_world_that_could_not_charge_reaches_its_end_with_the_whole_run_capacity` (six runs; they fail before).
+3. **Fixed (`514f1a02`). 2000040 `reservation` shortest (396.493, 398.195) and 2000422 `reservation` fastest (72.963,
+   74.838, 76.713): "parking slot given back during a travel to the area's node" (a gap of the monitor).** A vehicle
+   standing out the retry delay of a mission's give-up is sent on a make-way move to a parking area (W61; slot
+   reserved), the move gives up in a deadlock, the slot is released with reason `stopped`, and the vehicle goes back to
+   `TRAFFIC_WAIT` (the retry delay) rather than `IDLE`. The monitor marked a travel as ended only on a state outside
+   `TRAVELING`, and its `TRAFFIC_WAIT` branch ran first. Fix in `Monitor.observe`: a change to `TRAFFIC_WAIT` with no
+   open wait ends the travel (as `_travel_state` already read it). Test: `test_random_worlds.py::
+   test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel[2000040, 2000422]` (fails before).
+4. **Fixed (`7a6afda8`). 2000575 `reservation` fastest, 991.355: "trip to park without a slot" (a gap of the
+   monitor).** `agv-a`, queued at the full station `C0`, is sent on a make-way move to `P0` on `g3_1` (slot reserved);
+   in the same instant a place frees and the charging slot reserves it from the queue (`charging.reserved`,
+   `from_queue`), which pre-empts the move (`parking.released`, reason `preempted`, W47); the vehicle stops at `c04` at
+   998.792 (`agv.move_interrupted`) and is routed to charge. `_check_slots` already treated a pre-empted release as the
+   end of the trip; `_check_trips` did not. Fix: `_check_trips` skips a trip whose slot was released `preempted` after
+   it was routed in the instant (a new route in the instant is checked again). Test: `test_random_worlds.py::
+   test_a_trip_to_park_pre_empted_in_its_instant_needs_no_slot` (fails before).
 
-The violations of findings 3 and 4 come from paths the W61 ruling (2026-12-03) and W47 opened in worlds of the new layer;
-none of the three runs shows a monitor violation of another kind.
+After the fixes, whole suite with coverage (`uv run --all-extras pytest -n auto -p no:cacheprovider`, load average 9.3
+at the start, after the safety runs): 7197 passed, 1 skipped, coverage 99.34 %, 144.82 s. `ruff check src tests
+benchmarks examples`, `ruff format --check src tests benchmarks examples docs` (490 files) and `ty check src`: clean.
 
 #### §17 items and Appendix A on the new layer
 
@@ -2395,6 +2446,9 @@ test_a_lone_vehicle_has_the_same_times_under_both_controllers` (12), `::test_see
 `::test_the_motion_scenario_digest_is_the_same_across_hash_seeds`; `test_routing.py::test_a_run_with_the_congestion_router_has_the_same_digest_across_hash_seeds`,
 `::test_the_fastest_router_does_not_depend_on_the_hash_seed`, `::test_a_run_with_a_routing_router_replays_and_keeps_the_invariants[fastest, congestion]`;
 `test_builders.py::test_builder_digest`.
+
+The §17 runs above, the PyPy lane and the benchmark below were made on `b62c51e8`, before the fixes of findings 2 to
+4, which change test support only.
 
 **PyPy lane**, run locally in an environment of its own (`UV_PROJECT_ENVIRONMENT=/tmp/...`, `uv sync --dev --python
 pypy-3.12 --frozen`, PyPy 3.12.15), `uv run --python pypy-3.12 pytest tests/core tests/execution tests/intralogistics
