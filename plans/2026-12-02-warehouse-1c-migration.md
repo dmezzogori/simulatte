@@ -3,7 +3,8 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** written on 2026-12-02 from the approved design. No task is implemented yet.
+**Status:** written on 2026-12-02 from the approved design; amended on 2026-12-03 from the stage 1 review and, before
+stage 3 started, from the stage 2 result and the code at `7cf2c73f` (Davide's W60 to W62). No task is implemented yet.
 
 **Goal:** Every test, example, benchmark, Studio fixture and page moves to the layer of part B; the aggregate model
 and `FleetCoordinator` are deleted; the collectors are rewritten; the traffic evidence, the overhead gate and the
@@ -18,8 +19,9 @@ old layer is deleted only when nothing uses it; documentation and the acceptance
 **Tech Stack:** Python 3.12 to 3.15 and PyPy 3.12, SimPy 4.1, pytest with 99 % branch coverage, uv, ruff, ty; the
 TypeScript workspace under `studio/` (pnpm, vitest, Playwright).
 
-**Spec:** [`specs/2026-12-02-warehouse-design.md`](../specs/2026-12-02-warehouse-design.md), W12, W13, W23, W24,
-W30, §5.8, §5.9, §6.6 (the generic collectors), §8, §9, §11 row 1. Read it whole before any task.
+**Spec:** [`specs/2026-12-02-warehouse-design.md`](../specs/2026-12-02-warehouse-design.md), W12, W13, W23, W24, W30,
+W60, W61, W62 (Davide, 2026-12-03), §5.8, §5.9, §6.6 (the generic collectors), §8, §9, §11 row 1. Read it whole before
+any task.
 
 **Follows:** [part B, the fleet layer](2026-12-02-warehouse-1b-fleet-layer.md). **Followed by:** [plan 2,
 components](2026-12-02-warehouse-2-components.md) (`Stand`, `Rack`, `StagingArea`, `Dock`, `Truck`, layout schema 1.2)
@@ -29,18 +31,23 @@ and, once plan 2 has fixed the recorded state of the new kinds, [plan 5, Studio]
 
 All constraints of parts A and B hold. In addition:
 
-- Migration rule (W30). A migrated test keeps its scenario: the same network, starting nodes, vehicle types and times.
-  A warehouse that was the end of a mission becomes a `Buffer` on its bay node with pick and put times equal to the
-  warehouse's, a source when it was an origin and a sink when it was a destination; an order becomes a transport
-  request at the same time, or a command when the test drove the coordinator directly. Tests of travel, motion and
-  routing keep every expected time. Mission-level tests keep their times; an event that moves within its instant, an
-  expectation about a removed name and a test deleted with its behaviour are listed in the acceptance file with the
-  cause. A test is deleted only when the behaviour it tests is removed by the design (load recovery, replenishment,
-  cancellation of a started order, the pending retry loop, hooks, `clear_service_nodes=False`, energy diversion);
-  every deletion names the design item.
+- Migration rule (W30). A migrated test keeps its scenario: the same network, starting nodes, vehicle types and times. A
+  warehouse that was the end of a mission becomes a `Buffer` on its bay node with pick and put times equal to the
+  warehouse's, a source when it was an origin and a sink when it was a destination; a warehouse that was both becomes
+  two buffers on that node (a `Buffer` cannot be a source and a sink, `buffer.py:75`), or one plain buffer with
+  `initial=` where the test counts stock; a warehouse with several bays gets its buffers on the bays its missions used;
+  an order becomes a transport request at the same time, or a command when the test drove the coordinator directly.
+  Tests of travel, motion and routing keep every expected time. Mission-level tests keep their times; an event that
+  moves within its instant, an expectation about a removed name and a test deleted with its behaviour are listed in the
+  acceptance file with the cause. A test is deleted only when the behaviour it tests is removed by the design (load
+  recovery, replenishment, cancellation of a started order, the pending retry loop, hooks, `clear_service_nodes=False`,
+  energy diversion); every deletion names the design item.
 - Private members are not read by migrated tests where a public query exists (`fleet.current`, `fleet.queue`,
   `coordinator.requests`, `coordinator.view`, the state snapshot); the sixteen private reads of the coordinator in
   today's tests disappear with it.
+- One `AGVType` per fleet (W29; `Fleet` raises `ValueError`). A migrated test whose vehicles had equal types built apart
+  shares one type object; one whose vehicles really differ builds one fleet per type, under one coordinator when the
+  test has one. Each such test is listed.
 - Until Task 18 the old builder exists as `simulatte.intralogistics.builders._legacy_simple_system`, used only by the
   modules not migrated yet; Task 18 deletes it.
 
@@ -52,8 +59,10 @@ All constraints of parts A and B hold. In addition:
    window up to the failure. Test in Task 16.
 3. A trace recorded by 0.18.0, with `warehouse` and `order` entities, opened in Studio: the map shows the rest and the
    unknown kinds are skipped without an error. Test in Task 17.
-4. A layout bundle saved by 0.18.0 whose targets carry a `warehouse` with `node_ids`: loading it raises `LayoutError`
-   naming the kind, not a `KeyError`. Test in Task 18.
+4. A layout bundle saved by 0.18.0 whose targets carry a `warehouse` with `node_ids`, and a 0.18.0 trace whose header
+   carries one: loading the bundle raises `LayoutError` naming the kind, not a `KeyError`, and `Trace.open` raises
+   `TraceCorrupted` wrapping that error, while Studio's TypeScript reader still opens the trace (Focus 3). Test in
+   Task 18.
 5. A benchmark run that ends with a `RunFailure` (an undersized battery in `large_fleet.py`): it prints the kind and
    the diagnosis and exits non-zero, and a budget cut is still told apart from a failure. Test in Task 16.
 
@@ -72,7 +81,9 @@ release gates of the acceptance record.
 
 **Modify:** `src/simulatte/intralogistics/builders.py`, `__init__.py`, `tests/intralogistics/test_builders.py`;
 mechanically, every other user of the old builder (tests listed by `grep -rl build_simple_system tests`, the examples
-`intralogistics_simple.py` and `layout_intralogistics.py`, `benchmarks/`) switches to `_legacy_simple_system`.
+`intralogistics_simple.py`, `layout_intralogistics.py` and `studio_recording.py`, `benchmarks/layout_acceptance.py`; the
+block of `docs/examples/intralogistics.md` that embeds `intralogistics_simple.py`, kept verbatim; the builder block of
+`docs/guides/layout.md`, restated on `SimpleSystem`) switches to `_legacy_simple_system`.
 
 **Interfaces (produces):**
 
@@ -101,14 +112,18 @@ def build_simple_system(
 ) -> SimpleSystem: ...
 ```
 
-The network, node names, roles, `nodes` mapping and layout rules are today's. `WH-A` is a source of `products`
-(default `SKU("A", 1.0, 0.1)` and `SKU("B", 2.0, 0.2)`) with `source_capacity` positions; `WH-B` a sink with
-`sink_capacity` positions (default `max(2, n_agvs)`, the old slot count); both have pick and put times 1.0 and are
-placed with `obstacle=False`. The type has load and unload times 1.0 and `battery_capacity=agv_battery_capacity`. The
-fleet is named `<prefix>fleet`. The coordinator is `Coordinator.of(env)` when one exists (the system's fleet is added
-to it; a `controller` argument then raises `ValueError`), else a new one named `coordinator` with `controller` or, by
-default, `Controller(charging=ThresholdThenFull(threshold=0.6), dispatch=NearestIdle(), rest=StayInPlace())`. Removed
-parameters: `agv_weight_capacity`, `agv_volume_capacity`, `initial_inventory_a`, `initial_inventory_b`.
+The network, node names, roles, `nodes` mapping and layout rules are today's. `WH-A` is a source of `products` (default
+`SKU("A", 1.0, 0.1)` and `SKU("B", 2.0, 0.2)`) with `source_capacity` positions; `WH-B` a sink with `sink_capacity`
+positions (default `max(2, n_agvs)`, the old slot count); both have pick and put times 1.0 and are placed with
+`obstacle=False`. The type has load and unload times 1.0 and `battery_capacity=agv_battery_capacity`. The fleet is named
+`<prefix>fleet`. `CS-CENTER` keeps `n_slots=max(1, n_agvs)` and `PA-N1` `capacity=n_agvs`; the builder calls
+`parking_area.arrive(agv)` for every vehicle before activation (`parking.py:155`), so that they are parked at time 0 as
+in 0.18.0. The docstring says that a `controller` without a rest slot keeps charged vehicles on `CS-CENTER`
+(`Controller`, `control.py:291-293`). The coordinator is `Coordinator.of(env)` when one exists (the system's fleet is
+added to it; a `controller` argument then raises `ValueError`), else a new one named `coordinator` with `controller` or,
+by default, `Controller(charging=ThresholdThenFull(threshold=0.6), dispatch=NearestIdle(), rest=StayInPlace())`. Removed
+parameters: `agv_weight_capacity`, `agv_volume_capacity`, `initial_inventory_a`, `initial_inventory_b`. Until Task 18
+the type is built with `weight_capacity=500.0, volume_capacity=10.0`.
 
 The default battery stays `agv_battery_capacity=100.0` and the default charging slot is made safe for the builder's own
 line (stage 1 review, "The builder's default battery"). A larger default is not available: the default speed profile
@@ -127,7 +142,8 @@ it is.
 - [ ] Tests (`test_builders.py`, migrated): the existing builder tests restated on `SimpleSystem` (names, nodes, the
   `nodes` mapping, prefixes, errors, placement, handles before preparation, `agv_length` and `agv_width`);
   `test_three_transfers_keep_the_018_times` with `system.transfer()` three times (conclusions 20.976315789473684,
-  20.976315789473684 and 59.7914673046252); `transfer` raises once the source has no available pallet of the SKU
+  20.976315789473684 and 59.7914673046252; final levels 95.0 and 75.0: `vehicle-0` charges at 35.0; the gate of part B,
+  with threshold 0.2, keeps 35.0 and 75.0); `transfer` raises once the source has no available pallet of the SKU
   (source capacity 2, products `(A,)`: two transfers, the third raises);
   `test_the_default_system_charges_and_completes_twenty_transfers` (the default system, battery 100 and the default
   controller, twenty `system.transfer()` at time 0, under free flow and under `ReservationController`: every mission
@@ -140,31 +156,54 @@ it is.
 
 ### Task 13 — Travel, motion, routing and traffic tests on the new layer (W30, §9)
 
-**Modify:** `tests/intralogistics/traffic_support.py` (`world()` builds a `Fleet`; `make_way=True` adds a
-`Coordinator` with `Controller()`; `StillFleet` goes; `TravelWorld.go` calls `fleet.executor.travels.travel`),
-`random_worlds.py` and its monitor, `route_oracle.py`, `idle_search_oracle.py`, and the modules `test_travel.py`,
-`test_travel_motion.py`, `test_motion.py`, `test_motion_piecewise.py`, `test_stop_requests.py`, `test_turning.py`,
-`test_routing.py`, `test_route_search.py`, `test_route_oracle.py`, `test_idle_search_oracle.py`,
-`test_wait_route_state.py`, `test_resource_events.py`, `test_reservation.py`, `test_deadlock.py`, `test_traffic.py`,
-`test_idle_traffic.py`, `test_traffic_termination.py`, `test_traffic_scenarios.py`,
-`test_capacities_and_counters.py`, `test_random_worlds.py`, `test_layout_safety.py`; `benchmarks/layout_safety.py`.
+**Modify:** `tests/intralogistics/traffic_support.py` (`world()` builds a `Fleet`; `make_way=True` adds a `Coordinator`
+with `Controller()`; `StillFleet` goes; `TravelWorld.go` calls `fleet.executor.travels.travel`; `world()` sets
+`fleet.executor.may_give_up` to 0.18.0's rule (`not agv.loaded`), said in its docstring, because
+`MissionExecutor.may_give_up` lets only a mission or a move give up and these modules drive travels directly;
+expectations on the log component become `MissionExecutor` and are listed), `random_worlds.py` and its monitor,
+`route_oracle.py`, `idle_search_oracle.py`, and the modules `test_travel.py`, `test_travel_motion.py`, `test_motion.py`,
+`test_motion_piecewise.py`, `test_stop_requests.py`, `test_turning.py`, `test_routing.py`, `test_route_search.py`,
+`test_route_oracle.py`, `test_idle_search_oracle.py`, `test_wait_route_state.py`, `test_resource_events.py`,
+`test_reservation.py`, `test_deadlock.py`, `test_traffic.py`, `test_idle_traffic.py`, `test_traffic_termination.py`,
+`test_traffic_scenarios.py`, `test_capacities_and_counters.py`, `test_random_worlds.py`, `test_layout_safety.py`,
+`test_run_failures.py`, `test_vehicle_states.py` (`StillFleet`, `may_give_up`, `current_load`; the last until Task 18),
+`test_decision_round.py`, `test_stock_slots.py`; `src/simulatte/intralogistics/policies.py`;
+`benchmarks/layout_safety.py`.
 
 Rules fixed here. `random_worlds.py` keeps every draw of `world_spec`, so seeds stay comparable: a warehouse becomes a
-source buffer at each output bay and a sink buffer at each input bay, with the warehouse's pick and put times and
-capacity equal to its slot count; an order becomes a request at its time from the source buffer at the origin's first
-output bay to the sink buffer at the destination's first input bay; the repositioning draw maps to `StayInPlace` or
-`NearestParking`, the traffic policy draw is kept and `WaitOnly` is added as a fourth policy draw only for seeds from
-9930000 on.
+source buffer at each output bay and a sink buffer at each input bay, with the warehouse's pick and put times; a sink
+has capacity equal to the slot count (2), a source `len(skus) * max(1, n)` positions, `n` the orders that leave the
+warehouse, so that `source.available(sku)` finds a pallet at every order's time; an order becomes a request at its time
+from the source buffer at the origin's first output bay to the sink buffer at the destination's first input bay; the
+repositioning draw maps to `StayInPlace` or `NearestParking`. `world_spec` draws no traffic policy and every reservation
+run uses `StandardTrafficPolicy()`; for seeds from 9930000 on the mapping draws, from `random.Random(seed * 7919 + 2)`,
+`WaitOnly` in one world of four.
+
+One coordinator takes every fleet of a world. Dispatch is `NearestIdle` or `RoundRobin` by the first fleet's `strategy`.
+Rest is a slot of `random_worlds.py` that answers as `NearestParking` for the vehicles of a fleet whose `parking_policy`
+is drawn and as `StayInPlace` for the others. Each fleet's type has `compatible` true only for the pallets and positions
+of its own buffers, so a request is served by the fleet whose order it was. `recovery`, `clear_service_nodes`,
+`quantity` and the two thresholds stay in the spec and are not applied (design §5.8). A disturbance that cancelled
+calls `coordinator.cancel` for the chosen request if it is open, else `fleet.revoke` for its mission if it has not
+started, else nothing; one that interrupted is not applied (no command interrupts a started mission, design §5.4).
+`FEATURES` loses "a breakdown"; "an order cancelled" becomes "a request cancelled or a mission revoked".
 
 Batteries (stage 1 review, I4, what plan 1c must do, point 1). The low-battery draw maps to a capacity and a
 `ThresholdThenFull` threshold under which no vehicle depletes: the threshold's share of the capacity is at least the
 energy of the world's longest mission plus the way from its end to a charger, with the margin for rest and make-way
-moves and idle power stated in the mapping's docstring. The mapping is made where the world is built from its
-spec, so the draws of `world_spec` stay as they are and seeds stay comparable. A few worlds keep the drawn, undersized
-battery, for the failure path only: a fixed list of seeds named in `random_worlds.py` and in the acceptance file, whose
-runs the gate counts apart. `battery_depleted` then leaves every other random world. `random_worlds.ample` is not a
-substitute for the pinned seeds: it changes speeds (the default profile slows with the level), so it gives a different
-run.
+moves and idle power stated in the mapping's docstring. The margin also covers what a vehicle spends between its charge
+decision and its place at a full station (stage 2 result; W62): idle power in `CHARGING_WAIT`, the move off a service
+node, and the make-way moves and step-asides asked of it. The docstring gives the bound used for each. The mapping is
+made where the world is built from its spec, so the draws of `world_spec` stay as they are and seeds stay comparable. A
+few worlds keep the drawn, undersized battery, for the failure path only: a fixed list of seeds named in
+`random_worlds.py` and in the acceptance file, whose runs the gate counts apart. `battery_depleted` then leaves every
+other random world. `random_worlds.ample` is not a substitute for the pinned seeds: it changes speeds (the default
+profile slows with the level), so it gives a different run. The margin bounds the queue at a full station: idle power
+over the longest wait a world allows (every other vehicle of the stations' fleet charging from zero to full ahead of it,
+one place at a time), plus the move off a service node (W62). Make-way moves and step-asides of a queued vehicle have no
+a-priori bound; the margin allows a stated number of them, and a world that still depletes outside the undersized list
+is investigated. If the retuning cannot reach zero `battery_depleted` outside the undersized worlds, or the traffic
+floors, the implementer stops and the controller notifies Davide with the figures (assignment of stage 3).
 
 **Ruled by Davide on 2026-12-03 (W60, Open 1 of the stage 1 review):** the default speed profile keeps slowing a
 vehicle with its battery level; the battery mapping above (energies at the arc cap, the margin) and the remark on
@@ -184,13 +223,23 @@ working on the migrated worlds, with its test in `test_random_worlds.py`; this t
 `benchmarks/layout_safety.py` prints, beside runs, events and failures by kind, what the monitor saw: arcs travelled
 (`agv.move_ended`), traffic waits, resolved deadlocks, stuck waits, runs that reached their end, missions concluded and
 simulated time, for all runs and for the `ReservationController` runs apart, and the runs of the undersized worlds
-apart.
-In `test_idle_traffic.py`, clearing becomes the rest slot (`StayInPlace` through a coordinator, reason `rest`
-for `clear_node`); tests of `clear_service_nodes=False` and of charges on the way are deleted; the copies made in Task
-10 of part B are removed. In `test_traffic_termination.py`,
+apart. In `test_idle_traffic.py`, clearing becomes the rest slot (`StayInPlace` through a coordinator, reason `rest` for
+`clear_node`); tests of `clear_service_nodes=False` and of charges on the way are deleted; the six copies made in Task
+10 of part B are removed from `test_decision_round.py` once `test_idle_traffic.py` holds them;
+`test_a_make_way_move_that_ends_at_once_is_not_repeated_at_the_same_instant` keeps the restated form (first claim given
+up, routes `[0.0, 2.0]`; W42). In `test_traffic_termination.py`,
 `test_a_serviceable_pending_order_does_not_keep_the_run_alive` is true by construction now that an unresolved deadlock
 ends the run (review M4): it is renamed for what it now checks, or deleted with that cause, and listed.
 
+A test that ended a chain of make-way moves with the vehicle's next order gives the mission through the round (a
+request, or an `Assign` applied by the coordinator): a direct `fleet.assign` to a vehicle on a make-way move does not
+end the chain, and a charge that pre-empts the move leaves it until the next `VEHICLE_IDLE` (stage 2 result).
+
+- [ ] Before the migration, a commit of its own (`fix(intralogistics): a rest move that gives up at once is not sent
+      again at the same instant`): `policies.py`, the stock rest slots skip a vehicle whose rest move ended at the
+      current instant on the node it started from (the guard `Coordinator.make_way` has); test in `test_stock_slots.py`
+      (a controller that ends the first claim with `GaveUp`: one `agv.routed` of reason `rest`, no `stalled`). A
+      `stalled` in a migrated world is a defect to fix, never an outcome to pin.
 - [ ] Migrate `traffic_support.py`, then the modules in the order listed, each run alone before the next. A changed
   time in a travel, motion or routing test is a defect to fix, not a change to list.
 - [ ] `test_traffic_scenarios.py`: Appendix A of the traffic design and the §17 items keep their assertions with
@@ -199,15 +248,15 @@ ends the run (review M4): it is renamed for what it now checks, or deleted with 
 - [ ] `test_random_worlds.py`: the parity seeds (26, 88, 182, 236, 272) run explicit and layout-built with equal
   records on the new layer; `world_spec` unchanged for seeds 0 to 199 (draws compared with a copy taken before the
   change).
-- [ ] `test_random_worlds.py`, the hole runs (stage 1 review, point 3): `HOLE_OUTCOMES` is derived again for all 36
-  runs under the battery mapping above, not only for the 22 that fail today (19 `battery_depleted`, 3 `deadlock`).
-  A run that reaches its end keeps its seed; a run that still fails is replaced by a fresh seed from 9930000 on that
-  exercises the same case, which the 3 `deadlock` runs need in any case (the mapping does not touch a deadlock). The
-  count of hole runs that reach their end and get the end-of-run check of the open waits goes back to 36. The five
-  pinned safety runs (`SAFETY`, `test_a_run_of_the_safety_check_returns_with_no_violation`), which all fail today, are
-  pinned again on the new layer: fingerprints, outcome (`FAILED` with kind and instant, or returned) and features.
-  Every changed outcome, re-pin and replacement is listed in the acceptance file with its cause and the seed it
-  replaces.
+- [ ] `test_random_worlds.py`, the hole runs (stage 1 review, point 3): `HOLE_OUTCOMES` is derived again for all 36 runs
+      under the battery mapping above, not only for the 22 that fail today (19 `battery_depleted`, 3 `deadlock`). A run
+      that reaches its end keeps its seed; a run that still fails with `deadlock` or `battery_depleted` is replaced by a
+      fresh seed from 9930000 on that exercises the same case, which the 3 `deadlock` runs need in any case (the mapping
+      does not touch a deadlock). The count of hole runs that reach their end and get the end-of-run check of the open
+      waits goes back to 36. The five pinned safety runs (`SAFETY`,
+      `test_a_run_of_the_safety_check_returns_with_no_violation`), which all fail today, are pinned again on the new
+      layer: fingerprints, outcome (`FAILED` with kind and instant, or returned) and features. Every changed outcome,
+      re-pin and replacement is listed in the acceptance file with its cause and the seed it replaces.
 - [ ] Focused runs per module, full suite; `benchmarks/layout_safety.py --worlds 200 --first 100000` exits 0; record
   runs, events, failures by kind, the features exercised and the measures printed by the script in the acceptance
   file, those of seeds 100000 to 100099 beside the base column of the stage 1 review (600 runs on `07fbc29a`: 600 reach
@@ -226,15 +275,18 @@ if needed), `N` recorded; 36 hole runs reach their end.
 ### Task 14 — Mission-level tests, first group: coordinator and fleet (W30)
 
 **Create:** `tests/intralogistics/test_fleet.py` (what of `test_coordinator.py` concerns the fleet: dispatch results,
-queues, rest and parking, charging at rest, make-way after missions, times).
-**Modify:** `tests/intralogistics/test_coordinator.py` (rewritten for `Coordinator`: requests, triggers, the round in
-whole-model runs), `test_fleet_events.py`, `test_entities.py`, `test_integration.py`, `test_activation.py`,
-`test_logging.py`.
+queues, rest and parking, charging at rest, make-way after missions, times). **Modify:**
+`tests/intralogistics/test_coordinator.py` (rewritten for `Coordinator`: requests, triggers, the round in whole-model
+runs), `test_fleet_events.py`, `test_entities.py`, `test_integration.py`, `test_activation.py`, `test_logging.py`. A
+test that attaches `FleetKPIs`, `TrafficKPIs` or `FleetTimeSeries` stays on the old layer here and is migrated in Task
+16.
 
-- [ ] Classify each of the 106 tests of `test_coordinator.py` as kept (restated on the new layer with its times),
-  moved to `test_fleet.py`, or deleted with a design item (load recovery, replenishment, cancellation of a started
-  order, retries, hooks, `max_dispatch_retries`, `max_traffic_requeues`, `on_low_battery`, best bay among several
-  bays); write the classification into the acceptance file before editing.
+- [ ] Classify each test of `test_coordinator.py` (95 functions, 110 collected at `7cf2c73f`) as kept (restated on the
+      new layer with its times), moved to `test_fleet.py`, already covered by a module of part B, named
+      (`test_fleet_commands.py`, `test_missions.py`, `test_places.py`, `test_services.py`, `test_decision_round.py`,
+      `test_view.py`, `test_stock_slots.py`), or deleted with a design item (load recovery, replenishment, cancellation
+      of a started order, retries, hooks, `max_dispatch_retries`, `max_traffic_requeues`, `on_low_battery`, best bay
+      among several bays); write the classification into the acceptance file before editing.
 - [ ] `test_fleet_events.py`: the event sequence of one transfer, with `pallet.*`, `position.*`, `mission.*`,
   `request.*` and `decision.applied` in place of `order.*` and `fleet.pending_changed`; deltas replayed equal the
   snapshot at every event; list each event whose position within its instant changed.
@@ -251,7 +303,9 @@ whole-model runs), `test_fleet_events.py`, `test_entities.py`, `test_integration
 classes), `tests/intralogistics/test_stock_slots.py`, `test_idle_power.py`, `test_bindings.py`,
 `tests/layout/test_builders.py`, `test_binding.py`, `test_handles_only.py`, `test_traffic_fields.py`,
 `test_facility_placement.py`, `test_activation.py`, `test_environment_layout.py`, `test_vehicle_size.py`,
-`test_acceptance.py`, `tests/core/test_public_api.py` (names added by parts A and B).
+`test_acceptance.py`, `test_hashes.py` (the `code:system` bundle, re-pinned), `docs/guides/layout.md` (its `{ .run }`
+blocks, on `Buffer`, `Fleet` and `Coordinator`), `tests/core/test_public_api.py` (names added by parts A and B). A test
+that attaches `FleetKPIs`, `TrafficKPIs` or `FleetTimeSeries` stays on the old layer here and is migrated in Task 16.
 
 - [ ] `test_agv.py`: the snapshot with `pallet`, `mission`, `queue`; `time_allocation` over the eight states;
   `test_battery.py`: `consume` and its tolerance; `test_charging.py`: charges through `fleet.charge` with the places
@@ -263,6 +317,10 @@ classes), `tests/intralogistics/test_stock_slots.py`, `test_idle_power.py`, `tes
 - [ ] Layout tests: `buffer` in place of `warehouse` (placed beside its node, bundle `layered-v2`); hashes of bundles
   that had a warehouse change and are re-pinned (cause: the kind and its single node); hashes of every other bundle
   unchanged.
+- [ ] The minor findings deferred by the stage 2 result, each with its test, in `fix` or `test` commits of their own:
+  `Position._place` does not check that the vehicle carries the pallet; a buffer's pick and put times accept `True`; no
+  test pins the absence of the self-transition fixed in Task 9's round; the reverse-order settle test's `event` variant
+  does not reach its case; the charge decided during a make-way move in a retry delay has no test.
 - [ ] Focused runs, full suite.
 - [ ] Commit `test: vehicle, station, policy and layout tests on the new fleet layer`.
 
@@ -273,8 +331,14 @@ classes), `tests/intralogistics/test_stock_slots.py`, `test_idle_power.py`, `tes
 `building_an_agv_system.py`, `layout_intralogistics.py`, `studio_recording.py`, `benchmarks/intralogistics.py`,
 `large_fleet.py`, `layout_acceptance.py`, `benchmarks/intralogistics-baseline.md`, `benchmarks/README.md`,
 `.github/workflows/ci.yml` (the intralogistics loops of the `bench` job), `tests/intralogistics/test_collectors.py`,
-`test_collectors_parity.py`, `tests/fixtures/fleet_collector_parity.json` (regenerated), `test_examples.py`,
-`test_invariance.py`, `test_large_fleet_benchmark.py`.
+`test_examples.py`, `test_invariance.py`, `test_large_fleet_benchmark.py`, `tests/core/test_optional_dependencies.py`
+(l. 61 names `plot_pending_orders` and `plot_inventory`), `docs/examples/intralogistics.md` (four blocks kept verbatim
+from the examples, `tests/test_docs_run_blocks.py:41-58`), and the two tests of Tasks 14 and 15 that attach collectors:
+`test_coordinator.py` (`FleetTimeSeries`) and `tests/layout/test_builders.py` (`FleetKPIs`).
+**Delete:** `tests/intralogistics/test_collectors_parity.py`, `tests/fixtures/fleet_collector_parity.json` and
+`tests/fixtures/fleet_recovery_regression.json` (design §5.8: `OrderEMACollector`, the order series, load recovery);
+the fixtures hold the outputs of collectors removed earlier and cannot be regenerated; each is listed in the acceptance
+file.
 
 **Interfaces (produces):**
 
@@ -286,36 +350,41 @@ class FleetKPIs(Collector):          # scope: a Fleet; keys "<fleet id>/<name>"
     #   state over the window (they sum to 1 over a non-empty window)
     # utilization: share in BUSY_STATES
     # missions (count concluded in the window), throughput (missions per time unit)
-    # mission_time (confirmation to conclusion), empty_leg_time (start to the pallet on board),
+    # mission_time (confirmation to conclusion), empty_leg_time (from its first `mission.started` to the pallet on board),
     # loaded_leg_time (pallet on board to conclusion), mission_distance (arc lengths travelled while the mission
     #   was in progress, plus the distance of its service.phase events, so that a distance inside a holder such as
     #   a truck's bed is counted once): means over missions concluded in the window
-    # request_wait: mean from request.opened to its closing with a mission, over requests closed in the window
+    # request_wait: mean from request.opened to its closing with a mission, over requests closed with a mission of a
+    #   vehicle of the fleet and in the window; a mission revoked (`mission.revoked`, no `mission.state_changed`) is
+    #   dropped and counted nowhere
     # energy_consumed, energy_charged: sums of the falls and rises of the vehicles' levels in the window
     # charges: count of charging.started of the fleet's vehicles in the window
 
 class TrafficKPIs(Collector):        # scope: a Fleet; as today, with give_ups in place of requeued_orders
+    # give_ups: `mission.state_changed` with reason `gave_up` (`events.py:572-575`); the give-up of a rest or make-way
+    #   move emits no event and is not counted
     def __init__(self, fleet: Fleet) -> None: ...
 
 class FleetTimeSeries(Collector):    # scope: a Fleet
     def __init__(self, fleet: Fleet) -> None: ...
     fleet_utilization_ts: list[tuple[float, float]]
-    open_requests_ts: list[tuple[float, int]]      # the coordinator's open requests
+    open_requests_ts: list[tuple[float, int]]      # the coordinator's count of open requests; empty for a fleet without one
     throughput_ts: list[tuple[float, int]]         # missions concluded so far
-    buffer_fill_ts: dict[str, list[tuple[float, int]]]   # pallets held, per buffer
+    buffer_fill_ts: dict[str, list[tuple[float, int]]]   # pallets held, per live entity of kind `buffer` of the
+    #   environment, by id (`pallet.created`, `pallet.moved`, `pallet.removed`)
     # plot_fleet_utilization(), plot_open_requests(), plot_throughput(), plot_buffer_fill()
 ```
 
 Every sum of floats in a collector is `math.fsum` (part A's Global Constraints). `OrderEMACollector` goes in Task 18
-with the coordinator that attaches it. Examples, fixed: each keeps its network,
-fleet and horizon; quantities of a SKU become pallets; `intralogistics_advanced.py` replaces the reorder-point
-policy with a process of the example that requests a pallet for a buffer whose count of a SKU falls below its
-reorder point (written in the example, showing how user logic issues requests); `intralogistics_traffic.py` keeps
-its numbers if the run gives them, else lists each with its cause. `benchmarks/intralogistics.py` gets the workload
-version `intralogistics-buffers-v1`, loses mode `default` (no collector is attached by default any more) and its
-0.12.0 compatibility shim; the CI loops drop the base-pair comparison and `default`. `large_fleet.py` builds buffers
-on the border in place of warehouses, prints failures by kind, and exits 1 on a `RunFailure` with its diagnosis and
-2 on a budget cut (today's non-zero exit).
+with the coordinator that attaches it. Examples, fixed: each keeps its network, fleet and horizon; quantities of a SKU
+become pallets; `intralogistics_advanced.py` replaces the reorder-point policy with a process of the example that
+requests a pallet for a buffer whose count of a SKU falls below its reorder point (written in the example, showing how
+user logic issues requests); `intralogistics_traffic.py` keeps its numbers if the run gives them, else lists each with
+its cause. `benchmarks/intralogistics.py` gets the workload version `intralogistics-buffers-v1`, loses modes `default`
+and `default_logging` (no collector is attached by default any more) and its 0.12.0 compatibility shim; the CI loops
+drop the base-pair comparison and `default`. `large_fleet.py` builds buffers on the border in place of warehouses,
+prints failures by kind, and exits 1 on a `RunFailure` with its diagnosis and 2 on a budget cut (1 today;
+`test_large_fleet_benchmark.py:128` changes, listed).
 
 - [ ] Tests (`test_collectors.py`): each KPI on a scripted run with known values (two vehicles, one mission each of
   known times, one wait of 12.5, one charge from 50 to 100 of a capacity 100: `energy_charged == 50.0`; a mission
@@ -334,14 +403,18 @@ on the border in place of warehouses, prints failures by kind, and exits 1 on a 
 
 ### Task 17 — Studio after `warehouse` and `order`: buffers, vehicles and the bench (§7, W19, W24)
 
-**Modify:** `studio/packages/trace/src/layout.ts` (`BOUND_KINDS`), `studio/packages/scene/src/index.ts`
+**Modify:** `studio/packages/trace/test/layout-schema.test.ts` (a buffer target with `node_ids`; `BOUND_KINDS` has
+`buffer` since part B and keeps `warehouse`, which 0.18.0 traces carry), `studio/packages/scene/src/index.ts`
 (`FACILITIES`), `src/project.ts`, `src/map/facilities.ts`, `src/map/model.ts`, `src/map/vehicles.ts`,
 `src/map/overview.ts`, `src/map/describe.ts`, `src/map/overlay.ts`, `src/draw/facility.ts`, `src/draw/palette.ts`,
-`src/draw/pick.ts` (`UNPLACEABLE`), the tests under `studio/packages/scene/test/` and `studio/packages/trace/test/`
-that name `warehouse` or `order` or the vehicle states, `tests/fixtures/traces/generate_map_frames.py`,
+`src/draw/pick.ts` (`UNPLACEABLE`), the tests under `studio/packages/scene/test/` and `studio/packages/trace/test/` that
+name `warehouse` or `order` or the vehicle states, `tests/fixtures/traces/generate_map_frames.py`,
 `studio/fixtures/map/*.json` (regenerated), `tests/fixtures/traces/generated/*` (regenerated with
-`tests/fixtures/traces/generate.py`), the browser baselines of the map screenshot comparison (regenerated: the
-corridor and advanced shots draw buffers), `studio/bench/glyphs.py` and `studio/bench/README.md`.
+`tests/fixtures/traces/generate.py`), the browser baselines of the map screenshot comparison (regenerated: every shot
+but `production`: the three corridor shots, `advanced-symbol`, `sprites-symbol` and `no-layout`),
+`studio/bench/glyphs.py` and `studio/bench/README.md`, `studio/apps/viewer/src/overview-panel.ts` (l. 69, "No open
+orders"), `studio/harness/render.mjs` (l. 32, shot `corridor-select-order` selects `order-0`),
+`studio/browser/viewer.spec.ts` (l. 300-321, clicks a warehouse and expects "warehouse").
 
 **Interfaces (produces):**
 
@@ -411,36 +484,53 @@ commands and recorded figures say so.
   capacity ignored; the Overview panel lists buffers; `pick.test.ts` and `describe.test.ts` restated.
 - [ ] Regenerate the trace fixtures and the map fixtures; `tests/core/test_map_frame_fixtures.py` and
   `tests/core/test_trace_fixtures.py` pass; the frozen fixtures load unchanged.
-- [ ] In `studio/`: `pnpm typecheck && pnpm test`, the browser specs, and the screenshot baselines regenerated on
-  arm64 as before (the corridor and advanced shots, whose buffers changed, listed with their cause).
+- [ ] In `studio/`: `pnpm typecheck && pnpm test`, the browser specs, and the screenshot baselines regenerated on arm64
+      as before (every shot but `production`: the three corridor shots, `advanced-symbol`, `sprites-symbol` and
+      `no-layout`, each listed with its cause).
 - [ ] The bench: `python studio/bench/glyphs.py` generates both workloads; the bench page builds and opens each.
 - [ ] Commit `feat(studio): buffers, missions and the eight vehicle states replace warehouses and orders`.
 
 ### Task 18 — Removal of the aggregate model (W12, §5.8)
 
 **Delete:** `src/simulatte/intralogistics/warehouse.py`, `order.py`, `tests/intralogistics/test_warehouse.py`,
-`test_order.py`, `tests/fixtures/fleet_recovery_regression.json` and its test.
-**Modify:** `fleet.py` (delete `FleetCoordinator` and its helpers; `Fleet` gets its own `StateSchema`, the three traffic
-counters `waits`, `stuck_waits`, `deadlocks` and no `pending`, in place of the module-level schema it shared with
-`FleetCoordinator` since part B, Task 9; the fleet-state fixtures, the digests that cover a fleet's state and the Studio
-trace and map fixtures are regenerated, each listed in the acceptance file), `policies.py` (delete `DispatchStrategy`,
-`DispatchContext`, `NearestIdleStrategy`, `RoundRobinStrategy`, `RepositioningPolicy`, `RepositioningContext`,
-`NearestParkingPolicy`, `ReplenishmentPolicy`, `ReorderPointPolicy`, `LoadRecoveryStrategy`, `ReturnToOrigin`,
-`ResumeDelivery`, `StayInPlace.reposition`), `metrics.py` (`OrderEMACollector`), `events.py` (`order.*`,
-`fleet.pending_changed`, `warehouse.*`, `agv.load_changed`), `agv.py` (`current_load`, `order`, `can_carry`, the `load`
-and `order` state fields; `AGVType.weight_capacity`, `volume_capacity`, `low_battery_threshold`,
-`critical_battery_threshold`, `compatibility_fn`), `battery.py` (thresholds, `is_low`, `is_critical`), `travel.py`
-(`TravelOutcome.NO_ROUTE`), `parking.py` (`enter`, `available_capacity`), `charging.py` (the `on_granted` argument of
-`recharge` and the slot wait it served), `builders.py` (`_legacy_simple_system`), `__init__.py`,
-`src/simulatte/__init__.py` docstring, `src/simulatte/layout/kinds.py`, `layout.py` (`_BUILTINS`: `warehouse`, `order`),
-`types.py` (`placement_defaults`), `auto.py`, `tests/intralogistics/test_import_audit.py`,
-`tests/core/test_public_api.py`.
+`test_order.py`, `tests/intralogistics/test_policies.py` (all its tests are of the old classes). **Modify:** `fleet.py`
+(delete `FleetCoordinator` and its helpers; `Fleet` gets its own `StateSchema`, the three traffic counters `waits`,
+`stuck_waits`, `deadlocks` and no `pending`, in place of the module-level schema it shared with `FleetCoordinator` since
+part B, Task 9; the fleet-state fixtures, the digests that cover a fleet's state and the Studio trace and map fixtures
+are regenerated, each listed in the acceptance file), `policies.py` (delete `DispatchStrategy`, `DispatchContext`,
+`NearestIdleStrategy`, `RoundRobinStrategy`, `RepositioningPolicy`, `RepositioningContext`, `NearestParkingPolicy`,
+`ReplenishmentPolicy`, `ReorderPointPolicy`, `LoadRecoveryStrategy`, `ReturnToOrigin`, `ResumeDelivery`,
+`StayInPlace.reposition`, `ranking_route` and `_cost`), `metrics.py` (`OrderEMACollector`), `events.py` (`order.*`,
+`fleet.pending_changed`, `warehouse.*`, `agv.load_changed`; `charging.ended` declares no touch: plan 1b Task 9, stage 2
+ruling 11), `agv.py` (`current_load`, `order`, `can_carry`, the `load` and `order` state fields;
+`AGVType.weight_capacity`, `volume_capacity`, `low_battery_threshold`, `critical_battery_threshold`,
+`compatibility_fn`), `battery.py` (thresholds, `is_low`, `is_critical`), `travel.py` (`TravelOutcome.NO_ROUTE`:
+`_Trip.run` raises W42's `ValueError` at the two places that returned it, and `mission.py:540-545` loses its branch;
+`test_travel.py::test_no_route` and l. 417, `test_wait_route_state.py` l. 332 and 376 expect the `ValueError`, listed as
+a removed name), `parking.py` (`enter`, `available_capacity`), `charging.py` (the `on_granted` argument of `recharge`
+and the slot wait it served; `request` no longer stores `until`; `swap`'s `finally` is guarded by `env.failure is None`
+as `recharge`'s; `swap` reports the slot it frees with `charging.left` after `charging.ended`), `builders.py`
+(`_legacy_simple_system`), `__init__.py`, `src/simulatte/__init__.py` docstring, `src/simulatte/layout/kinds.py`
+(`PLACEMENTS`: `warehouse`), `layout.py` (`_PRODUCTION_KINDS`: `order`; `_validate_fleet` becomes the public
+`validate_fleet`, called by `Fleet`), `types.py` (`placement_defaults`: `order`), `auto.py` (the `node_ids` error names
+the target's kind and lists `buffer`, `parking_area`, `charging_station`), `tests/layout/test_binding.py`,
+`tests/intralogistics/test_import_audit.py`, `tests/core/test_public_api.py`, and every caller the grep below finds,
+among them: `available_capacity` read by `travel.py:331` (`standard_target`),
+`tests/intralogistics/idle_search_oracle.py:111` and `parking.py:128` (they read `available`); `clear_node`
+(`travel.py:150, 449`, `events.py:172`, `routing.py:37`; no caller is left after `_clear_service_node`);
+`tests/intralogistics/test_builders.py` l. 115-175 (export tests of `Warehouse`, orders, old policies and
+`OrderEMACollector`); `test_missions.py` l. 33, 328, 402-414 and `test_vehicle_states.py` l. 363-382 (`current_load`);
+`AGVType(weight_capacity=, volume_capacity=)`, written in 36 test, example and benchmark files, among them part B's
+`pallet_support.py:107`, `test_buffer.py:29`, `test_pallets.py:55` and `traffic_support.vehicle()`;
+`src/simulatte/logsinks.py:535` (docstring).
 
 - [ ] Tests: `test_import_audit.py` gains `test_removed_modules_are_gone` (`simulatte.intralogistics.warehouse` and
-  `.order` do not import) and `test_removed_names_are_not_exported` (each removed name raises `AttributeError` from
-  `simulatte.intralogistics`); a bundle whose targets have a `warehouse` with `node_ids` raises `LayoutError` naming
-  `warehouse` (Review Focus 4); the public API test lists the exports of 0.19.0; a `Fleet`'s state schema has the
-  three counters and no `pending`.
+      `.order` do not import) and `test_removed_names_are_not_exported` (each removed name raises `AttributeError` from
+      `simulatte.intralogistics`); a bundle whose targets have a `warehouse` with `node_ids` raises `LayoutError` naming
+      `warehouse` (Review Focus 4), and `Trace.open` of a 0.18.0-style trace with a warehouse (a frozen fixture, or one
+      of `tests/fixtures/traces/generated/` made before the change) raises `TraceCorrupted` with `warehouse` in the
+      message; the public API test lists the exports of 0.19.0; a `Fleet`'s state schema has the three counters and no
+      `pending`.
 - [ ] Delete; remove every import and branch that only served the old layer.
 - [ ] This grep finds nothing (one pattern, split here for width):
 
@@ -449,7 +539,11 @@ grep -rnE '\bWarehouse\b|TransferOrder|OrderStatus|FleetCoordinator|DispatchStra
 'RepositioningPolicy|RepositioningContext|ReplenishmentPolicy|ReorderPointPolicy|LoadRecoveryStrategy|'\
 'ReturnToOrigin|ResumeDelivery|NearestIdleStrategy|RoundRobinStrategy|NearestParkingPolicy|OrderEMACollector|'\
 'create_order|max_traffic_requeues|max_dispatch_retries|clear_service_nodes|on_order_|current_load|'\
-'_legacy_simple_system|available_capacity|on_granted' src tests examples benchmarks studio/packages studio/bench
+'_legacy_simple_system|available_capacity|on_granted|StillFleet|NO_ROUTE|weight_capacity|volume_capacity|'\
+'compatibility_fn|low_battery_threshold|critical_battery_threshold|can_carry|\bis_low\b|\bis_critical\b|'\
+'AgvLoadChanged|FleetPendingChanged|OrderStatusChanged|OrderAssigned|OrderUnassigned|WarehouseInventoryChanged|'\
+'WarehouseSlotChanged|ranking_route|clear_node|_validate_fleet|requeued_orders|plot_pending_orders|'\
+'plot_inventory' src tests examples benchmarks studio/packages studio/bench
 ```
 - [ ] Full suite; coverage at least 99 % with the old code gone.
 - [ ] Commit `refactor(intralogistics)!: remove warehouses, transfer orders and the fleet coordinator`.
@@ -475,8 +569,20 @@ failures instead of stranding, no energy planning in travels, make-way through t
 module list, `benchmarks/` and `tests/` lines), `skills/simulatte-intralogistics/SKILL.md` and
 `references/api-reference.md`, `skills/simulatte-dev/` where it names the removed API, `CHANGELOG.md`.
 
-- [ ] Every code block marked `{ .run }` runs (`tests/test_docs_run_blocks.py`); links resolve
-  (`tests/test_docs_links.py`); `uv run --all-extras zensical build` is clean.
+- [ ] The blocks of `docs/examples/intralogistics.md` equal the four examples (`tests/test_docs_run_blocks.py`), those
+      of `docs/guides/layout.md` run (`tests/layout/test_acceptance.py`), and a test of the same form runs the `{ .run
+      }` blocks of the two new guides; links resolve (`tests/test_docs_links.py`); `uv run --all-extras zensical build`
+      is clean.
+- [ ] `docs/guides/decisions.md` also documents the rest slots' must-move rule (a charged vehicle leaves its station
+      under any controller) and `retry_after`; one pending retry per slot for `Wait`; the request lifecycle (a request
+      closed by an `Assign` stays closed when its mission is revoked; `request_mismatch`; a direct `fleet.assign` of a
+      pallet with an open request); `View.moving_vehicles` may hold a vehicle with a queued mission, to which
+      `Assign(after=None)` is refused `vehicle_busy`; a model with charging and no rest slot keeps charged vehicles on
+      their stations. `docs/guides/pallets-and-missions.md` also documents `mission.revoked` without
+      `mission.state_changed`; a vehicle queued at a full station is only moved off a service node and never sent to
+      park (W62); a vehicle in the retry delay of a give-up may be moved out of the way and the delay keeps running
+      (W61); `TravelExecutor.stop_node` read at a node passed at speed gives that node; the rule names,
+      `unknown_station` for a foreign parking area included (stage 2 ruling 13: settle the name first).
 - [ ] `CHANGELOG.md`, an unreleased 0.19.0 section (no version or date change): what is new, and a migration table
   that maps every removed name of §5.8 and of Tasks 5 to 7 and 18 to what replaces it (for example
   `FleetCoordinator` → `Fleet` and `Coordinator`; `TransferOrder` → `Coordinator.request` or `Fleet.assign`;
@@ -484,7 +590,8 @@ module list, `benchmarks/` and `tests/` lines), `skills/simulatte-intralogistics
   `AGVState.STRANDED` → `RunFailure("battery_depleted")`; `Wait` of `traffic` → `TrafficWait`;
   `max_traffic_requeues` → `StandardTrafficPolicy(max_give_ups=)`; `ParkingArea.enter` and `available_capacity` →
   `reserve`, `arrive`, `leave` and `available`; `ChargingStation.recharge(on_granted=)` → the station's places and
-  queue; Python 3.11 → 3.12).
+  queue; Python 3.11 → 3.12; `simpy>=4.1.2`, stage 2 ruling 16). The section also says that 0.18.0 traces and layout
+  bundles with warehouses are not read by the Python reader of 0.19.0 (W12, W13); Studio still opens them.
 - [ ] The grep of Task 18, extended to `docs skills CLAUDE.md README.md`, finds the removed names only in the
   changelog's migration table.
 - [ ] Commit `docs: pallets, missions and decision slots; the 0.19.0 migration table`.
@@ -513,11 +620,13 @@ end of each), `specs/2026-12-02-warehouse-design.md` (status line: plan 1 implem
   tests/intralogistics tests/layout -o addopts="-q -p no:cacheprovider"`).
 - [ ] Gates: full suite with coverage, ruff check and format, ty, zensical build, `pnpm typecheck && pnpm test` and
   the browser specs, the overhead gate of the CI `bench` job run locally on CPython 3.14 (`--warmup 1 --repeat 5
-  --processes 3`) against both baselines, with the figures of Task 2 beside them.
+  --processes 3`) against both baselines, with the figures of Task 2 and of the stage 2 result beside them.
 - [ ] Benchmarks: `benchmarks/intralogistics.py` every mode against `none` (report only); `benchmarks/large_fleet.py`
   at the 8-hour target run of the route-search acceptance, reservation control, default router, on one quiet core of
   bigboss: wall time, validity counts, failures by kind, peak memory, the largest number of open waits, against the
-  record in `specs/research/2026-11-27-route-search-reuse-acceptance.md`. A slower run is reported with a profile
+  record in `specs/research/2026-11-27-route-search-reuse-acceptance.md`. The stock dispatch slots ask a route per open
+  request and idle vehicle at every question (stage 2 result, "Left open"): the report says what share of the profile
+  it is. A slower run is reported with a profile
   (`--profile`); no change is made in this plan.
 - [ ] Amendments: the traffic design (the fleet's part in waits, give-ups with retry delays and their bound in the
   policy, make-way through the coordinator, `StayIdle`, `WaitOnly`, `TrafficWait`, no energy planning,
@@ -531,7 +640,7 @@ end of each), `specs/2026-12-02-warehouse-design.md` (status line: plan 1 implem
   run returns with every open wait reported, or fails with a typed `RunFailure` whose deadlock the monitor confirmed;
   and records the share of `ReservationController` runs that end in `deadlock` under `StandardTrafficPolicy` and under
   `WaitOnly` separately, per evidence run (`WaitOnly` is drawn only from seed 9930000 on), beside stage 1's 64 of 300
-  reservation runs of seeds 100000 to 100099 under the policies the worlds draw.
+  reservation runs of seeds 100000 to 100099 all under `StandardTrafficPolicy()`.
 
 **Ruled by Davide on 2026-12-03 (W61, Open 2 of the stage 1 review):** a vehicle in the retry delay of a give-up may be
 moved out of the way. The share of reservation runs that end in `deadlock` is measured on the layer with that rule.
