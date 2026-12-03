@@ -2132,7 +2132,14 @@ module changed.
 New tests: `test_a_world_whose_fleet_cannot_reach_a_charger_everywhere_gets_a_capacity_for_the_whole_run`,
 `test_the_world_that_could_not_charge_reaches_its_end_with_the_whole_run_capacity` (6),
 `test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel` (2),
-`test_a_trip_to_park_pre_empted_in_its_instant_needs_no_slot`; each fails before its fix.
+`test_a_trip_to_park_pre_empted_in_its_instant_needs_no_slot`; each fails before its fix. Fix round 1 (review of
+Task 20a): `test_a_wrong_or_missing_traffic_report_is_a_violation` gains two cases of a new mutant,
+`_slot_given_back_as_a_wait_opens` (worlds 182 and 619, shortest: a slot given back as a real traffic wait opens is
+reported; both fail with the guard of `514f1a02` replaced by `if True:`), and
+`test_a_trip_to_park_routed_again_after_its_pre_emption_without_a_slot_is_a_violation` (2000575 fastest, 991.355; fails
+without the reset of the exemption at a new route). The exemption of `7a6afda8` is now per slot (the area whose node
+is the trip's goal) rather than per vehicle. The monitor changes no run; it can only report more, and the safety ranges
+were not run again after this round (`test_random_worlds.py` and `test_layout_safety.py` pass).
 
 ## Evidence
 
@@ -2250,9 +2257,6 @@ Features (worlds that contain it, worlds where a run exercised it, runs that exe
 | a deadlock | 0, 918, 2598 | 0, 908, 2574 | 0, 912, 2599 |
 | a make-way move | 0, 849, 2375 | 0, 828, 2304 | 0, 615, 1712 |
 
-Fewer runs exercise charging than before the fixes (868, 771, 735 against 988, 911, 813): a world mapped for the whole
-run has batteries large enough that its vehicles stay above the threshold.
-
 **Before the fixes** (on `b62c51e8`): 100000 range exit 1, 7,700,334 events, 986 `deadlock`, 19 `battery_depleted`
 (the undersized 18 and 100381 congestion), no violation; 2000000 range exit 1, 7,681,144 events, 978 `deadlock`, 6
 `battery_depleted` (2000877, all six runs), 3 runs with violations (2000040 shortest, 2000422 fastest, 2000575
@@ -2279,11 +2283,36 @@ reservation run failed: `s` shortest, `f` fastest, `c` congestion; no free-flow 
 
 </details>
 
-**Comparison with the layout-only acceptance** (`2026-11-23-layout-only-models-acceptance.md`, final head `5b3bb91`,
-the 0.18.0 layer): seeds 100000 to 100999, 6,000 runs and 6,570,230 events, seeds 2000000 to 2000999, 6,000 runs and
-6,720,024 events; no run raised, timed out or showed a violation, no failure kind existed then. Here 7,684,812 and
-7,678,631 events (+17 % and +14 %: runs that are no longer cut short, buffers and requests), the same zero counts of
-raises, timeouts and violations, and the failures above. The range 9930000 was not part of that acceptance.
+**Comparison with the layout-only acceptance** (`2026-11-23-layout-only-models-acceptance.md`, gate 10 at its final
+head `229ea61`, the 0.18.0 layer, no exemption): seeds 100000 to 100999, 6,000 runs and 6,570,200 events; seeds 2000000
+to 2000999, 6,000 runs and 6,720,030 events; no run raised, timed out or showed a violation, and no failure kind existed
+then. Here 7,684,812 and 7,678,631 events (+17 % and +14 %: runs that are no longer cut short, buffers and requests),
+the same zero counts of raises, timeouts and violations, and the failures above. The range 9930000 was not part of that
+acceptance. The feature counts that acceptance lists (runs of 6,000, 100000 range / 2000000 range):
+
+| Feature | layout-only, `229ea61` | Task 20, `40a7bcce` |
+|---|---|---|
+| an AGV moves | 5,991 / 5,988 | 5,960 / 5,952 |
+| a deadlock | 2,269 / 2,362 | 2,598 / 2,574 |
+| charging | 1,794 / 1,745 | 868 / 771 |
+| stranding | 1,835 / 1,734 | – (removed, W17) |
+| parking entered | 3,658 / 3,778 | 3,440 / 3,519 |
+| a zone held by two | 507 / 340 | 515 / 359 |
+| a passing segment held by two | 120 / 103 | 151 / 116 |
+
+**Charging falls to under half** of 0.18.0's (1,794 / 1,745 runs to 868 / 771). Three causes: 0.18.0 diverted a vehicle
+to charge in the middle of a travel (W17 removes the diversion); the worlds draw low batteries of 1 to 5 grid spans,
+which Task 13 maps to a capacity under which no vehicle depletes, so a vehicle reaches the threshold less often; and
+Task 20's whole-run rule gives about a fifth of the low-battery worlds (109 of 527, 95 of 504 and 101 of 509 per range,
+the undersized worlds left out) a capacity under which they never charge, since its horizon is loose (between 22 and
+about 700 times the actual end of the run in the 12 worlds of 100000 to 100099 and in 2000877, by the review's probe).
+Before the whole-run rule
+(on `b62c51e8`) the runs that charged were 988, 911 and 813 (features of the first runs, not kept in this record
+otherwise). Queueing at a full station (W62) is still exercised: runs with an entry into `CHARGING_WAIT` (a
+vehicle waiting for a place) on `40a7bcce`, counted by a script over `run_world` (not in the repository): 345 runs in
+114 worlds (931 entries) in the 100000 range, 289 in 99 (655) in the 2000000 range, 287 in 81 (610) in the 9930000
+range, 37 in 9 (85) in seeds 100000 to 100099; the same count gives the runs that charge as the feature table does
+(868, 771, 735; 2,041, 1,783 and 1,667 charges).
 
 **Seeds 100000 to 100099.** The whole-run rule maps 12 of these worlds differently (100002, 100003, 100015, 100018,
 100037, 100046, 100051, 100052, 100055, 100071, 100089, 100097), so the gate of Task 13 moves.
@@ -2372,8 +2401,9 @@ All reproduce alone (`run_world(world_spec(seed), router=..., controller=...)`).
    request at their longest plus `IDLE` (the docstring of `battery_mapping` derives it; `H` is an allowance, since a
    run has no horizon); never less than the threshold rule's. 2000877 now gets 296,224.98. Worlds mapped so: 109 in
    100000 to 100999 (12 in 100000 to 100099, listed above), 95 in 2000000 to 2000999, 101 in 9930000 to 9930999; in 0
-   to 999, 83. Of the pinned runs of the tests only the hole run 9933162 congestion moved (see "Task 20" under
-   "Changed expectations"). Tests: `test_random_worlds.py::
+   to 999, 83. Of the pinned runs of the tests only the hole run 9933162 congestion lost its case (see "Task 20" under
+   "Changed expectations"); six other replacement worlds of the hole runs (9933008, 9933041, 9933172, 9933222,
+   9933293, 9933336) are mapped for the whole run, their runs changed and still show their case. Tests: `test_random_worlds.py::
    test_a_world_whose_fleet_cannot_reach_a_charger_everywhere_gets_a_capacity_for_the_whole_run`,
    `::test_the_world_that_could_not_charge_reaches_its_end_with_the_whole_run_capacity` (six runs; they fail before).
 3. **Fixed (`514f1a02`). 2000040 `reservation` shortest (396.493, 398.195) and 2000422 `reservation` fastest (72.963,
@@ -2381,7 +2411,7 @@ All reproduce alone (`run_world(world_spec(seed), router=..., controller=...)`).
    standing out the retry delay of a mission's give-up is sent on a make-way move to a parking area (W61; slot
    reserved), the move gives up in a deadlock, the slot is released with reason `stopped`, and the vehicle goes back to
    `TRAFFIC_WAIT` (the retry delay) rather than `IDLE`. The monitor marked a travel as ended only on a state outside
-   `TRAVELING`, and its `TRAFFIC_WAIT` branch ran first. Fix in `Monitor.observe`: a change to `TRAFFIC_WAIT` with no
+   `TRAVELING`, and its `TRAFFIC_WAIT` branch ran first. Fix in `Monitor.on`: a change to `TRAFFIC_WAIT` with no
    open wait ends the travel (as `_travel_state` already read it). Test: `test_random_worlds.py::
    test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel[2000040, 2000422]` (fails before).
 4. **Fixed (`7a6afda8`). 2000575 `reservation` fastest, 991.355: "trip to park without a slot" (a gap of the
@@ -2447,8 +2477,8 @@ test_a_lone_vehicle_has_the_same_times_under_both_controllers` (12), `::test_see
 `::test_the_fastest_router_does_not_depend_on_the_hash_seed`, `::test_a_run_with_a_routing_router_replays_and_keeps_the_invariants[fastest, congestion]`;
 `test_builders.py::test_builder_digest`.
 
-The §17 runs above, the PyPy lane and the benchmark below were made on `b62c51e8`, before the fixes of findings 2 to
-4, which change test support only.
+The §17 runs above, the first PyPy run and the benchmark below were made on `b62c51e8`, before the fixes of findings 2
+to 4, which change test support only; the PyPy lane was run again on the final test code.
 
 **PyPy lane**, run locally in an environment of its own (`UV_PROJECT_ENVIRONMENT=/tmp/...`, `uv sync --dev --python
 pypy-3.12 --frozen`, PyPy 3.12.15), `uv run --python pypy-3.12 pytest tests/core tests/execution tests/intralogistics
@@ -2457,6 +2487,18 @@ tests/layout -o addopts="-q -p no:cacheprovider"`, exit 0:
 ```
 7055 passed, 24 skipped, 8 warnings in 1151.59s (0:19:11)
 ```
+
+Run again on `1628e32f` (the test code of this section's fixes and of the review round), with `-rs`, exit 0:
+
+```
+7067 passed, 24 skipped, 8 warnings in 1429.92s (0:23:49)
+```
+
+The 24 skips: 22 for optional extras the lane does not install (`uv sync --dev` without extras: `watchfiles` 11,
+`starlette` 6, `numpy` 4, `gymnasium` 1), `test_entities.py` (every PyPy object supports weak references) and
+`test_windows_job.py` (native Windows Job API). The 8 warnings are one `DeprecationWarning` of PyPy's `itertools`
+("Pickle, copy, and deepcopy support will be removed from itertools in Python 3.14"), four times from `copy.py` and four
+from `pickle.dumps` in `tests/layout/test_handles_only.py::test_other_attributes_and_the_protocols_of_a_handle_are_unchanged`.
 
 #### `benchmarks/intralogistics.py`, every mode against `none` (report only)
 
