@@ -6,8 +6,8 @@ Each task of plan 1 that changes or deletes a test, or runs a gate, adds to this
 ## Result
 
 **Draft, written at Task 20 before its release gates and its large-fleet benchmark ran.** It becomes the result once
-Gates and Benchmark hold their Task 20 entries, finding 1 of the evidence is ruled, and the safety ranges are run again
-after that ruling.
+Gates and Benchmark hold their Task 20 entries. Finding 1 of the evidence is ruled (W63) and the safety ranges were run
+again after that ruling (Task 20c).
 
 Plan 1 (Tasks 1 to 20) replaces 0.18.0's aggregate model and `FleetCoordinator` with pallets in positions, `Buffer`,
 missions, a `Fleet` with its `MissionExecutor`, one `Coordinator` per environment with its decision round, and the stock
@@ -15,26 +15,28 @@ dispatch, rest and charging slots. Travels do no energy planning; an unresolved 
 illegal decision or a stalled instant fails the run with a typed `RunFailure`. Tests, examples, benchmarks, Studio and
 documentation run on the new layer, and the removal grep finds nothing (Task 18). Task 20, item by item:
 
-- Traffic evidence (Evidence, Task 20, on `40a7bcce`): 18,000 runs over three ranges of 1,000 worlds, none raised,
-  timed out or broke the monitor. The 2000000 and 9930000 ranges exit 0; the 100000 range exits 1 for finding 1 alone
-  (100381 `reservation` congestion, `battery_depleted` after a livelock of rest moves given up in a deadlock), which
-  waits for Davide's ruling and may change a rule of the traffic policy or of the rest slot. Seeds 100000 to 100099
-  meet Task 13's floors (10,963 waits and 3,339 resolved deadlocks under `ReservationController`). The liveness claim
-  holds for every run but that one. Fix round 1 of Task 20a narrowed an exemption of the monitor after these runs (it can
-  only report more); the ranges were not run again.
+- Traffic evidence (Evidence, Task 20): 18,000 runs over three ranges of 1,000 worlds, none raised, timed out or
+  broke the monitor. On `40a7bcce` the 100000 range exited 1 for finding 1 alone (100381 `reservation` congestion,
+  `battery_depleted` after a livelock of rest moves given up in a deadlock). Davide ruled it (W63: the give-ups of rest
+  and make-way moves count against the policy's bound), built in `0418a6a4`; on that tree (Task 20c) the three ranges
+  exit 0 with no violation, `battery_depleted` only in the undersized worlds 100017, 100041 and 100087, and 100381
+  congestion reaches its end. W63 changes 69 runs, all `ReservationController` runs under `StandardTrafficPolicy`.
+  Task 13's floors are met over the first 103 worlds from 100000 (11,071 waits, 3,263 resolved deadlocks), no longer
+  over the first 100 (10,797 and 3,168: W63 ends the repeated give-ups of moves that were counted as resolved
+  deadlocks). The liveness claim holds for every run.
 - §17 items, Appendix A, lone-vehicle parity, digests across observers and `PYTHONHASHSEED`, the PyPy lane: recorded,
   passing. `benchmarks/intralogistics.py`, every mode against `none`: recorded (report only).
 - Gates of Task 20: not run yet (the gates of Tasks 5 to 19 are under Gates).
 - Large-fleet benchmark: not run yet.
 - Amendments: the traffic, layout-only and Studio map designs each end with a "Warehouse amendment (2026-12-03)"
-  section. The traffic amendment holds a placeholder for the rule finding 1 may change.
+  section. The traffic amendment states W63 where it held a placeholder for finding 1.
 - Changed expectations: checked against the reports and reviews of Tasks 5 to 18; the five entries the reviews found
   missing (two of Task 13's traffic scenarios, the interrupted idle moves, the starts of `test_stop_requests.py` and
   `test_motion.py` at the test's own timeout) and the export names of Tasks 6 and 7 were added, and two inexact rows
   (the congested replay's instants, the end of the recharge run in `test_vehicle_states.py`) were corrected, each
   against the diff of the commit that made the change.
-- Design questions: 67 in the last section; 9 confirmed or ruled by Davide, 55 awaiting his confirmation (6 of them
-  flagged in this record), 3 open for his ruling.
+- Design questions: 67 in the last section; 10 confirmed or ruled by Davide, 55 awaiting his confirmation (6 of them
+  flagged in this record), 2 open for his ruling.
 
 The lines below were written task by task.
 
@@ -2266,9 +2268,9 @@ before the change (the first reads 0 for every move, the second runs to its hori
 Measured first on the tree of `b62c51e8` (its `src/`, `tests/` but `tests/test_docs_run_blocks.py`, `benchmarks/` and
 `examples/` equal those of `cb197d94`; the commits after it are documentation), then, after the fixes of findings 2 to
 4 below (`514f1a02`, `7a6afda8`, `40a7bcce`, all in `tests/intralogistics/random_worlds.py` and its tests; `src/` is
-unchanged), on `40a7bcce`. Bigboss (Apple M4 Pro, 12 cores, CPython 3.14.3), 10 worker processes. **Status: one
-finding is open** (finding 1, 100381 congestion, waiting for Davide's ruling), so the 100000 range still exits 1; the
-other two exit 0.
+unchanged), on `40a7bcce`. Bigboss (Apple M4 Pro, 12 cores, CPython 3.14.3), 10 worker processes. Finding 1 (100381
+congestion) was ruled by Davide (W63) and built in `0418a6a4`; the three ranges were run again on that tree and all
+exit 0 ("After W63" below). The tables that follow, up to it, are those of `40a7bcce`.
 
 #### Traffic evidence (`benchmarks/layout_safety.py`, six runs per world), on `40a7bcce`
 
@@ -2410,7 +2412,8 @@ base column:
 | runs that fail `deadlock` | 0 | 68 | 68 | |
 
 Without the 9 reservation runs of the undersized worlds: 10,747 waits and 3,291 resolved deadlocks over 291 runs. On
-`b62c51e8` the hundred gave the Task 13 output exactly. Per world over the whole ranges, under
+`b62c51e8` the hundred gave the Task 13 output exactly. After W63 the hundred give 10,797 waits and 3,168 resolved
+deadlocks, below the second floor, and the floors are met at `N = 103` (11,071 and 3,263; "After W63" below). Per world over the whole ranges, under
 `ReservationController`: 109.1, 111.2 and 84.6 waits; 33.0, 32.9 and 24.3 resolved deadlocks (the base hundred: 99.4
 and 32.6).
 
@@ -2430,14 +2433,117 @@ unresolved report, no review timer, no pending claim of a moving vehicle), 3,364
 deadlock the monitor found by its own reduction at the failure instant (`Monitor.at_failure`; no "deadlock of the
 failure not found by the monitor"), 18 with `battery_depleted` in an undersized world, and one, 100381 `reservation`
 congestion, with `battery_depleted` outside them. The claim does not hold for that one: it returns only because its
-battery runs out, a livelock of deadlock resolutions (finding 1); with an ample battery nothing would end it.
+battery runs out, a livelock of deadlock resolutions (finding 1); with an ample battery nothing would end it. W63 ends
+it, and after W63 the claim holds for every run ("After W63" below).
+
+#### After W63 (Task 20c), on `0418a6a4`
+
+W63 (design §4, Davide's ruling of 2026-12-03 on finding 1): the give-ups of a vehicle's rest and make-way moves count
+against `StandardTrafficPolicy(max_give_ups=3)`, per vehicle, reset when a move of that vehicle arrives or a mission of
+it concludes. `MissionExecutor` keeps the count on its record of the vehicle and answers it through the `give_ups` hook
+of a move; a mission's travel still answers its mission's count (W28). Measured on `0418a6a4` (`src/`, `tests/` and
+`benchmarks/` equal to the head's; the commit after it is documentation), the same machine and 10 worker processes.
+
+| | `--first 100000` | `--first 2000000` | `--first 9930000` |
+|---|---|---|---|
+| exit status | 0 (was 1) | 0 | 0 |
+| wall-clock | 416 s | 385 s | 320 s |
+| worlds, runs | 1,000, 6,000 | 1,000, 6,000 | 1,000, 6,000 |
+| events | 7,689,344 (was 7,684,812) | 7,679,078 (was 7,678,631) | 6,572,315 (was 6,576,608) |
+| raised, not returned within 120 s, queue not empty | 0, 0, 0 | 0, 0, 0 | 0, 0, 0 |
+| runs with monitor violations | 0 | 0 | 0 |
+| failed `deadlock` (runs, worlds) | 993, 449 (was 994, 449) | 975, 446 (was 971, 445) | 1,404, 561 (was 1,399, 559) |
+| failed `battery_depleted` | 18: 100017, 100041, 100087, all six runs each (undersized; was 19 with 100381 congestion) | 0 | 0 |
+| failed `stalled`, `invalid_decision` | 0, 0 | 0, 0 | 0, 0 |
+| runs that failed with a kind that is a defect of these worlds | 0 (was 1) | 0 | 0 |
+
+Measures of the `ReservationController` runs (3,000 per range; reached the end, arcs, traffic waits, resolved
+deadlocks, stuck waits, missions concluded, simulated time), before (`40a7bcce`) and after:
+
+| Range | `40a7bcce` | `0418a6a4` |
+|---|---|---|
+| 100000 | 1,996; 673,827; 109,063; 32,960; 4,952; 39,494; 2,012,119 | 1,998; 674,598; 109,030; 32,776; 4,958; 39,568; 2,013,694 |
+| 2000000 | 2,029; 689,532; 111,176; 32,867; 5,048; 39,789; 2,068,054 | 2,025; 689,758; 111,144; 32,768; 5,025; 39,777; 2,069,708 |
+| 9930000 | 1,601; 512,795; 84,613; 24,334; 5,268; 31,281; 1,687,677 | 1,596; 512,243; 84,308; 24,136; 5,225; 31,260; 1,685,404 |
+
+The free-flow runs and the runs under `WaitOnly` are unchanged (neither gives up a move); the undersized worlds give the
+same measures. The feature counts change by at most 4 runs per feature (the largest: "a node of capacity 2 held by
+two" 1,387 to 1,391 in the 2000000 range, "the second fleet moves" 1,631 to 1,628 in the 100000 range); "a deadlock",
+"a make-way move", "an AGV moves" and "a traffic wait" are unchanged in all three ranges. Share of `ReservationController` runs that end in
+`deadlock` under `StandardTrafficPolicy`: 993 of 3,000 (33.1 %), 975 of 3,000 (32.5 %), 704 of 2,199 (32.0 %); under
+`WaitOnly` 700 of 801, unchanged.
+
+**The runs W63 changes** (69: 26, 28 and 15 per range, every one a `ReservationController` run under
+`StandardTrafficPolicy`; offset from the range's first seed, router letter, outcome before -> after). Where a run
+changed, a vehicle's moves had given up `max_give_ups` times with no move arriving and no mission concluded since, and
+the next deadlock offered its move no give-up: another member was moved, or the deadlock stood and the run failed. The
+monitor confirmed every `deadlock` (no violation).
+
+- 100000: 60c end -> `deadlock` 1059.306; 66s, 66f, 66c `deadlock` 290.446 -> 179.106; 185f 671.010 -> 609.477;
+  205f end -> end; 221c 565.354 -> 468.496; 327f 464.509 -> 633.896; **381c `battery_depleted` 2729.129 -> end**; 519c
+  473.170 -> 475.265; 522s, 522f, 522c 164.837 -> 202.447; 536c 373.372 -> 441.617; 540s, 540f `deadlock` 654.434 and
+  540c 637.657 -> end; 561c 194.514 -> 558.119; 572f end -> `deadlock` 615.284; 577f end -> 836.926; 707c 393.506 ->
+  306.443; 707s, 707f 257.808 -> 306.086; 727f 247.265 -> 415.201; 821f `deadlock` 248.261 -> end; 876s 416.190 ->
+  353.403.
+- 2000000: 29c end -> `deadlock` 259.547; 41s `deadlock` 332.634 -> end; 51f end -> 668.730; 51s 690.525 -> 526.289;
+  60s, 60f 620.360 -> 1020.955; 117c end -> 1340.258; 175s end -> end; 258s, 258f, 258c 472.161 -> 438.828; 422f end ->
+  end; 453f 383.241 -> 383.241; 453s 311.958 -> 309.972; 593s 665.032 -> 459.693; 608f `deadlock` 442.477 -> end; 726c
+  329.023 -> 264.399; 726s, 726f 329.023 -> 405.257; 755s 459.268 -> 456.789; 792c end -> end; 794c 323.704 ->
+  308.274; 856c end -> end; 856f 588.843 -> 242.921; 856s end -> 419.682; 899f 565.732 -> 561.859; 926f end ->
+  513.543; 986f end -> 1542.160.
+- 9930000: 108s 211.883 -> 129.036; 169s 674.823 -> 435.975; 254c end -> `deadlock` 720.156; 279c 1450.305 ->
+  1328.240; 327f 499.477 -> 389.293; 472f 443.361 -> 378.073; 504s end -> end; 601c 367.253 -> 262.253; 707s end ->
+  512.110; 760c 561.546 -> 549.101; 827s, 827f end -> 83.825; 909c end -> 434.421; 909s end -> end; 956c end -> end.
+
+Two runs traced: in 100381 congestion `agv-f`'s moves give up at 969.106, 1029.389 and 1032.997 (997.239 is its
+mission's), and at 1065.834 the deadlock is resolved by `bot-y` stepping aside; the run reaches its end with 124
+resolved deadlocks (was 176 before the battery ran out). In 100066 (all three routers) `agv-f`'s rest moves, sent again
+by the stock rest slot every 1.0, give up at 177.106, 177.106 and 178.106 after its make-way move of 174.172 arrived;
+at 179.106 the deadlock stands (`agv-e` and `bot-x` step aside, then {`agv-a`, `agv-f`, `agv-g`} is unresolved), where
+before `agv-f`'s rest moves gave up 16 more times and the run failed with `deadlock` at 290.446, with 61 more resolved
+deadlocks.
+
+**Seeds 100000 to 100099 and Task 13's floors.** `--worlds 100 --first 100000` on `0418a6a4`, exit 0, 45 s: 600 runs,
+806,038 events (was 807,615), 69 `deadlock` (was 68), 18 `battery_depleted` (undersized); measures of all runs: 513
+reached the end, 147,696 arcs, 10,797 traffic waits, 3,168 resolved deadlocks, 499 stuck waits, 10,011 missions
+concluded, 411,558 simulated time (was 514; 147,808; 10,963; 3,339; 514; 10,009; 411,441). Four runs changed: 100060
+congestion (end -> `deadlock` 1059.306, 45 -> 57 resolved deadlocks) and 100066 under the three routers (`deadlock`
+290.446 -> 179.106, 78 -> 17 each). The resolved deadlocks fall below the floor of 3,263, so by the gate's rule `N`
+grows from 100: the least `N` at which both totals reach the floors is **`N = 103`**, `--worlds 103 --first 100000`,
+exit 0, 46 s: 618 runs, 832,398 events, 73 `deadlock`, 18 `battery_depleted` (undersized), no violation;
+`ReservationController` runs 309: 227 reached the end, 78,260 arcs, **11,071 traffic waits (>= 9,939: met), 3,263
+resolved deadlocks (>= 3,263: met)**, 503 stuck waits, 4,292 missions concluded, 212,984 simulated time. Per world
+under `ReservationController` over the whole ranges: 109.0, 111.1 and 84.3 waits; 32.8, 32.8 and 24.1 resolved
+deadlocks (the base hundred: 99.4 and 32.6). The 36 hole runs reach their end (500198 fastest replaced by 9933368
+fastest, see "Task 20c" under "Changed expectations").
+
+**Liveness claim after W63.** In the 18,000 runs on `0418a6a4` every run returned: 14,610 at their end with every open
+wait reported, 3,372 with `RunFailure(deadlock)` that the monitor found by its own reduction at the failure instant, and
+18 with `battery_depleted`, all in the undersized worlds. The claim holds for every run.
+
+Seeds of the `deadlock` failures on `0418a6a4` (as above):
+
+<details><summary>993 + 975 + 1,404 runs</summary>
+
+```
+100000: 449 worlds, 993 runs
+1c 3s 6sfc 7sf 10sf 13sfc 14sfc 19c 20sf 21c 23sfc 24fc 28s 29sc 31sfc 33sfc 35s 36sfc 39sfc 40sfc 44sf 45sfc 50sfc 59s 60c 64sc 66sfc 69sfc 73sf 76sf 80f 92sfc 101c 102sfc 106sf 108sc 115f 117c 118sf 119sfc 120fc 121sfc 126s 127f 129sfc 131sf 133c 134sfc 135sc 136sfc 138sf 141sfc 142sfc 144f 148sfc 149sfc 154sfc 156sf 157s 159sf 169sc 172sfc 174sf 179sf 182f 185sfc 187sfc 189s 190sfc 191f 193sfc 194sfc 197sfc 198sfc 200sf 202sfc 204fc 210sfc 211sfc 212c 214c 215f 218sf 219sfc 221sc 222sfc 224sfc 227fc 230sfc 232fc 233sfc 234f 235sfc 238s 239c 241sfc 242f 246s 247sfc 248c 249s 250sfc 258sfc 259s 264sfc 268sfc 270sf 271f 274sfc 276sf 280f 281c 282sfc 285f 286c 289sfc 291f 292sf 293sfc 298sfc 299s 300f 301sfc 306sfc 308sf 311f 314sfc 321sfc 326fc 327sfc 328sfc 329s 330sfc 331sfc 332s 338sfc 341s 342sfc 344sfc 346sfc 348s 352f 354sfc 355sf 357sc 358s 362sfc 363f 365f 369f 370s 371sfc 372sc 374sf 377sfc 384sfc 385fc 386s 387sf 390sf 393sfc 394fc 402sfc 403c 404sfc 405sfc 406sf 407c 408sfc 413sf 414sfc 415sfc 418sfc 423sc 428sfc 429sf 432sf 433sfc 437sfc 439sfc 440f 441sfc 443sfc 444f 450f 451sfc 452sf 453fc 454s 456sfc 457sfc 458sfc 460sfc 461sfc 462sf 466sfc 469sf 470sf 471fc 476sfc 477fc 478s 479sf 480sfc 482c 486sfc 496sf 499s 502sfc 503sf 510sfc 513f 516sfc 518sfc 519sfc 521sfc 522sfc 523sfc 524f 525sfc 526f 527f 528s 531fc 533sfc 536sfc 537sfc 541sf 542sfc 543f 545sfc 546s 549sfc 554s 555sf 556sf 557sfc 560sfc 561sfc 565sfc 566sf 571sf 572fc 573sfc 574sfc 575sfc 576s 577f 578sfc 580fc 583sfc 586sfc 588sfc 589c 591sf 592sc 593f 594sfc 596sfc 599sfc 601sfc 604f 605sf 606sf 607f 608f 610sfc 618fc 620sfc 621sfc 624fc 625sf 627sfc 631s 632sfc 635c 636sfc 638sfc 643sfc 645f 646sfc 648f 650sfc 652sf 653f 656s 658s 660sf 664sfc 665fc 667sc 670f 673sfc 675sf 681sfc 682sc 684sfc 686sfc 688sfc 689c 692sc 693f 695f 696sfc 697sf 698sf 700sfc 703sf 704f 705sfc 707sfc 709sfc 710sc 713s 714sc 716sf 718sfc 719sf 722sf 723f 724f 725sfc 727sfc 728sfc 729sfc 732fc 733sfc 734sfc 736f 737sfc 739sfc 741sfc 742sfc 744c 746sf 750sfc 751c 753f 755sc 756sfc 760sc 763sfc 764sfc 765sf 769sf 770sfc 777sfc 778sf 781sfc 782sf 784sfc 785fc 788sf 789fc 791fc 794c 801sfc 802f 803sc 804sfc 806fc 809sf 810sfc 812sf 813sfc 814sfc 816sfc 817sfc 818sf 819sf 823sf 829sfc 831c 832f 834sfc 835sfc 836sc 838sfc 840sfc 844sfc 848sf 850sfc 851c 853sfc 854sfc 856fc 861sfc 862sfc 863s 866sf 868sf 869sf 875s 876sc 877sfc 879sfc 880sf 881sfc 882sf 884sc 885sfc 886f 887sfc 888sfc 889s 890f 891sfc 892f 894s 898sfc 899sfc 902c 905s 908sf 913f 916s 917sfc 920s 922sfc 925sfc 926sf 927s 928sf 930sfc 933sfc 935sfc 944sfc 947sf 948sfc 950sfc 951f 952sfc 953f 954sfc 955s 956sfc 957f 960sfc 961sfc 962sf 964sfc 965sf 979sfc 980sfc 982sfc 983sfc 986sfc 988fc 994sc
+
+2000000: 446 worlds, 975 runs
+0sfc 1sf 2sfc 4sf 5sfc 6c 8sfc 9f 12sfc 13fc 14f 16sc 17sf 21sfc 22sf 24sf 28sfc 29c 32sfc 35f 38sfc 40s 41f 44f 47f 50sf 51sfc 52sf 53sfc 56sfc 57sf 59sfc 60sfc 61sf 63sfc 64sf 70sfc 71sfc 75sf 77sfc 81sf 82sf 83sf 84sfc 86sfc 87sfc 90fc 91sfc 92c 94f 95f 96sf 102sfc 103sfc 105sfc 106sfc 109sf 110sfc 112c 113sfc 117fc 118fc 120sfc 121s 122sfc 123sfc 125f 126sf 127sfc 129sfc 131sfc 136sfc 137sc 142sf 143sfc 149sfc 152sf 153c 154sfc 155sf 158f 159sfc 163f 164sfc 165sfc 166s 167sfc 168f 170sfc 171s 173s 174c 176sc 179sfc 180sfc 184sf 192sfc 204s 205sfc 208f 210sfc 211sfc 212sfc 213sf 214s 217fc 218c 219sf 224sc 226f 228sfc 229s 230sfc 232sfc 233sfc 238sfc 240sfc 243sf 244sfc 247sfc 250sfc 252s 254sfc 256c 258sfc 259f 260f 264f 274sfc 278sfc 280sfc 286f 288sfc 289s 292sfc 295c 296sf 298sf 299sfc 301sfc 306sf 308sfc 313sf 317sfc 318sfc 319sf 320sfc 321s 324sfc 326s 328fc 330sfc 332sfc 335f 337sfc 338sf 340sfc 344sfc 347f 350c 352sc 353sfc 355f 357sfc 364fc 365f 366c 367sfc 369c 375fc 376f 379sfc 380s 381sfc 383f 386sc 389f 390sfc 395fc 397sf 400sfc 402c 403c 404sfc 406c 409sfc 413sfc 415sfc 417sfc 420s 423c 427s 428sfc 430f 431sfc 434sfc 435sfc 436s 437fc 438sfc 439sf 445s 447sfc 448sc 452sfc 453sf 457sfc 458f 460c 465f 466f 469sfc 471sfc 473sf 476sfc 477sf 478sf 480sfc 481sfc 484sf 487sfc 492sc 495f 496f 501sfc 502sf 506sfc 507sfc 510sfc 511sfc 512sfc 514c 515f 516sfc 518sf 528f 534sfc 537c 538sfc 542sfc 545sfc 546c 549f 550c 551sfc 553c 557sfc 559f 560s 565sfc 566sf 573c 574sfc 577sfc 578f 581sf 582f 583f 590s 592sfc 593sfc 596f 597sf 603sfc 604sc 606sfc 607s 609sfc 611f 612s 616sfc 623sfc 624sc 625s 627sfc 629sfc 630sfc 631s 633f 637sf 638sfc 639sc 642f 643sfc 645sfc 649f 654fc 658sfc 660sfc 661f 664sfc 665f 666sfc 667sfc 668sc 671sfc 672sfc 673s 674sfc 675sfc 676sf 681sf 682sfc 684c 685f 686sfc 688sfc 692sfc 693sfc 694sfc 700sfc 701sfc 702sfc 704sfc 707sfc 708sfc 712sf 713sfc 715f 718sfc 723sf 726sfc 727sfc 729sfc 731sfc 732s 734fc 740fc 741sfc 743fc 746sc 748c 750sfc 752sfc 753sf 754s 755sfc 757sfc 759sfc 763sfc 767sfc 769sfc 771fc 772f 775s 776sfc 777sfc 778sf 780c 781sfc 791f 792f 793f 794sfc 795f 796sc 797f 798c 808s 812sfc 813sfc 816sfc 818sfc 819sfc 821sfc 822sfc 824sfc 826s 829sfc 830sfc 832sfc 833f 835sfc 838sf 839sf 842sfc 847sfc 848c 849f 856sf 858fc 862sf 863s 867s 868sf 873f 875sc 879f 880c 882s 884s 886sf 891sfc 892fc 893s 899sfc 901sf 906fc 908sfc 910sfc 913sfc 915sf 916c 917sfc 918sf 919sfc 920sfc 923sf 924sfc 925fc 926f 933sfc 935f 936sfc 939sf 942sf 943c 944sfc 945s 948sfc 951sfc 952sfc 953sfc 955sfc 956sf 957sfc 959sf 964sfc 965sfc 966sfc 967f 968sf 971sfc 973f 974s 976sfc 980s 983sf 984f 986sf 988sf 989sfc 993sfc 994sfc 998f 999sfc
+
+9930000: 561 worlds, 1404 runs
+1sfc 2sfc 4sfc 5sfc 6sfc 8sf 9sfc 10f 12sfc 13sfc 15sf 16sf 19f 20sfc 22s 25sfc 27sf 32sfc 35sf 37sfc 39sfc 42sfc 43sfc 44sfc 46sfc 49sfc 50sfc 51f 55sfc 56sfc 57sfc 60sfc 61sfc 62sfc 63sfc 65sfc 70sfc 71sfc 72sfc 75sc 76sfc 77sf 78sfc 79sf 81sf 82sf 84sfc 85sfc 86sfc 89sfc 91sfc 92sfc 95sfc 98sf 100sfc 101f 102sfc 103f 106sf 108sfc 109f 112sfc 115sf 117sfc 119sfc 120sfc 122sfc 123sc 124s 125sfc 127sfc 129sfc 132sfc 133sfc 134sc 136sfc 137sc 139sfc 140sfc 144sfc 145sfc 146sfc 147sfc 148sfc 149s 152sfc 153sf 154f 155sfc 156c 157sfc 159sfc 162sf 164sfc 167sfc 169sfc 173sfc 177sf 178sfc 180sfc 182sfc 184sfc 186sfc 187sfc 188sfc 189sfc 194sfc 195sfc 196sfc 197sfc 198c 199s 201f 202sfc 203sfc 204sfc 205c 206sfc 207f 208sfc 212sfc 221sfc 223sf 225s 226sfc 227fc 229sfc 231sfc 233sfc 236sfc 237sf 239sfc 242sfc 245c 246sfc 248sfc 249sf 250sfc 253sf 254sc 255f 257s 259sfc 260sfc 267sfc 268sfc 270sfc 271f 275c 276sfc 278sfc 279sfc 280f 284sfc 285f 288sfc 291sfc 295f 297sfc 298fc 301sfc 302f 303sf 304s 306sfc 307sfc 309sc 310sfc 311sfc 312sfc 315sf 317sfc 318sfc 324sfc 326c 327sf 328sf 329f 330sf 332sfc 333sfc 335sfc 337sf 339sfc 341sfc 343sfc 344sfc 345sfc 346sfc 347fc 349s 350sfc 352sfc 353sc 354sfc 355sfc 356sf 357sfc 358sf 360sf 362sf 365sfc 367sfc 368sf 369sfc 371f 372sfc 375sfc 376sfc 377sfc 381sf 384sfc 386sfc 390sc 391sfc 392sfc 395sf 396sfc 398fc 401sfc 402sfc 405sfc 406sfc 407sfc 408sfc 409sfc 410sfc 411sfc 412sfc 413sf 414sfc 415sfc 418sfc 419sfc 420f 421sf 422sfc 423sfc 424sfc 425c 427sfc 429sfc 431f 433sfc 434sfc 436sfc 437sfc 442sfc 444sf 446sfc 447sfc 448sfc 450sf 451sfc 452sfc 453sfc 454sfc 455sfc 459sfc 460sfc 461sf 462sfc 463c 464s 465sfc 466sf 467c 470f 472fc 473sfc 476f 477sfc 478sfc 480sfc 481fc 483sfc 486sfc 487sf 491sfc 493sfc 495f 498f 499sf 500sfc 501s 502sfc 506sfc 507sfc 508sfc 509sfc 511sc 512f 515sf 516sfc 517sfc 518sfc 526sf 528sfc 529fc 530sfc 531s 532sfc 535sf 537c 539sfc 540f 541sf 542sfc 543sfc 545sfc 546sfc 548sfc 553sfc 554sfc 555sfc 556f 557f 559sfc 560sfc 563sfc 564sfc 568sf 572sfc 573sfc 578sfc 581sfc 584s 586s 587fc 588f 591sfc 592f 594f 597sfc 598fc 600fc 601sfc 607sf 608f 609sfc 612s 614sfc 615sfc 618sfc 619sfc 621sfc 623sfc 625sfc 626sfc 627sfc 628c 629sfc 632sfc 633sfc 635sfc 639sfc 641sfc 642sfc 643f 646sf 647sfc 648sfc 649sfc 650sf 652sfc 653f 654s 655sf 657sfc 658sfc 660sf 661s 662sfc 665sfc 666sfc 667sfc 668sfc 671sfc 672sfc 673fc 674sfc 676sf 677sf 682sfc 683sfc 685sf 686sfc 688sfc 690s 691sfc 692sfc 693c 694sf 695sfc 701sfc 706sfc 707s 709sfc 711sf 714sfc 716sc 717f 718fc 721sfc 722sfc 723sfc 725sfc 726sfc 727sf 728sfc 730sfc 734sfc 735sfc 738sc 742sfc 744sfc 746sfc 747sfc 748sf 749c 750sfc 752sfc 753sfc 754sfc 755sfc 757sfc 758sfc 759sf 760sfc 763sfc 764sfc 766c 767sfc 770sf 771sfc 772sfc 774s 775sfc 779sfc 781sfc 782sfc 783sfc 784sfc 786sfc 788sfc 789sfc 791sfc 792sf 793sfc 794c 795sf 796sc 797c 802sfc 803sfc 807s 809s 810sf 811sf 812sc 816sfc 818f 820sfc 823sfc 825sfc 827sf 829sfc 830sfc 831sfc 834sfc 836sf 838sfc 840sfc 841sfc 844sfc 845sfc 846sf 847sf 850sfc 854sfc 855sfc 856sfc 857sfc 858sfc 859sfc 866sfc 868sfc 872sf 873sfc 874sfc 875sfc 876f 877sc 879sfc 880sfc 881sfc 884sfc 885sfc 886c 888s 889sfc 890s 892sfc 897sfc 898sfc 900sf 901sfc 902sfc 905sfc 906s 907sfc 909fc 910sfc 912sfc 914sfc 918sf 919sfc 920sfc 922sfc 924sfc 925f 926f 927sfc 928s 930sfc 932sfc 935c 936sfc 938sfc 939sfc 945sfc 946sfc 949sfc 950sfc 951sfc 955sfc 956sf 959sf 961f 962sc 963sf 964sf 966sfc 967sfc 968sfc 969c 971sfc 974sfc 978f 979sfc 980sfc 981s 982sfc 987c 991f 992sfc 993sc 996sfc 997sfc 998sfc 999f
+```
+
+</details>
 
 #### Failures and violations investigated
 
 All reproduce alone (`run_world(world_spec(seed), router=..., controller=...)`).
 
-1. **Open, waiting for Davide's ruling. 100381 `reservation` congestion, `battery_depleted` at 2729.129 (a library
-   defect; touches design rules).** Mapped world (capacity 220.14, drawn 47.98; `StandardTrafficPolicy`). From
+1. **Ruled by Davide on 2026-12-03 (W63), fixed in `0418a6a4`; the run now reaches its end ("After W63" below).
+   100381 `reservation` congestion, `battery_depleted` at 2729.129 (a library defect; touches design rules).** Mapped world (capacity 220.14, drawn 47.98; `StandardTrafficPolicy`). From
    1029.389 to the failure only `agv-f` moves: it is queued at the full station `C0` (`CHARGING_WAIT`) and the rest slot
    sends it on 94 rest moves, alternately to `s10` and `s14`, the two ends of the corridor `c06`-`c07`-`c08`. Each move
    stops at the far end (`g2_1`, where `agv-b` and `agv-d` hold the dead end `s09`-`s10`, or `c08`, where `bot-x` holds
@@ -2770,6 +2876,10 @@ are the ones above, line for line but the wall-clock times (88 s and 50 s; load 
 The fixes change no run of these worlds, so `N = 100` stands; no run fails `battery_depleted` outside the undersized
 worlds, which are unchanged. Whole suite with coverage after the round: 7317 passed, 1 skipped, coverage 99.13 %,
 147.91 s; `ruff check`, `ruff format --check` (493 files) and `ty check src` clean.
+
+Later changes: Task 20's whole-run battery rule moved the hundred to 10,963 waits and 3,339 resolved deadlocks (`N = 100`
+still); W63 (Task 20c) to 10,797 and 3,168, below the second floor, so `N = 103`: 11,071 waits and 3,263 resolved
+deadlocks over seeds 100000 to 100102 (Evidence, Task 20, "After W63").
 
 Before the round, whole suite with coverage (`uv run --all-extras pytest -n auto -p no:cacheprovider`, load average
 2.5 at the start): 7317 passed, 1 skipped, 1 failed, coverage 99.13 %, 174.76 s; the failure,
