@@ -556,17 +556,32 @@ class AGV(Entity, kind="agv"):
             )
 
     def _fail_if_emptied(self) -> None:
-        """Fail the run with ``battery_depleted`` when the idle power drained since the level was last accounted
-        overdraws the battery: :meth:`accrue_idle_power` is called then, and fails. Otherwise nothing is accounted or
-        emitted, so the lazy rule holds for a vehicle that nothing looks at (design W8). Called by the decisions that
-        look at a vehicle through its route: a travel that finds no route, the view's route queries and the fleet's
-        route checks, so that a router whose costs are times, which finds no route for a vehicle that cannot move,
-        does not hide an empty battery."""
-        power, battery = self.agv_type.idle_power, self.battery
-        if not power or battery is None or self.motion is not None or self._state in _UNPOWERED:
+        """Fail the run with ``battery_depleted`` when the vehicle's battery is empty: when the idle power drained since
+        the level was last accounted overdraws it (:meth:`accrue_idle_power` is called then, and fails), or when the
+        level now is exactly 0, unless the vehicle stands on the node of a charging station of its fleet, where it can
+        charge without moving (W60: a vehicle at rest with a level of 0 cannot move); the cause is ``"idle"`` for a
+        level an idle drain took to 0 (accounted first, ``agv.battery_changed``), else ``"empty"``. Otherwise nothing
+        is accounted or emitted, so the lazy rule holds for a vehicle that nothing looks at (design W8). Called by the
+        decisions that look at a vehicle through its route: a travel that finds no route, the view's route queries, the
+        fleet's route checks and a make-way request, so that a router whose costs are times, which finds no route for a
+        vehicle that cannot move, does not hide an empty battery; a default router's run fails there too, at the first
+        such decision."""
+        battery = self.battery
+        if battery is None or self.motion is not None or self._state in _UNPOWERED:
             return
-        if not battery._covers(power * (self.env.now - self._accrued_at)):
+        power = self.agv_type.idle_power
+        drain = power * (self.env.now - self._accrued_at) if power else 0.0
+        if not battery._covers(drain):
+            self.accrue_idle_power()  # fails
+        if battery.level - drain > 0.0:
+            return
+        node, fleet = self._current_node, self.fleet
+        stations = getattr(fleet, "charging_stations", ())
+        if node is not None and any(station.node == node for station in stations):
+            return
+        if drain:
             self.accrue_idle_power()
+        self._depleted(Depleted(battery.level, 0.0), "idle" if drain else "empty", "travel", None, 0.0, ())
 
     def battery_level_now(self) -> float | None:
         """The battery level now: ``battery.level``, the level as last accounted, less the idle power drained since,
@@ -624,10 +639,11 @@ class AGV(Entity, kind="agv"):
         """Drain `amount` of energy from the battery (``Battery.consume``), or fail the run with ``battery_depleted``
         when the drain would take the level below zero (design §5.7, companion E-03).
 
-        `cause` is ``"arc"`` (the depletion of the arc `arc`, of `distance` metres), ``"idle"`` (idle power) or
-        ``"service"`` (the drain of a service phase); `purpose` is the travel's, or ``"service"``; `route` is the
-        travel's remaining planned route, by default (empty) the one of the travel under way, which is read only when
-        the drain fails. The level, the vehicle's node, its motion and its holdings are left as they
+        `cause` is ``"arc"`` (the depletion of the arc `arc`, of `distance` metres), ``"idle"`` (idle power),
+        ``"service"`` (the drain of a service phase) or ``"empty"`` (a level of 0 at rest found by a decision that looks
+        at the vehicle's route, :meth:`_fail_if_emptied`, with 0 needed); `purpose` is the travel's, or ``"service"``;
+        `route` is the travel's remaining planned route, by default (empty) the one of the travel under way, which is
+        read only when the drain fails. The level, the vehicle's node, its motion and its holdings are left as they
         are. The diagnosis names the vehicle, its holdings in the traffic controller's ledger (when it has one), and
         in ``detail`` the level before the drain, the energy needed, the cause, the id of the vehicle's mission in
         progress (None without one; also the diagnosis' ``missions``), the purpose, the arc as ``"<u id>-><v id>"``

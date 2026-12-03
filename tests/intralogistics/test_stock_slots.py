@@ -1661,3 +1661,76 @@ def test_a_vehicle_emptied_while_queued_at_a_full_station_fails_the_run_when_its
     assert failed.value.kind == "battery_depleted" and failed.value.diagnosis.vehicles == ("vehicle-1",)
     (freed,) = [e for e in w.of(AgvStateChanged, agv="vehicle-0") if e.previous == "CHARGING"]
     assert float(w.env.now) == float(freed.t)
+
+
+def _failure(w: FleetWorld, run: Callable[[], object] | None = None) -> tuple[str, float, tuple[str, ...]]:
+    """The kind, the instant and the vehicles of the ``RunFailure`` that ends the run of `w` (by `run`, else
+    ``env.run()``)."""
+    with pytest.raises(RunFailure) as failed:
+        (run or w.env.run)()
+    return failed.value.kind, float(w.env.now), failed.value.diagnosis.vehicles
+
+
+@pytest.mark.parametrize("router", sorted(ROUTERS))
+@pytest.mark.parametrize("direct", [True, False], ids=["make_way", "a_mission_through"])
+def test_an_idle_blocker_emptied_by_idle_power_fails_the_run_when_asked_to_make_way(router: str, direct: bool) -> None:
+    """The re-review's probe: ``vehicle-0`` idle on ``N2`` at 1.5 of 100 with an idle power of 1.0 is overdrawn from
+    1.5 on. Asked to make way, at 3.0 by a direct call or at 6.531 by ``vehicle-1``'s mission through ``N2``, it fails
+    the run ``battery_depleted`` then, whatever the router. Before, a router that costs by time found no make-way target
+    and the run returned, ``vehicle-1`` waiting for ever."""
+    w, c = coordinated(
+        Controller(dispatch=NearestIdle()),
+        vehicles={"vehicle-0": "N2", "vehicle-1": "WH_A_OUT"},
+        levels={"vehicle-0": 1.5},
+        agv_type=builder_type(idle_power=1.0, length=1.0),
+        sides=[("X", 10.0, 5.0, "N2")],
+        controller=reserving(),
+        router=ROUTERS[router](),
+    )
+    if direct:
+        w.env.run(until=3.0)
+        found = _failure(w, lambda: c.make_way(w.agvs["vehicle-0"]))
+        assert found == ("battery_depleted", 3.0, ("vehicle-0",))
+    else:
+        c.request(source_pallets(w)[0], w.sink)
+        kind, at, vehicles = _failure(w)
+        assert (kind, round(at, 3), vehicles) == ("battery_depleted", 6.531, ("vehicle-0",))
+
+
+@pytest.mark.parametrize("router", sorted(ROUTERS))
+@pytest.mark.parametrize(
+    ("form", "level", "power", "request_at", "at"),
+    [("leg", 5.0, 0.0, 0.0, 53.05), ("drain", 10.0, 1.0, 10.0, 10.0), ("idle", 0.0, 0.0, 20.0, 20.0)],
+)
+def test_a_battery_at_exactly_zero_fails_the_run_whatever_the_router(
+    router: str, form: str, level: float, power: float, request_at: float, at: float
+) -> None:
+    """A level of exactly 0, not overdrawn (W60: a vehicle at rest with a level of 0 cannot move): left by the unloaded
+    leg ``N1 -> WH_A_OUT`` of 5 m from a level of 5 (``leg``), by an idle power that drains exactly the level when the
+    request opens (``drain``), or set at 0 on an idle vehicle (``idle``). The run fails ``battery_depleted`` under every
+    router, when the vehicle is asked to travel or a route query is about it. Before, a router that costs by time found
+    no route: the loaded travel raised ``ValueError``, or the run returned with the request open."""
+    w, c = coordinated(
+        Controller(dispatch=NearestIdle()),
+        levels={"vehicle-0": level},
+        agv_type=builder_type(idle_power=power),
+        router=ROUTERS[router](),
+    )
+    w.at(request_at, lambda: c.request(source_pallets(w)[0], w.sink))
+    kind, found, vehicles = _failure(w)
+    assert (kind, round(found, 3), vehicles) == ("battery_depleted", at, ("vehicle-0",))
+
+
+@pytest.mark.parametrize("router", sorted(ROUTERS))
+def test_a_vehicle_at_zero_on_its_station_is_charged_not_failed(router: str) -> None:
+    """The exception of the rule above: a vehicle at a level of 0 that stands on the node of a charging station of its
+    fleet can charge without moving, so a route query about it does not fail the run: ``ThresholdThenFull`` charges it
+    there to full."""
+    w, c = station_world(
+        Controller(charging=ThresholdThenFull()),
+        vehicles={"vehicle-0": "C"},
+        levels={"vehicle-0": 0.0},
+        router=ROUTERS[router](),
+    )
+    w.env.run()
+    assert len(w.of(ChargingEnded)) == 1 and level(w.agvs["vehicle-0"]) == 100.0

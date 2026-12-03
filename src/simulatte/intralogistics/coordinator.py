@@ -669,6 +669,7 @@ class Coordinator(Entity, kind="coordinator"):
         origin = agv.current_node
         if origin is None or self._cannot_make_way(fleet, agv):
             return False
+        agv._fail_if_emptied()  # an empty battery fails the run before a router by time finds it no target
         if self._returned.get(agv) == (float(self.env.now), origin):
             return False
         left = self._chains.get(agv, set())

@@ -194,9 +194,11 @@ def test_a_run_plans_through_a_low_battery() -> None:
 @pytest.mark.parametrize("reserve", [False, True])
 def test_the_builders_vehicle_at_rest_with_an_empty_battery_fails_the_run(reserve: bool) -> None:
     """``build_simple_system`` with one vehicle and a battery of 25, two transfers: the first delivery leaves the level
-    at exactly 0 on ``WH_B_IN``, where the default profile's speed, proportional to the level, is 0. The charge that the
-    builder's charging slot decides there cannot move the vehicle and its first arc needs 5: the run fails at that
-    instant, before any segment starts, instead of stalling for ever and returning as completed."""
+    at exactly 0 on ``WH_B_IN``, where the default profile's speed, proportional to the level, is 0. The builder's
+    charging slot, asking the route cost of the vehicle to the station, finds it at 0 off a station's node, and the run
+    fails at that instant (cause ``empty``, Task 13 part 4, fix round 2), before any segment starts, instead of
+    stalling for ever and returning as completed. Before the rule, the charge was decided and its travel failed at its
+    start, naming the arc ``WH_B_IN->N3`` and the 5 it needs."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     controller = ReservationController(env=env, graph=env.layout.graph()) if reserve else FreeFlowController()
@@ -219,12 +221,12 @@ def test_the_builders_vehicle_at_rest_with_an_empty_battery_fails_the_run(reserv
     detail = dict(diagnosis.detail or {})
     assert (detail["level"], detail["needed"], detail["cause"], detail["arc"], detail["distance"]) == (
         0.0,
-        5.0,
-        "arc",
-        "WH_B_IN->N3",
-        5.0,
+        0.0,
+        "empty",
+        None,
+        0.0,
     )
-    assert detail["node"] == "WH_B_IN" and detail["route"] == ("WH_B_IN", "N3", "N2")
+    assert detail["node"] == "WH_B_IN" and detail["route"] == ()
     assert bool(diagnosis.held and diagnosis.held[0][1]) is reserve  # under reservation it holds at least its node
     assert isinstance(replay.events[-1], RunFailed) and len(replay.of(RunFailed)) == 1
     assert not [e for e in replay.of(AgvMoveStarted) if e.t_end == math.inf]
