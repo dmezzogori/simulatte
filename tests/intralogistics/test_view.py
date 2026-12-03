@@ -1,0 +1,256 @@
+"""The view of the decision round (design §5.4, W6): each query on a hand-built world with known values, and no command
+or random stream among its attributes."""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+import pytest
+
+from simulatte.intralogistics.agv import AGV, AGVState
+from simulatte.intralogistics.buffer import Buffer
+from simulatte.intralogistics.charging import StationUse
+from simulatte.intralogistics.control import Trigger, register_rules
+from simulatte.intralogistics.coordinator import Coordinator
+from simulatte.intralogistics.pallet import Operation, Position
+from simulatte.intralogistics.reservation import ReservationController
+from simulatte.intralogistics.routing import RouteRequest
+from simulatte.intralogistics.travel import estimate_arc_energy, standard_target
+
+from tests.intralogistics.pallet_support import SKU_A, FleetWorld, builder_type, line_world
+from tests.intralogistics.test_missions import GiveUpOnce, reserving
+from tests.intralogistics.test_travel import Plain
+
+register_rules(["view_test_walled"])
+
+QUERIES = {
+    "now",
+    "raised",
+    "fleets",
+    "requests",
+    "idle_vehicles",
+    "ready_vehicles",
+    "moving_vehicles",
+    "queue",
+    "node",
+    "level",
+    "capacity",
+    "free_positions",
+    "first_free",
+    "pallets",
+    "route_cost",
+    "energy",
+    "stations",
+    "station_use",
+    "parking",
+    "parking_free",
+    "on_service_node",
+    "standard_target",
+}
+"""The public attributes of the view: queries only."""
+
+
+class Walled(Buffer):
+    """A sink whose position 0 ``vehicle-0`` may not reach to drop off."""
+
+    def check_reachable(self, position: Position, agv: AGV, operation: Operation) -> str | None:
+        refused = position.index == 0 and agv.id == "vehicle-0" and operation == "drop_off"
+        return "view_test_walled" if refused else None
+
+
+def world(**options: Any) -> tuple[FleetWorld, Coordinator]:
+    """The line with ``vehicle-3`` on ``WH_A_OUT``, ``vehicle-0`` on ``N1``, ``vehicle-1`` on ``N2`` and ``vehicle-2``
+    on ``N3`` (in that order in the fleet), a side node ``SIDE`` off ``N1`` with a parking area ``PA`` of two places, a
+    side node ``C`` off ``N2`` with a station ``CS`` of one place, a node ``ISLE`` with a single arc into ``N1``, and a
+    walled sink ``W`` on ``N3``."""
+    w = line_world(
+        activate=False,
+        vehicles={"vehicle-3": "WH_A_OUT", "vehicle-0": "N1", "vehicle-1": "N2", "vehicle-2": "N3"},
+        sides=[("SIDE", 5.0, 5.0, "N1"), ("C", 10.0, 5.0, "N2")],
+        one_way=[("ISLE", 5.0, -5.0, "N1")],
+        holders=lambda env, ref: {"W": Walled(env=env, name="W", node=ref("N3"), capacity=2, sink=True, put_time=1.0)},
+        areas={"PA": ("SIDE", 2)},
+        stations={"CS": ("C", 1)},
+        levels={"vehicle-0": 50.0, "vehicle-3": 40.0},
+        **options,
+    )
+    coordinator = Coordinator(env=w.env, fleets=[w.fleet])
+    w.env.activate()
+    return w, coordinator
+
+
+def test_vehicles_idle_ready_and_moving_in_id_order() -> None:
+    w, c = world()
+    view, fleet, agvs = c.view, w.fleet, w.agvs
+    pallet = w.source.positions[0].pallet
+    assert pallet is not None
+    mission = fleet.assign(pallet, w.sink.positions[0], agvs["vehicle-1"])  # ready: the round starts it
+    fleet.send(agvs["vehicle-2"], w.areas["PA"], "rest")  # on a rest move
+    assert [agv.id for agv in fleet.vehicles] == ["vehicle-3", "vehicle-0", "vehicle-1", "vehicle-2"]
+    assert view.idle_vehicles() == (agvs["vehicle-0"], agvs["vehicle-3"])
+    assert view.ready_vehicles() == (agvs["vehicle-1"],)
+    assert view.moving_vehicles(fleet) == (agvs["vehicle-2"],)
+    assert agvs["vehicle-2"] not in view.idle_vehicles(fleet)
+    assert view.queue(agvs["vehicle-1"]) == (mission,)
+    assert view.node(agvs["vehicle-0"]) == w.nodes["N1"]
+    assert view.node(agvs["vehicle-2"]) == fleet.start_node(agvs["vehicle-2"])
+    assert view.fleets() == (fleet,)
+    assert view.now == 0.0
+    raised = view.raised()
+    assert (Trigger.VEHICLE_READY, agvs["vehicle-1"]) in raised
+    assert raised[0] == (Trigger.PALLET_CREATED, w.source.positions[0].pallet)
+    w.env.run(until=0.5)
+    assert view.ready_vehicles() == () and mission.state.value == "unloaded_travel"
+
+
+def test_charging_and_retry_vehicles_are_neither_idle_nor_ready() -> None:
+    w, c = world()
+    view, fleet, agvs = c.view, w.fleet, w.agvs
+    station = w.stations["CS"]
+    fleet.charge(agvs["vehicle-0"], station)  # a place: travelling to charge
+    fleet.charge(agvs["vehicle-3"], station)  # queued, standing still
+    assert view.station_use(station) == StationUse(occupied=0, reserved=1, queued=1, places=1)
+    assert agvs["vehicle-0"] not in view.idle_vehicles() and agvs["vehicle-3"] not in view.idle_vehicles()
+    assert view.stations(fleet) == (station,) and view.parking(fleet) == (w.areas["PA"],)
+
+
+def test_a_vehicle_in_the_retry_delay_of_a_give_up_is_neither_idle_nor_ready() -> None:
+    """``vehicle-0`` gives up its way to ``WH_A_OUT`` behind the idle ``vehicle-1`` at 0 and waits until 2.5."""
+    w = line_world(
+        activate=False,
+        vehicles={"vehicle-0": "N2", "vehicle-1": "N1"},
+        agv_type=builder_type(length=0.0),
+        controller=reserving(GiveUpOnce()),
+    )
+    c = Coordinator(env=w.env, fleets=[w.fleet])
+    w.env.activate()
+    agv = w.agvs["vehicle-0"]
+    pallet = w.source.positions[0].pallet
+    assert pallet is not None
+    mission = w.fleet.assign(pallet, w.sink.positions[0], agv)
+    seen: list[Any] = []
+    w.at(1.0, lambda: seen.append((agv.state, c.view.idle_vehicles(), c.view.ready_vehicles(), c.view.queue(agv))))
+    w.env.run(until=3.0)
+    assert seen == [(AGVState.TRAFFIC_WAIT, (w.agvs["vehicle-1"],), (), (mission,))]
+    assert mission.give_ups == 1 and mission.started_at == 2.5  # ready when the delay ended, started by the round
+
+
+def test_levels_and_capacities() -> None:
+    w, c = world()
+    view = c.view
+    assert (view.level(w.agvs["vehicle-0"]), view.capacity(w.agvs["vehicle-0"])) == (50.0, 100.0)
+    bare = line_world(activate=False, agv_type=builder_type(battery_capacity=None))
+    coordinator = Coordinator(env=bare.env, fleets=[bare.fleet])
+    bare.env.activate()
+    agv = bare.agvs["vehicle-0"]
+    assert (coordinator.view.level(agv), coordinator.view.capacity(agv)) == (None, None)
+    assert coordinator.view.energy(agv, bare.nodes["N1"], bare.nodes["WH_B_IN"]) == 0.0
+
+
+def test_the_energy_of_a_profile_without_limits_is_the_routes_length_at_its_average_speed() -> None:
+    w = line_world(activate=False, agv_type=builder_type(speed_profile=Plain()))
+    c = Coordinator(env=w.env, fleets=[w.fleet])
+    w.env.activate()
+    agv = w.agvs["vehicle-0"]
+    battery = agv.battery
+    assert battery is not None
+    assert c.view.energy(agv, w.nodes["N1"], w.nodes["WH_B_IN"]) == battery.estimate_energy(15.0, 0.0, 2.0)
+    assert c.view.energy(agv, w.nodes["N1"], w.nodes["N1"]) == battery.estimate_energy(0.0, 0.0, 0.0)
+
+
+def test_positions_and_pallets() -> None:
+    w, c = world()
+    view, sink, walled = c.view, w.sink, w.holders["W"]
+    first, second = (position.pallet for position in w.source.positions)
+    assert first is not None and second is not None
+    w.fleet.assign(first, sink.positions[0], w.agvs["vehicle-1"])
+    assert view.free_positions(sink) == (sink.positions[1],)
+    assert view.first_free(sink) is sink.positions[1]
+    assert view.first_free(sink.positions[0]) is None and view.first_free(sink.positions[1]) is sink.positions[1]
+    assert view.first_free(walled) is walled.positions[0]
+    assert view.first_free(walled, w.agvs["vehicle-0"]) is walled.positions[1]
+    assert view.first_free(walled, w.agvs["vehicle-1"]) is walled.positions[0]
+    assert view.pallets() == (first, second)
+    assert view.pallets(SKU_A, holder=w.source) == (first, second)
+    assert view.pallets(holder=sink) == ()
+    assert view.pallets(available=True) == (second,)  # the first has an exit reservation
+    request = c.request(second, sink)
+    assert view.pallets(SKU_A, available=True) == () and view.requests() == (request,)
+
+
+def test_route_costs_and_energies() -> None:
+    w, c = world()
+    view, fleet, agv, nodes = c.view, w.fleet, w.agvs["vehicle-0"], w.nodes
+    graph_view = fleet.traffic_controller.view
+    route = fleet.router.route(RouteRequest(agv, nodes["N1"], nodes["WH_B_IN"], 0.0), graph_view)
+    assert route is not None
+    assert view.route_cost(agv, nodes["N1"], nodes["WH_B_IN"]) == route.cost == 15.0
+    assert view.route_cost(agv, nodes["N1"], w.sink.positions[0]) == route.cost  # a position stands for its node
+    assert view.route_cost(agv, w.source.positions[0], w.sink.positions[1], loaded=True) == 20.0
+    assert view.route_cost(agv, nodes["N1"], nodes["ISLE"]) == math.inf
+    assert view.energy(agv, nodes["N1"], nodes["ISLE"]) == math.inf
+
+    battery = agv.battery
+    assert battery is not None
+    graph = fleet.graph
+    for weight in (0.0, SKU_A.weight):
+        kin = agv.agv_type.speed_profile.limits(weight, 50.0 / 100.0)  # type: ignore[union-attr]
+        parts = [
+            estimate_arc_energy(battery, kin, graph.length(u, v), weight, graph.arc_between(u, v).speed_limit)  # type: ignore[union-attr]
+            for u, v in zip(route.nodes, route.nodes[1:], strict=False)
+        ]
+        expected = math.fsum(parts)
+        assert view.energy(agv, nodes["N1"], nodes["WH_B_IN"], load_weight=weight) == expected
+        assert view.energy(agv, nodes["N1"], w.sink.positions[0], load_weight=weight, loaded=True) == expected
+    assert view.energy(agv, nodes["N1"], nodes["WH_B_IN"]) > 0
+
+
+def test_places_service_nodes_and_the_standard_search() -> None:
+    w, c = world()
+    view, agvs = c.view, w.agvs
+    area = w.areas["PA"]
+    assert view.parking_free(area) == 2
+    w.fleet.send(agvs["vehicle-0"], area, "rest")
+    assert view.parking_free(area) == 1  # the reservation counts
+    assert not view.on_service_node(agvs["vehicle-3"])  # on WH_A_OUT, under free flow
+    assert view.standard_target(agvs["vehicle-1"]) == standard_target(
+        w.fleet.executor, agvs["vehicle-1"], idle=True, purpose="rest"
+    )
+
+
+def test_on_a_service_node_under_a_controller_of_occupancy() -> None:
+    w, c = world(
+        agv_type=builder_type(length=0.0),
+        controller=lambda env, graph: ReservationController(env=env, graph=graph),
+    )
+    assert c.view.on_service_node(w.agvs["vehicle-3"])  # WH_A_OUT, the source's node
+    assert not c.view.on_service_node(w.agvs["vehicle-0"])
+
+
+def test_a_vehicle_of_no_fleet_of_the_coordinator_is_refused() -> None:
+    w, c = world()
+    other = line_world()
+    with pytest.raises(ValueError, match="not a vehicle of a fleet of coordinator-0"):
+        c.view.node(other.agvs["vehicle-0"])
+
+
+def test_a_position_with_an_approach_is_not_composed_yet() -> None:
+    class Approached(Buffer):
+        def approach(self, position: Position, operation: Operation) -> tuple[Any, ...]:
+            return (position.node,)
+
+    w = line_world(
+        activate=False,
+        holders=lambda env, ref: {"AP": Approached(env=env, name="AP", node=ref("N2"), capacity=1, sink=True)},
+    )
+    c = Coordinator(env=w.env, fleets=[w.fleet])
+    w.env.activate()
+    with pytest.raises(NotImplementedError, match="approach of AP"):
+        c.view.route_cost(w.agvs["vehicle-0"], w.nodes["N1"], w.holders["AP"].positions[0])
+
+
+def test_the_view_exposes_queries_only() -> None:
+    _, c = world()
+    public = {name for name in dir(c.view) if not name.startswith("_")}
+    assert public == QUERIES

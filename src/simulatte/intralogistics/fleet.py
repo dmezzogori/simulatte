@@ -14,6 +14,7 @@ from simulatte.events import Deltas
 from simulatte.layout.binding import ComponentKind, graph_input, pending, readonly, register_kind
 from simulatte.intralogistics.agv import AGVState
 from simulatte.intralogistics.charging import ChargingStation
+from simulatte.intralogistics import control
 from simulatte.intralogistics.control import InvalidDecision, Trigger
 from simulatte.intralogistics.events import (
     AgvLoadChanged,
@@ -1673,6 +1674,10 @@ class Fleet(Entity, kind="fleet"):
         """Whether `agv` has a charge: from :meth:`charge` until it departs the station's node (companion F-15)."""
         return self.executor.charging(agv)
 
+    def delayed(self, agv: AGV) -> bool:
+        """Whether `agv` stands out the retry delay of a mission given up, which is back at the head of its queue."""
+        return self.executor.delayed(agv)
+
     # Commands
 
     def assign(self, pallet: Pallet, destination: Position, agv: AGV, after: Mission | None = None) -> Mission:
@@ -1693,6 +1698,10 @@ class Fleet(Entity, kind="fleet"):
         (``mission.confirmed``) and ``rules.confirmed`` is called. A mission given to an idle vehicle starts at once
         without a coordinator; with one the vehicle is ready (``VEHICLE_READY``) and the coordinator starts it. One
         given to a moving vehicle interrupts the move and starts where the vehicle comes to rest (W47).
+
+        The fleet does not look at transport requests: a pallet with an open request is assigned here all the same (the
+        coordinator's round refuses it unless the ``Assign`` names that request), and a sink that removes it at the
+        drop-off then raises ``ValueError`` (``remove_pallet``); cancel the request first.
         """
         self._check_vehicle(agv)
         origin = self._check_pallet(pallet, destination)
@@ -1753,7 +1762,8 @@ class Fleet(Entity, kind="fleet"):
 
         Applying: both reservations are released (``revoked``), a mission that followed it follows its predecessor, it
         leaves the queue (``mission.revoked``) and ``rules.revoked`` is called. A vehicle standing out the retry delay
-        of the mission is ``IDLE`` at once.
+        of the mission is ``IDLE`` at once. A transport request the mission served stays closed: a model that still
+        wants the transport opens a new one.
         """
         self._check_mission(mission)
         self._check_rule(self.rules.check_revoke(mission), f"the fleet's rules refuse to revoke {mission.id}")
@@ -1921,7 +1931,11 @@ class Fleet(Entity, kind="fleet"):
 
     @staticmethod
     def _check_rule(rule: str | None, message: str) -> None:
+        """Refuse with `rule`, the answer of a holder's ``check_reachable`` or of the fleet's rules, unless it is None;
+        a name that is not registered (:data:`~simulatte.intralogistics.control.RULES`) raises `ValueError`."""
         if rule is not None:
+            if rule not in control.RULES:
+                raise ValueError(f"the rule {rule!r} is not registered: register it with register_rules")
             raise InvalidDecision(rule, message)
 
     def _start(self, agv: AGV) -> Node | None:

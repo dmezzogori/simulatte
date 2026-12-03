@@ -1574,7 +1574,7 @@ requires-dist = [
     { name = "gymnasium", marker = "extra == 'rl'", specifier = ">=1.0.0" },
     { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.7.2" },
     { name = "msgpack", specifier = ">=1.0.8" },
-    { name = "simpy", specifier = ">=4.0.1" },
+    { name = "simpy", specifier = ">=4.1.2" },
     { name = "simulatte", extras = ["plot", "rl", "studio"], marker = "extra == 'all'" },
     { name = "starlette", marker = "extra == 'studio'", specifier = ">=0.48" },
     { name = "tabulate", specifier = ">=0.9.0" },

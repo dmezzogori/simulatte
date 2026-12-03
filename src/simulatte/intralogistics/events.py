@@ -1,11 +1,11 @@
 """Events of the intralogistics subsystem (spec §6.4, §6.5): fleet, AGVs, transfer orders, traffic, warehouses,
-charging stations and parking areas.
+charging stations, parking areas, pallets, missions and the coordinator's requests and decisions.
 
 Every event is emitted after the state change it describes, and its deltas carry every change of ``agv``,
-``order``, ``fleet``, ``node``, ``warehouse``, ``buffer``, ``charging_station`` and ``parking_area`` state made since
-the previous event, so replaying the deltas reproduces the live state at each event. Payload values come from data the
-transition already computed. Missions are plain objects (design W14): their events change the ``mission`` and
-``queue`` of the vehicle that carries them out.
+``order``, ``fleet``, ``node``, ``warehouse``, ``buffer``, ``charging_station``, ``parking_area`` and ``coordinator``
+state made since the previous event, so replaying the deltas reproduces the live state at each event. Payload values
+come from data the transition already computed. Missions are plain objects (design W14): their events change the
+``mission`` and ``queue`` of the vehicle that carries them out.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ __all__ = [
     "ChargingRequested",
     "ChargingReserved",
     "ChargingStarted",
+    "DecisionApplied",
     "FleetAgvAdded",
     "FleetPendingChanged",
     "MissionConcluded",
@@ -47,6 +48,8 @@ __all__ = [
     "ParkingReserved",
     "PositionReleased",
     "PositionReserved",
+    "RequestClosed",
+    "RequestOpened",
     "ServiceEnded",
     "ServicePhase",
     "ServiceStarted",
@@ -629,3 +632,37 @@ class ServiceEnded(DomainEvent):
     agv: str
     mission: str
     operation: str
+
+
+# --- the coordinator: transport requests and decisions -------------------------------------------------------
+
+
+@event_type("request.opened", touches={"coordinator": ("requests",)})
+class RequestOpened(DomainEvent):
+    """A transport request opened: `pallet` to `destination` (a position or a holder). The deltas append it to the
+    coordinator's ``requests``."""
+
+    request: str
+    pallet: str
+    destination: str
+
+
+@event_type("request.closed", touches={"coordinator": ("requests",)})
+class RequestClosed(DomainEvent):
+    """A transport request closed for `reason`: ``"assigned"`` (served by `mission`) or ``"cancelled"`` (`mission`
+    null). The deltas remove it from the coordinator's ``requests``."""
+
+    request: str
+    mission: str | None
+    reason: str
+
+
+@event_type("decision.applied")
+class DecisionApplied(DomainEvent):
+    """The decision round of `coordinator` applied `decision` (``"assign"``, ``"revoke"``, ``"replace_pallet"``,
+    ``"send"``, ``"charge"``, ``"stay"`` or a layer's own) answered by `slot`; `subjects` are the ids it concerns."""
+
+    coordinator: str
+    slot: str
+    decision: str
+    subjects: tuple[str, ...]

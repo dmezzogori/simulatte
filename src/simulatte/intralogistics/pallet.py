@@ -4,6 +4,10 @@ A pallet is a plain object with an id (``pallet-<n>``, counted from 0 per enviro
 what happens to it is recorded as events and in the recorded state of its holder and of the vehicle that carries it.
 A position is a plain object with an id (``"<holder id>/<index>"``) that holds at most one pallet. Conservation holds
 at every event: each pallet created and not removed is at exactly one position or on exactly one vehicle.
+
+The environment's coordinator, when one was built, is told as they happen: ``PALLET_CREATED`` (subject the pallet),
+``POSITION_FREED`` when a position becomes free (a pick-up, a released reservation, a removed pallet) and
+``POSITION_FILLED`` when it becomes occupied by a drop-off (subject the position).
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from simulatte._wire import FrozenMap, freeze
 from simulatte.events import Deltas
+from simulatte.intralogistics.control import Trigger, raise_on
 from simulatte.intralogistics.events import (
     PalletCreated,
     PalletMoved,
@@ -163,6 +168,7 @@ class Position:
             raise ValueError(f"position {self.id} is not reserved by {mission.id}: it is {self.state.value}")
         self._reserved_by = None
         self._released(mission, reason, exit=False)
+        raise_on(self.holder.env, Trigger.POSITION_FREED, self)
 
     def reserve_exit(self, mission: Owner) -> None:
         """Reserve the pallet of an occupied position for `mission`; ``ValueError`` when the position is not occupied
@@ -199,6 +205,7 @@ class Position:
         pallet._holder = self
         vehicle.pallet = None
         self._moved(pallet, source=vehicle.id, target=self.id, vehicle=vehicle, onto_vehicle=False)
+        raise_on(self.holder.env, Trigger.POSITION_FILLED, self)
 
     def _take(self, agv: AGV) -> Pallet:
         """Library use, at the end of a pick-up: the pallet of the occupied position goes onto `agv`, the position
@@ -221,6 +228,7 @@ class Position:
         pallet._holder = agv
         agv.pallet = pallet
         self._moved(pallet, source=self.id, target=agv.id, vehicle=agv, onto_vehicle=True)
+        raise_on(self.holder.env, Trigger.POSITION_FREED, self)
         return pallet
 
     def _reserved(self, mission: Owner, *, exit: bool) -> None:
@@ -425,14 +433,17 @@ def create_pallet(position: Position, sku: SKU, *, tags: Mapping[str, Any] | Non
                 .done(),
             )
         )
+    raise_on(env, Trigger.PALLET_CREATED, pallet)
     return pallet
 
 
 def remove_pallet(pallet: Pallet) -> None:
     """Take `pallet` out of the model from its position; emits ``pallet.removed``.
 
-    ``ValueError``, changing nothing, for a pallet that is on a vehicle, was removed already or has an exit
-    reservation (the mission that will take it must end it first).
+    ``ValueError``, changing nothing, for a pallet that is on a vehicle, was removed already, has an exit reservation
+    (the mission that will take it must end it first) or has an open transport request (cancel it first). The
+    coordinator's round refuses to assign such a pallet without its request; a mission given to it directly by
+    ``Fleet.assign`` reaches this error when a sink removes the pallet at the drop-off.
     """
     position = pallet.holder
     if not isinstance(position, Position):
@@ -441,6 +452,9 @@ def remove_pallet(pallet: Pallet) -> None:
     taker = position.exit_reserved_by
     if taker is not None:
         raise ValueError(f"{pallet.id} has an exit reservation of {taker.id} at {position.id}")
+    request = pallet._request
+    if request is not None:
+        raise ValueError(f"{pallet.id} has the open request {request.id}: cancel it first")
     holder = position.holder
     env = holder.env
     position._pallet = None
@@ -458,6 +472,7 @@ def remove_pallet(pallet: Pallet) -> None:
                 .done(),
             )
         )
+    raise_on(env, Trigger.POSITION_FREED, position)
 
 
 def live_pallets(env: Environment) -> tuple[Pallet, ...]:

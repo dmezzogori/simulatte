@@ -387,6 +387,21 @@ a live `Mission` of a live fleet, and counts the pallets on vehicles through `ag
 No test of the old coordinator's waits changed its count of stuck waits: the `CHARGING_WAIT` disposition moves no
 pinned count of the suite.
 
+### Task 10: the coordinator, its decision round and hooks, the controller and the view (W6, W25, W27, W35, W40, W49)
+
+No expected value of an existing test changes and no test is deleted: the coordinator, its entity kind and its events
+exist only in models that build one, and the triggers that positions and pallets now raise reach a coordinator only
+(none is raised in a model without one). `test_idle_search_oracle.py`'s list of the modules that bind
+`standard_target` is unchanged: the coordinator and the view call it as `travel.standard_target`.
+
+The six make-way tests of `test_idle_traffic.py` are restated in `test_decision_round.py` against
+`Coordinator.make_way` with their nodes, times and refusals, with one difference, which Task 13 will meet when it
+migrates the file:
+
+| Test | Old (`test_idle_traffic.py`, `FleetCoordinator`) | New (`test_decision_round.py`, `Coordinator`) | Cause |
+|---|---|---|---|
+| `test_a_make_way_move_that_ends_at_once_is_not_repeated_at_the_same_instant` | the move fails at once because the router's second answer is "no route" (`Scripted(True, False, True, True)`); the make-way routes are `[2.0]` | the move fails at once because its first claim gives up (a `FreeFlowController` that ends the first travel with `GaveUp`); the make-way routes are `[0.0, 2.0]`, since the failed move was routed before it gave up | W42 (a travel without a route that validation accepted raises `ValueError` in the new executor) |
+
 ## Evidence
 
 ### Task 5

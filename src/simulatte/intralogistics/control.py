@@ -1,20 +1,51 @@
-"""The control of the fleet layer: the triggers of a decision round and the error of an invalid decision (design §5.3
-to §5.5).
+"""The control of the fleet layer: the triggers of a decision round, the decisions a slot answers, the slots and the
+controller that bundles them, and the error of an invalid decision (design §5.3 to §5.5, W6, W27, W49).
 
 A command of a :class:`~simulatte.intralogistics.fleet.Fleet` validates completely before it changes anything; a failed
-check raises :class:`InvalidDecision` with the name of the rule it breaks, one of :data:`RULES`. The coordinator's
-decision round, its decisions, slots and controller are added to this module by the coordinator layer.
+check raises :class:`InvalidDecision` with the name of the rule it breaks, one of :data:`RULES`. The decision round of
+the :class:`~simulatte.intralogistics.coordinator.Coordinator` asks its :class:`Controller` for decisions and applies
+each one through the fleets' commands before it asks for the next.
 """
 
 from __future__ import annotations
 
+import weakref
+from dataclasses import dataclass, fields
 from enum import StrEnum
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
 
-__all__ = ["RULES", "InvalidDecision", "Trigger", "register_rules"]
+    from simulatte.environment import Environment
+    from simulatte.intralogistics.agv import AGV
+    from simulatte.intralogistics.charging import ChargingStation
+    from simulatte.intralogistics.coordinator import TransportRequest
+    from simulatte.intralogistics.fleet import SendPurpose
+    from simulatte.intralogistics.graph import Node
+    from simulatte.intralogistics.mission import Mission
+    from simulatte.intralogistics.pallet import Pallet, Position
+    from simulatte.intralogistics.parking import ParkingArea
+    from simulatte.intralogistics.view import View
+
+__all__ = [
+    "RULES",
+    "Assign",
+    "Charge",
+    "Charging",
+    "Controller",
+    "Decision",
+    "Dispatch",
+    "InvalidDecision",
+    "ReplacePallet",
+    "Rest",
+    "Revoke",
+    "Send",
+    "Stay",
+    "Trigger",
+    "Wait",
+    "register_rules",
+]
 
 
 class Trigger(StrEnum):
@@ -104,3 +135,222 @@ def register_rules(names: Iterable[str]) -> None:
         if not isinstance(name, str) or not name:
             raise ValueError(f"register_rules: a rule name is a non-empty string, got {name!r}")
     RULES = RULES | frozenset(added)
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Decisions (design §5.4)
+# ----------------------------------------------------------------------------------------------------------
+
+
+def _shown(value: object) -> str:
+    """A field of a decision as its ``repr`` shows it: the id of a pallet, position, vehicle, mission, request, node,
+    area or station, the ``repr`` of anything else (numbers, strings, None)."""
+    ident = getattr(value, "id", None)
+    return repr(ident if isinstance(ident, str) else value)
+
+
+class _Shown:
+    """The ``repr`` of a decision: its class and its fields, each object by its id, so that a diagnosis that records it
+    is the same in every run."""
+
+    __slots__ = ()
+
+    def __repr__(self) -> str:
+        shown = ", ".join(f"{field.name}={_shown(getattr(self, field.name))}" for field in fields(cast("Any", self)))
+        return f"{type(self).__name__}({shown})"
+
+
+@dataclass(frozen=True, repr=False)
+class Assign(_Shown):
+    """Confirm a mission of `agv` that moves `pallet` to `destination` after `after` (``Fleet.assign``); with
+    `request`, the open transport request it serves, which it closes."""
+
+    pallet: Pallet
+    destination: Position
+    agv: AGV
+    after: Mission | None = None
+    request: TransportRequest | None = None
+
+
+@dataclass(frozen=True, repr=False)
+class Revoke(_Shown):
+    """Revoke the confirmed `mission` (``Fleet.revoke``)."""
+
+    mission: Mission
+
+
+@dataclass(frozen=True, repr=False)
+class ReplacePallet(_Shown):
+    """Give the confirmed `mission` the pallet `pallet` (``Fleet.replace_pallet``)."""
+
+    mission: Mission
+    pallet: Pallet
+
+
+@dataclass(frozen=True, repr=False)
+class Send(_Shown):
+    """Move `agv` without a pallet to `target` for `purpose` (``Fleet.send``)."""
+
+    agv: AGV
+    target: Node | ParkingArea | ChargingStation
+    purpose: SendPurpose = "rest"
+
+
+@dataclass(frozen=True, repr=False)
+class Charge(_Shown):
+    """Charge `agv` at `station` to `until` of its capacity (``Fleet.charge``)."""
+
+    agv: AGV
+    station: ChargingStation
+    until: float = 1.0
+
+
+@dataclass(frozen=True, repr=False)
+class Stay(_Shown):
+    """Leave the idle `agv` where it stands; illegal on a service node from which the standard search finds a way off
+    (rule ``stay_on_service_node``)."""
+
+    agv: AGV
+
+
+@dataclass(frozen=True, repr=False)
+class Wait(_Shown):
+    """Ask the slot again at `until`, later than now (a ``TIMER`` trigger whose subject is the slot's name)."""
+
+    until: float
+
+
+Decision = Assign | Revoke | ReplacePallet | Send | Charge | Stay
+"""What a slot may decide; the round applies it through the fleets' commands."""
+
+
+# ----------------------------------------------------------------------------------------------------------
+# Slots and the controller (design §5.4)
+# ----------------------------------------------------------------------------------------------------------
+
+
+class Dispatch(Protocol):
+    """Which vehicle carries which open transport request; asked when a trigger of `listens` was raised."""
+
+    listens: frozenset[StrEnum]
+
+    def decide(self, view: View) -> Assign | Wait | None: ...
+
+
+class Rest(Protocol):
+    """What an idle vehicle does: stay, or go where; asked when a trigger of `listens` was raised."""
+
+    listens: frozenset[StrEnum]
+
+    def decide(self, view: View) -> Send | Stay | Wait | None: ...
+
+
+class Charging(Protocol):
+    """Whether a vehicle goes to charge now, where and up to which level; asked when a trigger of `listens` was
+    raised."""
+
+    listens: frozenset[StrEnum]
+
+    def decide(self, view: View) -> Charge | Wait | None: ...
+
+
+_SLOTS = ("charging", "dispatch", "rest")
+"""The slots of a controller, in the order they are asked."""
+
+
+def _listening(slot: Any, name: str, raised: tuple[tuple[StrEnum, object | None], ...]) -> bool:
+    """Whether `slot`, named `name`, listens to a raised trigger, or is the subject of a raised ``TIMER``. Triggers are
+    compared as enum members, so that members of two enums with equal values stay apart."""
+    listens = slot.listens
+    for trigger, subject in raised:
+        if trigger is Trigger.TIMER and subject == name:
+            return True
+        if any(trigger is member for member in listens):
+            return True
+    return False
+
+
+class Controller:
+    """The slots of the decision round: `charging`, `dispatch` and `rest`, any of them None (design §5.4, W6).
+
+    :meth:`decide` asks, in this order, charging, dispatch and rest; a slot is asked when it listens to a raised
+    trigger, or when its name is the subject of a raised ``TIMER`` (its own :class:`Wait`), until it answers None or a
+    ``Wait``. Each answer is yielded before the next question, so the round applies it first and the next question
+    sees its effect through the view. :attr:`asking` names the slot being asked; the round reports it with each
+    decision it applies and in the diagnosis of an invalid one.
+
+    A user who decides jointly subclasses it, overrides :meth:`decide` to yield or return decisions, and sets
+    :attr:`asking` to the name the round should report.
+    """
+
+    def __init__(
+        self, *, charging: Charging | None = None, dispatch: Dispatch | None = None, rest: Rest | None = None
+    ) -> None:
+        self.charging = charging
+        self.dispatch = dispatch
+        self.rest = rest
+        self.asking = "controller"
+        """The slot being asked: ``"charging"``, ``"dispatch"`` or ``"rest"``; a joint controller sets its own name."""
+
+    @property
+    def decides_rest(self) -> bool:
+        """Whether the controller decides where idle vehicles rest: then a vehicle left idle on a service node from
+        which the standard search finds a way off fails the round (rule ``stay_on_service_node``). True when the rest
+        slot is set; a joint controller may override it."""
+        return self.rest is not None
+
+    def listens(self) -> frozenset[StrEnum]:
+        """The triggers some slot listens to."""
+        found: set[StrEnum] = set()
+        for name in _SLOTS:
+            slot = getattr(self, name)
+            if slot is not None:
+                found.update(slot.listens)
+        return frozenset(found)
+
+    def decide(self, view: View) -> Iterator[Decision | Wait]:
+        """The decisions of the slots that listen to a raised trigger, in the order charging, dispatch, rest; each is
+        yielded before the slot is asked again."""
+        for name in _SLOTS:
+            slot = getattr(self, name)
+            if slot is None or not _listening(slot, name, view.raised()):
+                continue
+            self.asking = name
+            while True:
+                answer = slot.decide(view)
+                if answer is None:
+                    break
+                yield answer
+                if isinstance(answer, Wait):
+                    break
+
+
+# ----------------------------------------------------------------------------------------------------------
+# The coordinator of an environment
+# ----------------------------------------------------------------------------------------------------------
+
+
+class _Raising(Protocol):
+    def raise_trigger(self, trigger: StrEnum, subject: object | None = None) -> None: ...
+
+
+_COORDINATORS: weakref.WeakKeyDictionary[Environment, weakref.ref[_Raising]] = weakref.WeakKeyDictionary()
+"""The coordinator of each environment that has one, held weakly (the environment's registry holds it)."""
+
+
+def coordinator_of(env: Environment) -> Any:
+    """The coordinator built for `env`, or None."""
+    held = _COORDINATORS.get(env)
+    return None if held is None else held()
+
+
+def _register_coordinator(env: Environment, coordinator: _Raising) -> None:
+    _COORDINATORS[env] = weakref.ref(coordinator)
+
+
+def raise_on(env: Environment, trigger: StrEnum, subject: object | None = None) -> None:
+    """Raise `trigger` with `subject` on the coordinator of `env`; nothing without one. The positions and the pallets
+    raise their triggers this way (``PALLET_CREATED``, ``POSITION_FREED``, ``POSITION_FILLED``)."""
+    coordinator = coordinator_of(env)
+    if coordinator is not None:
+        coordinator.raise_trigger(trigger, subject)

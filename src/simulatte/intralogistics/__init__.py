@@ -16,7 +16,24 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.buffer import Buffer
     from simulatte.intralogistics.builders import build_simple_system
     from simulatte.intralogistics.charging import ChargingStation, StationUse
-    from simulatte.intralogistics.control import InvalidDecision, Trigger, register_rules
+    from simulatte.intralogistics.control import (
+        Assign,
+        Charge,
+        Charging,
+        Controller,
+        Decision,
+        Dispatch,
+        InvalidDecision,
+        ReplacePallet,
+        Rest,
+        Revoke,
+        Send,
+        Stay,
+        Trigger,
+        Wait,
+        register_rules,
+    )
+    from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
     from simulatte.intralogistics.fleet import Fleet, FleetCoordinator, MissionRules, SendPurpose
     from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
     from simulatte.intralogistics.kinematics import Kinematics
@@ -84,6 +101,7 @@ if TYPE_CHECKING:
         WaitHooks,
     )
     from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
+    from simulatte.intralogistics.view import View
     from simulatte.intralogistics.warehouse import Warehouse
 
 _MODULES = {
@@ -97,9 +115,23 @@ _MODULES = {
     "build_simple_system": "builders",
     "ChargingStation": "charging",
     "StationUse": "charging",
+    "Assign": "control",
+    "Charge": "control",
+    "Charging": "control",
+    "Controller": "control",
+    "Decision": "control",
+    "Dispatch": "control",
     "InvalidDecision": "control",
+    "ReplacePallet": "control",
+    "Rest": "control",
+    "Revoke": "control",
+    "Send": "control",
+    "Stay": "control",
     "Trigger": "control",
+    "Wait": "control",
     "register_rules": "control",
+    "Coordinator": "coordinator",
+    "TransportRequest": "coordinator",
     "Fleet": "fleet",
     "FleetCoordinator": "fleet",
     "MissionRules": "fleet",
@@ -176,6 +208,7 @@ _MODULES = {
     "WaitHooks": "traffic",
     "StandardTrafficPolicy": "traffic_policy",
     "WaitOnly": "traffic_policy",
+    "View": "view",
     "Warehouse": "warehouse",
 }
 """The module of each exported name."""
@@ -282,6 +315,21 @@ __all__ = [
     "Trigger",
     "InvalidDecision",
     "register_rules",
+    "Coordinator",
+    "TransportRequest",
+    "Controller",
+    "View",
+    "Dispatch",
+    "Rest",
+    "Charging",
+    "Decision",
+    "Assign",
+    "Revoke",
+    "ReplacePallet",
+    "Send",
+    "Charge",
+    "Stay",
+    "Wait",
     # metrics
     "OrderEMACollector",
     "FleetTimeSeries",

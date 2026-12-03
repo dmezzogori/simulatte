@@ -1,0 +1,284 @@
+"""The view of the decision round: what a slot may read of the live state (design §5.4, W6).
+
+The view belongs to the coordinator and is read-only by convention: it offers queries and no command, no random
+stream, and it returns tuples and numbers, never the internal lists of the model. It shows what a real control
+system could know: the vehicles, their queues and battery levels, positions, pallets, requests, places and route
+costs; nothing of future demand.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING, cast
+
+from simulatte.intralogistics.charging import StationUse
+from simulatte.intralogistics.pallet import Pallet, Position, PositionState, live_pallets
+from simulatte.intralogistics.routing import RouteRequest
+from simulatte.intralogistics.speed import KinematicProfile
+from simulatte.intralogistics import travel
+from simulatte.intralogistics.travel import estimate_arc_energy
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from enum import StrEnum
+
+    from simulatte.intralogistics.agv import AGV
+    from simulatte.intralogistics.charging import ChargingStation
+    from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
+    from simulatte.intralogistics.fleet import Fleet
+    from simulatte.intralogistics.graph import Node
+    from simulatte.intralogistics.mission import Mission
+    from simulatte.intralogistics.pallet import Holder, Operation
+    from simulatte.intralogistics.parking import ParkingArea
+    from simulatte.intralogistics.routing import Route
+    from simulatte.intralogistics.sku import SKU
+
+__all__ = ["View"]
+
+
+class View:
+    """The coordinator's read-only view of the live state, passed to every slot (design §5.4).
+
+    Vehicles are those of the coordinator's fleets and are listed in id order. A vehicle is *idle* when it has nothing
+    in progress, no queued mission and no charge (from the charge decision until it leaves the station's node); *ready*
+    when it has nothing in progress, a queued mission, no charge request waiting for a place and no retry delay of a
+    give-up: its next mission starts at the end of the round; *moving* when it is on a rest or make-way move.
+
+    A :class:`~simulatte.intralogistics.pallet.Position` given to :meth:`route_cost` or :meth:`energy` stands for its
+    node. For a holder with an approach, an origin position is left after a drop-off when `loaded` is false and after a
+    pick-up when it is true, and a destination position is reached to pick up when `loaded` is false and to drop off
+    when it is true; routes through an approach are not composed yet, and such a position raises
+    `NotImplementedError` (the travels raise it too).
+    """
+
+    __slots__ = ("_coordinator", "_raised")
+
+    def __init__(
+        self, coordinator: Coordinator, raised: Callable[[], tuple[tuple[StrEnum, object | None], ...]]
+    ) -> None:
+        self._coordinator = coordinator
+        self._raised = raised
+
+    # The round
+
+    @property
+    def now(self) -> float:
+        """The current simulated time."""
+        return float(self._coordinator.env.now)
+
+    def raised(self) -> tuple[tuple[StrEnum, object | None], ...]:
+        """The triggers raised for this round, with their subjects, in raising order (once each)."""
+        return self._raised()
+
+    def fleets(self) -> tuple[Fleet, ...]:
+        """The coordinator's fleets, in the order they joined."""
+        return self._coordinator.fleets
+
+    def requests(self) -> tuple[TransportRequest, ...]:
+        """The open transport requests, in opening order."""
+        return self._coordinator.requests
+
+    # Vehicles
+
+    def _vehicles(self, fleet: Fleet | None) -> list[tuple[Fleet, AGV]]:
+        fleets = self._coordinator.fleets if fleet is None else (fleet,)
+        found = [(owner, agv) for owner in fleets for agv in owner.vehicles]
+        found.sort(key=lambda pair: pair[1].id)
+        return found
+
+    def idle_vehicles(self, fleet: Fleet | None = None) -> tuple[AGV, ...]:
+        """The idle vehicles of `fleet`, or of every fleet: nothing in progress, no queued mission, no charge."""
+        return tuple(agv for owner, agv in self._vehicles(fleet) if _idle(owner, agv))
+
+    def ready_vehicles(self, fleet: Fleet | None = None) -> tuple[AGV, ...]:
+        """The ready vehicles of `fleet`, or of every fleet: a queued mission about to start, no charge request waiting
+        for a place and no retry delay."""
+        return tuple(agv for owner, agv in self._vehicles(fleet) if _ready(owner, agv))
+
+    def moving_vehicles(self, fleet: Fleet | None = None) -> tuple[AGV, ...]:
+        """The vehicles of `fleet`, or of every fleet, on a rest or make-way move."""
+        return tuple(agv for owner, agv in self._vehicles(fleet) if owner.moving(agv))
+
+    def queue(self, agv: AGV) -> tuple[Mission, ...]:
+        """The confirmed missions of `agv` not started, in the order they will start."""
+        return self._fleet(agv).queue(agv)
+
+    def node(self, agv: AGV) -> Node:
+        """Where the next travel of `agv` starts: for a moving vehicle the node where it would come to rest if
+        interrupted now, otherwise its node (``Fleet.start_node``)."""
+        return self._fleet(agv).start_node(agv)
+
+    def level(self, agv: AGV) -> float | None:
+        """The battery level of `agv` now, idle power included; None without a battery."""
+        return agv.battery_level_now()
+
+    def capacity(self, agv: AGV) -> float | None:
+        """The battery capacity of `agv`; None without a battery."""
+        battery = agv.battery
+        return None if battery is None else battery.capacity
+
+    def on_service_node(self, agv: AGV) -> bool:
+        """Whether `agv` stands on a service node, where no vehicle may rest (W56), under a traffic controller that
+        controls occupancy; always false under free flow."""
+        fleet = self._fleet(agv)
+        return fleet.traffic_controller.controls_occupancy and agv.current_node in fleet.service_nodes
+
+    def standard_target(self, agv: AGV) -> Node | None:
+        """The node of the standard search for `agv` as an idle vehicle resting there (purpose ``rest``), or None."""
+        return travel.standard_target(self._fleet(agv).executor, agv, idle=True, purpose="rest")
+
+    # Positions and pallets
+
+    def free_positions(self, holder: Holder) -> tuple[Position, ...]:
+        """The free positions of `holder`, in index order."""
+        return holder.free_positions()
+
+    def first_free(self, destination: Position | Holder, agv: AGV | None = None) -> Position | None:
+        """The first free position of `destination` (the position itself, or a holder's positions in index order);
+        with `agv`, the first whose holder lets `agv` drop off there (``check_reachable``). None when there is none."""
+        positions = (destination,) if isinstance(destination, Position) else destination.positions
+        for position in positions:
+            if position.state is PositionState.FREE and (
+                agv is None or position.holder.check_reachable(position, agv, "drop_off") is None
+            ):
+                return position
+        return None
+
+    def pallets(
+        self, sku: SKU | None = None, *, holder: Holder | None = None, available: bool = False
+    ) -> tuple[Pallet, ...]:
+        """The pallets at positions, of `sku` when given: those of `holder` in index order, otherwise every pallet in
+        creation order. With `available`, only those with no exit reservation and no open transport request."""
+        if holder is None:
+            found = [p for p in live_pallets(self._coordinator.env) if isinstance(p.holder, Position)]
+            if sku is not None:
+                found = [p for p in found if p.sku == sku]
+        else:
+            found = list(holder.pallets(sku))
+        if available:
+            found = [p for p in found if _available(p)]
+        return tuple(found)
+
+    # Routes
+
+    def route_cost(
+        self,
+        agv: AGV,
+        origin: Node | Position,
+        destination: Node | Position,
+        *,
+        load_weight: float = 0.0,
+        purpose: str = "travel",
+        loaded: bool = False,
+    ) -> float:
+        """The cost of the route the fleet's router gives `agv` from `origin` to `destination`; ``inf`` without one.
+        Costs compare within one router only."""
+        route = self._route(agv, origin, destination, load_weight, purpose, loaded)
+        return math.inf if route is None else route.cost
+
+    def energy(
+        self,
+        agv: AGV,
+        origin: Node | Position,
+        destination: Node | Position,
+        *,
+        load_weight: float = 0.0,
+        loaded: bool = False,
+    ) -> float:
+        """The energy `agv` is estimated to draw on the router's route from `origin` to `destination`; ``inf`` without
+        a route, 0.0 without a battery.
+
+        For a kinematic profile it is the sum (``math.fsum``) over the route's arcs of ``estimate_arc_energy`` at the
+        arc cap, with the limits of `load_weight` at the battery level now; for another profile, the route's length at
+        the profile's average speed over it.
+        """
+        route = self._route(agv, origin, destination, load_weight, "travel", loaded)
+        if route is None:
+            return math.inf
+        battery = agv.battery
+        if battery is None:
+            return 0.0
+        level = agv.battery_level_now()
+        assert level is not None
+        capacity = battery.capacity
+        pct = level / capacity if capacity > 0 else 0.0
+        graph = self._fleet(agv).graph
+        path = route.nodes
+        profile = agv.agv_type.speed_profile
+        if isinstance(profile, KinematicProfile):
+            kin = profile.limits(load_weight, pct)
+            parts: list[float] = []
+            for u, v in zip(path, path[1:], strict=False):
+                arc = graph.arc_between(u, v)
+                assert arc is not None
+                parts.append(estimate_arc_energy(battery, kin, graph.length(u, v), load_weight, arc.speed_limit))
+            return math.fsum(parts)
+        length = graph.path_length(path)
+        time = profile.travel_time(length, load_weight, pct)
+        speed = length / time if time > 0 else 0.0
+        return battery.estimate_energy(length, load_weight, speed)
+
+    def _route(
+        self,
+        agv: AGV,
+        origin: Node | Position,
+        destination: Node | Position,
+        load_weight: float,
+        purpose: str,
+        loaded: bool,
+    ) -> Route | None:
+        fleet = self._fleet(agv)
+        start = _end(origin, "pick_up" if loaded else "drop_off")
+        goal = _end(destination, "drop_off" if loaded else "pick_up")
+        request = RouteRequest(agv, start, goal, load_weight, purpose=purpose)
+        return fleet.router.route(request, fleet.traffic_controller.view)
+
+    # Facilities
+
+    def stations(self, fleet: Fleet) -> tuple[ChargingStation, ...]:
+        """The charging stations of `fleet`, in its order."""
+        return tuple(fleet.charging_stations)
+
+    def station_use(self, station: ChargingStation) -> StationUse:
+        """How the places of `station` are used now: occupied, reserved, queued requests, places."""
+        return StationUse(len(station.occupants), len(station.reserved), len(station.queue), station.n_slots)
+
+    def parking(self, fleet: Fleet) -> tuple[ParkingArea, ...]:
+        """The parking areas of `fleet`, in its order."""
+        return tuple(fleet.parking_areas)
+
+    def parking_free(self, area: ParkingArea) -> int:
+        """The places of `area` neither taken nor reserved."""
+        return area.available
+
+    # Helpers
+
+    def _fleet(self, agv: AGV) -> Fleet:
+        fleet = agv.fleet
+        if fleet is None or not any(fleet is owner for owner in self._coordinator.fleets):
+            raise ValueError(f"{agv.id} is not a vehicle of a fleet of {self._coordinator.id}")
+        return cast("Fleet", fleet)
+
+
+def _idle(fleet: Fleet, agv: AGV) -> bool:
+    return not agv.queue and not fleet.busy(agv) and not fleet.charging(agv)
+
+
+def _ready(fleet: Fleet, agv: AGV) -> bool:
+    return (
+        bool(agv.queue) and not fleet.busy(agv) and not fleet.executor.waiting_to_charge(agv) and not fleet.delayed(agv)
+    )
+
+
+def _available(pallet: Pallet) -> bool:
+    holder = pallet.holder
+    return isinstance(holder, Position) and holder.exit_reserved_by is None and pallet.request is None
+
+
+def _end(point: Node | Position, operation: Operation) -> Node:
+    """The node a route starts or ends at for `point`; a position stands for its node."""
+    if not isinstance(point, Position):
+        return point
+    if point.holder.approach(point, operation):
+        raise NotImplementedError(f"{point.id}: routes through the approach of {point.holder.id} are not composed yet")
+    return point.node

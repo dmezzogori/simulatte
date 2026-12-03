@@ -360,6 +360,12 @@ class MissionExecutor:
         record = self._vehicles.get(agv)
         return record is not None and record.charge is not None
 
+    def delayed(self, agv: AGV) -> bool:
+        """Whether `agv` stands out the retry delay of a mission given up (its mission is back at the head of its
+        queue; it is ready when the delay ends)."""
+        record = self._vehicles.get(agv)
+        return record is not None and record.delay is not None
+
     def waiting_to_charge(self, agv: AGV) -> bool:
         """Whether the charge request of `agv` is queued at a full station while the vehicle stands still in
         ``CHARGING_WAIT``."""

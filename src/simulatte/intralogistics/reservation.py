@@ -312,10 +312,11 @@ class ReservationController:
         """`agv` has just come to rest without a travel where it stands, ``IDLE``, or its run stalled (spec §7.1,
         §7.10): ask it to make way for the open waits it blocks when it is idle.
 
-        The waits are taken in request order. An idle AGV's fleet is asked once, with the policy's ``make_way_target``
-        for the first wait and the AGVs of all of them as the concerned ones; a stalled AGV is not asked, and neither
-        is the fleet when the target is ``StayIdle()`` (design §5.4). When the AGV does not move (it has no fleet, the
-        policy answered ``StayIdle()``, the fleet refused, or it is stalled) each of those waits is
+        The waits are taken in request order. An idle AGV's fleet is asked once (``make_way``: a ``FleetCoordinator``
+        decides itself, a ``Fleet`` passes the call to its coordinator and refuses without one), with the policy's
+        ``make_way_target`` for the first wait and the AGVs of all of them as the concerned ones; a stalled AGV is not
+        asked, and neither is the fleet when the target is ``StayIdle()`` (design §5.4). When the AGV does not move (it
+        has no fleet, the policy answered ``StayIdle()``, the fleet refused, or it is stalled) each of those waits is
         checked for the stuck condition (spec §7.9) now, with its blockers recomputed, since a sleeping wait has no
         review left to report it. This is not a review: ``on_blocked`` is not called, no review is counted and no timer
         is scheduled. Then the waits with no review left are checked (:meth:`_check_asleep`), whether or not the AGV
