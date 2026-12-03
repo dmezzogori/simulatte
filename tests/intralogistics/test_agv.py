@@ -16,6 +16,8 @@ from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import Explicit, NodeRef
 
+from tests.intralogistics.pallet_support import line_world
+
 
 class TestAGVState:
     def test_all_states_exist(self) -> None:
@@ -164,6 +166,34 @@ class TestAGV:
         alloc = agv.time_allocation()
         assert alloc[AGVState.IDLE] == pytest.approx(0.5)
         assert alloc[AGVState.UNLOADED_TRAVEL] == pytest.approx(0.5)
+
+    def test_time_allocation_covers_the_eight_states(
+        self, env: Environment, simple_speed_profile: TrapezoidalProfile
+    ) -> None:
+        """One interval in each of the eight states: the allocation has a key for each, the shares are the durations
+        over the total and sum to 1, and the five busy states are the ones that count as utilized."""
+        agv = self._make_agv(env, simple_speed_profile)
+        spent = {
+            AGVState.IDLE: 4.0,
+            AGVState.UNLOADED_TRAVEL: 8.0,
+            AGVState.LOADED_TRAVEL: 12.0,
+            AGVState.SERVICE: 2.0,
+            AGVState.TRAFFIC_WAIT: 6.0,
+            AGVState.OPERATIONAL_WAIT: 2.0,
+            AGVState.CHARGING_WAIT: 4.0,
+            AGVState.CHARGING: 2.0,
+        }
+        for state, duration in spent.items():
+            agv.transition_to(state)
+            env.run(until=env.now + duration)
+        allocation = agv.time_allocation()
+        assert set(allocation) == set(AGVState) and len(allocation) == 8
+        assert allocation == {state: duration / 40.0 for state, duration in spent.items()}
+        assert math.fsum(allocation.values()) == 1.0
+        assert (
+            agv.utilization() == (8.0 + 12.0 + 2.0 + 6.0 + 2.0) / 40.0
+            and agv.state_percentage(AGVState.CHARGING) == 0.05
+        )
 
     def test_state_percentage(self, env: Environment, simple_speed_profile: TrapezoidalProfile) -> None:
         agv = self._make_agv(env, simple_speed_profile)
@@ -363,3 +393,45 @@ class TestIdlePower:
     def test_it_is_part_of_the_type(self, simple_speed_profile: TrapezoidalProfile) -> None:
         base = self._type(simple_speed_profile)
         assert replace(base, idle_power=0.25).idle_power == 0.25
+
+
+def test_the_snapshot_carries_the_pallet_the_mission_and_the_queue() -> None:
+    """The state of a vehicle with a mission and a follower: ``mission`` is the wire form of the mission in progress,
+    ``queue`` the ids of the confirmed missions not started, ``pallet`` the id of the pallet on board; each follows the
+    mission through its states, and is empty after the last."""
+    w = line_world()
+    agv = w.agvs["vehicle-0"]
+    first, second = (position.pallet for position in w.source.positions)
+    assert first is not None and second is not None
+    m0 = w.fleet.assign(first, w.sink.positions[0], agv)
+    m1 = w.fleet.assign(second, w.sink.positions[1], agv, after=m0)
+    seen = {}
+    for time in (1.0, 5.0, 8.0, 30.0, 60.0):
+        w.env.run(until=time)
+        seen[time] = {key: agv.snapshot()[key] for key in ("state", "pallet", "mission", "queue")}
+        assert list(w.env.entities.snapshot()[agv.id]["queue"]) == seen[time]["queue"]
+    wire = {"id": "mission-0", "pallet": "pallet-0", "origin": "WH-A/0", "destination": "WH-B/0"}
+    assert m0.wire() == {**wire, "state": "concluded"}
+    assert seen[1.0] == {
+        "state": "UNLOADED_TRAVEL",
+        "pallet": None,
+        "mission": {**wire, "state": "unloaded_travel"},
+        "queue": [m1.id],
+    }
+    assert seen[5.0]["state"] == "SERVICE" and seen[5.0]["pallet"] is None
+    assert seen[5.0]["mission"] == {**wire, "state": "picking_up"}
+    assert seen[8.0] == {
+        "state": "LOADED_TRAVEL",
+        "pallet": "pallet-0",
+        "mission": {**wire, "state": "loaded_travel"},
+        "queue": ["mission-1"],
+    }
+    assert seen[30.0]["mission"] == {
+        "id": "mission-1",
+        "pallet": "pallet-1",
+        "origin": "WH-A/1",
+        "destination": "WH-B/1",
+        "state": "unloaded_travel",
+    }
+    assert seen[30.0]["queue"] == [] and seen[30.0]["pallet"] is None
+    assert seen[60.0] == {"state": "IDLE", "pallet": None, "mission": None, "queue": []}
