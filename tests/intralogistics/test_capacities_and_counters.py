@@ -11,7 +11,6 @@ entities after every event.
 
 from __future__ import annotations
 
-import contextlib
 from collections import Counter
 from collections.abc import Callable
 from typing import Any
@@ -314,17 +313,24 @@ def test_a_vehicle_without_a_fleet_counts_nowhere() -> None:
 # --- kept whether or not anything subscribes -----------------------------------------------------------------------
 
 
-def random_run(seed: int, *, events: list[DomainEvent] | None = None, until: float | None = None) -> Environment:
+def random_run(
+    seed: int, *, events: list[DomainEvent] | None = None, until: float | None = None, fails: str | None = None
+) -> Environment:
     """Random world `seed`; with `events`, a ``"*"`` subscriber appends every event to it, otherwise nothing
-    subscribes. The run stops at `until`, or where a ``RunFailure`` ends it."""
+    subscribes. The run stops at `until`; with `fails`, it must end with a ``RunFailure`` of that kind instead, and
+    without, it must not fail."""
     spec = world_spec(seed)
     env = Environment(seed=spec.seed, log_level="CRITICAL")
     if events is not None:
         env.bus.subscribe(events.append, "*")
     build_world(env, spec)
     assert env.wants(TrafficWaitStarted) is (events is not None)
-    with contextlib.suppress(RunFailure):
+    if fails is None:
         env.run(until=until)
+    else:
+        with pytest.raises(RunFailure) as caught:
+            env.run(until=until)
+        assert caught.value.kind == fails and env.failure is caught.value
     return env
 
 
@@ -334,13 +340,15 @@ def test_the_counters_are_kept_without_subscribers() -> None:
     same at both instants. At the end the run has counted waits, stuck waits, resolved and unresolved deadlocks, so each
     emit site that counts is reached."""
     events: list[DomainEvent] = []
-    end = random_run(9930406, events=events).now
+    end = random_run(9930406, events=events, fails="deadlock").now
     deadlocks = [event for event in events if isinstance(event, TrafficDeadlock)]
     assert {event.action == "unresolved" for event in deadlocks} == {True, False}
+    assert deadlocks[-1].action == "unresolved" and deadlocks[-1].t == end
     at = deadlocks[0].t + 1.0
     assert at < end
-    for until in (at, None):
-        bare, observed = random_run(9930406, until=until), random_run(9930406, events=[], until=until)
+    for until, fails in ((at, None), (None, "deadlock")):
+        bare = random_run(9930406, until=until, fails=fails)
+        observed = random_run(9930406, events=[], until=until, fails=fails)
         snapshot = bare.entities.snapshot()
         assert snapshot == observed.entities.snapshot()
         (fleet,) = [fields for fields in snapshot.values() if fields["$kind"] == "fleet"]

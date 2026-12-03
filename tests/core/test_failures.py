@@ -262,6 +262,39 @@ def test_execute_until_raises_a_failure_rather_than_an_incomplete_population() -
     assert caught.value is env.failure and caught.value.message == "swallowed" and env.now == 2.0
 
 
+def test_a_failure_reported_in_an_event_callback_is_raised_by_its_step_once() -> None:
+    """:func:`fail` called by a plain event callback (no process) reaches the step that runs it as the run's failure:
+    the step raises it without reporting it again."""
+    env = Environment()
+    seen: list[RunFailed] = []
+    env.bus.subscribe(seen.append, (RunFailed,))
+
+    def refuse(_: simpy.Event) -> None:
+        fail(env, "invalid_decision", "in a callback", Diagnosis(time=float(env.now)))
+
+    env.timeout(1).callbacks.append(refuse)
+    env.activate()
+    with pytest.raises(RunFailure) as caught:
+        env.step()
+    assert caught.value is env.failure and len(seen) == 1
+
+
+def test_a_failure_raised_directly_at_activation_is_reported_by_run() -> None:
+    """A ``RunFailure`` raised without :func:`fail` outside any step (here by an activation initializer) is reported
+    as it reaches run()."""
+    env = Environment()
+    seen: list[RunFailed] = []
+    env.bus.subscribe(seen.append, (RunFailed,))
+
+    def refuse() -> None:
+        raise RunFailure("invalid_decision", "at activation", Diagnosis(time=0.0))
+
+    env.on_activate(refuse)
+    with pytest.raises(RunFailure) as caught:
+        env.run()
+    assert caught.value is env.failure and [event.message for event in seen] == ["at activation"]
+
+
 def test_a_failure_reported_while_a_model_is_built_stops_the_run() -> None:
     env = Environment()
     with pytest.raises(RunFailure) as caught, env._building():

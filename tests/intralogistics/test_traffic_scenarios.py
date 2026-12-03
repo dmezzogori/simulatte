@@ -50,6 +50,8 @@ from simulatte.intralogistics.events import (
     AgvMoveEnded,
     AgvMoveStarted,
     AgvRouted,
+    ChargingEnded,
+    ChargingStarted,
     OrderAssigned,
     OrderStatusChanged,
     TrafficDeadlock,
@@ -845,7 +847,8 @@ default of 100 relied on charging in the middle of a mission, which travels no l
 
 def test_the_default_builder_completes_twenty_transfer_orders_with_no_deadlock_and_no_stuck_wait() -> None:
     """``build_simple_system`` with its two AGVs: its parking node N1 and charging node N2 have capacity 2 and are the
-    passing places. The orders go from A to B, so each AGV charges when its battery asks for it."""
+    passing places. The orders go from A to B, so each AGV charges when its battery asks for it: four charges, each
+    started and ended."""
     env = Environment(debug=True)
     layout = Layout(env)
     replay = FullReplay(env)
@@ -862,6 +865,7 @@ def test_the_default_builder_completes_twenty_transfer_orders_with_no_deadlock_a
     assert [o.status for o in orders] == [OrderStatus.COMPLETED] * 20
     assert not replay.of(TrafficDeadlock, TrafficWaitStuck)
     assert replay.of(TrafficWaitStarted) and invariants.checked > 0  # it did queue: the line is shared
+    assert len(replay.of(ChargingStarted)) == len(replay.of(ChargingEnded)) == 4
 
 
 def test_the_default_builder_with_orders_in_both_directions() -> None:

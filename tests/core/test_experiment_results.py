@@ -324,6 +324,18 @@ def test_a_failure_without_kpis_reads_none_not_empty(store):
     assert (missing.failure_kind, missing.stopped_at, missing.kpis) == ("stalled", 4.0, None)
 
 
+def test_a_non_finite_kpi_of_a_failed_replication_is_left_out(store):
+    """KPIs up to a failure may be infinite or NaN (a mean over an empty window, a time never reached): they are left
+    out of ``Missing.kpis``, so the report stays plain JSON; the finite ones are kept."""
+    kpis = {"shop/wip": 7.5, "shop/tp": math.inf, "shop/lead": -math.inf, "shop/util": math.nan}
+    run, _ = build(store, {(0, 0): "failed"}, details={(0, 0): failure("deadlock", 30.0, kpis)})
+    report = ExperimentReport(store, run)
+    (missing,) = report.missing()
+    assert missing.kpis == {"shop/wip": 7.5}
+    document = report.to_dict()
+    assert json.loads(json.dumps(document, allow_nan=False)) == document
+
+
 def test_an_old_store_without_failure_details_reads_none(store):
     run, _ = build(
         store, {(0, 0): "failed", (0, 1): "failed"}, details={(0, 1): {"code": "child_error", "phase": "running"}}
