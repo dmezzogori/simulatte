@@ -130,9 +130,9 @@ def test_the_constants_and_the_counters_are_in_the_schemas_the_snapshots_and_the
     assert (live["Lot"]["capacity"], live["Charger"]["slots"], live["A"]["battery_capacity"]) == (2, 3, 500.0)
 
 
-@pytest.mark.parametrize("seed", [9930309, 9930019])
+@pytest.mark.parametrize("seed", [9930319, 9930019])
 def test_a_random_world_writes_no_constant_in_a_delta_and_counts_every_traffic_event(seed: int) -> None:
-    """9930309 has two fleets, two chargers and two parking areas; 9930019 one fleet and one charger. Both have waits,
+    """9930319 has two fleets, two chargers and two parking areas; 9930019 one fleet and one charger. Both have waits,
     stuck waits and deadlocks, and run to their end. The constants of the initial state are those of the objects; the
     final counters are the events counted per fleet."""
     spec = world_spec(seed)
@@ -149,7 +149,7 @@ def test_a_random_world_writes_no_constant_in_a_delta_and_counts_every_traffic_e
         assert initial[station.id]["slots"] == station.n_slots
     for area in built.parking:
         assert initial[area.id]["capacity"] == area.capacity
-    assert (len(built.fleets), len(built.chargers), len(built.parking)) == ((2, 2, 2) if seed == 9930309 else (1, 1, 0))
+    assert (len(built.fleets), len(built.chargers), len(built.parking)) == ((2, 2, 2) if seed == 9930319 else (1, 1, 0))
     for fleet in built.fleets:
         assert initial[fleet.id]["waits"] == initial[fleet.id]["stuck_waits"] == initial[fleet.id]["deadlocks"] == 0
         assert tally.counters(fleet.id) == tuple(tally.counted[counter][fleet.id] for counter in COUNTERS.values())
@@ -346,7 +346,7 @@ def test_the_counters_are_kept_without_subscribers() -> None:
         assert snapshot == observed.entities.snapshot()
         (fleet,) = [fields for fields in snapshot.values() if fields["$kind"] == "fleet"]
         assert fleet["waits"] > 0 and fleet["deadlocks"] > 0
-    assert (fleet["waits"], fleet["stuck_waits"], fleet["deadlocks"]) == (58, 13, 38)
+    assert (fleet["waits"], fleet["stuck_waits"], fleet["deadlocks"]) == (32, 7, 25)
 
 
 def test_the_facility_constants_keep_their_constructed_values() -> None:

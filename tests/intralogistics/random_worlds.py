@@ -1,40 +1,44 @@
-"""Random intralogistics worlds described as pure data, built through the layout, and an independent monitor of their
-runs.
+"""Random intralogistics worlds described as pure data, built through the layout on fleets, buffers and transport
+requests, and an independent monitor of their runs.
 
 `world_spec(seed)` draws a world: a grid with removed links, chains, spurs, one-way arcs, passing segments, speed
 limits, arcs with explicit lengths, block lengths, zones with and without hold-back, nodes of capacity 2,
 warehouses, chargers, parking areas, low batteries, cancellations and interruptions, and sometimes a second fleet on
-the same traffic controller. No two nodes share a position. `build_world` builds it through ``Explicit`` and the
-handles of the environment's layout; AGVs are constructed with ``agv_id=`` and every component is named. `run_world`
-runs a world with a `Monitor` and a `StreamRecorder` and returns a `RunRecord`, which compares equal for equal runs.
-`present` and `exercised` name the features a spec contains and those a recorded run used. A run that fails with a
-``RunFailure`` (an empty battery, an unresolved deadlock) ends there: its record carries the kind and the instant, and
-the monitor checks every event up to the failure and nothing after it, then closes the instant the failure cut with
-the checks that hold in the middle of an instant (`Monitor.at_failure`).
+the same traffic controller. No two nodes share a position. The draws are those of 0.18.0's worlds, kept so that seeds
+stay comparable. `build_world` builds it through ``Explicit`` and the handles of the environment's layout, with
+buffers for the warehouses, transport requests for the orders, one coordinator for every fleet and the battery mapping
+(`battery_mapping`); AGVs are constructed with ``agv_id=`` and every component is named. `run_world` runs a world with
+a `Monitor` and a `StreamRecorder` and returns a `RunRecord`, which compares equal for equal runs, and `measures` says
+how much traffic a run saw. `present` and `exercised` name the features a spec contains and those a recorded run used.
+A run that fails with a ``RunFailure`` (an empty battery, an unresolved deadlock) ends there: its record carries the
+kind and the instant, and the monitor checks every event up to the failure and nothing after it, then closes the
+instant the failure cut with the checks that hold in the middle of an instant (`Monitor.at_failure`).
 
 The `Monitor` takes its geometry from the spec (`reference_graph`), not from the graph the run built, and reports a
 built graph that differs from it. It keeps its own body model of every vehicle, driven by the motion events only, and
 checks after every domain event that the replayed deltas equal the live entities (from the first event and from the
-initial state), and, under a `ReservationController`, that the bodies respect node, segment, zone and corridor
-admission, that no other holder of a single-lane segment holds it against a body that lies on it, that the holdings
-cover the bodies (exactly so for a vehicle at rest and at every exit of a travel), that the entities agree with the
-holdings ledger, and that the ledger's both-directions state (traffic spec §7.2) covers every body that lies on a
-segment against its holder's recorded direction, no longer than the body as it arrived does, with no other holder and
-never on a segment with ``passing``. It follows the
-waits and their reports from the traffic events alone: what a stuck report says of the wait and its blockers (the rule
-of the stuck report, as far as the holdings decide it), that a reported deadlock is the deadlocked set by its own
-admission test over the replayed holdings and that every deadlock is reported, and, at the end, that every open wait
-carries a report. It follows the parking slots from the parking events: a slot is held by an
-AGV at rest on the area's node or travelling there, and given back as the AGV departs from the node or when its travel
-there does not arrive; and an AGV that travels without an order to a parking node holds a slot there. It records
-violations instead of raising, so a run always ends.
+initial state), the pallet invariants (``PalletInvariants``: conservation, one pallet per position, every reservation
+owned by a live mission), that each vehicle's state durations sum to the time observed, and, under a
+`ReservationController`, that the bodies respect node, segment, zone and corridor admission, that no other holder of a
+single-lane segment holds it against a body that lies on it, that the holdings cover the bodies (exactly so for a
+vehicle at rest and at every exit of a travel), that the entities agree with the holdings ledger, and that the
+ledger's both-directions state (traffic spec §7.2) covers every body that lies on a segment against its holder's
+recorded direction, no longer than the body as it arrived does, with no other holder and never on a segment with
+``passing``. It follows the waits and their reports from the traffic events alone: what a stuck report says of the
+wait and its blockers (the rule of the stuck report, as far as the holdings decide it), that a reported deadlock is the
+deadlocked set by its own admission test over the replayed holdings and that every deadlock is reported, and, at the
+end, that every open wait carries a report. It follows the parking places from the parking events: a place is held,
+reserved or taken, by an AGV at rest on the area's node or travelling there, and given back as the AGV departs from the
+node or when its move there does not arrive; and an AGV that travels without a mission to a parking node holds a place
+there. It records violations instead of raising, so a run always ends.
 """
 
 from __future__ import annotations
 
+import heapq
 import math
 import random
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from typing import Any, Literal
 
@@ -45,32 +49,43 @@ from simulatte.intralogistics import (
     AGV,
     SKU,
     AGVType,
+    Buffer,
     ChargingStation,
     CongestionAwareRouter,
+    Controller,
+    Coordinator,
     FastestRouter,
-    FleetCoordinator,
+    Fleet,
     FreeFlowController,
-    NearestIdleStrategy,
-    NearestParkingPolicy,
+    MissionState,
+    NearestIdle,
+    NearestParking,
     ParkingArea,
     ReservationController,
-    ResumeDelivery,
-    ReturnToOrigin,
-    RoundRobinStrategy,
+    RoundRobin,
+    Send,
     ShortestDistanceRouter,
+    StandardTrafficPolicy,
+    StayInPlace,
+    ThresholdThenFull,
+    TransportRequest,
     TrapezoidalProfile,
-    Warehouse,
+    View,
+    WaitOnly,
 )
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
-    AgvMoveInterrupted,
     AgvMoveStarted,
     AgvRouted,
     AgvStateChanged,
     ChargingStarted,
-    OrderStatusChanged,
+    MissionConcluded,
+    MissionRevoked,
     ParkingEntered,
     ParkingLeft,
+    ParkingReleased,
+    ParkingReserved,
+    RequestClosed,
     TrafficDeadlock,
     TrafficReleased,
     TrafficReserved,
@@ -80,7 +95,8 @@ from simulatte.intralogistics.events import (
 )
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.network import Corridor, Segment
-from simulatte.intralogistics.order import TransferOrder
+from simulatte.intralogistics.pallet import Pallet, Position
+from tests.intralogistics.pallet_support import PalletInvariants
 
 ROUTERS = ("shortest", "fastest", "congestion")
 """The three routers; ``"default"`` passes none, which is ``ShortestDistanceRouter()``."""
@@ -90,8 +106,8 @@ EXCLUDED_FIELDS = frozenset({"seq", "ordinal"})
 TRAVELING = ("UNLOADED_TRAVEL", "LOADED_TRAVEL", "TRAFFIC_WAIT")
 """The states of an AGV inside a travel: the travel executor puts a vehicle whose claim leaves it waiting in
 ``TRAFFIC_WAIT`` and gives it its travel state back when the wait ends."""
-TERMINAL = ("COMPLETED", "CANCELLED", "FAILED")
-"""The order statuses at which an order retires."""
+AT_REST = ("IDLE", "TRAFFIC_WAIT", "CHARGING_WAIT")
+"""The replayed states of a vehicle that traffic sees as idle when it has no open wait (design W19, W48, W61)."""
 ENDED_BY = {"reroute": "rerouted", "step_aside": "stepped_aside", "give_up": "gave_up"}
 """The reason of the victim's ``traffic.wait_ended`` for each action of a resolved ``traffic.deadlock``."""
 
@@ -420,13 +436,6 @@ def world_spec(seed: int) -> WorldSpec:
     )
 
 
-def ample(spec: WorldSpec) -> WorldSpec:
-    """`spec` with the batteries of every fleet made ample (1e9), so that no vehicle runs out: for the tests whose
-    subject is not energy, on worlds whose low batteries would now end the run (design §5.7)."""
-    fleets = tuple(replace(fleet, vehicle=replace(fleet.vehicle, battery_capacity=1e9)) for fleet in spec.fleets)
-    return replace(spec, fleets=fleets)
-
-
 def _starts(draw: _Draw, zones: Sequence[ZoneSpec], count: int, placed: Sequence[str] = ()) -> list[str]:
     """Up to `count` start nodes from the pool, never more in one zone than its capacity (with those `placed`)."""
     taken = list(placed)
@@ -588,13 +597,18 @@ class BuiltWorld:
     env: Environment
     spec: WorldSpec
     controller: Any
-    fleets: tuple[FleetCoordinator, ...]
+    fleets: tuple[Fleet, ...]
     agvs: dict[str, AGV]
     """By id, in construction order."""
     chargers: tuple[ChargingStation, ...]
     parking: tuple[ParkingArea, ...]
-    orders: list[TransferOrder] = field(default_factory=list)
-    """Every order submitted so far, of every fleet."""
+    coordinator: Coordinator | None = None
+    requests: list[tuple[Fleet, TransportRequest]] = field(default_factory=list)
+    """Every request opened so far, of every fleet, with the fleet of its order."""
+    buffers: dict[str, Buffer] = field(default_factory=dict)
+    """By id."""
+    battery: tuple[float, float] | None = None
+    """``(capacity, threshold)`` of the first fleet's vehicles after the battery mapping (`battery_mapping`)."""
 
 
 def build_world(
@@ -604,9 +618,21 @@ def build_world(
     router: str = "default",
     controller: Literal["reservation", "free"] = "reservation",
 ) -> BuiltWorld:
-    """Build `spec` in `env` through ``Explicit`` and the handles of the environment's layout: the block length,
-    per-node capacities and zones are declared with the network. The order and disturbance processes are started
-    here."""
+    """Build `spec` in `env` through ``Explicit`` and the handles of the environment's layout, on fleets, buffers and
+    transport requests: the block length, per-node capacities and zones are declared with the network. The order and
+    disturbance processes are started here.
+
+    A warehouse becomes a source `Buffer` at each of its output bays and a sink `Buffer` at each of its input bays, with
+    the warehouse's pick and put times: a sink of 2 positions (the warehouse's slot count), a source of ``len(skus) *
+    max(1, n)`` positions, `n` the orders that leave the warehouse from that bay, so that ``source.available(sku)``
+    finds a pallet at every order's time. An order becomes, at its time, a request of the first available pallet of its
+    SKU at the source on the origin's first output bay to the sink on the destination's first input bay. One
+    `Coordinator` takes every fleet, with ``ThresholdThenFull`` at the threshold of `battery_mapping`, `NearestIdle` or
+    `RoundRobin` by the first fleet's ``strategy``, and the rest slot `Rest`. Each fleet's type is compatible only with
+    the pallets and positions of its own buffers, so a request is served by the fleet whose order it was. ``recovery``,
+    ``clear_service_nodes``, ``quantity`` and the two battery thresholds of a spec are not applied (design §5.8). Every
+    reservation run uses ``StandardTrafficPolicy()``, but for seeds from 9930000 on, ``WaitOnly()`` in one world of four
+    (`traffic_policy`)."""
     from simulatte.layout import Explicit
 
     layout = env.layout
@@ -627,6 +653,7 @@ def build_world(
             derive_corridors=spec.derive_corridors,
             hold_back_dead_ends=spec.hold_back_dead_ends,
             priority_fn=_priority if spec.priority else None,
+            policy=traffic_policy(spec.seed),
         )
     elif controller == "free":
         traffic = FreeFlowController()
@@ -636,78 +663,280 @@ def build_world(
     chargers = tuple(ChargingStation(env=env, name=name, node=node(at), n_slots=n) for name, at, n in spec.chargers)
     parking = tuple(ParkingArea(env=env, name=name, node=node(at), capacity=n) for name, at, n in spec.parking)
     world = BuiltWorld(env, spec, traffic, (), {}, chargers, parking)
+    capacity, threshold = world.battery = battery_mapping(spec)
     fleets = []
-    for fleet_spec in spec.fleets:
-        warehouses = [
-            Warehouse(
-                env=env,
-                name=w.name,
-                input_bays=[node(bay) for bay in w.input_bays],
-                output_bays=[node(bay) for bay in w.output_bays],
-                n_slots=2,
-                products=skus,
-                initial_inventory={sku: 500 for sku in skus},
-                pick_time=w.pick_time,
-                put_time=w.put_time,
-            )
-            for w in fleet_spec.warehouses
-        ]
-        kind = vehicle_type(fleet_spec.vehicle)
+    sends: list[tuple[Fleet, FleetSpec, list[Buffer], list[Buffer]]] = []
+    for index, fleet_spec in enumerate(spec.fleets):
+        sources, sinks, mine = _buffers(env, world, fleet_spec, skus)
+        vehicle = fleet_spec.vehicle if index else replace(fleet_spec.vehicle, battery_capacity=capacity)
+        kind = replace(vehicle_type(vehicle), compatible=_Compatible(mine))
         agvs = [AGV(env=env, agv_type=kind, agv_id=agv_id, initial_node=node(at)) for agv_id, at in fleet_spec.agvs]
         world.agvs.update((agv.id, agv) for agv in agvs)
-        fleet = FleetCoordinator(
+        fleet = Fleet(
             env=env,
             graph=supplied_graph,
-            fleet=agvs,
-            warehouses=warehouses,
+            vehicles=agvs,
             charging_stations=list(chargers) if fleet_spec.chargers else [],
             parking_areas=list(parking) if fleet_spec.parking else [],
             traffic_controller=traffic,
             router=make_router(router),
-            dispatch_strategy=NearestIdleStrategy() if fleet_spec.strategy == "nearest" else RoundRobinStrategy(),
-            repositioning_policy=NearestParkingPolicy() if fleet_spec.parking_policy else None,
-            load_recovery_strategy=ResumeDelivery() if fleet_spec.recovery == "resume" else ReturnToOrigin(),
             lookahead_margin=fleet_spec.lookahead_margin,
-            clear_service_nodes=fleet_spec.clear_service_nodes,
-            default_metrics=False,
             name=fleet_spec.name,
         )
         fleets.append(fleet)
-        env.process(_submit(world, fleet, fleet_spec, warehouses, skus))
+        sends.append((fleet, fleet_spec, sources, sinks))
+    world.fleets = tuple(fleets)
+    first = spec.fleets[0]
+    world.coordinator = Coordinator(
+        env=env,
+        fleets=fleets,
+        controller=Controller(
+            charging=ThresholdThenFull(threshold=threshold),
+            dispatch=NearestIdle() if first.strategy == "nearest" else RoundRobin(),
+            rest=Rest(fleet.id for fleet, fleet_spec in zip(fleets, spec.fleets) if fleet_spec.parking_policy),
+        ),
+        name="coordinator",
+    )
+    for fleet, fleet_spec, sources, sinks in sends:
+        env.process(_submit(world, fleet, fleet_spec, sources, sinks, skus))
         if fleet_spec.disturbances:
             env.process(_disturb(world, fleet, fleet_spec))
-    world.fleets = tuple(fleets)
     return world
 
 
-def _submit(world: BuiltWorld, fleet: FleetCoordinator, spec: FleetSpec, warehouses: list[Warehouse], skus: list[SKU]):
-    env = world.env
+def traffic_policy(seed: int) -> Any:
+    """The traffic policy of every reservation run of world `seed`: ``StandardTrafficPolicy()``, except for seeds from
+    9930000 on, where a draw of ``random.Random(seed * 7919 + 2)`` gives ``WaitOnly()`` in one world of four."""
+    if seed >= 9930000 and random.Random(seed * 7919 + 2).random() < 0.25:
+        return WaitOnly()
+    return StandardTrafficPolicy()
+
+
+class _Compatible:
+    """``AGVType.compatible`` of a fleet: true for the pallets at, and the positions of, the buffers whose ids it
+    holds; pure."""
+
+    def __init__(self, buffers: frozenset[str]) -> None:
+        self.buffers = buffers
+
+    def __call__(self, item: Pallet | Position) -> bool:
+        position = item if isinstance(item, Position) else item.holder
+        return isinstance(position, Position) and position.holder.id in self.buffers
+
+    def __eq__(self, other: object) -> bool:
+        return isinstance(other, _Compatible) and other.buffers == self.buffers
+
+    def __hash__(self) -> int:
+        return hash(self.buffers)
+
+
+def _buffers(
+    env: Environment, world: BuiltWorld, fleet: FleetSpec, skus: Sequence[SKU]
+) -> tuple[list[Buffer], list[Buffer], frozenset[str]]:
+    """The source and the sink of each warehouse of `fleet`, on its first output and its first input bay, and the ids
+    of every buffer of the fleet: a source at each output bay and a sink at each input bay; see `build_world`."""
+    node = env.layout.node
+    sources, sinks = [], []
+    for index, warehouse in enumerate(fleet.warehouses):
+        made: dict[str, list[Buffer]] = {"out": [], "in": []}
+        for side, bays in (("out", warehouse.output_bays), ("in", warehouse.input_bays)):
+            for bay in bays:
+                name = f"{warehouse.name}-{side}-{bay}"
+                if side == "out":
+                    leaving = sum(order.origin == index for order in fleet.orders) if bay == bays[0] else 0
+                    buffer = Buffer(
+                        env=env,
+                        name=name,
+                        node=node(bay),
+                        capacity=len(skus) * max(1, leaving),
+                        source=skus,
+                        pick_time=warehouse.pick_time,
+                    )
+                else:
+                    buffer = Buffer(
+                        env=env, name=name, node=node(bay), capacity=2, sink=True, put_time=warehouse.put_time
+                    )
+                made[side].append(buffer)
+                world.buffers[buffer.id] = buffer
+        sources.append(made["out"][0])
+        sinks.append(made["in"][0])
+    mine = frozenset(
+        buffer.id
+        for warehouse in fleet.warehouses
+        for buffer in world.buffers.values()
+        if buffer.name.startswith(f"{warehouse.name}-")
+    )
+    return sources, sinks, mine
+
+
+def _submit(
+    world: BuiltWorld,
+    fleet: Fleet,
+    spec: FleetSpec,
+    sources: Sequence[Buffer],
+    sinks: Sequence[Buffer],
+    skus: Sequence[SKU],
+):
+    env, coordinator = world.env, world.coordinator
+    assert coordinator is not None
     for order in spec.orders:
         yield env.timeout(order.time - env.now)
-        created = fleet.create_order(
-            sku=skus[order.sku],
-            quantity=order.quantity,
-            origin=warehouses[order.origin],
-            destination=warehouses[order.destination],
-        )
-        world.orders.append(created)
-        fleet.submit(created)
+        source = sources[order.origin]
+        pallet = source.available(skus[order.sku])
+        if pallet is None:  # pragma: no cover - the source holds a pallet of the SKU for every order that leaves it
+            raise AssertionError(f"{source.id} has no pallet of {skus[order.sku].id} for an order at {order.time}")
+        world.requests.append((fleet, coordinator.request(pallet, sinks[order.destination])))
 
 
-def _disturb(world: BuiltWorld, fleet: FleetCoordinator, spec: FleetSpec):
-    env = world.env
+def _disturb(world: BuiltWorld, fleet: Fleet, spec: FleetSpec):
+    """After each delay, a disturbance that cancels takes one of the fleet's live requests (open, or with a mission
+    neither concluded nor revoked) by its choice: it cancels the request if it is open, else revokes its mission if
+    that has not started, else does nothing. One that interrupted is not applied: no command interrupts a started
+    mission (design §5.4)."""
+    env, coordinator = world.env, world.coordinator
+    assert coordinator is not None
     for delay, choice, cancel in spec.disturbances:
         yield env.timeout(delay)
-        live = [order for order in world.orders if order.id in fleet._active_missions]
-        if not live:
+        live = [
+            request
+            for owner, request in world.requests
+            if owner is fleet
+            and (request.open or (request.mission is not None and request.mission.state not in _MISSION_OVER))
+        ]
+        if not live or not cancel:
             continue
-        order = live[int(choice * len(live))]
-        if cancel:
-            fleet.cancel(order)
-        else:
-            process = fleet._active_missions.get(order.id)
-            if process is not None and process.is_alive:
-                process.interrupt("breakdown")
+        request = live[int(choice * len(live))]
+        if request.open:
+            coordinator.cancel(request)
+        elif request.mission is not None and request.mission.state is MissionState.CONFIRMED:
+            fleet.revoke(request.mission)
+
+
+_MISSION_OVER = frozenset({MissionState.CONCLUDED, MissionState.REVOKED})
+
+
+class Rest(NearestParking):
+    """The rest slot of the random worlds: `NearestParking` for the vehicles of the fleets named (those whose spec
+    draws ``parking_policy``), `StayInPlace` for the others (design §5.4)."""
+
+    def __init__(self, parking: Iterable[str]) -> None:
+        super().__init__()
+        self.parking = frozenset(parking)
+
+    def _move(self, view: View, agv: AGV, must: bool) -> Send | None:
+        fleet = agv.fleet
+        if fleet is not None and fleet.id in self.parking:
+            return super()._move(view, agv, must)
+        return StayInPlace._move(self, view, agv, must)
+
+
+THRESHOLD = 0.7
+"""The share of the capacity at or below which ``ThresholdThenFull`` charges a vehicle of the random worlds."""
+DETOUR = 2.0
+"""Allowance on the length of a travel: at most this times the shortest distance between its ends."""
+FLOOR = 0.1
+"""The share of the capacity the worst case leaves: speeds are taken at this level."""
+WAITS = 200.0
+"""Allowance of time in traffic waits during a mission."""
+OFF_SERVICE = 1
+"""Moves off a service node of a vehicle queued at a full station (W62)."""
+MAKE_WAY = 2
+"""Allowance of make-way moves and step-asides between two charging decisions, or asked of a queued vehicle."""
+LEAVE = 50.0
+"""Allowance of time a charged vehicle ahead in a station's queue takes to leave its place."""
+IDLE = 2000.0
+"""Allowance of time a vehicle stays idle between a charging decision that leaves it uncharged and the next."""
+UNDERSIZED = frozenset({100017, 100041, 100087})
+"""The worlds that keep their drawn, undersized batteries, for the failure path only (``battery_depleted``); the
+safety check counts their runs apart. 100017 is also one of the pinned runs of the safety check."""
+
+
+def _distances(graph: LayoutGraph) -> dict[str, dict[str, float]]:
+    """The shortest travelled distance from every node to every node it reaches, by node id."""
+    found: dict[str, dict[str, float]] = {}
+    for origin in graph.nodes:
+        best = {origin.id: 0.0}
+        heap = [(0.0, origin.id, origin)]
+        while heap:
+            cost, ident, node = heapq.heappop(heap)
+            if cost > best[ident]:
+                continue
+            for other, arc in graph.outgoing(node):
+                assert arc.length is not None
+                total = cost + arc.length
+                if total < best.get(other.id, math.inf):
+                    best[other.id] = total
+                    heapq.heappush(heap, (total, other.id, other))
+        found[origin.id] = best
+    return found
+
+
+def battery_mapping(spec: WorldSpec) -> tuple[float, float]:
+    """The battery capacity of the first fleet's vehicles and the threshold of ``ThresholdThenFull``, from the
+    low-battery draw of `spec` (stage 1 review, I4; plan 1c, Task 13): ``(capacity, THRESHOLD)``. A world without a low
+    battery keeps its capacity of 1e9, and so does every second fleet; a world of `UNDERSIZED` keeps its drawn capacity.
+    For the others the capacity is the drawn one or, when larger, the least under which no vehicle depletes, by the
+    bound below. The mapping is made where the world is built from its spec, so the draws of `world_spec` stay as they
+    are and seeds stay comparable.
+
+    The bound is derived with the default speed profile, which slows a vehicle in proportion to its battery level (W60),
+    and with the default depletion function, under which the energy of an arc at its cap (``view.energy``, the
+    depletion at ``min(v_max, speed_limit)``) is its length. Idle power ``p`` (spec §9.5) drains in every state but
+    ``CHARGING``, so time costs energy too. A vehicle is charged when a charging decision (at ``VEHICLE_IDLE`` and
+    ``VEHICLE_READY``) finds its level at or below ``THRESHOLD * C``; a decision that leaves it uncharged finds it
+    above. Between two decisions it does one mission, one move, or stays idle; so ``THRESHOLD * C`` must cover, from
+    above the threshold, the worst of those, the way to a station after it and what the vehicle spends before its place
+    at a full station, and leave ``FLOOR * C``:
+
+    - A travel: at most ``DETOUR`` times the network's diameter ``D`` (the longest shortest distance between two nodes,
+      by `_distances` on `reference_graph`), which allows for the router's choice, reroutes and the travel's own
+      excursions. Its energy per metre is ``1 + p * (1 / v + o / s)``: the arc, plus idle power over the time of a
+      metre at the slowest speed ``v`` (``v_max * FLOOR``, the level the bound never goes below, or the lowest speed
+      limit or plain speed) and over the overhead ``o`` of a stop at each node (accelerating and braking at the scaled
+      limits, ``v_max / (2 a) + v_max / (2 d)``, plus 2.0 for a turn when the type turns), spread over the shortest arc
+      ``s``.
+    - A mission: two travels (to the pallet from anywhere, then to the destination), idle power over its two services
+      (the longest pick or put time of the fleet's warehouses, plus the vehicle's load or unload time of 1.0) and over
+      ``WAITS`` of traffic waits. An idle stretch instead costs ``p * IDLE``.
+    - The way to a station: one travel (``ThresholdThenFull`` picks a station whose energy the level covers).
+    - Before a place at a full station (W62): idle power in ``CHARGING_WAIT`` over the longest wait the world allows,
+      every other vehicle of the fleet charging from zero to full ahead of it, one place at a time (``C`` each at the
+      default recharge rate, plus ``LEAVE`` for it to leave the place); ``OFF_SERVICE`` move off a service node; and
+      ``MAKE_WAY`` make-way moves or step-asides, each a travel. Make-way moves and step-asides have no a-priori bound:
+      ``MAKE_WAY`` is an allowance, and a world that depletes outside `UNDERSIZED` is investigated.
+
+    So ``THRESHOLD * C >= T * (1 + OFF_SERVICE + MAKE_WAY) + max(M, p * IDLE) + p * (n - 1) * (C + LEAVE) + FLOOR * C``
+    with ``T`` a travel, ``M`` a mission and ``n`` the fleet's vehicles, which gives the least ``C``.
+    Making the batteries ample (1e9) instead is no substitute: under the default profile it changes the speeds, so it
+    gives a different run (0.18.0's ``ample`` is gone with its last user).
+    """
+    fleet = spec.fleets[0]
+    vehicle = fleet.vehicle
+    drawn = vehicle.battery_capacity
+    if drawn >= 1e9 or spec.seed in UNDERSIZED:
+        return drawn, THRESHOLD
+    graph = reference_graph(spec)
+    diameter = max(d for row in _distances(graph).values() for d in row.values())
+    arcs = [arc for node in graph.nodes for _, arc in graph.outgoing(node)]
+    shortest = min(arc.length for arc in arcs if arc.length is not None)
+    limits = [arc.speed_limit for arc in arcs if arc.speed_limit is not None]
+    power = vehicle.idle_power
+    if vehicle.profile[0] == "trapezoidal":
+        _, top, acceleration, deceleration = vehicle.profile
+        slowest = min([top * FLOOR, *limits])
+        overhead = top / (2 * acceleration) + top / (2 * deceleration)
+    else:
+        slowest = min([vehicle.profile[1], *limits])
+        overhead = 0.0
+    if vehicle.turn_time:
+        overhead += 2.0
+    travel = DETOUR * diameter * (1.0 + power * (1.0 / slowest + overhead / shortest))
+    services = 2 * (max(max(w.pick_time, w.put_time) for w in fleet.warehouses) + 1.0)
+    mission = 2 * travel + power * (services + WAITS)
+    others = len(fleet.agvs) - 1
+    need = travel * (1 + OFF_SERVICE + MAKE_WAY) + max(mission, power * IDLE) + power * others * LEAVE
+    share = THRESHOLD - FLOOR - power * others
+    return max(drawn, need / share), THRESHOLD
 
 
 # --- recording --------------------------------------------------------------------------------------------------
@@ -797,6 +1026,40 @@ def run_world(
         )
 
 
+MEASURES = (
+    "reached the end",
+    "arcs",
+    "traffic waits",
+    "resolved deadlocks",
+    "stuck waits",
+    "missions concluded",
+    "simulated time",
+)
+"""What `measures` counts, in the order the safety check prints it."""
+
+
+def measures(record: RunRecord) -> dict[str, float]:
+    """How much traffic a recorded run saw: 1 when it reached its end (quiescent, without a failure) and 0 otherwise,
+    the arcs travelled (``agv.move_ended``), the traffic waits (``traffic.wait_started``), the deadlocks resolved
+    (``traffic.deadlock`` with an action other than ``unresolved``), the stuck waits (``traffic.wait_stuck``), the
+    missions concluded (``mission.concluded``) and the simulated time at the end."""
+    found = dict.fromkeys(MEASURES, 0.0)
+    found["reached the end"] = float(record.quiescent and record.failure is None)
+    found["simulated time"] = record.now
+    for kind, payload in record.events:
+        if kind is AgvMoveEnded:
+            found["arcs"] += 1
+        elif kind is TrafficWaitStarted:
+            found["traffic waits"] += 1
+        elif kind is TrafficDeadlock and dict(payload)["action"] != "unresolved":
+            found["resolved deadlocks"] += 1
+        elif kind is TrafficWaitStuck:
+            found["stuck waits"] += 1
+        elif kind is MissionConcluded:
+            found["missions concluded"] += 1
+    return found
+
+
 # --- what a run exercised ----------------------------------------------------------------------------------------
 
 FEATURES = (
@@ -814,8 +1077,7 @@ FEATURES = (
     "a hold-back zone reserved",
     "a corridor reserved",
     "parking entered",
-    "an order cancelled",
-    "a breakdown",
+    "a request cancelled or a mission revoked",
     "charging",
     "a traffic wait",
     "a stuck wait",
@@ -869,11 +1131,8 @@ def present(spec: WorldSpec) -> frozenset[str]:
         found.add("a corridor reserved")
     if spec.parking:
         found.add("parking entered")
-    disturbances = [cancel for fleet in spec.fleets for _, _, cancel in fleet.disturbances]
-    if any(disturbances):
-        found.add("an order cancelled")
-    if not all(disturbances):
-        found.add("a breakdown")
+    if any(cancel for fleet in spec.fleets for _, _, cancel in fleet.disturbances):
+        found.add("a request cancelled or a mission revoked")
     if any(fleet.vehicle.battery_capacity < 1e9 for fleet in spec.fleets):
         found.add("charging")
     return frozenset(found)
@@ -885,8 +1144,6 @@ def exercised(spec: WorldSpec, events: Sequence[tuple[type, tuple[tuple[str, Any
     nodes = {node.id: node for node in graph.nodes}
     recorded = _recorded(spec, graph)
     capacities = dict(spec.capacities)
-    recovered: set[str] = set()  # orders that went through mission recovery: after a breakdown or a cancellation
-    cancelled: set[str] = set()
     zones = {zone.id: zone for zone in spec.zones}
     holders: dict[str, set[str]] = {}
     found: set[str] = set()
@@ -931,14 +1188,8 @@ def exercised(spec: WorldSpec, events: Sequence[tuple[type, tuple[tuple[str, Any
             found.add("a traffic wait")
             if any(resource in zones for resource in e["resources"]):
                 found.add("a zone waited for")
-        elif kind is OrderStatusChanged:
-            if e["reason"] == "cancelled":
-                found.add("an order cancelled")
-                cancelled.add(e["order"])
-            elif e["reason"] in ("interrupted", "load_recovery"):
-                recovered.add(e["order"])
-        elif kind is AgvMoveInterrupted and e["reason"] == "breakdown":
-            found.add("a breakdown")
+        elif (kind is RequestClosed and e["reason"] == "cancelled") or kind is MissionRevoked:
+            found.add("a request cancelled or a mission revoked")
         elif kind is ParkingEntered:
             found.add("parking entered")
         elif kind is ChargingStarted:
@@ -949,8 +1200,6 @@ def exercised(spec: WorldSpec, events: Sequence[tuple[type, tuple[tuple[str, Any
             found.add("a deadlock")
         elif kind is AgvRouted and e["reason"] == "make_way":
             found.add("a make-way move")
-    if recovered - cancelled:
-        found.add("a breakdown")
     return frozenset(found)
 
 
@@ -965,6 +1214,14 @@ def _segment_ends(segment: str, nodes: Mapping[str, Node]) -> tuple[str, str]:
 
 
 # --- the monitor ------------------------------------------------------------------------------------------------
+
+
+class _Pallets(PalletInvariants):
+    """``PalletInvariants`` called by the `Monitor` after its replay of each event, not subscribed on its own."""
+
+    def __init__(self, env: Environment) -> None:
+        self.env = env
+        self.checked = 0
 
 
 def covered(motion: Mapping[str, Any], duration: float, tau: float, length: float) -> float:
@@ -1086,7 +1343,9 @@ class Monitor:
     ledger with the entities (`_check_ledger`, the holdings of `_exact` and the bodies' coverage), for the pending claim
     of an AGV that is not travelling (`_exact`), and for the review timers and pending claims at quiescence (`final`);
     events cannot show those. It also waits for the ledger to have placed every AGV before it builds the bodies, and
-    wraps each fleet's travel executor to check the holdings at every exit of a travel. It checks the events of a run
+    wraps each fleet's travel executor (``fleet.executor.travels``) to check the holdings at every exit of a travel; it
+    reads the live pallets, positions and vehicles for ``PalletInvariants`` and each vehicle's state durations, which
+    the events do not carry whole. It checks the events of a run
     up to its ``run.failed``, that event included (``failed``): a ``RunFailure`` leaves the model as it was at the
     failure, in the middle of an instant, and the travels it ends do not exit. Any event after ``run.failed`` is a
     violation: a failed run stops there. The instant it cut is closed by :meth:`at_failure`.
@@ -1137,6 +1396,7 @@ class Monitor:
         self._against_record: set[tuple[str, str]] = set()  # (agv, segment) of the stretch of check M1'
         self._sole: set[tuple[str, str]] = set()  # (agv, segment) of the stretch of check M2'
         self._outlived: dict[tuple[str, str], list[Any]] = {}  # (agv, segment): [deadline, reported] of the stretch
+        self._pallets = _Pallets(self.env)
         self.env.bus.subscribe(self.on, "*")
         if self.reservation:
             self._patch_exits()
@@ -1286,11 +1546,12 @@ class Monitor:
         return found
 
     def _patch_exits(self) -> None:
-        """Check the holdings exactly whenever a travel of any fleet returns or raises."""
+        """Check the holdings exactly whenever a travel of any fleet returns or raises: each fleet's travel executor
+        (``fleet.executor.travels``) is wrapped."""
         monitor = self
         for fleet in self.world.fleets:
-            executor = fleet._executor
-            original = executor.travel
+            travels = fleet.executor.travels
+            original = travels.travel
 
             def travel(agv, goal, *, loaded, purpose="travel", tail=(), original=original):
                 try:
@@ -1302,7 +1563,7 @@ class Monitor:
                 monitor._exit(agv, outcome.name)
                 return outcome
 
-            executor.travel = travel
+            travels.travel = travel
 
     def violation(self, *details: Any, at: float | None = None) -> None:
         """Record a violation at `at`, by default now."""
@@ -1322,6 +1583,8 @@ class Monitor:
             self._close_instant()
         self._instant = t
         self._replay(event)
+        self._check_pallets(event)
+        self._check_durations(t)
         if isinstance(event, TrafficReserved | TrafficReleased):
             self._track_placement(event, placing=not env._activated)
         if not env._activated:
@@ -1352,9 +1615,9 @@ class Monitor:
             if event.reason != "step_aside":  # a step aside is an excursion: the travel's goal stays
                 self.goals[event.agv] = event.destination
             # A travel's first route (or its route again after a step aside), not a reroute in traffic.
-            if event.reason in ("travel", "make_way", "clear_node"):
+            if event.reason in ("travel", "make_way", "rest", "charging"):
                 self._trips[event.agv] = event.destination
-        elif isinstance(event, ParkingEntered | ParkingLeft):
+        elif isinstance(event, ParkingReserved | ParkingEntered | ParkingLeft | ParkingReleased):
             self._track_slot(event)
         elif isinstance(event, AgvStateChanged) and event.state == "TRAFFIC_WAIT":
             self._waited_from[event.agv] = event.previous
@@ -1367,6 +1630,22 @@ class Monitor:
         self.checked += 1
         if self.reservation:
             self._check(event, t)
+
+    def _check_pallets(self, event: Any) -> None:
+        """``PalletInvariants`` after the event: conservation, one pallet per position, every reservation owned by a
+        live mission of a live fleet; a failed assertion is recorded."""
+        try:
+            self._pallets(event)
+        except AssertionError as error:
+            self.violation("pallet invariants", event.type_name, str(error)[:200])
+
+    def _check_durations(self, t: float) -> None:
+        """Each vehicle's state durations, the open interval of its current state included, sum to the time observed
+        since the start of the run (within ``1e-9`` of it)."""
+        for agv in self.world.agvs.values():
+            total = math.fsum(agv._durations_now().values())
+            if abs(total - t) > 1e-9 * max(1.0, t):
+                self.violation("state durations differ from the time observed", agv.id, total)
 
     def _close_instant(self) -> None:
         """The checks of a complete instant: events of one instant come in sequence, so a slot taken at a decision
@@ -1469,14 +1748,21 @@ class Monitor:
 
     # Parking slots (spec §7.10, "Parking (T13)"), from the parking events and the body model
 
-    def _track_slot(self, event: ParkingEntered | ParkingLeft) -> None:
+    def _track_slot(self, event: ParkingReserved | ParkingEntered | ParkingLeft | ParkingReleased) -> None:
+        """A slot is taken at ``parking.reserved`` (the decision of a move to the area), kept at ``parking.entered``
+        (the arrival on it), and given back at ``parking.left`` (the departure) or ``parking.released`` (a move that
+        did not arrive)."""
         key = (event.area, event.agv)
-        if isinstance(event, ParkingLeft):
+        if isinstance(event, ParkingLeft | ParkingReleased):
             if key not in self.slots:
                 self.violation("parking slot given back that was not held", event.area, event.agv)
                 return
             del self.slots[key]
-            self._left[key] = False
+            # A move pre-empted by a mission or a charge (W47) no longer goes to the area: it stops where the
+            # interrupt brings it to rest, routed afresh from there.
+            self._left[key] = isinstance(event, ParkingReleased) and event.reason == "preempted"
+            return
+        if isinstance(event, ParkingEntered) and key in self.slots:  # the arrival on the reserved slot
             return
         self.slots[key] = None
         if sum(area == event.area for area, _ in self.slots) > self.areas[event.area][1]:
@@ -1534,33 +1820,31 @@ class Monitor:
         """At the end of an instant, or at a failure in its middle, every trip to park routed in the instant holds a
         slot (spec §7.10)."""
         assert self.bodies is not None
-        # A trip to park holds a slot: the coordinator takes it at the decision of a repositioning, a clearance or a
-        # make-way move, and a full area is not a target. An AGV of a fleet that uses the parking areas, routed in this
-        # instant to a parking node that has none of its chargers (a charge on such a node takes no slot) and, at the
-        # end of the instant, travelling empty there with no live order (a mission's travel takes none), holds a slot
-        # of an area on that node. An AGV keeps a completed order until its mission's cleanup, which comes after the
-        # trip to park, so an order is live while it is not terminal and names the AGV.
+        # A trip to park holds a slot: the fleet reserves it at the decision of a rest or a make-way move whose target
+        # is an area's node (a move to that node is a move to the area), and a full area is not a target. An AGV of a
+        # fleet that uses the parking areas, routed in this instant to a parking node that has none of its chargers (a
+        # charge on such a node takes no slot) and, at the end of the instant, travelling empty there with no mission
+        # in progress (a mission's travel takes none), holds a slot of an area on that node.
         for agv_id, goal in self._trips.items():
             chargers = self.parkers.get(agv_id)
             if chargers is None or goal in chargers or self.bodies[agv_id].at == goal:
                 continue
             areas = [area for area, (node, _) in self.areas.items() if node == goal]
-            if not areas or self._travel_state(agv_id) != "UNLOADED_TRAVEL" or self._on_order(agv_id):
+            if not areas or self._travel_state(agv_id) != "UNLOADED_TRAVEL" or self._on_mission(agv_id):
                 continue
             if not any((area, agv_id) in self.slots for area in areas):
                 self.violation("trip to park without a slot", goal, agv_id, at=self._instant)
         self._trips.clear()
 
     def _travel_state(self, agv_id: str) -> str:
-        """The replayed state of `agv_id`, or in a traffic wait the travel state the wait was entered from."""
+        """The replayed state of `agv_id`, or in a traffic wait the travel state the wait was entered from; a vehicle
+        in ``TRAFFIC_WAIT`` without an open wait stands out the retry delay of a give-up and travels nowhere (W28)."""
         state = str(self.state[agv_id]["state"])
-        return self._waited_from[agv_id] if state == "TRAFFIC_WAIT" else state
+        return self._waited_from[agv_id] if state == "TRAFFIC_WAIT" and agv_id in self.waits else state
 
-    def _on_order(self, agv_id: str) -> bool:
-        """Whether the AGV carries a live order: one that is not terminal and names the AGV."""
-        order = self.state[agv_id].get("order")
-        fields = None if order is None else self.state.get(order)
-        return fields is not None and fields["status"] not in TERMINAL and fields.get("agv") == agv_id
+    def _on_mission(self, agv_id: str) -> bool:
+        """Whether the AGV has a mission in progress (its replayed ``mission``)."""
+        return self.state[agv_id].get("mission") is not None
 
     # Waits and their reports (spec §7.8, §7.9), from the traffic events
 
@@ -1752,15 +2036,18 @@ class Monitor:
                 self.standing.append(ids)
 
     def _disposition(self, agv: str) -> str:
-        """What an observer knows of `agv`: ``STALLED`` on a stalled arc, else ``WAITING`` with an open wait, else the
-        state of its replayed entity."""
+        """What an observer knows of `agv`: ``STALLED`` on a stalled arc, else ``WAITING`` with an open wait, else
+        ``IDLE`` for a replayed state ``IDLE``, ``TRAFFIC_WAIT`` (without an open wait: the retry delay of a give-up,
+        W61) or ``CHARGING_WAIT`` (a place at a station awaited where the vehicle stands, W48), else the replayed
+        state (design W19)."""
         assert self.bodies is not None
         arc = self.bodies[agv].arc
         if arc is not None and arc[6]:
             return "STALLED"
         if agv in self.waits:
             return "WAITING"
-        return self.state[agv]["state"]
+        state = self.state[agv]["state"]
+        return "IDLE" if state in AT_REST else state
 
     def _check_stuck(self, event: TrafficWaitStuck) -> None:
         """A ``traffic.wait_stuck`` names an open wait that had no report, at least one blocker, and each blocker in

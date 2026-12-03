@@ -437,7 +437,7 @@ class AroundOnRequest(ShortestDistanceRouter):
 def claimed_again_twice(*, make: Callable[..., TravelWorld] | None = None) -> tuple[TravelWorld, AroundOnRequest]:
     """The world of the test of a segment claimed again twice (``test_travel``, spec §7.2, Ruling A3-n), activated,
     with its travels scheduled; the router is told to go round at 19.9. `make` builds the world, :func:`world` by
-    default (:func:`legacy_claimed_again_twice` passes :func:`legacy_world`)."""
+    default."""
     router = AroundOnRequest()
     w = (world if make is None else make)(
         lambda env: build(
@@ -464,77 +464,3 @@ def claimed_again_twice(*, make: Callable[..., TravelWorld] | None = None) -> tu
     w.go("A", "V", at=20.0)
     w.go("B", "V", at=20.5)
     return w, router
-
-
-# Legacy: the 0.18.0 layer, for the modules not migrated yet. ``test_random_worlds`` (Task 13, part 4), whose monitor
-# patches ``FleetCoordinator._executor``, uses `legacy_claimed_again_twice`, which builds its world with
-# `legacy_world`. Part 4 removes them when it migrates its module; the old layer and these helpers go in Task 18.
-
-
-class LegacyTravelWorld(TravelWorld):
-    """A `TravelWorld` on a 0.18.0 ``FleetCoordinator``; see :func:`legacy_world`."""
-
-    fleet: Any
-
-    def go(self, agv: str, goal: str, *, at: float = 0.0, purpose: str = "travel") -> simpy.Process:
-        """Travel `agv` to `goal` from the absolute time `at`, as a mission does: moving, then idle."""
-        env, vehicle = self.env, self.agvs[agv]
-
-        def mission() -> Any:
-            if at:
-                yield env.timeout(at - env.now)
-            vehicle.transition_to(AGVState.UNLOADED_TRAVEL)
-            try:
-                self.outcomes[agv] = yield from self.fleet._executor.travel(
-                    vehicle, self.nodes[goal], loaded=False, purpose=purpose
-                )
-            except simpy.Interrupt as interrupt:
-                self.caught[agv] = interrupt.cause
-            vehicle.transition_to(AGVState.IDLE)
-
-        return env.process(mission())
-
-
-def legacy_world(
-    shape: Callable[[Environment], World],
-    agvs: dict[str, str],
-    *,
-    reserve: bool = True,
-    agv_type: AGVType | None = None,
-    router: Any = None,
-    make_way: bool = False,
-    lookahead_margin: float = 0.0,
-    **options: Any,
-) -> LegacyTravelWorld:
-    """The 0.18.0 form of :func:`world`: one ``FleetCoordinator`` (a `LegacyStillFleet` without `make_way`)."""
-    env = Environment(debug=True)
-    replay = FullReplay(env)
-    declared = shape(env)
-    controller: Any = (
-        ReservationController(env=env, graph=declared.graph, **options) if reserve else FreeFlowController()
-    )
-    kind = agv_type or vehicle()
-    vehicles = {
-        name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=declared.ref(start)) for name, start in agvs.items()
-    }
-    fleet = (FleetCoordinator if make_way else LegacyStillFleet)(
-        env=env,
-        graph=declared.graph,
-        fleet=list(vehicles.values()),
-        warehouses=[],
-        charging_stations=[],
-        traffic_controller=controller,
-        router=router,
-        default_metrics=False,
-        lookahead_margin=lookahead_margin,
-    )
-    if reserve:
-        TrafficInvariants(env, controller)
-    env.activate()
-    nodes = {node.id: node for node in declared.canonical_graph().nodes}
-    return LegacyTravelWorld(env, fleet, nodes, vehicles, replay, len(replay.events))
-
-
-def legacy_claimed_again_twice() -> tuple[TravelWorld, AroundOnRequest]:
-    """:func:`claimed_again_twice` on a 0.18.0 ``FleetCoordinator`` (:func:`legacy_world`)."""
-    return claimed_again_twice(make=legacy_world)

@@ -1,5 +1,7 @@
 """`benchmarks/layout_safety.py`: the safety runner exits 0 on clean runs and 1 on an exception, a run cut by its
-wall-clock limit and a monitor violation, and refuses a limit that would remove the bound."""
+wall-clock limit, a monitor violation and a failure that is a defect of the random worlds (``stalled``,
+``invalid_decision``, ``battery_depleted`` outside the undersized worlds), prints what the monitor saw, and refuses a
+limit that would remove the bound."""
 
 from __future__ import annotations
 
@@ -30,8 +32,15 @@ def test_clean_runs_exit_zero_and_are_counted(capsys):
     assert "worlds 2 (seeds 5..6), runs 12," in out
     assert "runs that raised 0, runs that did not return within the limit 0" in out
     assert "runs with monitor violations 0\n" in out and "known limit" not in out
-    # world 5 runs out of battery under all six: a failure is counted by kind, not as a raised run (design §5.7)
-    assert "runs that failed 6: invalid_decision 0, deadlock 0, battery_depleted 6, stalled 0\n" in out
+    # worlds 5 and 6 have mapped batteries: no run fails (design §5.7, plan 1c Task 13)
+    assert "runs that failed 0: invalid_decision 0, deadlock 0, battery_depleted 0, stalled 0\n" in out
+    assert "runs that failed with a kind that is a defect of these worlds 0\n" in out
+    assert "undersized worlds in the range 0: none\n" in out
+    assert (
+        "  ReservationController runs 6: reached the end 6, arcs 1600, traffic waits 156, resolved deadlocks 19, "
+        "stuck waits 2, missions concluded 105, simulated time 4431;"
+    ) in out
+    assert "  runs of the undersized worlds 0: reached the end 0, arcs 0," in out
 
 
 def test_a_run_that_raises_exits_one(monkeypatch, capsys):
@@ -64,6 +73,39 @@ def test_a_violation_exits_one_and_names_its_run(monkeypatch, capsys):
     assert layout_safety.main(ONE_WORLD) == 1
     out = capsys.readouterr().out
     assert "runs with monitor violations 6" in out and "VIOLATION 'seeded': 6 runs" in out
+
+
+def _failing(monkeypatch, kind):
+    """Every run of the script fails with `kind` at 1.0."""
+    real = random_worlds.run_world
+
+    def failing(spec, **options):
+        return dataclasses.replace(real(spec, **options), failure=(kind, 1.0), quiescent=False)
+
+    monkeypatch.setattr(layout_safety, "run_world", failing)
+
+
+@pytest.mark.parametrize("kind", ["battery_depleted", "stalled", "invalid_decision"])
+def test_a_failure_that_is_a_defect_of_the_worlds_exits_one(monkeypatch, capsys, kind):
+    _failing(monkeypatch, kind)
+    assert layout_safety.main(ONE_WORLD) == 1
+    out = capsys.readouterr().out
+    assert "runs that failed with a kind that is a defect of these worlds 6" in out
+    assert f"FAILED seed 5 reservation shortest: {kind} at 1.000" in out
+
+
+def test_a_battery_failure_of_an_undersized_world_and_a_deadlock_are_outcomes(monkeypatch, capsys):
+    _failing(monkeypatch, "battery_depleted")
+    monkeypatch.setattr(layout_safety, "UNDERSIZED", frozenset({5}))
+    assert layout_safety.main(ONE_WORLD) == 0
+    out = capsys.readouterr().out
+    assert "undersized worlds in the range 1: 5\n" in out and "  runs of the undersized worlds 6:" in out
+    _failing(monkeypatch, "deadlock")
+    monkeypatch.setattr(layout_safety, "UNDERSIZED", frozenset())
+    assert layout_safety.main(ONE_WORLD) == 0
+    assert (
+        "runs that failed 6: invalid_decision 0, deadlock 6, battery_depleted 0, stalled 0" in capsys.readouterr().out
+    )
 
 
 def test_a_limit_that_would_remove_the_bound_is_refused(capsys):
