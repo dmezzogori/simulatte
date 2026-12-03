@@ -236,7 +236,7 @@ def test_a_charge_decided_during_a_make_way_move_in_the_delay_ends_the_delay() -
     """W61 and W48: ``vehicle-0`` (50 of 100), sent out of the way to ``N3`` during the delay of its give-up (until
     10.0), is told to charge at ``CS`` on the way (2.0). The delay ends at the decision, the move stops at ``N3`` (7.5)
     and the charge travel starts there, in the state the vehicle is in, with no wait again; the delay's own end, at
-    10.0, changes nothing. The mission, still at the head of the queue, starts when the charge ends, and is concluded."""
+    10.0, changes nothing. The mission, still at the head of the queue, starts when the charge ends and is concluded."""
     w = line_world(
         vehicles={"vehicle-0": "N2", "vehicle-1": "N1"},
         agv_type=builder_type(length=0.0),
