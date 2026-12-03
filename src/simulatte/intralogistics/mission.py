@@ -205,6 +205,7 @@ class _Vehicle:
         "charge",
         "delay",
         "ended",
+        "give_ups",
         "origin",
         "parked",
         "pending",
@@ -229,6 +230,7 @@ class _Vehicle:
         self.retry: float | None = None  # the delay of the give-up the travel in progress was allowed
         self.origin: Node | None = None  # the node the move in progress started from
         self.ended: _Ended | None = None  # the last move, unless it was cut short or another move was sent since
+        self.give_ups = 0  # the give-ups of moves since the last move or mission that completed (W63)
 
 
 class MissionExecutor:
@@ -253,7 +255,10 @@ class MissionExecutor:
     ``TRAFFIC_WAIT`` where it stopped; then it is ``IDLE`` and the mission starts again, or the coordinator is told
     that the vehicle is ready. Meanwhile it may be moved out of the way (W61): the delay keeps running during the move.
     A revocation of the mission meanwhile makes it ``IDLE`` at once (where the move ends, on a move), and a charge ends
-    the delay. A loaded travel and a charge's travel never give up.
+    the delay. A loaded travel and a charge's travel never give up. A rest or make-way move that gives up ends where
+    the vehicle stopped, with no delay; the vehicle counts the give-ups of its moves until one of its moves arrives or
+    one of its missions concludes, and a move's ``give_ups`` hook answers that count, which the traffic policy bounds
+    (W63).
 
     A move (:meth:`move`) and a charge (:meth:`charge`) run as described there. A mission or a charge given to a
     vehicle on a rest or make-way move interrupts the move (W47): its parking reservation is released at once and the
@@ -353,9 +358,14 @@ class MissionExecutor:
         return True
 
     def give_ups(self, agv: AGV) -> int:
-        """The give-ups of the mission in progress of `agv`, 0 without one."""
+        """The give-ups of the travel of `agv` so far: those of its mission in progress (W28); on a rest or make-way
+        move, the vehicle's give-ups of moves since its last move that arrived or its last mission concluded (W63); 0
+        otherwise."""
         mission = agv.mission
-        return 0 if mission is None else mission.give_ups
+        if mission is not None:
+            return mission.give_ups
+        record = self._vehicles.get(agv)
+        return record.give_ups if record is not None and record.activity == "move" else 0
 
     # Queries, for the fleet
 
@@ -597,6 +607,7 @@ class MissionExecutor:
                 pass
         if outcome is not None:  # a move that ended by itself, not cut short
             record.ended = _Ended(float(self.env.now), record.origin, agv.current_node, purpose)
+            record.give_ups = 0 if outcome is TravelOutcome.ARRIVED else record.give_ups + 1  # W63
         area = record.area
         if area is not None:
             record.area = None
@@ -737,7 +748,7 @@ class MissionExecutor:
                 )
             )
         self.fleet.rules.concluded(mission)
-        record.activity = None
+        record.activity, record.give_ups = None, 0  # a mission that completes resets the give-ups of moves (W63)
         agv.transition_to(AGVState.IDLE)
         self._idle_or_ready(agv)
 

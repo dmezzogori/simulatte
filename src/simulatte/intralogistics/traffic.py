@@ -61,7 +61,7 @@ class WaitHooks:
     route: Callable[[], tuple[Node, ...]]  # remaining route, current node first
     loaded: Callable[[], bool]  # cargo on board
     resolutions: Callable[[], int]
-    give_ups: Callable[[], int]  # give-ups of the travel's mission so far; 0 for a travel without a mission
+    give_ups: Callable[[], int]  # give-ups so far: the mission's, or the vehicle's moves' since one completed (W63)
     try_reroute: Callable[[frozenset[Resource], float | None], bool]
     try_step_aside: Callable[[Node | None], bool]
     give_up: Callable[[float], bool]  # the retry delay of the GiveUp
@@ -94,7 +94,8 @@ class Blocker:
 @dataclass(frozen=True)
 class TrafficWait:
     """A waiting AGV as the policy sees it; `priority` is the one the controller read when the request was made, and
-    `give_ups` counts the give-ups of the travel's mission so far (0 for a travel without a mission)."""
+    `give_ups` counts the give-ups of the travel's mission so far or, for a rest or make-way move, the vehicle's
+    give-ups of moves since its last move that arrived or mission that concluded (W63); 0 for a charge's travel."""
 
     agv: AGV
     claim: Claim

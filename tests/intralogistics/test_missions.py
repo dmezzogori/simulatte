@@ -314,6 +314,55 @@ def test_the_give_up_bound_ends_in_a_deadlock_failure() -> None:
     assert [float(e.t) for e in replay.events if isinstance(e, MissionStarted) and e.agv == "A"] == [0.0, 2.0, 3.0]
 
 
+class GivesUpByScript(FreeFlowController):
+    """Records the ``give_ups`` hook of every claim requested (one per travel under free flow), then ends the travel
+    with ``GaveUp`` after its ``give_up`` hook accepted when the next entry of `script` is true, else grants it."""
+
+    def __init__(self, script: list[bool]) -> None:
+        super().__init__()
+        self.script = script
+        self.seen: list[int] = []
+
+    def request(self, agv: AGV, claim: Any, hooks: WaitHooks) -> ClaimRequest:
+        self.seen.append(hooks.give_ups())
+        if self.script.pop(0):
+            assert hooks.give_up(1.0)
+            event = simpy.Event(agv.env)
+            event.succeed(GaveUp())
+            return ClaimRequest(agv, claim, hooks, event)
+        return super().request(agv, claim, hooks)
+
+
+def test_the_give_ups_of_moves_count_per_vehicle_until_a_move_or_a_mission_completes() -> None:
+    """W63: a wait of a rest or make-way move sees the vehicle's give-ups of moves since its last move or mission that
+    completed; a mission's travel sees the mission's own give-ups (W28), whatever the moves gave up.
+
+    ``vehicle-0`` on ``N1``: two rest moves and a make-way move to ``X`` give up at their first claim (0, 1, 2 seen);
+    the fourth move arrives at 7.5 (3 seen), which resets the count; a move back to ``N1`` gives up (0 seen); the
+    mission's unloaded travel sees its mission's 0, gives up, and after the delay of 1.0 sees 1, as does the loaded
+    travel; the mission's conclusion resets the count of moves, which the last move sees as 0."""
+    script = [True, True, True, False, True, True, False, False, False]
+    controller = GivesUpByScript(script)
+    w = line_world(controller=lambda env, graph: controller, sides=[("X", 5.0, 5.0, "N1")])
+    agv = w.agvs["vehicle-0"]
+    x, n1 = w.nodes["X"], w.nodes["N1"]
+    pallet = w.source.positions[0].pallet
+    assert pallet is not None
+    w.at(0.0, lambda: w.fleet.send(agv, x, "rest"))
+    w.at(1.0, lambda: w.fleet.send(agv, x, "rest"))
+    w.at(2.0, lambda: w.fleet.send(agv, x, "make_way"))
+    w.at(3.0, lambda: w.fleet.send(agv, x, "rest"))  # arrives at 7.5
+    w.at(10.0, lambda: w.fleet.send(agv, n1, "rest"))  # gives up on X
+    missions: list[Any] = []
+    w.at(11.0, lambda: missions.append(w.fleet.assign(pallet, w.sink.positions[0], agv)))
+    w.at(100.0, lambda: w.fleet.send(agv, n1, "rest"))
+    w.env.run()
+    (mission,) = missions
+    assert controller.seen == [0, 1, 2, 3, 0, 0, 1, 1, 0]
+    assert mission.state is MissionState.CONCLUDED and mission.give_ups == 1
+    assert agv.current_node == n1 and not script
+
+
 def test_a_queue_of_two_runs_back_to_back() -> None:
     w = line_world()
     agv = w.agvs["vehicle-0"]

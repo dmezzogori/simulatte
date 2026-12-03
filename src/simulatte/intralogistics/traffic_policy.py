@@ -30,10 +30,12 @@ class StandardTrafficPolicy:
     sequence ends with ``KeepWaiting(reroute_after)``.
 
     ``on_deadlock``: members by priority (lowest first), unloaded before loaded, latest wait first, then id. First
-    ``GiveUp(retry_after)`` for each unloaded member whose resolutions reached `max_resolutions` and whose mission gave
-    up fewer than `max_give_ups` times, then ``Reroute`` around what blocks it and then ``StepAside`` for each member
-    below the bound on resolutions. A member at that bound that is loaded, or whose give-ups reached `max_give_ups`, is
-    left out.
+    ``GiveUp(retry_after)`` for each unloaded member whose resolutions reached `max_resolutions` and whose give-ups
+    (``wait.give_ups``: its mission's, or for a rest or make-way move the vehicle's give-ups of moves since one of its
+    moves arrived or one of its missions concluded, W63) are fewer than `max_give_ups`, then ``Reroute`` around what
+    blocks it and then ``StepAside`` for each member below the bound on resolutions. A member at that bound that is
+    loaded, or whose give-ups reached `max_give_ups`, is left out; when no attempt is left, the deadlock stands and the
+    run fails with ``RunFailure(deadlock)``.
 
     ``make_way_target`` returns None, which selects the standard search.
 

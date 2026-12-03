@@ -53,13 +53,15 @@ from simulatte.intralogistics.events import (
     TrafficWaitStuck,
 )
 from simulatte.intralogistics.fleet import Fleet, MissionRules
-from simulatte.intralogistics.graph import Node
+from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.mission import Mission, MissionState
 from simulatte.intralogistics.pallet import Pallet, Position, remove_pallet
 from simulatte.intralogistics.policies import StayInPlace
 from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.reservation import ReservationController
+from simulatte.intralogistics.routing import CongestionAwareRouter, FastestRouter, ShortestDistanceRouter
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
+from simulatte.layout import Explicit
 from simulatte.layout.types import placement_defaults
 
 from tests.intralogistics.pallet_support import SKU_A, FleetWorld, PalletInvariants, builder_type, line_world
@@ -1452,3 +1454,93 @@ def test_a_ready_vehicle_queued_to_charge_is_made_way_and_moved_off_a_service_no
     (concluded,) = w.of(MissionConcluded)
     started = [e.agv for e in w.of(ChargingStarted)]
     assert concluded.agv == "vehicle-1" and started == ["vehicle-0", "vehicle-1"]
+
+
+# --- W63: the give-ups of rest and make-way moves count against the policy's bound ------------------------------------
+
+
+class Shuttle:
+    """A rest slot that sends `agv`, whenever it is at rest, to `ends[0]` and `ends[1]` in turn, as the stock rest slot
+    sent the vehicle of seed 100381 to the two ends of a corridor; a move that ended where it started at this instant
+    (its first claim given up) is answered with ``Wait`` 1.0 later."""
+
+    listens = frozenset({Trigger.VEHICLE_IDLE})
+
+    def __init__(self, agv: AGV, ends: tuple[Node, Node]) -> None:
+        self.agv = agv
+        self.ends = ends
+        self.sent = 0
+
+    def decide(self, view: Any) -> Send | Wait | None:
+        agv = self.agv
+        if view.busy(agv) or agv.state is not AGVState.IDLE:
+            return None
+        if view.move_returned(agv) is not None:
+            return Wait(until=view.now + 1.0)
+        target = self.ends[self.sent % 2]
+        self.sent += 1
+        return Send(agv, target, "rest")
+
+
+def corridor(router: Any) -> tuple[Environment, Any]:
+    """The shape of seed 100381 in seven nodes on a line, ``RL - ZS - EL - M - ER - XS - RR``, with ``XD`` beside
+    ``RL`` and ``ZD`` beside ``RR``. ``Z`` picks up on ``ZS`` and carries its pallet east to ``ZD``; ``X`` picks up on
+    ``XS`` and carries its pallet west to ``XD``; ``F``, on ``M``, is sent to rest at ``RL`` and then by
+    :class:`Shuttle` to ``RR`` and ``RL`` in turn. ``ReservationController`` with ``StandardTrafficPolicy`` without
+    resolutions: only an unloaded member may be moved, by a give-up, and the router is `router`."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    places = {"RL": (-5.0, 0.0), "ZS": (0.0, 0.0), "EL": (5.0, 0.0), "M": (10.0, 0.0), "ER": (15.0, 0.0)}
+    places |= {"XS": (20.0, 0.0), "RR": (25.0, 0.0), "XD": (-5.0, 5.0), "ZD": (25.0, 5.0)}
+    nodes = {name: Node(name, x, y) for name, (x, y) in places.items()}
+    line = ("RL", "ZS", "EL", "M", "ER", "XS", "RR")
+    pairs = [*zip(line, line[1:]), ("XD", "RL"), ("ZD", "RR")]
+    arcs = [Arc(nodes[a], nodes[b], bidirectional=True) for a, b in pairs]
+    env.layout.set_network(Explicit(LayoutGraph(nodes.values(), arcs)))
+    ref = env.layout.node
+    kind = builder_type(length=0.0)
+    f, x, z = (
+        AGV(env=env, agv_type=kind, agv_id=name, initial_node=ref(at)) for name, at in zip("FXZ", ("M", "XS", "ZS"))
+    )
+    sources = [
+        Buffer(env=env, name=f"{n}-SRC", node=ref(f"{n}S"), capacity=1, source=[SKU_A], pick_time=1.0) for n in "XZ"
+    ]
+    sinks = [Buffer(env=env, name=f"{n}-SNK", node=ref(f"{n}D"), capacity=1, sink=True) for n in "XZ"]
+    policy = StandardTrafficPolicy(max_resolutions=0)
+    controller = ReservationController(env=env, graph=env.layout.graph(), policy=policy)
+    fleet = Fleet(env=env, graph=env.layout.graph(), vehicles=[f, x, z], traffic_controller=controller, router=router)
+    canonical = {node.id: node for node in env.layout.prepare().network.graph.nodes}
+    Coordinator(env=env, fleets=[fleet], controller=Controller(rest=Shuttle(f, (canonical["RR"], canonical["RL"]))))
+    env.activate()
+    for carrier, source, sink in zip((x, z), sources, sinks):
+        pallet = source.positions[0].pallet
+        assert pallet is not None
+        fleet.assign(pallet, sink.positions[0], carrier)
+    fleet.send(f, canonical["RL"], "rest")
+    return env, replay
+
+
+@pytest.mark.parametrize("router", [ShortestDistanceRouter, FastestRouter, CongestionAwareRouter])
+def test_the_rest_moves_of_a_vehicle_give_up_to_the_bound_then_the_deadlock_fails_the_run(router: type) -> None:
+    """W63, the livelock of seed 100381 in a small world: ``F``'s rest moves meet the loaded ``X`` and ``Z`` in a
+    deadlock, and the policy gives ``F``'s move up each time. Its give-ups count against ``max_give_ups`` (3) until a
+    move or a mission of ``F`` completes, which none does: the fourth move closes the same deadlock with nothing left to
+    try, and the run fails with ``deadlock``, naming the three vehicles; the same under the three routers. Before, a
+    move's give-ups were not counted and the rest slot sent ``F`` again every 1.0 for ever (the run went on to the
+    horizon)."""
+    env, replay = corridor(router())
+    with pytest.raises(RunFailure) as failed:
+        env.run(until=100.0)
+    failure = failed.value
+    assert failure.kind == "deadlock" and env.now == 11.0
+    assert failure.diagnosis.vehicles == ("F", "X", "Z")
+    deadlocks = [(float(e.t), e.agvs, e.victim, e.action) for e in replay.events if isinstance(e, TrafficDeadlock)]
+    assert deadlocks == [
+        (4.5, ("F", "Z"), "F", "give_up"),  # on EL, having left M
+        (9.0, ("F", "X", "Z"), "F", "give_up"),  # at its first claim, from EL, as the next two
+        (10.0, ("F", "X", "Z"), "F", "give_up"),
+        (11.0, ("F", "X", "Z"), None, "unresolved"),
+    ]
+    rests = [(float(e.t), e.destination) for e in replay.events if isinstance(e, AgvRouted) and e.agv == "F"]
+    assert rests == [(0.0, "RL"), (4.5, "RR"), (10.0, "RL"), (11.0, "RR")]
+    assert not [e for e in replay.events if isinstance(e, MissionConcluded)]

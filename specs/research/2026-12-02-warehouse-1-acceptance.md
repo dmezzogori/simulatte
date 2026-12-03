@@ -2179,6 +2179,33 @@ without the reset of the exemption at a new route). The exemption of `7a6afda8` 
 is the trip's goal) rather than per vehicle. The monitor changes no run; it can only report more, and the safety ranges
 were not run again after this round (`test_random_worlds.py` and `test_layout_safety.py` pass).
 
+### Task 20c: the give-ups of rest and make-way moves (W63, finding 1 of "Evidence", Task 20)
+
+Classification before the edit. `tests/intralogistics/test_random_worlds.py`: every test kept as is but
+`test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel[2000422-fastest]` (one instant fewer) and the
+hole run 500198 fastest of `test_a_run_with_a_wait_behind_a_reported_wait_ends_with_every_open_wait_reported` (replaced
+through `REPLACED`, which also adds a case to `test_a_replacement_hole_run_needs_the_fix_of_its_hole` and moves the run
+from the eager-rule test to `EAGER_UNSEEN`); one new test. `tests/intralogistics/test_missions.py` and
+`tests/intralogistics/test_decision_round.py`: kept as is; one new test each (three cases in the second, one per
+router). No other test changed: the whole suite passes with the change in `MissionExecutor`. The number literals of the
+three files were diffed against the old files after the edit: the only literal removed from an assertion is 76.713;
+the others are added by the new tests and docstrings.
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_random_worlds.py::test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel[2000422-fastest]` | `agv-d`'s make-way moves to park given up back into the retry delay at 72.963, 74.838 and 76.713 | 72.963 and 74.838; at 76.713 `agv-c` reroutes and the run takes another course (it still reaches its end, no violation) | W63: `agv-d`'s make-way moves have given up at 64.215, 72.963 and 74.838 with no move arriving and no mission concluded since the move of 29.969, so its move of 75.838 is offered no give-up. The W61 case (a vehicle in its retry delay moved out of the way, the move given up back into the delay) still shows twice |
+| `test_random_worlds.py::REPLACED` (the hole runs; `test_a_replacement_hole_run_needs_the_fix_of_its_hole`) | 500198 fastest, kept from Assignment 3 (hole R, `FOUND_SINCE`), reaches its end | replaced by 9933368 fastest (`WaitOnly`; reports an open wait with no report with the check alone undone, and with both fixes undone as the test does) | W63: 500198 fastest now fails with `deadlock` at 292.333 (monitor clean): `agv-c`'s make-way moves give up at 79.747, 99.935 and 178.307 with no move arriving and no mission concluded between, so its make-way move of 180.558 is offered no give-up (182.809: `agv-a` reroutes) and the run takes another course. 9933368 is the first run under the fastest router from 9933000 on that needs the fixes and whose seed no replacement uses (9933008, 9933017, 9933023, 9933024, 9933041, 9933087, 9933142, 9933172, 9933174, 9933246 and 9933293 need them and are taken); no run under `StandardTrafficPolicy` and the fastest router of seeds 9933000 to 9933699 needs them. The hole runs stay 36, all reaching their end |
+| `test_random_worlds.py::test_a_controller_that_reports_waits_stuck_too_eagerly_does_not_clear_the_hole_runs` | 6 runs (4 kept, 9933263 and 9933276 congestion) | 5 runs (3 kept: 4300647 fastest, 4320963 congestion, 4411303 shortest; 9933263 and 9933276 congestion); `EAGER_UNSEEN` adds 9933368 fastest, which does not show the eager rule's fault | as above |
+
+New tests: `test_missions.py::test_the_give_ups_of_moves_count_per_vehicle_until_a_move_or_a_mission_completes` (the
+hook's count through rest and make-way moves, its reset by a move that arrives and by a mission that concludes, and a
+mission's travel reading its mission's count, W28), `test_decision_round.py::test_the_rest_moves_of_a_vehicle_give_up_to_the_bound_then_the_deadlock_fails_the_run`
+(the 100381 shape in seven nodes, under the three routers) and
+`test_random_worlds.py::test_the_rest_moves_of_100381_give_up_to_the_bound_and_the_run_reaches_its_end`; each fails
+before the change (the first reads 0 for every move, the second runs to its horizon of 100.0, the third fails with
+`battery_depleted` at 2729.129). The W61 tests (`test_missions.py`, `test_decision_round.py`, `test_places.py`,
+`test_stock_slots.py`) pass unchanged.
+
 ## Evidence
 
 ### Task 5

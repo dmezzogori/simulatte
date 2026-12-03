@@ -802,13 +802,15 @@ def _instants(record, kind, agv, **fields):
 
 @pytest.mark.parametrize(
     ("seed", "router", "agv", "instants"),
-    [(2000040, "shortest", "agv-f", (396.493, 398.195)), (2000422, "fastest", "agv-d", (72.963, 74.838, 76.713))],
+    [(2000040, "shortest", "agv-f", (396.493, 398.195)), (2000422, "fastest", "agv-d", (72.963, 74.838))],
 )
 def test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel(seed, router, agv, instants):
     """W61: a vehicle in the retry delay of a mission's give-up is sent to park out of the way; the move gives up in a
     deadlock, its slot is given back (``stopped``) and the vehicle goes back to ``TRAFFIC_WAIT``, its retry delay, not
     to ``IDLE``. The travel has ended there: before the fix of Task 20 the monitor reported "parking slot given back
-    during a travel to the area's node" at these instants."""
+    during a travel to the area's node" at these instants. In 2000422 the third such give-up, at 76.713, is gone with
+    W63: ``agv-d``'s make-way moves have given up three times since 29.969 (64.215, 72.963, 74.838) with no move
+    arriving and no mission concluded, so its move of 75.838 is offered no give-up and ``agv-c`` reroutes instead."""
     record = run_world(world_spec(seed), controller="reservation", router=router)
     released = _instants(record, logistics_events.ParkingReleased, agv, reason="stopped")
     back = _instants(record, logistics_events.AgvStateChanged, agv, state="TRAFFIC_WAIT", previous="UNLOADED_TRAVEL")
@@ -1119,6 +1121,7 @@ REPLACED = {
     (4410659, "shortest"): (9933222, "shortest"),
     (4411325, "congestion"): (9933295, "congestion"),
     (4411943, "congestion"): (9933336, "congestion"),
+    (500198, "fastest"): (9933368, "fastest"),
 }
 """The hole runs that no longer reach their end on fleets, buffers and requests, each replaced by a fresh run from
 9933000 on under the same router (plan 1c, Task 13). All twenty fail with a deadlock no resolution breaks, which the
@@ -1136,7 +1139,13 @@ congestion run no longer shows the case; 4100399 congestion is replaced by 99366
 that reports only with both fixes undone, as no other run under the congestion router of seeds 9933000 to 9933999 and
 9936500 to 9937299 under ``StandardTrafficPolicy`` does but 9933263 and 9933276, taken. The census above was taken
 under the mapping of Task 13: six more replacement worlds are mapped for the whole run since Task 20 (9933008,
-9933041, 9933172, 9933222, 9933293, 9933336); their runs changed and still show their case."""
+9933041, 9933172, 9933222, 9933293, 9933336); their runs changed and still show their case. W63 (the give-ups of
+rest and make-way moves count against the policy's bound) makes 500198 fastest fail with ``deadlock`` at 292.333:
+``agv-c``'s make-way moves give up at 79.747, 99.935 and 178.307 with no move arriving and no mission concluded
+between, so its make-way move of 180.558 is offered no give-up and the run takes another course. It is replaced by
+9933368 fastest, the first run under the fastest router from 9933000 on whose seed no other replacement uses that
+needs the fixes (a world of ``WaitOnly``, which reports with the check alone undone); no run under
+``StandardTrafficPolicy`` and the fastest router of seeds 9933000 to 9933699 does."""
 
 
 def _hole(run):
@@ -1256,9 +1265,10 @@ EAGER_UNSEEN = {
     *(run for run in REPLACED.values() if run not in {(9933263, "congestion"), (9933276, "congestion")}),
 }
 """Hole runs in which the eager stuck rule below does not show its fault: twelve runs kept from 0.18.0, which run
-differently on fleets, buffers and requests, and the eighteen replacements in worlds of ``WaitOnly``. The two
-replacements under ``StandardTrafficPolicy`` show it, with four kept runs (Task 20: 9933162 congestion, the third, is
-replaced by 9936628 congestion, of ``WaitOnly``)."""
+differently on fleets, buffers and requests, and the nineteen replacements in worlds of ``WaitOnly``. The two
+replacements under ``StandardTrafficPolicy`` show it, with three kept runs (Task 20: 9933162 congestion, the third, is
+replaced by 9936628 congestion, of ``WaitOnly``; W63: the kept 500198 fastest, the fourth, is replaced by 9933368
+fastest, of ``WaitOnly``)."""
 
 
 @pytest.mark.parametrize(
@@ -1305,6 +1315,28 @@ def test_a_victim_staged_in_the_round_before_an_unresolved_one_does_not_move(see
     assert events[-1][0] is RunFailed
     stepped = [f for kind, f in events if kind is logistics_events.AgvRouted and f["agv"] == victim and f["t"] == t]
     assert not [f for f in stepped if f["reason"] == "step_aside"]
+
+
+def test_the_rest_moves_of_100381_give_up_to_the_bound_and_the_run_reaches_its_end():
+    """W63, finding 1 of the plan 1 evidence: in 100381 congestion ``agv-f`` was sent on 94 rest moves, each given up in
+    the same deadlock, until its battery ran out at 2729.129. The give-ups of its moves now count against the bound
+    (3): with no move arrived and no mission concluded since 78.324, its moves give up at 969.106, 1029.389 and
+    1032.997 (997.239 is its mission's), the deadlock of 1065.834 offers it no give-up and is resolved by ``bot-y``
+    stepping aside, and the run reaches its end."""
+    record = run_world(world_spec(100381), controller="reservation", router="congestion")
+    assert record.failure is None and record.quiescent and not record.violations
+    reports = [
+        (round(f["t"], 3), f["victim"], f["action"])
+        for kind, f in ((kind, dict(fields)) for kind, fields in record.events)
+        if kind is logistics_events.TrafficDeadlock
+    ]
+    assert [t for t, victim, action in reports if (victim, action) == ("agv-f", "give_up")] == [
+        969.106,
+        997.239,
+        1029.389,
+        1032.997,
+    ]
+    assert (1065.834, "bot-y", "step_aside") in reports
 
 
 # --- the instant a failure cuts (design §5.7) ----------------------------------------------------------------------
