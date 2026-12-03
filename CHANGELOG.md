@@ -106,10 +106,11 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   event: no clamping at 0. The default speed profile still slows a vehicle in proportion to its battery level, so an
   undersized battery shows as a slow vehicle before it shows as a failure.
 - **An emptied battery or a level of exactly 0 fails the run when a decision looks at the vehicle's route**, whatever the
-  router: a route query of the view (`route_cost`, `energy`, `standard_target`), the route checks of a fleet command, a
-  make-way request, or a travel that finds no route. The causes in the diagnosis are `arc`, `idle`, `service` and `empty`.
-  A route query about a vehicle at 0 on the node of a charging station of its fleet does not fail (it can charge there)
-  and answers that no route leads elsewhere; a request to move it fails. A vehicle that nothing looks at keeps the lazy
+  router: a route query of the view (`route_cost`, `energy`), the route checks of a fleet command, a make-way request, the
+  standard search for a rest move (`standard_target`), or a travel that finds no route. The causes in the diagnosis are
+  `arc`, `idle`, `service` and `empty`. A route query (`route_cost`, `energy`, the fleet's route checks) about a vehicle at
+  0 on the node of a charging station of its fleet does not fail (it can charge there) and answers that no route leads
+  elsewhere; a request to move it (a make-way request, `standard_target`, a travel that finds no route) fails. A vehicle that nothing looks at keeps the lazy
   accounting of idle power. This changes runs under the default router too.
 - **An unresolved deadlock fails the run** with `RunFailure("deadlock")` after `traffic.deadlock` with the action
   `unresolved`; `env.run()` no longer returns with the vehicles waiting. A long wait is not a deadlock: `traffic.wait_stuck`
@@ -190,19 +191,25 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
 | `max_dispatch_retries`, `pending_retry_delay`, the pending queue | none: a request that no vehicle can serve stays open and a slot is asked again at the next trigger or `Wait` |
 | the lifecycle hooks of the coordinator (`on_order_submitted`, `on_pickup_complete`, ...) | events: subscribe to `mission.confirmed`, `mission.state_changed`, `mission.concluded`, `request.closed`, `decision.applied`, `charging.*` on `env.bus` |
 | `FleetCoordinator.best_bay`, `agv_report`, `fleet_utilization`, `fleet_time_allocation` | `View.route_cost`; `agv.battery_level_now()`, `agv.state`, `agv.utilization()` and `FleetKPIs` |
-| `AGVState.STRANDED`, `Disposition.STRANDED`, `agv.stranded` | `RunFailure("battery_depleted")` (the run ends; nothing is stranded) |
+| `AGVState.STRANDED`, `Disposition.STRANDED`, the event `agv.stranded` (`AgvStranded`) | `RunFailure("battery_depleted")` (the run ends; nothing is stranded) |
+| `TravelOutcome.RETRY_FROM_CURRENT_POSITION`, `TravelOutcome.BATTERY_STRANDED` (the outcomes of a travel cut by estimated energy) | none: a travel plans to its claim horizon whatever the battery, so a travel ends `ARRIVED` or `GAVE_UP`, and an emptied battery ends the run with `RunFailure("battery_depleted")` |
+| `Battery.deplete(distance, load_weight, speed)`, `Battery.drain(amount)` | `Battery.consume(amount)` (the vehicle's drains go through it: a drain below zero fails the run, with no clamping at 0); `Battery.estimate_energy` keeps the energy of a distance |
+| `Battery(low_threshold=, critical_threshold=)`, `Battery.is_low`, `Battery.is_critical` | none on the battery: the thresholds are parameters of the charging slot (`ThresholdThenFull(threshold=)`, `EnergyAware(reserve=)`) |
+| `GiveUp()` without a delay, the give-up hook of a travel without one | `GiveUp(retry_after=1.0)`, positive and finite (`ValueError` otherwise); the delay is passed to the travel's give-up hook and kept by the mission |
+| `ranking_route` (the ranking of a candidate by its route's cost, which refused a negative or NaN cost) | `View.route_cost(agv, origin, destination, ...)`, which returns the cost as given (`inf` without a route); the stock slots raise `ValueError` naming the router for a negative or NaN cost |
+| `FleetCoordinator(default_metrics=, ema_alpha=)` and `coordinator.metrics` (an `OrderEMACollector` attached by default) | no collector is attached by default: `FleetKPIs(fleet).attach(env)`, `TrafficKPIs(fleet).attach(env)` and `FleetTimeSeries(fleet).attach(env)` |
 | `AGVState.TRAVELING_EMPTY`, `TRAVELING_LOADED`, `WAITING_LOAD`, `WAITING_UNLOAD`, `CHARGING` (waiting for a slot, then charging) | `UNLOADED_TRAVEL`, `LOADED_TRAVEL`, `SERVICE`, `SERVICE`, and `CHARGING_WAIT` then `CHARGING`; new: `TRAFFIC_WAIT`, `OPERATIONAL_WAIT` |
 | `Wait` of `simulatte.intralogistics.traffic` | `TrafficWait` (`Wait` is now the decision of a slot) |
 | `NO_ROUTE` (`TravelOutcome`) | `ValueError` naming the router, for a travel its fleet validated |
 | `ParkingArea.enter`, `available_capacity` | `reserve`, `arrive`, `leave` and `release`; `available` |
 | `ChargingStation.recharge(agv, target_pct, on_granted=)` | the station's places and queue: `reserve` or `request`, `arrive`, `recharge(agv, target_pct)` on the place, `leave`; `Fleet.charge` does all of it |
-| `AGV.current_load`, `AGV.order`, `AGV.can_carry(sku, quantity)`, `AGVType.weight_capacity`, `volume_capacity`, `compatibility_fn` | `AGV.pallet`, `AGV.mission`; `AGVType(compatible=)`, a predicate over a pallet and a position |
+| `AGV.current_load`, `AGV.order`, `AGV.can_carry(sku, quantity)`, `AGVType.weight_capacity`, `volume_capacity`, `compatibility_fn` | `AGV.pallet`, `AGV.mission`; `AGVType(compatible=)`, a predicate over a pallet or a position, asked with the pallet and with the destination |
 | `OrderEMACollector`, `FleetKPIs` order KPIs, `FleetTimeSeries.pending_orders_ts`, `inventory_ts`, `plot_pending_orders`, `plot_inventory`, `TrafficKPIs.requeued_orders` | `FleetKPIs` mission KPIs (`mission_time`, `empty_leg_time`, `loaded_leg_time`, `request_wait`, ...), `FleetTimeSeries.open_requests_ts`, `buffer_fill_ts`, `plot_open_requests`, `plot_buffer_fill`, `TrafficKPIs.give_ups`; `FleetKPIs(fleet)` and `TrafficKPIs(fleet)` take the fleet |
 | events `order.*`, `fleet.pending_changed`, `warehouse.*`, `agv.load_changed` | `mission.*`, `request.*`, `pallet.*`, `position.*`, `service.*`, `decision.applied` |
 | `build_simple_system` returning `(coordinator, agvs, wh_a, wh_b, graph)`, with `agv_weight_capacity`, `agv_volume_capacity`, `initial_inventory_a`, `initial_inventory_b` | a `SimpleSystem` (`system.coordinator`, `fleet`, `agvs`, `source`, `sink`, ...) with `source_capacity`, `sink_capacity`; `system.transfer(sku)` |
 | `agv.routed` reason `clear_node` | `rest` (a rest slot's move off a service node) |
 | Python 3.11 | Python 3.12 |
-| `simpy>=4.1.1` | `simpy>=4.1.2` |
+| `simpy>=4.0.1` | `simpy>=4.1.2` (a run stopped at `run(until=t)` applies that instant's decisions when it continues, which needs 4.1.2) |
 
 - Recordings: a trace or layout bundle of 0.18.0 that has a warehouse is not read by the Python reader of 0.19.0 (see
   "Changed"); Studio opens it. Re-record such models on buffers.

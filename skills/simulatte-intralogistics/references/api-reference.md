@@ -281,9 +281,10 @@ class AGV:
 ```
 
 An emptied battery (idle power overdrawn it, or its level is exactly 0) fails the run with `RunFailure(battery_depleted)`
-when a decision looks at the vehicle's route (the view's route queries, the fleet's route checks, a make-way request, a
-travel that finds no route), under every router; a route query about a vehicle at 0 on the node of a station of its fleet
-does not fail and answers "no route".
+when a decision looks at the vehicle's route (the view's `route_cost` and `energy`, the fleet's route checks, a make-way
+request, `View.standard_target`, a travel that finds no route), under every router; a route query (`route_cost`, `energy`,
+the fleet's route checks) about a vehicle at 0 on the node of a station of its fleet does not fail and answers "no route",
+while a request to move it (make-way, `standard_target`, a travel) does.
 
 ```python
 @dataclass(frozen=True)

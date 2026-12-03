@@ -66,7 +66,7 @@ graph TD
     AGV -->|parks at| PK
     Env2 -.drives.-> CO
     Env2 -.drives.-> AGV
-    CO -.records.-> M
+    AGV -.records.-> M
 ```
 
 The decision round runs on `env.at_settle`, a hook that runs once after every event of an instant has been processed. Guides: [Pallets, positions and missions](../guides/pallets-and-missions.md) and [Decision slots, the coordinator and the controller](../guides/decisions.md).

@@ -66,8 +66,8 @@ The lifecycle follows from these rules:
   the transport opens a new one.
 - `remove_pallet` refuses a pallet with an open request, and `buffer.available(sku)` skips it: a pallet with an open request
   is not offered to anything else.
-- The round refuses an `Assign` whose pallet has an open request that the `Assign` does not name, and an `Assign` or
-  `ReplacePallet` that names a request for another pallet or destination: rule `request_mismatch`. It refuses a closed
+- The round refuses an `Assign` whose pallet has an open request that the `Assign` does not name, and an `Assign`
+  that names a request for another pallet or destination: rule `request_mismatch`. It refuses a closed
   request: `request_closed`. A `ReplacePallet` with a pallet that has an open request is a `request_mismatch` too, since the
   mission serves no request of it.
 - A direct `fleet.assign` of a pallet with an open request is not refused. The mission runs, and a sink that removes the
@@ -287,10 +287,12 @@ Things a slot should know:
   out of the way, or one whose charge is queued at a full station and that is moved off a service node. `Assign(after=None)`
   to such a vehicle is refused with `vehicle_busy`, because its queue is not empty; `Assign` with `after` the last mission
   of the queue is accepted.
-- **Route queries look at the vehicle's battery.** `route_cost`, `energy` and `standard_target` fail the run with
+- **The view's queries look at the vehicle's battery.** `route_cost`, `energy` and `standard_target` fail the run with
   `battery_depleted` when the vehicle's idle power has overdrawn its battery, or its level is exactly 0, whatever the
-  router (see [Energy and idle power](intralogistics.md#energy-and-idle-power)). One at 0 on the node of a station of its
-  fleet does not fail: it can charge there, and the query answers that no route leads elsewhere (`inf`).
+  router (see [Energy and idle power](intralogistics.md#energy-and-idle-power)). One exception, for the route queries
+  `route_cost` and `energy` only: a vehicle at 0 on the node of a station of its fleet does not fail them, since it can
+  charge there, and they answer that no route leads elsewhere (`inf`). `standard_target` is a request to move the vehicle,
+  and it fails the run for such a vehicle, as a make-way request does.
 - **`route_cost` returns a negative or NaN cost as it is given**; the stock slots read such a cost as a defect of the router
   and raise `ValueError` naming it.
 - **A vehicle with decided work is not moved where it cannot reach it.** `standard_target` leaves out a node from which the

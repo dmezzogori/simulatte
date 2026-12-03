@@ -40,7 +40,7 @@ from a trace recorded on PyPy.
 | Capability | PyPy 3.12 |
 |---|---|
 | Simulation engine + all release/dispatching policies | ✅ fully supported |
-| Intralogistics (AGV fleet, warehouse, graph, routing, traffic control) | ✅ fully supported |
+| Intralogistics (AGV fleet, buffers, graph, routing, traffic control) | ✅ fully supported |
 | Text / JSON logging | ✅ supported |
 | Trace recording and reading (`TraceRecorder`, `Trace`) | ✅ supported |
 | SQLite logging (`Environment(log_db_path=…)`) | ✅ supported |

@@ -456,7 +456,7 @@ is drawn as an outline), and `relocate=True` binds a vehicle's `node` through it
 by a layer above is registered in one place on the Python side, with a placement that agrees with
 `simulatte.layout.kinds.PLACEMENTS`; an equal registration again is a no-op, and a different one raises `ValueError`.
 
-The kinds in this release:
+The kinds in this release (the coordinator is listed for its entity kind and registers nothing: it has no node field):
 
 | Kind | Component | Bound to | Placed |
 |---|---|---|---|
@@ -470,8 +470,8 @@ The kinds in this release:
 A `buffer` saves the `node_ids` it is bound to in the bundle's targets, as a warehouse did, so a bundle with a buffer is
 named `layered-v2` (the table of hashes is in [Auto layout and saved presentation](#auto-layout-and-saved-presentation)).
 The kinds `warehouse` and `order` of 0.18.0 are not registered: the Python reader refuses a bundle that carries a
-`warehouse` target with `node_ids` (`LayoutError` naming the kind), and Studio's TypeScript reader still opens it, drawing
-the warehouse as a glyph of an unknown kind. 
+`warehouse` target with `node_ids` (`LayoutError` naming the kind), and Studio's TypeScript reader still opens it, skipping
+the warehouse, which the map neither draws nor picks.
 ## Traffic fields (schema 1.1)
 
 Author format `1.1` adds four fields for traffic control. They are physical inputs: they enter the dependency

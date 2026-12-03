@@ -296,8 +296,8 @@ A charge at a full station is queued first in first out, reserves nothing, and
 the vehicle waits in `CHARGING_WAIT` where it stands; when a place is freed the
 oldest request gets it.
 
-`AGVType(compatible=)` is a pure predicate over a pallet and a position (the
-fleet asks it with the pallet and the destination). `AGV.pallet` is the pallet on
+`AGVType(compatible=)` is a pure predicate over a pallet or a position (the
+fleet asks it with the pallet and with the destination). `AGV.pallet` is the pallet on
 board; a vehicle carries one pallet or none.
 
 ## Traffic control
@@ -404,11 +404,12 @@ level and the energy needed.
 An undersized battery shows as a slow vehicle before it shows as a failure (the
 default speed profile slows a vehicle with its level). **An emptied battery, or a
 level of exactly 0, fails the run when a decision looks at the vehicle's route**
-(`View.route_cost`, `energy`, `standard_target`, the fleet's route checks, a
-make-way request, a travel that finds no route), under every router
-(`battery_depleted`, cause `idle` or `empty`). A route query about a vehicle at 0
-on the node of a station of its fleet does not fail (it can charge there; the
-answer is "no route"), a request to move it does. A vehicle nothing looks at keeps
+(`View.route_cost`, `energy`, the fleet's route checks, a make-way request,
+`View.standard_target`, a travel that finds no route), under every router
+(`battery_depleted`, cause `idle` or `empty`). A route query (`route_cost`,
+`energy`, the fleet's route checks) about a vehicle at 0 on the node of a station
+of its fleet does not fail (it can charge there; the answer is "no route"); a
+request to move it (make-way, `standard_target`, a travel) does. A vehicle nothing looks at keeps
 the lazy idle-power rule. Read a vehicle's level with `agv.battery_level_now()`
 (or `View.level`), which accounts nothing.
 

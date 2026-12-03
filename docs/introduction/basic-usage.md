@@ -39,5 +39,5 @@ print(f"Server utilization: {server.utilization_rate:.1%}")
 ## Next
 
 - [Tutorials](../tutorials/index.md) (job-shop walkthroughs)
-- [Intralogistics](../guides/intralogistics.md) (warehouse and AGV simulation)
+- [Intralogistics](../guides/intralogistics.md) (pallet and AGV simulation)
 - [Agent Skill](../development/agent-skill.md)
