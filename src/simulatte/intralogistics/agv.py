@@ -584,10 +584,10 @@ class AGV(Entity, kind="agv"):
         floored at 0, which :meth:`accrue_idle_power` would account now (spec §9.5); below 0 that accrual fails the run.
         None without a battery.
 
-        A pure read: it changes no state and emits nothing, so reports, dispatch strategies and low-battery callbacks
-        may use it. While charging or moving it is ``battery.level`` (a move accounts its drain on arrival), and without
-        idle power it is ``battery.level`` exactly. Only ``CHARGING`` stops the drain: a vehicle waiting for a place at
-        a station loses idle power as in any other state.
+        A pure read: it changes no state and emits nothing, so reports, views and decision slots may use it. While
+        charging or moving it is ``battery.level`` (a move accounts its drain on arrival), and without idle power it is
+        ``battery.level`` exactly. Only ``CHARGING`` stops the drain: a vehicle waiting for a place at a station loses
+        idle power as in any other state.
         """
         battery = self.battery
         if battery is None:

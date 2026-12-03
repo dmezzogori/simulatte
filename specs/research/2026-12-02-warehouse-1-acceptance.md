@@ -2016,7 +2016,7 @@ Written while each module was edited (not before every edit: see the report's de
 | `test_parking.py` | the route-cost test, `TestRepr` | `TestAvailableCapacity` (3) on `available` with `reserve`, `arrive`, `leave` | 15 collected: `TestEnterLeaveLifecycle`, `TestBlockingWhenFull`, `TestPerAGVRequestTracking`, `test_enter_already_parked_is_noop` (2), `test_simultaneous_entries_share_one_admission` (2), `test_interrupted_entry_releases_its_reservation` (3), `test_duplicate_waiters_cancel_independently` (4): `ParkingArea.enter`, a waiting admission, is removed (§5.8; places are reserved at the decision, W48, F-16; `test_places.py` covers reserve, arrive, leave) | |
 | `test_resource_events.py` | the traffic tests, the replay of full systems | the swap test (`charging.left` added), the recharge test on places with the request queue, the interruption cleanup (swap 3 phases, recharge on its place); `test_slot_request_withdrawn_while_waiting_emits_nothing` and `test_container_built_like_simpy_reports_nothing`, the resources' own cases, as one test on a station's slots and swap pool | `test_inventory_levels_replay` (`Warehouse`, §5.8); the two parking tests of `enter`; the recharge cases `queued` and `granted` (the slot wait of `recharge`) | |
 | `test_charging.py` | the swap tests, the fleet tests | 6 tests on places (`_on_place`: reserve and arrive), `test_slot_blocking` as a queued request served at the first vehicle's departure, `test_metrics_tracking` with the recharged vehicles leaving | `test_interrupted_operation_releases_slot[queued-recharge]`, `[granted-recharge]` (the slot wait of `recharge`) | the swap's guarded `finally` |
-| `test_idle_power.py` | all but one | | `test_a_recharge_outside_the_charging_state_does_not_drain_while_it_charges_but_does_while_it_waits`: the slot path of `recharge` (a fleet's charge in `CHARGING` is covered by the test above it) | |
+| `test_idle_power.py` | all but one | `test_a_recharge_outside_the_charging_state_does_not_drain_while_it_charges_but_does_while_it_waits` on places (fix round 1, below; deleted in the task's commit) | | |
 | `test_agv.py` | all but five | `test_load_weight_and_loaded_read_the_cargo` on a pallet | the four `can_carry` tests: capacities and `compatibility_fn` (§5.8; `compatible` replaces the latter) | |
 | `test_battery.py` | all but two | | `test_is_low_threshold`, `test_is_critical_threshold` (thresholds removed, §5.8; charging is the charging slot's decision) | |
 | `test_missions.py` | all but two | `test_a_fleet_and_a_fleet_coordinator_share_the_kind_fleet_and_its_counters` as `test_a_fleet_has_its_own_state_the_three_traffic_counters` (the same world without the old coordinator's vehicle) | `test_the_old_coordinator_refuses_a_vehicle_without_a_battery` (`FleetCoordinator`) | |
@@ -2082,6 +2082,39 @@ multiset changed lose only the capacities and thresholds of the vehicle types, t
 of `path_length_rankings`' removed patches, and gain the literals of the new tests (`test_charging.py`, `test_import_audit.py`,
 `test_facility_placement.py`, `test_resource_events.py` 11 and 12 for the times of the restated events); no time of a
 kept scenario changed.
+
+#### Fix round 1 (review of Task 18)
+
+- Important 1. `ChargingStation.recharge` lost, with the slot path, the rule that the time of a charge does not drain
+  idle power for a vehicle outside `CHARGING` (the review's probe: idle power 0.5, level 50, `IDLE`, a recharge to 100
+  ended with `battery_level_now()` 75.0 and 70.0 ten later). `recharge` now declares the level up to date when the
+  charge ends or is interrupted (`agv.skip_idle_power()` in a `finally` guarded by `env.failure is None`, as the removed
+  path did); for a vehicle in `CHARGING` this changes nothing (accrual there already moves the accounting to now), and
+  every digest of the suite holds. `test_idle_power.py::test_a_recharge_outside_the_charging_state_does_not_drain_while_it_charges_but_does_while_it_waits`,
+  deleted in the task's commit, is restated on places: A recharges on its reserved place from 0 to 50; B's request is
+  queued and B, `IDLE`, waits for the place until A leaves at 50 (the request queue of W48, where 0.18.0 waited for a
+  slot: the wait is kept, through the queue), then charges from 25 for 75. Every value of the base test is kept:
+  `agv.battery_changed` A (50, 100), B (50, 25) and (125, 100); levels (57.5, 95.0) ten after. Without the fix the test
+  gives (32.5, 57.5). The docstrings `charging.py:81-83` and `agv.py:709-712` are true again; `recharge`'s docstring
+  says it.
+- Minor 1. The inner `except BaseException` of `swap` puts the pool's battery back or cancels the get only while the
+  run has not failed; `test_charging.py::test_a_swap_closed_after_a_failed_run_keeps_the_pool_as_at_the_failure` closes
+  the suspended swap after a failure at 5 of its 10: no `charging.pool_changed`, pool 0, slot taken.
+- Minor 9. `test_fleet.py::test_a_vehicle_at_zero_on_its_station_has_no_route_elsewhere_and_does_not_fail` (router by
+  length and by time): `send` and `assign` for a vehicle at exactly 0 on its fleet's station node are refused
+  `unreachable` and the run does not fail; it covers `fleet.py:564`.
+- Minor 6 (the stale docstrings of `src/`): `agv.py:587` names reports, views and decision slots in place of dispatch
+  strategies and low-battery callbacks; the broken line of `charging.py:81-82` is rewrapped. The test docstring of
+  `test_charging.py:421` ("as `recharge`") is true again with `recharge`'s guarded `finally`.
+- Left, as the coordinator ruled: Minors 2 and 3 (`swap` on the old slot protocol and its two meanings of
+  `charging.ended`: for Davide), 4 (the area's `simpy.Resource` and `_agv_requests`), 5 (`SKU.volume`), 7 (the spec
+  fields of the random worlds), 8 (the cause's class in the trace test), 10 (process, disclosed), 11 (the three
+  `isinstance(fleet, Fleet)` of `coordinator.py`).
+
+Whole suite with coverage after the round: 7188 passed, 1 skipped, coverage 99.34 % (99.3351 %), 142 s, with the
+uncommitted documentation work of Task 19 in the worktree (no docs test failed). `ruff check`, `ruff format --check
+src tests benchmarks examples studio/bench` (435 files; `docs` left out, being edited by Task 19) and `ty check src`:
+clean. The removal grep, on a `git archive` of the round's commit: no output.
 
 ## Evidence
 

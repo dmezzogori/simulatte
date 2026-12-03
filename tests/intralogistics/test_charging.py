@@ -11,7 +11,13 @@ from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.control import Controller, Trigger
-from simulatte.intralogistics.events import AgvBatteryChanged, ChargingEnded, ChargingStarted, DecisionApplied
+from simulatte.intralogistics.events import (
+    AgvBatteryChanged,
+    ChargingEnded,
+    ChargingPoolChanged,
+    ChargingStarted,
+    DecisionApplied,
+)
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.policies import ThresholdThenFull
 from simulatte.intralogistics.routing import FastestRouter
@@ -437,6 +443,35 @@ def test_a_run_that_fails_during_a_swap_leaves_its_slot_taken(
     assert env.failure is not None and float(env.now) == 1.0
     assert station.snapshot()["slots_in_use"] == 1 and station._slots.count == 1 and station.occupants == (agv,)
     assert ended == []
+
+
+def test_a_swap_closed_after_a_failed_run_keeps_the_pool_as_at_the_failure(
+    env: Environment, charging_node: NodeRef, agv_type: AGVType
+) -> None:
+    """A run that fails while a swap holds a battery of the pool (during its swap time): closing the suspended swap
+    afterwards, as a collection of it does, neither returns the battery to the pool nor frees the slot, and emits no
+    ``charging.pool_changed`` after the failure (design §5.7)."""
+    from simulatte.failures import Diagnosis, RunFailure, fail
+
+    station = ChargingStation(
+        env=env, name="CS", node=charging_node, n_slots=1, supports_swap=True, swap_pool_size=1, swap_time=10.0
+    )
+    agv = _make_agv(env, agv_type, 20.0)
+    pool_changes: list[object] = []
+    env.bus.subscribe(pool_changes.append, (ChargingPoolChanged,))
+
+    def failing() -> ProcessGenerator:
+        yield env.timeout(5.0)
+        fail(env, "invalid_decision", "refused", Diagnosis(time=float(env.now)))
+
+    swap = env.process(station.swap(agv))
+    env.process(failing())
+    with pytest.raises(RunFailure):
+        env.run()
+    assert len(pool_changes) == 1 and station._swap_pool is not None and station._swap_pool.level == 0
+    swap._generator.close()  # ty: ignore[unresolved-attribute]  # what a collection of the suspended process does
+    assert len(pool_changes) == 1 and station._swap_pool.level == 0
+    assert station._slots.count == 1 and agv.battery.level == 20.0
 
 
 @pytest.mark.parametrize("phase", ["queued", "granted"])

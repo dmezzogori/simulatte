@@ -78,10 +78,9 @@ class ChargingStation(Entity, kind="charging_station"):
     (its arrival, or a swap's slot granted), ``charging.ended`` when its charge or swap ends, ``charging.left`` when a
     vehicle leaves its place (a fleet's vehicle leaving the station's node, or a swap's slot released after its
     ``charging.ended``), ``charging.pool_changed`` whenever the swap pool changes, and ``agv.battery_changed`` after a
-    recharge or a swap. Idle power (spec §9.5) does
-    not drain while the AGV is charging: a recharge brings the level up to date when it starts and the time after that
-    is not accounted. Recorded state: ``slots_in_use`` (vehicles on their places, charging or not), ``reserved``,
-    ``queue`` (oldest first), ``swap_pool`` and ``slots``.
+    recharge or a swap. Idle power (spec §9.5) does not drain while the AGV is charging: a recharge brings the level up
+    to date when it starts and the time after that is not accounted. Recorded state: ``slots_in_use`` (vehicles on
+    their places, charging or not), ``reserved``, ``queue`` (oldest first), ``swap_pool`` and ``slots``.
 
     ``recharge_time`` is a distribution description or a number (managed) or a callable
     ``(current_level, target_level) -> float`` (opaque), bound to the stream ``<name>/recharge``; without it the
@@ -312,11 +311,17 @@ class ChargingStation(Entity, kind="charging_station"):
 
         ``ValueError``, before the charge starts, for a vehicle that occupies no place reserved for it here. Uses the
         station's ``recharge_time`` if set, otherwise falls back to the AGV battery's own ``recharge_time`` method. Idle
-        power that would drain the battery below zero before the charge starts fails the run (design §5.7).
+        power that would drain the battery below zero before the charge starts fails the run (design §5.7). The time of
+        the charge, ended or interrupted, does not drain idle power, whatever the vehicle's state (a fleet's vehicle is
+        in ``CHARGING``, a direct caller's need not be): the level is declared up to date when it ends.
         """
         if agv not in self._places or agv not in self._occupants:
             raise ValueError(f"{self.id}: {agv.id} occupies no place here: reserve one and arrive before recharging")
-        yield from self._charge(agv, target_pct)
+        try:
+            yield from self._charge(agv, target_pct)
+        finally:
+            if self.env.failure is None:  # a failed run is left as it was at the failure (design §5.7)
+                agv.skip_idle_power()  # the time since the charge started was spent charging: it does not drain
         env = self.env
         if env.failure is None and env.wants(ChargingEnded):
             env.emit(ChargingEnded(station=self.id, agv=agv.id, mode="recharge", deltas=Deltas.EMPTY))
@@ -371,10 +376,11 @@ class ChargingStation(Entity, kind="charging_station"):
                 # Until this wait completes the charged battery still belongs to the pool.
                 yield self.env.timeout(self.swap_time)
             except BaseException:
-                if battery.triggered:
-                    self._swap_pool.put(1)
-                else:
-                    battery.cancel()
+                if self.env.failure is None:  # a failed run is left as it was at the failure (design §5.7)
+                    if battery.triggered:
+                        self._swap_pool.put(1)
+                    else:
+                        battery.cancel()
                 raise
 
             # Set AGV battery to full

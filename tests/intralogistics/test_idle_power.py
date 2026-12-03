@@ -287,6 +287,33 @@ def test_time_spent_charging_does_not_drain_but_time_queued_for_a_slot_does() ->
     assert [(e.agv, float(e.t)) for e in replay.of(ChargingStarted)] == [("A", 10.0), ("B", 65.0)]
 
 
+def test_a_recharge_outside_the_charging_state_does_not_drain_while_it_charges_but_does_while_it_waits() -> None:
+    """Restated on the station's places (plan 1c, Task 18): A, ``IDLE`` and not ``CHARGING``, recharges on its place
+    from 50 at 0 to 50; B's request is queued, and B, ``IDLE``, waits for the place until A leaves at 50 (the queue of
+    W48, where 0.18.0 waited for a slot), then charges from 25 for 75 without draining. 10 after B's end each drains
+    again from where its charge, or A's departure, left it."""
+    env, replay, (a, b), station = station_world(0.5)
+
+    def charge(agv: AGV) -> ProcessGenerator:
+        station.arrive(agv)
+        yield from station.recharge(agv)
+        granted = station.leave(agv)
+        if granted is not None:
+            env.process(charge(granted))
+
+    station.reserve(a)
+    station.request(b)
+    env.process(charge(a))
+    env.run()
+    assert battery_changes(replay, "A") == [(50.0, 100.0)]
+    # B waited 50 in IDLE: 50 - 25; then charges 75 without draining.
+    assert battery_changes(replay, "B") == [(50.0, 25.0), (125.0, 100.0)]
+    env.run(until=env.now + 10.0)
+    a.accrue_idle_power()
+    b.accrue_idle_power()
+    assert (a.battery.level, b.battery.level) == (57.5, 95.0)  # A went idle at 50, B at 125
+
+
 def test_a_swap_restores_the_level_and_time_counts_again_from_its_end() -> None:
     env, replay, (a, _), station = station_world(0.5, swap=True)
     env.process(station.swap(a))

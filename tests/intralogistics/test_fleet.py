@@ -643,3 +643,23 @@ def test_an_invalid_route_fails_the_charging_decision_naming_the_router() -> Non
 
     with pytest.raises(ValueError, match="Detour returned an invalid route from S to P: it visits a node twice"):
         charged_at(slow_arm(Environment(), router=Detour()))
+
+
+@pytest.mark.parametrize("router", [None, FastestRouter()], ids=["shortest", "fastest"])
+def test_a_vehicle_at_zero_on_its_station_has_no_route_elsewhere_and_does_not_fail(router: Router | None) -> None:
+    """A vehicle at a level of exactly 0 on the node of its fleet's station can charge there and move nowhere: the
+    fleet's route check refuses a move or a mission elsewhere with ``unreachable``, under a router by length and one
+    by time alike, and the run does not fail (the query is not a request to move, ``AGV._stranded_on_station``)."""
+    from simulatte.intralogistics.control import InvalidDecision
+    from tests.intralogistics.pallet_support import line_world
+
+    w = line_world(vehicles={"vehicle-0": "N2"}, levels={"vehicle-0": 0.0}, stations={"CS": ("N2", 1)}, router=router)
+    agv = w.agvs["vehicle-0"]
+    with pytest.raises(InvalidDecision) as moved:
+        w.fleet.send(agv, w.nodes["N3"], "rest")
+    pallet = w.source.positions[0].pallet
+    assert pallet is not None
+    with pytest.raises(InvalidDecision) as assigned:
+        w.fleet.assign(pallet, w.sink.positions[0], agv)
+    assert moved.value.rule == assigned.value.rule == "unreachable"
+    assert w.env.failure is None and agv.current_node == w.nodes["N2"] and w.fleet.queue(agv) == ()
