@@ -62,8 +62,9 @@ All constraints of parts A and B hold. In addition:
 Tasks run in order. Tasks 13 and 14 are the largest and should go to the most capable implementer, split across
 sessions by test module if needed (each module is committed only when it passes); Tasks 12, 18 and 19 are routine.
 Gates: after Task 13, `benchmarks/layout_safety.py --worlds 200 --first 100000` exits 0 with the measures and floors
-of Task 13's gate, and every travel, motion and routing test keeps its times; after Task 16 every example runs and its pinned output is either unchanged or listed;
-after Task 18 the grep of its acceptance finds nothing; after Task 20 the release gates of the acceptance record.
+of Task 13's gate, and every travel, motion and routing test keeps its times; after Task 16 every example runs and its
+pinned output is either unchanged or listed; after Task 18 the grep of its acceptance finds nothing; after Task 20 the
+release gates of the acceptance record.
 
 ---
 
@@ -117,6 +118,12 @@ docstring gives the derivation: the worst case between two charging decisions is
 unloaded, 20 m loaded) and then 10 m to the charger at `N2`, 50 units; a threshold of 0.5 is exactly enough and 0.6
 leaves 10 units for a step aside; the three pinned transfers are unchanged (the levels at the decisions are 100 and 75).
 
+**Open, waits for Davide's ruling (Open 1 of the stage 1 review):** the default speed profile slows a vehicle in
+proportion to its battery level; whether that default stays, or becomes no degradation from 0.19.0, is his. The
+derivation above and "a larger default is not available" assume it stays. Until he rules, this task keeps the ruled
+default (battery 100.0, `ThresholdThenFull(threshold=0.6)`) with the times pinned under the profile as it is, and
+pins nothing about a vehicle travelling just above an empty battery.
+
 - [ ] Tests (`test_builders.py`, migrated): the existing builder tests restated on `SimpleSystem` (names, nodes, the
   `nodes` mapping, prefixes, errors, placement, handles before preparation, `agv_length` and `agv_width`);
   `test_three_transfers_keep_the_018_times` with `system.transfer()` three times (conclusions 20.976315789473684,
@@ -159,6 +166,18 @@ runs the gate counts apart. `battery_depleted` then leaves every other random wo
 substitute for the pinned seeds: it changes speeds (the default profile slows with the level), so it gives a different
 run.
 
+**Open, waits for Davide's ruling (Open 1 of the stage 1 review):** the default speed profile slows a vehicle with its
+battery level; the battery mapping above (energies at the arc cap, the margin) and the remark on `ample` assume that
+default stays. Until he rules, the mapping is derived with the profile as it is and its docstring says so; no run is
+pinned on a vehicle travelling just above an empty battery.
+
+**Open, waits for Davide's ruling (Open 2 of the stage 1 review):** whether a vehicle in the retry delay of a give-up
+may be moved out of the way. If not, the traffic scenarios of the 0.18.0 acceptance that relied on a give-up resolving
+a head-on pair may fail the run after `max_give_ups` delays. Until he rules, each such scenario in
+`test_traffic_scenarios.py` and each random-world run whose outcome turns on it is migrated with its outcome on the
+new layer as it then is, and listed in the acceptance file as depending on this ruling, to be revisited when it is
+given.
+
 The monitor adds, after every event, `PalletInvariants` and the check that each vehicle's state durations sum to the
 observed time; a run ends as returned, as a `RunFailure` (kind and time recorded) or as a violation, exception or
 timeout (each a failure of the script). The closing check of the failure instant that stage 1's follow-up added to
@@ -166,10 +185,13 @@ timeout (each a failure of the script). The closing check of the failure instant
 working on the migrated worlds, with its test in `test_random_worlds.py`; this task migrates it and does not add it.
 `benchmarks/layout_safety.py` prints, beside runs, events and failures by kind, what the monitor saw: arcs travelled
 (`agv.move_ended`), traffic waits, resolved deadlocks, stuck waits, runs that reached their end, missions concluded and
-simulated time, for all runs and for the `ReservationController` runs apart, and the runs of the undersized worlds apart.
+simulated time, for all runs and for the `ReservationController` runs apart, and the runs of the undersized worlds
+apart.
 In `test_idle_traffic.py`, clearing becomes the rest slot (`StayInPlace` through a coordinator, reason `rest`
 for `clear_node`); tests of `clear_service_nodes=False` and of charges on the way are deleted; the copies made in Task
-10 of part B are removed.
+10 of part B are removed. In `test_traffic_termination.py`,
+`test_a_serviceable_pending_order_does_not_keep_the_run_alive` is true by construction now that an unresolved deadlock
+ends the run (review M4): it is renamed for what it now checks, or deleted with that cause, and listed.
 
 - [ ] Migrate `traffic_support.py`, then the modules in the order listed, each run alone before the next. A changed
   time in a travel, motion or routing test is a defect to fix, not a change to list.
@@ -179,11 +201,15 @@ for `clear_node`); tests of `clear_service_nodes=False` and of charges on the wa
 - [ ] `test_random_worlds.py`: the parity seeds (26, 88, 182, 236, 272) run explicit and layout-built with equal
   records on the new layer; `world_spec` unchanged for seeds 0 to 199 (draws compared with a copy taken before the
   change).
-- [ ] `test_random_worlds.py`, the hole runs (stage 1 review, point 3): of the 36 runs of `HOLE_OUTCOMES`, 22 fail
-  today (19 `battery_depleted`, 3 `deadlock`). For each of them, either the migrated run reaches its end again under the
-  battery mapping above, or a fresh seed from 9930000 on that exercises the same case replaces it; the count of hole runs
-  that reach their end and get the end-of-run check of the open waits goes back to 36. Each replacement is listed in the
-  acceptance file with the seed it replaces.
+- [ ] `test_random_worlds.py`, the hole runs (stage 1 review, point 3): `HOLE_OUTCOMES` is derived again for all 36
+  runs under the battery mapping above, not only for the 22 that fail today (19 `battery_depleted`, 3 `deadlock`).
+  A run that reaches its end keeps its seed; a run that still fails is replaced by a fresh seed from 9930000 on that
+  exercises the same case, which the 3 `deadlock` runs need in any case (the mapping does not touch a deadlock). The
+  count of hole runs that reach their end and get the end-of-run check of the open waits goes back to 36. The five
+  pinned safety runs (`SAFETY`, `test_a_run_of_the_safety_check_returns_with_no_violation`), which all fail today, are
+  pinned again on the new layer: fingerprints, outcome (`FAILED` with kind and instant, or returned) and features.
+  Every changed outcome, re-pin and replacement is listed in the acceptance file with its cause and the seed it
+  replaces.
 - [ ] Focused runs per module, full suite; `benchmarks/layout_safety.py --worlds 200 --first 100000` exits 0; record
   runs, events, failures by kind, the features exercised and the measures printed by the script in the acceptance
   file, those of seeds 100000 to 100099 beside the base column of the stage 1 review (600 runs on `07fbc29a`: 600 reach
@@ -396,23 +422,27 @@ commands and recorded figures say so.
 
 **Delete:** `src/simulatte/intralogistics/warehouse.py`, `order.py`, `tests/intralogistics/test_warehouse.py`,
 `test_order.py`, `tests/fixtures/fleet_recovery_regression.json` and its test.
-**Modify:** `fleet.py` (delete `FleetCoordinator` and its helpers), `policies.py` (delete `DispatchStrategy`,
+**Modify:** `fleet.py` (delete `FleetCoordinator` and its helpers; `Fleet` gets its own `StateSchema`, the three traffic
+counters `waits`, `stuck_waits`, `deadlocks` and no `pending`, in place of the module-level schema it shared with
+`FleetCoordinator` since part B, Task 9; the fleet-state fixtures, the digests that cover a fleet's state and the Studio
+trace and map fixtures are regenerated, each listed in the acceptance file), `policies.py` (delete `DispatchStrategy`,
 `DispatchContext`, `NearestIdleStrategy`, `RoundRobinStrategy`, `RepositioningPolicy`, `RepositioningContext`,
 `NearestParkingPolicy`, `ReplenishmentPolicy`, `ReorderPointPolicy`, `LoadRecoveryStrategy`, `ReturnToOrigin`,
 `ResumeDelivery`, `StayInPlace.reposition`), `metrics.py` (`OrderEMACollector`), `events.py` (`order.*`,
-`fleet.pending_changed`, `warehouse.*`, `agv.load_changed`), `agv.py` (`current_load`, `order`, `can_carry`, the
-`load` and `order` state fields; `AGVType.weight_capacity`, `volume_capacity`, `low_battery_threshold`,
+`fleet.pending_changed`, `warehouse.*`, `agv.load_changed`), `agv.py` (`current_load`, `order`, `can_carry`, the `load`
+and `order` state fields; `AGVType.weight_capacity`, `volume_capacity`, `low_battery_threshold`,
 `critical_battery_threshold`, `compatibility_fn`), `battery.py` (thresholds, `is_low`, `is_critical`), `travel.py`
 (`TravelOutcome.NO_ROUTE`), `parking.py` (`enter`, `available_capacity`), `charging.py` (the `on_granted` argument of
 `recharge` and the slot wait it served), `builders.py` (`_legacy_simple_system`), `__init__.py`,
-`src/simulatte/__init__.py` docstring, `src/simulatte/layout/kinds.py`, `layout.py` (`_BUILTINS`: `warehouse`,
-`order`), `types.py` (`placement_defaults`), `auto.py`, `tests/intralogistics/test_import_audit.py`,
+`src/simulatte/__init__.py` docstring, `src/simulatte/layout/kinds.py`, `layout.py` (`_BUILTINS`: `warehouse`, `order`),
+`types.py` (`placement_defaults`), `auto.py`, `tests/intralogistics/test_import_audit.py`,
 `tests/core/test_public_api.py`.
 
 - [ ] Tests: `test_import_audit.py` gains `test_removed_modules_are_gone` (`simulatte.intralogistics.warehouse` and
   `.order` do not import) and `test_removed_names_are_not_exported` (each removed name raises `AttributeError` from
   `simulatte.intralogistics`); a bundle whose targets have a `warehouse` with `node_ids` raises `LayoutError` naming
-  `warehouse` (Review Focus 4); the public API test lists the exports of 0.19.0.
+  `warehouse` (Review Focus 4); the public API test lists the exports of 0.19.0; a `Fleet`'s state schema has the
+  three counters and no `pending`.
 - [ ] Delete; remove every import and branch that only served the old layer.
 - [ ] This grep finds nothing (one pattern, split here for width):
 
@@ -477,8 +507,8 @@ end of each), `specs/2026-12-02-warehouse-design.md` (status line: plan 1 implem
   deadlocks under `ReservationController`, by adding worlds if the count per world stays lower). Expected failures: a
   `deadlock` that the monitor confirmed; `battery_depleted` only in the undersized worlds of Task 13, zero elsewhere
   (with the battery mapping of Task 13 the 37 runs of stage 1 that 0.18.0's diversion rescued, and the runs that
-  stranded, no longer deplete). Any other failure, and any `battery_depleted` outside those worlds, is investigated and
-  reported.
+  stranded, are expected not to deplete). Any other failure, and any `battery_depleted` outside those worlds, is
+  investigated and reported.
 - [ ] The §17 items of the traffic design and Appendix A: list each with the test of `test_traffic_scenarios.py` that
   covers it on the new layer; the lone-vehicle parity tests under both controllers; digests across observers and
   `PYTHONHASHSEED`; the PyPy lane run locally (`uv run --python pypy-3.12 pytest tests/core tests/execution
@@ -504,6 +534,11 @@ end of each), `specs/2026-12-02-warehouse-design.md` (status line: plan 1 implem
   and records the share of `ReservationController` runs that end in `deadlock` under `StandardTrafficPolicy` and under
   `WaitOnly` separately, per evidence run (`WaitOnly` is drawn only from seed 9930000 on), beside stage 1's 64 of 300
   reservation runs of seeds 100000 to 100099 under the policies the worlds draw.
+
+**Open, waits for Davide's ruling (Open 2 of the stage 1 review):** whether a vehicle in the retry delay of a give-up
+may be moved out of the way. The share of reservation runs that end in `deadlock` depends on it. Until he rules, the
+acceptance file records the share as measured on the layer as built, says that it depends on this ruling, and draws
+no conclusion from its size.
 - [ ] Commit `docs: acceptance of the fleet rework; amendments to the traffic, layout and Studio map designs`.
 
 **Acceptance (gate):** plan 1 complete; plans 2 and 5 may start.
