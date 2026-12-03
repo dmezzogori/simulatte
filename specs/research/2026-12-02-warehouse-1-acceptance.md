@@ -1249,6 +1249,35 @@ whose idle power empties its battery while it stands idle fails at its next even
 line for line but the wall-clock time (50 s), exit status 0. Whole suite with coverage after the round: 7335 passed,
 1 skipped, coverage 99.13 %, 147.52 s; `ruff check`, `ruff format --check` (493 files) and `ty check src` clean.
 
+**Fix round 3 (second re-review, `task-13-4-rereview2.md`).** Commit `b44fb3ba`. The second no-route path of a trip,
+after a step aside (`travel.py`, the route back to the goal), had no check: a step aside that left the level at exactly
+0 failed `battery_depleted` under the shortest-distance router (at the stall check of the next arc) and ended the
+travel `NO_ROUTE` under the routers by time. And the exception of fix round 2 for a vehicle at 0 on the node of a
+charging station of its fleet covered every caller, so the outcome there still depended on the router (the
+re-review's probe: queued at 0 on a full station's node under `ReservationController`, the shortest-distance router
+failed at 0.0 and the routers by time returned at 30.0 with both vehicles waiting; a direct `make_way`, failure at 1.0
+or `False`; dispatch, failure at 20.0 or a run that returned). Controller ruling: the exception covers route queries
+only, which answer that no route leads from there to another node, under every router (no failure; the vehicle can
+still charge where it stands); a request to move such a vehicle (`Coordinator.make_way`, the two no-route paths of a
+trip, `View.standard_target` and so the W62 move off a service node) fails `battery_depleted` under every router.
+`AGV._fail_if_emptied(moving=True)` is the check of a request to move, `AGV._stranded_on_station` the answer of a
+route query (`View` route queries, `Fleet._reachable`). Tests, each under the three routers: `test_travel.py::
+test_a_step_aside_that_empties_the_battery_fails_the_run_when_the_travel_routes_again` (`battery_depleted` at 67.698);
+`test_stock_slots.py`: `test_a_vehicle_at_zero_queued_on_a_full_stations_node_fails_the_run_when_it_must_move` (with
+and without a rest slot, at 0.0), `test_a_vehicle_at_zero_on_its_stations_node_asked_to_make_way_fails_the_run` (both
+controllers, at 1.0), `test_a_route_query_about_a_vehicle_at_zero_on_its_stations_node_finds_no_route` (both
+controllers: the run returns at 20.0 with the request open). 14 of their cases fail before the fix; the cases that pass
+before are the ones where the shortest-distance router already did what every router now does. No expectation of an
+existing test changes. The cause of one failure may still depend on the router: where the shortest-distance router
+finds a route the travel fails at its first arc (cause `arc`, the arc and its energy), where a router by time finds
+none it fails at the no-route path (cause `empty`, no arc), at the same instant and of the same kind.
+`benchmarks/layout_safety.py --worlds 100 --first 100000` on `b44fb3ba`: the output recorded in the gate section, line
+for line but the wall-clock time (49 s), exit status 0. Whole suite with coverage after the round (on `b44fb3ba`, with
+Task 14's two commits under it): 7300 passed, 1 skipped, coverage 99.06 %, 162.28 s; `ruff check`, `ruff format
+--check` (495 files) and `ty check src` clean. The coverage fell from 99.13 % with Task 14's commits, which move tests
+off the 0.18.0 layer (stage 1 review, Minor 8 of the first review of this part); the headroom over the floor is 0.06
+points.
+
 Controller rulings recorded for Davide's confirmation (the review's Important 3), in the form of the exemption of
 13.1. The fixes `7de6fc5c` and `11ae8dc2` amend design rules; they were made as the smallest fix of two livelocks the
 random worlds found (100280 and 9933007 never returned):
@@ -1268,6 +1297,12 @@ random worlds found (100280 and 9933007 never returned):
    fleet, fails `battery_depleted` at the first travel that finds no route, view route query (`route_cost`, `energy`,
    `standard_target`), fleet route check or make-way request about it, under every router; a vehicle that nothing
    looks at keeps the lazy rule. This changes default-router runs (above) and the rule the guide states (Task 19).
+   Fix round 3: a vehicle at exactly 0 that stands on the node of a charging station of its fleet is not failed by a
+   route query, which answers that no route leads from there to another node under every router (it can charge in
+   place); a request to move it (a make-way request, a trip that finds no route, the standard search for a rest move,
+   the W62 move off a service node) fails `battery_depleted` under every router. The level-0 rule does not read
+   whether the profile can move the vehicle: a type not slowed by its level (W52) at 0 also fails at the first such
+   decision. The rule also reaches the 0.18.0 layer's travels until Task 18 removes it (`travel.py` is shared).
 
 Risks the review names, open: a vehicle left on a service node with a chain keeps it until it starts a mission or rests
 elsewhere, so a later make-way request cannot use the node it came from (a wait reported stuck where before there was a
