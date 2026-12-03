@@ -1877,6 +1877,34 @@ new layer the deleted tests reached (`traffic.py` 346) has its own test. The mod
 
 With them: 99.02 % (Gates).
 
+#### Fix round 1 (review of Task 16)
+
+`energy_consumed` and `energy_charged` count, at the window's end, each vehicle's change from its last reported level
+to `AGV.battery_level_now()` (a pure read), so the idle power that no event has accounted is counted. Before, two
+vehicles idle for 100 s at 0.1 read 0.0, and a mission then idle to 1000 read 44.7 against a fall of 240.0. A change
+is counted whole at the event that reports it, so one straddling the warm-up is counted in full. A charge still running
+at the window's end adds nothing to `energy_charged`. Tests in `test_collectors.py`: the two idle-power cases and the
+digest with the read; the eight time shares of the scripted run by hand; `TrafficKPIs` on the stressed large-fleet
+world failing with waits open at about 241. The settled request waits are an exact sum, and `open_requests_ts` counts
+from the events. Commit `be826127`. Evidence: whole suite 7349 passed, 1 skipped, 99.02 %.
+
+Corrections to the Task 16 section: `test_legacy_coordinator.py` gains six tests (`test_cancel_pending_order`,
+`test_an_order_cancelled_at_the_instant_of_its_dispatch_stays_cancelled`,
+`test_cancel_during_travel_comes_to_rest_at_the_first_node_it_can`, `test_cancel_after_pickup_returns_inventory_to_origin`,
+and one test in each of `TestOnIdleHookAfterInterrupt` and `TestCancelWithCargoReturn`), not five. The copies in
+`tests/fixtures/traces/legacy_examples/` are the base's examples (`13aec861`) less their collectors, not 0.18.0's as
+released. The classification's sentence "the energies are the falls and rises of the levels the events report ... is
+not counted" is replaced by the reading of this round.
+
+#### Fix round 2 (re-review of Task 16)
+
+The fall read at the window's end, for a vehicle whose last report precedes the warm-up, is clipped to the idle power of
+the window: at most `idle_power * (window end - window start)`, the drain since the window opened (a pure computation
+from the type's idle power; the vehicle's level at the window's start is not read, since that would take an accrual).
+Before, two vehicles idle until 100 at 0.1 with a warm-up of 50 read 20.0 against an in-window fall of 10.0; now 10.0
+(`test_collectors.py::test_the_idle_drain_read_at_the_end_is_clipped_to_the_window`). A vehicle reported in the window
+keeps the reading of fix round 1. The docstring says so.
+
 ### Task 17: Studio after `warehouse` and `order`: buffers, vehicles and the bench (§7, W19, W24)
 
 Base `dab8fa6d`. The TypeScript modules were classified before they were edited, with the classes of Task 16
