@@ -11,15 +11,17 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from simulatte.intralogistics.agv import AGV, BUSY_STATES, AGVState, AGVType
+    from simulatte.intralogistics.agv import AGV, BUSY_STATES, AGVState, AGVType, LiftSpeeds
     from simulatte.intralogistics.battery import Battery
     from simulatte.intralogistics.buffer import Buffer
     from simulatte.intralogistics.builders import build_simple_system
-    from simulatte.intralogistics.charging import ChargingStation
-    from simulatte.intralogistics.fleet import FleetCoordinator
+    from simulatte.intralogistics.charging import ChargingStation, StationUse
+    from simulatte.intralogistics.control import InvalidDecision, Trigger, register_rules
+    from simulatte.intralogistics.fleet import Fleet, FleetCoordinator, MissionRules, SendPurpose
     from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
     from simulatte.intralogistics.kinematics import Kinematics
     from simulatte.intralogistics.metrics import FleetKPIs, FleetTimeSeries, OrderEMACollector, TrafficKPIs
+    from simulatte.intralogistics.mission import Mission, MissionExecutor, MissionState
     from simulatte.intralogistics.network import Claim, ClaimItem, Corridor, Segment, Zone
     from simulatte.intralogistics.order import OrderStatus, TransferOrder
     from simulatte.intralogistics.pallet import (
@@ -89,11 +91,19 @@ _MODULES = {
     "AGVState": "agv",
     "AGVType": "agv",
     "BUSY_STATES": "agv",
+    "LiftSpeeds": "agv",
     "Battery": "battery",
     "Buffer": "buffer",
     "build_simple_system": "builders",
     "ChargingStation": "charging",
+    "StationUse": "charging",
+    "InvalidDecision": "control",
+    "Trigger": "control",
+    "register_rules": "control",
+    "Fleet": "fleet",
     "FleetCoordinator": "fleet",
+    "MissionRules": "fleet",
+    "SendPurpose": "fleet",
     "Arc": "graph",
     "LayoutGraph": "graph",
     "Node": "graph",
@@ -102,6 +112,9 @@ _MODULES = {
     "FleetTimeSeries": "metrics",
     "OrderEMACollector": "metrics",
     "TrafficKPIs": "metrics",
+    "Mission": "mission",
+    "MissionExecutor": "mission",
+    "MissionState": "mission",
     "Claim": "network",
     "ClaimItem": "network",
     "Corridor": "network",
@@ -214,6 +227,7 @@ __all__ = [
     "AGVType",
     "AGVState",
     "BUSY_STATES",
+    "LiftSpeeds",
     # speed
     "SpeedProfile",
     "TrapezoidalProfile",
@@ -236,6 +250,7 @@ __all__ = [
     "Buffer",
     # charging
     "ChargingStation",
+    "StationUse",
     # parking
     "ParkingArea",
     # order
@@ -257,6 +272,16 @@ __all__ = [
     "ResumeDelivery",
     # fleet
     "FleetCoordinator",
+    "Fleet",
+    "MissionRules",
+    "SendPurpose",
+    "Mission",
+    "MissionState",
+    "MissionExecutor",
+    # control
+    "Trigger",
+    "InvalidDecision",
+    "register_rules",
     # metrics
     "OrderEMACollector",
     "FleetTimeSeries",

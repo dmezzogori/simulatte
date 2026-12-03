@@ -212,7 +212,7 @@ class TestFreeFlowController:
             # a traffic wait without an open wait of the controller (the retry delay of a give-up, design §5.7)
             (AGVState.TRAFFIC_WAIT, False, Disposition.IDLE),
             (AGVState.OPERATIONAL_WAIT, False, Disposition.SERVING),
-            (AGVState.CHARGING_WAIT, False, Disposition.SERVING),
+            (AGVState.CHARGING_WAIT, False, Disposition.IDLE),
             (AGVState.CHARGING, False, Disposition.SERVING),
             (AGVState.UNLOADED_TRAVEL, True, Disposition.MOVING),
             (AGVState.LOADED_TRAVEL, True, Disposition.MOVING),

@@ -251,7 +251,7 @@ def test_prefixed_trajectories_and_kpis_reproduce_the_run_both_modes_agreed_on()
     capacities and the traffic counters (§6.4, §6.6), then for the eight vehicle states (design W19: the same events
     with the new state names), each time the only change to the run's projection."""
     fingerprint, kpis, *_ = outcome = transport()
-    assert fingerprint.digest == "1ec57f79ac7d87b1b7de9651b0521917714666133c9716ee3cc597b39e75470a"
+    assert fingerprint.digest == "bc6b7d058c53c277dc4fa9415a8f1044e9acb407c9b9fe194aa6f150e40bd69e"
     assert kpis == {
         "line.fleet/dispatch_delay": 10.488157894736842,
         "line.fleet/fulfillment_time": 40.383891547049444,

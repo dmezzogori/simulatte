@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import sys
 from collections import deque
-from typing import TYPE_CHECKING, Any, ClassVar, TypedDict, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol, TypedDict, cast
 
 import simpy
 
@@ -13,16 +13,23 @@ from simulatte.environment import deferrable
 from simulatte.events import Deltas
 from simulatte.layout.binding import ComponentKind, graph_input, pending, readonly, register_kind
 from simulatte.intralogistics.agv import AGVState
+from simulatte.intralogistics.charging import ChargingStation
+from simulatte.intralogistics.control import InvalidDecision, Trigger
 from simulatte.intralogistics.events import (
     AgvLoadChanged,
     FleetAgvAdded,
     FleetPendingChanged,
+    MissionConfirmed,
+    MissionRevoked,
     OrderAssigned,
     OrderStatusChanged,
     OrderUnassigned,
 )
 from simulatte.intralogistics.metrics import OrderEMACollector
+from simulatte.intralogistics.mission import Mission, MissionExecutor, MissionState
 from simulatte.intralogistics.order import TERMINAL_STATUSES, OrderStatus, TransferOrder
+from simulatte.intralogistics.pallet import Position, PositionState
+from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.policies import (
     DispatchContext,
     NearestIdleStrategy,
@@ -45,6 +52,7 @@ from simulatte.intralogistics.travel import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from enum import StrEnum
     from typing import Unpack
 
     from simpy.events import ProcessGenerator
@@ -52,9 +60,9 @@ if TYPE_CHECKING:
     from simulatte.environment import Environment
     from simulatte.layout.refs import GraphRef
     from simulatte.intralogistics.agv import AGV
-    from simulatte.intralogistics.charging import ChargingStation
+    from simulatte.intralogistics.battery import Battery
     from simulatte.intralogistics.graph import LayoutGraph, Node
-    from simulatte.intralogistics.parking import ParkingArea
+    from simulatte.intralogistics.pallet import Pallet
     from simulatte.intralogistics.policies import (
         DispatchStrategy,
         LoadRecoveryStrategy,
@@ -81,6 +89,18 @@ class _TransferOrderOptions(TypedDict, total=False):
 
 _STATUS_TIMESTAMPS = {OrderStatus.DISPATCHED: "dispatched_at", OrderStatus.COMPLETED: "delivered_at"}
 """The order timestamp set together with each status (spec §6.4, ``order.status_changed``)."""
+
+FLEET_STATE = StateSchema(
+    {
+        "pending": FieldSpec("str", collection="list"),
+        "waits": FieldSpec("int"),
+        "stuck_waits": FieldSpec("int"),
+        "deadlocks": FieldSpec("int"),
+    }
+)
+"""The recorded state of the kind ``fleet``, which :class:`FleetCoordinator` and :class:`Fleet` share (an entity kind
+has one schema): the pending orders, always empty for a ``Fleet``, and the traffic counters of its vehicles, counted
+from the start of the run by the traffic controller (:func:`~simulatte.intralogistics.traffic.count_traffic`)."""
 
 
 class FleetCoordinator(Entity, kind="fleet"):
@@ -147,14 +167,7 @@ class FleetCoordinator(Entity, kind="fleet"):
     (:func:`~simulatte.intralogistics.traffic.count_traffic`).
     """
 
-    state_schema: ClassVar[StateSchema] = StateSchema(
-        {
-            "pending": FieldSpec("str", collection="list"),
-            "waits": FieldSpec("int"),
-            "stuck_waits": FieldSpec("int"),
-            "deadlocks": FieldSpec("int"),
-        }
-    )
+    state_schema: ClassVar[StateSchema] = FLEET_STATE
 
     def __init__(
         self,
@@ -182,6 +195,12 @@ class FleetCoordinator(Entity, kind="fleet"):
     ) -> None:
         if not (math.isfinite(lookahead_margin) and lookahead_margin >= 0):
             raise ValueError(f"lookahead_margin must be finite and >= 0, got {lookahead_margin}")
+        for agv in fleet:
+            if agv.agv_type.battery_capacity is None:
+                raise ValueError(
+                    f"FleetCoordinator: {agv.id} is of type {agv.agv_type.name!r}, whose battery is switched off; its "
+                    "dispatch, low-battery check and charging read the battery (use a Fleet)"
+                )
         self.env = env
         self._graph, self._pending_graph = graph_input(env, graph, component="FleetCoordinator")
         self.fleet = tuple(fleet)
@@ -465,12 +484,12 @@ class FleetCoordinator(Entity, kind="fleet"):
         yet accounted taken off; the report accounts nothing."""
         report: list[dict[str, object]] = []
         for agv in self.fleet:
-            capacity = agv.battery.capacity
+            capacity, level = _battery(agv).capacity, _level_now(agv)
             report.append(
                 {
                     "agv_id": agv.agv_id,
                     "state": agv.state.name,
-                    "battery_pct": agv.battery_level_now() / capacity if capacity > 0 else 0.0,
+                    "battery_pct": level / capacity if capacity > 0 else 0.0,
                     "current_node": agv.current_node.id if agv.current_node else None,
                     "utilization": agv.utilization(),
                 }
@@ -1009,7 +1028,7 @@ class FleetCoordinator(Entity, kind="fleet"):
         target = None
         gave_up = False
         agv.accrue_idle_power()  # the level the check reads includes the idle power of the waits of the mission
-        if agv.battery.is_low and self.charging_stations:
+        if _battery(agv).is_low and self.charging_stations:
             gave_up = (yield from self._charge_agv(agv)) is TravelOutcome.GAVE_UP
         else:
             # Repositioning
@@ -1254,8 +1273,8 @@ class FleetCoordinator(Entity, kind="fleet"):
             return None
 
         router, view, graph = self.router, self.traffic_controller.view, self.graph
-        level = agv.battery_level_now()
-        capacity = agv.battery.capacity
+        battery, level = _battery(agv), _level_now(agv)
+        capacity = battery.capacity
         level_pct = level / capacity if capacity > 0 else 0.0
         reachable: list[tuple[float, ChargingStation]] = []
         for cs in self.charging_stations:
@@ -1273,13 +1292,13 @@ class FleetCoordinator(Entity, kind="fleet"):
                 for u, v in zip(path, path[1:]):
                     arc = graph.arc_between(u, v)
                     assert arc is not None
-                    parts.append(estimate_arc_energy(agv.battery, kin, graph.length(u, v), 0.0, arc.speed_limit))
+                    parts.append(estimate_arc_energy(battery, kin, graph.length(u, v), 0.0, arc.speed_limit))
                 energy_needed = math.fsum(parts)
             else:
                 total_length = graph.path_length(path)
                 est_travel_time = profile.travel_time(total_length, 0.0, level_pct)
                 est_avg_speed = total_length / est_travel_time if est_travel_time > 0 else 0.0
-                energy_needed = agv.battery.estimate_energy(total_length, 0.0, est_avg_speed)
+                energy_needed = battery.estimate_energy(total_length, 0.0, est_avg_speed)
             if level >= energy_needed:
                 reachable.append((route.cost, cs))
 
@@ -1408,6 +1427,532 @@ class FleetCoordinator(Entity, kind="fleet"):
             new_orders = policy.check(warehouse, self.warehouses, self._in_transit_orders())
             for order in new_orders:
                 self.submit(order)
+
+
+def _battery(agv: AGV) -> Battery:
+    """The battery of a vehicle of ``FleetCoordinator``, which refuses a type whose battery is switched off."""
+    battery = agv.battery
+    assert battery is not None
+    return battery
+
+
+def _level_now(agv: AGV) -> float:
+    """``battery_level_now()`` of a vehicle of ``FleetCoordinator``, which has a battery."""
+    level = agv.battery_level_now()
+    assert level is not None
+    return level
+
+
+# ----------------------------------------------------------------------------------------------------------
+# The fleet of missions (design §5.3)
+# ----------------------------------------------------------------------------------------------------------
+
+SendPurpose = Literal["rest", "make_way", "charging"]
+"""The purpose of a move without a pallet (:meth:`Fleet.send`); it is the reason of the move's ``agv.routed``."""
+
+_SEND_PURPOSES = frozenset({"rest", "make_way", "charging"})
+
+_OVER = frozenset({MissionState.CONCLUDED, MissionState.REVOKED})
+
+
+class _Coordinator(Protocol):
+    """What a fleet asks of the coordinator that took it: to raise a trigger and to make way."""
+
+    def raise_trigger(self, trigger: StrEnum, subject: object | None = None) -> None: ...
+
+    def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool: ...
+
+
+class MissionRules:
+    """The hook of a layer above in the commands of a :class:`Fleet` (design W49); every method does nothing here.
+
+    The ``check_*`` methods are called inside the command's validation, after the fleet's own checks and before its
+    route checks, and return the name of the rule a decision breaks (a name of
+    :data:`~simulatte.intralogistics.control.RULES`, see ``register_rules``) or None. The notifications are called once
+    the command is applied: ``confirmed``, ``revoked`` and ``replaced`` at the end of ``assign``, ``revoke`` and
+    ``replace_pallet``; ``charging`` at the start of applying ``charge``, before the charge's reservation or request;
+    ``concluded`` after ``mission.concluded``; ``departed`` for every node a vehicle of the fleet leaves, after the
+    fleet's own handling of it (a parking or station place).
+    """
+
+    def check_assign(
+        self, fleet: Fleet, pallet: Pallet, destination: Position, agv: AGV, after: Mission | None
+    ) -> str | None:
+        return None
+
+    def check_revoke(self, mission: Mission) -> str | None:
+        return None
+
+    def check_replace(self, mission: Mission, pallet: Pallet) -> str | None:
+        return None
+
+    def check_charge(self, agv: AGV, station: ChargingStation) -> str | None:
+        return None
+
+    def confirmed(self, mission: Mission) -> None:
+        pass
+
+    def revoked(self, mission: Mission) -> None:
+        pass
+
+    def replaced(self, mission: Mission, previous: Pallet) -> None:
+        pass
+
+    def charging(self, agv: AGV) -> None:
+        pass
+
+    def concluded(self, mission: Mission) -> None:
+        pass
+
+    def departed(self, agv: AGV, node: Node) -> None:
+        pass
+
+
+class Fleet(Entity, kind="fleet"):
+    """Vehicles of one type, their missions and the commands that change them (design §5.3, W25, W29).
+
+    The fleet takes no decision: it never chooses a vehicle, a charger, a parking area, a position or a moment. Its
+    commands, :meth:`assign`, :meth:`revoke`, :meth:`replace_pallet`, :meth:`send` and :meth:`charge`, may be called by
+    any code at any time; each validates completely before it changes anything and either applies completely or raises
+    :class:`~simulatte.intralogistics.control.InvalidDecision` with the rule it breaks, changing nothing. A layer above
+    adds its checks and notifications through `rules` (W49). Its :attr:`executor` carries out the missions, moves and
+    charges and is the :class:`~simulatte.intralogistics.travel.TravelHost` of the fleet's travels.
+
+    The vehicles share one ``AGVType`` (``ValueError`` otherwise); the fleet takes each (``agv.fleet``,
+    ``fleet.agv_added``) and places it with the traffic controller at activation. ``traffic_controller`` defaults to
+    :class:`~simulatte.intralogistics.traffic.FreeFlowController`, ``router`` to
+    :class:`~simulatte.intralogistics.routing.ShortestDistanceRouter`. ``coordinator`` is set by the coordinator that
+    takes the fleet; without one, a mission given to an idle vehicle starts at once, a vehicle that becomes idle is
+    passed to the traffic controller's ``idle``, and :meth:`make_way` refuses. Its id is ``name`` when given,
+    otherwise ``fleet-<n>``. Its state is the kind's (:data:`FLEET_STATE`): ``pending``, always empty, and the traffic
+    counters of its vehicles.
+    """
+
+    state_schema: ClassVar[StateSchema] = FLEET_STATE
+
+    def __init__(
+        self,
+        *,
+        env: Environment,
+        graph: GraphRef,
+        vehicles: Sequence[AGV],
+        parking_areas: Sequence[ParkingArea] = (),
+        charging_stations: Sequence[ChargingStation] = (),
+        traffic_controller: TrafficController | None = None,
+        router: Router | None = None,
+        lookahead_margin: float = 0.0,
+        rules: MissionRules | None = None,
+        name: str | None = None,
+        label: str | None = None,
+    ) -> None:
+        if not (math.isfinite(lookahead_margin) and lookahead_margin >= 0):
+            raise ValueError(f"lookahead_margin must be finite and >= 0, got {lookahead_margin}")
+        vehicles = tuple(vehicles)
+        if vehicles and any(agv.agv_type != vehicles[0].agv_type for agv in vehicles):
+            names = sorted({agv.agv_type.name for agv in vehicles})
+            raise ValueError(f"Fleet: the vehicles of a fleet share one AGVType (W29), got the types {names}")
+        self.env = env
+        self._graph, self._pending_graph = graph_input(env, graph, component="Fleet")
+        self.vehicles = vehicles
+        """The vehicles of the fleet, in the order given."""
+        self.parking_areas = tuple(parking_areas)
+        self.charging_stations = tuple(charging_stations)
+        self.traffic_controller: TrafficController = (
+            FreeFlowController() if traffic_controller is None else traffic_controller
+        )
+        """The traffic controller that grants the claims of the fleet's travels (spec §7)."""
+        self.router: Router = ShortestDistanceRouter() if router is None else router
+        """The router of the fleet's travels and of the route checks of its commands."""
+        self.lookahead_margin = lookahead_margin
+        """Distance added to the braking distance of a kinematic vehicle when its travels claim ahead (spec §9.3)."""
+        self.rules: MissionRules = MissionRules() if rules is None else rules
+        """The checks and notifications of a layer above (W49)."""
+        self.coordinator: _Coordinator | None = None
+        """The coordinator that took the fleet, set by it; None without one."""
+        env.layout._validate_fleet((*vehicles, *self.parking_areas, *self.charging_stations), self.traffic_controller)
+        if any(agv.fleet is not None for agv in vehicles) or len(set(vehicles)) != len(vehicles):
+            from simulatte.layout.errors import LayoutError
+
+            raise LayoutError("AGV already belongs to a fleet or occurs twice")
+        self.traffic_controller.register_fleet(self)
+        self.executor = MissionExecutor(self)
+        """Carries out the fleet's missions, moves and charges."""
+        self._traffic_counts: dict[TrafficCounter, int] = {"waits": 0, "stuck_waits": 0, "deadlocks": 0}
+        self._service_nodes: frozenset[Node] | None = None
+        env.entities.attach(self, name=name, label=label)
+        for agv in vehicles:
+            agv.fleet = self
+            if env.wants(FleetAgvAdded):
+                env.emit(
+                    FleetAgvAdded(fleet=self.id, agv=agv.id, deltas=Deltas.build().set(agv.id, "fleet", self.id).done())
+                )
+        env.on_activate(self._activated)
+
+    @property
+    def graph(self) -> LayoutGraph:
+        """The graph the fleet's travels run on: the layout's resolved graph."""
+        if self._pending_graph is not None:
+            pending(self, "graph")
+        assert self._graph is not None
+        return self._graph
+
+    @graph.setter
+    def graph(self, value: LayoutGraph) -> None:
+        readonly("graph")
+
+    @property
+    def service_nodes(self) -> frozenset[Node]:
+        """The nodes on which no vehicle may rest (W56): its stations' nodes and the ``service_nodes()`` of every entity
+        of the environment that defines it (the holders), computed at activation."""
+        nodes = self._service_nodes
+        return self._find_service_nodes() if nodes is None else nodes
+
+    def _find_service_nodes(self) -> frozenset[Node]:
+        found = {station.node for station in self.charging_stations}
+        for entity in self.env.entities.live():
+            if callable(getattr(type(entity), "service_nodes", None)):  # a method, not a fleet's property
+                found.update(cast("Any", entity).service_nodes())
+        return frozenset(found)
+
+    def _activated(self) -> None:
+        """Activation initializer: place every vehicle that has a node with the traffic controller, and compute the
+        service nodes."""
+        controller = self.traffic_controller
+        for agv in self.vehicles:
+            if agv.current_node is not None:
+                controller.place(agv, agv.current_node)
+        self._service_nodes = self._find_service_nodes()
+
+    def snapshot(self) -> dict[str, Any]:
+        """Current entity state: no pending order, and the traffic counters."""
+        counts = self._traffic_counts
+        return {
+            "pending": [],
+            "waits": counts["waits"],
+            "stuck_waits": counts["stuck_waits"],
+            "deadlocks": counts["deadlocks"],
+            "label": self.label,
+        }
+
+    def _count_traffic(self, counter: TrafficCounter) -> int:
+        """Add one to the traffic counter `counter` and return its new value, the value the counted event's delta sets
+        (studio map spec §6.6); see :func:`~simulatte.intralogistics.traffic.count_traffic`."""
+        value = self._traffic_counts[counter] = self._traffic_counts[counter] + 1
+        return value
+
+    # Queries
+
+    def current(self, agv: AGV) -> Mission | None:
+        """The mission in progress of `agv`, or None."""
+        return agv.mission
+
+    def queue(self, agv: AGV) -> tuple[Mission, ...]:
+        """The confirmed missions of `agv` not started, in the order they will start."""
+        return agv.queue
+
+    def busy(self, agv: AGV) -> bool:
+        """Whether `agv` has a mission in progress, a move (:meth:`send`), or a charge travelling or charging."""
+        return self.executor.busy(agv)
+
+    def moving(self, agv: AGV) -> bool:
+        """Whether `agv` is on a rest or make-way move, which :meth:`assign` and :meth:`charge` interrupt (W47)."""
+        return self.executor.moving(agv)
+
+    def start_node(self, agv: AGV) -> Node:
+        """Where the next travel of `agv` starts: on a rest or make-way move, the node at which an interrupt now would
+        bring it to rest (``executor.travels.stop_node``); otherwise its node. ``RuntimeError`` for a vehicle without a
+        node."""
+        if self.moving(agv):
+            return self.executor.travels.stop_node(agv)
+        node = agv.current_node
+        if node is None:
+            raise RuntimeError(f"{agv.id} has no current node")
+        return node
+
+    def charging(self, agv: AGV) -> bool:
+        """Whether `agv` has a charge: from :meth:`charge` until it departs the station's node (companion F-15)."""
+        return self.executor.charging(agv)
+
+    # Commands
+
+    def assign(self, pallet: Pallet, destination: Position, agv: AGV, after: Mission | None = None) -> Mission:
+        """Confirm a mission of `agv` that moves `pallet` from its position to `destination`, after the mission
+        `after` in the vehicle's queue (None: at once). Returns the mission.
+
+        Validation, in this order: a vehicle of the fleet (``unknown_vehicle``); the pallet at a position
+        (``pallet_not_at_position``) with no exit reservation (``pallet_taken``); a destination that is not the pallet's
+        position (``same_position``), whose holder is live (``holder_retired``) and that is free
+        (``destination_not_free``); the type's ``compatible`` for the pallet and the destination (``incompatible``); a
+        vehicle without a charge (``vehicle_charging``); without `after`, an empty queue and a vehicle that is not busy
+        unless it is moving (``vehicle_busy``), else `after` the last mission of the queue, or the mission in progress
+        with an empty queue, neither concluded nor revoked (``queue_order``); the holders' ``check_reachable``;
+        ``rules.check_assign``; a route from :meth:`start_node` (or from `after`'s destination) to the pallet's node and
+        from there to the destination's node (``unreachable``).
+
+        Applying: the pallet's exit and the destination are reserved, the mission joins the queue
+        (``mission.confirmed``) and ``rules.confirmed`` is called. A mission given to an idle vehicle starts at once
+        without a coordinator; with one the vehicle is ready (``VEHICLE_READY``) and the coordinator starts it. One
+        given to a moving vehicle interrupts the move and starts where the vehicle comes to rest (W47).
+        """
+        self._check_vehicle(agv)
+        origin = self._check_pallet(pallet, destination)
+        if not self.env.entities.is_live(cast("Any", destination.holder)):
+            raise InvalidDecision("holder_retired", f"the holder of {destination.id} is retired")
+        if destination.state is not PositionState.FREE:
+            raise InvalidDecision("destination_not_free", f"{destination.id} is {destination.state.value}")
+        compatible = agv.agv_type.compatible
+        if not compatible(pallet) or not compatible(destination):
+            raise InvalidDecision("incompatible", f"{agv.id} cannot carry {pallet.id} to {destination.id}")
+        if self.charging(agv):
+            raise InvalidDecision("vehicle_charging", f"{agv.id} is charging or waits to charge")
+        if after is None:
+            if agv.queue or (self.busy(agv) and not self.moving(agv)):
+                raise InvalidDecision("vehicle_busy", f"{agv.id} has a mission, a move, a charge or a queue")
+        else:
+            expected = agv.queue[-1] if agv.queue else agv.mission
+            if after is not expected or after.state in _OVER:
+                raise InvalidDecision(
+                    "queue_order", f"{after.id} is not the last mission of {agv.id}, in progress or queued"
+                )
+        self._check_rule(origin.holder.check_reachable(origin, agv, "pick_up"), f"{agv.id} cannot reach {origin.id}")
+        self._check_rule(
+            destination.holder.check_reachable(destination, agv, "drop_off"), f"{agv.id} cannot reach {destination.id}"
+        )
+        self._check_rule(self.rules.check_assign(self, pallet, destination, agv, after), "the fleet's rules refuse it")
+        start = self._start(agv) if after is None else after.destination.node
+        self._check_routes(agv, start, origin, destination, pallet)
+        mission = Mission(fleet=self, agv=agv, pallet=pallet, origin=origin, destination=destination, after=after)
+        origin.reserve_exit(mission)
+        destination.reserve(mission)
+        agv.queue = (*agv.queue, mission)
+        env = self.env
+        if env.wants(MissionConfirmed):
+            env.emit(
+                MissionConfirmed(
+                    mission=mission.id,
+                    agv=agv.id,
+                    pallet=pallet.id,
+                    origin=origin.id,
+                    destination=destination.id,
+                    after=None if after is None else after.id,
+                    deltas=Deltas.build().insert(agv.id, "queue", len(agv.queue) - 1, mission.id).done(),
+                )
+            )
+        self.rules.confirmed(mission)
+        if after is None:
+            coordinator = self.coordinator
+            if coordinator is None or self.moving(agv):
+                self.executor.start(mission)
+            else:
+                coordinator.raise_trigger(Trigger.VEHICLE_READY, agv)
+        return mission
+
+    def revoke(self, mission: Mission) -> None:
+        """Revoke the confirmed `mission`: a mission of the fleet (``unknown_mission``) not started
+        (``mission_started``), then ``rules.check_revoke``.
+
+        Applying: both reservations are released (``revoked``), a mission that followed it follows its predecessor, it
+        leaves the queue (``mission.revoked``) and ``rules.revoked`` is called. A vehicle standing out the retry delay
+        of the mission is ``IDLE`` at once.
+        """
+        self._check_mission(mission)
+        self._check_rule(self.rules.check_revoke(mission), f"the fleet's rules refuse to revoke {mission.id}")
+        agv = mission.agv
+        mission.origin.release_exit(mission, "revoked")
+        mission.destination.release(mission, "revoked")
+        for follower in agv.queue:
+            if follower.after is mission:
+                follower.after = mission.after
+        agv.queue = tuple(queued for queued in agv.queue if queued is not mission)
+        mission.state = MissionState.REVOKED
+        env = self.env
+        if env.wants(MissionRevoked):
+            env.emit(
+                MissionRevoked(
+                    mission=mission.id, agv=agv.id, deltas=Deltas.build().remove(agv.id, "queue", mission.id).done()
+                )
+            )
+        self.rules.revoked(mission)
+        self.executor.revoked(mission)
+
+    def replace_pallet(self, mission: Mission, pallet: Pallet) -> None:
+        """Give the confirmed `mission` another pallet: the checks of :meth:`revoke`, then those of the pallet in
+        :meth:`assign` (its position, its exit, the destination, ``compatible``, the ``check_reachable`` of its
+        holder), ``rules.check_replace`` and the routes from the mission's start node (``unreachable``).
+
+        Applying: the exit reservation moves from the previous pallet to `pallet` (``replaced``) and
+        ``rules.replaced`` is called.
+        """
+        self._check_mission(mission)
+        agv, destination = mission.agv, mission.destination
+        origin = self._check_pallet(pallet, destination)
+        if not agv.agv_type.compatible(pallet):
+            raise InvalidDecision("incompatible", f"{agv.id} cannot carry {pallet.id}")
+        self._check_rule(origin.holder.check_reachable(origin, agv, "pick_up"), f"{agv.id} cannot reach {origin.id}")
+        self._check_rule(self.rules.check_replace(mission, pallet), f"the fleet's rules refuse {pallet.id}")
+        after = mission.after
+        start = after.destination.node if after is not None and after.state not in _OVER else self._start(agv)
+        self._check_routes(agv, start, origin, destination, pallet)
+        previous = mission.pallet
+        mission.origin.release_exit(mission, "replaced")
+        origin.reserve_exit(mission)
+        mission.pallet, mission.origin = pallet, origin
+        self.rules.replaced(mission, previous)
+
+    def send(self, agv: AGV, target: Node | ParkingArea | ChargingStation, purpose: SendPurpose) -> None:
+        """Move `agv` without a pallet to `target` for `purpose` (``rest``, ``make_way`` or ``charging``).
+
+        Validation, in this order: a vehicle of the fleet (``unknown_vehicle``); not busy and with an empty queue
+        (``vehicle_busy``; a vehicle whose charge request is queued and that stands still may be sent to rest or out
+        of the way, and a moving vehicle is busy); an area or a station of the fleet (``unknown_station``); a target
+        that is not the vehicle's node (``same_node``); a parking area with a place available, counting reservations
+        (``parking_full``); a route (``unreachable``); for purpose ``rest``, a target that is not a service node, unless
+        it is a parking area's node (``target_is_service_node``).
+
+        Applying: a place of the parking area is reserved (``parking.reserved``) and the move starts at once
+        (:meth:`MissionExecutor.move`).
+        """
+        self._check_vehicle(agv)
+        if purpose not in _SEND_PURPOSES:
+            raise ValueError(f"send: purpose must be one of {sorted(_SEND_PURPOSES)}, got {purpose!r}")
+        if self._unavailable(agv, purpose):
+            raise InvalidDecision("vehicle_busy", f"{agv.id} has a mission, a move, a charge or a queue")
+        area: ParkingArea | None = None
+        if isinstance(target, ParkingArea):
+            if target not in self.parking_areas:
+                raise InvalidDecision("unknown_station", f"{target.id} is not a parking area of {self.id}")
+            area, node = target, target.node
+        elif isinstance(target, ChargingStation):
+            if target not in self.charging_stations:
+                raise InvalidDecision("unknown_station", f"{target.id} is not a charging station of {self.id}")
+            node = target.node
+        else:
+            node = target
+        here = agv.current_node
+        if node == here:
+            raise InvalidDecision("same_node", f"{agv.id} stands on {node.id}")
+        if area is not None and area.available < 1:
+            raise InvalidDecision("parking_full", f"{area.id} has no place available")
+        if here is None or not self._reachable(agv, here, node, 0.0, purpose):
+            raise InvalidDecision("unreachable", f"{self._router_name} finds no route for {agv.id} to {node.id}")
+        if purpose == "rest" and node in self.service_nodes and not any(a.node == node for a in self.parking_areas):
+            raise InvalidDecision("target_is_service_node", f"{node.id} is a service node: no vehicle rests there")
+        if area is not None:
+            area.reserve(agv)
+        self.executor.move(agv, node, purpose)
+
+    def _unavailable(self, agv: AGV, purpose: SendPurpose) -> bool:
+        """Whether `agv` cannot be sent for `purpose` now: busy or with a queued mission (a vehicle standing out the
+        retry delay of a give-up has its mission queued). A vehicle whose charge request is queued and that stands still
+        may be sent to rest or out of the way."""
+        if agv.queue:
+            return True
+        if self.executor.waiting_to_charge(agv):
+            return purpose == "charging"
+        return self.busy(agv)
+
+    def charge(self, agv: AGV, station: ChargingStation, until: float = 1.0) -> None:
+        """Charge `agv` at `station` to `until` of its capacity (W48).
+
+        Validation, in this order: a vehicle of the fleet (``unknown_vehicle``) with a battery (``no_battery``), not
+        busy unless it is moving (``vehicle_busy``), without a charge (``vehicle_charging``); a station of the fleet
+        (``unknown_station``); ``0 < until <= 1`` (``invalid_level``); a level now below ``until * capacity``
+        (``level_reached``); ``rules.check_charge``; a route from :meth:`start_node` (``unreachable``).
+
+        Applying: ``rules.charging``, then :meth:`MissionExecutor.charge`: a place reserved and the travel to it, or the
+        request queued; a moving vehicle stops first (W47).
+        """
+        self._check_vehicle(agv)
+        battery = agv.battery
+        if battery is None:
+            raise InvalidDecision("no_battery", f"the battery of {agv.id} is switched off")
+        if self.busy(agv) and not self.moving(agv):
+            raise InvalidDecision("vehicle_busy", f"{agv.id} has a mission, a move or a charge in progress")
+        if self.charging(agv):
+            raise InvalidDecision("vehicle_charging", f"{agv.id} is charging or waits to charge")
+        if station not in self.charging_stations:
+            raise InvalidDecision("unknown_station", f"{station.id} is not a charging station of {self.id}")
+        if not (0 < until <= 1):
+            raise InvalidDecision("invalid_level", f"until must lie in (0, 1], got {until!r}")
+        level = agv.battery_level_now()
+        if level is None or not level < until * battery.capacity:
+            raise InvalidDecision("level_reached", f"{agv.id} is at {level}, not below {until} of its capacity")
+        self._check_rule(self.rules.check_charge(agv, station), f"the fleet's rules refuse to charge {agv.id}")
+        start = self._start(agv)
+        if start is None or not self._reachable(agv, start, station.node, 0.0, "charging"):
+            raise InvalidDecision("unreachable", f"{self._router_name} finds no route for {agv.id} to {station.id}")
+        self.rules.charging(agv)
+        self.executor.charge(agv, station, until)
+
+    def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool:
+        """The traffic controller asks the idle `agv` to make way for the waiting vehicles `concerned`: the
+        coordinator's ``make_way`` decides; without a coordinator the fleet refuses (False)."""
+        coordinator = self.coordinator
+        if coordinator is None:
+            return False
+        return coordinator.make_way(agv, target, concerned=concerned)
+
+    # Validation
+
+    def _check_vehicle(self, agv: AGV) -> None:
+        if agv.fleet is not self or agv not in self.vehicles:
+            raise InvalidDecision("unknown_vehicle", f"{agv.id} is not a vehicle of {self.id}")
+
+    def _check_mission(self, mission: Mission) -> None:
+        if mission.fleet is not self:
+            raise InvalidDecision("unknown_mission", f"{mission.id} is not a mission of {self.id}")
+        if mission.state is not MissionState.CONFIRMED:
+            raise InvalidDecision("mission_started", f"{mission.id} is {mission.state.value}, not confirmed")
+
+    @staticmethod
+    def _check_pallet(pallet: Pallet, destination: Position) -> Position:
+        """The position of `pallet`, which a mission to `destination` may take: ``pallet_not_at_position``,
+        ``pallet_taken``, ``same_position``."""
+        origin = pallet.holder
+        if not isinstance(origin, Position):
+            where = "removed" if origin is None else f"on {origin.id}"
+            raise InvalidDecision("pallet_not_at_position", f"{pallet.id} is {where}")
+        taker = origin.exit_reserved_by
+        if taker is not None:
+            raise InvalidDecision("pallet_taken", f"{pallet.id} is taken by {taker.id}")
+        if origin is destination:
+            raise InvalidDecision("same_position", f"{pallet.id} is at {destination.id} already")
+        return origin
+
+    @staticmethod
+    def _check_rule(rule: str | None, message: str) -> None:
+        if rule is not None:
+            raise InvalidDecision(rule, message)
+
+    def _start(self, agv: AGV) -> Node | None:
+        """:meth:`start_node`, or None for a vehicle without a node."""
+        if agv.current_node is None:
+            return None
+        return self.start_node(agv)
+
+    @property
+    def _router_name(self) -> str:
+        return type(self.router).__name__
+
+    def _reachable(self, agv: AGV, origin: Node, destination: Node, load_weight: float, purpose: str) -> bool:
+        """Whether the fleet's router finds a route from `origin` to `destination` for `agv`; a route of one node is."""
+        if origin == destination:
+            return True
+        request = RouteRequest(agv, origin, destination, load_weight, purpose=purpose)
+        return self.router.route(request, self.traffic_controller.view) is not None
+
+    def _check_routes(
+        self, agv: AGV, start: Node | None, origin: Position, destination: Position, pallet: Pallet
+    ) -> None:
+        """A route from `start` to the pallet's node, unloaded, and from there to the destination's node with the
+        pallet's weight (``unreachable``)."""
+        if start is None or not self._reachable(agv, start, origin.node, 0.0, "travel"):
+            raise InvalidDecision("unreachable", f"{self._router_name} finds no route for {agv.id} to {origin.id}")
+        weight = float(pallet.sku.weight)
+        if not self._reachable(agv, origin.node, destination.node, weight, "travel"):
+            raise InvalidDecision(
+                "unreachable", f"{self._router_name} finds no route for {agv.id} from {origin.id} to {destination.id}"
+            )
 
 
 register_kind(ComponentKind("fleet", graph=True))

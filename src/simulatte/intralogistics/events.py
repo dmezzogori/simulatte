@@ -4,7 +4,8 @@ charging stations and parking areas.
 Every event is emitted after the state change it describes, and its deltas carry every change of ``agv``,
 ``order``, ``fleet``, ``node``, ``warehouse``, ``buffer``, ``charging_station`` and ``parking_area`` state made since
 the previous event, so replaying the deltas reproduces the live state at each event. Payload values come from data the
-transition already computed.
+transition already computed. Missions are plain objects (design W14): their events change the ``mission`` and
+``queue`` of the vehicle that carries them out.
 """
 
 from __future__ import annotations
@@ -22,10 +23,18 @@ __all__ = [
     "AgvRouted",
     "AgvStateChanged",
     "ChargingEnded",
+    "ChargingLeft",
     "ChargingPoolChanged",
+    "ChargingRequested",
+    "ChargingReserved",
     "ChargingStarted",
     "FleetAgvAdded",
     "FleetPendingChanged",
+    "MissionConcluded",
+    "MissionConfirmed",
+    "MissionRevoked",
+    "MissionStarted",
+    "MissionStateChanged",
     "OrderAssigned",
     "OrderStatusChanged",
     "OrderUnassigned",
@@ -34,8 +43,13 @@ __all__ = [
     "PalletRemoved",
     "ParkingEntered",
     "ParkingLeft",
+    "ParkingReleased",
+    "ParkingReserved",
     "PositionReleased",
     "PositionReserved",
+    "ServiceEnded",
+    "ServicePhase",
+    "ServiceStarted",
     "TrafficDeadlock",
     "TrafficReleased",
     "TrafficReserved",
@@ -183,7 +197,7 @@ class AgvMoveStarted(DomainEvent):
 @event_type("agv.move_ended", touches={"agv": ("node", "battery", "motion", "heading", "route"), "node": ("agvs",)})
 class AgvMoveEnded(DomainEvent):
     """The AGV reached `node` at the end of a segment; `battery` is its level after the segment's depletion and the
-    idle power of its duration.
+    idle power of its duration, null for a vehicle without a battery.
 
     Its deltas also set the AGV's ``heading`` to the direction of the segment, and clear its ``route`` when `node` is
     the route's last node. An AGV that passes `node` at speed starts its next segment at the same instant.
@@ -195,7 +209,7 @@ class AgvMoveEnded(DomainEvent):
 
     agv: str
     node: str
-    battery: float
+    battery: float | None
 
 
 @event_type("agv.move_interrupted", touches={"agv": ("route",)})
@@ -226,8 +240,9 @@ class AgvLoadChanged(DomainEvent):
 
 @event_type("agv.battery_changed", touches={"agv": ("battery",)})
 class AgvBatteryChanged(DomainEvent):
-    """The battery level changed outside movement: a recharge or a battery swap at a charging station, or idle power
-    accounted at an event of the AGV outside a move (inside a move it is part of ``agv.move_ended``)."""
+    """The battery level changed outside movement: a recharge or a battery swap at a charging station, idle power
+    accounted at an event of the AGV outside a move (inside a move it is part of ``agv.move_ended``), or the drain of a
+    service phase. Never emitted for a vehicle without a battery."""
 
     agv: str
     battery: float
@@ -365,11 +380,13 @@ class WarehouseSlotChanged(DomainEvent):
 # --- charging stations -------------------------------------------------------------------------------------
 
 
-@event_type("charging.started", touches={"charging_station": ("slots_in_use",)})
+@event_type("charging.started", touches={"charging_station": ("reserved", "slots_in_use")})
 class ChargingStarted(DomainEvent):
-    """The AGV was granted a slot of the charging station; `mode` is ``"recharge"`` or ``"swap"``.
+    """The AGV took a place of the charging station and its charge starts; `mode` is ``"recharge"`` or ``"swap"``.
 
-    The deltas set the station's ``slots_in_use``. A swap then takes a battery from the pool, which emits
+    A fleet's vehicle arrives on the place reserved for it (``ChargingStation.arrive``): the deltas remove it from the
+    station's ``reserved`` and set ``slots_in_use``. Under ``FleetCoordinator`` a slot granted to ``recharge`` or
+    ``swap`` sets ``slots_in_use`` only; a swap then takes a battery from the pool, which emits
     ``charging.pool_changed``.
     """
 
@@ -380,12 +397,40 @@ class ChargingStarted(DomainEvent):
 
 @event_type("charging.ended", touches={"charging_station": ("slots_in_use",)})
 class ChargingEnded(DomainEvent):
-    """The AGV released its slot of the charging station (completed or interrupted); the deltas set
-    ``slots_in_use``."""
+    """The charge of the AGV ended. A fleet's vehicle reached its level and keeps its place until it leaves the
+    station's node (``charging.left``): no delta. Under ``FleetCoordinator`` the slot is released with it (completed
+    or interrupted) and the deltas set ``slots_in_use``."""
 
     station: str
     agv: str
     mode: str
+
+
+@event_type("charging.reserved", touches={"charging_station": ("reserved", "queue")})
+class ChargingReserved(DomainEvent):
+    """A place of the station was reserved for the AGV: at the decision of a charge (`from_queue` false), or for the
+    oldest request of the queue when a place was freed (`from_queue` true, the deltas also remove it from ``queue``)."""
+
+    station: str
+    agv: str
+    from_queue: bool
+
+
+@event_type("charging.requested", touches={"charging_station": ("queue",)})
+class ChargingRequested(DomainEvent):
+    """A charge found no place available: the AGV's request joins the station's queue, first in first out, and
+    nothing is reserved (design W48)."""
+
+    station: str
+    agv: str
+
+
+@event_type("charging.left", touches={"charging_station": ("slots_in_use",)})
+class ChargingLeft(DomainEvent):
+    """The AGV left the station's node and its place is free (``ChargingStation.leave``)."""
+
+    station: str
+    agv: str
 
 
 @event_type("charging.pool_changed", touches={"charging_station": ("swap_pool",)})
@@ -402,9 +447,10 @@ class ChargingPoolChanged(DomainEvent):
 # --- parking areas -----------------------------------------------------------------------------------------
 
 
-@event_type("parking.entered", touches={"parking_area": ("parked",)})
+@event_type("parking.entered", touches={"parking_area": ("reserved", "parked")})
 class ParkingEntered(DomainEvent):
-    """The AGV took a slot of the parking area (``ParkingArea.enter``); the area's ``parked`` gains it."""
+    """The AGV took a place of the parking area: it arrived on the place reserved for it (``ParkingArea.arrive``, the
+    area's ``reserved`` loses it), or ``ParkingArea.enter`` obtained a slot; the area's ``parked`` gains it."""
 
     area: str
     agv: str
@@ -412,10 +458,28 @@ class ParkingEntered(DomainEvent):
 
 @event_type("parking.left", touches={"parking_area": ("parked",)})
 class ParkingLeft(DomainEvent):
-    """The AGV released its parking slot (``ParkingArea.leave``); the area's ``parked`` loses it."""
+    """The AGV released its parking place (``ParkingArea.leave``); the area's ``parked`` loses it."""
 
     area: str
     agv: str
+
+
+@event_type("parking.reserved", touches={"parking_area": ("reserved",)})
+class ParkingReserved(DomainEvent):
+    """A place of the parking area was reserved for the AGV at the decision of a move to it."""
+
+    area: str
+    agv: str
+
+
+@event_type("parking.released", touches={"parking_area": ("reserved",)})
+class ParkingReleased(DomainEvent):
+    """The reservation of the AGV ended without an arrival: `reason` is ``"preempted"`` (a mission or a charge
+    interrupted the move) or ``"stopped"`` (the move ended elsewhere)."""
+
+    area: str
+    agv: str
+    reason: str
 
 
 # --- pallets and positions ---------------------------------------------------------------------------------
@@ -475,3 +539,93 @@ class PositionReleased(DomainEvent):
     mission: str
     exit: bool
     reason: str
+
+
+# --- missions and services ---------------------------------------------------------------------------------
+
+
+@event_type("mission.confirmed", touches={"agv": ("mission", "queue")})
+class MissionConfirmed(DomainEvent):
+    """A mission was confirmed for `agv`: it moves `pallet` from the position `origin` to `destination`, after the
+    mission `after` (null when it follows none). The deltas append it to the vehicle's ``queue``."""
+
+    mission: str
+    agv: str
+    pallet: str
+    origin: str
+    destination: str
+    after: str | None
+
+
+@event_type("mission.started", touches={"agv": ("mission", "queue")})
+class MissionStarted(DomainEvent):
+    """The mission started: it leaves the vehicle's ``queue`` and becomes its ``mission``."""
+
+    mission: str
+    agv: str
+
+
+@event_type("mission.state_changed", touches={"agv": ("mission", "queue")})
+class MissionStateChanged(DomainEvent):
+    """The mission went from `previous` to `state` (``MissionState`` values) for `reason`: ``"started"``,
+    ``"arrived"`` (a service starts), ``"picked_up"``, ``"dropped_off"``, ``"left"`` or ``"gave_up"`` (the mission
+    went back to the head of the vehicle's ``queue``). The deltas set the vehicle's ``mission``."""
+
+    mission: str
+    agv: str
+    state: str
+    previous: str
+    reason: str
+
+
+@event_type("mission.revoked", touches={"agv": ("queue",)})
+class MissionRevoked(DomainEvent):
+    """The confirmed mission was revoked: it leaves the vehicle's ``queue``."""
+
+    mission: str
+    agv: str
+
+
+@event_type("mission.concluded", touches={"agv": ("mission",)})
+class MissionConcluded(DomainEvent):
+    """The mission ended; the vehicle's ``mission`` becomes null."""
+
+    mission: str
+    agv: str
+
+
+@event_type("service.started")
+class ServiceStarted(DomainEvent):
+    """A service with a phase or a lock started at `position` of `holder`; `operation` is ``"pick_up"`` or
+    ``"drop_off"``. A service of the base time only emits no service event."""
+
+    holder: str
+    position: str
+    agv: str
+    mission: str
+    operation: str
+
+
+@event_type("service.phase")
+class ServicePhase(DomainEvent):
+    """A phase of a service started: the holder's `phase` (a lift, a descent, a travel inside it) or ``"base"``, the
+    holder's time and the vehicle's base time; `distance` is drained at its end. Only for a positive `duration`."""
+
+    holder: str
+    position: str
+    agv: str
+    mission: str
+    phase: str
+    duration: float
+    distance: float
+
+
+@event_type("service.ended")
+class ServiceEnded(DomainEvent):
+    """The service started by ``service.started`` ended, before its lock is released."""
+
+    holder: str
+    position: str
+    agv: str
+    mission: str
+    operation: str

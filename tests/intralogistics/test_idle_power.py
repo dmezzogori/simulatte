@@ -255,7 +255,7 @@ def battery_changes(replay: FullReplay, agv: str) -> list[tuple[float, float]]:
     return [(e.t, e.battery) for e in replay.of(AgvBatteryChanged) if e.agv == agv]
 
 
-def test_time_spent_charging_does_not_drain_not_even_while_queued_for_a_slot() -> None:
+def test_time_spent_charging_does_not_drain_but_time_queued_for_a_slot_does() -> None:
     env, replay, fleet = charging_world(0.5)
     a, b = fleet.fleet
     (station,) = fleet.charging_stations
@@ -267,10 +267,11 @@ def test_time_spent_charging_does_not_drain_not_even_while_queued_for_a_slot() -
     env.process(charge(a))
     env.process(charge(b))
     env.run()
-    # Both bring their level up to date at the start of the charge: 50 - 0.5 * 10. A charges for 55 and B, queued in
-    # CHARGING_WAIT for those 55, charges for 55 again: it did not drain meanwhile.
+    # A brings its level up to date at the start of its charge, 50 - 0.5 * 10, and charges for 55. B, queued in
+    # CHARGING_WAIT for those 55, drains meanwhile: its level at the start of its charge is 50 - 0.5 * 65, and it
+    # charges for 82.5 (only CHARGING stops idle power, design W48).
     assert battery_changes(replay, "A") == [(10.0, 45.0), (65.0, 100.0)]
-    assert battery_changes(replay, "B") == [(10.0, 45.0), (120.0, 100.0)]
+    assert battery_changes(replay, "B") == [(65.0, 50.0 - 0.5 * 65.0), (65.0 + (100.0 - (50.0 - 0.5 * 65.0)), 100.0)]
     a.transition_to(AGVState.IDLE)  # the charge is over: time counts again from here
     b.transition_to(AGVState.IDLE)
     env.run(until=env.now + 10.0)

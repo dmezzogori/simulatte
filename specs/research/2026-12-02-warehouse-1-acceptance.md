@@ -352,6 +352,41 @@ counts of Task 7 (Gates). The fixes add tests (B1, I1, I2, I3, I5, M1) and tight
 | `test_capacities_and_counters.py::test_the_counters_are_kept_without_subscribers` (and its helper `random_run`) | `random_run` suppressed a `RunFailure` of any kind, and the test did not assert that the run failed | `random_run(..., fails=)` expects a `RunFailure` of that kind (and none without it); the test expects `deadlock` for the runs to the end, none for the runs stopped at `at`, and asserts that the last `traffic.deadlock` is the unresolved one at the failure instant; same counts | review M2 |
 | `test_traffic_scenarios.py::test_the_default_builder_completes_twenty_transfer_orders_with_no_deadlock_and_no_stuck_wait` | nothing asserted about charging | four `charging.started` and four `charging.ended` asserted (the four charges this record names) | review M3 |
 
+### Task 9: missions, the fleet's commands, services in phases and places (W25, W28, W41, W46 to W49, §5.3)
+
+The `agv` state gains `mission` and `queue`, and its `battery` and `battery_capacity` become nullable (W41); the
+`parking_area` state gains `reserved`, the `charging_station` state `reserved` and `queue` (§5.2, W48). These are part of
+every initial state that has a vehicle or a facility, so every pinned fingerprint of such a run changes. Two behaviours
+of the old coordinator change with the task: a vehicle in `CHARGING_WAIT` drains idle power (W48, stage 1 review point
+4) and is idle as traffic sees it (its disposition, so that a queued vehicle can be asked to make way). For each pinned
+run below the events were recorded on the base `e7348673` and on this task's source and compared payload by payload:
+they are identical except where the cause column says otherwise. No test is deleted.
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `tests/intralogistics/test_entities.py::test_kinds_ids_and_initial_state` | the initial state of `agv-0` has 14 fields; `CS` has `slots_in_use`, `swap_pool`, `slots`; `PARK` has `parked`, `capacity` | `agv-0` gains `"mission": None` and `"queue": ()`; `CS` gains `"reserved": ()` and `"queue": ()`; `PARK` gains `"reserved": ()` | §5.2, §5.3 (the new recorded state) |
+| `tests/intralogistics/test_entities.py::test_facility_snapshots_follow_their_resources` | the station's snapshot has `slots_in_use`, `swap_pool`, `slots`, `label` | it also has `"reserved": []` and `"queue": []` | W48 |
+| `tests/intralogistics/test_capacities_and_counters.py::test_the_constants_and_the_counters_are_in_the_schemas_the_snapshots_and_the_initial_state` | `agv.battery_capacity` is a float, not nullable | a nullable float (the constants of the facilities stay ints, not nullable) | W41 |
+| `tests/intralogistics/test_traffic.py::TestFreeFlowController::test_view_disposition[...CHARGING_WAIT...]` | `CHARGING_WAIT` is `SERVING` | `IDLE` (the case's id changes with it) | W48 (a queued vehicle may be asked to make way) |
+| `tests/intralogistics/test_idle_power.py::test_time_spent_charging_does_not_drain_not_even_while_queued_for_a_slot`, renamed `test_time_spent_charging_does_not_drain_but_time_queued_for_a_slot_does` | B, queued 55 for the slot, does not drain: battery events `(10.0, 45.0), (120.0, 100.0)` | B drains 0.5 per unit of time while queued: `(65.0, 17.5), (147.5, 100.0)` (its charge starts from 50 - 0.5 x 65 and takes 82.5); A's events and the levels after the charge are unchanged | W48, stage 1 review point 4 (idle power drains in `CHARGING_WAIT`) |
+| `tests/intralogistics/test_builders.py::test_builder_digest` | `e2dc42ad...19176` | `0b6089a4...4b966a` | §5.2, §5.3 (events identical) |
+| `tests/layout/test_binding.py::test_speed_limited_transport_reproduces_the_fingerprint_both_modes_agreed_on` (three modes) | `b676524c...bf9d605` | `53b2b384...f4deb7` | §5.2, §5.3 (events identical) |
+| `tests/layout/test_builders.py::test_prefixed_trajectories_and_kpis_reproduce_the_run_both_modes_agreed_on` | `1ec57f79...e75470a` | `bc6b7d05...e40bd69e` | §5.2, §5.3 (events identical) |
+| `tests/intralogistics/test_random_worlds.py::test_a_world_reproduces_the_run_both_modes_agreed_on` (26, 88, 182, 236, 272) | `FINGERPRINTS`: `329677ff...`, `8ae4e55c...`, `25c008cd...`, `fb39e67a...`, `dc20b83e...` | `f5211b02...`, `5441f430...`, `cadae6a2...`, `68b839d8...`, `589f4df5...` | §5.2, §5.3 (events identical, failures and features unchanged) |
+| `tests/intralogistics/test_random_worlds.py::test_a_run_of_the_safety_check_returns_with_no_violation` (100017, 100039, 100040, 100083) | `SAFETY`: `0fc41bdd...`, `b0328e4d...`, `17e1fbad...`, `892c1c04...` | `1462ea01...`, `458bf45f...`, `522014bf...`, `fcfb0ab7...` | §5.2, §5.3 (events identical, failures and features unchanged) |
+| `tests/intralogistics/test_random_worlds.py::test_a_run_of_the_safety_check_returns_with_no_violation[100045-free-fastest]` | `5e1fcadc...b67667f` | `84443a3b...5bed4f4f0a` | §5.2, §5.3, and W48: `agv-g` waits in `CHARGING_WAIT` from 264.154 to 294.604 under `FleetCoordinator` and drains idle power meanwhile, so it charges from a lower level and the events after 294.604 differ (685 events before, 687 now); the failure (`battery_depleted` at 487.968), the features and the absence of violations are unchanged |
+| `tests/core/test_map_frame_fixtures.py::test_map_frame_fixtures_up_to_date` | the recorded frames of `studio/fixtures/map` without the new fields | `advanced-charging`, `bare-layout`, `corridor-idle`, `corridor-wait`, `intermediate-moving`, `no-layout`, `simple-moving` and `two-fleets` regenerated (`generate_map_frames.py`); compared with the test's own `differences`, only the new fields differ; `production` and `sprites` are unchanged and kept | §5.2, §5.3 |
+| `tests/core/test_trace_fixtures.py::test_generated_fixtures_canonically_up_to_date` | the generated traces in `tests/fixtures/traces/generated` | `example_traffic` regenerated (`generate.py`): its vehicles, its parking area and its station carry the new fields, and its expected document differs only by them; the other seven keep their files, whose canonical content is unchanged | §5.2, §5.3 |
+
+Test code changed without a changed expectation: the stand-in fleets of `test_reservation.py` and `test_routing.py`
+(`SimpleNamespace(fleet=...)`) name their vehicles `vehicles`, and `test_deadlock.py`'s `StubFleet` gains `vehicles`
+(`FleetCoordinator.vehicles`), because `ReservationController.register_fleet` reads `fleet.vehicles` (plan 1b,
+Task 9); `pallet_support.PalletInvariants` requires every reservation owner other than the stand-in `FakeMission` to be
+a live `Mission` of a live fleet, and counts the pallets on vehicles through `agv.pallet` (ruling P1).
+
+No test of the old coordinator's waits changed its count of stuck waits: the `CHARGING_WAIT` disposition moves no
+pinned count of the suite.
+
 ## Evidence
 
 ### Task 5

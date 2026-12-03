@@ -421,4 +421,4 @@ def test_builder_digest():
                 )
             )
         env.run(until=120)
-        assert env.fingerprint().digest == "e2dc42ad3bab822fba281ea520cee09267af7042572e7e10d5cdde7662919176"
+        assert env.fingerprint().digest == "0b6089a45091860a1df76f7512b39ea17e387555caf1147f67892688cf4b966a"

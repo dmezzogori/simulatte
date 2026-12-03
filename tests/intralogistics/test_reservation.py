@@ -136,7 +136,7 @@ def world(
         node, agv_type = (start, cart()) if isinstance(start, str) else start
         vehicles[name] = AGV(env=env, agv_type=agv_type, agv_id=name, initial_node=declared.ref(node))
     graph = declared.canonical_graph()  # prepares the layout: the fleet's graph is the resolved one
-    fleet = SimpleNamespace(fleet=tuple(vehicles.values()), parking_areas=(), charging_stations=(), graph=graph)
+    fleet = SimpleNamespace(vehicles=tuple(vehicles.values()), parking_areas=(), charging_stations=(), graph=graph)
     controller.register_fleet(fleet)  # type: ignore[arg-type]
     invariants = TrafficInvariants(env, controller)
     if place:
@@ -1061,7 +1061,7 @@ class TestLifecycle:
     def test_register_fleet_after_activation_raises(self) -> None:
         w = world(lambda env: line(env, 2), {"A": "N0"})
         with pytest.raises(RuntimeError, match="register_fleet"):
-            w.controller.register_fleet(SimpleNamespace(fleet=(), parking_areas=(), charging_stations=()))  # type: ignore[arg-type]
+            w.controller.register_fleet(SimpleNamespace(vehicles=(), parking_areas=(), charging_stations=()))  # type: ignore[arg-type]
 
     def test_a_vehicle_type_without_length_cannot_register(self) -> None:
         env = Environment()
@@ -1069,7 +1069,7 @@ class TestLifecycle:
         controller = ReservationController(env=env, graph=declared.graph)
         agv = AGV(env=env, agv_type=cart(length=None, name="tug"), agv_id="T", initial_node=declared.ref("N0"))
         with pytest.raises(ValueError, match="'tug' has no length"):
-            controller.register_fleet(SimpleNamespace(fleet=(agv,), parking_areas=(), charging_stations=()))  # type: ignore[arg-type]
+            controller.register_fleet(SimpleNamespace(vehicles=(agv,), parking_areas=(), charging_stations=()))  # type: ignore[arg-type]
         assert controller._fleets == []
 
     def test_a_vehicle_without_length_has_no_extent(self) -> None:
@@ -1094,9 +1094,9 @@ class TestLifecycle:
         station = ChargingStation(env=env, name="CS", node=declared.ref("N1"), n_slots=2)
         small = ParkingArea(env=env, name="Q", node=declared.ref("N2"), capacity=3)
         controller = ReservationController(env=env, graph=declared.graph)
-        fleet = SimpleNamespace(fleet=(), parking_areas=(area, small), charging_stations=(station,))
+        fleet = SimpleNamespace(vehicles=(), parking_areas=(area, small), charging_stations=(station,))
         controller.register_fleet(fleet)  # type: ignore[arg-type]
-        controller.register_fleet(SimpleNamespace(fleet=(), parking_areas=(area,), charging_stations=()))  # type: ignore[arg-type]
+        controller.register_fleet(SimpleNamespace(vehicles=(), parking_areas=(area,), charging_stations=()))  # type: ignore[arg-type]
         TrafficInvariants(env, controller)
         warnings: list[Any] = []
         env.bus.subscribe(warnings.append, "**")
@@ -1300,7 +1300,7 @@ class TestMeanHold:
             agv = AGV(env=env, agv_type=cart(), agv_id="A", initial_node=declared.ref("N0"))
             graph = declared.canonical_graph()  # prepares the layout
             controller.register_fleet(
-                SimpleNamespace(fleet=(agv,), parking_areas=(), charging_stations=(), graph=graph)
+                SimpleNamespace(vehicles=(agv,), parking_areas=(), charging_stations=(), graph=graph)
             )  # type: ignore[arg-type]
             env.activate()
             nodes = {node.id: node for node in graph.nodes}

@@ -83,7 +83,7 @@ def reservation_view(graph: LayoutGraph, **network: Any) -> tuple[TrafficView, d
     declared = declare(env, graph, **network)
     controller = ReservationController(env=env, graph=declared.graph)
     resolved = declared.canonical_graph()  # prepares the layout, which binds every node
-    controller.register_fleet(SimpleNamespace(fleet=(), parking_areas=(), charging_stations=(), graph=resolved))  # type: ignore[arg-type]
+    controller.register_fleet(SimpleNamespace(vehicles=(), parking_areas=(), charging_stations=(), graph=resolved))  # type: ignore[arg-type]
     env.activate()
     return controller.view, {node.id: node for node in resolved.nodes}
 

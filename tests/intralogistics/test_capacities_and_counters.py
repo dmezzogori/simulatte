@@ -117,7 +117,8 @@ def test_the_constants_and_the_counters_are_in_the_schemas_the_snapshots_and_the
     classes = {"agv": AGV, "parking_area": ParkingArea, "charging_station": ChargingStation}
     for kind, field in CONSTANTS.items():
         spec = classes[kind].state_schema[field]
-        assert (spec.wire_type, spec.nullable) == ("float" if kind == "agv" else "int", False)
+        # a vehicle type without a battery has no capacity (W41): the agv's constant is nullable
+        assert (spec.wire_type, spec.nullable) == (("float", True) if kind == "agv" else ("int", False))
     for counter in COUNTERS.values():
         spec = FleetCoordinator.state_schema[counter]
         assert (spec.wire_type, spec.nullable) == ("int", False)

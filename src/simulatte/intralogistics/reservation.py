@@ -62,7 +62,7 @@ if TYPE_CHECKING:
     from simulatte.layout.network import ResolvedNetwork
     from simulatte.layout.refs import GraphRef
     from simulatte.intralogistics.agv import AGV
-    from simulatte.intralogistics.fleet import FleetCoordinator
+    from simulatte.intralogistics.fleet import Fleet, FleetCoordinator
     from simulatte.intralogistics.graph import LayoutGraph
     from simulatte.intralogistics.network import Resource
     from simulatte.intralogistics.traffic import Reaction, TrafficPolicy, WaitHooks
@@ -138,7 +138,7 @@ class ReservationController:
         self._hold_back_dead_ends = hold_back_dead_ends
         self._policy: TrafficPolicy = StandardTrafficPolicy() if policy is None else policy
         self._priority_fn: Callable[[AGV], float] = priority_fn or (lambda agv: 0.0)
-        self._fleets: list[FleetCoordinator] = []
+        self._fleets: list[FleetCoordinator | Fleet] = []
         self._network: TrafficNetwork | None = None
         self.ledger = HoldingsLedger(env)
         self._queue: list[_Pending] = []  # sorted by key
@@ -198,11 +198,11 @@ class ReservationController:
 
     # Protocol
 
-    def register_fleet(self, fleet: FleetCoordinator) -> None:
+    def register_fleet(self, fleet: FleetCoordinator | Fleet) -> None:
         """Take the vehicles and facilities of `fleet` into account; only before activation."""
         if self._network is not None:
             raise RuntimeError("register_fleet: the traffic network is already built; register before activation")
-        for agv in fleet.fleet:
+        for agv in fleet.vehicles:
             if agv.agv_type.length is None:
                 raise ValueError(no_length(agv.agv_type))
         self._fleets.append(fleet)

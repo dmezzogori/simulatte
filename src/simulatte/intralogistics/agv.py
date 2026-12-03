@@ -18,12 +18,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from simulatte.environment import Environment
-    from simulatte.intralogistics.fleet import FleetCoordinator
+    from simulatte.intralogistics.fleet import Fleet, FleetCoordinator
+    from simulatte.intralogistics.mission import Mission
     from simulatte.events import DeltaBuilder
     from simulatte.intralogistics.graph import Node, NodeBinding
     from simulatte.intralogistics.network import ClaimItem
     from simulatte.intralogistics.order import TransferOrder
-    from simulatte.intralogistics.pallet import Pallet
+    from simulatte.intralogistics.pallet import Pallet, Position
     from simulatte.intralogistics.sku import SKU
     from simulatte.intralogistics.speed import SpeedProfile
     from simulatte.intralogistics.traffic import Blocker
@@ -62,19 +63,44 @@ BUSY_STATES = frozenset(
 )
 """The states that count as utilized (:meth:`AGV.utilization`)."""
 
-_UNPOWERED = frozenset({AGVState.CHARGING_WAIT, AGVState.CHARGING})
-"""The states in which idle power does not drain: at a charging station, waiting for its place or charging, as the
-single charging state of 0.18.0 did."""
+_UNPOWERED = frozenset({AGVState.CHARGING})
+"""The states in which idle power does not drain: the charge only. A vehicle waiting for a place at a station
+(``CHARGING_WAIT``) may stand anywhere for any time, so its idle power drains as in any other state."""
+
+
+def _always(item: Pallet | Position) -> bool:
+    return True
+
+
+@dataclass(frozen=True)
+class LiftSpeeds:
+    """The vertical speeds of a vehicle type that lifts, in m/s, each finite and positive (``ValueError``
+    otherwise): up and down, with and without a pallet on board."""
+
+    up_loaded: float
+    up_unloaded: float
+    down_loaded: float
+    down_unloaded: float
+
+    def __post_init__(self) -> None:
+        for name in ("up_loaded", "up_unloaded", "down_loaded", "down_unloaded"):
+            value = getattr(self, name)
+            if not (isinstance(value, (int, float)) and math.isfinite(value) and value > 0):
+                raise ValueError(f"LiftSpeeds: {name} must be finite and positive, got {value!r}")
 
 
 @dataclass(frozen=True)
 class AGVType:
     """The settings shared by the AGVs of one kind: speed profile, battery, capacities, load and unload times, the
-    vehicle's size (``length``, ``width``, ``min_gap``) and its turning and idle-power models."""
+    vehicle's size (``length``, ``width``, ``min_gap``) and its turning and idle-power models.
+
+    ``battery_capacity=None`` switches the battery off (design W41): ``AGV.battery`` is None, nothing drains, the
+    ``battery`` and ``battery_capacity`` fields of the vehicle's state are null and a fleet refuses to charge it.
+    """
 
     name: str
     speed_profile: SpeedProfile
-    battery_capacity: float
+    battery_capacity: float | None
     weight_capacity: float
     volume_capacity: float
     compatibility_fn: Callable[[Any], bool] = field(default=lambda sku: True)
@@ -114,9 +140,15 @@ class AGVType:
     ``ValueError``. It must be pure: :class:`~simulatte.intralogistics.routing.FastestRouter` calls it for turns that
     are not on the route finally travelled."""
     idle_power: float = 0.0
-    """Energy drained per unit time in every state except ``CHARGING_WAIT`` and ``CHARGING`` (spec §9.5); finite and
-    >= 0, else ``ValueError``. It accrues lazily (:meth:`AGV.accrue_idle_power`): no timer wakes an idle AGV. With the
-    default 0 nothing is accounted, emitted or computed."""
+    """Energy drained per unit time in every state except ``CHARGING`` (spec §9.5), waiting for a place at a station
+    included; finite and >= 0, else ``ValueError``. It accrues lazily (:meth:`AGV.accrue_idle_power`): no timer wakes
+    an idle AGV. With the default 0, or without a battery, nothing is accounted, emitted or computed."""
+    compatible: Callable[[Pallet | Position], bool] = field(default=_always, kw_only=True)
+    """Whether a vehicle of the type may carry a pallet, and serve a position (the fleet asks it with the pallet and
+    with the destination of a mission); keyword-only, by default always. It must be pure."""
+    lift: LiftSpeeds | None = field(default=None, kw_only=True)
+    """The vertical speeds of a type that lifts, read by holders whose positions are above the floor; None, the
+    default, for a type that cannot lift."""
 
     def __post_init__(self) -> None:
         if self.length is not None and not (math.isfinite(self.length) and self.length >= 0):
@@ -154,16 +186,18 @@ class AGV(Entity, kind="agv"):
         {
             "node": FieldSpec("str", nullable=True),
             "state": FieldSpec("str"),
-            "battery": FieldSpec("float"),
+            "battery": FieldSpec("float", nullable=True),
             "load": FieldSpec("int", nullable=True, collection="map"),
             "pallet": FieldSpec("str", nullable=True),
+            "mission": FieldSpec("map", nullable=True),
+            "queue": FieldSpec("str", collection="list"),
             "order": FieldSpec("str", nullable=True),
             "motion": FieldSpec("map", nullable=True),
             "fleet": FieldSpec("str", nullable=True),
             "heading": FieldSpec("float", nullable=True),
             "wait": FieldSpec("map", nullable=True),
             "route": FieldSpec("map", nullable=True),
-            "battery_capacity": FieldSpec("float"),
+            "battery_capacity": FieldSpec("float", nullable=True),
         }
     )
 
@@ -185,8 +219,13 @@ class AGV(Entity, kind="agv"):
         self.current_load: dict[SKU, int] | None = None
         self.pallet: Pallet | None = None
         """The pallet on board, or None. Set and cleared by the library as a pallet moves (``pallet.moved``)."""
-        self.fleet: FleetCoordinator | None = None
-        """The coordinator that took this AGV (owner field, spec §5.2)."""
+        self.mission: Mission | None = None
+        """The mission in progress, or None. Set and cleared by the vehicle's fleet (``mission.started``,
+        ``mission.concluded``, a give-up)."""
+        self.queue: tuple[Mission, ...] = ()
+        """The confirmed missions not started, in the order they will start. Set by the vehicle's fleet."""
+        self.fleet: FleetCoordinator | Fleet | None = None
+        """The fleet that took this AGV (owner field, spec §5.2)."""
         self.order: TransferOrder | None = None
         """The order of the AGV's current mission."""
         self.motion: FrozenMap | None = None
@@ -202,16 +241,23 @@ class AGV(Entity, kind="agv"):
         self._route_over = False  # the travel ended without an event to clear the route: the next state change does
         self._route_from = 0  # the position in the route of the node the travel has reached (diagnoses only)
         self._waited_from: AGVState | None = None  # the state a traffic wait under way was entered from
-        self._battery_capacity = wire_float(agv_type.battery_capacity)
-        """The type's battery capacity, a constant of the state written once in the initial state (studio map §6.4)."""
+        capacity = agv_type.battery_capacity
+        self._battery_capacity = None if capacity is None else wire_float(capacity)
+        """The type's battery capacity, a constant of the state written once in the initial state (studio map §6.4);
+        None without a battery."""
 
-        self.battery = Battery(
-            capacity=agv_type.battery_capacity,
-            depletion_fn=agv_type.depletion_fn,
-            recharge_fn=agv_type.recharge_fn,
-            low_threshold=agv_type.low_battery_threshold,
-            critical_threshold=agv_type.critical_battery_threshold,
+        self.battery: Battery | None = (
+            None
+            if capacity is None
+            else Battery(
+                capacity=capacity,
+                depletion_fn=agv_type.depletion_fn,
+                recharge_fn=agv_type.recharge_fn,
+                low_threshold=agv_type.low_battery_threshold,
+                critical_threshold=agv_type.critical_battery_threshold,
+            )
         )
+        """The battery, or None for a type whose battery is switched off (``battery_capacity=None``, W41)."""
 
         self._state = AGVState.IDLE
         self._state_entered_at: float = env.now
@@ -254,16 +300,20 @@ class AGV(Entity, kind="agv"):
 
     @property
     def load_weight(self) -> float:
-        """The weight on board: the ``math.fsum`` of each SKU's weight times its quantity in :attr:`current_load`, 0
-        with nothing on board. The travel executor and the coordinator read the cargo's weight only here."""
+        """The weight on board: the weight of the SKU of :attr:`pallet`, or the ``math.fsum`` of each SKU's weight
+        times its quantity in :attr:`current_load`, 0 with nothing on board. The travel executor and the coordinators
+        read the cargo's weight only here."""
+        pallet = self.pallet
+        if pallet is not None:
+            return float(pallet.sku.weight)
         load = self.current_load
         return math.fsum(sku.weight * quantity for sku, quantity in load.items()) if load else 0.0
 
     @property
     def loaded(self) -> bool:
-        """Whether the vehicle carries something (:attr:`current_load` is set). The travel executor and the coordinator
-        read whether it is loaded only here."""
-        return self.current_load is not None
+        """Whether the vehicle carries something (a :attr:`pallet`, or :attr:`current_load` is set). The travel
+        executor and the coordinators read whether it is loaded only here."""
+        return self.pallet is not None or self.current_load is not None
 
     @property
     def current_node(self) -> Node | None:
@@ -346,12 +396,15 @@ class AGV(Entity, kind="agv"):
         """Current entity state; nodes, SKUs, the order and the fleet are referenced by id. ``battery_capacity`` is the
         type's, read at construction: a constant, written once in the initial state."""
         node, load, order, fleet = self._current_node, self.current_load, self.order, self.fleet
+        battery, mission = self.battery, self.mission
         return {
             "node": None if node is None else node.id,
             "state": self._state.name,
-            "battery": wire_float(self.battery.level),
+            "battery": None if battery is None else wire_float(battery.level),
             "load": None if load is None else {sku.id: quantity for sku, quantity in load.items()},
             "pallet": None if self.pallet is None else self.pallet.id,
+            "mission": None if mission is None else mission.wire(),
+            "queue": [queued.id for queued in self.queue],
             "order": None if order is None else order.id,
             "motion": self.motion,
             "fleet": None if fleet is None else fleet.id,
@@ -476,12 +529,14 @@ class AGV(Entity, kind="agv"):
         charge, the check after a mission. It drains ``idle_power * (now - accounted)`` and emits
         ``agv.battery_changed`` when the level changes; the level is updated whether or not anything observes it. A
         drain that would take the level below zero fails the run (:meth:`_consume`), with the level and the accounting
-        unchanged. Time spent ``CHARGING_WAIT`` or ``CHARGING`` does not drain: the accounting moves to now. During a
-        move nothing happens: the move drains it with its arc, in ``agv.move_ended`` (:meth:`_drain_move`). Without
-        idle power it does nothing.
+        unchanged. Time spent ``CHARGING`` does not drain: the accounting moves to now; time spent waiting for a place
+        at a station (``CHARGING_WAIT``) drains as any other. During a move nothing happens: the move drains it with
+        its arc, in ``agv.move_ended`` (:meth:`_drain_move`). Without idle power or without a battery it does
+        nothing.
         """
         power = self.agv_type.idle_power
-        if not power or self.motion is not None:
+        battery = self.battery
+        if not power or self.motion is not None or battery is None:
             return
         env = self.env
         now = env.now
@@ -489,7 +544,6 @@ class AGV(Entity, kind="agv"):
         if self._state in _UNPOWERED or now == since:
             self._accrued_at = now
             return
-        battery = self.battery
         before = battery.level
         self._consume(power * (now - since), "idle")
         self._accrued_at = now
@@ -501,15 +555,20 @@ class AGV(Entity, kind="agv"):
                 )
             )
 
-    def battery_level_now(self) -> float:
+    def battery_level_now(self) -> float | None:
         """The battery level now: ``battery.level``, the level as last accounted, less the idle power drained since,
         floored at 0, which :meth:`accrue_idle_power` would account now (spec §9.5); below 0 that accrual fails the run.
+        None without a battery.
 
         A pure read: it changes no state and emits nothing, so reports, dispatch strategies and low-battery callbacks
-        may use it. While waiting to charge, charging or moving it is ``battery.level`` (a move accounts its drain on
-        arrival), and without idle power it is ``battery.level`` exactly.
+        may use it. While charging or moving it is ``battery.level`` (a move accounts its drain on arrival), and without
+        idle power it is ``battery.level`` exactly. Only ``CHARGING`` stops the drain: a vehicle waiting for a place at
+        a station loses idle power as in any other state.
         """
-        power, level = self.agv_type.idle_power, self.battery.level
+        battery = self.battery
+        if battery is None:
+            return None
+        power, level = self.agv_type.idle_power, battery.level
         if not power or self.motion is not None or self._state in _UNPOWERED:
             return level
         return max(0.0, level - power * (self.env.now - self._accrued_at))
@@ -522,8 +581,10 @@ class AGV(Entity, kind="agv"):
 
         When either drain would take the level below zero the run fails with ``battery_depleted`` (:meth:`_consume`),
         and neither is kept: the level stays the one before the move's end. A failure of the idle power's drain names
-        the cause ``idle``, the arc, its distance, the recorded level and the energy of the whole move."""
+        the cause ``idle``, the arc, its distance, the recorded level and the energy of the whole move. Only for a
+        vehicle with a battery (the travel executor drains nothing without one)."""
         battery = self.battery
+        assert battery is not None
         before = battery.level
         self._consume(energy, "arc", purpose=purpose, arc=arc, distance=distance)
         power = self.agv_type.idle_power
@@ -555,12 +616,15 @@ class AGV(Entity, kind="agv"):
         travel's remaining planned route, by default (empty) the one of the travel under way, which is read only when
         the drain fails. The level, the vehicle's node, its motion and its holdings are left as they
         are. The diagnosis names the vehicle, its holdings in the traffic controller's ledger (when it has one), and
-        in ``detail`` the level before the drain, the energy needed, the cause, the mission (None: the vehicle records
-        none), the purpose, the arc as ``"<u id>-><v id>"`` (None without one), the distance, the
-        node ids of the route and the vehicle's node.
+        in ``detail`` the level before the drain, the energy needed, the cause, the id of the vehicle's mission in
+        progress (None without one; also the diagnosis' ``missions``), the purpose, the arc as ``"<u id>-><v id>"``
+        (None without one), the distance, the node ids of the route and the vehicle's node. Only for a vehicle with a
+        battery: without one nothing drains, and no caller asks.
         """
+        battery = self.battery
+        assert battery is not None
         try:
-            self.battery.consume(amount)
+            battery.consume(amount)
         except Depleted as depleted:
             self._depleted(depleted, cause, purpose, arc, distance, route)
 
@@ -583,11 +647,12 @@ class AGV(Entity, kind="agv"):
             ledger = getattr(fleet.traffic_controller, "ledger", None)
             if isinstance(ledger, HoldingsLedger):
                 held = ((self.id, tuple(resource.id for resource in ledger.held(self))),)
+        mission = None if self.mission is None else self.mission.id
         detail = {
             "level": depleted.level,
             "needed": depleted.amount,
             "cause": cause,
-            "mission": None,
+            "mission": mission,
             "purpose": purpose,
             "arc": None if arc is None else f"{arc[0].id}->{arc[1].id}",
             "distance": distance,
@@ -599,7 +664,13 @@ class AGV(Entity, kind="agv"):
             env,
             "battery_depleted",
             f"{self.id} needs {depleted.amount} of energy {where} ({cause}) with a level of {depleted.level}",
-            Diagnosis(time=float(env.now), vehicles=(self.id,), held=held, detail=cast(FrozenMap, freeze(detail))),
+            Diagnosis(
+                time=float(env.now),
+                vehicles=(self.id,),
+                missions=() if mission is None else (mission,),
+                held=held,
+                detail=cast(FrozenMap, freeze(detail)),
+            ),
         )
 
     def _remaining_route(self) -> tuple[Node, ...]:

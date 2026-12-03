@@ -307,9 +307,13 @@ class _Timing:
         self.agv_type: AGVType = agv.agv_type
         self.profile = self.agv_type.speed_profile
         self.load_weight = load_weight
-        capacity = agv.battery.capacity
-        # the level now (the pure read, without accounting), as a share of the capacity like `Battery.level_pct`
-        self.level = agv.battery_level_now() / capacity if capacity > 0 else 0.0
+        battery, level = agv.battery, agv.battery_level_now()
+        # the level now (the pure read, without accounting), as a share of the capacity like `Battery.level_pct`; a
+        # vehicle without a battery moves as with a full one
+        if battery is None or level is None:
+            self.level = 1.0
+        else:
+            self.level = level / battery.capacity if battery.capacity > 0 else 0.0
         self.view = view
         self.kin = (
             checked_limits(self.profile, load_weight, self.level)

@@ -112,6 +112,7 @@ class StubFleet(Entity, kind="fleet"):
 
     snapshot = FleetCoordinator.snapshot
     _count_traffic = FleetCoordinator._count_traffic
+    vehicles = FleetCoordinator.vehicles  # what the controller's register_fleet reads
 
     def make_way(self, agv: AGV, target: Node | None, *, concerned: Sequence[AGV] = ()) -> bool:
         self.moves.append((agv.id, target, tuple(other.id for other in concerned)))
