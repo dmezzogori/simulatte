@@ -694,6 +694,16 @@ files were edited):
 Result: 142 passed. Number literals: no changed line of either file holds one; no expected node, count or time
 changed.
 
+**`tests/intralogistics/test_wait_route_state.py`** (classification written before the file was edited):
+
+| Tests | Class |
+|---|---|
+| every test on `world()` and the helpers of `test_travel.py` | kept as is, times and values unchanged |
+| `test_a_seek_inside_a_wait_reads_it_from_the_trace`, and `corridor_run` with `test_the_wait_and_the_route_are_kept_without_subscribers` | kept as is: a `Fleet` without a coordinator in place of `StillFleet`, travels through `fleet.executor.travels`, and one `AGVType` object shared by L and F (W29: each was built apart by `vehicle(length=2.0)`, with equal values) |
+
+Result: 22 passed. Number literals: the only ones in the diff are the length 2.0 of the shared type, moved from the two
+constructors to `kind`; no expected time or value changed.
+
 ## Evidence
 
 ### Task 5

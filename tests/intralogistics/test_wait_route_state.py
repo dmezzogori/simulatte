@@ -26,6 +26,7 @@ from simulatte.intralogistics.events import (
     TrafficWaitEnded,
     TrafficWaitStarted,
 )
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
@@ -33,7 +34,7 @@ from simulatte.intralogistics.traffic import GiveUp, Reroute, StepAside, Traffic
 from simulatte.intralogistics.travel import TravelOutcome
 from simulatte.trace import ChunkLimits, Trace, TraceRecorder
 from tests.intralogistics.test_travel import Scripted, ThroughTheGoal, diamond, stalls_after_its_turn
-from tests.intralogistics.traffic_support import StillFleet, build, declare, line, t_layout, vehicle, world
+from tests.intralogistics.traffic_support import build, declare, line, t_layout, vehicle, world
 from tests.intralogistics.traffic_support import TravelWorld as World
 
 WAITED = {"blockers": ["L"], "node": "N1", "resources": ["N0~N1", "N1"], "since": 0.0}
@@ -227,18 +228,16 @@ def test_a_seek_inside_a_wait_reads_it_from_the_trace(tmp_path: Path) -> None:
     with Environment(seed=3) as env:
         TraceRecorder(env, path, chunk_limits=ChunkLimits(max_events=2, max_bytes=1 << 30, max_latency_s=3600.0))
         declared = line(env, 4)
+        kind = vehicle(length=2.0)
         agvs = {
-            name: AGV(env=env, agv_type=vehicle(length=2.0), agv_id=name, initial_node=declared.ref(start))
+            name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=declared.ref(start))
             for name, start in (("L", "N1"), ("F", "N0"))
         }
-        fleet = StillFleet(
+        fleet = Fleet(
             env=env,
             graph=declared.graph,
-            fleet=list(agvs.values()),
-            warehouses=[],
-            charging_stations=[],
+            vehicles=list(agvs.values()),
             traffic_controller=ReservationController(env=env, graph=declared.graph),
-            default_metrics=False,
         )
         env.activate()
         nodes = {node.id: node for node in declared.canonical_graph().nodes}
@@ -246,7 +245,7 @@ def test_a_seek_inside_a_wait_reads_it_from_the_trace(tmp_path: Path) -> None:
         def go(name: str, goal: str, at: float) -> Any:
             yield env.timeout(at)
             agvs[name].transition_to(AGVState.UNLOADED_TRAVEL)
-            yield from fleet._executor.travel(agvs[name], nodes[goal], loaded=False)
+            yield from fleet.executor.travels.travel(agvs[name], nodes[goal], loaded=False)
             agvs[name].transition_to(AGVState.IDLE)
 
         env.process(go("F", "N2", 0.0))
@@ -404,18 +403,16 @@ def corridor_run(
     if observed:
         env.bus.subscribe(events.append, "*")
     declared = line(env, 5)
+    kind = vehicle(length=2.0)
     agvs = {
-        name: AGV(env=env, agv_type=vehicle(length=2.0), agv_id=name, initial_node=declared.ref(start))
+        name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=declared.ref(start))
         for name, start in (("L", "N1"), ("F", "N0"))
     }
-    fleet = StillFleet(
+    fleet = Fleet(
         env=env,
         graph=declared.graph,
-        fleet=list(agvs.values()),
-        warehouses=[],
-        charging_stations=[],
+        vehicles=list(agvs.values()),
         traffic_controller=ReservationController(env=env, graph=declared.graph),
-        default_metrics=False,
     )
     env.activate()
     assert env.wants(TrafficWaitStarted) is observed and env.wants(AgvRouted) is observed
@@ -424,7 +421,7 @@ def corridor_run(
     def go(name: str, goal: str, at: float) -> Any:
         yield env.timeout(at)
         agvs[name].transition_to(AGVState.UNLOADED_TRAVEL)
-        yield from fleet._executor.travel(agvs[name], nodes[goal], loaded=False)
+        yield from fleet.executor.travels.travel(agvs[name], nodes[goal], loaded=False)
         agvs[name].transition_to(AGVState.IDLE)
 
     env.process(go("F", "N3", 0.0))
