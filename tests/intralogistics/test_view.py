@@ -51,6 +51,7 @@ QUERIES = {
     "on_service_node",
     "standard_target",
     "move_returned",
+    "made_way_from",
 }
 """The public attributes of the view: queries only."""
 

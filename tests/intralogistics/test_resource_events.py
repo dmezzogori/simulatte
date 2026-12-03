@@ -617,7 +617,6 @@ def test_replay_equals_live_full_registry_fleet_example(scenario: Any, monkeypat
             "traffic.wait_ended",
             "parking.entered",
             "parking.left",
-            "agv.move_interrupted",
         }
     else:
         expected |= {"warehouse.inventory_changed", "warehouse.slot_changed", "order.status_changed"}

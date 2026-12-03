@@ -1476,3 +1476,36 @@ def test_a_vehicle_that_made_way_onto_a_service_node_is_not_sent_back_to_rest_wh
     assert [agvs[name].current_node.id for name in ("a", "b")] == ["S2", "Q"]
     last = replay.events[-1]  # ``a`` idle on ``S2`` at 24.0: nothing follows, the run returned long before 1000
     assert isinstance(last, AgvStateChanged) and (last.agv, last.state, float(last.t)) == ("a", "IDLE", 24.0)
+
+
+def test_nearest_parking_does_not_send_a_vehicle_back_to_park_where_it_made_way_from() -> None:
+    """The same livelock with ``NearestParking`` (random world 9933007, ``ReservationController``, congestion): a
+    vehicle that made way from a parking area onto a service node was sent back to park in that area, where the vehicle
+    it made way for asked it to make way again. ``a``, parked in ``A0`` on ``N0``, makes way to ``S``, a service node;
+    there it must move, and ``A0``, the nearest area, is left out while its chain lasts: it goes to ``A1``."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    PalletInvariants(env)
+    nodes = {name: Node(name, x, 0.0) for name, x in (("N0", 0.0), ("S", 10.0), ("M", 20.0), ("N1", 40.0))}
+    names = list(nodes)
+    graph = LayoutGraph(list(nodes.values()), [Arc(nodes[a], nodes[b]) for a, b in zip(names, names[1:])])
+    env.layout.set_network(Explicit(graph))
+    ref = env.layout.node
+    controller = ReservationController(env=env, graph=env.layout.graph())
+    Buffer(env=env, name="B-S", node=ref("S"), capacity=1, sink=True)
+    areas = [ParkingArea(env=env, name=name, node=ref(at), capacity=1) for name, at in (("A0", "N0"), ("A1", "N1"))]
+    agv = AGV(env=env, agv_type=builder_type(length=1.0, battery_capacity=None), agv_id="a", initial_node=ref("N0"))
+    areas[0].arrive(agv)
+    fleet = Fleet(env=env, graph=env.layout.graph(), vehicles=[agv], parking_areas=areas, traffic_controller=controller)
+    coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller(rest=NearestParking()))
+    env.activate()
+    assert coordinator.make_way(agv, nodes_of(env)["S"])
+    env.run()
+    routes = [(e.reason, e.destination) for e in replay.of(AgvRouted)]
+    assert routes == [("make_way", "S"), ("rest", "N1")]
+    assert areas[1].parked == (agv,) and coordinator.view.made_way_from(agv) == frozenset()
+
+
+def nodes_of(env: Environment) -> dict[str, Node]:
+    """The canonical nodes of `env`'s resolved network, by id."""
+    return {node.id: node for node in env.layout.prepare().network.graph.nodes}

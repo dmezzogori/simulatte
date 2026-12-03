@@ -156,8 +156,14 @@ class View:
         fleet = self._fleet(agv)
         exclude = frozenset(
             area.node for area in fleet.parking_areas if not parking or self.on_service_node(agv, area.node)
-        ) | self._coordinator._chains.get(agv, frozenset())
+        ) | self.made_way_from(agv)
         return travel.standard_target(fleet.executor, agv, idle=True, purpose="rest", exclude=exclude)
+
+    def made_way_from(self, agv: AGV) -> frozenset[Node]:
+        """The nodes `agv` made way from in its current chain of make-way moves (``Coordinator.make_way``); empty
+        without one. The chain lasts until the vehicle starts a mission or is idle where it blocks no wait and may stay;
+        meanwhile those nodes are no rest target (:meth:`standard_target`, ``NearestParking``)."""
+        return frozenset(self._coordinator._chains.get(agv, ()))
 
     # Positions and pallets
 
