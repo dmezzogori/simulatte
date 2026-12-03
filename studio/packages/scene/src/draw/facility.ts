@@ -16,8 +16,9 @@ import { bolt } from "./vehicle";
 export const BAY_PX = 10;
 /** Pixels kept between a buffer symbol and the bay square of its node. */
 const CLEAR_PX = 4;
-/** Pixels kept between the symbols of two buffers bound to one node. */
+/** Pixels kept between the symbols of two buffers bound to one node, and the rounding error allowed in it. */
 const SMALL_GAP_PX = 2;
+const TOUCH_PX = 1e-6;
 /** Pixels of the height of an empty parking or charging symbol. */
 const HOLDER_PX = 30;
 /** Pixels between the vehicles standing on a parking or charging symbol and its outline, along the row. */
@@ -83,7 +84,8 @@ function groups(map: MapModel): Groups {
   const texts = new Map<string, FacilityItem[]>();
   for (const f of map.facilities) {
     const members = new Set(byKey.get(key(f)));
-    if (f.kind === "buffer" && f.nodes[0] !== undefined) for (const other of byNode.get(f.nodes[0])!) members.add(other);
+    if (f.kind === "buffer" && f.nodes[0] !== undefined)
+      for (const other of byNode.get(f.nodes[0])!) members.add(other);
     texts.set(f.id, [...members].sort((a, b) => a.offset.x - b.offset.x || naturalCompare(a.id, b.id)));
   }
   found = { byNode, texts };
@@ -97,7 +99,12 @@ function groups(map: MapModel): Groups {
  * square; then moved on in that direction until it is `SMALL_GAP_PX` clear of the symbols of the buffers bound to the
  * same node before it in natural id order, so that the buffers of one node form a row away from it.
  */
-function bufferCentre(facility: FacilityItem, map: MapModel, nodes: ReadonlyMap<string, MapNode>, scale: number): Point {
+function bufferCentre(
+  facility: FacilityItem,
+  map: MapModel,
+  nodes: ReadonlyMap<string, MapNode>,
+  scale: number,
+): Point {
   const first = facility.nodes[0];
   const bay = first === undefined ? undefined : nodes.get(first);
   const origin = bay ?? facility;
@@ -117,9 +124,12 @@ function bufferCentre(facility: FacilityItem, map: MapModel, nodes: ReadonlyMap<
       return { x: from.x + d.x * t, y: from.y + d.y * t };
     };
     if (bay && Math.abs(c.x) < reach && Math.abs(c.y) < reach) c = out({ x: 0, y: 0 }, reach);
-    // each move goes further from the node, so a few passes settle; the bound only guards against rounding
-    for (let pass = 0; pass <= placed.length; pass++) {
-      const hit = placed.find((p) => Math.abs(c.x - p.x) < apart && Math.abs(c.y - p.y) < apart);
+    // A move puts the symbol `apart` beyond the one it met, along its own direction from the node; a symbol it then
+    // meets is met on a later pass. Closer than `apart` by more than a rounding error counts as meeting, so that a
+    // symbol just moved is not met again by its own rounding (which would leave the later ones untested).
+    const meets = (p: Point) => Math.abs(c.x - p.x) < apart - TOUCH_PX && Math.abs(c.y - p.y) < apart - TOUCH_PX;
+    for (let pass = 0; pass < 4 * (placed.length + 1); pass++) {
+      const hit = placed.find(meets);
       if (!hit) break;
       c = out(hit, apart);
     }
@@ -210,9 +220,10 @@ export interface FacilityLabels {
 /**
  * The name above the box and the count below it; both on the side away from a buffer's node when the node is
  * above or below the box, and both above a symbol that holds vehicles (their short labels are below). Of the
- * facilities of a group (those sharing a position, and the buffers bound to one node), every second one moves its texts out by a line, so that their names do not
- * overlap; the buffers of one node in a row above or below it put their texts beyond the end of the row, two lines
- * each in natural id order, so that no text lies on another buffer of the row.
+ * facilities of a group (those sharing a position, and the buffers bound to one node), every second one moves its
+ * texts out by a line, so that their names do not overlap; the buffers of one node in a row above or below it put
+ * their texts beyond the end of the row, two lines each in natural id order, so that no text lies on another buffer
+ * of the row.
  */
 export function facilityLabels(
   facility: FacilityItem,

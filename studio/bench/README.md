@@ -1,9 +1,10 @@
 # Bench and acceptance harness
 
 These local tools are not shipped in the Python package. Run from the repository
-root unless a command changes directory. See the acceptance report in
-`specs/research/2026-11-25-studio-map-acceptance.md` for measured results and limitations (the earlier figures of
-the viewer are in `specs/research/2026-10-11-sp3-acceptance.md`).
+root unless a command changes directory. The figures of the map workloads on the fleet layer (0.19.0) are in the
+Task 17 gates of `specs/research/2026-12-02-warehouse-1-acceptance.md`; those of the 0.18.0 workloads, and the
+limitations, in `specs/research/2026-11-25-studio-map-acceptance.md` (the earlier figures of the viewer are in
+`specs/research/2026-10-11-sp3-acceptance.md`).
 
 ```sh
 pnpm --dir studio build

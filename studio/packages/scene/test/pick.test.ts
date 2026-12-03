@@ -5,6 +5,10 @@ import type { MapModel } from "../src/map/model";
 import { onMap, pickMap } from "../src/draw/pick";
 import { NODE_PX } from "../src/draw/node";
 import { BAY_PX, boxExtent, bufferBar, facilityBox, facilityLabels } from "../src/draw/facility";
+import { flowPath } from "../src/draw/overlay";
+import { overlayFor } from "../src/map/overlay";
+import { holderOf, type FacilityItem } from "../src/map/model";
+import { PALETTE } from "../src/draw/palette";
 import type { Glyph } from "../src/project";
 import { loadFrame } from "./fixtures";
 
@@ -126,8 +130,10 @@ describe("nodes at true-size level", () => {
 
 describe("what a map draws and picks (M24)", () => {
   const glyph = (kind: string): Glyph => ({ ...projectionOf("corridor-wait").glyphs[0]!, id: `a ${kind}`, kind });
-  it("leaves out orders, fleets and the coordinator unless a renderer is registered for their kind", () => {
+  it("leaves out orders, warehouses, fleets and the coordinator unless a renderer is registered for their kind", () => {
     expect(onMap(glyph("order"))).toBe(false);
+    expect(onMap(glyph("warehouse"))).toBe(false);
+    expect(onMap(glyph("conveyor"))).toBe(true);
     expect(onMap(glyph("fleet"))).toBe(false);
     expect(onMap(glyph("coordinator"))).toBe(false);
     expect(onMap(glyph("coordinator"), (kind) => kind === "coordinator")).toBe(true);
@@ -242,5 +248,78 @@ describe("the texts of the buffers of one node", () => {
     expect((east.name.y - top) * 8).toBeCloseTo(16, 9);
     expect((eastIn.count.y - top) * 8).toBeCloseTo(30, 9);
     expect((eastIn.name.y - top) * 8).toBeCloseTo(44, 9);
+  });
+});
+
+/** Pixels from a point to an axis-aligned box (0 inside it). */
+const pxTo = (box: { x: number; y: number; hw: number; hh: number }, p: { x: number; y: number }, scale: number) =>
+  Math.hypot(Math.max(0, Math.abs(p.x - box.x) - box.hw), Math.max(0, Math.abs(p.y - box.y) - box.hh)) * scale;
+const inside = (box: { x: number; y: number; hw: number; hh: number }, p: { x: number; y: number }) =>
+  Math.abs(p.x - box.x) < box.hw && Math.abs(p.y - box.y) < box.hh;
+
+describe("the flow of a mission", () => {
+  const map = mapOf(projectionOf("corridor-wait"));
+  const nodes = new Map(map.nodes.map((n) => [n.id, n]));
+  it.each([4, 8, 16])("ends its arrow on the box of the destination's buffer at %d px per metre, on no other", (scale) => {
+    const boxes = new Map(map.facilities.map((f) => [f.id, facilityBox(f, map, nodes, scale, "symbol")]));
+    for (const vehicle of map.vehicles) {
+      const path = flowPath(overlayFor(map, vehicle.id)!, vehicle, { map, scale, detail: "symbol", boxes })!;
+      const destination = holderOf(vehicle.mission!.destination);
+      // within the 4 px gap of the destination's box (on it when the gap would reach the neighbour of the row)
+      expect(pxTo(boxes.get(destination)!, path.tip, scale), `${vehicle.id} at ${scale}`).toBeLessThanOrEqual(4 + 1e-6);
+      for (const [id, box] of boxes) if (id !== destination) expect(inside(box, path.tip), `${vehicle.id} on ${id}`).toBe(false);
+      // and it starts outside its origin's box
+      expect(pxTo(boxes.get(holderOf(vehicle.mission!.origin))!, path.curve[0]!, scale)).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe("a row of buffers on one node", () => {
+  const map = mapOf(projectionOf("corridor-wait"));
+  const nodes = new Map(map.nodes.map((n) => [n.id, n]));
+  const e = nodes.get("E")!;
+  const base = map.facilities.find((f) => f.id === "East")!;
+  /** `count` buffers bound to E at the given offsets from it, in metres. */
+  const row = (offsets: readonly [number, number][]): FacilityItem[] =>
+    offsets.map(([dx, dy], i) => ({ ...base, id: `B${i}`, label: `B${i}`, x: e.x + dx, y: e.y + dy }));
+  const overlaps = (items: FacilityItem[], scale: number): string[] => {
+    const model = { ...map, facilities: items };
+    const centres = items.map((f) => facilityBox(f, model, nodes, scale, "symbol"));
+    const found: string[] = [];
+    for (let i = 0; i < centres.length; i++)
+      for (let j = i + 1; j < centres.length; j++) {
+        const a = centres[i]!,
+          b = centres[j]!;
+        if (Math.abs(a.x - b.x) * scale < 22 - 1e-6 && Math.abs(a.y - b.y) * scale < 22 - 1e-6) found.push(`${i}-${j}`);
+      }
+    return found;
+  };
+  it("never draws two of three or more on each other", () => {
+    // the placement's rows (1 m apart, any direction) and random groups around the node, by a fixed generator
+    let seed = 7;
+    const next = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+    for (const scale of [4, 8, 12, 16])
+      for (const count of [3, 4, 5])
+        for (let degrees = 0; degrees < 360; degrees++) {
+          const angle = (degrees * Math.PI) / 180;
+          const line = Array.from({ length: count }, (_, i): [number, number] => [
+            (1.5 + i) * Math.cos(angle),
+            (1.5 + i) * Math.sin(angle),
+          ]);
+          expect(overlaps(row(line), scale), `row of ${count} at ${degrees}° and ${scale}`).toEqual([]);
+          if (degrees % 4 === 0) {
+            const random = Array.from({ length: count }, (): [number, number] => [6 * next() - 3, 6 * next() - 3]);
+            expect(overlaps(row(random), scale), `random ${JSON.stringify(random)} at ${scale}`).toEqual([]);
+          }
+        }
+  });
+});
+
+describe("the pallet colour", () => {
+  it("is the load mark's and no other palette entry's", () => {
+    expect(PALETTE.pallet).toBe(PALETTE.load);
+    const others = Object.entries(PALETTE).filter(([name, value]) => name !== "pallet" && name !== "load" && value === PALETTE.pallet);
+    expect(others).toEqual([]);
+    expect((PALETTE.fleets as readonly number[]).includes(PALETTE.pallet)).toBe(false);
   });
 });

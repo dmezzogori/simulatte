@@ -3,8 +3,8 @@ import { existsSync } from "node:fs";
 
 // The map through the render harness (harness/, served on its own port by playwright.config.ts): seven canvases with
 // labels hidden (three of them pin the scene without a map and the sprites), a frame recorded by 0.18.0, then the
-// Overview panel and the click detail with hostile labels, and their updates in place. The harness sets `document.title = "ready"` once the scene
-// has drawn.
+// Overview panel and the click detail with hostile labels, and their updates in place. The harness sets
+// `document.title = "ready"` once the scene has drawn.
 const harness = "http://127.0.0.1:4174/";
 const hostile = "</script><img src=x onerror=alert(1)>";
 const hostileVehicle = "H1"; // its label in fixtures/map/sprites.json

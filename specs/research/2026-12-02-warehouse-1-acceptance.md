@@ -1945,6 +1945,32 @@ The number literals of the edited Python module (`generate_map_frames.py`) were 
 times 128, 1000..1015 -> 700..715 and 22960 -> 11600 above; the positions, the corridor's 57.53 and 121.5426 and the
 seeds are unchanged.
 
+#### Fix round 1 (review of Task 17)
+
+- Ruling of the controller on Review Focus 3, which holds as written ("shows neither"): on a map a 0.18.0 `warehouse`
+  or `order` entity is neither drawn nor picked (`draw/pick.ts`, `UNPLACEABLE` = `order`, `warehouse`, `fleet`,
+  `coordinator`); any other kind the map does not know keeps the plain glyph of the map design (the conveyor of
+  `sprites`). The test "projects with warehouse and order entities in its state, and shows neither"
+  (`map-items.test.ts`) now asserts that none of the seven glyphs is on the map or picked at its position. On a trace
+  without a network every glyph is drawn as before. No baseline changes with it (no compared shot holds a warehouse;
+  `no-layout` is recorded from the migrated corridor).
+- The arrow of a mission's flow ends on the drawn box of the buffer that holds the destination's position
+  (`draw/overlay.ts`, `flowPath`): both ends are found by bisection on the curve, `FLOW_GAP_PX` outside the box, on the
+  box itself when the gap would put the tip on another facility (the buffers of one node are 2 px apart). Before, the
+  tip was the last of 65 samples outside the box and lay on the source buffer beside the sink. New test: the tip at 4,
+  8 and 16 px per metre is within the gap of the destination's box and inside no other box, for the three missions of
+  `corridor-wait`. `corridor-select-agv` regenerated.
+- `bufferCentre`: a symbol closer than `apart` by a rounding error no longer counts as met, so a symbol just moved is
+  not met again by its own rounding and the later neighbours are tested; the passes are bounded at four per placed
+  symbol. New test: rows of three to five buffers at every degree and four scales, and random groups around the node,
+  draw no two symbols on each other (it fails on the loop before the round).
+- Minors done: the pallet colour rule has a test; the fallback glyph of a vehicle carrying a pallet says "loaded" and a
+  0.18.0 warehouse's fallback glyph keeps its text; "five buffers" corrected below; the bench README says where the
+  0.19.0 figures are; the review shot `corridor-select-buffer` selects the sink `East-In`; long comment lines wrapped.
+  Left: Minor 2 (pending requests in Goods, for the maintainer), Minor 3 (a selected buffer relates the vehicles bound
+  for its node; plan 5, Task 66 relates by missions), Minor 5 (a minimum height of a low bar), Minor 9 (text overlaps
+  at symbol level), and a row of three buffers reaching beyond the fit margin.
+
 #### Frozen fixture and legacy copies
 
 `studio/fixtures/frozen/corridor-wait-0.18.0.json` is the byte copy of `git show
@@ -2267,7 +2293,7 @@ export 15, viewer 86, all passed; `pnpm test:browser` (macOS, Chromium, Firefox,
 baselines were regenerated in `mcr.microsoft.com/playwright:v1.64.0-noble` with `--platform linux/arm64` by the
 script of `studio/browser/README-baselines.md`; the check run there passed 14 of 14 (the seven shots compared). Changed:
 `corridor-symbol`, `corridor-select-agv` (buffers in place of warehouses, the selected vehicle's flow from `West/0` to
-`East-In/0`), `advanced-symbol` (five buffers and the frame at 11600 s), `sprites-symbol` (Store and Dock as buffers),
+`East-In/0`), `advanced-symbol` (four buffers and the frame at 11600 s), `sprites-symbol` (Store and Dock as buffers),
 `no-layout` (the corridor's entities in the fallback grid: four buffers and a coordinator in place of two
 warehouses; orders were never placed there). Unchanged within the tolerance: `corridor-true` (its view, 26 to 66 m, holds no
 facility and the same vehicles) and `production`. `tests/core/test_map_frame_fixtures.py` and
@@ -2275,6 +2301,12 @@ facility and the same vehicles) and `production`. `tests/core/test_map_frame_fix
 `generated/` fixtures (the expected documents byte-equal); `tests/fixtures/traces/frozen` unchanged. Whole suite with
 coverage: 7349 passed, 1 skipped, 99.02 %, 157 s. `ruff check src tests benchmarks examples studio/bench`, `ruff format
 --check src tests benchmarks examples docs studio/bench` and `ty check src`: clean.
+
+Fix round 1: `pnpm typecheck` clean; `pnpm test`: trace 353, playback 24, scene 260, export 15, viewer 86, all
+passed; `pnpm test:browser` (macOS): 96 passed. Baselines regenerated in the same container: 14 of 14 passed in the
+check run; changed `corridor-select-agv` only (the arrow on `East-In`), the six others unchanged.
+No Python file changed; `test_map_frame_fixtures.py` and `test_trace_fixtures.py`: 6 passed; whole suite with
+coverage: 7350 passed, 1 skipped, 99.02 %, 165 s.
 
 Bench (`studio/bench/glyphs.py` on `Buffer`, `Fleet`, `Coordinator`): `fleet100` records 300 s (100 vehicles, 24
 buffers, 142 requests, 72 missions concluded, 35 vehicles waiting at the end), `lanes1000` 120 s (1,000 vehicles, 200
