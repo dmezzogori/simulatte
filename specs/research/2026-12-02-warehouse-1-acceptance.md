@@ -598,6 +598,18 @@ Temporary imports, removed by the migration of each module below in this part: `
 `traffic_support.StillFleet` stays a temporary alias of `LegacyStillFleet` until the modules of this part that build
 it are migrated.
 
+**`tests/intralogistics/test_travel_motion.py`** (classification written before the file was edited):
+
+| Tests | Class |
+|---|---|
+| every test on `world()` and the helpers of this file and `test_travel.py`, including `test_a_moving_agv_blocked_by_an_idle_one_stops_at_its_horizon_and_the_idle_one_makes_way` (`make_way=True`: the coordinator's `make_way`) | kept as is, times unchanged |
+| `test_lone_agv_matches_free_flow[builder_line]` (`builder_line_arrivals`) | moved to buffers with times unchanged: the new `build_simple_system` (the same five-node line, one vehicle of length 1.0) and travels through `system.fleet.executor.travels`; the arrivals under both controllers are compared as before |
+| `test_the_lookahead_margin_is_a_coordinator_option` | kept, on `Fleet` (the option, its default and the refusal of a negative, infinite or NaN margin); each fleet has one vehicle, so W29 needs no change |
+
+Result: 42 passed. Number literals: no expected time changed (the diff touches the builder's call and the fleet's
+constructor only). The arrivals of `builder_line_arrivals` were also compared with the old builder's, run once from a
+script with `_legacy_simple_system`: equal under both controllers (10 arrivals each). No expectation changed.
+
 ## Evidence
 
 ### Task 5

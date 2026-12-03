@@ -20,7 +20,7 @@ from simulatte import Layout
 from simulatte._wire import freeze
 from simulatte.environment import Environment
 from simulatte.intralogistics import FreeFlowController, ReservationController
-from simulatte.intralogistics.builders import _legacy_simple_system
+from simulatte.intralogistics.builders import build_simple_system
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
@@ -32,7 +32,7 @@ from simulatte.intralogistics.events import (
     TrafficWaitEnded,
     TrafficWaitStarted,
 )
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.kinematics import Kinematics, plan_run, rest_to_rest
 from simulatte.intralogistics.speed import LINEAR_MOTION, TrapezoidalProfile, motion_fraction
@@ -180,7 +180,8 @@ def builder_line_arrivals(reserve: bool) -> list[tuple[str, float]]:
     layout = Layout(env)
     replay = FullReplay(env)
     controller = ReservationController(env=env, graph=layout.graph()) if reserve else FreeFlowController()
-    fleet, (agv,), _, _, _ = _legacy_simple_system(env, n_agvs=1, traffic_controller=controller, agv_length=1.0)
+    system = build_simple_system(env, n_agvs=1, traffic_controller=controller, agv_length=1.0)
+    fleet, (agv,) = system.fleet, system.agvs
     if reserve:
         TrafficInvariants(env, controller)
     env.activate()
@@ -189,7 +190,7 @@ def builder_line_arrivals(reserve: bool) -> list[tuple[str, float]]:
     def trips() -> Any:
         for goal in ("WH_B_IN", "WH_A_OUT", "N3"):
             agv.transition_to(AGVState.UNLOADED_TRAVEL)
-            outcome = yield from fleet._executor.travel(agv, nodes[goal], loaded=False)
+            outcome = yield from fleet.executor.travels.travel(agv, nodes[goal], loaded=False)
             assert outcome is TravelOutcome.ARRIVED
             agv.transition_to(AGVState.IDLE)
 
@@ -607,10 +608,10 @@ def test_the_lookahead_margin_is_a_coordinator_option() -> None:
     env = Environment()
     declared = line(env, 2)
     agv = AGV(env=env, agv_type=vehicle(), initial_node=declared.ref("N0"))
-    common: dict[str, Any] = {"env": env, "graph": declared.graph, "warehouses": [], "charging_stations": []}
-    assert FleetCoordinator(fleet=[agv], **common).lookahead_margin == 0.0
+    common: dict[str, Any] = {"env": env, "graph": declared.graph}
+    assert Fleet(vehicles=[agv], **common).lookahead_margin == 0.0
     other = AGV(env=env, agv_type=vehicle(), initial_node=declared.ref("N1"))
-    assert FleetCoordinator(fleet=[other], lookahead_margin=2.5, **common).lookahead_margin == 2.5
+    assert Fleet(vehicles=[other], lookahead_margin=2.5, **common).lookahead_margin == 2.5
     for bad in (-1.0, math.inf, math.nan):
         with pytest.raises(ValueError, match="lookahead_margin"):
-            FleetCoordinator(fleet=[], lookahead_margin=bad, **common)
+            Fleet(vehicles=[], lookahead_margin=bad, **common)
