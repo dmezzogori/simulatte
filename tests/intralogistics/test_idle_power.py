@@ -11,6 +11,7 @@ event; worlds with a ``ReservationController`` also run :class:`TrafficInvariant
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
@@ -20,7 +21,10 @@ from simpy.events import ProcessGenerator
 from simulatte.environment import Environment
 from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
+from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import ChargingStation
+from simulatte.intralogistics.control import Controller
+from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,
     AgvMoveEnded,
@@ -29,18 +33,17 @@ from simulatte.intralogistics.events import (
     TrafficWaitEnded,
     TrafficWaitStarted,
 )
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
-from simulatte.intralogistics.order import OrderStatus
+from simulatte.intralogistics.mission import MissionState
+from simulatte.intralogistics.policies import NearestIdle, StayInPlace, ThresholdThenFull
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.travel import TravelOutcome
-from simulatte.intralogistics.warehouse import Warehouse
 from tests.intralogistics.test_stop_requests import weak
 from tests.intralogistics.test_travel import Plain, World, vehicle, world
 from tests.intralogistics.test_turning import run_l, turning
 from tests.intralogistics.traffic_support import FullReplay, build, declare, line
-from tests.intralogistics.traffic_support import LegacyStillFleet as StillFleet
 from tests.intralogistics.traffic_support import World as Declared
 
 
@@ -228,7 +231,11 @@ def test_without_idle_power_a_critical_level_does_not_stop_the_vehicle(reserve: 
 # --- charging ----------------------------------------------------------------------------------------------------
 
 
-def charging_world(power: float, slots: int = 1, swap: bool = False) -> tuple[Environment, FullReplay, StillFleet]:
+def station_world(power: float, *, swap: bool = False, fleet: bool = False) -> tuple[Environment, FullReplay, Any, Any]:
+    """Two vehicles ``A`` and ``B`` on ``N0`` of a two-node line, at the level 50 of a battery of 100, and a station of
+    one place on ``N0`` (with a swap pool of one when `swap`). With `fleet` they are the vehicles of a fleet whose
+    coordinator moves a vehicle off the station once it has charged (``StayInPlace``), and the run is activated; without
+    it they and the station stand alone, for the station's own recharge and swap."""
     env = Environment(debug=True)
     declared = line(env, 2)
     kind = replace(vehicle(), idle_power=power, battery_capacity=100.0)
@@ -240,16 +247,18 @@ def charging_world(power: float, slots: int = 1, swap: bool = False) -> tuple[En
         env=env,
         name="CS",
         node=declared.ref("N0"),
-        n_slots=slots,
+        n_slots=1,
         supports_swap=swap,
         swap_pool_size=1 if swap else 0,
         swap_time=5.0,
     )
-    fleet = StillFleet(
-        env=env, graph=declared.graph, fleet=agvs, warehouses=[], charging_stations=[station], default_metrics=False
-    )
+    if fleet:
+        fleet_ = Fleet(env=env, graph=declared.graph, vehicles=agvs, charging_stations=[station])
+        Coordinator(env=env, fleets=[fleet_], controller=Controller(rest=StayInPlace()))
+        env.activate()
+        return env, replay, fleet_, station
     env.activate()
-    return env, replay, fleet
+    return env, replay, agvs, station
 
 
 def battery_changes(replay: FullReplay, agv: str) -> list[tuple[float, float]]:
@@ -257,34 +266,29 @@ def battery_changes(replay: FullReplay, agv: str) -> list[tuple[float, float]]:
 
 
 def test_time_spent_charging_does_not_drain_but_time_queued_for_a_slot_does() -> None:
-    env, replay, fleet = charging_world(0.5)
-    a, b = fleet.fleet
-    (station,) = fleet.charging_stations
+    env, replay, fleet, station = station_world(0.5, fleet=True)
+    a, b = fleet.vehicles
 
     def charge(agv: AGV) -> ProcessGenerator:
         yield env.timeout(10.0)
-        yield from fleet._charge_agv(agv, station)
+        fleet.charge(agv, station)
 
     env.process(charge(a))
     env.process(charge(b))
+    env.run(until=65.0)
+    assert (b.state, [v.id for v in station.queue]) == (AGVState.CHARGING_WAIT, ["B"])
     env.run()
-    # A brings its level up to date at the start of its charge, 50 - 0.5 * 10, and charges for 55. B, queued in
-    # CHARGING_WAIT for those 55, drains meanwhile: its level at the start of its charge is 50 - 0.5 * 65, and it
-    # charges for 82.5 (only CHARGING stops idle power, design W48).
+    # A brings its level up to date at the start of its charge, 50 - 0.5 * 10, and charges for 55; it holds the place
+    # until the rest slot has moved it off the node, at once. B, queued in CHARGING_WAIT for those 55, drains meanwhile:
+    # its level at the start of its charge is 50 - 0.5 * 65, and it charges for 82.5 (only CHARGING stops idle power,
+    # design W48).
     assert battery_changes(replay, "A") == [(10.0, 45.0), (65.0, 100.0)]
     assert battery_changes(replay, "B") == [(65.0, 50.0 - 0.5 * 65.0), (65.0 + (100.0 - (50.0 - 0.5 * 65.0)), 100.0)]
-    a.transition_to(AGVState.IDLE)  # the charge is over: time counts again from here
-    b.transition_to(AGVState.IDLE)
-    env.run(until=env.now + 10.0)
-    a.accrue_idle_power()
-    b.accrue_idle_power()
-    assert (a.battery.level, b.battery.level) == (95.0, 95.0)
+    assert [(e.agv, float(e.t)) for e in replay.of(ChargingStarted)] == [("A", 10.0), ("B", 65.0)]
 
 
 def test_a_recharge_outside_the_charging_state_does_not_drain_while_it_charges_but_does_while_it_waits() -> None:
-    env, replay, fleet = charging_world(0.5)
-    a, b = fleet.fleet
-    (station,) = fleet.charging_stations
+    env, replay, (a, b), station = station_world(0.5)
     env.process(station.recharge(a))
     env.process(station.recharge(b))  # IDLE, queued for the slot until A is done at 50
     env.run()
@@ -298,9 +302,7 @@ def test_a_recharge_outside_the_charging_state_does_not_drain_while_it_charges_b
 
 
 def test_a_swap_restores_the_level_and_time_counts_again_from_its_end() -> None:
-    env, replay, fleet = charging_world(0.5, swap=True)
-    a, _ = fleet.fleet
-    (station,) = fleet.charging_stations
+    env, replay, (a, _), station = station_world(0.5, swap=True)
     env.process(station.swap(a))
     env.run(until=6.0)
     assert battery_changes(replay, "A") == [(5.0, 100.0)]
@@ -312,34 +314,18 @@ def test_a_swap_restores_the_level_and_time_counts_again_from_its_end() -> None:
 # --- missions and replay -----------------------------------------------------------------------------------------
 
 
-def mission_world(power: float) -> tuple[Environment, FullReplay, FleetCoordinator, AGV, Any, Any]:
-    """``WH_A_OUT - CORRIDOR - WH_B_IN`` with a charging station on ``WH_B_IN``; the AGV unloads for 20."""
+def mission_world(
+    power: float,
+) -> tuple[Environment, FullReplay, Coordinator, AGV, Callable[[], TransportRequest], ChargingStation]:
+    """``WH_A_OUT - CORRIDOR - WH_B_IN`` with a charging station on ``WH_B_IN``; the vehicle unloads for 20. The pallet
+    of the source is for the sink, asked for by calling the function returned; the coordinator charges at 0.2 (the
+    type's low threshold of 0.18.0)."""
     env = Environment(debug=True)
-    sku = SKU(id="SKU-A", weight=5.0, volume=0.1)
     a_out, corridor, b_in = Node("WH_A_OUT", 0.0, 0.0), Node("CORRIDOR", 5.0, 0.0), Node("WH_B_IN", 10.0, 0.0)
     declared = declare(env, LayoutGraph([a_out, corridor, b_in], [Arc(a_out, corridor), Arc(corridor, b_in)]))
-    wh_a = Warehouse(
-        env=env,
-        name="WH-A",
-        input_bays=[declared.ref("WH_A_OUT")],
-        output_bays=[declared.ref("WH_A_OUT")],
-        n_slots=2,
-        products=[sku],
-        initial_inventory={sku: 100},
-        pick_time=1.0,
-        put_time=1.0,
-    )
-    wh_b = Warehouse(
-        env=env,
-        name="WH-B",
-        input_bays=[declared.ref("WH_B_IN")],
-        output_bays=[declared.ref("WH_B_IN")],
-        n_slots=2,
-        products=[sku],
-        initial_inventory={sku: 0},
-        pick_time=1.0,
-        put_time=1.0,
-    )
+    sku = SKU(id="SKU-A", weight=5.0, volume=0.1)
+    source = Buffer(env=env, name="WH-A", node=declared.ref("WH_A_OUT"), capacity=1, initial={sku: 1}, pick_time=1.0)
+    sink = Buffer(env=env, name="WH-B", node=declared.ref("WH_B_IN"), capacity=1, put_time=1.0)
     kind = AGVType(
         name="test-type",
         speed_profile=TrapezoidalProfile(max_speed=10.0, acceleration=1000.0, deceleration=1000.0),
@@ -348,37 +334,40 @@ def mission_world(power: float) -> tuple[Environment, FullReplay, FleetCoordinat
         volume_capacity=10.0,
         load_time=3.0,
         unload_time=20.0,
-        low_battery_threshold=0.2,
-        critical_battery_threshold=0.05,
         idle_power=power,
     )
     agv = AGV(env=env, agv_type=kind, agv_id="AGV-1", initial_node=declared.ref("WH_A_OUT"))
     agv.battery.level = 50.0
     replay = FullReplay(env, from_snapshot=True)  # after the level was set: it was not an event
     charger = ChargingStation(env=env, name="CS-1", node=declared.ref("WH_B_IN"), n_slots=1)
-    fleet = FleetCoordinator(
+    fleet = Fleet(env=env, graph=declared.graph, vehicles=[agv], charging_stations=[charger])
+    coordinator = Coordinator(
         env=env,
-        graph=declared.graph,
-        fleet=[agv],
-        warehouses=[wh_a, wh_b],
-        charging_stations=[charger],
-        default_metrics=False,
+        fleets=[fleet],
+        controller=Controller(charging=ThresholdThenFull(threshold=0.2), dispatch=NearestIdle()),
     )
-    order = fleet.create_order(sku=sku, quantity=10, origin=wh_a, destination=wh_b)
     env.activate()
-    return env, replay, fleet, agv, order, charger
+
+    def ask() -> TransportRequest:
+        pallet = source.positions[0].pallet
+        assert pallet is not None
+        return coordinator.request(pallet, sink)
+
+    return env, replay, coordinator, agv, ask, charger
 
 
 def test_a_mission_with_idle_waits_and_a_charge_replays_the_battery_at_every_event() -> None:
-    env, replay, fleet, agv, order, charger = mission_world(1.0)
+    env, replay, coordinator, agv, ask, charger = mission_world(1.0)
+    opened: list[TransportRequest] = []
 
     def later() -> ProcessGenerator:
         yield env.timeout(10.0)
-        fleet.submit(order)
+        opened.append(ask())
 
     env.process(later())
     env.run()
-    assert order.status is OrderStatus.COMPLETED
+    (request,) = opened
+    assert request.mission is not None and request.mission.state is MissionState.CONCLUDED
     # The idle time before the mission, the pick and the load wait, the unload wait: all accounted as they are read.
     changed = battery_changes(replay, "AGV-1")
     assert changed[0] == (14.0, 36.0)  # 10 idle, the pick (1) and the load (3), found at the energy check
@@ -388,34 +377,34 @@ def test_a_mission_with_idle_waits_and_a_charge_replays_the_battery_at_every_eve
 
 
 def test_the_low_battery_check_after_a_mission_finds_the_level_the_unload_wait_drained() -> None:
-    """After delivery the level, as last accounted, is above the low threshold; the 21 spent putting and unloading took
-    it below. The check brings the level up to date first, so the AGV charges."""
-    env, replay, fleet, agv, order, charger = mission_world(1.0)
-    fleet.submit(order)
+    """After delivery the level, as last accounted, is above the threshold; the 21 spent putting and unloading took it
+    below. The charging slot reads the level now, so the vehicle charges."""
+    env, replay, coordinator, agv, ask, charger = mission_world(1.0)
+    request = ask()
     env.run()
     started = replay.of(ChargingStarted)
     assert len(started) == 1 and charger.total_recharges == 1
-    delivered = order.delivered_at
+    assert request.mission is not None
+    delivered = request.mission.concluded_at
     assert delivered is not None
     assert started[0].t == delivered  # charging begins when the unload is done
     before = [e for e in replay.of(AgvBatteryChanged) if e.agv == "AGV-1" and e.t == delivered]
     assert before and before[0].battery <= 0.2 * 100.0
 
 
-def test_the_agv_report_shows_the_level_now_without_accounting_it() -> None:
-    """Idle at 1 per second for 12: the report shows 38 of 100 while the level as last accounted stays 50, and nothing
-    is emitted (a report is an observer)."""
-    env, replay, fleet, agv, order, charger = mission_world(1.0)
+def test_the_vehicle_shows_the_level_now_without_accounting_it() -> None:
+    """Idle at 1 per second for 12: the level now is 38 of 100 while the level as last accounted stays 50, and nothing
+    is emitted (a read is an observer). 0.18.0's ``agv_report`` row is the vehicle's own read now."""
+    env, replay, coordinator, agv, ask, charger = mission_world(1.0)
     env.run(until=12.0)
-    (row,) = fleet.agv_report()
-    assert row["battery_pct"] == 0.38
+    assert agv.battery_level_now() == 38.0 and coordinator.view.level(agv) == 38.0
     assert agv.battery.level == 50.0 and not replay.of(AgvBatteryChanged)
 
 
 def test_the_same_mission_without_idle_power_does_not_charge() -> None:
-    env, replay, fleet, agv, order, charger = mission_world(0.0)
-    fleet.submit(order)
+    env, replay, coordinator, agv, ask, charger = mission_world(0.0)
+    request = ask()
     env.run()
-    assert order.status is OrderStatus.COMPLETED
+    assert request.mission is not None and request.mission.state is MissionState.CONCLUDED
     assert not replay.of(ChargingStarted) and not replay.of(AgvBatteryChanged)
     assert agv.battery.level == pytest.approx(40.0, abs=1e-9)

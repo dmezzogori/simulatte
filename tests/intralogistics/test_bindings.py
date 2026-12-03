@@ -11,11 +11,12 @@ from simpy.events import ProcessGenerator
 from simulatte.distributions import Exponential, Uniform
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV, AGVType
+from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.graph import LayoutGraph, Node
+from simulatte.intralogistics.pallet import Operation, Pallet
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.warehouse import Warehouse
 from simulatte.layout import Explicit
 from simulatte.rng import derive_seed
 
@@ -35,23 +36,29 @@ def _agv_type(**kwargs: object) -> AGVType:
     )
 
 
-def _network(env: Environment, warehouse: str = "WH") -> None:
-    """Declare the bay of the warehouse named `warehouse` and the node of the charging station on `env`'s layout."""
-    env.layout.set_network(Explicit(LayoutGraph([Node(id=f"{warehouse}-BAY", x=0.0, y=0.0), CS_NODE], [])))
+def _network(env: Environment, buffer: str = "WH") -> None:
+    """Declare the node of the buffer named `buffer` and the node of the charging station on `env`'s layout."""
+    env.layout.set_network(Explicit(LayoutGraph([Node(id=f"{buffer}-BAY", x=0.0, y=0.0), CS_NODE], [])))
 
 
-def _warehouse(env: Environment, name: str = "WH", **kwargs: object) -> Warehouse:
-    bay = env.layout.node(f"{name}-BAY")
-    return Warehouse(
+def _buffer(env: Environment, name: str = "WH", **kwargs: object) -> Buffer:
+    """A buffer holding one pallet of ``SKU-A``, to be picked up from and dropped off at its one position."""
+    return Buffer(
         env=env,
         name=name,
-        input_bays=[bay],
-        output_bays=[bay],
-        n_slots=1,
-        products=[SKU_A],
-        initial_inventory={SKU_A: 10},
+        node=env.layout.node(f"{name}-BAY"),
+        capacity=1,
+        initial={SKU_A: 1},
         **kwargs,  # ty: ignore[invalid-argument-type]
     )
+
+
+def _serve(buffer: Buffer, agv: AGV, operation: Operation) -> float:
+    """The time the buffer adds to a service of its pallet by `agv`: a draw of its ``pick_time`` or ``put_time``."""
+    position = buffer.positions[0]
+    pallet = position.pallet
+    assert isinstance(pallet, Pallet)
+    return buffer.service(position, pallet, agv, operation).extra
 
 
 def _station(env: Environment, **kwargs: object) -> ChargingStation:
@@ -66,25 +73,23 @@ def test_numbers_are_managed() -> None:
     env = Environment(seed=SEED)
     _network(env)
     agv = AGV(env=env, agv_type=_agv_type(load_time=2, unload_time=1.5))
-    warehouse = _warehouse(env, pick_time=3, put_time=4.5)
+    buffer = _buffer(env, pick_time=3, put_time=4.5)
     station = _station(env, recharge_time=7)
 
     assert env.opaque_sampler_owners == []
     assert (agv.sample_load_time(), agv.sample_unload_time()) == (2.0, 1.5)
     assert isinstance(agv.sample_load_time(), float)
+    assert (_serve(buffer, agv, "pick_up"), _serve(buffer, agv, "drop_off")) == (3.0, 4.5)
+    assert isinstance(_serve(buffer, agv, "pick_up"), float)
 
     def process() -> ProcessGenerator:
-        yield from warehouse.pick(SKU_A, 1)
-        assert env.now == 3.0
-        yield from warehouse.put(SKU_A, 1)
-        assert env.now == 7.5
         agv.battery.level = 10.0
         yield from station.recharge(agv, target_pct=1.0)  # the context (levels) is ignored
-        assert env.now == 14.5
+        assert env.now == 7.0
 
     env.process(process())
     env.run()
-    assert env.now == 14.5
+    assert env.now == 7.0
     assert env.opaque_sampler_owners == []
 
 
@@ -103,15 +108,17 @@ def test_defaults_are_managed_zero_and_rate_based_recharge() -> None:
 
 
 def test_contextual_callable_keeps_signature_and_is_opaque() -> None:
+    """A callable time is opaque and keeps its context: the buffer's is the pallet (0.18.0's warehouse passed the SKU
+    and the quantity), the station's the levels, the vehicle's none."""
     env = Environment(seed=SEED)
     calls: list[tuple[object, ...]] = []
 
-    def pick(sku: SKU, qty: int) -> float:
-        calls.append(("pick", sku, qty))
+    def pick(pallet: Pallet) -> float:
+        calls.append(("pick", pallet))
         return 2.0
 
-    def put(sku: SKU, qty: int) -> float:
-        calls.append(("put", sku, qty))
+    def put(pallet: Pallet) -> float:
+        calls.append(("put", pallet))
         return 1.0
 
     def recharge(current_level: float, target_level: float) -> float:
@@ -124,20 +131,21 @@ def test_contextual_callable_keeps_signature_and_is_opaque() -> None:
 
     agv = AGV(env=env, agv_type=_agv_type(load_time=load, unload_time=0.25))
     _network(env)
-    warehouse = _warehouse(env, pick_time=pick, put_time=put)
+    buffer = _buffer(env, pick_time=pick, put_time=put)
     station = _station(env, recharge_time=recharge)
-    assert env.opaque_sampler_owners == [agv.id, warehouse.id, station.id]
+    assert env.opaque_sampler_owners == [agv.id, buffer.id, station.id]
+    pallet = buffer.positions[0].pallet
 
     def process() -> ProcessGenerator:
-        yield from warehouse.pick(SKU_A, 3)
-        yield from warehouse.put(SKU_A, 2)
+        yield env.timeout(_serve(buffer, agv, "pick_up"))
+        yield env.timeout(_serve(buffer, agv, "drop_off"))
         agv.battery.level = 40.0
         yield from station.recharge(agv, target_pct=1.0)
 
     env.process(process())
     env.run()
     assert agv.sample_load_time() == 0.5 and agv.sample_unload_time() == 0.25
-    assert calls == [("pick", SKU_A, 3), ("put", SKU_A, 2), ("recharge", 40.0, 100.0), ("load",)]
+    assert calls == [("pick", pallet), ("put", pallet), ("recharge", 40.0, 100.0), ("load",)]
     assert env.now == 8.0
 
 
@@ -147,7 +155,7 @@ def test_distribution_streams_per_entity() -> None:
     first = AGV(env=env, agv_type=agv_type)
     second = AGV(env=env, agv_type=agv_type)
     _network(env, "WH-X")
-    warehouse = _warehouse(env, "WH-X", pick_time=Uniform(1.0, 2.0), put_time=Uniform(3.0, 4.0))
+    buffer = _buffer(env, "WH-X", pick_time=Uniform(1.0, 2.0), put_time=Uniform(3.0, 4.0))
     station = _station(env, recharge_time=Uniform(10.0, 20.0))
     assert env.opaque_sampler_owners == []
 
@@ -172,8 +180,8 @@ def test_distribution_streams_per_entity() -> None:
     expected = [pick(), put()]
 
     def process() -> ProcessGenerator:
-        yield from warehouse.pick(SKU_A, 1)
-        yield from warehouse.put(SKU_A, 1)
+        yield env.timeout(_serve(buffer, first, "pick_up"))
+        yield env.timeout(_serve(buffer, first, "drop_off"))
         first.battery.level = 0.0
         yield from station.recharge(first, target_pct=1.0)
 

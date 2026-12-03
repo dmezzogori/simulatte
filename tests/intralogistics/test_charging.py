@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -7,15 +8,18 @@ import simpy
 from simpy.events import ProcessGenerator
 
 from simulatte.environment import Environment
-from simulatte.intralogistics.agv import AGV, AGVType
+from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.charging import ChargingStation
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.control import Controller, Trigger
+from simulatte.intralogistics.events import ChargingEnded, ChargingStarted, DecisionApplied
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
-from simulatte.intralogistics.sku import SKU
+from simulatte.intralogistics.policies import ThresholdThenFull
+from simulatte.intralogistics.routing import FastestRouter
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.warehouse import Warehouse
 from simulatte.layout import NodeRef
 
+from tests.intralogistics.pallet_support import line_world
+from tests.intralogistics.test_fleet import kind, model
 from tests.intralogistics.traffic_support import declare
 
 
@@ -430,7 +434,7 @@ def test_interrupted_swap_preserves_pool(
     assert station.total_swaps == 0
 
 
-# ── Charger choice by route cost (spec §10.4) ─────────────────────────
+# ── Charges through the fleet and the choice of a station by route cost (spec §10.4) ──────────────────────────────────
 
 
 class Plain:
@@ -442,80 +446,117 @@ class Plain:
         return distance / 2.0
 
 
-def _charger_fleet(
-    env: Environment, nodes: list[Node], arcs: list[Arc], stations: list[str], profile: object, **options: Any
-) -> tuple[FleetCoordinator, AGV, list[ChargingStation]]:
-    """A fleet of one AGV on the first of `nodes` (battery 100, one unit of energy per metre) with a charger on each
-    node named in `stations`, in that order; `options` go to the ``AGVType``. The graph is declared on the layout of
-    `env`, which is prepared."""
-    world = declare(env, LayoutGraph(nodes, arcs))
-    kind = AGVType(
-        name="t",
-        speed_profile=profile,  # ty: ignore[invalid-argument-type]
-        battery_capacity=100.0,
-        weight_capacity=10.0,
-        volume_capacity=1.0,
-        **options,
+def test_a_charge_through_the_fleet_holds_its_place_until_the_vehicle_leaves_and_the_queue_follows() -> None:
+    """One station of one place, two vehicles at 50 told to charge at once: ``vehicle-0`` takes the place (reserved at
+    the decision), ``vehicle-1``'s request waits in the queue with the vehicle in ``CHARGING_WAIT``. The place is held
+    after ``vehicle-0``'s level is reached, until the vehicle has left the node (told to move at 100.0); then
+    ``vehicle-1`` travels to the station and charges. The counters of the station
+    follow: two recharges, and as much occupied time as the two charges lasted (0.18.0 held a slot for the length of a
+    recharge)."""
+    w = line_world(
+        vehicles={"vehicle-0": "N1", "vehicle-1": "N2"},
+        levels={"vehicle-0": 50.0, "vehicle-1": 50.0},
+        sides=[("C", 5.0, 5.0, "N1")],
+        stations={"CS": ("C", 1)},
     )
-    agv = AGV(env=env, agv_type=kind, initial_node=world.ref(nodes[0].id))
-    sku = SKU(id="A", weight=1.0, volume=0.1)
-    warehouse = Warehouse(
-        env=env,
-        name="W",
-        input_bays=[world.ref(nodes[0].id)],
-        output_bays=[world.ref(nodes[0].id)],
-        n_slots=1,
-        products=[sku],
-        pick_time=1.0,
-        put_time=1.0,
-    )
-    chargers = [ChargingStation(env=env, name=f"CS-{name}", node=world.ref(name), n_slots=1) for name in stations]
-    fleet = FleetCoordinator(
-        env=env,
-        graph=world.graph,
-        fleet=[agv],
-        warehouses=[warehouse],
-        charging_stations=chargers,
-        default_metrics=False,
-    )
-    env.layout.prepare()
-    return fleet, agv, chargers
+    first, second = w.agvs["vehicle-0"], w.agvs["vehicle-1"]
+    station = w.stations["CS"]
+    seen: list[tuple[Any, ...]] = []
+    w.fleet.charge(first, station)
+    w.fleet.charge(second, station)
+    seen.append((station.reserved, station.queue, second.state))
+    w.at(100.0, lambda: seen.append((station.occupants, station.queue, first.state, w.fleet.charging(first))))
+    w.at(100.0, lambda: w.fleet.send(first, w.nodes["N1"], "rest"))
+    w.env.run()
+    assert seen == [((first,), (second,), AGVState.CHARGING_WAIT), ((first,), (second,), AGVState.IDLE, True)]
+    assert (station.occupants, station.queue, station.reserved) == ((second,), (), ())
+    (ended0, ended1) = w.of(ChargingEnded)
+    started0, started1 = w.of(ChargingStarted)
+    assert (ended0.agv, ended1.agv) == ("vehicle-0", "vehicle-1")
+    assert float(started1.t) > 100.0 > float(ended0.t)  # the place went to the queue when the first vehicle left
+    charged = float(ended0.t) - float(started0.t) + float(ended1.t) - float(started1.t)
+    assert station.total_recharges == 2 and station.total_occupied_time == pytest.approx(charged)
+    assert (first.battery.level, second.battery.level) == (95.0, 100.0)  # type: ignore[union-attr]  # 5 m back to N1
+    assert w.states("vehicle-1")[0] == (0.0, "IDLE", "CHARGING_WAIT")
 
 
 @pytest.mark.parametrize("profile", [Plain(), TrapezoidalProfile(2.0, 1.0, 1.0)], ids=["no-limits", "limits"])
-def test_the_reachable_charger_estimate_sums_the_route_arc_lengths(env: Environment, profile: object) -> None:
-    """``A -- B`` has an explicit length of 12 m over a 10 m chord, ``B -- C`` its 10 m chord: the estimate is 22, not
-    the 20 of the chords."""
+def test_the_energy_estimate_sums_the_route_arc_lengths(profile: object) -> None:
+    """``A -- B`` has an explicit length of 12 m over a 10 m chord, ``B -- C`` its 10 m chord: the estimate of the view
+    is 22, not the 20 of the chords (0.18.0 ``test_the_reachable_charger_estimate_sums_the_route_arc_lengths``)."""
+    env = Environment()
     a, b, c = Node("A", 0.0, 0.0), Node("B", 10.0, 0.0), Node("C", 20.0, 0.0)
-    fleet, agv, (station,) = _charger_fleet(env, [a, b, c], [Arc(a, b, length=12.0), Arc(b, c)], ["C"], profile)
-    agv.battery.level = 21.9
-    assert fleet._find_reachable_charger(agv) is None
-    agv.battery.level = 22.0
-    assert fleet._find_reachable_charger(agv) is station
-
-
-def test_the_reachable_charger_estimate_reads_the_level_now(env: Environment) -> None:
-    """After 100 s idle at 0.1 the level now is 20, though 30 was last accounted: a charger 25 m away is out of
-    reach."""
-    a, c = Node("A", 0.0, 0.0), Node("C", 25.0, 0.0)
-    fleet, agv, (station,) = _charger_fleet(env, [a, c], [Arc(a, c)], ["C"], Plain(), idle_power=0.1)
-    agv.battery.level = 30.0
-    assert fleet._find_reachable_charger(agv) is station
-    env.run(until=100.0)
-    assert agv.battery.level == 30.0 and agv.battery_level_now() == 20.0
-    assert fleet._find_reachable_charger(agv) is None
-
-
-def test_an_arc_longer_than_its_chord_changes_the_charger_and_the_bay(env: Environment) -> None:
-    """``N`` is 10 m away by its chord but 30 m along its arc; ``F`` is 20 m away. The chord ranking of the warehouse's
-    helpers picks ``N``; the coordinator ranks by the default router's cost, the arc lengths, and picks ``F``."""
-    a, near, far = Node("A", 0.0, 0.0), Node("N", 10.0, 0.0), Node("F", 0.0, 20.0)
-    fleet, agv, (on_near, on_far) = _charger_fleet(
-        env, [a, near, far], [Arc(a, near, length=30.0), Arc(a, far)], ["N", "F"], Plain()
+    m = model(
+        env,
+        LayoutGraph([a, b, c], [Arc(a, b, length=12.0), Arc(b, c)]),
+        vehicles={"AGV-1": "A"},
+        agv_type=kind(profile, battery_capacity=100.0),
+        source=None,
+        sink=None,
+        stations={"CS": "C"},
+        controller=Controller(),
     )
-    a, near, far = ({node.id: node for node in fleet.graph.nodes}[name] for name in ("A", "N", "F"))  # canonical
-    assert fleet._find_nearest_charger(agv) is on_far
-    assert fleet._find_reachable_charger(agv) is on_far
-    assert fleet.best_bay(agv, [near, far]) is far
-    (warehouse,) = fleet.warehouses
-    assert warehouse._nearest_bay(a, [near, far], fleet.graph) is near
+    env.activate()
+    assert m.coordinator is not None
+    assert m.coordinator.view.energy(m.agvs["AGV-1"], m.node("A"), m.node("C")) == pytest.approx(22.0, abs=1e-9)
+
+
+def test_the_station_a_level_reaches_is_chosen_by_the_level_now() -> None:
+    """``FAR`` costs less than ``NEAR`` in time (30 m at full speed against 10 m on an arc limited to 0.2 m/s) and more
+    energy (30 against 10). At the decision, at 100.0, a vehicle accounted at 30 that idled at 0.1 is at 20 now: ``FAR``
+    (30) is out of its reach and ``NEAR`` (10) is chosen; with no idle power it is at 30, covers both and takes the
+    station of least cost, ``FAR`` (0.18.0 ``test_the_reachable_charger_estimate_reads_the_level_now``: the level now,
+    not the accounted one, decides what a level reaches)."""
+    for power, chosen in ((0.1, "CS-NEAR"), (0.0, "CS-FAR")):
+        env = Environment()
+        n1, far, near = Node("N1", 0.0, 0.0), Node("FAR", 30.0, 0.0), Node("NEAR", 0.0, 10.0)
+        arcs = [Arc(n1, far, bidirectional=True), Arc(n1, near, bidirectional=True, speed_limit=0.2)]
+        profile = TrapezoidalProfile(2.0, 1.0, 1.0, battery_degradation_fn=lambda level: 1.0)
+        m = model(
+            env,
+            LayoutGraph([n1, far, near], arcs),
+            vehicles={"AGV-1": "N1"},
+            agv_type=replace(kind(profile, battery_capacity=100.0), idle_power=power),
+            levels={"AGV-1": 30.0},
+            source=None,
+            sink=None,
+            stations={"CS-FAR": "FAR", "CS-NEAR": "NEAR"},
+            router=FastestRouter(),
+            controller=Controller(charging=ThresholdThenFull(threshold=0.5)),
+        )
+        agv = m.agvs["AGV-1"]
+        levels: list[tuple[float, float | None]] = []
+
+        def decide() -> None:
+            levels.append((agv.battery.level, agv.battery_level_now()))  # type: ignore[union-attr]
+            m.coordinator.raise_trigger(Trigger.VEHICLE_IDLE, agv)  # type: ignore[union-attr]
+
+        m.at(100.0, decide)
+        env.run(until=100.5)
+        assert levels == [(30.0, 30.0 - 100.0 * power)]
+        (decision,) = m.of(DecisionApplied)
+        assert decision.subjects == ("AGV-1", chosen)
+
+
+def test_an_arc_longer_than_its_chord_changes_the_station() -> None:
+    """``N`` is 10 m away by its chord but 30 m along its arc; ``F`` is 20 m away. A ranking by chords would take ``N``;
+    the charging slot ranks by the fleet's router, the arc lengths, and takes ``F`` (0.18.0
+    ``test_an_arc_longer_than_its_chord_changes_the_charger_and_the_bay``; the bay half goes with the best bay, which
+    a position with one node does not have)."""
+    env = Environment()
+    a, near, far = Node("A", 0.0, 0.0), Node("N", 10.0, 0.0), Node("F", 0.0, 20.0)
+    m = model(
+        env,
+        LayoutGraph([a, near, far], [Arc(a, near, length=30.0), Arc(a, far)]),
+        vehicles={"AGV-1": "A"},
+        agv_type=kind(Plain(), battery_capacity=100.0),
+        levels={"AGV-1": 40.0},
+        source=None,
+        sink=None,
+        stations={"CS-N": "N", "CS-F": "F"},
+        controller=Controller(charging=ThresholdThenFull(threshold=0.5)),
+    )
+    m.coordinator.raise_trigger(Trigger.VEHICLE_IDLE, m.agvs["AGV-1"])  # type: ignore[union-attr]
+    env.run(until=0.5)
+    (decision,) = m.of(DecisionApplied)
+    assert decision.subjects == ("AGV-1", "CS-F")

@@ -6,16 +6,17 @@ from simpy.events import ProcessGenerator
 
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV, AGVType
-from simulatte.intralogistics.events import ParkingEntered, ParkingLeft
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.control import Controller
+from simulatte.intralogistics.events import DecisionApplied, ParkingEntered, ParkingLeft
+from simulatte.intralogistics.buffer import Buffer
+from simulatte.intralogistics.coordinator import Coordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
-from simulatte.intralogistics.order import OrderStatus
 from simulatte.intralogistics.parking import ParkingArea
-from simulatte.intralogistics.policies import NearestParkingPolicy, RepositioningContext
-from simulatte.intralogistics.routing import FastestRouter, Router
+from simulatte.intralogistics.policies import NearestIdle, NearestParking
+from simulatte.intralogistics.routing import FastestRouter
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.warehouse import Warehouse
 from simulatte.layout import NodeRef
 
 from tests.intralogistics.test_resource_events import FullReplay
@@ -321,67 +322,44 @@ def test_duplicate_waiters_cancel_independently(
     assert len([event for event in replay.of(ParkingEntered) if event.agv == agv.id]) == int(not cancel_both)
 
 
-# ── Parking choice by route cost (spec §10.4) ─────────────────────────
+# ── Parking after a mission, chosen by route cost (spec §10.4) ─────────────────────────────────────────────────────
 
 
-def _parking_after_a_mission(agv_type: AGVType, router: Router | None, policy: object) -> tuple[FleetCoordinator, AGV]:
-    """Run one order between two warehouses on ``S`` and return the fleet and its AGV: area ``P-slow`` is 10 m away
-    behind a 0.5 m/s limit (20 s), ``P-fast`` 15 m away (7.5 s at 2 m/s)."""
+@pytest.mark.parametrize("fast", [False, True])
+def test_nearest_parking_ranks_areas_by_the_fleets_router(agv_type: AGVType, fast: bool) -> None:
+    """One transfer between two buffers on ``S``, then the vehicle parks: area ``P-slow`` is 10 m away behind a 0.5 m/s
+    limit (20 s), ``P-fast`` 15 m away (7.5 s at 2 m/s): the default router's cost sends it to ``P-slow``, the fastest
+    one's to ``P-fast`` (0.18.0 ``test_nearest_parking_ranks_areas_by_the_fleets_router``; the recorded repositioning
+    context is gone with the strategy, §5.8)."""
     env = Environment()
     s, p, q = Node("S", 0.0, 0.0), Node("P", 10.0, 0.0), Node("Q", 0.0, 15.0)
     world = declare(env, LayoutGraph([s, p, q], [Arc(s, p, speed_limit=0.5), Arc(s, q)]))
     sku = SKU(id="A", weight=1.0, volume=0.1)
-    origin, destination = (
-        Warehouse(
-            env=env,
-            name=name,
-            input_bays=[world.ref("S")],
-            output_bays=[world.ref("S")],
-            n_slots=1,
-            products=[sku],
-            initial_inventory={sku: 5},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        for name in ("O", "D")
-    )
+    origin = Buffer(env=env, name="O", node=world.ref("S"), capacity=1, initial={sku: 1}, pick_time=1.0)
+    destination = Buffer(env=env, name="D", node=world.ref("S"), capacity=1, put_time=1.0)
     agv = AGV(env=env, agv_type=agv_type, initial_node=world.ref("S"))
     areas = [
         ParkingArea(env=env, name=name, node=world.ref(node), capacity=1)
         for name, node in (("P-slow", "P"), ("P-fast", "Q"))
     ]
-    fleet = FleetCoordinator(
+    fleet = Fleet(
         env=env,
         graph=world.graph,
-        fleet=[agv],
-        warehouses=[origin, destination],
-        charging_stations=[],
+        vehicles=[agv],
         parking_areas=areas,
-        router=router,
-        repositioning_policy=policy,  # ty: ignore[invalid-argument-type]
+        router=FastestRouter() if fast else None,
     )
-    order = fleet.create_order(sku=sku, quantity=1, origin=origin, destination=destination)
-    fleet.submit(order)
+    replay = FullReplay(env, from_snapshot=True)
+    coordinator = Coordinator(
+        env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle(), rest=NearestParking())
+    )
+    pallet = origin.positions[0].pallet
+    assert pallet is not None
+    coordinator.request(pallet, destination)
     env.run()
-    assert order.status is OrderStatus.COMPLETED
-    return fleet, agv
-
-
-@pytest.mark.parametrize("fast", [False, True])
-def test_nearest_parking_ranks_areas_by_the_fleets_router(agv_type: AGVType, fast: bool) -> None:
-    _, agv = _parking_after_a_mission(agv_type, FastestRouter() if fast else None, NearestParkingPolicy())
+    chosen = areas[1] if fast else areas[0]
+    decisions = [(e.slot, e.decision, tuple(e.subjects)) for e in replay.of(DecisionApplied)]
+    assert [d[:2] for d in decisions] == [("dispatch", "assign"), ("rest", "send")]
+    assert decisions[1][2] == (agv.id, chosen.id)
     assert agv.current_node is not None and agv.current_node.id == ("Q" if fast else "P")
-
-
-def test_the_repositioning_context_carries_the_fleets_router_and_view(agv_type: AGVType) -> None:
-    seen: list[RepositioningContext] = []
-
-    class Recording:
-        def reposition(self, agv: AGV, context: RepositioningContext) -> Node | None:
-            seen.append(context)
-            return None
-
-    fleet, _ = _parking_after_a_mission(agv_type, FastestRouter(), Recording())
-    (context,) = seen
-    assert context.router is fleet.router and context.view is fleet.traffic_controller.view
-    assert context.graph is fleet.graph and list(context.parking_areas) == list(fleet.parking_areas)
+    assert chosen.parked == (agv,) and [e.area for e in replay.of(ParkingEntered)] == [chosen.id]
