@@ -1336,9 +1336,21 @@ class _Trip:
             for item in () if request is None else request.claim.items:
                 concerned.update(dict.fromkeys(view.holders(item.resource)))
             concerned.pop(self.agv, None)
-            target = standard_target(
-                self.host, self.agv, concerned=tuple(concerned), purpose="step_aside", load_weight=self._load()
-            )
+            # A node of the search from which the router finds no route back to the goal is left out and the search
+            # made again: the travel would end there (a one-way network).
+            excluded: list[Node] = []
+            while True:
+                target = standard_target(
+                    self.host,
+                    self.agv,
+                    concerned=tuple(concerned),
+                    purpose="step_aside",
+                    load_weight=self._load(),
+                    exclude=excluded,
+                )
+                if target is None or target == self.goal or self._route(target, self.goal) is not None:
+                    break
+                excluded.append(target)
         if target is None or target == here:
             return False
         route = self._route(here, target, purpose="step_aside")  # as the search asked

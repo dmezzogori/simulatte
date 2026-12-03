@@ -399,6 +399,40 @@ def test_no_route_back_after_a_step_aside() -> None:
     assert w.agvs["A"].current_node == w.nodes["D"]
 
 
+def test_a_step_aside_of_the_standard_search_leaves_out_a_node_with_no_route_back() -> None:
+    """The world above with a second way out of ``C1``, the two-way spur ``E``, longer than the one-way ``D``. The
+    deadlock is resolved by a step aside to the node of the standard search: ``D``, the cheapest, has no route back to
+    ``S`` and is left out, so ``A`` steps aside to ``E`` and arrives. Before, it stepped aside to ``D`` and its travel
+    ended ``NO_ROUTE`` there, which a mission's travel turns into a ``ValueError`` (random world 100031, shortest)."""
+    points = [("C1", 10, 0), ("S", 0, 0), ("D", 10, 10), ("T", 20, 0), ("E", 10, -12)]
+    nodes = {name: Node(name, x, y) for name, x, y in points}
+    graph = LayoutGraph(
+        nodes.values(),
+        [
+            Arc(nodes["S"], nodes["C1"]),
+            Arc(nodes["C1"], nodes["T"]),
+            Arc(nodes["C1"], nodes["D"], bidirectional=False),
+            Arc(nodes["C1"], nodes["E"]),
+        ],
+    )
+    w = world(
+        lambda env: declare(env, graph),
+        {"A": "C1", "B": "S"},
+        derive_corridors=False,
+        hold_back_dead_ends=False,
+        policy=Scripted(deadlock=("A", StepAside())),
+    )
+    w.go("B", "T")
+    w.go("A", "S")
+    w.env.run()
+    assert w.outcomes == {"B": TravelOutcome.ARRIVED, "A": TravelOutcome.ARRIVED}
+    assert [(e.reason, e.destination) for e in w.of(AgvRouted, agv="A")] == [
+        ("travel", "S"),
+        ("step_aside", "E"),
+        ("travel", "S"),
+    ]
+
+
 def test_a_give_up_directive_ends_the_travel() -> None:
     class GivingUp(FreeFlowController):
         def request(self, agv: AGV, claim: Claim, hooks: WaitHooks) -> ClaimRequest:

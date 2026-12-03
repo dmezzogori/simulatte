@@ -126,7 +126,8 @@ class Reroute:
 
 @dataclass(frozen=True)
 class StepAside:
-    """Reaction: move to `target`, or to the node of the standard search when None, then route to the goal again."""
+    """Reaction: move to `target`, or to the node of the standard search when None, then route to the goal again. The
+    standard search leaves out a node from which the router finds no route to the goal."""
 
     target: Node | None = None
 
