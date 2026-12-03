@@ -18,6 +18,7 @@ from simulatte.events import Deltas, RunFailed
 from simulatte.failures import Diagnosis, fail
 from simulatte.intralogistics import events as logistics_events
 from simulatte.intralogistics import travel
+from simulatte.intralogistics.agv import AGV
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.network import Segment
@@ -651,6 +652,35 @@ def _every_slot_given_back_twice(monkeypatch):
     monkeypatch.setattr(ParkingArea, "leave", twice)
 
 
+def _slot_given_back_as_a_wait_opens(monkeypatch):
+    """The place of a trip to park is given back (``stopped``) as its AGV, still on the way to the area's node, enters a
+    real traffic wait (the wait is open), as if the wait ended the travel; the AGV goes on to the node. Unlike a return
+    to the retry delay of a give-up, which ends the travel (W61, Task 20), the monitor must report it. A later
+    give-back, arrival or departure of a place no longer held is skipped."""
+    areas: list[ParkingArea] = []
+    reserve, release, arrive, leave = ParkingArea.reserve, ParkingArea.release, ParkingArea.arrive, ParkingArea.leave
+    enter = AGV._enter_traffic_wait
+
+    def reserve_and_note(self, agv):
+        if self not in areas:
+            areas.append(self)
+        reserve(self, agv)
+
+    def enter_and_give_back(self):
+        for area in areas:
+            if self in area.reserved and self.current_node != area.node:
+                release(area, self, "stopped")
+        enter(self)
+
+    monkeypatch.setattr(ParkingArea, "reserve", reserve_and_note)
+    monkeypatch.setattr(AGV, "_enter_traffic_wait", enter_and_give_back)
+    monkeypatch.setattr(
+        ParkingArea, "release", lambda self, agv, reason: release(self, agv, reason) if agv in self.reserved else None
+    )
+    monkeypatch.setattr(ParkingArea, "arrive", lambda self, agv: arrive(self, agv) if agv in self.reserved else None)
+    monkeypatch.setattr(ParkingArea, "leave", lambda self, agv: leave(self, agv) if agv in self.parked else None)
+
+
 @pytest.mark.parametrize(
     ("patch", "seed", "router", "kind"),
     [
@@ -683,6 +713,18 @@ def _every_slot_given_back_twice(monkeypatch):
             "parking slot given back during a travel to the area's node",
         ),
         (_every_slot_given_back_twice, 26, "shortest", "parking slot given back that was not held"),
+        (
+            _slot_given_back_as_a_wait_opens,
+            182,
+            "shortest",
+            "parking slot given back during a travel to the area's node",
+        ),
+        (
+            _slot_given_back_as_a_wait_opens,
+            619,
+            "shortest",
+            "parking slot given back during a travel to the area's node",
+        ),
     ],
 )
 def test_a_wrong_or_missing_traffic_report_is_a_violation(monkeypatch, patch, seed, router, kind):
