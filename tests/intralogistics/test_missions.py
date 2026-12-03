@@ -98,16 +98,17 @@ def test_one_mission_runs_in_the_time_of_the_builders_first_order() -> None:
 
 
 class GiveUpOnce:
-    """Gives up the first unloaded wait with a retry delay of 2.5, then keeps every wait waiting; never moves an idle
-    blocker."""
+    """Gives up the first unloaded wait with a retry delay of `retry_after` (2.5), then keeps every wait waiting; never
+    moves an idle blocker."""
 
-    def __init__(self) -> None:
+    def __init__(self, retry_after: float = 2.5) -> None:
         self.given = False
+        self.retry_after = retry_after
 
     def on_blocked(self, wait: TrafficWait, view: TrafficView) -> tuple[Any, ...]:
         if not self.given and not wait.loaded:
             self.given = True
-            return (GiveUp(2.5),)
+            return (GiveUp(self.retry_after),)
         return (KeepWaiting(None),)
 
     def on_deadlock(self, waits: Any, view: TrafficView) -> list[Any]:
@@ -117,13 +118,14 @@ class GiveUpOnce:
         return StayIdle()
 
 
-def give_up_world() -> Any:
-    """``vehicle-0`` at ``N2`` goes for the pallet at ``WH_A_OUT``; ``vehicle-1`` stands idle on ``N1`` in its way."""
+def give_up_world(retry_after: float = 2.5) -> Any:
+    """``vehicle-0`` at ``N2`` goes for the pallet at ``WH_A_OUT``; ``vehicle-1`` stands idle on ``N1`` in its way. The
+    give-up's retry delay is `retry_after`."""
     w = line_world(
         vehicles={"vehicle-0": "N2", "vehicle-1": "N1"},
         agv_type=builder_type(length=0.0),
         sides=[("SIDE", 5.0, 5.0, "N1")],
-        controller=reserving(GiveUpOnce()),
+        controller=reserving(GiveUpOnce(retry_after)),
     )
     pallet = w.source.positions[0].pallet
     assert pallet is not None
@@ -178,6 +180,55 @@ def test_a_revocation_during_the_delay_makes_the_vehicle_idle_at_once() -> None:
     assert seen == [(AGVState.IDLE, MissionState.REVOKED, (), False)]
     assert [float(e.t) for e in w.of(MissionStarted)] == [0.0]  # the delay's end starts nothing
     assert w.states("vehicle-0")[-1] == (1.0, "TRAFFIC_WAIT", "IDLE")
+    assert w.source.positions[0].exit_reserved_by is None and w.sink.positions[0].reserved_by is None
+
+
+@pytest.mark.parametrize(("retry_after", "ready"), [(2.5, 5.5), (10.0, 10.0)], ids=["move-outlasts", "delay-outlasts"])
+def test_a_vehicle_in_its_delay_is_sent_out_of_the_way_not_to_rest(retry_after: float, ready: float) -> None:
+    """W61: during the retry delay of its give-up (from 0.0), ``vehicle-0`` on ``N2`` may be sent out of the way, not to
+    rest (``vehicle_busy``). The move to ``N3`` takes 4.5 (from 1.0 to 5.5) and the delay keeps running: a delay that
+    ends during the move leaves the vehicle ready where the move ends, at 5.5, where its mission starts (no
+    coordinator); a delay that outlasts the move puts it back in ``TRAFFIC_WAIT`` until 10.0."""
+    w, mission = give_up_world(retry_after)
+    agv = w.agvs["vehicle-0"]
+    refused: list[str] = []
+
+    def during() -> None:
+        with pytest.raises(InvalidDecision) as caught:
+            w.fleet.send(agv, w.nodes["N3"], "rest")
+        refused.append(caught.value.rule)
+        w.fleet.send(agv, w.nodes["N3"], "make_way")
+        assert w.fleet.delayed(agv) and w.fleet.moving(agv)
+        w.fleet.send(w.agvs["vehicle-1"], w.nodes["SIDE"], "rest")  # the blocker leaves too
+
+    w.at(1.0, during)
+    w.env.run()
+    assert refused == ["vehicle_busy"]
+    expected = [
+        (0.0, "UNLOADED_TRAVEL", "TRAFFIC_WAIT"),
+        (1.0, "TRAFFIC_WAIT", "UNLOADED_TRAVEL"),
+        *([(5.5, "UNLOADED_TRAVEL", "TRAFFIC_WAIT")] if ready > 5.5 else []),
+        (ready, "TRAFFIC_WAIT" if ready > 5.5 else "UNLOADED_TRAVEL", "IDLE"),
+        (ready, "IDLE", "UNLOADED_TRAVEL"),
+    ]
+    assert w.states("vehicle-0")[1 : 1 + len(expected)] == expected
+    assert [float(e.t) for e in w.of(MissionStarted)] == [0.0, ready]
+    assert [(e.reason, e.destination) for e in w.of(AgvRouted, agv="vehicle-0")][1] == ("make_way", "N3")
+    assert mission.state is MissionState.CONCLUDED and mission.give_ups == 1
+
+
+@pytest.mark.parametrize(("revoke_at", "idle_at"), [(3.0, 5.5), (7.0, 7.0)], ids=["during-move", "after-move"])
+def test_a_revocation_during_a_make_way_move_in_the_delay(revoke_at: float, idle_at: float) -> None:
+    """W61: the mission of a vehicle sent out of the way during its delay (10.0) is revoked on the move (the vehicle is
+    ``IDLE`` where the move ends, at 5.5) or in the delay left after it (``IDLE`` at once); nothing starts."""
+    w, mission = give_up_world(10.0)
+    agv = w.agvs["vehicle-0"]
+    w.at(1.0, lambda: w.fleet.send(agv, w.nodes["N3"], "make_way"))
+    w.at(revoke_at, lambda: w.fleet.revoke(mission))
+    w.env.run()
+    assert w.states("vehicle-0")[-1][0::2] == (idle_at, "IDLE")
+    assert [float(e.t) for e in w.of(MissionStarted)] == [0.0] and mission.state is MissionState.REVOKED
+    assert not w.fleet.delayed(agv) and agv.current_node == w.nodes["N3"]
     assert w.source.positions[0].exit_reserved_by is None and w.sink.positions[0].reserved_by is None
 
 

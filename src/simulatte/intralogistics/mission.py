@@ -237,8 +237,9 @@ class MissionExecutor:
     An unloaded travel may give up when the traffic policy says so (W28): the mission goes back to ``confirmed`` at
     the head of the vehicle's queue, counts the give-up, and the vehicle stands out the retry delay in
     ``TRAFFIC_WAIT`` where it stopped; then it is ``IDLE`` and the mission starts again, or the coordinator is told
-    that the vehicle is ready. A revocation of the mission meanwhile makes it ``IDLE`` at once, and a charge ends the
-    delay. A loaded travel and a charge's travel never give up.
+    that the vehicle is ready. Meanwhile it may be moved out of the way (W61): the delay keeps running during the move.
+    A revocation of the mission meanwhile makes it ``IDLE`` at once (where the move ends, on a move), and a charge ends
+    the delay. A loaded travel and a charge's travel never give up.
 
     A move (:meth:`move`) and a charge (:meth:`charge`) run as described there. A mission or a charge given to a
     vehicle on a rest or make-way move interrupts the move (W47): its parking reservation is released at once and the
@@ -363,7 +364,7 @@ class MissionExecutor:
 
     def delayed(self, agv: AGV) -> bool:
         """Whether `agv` stands out the retry delay of a mission given up (its mission is back at the head of its
-        queue; it is ready when the delay ends)."""
+        queue; it is ready when the delay ends), also during a make-way move made meanwhile (W61)."""
         record = self._vehicles.get(agv)
         return record is not None and record.delay is not None
 
@@ -394,11 +395,15 @@ class MissionExecutor:
         """Move `agv` without a pallet to `target`: ``UNLOADED_TRAVEL`` at once, a travel with `purpose`, then ``IDLE``
         and ``VEHICLE_IDLE`` (``CHARGING_WAIT`` for a vehicle whose charge request is queued). A parking place the
         fleet reserved at `target` becomes the vehicle's on arrival; a move that ends elsewhere (a give-up) releases
-        it with ``stopped``. ``ValueError`` for a busy vehicle."""
+        it with ``stopped``. ``ValueError`` for a busy vehicle.
+
+        The retry delay of a give-up keeps running during a make-way move (W61): when the move ends before the delay,
+        the vehicle is back in ``TRAFFIC_WAIT`` until the delay ends; when the delay ended during the move, the vehicle
+        is ``IDLE`` and ready at the move's end. Either way it then goes on as after a delay that was not
+        interrupted."""
         record = self._record(agv)
         if record.activity in ("mission", "move", "charge"):
             raise ValueError(f"{agv.id} cannot move: its {record.activity} is in progress")
-        record.delay = None
         record.area = next((a for a in self.fleet.parking_areas if a.node == target and agv in a.reserved), None)
         record.activity, record.purpose, record.preempted = "move", purpose, False
         agv.transition_to(AGVState.UNLOADED_TRAVEL)
@@ -416,6 +421,7 @@ class MissionExecutor:
         record = self._record(agv)
         if record.charge is not None or record.activity in ("mission", "charge", "queued"):
             raise ValueError(f"{agv.id} cannot charge now")
+        record.delay = None
         charge = record.charge = _Charge(station, until)
         if station.available > 0:
             station.reserve(agv)
@@ -425,7 +431,6 @@ class MissionExecutor:
         if record.activity == "move":
             self._preempt(agv, record, None)
             return
-        record.delay = None
         self._charge_from_rest(agv, record)
 
     def granted(self, agv: AGV) -> None:
@@ -452,8 +457,9 @@ class MissionExecutor:
             record.pending = None
         if record is not None and record.delay is not None and record.delay.mission is mission:
             record.delay = None
-            agv.transition_to(AGVState.IDLE)
-            self._idle_or_ready(agv)
+            if record.activity is None:  # on a make-way move it is idle where the move ends
+                agv.transition_to(AGVState.IDLE)
+                self._idle_or_ready(agv)
         elif head and (record is None or record.activity is None):
             self._idle_or_ready(agv)
 
@@ -568,6 +574,8 @@ class MissionExecutor:
             self._charge_from_rest(agv, record)
         elif pending is not None and pending.state is MissionState.CONFIRMED and agv.queue[:1] == (pending,):
             self._begin(pending, record)
+        elif record.delay is not None:  # a make-way move made during a retry delay that goes on: a wait again (W61)
+            agv.transition_to(AGVState.TRAFFIC_WAIT)
         else:
             agv.transition_to(AGVState.IDLE)
             self._idle_or_ready(agv)
@@ -728,11 +736,14 @@ class MissionExecutor:
         env.timeout(retry).callbacks.append(lambda _: self._retry(agv, delay))
 
     def _retry(self, agv: AGV, delay: _Delay) -> None:
-        """The retry delay `delay` of `agv` ended: unless it was cut short, the vehicle is ``IDLE`` and ready."""
+        """The retry delay `delay` of `agv` ended: unless it was cut short, the vehicle is ``IDLE`` and ready, at once
+        or, on a make-way move, where the move ends."""
         record = self._vehicles[agv]
         if record.delay is not delay:
             return
         record.delay = None
+        if record.activity == "move":  # a make-way move made during the delay: ready where it ends (W61)
+            return
         agv.transition_to(AGVState.IDLE)
         self._idle_or_ready(agv)
 

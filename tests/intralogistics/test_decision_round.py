@@ -41,12 +41,15 @@ from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
 from simulatte.intralogistics.events import (
     AgvRouted,
     ChargingEnded,
+    ChargingStarted,
     DecisionApplied,
     MissionConcluded,
     MissionConfirmed,
     MissionStarted,
+    MissionStateChanged,
     RequestClosed,
     RequestOpened,
+    TrafficDeadlock,
     TrafficWaitStuck,
 )
 from simulatte.intralogistics.fleet import Fleet, MissionRules
@@ -1460,3 +1463,102 @@ def test_a_vehicle_waiting_to_charge_makes_way_and_others_that_are_not_idle_do_n
     assert c.make_way(v0, w.nodes["SIDE"]) is True
     w.env.run(until=1.0)
     assert [(e.reason, e.destination) for e in w.of(AgvRouted, agv="vehicle-0")] == [("make_way", "SIDE")]
+
+
+# --- W61: a vehicle in its retry delay may be moved out of the way ----------------------------------------------------
+
+
+def head_on(retry_after: float) -> tuple[FleetWorld, Coordinator, list[Mission]]:
+    """A head-on pair under ``ReservationController`` and ``StandardTrafficPolicy`` without resolutions:
+    ``vehicle-0`` picks up on ``WH_A_OUT`` and carries its pallet east to the sink, ``vehicle-1`` leaves ``WH_B_IN`` for
+    the other pallet; ``SIDE``, beside ``N3``, is a node to make way to. The give-up's retry delay is `retry_after`."""
+    policy = StandardTrafficPolicy(max_resolutions=0, retry_after=retry_after)
+    w, c = coordinated(
+        Controller(),
+        vehicles={"vehicle-0": "WH_A_OUT", "vehicle-1": "WH_B_IN"},
+        agv_type=builder_type(length=0.0),
+        sides=[("SIDE", 15.0, 5.0, "N3")],
+        controller=lambda env, graph: ReservationController(env=env, graph=graph, policy=policy),
+    )
+    first, second = pallets(w)
+    missions = [
+        w.fleet.assign(first, w.sink.positions[0], w.agvs["vehicle-0"]),
+        w.fleet.assign(second, w.sink.positions[1], w.agvs["vehicle-1"]),
+    ]
+    return w, c, missions
+
+
+@pytest.mark.parametrize(
+    ("retry_after", "after_move"),
+    [
+        (1.0, [(16.0, "UNLOADED_TRAVEL", "IDLE")]),  # the delay ended during the move: ready where it ends
+        (20.0, [(16.0, "UNLOADED_TRAVEL", "TRAFFIC_WAIT"), (29.0, "TRAFFIC_WAIT", "IDLE")]),  # a wait again
+    ],
+    ids=["move-outlasts", "delay-outlasts"],
+)
+def test_a_head_on_pair_is_resolved_by_moving_the_vehicle_that_gave_up(retry_after: float, after_move: Any) -> None:
+    """W61: at the deadlock (9.0) the unloaded ``vehicle-1`` gives up on ``WH_B_IN``; standing out its delay, it blocks
+    the loaded ``vehicle-0`` and is made way to ``SIDE`` at once (the move ends at 16.0), as 0.18.0 moved the idle
+    vehicle of a head-on pair. The pair is resolved and both missions conclude, with no deadlock failure (before, the
+    vehicle could not be moved and the run failed with ``deadlock``). The delay keeps running during the move; the
+    vehicle is ready, and restarts its mission, when both are over."""
+    w, c, (loaded, unloaded) = head_on(retry_after)
+    w.env.run()
+    (returned,) = [e for e in w.of(MissionStateChanged) if e.reason == "gave_up"]
+    assert (float(returned.t), returned.agv) == (9.0, "vehicle-1")
+    assert (9.0, "make_way", "WH_B_IN", "SIDE") in [
+        (float(e.t), e.reason, e.origin, e.destination) for e in w.of(AgvRouted, agv="vehicle-1")
+    ]
+    expected = [
+        (9.0, "TRAFFIC_WAIT", "UNLOADED_TRAVEL"),  # its wait ended by the deadlock's give-up
+        (9.0, "UNLOADED_TRAVEL", "TRAFFIC_WAIT"),  # the retry delay
+        (9.0, "TRAFFIC_WAIT", "UNLOADED_TRAVEL"),  # made way
+        *after_move,
+        (after_move[-1][0], "IDLE", "UNLOADED_TRAVEL"),
+    ]
+    assert w.states("vehicle-1")[2 : 2 + len(expected)] == expected
+    restarted = after_move[-1][0]
+    assert [float(e.t) for e in w.of(MissionStarted, agv="vehicle-1")] == [0.0, restarted]
+    assert loaded.state is unloaded.state is MissionState.CONCLUDED and unloaded.give_ups == 1
+    assert w.of(TrafficDeadlock) and not w.of(RunFailed)
+
+
+def test_a_ready_vehicle_queued_to_charge_is_made_way_and_moved_off_a_service_node() -> None:
+    """W61, the queued charge request whatever the queue: ``vehicle-1`` on ``WH_B_IN`` gets a mission and, ready, a
+    charge at the full station ``CS`` (``vehicle-0`` charges there): queued in ``CHARGING_WAIT`` with its mission
+    confirmed. ``StayInPlace`` moves it off the sink's node (the move off a service node of the stock rest slots,
+    without a parking place), and the coordinator may move it out of the way; once ``vehicle-0`` has charged and left,
+    it charges and then carries its pallet."""
+
+    def build(rest: Any) -> tuple[FleetWorld, Coordinator]:
+        w, c = coordinated(
+            Controller(rest=rest),
+            vehicles={"vehicle-0": "C", "vehicle-1": "WH_B_IN"},
+            levels={"vehicle-0": 20.0, "vehicle-1": 50.0},
+            sides=[("C", 10.0, 5.0, "N2"), ("R", 15.0, 5.0, "N3")],
+            stations={"CS": ("C", 1)},
+            agv_type=builder_type(length=0.0),
+            controller=reserving,
+        )
+        v0, v1 = w.agvs["vehicle-0"], w.agvs["vehicle-1"]
+        w.fleet.charge(v0, w.stations["CS"])
+        mission = w.fleet.assign(pallets(w)[0], w.sink.positions[0], v1)
+        w.fleet.charge(v1, w.stations["CS"])
+        assert v1.state is AGVState.CHARGING_WAIT and w.fleet.queue(v1) == (mission,)
+        return w, c
+
+    w, c = build(None)
+    v1 = w.agvs["vehicle-1"]
+    assert c.make_way(v1, w.nodes["R"]) is True
+    w.env.run(until=1.0)
+    assert [(e.reason, e.destination) for e in w.of(AgvRouted, agv="vehicle-1")] == [("make_way", "R")]
+
+    w, c = build(StayInPlace())
+    w.env.run()
+    v1 = w.agvs["vehicle-1"]
+    (first,) = [e for e in w.of(DecisionApplied) if e.slot == "rest" and e.subjects[0] == "vehicle-1"][:1]
+    assert float(first.t) == 0.0 and w.nodes[first.subjects[1]] not in w.fleet.service_nodes
+    assert all(area.node.id != first.subjects[1] for area in w.areas.values())
+    (concluded,) = w.of(MissionConcluded)
+    started = [e.agv for e in w.of(ChargingStarted)]
+    assert concluded.agv == "vehicle-1" and started == ["vehicle-0", "vehicle-1"]

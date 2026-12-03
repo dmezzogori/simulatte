@@ -1675,7 +1675,8 @@ class Fleet(Entity, kind="fleet"):
         return self.executor.charging(agv)
 
     def delayed(self, agv: AGV) -> bool:
-        """Whether `agv` stands out the retry delay of a mission given up, which is back at the head of its queue."""
+        """Whether `agv` stands out the retry delay of a mission given up, which is back at the head of its queue; the
+        delay keeps running during a make-way move made meanwhile (W61)."""
         return self.executor.delayed(agv)
 
     # Commands
@@ -1817,7 +1818,8 @@ class Fleet(Entity, kind="fleet"):
 
         Validation, in this order: a vehicle of the fleet (``unknown_vehicle``); not busy and with an empty queue
         (``vehicle_busy``; a vehicle whose charge request is queued and that stands still may be sent to rest or out
-        of the way, and a moving vehicle is busy); an area or a station of the fleet (``unknown_station``); a target
+        of the way whatever its queue, a vehicle standing out the retry delay of a give-up may be sent out of the way
+        (W61), and a moving vehicle is busy); an area or a station of the fleet (``unknown_station``); a target
         that is not the vehicle's node (``same_node``); a parking area with a place available, counting reservations
         (``parking_full``); a route (``unreachable``); for purpose ``rest``, a target that is not a service node, unless
         it is a parking area's node (``target_is_service_node``). A node that is the node of a parking area of the fleet
@@ -1861,13 +1863,14 @@ class Fleet(Entity, kind="fleet"):
         self.executor.move(agv, node, purpose)
 
     def _unavailable(self, agv: AGV, purpose: SendPurpose) -> bool:
-        """Whether `agv` cannot be sent for `purpose` now: busy or with a queued mission (a vehicle standing out the
-        retry delay of a give-up has its mission queued). A vehicle whose charge request is queued and that stands still
-        may be sent to rest or out of the way."""
-        if agv.queue:
-            return True
+        """Whether `agv` cannot be sent for `purpose` now: busy or with a queued mission. Two exceptions: a vehicle
+        whose charge request is queued and that stands still may be sent to rest or out of the way, whatever its queue;
+        a vehicle standing out the retry delay of a give-up, whose mission is back at the head of its queue, may be
+        sent out of the way (W61), not to rest."""
         if self.executor.waiting_to_charge(agv):
             return purpose == "charging"
+        if agv.queue:
+            return not (purpose == "make_way" and self.delayed(agv) and not self.busy(agv))
         return self.busy(agv)
 
     def charge(self, agv: AGV, station: ChargingStation, until: float = 1.0) -> None:

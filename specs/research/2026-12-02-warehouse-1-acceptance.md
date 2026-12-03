@@ -431,6 +431,18 @@ Test code changed without a changed expectation: `test_services.Services` takes 
 (`holder`, default `PhasedBuffer`) and runs in debug mode for that default only, so that the test holder of review I3,
 whose `serving` deltas ride on the service events that declare no touches for its kind, runs without debug mode.
 
+### W61: a vehicle in its retry delay may be moved out of the way
+
+Davide's ruling W61 (design §4; plan 1b, Tasks 9 and 10): `Fleet.send` with purpose `make_way` and the coordinator's
+make-way accept a vehicle standing out the retry delay of a give-up, whose delay keeps running during the move; a
+vehicle whose charge request is queued and that stands still is available for `rest` and `make_way` moves whatever its
+mission queue. No expected value of an existing test changes and no test is deleted:
+`test_missions.py::test_the_give_up_bound_ends_in_a_deadlock_failure` holds unchanged (its world has no coordinator and
+no node to move to), and no pinned fingerprint, time or count moves.
+
+Test code changed without a changed expectation: `test_missions.GiveUpOnce` and `give_up_world` take the retry delay
+(`retry_after`, default 2.5, the value they had).
+
 ## Evidence
 
 ### Task 5

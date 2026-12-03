@@ -411,9 +411,9 @@ def _fleet(view: View, agv: AGV) -> Fleet:
 
 
 def _at_rest(view: View, agv: AGV) -> bool:
-    """Whether `agv` has nothing in progress and no queued mission: idle, queued at a full station standing still, or
-    charged and not yet gone from the station."""
-    return not view.busy(agv) and not view.queue(agv)
+    """Whether `agv` has nothing in progress and no queued mission: idle, queued at a full station standing still
+    (whatever its queue: it is not ready until it has charged), or charged and not yet gone from the station."""
+    return not view.busy(agv) and (not view.queue(agv) or _queued(view, agv))
 
 
 def _contains(vehicles: tuple[AGV, ...], agv: AGV) -> bool:
