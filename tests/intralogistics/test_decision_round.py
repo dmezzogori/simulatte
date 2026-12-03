@@ -877,7 +877,9 @@ def test_after_a_run_until_an_event_the_decisions_of_its_instant_wait_for_the_ru
 def test_after_a_run_until_an_event_processed_after_the_wake_up_the_decisions_come_at_its_instant(until: str) -> None:
     """The request is opened before the stop event succeeds (or by the last act of the process the run waits for):
     the wake-up is processed before the stop, and SimPy 4.1.2 processes the stop event again when the run goes on, so
-    a pass follows at the stop instant."""
+    a pass follows at the stop instant. In the ``event`` variant the stop is the last event of the instant (it succeeds
+    from the callback of a timeout of 0 made after the request): were it succeeded by the process itself, the end of
+    the process would be processed after it on the way on and would give the pass whether or not the stop came again."""
 
     def serve(view: Any) -> Assign:
         (request,) = view.requests()
@@ -891,7 +893,8 @@ def test_after_a_run_until_an_event_processed_after_the_wake_up_the_decisions_co
         yield w.env.timeout(2.0)
         c.request(pallets(w)[0], w.sink)
         if until == "event":
-            stop.succeed()
+            after_the_wake_up = w.env.timeout(0)
+            after_the_wake_up.callbacks.append(lambda _: stop.succeed())
 
     process = w.env.process(at_two())
     w.env.run(until=stop if until == "event" else process)
