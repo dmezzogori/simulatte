@@ -169,6 +169,21 @@ def test_an_undersized_world_runs_out_of_battery_and_the_same_world_mapped_does_
         assert not record.violations
 
 
+@pytest.mark.parametrize("router", ["shortest", "fastest", "congestion"])
+def test_a_battery_emptied_while_queued_fails_the_run_whatever_the_router(monkeypatch, router):
+    """World 100039 under ``FreeFlowController`` with its drawn battery (the seed put among the undersized worlds):
+    agv-d waits for a place at the station in ``CHARGING_WAIT`` while its idle power empties its battery. Under every
+    router the run fails ``battery_depleted`` at 567.619, the instant its charge travel starts; before the fix of part
+    4, a router that costs by time found no route for a vehicle that cannot move and the run raised ``ValueError``."""
+    monkeypatch.setattr(random_worlds, "UNDERSIZED", frozenset({100039}))
+    record = run_world(world_spec(100039), controller="free", router=router)
+    assert record.failure is not None and (record.failure[0], round(record.failure[1], 3)) == (
+        "battery_depleted",
+        567.619,
+    )
+    assert not record.violations
+
+
 def test_the_measures_of_a_run_count_its_events():
     record = run_world(world_spec(88), controller="reservation")
     found = measures(record)

@@ -1970,6 +1970,7 @@ class Fleet(Entity, kind="fleet"):
         """Whether the fleet's router finds a route from `origin` to `destination` for `agv`; a route of one node is."""
         if origin == destination:
             return True
+        agv._fail_if_emptied()  # a router by time finds no route for a vehicle whose battery is empty
         request = RouteRequest(agv, origin, destination, load_weight, purpose=purpose)
         return self.router.route(request, self.traffic_controller.view) is not None
 

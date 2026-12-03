@@ -555,6 +555,19 @@ class AGV(Entity, kind="agv"):
                 )
             )
 
+    def _fail_if_emptied(self) -> None:
+        """Fail the run with ``battery_depleted`` when the idle power drained since the level was last accounted
+        overdraws the battery: :meth:`accrue_idle_power` is called then, and fails. Otherwise nothing is accounted or
+        emitted, so the lazy rule holds for a vehicle that nothing looks at (design W8). Called by the decisions that
+        look at a vehicle through its route: a travel that finds no route, the view's route queries and the fleet's
+        route checks, so that a router whose costs are times, which finds no route for a vehicle that cannot move,
+        does not hide an empty battery."""
+        power, battery = self.agv_type.idle_power, self.battery
+        if not power or battery is None or self.motion is not None or self._state in _UNPOWERED:
+            return
+        if not battery._covers(power * (self.env.now - self._accrued_at)):
+            self.accrue_idle_power()
+
     def battery_level_now(self) -> float | None:
         """The battery level now: ``battery.level``, the level as last accounted, less the idle power drained since,
         floored at 0, which :meth:`accrue_idle_power` would account now (spec §9.5); below 0 that accrual fails the run.

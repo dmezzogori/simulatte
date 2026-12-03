@@ -21,6 +21,7 @@ import simpy
 
 from simulatte import Trace, TraceRecorder
 from simulatte.environment import Environment
+from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import ChargingStation
@@ -52,7 +53,7 @@ from simulatte.intralogistics.policies import (
     ThresholdThenFull,
 )
 from simulatte.intralogistics.reservation import ReservationController
-from simulatte.intralogistics.routing import FastestRouter
+from simulatte.intralogistics.routing import CongestionAwareRouter, FastestRouter, ShortestDistanceRouter
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import ClaimRequest, GaveUp, WaitHooks
@@ -1610,3 +1611,53 @@ def test_a_vehicle_in_its_retry_delay_makes_no_way_to_a_node_where_it_cannot_rea
     env.run(until=100.0)
     routes = [(round(float(e.t), 2), e.reason, e.destination) for e in replay.of(AgvRouted) if e.agv == "v1"]
     assert routes == [(0.0, "travel", "F"), (5.0, "travel", "F")] and agvs["v1"].current_node.id == "S"
+
+
+ROUTERS = {"shortest": ShortestDistanceRouter, "fastest": FastestRouter, "congestion": CongestionAwareRouter}
+
+
+@pytest.mark.parametrize("router", sorted(ROUTERS))
+def test_an_idle_vehicle_emptied_by_idle_power_fails_the_run_when_a_request_looks_at_it(router: str) -> None:
+    """The reviewer's probe of part 4 (W8, W60): ``vehicle-0`` stands idle at 10 of 100 with an idle power of 1.0, and a
+    request opens at 20.0. The dispatch slot asks the route cost of the vehicle: its idle power overdraws the battery,
+    and the run fails ``battery_depleted`` at 20.0 whatever the router. Before the fix a router that costs by time
+    found no route for a vehicle that cannot move, the run returned at 20.0 with the request open."""
+    w, c = coordinated(
+        Controller(dispatch=NearestIdle()),
+        levels={"vehicle-0": 10.0},
+        agv_type=builder_type(idle_power=1.0),
+        router=ROUTERS[router](),
+    )
+    w.env.process(_request_at(w, c, 20.0))
+    with pytest.raises(RunFailure) as failed:
+        w.env.run()
+    assert (failed.value.kind, float(w.env.now)) == ("battery_depleted", 20.0)
+    assert failed.value.diagnosis.detail["cause"] == "idle"
+
+
+def _request_at(w: FleetWorld, c: Coordinator, at: float) -> Any:
+    yield w.env.timeout(at)
+    c.request(source_pallets(w)[0], w.sink)
+
+
+@pytest.mark.parametrize("router", sorted(ROUTERS))
+def test_a_vehicle_emptied_while_queued_at_a_full_station_fails_the_run_when_its_charge_travel_starts(
+    router: str,
+) -> None:
+    """``vehicle-1`` waits for the station's one place (W48, ``CHARGING_WAIT`` drains idle power) while ``vehicle-0``
+    charges; when the place comes free its charge travel finds its battery overdrawn, and the run fails
+    ``battery_depleted`` at that instant whatever the router. Before the fix a router that costs by time found no route
+    for the travel and the run raised ``ValueError``."""
+    w, c = station_world(
+        Controller(charging=ThresholdThenFull(threshold=0.6), rest=StayInPlace()),
+        vehicles={"vehicle-0": "N1", "vehicle-1": "N3"},
+        idle=["vehicle-0", "vehicle-1"],
+        levels={"vehicle-0": 50.0, "vehicle-1": 30.0},
+        agv_type=builder_type(idle_power=0.5),
+        router=ROUTERS[router](),
+    )
+    with pytest.raises(RunFailure) as failed:
+        w.env.run()
+    assert failed.value.kind == "battery_depleted" and failed.value.diagnosis.vehicles == ("vehicle-1",)
+    (freed,) = [e for e in w.of(AgvStateChanged, agv="vehicle-0") if e.previous == "CHARGING"]
+    assert float(w.env.now) == float(freed.t)

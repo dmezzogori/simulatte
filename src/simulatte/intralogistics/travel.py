@@ -658,6 +658,7 @@ class _Trip:
         agv = self.agv
         origin = _node_of(agv)
         if not self._adopt(origin, self.goal, self.purpose if self.purpose in _OWN_REASONS else "travel"):
+            agv._fail_if_emptied()  # an empty battery, not the network, may be why a router by time found no route
             return TravelOutcome.NO_ROUTE
         while True:
             if self.index == len(self.route) - 1:
