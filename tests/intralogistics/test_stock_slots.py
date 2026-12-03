@@ -13,6 +13,7 @@ from __future__ import annotations
 import math
 import random
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -53,10 +54,16 @@ from simulatte.intralogistics.policies import (
     ThresholdThenFull,
 )
 from simulatte.intralogistics.reservation import ReservationController
-from simulatte.intralogistics.routing import CongestionAwareRouter, FastestRouter, ShortestDistanceRouter
+from simulatte.intralogistics.routing import (
+    CongestionAwareRouter,
+    FastestRouter,
+    Route,
+    RouteRequest,
+    ShortestDistanceRouter,
+)
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.traffic import ClaimRequest, GaveUp, WaitHooks
+from simulatte.intralogistics.traffic import ClaimRequest, GaveUp, TrafficView, WaitHooks
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from simulatte.intralogistics.travel import standard_target
 from simulatte.layout import Explicit
@@ -1807,3 +1814,222 @@ def test_a_route_query_about_a_vehicle_at_zero_on_its_stations_node_finds_no_rou
     agv = w.agvs["vehicle-0"]
     assert float(w.env.now) == 20.0 and len(c.requests) == 1 and agv.current_node.id == "C" and not applied(w)
     assert c.view.route_cost(agv, agv.current_node, w.nodes["N1"]) == math.inf
+
+
+# --- the choices of 0.18.0's strategies, restated on the stock slots (W30) -------------------------------------------
+#
+# 0.18.0's tests of ``NearestIdleStrategy``, ``RoundRobinStrategy``, ``StayInPlace`` and ``NearestParkingPolicy``
+# (``test_policies.py``, which goes with those classes in Task 18) chose a vehicle or a parking area for a hand-built
+# order or vehicle. Here the same worlds, with the same distances and costs, run through the coordinator, and the choice
+# is read from ``decision.applied``: an order is a transport request, the output bay of a warehouse the position of its
+# pallet, a context's ``cost`` the view's ``route_cost``.
+
+
+class Costing(ShortestDistanceRouter):
+    """The shortest route with the cost given in `costs` for ``"<origin id>><destination id>"``; no route for a pair not
+    in it."""
+
+    def __init__(self, costs: dict[str, float]) -> None:
+        super().__init__()
+        self.costs = costs
+
+    def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
+        cost = self.costs.get(f"{request.origin.id}>{request.destination.id}")
+        found = None if cost is None else super().route(request, view)
+        return None if found is None else Route(found.nodes, cost)
+
+
+@dataclass
+class Arm:
+    """A coordinated world on 0.18.0's slow arm: its environment, fleet, coordinator and replay."""
+
+    env: Environment
+    fleet: Fleet
+    coordinator: Coordinator
+    replay: FullReplay
+
+    def decisions(self) -> list[tuple[str, str, tuple[str, ...]]]:
+        """The decisions applied: ``(slot, decision, subjects)``."""
+        return [(e.slot, e.decision, tuple(e.subjects)) for e in self.replay.of(DecisionApplied)]
+
+
+def slow_arm(
+    controller: Controller, vehicles: dict[str, str], *, router: Any = None, areas: dict[str, str] | None = None
+) -> Arm:
+    """0.18.0's ``_slow_arm``: ``S`` reaches ``E`` in 20 m through ``P`` (limited to 0.5 m/s, 40 s) or in 30 m through
+    ``Q`` (15 s at 2 m/s); ``R`` reaches ``E`` in 25 m without a limit (12.5 s); a source of one pallet on ``E`` and a
+    sink on ``D``, 5 m from ``E``. `vehicles` maps the ids of the vehicles to their nodes, `areas` the names of the
+    parking areas (one place each) to theirs. Without `areas` the pallet of the source is requested for the sink;
+    with them every vehicle is raised idle."""
+    env = Environment(debug=True)
+    spots = [("S", 0, 0), ("P", 10, 0), ("Q", 10, 10), ("E", 20, 0), ("R", 20, 25), ("D", 25, 0)]
+    nodes = {name: Node(name, x, y) for name, x, y in spots}
+    s, p, q, e, r, d = (nodes[name] for name in "SPQERD")
+    arcs = [
+        Arc(s, p, length=10.0, speed_limit=0.5),
+        Arc(p, e, length=10.0, speed_limit=0.5),
+        Arc(s, q, length=15.0),
+        Arc(q, e, length=15.0),
+        Arc(r, e),
+        Arc(e, d, bidirectional=True),
+    ]
+    env.layout.set_network(Explicit(LayoutGraph(nodes.values(), arcs)))
+    ref = env.layout.node
+    replay = FullReplay(env, from_snapshot=True)
+    kind = builder_type()
+    fleet = Fleet(
+        env=env,
+        graph=env.layout.graph(),
+        vehicles=[AGV(env=env, agv_type=kind, agv_id=name, initial_node=ref(node)) for name, node in vehicles.items()],
+        parking_areas=[
+            ParkingArea(env=env, name=name, node=ref(node), capacity=1) for name, node in (areas or {}).items()
+        ],
+        router=router,
+    )
+    source = Buffer(env=env, name="SRC", node=ref("E"), capacity=1, source=[SKU_A])
+    sink = Buffer(env=env, name="DST", node=ref("D"), capacity=1, sink=True)
+    c = Coordinator(env=env, fleets=[fleet], controller=controller)
+    if areas:
+        for agv in fleet.vehicles:
+            c.raise_trigger(Trigger.VEHICLE_IDLE, agv)
+    else:
+        pallet = source.positions[0].pallet
+        assert pallet is not None
+        c.request(pallet, sink)
+    env.activate()
+    return Arm(env, fleet, c, replay)
+
+
+@pytest.mark.parametrize(
+    ("router", "chosen"), [(None, "agv-a"), (FastestRouter(), "agv-b")], ids=["shortest-distance", "fastest"]
+)
+def test_nearest_idle_ranks_by_the_fleets_router_past_a_slow_arm(router: Any, chosen: str) -> None:
+    """``agv-a`` on ``S`` is 20 m from the pallet on ``E`` but 40 s through ``P`` or 15 s through ``Q``, ``agv-b`` on
+    ``R`` 25 m and 12.5 s: the default router's cost chooses ``agv-a``, the fastest one ``agv-b`` (0.18.0
+    ``test_the_fastest_router_picks_another_agv_than_the_default_one_past_a_slow_arm``)."""
+    arm = slow_arm(Controller(dispatch=NearestIdle()), {"agv-a": "S", "agv-b": "R"}, router=router)
+    arm.env.run(until=0.5)
+    ((slot, decision, subjects),) = arm.decisions()
+    assert (slot, decision, subjects[1]) == ("dispatch", "assign", chosen)
+
+
+def test_nearest_idle_takes_the_vehicle_of_least_router_cost_and_none_without_a_route() -> None:
+    """The router's costs decide, not the distances: ``agv-b``, farther from ``E`` but at the cost of 7 against the 8 of
+    ``agv-a``, is chosen; a router with no route leaves the request open (0.18.0
+    ``test_picks_the_lowest_router_cost_to_the_best_output_bay``; the bay of an order is the position of its pallet, so
+    no ``best_bay`` is left to choose among)."""
+    costs = {"S>E": 8.0, "R>E": 7.0, "E>D": 1.0}
+    arm = slow_arm(Controller(dispatch=NearestIdle()), {"agv-a": "S", "agv-b": "R"}, router=Costing(costs))
+    arm.env.run(until=0.5)
+    assert [d[2][1] for d in arm.decisions()] == ["agv-b"]
+    del costs["R>E"]
+    arm = slow_arm(Controller(dispatch=NearestIdle()), {"agv-a": "S", "agv-b": "R"}, router=Costing(costs))
+    arm.env.run(until=0.5)
+    assert [d[2][1] for d in arm.decisions()] == ["agv-a"]
+    arm = slow_arm(Controller(dispatch=NearestIdle()), {"agv-a": "S", "agv-b": "R"}, router=Costing({}))
+    arm.env.run(until=0.5)
+    assert arm.decisions() == [] and len(arm.coordinator.requests) == 1
+
+
+@pytest.mark.parametrize(("router", "chosen"), [(None, "drained"), (FastestRouter(), "fresh")])
+def test_the_fastest_router_ranks_a_vehicle_by_its_battery_level_now(router: Any, chosen: str) -> None:
+    """The drained vehicle is 20 m from the pallet with idle power 0.1 after 800 s idle (100 accounted, 20 now: 50 s at
+    0.4 m/s); the fresh one is 30 m away at 2 m/s (15 s): the fastest router chooses the fresh one, the default the
+    drained one (0.18.0 ``test_the_fastest_router_ranks_an_agv_by_its_battery_level_now``). The two types differ, so
+    each vehicle has its fleet (W29)."""
+    env = Environment(debug=True)
+    spots = [("N0", 0.0), ("N1", 10.0), ("N2", 20.0), ("N3", 30.0)]
+    nodes = [Node(name, x, 0.0) for name, x in spots]
+    arcs = [Arc(a, b, bidirectional=True) for a, b in zip(nodes, nodes[1:])]
+    env.layout.set_network(Explicit(LayoutGraph(nodes, arcs)))
+    ref = env.layout.node
+    replay = FullReplay(env, from_snapshot=True)
+    fleets = [
+        Fleet(
+            env=env,
+            graph=env.layout.graph(),
+            vehicles=[AGV(env=env, agv_type=builder_type(idle_power=power), agv_id=name, initial_node=ref(node))],
+            name=f"fleet-{name}",
+            router=router,
+        )
+        for name, node, power in (("drained", "N2", 0.1), ("fresh", "N3", 0.0))
+    ]
+    source = Buffer(env=env, name="SRC", node=ref("N0"), capacity=1, source=[SKU_A])
+    sink = Buffer(env=env, name="DST", node=ref("N1"), capacity=1, sink=True)
+    c = Coordinator(env=env, fleets=fleets, controller=Controller(dispatch=NearestIdle()))
+    env.run(until=800.0)
+    drained, fresh = (fleet.vehicles[0] for fleet in fleets)
+    assert (drained.battery.level, drained.battery_level_now()) == (100.0, 20.0)  # type: ignore[union-attr]
+    if router is not None:
+        costs = [c.view.route_cost(agv, c.view.node(agv), source.positions[0]) for agv in (drained, fresh)]
+        assert costs[0] == pytest.approx(50.0, rel=1e-12) and costs[1] == pytest.approx(15.0, rel=1e-12)
+    pallet = source.positions[0].pallet
+    assert pallet is not None
+    c.request(pallet, sink)
+    env.run(until=801.0)
+    (decision,) = replay.of(DecisionApplied)
+    assert decision.subjects[1] == chosen
+
+
+def test_round_robin_skips_a_busy_and_an_incompatible_vehicle() -> None:
+    """``busy`` is on a mission, ``weak`` (the first fleet, of a type that carries nothing) cannot carry the pallet:
+    the slot's cursor takes the one vehicle left (0.18.0 ``test_skips_non_idle_and_incompatible``; the 0.18.0
+    vehicle's weight capacity is its type's ``compatible`` now, one type to a fleet)."""
+    w = line_world(activate=False, vehicles={"busy": "WH_A_OUT", "ok": "N2"})
+    weak = AGV(
+        env=w.env,
+        agv_type=builder_type(compatible=lambda item: False),
+        agv_id="weak",
+        initial_node=w.env.layout.node("N1"),
+    )
+    second = Fleet(env=w.env, graph=w.env.layout.graph(), vehicles=[weak], name="weak-fleet")
+    c = Coordinator(env=w.env, fleets=[second, w.fleet], controller=Controller(dispatch=RoundRobin()))
+    first, other = source_pallets(w)
+    w.fleet.assign(first, w.sink.positions[0], w.agvs["busy"])
+    c.request(other, w.sink)
+    w.env.activate()
+    w.env.run(until=0.5)
+    assert [subjects[1] for _, _, _, subjects in applied(w)] == ["ok"]
+
+
+def test_nearest_parking_takes_the_nearest_area_with_a_place() -> None:
+    """Two vehicles on ``WH_A_OUT`` and areas ``PN`` (one place, 10 m away by ``N1``) and ``PF`` (two places, 20 m by
+    ``N3``): the first vehicle takes ``PN`` and the second, ``PN` being taken, ``PF`` (0.18.0
+    ``test_returns_nearest_parking_node_with_capacity`` and ``test_returns_none_when_all_full``: a full area is
+    not chosen)."""
+    w, _ = coordinated(
+        Controller(rest=NearestParking()),
+        vehicles={"vehicle-0": "WH_A_OUT", "vehicle-1": "WH_A_OUT"},
+        sides=[("A", 5.0, 5.0, "N1"), ("B", 15.0, 5.0, "N3")],
+        areas={"PF": ("B", 2), "PN": ("A", 1)},
+        idle=["vehicle-0", "vehicle-1"],
+    )
+    c = Coordinator.of(w.env)
+    assert c is not None
+    view = c.view
+    here = w.nodes["WH_A_OUT"]
+    assert (
+        view.route_cost(w.agvs["vehicle-0"], here, w.nodes["A"]),
+        view.route_cost(w.agvs["vehicle-0"], here, w.nodes["B"]),
+    ) == (10.0, 20.0)
+    w.env.run()
+    assert applied(w) == [(0.0, "rest", "send", ("vehicle-0", "PN")), (0.0, "rest", "send", ("vehicle-1", "PF"))]
+    assert (w.areas["PN"].parked, w.areas["PF"].parked) == ((w.agvs["vehicle-0"],), (w.agvs["vehicle-1"],))
+
+
+@pytest.mark.parametrize(
+    ("router", "chosen"),
+    [(None, "P-slow"), (FastestRouter(), "P-fast"), (Costing({"S>P": 4.0, "S>Q": 3.0}), "P-fast")],
+    ids=["shortest-distance", "fastest", "costing"],
+)
+def test_nearest_parking_ranks_the_areas_by_the_fleets_router(router: Any, chosen: str) -> None:
+    """``P-slow`` is 10 m from ``S`` behind a 0.5 m/s limit (20 s), ``P-fast`` 15 m away (7.5 s at 2 m/s): the default
+    router's cost chooses ``P-slow``, the fastest one and a router that costs ``S>Q`` less ``P-fast`` (0.18.0
+    ``test_ranks_areas_by_router_cost`` and ``test_nearest_parking_ranks_areas_by_the_fleets_router``)."""
+    arm = slow_arm(
+        Controller(rest=NearestParking()), {"agv-a": "S"}, router=router, areas={"P-slow": "P", "P-fast": "Q"}
+    )
+    arm.env.run()
+    assert arm.decisions() == [("rest", "send", ("agv-a", chosen))]
+    area = {"P-slow": "P", "P-fast": "Q"}[chosen]
+    assert arm.fleet.vehicles[0].current_node.id == area

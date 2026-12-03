@@ -17,7 +17,7 @@ from simulatte.intralogistics.events import AgvStateChanged
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.pallet import Operation, Position
 from simulatte.intralogistics.reservation import ReservationController
-from simulatte.intralogistics.routing import Route, RouteRequest
+from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.travel import estimate_arc_energy, standard_target
 
 from tests.intralogistics.pallet_support import SKU_A, FleetWorld, builder_type, line_world
@@ -243,6 +243,29 @@ def test_route_costs_and_energies() -> None:
         assert view.energy(agv, nodes["N1"], nodes["WH_B_IN"], load_weight=weight) == expected
         assert view.energy(agv, nodes["N1"], w.sink.positions[0], load_weight=weight, loaded=True) == expected
     assert view.energy(agv, nodes["N1"], nodes["WH_B_IN"]) > 0
+
+
+def test_the_route_cost_asks_the_router_for_the_travel_of_the_vehicle() -> None:
+    """The router is asked as for the travel the cost is for: the vehicle, the two nodes, the load weight, no node to
+    avoid and the purpose ``travel`` (0.18.0's ``DispatchContext.cost`` and ``RepositioningContext.cost``)."""
+
+    class Spy:
+        def __init__(self) -> None:
+            self.requests: list[RouteRequest] = []
+
+        def route(self, request: RouteRequest, view: Any) -> Route | None:
+            self.requests.append(request)
+            return ShortestDistanceRouter().route(request, view)
+
+    spy = Spy()
+    w, c = world(router=spy)
+    agv, nodes = w.agvs["vehicle-0"], w.nodes
+    assert c.view.route_cost(agv, nodes["N1"], nodes["N3"]) == 10.0
+    assert c.view.route_cost(agv, nodes["N1"], nodes["WH_A_OUT"], load_weight=7.5, purpose="rest") == 5.0
+    assert [(r.agv, r.origin, r.destination, r.load_weight, r.avoid, r.purpose) for r in spy.requests] == [
+        (agv, nodes["N1"], nodes["N3"], 0.0, frozenset(), "travel"),
+        (agv, nodes["N1"], nodes["WH_A_OUT"], 7.5, frozenset(), "rest"),
+    ]
 
 
 def test_an_invalid_route_raises_naming_the_router_in_the_energy_estimate() -> None:
