@@ -30,6 +30,7 @@ from simulatte.intralogistics.events import (
     MissionStateChanged,
     ServicePhase,
 )
+from simulatte.intralogistics.routing import RouteRequest
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome
 
 if TYPE_CHECKING:
@@ -392,6 +393,26 @@ class MissionExecutor:
         if ended.time != float(self.env.now) or ended.node != ended.origin or agv.current_node != ended.origin:
             return None
         return ended.purpose
+
+    def reaches_next(self, agv: AGV, node: Node) -> bool:
+        """Whether the fleet's router finds a route from `node` to where `agv` must go next, its work already decided:
+        the station of a charge whose place is queued or reserved (purpose ``charging``), else the origin of the
+        mission whose retry delay it stands out (purpose ``travel``). True for a vehicle with no such work, and on
+        that goal. A move to a node it is false for would leave the next travel without a route."""
+        record = self._vehicles.get(agv)
+        if record is None:
+            return True
+        charge = record.charge
+        if charge is not None and charge.phase in ("queued", "reserved"):
+            goal, purpose = charge.station.node, "charging"
+        elif record.delay is not None and agv.queue:
+            goal, purpose = agv.queue[0].origin.node, "travel"
+        else:
+            return True
+        if goal == node:
+            return True
+        request = RouteRequest(agv, node, goal, 0.0, purpose=purpose)
+        return self.router.route(request, self.traffic_controller.view) is not None
 
     def waiting_to_charge(self, agv: AGV) -> bool:
         """Whether the charge request of `agv` is queued at a full station while the vehicle stands still in

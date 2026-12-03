@@ -152,12 +152,19 @@ class View:
         a parking area of its fleet is taken: the move off a service node of a vehicle whose charge request is queued,
         which the stock rest slots never send to park. Nor is a node the vehicle made way from in its current chain of
         make-way moves (``Coordinator.make_way``): sent back there to rest, it would be asked to make way again by the
-        vehicle it made way for, without end."""
+        vehicle it made way for, without end. Nor, for a vehicle whose next travel is decided (its charge queued, or a
+        mission's retry delay), a node from which the router finds no route to that travel's goal
+        (``MissionExecutor.reaches_next``): such a node is left out and the search made again."""
         fleet = self._fleet(agv)
-        exclude = frozenset(
+        exclude = {
             area.node for area in fleet.parking_areas if not parking or self.on_service_node(agv, area.node)
-        ) | self.made_way_from(agv)
-        return travel.standard_target(fleet.executor, agv, idle=True, purpose="rest", exclude=exclude)
+        } | self.made_way_from(agv)
+        executor = fleet.executor
+        while True:
+            target = travel.standard_target(executor, agv, idle=True, purpose="rest", exclude=frozenset(exclude))
+            if target is None or executor.reaches_next(agv, target):
+                return target
+            exclude.add(target)
 
     def made_way_from(self, agv: AGV) -> frozenset[Node]:
         """The nodes `agv` made way from in its current chain of make-way moves (``Coordinator.make_way``); empty

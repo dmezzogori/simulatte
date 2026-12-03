@@ -1509,3 +1509,104 @@ def test_nearest_parking_does_not_send_a_vehicle_back_to_park_where_it_made_way_
 def nodes_of(env: Environment) -> dict[str, Node]:
     """The canonical nodes of `env`'s resolved network, by id."""
     return {node.id: node for node in env.layout.prepare().network.graph.nodes}
+
+
+def one_way_world(*, sink: bool, policy: Any = None, sides: tuple[tuple[str, float, float], ...] = ()) -> Any:
+    """The line ``S - C - E - F`` with the one-way spur ``S -> D``, under ``ReservationController``: a station of one
+    place on ``C`` (and a sink on ``S`` with `sink`); ``v0`` on ``C`` and ``v1`` on ``S``, both at 20 of 100; the
+    charging slot ``ThresholdThenFull()`` and the rest slot ``StayInPlace()``, both vehicles raised ``VEHICLE_IDLE``.
+    From ``D`` no route leads anywhere. Returns ``(env, coordinator, fleet, agvs, replay)`` before the run."""
+    env = Environment(debug=True)
+    points = {"S": (0.0, 0.0), "C": (10.0, 0.0), "E": (20.0, 0.0), "F": (30.0, 0.0), "D": (0.0, 4.0)}
+    points.update({name: (x, y) for name, x, y in sides})
+    nodes = {name: Node(name, x, y) for name, (x, y) in points.items()}
+    arcs = [Arc(nodes["S"], nodes["C"]), Arc(nodes["C"], nodes["E"]), Arc(nodes["E"], nodes["F"])]
+    arcs.append(Arc(nodes["S"], nodes["D"], bidirectional=False))
+    env.layout.set_network(Explicit(LayoutGraph(list(nodes.values()), arcs)))
+    ref = env.layout.node
+    controller = ReservationController(env=env, graph=env.layout.graph(), policy=policy)
+    if sink:
+        Buffer(env=env, name="B-S", node=ref("S"), capacity=1, sink=True)
+    station = ChargingStation(env=env, name="CS", node=ref("C"), n_slots=1)
+    kind = builder_type(length=1.0)
+    agvs = {
+        name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=ref(at)) for name, at in (("v0", "C"), ("v1", "S"))
+    }
+    for agv in agvs.values():
+        assert agv.battery is not None
+        agv.battery.level = 20.0
+    replay = FullReplay(env, from_snapshot=True)
+    PalletInvariants(env)
+    fleet = Fleet(
+        env=env,
+        graph=env.layout.graph(),
+        vehicles=list(agvs.values()),
+        charging_stations=[station],
+        traffic_controller=controller,
+    )
+    coordinator = Coordinator(
+        env=env, fleets=[fleet], controller=Controller(charging=ThresholdThenFull(), rest=StayInPlace())
+    )
+    for agv in agvs.values():
+        coordinator.raise_trigger(Trigger.VEHICLE_IDLE, agv)
+    return env, coordinator, fleet, agvs, replay
+
+
+def test_a_vehicle_queued_at_a_full_station_is_not_moved_off_a_service_node_where_it_cannot_reach_the_station() -> None:
+    """W62 on a one-way network: ``v1``, queued for the station ``v0`` holds, stands on the sink's node ``S`` and must
+    move. The search's only node, ``D``, has no route to the station and is left out, so ``v1`` waits on ``S`` (no
+    target, ruling 23); it charges when ``v0`` leaves at 80.0, and only then rests on ``D``, its work done. Before the
+    fix ``v1`` was sent to ``D`` at 0.0 and the run raised ``ValueError`` (no route from ``D`` to ``C``) at 80.0."""
+    env, coordinator, fleet, agvs, replay = one_way_world(sink=True)
+    env.run()
+    routes = [(round(float(e.t), 2), e.agv, e.reason, e.destination) for e in replay.of(AgvRouted)]
+    assert [route[1:] for route in routes] == [("v0", "rest", "E"), ("v1", "charging", "C"), ("v1", "rest", "D")]
+    assert routes[0][0] == routes[1][0] == 80.0 and len(replay.of(ChargingStarted)) == 2
+
+
+def test_a_vehicle_queued_at_a_full_station_makes_no_way_to_a_node_where_it_cannot_reach_the_station() -> None:
+    """The same world without the sink: asked to make way at 1.0, the queued ``v1`` is not sent to ``D``, from which its
+    station has no route (before the fix it was, and the run raised ``ValueError`` at 80.0)."""
+    env, coordinator, fleet, agvs, replay = one_way_world(sink=False)
+    env.run(until=1.0)
+    coordinator.make_way(agvs["v1"])
+    env.run()
+    routes = [(e.agv, e.reason, e.destination) for e in replay.of(AgvRouted)]
+    assert ("v1", "make_way", "D") not in routes and ("v1", "charging", "C") in routes
+    assert len(replay.of(ChargingStarted)) == 2
+
+
+def test_a_vehicle_in_its_retry_delay_makes_no_way_to_a_node_where_it_cannot_reach_its_mission() -> None:
+    """W61 on a one-way network: ``v1`` on ``S`` goes for the pallet on ``F``; its first claim is blocked by ``v0`` idle
+    on ``E`` and it gives up at once (a delay of 5.0). Asked at 1.0 to make way to ``D`` (one way from ``C``), from
+    which no route leads to ``F``, it refuses, and its mission starts again from ``S`` at 5.0. Before the fix it
+    accepted, and its restart from ``D`` would have had no route."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    PalletInvariants(env)
+    points = {"S": (0.0, 0.0), "C": (10.0, 0.0), "E": (20.0, 0.0), "F": (30.0, 0.0), "D": (10.0, 3.0)}
+    nodes = {name: Node(name, x, y) for name, (x, y) in points.items()}
+    arcs = [Arc(nodes["S"], nodes["C"]), Arc(nodes["C"], nodes["E"]), Arc(nodes["E"], nodes["F"])]
+    arcs.append(Arc(nodes["C"], nodes["D"], bidirectional=False))
+    env.layout.set_network(Explicit(LayoutGraph(list(nodes.values()), arcs)))
+    ref = env.layout.node
+    controller = ReservationController(env=env, graph=env.layout.graph(), policy=GiveUpOnce(retry_after=5.0))
+    source = Buffer(env=env, name="SRC", node=ref("F"), capacity=1, source=[SKU_A], pick_time=1.0)
+    sink = Buffer(env=env, name="SNK", node=ref("S"), capacity=1, sink=True, put_time=1.0)
+    kind = builder_type(length=1.0, battery_capacity=None)
+    agvs = {
+        name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=ref(at)) for name, at in (("v0", "E"), ("v1", "S"))
+    }
+    fleet = Fleet(env=env, graph=env.layout.graph(), vehicles=list(agvs.values()), traffic_controller=controller)
+    coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller())
+    env.activate()
+    pallet = source.positions[0].pallet
+    assert pallet is not None
+    fleet.assign(pallet, sink.positions[0], agvs["v1"])
+    env.run(until=1.0)
+    assert fleet.delayed(agvs["v1"]) and agvs["v1"].current_node.id == "S"
+    graph_nodes = {node.id: node for node in env.layout.prepare().network.graph.nodes}
+    assert not coordinator.make_way(agvs["v1"], graph_nodes["D"])
+    env.run(until=100.0)
+    routes = [(round(float(e.t), 2), e.reason, e.destination) for e in replay.of(AgvRouted) if e.agv == "v1"]
+    assert routes == [(0.0, "travel", "F"), (5.0, "travel", "F")] and agvs["v1"].current_node.id == "S"

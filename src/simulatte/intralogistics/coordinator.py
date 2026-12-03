@@ -653,7 +653,10 @@ class Coordinator(Entity, kind="coordinator"):
         The rules of 0.18.0's ``FleetCoordinator.make_way``. Nothing happens, and false is returned, for a vehicle that
         cannot be moved (:meth:`_cannot_make_way`), without a target, for a target that is the vehicle's node, that its
         fleet's router cannot reach (asked with purpose ``make_way``) or a parking node whose areas are all full, and
-        when the vehicle's previous make-way move ended at the current time on the node it started from. A node the
+        when the vehicle's previous make-way move ended at the current time on the node it started from, and for a
+        target from which the fleet's router finds no route to where a vehicle with decided work must go next (its
+        charge queued, or a mission's retry delay, ``MissionExecutor.reaches_next``; the search leaves such a node out
+        and searches again). A node the
         vehicle made way from in its current chain of moves is not a target (a given one is refused, the search skips
         it), nor does a move start from such a node, which bounds a chain by the number of nodes. The chain ends when
         the vehicle starts a mission or becomes idle where it blocks no wait and may stay, off a service node; while it
@@ -671,19 +674,22 @@ class Coordinator(Entity, kind="coordinator"):
         left = self._chains.get(agv, set())
         if origin in left:  # the chain came back to a node it left: a move cut short would start again for ever
             return False
+        host = fleet.executor
         if target is None:
-            host = fleet.executor
             exclude = sorted(left, key=lambda node: node.id)
-            target = travel.standard_target(
-                host, agv, concerned=concerned, idle=True, purpose="make_way", exclude=exclude
-            )
-            if target is None:  # the fallback: a service node or a root with room to spare
-                target = travel.standard_target(
-                    host, agv, concerned=concerned, idle=True, purpose="make_way", exclude=exclude, roomy=True
-                )
+            for roomy in (False, True):  # the fallback: a service node or a root with room to spare
+                while True:
+                    target = travel.standard_target(
+                        host, agv, concerned=concerned, idle=True, purpose="make_way", exclude=exclude, roomy=roomy
+                    )
+                    if target is None or host.reaches_next(agv, target):
+                        break
+                    exclude.append(target)  # no route from there to where the vehicle must go next
+                if target is not None:
+                    break
             if target is None:
                 return False
-        elif target in left:
+        elif target in left or not host.reaches_next(agv, target):
             return False
         if target == origin:
             return False
