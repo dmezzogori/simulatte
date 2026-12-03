@@ -141,32 +141,30 @@ class TestFreeFlowController:
     def test_built_systems_of_two_environments_cannot_share_one_controller(self) -> None:
         """The successor of the explicit-mode rule for two graphs in one environment: one environment has one network
         (spec §5.6), so the controller refuses only a fleet of another environment's layout."""
-        from simulatte.intralogistics.builders import _legacy_simple_system
+        from simulatte.intralogistics.builders import build_simple_system
 
         controller = FreeFlowController()
-        _legacy_simple_system(Environment(), traffic_controller=controller)
+        build_simple_system(Environment(), traffic_controller=controller)
         with pytest.raises(ValueError, match="another environment's layout"):
-            _legacy_simple_system(Environment(), traffic_controller=controller)
+            build_simple_system(Environment(), traffic_controller=controller)
 
     def test_two_fleets_on_one_graph_share_one_controller(self) -> None:
-        from simulatte.intralogistics.fleet import FleetCoordinator
+        from simulatte.intralogistics.fleet import Fleet
 
         env = Environment()
         world = line(env, 3)
         controller = FreeFlowController()
         fleets = [
-            FleetCoordinator(
+            Fleet(
                 env=env,
                 graph=world.graph,
-                fleet=[_make_agv(env, world.ref(start))],
-                warehouses=[],
-                charging_stations=[],
+                vehicles=[_make_agv(env, world.ref(start))],
                 traffic_controller=controller,
             )
             for start in ("N0", "N2")
         ]
         processes = [
-            env.process(fleet._executor.travel(fleet.fleet[0], world.node(goal), loaded=False))
+            env.process(fleet.executor.travels.travel(fleet.vehicles[0], world.node(goal), loaded=False))
             for fleet, goal in zip(fleets, ("N1", "N1"))
         ]
         env.run()
@@ -174,19 +172,17 @@ class TestFreeFlowController:
 
     def test_a_layout_fleet_registers_with_its_pending_graph(self) -> None:
         from simulatte import Layout
-        from simulatte.intralogistics.fleet import FleetCoordinator
+        from simulatte.intralogistics.fleet import Fleet
 
         env = Environment()
         layout = Layout(env)
         world = line(env, 2)
         controller = FreeFlowController()
         for name in ("a", "b"):  # both graphs are still references to the layout's graph: one graph
-            FleetCoordinator(
+            Fleet(
                 env=env,
                 graph=layout.graph(),
-                fleet=[],
-                warehouses=[],
-                charging_stations=[],
+                vehicles=[],
                 traffic_controller=controller,
                 name=name,
             )

@@ -775,6 +775,38 @@ the modules of parts 3 and 4 and of Tasks 14 and 15. `test_capacities_and_counte
 with `world()` and runs them unchanged on one `Fleet` since the commit of `traffic_support.py` (no edit there beyond
 the import of `LegacyStillFleet`); part 3 classifies them.
 
+#### Part 3: the traffic modules
+
+Base `99e3cfa8`. Each module was classified here before it was edited, then run alone; the number literals of each
+were diffed against the base after the edit (`git diff 99e3cfa8 -- <file> | grep -E '^[-+].*[0-9]'`), with the result
+written under the module.
+
+**`tests/intralogistics/test_reservation.py`** (79 tests, 87 cases; classification written before the module was
+looked at for edits): every test kept as is. The module builds no fleet: its stand-ins (`SimpleNamespace` with
+`vehicles`, `parking_areas`, `charging_stations` and `graph`) carry what `ReservationController.register_fleet` and the
+network's build read of a fleet, which `Fleet` has under the same names. Not edited (no diff); it passes alone.
+
+**`tests/intralogistics/test_deadlock.py`** (80 tests, 91 cases; classification written before the file was edited):
+
+| Tests | Class |
+|---|---|
+| every test | kept as is: `StubFleet`, the stand-in fleet whose `make_way` records and accepts or refuses, takes the state schema, `snapshot` and `_count_traffic` of `Fleet` in place of `FleetCoordinator`'s (the same `FLEET_STATE`; the same snapshot for a fleet with no pending order, `pending: []`, which a `Fleet` always has) and holds its vehicles as `vehicles`, `Fleet`'s attribute, in place of `fleet` and the coordinator's `vehicles` property. Nothing a test asserts changes |
+
+Result: 91 passed (with `test_capacities_and_counters.py`, which uses its `world`, 104). Number literals: the only
+changed lines with a digit are the docstring's "§6.6"; no expectation changed.
+
+**`tests/intralogistics/test_traffic.py`** (16 tests, 28 cases; classification written before the file was edited):
+
+| Tests | Class |
+|---|---|
+| `TestGiveUp`, and every test of `TestFreeFlowController` on the controller alone or on stand-in fleets | kept as is |
+| `test_built_systems_of_two_environments_cannot_share_one_controller` | kept: the new `build_simple_system` in place of `_legacy_simple_system`, the same refusal (`another environment's layout`) |
+| `test_two_fleets_on_one_graph_share_one_controller` | kept: two `Fleet`s of one vehicle each (W29 needs no change), travels through `fleet.executor.travels`; both arrive, as before |
+| `test_a_layout_fleet_registers_with_its_pending_graph` | kept: two empty `Fleet`s on the layout's graph reference; the view's graph is the canonical one, as before |
+
+Result: 28 passed. Number literals: the only changed line with a digit is the travel call's index `vehicles[0]`
+(was `fleet[0]`); no expectation changed.
+
 ## Evidence
 
 ### Task 5

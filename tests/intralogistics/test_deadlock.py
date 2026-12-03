@@ -32,7 +32,7 @@ from simulatte.intralogistics.events import (
     TrafficWaitStarted,
     TrafficWaitStuck,
 )
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import LayoutGraph, Node
 from simulatte.intralogistics.network import Claim, ClaimItem, Segment
 from simulatte.intralogistics.reservation import ReservationController
@@ -97,22 +97,20 @@ class StubFleet(Entity, kind="fleet"):
     """What the controller reads of a fleet, with a recording ``make_way`` that starts a move when it accepts.
 
     :func:`world` attaches a stub that has AGVs as a ``fleet`` entity named `name`: the controller counts the traffic
-    events of a vehicle on its fleet (studio map spec §6.6), with the coordinator's own counting and snapshot."""
+    events of a vehicle on its fleet (studio map spec §6.6), with the fleet's own counting and snapshot."""
 
-    state_schema: ClassVar[StateSchema] = FleetCoordinator.state_schema
+    state_schema: ClassVar[StateSchema] = Fleet.state_schema
     name: str
     graph: LayoutGraph
-    fleet: tuple[AGV, ...] = ()
+    vehicles: tuple[AGV, ...] = ()  # what the controller's register_fleet reads
     parking_areas: tuple[Any, ...] = ()
     charging_stations: tuple[Any, ...] = ()
     accept: bool = True
     moves: list[tuple[str, Node | None, tuple[str, ...]]] = field(default_factory=list)
-    _pending_queue: tuple[()] = ()
     _traffic_counts: dict[str, int] = field(default_factory=lambda: {"waits": 0, "stuck_waits": 0, "deadlocks": 0})
 
-    snapshot = FleetCoordinator.snapshot
-    _count_traffic = FleetCoordinator._count_traffic
-    vehicles = FleetCoordinator.vehicles  # what the controller's register_fleet reads
+    snapshot = Fleet.snapshot
+    _count_traffic = Fleet._count_traffic
 
     def make_way(self, agv: AGV, target: Node | None, *, concerned: Sequence[AGV] = ()) -> bool:
         self.moves.append((agv.id, target, tuple(other.id for other in concerned)))
