@@ -5,10 +5,11 @@ import { NODE_PX } from "./node";
 import { hitsVehicle, vehicleFrame } from "./vehicle";
 
 /**
- * Kinds with no placement (M24): not drawn, labelled or picked on a map. A fleet and the coordinator are entities
- * without a position; an order is a kind of 0.18.0 recordings.
+ * Kinds not drawn, labelled or picked on a map (M24): a fleet and the coordinator are entities without a position;
+ * `order` and `warehouse` are kinds of 0.18.0 recordings, which a map skips (Review Focus 3). Any other kind the map
+ * does not know keeps its plain glyph.
  */
-const UNPLACEABLE = new Set(["order", "fleet", "coordinator"]);
+const UNPLACEABLE = new Set(["order", "warehouse", "fleet", "coordinator"]);
 
 /** A glyph is drawn and picked on a map unless its kind has no placement; a registered renderer (`custom`) still wins. */
 export const onMap = (glyph: Glyph, custom: (kind: string) => boolean = () => false): boolean =>

@@ -243,11 +243,13 @@ export class Projector {
           : "rectangle",
         badge:
           kind === "agv"
-            ? `${status}${fields["load"] ? " · loaded" : " · empty"}${typeof fields["battery"] === "number" ? " · battery " + Number(fields["battery"]).toFixed(1) : ""}`
+            ? `${status}${fields["load"] || (typeof fields["pallet"] === "string" && fields["pallet"]) ? " · loaded" : " · empty"}${typeof fields["battery"] === "number" ? " · battery " + Number(fields["battery"]).toFixed(1) : ""}`
             : kind === "server"
               ? status
               : kind === "buffer"
                 ? `${Object.keys(object(fields["pallets"])).length} pallets · capacity ${finite(fields["capacity"])}`
+                : kind === "warehouse"
+                  ? `${Object.keys(object(fields["inventory"])).length} SKUs · ${finite(fields["slots_in_use"])} slots used`
                 : kind === "charging_station"
                   ? `${finite(fields["slots_in_use"])} charging slots used`
                   : kind === "parking_area"

@@ -4,6 +4,7 @@ import { Projector } from "../src/project";
 import { motionSpeed } from "../src/motion";
 import { expandHolds, focusPoint, overlayFor, strongHolds } from "../src/map/overlay";
 import { holderOf, nameOf, positionPoint, routeIndex, type MapModel, type Shown, type VehicleItem } from "../src/map/model";
+import { onMap, pickMap } from "../src/draw/pick";
 import { loadFrame, loadFrozen } from "./fixtures";
 
 const projectFrame = (frame: PreparedFrame) => new Projector(frame.initialState ?? frame.state).project(frame);
@@ -701,11 +702,14 @@ describe("a frame recorded by 0.18.0 (Review Focus 3)", () => {
     expect(kinds.has("warehouse") && kinds.has("order")).toBe(true);
     expect(map.facilities.map((f) => f.id)).toEqual(["Siding"]);
     expect(JSON.stringify(map)).not.toMatch(/order-\d|"warehouse"/);
-    // its warehouses are glyphs like any kind the map does not know; its orders are not drawn (M24)
-    expect(projection.glyphs.filter((g) => g.kind === "warehouse").map((g) => [g.id, g.unplaced])).toEqual([
-      ["East", false],
-      ["West", false],
-    ]);
+    // on the map its warehouses and orders are neither drawn nor picked (`onMap`); another unknown kind keeps its glyph
+    const old = projection.glyphs.filter((g) => g.kind === "warehouse" || g.kind === "order");
+    expect(old.map((g) => g.id).sort()).toEqual(["East", "West", "order-0", "order-1", "order-2", "order-3", "order-4"]);
+    expect(old.some((g) => onMap(g))).toBe(false);
+    expect(onMap({ ...old[0]!, kind: "conveyor" })).toBe(true);
+    const camera = { x: 600 - 45 * 8, y: 250, scale: 8 };
+    for (const g of old)
+      expect(pickMap(map, projection.glyphs, camera, camera.x + g.x * 8, camera.y - g.y * 8), g.id).not.toBe(g.id);
   });
   it("shows the rest: the floor, the traffic and the vehicles in the 0.18.0 states", () => {
     expect(map.strips).toHaveLength(15);
