@@ -9,7 +9,8 @@ handles of the environment's layout; AGVs are constructed with ``agv_id=`` and e
 runs a world with a `Monitor` and a `StreamRecorder` and returns a `RunRecord`, which compares equal for equal runs.
 `present` and `exercised` name the features a spec contains and those a recorded run used. A run that fails with a
 ``RunFailure`` (an empty battery, an unresolved deadlock) ends there: its record carries the kind and the instant, and
-the monitor checks every event up to the failure and nothing after it.
+the monitor checks every event up to the failure and nothing after it, then closes the instant the failure cut with
+the checks that hold in the middle of an instant (`Monitor.at_failure`).
 
 The `Monitor` takes its geometry from the spec (`reference_graph`), not from the graph the run built, and reports a
 built graph that differs from it. It keeps its own body model of every vehicle, driven by the motion events only, and
@@ -764,7 +765,8 @@ def run_world(
     until: float | None = None,
 ) -> RunRecord:
     """Build and run `spec` with a `Monitor`; the final checks run when the run ended with an empty queue. A run that
-    raises ``RunFailure`` ends there, with ``failure`` set and the queue not looked at."""
+    raises ``RunFailure`` ends there, with ``failure`` set, the checks of the failure instant made
+    (:meth:`Monitor.at_failure`) and the queue not looked at."""
     env = Environment(seed=spec.seed, log_level="CRITICAL")
     with env:
         world = build_world(env, spec, router=router, controller=controller)
@@ -779,6 +781,7 @@ def run_world(
             env.run(until=horizon)
         except RunFailure as error:
             failure = (error.kind, float(env.now))
+            monitor.at_failure(error)
         quiescent = failure is None and all(entry[-1] is horizon for entry in env._queue)
         if quiescent:
             monitor.final()
@@ -1086,7 +1089,7 @@ class Monitor:
     wraps each fleet's travel executor to check the holdings at every exit of a travel. It checks the events of a run
     up to its ``run.failed``, that event included (``failed``): a ``RunFailure`` leaves the model as it was at the
     failure, in the middle of an instant, and the travels it ends do not exit. Any event after ``run.failed`` is a
-    violation: a failed run stops there.
+    violation: a failed run stops there. The instant it cut is closed by :meth:`at_failure`.
     """
 
     def __init__(self, world: BuiltWorld, *, replay: bool = True) -> None:
@@ -1370,7 +1373,34 @@ class Monitor:
         before the route of its move, a slot given back before the move it is given back for, or a deadlock reported
         after the stop that formed it, is judged at its end."""
         self._check_slots()
+        self._check_trips()
         self._check_detection()
+
+    def at_failure(self, failure: RunFailure) -> None:
+        """The checks of the instant a ``RunFailure`` cut (design §5.7): the run neither completes that instant nor
+        reaches another, so neither the first event of the next instant nor :meth:`final` closes it.
+
+        What holds in the middle of an instant is checked as at its end: every deadlock is reported (the controller
+        detects one when the wait that forms it opens, and reports it, unresolved included, before the failure is
+        raised), and a trip to park routed in the instant holds a slot (the slot is taken at the decision, before the
+        move is routed). At a deadlock failure the deadlock it reports must be the monitor's too: a standing
+        unresolved report, of AGVs with open waits whose claims are deadlocked by the monitor's own reduction.
+
+        Not checked: whether every slot is held by an AGV on the area's node or travelling there, and whether a slot
+        given back is given back for a departure. A slot is taken before the route of its move and given back before
+        the move it is given back for, in sequence within the instant, so the instant a failure cuts may show a slot
+        between the two; those checks hold at the end of an instant only. Nor the checks of :meth:`final`, which hold
+        when a run has nothing left to process.
+        """
+        if self.bodies is None:
+            return
+        self._check_trips()
+        self._check_detection()
+        if failure.kind == "deadlock":
+            ids = tuple(sorted(failure.diagnosis.vehicles))
+            claims = {agv: self.waits[agv].items for agv in ids if agv in self.waits}
+            if ids not in self.standing or len(claims) != len(ids) or self._deadlocked(claims) != set(ids):
+                self.violation("deadlock of the failure not found by the monitor", ids)
 
     def _replay(self, event: Any) -> None:
         env = self.env
@@ -1453,8 +1483,9 @@ class Monitor:
             self.violation("parking over capacity", event.area)
 
     def _check_slots(self) -> None:
-        """At the end of an instant every slot is held by an AGV at rest on the area's node or travelling to it, and an
-        AGV whose trip to park started in the instant holds one.
+        """At the end of an instant every slot is held by an AGV at rest on the area's node or travelling to it, and no
+        slot is given back while its AGV rests there or still travels there. :meth:`_check_trips` checks that a trip to
+        park holds a slot.
 
         A slot is taken at the decision of a move to the area's node and given back when the AGV next departs from that
         node or the travel does not arrive; a travel that turns to charge elsewhere gives it back at the turn. So a slot
@@ -1498,6 +1529,11 @@ class Monitor:
                 )
         self._left.clear()
         self._departed.clear()
+
+    def _check_trips(self) -> None:
+        """At the end of an instant, or at a failure in its middle, every trip to park routed in the instant holds a
+        slot (spec §7.10)."""
+        assert self.bodies is not None
         # A trip to park holds a slot: the coordinator takes it at the decision of a repositioning, a clearance or a
         # make-way move, and a full area is not a target. An AGV of a fleet that uses the parking areas, routed in this
         # instant to a parking node that has none of its chargers (a charge on such a node takes no slot) and, at the

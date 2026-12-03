@@ -13,6 +13,7 @@ import pytest
 
 from simulatte.environment import Environment
 from simulatte.events import Deltas, RunFailed
+from simulatte.failures import Diagnosis, fail
 from simulatte.intralogistics import events as logistics_events
 from simulatte.intralogistics import travel
 from simulatte.intralogistics.fleet import FleetCoordinator
@@ -1025,3 +1026,88 @@ def test_a_victim_staged_in_the_round_before_an_unresolved_one_does_not_move(see
     assert events[-1][0] is RunFailed
     stepped = [f for kind, f in events if kind is logistics_events.AgvRouted and f["agv"] == victim and f["t"] == t]
     assert not [f for f in stepped if f["reason"] == "step_aside"]
+
+
+# --- the instant a failure cuts (design §5.7) ----------------------------------------------------------------------
+
+
+def _closed_at_failure(monkeypatch):
+    """Record each monitor that closes a failure instant, with the failure."""
+    closed = []
+    at_failure = random_worlds.Monitor.at_failure
+
+    def recording(self, failure):
+        closed.append((self, failure))
+        at_failure(self, failure)
+
+    monkeypatch.setattr(random_worlds.Monitor, "at_failure", recording)
+    return closed
+
+
+def test_the_monitor_finds_the_deadlock_a_failure_reports(monkeypatch):
+    """Safety run 100040 fails with an unresolved deadlock at 242.798: the monitor closes that instant, and the set the
+    failure names is a standing unresolved report of AGVs whose open waits its own reduction finds deadlocked."""
+    closed = _closed_at_failure(monkeypatch)
+    record = run_world(world_spec(100040), controller="reservation", router="fastest")
+    assert record.failure is not None and record.failure[0] == "deadlock" and not record.violations
+    ((monitor, failure),) = closed
+    ids = tuple(sorted(failure.diagnosis.vehicles))
+    assert len(ids) >= 2 and ids in monitor.standing
+    assert monitor._deadlocked({agv: monitor.waits[agv].items for agv in ids}) == set(ids)
+
+
+def test_a_deadlock_failure_with_no_report_is_a_violation_at_the_failure(monkeypatch):
+    """The same run with every unresolved ``traffic.deadlock`` dropped: the deadlock that fails the run is reported to
+    nobody (and the replay misses the event's deltas). Nothing follows the failure, so only the closing check of its
+    instant can see that: the deadlock is not reported, it is left at the end of the instant, and the failure's
+    deadlock is not the monitor's."""
+    _deadlock_reports_changed(monkeypatch, lambda event: None if event.action == "unresolved" else event)
+    record = run_world(world_spec(100040), controller="reservation", router="fastest")
+    assert record.failure is not None and record.failure[0] == "deadlock"
+    closing = {violation[1] for violation in record.violations if not violation[1].endswith("replay differs")}
+    assert closing == {
+        "deadlock not reported",
+        "deadlock left at the end of the instant",
+        "deadlock of the failure not found by the monitor",
+    }
+    assert {violation[0] for violation in record.violations if violation[1] in closing} == {record.failure[1]}
+
+
+def _fail_at_the_first_trip_to_park(monkeypatch):
+    """The run fails at the instant of the first unloaded travel to a parking node, after the travel is routed (a
+    process started with it fails at the same instant)."""
+    idle_travel = FleetCoordinator._idle_travel
+
+    def cut(env):
+        yield env.timeout(0)
+        fail(env, "stalled", "cut at a trip to park", Diagnosis(time=float(env.now)))
+
+    def cutting(self, agv, target, purpose="travel"):
+        if any(area.node == target for area in self.parking_areas):
+            self.env.process(cut(self.env))
+        return (yield from idle_travel(self, agv, target, purpose))
+
+    monkeypatch.setattr(FleetCoordinator, "_idle_travel", cutting)
+
+
+@pytest.mark.parametrize(
+    ("seed", "controller", "at", "node", "agv"),
+    [(619, "free", 86.385, "g0_0", "agv-e"), (88, "reservation", 137.397, "c03", "agv-e")],
+)
+@pytest.mark.parametrize("slots", [True, False])
+def test_a_trip_to_park_without_a_slot_at_the_failure_instant_is_a_violation(
+    monkeypatch, seed, controller, at, node, agv, slots
+):
+    """The runs of the trips to park without a slot above, failed at the instant of their first trip to park: with
+    the slots taken there is no violation; without, the closing check of the failure instant reports the trip, as the
+    end of the instant does in the run that goes on."""
+    _fail_at_the_first_trip_to_park(monkeypatch)
+    if not slots:
+        _no_slot_ever_taken(monkeypatch)
+    record = run_world(world_spec(seed), controller=controller, router="shortest")
+    assert record.failure is not None and record.failure[0] == "stalled"
+    assert record.failure[1] == pytest.approx(at, abs=1e-3)
+    if slots:
+        assert not record.violations
+    else:
+        assert record.violations == ((record.failure[1], "trip to park without a slot", node, agv),)
