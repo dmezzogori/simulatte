@@ -56,3 +56,17 @@ def test_intralogistics_run_blocks_match_example_files() -> None:
     for block, script_name in zip(blocks, INTRALOGISTICS_BLOCKS, strict=True):
         script = (EXAMPLES / script_name).read_text()
         assert block.strip("\n") == script.strip("\n"), f"intralogistics.md block has drifted from {script_name}"
+
+
+# The two guides of the fleet layer: every { .run } block executes, as the layout guide's do
+# (tests/layout/test_acceptance.py). The counts are the escape guard.
+FLEET_LAYER_GUIDES = {"pallets-and-missions.md": 3, "decisions.md": 2}
+
+
+def test_the_run_blocks_of_the_fleet_layer_guides_execute() -> None:
+    for name, count in FLEET_LAYER_GUIDES.items():
+        guide = (ROOT / "docs" / "guides" / name).read_text()
+        blocks = RUN_BLOCK.findall(guide)
+        assert len(blocks) == count, f"{name}: expected {count} run blocks, found {len(blocks)}"
+        for index, block in enumerate(blocks):
+            exec(compile(block, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})

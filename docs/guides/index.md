@@ -3,7 +3,9 @@
 Guides explain the concepts and architecture behind each domain in Simulatte. They are not step-by-step tutorials — those live in [Tutorials](../tutorials/index.md) — but conceptual explanations of how the pieces fit together and why they are designed the way they are.
 
 - [Production Planning & Control](production-planning.md): how jobs flow through the job-shop model — PreShopPool, release policies, Server dispatching, WIP tracking, and the ShopFloor orchestrator.
-- [Intralogistics](intralogistics.md): warehouse-to-warehouse material transport — the layout's network, Warehouse inventory, AGV fleets, FleetCoordinator, traffic control and routing.
+- [Intralogistics](intralogistics.md): pallet transport by AGV fleets — the layout's network, the vehicles and their states and battery, traffic control, motion and routing, and the fleet's KPIs.
+- [Pallets, positions and missions](pallets-and-missions.md): pallets and positions, holders and their services in phases, `Buffer`, missions and their states, the `Fleet` commands and their rules, parking and charging places and the station queue.
+- [Decision slots, the coordinator and the controller](decisions.md): the decision round, triggers, the three slots and `Wait`, the view, the stock slots, invalid decisions and run failures, and the extension points of a layer above.
 - [Events, Traces & KPIs](events-and-traces.md): the event bus and catalog, RNG streams and activation, the semantic digest and run manifest, trace recording and reading, KPI collectors and logging sinks.
 - [The Studio map](studio-map.md): how Studio draws an intralogistics recording as a map, its sprites and three levels of detail, and how to declare vehicle sizes and facility positions.
 - [Experiments & Comparisons](experiments.md): experiment files and the Python API, seeds and common random numbers, replication-level statistics, paired comparisons, replays and retention.
