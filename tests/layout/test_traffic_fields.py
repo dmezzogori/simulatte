@@ -1022,7 +1022,7 @@ def test_a_row_zone_holds_the_second_cart_with_and_without_block_length():
         env.activate()
 
         def mission(agv: AGV, goal: Node):
-            agv.transition_to(AGVState.TRAVELING_EMPTY)
+            agv.transition_to(AGVState.UNLOADED_TRAVEL)
             yield from fleet._executor.travel(agv, goal, loaded=False, purpose="travel")
             agv.transition_to(AGVState.IDLE)
 
@@ -1248,7 +1248,7 @@ def run_twin(env: Environment, handle: Any, start: Any, nodes: Any, controller: 
 
     def mission(agv: AGV, goal: Node, at: float = 0.0):
         yield env.timeout(at)
-        agv.transition_to(AGVState.TRAVELING_EMPTY)
+        agv.transition_to(AGVState.UNLOADED_TRAVEL)
         yield from fleet._executor.travel(agv, goal, loaded=False, purpose="travel")
         agv.transition_to(AGVState.IDLE)
 

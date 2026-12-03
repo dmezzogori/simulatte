@@ -116,7 +116,7 @@ class StubFleet(Entity, kind="fleet"):
     def make_way(self, agv: AGV, target: Node | None, *, concerned: Sequence[AGV] = ()) -> bool:
         self.moves.append((agv.id, target, tuple(other.id for other in concerned)))
         if self.accept:
-            agv.transition_to(AGVState.TRAVELING_EMPTY)
+            agv.transition_to(AGVState.UNLOADED_TRAVEL)
         return self.accept
 
 
@@ -400,7 +400,7 @@ class TestWaits:
         assert view.disposition(w.agvs["B"]) is Disposition.WAITING
         assert view.disposition(w.agvs["M"]) is Disposition.IDLE
         assert FreeFlowController().view.waiting_on(w.agvs["A"]) == ()
-        w.state("A", AGVState.WAITING_LOAD)
+        w.state("A", AGVState.SERVICE)
         assert disposition_of(w.agvs["A"]) is Disposition.SERVING
 
 
@@ -476,7 +476,7 @@ class TestReviews:
     def test_no_change_no_timer_and_a_later_change_restarts_the_delay(self, later: bool) -> None:
         policy = Scripted(blocked=(KeepWaiting(30.0),))
         w = world({"A": "N1", "B": "N0", "C": "N3"}, policy=policy)
-        w.state("A", AGVState.TRAVELING_EMPTY)
+        w.state("A", AGVState.UNLOADED_TRAVEL)
         w.wait("B", "N1")
         assert timers(w) == [30.0]
         w.env.run()
@@ -497,7 +497,7 @@ class TestReviews:
     def test_a_change_during_the_delay_schedules_the_next_review(self) -> None:
         policy = Scripted(blocked=(KeepWaiting(30.0),))
         w = world({"A": "N1", "B": "N0", "C": "N3"}, policy=policy)
-        w.state("A", AGVState.TRAVELING_EMPTY)
+        w.state("A", AGVState.UNLOADED_TRAVEL)
         w.wait("B", "N1")
         run_to(w, 10.0)
         w.leave("C", "N4")
@@ -510,7 +510,7 @@ class TestReviews:
     def test_a_grant_counts_as_a_change(self) -> None:
         policy = Scripted(blocked=(KeepWaiting(30.0),))
         w = world({"A": "N1", "B": "N0", "C": "N3"}, policy=policy)
-        w.state("A", AGVState.TRAVELING_EMPTY)
+        w.state("A", AGVState.UNLOADED_TRAVEL)
         w.wait("B", "N1")
         run_to(w, 10.0)
         assert w.ask("C", "N4").granted
@@ -522,7 +522,7 @@ class TestReviews:
             return (KeepWaiting(30.0),) if wait.reviews == 0 else (StepAside(), KeepWaiting(30.0))
 
         w = world({"A": "N1", "B": "N0"}, policy=Scripted(blocked=react))
-        w.state("A", AGVState.TRAVELING_EMPTY)
+        w.state("A", AGVState.UNLOADED_TRAVEL)
         request = w.wait("B", "N1", with_hooks=hooks(accept=("try_step_aside",)))
         w.env.run()
         assert w.env.now == 30.0
@@ -575,7 +575,7 @@ class TestReviews:
     def test_a_dormant_wait_that_is_granted_is_not_woken(self) -> None:
         policy = Scripted(blocked=(KeepWaiting(30.0),))
         w = world({"A": "N1", "B": "N0"}, policy=policy)
-        w.state("A", AGVState.TRAVELING_EMPTY)
+        w.state("A", AGVState.UNLOADED_TRAVEL)
         request = w.wait("B", "N1")
         w.env.run()
         w.leave("A", "N2")
@@ -605,7 +605,7 @@ class TestReviews:
         w.fleets["F1"].accept = True
         w.env.run()
         assert w.env.now == 30.0
-        assert w.fleets["F1"].moves[-1][0] == "A" and w.agvs["A"].state is AGVState.TRAVELING_EMPTY
+        assert w.fleets["F1"].moves[-1][0] == "A" and w.agvs["A"].state is AGVState.UNLOADED_TRAVEL
         assert w.replay.of(TrafficWaitStuck) == []
         w.fleets["F1"].accept = False
         w.state("A", AGVState.IDLE)  # the stub's move goes nowhere
@@ -616,7 +616,7 @@ class TestReviews:
 
     def test_idle_and_stalled_blockers_make_a_stuck_wait(self) -> None:
         w = world({"A": "N1", "C": "N2", "B": "N0"}, policy=Scripted(blocked=(KeepWaiting(5.0),)))  # A idle, no fleet
-        w.state("C", AGVState.TRAVELING_LOADED)
+        w.state("C", AGVState.LOADED_TRAVEL)
         w.stall("C")
         w.wait("B", "N1", "N2")
         w.env.run()
@@ -626,11 +626,11 @@ class TestReviews:
     @pytest.mark.parametrize("waiting", [False, True], ids=["moving", "waiting"])
     def test_a_moving_or_waiting_blocker_is_not_stuck(self, waiting: bool) -> None:
         w = world({"A": "N1", "M": "N2", "B": "N0"}, policy=Scripted(blocked=(KeepWaiting(5.0),)))
-        w.state("M", AGVState.TRAVELING_LOADED)
+        w.state("M", AGVState.LOADED_TRAVEL)
         if waiting:
             w.wait("A", "N2")  # A waits on M, which moves
         else:
-            w.state("A", AGVState.TRAVELING_EMPTY)
+            w.state("A", AGVState.UNLOADED_TRAVEL)
         w.wait("B", "N1")
         w.env.run()
         assert w.env.now == 5.0
@@ -640,7 +640,7 @@ class TestReviews:
         """Every wait of the chain C, B, A is blocked by a waiting AGV or by M, which moves: none is stuck, however
         long the chain."""
         w = world({"M": "N4", "A": "N3", "B": "N2", "C": "N1"}, policy=Scripted(blocked=(KeepWaiting(5.0),)))
-        w.state("M", AGVState.TRAVELING_LOADED)
+        w.state("M", AGVState.LOADED_TRAVEL)
         w.wait("A", "N4")
         w.wait("B", "N3")
         w.wait("C", "N2")
@@ -675,7 +675,7 @@ class TestReviews:
         same instant, B first (spec §7.9, stuck waits)."""
         policy = Scripted(blocked=(KeepWaiting(30.0),))
         w = world({"A": "N2", "B": "N1", "C": "N0"}, policy=policy)
-        w.state("A", AGVState.WAITING_UNLOAD)
+        w.state("A", AGVState.SERVICE)
         w.wait("B", "N2")
         w.wait("C", "N1")
         w.env.run(until=50.0)
@@ -692,7 +692,7 @@ class TestReviews:
 
     def test_a_stuck_report_does_not_reach_a_wait_with_a_moving_blocker_of_its_own(self) -> None:
         w = world({"A": "N2", "B": "N1", "C": "N0", "M": "N4"}, policy=Scripted(blocked=(KeepWaiting(30.0),)))
-        w.state("M", AGVState.TRAVELING_LOADED)
+        w.state("M", AGVState.LOADED_TRAVEL)
         w.wait("C", "N1", "N4")  # behind B and behind M, which moves
         w.wait("B", "N2")  # behind A, idle
         w.env.run()
@@ -706,7 +706,7 @@ class TestReviews:
             {"A0": "N0", "B": "N1", "D": "N2", "C": "N3", "A4": "N4"}, policy=Scripted(blocked=(KeepWaiting(30.0),))
         )
         for name in ("A0", "A4"):
-            w.state(name, AGVState.WAITING_UNLOAD)
+            w.state(name, AGVState.SERVICE)
         w.wait("B", "N0")
         w.wait("C", "N4")
         w.wait("D", "N1", "N3")
@@ -727,7 +727,7 @@ class TestReviews:
     def test_a_review_with_keep_waiting_none_ends_the_reviews(self) -> None:
         policy = Scripted(blocked=lambda wait: (KeepWaiting(30.0),) if wait.reviews == 0 else (KeepWaiting(),))
         w = world({"A": "N1", "B": "N0", "C": "N3"}, policy=policy)
-        w.state("A", AGVState.TRAVELING_EMPTY)
+        w.state("A", AGVState.UNLOADED_TRAVEL)
         w.wait("B", "N1")
         run_to(w, 10.0)
         w.leave("C", "N4")
@@ -752,7 +752,7 @@ def gate_world(policy: Any) -> tuple[World, Segment]:
     """S idle on N0, with no fleet to move it; X on N2 holding ``N1~N2`` forward, travelling (between two arcs); C on
     N3; E on N4."""
     w = world({"S": "N0", "X": "N2", "C": "N3", "E": "N4"}, policy=policy)
-    w.state("X", AGVState.TRAVELING_EMPTY)
+    w.state("X", AGVState.UNLOADED_TRAVEL)
     seg = w.seg("N1", "N2")
     assert w.ask("X", (seg, "forward")).granted
     return w, seg
@@ -771,7 +771,7 @@ class TestWaitsWithNoReviewLeft:
         w = world({"I": "N2", "X": "N1", "Y": "N0"}, policy=policy)
         w.wait("X", "N2")
         w.env.run()
-        w.state("I", AGVState.WAITING_UNLOAD)
+        w.state("I", AGVState.SERVICE)
         run_to(w, 32.0)
         w.wait("Y", "N1")
         run_to(w, 70.0)
@@ -790,7 +790,7 @@ class TestWaitsWithNoReviewLeft:
         w = world({"J": "N3", "I": "N2", "X": "N1", "Y": "N0"}, policy=policy)
         w.wait("X", "N2")
         w.env.run()
-        w.state("I", AGVState.TRAVELING_EMPTY)
+        w.state("I", AGVState.UNLOADED_TRAVEL)
         run_to(w, 32.0)
         w.wait("Y", "N1")
         run_to(w, 65.0)
@@ -880,9 +880,9 @@ class TestWaitsWithNoReviewLeft:
         to rest idle where it stands, B is reported, with A ``STALLED``."""
         policy = Scripted()
         w = world({"B": "N0", "A": "N1", "M": "N2"}, policy=policy)
-        w.state("A", AGVState.TRAVELING_LOADED)
+        w.state("A", AGVState.LOADED_TRAVEL)
         w.stall("A")
-        w.state("M", AGVState.TRAVELING_EMPTY)
+        w.state("M", AGVState.UNLOADED_TRAVEL)
         w.wait("B", "N1", "N2")
         assert stuck_reports(w) == []
         w.state("M", AGVState.IDLE)
@@ -897,7 +897,7 @@ class TestWaitsWithNoReviewLeft:
         W early; both are reported at 70."""
         policy = Scripted(blocked=KEEP)
         w = world({"I": "N3", "V": "N2", "W": "N1", "Z": "N4"}, policy=policy)
-        w.state("V", AGVState.TRAVELING_EMPTY)
+        w.state("V", AGVState.UNLOADED_TRAVEL)
         w.wait("W", "N2")
         run_to(w, 40.0)
         w.wait("V", "N3")
@@ -920,7 +920,7 @@ class TestWaitsWithNoReviewLeft:
 
         policy = Scripted()
         w = world({"A": "N2", "B": "N1", "C": "N0"}, policy=policy)
-        w.state("A", AGVState.TRAVELING_EMPTY)
+        w.state("A", AGVState.UNLOADED_TRAVEL)
         w.wait("B", "N2")
         w.wait("C", "N1")
         monkeypatch.setattr(ReservationController, "_drop", drop)
@@ -938,14 +938,14 @@ class TestWaitsWithNoReviewLeft:
         controller does not ask the policy for a target nor the fleet for a move; B is reported at once."""
         policy = Scripted(blocked=KEEP)
         w = world({"A": ("N1", "F1"), "B": "N0"}, policy=policy)
-        w.state("A", AGVState.TRAVELING_EMPTY)
+        w.state("A", AGVState.UNLOADED_TRAVEL)
         w.wait("B", "N1")
         run_to(w, 40.0)
         w.stall("A")
         w.controller.idle(w.agvs["A"])
         assert policy.of("make_way_target") == []
         assert w.fleets["F1"].moves == []
-        assert w.agvs["A"].state is AGVState.TRAVELING_EMPTY
+        assert w.agvs["A"].state is AGVState.UNLOADED_TRAVEL
         assert stuck_reports(w) == [(40.0, "B", {"A": "STALLED"})]
 
     def test_behind_a_reported_wait_whose_blocker_stalls(self) -> None:
@@ -956,7 +956,7 @@ class TestWaitsWithNoReviewLeft:
         w = world({"I": "N2", "X": "N1", "Y": "N0"}, policy=policy)
         w.wait("X", "N2")
         w.env.run()
-        w.state("I", AGVState.TRAVELING_EMPTY)
+        w.state("I", AGVState.UNLOADED_TRAVEL)
         run_to(w, 32.0)
         w.wait("Y", "N1")
         run_to(w, 70.0)
@@ -972,7 +972,7 @@ class TestWaitsWithNoReviewLeft:
         or a release, here Q's rest at 20, not at 10. (Pins the behaviour as it is: a change of the rule changes this
         test.)"""
         w = world({"B": "N0", "M": "N1", "I": "N2", "Q": "N4"}, policy=Scripted())
-        w.state("M", AGVState.TRAVELING_EMPTY)
+        w.state("M", AGVState.UNLOADED_TRAVEL)
         w.wait("B", "N1", "N2")
         assert stuck_reports(w) == []
         run_to(w, 10.0)
@@ -1023,7 +1023,7 @@ class TestMakeWay:
         reported stuck at once, as when the fleet refuses."""
         policy = Scripted(blocked=(KeepWaiting(30.0),), target=StayIdle())
         w = world({"A": ("N1", "F1"), "B": "N0"}, policy=policy)
-        w.state("A", AGVState.TRAVELING_EMPTY)
+        w.state("A", AGVState.UNLOADED_TRAVEL)
         w.wait("B", "N1")
         run_to(w, 5.0)
         w.state("A", AGVState.IDLE)
@@ -1082,7 +1082,7 @@ class TestDetection:
         w = world(
             {"A": "N1", "M": "N1", "B": "N2"}, shape=lambda env: line(env, 5, capacities={"N1": 2}), policy=policy
         )
-        w.state("M", AGVState.TRAVELING_EMPTY)
+        w.state("M", AGVState.UNLOADED_TRAVEL)
         w.wait("A", "N2")
         w.wait("B", "N1")
         assert policy.of("on_deadlock") == []
@@ -1119,7 +1119,7 @@ class TestDetection:
         """C waits on a moving AGV, outside the set; B's stop closes {A, B}: the report, the error logged, then
         ``RunFailure(deadlock)`` with the set's holdings and claims only (design §5.7)."""
         w = world({"A": "N0", "B": "N1", "C": "N3", "M": "N4"}, policy=Scripted())
-        w.state("M", AGVState.TRAVELING_EMPTY)
+        w.state("M", AGVState.UNLOADED_TRAVEL)
         w.wait("A", "N1")
         w.wait("C", "N4")
         with pytest.raises(RunFailure) as caught:
@@ -1216,8 +1216,8 @@ class TestResolution:
     def test_deadlock_across_fleets_uses_each_fleets_hooks(self) -> None:
         log: list[tuple[str, str, tuple[Any, ...]]] = []
         w = world({"A": ("N0", "F1"), "B": ("N1", "F2")}, policy=Scripted())
-        w.state("A", AGVState.TRAVELING_EMPTY)
-        w.state("B", AGVState.TRAVELING_LOADED)
+        w.state("A", AGVState.UNLOADED_TRAVEL)
+        w.state("B", AGVState.LOADED_TRAVEL)
         first = w.wait("A", "N1", with_hooks=hooks(log, name="A", accept=("try_step_aside",)))
         run_to(w, 1.0)
         second = w.wait("B", "N0", with_hooks=hooks(log, name="B"))
@@ -1453,7 +1453,7 @@ class TestStandardTrafficPolicy:
 
     def test_with_the_controller_a_review_reroutes_with_the_detour_bound(self) -> None:
         w = world({"A": "N1", "B": "N0"})
-        w.state("A", AGVState.TRAVELING_EMPTY)
+        w.state("A", AGVState.UNLOADED_TRAVEL)
         made = hooks(accept=("try_reroute",))
         request = w.wait("B", "N1", with_hooks=made)
         assert [name for name, _ in made.calls if name in ACTIONS] == []

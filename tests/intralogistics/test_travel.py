@@ -480,7 +480,7 @@ def test_a_route_of_one_node_is_the_agvs_node_itself() -> None:
     w.env.activate()
     origin = w.nodes["N0"]
     _check_route(w.fleet, Route((origin,), 0.0), origin, origin)
-    message = "returned an invalid route from N0 to N0: its node N0 is not the node of that id in fleet.graph"
+    message = "returned an invalid route from N0 to N0: its node N0 is not the node of that id in the host's graph"
     with pytest.raises(ValueError, match=re.escape(message)):
         _check_route(w.fleet, Route((Node("N0", origin.x, origin.y),), 0.0), origin, origin)
 

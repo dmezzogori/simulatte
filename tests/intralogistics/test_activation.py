@@ -90,7 +90,7 @@ def test_submit_then_cancel_before_run_cancels() -> None:
         # activation: the queued commands run in call order
         (0, "order.status_changed", order.id, "DISPATCHED", "PENDING_ACTIVATION", "dispatched"),
         (0, "order.assigned", order.id, agv.id),
-        (0, "agv.state_changed", agv.id, "TRAVELING_EMPTY", "IDLE"),
+        (0, "agv.state_changed", agv.id, "UNLOADED_TRAVEL", "IDLE"),
         (0, "order.status_changed", queued.id, "PENDING", "PENDING_ACTIVATION", "no_idle_agv"),
         (0, "fleet.pending_changed", coordinator.id, queued.id, "added", 0),
         (0, "order.status_changed", order.id, "CANCELLED", "DISPATCHED", "cancelled"),
@@ -98,7 +98,7 @@ def test_submit_then_cancel_before_run_cancels() -> None:
         (0, "order.status_changed", queued.id, "CANCELLED", "PENDING", "cancelled"),
         (0, "entity.retired", queued.id, "order"),
         # the mission was cancelled before it ran: it ends at once, without moving the AGV or touching the order
-        (0, "agv.state_changed", agv.id, "IDLE", "TRAVELING_EMPTY"),
+        (0, "agv.state_changed", agv.id, "IDLE", "UNLOADED_TRAVEL"),
         (0, "order.unassigned", order.id, agv.id),
         (0, "entity.retired", order.id, "order"),
     ]

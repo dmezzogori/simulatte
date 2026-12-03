@@ -54,11 +54,11 @@ FAILED = {
 are low, and without the charging diversions and the stranding of the travels they ran with until the energy and
 failure rules, two of them empty a battery and two meet a deadlock that no resolution breaks."""
 FINGERPRINTS = {
-    26: "5cbd082144d24b4dfed0c1e200785537552af64af79f5219c46f46019573e2a1",
-    88: "82658ff5f54e644540079687d460a3856e83c580213a0fd1304dd1d19948c044",
-    182: "c6c3f900c342104273b33bfe2ba60bfea47b788e4b64784b0fd027f31e260962",
-    236: "7fbd929456cbe896e7a7cc607ef6043ac90336e5151e9facc17c19f643de4826",
-    272: "32b2d3e232c58d7a6ed120fc800f3f974766dbd585b4933c580d66921cd74724",
+    26: "095b15a349d5cdabc4682ec077984a2a5318fd637991f9c760b04d03fb63f9a7",
+    88: "42e18b7e06c5767d7063a47f481b45c777414ee03f3ee20844f03eb9ee624bee",
+    182: "a0b558b8cdf2ec08476e2744416760d64945ce29339934cf913739c7bcc5b0bc",
+    236: "2e9edbf8311c5a7374ac27fcb8ae6f0e64481c493c88597d5df7289e7b89a310",
+    272: "07523649f96b9b40206247fd33a5cfc6528f9775eba32e682a217ac2a4d9bbb3",
 }
 """``env.fingerprint()`` of the runs of the tests below, pinned at the last commit with explicit mode (e4afae4), where
 the run built with concrete objects and the run built through the layout gave equal run records. All are pinned again
@@ -67,34 +67,36 @@ presentation fields), each run gives its previous pin. All are pinned again for 
 (§6.4, §6.6: ``agv.battery_capacity``, ``parking_area.capacity``, ``charging_station.slots``, the ``fleet`` counters
 ``waits``, ``stuck_waits``, ``deadlocks``), in the same way. The four of :data:`FAILED` are pinned again for the energy
 and failure rules (design §5.7), with their runs up to the failure, and again when a failed run stopped at its failure;
-88, whose batteries never run low, keeps its pin."""
+88, whose batteries never run low, keeps its pin. All are pinned again for the eight vehicle states (design W19): with
+the old state names mapped to the new ones and the new state changes left out (into and out of ``TRAFFIC_WAIT``,
+``CHARGING_WAIT`` to ``CHARGING``), every event of each run is the one of its previous run."""
 
 
 SAFETY = {
     (100017, "reservation", "shortest"): (
         {"a passing segment held by two", "a deadlock"},
         ("battery_depleted", 1179.271),
-        "9ee8260d27296b2b733816fbb3d2b1224ac4b37e4b682d79b23e9d6bb81e47a0",
+        "51a98252948f747aace0135e47b4e33c9da95d5059c40c7f06519a4c2e581fb1",
     ),
     (100039, "reservation", "congestion"): (
         {"a zone held by two", "a deadlock", "charging"},
         ("battery_depleted", 396.785),
-        "de78b2de20fabd9f7501a5ef7e5f052d87bc3fe99b815635a881c1fd96992c20",
+        "bce48d958876512a4ba3ce0c1c988fa89b530ed4cb70071c9c8fba38769f069b",
     ),
     (100083, "reservation", "fastest"): (
         {"a zone held by two", "charging"},
         ("battery_depleted", 321.627),
-        "61417c530bca074413e3825e297c1953df07368557d57277aa0e8cf867de61c0",
+        "b9a14f066f40c56616f30152e924f919193512935509a76cd124a9576b0d8f1e",
     ),
     (100040, "reservation", "fastest"): (
         {"a deadlock"},
         ("deadlock", 242.798),
-        "5f7d7562661fcf9a40e9e23c9fac7e5a45218a8d9e822538b6072294f024bc32",
+        "7624f371b3a8d369efef5ad0e3cea3579ce5fadce6407e12ac9061f98081df52",
     ),
     (100045, "free", "fastest"): (
         {"a passing segment traversed", "parking entered", "charging", "the second fleet moves"},
         ("battery_depleted", 487.968),
-        "288aa4c26a38650732164e2669b610994cce7e09a3763a3b5514a31d7d1d2942",
+        "d4e9596c166ba90b17d6d6f3babd7fa241e3fd048b4a06538ac5cdb4b4b06dc1",
     ),
 }
 """Five runs of the safety check (`benchmarks/layout_safety.py`, spec §8.4), by (seed, controller, router): what each
@@ -102,7 +104,8 @@ exercises, the failure that ends it (design §5.7) and its ``env.fingerprint()``
 ``wait`` and ``route``, then for the capacities and the traffic counters (as :data:`FINGERPRINTS`), then for the energy
 and failure rules (twice, as :data:`FINGERPRINTS`). 100040 is pinned again when the bound on give-ups moved to the
 traffic policy (design W43): every event of its run is the same, but a member whose order reached the bound is no
-longer offered a give-up, so it is not among the ``victims_tried`` of the failure. Together they exercise charging, a
+longer offered a give-up, so it is not among the ``victims_tried`` of the failure. All five are pinned again for the
+eight vehicle states, in the same way as :data:`FINGERPRINTS`. Together they exercise charging, a
 zone and a passing segment held by two, a deadlock, and both failure kinds, which the monitor checks up to the
 failure."""
 

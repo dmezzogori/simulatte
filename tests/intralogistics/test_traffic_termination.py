@@ -181,7 +181,7 @@ def test_a_give_up_through_the_standard_machinery_requeues_and_the_run_returns()
     m.env.run(until=50)  # the custom strategy keeps polling; the order is requeued three times, then waits
     assert reasons(m, order).count("traffic_requeued") == 3
     assert order.status is OrderStatus.DISPATCHED
-    assert (m.agvs["A"].state, m.agvs["A"].current_node) == (AGVState.TRAVELING_EMPTY, m.nodes["N0"])
+    assert (m.agvs["A"].state, m.agvs["A"].current_node) == (AGVState.TRAFFIC_WAIT, m.nodes["N0"])
 
 
 class _OnlyA:
@@ -350,7 +350,7 @@ def test_a_travel_between_standing_blockers_is_rerouted_at_most_max_resolutions_
         controller_options={"derive_corridors": corridors, "policy": StandardTrafficPolicy(max_detour=10.0)},
     )
     for name in ("S1", "S2"):
-        m.fleet._transition_agv(m.agvs[name], AGVState.WAITING_LOAD)
+        m.fleet._transition_agv(m.agvs[name], AGVState.SERVICE)
     order = m.order("A", "B", at=1.0)
     m.env.run()
     rerouted = [reason for reason, _, _ in m.routed("X") if reason == "blocked"]

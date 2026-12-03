@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, ClassVar
 
 from simulatte._optional import import_optional
 
-from simulatte.intralogistics.agv import _UTILIZED_STATES
+from simulatte.intralogistics.agv import BUSY_STATES
 from simulatte.intralogistics.events import (
     AgvRouted,
     AgvStateChanged,
@@ -46,7 +46,7 @@ if TYPE_CHECKING:  # pragma: no cover
 
 __all__ = ["FleetKPIs", "FleetTimeSeries", "OrderEMACollector", "TrafficKPIs"]
 
-_UTILIZED: frozenset[str] = frozenset(state.name for state in _UTILIZED_STATES)
+_UTILIZED: frozenset[str] = frozenset(state.name for state in BUSY_STATES)
 """Names of the AGV states that count as utilized (``AGV.utilization``)."""
 
 
@@ -151,7 +151,7 @@ class FleetTimeSeries(Collector):
     """Fleet utilization, pending orders, throughput and inventory of a fleet over time, as ``(time, value)`` lists.
 
     - ``fleet_utilization_ts``: at each ``agv.state_changed`` of a fleet AGV, the mean over the fleet's AGVs of the
-      share of their lifetime spent traveling, loading or unloading (what ``AGV.utilization`` returns). The state
+      share of their lifetime spent in a busy state (``BUSY_STATES``: what ``AGV.utilization`` returns). The state
       durations are accumulated from the events, starting from the AGVs' accounting when the collector is created;
       the AGVs are not read afterwards.
     - ``pending_orders_ts``: the pending queue length when an order is submitted, at its creation time and before
@@ -333,7 +333,7 @@ class FleetKPIs(Collector):
     ``throughput`` is the number of those orders divided by the window length. Time-weighted KPIs are means over
     the window of a signal that changes with the events, clipped at the window boundaries:
 
-    - ``utilization``: AGVs traveling, loading or unloading (``agv.state_changed``) divided by the fleet size;
+    - ``utilization``: AGVs in a busy state (``BUSY_STATES``, ``agv.state_changed``) divided by the fleet size;
     - ``pending_orders``: orders in the pending queue (``fleet.pending_changed``).
 
     A KPI without observations, or over an empty window, is left out of :meth:`scalars`. Attach the collector
@@ -353,7 +353,7 @@ class FleetKPIs(Collector):
             aggregation="rate",
             description="Orders delivered in the window per unit of time.",
         ),
-        _time_weighted_kpi("utilization", "fraction", "Mean share of the AGVs traveling, loading or unloading."),
+        _time_weighted_kpi("utilization", "fraction", "Mean share of the AGVs in a busy state."),
         _time_weighted_kpi("pending_orders", "orders", "Mean number of orders in the pending queue."),
     )
     subscribes: ClassVar = (OrderStatusChanged, AgvStateChanged, FleetPendingChanged)

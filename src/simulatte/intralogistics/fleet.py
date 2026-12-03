@@ -91,6 +91,10 @@ class FleetCoordinator(Entity, kind="fleet"):
     transit, deliver, and completion.  Analogous to ``ShopFloor`` for
     production simulations but focused on warehouse-to-warehouse AGV transport.
 
+    It is the :class:`~simulatte.intralogistics.travel.TravelHost` of its travels (design §5.3): it has no lanes
+    (``lane_nodes`` is empty and ``head`` is ``()``), and ``departed`` gives back the parking slots a vehicle holds at
+    the node it leaves.
+
     An AGV whose traffic controller tells it to give up a travel (spec §8.2) stops where it stands and becomes ``IDLE``,
     unless it carries cargo, which it never gives up; an order that was not picked up yet goes back to ``PENDING``
     (reason ``traffic_requeued``). The traffic policy bounds the give-ups of an order: it reads the order's requeues as
@@ -275,6 +279,20 @@ class FleetCoordinator(Entity, kind="fleet"):
     @graph.setter
     def graph(self, value: LayoutGraph) -> None:
         readonly("graph")
+
+    @property
+    def vehicles(self) -> tuple[AGV, ...]:
+        """The AGVs of the fleet, in the order given (the same tuple as ``fleet``)."""
+        return self.fleet
+
+    @property
+    def lane_nodes(self) -> frozenset[Node]:
+        """The nodes of every lane: none, the coordinator has no lanes (``TravelHost``)."""
+        return frozenset()
+
+    def head(self, agv: AGV) -> tuple[Node, ...]:
+        """The in-row path out from `agv`'s node: always ``()``, the coordinator has no lanes (``TravelHost``)."""
+        return ()
 
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: the ids of the pending orders, in queue order, and the traffic counters."""
@@ -638,7 +656,7 @@ class FleetCoordinator(Entity, kind="fleet"):
                     deltas=Deltas.build().set(order.id, "agv", agv.id).set(agv.id, "order", order.id).done(),
                 )
             )
-        self._transition_agv(agv, AGVState.TRAVELING_EMPTY)
+        self._transition_agv(agv, AGVState.UNLOADED_TRAVEL)
         self._made_way_from.pop(agv, None)  # a mission starts: make-way moves may go anywhere again (spec §7.10)
 
         process = self.env.process(self._run_mission(order, agv))
@@ -684,7 +702,7 @@ class FleetCoordinator(Entity, kind="fleet"):
 
             # 2. Pick
             self._set_status(order, OrderStatus.PICKING, "arrived_at_origin")
-            self._transition_agv(agv, AGVState.WAITING_LOAD)
+            self._transition_agv(agv, AGVState.SERVICE)
 
             def _mark_pick_committed() -> None:
                 self._committed_picks[order.id] = (order.origin, order.sku, order.quantity)
@@ -701,7 +719,7 @@ class FleetCoordinator(Entity, kind="fleet"):
             # 3. Travel loaded to destination input bay
             self._set_status(order, OrderStatus.IN_TRANSIT, "picked")
             self._trigger_event_driven_replenishment(order.origin)
-            self._transition_agv(agv, AGVState.TRAVELING_LOADED)
+            self._transition_agv(agv, AGVState.LOADED_TRAVEL)
 
             dest_input_bay = self.best_bay(agv, order.destination.input_bays, load_weight=_load_weight(agv))
             outcome = yield from self._executor.travel(agv, dest_input_bay, loaded=True)
@@ -715,7 +733,7 @@ class FleetCoordinator(Entity, kind="fleet"):
 
             # 4. Deliver
             self._set_status(order, OrderStatus.DELIVERING, "arrived_at_destination")
-            self._transition_agv(agv, AGVState.WAITING_UNLOAD)
+            self._transition_agv(agv, AGVState.SERVICE)
             yield from order.destination.put(order.sku, order.quantity)
             self._set_load(agv, None)
             yield self.env.timeout(agv.sample_unload_time())
@@ -816,7 +834,7 @@ class FleetCoordinator(Entity, kind="fleet"):
                 if order.status == OrderStatus.IN_TRANSIT and agv.current_load is not None:
                     # S6: ResumeDelivery — re-travel to destination from current position
                     dest_input_bay = self.best_bay(agv, order.destination.input_bays, load_weight=_load_weight(agv))
-                    self._transition_agv(agv, AGVState.TRAVELING_LOADED)
+                    self._transition_agv(agv, AGVState.LOADED_TRAVEL)
                     outcome = yield from self._executor.travel(agv, dest_input_bay, loaded=True)
                     self._refuse_give_up_with_cargo(agv, outcome)
                     if outcome is TravelOutcome.NO_ROUTE:
@@ -829,7 +847,7 @@ class FleetCoordinator(Entity, kind="fleet"):
                     elif order.status == OrderStatus.IN_TRANSIT:
                         # Successfully re-traveled — complete delivery
                         self._set_status(order, OrderStatus.DELIVERING, "arrived_at_destination")
-                        self._transition_agv(agv, AGVState.WAITING_UNLOAD)
+                        self._transition_agv(agv, AGVState.SERVICE)
                         yield from order.destination.put(order.sku, order.quantity)
                         self._set_load(agv, None)
                         yield self.env.timeout(agv.sample_unload_time())
@@ -859,8 +877,9 @@ class FleetCoordinator(Entity, kind="fleet"):
             # Ensure status stays CANCELLED (may have been changed by _return_cargo_to_origin)
             self._set_status(order, OrderStatus.CANCELLED, "cancelled")
 
-    def _give_ups(self, agv: AGV) -> int:
-        """The give-ups of the mission of `agv`'s travel so far: the ``give_ups`` hook of the executor (design §5.7).
+    def give_ups(self, agv: AGV) -> int:
+        """The give-ups of the mission of `agv`'s travel so far: the ``give_ups`` hook of the executor (design §5.7,
+        ``TravelHost``).
 
         For an order mission before pickup (its order is ``DISPATCHED``), the times the order was requeued for
         traffic; 0 for a travel with no such order (repositioning, make way, clearing a service node, charging after a
@@ -871,11 +890,13 @@ class FleetCoordinator(Entity, kind="fleet"):
             return 0
         return self._requeues.get(order.id, 0)
 
-    def _may_give_up(self, agv: AGV) -> bool:
-        """Whether the travel of `agv` may give up now: the ``give_up`` hook of the executor (spec §8.2).
+    def may_give_up(self, agv: AGV, retry_after: float) -> bool:
+        """Whether the travel of `agv` may give up now: the ``give_up`` hook of the executor (spec §8.2,
+        ``TravelHost``).
 
         Never with cargo on board; otherwise always. The bound on an order's give-ups is the traffic policy's, which
-        reads them through :meth:`_give_ups`.
+        reads them through :meth:`give_ups`. The delay `retry_after` is ignored: an order given up goes back to the
+        pending queue, whose loop retries it.
         """
         return agv.current_load is None
 
@@ -922,7 +943,7 @@ class FleetCoordinator(Entity, kind="fleet"):
         leave the AGV on a node it left, and every move started from it would add nothing to the chain. Each move of a
         chain therefore starts from a new node, which bounds a chain by the number of nodes. The chain ends when the
         AGV starts an order mission or becomes idle where it blocks no wait. Otherwise
-        the AGV leaves ``IDLE`` at once (``TRAVELING_EMPTY``), a travel with purpose ``make_way`` runs as a process, and
+        the AGV leaves ``IDLE`` at once (``UNLOADED_TRAVEL``), a travel with purpose ``make_way`` runs as a process, and
         when it ends, whatever the outcome, the AGV is ``IDLE`` again and the ``on_agv_idle`` hooks and the
         pending-queue check run as after any mission.
         """
@@ -946,7 +967,7 @@ class FleetCoordinator(Entity, kind="fleet"):
         if target is None or target == origin or not self._take_slot(agv, target):
             return False
         self._made_way_from.setdefault(agv, set()).add(origin)
-        self._transition_agv(agv, AGVState.TRAVELING_EMPTY)
+        self._transition_agv(agv, AGVState.UNLOADED_TRAVEL)
         self.env.process(self._make_way_move(agv, target))
         return True
 
@@ -1003,7 +1024,7 @@ class FleetCoordinator(Entity, kind="fleet"):
             target = self._repositioning_policy.reposition(agv, repo_ctx)
             if target is not None and target != agv.current_node:
                 if self._take_slot(agv, target):
-                    self._transition_agv(agv, AGVState.TRAVELING_EMPTY)
+                    self._transition_agv(agv, AGVState.UNLOADED_TRAVEL)
                     outcome = yield from self._idle_travel(agv, target)
                     if outcome is TravelOutcome.NO_ROUTE:
                         self.env.warning(
@@ -1031,7 +1052,7 @@ class FleetCoordinator(Entity, kind="fleet"):
         target = standard_target(self, agv, idle=True, purpose="clear_node")
         if target is None or not self._take_slot(agv, target):
             return None
-        self._transition_agv(agv, AGVState.TRAVELING_EMPTY)
+        self._transition_agv(agv, AGVState.UNLOADED_TRAVEL)
         return (yield from self._idle_travel(agv, target, "clear_node"))
 
     def _idle_travel(self, agv: AGV, target: Node, purpose: str = "travel") -> ProcessGenerator:
@@ -1065,6 +1086,11 @@ class FleetCoordinator(Entity, kind="fleet"):
                 self._slots.setdefault(agv, []).append(area)
                 return True
         return False
+
+    def departed(self, agv: AGV, node: Node) -> None:
+        """`agv` leaves `node` for another node (``TravelHost``): the slots it holds in the parking areas at `node` go
+        back."""
+        self._release_slots(agv, node)
 
     def _release_slots_unless_there(self, agv: AGV, node: Node) -> None:
         """Give back the slots `agv` holds at `node` unless it stands on `node`."""
@@ -1127,18 +1153,18 @@ class FleetCoordinator(Entity, kind="fleet"):
             return
         current_node = agv.current_node
         if current_node != station.node:
-            self._transition_agv(agv, AGVState.TRAVELING_EMPTY)
+            self._transition_agv(agv, AGVState.UNLOADED_TRAVEL)
             outcome = yield from self._executor.travel(agv, station.node, loaded=False)
             if outcome is not TravelOutcome.ARRIVED:
                 self._low_battery_flags.discard(agv)
                 return outcome if outcome is TravelOutcome.GAVE_UP else None
 
-        # Charge
-        self._transition_agv(agv, AGVState.CHARGING)
+        # Charge: the wait for a slot, then the charge (design W19)
+        self._transition_agv(agv, AGVState.CHARGING_WAIT)
         for cb in self._hooks_on_charging_started:
             cb(agv, station)
 
-        yield from station.recharge(agv)
+        yield from station.recharge(agv, on_granted=lambda: self._transition_agv(agv, AGVState.CHARGING))
 
         for cb in self._hooks_on_charging_complete:
             cb(agv, station)
@@ -1162,7 +1188,7 @@ class FleetCoordinator(Entity, kind="fleet"):
         current_node = self._require_current_node(agv)
         origin_bay = self.best_bay(agv, order.origin.input_bays, load_weight=_load_weight(agv))
         if current_node != origin_bay:
-            self._transition_agv(agv, AGVState.TRAVELING_LOADED)
+            self._transition_agv(agv, AGVState.LOADED_TRAVEL)
             outcome = yield from self._executor.travel(agv, origin_bay, loaded=True)
             self._refuse_give_up_with_cargo(agv, outcome)
             if outcome is not TravelOutcome.ARRIVED:

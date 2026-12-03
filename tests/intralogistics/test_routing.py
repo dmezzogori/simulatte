@@ -1394,11 +1394,11 @@ class TestCongestionAwareRouter:
 
     def test_the_arm_with_a_serving_agv_is_taken_only_when_the_other_costs_more_than_the_wait(self) -> None:
         """``P`` was held 40 s and a serving AGV holds it: the leg into ``P`` costs 40 at ``t = 0``."""
-        w, route = occupied_arm(15.0, AGVState.WAITING_LOAD)  # the other arm takes 6.7 s longer
+        w, route = occupied_arm(15.0, AGVState.SERVICE)  # the other arm takes 6.7 s longer
         nodes = w.nodes
         assert route is not None and route.nodes == (nodes["S"], nodes["Q"], nodes["E"])
         assert route.cost == pytest.approx(2 * 15.0 / 1.5, rel=1e-12)
-        w, route = occupied_arm(50.0, AGVState.WAITING_LOAD)  # the other arm takes 53.3 s longer
+        w, route = occupied_arm(50.0, AGVState.SERVICE)  # the other arm takes 53.3 s longer
         assert route is not None and route.nodes == (nodes["S"], nodes["P"], nodes["E"])
         assert route.cost == pytest.approx(2 * 10.0 / 1.5 + 40.0, rel=1e-12)
         assert w.controller.view.mean_hold(w.nodes["P"]) == 40.0

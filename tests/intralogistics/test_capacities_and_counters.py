@@ -255,7 +255,7 @@ def two_fleets(
 
 def go(env: Environment, fleet: FleetCoordinator, agv: AGV, goal: Any) -> None:
     def mission() -> Any:
-        agv.transition_to(AGVState.TRAVELING_EMPTY)
+        agv.transition_to(AGVState.UNLOADED_TRAVEL)
         yield from fleet._executor.travel(agv, goal, loaded=False)
         agv.transition_to(AGVState.IDLE)
 

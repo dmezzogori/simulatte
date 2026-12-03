@@ -11,6 +11,9 @@ Task 5 (energy and failure rules): travels do no energy planning, an empty batte
 run with a typed `RunFailure`; the whole suite passes with coverage 99.22 %, and the safety gate exits 0 with 236
 failed runs of 600, counted by kind (Gates).
 
+Task 7 (eight vehicle states and the travel host), the gate of part A: the whole suite passes with coverage 99.22 %,
+lint and types are clean, and the overhead gate passes on both workloads against both baselines (Gates).
+
 ## Changed expectations
 
 Every test whose expected value changes, and every test deleted, with the old expectation, the new one and the cause
@@ -290,6 +293,30 @@ give-up (Evidence, Task 6).
 | `test_deadlock.py::TestWaits::test_the_wait_carries_the_hooks_and_the_priority_read_at_the_request` | the wait's fields from the hooks | also `give_ups=2` from the hooks (assertion extended) | §5.7 |
 | `test_random_worlds.py::test_a_run_of_the_safety_check_returns_with_no_violation[100040-reservation-fastest]` | fingerprint `459eda72...b636c4` | `5f7d7562...4bc32`; every event of the run is the same but `run.failed`, whose `victims_tried` is `(agv-g, agv-c, agv-b, bot-x)` instead of `(agv-d, agv-g, agv-c, agv-b, bot-x)`: agv-d's order had reached three give-ups, so the policy no longer offers it one (before, the hook refused it, which counted it as tried) | W43 |
 
+### Task 7: eight vehicle states and the travel host (W19, §5.3, §5.7)
+
+Every travel, motion and routing test keeps its expected times. Apart from the renames, the changes are those of the
+new state changes: a traffic wait and a recharge's wait for its slot are states of their own, so a run has more
+`agv.state_changed` events (into and out of `TRAFFIC_WAIT`, `CHARGING_WAIT` to `CHARGING`), and every pinned
+fingerprint changes with the names. Each re-pinned run was compared, event by event, with its run on the base
+da2ff749 (Evidence, Task 7).
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| Every test that names a 0.18.0 state: `random_worlds.py`, `traffic_support.py`, `test_activation.py`, `test_agv.py`, `test_agv_purity.py`, `test_capacities_and_counters.py`, `test_collectors.py`, `test_coordinator.py`, `test_deadlock.py`, `test_fleet_events.py`, `test_idle_traffic.py`, `test_policies.py`, `test_reservation.py`, `test_routing.py`, `test_run_failures.py`, `test_traffic.py`, `test_traffic_termination.py`, `test_travel_motion.py`, `test_wait_route_state.py` (under `tests/intralogistics`) and `tests/layout/test_traffic_fields.py` | `TRAVELING_EMPTY`, `TRAVELING_LOADED`, `WAITING_LOAD`, `WAITING_UNLOAD` | `UNLOADED_TRAVEL`, `LOADED_TRAVEL`, `SERVICE`, `SERVICE`; same expectations | W19 |
+| `test_agv.py::TestAGVState::test_all_states_exist` | the six states left by Task 5 | the eight states | W19 |
+| `test_traffic_termination.py::test_a_give_up_through_the_standard_machinery_requeues_and_the_run_returns` | at 50, A stands on N0 in `TRAVELING_EMPTY` | in `TRAFFIC_WAIT` (its fourth travel waits behind B); the same requeues, status and node | W19 |
+| `test_collectors_parity.py::test_recovery_regression_simple_system[1, 2, 3]`, `::test_parity_examples[advanced]` | `fleet_utilization_ts` with one point per state change | two more points in each simple system and three in `advanced`, at the slot grants of the charges (`CHARGING_WAIT` to `CHARGING`); without them the previous series, value for value; `fleet_recovery_regression.json` and the `advanced` entry of `fleet_collector_parity.json` re-recorded | W19 |
+| `test_random_worlds.py::test_a_world_reproduces_the_run_both_modes_agreed_on` (26, 88, 182, 236, 272), `::test_a_run_of_the_safety_check_returns_with_no_violation` (the five runs) | their fingerprints | pinned again; failures (kind and instant), features and violations unchanged | W19 |
+| `tests/layout/test_binding.py::test_speed_limited_transport_reproduces_the_fingerprint_both_modes_agreed_on` (three modes), `tests/layout/test_builders.py::test_prefixed_trajectories_and_kpis_reproduce_the_run_both_modes_agreed_on`, `tests/intralogistics/test_builders.py::test_builder_digest` | their fingerprints | pinned again: the same events, only the state names differ (no traffic wait and no queued charge in these runs); the KPIs unchanged | W19 |
+| `tests/core/test_map_frame_fixtures.py::test_map_frame_fixtures_up_to_date` | the recorded frames of `studio/fixtures/map` with the old names; the generator's checks of recorded runs name them | the eight recorded frames regenerated (names, and the cursor of six of them); the generator's checks of the recorded runs renamed, the corridor's waiting AGV-1 now `TRAFFIC_WAIT`; the hand-built sprite row keeps the names Studio draws until part C, Task 17 | W19 |
+| `tests/core/test_trace_fixtures.py::test_generated_fixtures_canonically_up_to_date` | `example_traffic` with 1349 events | regenerated: 1389 events, the 40 new ones the state changes of its traffic waits; its expected checks, sampled by cursor, move with the events | W19 |
+| `test_travel.py::test_a_route_of_one_node_is_the_agvs_node_itself` (and the same text in `idle_search_oracle.py`) | the message names `fleet.graph` | names "the host's graph" (the executor serves any `TravelHost`) | §5.3 (fix round 1) |
+| `test_traffic.py::TestFreeFlowController::test_view_disposition` | a `SERVICE` row twice (the rename of `WAITING_LOAD` and `WAITING_UNLOAD`) | one `SERVICE` row, and rows for `TRAFFIC_WAIT` (idle), `OPERATIONAL_WAIT` and `CHARGING_WAIT` (serving) | W19 (fix round 1) |
+| Studio, pulled forward from part C, Task 17 (the state names only, with Task 17's table): `studio/packages/scene/test/describe.test.ts` (three cases), `map-items.test.ts` (`corridor-wait > shows AGV-3 working at a bay`, the `sprites` rows of A4 and H3), `overview.test.ts` (the corridor-wait cases and the filter), `studio/browser/map.spec.ts` (three detail lines) | `TRAVELING_LOADED`, `WAITING_LOAD`, `TRAVELING_EMPTY` in detail lines; `doing` `loading` and `unloading` | `TRAFFIC_WAIT`, `SERVICE`, `UNLOADED_TRAVEL`; `doing` `in service` (no mission is recorded yet); the shown states unchanged, so no canvas baseline changes; a new case covers each of the eight states and the 0.18.0 names, which keep their rows | W19 (fix round 1) |
+| `test_random_worlds.py::test_a_run_of_the_safety_check_returns_with_no_violation[100039-reservation-congestion]` | fingerprint `3179fdbc...9d110` | `bce48d95...f069b`: when an interrupt ends a wait the state now comes back after `traffic.wait_ended`, as when a grant ends it, which moves one `agv.state_changed` of this run; with the new state changes left out, every event is the one of the base run | W19 (fix round 1) |
+| `tests/core/test_map_frame_fixtures.py::test_map_frame_fixtures_up_to_date` (`sprites.json`) | the hand-built row with A2, A7 `TRAVELING_EMPTY`, A3 `TRAVELING_LOADED`, A4 `WAITING_LOAD`, H3 `WAITING_UNLOAD` | `TRAFFIC_WAIT`, `UNLOADED_TRAVEL`, `LOADED_TRAVEL`, `SERVICE`, `SERVICE`; A1 keeps `STRANDED`, the row the map keeps for older recordings; each vehicle is shown as before | W19 (fix round 1) |
+
 ## Evidence
 
 ### Task 5
@@ -323,6 +350,28 @@ give-up (Evidence, Task 6).
   the coordinator's hook refusing an order requeued three times), gives the same 587 events but the last: only
   `victims_tried` of `run.failed` differs. The other pinned random-world runs keep their fingerprints.
 
+### Task 7
+
+- RED: `tests/intralogistics/test_vehicle_states.py` written before the source changed failed at collection
+  (`BUSY_STATES` missing from `simulatte.intralogistics.agv`).
+- The random-world monitor found one fault during the work: with the state given back only when the travel process
+  resumed, a vehicle whose claim had just been granted stood, for the rest of that instant, in `TRAFFIC_WAIT` without
+  an open wait, which the dispositions read as idle; the controller then reported a wait behind it stuck (world
+  4103675, fastest, at 597.810: "stuck report of a wait that reaches a blocker not at rest"). The controller now gives
+  the vehicle its travel state back as it ends the wait (`AGV._leave_traffic_wait`, after `traffic.wait_ended`); the
+  travel process does the same when the event arrives, for a controller that announces no wait.
+- Equality with the base da2ff749 (`git archive` of the base, run with the same environment): for the 12 pinned
+  random-world runs (the five of `FINGERPRINTS`, the five of `SAFETY`, and 100021 and 100029 of the staged victims),
+  the three pinned runs of `tests/layout` and `tests/intralogistics/test_builders.py`, and the `example_traffic`
+  trace, the events of the base with the old names mapped to the new ones equal the events of the task with every
+  `agv.state_changed` into or out of `TRAFFIC_WAIT` and every `CHARGING_WAIT` to `CHARGING` left out (and
+  `CHARGING_WAIT` read as the old `CHARGING`), field for field, times included; the failures are the same, kind and
+  instant. The random worlds dropped between 3 and 66 events each.
+- `fleet_utilization_ts`: the simple systems 1 to 3 and the `advanced` example, with the points of the new state
+  changes left out, give their recorded series exactly (2, 2, 2 and 3 points left out; none in `intermediate`).
+- Idle power keeps the 0.18.0 rule: it does not drain while the vehicle waits for its slot (`CHARGING_WAIT`) or
+  charges (`test_idle_power.py::test_time_spent_charging_does_not_drain_not_even_while_queued_for_a_slot` unchanged).
+
 ## Gates
 
 ### Task 5
@@ -341,5 +390,28 @@ Whole suite with coverage (`uv run --all-extras pytest -n auto`) after fix round
 99.22 %. `tests/execution/test_replay.py::test_kpi_replication_replayed_at_full_is_verified` failed in two earlier runs
 under the load of a parallel run ("Every compatible slot is busy") and passes alone and in the final run, as noted at
 Task 3.
+
+### Task 7 (part gate of plan 1a)
+
+On the tree of the Task 7 commit, on bigboss (Apple M4 Pro, 12 cores, CPython 3.14.3):
+
+- `uv run --all-extras pytest tests/intralogistics -n auto --no-cov`: 3488 passed. Whole suite with coverage
+  (`uv run --all-extras pytest -n auto`): 6900 passed, 1 skipped, coverage 99.22 %.
+- `ruff check src tests`, `ruff format --check src tests benchmarks examples docs`, `ty check src`: clean.
+- The CI overhead gate (the `bench` job's environment step and its "Mode none against released and stripped 0.12.0
+  (gate)" step), replicated in a private `mktemp -d` directory from a `git archive` of the commit, `RUN = --warmup 1
+  --repeat 5 --processes 3`, `BUDGET_RELEASED=0.03 NOISE_RELEASED=0.02 BUDGET_STRIPPED=0.105 NOISE_STRIPPED=0.02`;
+  the head an editable install (the Studio assets are not built here), the constraints without the editable line.
+  The run started when the 1-minute load had fallen below 4 (3.35 at the start, 3.38 at the end); nothing else ran.
+  One run; exit status 0.
+
+```
+| Interpreter | Workload | Base | Head | Base median (IQR) | Head median (IQR) | Ratio | Overhead | Limit | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| cpython 3.14.3 | jobshop10-u90-5k.json | simulatte 0.12.0 `none` | head `none` | 0.644 s (0.010) | 0.485 s (0.010) | 0.752 | -24.8% | +5.0% (3.0% + 2.0%) | pass |
+| cpython 3.14.3 | jobshop10-u90-5k.json | 0.12.0 without env.debug calls `none` | head `none` | 0.452 s (0.018) | 0.485 s (0.010) | 1.073 | +7.3% | +12.5% (10.5% + 2.0%) | pass |
+| cpython 3.14.3 | jobshop10-u95-5k.json | simulatte 0.12.0 `none` | head `none` | 0.680 s (0.009) | 0.520 s (0.008) | 0.764 | -23.6% | +5.0% (3.0% + 2.0%) | pass |
+| cpython 3.14.3 | jobshop10-u95-5k.json | 0.12.0 without env.debug calls `none` | head `none` | 0.482 s (0.004) | 0.520 s (0.008) | 1.079 | +7.9% | +12.5% (10.5% + 2.0%) | pass |
+```
 
 ## Benchmark

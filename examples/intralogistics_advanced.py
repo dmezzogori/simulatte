@@ -345,7 +345,9 @@ def main(*, plot: bool = True) -> None:
         print("Fleet report:")
         for info in coordinator.agv_report():
             agv_obj = next(a for a in agvs if a.agv_id == info["agv_id"])
-            charging_pct = agv_obj.state_percentage(AGVState.CHARGING)
+            charging_pct = agv_obj.state_percentage(AGVState.CHARGING_WAIT) + agv_obj.state_percentage(
+                AGVState.CHARGING
+            )  # at a station: waiting for a slot, then charging
             print(
                 f"  {info['agv_id']}: utilization={info['utilization']:.1%},"
                 f" charging={charging_pct:.1%},"

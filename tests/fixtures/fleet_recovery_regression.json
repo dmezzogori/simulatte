@@ -1,5 +1,5 @@
 {
-  "description": "Corrected seeded fleet recovery outputs after #47, #49, #50, #51. ReturnToOrigin restores cargo and retries; completed orders cannot be cancelled; cleanup precedes idle hooks. The historical fleet_collector_parity.json remains unchanged. Re-recorded when the travel executor replaced node reservation (AGV traffic part A, Task 8): an interrupt received during an arc now takes effect at the arc's end node (spec §8.3), so breakdowns and cancellations leave the AGV one node further on. Re-recorded for the fix of an order cancelled at the instant of its dispatch (AGV traffic part B, Task 3): a mission whose order was cancelled before the mission ran ends at once, without moving the AGV. Re-recorded when kinematic vehicles began to move in runs (AGV traffic part B, Task 3): nodes are passed at speed and an interrupt takes effect where the run comes to rest. Re-recorded for stop requests while moving (AGV traffic part B, Task 5): an interrupt takes effect at the first node a braking distance beyond the end of the arc being traversed, not at the end of the claims held.",
+  "description": "Corrected seeded fleet recovery outputs after #47, #49, #50, #51. ReturnToOrigin restores cargo and retries; completed orders cannot be cancelled; cleanup precedes idle hooks. The historical fleet_collector_parity.json remains unchanged. Re-recorded when the travel executor replaced node reservation (AGV traffic part A, Task 8): an interrupt received during an arc now takes effect at the arc's end node (spec §8.3), so breakdowns and cancellations leave the AGV one node further on. Re-recorded for the fix of an order cancelled at the instant of its dispatch (AGV traffic part B, Task 3): a mission whose order was cancelled before the mission ran ends at once, without moving the AGV. Re-recorded when kinematic vehicles began to move in runs (AGV traffic part B, Task 3): nodes are passed at speed and an interrupt takes effect where the run comes to rest. Re-recorded for stop requests while moving (AGV traffic part B, Task 5): an interrupt takes effect at the first node a braking distance beyond the end of the arc being traversed, not at the end of the claims held. Re-recorded for the eight vehicle states (warehouse release, Task 7): fleet_utilization_ts has a point at each agv.state_changed, and a charge now changes the state twice (CHARGING_WAIT, then CHARGING when the slot is granted); without the points of the new changes the previous series is reproduced exactly.",
   "baseline_commit": "56b126ffeee656c7bc520612fc7aaa46d444cbde",
   "generator": "tests.intralogistics.test_collectors_parity._simple_system(seed)",
   "horizon": 300.0,
@@ -328,6 +328,14 @@
         [
           238.96024809877912,
           0.8454348554505481
+        ],
+        [
+          238.96024809877912,
+          0.8454348554505481
+        ],
+        [
+          263.7480793736256,
+          0.8286336877931055
         ],
         [
           263.7480793736256,
@@ -1131,12 +1139,20 @@
           0.8695388074774936
         ],
         [
+          243.1386386419432,
+          0.8695388074774936
+        ],
+        [
           249.642607799698,
           0.8642533549722867
         ],
         [
           251.642607799698,
           0.8626829795097745
+        ],
+        [
+          261.48291728659507,
+          0.8553063554347778
         ],
         [
           261.48291728659507,
@@ -1923,12 +1939,20 @@
           0.8305203984130936
         ],
         [
+          219.20628161073154,
+          0.8305203984130936
+        ],
+        [
           231.0101467244731,
           0.8221480070902794
         ],
         [
           233.0101467244731,
           0.8208134614268455
+        ],
+        [
+          268.1572055480025,
+          0.8006096169997575
         ],
         [
           268.1572055480025,

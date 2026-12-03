@@ -208,14 +208,17 @@ class TestFreeFlowController:
         ("state", "moving", "expected"),
         [
             (AGVState.IDLE, False, Disposition.IDLE),
-            (AGVState.WAITING_LOAD, False, Disposition.SERVING),
-            (AGVState.WAITING_UNLOAD, False, Disposition.SERVING),
+            (AGVState.SERVICE, False, Disposition.SERVING),
+            # a traffic wait without an open wait of the controller (the retry delay of a give-up, design §5.7)
+            (AGVState.TRAFFIC_WAIT, False, Disposition.IDLE),
+            (AGVState.OPERATIONAL_WAIT, False, Disposition.SERVING),
+            (AGVState.CHARGING_WAIT, False, Disposition.SERVING),
             (AGVState.CHARGING, False, Disposition.SERVING),
-            (AGVState.TRAVELING_EMPTY, True, Disposition.MOVING),
-            (AGVState.TRAVELING_LOADED, True, Disposition.MOVING),
+            (AGVState.UNLOADED_TRAVEL, True, Disposition.MOVING),
+            (AGVState.LOADED_TRAVEL, True, Disposition.MOVING),
             # travelling at rest between two arcs and not in a traffic wait: turning (spec §9.4)
-            (AGVState.TRAVELING_EMPTY, False, Disposition.SERVING),
-            (AGVState.TRAVELING_LOADED, False, Disposition.SERVING),
+            (AGVState.UNLOADED_TRAVEL, False, Disposition.SERVING),
+            (AGVState.LOADED_TRAVEL, False, Disposition.SERVING),
         ],
     )
     def test_view_disposition(self, state: AGVState, moving: bool, expected: Disposition) -> None:

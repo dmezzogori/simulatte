@@ -488,7 +488,7 @@ class TestBothDirections:
         w = world(lambda env: line(env, 5), {"A": "N2", "D": "N0", "B": "N3"})
         segment = self.reversed_on(w, "A", "N1", "N2")
         a = w.agvs["A"]
-        a.transition_to(AGVState.TRAVELING_EMPTY)
+        a.transition_to(AGVState.UNLOADED_TRAVEL)
         request = w.ask("B", (segment, "backward"), w.nodes["N0"])
         w.controller.stopped(request)
         (started,) = [e for e in w.replay.events if e.type_name == "traffic.wait_started"]
@@ -527,7 +527,7 @@ class TestBothDirections:
         segment = self.reversed_on(w, "A", "N1", "N2")
         a = w.agvs["A"]
         if disposition == "STALLED":
-            a.transition_to(AGVState.TRAVELING_EMPTY)
+            a.transition_to(AGVState.UNLOADED_TRAVEL)
             motion = freeze({"from": "N2", "to": "N1", "t_start": 0.0, "t_end": math.inf, "stalled": True})
             a.motion = motion
             moved = Deltas.build().set("A", "motion", motion).done()
@@ -1184,7 +1184,7 @@ class TestView:
         w.controller.stopped(request)
         assert view.disposition(b) is Disposition.WAITING
         w.controller.stopped(ClaimRequest(a, request.claim, request.hooks, w.env.event()))  # not pending: ignored
-        a._state = AGVState.TRAVELING_EMPTY
+        a._state = AGVState.UNLOADED_TRAVEL
         assert view.disposition(a) is Disposition.SERVING  # travelling at rest between two arcs: turning
         a.motion = freeze({"from": "N1", "to": "N2", "t_start": 0.0, "t_end": 1.0})
         assert view.disposition(a) is Disposition.MOVING

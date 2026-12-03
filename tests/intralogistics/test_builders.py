@@ -92,11 +92,13 @@ class TestImportSurface:
         assert SKU is not None
 
     def test_agv_exports(self) -> None:
-        from simulatte.intralogistics import AGV, AGVState, AGVType
+        from simulatte.intralogistics import AGV, BUSY_STATES, AGVState, AGVType
+        from simulatte.intralogistics import agv as agv_module
 
         assert AGV is not None
         assert AGVType is not None
         assert AGVState is not None
+        assert BUSY_STATES is agv_module.BUSY_STATES
 
     def test_speed_exports(self) -> None:
         from simulatte.intralogistics import Kinematics, SpeedProfile, TrapezoidalProfile
@@ -404,7 +406,8 @@ def test_builder_passes_width_through_to_the_type_and_the_footprint() -> None:
 def test_builder_digest():
     """The digest of a run of the builder's model on the environment's layout, its AGVs named ``vehicle-<i>``; pinned
     again for the vehicle's ``wait`` and ``route`` (studio map spec §6.2), then for the capacities and the traffic
-    counters (§6.4, §6.6), each time the only change to the run's projection."""
+    counters (§6.4, §6.6), then for the eight vehicle states (design W19: the same events with the new state names),
+    each time the only change to the run's projection."""
     from simulatte.intralogistics import build_simple_system
 
     with Environment(seed=17) as env:
@@ -418,4 +421,4 @@ def test_builder_digest():
                 )
             )
         env.run(until=120)
-        assert env.fingerprint().digest == "220fffc3a62e87327985f662c9036f755235c1129ab6308498f4964de76bf0a4"
+        assert env.fingerprint().digest == "6797cc7bc348ee698a5454c02e38d55adf9e2fdb1fcc74c79b92f2f9152aa799"

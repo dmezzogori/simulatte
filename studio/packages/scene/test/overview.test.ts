@@ -32,7 +32,7 @@ describe("corridor-wait", () => {
       text: "AGV-1 · loaded, 1 crate → East · waiting 6 s for AGV-2",
     });
     expect(lines.map((l) => l.id)).toEqual(["AGV-1", "AGV-2", "AGV-3"]);
-    expect(lines[2]!.text).toBe("AGV-3 · loaded, 1 crate · loading");
+    expect(lines[2]!.text).toBe("AGV-3 · loaded, 1 crate · in service");
     expect(lines[1]!.text).toMatch(/^AGV-2 · loaded, 1 crate → West · moving$/);
   });
   it("counts every state in a group heading", () => {
@@ -53,7 +53,7 @@ describe("corridor-wait", () => {
   });
   it("narrows by the waiting-only switch and by a case-insensitive filter of the text", () => {
     expect(group(model, "tuggers", { filter: "", waitingOnly: true }).lines.map((l) => l.id)).toEqual(["AGV-1"]);
-    expect(group(model, "tuggers", { filter: "LOADING", waitingOnly: false }).lines.map((l) => l.id)).toEqual(["AGV-3"]);
+    expect(group(model, "tuggers", { filter: "IN SERVICE", waitingOnly: false }).lines.map((l) => l.id)).toEqual(["AGV-3"]);
     expect(group(model, "tuggers", { filter: "east", waitingOnly: false }).lines.map((l) => l.id)).toEqual(["AGV-1"]);
     expect(group(model, "tuggers", { filter: "zzz", waitingOnly: false })).toMatchObject({ lines: [], hidden: 0 });
     // the counts describe the fleet, not the filter
@@ -80,7 +80,7 @@ describe("corridor-wait", () => {
     const vehicles = model.vehicles.map((v) => (v.id === "AGV-3" ? { ...v, load: {}, loaded: false } : v));
     const changed = overview({ ...model, orders, vehicles }, none);
     expect(changed.goods.lines[2]!.text).toBe("order-2 · 1 crate West → East · AGV-3, not picked");
-    expect(changed.vehicles[0]!.lines[2]!.text).toBe("AGV-3 · empty · loading");
+    expect(changed.vehicles[0]!.lines[2]!.text).toBe("AGV-3 · empty · in service");
   });
   it("leaves out a closed order", () => {
     const orders: OrderItem[] = model.orders.map((o, i) => (i === 0 ? { ...o, status: "COMPLETED", open: false } : o));

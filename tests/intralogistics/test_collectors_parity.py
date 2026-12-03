@@ -15,6 +15,10 @@ are reproduced exactly.
 The simple systems were re-recorded once more for stop requests while moving (Task 5), which move the node where a
 breakdown or cancellation takes effect; with the stop at the horizon held instead, the Task 3 values are reproduced
 exactly.
+The ``fleet_utilization_ts`` of the ``advanced`` entry and of the simple systems were re-recorded for the eight vehicle
+states (warehouse release, Task 7): a charge changes the state twice (``CHARGING_WAIT``, then ``CHARGING`` when the
+slot is granted), and each change is a point; without the points of the new changes the previous series are reproduced
+exactly.
 
 The seeded simple systems include breakdowns and cancellations: their corrected outputs live in
 ``fleet_recovery_regression.json`` because #47/#49/#50/#51 intentionally change mission recovery, and because an

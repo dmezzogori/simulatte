@@ -56,15 +56,21 @@ const parseRoute = (v: unknown): Route | null => {
   return { nodes: strings(r["nodes"]), destination, reason: text(r["reason"]) ?? "" };
 };
 
-/** The first row of the table of spec section 5.4 that applies. */
+/** The states shown as working: the service of the eight states, and the two of 0.18.0 recordings. */
+const WORKING = new Set(["SERVICE", "WAITING_LOAD", "WAITING_UNLOAD"]);
+/** The states shown as resting when the vehicle neither waits nor moves; `TRAVELING_*` of 0.18.0 recordings too. */
+const RESTING = new Set(["UNLOADED_TRAVEL", "LOADED_TRAVEL", "TRAFFIC_WAIT", "OPERATIONAL_WAIT", "CHARGING_WAIT"]);
+
+/** The first row of the table of spec section 5.4 that applies, with the eight vehicle states of 0.19.0 (the 0.18.0
+ * names keep their rows for older recordings). */
 function shownOf(state: string, wait: Wait | null, moving: boolean): Shown {
   if (state === "STRANDED") return "stranded";
   if (wait) return "waiting";
   if (moving) return "moving";
-  if (state === "WAITING_LOAD" || state === "WAITING_UNLOAD") return "working";
+  if (WORKING.has(state)) return "working";
   if (state === "IDLE") return "idle";
   if (state === "CHARGING") return "charging";
-  if (state.startsWith("TRAVELING_")) return "resting";
+  if (RESTING.has(state) || state.startsWith("TRAVELING_")) return "resting";
   return "unknown";
 }
 
@@ -142,13 +148,19 @@ export function buildVehicles(input: VehicleInput): VehicleItem[] {
               ? "loading"
               : state === "WAITING_UNLOAD"
                 ? "unloading"
-                : shown === "moving"
-                  ? "moving"
-                  : shown === "resting"
-                    ? "stopped"
-                    : shown === "idle"
-                      ? "idle"
-                      : (state.toLowerCase() || "unknown");
+                : state === "SERVICE"
+                  ? "in service"
+                  : shown === "moving"
+                    ? "moving"
+                    : state === "OPERATIONAL_WAIT"
+                      ? "waiting for service"
+                      : state === "CHARGING_WAIT"
+                        ? "waiting to charge"
+                        : shown === "resting"
+                          ? "stopped"
+                          : shown === "idle"
+                            ? "idle"
+                            : (state.toLowerCase() || "unknown");
     items.push({
       id,
       x: place.point.x,

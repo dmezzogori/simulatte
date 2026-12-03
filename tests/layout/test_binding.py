@@ -356,7 +356,8 @@ def test_speed_limited_transport_reproduces_the_fingerprint_both_modes_agreed_on
     """The run reproduces the fingerprint pinned at the last commit with explicit mode (e4afae4), where the same model
     built with concrete objects gave the same initial and final states and fingerprint; and it is deterministic. The
     fingerprint is pinned again for the vehicle's ``wait`` and ``route`` (studio map spec §6.2), then for the capacities
-    and the traffic counters (§6.4, §6.6), each time the only change to the run's projection."""
+    and the traffic counters (§6.4, §6.6), then for the eight vehicle states (design W19: the same events with the new
+    state names), each time the only change to the run's projection."""
     outcomes = []
     for run in range(2):
         env = Environment(seed=17, debug=mode == "debug")
@@ -391,7 +392,7 @@ def test_speed_limited_transport_reproduces_the_fingerprint_both_modes_agreed_on
         outcomes.append((env.initial_state, env.entities.snapshot(), env.fingerprint()))
         env.close()
     assert outcomes[0] == outcomes[1]
-    assert outcomes[1][2].digest == "76f74dfd9137635d914680c00dcec9b0c755f1a532ded09cbe40addea9c18897"
+    assert outcomes[1][2].digest == "40e0857cd68c402a188b0f2494bbf69182f7073d633a9c1e1192753f9f6bd1fe"
 
 
 def test_a_controller_without_occupancy_needs_no_registration():

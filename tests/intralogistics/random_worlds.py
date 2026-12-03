@@ -86,7 +86,9 @@ ROUTERS = ("shortest", "fastest", "congestion")
 CONTROLLERS = ("reservation", "free")
 EXCLUDED_FIELDS = frozenset({"seq", "ordinal"})
 """Envelope fields left out of a recorded event, as the parity tests of ``tests/layout`` leave them out."""
-TRAVELING = ("TRAVELING_EMPTY", "TRAVELING_LOADED")
+TRAVELING = ("UNLOADED_TRAVEL", "LOADED_TRAVEL", "TRAFFIC_WAIT")
+"""The states of an AGV inside a travel: the travel executor puts a vehicle whose claim leaves it waiting in
+``TRAFFIC_WAIT`` and gives it its travel state back when the wait ends."""
 TERMINAL = ("COMPLETED", "CANCELLED", "FAILED")
 """The order statuses at which an order retires."""
 ENDED_BY = {"reroute": "rerouted", "step_aside": "stepped_aside", "give_up": "gave_up"}
@@ -1117,6 +1119,7 @@ class Monitor:
         self._left: dict[tuple[str, str], bool] = {}  # slots given back in this instant: whether a travel ended since
         self._departed: set[tuple[str, str]] = set()  # (agv, node) of the moves started in this instant
         self._trips: dict[str, str] = {}  # AGVs routed in this instant to start a travel: the node each goes to
+        self._waited_from: dict[str, str] = {}  # the travel state each AGV entered its last traffic wait from
         fleet_of = {agv_id: fleet.vehicle for fleet in world.spec.fleets for agv_id, _ in fleet.agvs}
         self.extents = {agv_id: vehicle.length + vehicle.min_gap for agv_id, vehicle in fleet_of.items()}
         # Vehicles without kinematic limits: their clear points inside an arc are released at the arrival (spec §6.6).
@@ -1286,9 +1289,9 @@ class Monitor:
             executor = fleet._executor
             original = executor.travel
 
-            def travel(agv, goal, *, loaded, purpose="travel", original=original):
+            def travel(agv, goal, *, loaded, purpose="travel", tail=(), original=original):
                 try:
-                    outcome = yield from original(agv, goal, loaded=loaded, purpose=purpose)
+                    outcome = yield from original(agv, goal, loaded=loaded, purpose=purpose, tail=tail)
                 except BaseException as exc:
                     if not isinstance(exc, GeneratorExit):
                         monitor._exit(agv, "raise:" + type(exc).__name__)
@@ -1350,6 +1353,8 @@ class Monitor:
                 self._trips[event.agv] = event.destination
         elif isinstance(event, ParkingEntered | ParkingLeft):
             self._track_slot(event)
+        elif isinstance(event, AgvStateChanged) and event.state == "TRAFFIC_WAIT":
+            self._waited_from[event.agv] = event.previous
         elif isinstance(event, AgvStateChanged) and event.state not in TRAVELING:
             for key in self._left:  # a travel that ends leaves the travelling state, at least for an instant
                 if key[1] == event.agv:
@@ -1504,11 +1509,16 @@ class Monitor:
             if chargers is None or goal in chargers or self.bodies[agv_id].at == goal:
                 continue
             areas = [area for area, (node, _) in self.areas.items() if node == goal]
-            if not areas or self.state[agv_id]["state"] != "TRAVELING_EMPTY" or self._on_order(agv_id):
+            if not areas or self._travel_state(agv_id) != "UNLOADED_TRAVEL" or self._on_order(agv_id):
                 continue
             if not any((area, agv_id) in self.slots for area in areas):
                 self.violation("trip to park without a slot", goal, agv_id, at=self._instant)
         self._trips.clear()
+
+    def _travel_state(self, agv_id: str) -> str:
+        """The replayed state of `agv_id`, or in a traffic wait the travel state the wait was entered from."""
+        state = str(self.state[agv_id]["state"])
+        return self._waited_from[agv_id] if state == "TRAFFIC_WAIT" else state
 
     def _on_order(self, agv_id: str) -> bool:
         """Whether the AGV carries a live order: one that is not terminal and names the AGV."""

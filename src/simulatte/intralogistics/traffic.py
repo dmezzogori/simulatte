@@ -283,21 +283,26 @@ class TrafficController(Protocol):
 
 _DISPOSITIONS = {
     AGVState.IDLE: Disposition.IDLE,
-    AGVState.WAITING_LOAD: Disposition.SERVING,
-    AGVState.WAITING_UNLOAD: Disposition.SERVING,
+    AGVState.UNLOADED_TRAVEL: Disposition.MOVING,
+    AGVState.LOADED_TRAVEL: Disposition.MOVING,
+    AGVState.SERVICE: Disposition.SERVING,
+    AGVState.TRAFFIC_WAIT: Disposition.IDLE,
+    AGVState.OPERATIONAL_WAIT: Disposition.SERVING,
+    AGVState.CHARGING_WAIT: Disposition.SERVING,
     AGVState.CHARGING: Disposition.SERVING,
-    AGVState.TRAVELING_EMPTY: Disposition.MOVING,
-    AGVState.TRAVELING_LOADED: Disposition.MOVING,
 }
+"""The disposition each state implies (design W19). A controller reports ``WAITING`` for a wait it has open itself, so
+the entry of ``TRAFFIC_WAIT`` speaks only for a vehicle in that state without an open wait: one that stands out the
+retry delay of a give-up, and may be asked to make way meanwhile."""
 
 
 def disposition_of(agv: AGV) -> Disposition:
     """The disposition that the AGV's state implies; a controller reports ``WAITING`` for an open wait instead.
 
-    A travelling AGV without an active motion is at rest between two arcs and not in a traffic wait: it is turning
-    (spec §9.4, the only such rest that lasts), so it is ``SERVING``. Inside an ``agv.move_ended`` handler at a node the
-    AGV passes at speed it also reads ``SERVING``: its motion is cleared at that event and set again for the next arc
-    at the same instant.
+    A travelling AGV without an active motion is at rest between two arcs and not in a traffic wait (the travel
+    executor puts a vehicle whose claim leaves it waiting in ``TRAFFIC_WAIT``): it is turning (spec §9.4, the only such
+    rest that lasts), so it is ``SERVING``. Inside an ``agv.move_ended`` handler at a node the AGV passes at speed it
+    also reads ``SERVING``: its motion is cleared at that event and set again for the next arc at the same instant.
     """
     disposition = _DISPOSITIONS[agv.state]
     if disposition is Disposition.MOVING and agv.motion is None:

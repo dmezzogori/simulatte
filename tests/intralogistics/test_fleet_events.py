@@ -693,7 +693,7 @@ def test_pending_classification_callbacks_see_published_state(monkeypatch: pytes
     replay = FleetReplay(env)
     coordinator, agv, origin, destination = _fleet(env)
     env.activate()
-    agv.transition_to(AGVState.TRAVELING_EMPTY)
+    agv.transition_to(AGVState.UNLOADED_TRAVEL)
     original = agv.can_carry
 
     def compatible(sku: SKU, quantity: int) -> bool:

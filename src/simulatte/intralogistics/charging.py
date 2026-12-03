@@ -126,18 +126,24 @@ class ChargingStation(Entity, kind="charging_station"):
             "label": self.label,
         }
 
-    def recharge(self, agv: AGV, target_pct: float = 1.0) -> ProcessGenerator:
+    def recharge(
+        self, agv: AGV, target_pct: float = 1.0, *, on_granted: Callable[[], None] | None = None
+    ) -> ProcessGenerator:
         """Acquire a slot, recharge the AGV battery, and release the slot.
 
         Uses the station's ``recharge_time`` if set, otherwise falls back to the
-        AGV battery's own ``recharge_time`` method. Interrupting the operation cancels its waiting request or
-        releases its granted slot. Idle power that would drain the battery below zero before the charge starts fails
-        the run (design §5.7), and the slot is left as it was at the failure.
+        AGV battery's own ``recharge_time`` method. `on_granted`, when given, is called when the slot is granted,
+        before the charge starts (the coordinator moves the AGV from ``CHARGING_WAIT`` to ``CHARGING`` there).
+        Interrupting the operation cancels its waiting request or releases its granted slot. Idle power that would
+        drain the battery below zero before the charge starts fails the run (design §5.7), and the slot is left as it
+        was at the failure.
         """
         req = _SlotRequest(self._slots, agv, "recharge")
         try:
             yield req
-            agv.accrue_idle_power()  # the level the charge starts from (in the CHARGING state nothing accrues)
+            if on_granted is not None:
+                on_granted()
+            agv.accrue_idle_power()  # the level the charge starts from (while charging nothing accrues)
             target_level = target_pct * agv.battery.capacity
 
             if target_level <= agv.battery.level:

@@ -245,7 +245,7 @@ def test_a_seek_inside_a_wait_reads_it_from_the_trace(tmp_path: Path) -> None:
 
         def go(name: str, goal: str, at: float) -> Any:
             yield env.timeout(at)
-            agvs[name].transition_to(AGVState.TRAVELING_EMPTY)
+            agvs[name].transition_to(AGVState.UNLOADED_TRAVEL)
             yield from fleet._executor.travel(agvs[name], nodes[goal], loaded=False)
             agvs[name].transition_to(AGVState.IDLE)
 
@@ -423,7 +423,7 @@ def corridor_run(
 
     def go(name: str, goal: str, at: float) -> Any:
         yield env.timeout(at)
-        agvs[name].transition_to(AGVState.TRAVELING_EMPTY)
+        agvs[name].transition_to(AGVState.UNLOADED_TRAVEL)
         yield from fleet._executor.travel(agvs[name], nodes[goal], loaded=False)
         agvs[name].transition_to(AGVState.IDLE)
 

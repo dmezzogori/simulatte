@@ -47,7 +47,7 @@ def oracle_check_route(fleet: FleetCoordinator, route: Route, origin: Node, dest
     elif len(set(nodes)) != len(nodes):
         problem = "it visits a node twice"
     elif len(nodes) == 1 and nodes[0] is not origin:  # the origin is the AGV's node, a node of the graph
-        problem = f"its node {origin.id} is not the node of that id in fleet.graph (equal to it, another object)"
+        problem = f"its node {origin.id} is not the node of that id in the host's graph (equal to it, another object)"
     else:
         graph = fleet.graph
         for u, v in zip(nodes, nodes[1:]):
@@ -57,7 +57,9 @@ def oracle_check_route(fleet: FleetCoordinator, route: Route, origin: Node, dest
                 break
             if arc.source is not u or arc.target is not v:  # the arcs of the resolved graph join its own nodes
                 copy = u if arc.source is not u else v
-                problem = f"its node {copy.id} is not the node of that id in fleet.graph (equal to it, another object)"
+                problem = (
+                    f"its node {copy.id} is not the node of that id in the host's graph (equal to it, another object)"
+                )
                 break
     if problem is not None:
         raise ValueError(

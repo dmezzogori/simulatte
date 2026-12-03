@@ -1,9 +1,9 @@
 """Idle power in travels, missions and charging (spec §9.5).
 
-``AGVType.idle_power`` is energy per unit time in every state except ``CHARGING``. It accrues lazily: the level is
-brought up to date at each event of the AGV that reads or changes the battery, with ``agv.battery_changed`` when an
-accrual outside a move changes it; the drain of a move is folded into ``agv.move_ended``. A drain that would take the
-level below zero fails the run (design §5.7).
+``AGVType.idle_power`` is energy per unit time in every state except ``CHARGING_WAIT`` and ``CHARGING``. It accrues
+lazily: the level is brought up to date at each event of the AGV that reads or changes the battery, with
+``agv.battery_changed`` when an accrual outside a move changes it; the drain of a move is folded into
+``agv.move_ended``. A drain that would take the level below zero fails the run (design §5.7).
 
 Every world runs :class:`FullReplay`, which compares the replayed battery of every AGV with the live one after each
 event; worlds with a ``ReservationController`` also run :class:`TrafficInvariants`.
@@ -268,7 +268,7 @@ def test_time_spent_charging_does_not_drain_not_even_while_queued_for_a_slot() -
     env.process(charge(b))
     env.run()
     # Both bring their level up to date at the start of the charge: 50 - 0.5 * 10. A charges for 55 and B, queued in
-    # CHARGING for those 55, charges for 55 again: it did not drain meanwhile.
+    # CHARGING_WAIT for those 55, charges for 55 again: it did not drain meanwhile.
     assert battery_changes(replay, "A") == [(10.0, 45.0), (65.0, 100.0)]
     assert battery_changes(replay, "B") == [(10.0, 45.0), (120.0, 100.0)]
     a.transition_to(AGVState.IDLE)  # the charge is over: time counts again from here

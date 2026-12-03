@@ -70,11 +70,11 @@ describe("corridor-wait", () => {
   it("shows AGV-3 working at a bay", () => {
     const agv = vehicle(map, "AGV-3");
     expect(agv.shown).toBe("working");
-    expect(agv.doing).toBe("loading");
+    expect(agv.doing).toBe("in service");
     expect(agv.route).toBeNull();
     expect(agv.heading).toBeCloseTo(-2.356194490192345, 12);
     expect(agv.goal).toBeNull();
-    expect(agv.line).toBe("AGV-3 · loading");
+    expect(agv.line).toBe("AGV-3 · in service");
   });
   it("sizes vehicles from the footprint of their placement", () => {
     expect(vehicle(map, "AGV-1")).toMatchObject({ length: 1.2, width: 0.6 });
@@ -115,14 +115,33 @@ describe("corridor-wait", () => {
   });
 });
 
+describe("the eight vehicle states and the names of 0.18.0 recordings", () => {
+  const frame = loadFrame("bare-layout");
+  it.each<[string, Shown, string]>([
+    ["SERVICE", "working", "in service"],
+    ["OPERATIONAL_WAIT", "resting", "waiting for service"],
+    ["CHARGING_WAIT", "resting", "waiting to charge"],
+    ["TRAFFIC_WAIT", "resting", "stopped"],
+    ["UNLOADED_TRAVEL", "resting", "stopped"],
+    ["LOADED_TRAVEL", "resting", "stopped"],
+    ["CHARGING", "charging", "charging"],
+    ["WAITING_LOAD", "working", "loading"],
+    ["WAITING_UNLOAD", "working", "unloading"],
+    ["TRAVELING_EMPTY", "resting", "stopped"],
+  ])("shows AGV-3 at rest in %s as %s, doing %s", (state, shown, doing) => {
+    const map = mapOf("bare-layout", edit(frame, "AGV-3", { state, route: null }));
+    expect(vehicle(map, "AGV-3")).toMatchObject({ shown, doing, state });
+  });
+});
+
 describe("sprites", () => {
   const map = mapOf("sprites");
   it.each<[string, Shown, string]>([
     ["A1", "stranded", "stranded"],
     ["A2", "waiting", "waiting 5 s for A3"],
     ["A3", "moving", "moving"],
-    ["A4", "working", "loading"],
-    ["H3", "working", "unloading"],
+    ["A4", "working", "in service"],
+    ["H3", "working", "in service"],
     ["A5", "idle", "idle"],
     ["A6", "charging", "charging"],
     ["A7", "resting", "stopped"],

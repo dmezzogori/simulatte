@@ -210,17 +210,17 @@ def check_corridor(frame: Plain) -> None:
     }, one_way  # fmt: skip
     a1, a2, a3 = state["AGV-1"], state["AGV-2"], state["AGV-3"]
     assert (a1["node"], a1["state"], a1["motion"], a1["load"], a1["order"]) == (
-        "C", "TRAVELING_LOADED", None, {"crate": 1}, "order-0"
+        "C", "TRAFFIC_WAIT", None, {"crate": 1}, "order-0"
     )  # fmt: skip
     assert a1["heading"] == 0.0
     motion = a2["motion"]
-    assert (motion["from"], motion["to"], a2["state"], a2["order"]) == ("M2", "D", "TRAVELING_LOADED", "order-1")
+    assert (motion["from"], motion["to"], a2["state"], a2["order"]) == ("M2", "D", "LOADED_TRAVEL", "order-1")
     assert math.isclose(a2["heading"], math.pi) and a2["load"] == {"crate": 1}
     # position along the piecewise description: 8.5 s at 1.5 m/s, then a deceleration of 0.5 m/s2
     elapsed = frame["time"] - motion["t_start"]
     run = 1.5 * elapsed if elapsed <= 8.5 else 12.75 + 1.5 * (elapsed - 8.5) - 0.25 * (elapsed - 8.5) ** 2
     assert math.isclose(70.0 - run, 57.53, abs_tol=0.01), "AGV-2 at x = 57.53"
-    assert (a3["node"], a3["state"], a3["motion"]) == ("W", "WAITING_LOAD", None)
+    assert (a3["node"], a3["state"], a3["motion"]) == ("W", "SERVICE", None)
     assert math.isclose(a3["heading"], -2.356, abs_tol=1e-3)
     # held (§5.5): reserved by a vehicle itself, or a member of a zone that is
     members = {m for v in state.values() if v["$kind"] == "zone" and v["reserved_by"] for m in v["members"]}
@@ -336,20 +336,21 @@ def sprites_frame() -> Plain:
         }
 
     vehicles: dict[str, Plain] = {
-        # one vehicle for each row of the §5.4 table, then the unusual cases
+        # one vehicle for each row of the §5.4 table, then the unusual cases; A1 keeps the 0.18.0 state that the map
+        # still draws for older recordings
         "A1": vehicle(
             "A1", "n1", "STRANDED", wait={"blockers": ["A2"], "node": "n2", "resources": ["n1~n2"], "since": 40.0}
         ),
         "A2": vehicle(
             "A2",
             "n2",
-            "TRAVELING_EMPTY",
+            "TRAFFIC_WAIT",
             wait={"blockers": ["A3"], "node": "n3", "resources": ["n2~n3", "n3"], "since": 44.5},
         ),
         "A3": vehicle(
             "A3",
             "n3",
-            "TRAVELING_LOADED",
+            "LOADED_TRAVEL",
             load={"box": 2},
             order="order-3",
             motion={"description": {"curve": "linear"}, "from": "n3", "t_end": 60.0, "t_start": 45.0, "to": "n4"},
@@ -359,13 +360,13 @@ def sprites_frame() -> Plain:
                 "reason": "travel",
             },
         ),  # fmt: skip
-        "A4": vehicle("A4", "n9", "WAITING_LOAD", heading=0.0),
+        "A4": vehicle("A4", "n9", "SERVICE", heading=0.0),
         "A5": vehicle("A5", "n0", "IDLE", heading=None),
         "A6": vehicle("A6", "n8", "CHARGING", heading=1.5707963267948966),
         "A7": vehicle(
             "A7",
             "n5",
-            "TRAVELING_EMPTY",
+            "UNLOADED_TRAVEL",
             heading=0.0,
             route={"destination": "n7", "nodes": ["n5", "n6", "n7"], "reason": "travel"},
         ),  # fmt: skip
@@ -375,7 +376,7 @@ def sprites_frame() -> Plain:
         "P3": vehicle("P3", "n6", "IDLE"),
         "H1": vehicle(hostile, "n11", "IDLE"),
         "H2": vehicle(long_label, "n7", "IDLE"),
-        "H3": vehicle(rtl, "n10", "WAITING_UNLOAD", heading=3.141592653589793),
+        "H3": vehicle(rtl, "n10", "SERVICE", heading=3.141592653589793),
     }
     node_states = {
         n: {"$kind": "node", "agvs": [], "label": n, "reserved_by": [], "x": x, "y": y} for n, (x, y) in nodes.items()
@@ -612,15 +613,15 @@ def main(argv: list[str] | None = None) -> int:
 
         # the two other examples, at an instant with every vehicle loaded and moving (acceptance 1 of the spec)
         simple_frame = frame_of(Recording(simple), 12.0)
-        check_moving(simple_frame, {v: ("TRAVELING_LOADED", "N1", "N2") for v in ("vehicle-0", "vehicle-1")})
+        check_moving(simple_frame, {v: ("LOADED_TRAVEL", "N1", "N2") for v in ("vehicle-0", "vehicle-1")})
         frames["simple-moving"] = simple_frame
         intermediate_frame = frame_of(Recording(intermediate), 78.0)
         check_moving(
             intermediate_frame,
             {
-                "AGV-1": ("TRAVELING_LOADED", "C3", "FG_IN"),
-                "AGV-2": ("TRAVELING_LOADED", "C1", "C2"),
-                "AGV-3": ("TRAVELING_LOADED", "RM_OUT", "C1"),
+                "AGV-1": ("LOADED_TRAVEL", "C3", "FG_IN"),
+                "AGV-2": ("LOADED_TRAVEL", "C1", "C2"),
+                "AGV-3": ("LOADED_TRAVEL", "RM_OUT", "C1"),
             },
         )
         frames["intermediate-moving"] = intermediate_frame

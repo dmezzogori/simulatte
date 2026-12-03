@@ -433,8 +433,8 @@ for o in failed:
 Common causes of silent failure:
 1. **No AGV can carry it** — weight or volume exceeds all AGVs' capacity.
    Check: `any(agv.can_carry(order.sku, order.quantity) for agv in fleet)`
-2. **AGV stranded** — battery depleted mid-trip, no reachable charger.
-   Look for `ERROR | FleetCoordinator | AGV-X STRANDED` in log output.
+2. **Battery depleted** — a drain below zero fails the run with `RunFailure(battery_depleted)`, whose diagnosis
+   names the vehicle, the arc and the level.
 3. **No path** — destination unreachable from AGV's position (one-way layout).
    Look for `ERROR | FleetCoordinator | No path from X to Y` in log output.
 
@@ -498,7 +498,7 @@ With a node capacity of 1, placing two AGVs at the same node raises
 **Custom dispatch strategies take a context.**
 `select(order, fleet, context)`: `context.graph`, `context.router`,
 `context.view`, `context.cost(agv, node)`. The fleet passed includes AGVs that
-are making way (`TRAVELING_EMPTY` without an order): choose only `IDLE` ones.
+are making way (`UNLOADED_TRAVEL` without an order): choose only `IDLE` ones.
 With `AGVType.idle_power`, read the battery with `agv.battery_level_now()`.
 
 **`NearestIdleStrategy` + single parking = fleet collapse.**

@@ -143,12 +143,12 @@ test("the detail writes new texts into the same lines and buttons when its refs 
   // AGV-3 moves to another fleet: the first line changes, the refs do not
   const problems = await open(page, "frame=corridor-wait&then=two-fleets&detail=AGV-3");
   const first = page.locator("#detail .detail-line").first();
-  await expect(first).toHaveText("AGV-3 · fleet tuggers · WAITING_LOAD");
+  await expect(first).toHaveText("AGV-3 · fleet tuggers · SERVICE");
   const ref = page.locator("#detail .detail-ref").first();
   await ref.evaluate((node) => ((node as unknown as { tagged: boolean }).tagged = true));
   await first.evaluate((node) => ((node as unknown as { tagged: boolean }).tagged = true));
   await renderThen(page);
-  await expect(first).toHaveText("AGV-3 · fleet shuttles · WAITING_LOAD");
+  await expect(first).toHaveText("AGV-3 · fleet shuttles · SERVICE");
   expect(await ref.evaluate((node) => (node as unknown as { tagged?: boolean }).tagged === true && node.isConnected)).toBe(true);
   expect(await first.evaluate((node) => (node as unknown as { tagged?: boolean }).tagged === true)).toBe(true);
   expect(problems).toEqual([]);
@@ -173,6 +173,6 @@ test("the Overview and the detail show the second frame after a rebuild", async 
   await expect(page.locator("#overview")).not.toContainText("waiting 6 s for AGV-2");
   const detail = await open(page, "frame=corridor-wait&then=corridor-idle&detail=AGV-1");
   await renderThen(page);
-  await expect(page.locator("#detail .detail-line").first()).toHaveText("AGV-1 · fleet tuggers · TRAVELING_EMPTY");
+  await expect(page.locator("#detail .detail-line").first()).toHaveText("AGV-1 · fleet tuggers · UNLOADED_TRAVEL");
   expect([...problems, ...detail]).toEqual([]);
 });

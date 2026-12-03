@@ -231,7 +231,7 @@ def test_an_unresolved_deadlock_fails_the_run() -> None:
     assert diagnosis.held == (("A", ("N0",)), ("B", ("N1",))) and all(ids for _, ids in diagnosis.requested)
     assert dict(diagnosis.detail or {}) == {"victims_tried": ("B", "A")}
     assert w.held("C") == seen["C"] and w.agvs["C"].motion is seen["motion"] is not None
-    assert w.agvs["C"].state is AGVState.TRAVELING_EMPTY
+    assert w.agvs["C"].state is AGVState.UNLOADED_TRAVEL
 
 
 # --- a failed run stops at the failure (design §5.7) -------------------------------------------------------------
@@ -248,7 +248,7 @@ def test_a_failed_mission_leaves_everything_as_it_was_and_run_failed_is_the_last
     assert m.env.failure is failure and failure.kind == "battery_depleted"
     assert isinstance(m.replay.events[-1], RunFailed) and len(m.replay.of(RunFailed)) == 1
     assert order.status.name == "IN_TRANSIT" and order.assigned_agv is agv and agv.order is order
-    assert agv.state is AGVState.TRAVELING_LOADED and agv.motion is not None
+    assert agv.state is AGVState.LOADED_TRAVEL and agv.motion is not None
     now, events = m.env.now, len(m.replay.events)
     with pytest.raises(RunFailure) as again:
         m.env.run()

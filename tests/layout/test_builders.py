@@ -248,9 +248,10 @@ def test_prefixed_trajectories_and_kpis_reproduce_the_run_both_modes_agreed_on()
     """The fingerprint and KPIs pinned at the last commit with explicit mode (e4afae4), where the same prefixed system
     built with concrete objects gave the same fingerprint, KPIs, trajectory and states; and the run is deterministic.
     The fingerprint is pinned again for the vehicle's ``wait`` and ``route`` (studio map spec §6.2), then for the
-    capacities and the traffic counters (§6.4, §6.6), each time the only change to the run's projection."""
+    capacities and the traffic counters (§6.4, §6.6), then for the eight vehicle states (design W19: the same events
+    with the new state names), each time the only change to the run's projection."""
     fingerprint, kpis, *_ = outcome = transport()
-    assert fingerprint.digest == "344a89efe685f1e1beb9146e7a1f8aa2136f83b212f2250ddc680a96198b7a1e"
+    assert fingerprint.digest == "4a41bdea5b5709c639afc5d532190add63d00719743e54114543a9bce15ccca7"
     assert kpis == {
         "line.fleet/dispatch_delay": 10.488157894736842,
         "line.fleet/fulfillment_time": 40.383891547049444,

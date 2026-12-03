@@ -239,8 +239,8 @@ def test_fleet_time_series_counts_direct_transitions() -> None:
     series = FleetTimeSeries(coordinator).attach(env)
     outsider = build_simple_system(env, n_agvs=1, prefix="x-", layout=env.layout, nodes=_roles(env, "x-"))[1][0]
     env.run(until=4)
-    agvs[0].transition_to(AGVState.TRAVELING_EMPTY)
-    outsider.transition_to(AGVState.TRAVELING_EMPTY)
+    agvs[0].transition_to(AGVState.UNLOADED_TRAVEL)
+    outsider.transition_to(AGVState.UNLOADED_TRAVEL)
     env.run(until=10)
     agvs[0].transition_to(AGVState.IDLE)
     assert series.fleet_utilization_ts == [(4, 0.0), (10, 0.3)]
@@ -365,7 +365,7 @@ def test_fleet_kpis_prelude_events() -> None:
     env = Environment()
     coordinator, agvs, *_ = build_simple_system(env, n_agvs=2, layout=env.layout)
     kpis = FleetKPIs(coordinator).attach(env)
-    agvs[0].transition_to(AGVState.TRAVELING_EMPTY)  # a prelude event, before the accumulators exist
+    agvs[0].transition_to(AGVState.UNLOADED_TRAVEL)  # a prelude event, before the accumulators exist
     env.run(until=10)
     assert kpis.scalars()[f"{coordinator.id}/utilization"] == 0.5  # one of two AGVs busy throughout
 

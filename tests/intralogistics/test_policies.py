@@ -281,7 +281,7 @@ class TestNearestIdleStrategy:
         wh = _make_warehouse(env, "WH", [refs[0]], [refs[0]], [sku_a])
         wh_dest = _make_warehouse(env, "WH_DEST", [refs[3]], [refs[3]], [sku_a])
 
-        agv = _make_agv(env, speed_profile, "agv-busy", refs[1], state=AGVState.TRAVELING_LOADED)
+        agv = _make_agv(env, speed_profile, "agv-busy", refs[1], state=AGVState.LOADED_TRAVEL)
 
         order = TransferOrder(sku=sku_a, quantity=1, origin=wh, destination=wh_dest, created_at=0.0)
 
@@ -483,7 +483,7 @@ class TestRoundRobinStrategy:
         wh = _make_warehouse(env, "WH", [refs[0]], [refs[0]], [sku_a])
         wh_dest = _make_warehouse(env, "WH_DEST", [refs[3]], [refs[3]], [sku_a])
 
-        agv_busy = _make_agv(env, speed_profile, "agv-busy", refs[0], state=AGVState.TRAVELING_LOADED)
+        agv_busy = _make_agv(env, speed_profile, "agv-busy", refs[0], state=AGVState.LOADED_TRAVEL)
         agv_weak = _make_agv(env, speed_profile, "agv-weak", refs[1], weight_capacity=0.1)
         agv_ok = _make_agv(env, speed_profile, "agv-ok", refs[2])
 

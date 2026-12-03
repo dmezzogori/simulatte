@@ -11,7 +11,7 @@ from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from simulatte.intralogistics.agv import AGV, AGVState, AGVType
+    from simulatte.intralogistics.agv import AGV, BUSY_STATES, AGVState, AGVType
     from simulatte.intralogistics.battery import Battery
     from simulatte.intralogistics.builders import build_simple_system
     from simulatte.intralogistics.charging import ChargingStation
@@ -75,6 +75,7 @@ _MODULES = {
     "AGV": "agv",
     "AGVState": "agv",
     "AGVType": "agv",
+    "BUSY_STATES": "agv",
     "Battery": "battery",
     "build_simple_system": "builders",
     "ChargingStation": "charging",
@@ -188,6 +189,7 @@ __all__ = [
     "AGV",
     "AGVType",
     "AGVState",
+    "BUSY_STATES",
     # speed
     "SpeedProfile",
     "TrapezoidalProfile",

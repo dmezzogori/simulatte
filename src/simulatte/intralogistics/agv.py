@@ -31,22 +31,39 @@ if TYPE_CHECKING:
 
 
 class AGVState(Enum):
+    """The exclusive states of a vehicle (design §5.7); its durations sum to the observed time.
+
+    ``UNLOADED_TRAVEL`` and ``LOADED_TRAVEL`` are travels without and with a load, whatever their purpose (a mission, a
+    move to park, to charge or out of the way); ``SERVICE`` is a pick-up or a drop-off; ``TRAFFIC_WAIT`` a wait for a
+    traffic claim (the travel executor enters it when a claim leaves the vehicle waiting); ``OPERATIONAL_WAIT`` a
+    started mission waiting for something that is not traffic; ``CHARGING_WAIT`` a wait for a place at a charging
+    station; ``CHARGING`` the charge itself; ``IDLE`` none of these.
+    """
+
     IDLE = auto()
-    TRAVELING_EMPTY = auto()
-    WAITING_LOAD = auto()
-    TRAVELING_LOADED = auto()
-    WAITING_UNLOAD = auto()
+    UNLOADED_TRAVEL = auto()
+    LOADED_TRAVEL = auto()
+    SERVICE = auto()
+    TRAFFIC_WAIT = auto()
+    OPERATIONAL_WAIT = auto()
+    CHARGING_WAIT = auto()
     CHARGING = auto()
 
 
-_UTILIZED_STATES = frozenset(
+BUSY_STATES = frozenset(
     {
-        AGVState.TRAVELING_EMPTY,
-        AGVState.WAITING_LOAD,
-        AGVState.TRAVELING_LOADED,
-        AGVState.WAITING_UNLOAD,
+        AGVState.UNLOADED_TRAVEL,
+        AGVState.LOADED_TRAVEL,
+        AGVState.SERVICE,
+        AGVState.TRAFFIC_WAIT,
+        AGVState.OPERATIONAL_WAIT,
     }
 )
+"""The states that count as utilized (:meth:`AGV.utilization`)."""
+
+_UNPOWERED = frozenset({AGVState.CHARGING_WAIT, AGVState.CHARGING})
+"""The states in which idle power does not drain: at a charging station, waiting for its place or charging, as the
+single charging state of 0.18.0 did."""
 
 
 @dataclass(frozen=True)
@@ -96,9 +113,9 @@ class AGVType:
     ``ValueError``. It must be pure: :class:`~simulatte.intralogistics.routing.FastestRouter` calls it for turns that
     are not on the route finally travelled."""
     idle_power: float = 0.0
-    """Energy drained per unit time in every state except ``CHARGING`` (spec §9.5); finite and >= 0, else
-    ``ValueError``. It accrues lazily (:meth:`AGV.accrue_idle_power`): no timer wakes an idle AGV. With the default 0
-    nothing is accounted, emitted or computed."""
+    """Energy drained per unit time in every state except ``CHARGING_WAIT`` and ``CHARGING`` (spec §9.5); finite and
+    >= 0, else ``ValueError``. It accrues lazily (:meth:`AGV.accrue_idle_power`): no timer wakes an idle AGV. With the
+    default 0 nothing is accounted, emitted or computed."""
 
     def __post_init__(self) -> None:
         if self.length is not None and not (math.isfinite(self.length) and self.length >= 0):
@@ -180,6 +197,7 @@ class AGV(Entity, kind="agv"):
         self._route: tuple[Sequence[Node], str] | None = None
         self._route_over = False  # the travel ended without an event to clear the route: the next state change does
         self._route_from = 0  # the position in the route of the node the travel has reached (diagnoses only)
+        self._waited_from: AGVState | None = None  # the state a traffic wait under way was entered from
         self._battery_capacity = wire_float(agv_type.battery_capacity)
         """The type's battery capacity, a constant of the state written once in the initial state (studio map §6.4)."""
 
@@ -366,6 +384,23 @@ class AGV(Entity, kind="agv"):
         """The announced wait ended; the caller emits ``traffic.wait_ended`` with ``wait`` set to null."""
         self._wait = None
 
+    def _enter_traffic_wait(self) -> None:
+        """The travel executor: a claim leaves the vehicle waiting at rest. Enter ``TRAFFIC_WAIT`` and remember the
+        state it was in, which :meth:`_leave_traffic_wait` gives back (design §5.7)."""
+        self._waited_from = self._state
+        self.transition_to(AGVState.TRAFFIC_WAIT)
+
+    def _leave_traffic_wait(self) -> None:
+        """The traffic wait entered with :meth:`_enter_traffic_wait` is over: go back to the state it was entered from.
+
+        Called by the traffic controller after ``traffic.wait_ended``, so that the vehicle is in its travel state from
+        the instant its claim is granted, resolved or withdrawn and not only when its travel resumes, and by the travel
+        executor when the request's event arrives or an interrupt ends the wait; only the first call does anything."""
+        found = self._waited_from
+        if found is not None:
+            self._waited_from = None
+            self.transition_to(found)
+
     def _set_route(self, nodes: Sequence[Node], reason: str) -> None:
         """The travel follows `nodes` for `reason`; the caller emits ``agv.routed`` with :attr:`route` in its deltas.
 
@@ -400,9 +435,10 @@ class AGV(Entity, kind="agv"):
         env = self.env
         old_state = self._state
         if self.agv_type.idle_power:  # time spent charging does not drain: account up to the charge, resume after it
-            if new_state is AGVState.CHARGING:
-                self.accrue_idle_power()
-            elif old_state is AGVState.CHARGING:
+            if new_state in _UNPOWERED:
+                if old_state not in _UNPOWERED:
+                    self.accrue_idle_power()
+            elif old_state in _UNPOWERED:
                 self._accrued_at = env.now
         elapsed = env.now - self._state_entered_at
         self.state_durations[old_state] += elapsed
@@ -422,9 +458,9 @@ class AGV(Entity, kind="agv"):
         charge, the check after a mission. It drains ``idle_power * (now - accounted)`` and emits
         ``agv.battery_changed`` when the level changes; the level is updated whether or not anything observes it. A
         drain that would take the level below zero fails the run (:meth:`_consume`), with the level and the accounting
-        unchanged. Time spent ``CHARGING`` does not drain: the accounting moves to now. During a move nothing happens:
-        the move drains it with its arc, in ``agv.move_ended`` (:meth:`_drain_move`). Without idle power it does
-        nothing.
+        unchanged. Time spent ``CHARGING_WAIT`` or ``CHARGING`` does not drain: the accounting moves to now. During a
+        move nothing happens: the move drains it with its arc, in ``agv.move_ended`` (:meth:`_drain_move`). Without
+        idle power it does nothing.
         """
         power = self.agv_type.idle_power
         if not power or self.motion is not None:
@@ -432,7 +468,7 @@ class AGV(Entity, kind="agv"):
         env = self.env
         now = env.now
         since = self._accrued_at
-        if self._state is AGVState.CHARGING or now == since:
+        if self._state in _UNPOWERED or now == since:
             self._accrued_at = now
             return
         battery = self.battery
@@ -452,11 +488,11 @@ class AGV(Entity, kind="agv"):
         floored at 0, which :meth:`accrue_idle_power` would account now (spec §9.5); below 0 that accrual fails the run.
 
         A pure read: it changes no state and emits nothing, so reports, dispatch strategies and low-battery callbacks
-        may use it. While charging or moving it is ``battery.level`` (a move accounts its drain on arrival), and without
-        idle power it is ``battery.level`` exactly.
+        may use it. While waiting to charge, charging or moving it is ``battery.level`` (a move accounts its drain on
+        arrival), and without idle power it is ``battery.level`` exactly.
         """
         power, level = self.agv_type.idle_power, self.battery.level
-        if not power or self.motion is not None or self._state is AGVState.CHARGING:
+        if not power or self.motion is not None or self._state in _UNPOWERED:
             return level
         return max(0.0, level - power * (self.env.now - self._accrued_at))
 
@@ -582,7 +618,7 @@ class AGV(Entity, kind="agv"):
         total = math.fsum(durations.values())
         if total == 0:
             return 0.0
-        utilized = math.fsum(durations[s] for s in _UTILIZED_STATES)
+        utilized = math.fsum(durations[s] for s in BUSY_STATES)
         return utilized / total
 
     def state_percentage(self, state: AGVState) -> float:

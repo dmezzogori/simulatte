@@ -187,7 +187,7 @@ def builder_line_arrivals(reserve: bool) -> list[tuple[str, float]]:
 
     def trips() -> Any:
         for goal in ("WH_B_IN", "WH_A_OUT", "N3"):
-            agv.transition_to(AGVState.TRAVELING_EMPTY)
+            agv.transition_to(AGVState.UNLOADED_TRAVEL)
             outcome = yield from fleet._executor.travel(agv, nodes[goal], loaded=False)
             assert outcome is TravelOutcome.ARRIVED
             agv.transition_to(AGVState.IDLE)

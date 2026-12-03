@@ -156,14 +156,17 @@ class Warehouse:
 ### AGVState
 
 ```python
-class AGVState(Enum):
+class AGVState(Enum):  # exclusive; the durations sum to the observed time
     IDLE = auto()
-    TRAVELING_EMPTY = auto()
-    WAITING_LOAD = auto()
-    TRAVELING_LOADED = auto()
-    WAITING_UNLOAD = auto()
+    UNLOADED_TRAVEL = auto()   # any travel without a load (mission, parking, charging, making way)
+    LOADED_TRAVEL = auto()
+    SERVICE = auto()           # pick-up or drop-off
+    TRAFFIC_WAIT = auto()      # a traffic claim leaves the vehicle waiting
+    OPERATIONAL_WAIT = auto()  # a started mission waits for something that is not traffic
+    CHARGING_WAIT = auto()     # waiting for a place at a charging station
     CHARGING = auto()
-    STRANDED = auto()
+
+BUSY_STATES  # UNLOADED_TRAVEL, LOADED_TRAVEL, SERVICE, TRAFFIC_WAIT, OPERATIONAL_WAIT: what utilization() counts
 ```
 
 ### AGVType
@@ -215,7 +218,7 @@ class AGV:
 
     def can_carry(self, sku: SKU, quantity: int) -> bool: ...  # checks weight AND volume AND compatibility
     def battery_level_now(self) -> float: ...  # level with unaccounted idle power taken off; changes nothing
-    def utilization(self) -> float: ...  # fraction of time in utilized states
+    def utilization(self) -> float: ...  # fraction of time in BUSY_STATES
     def state_percentage(self, state) -> float: ...
     def time_allocation(self) -> dict[AGVState, float]: ...
 ```
@@ -292,7 +295,7 @@ class ChargingStation:
     total_swaps: int
     total_occupied_time: float
 
-    def recharge(self, agv, target_pct=1.0) -> ProcessGenerator: ...
+    def recharge(self, agv, target_pct=1.0, *, on_granted=None) -> ProcessGenerator: ...  # on_granted() when the slot is granted
     def swap(self, agv) -> ProcessGenerator: ...  # requires supports_swap=True
 ```
 

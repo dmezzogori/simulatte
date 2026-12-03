@@ -243,10 +243,10 @@ class TestBasicLifecycle:
         env.run()
 
         # Should have seen these states
-        # The AGV starts at origin, so TRAVELING_EMPTY is minimal but still called
-        assert AGVState.WAITING_LOAD in states_seen
-        assert AGVState.TRAVELING_LOADED in states_seen
-        assert AGVState.WAITING_UNLOAD in states_seen
+        # The AGV starts at origin, so UNLOADED_TRAVEL is minimal but still called
+        assert AGVState.SERVICE in states_seen
+        assert AGVState.LOADED_TRAVEL in states_seen
+        assert AGVState.SERVICE in states_seen
         assert AGVState.IDLE in states_seen
 
     def test_create_order_sets_created_at(self, env: Environment, sku_a: SKU, simple_speed: TrapezoidalProfile) -> None:
@@ -545,7 +545,7 @@ class TestBattery:
             env.run()
 
         assert caught.value.kind == "battery_depleted" and caught.value.diagnosis.vehicles == ("AGV-1",)
-        assert agv.state == AGVState.TRAVELING_LOADED and agv.battery.level == 1.0
+        assert agv.state == AGVState.LOADED_TRAVEL and agv.battery.level == 1.0
         assert order.status == OrderStatus.IN_TRANSIT
 
 
@@ -4219,7 +4219,7 @@ class TestRepositioningBeyondTheBattery:
         assert caught.value.kind == "battery_depleted"
         assert dict(caught.value.diagnosis.detail or {})["arc"] == "B->PARK"
         # AGV remains at B (could not reach parking), on its way there
-        assert agv.state == AGVState.TRAVELING_EMPTY and agv.current_node == world.node("B")
+        assert agv.state == AGVState.UNLOADED_TRAVEL and agv.current_node == world.node("B")
 
 
 # ===========================================================================

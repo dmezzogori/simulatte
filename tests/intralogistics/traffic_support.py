@@ -276,7 +276,7 @@ class TravelWorld:
         def mission() -> Any:
             if at:
                 yield env.timeout(at - env.now)
-            vehicle.transition_to(AGVState.TRAVELING_EMPTY)
+            vehicle.transition_to(AGVState.UNLOADED_TRAVEL)
             try:
                 self.outcomes[agv] = yield from self.fleet._executor.travel(
                     vehicle, self.nodes[goal], loaded=False, purpose=purpose

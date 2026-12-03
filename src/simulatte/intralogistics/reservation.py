@@ -754,7 +754,8 @@ class ReservationController:
         return found
 
     def _end_wait(self, waiting: _Pending, reason: str) -> None:
-        """Close the open wait of a claim that left the queue: drop its review and emit ``traffic.wait_ended``."""
+        """Close the open wait of a claim that left the queue: drop its review, emit ``traffic.wait_ended`` and give the
+        vehicle back the state it waited in (``TRAFFIC_WAIT`` ends with the wait, design §5.7)."""
         if not waiting.stopped:
             return
         timer = waiting.timer
@@ -767,6 +768,7 @@ class ReservationController:
         if env.wants(TrafficWaitEnded):
             deltas = Deltas.build().set(agv.id, "wait", None).done()
             env.emit(TrafficWaitEnded(agv=agv.id, node=waiting.node, reason=reason, deltas=deltas))
+        agv._leave_traffic_wait()  # the vehicle is back in its travel state at once, not when its travel resumes
 
     def _reduce(self, waiters: list[_Pending], *, gates: bool) -> list[_Pending]:
         """The waiters that cannot proceed even if every AGV outside them released everything (spec §7.8).

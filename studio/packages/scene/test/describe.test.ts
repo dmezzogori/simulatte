@@ -20,7 +20,7 @@ describe("a vehicle on corridor-wait", () => {
   const lines = detail("corridor-wait", "AGV-1")!;
   it("gives the lines of spec section 5.7 in their order", () => {
     expect(texts(lines)).toEqual([
-      "AGV-1 · fleet tuggers · TRAVELING_LOADED",
+      "AGV-1 · fleet tuggers · TRAFFIC_WAIT",
       "Load 1 crate · order-0, West → East, picked at 63.8",
       "At node C · heading 0°",
       "Battery 900.1 (90 %)",
@@ -182,7 +182,7 @@ describe("a trace without the newer fields", () => {
     const frame = loadFrame("bare-layout");
     const lines = detail("bare-layout", "AGV-1", frame)!;
     expect(texts(lines)).toEqual([
-      "AGV-1 · fleet tuggers · TRAVELING_LOADED",
+      "AGV-1 · fleet tuggers · TRAFFIC_WAIT",
       "Load 1 crate · order-0, West → East, picked at 63.8",
       "At node C · heading 0°",
       "Battery 900.1",
@@ -204,7 +204,7 @@ describe("a trace without the newer fields", () => {
     const state = structuredClone(frame.state);
     for (const key of ["battery", "heading", "load", "order", "fleet"]) delete state["AGV-3"]![key];
     const lines = describeEntity(mapOf({ ...frame, state }), state, "AGV-3")!;
-    expect(texts(lines)).toEqual(["AGV-3 · WAITING_LOAD", "Empty", "At node W", "Holds W, W~W_N"]);
+    expect(texts(lines)).toEqual(["AGV-3 · SERVICE", "Empty", "At node W", "Holds W, W~W_N"]);
   });
 });
 

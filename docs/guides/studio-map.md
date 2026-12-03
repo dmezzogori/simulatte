@@ -25,13 +25,13 @@ The picture is a hand-built row of elements, not the output of a simulation. Fro
 
 | Shown | Recorded condition | Colour | Mark |
 |---|---|---|---|
-| stranded | `STRANDED` | red | cross |
+| stranded | `STRANDED` (recordings made before 0.19.0) | red | cross |
 | waiting for traffic | the `wait` field is set | amber | pause bars and a dashed ring |
 | moving | `motion` is set | blue | none |
-| working | `WAITING_LOAD` or `WAITING_UNLOAD` | blue | a small square at the nose |
+| working | `SERVICE` (`WAITING_LOAD` or `WAITING_UNLOAD` before 0.19.0) | blue | a small square at the nose |
 | idle | `IDLE` | grey | none |
 | charging | `CHARGING` | green | bolt |
-| at rest | any other `TRAVELING_*` | blue | none |
+| at rest | `UNLOADED_TRAVEL`, `LOADED_TRAVEL`, `TRAFFIC_WAIT`, `OPERATIONAL_WAIT`, `CHARGING_WAIT` (`TRAVELING_*` before 0.19.0) | blue | none |
 
 A state the map does not know is drawn grey, and the click detail names it. A vehicle with a load carries a brown square on its deck in every state. When the recording has several fleets, each vehicle has a stripe at its tail in the colour of its fleet (fleets in id order); with one fleet there is no stripe.
 
@@ -51,7 +51,7 @@ A state the map does not know is drawn grey, and the click detail names it. A ve
 2. **The Overview panel** says a little more, one line for each element.
 3. **The click detail** says everything about one element.
 
-Whether vehicles and facilities are symbols or true-size shapes depends on one number, the zoom in pixels per metre. True size begins at the zoom where the longest vehicle is as long as its symbol (22 pixels), so a symbol never changes size at the switch. For the corridor example, whose vehicles are 1.2 m long, that is about 18 pixels per metre. At true size a vehicle also has a one-line label, `<label> · <what>`. For a vehicle that is moving, or at rest with a route whose destination is known, `<what>` is `to <destination>`: the facility bound to the route's last node, else that node's id. Otherwise it is what the vehicle is doing: `stranded`, `waiting <n> s for <first blocker>` (without the parts that are not recorded), `charging`, `loading`, `unloading`, `moving`, `stopped` (at rest on a travel), `idle`, or the recorded state in lower case for a state the map does not know.
+Whether vehicles and facilities are symbols or true-size shapes depends on one number, the zoom in pixels per metre. True size begins at the zoom where the longest vehicle is as long as its symbol (22 pixels), so a symbol never changes size at the switch. For the corridor example, whose vehicles are 1.2 m long, that is about 18 pixels per metre. At true size a vehicle also has a one-line label, `<label> · <what>`. For a vehicle that is moving, or at rest with a route whose destination is known, `<what>` is `to <destination>`: the facility bound to the route's last node, else that node's id. Otherwise it is what the vehicle is doing: `stranded`, `waiting <n> s for <first blocker>` (without the parts that are not recorded), `charging`, `in service` (`loading` and `unloading` in recordings made before 0.19.0), `moving`, `waiting for service`, `waiting to charge`, `stopped` (at rest otherwise), `idle`, or the recorded state in lower case for a state the map does not know.
 
 Symbols of vehicles at the same position, in a parking area or on a node with capacity above one, are spread sideways by a fixed number of pixels at symbol level. At true size they are drawn where they are, and two vehicles at the same position overlap.
 

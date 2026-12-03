@@ -21,10 +21,12 @@ class TestAGVState:
     def test_all_states_exist(self) -> None:
         assert {state.name for state in AGVState} == {
             "IDLE",
-            "TRAVELING_EMPTY",
-            "WAITING_LOAD",
-            "TRAVELING_LOADED",
-            "WAITING_UNLOAD",
+            "UNLOADED_TRAVEL",
+            "LOADED_TRAVEL",
+            "SERVICE",
+            "TRAFFIC_WAIT",
+            "OPERATIONAL_WAIT",
+            "CHARGING_WAIT",
             "CHARGING",
         }
 
@@ -126,18 +128,18 @@ class TestAGV:
         assert agv.state == AGVState.IDLE
 
         env.run(until=5.0)
-        agv.transition_to(AGVState.TRAVELING_EMPTY)
-        assert agv.state == AGVState.TRAVELING_EMPTY
+        agv.transition_to(AGVState.UNLOADED_TRAVEL)
+        assert agv.state == AGVState.UNLOADED_TRAVEL
         assert agv.state_durations[AGVState.IDLE] == pytest.approx(5.0)
 
         env.run(until=8.0)
-        agv.transition_to(AGVState.WAITING_LOAD)
-        assert agv.state_durations[AGVState.TRAVELING_EMPTY] == pytest.approx(3.0)
+        agv.transition_to(AGVState.SERVICE)
+        assert agv.state_durations[AGVState.UNLOADED_TRAVEL] == pytest.approx(3.0)
 
     def test_utilization(self, env: Environment, simple_speed_profile: TrapezoidalProfile) -> None:
         agv = self._make_agv(env, simple_speed_profile)
         env.run(until=5.0)
-        agv.transition_to(AGVState.TRAVELING_LOADED)
+        agv.transition_to(AGVState.LOADED_TRAVEL)
         env.run(until=10.0)
         agv.transition_to(AGVState.IDLE)
         assert agv.utilization() == pytest.approx(0.5)
@@ -145,12 +147,12 @@ class TestAGV:
     def test_time_allocation(self, env: Environment, simple_speed_profile: TrapezoidalProfile) -> None:
         agv = self._make_agv(env, simple_speed_profile)
         env.run(until=10.0)
-        agv.transition_to(AGVState.TRAVELING_EMPTY)
+        agv.transition_to(AGVState.UNLOADED_TRAVEL)
         env.run(until=20.0)
         agv.transition_to(AGVState.IDLE)
         alloc = agv.time_allocation()
         assert alloc[AGVState.IDLE] == pytest.approx(0.5)
-        assert alloc[AGVState.TRAVELING_EMPTY] == pytest.approx(0.5)
+        assert alloc[AGVState.UNLOADED_TRAVEL] == pytest.approx(0.5)
 
     def test_state_percentage(self, env: Environment, simple_speed_profile: TrapezoidalProfile) -> None:
         agv = self._make_agv(env, simple_speed_profile)
@@ -188,7 +190,8 @@ class TestAGV:
 
 
 class TestIdlePower:
-    """``AGVType.idle_power``: energy per unit time in every state except ``CHARGING``, accounted lazily (spec §9.5)."""
+    """``AGVType.idle_power``: energy per unit time in every state except ``CHARGING_WAIT`` and ``CHARGING``, accounted
+    lazily (spec §9.5)."""
 
     @staticmethod
     def _type(profile: TrapezoidalProfile, **options: Any) -> AGVType:
@@ -312,7 +315,7 @@ class TestIdlePower:
         self, env: Environment, simple_speed_profile: TrapezoidalProfile
     ) -> None:
         agv = AGV(env=env, agv_type=self._type(simple_speed_profile, idle_power=1.0))
-        for state in (AGVState.TRAVELING_EMPTY, AGVState.WAITING_LOAD, AGVState.IDLE):
+        for state in (AGVState.UNLOADED_TRAVEL, AGVState.SERVICE, AGVState.IDLE):
             agv.transition_to(state)
             before = agv.battery.level
             env.run(until=env.now + 1.0)

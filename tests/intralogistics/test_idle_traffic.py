@@ -233,7 +233,7 @@ def test_an_idle_blocker_makes_way_and_goes_idle_again(monkeypatch: pytest.Monke
     assert [(e.reason, e.origin, e.destination, e.nodes) for e in routed] == [
         ("make_way", "C1", "PARK", ("C1", "PARK"))
     ]
-    assert [(e.t, e.state) for e in w.of(AgvStateChanged, agv="A")] == [(0, "TRAVELING_EMPTY"), (_arrival(w), "IDLE")]
+    assert [(e.t, e.state) for e in w.of(AgvStateChanged, agv="A")] == [(0, "UNLOADED_TRAVEL"), (_arrival(w), "IDLE")]
     assert (a.state, a.current_node) == (AGVState.IDLE, w.nodes["PARK"])
     assert w.outcomes == {"B": TravelOutcome.ARRIVED}
     assert idle == [(_arrival(w), AGVState.IDLE)]  # on_agv_idle fired once, with the AGV idle
@@ -252,11 +252,11 @@ def _arrival(w: Any) -> float:
 def test_make_way_refuses_what_cannot_move() -> None:
     w = world(t_layout, {"A": "C1", "B": "STORE_OUT"}, make_way=True)
     fleet, a, b, nodes = w.fleet, w.agvs["A"], w.agvs["B"], w.nodes
-    b.transition_to(AGVState.TRAVELING_EMPTY)
+    b.transition_to(AGVState.UNLOADED_TRAVEL)
     assert fleet.make_way(b, nodes["C2"]) is False  # not idle
     assert fleet.make_way(a, nodes["C1"]) is False  # its own node
     assert fleet.make_way(a, concerned=(b,)) is True  # the standard search: C2 and PARK tie, C2 comes first
-    assert a.state is AGVState.TRAVELING_EMPTY  # out of IDLE before make_way returned
+    assert a.state is AGVState.UNLOADED_TRAVEL  # out of IDLE before make_way returned
     assert fleet.make_way(a, nodes["C2"]) is False  # one move at a time
     assert fleet.make_way(a) is False
     w.env.run()
@@ -297,12 +297,12 @@ def test_agv_making_way_is_not_dispatched() -> None:
     assert m.fleet.make_way(a, m.nodes["SIDE"]) is True
     order = m.order("WH-S", "WH-D")
     m.env.run(until=1.0)
-    assert (order.status, order.assigned_agv, a.state) == (OrderStatus.PENDING, None, AGVState.TRAVELING_EMPTY)
+    assert (order.status, order.assigned_agv, a.state) == (OrderStatus.PENDING, None, AGVState.UNLOADED_TRAVEL)
     m.env.run()
     assert order.status is OrderStatus.COMPLETED  # dispatched when the move ended and the AGV was idle again
     assert order.dispatched_at is not None and order.dispatched_at > 1.0
     states = [state for _, state in m.states("A")]
-    assert states[:3] == ["TRAVELING_EMPTY", "IDLE", "TRAVELING_EMPTY"]
+    assert states[:3] == ["UNLOADED_TRAVEL", "IDLE", "UNLOADED_TRAVEL"]
 
 
 def test_an_agv_that_becomes_idle_on_a_blocking_node_makes_way() -> None:
@@ -320,7 +320,7 @@ def test_an_agv_that_becomes_idle_on_a_blocking_node_makes_way() -> None:
 
 def _travel(m: Mission, name: str, goal: str) -> Any:
     agv = m.agvs[name]
-    agv.transition_to(AGVState.TRAVELING_EMPTY)
+    agv.transition_to(AGVState.UNLOADED_TRAVEL)
     yield from m.fleet._executor.travel(agv, m.nodes[goal], loaded=False)
     agv.transition_to(AGVState.IDLE)
 
@@ -404,7 +404,7 @@ def test_an_agv_leaves_the_delivery_bay_under_reservation() -> None:
     # the cheapest node that is not a service node nor a branch root (M roots the dead ends of the lane)
     assert m.routed("A")[-1] == ("clear_node", "D", "FAR")
     assert (a.state, a.current_node) == (AGVState.IDLE, m.nodes["FAR"])
-    assert m.states("A")[-2:][0][1] == "TRAVELING_EMPTY"
+    assert m.states("A")[-2:][0][1] == "UNLOADED_TRAVEL"
     assert m.states("A")[-1][1] == "IDLE"
 
 
@@ -707,7 +707,7 @@ def test_a_step_aside_through_the_goal_keeps_the_parking_slot_of_the_goal() -> N
     nodes = m.nodes
     policy.target = nodes["T"]
     a = m.agvs["A"]
-    m.fleet._transition_agv(m.agvs["X"], AGVState.WAITING_LOAD)
+    m.fleet._transition_agv(m.agvs["X"], AGVState.SERVICE)
     assert m.fleet._take_slot(a, nodes["G"])
     m.env.process(_travel(m, "A", "G"))
     m.env.run()
@@ -1091,7 +1091,7 @@ def test_an_idle_agv_is_not_shuttled_between_two_waits() -> None:
         twin_roots, {"A": "R1", "W1": "w1", "W2": "w2", "S1": "d1", "S2": "d2"}, make_way=True, derive_corridors=False
     )
     for name in ("S1", "S2"):
-        w.agvs[name].transition_to(AGVState.WAITING_LOAD)
+        w.agvs[name].transition_to(AGVState.SERVICE)
     w.go("W1", "d1")
     w.go("W2", "d2")
     w.env.run()  # returns: nothing keeps the simulation going
@@ -1122,7 +1122,7 @@ def test_an_idle_agv_is_not_shuttled_between_two_zones() -> None:
         hold_back_dead_ends=False,
     )
     for name in ("S1", "S2"):
-        w.agvs[name].transition_to(AGVState.WAITING_LOAD)
+        w.agvs[name].transition_to(AGVState.SERVICE)
     w.go("W1", "A1")
     w.go("W2", "B1")
     w.env.run()  # returns
@@ -1152,7 +1152,7 @@ def test_an_agv_does_not_make_way_back_within_a_chain_of_moves_until_its_next_mi
     nodes = m.nodes
     x = m.agvs["X"]
     for name in ("S1", "S2"):
-        m.fleet._transition_agv(m.agvs[name], AGVState.WAITING_LOAD)
+        m.fleet._transition_agv(m.agvs[name], AGVState.SERVICE)
     m.env.process(_travel(m, "W1", "A1"))
     m.env.process(_travel(m, "W2", "B1"))
     m.env.run()
@@ -1161,7 +1161,7 @@ def test_an_agv_does_not_make_way_back_within_a_chain_of_moves_until_its_next_mi
     assert m.fleet.make_way(x, nodes["A"]) is False  # A made way from A in this chain
     m.order("WP1", "WP2", at=m.env.now)  # X is dispatched: the chain ends
     m.env.run(until=m.env.now + 1.0)
-    assert x.state is AGVState.TRAVELING_EMPTY
+    assert x.state is AGVState.UNLOADED_TRAVEL
     assert x not in m.fleet._made_way_from
 
 
@@ -1202,7 +1202,7 @@ def test_a_chain_of_make_way_moves_cut_short_by_giving_up_ends() -> None:
 
     def travel(name: str, goal: str) -> Any:  # as the stress ran it: idle and told the controller afterwards
         agv = w.agvs[name]
-        fleet._transition_agv(agv, AGVState.TRAVELING_EMPTY)
+        fleet._transition_agv(agv, AGVState.UNLOADED_TRAVEL)
         yield from fleet._executor.travel(agv, nodes[goal], loaded=False)
         fleet._transition_agv(agv, AGVState.IDLE)
         fleet.traffic_controller.idle(agv)
@@ -1312,8 +1312,8 @@ def test_a_node_named_by_a_pending_claim_is_taken_when_a_slot_remains_for_each(
         derive_corridors=False,
     )
     nodes = w.nodes
-    w.agvs["G"].transition_to(AGVState.WAITING_LOAD)
-    w.agvs["H"].transition_to(AGVState.WAITING_LOAD)
+    w.agvs["G"].transition_to(AGVState.SERVICE)
+    w.agvs["H"].transition_to(AGVState.SERVICE)
     w.go("W", "g")
     w.env.run(until=1.0)
     assert w.controller.view.pending(nodes["X"]) == 1  # W's claim names X
@@ -1377,7 +1377,7 @@ def test_the_step_aside_search_and_its_move_ask_the_router_alike() -> None:
         controller_options={"policy": StepAsideTo(None), "derive_corridors": False},
     )
     a = m.agvs["A"]
-    m.fleet._transition_agv(m.agvs["X"], AGVState.WAITING_LOAD)
+    m.fleet._transition_agv(m.agvs["X"], AGVState.SERVICE)
     m.fleet._set_load(a, {SKU_A: 2})
     m.env.process(_travel(m, "A", "G"))
     m.env.run()
@@ -1449,7 +1449,7 @@ def test_the_end_of_a_make_way_move_that_blocks_another_wait_makes_way_at_once()
         clear_service_nodes=False,
     )
     nodes = m.nodes
-    m.agvs["S"].transition_to(AGVState.WAITING_LOAD)
+    m.agvs["S"].transition_to(AGVState.SERVICE)
     m.at(0.5, lambda: m.env.process(_travel(m, "C", "Z")))  # C waits for Y and Z, which S holds
     m.at(2.0, lambda: m.fleet.make_way(m.agvs["A"], nodes["Y"]))
     m.env.run()
@@ -1530,7 +1530,7 @@ def test_idle_does_not_review_or_schedule_and_reports_a_stuck_wait_once() -> Non
         controller_options={"policy": policy},
     )
     for name in ("G1", "G2"):
-        m.agvs[name].transition_to(AGVState.WAITING_LOAD)
+        m.agvs[name].transition_to(AGVState.SERVICE)
     m.at(0.5, lambda: m.env.process(_travel(m, "B", "S")))
     m.env.run(until=1.0)
     waiting = m.controller._pending[m.agvs["B"]]
@@ -1573,7 +1573,7 @@ def test_a_stalled_first_arc_keeps_the_parking_slot() -> None:
     a.agv_type = vehicle(profile=stalled())  # every arc has an infinite travel time from now on
     assert m.fleet.make_way(a, m.nodes["D"]) is True  # not M, which it made way from; the first arc is SIDE -> M
     m.env.run(until=500.0)
-    assert (a.state, a.current_node) == (AGVState.TRAVELING_EMPTY, m.nodes["SIDE"])  # it never left
+    assert (a.state, a.current_node) == (AGVState.UNLOADED_TRAVEL, m.nodes["SIDE"])  # it never left
     assert parked(m, "P") == ["A"] and m.events(ParkingLeft) == []
 
 
@@ -1581,7 +1581,9 @@ def test_a_travel_that_ends_on_the_target_node_keeps_the_slot_whatever_its_outco
     m = mission_world(lane, {"A": "M"}, parking={"P": ("SIDE", 1)}, reserve=False)
     a, target = m.agvs["A"], m.nodes["SIDE"]
 
-    def gives_up_on_the_target(agv: AGV, goal: Node, *, loaded: bool, purpose: str = "travel") -> Any:
+    def gives_up_on_the_target(
+        agv: AGV, goal: Node, *, loaded: bool, purpose: str = "travel", tail: tuple[Node, ...] = ()
+    ) -> Any:
         agv.current_node = goal  # the AGV stands on the target, though the travel did not report an arrival
         return TravelOutcome.GAVE_UP
         yield  # pragma: no cover
