@@ -1430,7 +1430,8 @@ class Monitor:
         self._left: dict[tuple[str, str], bool] = {}  # slots given back in this instant: whether a travel ended since
         self._departed: set[tuple[str, str]] = set()  # (agv, node) of the moves started in this instant
         self._trips: dict[str, str] = {}  # AGVs routed in this instant to start a travel: the node each goes to
-        self._preempted: set[str] = set()  # AGVs whose trip of this instant was pre-empted since it was routed (W47)
+        # (area, AGV) of the slots given back as pre-empted (W47) since the AGV's trip of this instant was routed
+        self._preempted: set[tuple[str, str]] = set()
         self._waited_from: dict[str, str] = {}  # the travel state each AGV entered its last traffic wait from
         fleet_of = {agv_id: fleet.vehicle for fleet in world.spec.fleets for agv_id, _ in fleet.agvs}
         self.extents = {agv_id: vehicle.length + vehicle.min_gap for agv_id, vehicle in fleet_of.items()}
@@ -1667,19 +1668,18 @@ class Monitor:
             # A travel's first route (or its route again after a step aside), not a reroute in traffic.
             if event.reason in ("travel", "make_way", "rest", "charging"):
                 self._trips[event.agv] = event.destination
-                self._preempted.discard(event.agv)
+                self._preempted = {key for key in self._preempted if key[1] != event.agv}
         elif isinstance(event, ParkingReserved | ParkingEntered | ParkingLeft | ParkingReleased):
             self._track_slot(event)
-        elif isinstance(event, AgvStateChanged) and event.state == "TRAFFIC_WAIT":
-            self._waited_from[event.agv] = event.previous
-            if event.agv not in self.waits:  # back to the retry delay of a give-up (W28, W61): the travel has ended
+        elif isinstance(event, AgvStateChanged):
+            if event.state == "TRAFFIC_WAIT":
+                self._waited_from[event.agv] = event.previous
+            # A travel that ends leaves the travelling state, at least for an instant; a return to TRAFFIC_WAIT with no
+            # open wait is the retry delay of a give-up (W28, W61), which ends the travel too.
+            if event.state not in TRAVELING or (event.state == "TRAFFIC_WAIT" and event.agv not in self.waits):
                 for key in self._left:
                     if key[1] == event.agv:
                         self._left[key] = True
-        elif isinstance(event, AgvStateChanged) and event.state not in TRAVELING:
-            for key in self._left:  # a travel that ends leaves the travelling state, at least for an instant
-                if key[1] == event.agv:
-                    self._left[key] = True
         elif isinstance(event, TrafficWaitStarted | TrafficWaitEnded | TrafficWaitStuck | TrafficDeadlock):
             self._track_wait(event, t)
         self.checked += 1
@@ -1817,7 +1817,7 @@ class Monitor:
             # interrupt brings it to rest, routed afresh from there.
             self._left[key] = isinstance(event, ParkingReleased) and event.reason == "preempted"
             if self._left[key]:
-                self._preempted.add(event.agv)
+                self._preempted.add(key)
             return
         if isinstance(event, ParkingEntered) and key in self.slots:  # the arrival on the reserved slot
             return
@@ -1885,7 +1885,9 @@ class Monitor:
         # mission or a charge after it was routed (W47) no longer goes to the area, as for `_check_slots`.
         for agv_id, goal in self._trips.items():
             chargers = self.parkers.get(agv_id)
-            if chargers is None or goal in chargers or self.bodies[agv_id].at == goal or agv_id in self._preempted:
+            if chargers is None or goal in chargers or self.bodies[agv_id].at == goal:
+                continue
+            if any(agv == agv_id and self.areas[area][0] == goal for area, agv in self._preempted):
                 continue
             areas = [area for area, (node, _) in self.areas.items() if node == goal]
             if not areas or self._travel_state(agv_id) != "UNLOADED_TRAVEL" or self._on_mission(agv_id):

@@ -828,6 +828,34 @@ def test_a_trip_to_park_pre_empted_in_its_instant_needs_no_slot():
     assert record.failure is None and not record.violations
 
 
+def test_a_trip_to_park_routed_again_after_its_pre_emption_without_a_slot_is_a_violation(monkeypatch):
+    """The exemption of a pre-empted trip lasts until the AGV is routed again: in 2000575 fastest, the pre-emption of
+    agv-a's move to park on g3_1 at 991.355 is followed, in the same instant, by a route of reason ``rest`` back to
+    g3_1 that takes no slot (an ``agv.routed`` the mutant emits after the give-back). That trip is reported."""
+    release = ParkingArea.release
+
+    def release_and_route_back(self, agv, reason):
+        release(self, agv, reason)
+        if reason == "preempted":
+            node = agv.current_node.id
+            self.env.emit(
+                logistics_events.AgvRouted(
+                    agv=agv.id,
+                    origin=node,
+                    destination=self.node.id,
+                    nodes=(node, self.node.id),
+                    cost=0.0,
+                    reason="rest",
+                    deltas=Deltas.build().done(),
+                )
+            )
+
+    monkeypatch.setattr(ParkingArea, "release", release_and_route_back)
+    record = run_world(world_spec(2000575), controller="reservation", router="fastest")
+    found = [v for v in record.violations if v[1] == "trip to park without a slot"]
+    assert found and found[0][0] == pytest.approx(991.355, abs=1e-3) and found[0][2:] == ("g3_1", "agv-a")
+
+
 def test_a_segment_granted_against_a_body_is_a_violation(monkeypatch):
     """Seed 54: a ledger that ignores agv-a's holdings of single-lane segments admits a vehicle head-on against its
     body, and the two bodies then lie head-on on the segment."""
