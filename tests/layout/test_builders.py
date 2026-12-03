@@ -6,7 +6,8 @@ from dataclasses import fields
 import pytest
 
 from simulatte import Environment, Layout
-from simulatte.intralogistics import Arc, FleetKPIs, LayoutGraph, Node, OrderStatus, build_simple_system
+from simulatte.intralogistics import Arc, FleetKPIs, LayoutGraph, Node, OrderStatus
+from simulatte.intralogistics.builders import _legacy_simple_system
 from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveStarted, OrderStatusChanged
 from simulatte.intralogistics.events import TrafficReserved
 from simulatte.intralogistics.reservation import ReservationController
@@ -29,7 +30,7 @@ def roles(layout, prefix=""):
 def test_layout_builder_defers_binding_and_preserves_five_tuple(explicit):
     env = Environment()
     layout = Layout(env)
-    result = build_simple_system(env, **({"layout": layout} if explicit else {}))
+    result = _legacy_simple_system(env, **({"layout": layout} if explicit else {}))
     fleet, agvs, origin, destination, graph = result
     assert len(result) == 5 and isinstance(graph, GraphRef) and graph == layout.graph()
     assert [a.id for a in agvs] == ["vehicle-0", "vehicle-1"]
@@ -52,12 +53,12 @@ def test_layout_builder_defers_binding_and_preserves_five_tuple(explicit):
 
 
 def test_layout_builder_with_a_reservation_controller():
-    """``build_simple_system`` passes the controller and the vehicle length on; the controller binds the layout's
+    """``_legacy_simple_system`` passes the controller and the vehicle length on; the controller binds the layout's
     graph and the order completes through claims."""
     env = Environment()
     layout = Layout(env)
     controller = ReservationController(env=env, graph=layout.graph())
-    fleet, agvs, origin, destination, _ = build_simple_system(
+    fleet, agvs, origin, destination, _ = _legacy_simple_system(
         env, n_agvs=1, traffic_controller=controller, agv_length=1.0
     )
     reserved: list[TrafficReserved] = []
@@ -79,8 +80,8 @@ def test_two_prefixed_systems_compose_on_caller_network(union):
     nodes_b, arcs_b = line("b.", 10) if union else ([], [])
     layout.set_network(Explicit(LayoutGraph(nodes_a + nodes_b, arcs_a + arcs_b)))
     before = layout._coordinator.values.explicit_data["network"]
-    a = build_simple_system(env, prefix="a.", nodes=roles(layout, "a." if union else ""))
-    b = build_simple_system(env, prefix="b.", nodes=roles(layout, "b." if union else ""))
+    a = _legacy_simple_system(env, prefix="a.", nodes=roles(layout, "a." if union else ""))
+    b = _legacy_simple_system(env, prefix="b.", nodes=roles(layout, "b." if union else ""))
     assert layout._coordinator.values.explicit_data["network"] == before
     assert [v.id for v in a[1] + b[1]] == ["a.agv-0", "a.agv-1", "b.agv-0", "b.agv-1"]
     orders = []
@@ -112,7 +113,7 @@ def test_existing_network_requires_exact_same_layout_role_mapping(case):
         mapping["N3"] = nodes[3]
     before = layout._coordinator.values.explicit_data
     with pytest.raises(LayoutError, match="nodes|same layout"):
-        build_simple_system(env, nodes=None if case == "absent_mapping" else mapping)
+        _legacy_simple_system(env, nodes=None if case == "absent_mapping" else mapping)
     assert layout._coordinator.values.explicit_data == before
     assert not list(env.entities.live())
 
@@ -121,11 +122,11 @@ def test_mapping_without_network_and_foreign_layout_fail_before_attachment():
     env = Environment()
     layout = Layout(env)
     with pytest.raises(LayoutError, match="network"):
-        build_simple_system(env, nodes=roles(layout))
+        _legacy_simple_system(env, nodes=roles(layout))
     with pytest.raises(LayoutError, match="environment"):
-        build_simple_system(Environment(), layout=layout)
+        _legacy_simple_system(Environment(), layout=layout)
     with pytest.raises(LayoutError, match="already declared network"):  # the fresh environment's own layout has none
-        build_simple_system(Environment(), nodes=roles(layout))
+        _legacy_simple_system(Environment(), nodes=roles(layout))
     assert not list(env.entities.live())
 
 
@@ -143,8 +144,8 @@ def test_complete_file_network_is_not_overwritten():
         },
     )
     with pytest.raises(LayoutError, match="nodes"):
-        build_simple_system(env)
-    fleet, *_ = build_simple_system(env, nodes=roles(layout))
+        _legacy_simple_system(env)
+    fleet, *_ = _legacy_simple_system(env, nodes=roles(layout))
     layout.prepare()
     assert {n.id: n.x for n in fleet.graph.nodes}["WH_B_IN"] == 32
 
@@ -166,7 +167,7 @@ def test_file_network_patch_moves_named_endpoint(tmp_path):
     )
     env = Environment()
     layout = Layout(env, file=path)
-    fleet, _, _, destination, _ = build_simple_system(env)
+    fleet, _, _, destination, _ = _legacy_simple_system(env)
     layout.prepare()
     assert destination.input_bays[0].id == "WH_B_IN"
     assert destination.input_bays[0].x == 25
@@ -189,7 +190,7 @@ def test_port_mapping_supports_named_file_endpoint_override():
     layout.set_network(Explicit(LayoutGraph(nodes, arcs)))
     mapping = roles(layout)
     mapping["WH_A_OUT"] = layout.port("WH-A", "out")
-    fleet, _, origin, _, _ = build_simple_system(env, nodes=mapping)
+    fleet, _, origin, _, _ = _legacy_simple_system(env, nodes=mapping)
     layout.place(
         origin,
         position=Point(-2, 0),
@@ -206,17 +207,17 @@ def test_port_mapping_supports_named_file_endpoint_override():
 def test_plain_bay_inside_warehouse_obstacle_has_no_owner_exemption():
     env = Environment()
     layout = Layout(env)
-    _, _, origin, _, _ = build_simple_system(env)
+    _, _, origin, _, _ = _legacy_simple_system(env)
     layout.place(origin, position=Point(0, 0), rotation=0, footprint=Footprint(2, 2), obstacle=True)
     with pytest.raises(LayoutError, match="block|obstacle"):
         layout.prepare()
-    assert "connector" in (build_simple_system.__doc__ or "")
+    assert "connector" in (_legacy_simple_system.__doc__ or "")
 
 
 def transport():
     with Environment(seed=17, debug=True) as env:
         env.enable_digest()
-        fleet, _, origin, destination, _ = build_simple_system(env, prefix="line.")
+        fleet, _, origin, destination, _ = _legacy_simple_system(env, prefix="line.")
         kpis = FleetKPIs(fleet).attach(env)
         trajectory = []
         env.bus.subscribe(trajectory.append, (AgvMoveStarted, AgvMoveEnded, OrderStatusChanged))
@@ -278,7 +279,7 @@ def test_file_unset_does_not_replace_existing_code_network(tmp_path, path):
     with pytest.raises(LayoutError, match="network"):
         layout.load(file)
     with pytest.raises(LayoutError, match="nodes"):
-        build_simple_system(env)
+        _legacy_simple_system(env)
     assert tuple(layout._coordinator._code) == original
-    build_simple_system(env, nodes=roles(layout))
+    _legacy_simple_system(env, nodes=roles(layout))
     layout.prepare()

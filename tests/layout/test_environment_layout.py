@@ -18,7 +18,7 @@ from simulatte import Environment, Layout, TraceRecorder
 from simulatte.builders import build_immediate_release_system
 from simulatte.entities import EntityCreated
 from simulatte.events import DomainEvent
-from simulatte.intralogistics.builders import build_simple_system
+from simulatte.intralogistics.builders import _legacy_simple_system
 from simulatte.job import ProductionJob
 from simulatte.layout import GraphRef, LayoutError, LayoutLimits
 from simulatte.layout.lifecycle import PreparationState
@@ -177,14 +177,14 @@ def test_checks_for_a_layout_create_none() -> None:
     env.manifest()
     assert env._layout is None
     transport = Environment()
-    _, _, _, _, graph = build_simple_system(transport)
+    _, _, _, _, graph = _legacy_simple_system(transport)
     assert isinstance(graph, GraphRef) and graph.owner is transport._layout is transport.layout
 
 
 def test_a_production_model_and_a_transport_system_share_the_environments_layout() -> None:
     env = Environment(seed=1)
     build_immediate_release_system(env=env)
-    _, _, _, _, graph = build_simple_system(env)
+    _, _, _, _, graph = _legacy_simple_system(env)
     assert graph.owner is env.layout
     env.run(until=10)
     assert env.manifest().requested["layout"] == env.layout.prepare().bundle.manifest()

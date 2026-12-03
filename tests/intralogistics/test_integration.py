@@ -475,7 +475,7 @@ class TestWarehouseStockout:
 
 
 # ===========================================================================
-# 8. build_simple_system end-to-end
+# 8. _legacy_simple_system end-to-end
 # ===========================================================================
 
 
@@ -483,9 +483,9 @@ class TestBuildSimpleSystemE2E:
     """Use the builder helper and verify a full order completes."""
 
     def test_build_simple_system_order_completes(self, env: Environment) -> None:
-        from simulatte.intralogistics import build_simple_system
+        from simulatte.intralogistics.builders import _legacy_simple_system
 
-        coordinator, agvs, wh_a, wh_b, graph = build_simple_system(env, layout=env.layout)
+        coordinator, agvs, wh_a, wh_b, graph = _legacy_simple_system(env, layout=env.layout)
 
         sku_a = SKU("A", 1.0, 0.1)
 

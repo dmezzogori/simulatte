@@ -52,7 +52,8 @@ import pytest
 
 import simulatte.intralogistics as intralogistics
 from simulatte.environment import Environment
-from simulatte.intralogistics import FleetTimeSeries, OrderEMACollector, build_simple_system
+from simulatte.intralogistics import FleetTimeSeries, OrderEMACollector
+from simulatte.intralogistics.builders import _legacy_simple_system
 from simulatte.intralogistics.fleet import FleetCoordinator
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -92,7 +93,7 @@ def _assert_parity(name: str, recorded: dict[str, Any], expected: dict[str, Any]
 def _simple_system(seed: int) -> dict[str, Any]:
     """The generator's ``simple-<seed>`` system, built with the new collectors."""
     env = Environment(seed=seed)
-    coordinator, _, wh_a, wh_b, _ = build_simple_system(env, n_agvs=3, agv_battery_capacity=170.0, layout=env.layout)
+    coordinator, _, wh_a, wh_b, _ = _legacy_simple_system(env, n_agvs=3, agv_battery_capacity=170.0, layout=env.layout)
     series = FleetTimeSeries(coordinator).attach(env)
     skus = list(wh_a.inventory)
 

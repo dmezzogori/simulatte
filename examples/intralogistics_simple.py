@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 from simulatte.environment import Environment
-from simulatte.intralogistics import OrderStatus, SKU, build_simple_system
+from simulatte.intralogistics import OrderStatus, SKU
+from simulatte.intralogistics.builders import _legacy_simple_system
 
 
 def fmt_time(value: float | None) -> str:
@@ -11,7 +12,7 @@ def fmt_time(value: float | None) -> str:
 def main() -> None:
     with Environment() as env:
         # The builder declares its five-node line on the environment's layout and builds everything on handles.
-        coordinator, agvs, warehouse_a, warehouse_b, _ = build_simple_system(env)
+        coordinator, agvs, warehouse_a, warehouse_b, _ = _legacy_simple_system(env)
 
         sku = SKU("A", weight=1.0, volume=0.1)
         quantities = [5, 8, 12, 6]

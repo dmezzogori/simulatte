@@ -44,8 +44,8 @@ from simulatte.intralogistics import (
     SKU,
     TrapezoidalProfile,
     Warehouse,
-    build_simple_system,
 )
+from simulatte.intralogistics.builders import _legacy_simple_system
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
     AgvMoveStarted,
@@ -846,7 +846,7 @@ default of 100 relied on charging in the middle of a mission, which travels no l
 
 
 def test_the_default_builder_completes_twenty_transfer_orders_with_no_deadlock_and_no_stuck_wait() -> None:
-    """``build_simple_system`` with its two AGVs: its parking node N1 and charging node N2 have capacity 2 and are the
+    """``_legacy_simple_system`` with its two AGVs: its parking node N1 and charging node N2 have capacity 2 and are the
     passing places. The orders go from A to B, so each AGV charges when its battery asks for it: four charges, each
     started and ended."""
     env = Environment(debug=True)
@@ -854,7 +854,7 @@ def test_the_default_builder_completes_twenty_transfer_orders_with_no_deadlock_a
     replay = FullReplay(env)
     controller = ReservationController(env=env, graph=layout.graph())
     invariants = TrafficInvariants(env, controller)
-    fleet, _, origin, destination, _ = build_simple_system(
+    fleet, _, origin, destination, _ = _legacy_simple_system(
         env, traffic_controller=controller, agv_length=1.0, agv_battery_capacity=BUILDER_BATTERY
     )
     sku = next(iter(origin.inventory))
@@ -877,7 +877,7 @@ def test_the_default_builder_with_orders_in_both_directions() -> None:
     controller = ReservationController(env=env, graph=layout.graph())
     invariants = TrafficInvariants(env, controller)
     sku = SKU("A", 1.0, 0.1)
-    fleet, _, a, b, _ = build_simple_system(
+    fleet, _, a, b, _ = _legacy_simple_system(
         env,
         traffic_controller=controller,
         agv_length=1.0,
@@ -1043,7 +1043,7 @@ def test_a_lone_agv_arrives_at_the_same_times_under_both_controllers_on_the_buil
         layout = Layout(env)
         replay = FullReplay(env)
         controller = ReservationController(env=env, graph=layout.graph()) if reserve else FreeFlowController()
-        fleet, _, a, b, _ = build_simple_system(env, n_agvs=1, traffic_controller=controller, agv_length=1.0)
+        fleet, _, a, b, _ = _legacy_simple_system(env, n_agvs=1, traffic_controller=controller, agv_length=1.0)
         fleet.clear_service_nodes = False  # an idle AGV leaves a bay only under reservation, by design
         sku = next(iter(a.inventory))
         orders = [

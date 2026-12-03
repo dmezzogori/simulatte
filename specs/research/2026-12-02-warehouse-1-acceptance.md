@@ -443,6 +443,65 @@ no node to move to), and no pinned fingerprint, time or count moves.
 Test code changed without a changed expectation: `test_missions.GiveUpOnce` and `give_up_world` take the retry delay
 (`retry_after`, default 2.5, the value they had).
 
+### Task 12: `build_simple_system` on buffers (§5.8)
+
+The public builder moves to the new layer and returns a `SimpleSystem`; the old builder survives, unchanged, as
+`simulatte.intralogistics.builders._legacy_simple_system` (Task 18 deletes it).
+
+#### Classification of `tests/intralogistics/test_builders.py` (written before the file was edited)
+
+| Test | Class |
+|---|---|
+| `TestImportSurface` (all but `test_builder_export`) | kept as is |
+| `TestImportSurface::test_builder_export` | kept, and asserts `SimpleSystem` too |
+| `TestBuildSimpleSystem::test_creates_working_coordinator`, `test_return_types_and_defaults`, `test_graph_has_five_nodes` | restated on `SimpleSystem` (a transfer concludes where an order completed); the five-node line is as it was |
+| `TestCustomConfiguration::test_custom_agv_count`, `test_custom_products`, `test_custom_products_order_completes` | restated on `SimpleSystem` (`fleet.vehicles`, `source.source`, `transfer`) |
+| `TestCustomConfiguration::test_custom_initial_inventory` | deleted: §5.8 removes `initial_inventory_a` and `initial_inventory_b` with the warehouses; `source_capacity` and `sink_capacity` replace them and are tested in `test_custom_products_and_capacities` |
+| `TestBuildSimpleSystemParkingArea::test_coordinator_has_parking_areas` | restated (`fleet.parking_areas`, and the vehicles parked at time 0) |
+| `TestBuildSimpleSystemNames` (both) | restated: ids of the fleet, buffers, station and area; the coordinator is now one shared `coordinator` and the fleets are `<prefix>fleet` |
+| `test_builder_passes_traffic_controller_router_and_length_through`, `test_builder_passes_width_through_to_the_type_and_the_footprint` | restated on `system.fleet` and `system.agvs` |
+| `test_builder_digest` | re-pinned (below) |
+
+New tests: the removed parameters are refused, the sink's default capacity, the named SKU of `transfer`, `transfer`
+raising once the source has no available pallet (source capacity 2, one product, third raises; `ValueError` naming the
+SKU and the source, no request opened), `agv_battery_capacity=None`, a custom `controller`, a `controller` with an
+existing coordinator (`ValueError`, nothing built), the placement and the handles before preparation, the errors of the
+network declaration, `test_three_transfers_keep_the_018_times` on the builder, the twenty transfers under free flow and
+`ReservationController`, the threshold of 0.2 failing with `battery_depleted`, and the digest in three fresh processes.
+
+#### Changed expectations
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_builder_digest` | `0b6089a45091860a1df76f7512b39ea17e387555caf1147f67892688cf4b966a` (four orders of 5, 8, 12 and 6 units, `run(until=120)`) | `bde079836a8bcf6128abdd51c8d070967dab6b7a06269ca66347e282ab4e3962` (four `system.transfer()`, `run(until=120)`, seed 17); identical in three fresh processes with `PYTHONHASHSEED` 0, 1 and 123 | §5.8: the model is built on the new layer (buffers, pallets, requests, missions, the coordinator and its decisions replace warehouses, orders and the fleet coordinator), so the projection of the run changes with its entities and events |
+| `test_custom_initial_inventory` | the warehouses hold the given initial inventories | deleted | §5.8 (removed parameters) |
+
+The three pinned transfers keep their times: 20.976315789473684, 20.976315789473684 and 59.7914673046252 on `vehicle-0`,
+`vehicle-1` and `vehicle-0`, final levels 95.0 and 75.0 (threshold 0.6; the gate of part B, with 0.2, keeps 35.0 and 75.0).
+
+#### Users switched to `_legacy_simple_system` (the name only, nothing else changed)
+
+`tests/layout/test_builders.py`, `test_environment_layout.py`, `test_facility_placement.py`, `test_handles_only.py` (the
+import and the call; the expected message `build_simple_system(nodes=...)` is the shared helper's and is unchanged),
+`test_vehicle_size.py`; `tests/intralogistics/test_collectors.py`, `test_collectors_parity.py`, `test_entities.py`,
+`test_fleet_events.py`, `test_integration.py`, `test_logging.py`, `test_route_search.py`, `test_run_failures.py`,
+`test_traffic.py`, `test_traffic_scenarios.py`, `test_travel_motion.py`; the examples `intralogistics_simple.py`,
+`layout_intralogistics.py` and `studio_recording.py`; `benchmarks/layout_acceptance.py`. (`test_coordinator.py` has a
+helper of its own named `_build_simple_system` and does not use the builder.) No number, time or pinned value in these
+files changed: the diff of each is the import and the name (and the name in comments and docstrings), checked by
+`git diff` of the files.
+
+#### Docs blocks changed
+
+- `docs/examples/intralogistics.md`: the `{ .run }` block that embeds `examples/intralogistics_simple.py` follows the
+  script (import and call of `_legacy_simple_system`); `tests/test_docs_run_blocks.py` passes.
+- `docs/guides/layout.md`: the lattice block restated on `SimpleSystem` (`system.source`, `system.fleet`,
+  `system.transfer()`, `source_capacity=10`), run and checked; the paragraph "Builders, fleets and traffic" says it
+  returns a `SimpleSystem`.
+- `docs/api/intralogistics.md`: `SimpleSystem` is listed beside `build_simple_system`.
+- Left for Tasks 16 and 18 (they describe the old API and are not run as blocks): `docs/guides/events-and-traces.md`,
+  `docs/api/layout.md`, `docs/tutorials/building-an-agv-system.md`, `skills/simulatte-intralogistics/`, `CHANGELOG.md`.
+
 ## Evidence
 
 ### Task 5

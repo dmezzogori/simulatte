@@ -13,7 +13,8 @@ from pathlib import Path
 from simulatte import Environment, Trace, TraceRecorder
 from simulatte.builders import build_immediate_release_system
 from simulatte.collectors import ShopFloorKPIs
-from simulatte.intralogistics import FleetKPIs, build_simple_system
+from simulatte.intralogistics import FleetKPIs
+from simulatte.intralogistics.builders import _legacy_simple_system
 from simulatte.scenario import Scenario
 
 
@@ -26,7 +27,7 @@ def record(path: Path, model: str) -> None:
             )
             ShopFloorKPIs(system.shop_floor).attach(env)
         else:
-            fleet, _, origin, destination, _ = build_simple_system(env)
+            fleet, _, origin, destination, _ = _legacy_simple_system(env)
             FleetKPIs(fleet).attach(env)
             sku = next(iter(origin.inventory))
             for quantity in (5, 8, 12, 6):

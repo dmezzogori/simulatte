@@ -84,7 +84,7 @@ from simulatte.entities import EntityRetired
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent, apply_deltas
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
-from simulatte.intralogistics.builders import build_simple_system
+from simulatte.intralogistics.builders import _legacy_simple_system
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,
     AgvPlaced,
@@ -621,7 +621,9 @@ def test_agv_placed_at_bound_node_and_on_direct_assignment(after_activation: boo
 def test_replay_equals_live_at_every_event_fleet() -> None:
     env = Environment(seed=5, debug=True)
     replay = FleetReplay(env)  # subscribed before any entity exists: the prelude is replayed too
-    coordinator, agvs, wh_a, wh_b, _ = build_simple_system(env, n_agvs=2, agv_battery_capacity=120.0, layout=env.layout)
+    coordinator, agvs, wh_a, wh_b, _ = _legacy_simple_system(
+        env, n_agvs=2, agv_battery_capacity=120.0, layout=env.layout
+    )
     skus = list(wh_a.inventory)
     coordinator.add_replenishment_policy(ReorderPointPolicy({skus[0]: 1}, {skus[0]: 2}), wh_b, check_interval=40.0)
     early = [coordinator.create_order(sku=sku, quantity=1, origin=wh_a, destination=wh_b) for sku in skus]

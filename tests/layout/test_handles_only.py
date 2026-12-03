@@ -13,7 +13,7 @@ import pytest
 
 from simulatte import Environment
 from simulatte.intralogistics.agv import AGV, AGVType
-from simulatte.intralogistics.builders import build_simple_system
+from simulatte.intralogistics.builders import _legacy_simple_system
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.events import AgvPlaced
 from simulatte.intralogistics.fleet import FleetCoordinator
@@ -93,7 +93,7 @@ def test_a_concrete_node_in_the_builders_mapping_raises_with_the_fix(declared: b
     roles = ("WH_A_OUT", "N1", "N2", "N3", "WH_B_IN")
     nodes = {role: Node(role, float(i), 0.0) for i, role in enumerate(roles)}
     with pytest.raises(LayoutError, match=f"^{re.escape(f'build_simple_system(nodes=...) {NODE_FIX}')}$") as raised:
-        build_simple_system(env, nodes=nodes)  # ty: ignore[invalid-argument-type]
+        _legacy_simple_system(env, nodes=nodes)  # ty: ignore[invalid-argument-type]
     assert raised.value.diagnostics[0].code == "foreign-handle"
     assert env.entities.live() == ()
 

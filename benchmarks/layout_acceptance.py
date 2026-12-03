@@ -25,7 +25,7 @@ import tempfile
 import time
 
 from simulatte import Environment, Layout, Trace, TraceRecorder
-from simulatte.intralogistics.builders import build_simple_system
+from simulatte.intralogistics.builders import _legacy_simple_system
 from simulatte.intralogistics.events import AgvMoveEnded
 from simulatte.intralogistics.metrics import FleetKPIs
 from simulatte.intralogistics.sku import SKU
@@ -74,7 +74,7 @@ def model(*, rotation=90, width=6, file=None, record=None):
         for i, role in enumerate(("WH_A_OUT", "N1", "N2", "N3", "WH_B_IN"))
     }
     sku = SKU("part", 1, 1)
-    fleet, carts, origin, destination, _ = build_simple_system(
+    fleet, carts, origin, destination, _ = _legacy_simple_system(
         env, layout=layout, nodes=roles, n_agvs=1, products=[sku], initial_inventory_a={sku: 10}
     )
     FleetKPIs(fleet).attach(env)

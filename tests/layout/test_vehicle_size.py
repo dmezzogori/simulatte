@@ -12,7 +12,7 @@ import pytest
 from simulatte import Environment
 from simulatte.builders import build_immediate_release_system
 from simulatte.intralogistics.agv import AGV, AGVType
-from simulatte.intralogistics.builders import build_simple_system
+from simulatte.intralogistics.builders import _legacy_simple_system
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import Layout, LayoutBundle, LayoutError
 from simulatte.layout.auto import NetworkGeometry, TargetMetadata, auto_layout
@@ -34,7 +34,7 @@ def sha(data):
 
 def simple(length=None, width=None):
     env = Environment(seed=1)
-    build_simple_system(env, agv_length=length)
+    _legacy_simple_system(env, agv_length=length)
     if width is not None:
         for entity in env.entities.live():
             if isinstance(entity, AGV):

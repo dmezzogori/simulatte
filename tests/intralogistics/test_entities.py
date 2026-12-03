@@ -16,7 +16,7 @@ from simulatte.entities import EntityCreated, EntityRetired
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent, apply_deltas
 from simulatte.intralogistics.agv import AGV, AGVType
-from simulatte.intralogistics.builders import build_simple_system
+from simulatte.intralogistics.builders import _legacy_simple_system
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.fleet import FleetCoordinator
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node, NodeBinding
@@ -555,7 +555,7 @@ def test_replenishment_orders_are_attached_and_retired() -> None:
 def test_replay_equals_live_for_creation_and_retirement() -> None:
     env = Environment(seed=3, debug=True)
     replay = ReplayChecker(env)  # subscribed before any entity exists: replay starts from {}
-    coordinator, agvs, wh_a, wh_b, _ = build_simple_system(env, n_agvs=2, layout=env.layout)
+    coordinator, agvs, wh_a, wh_b, _ = _legacy_simple_system(env, n_agvs=2, layout=env.layout)
     orders = [coordinator.create_order(sku=sku, quantity=2, origin=wh_a, destination=wh_b) for sku in wh_a.inventory]
     for order in orders:
         coordinator.submit(order)

@@ -315,8 +315,7 @@ generation cannot consume auto defaults.
 ```python { .run }
 from simulatte import Environment
 from simulatte.layout import Address, Connector, Footprint, Grid, Lattice, Point, Port
-from simulatte.intralogistics.builders import build_simple_system
-from simulatte.intralogistics.sku import SKU
+from simulatte.intralogistics import SKU, build_simple_system
 
 with Environment(seed=7) as env:
     layout = env.layout
@@ -327,29 +326,22 @@ with Environment(seed=7) as env:
     roles = dict(
         zip(("WH_A_OUT", "N1", "N2", "N3", "WH_B_IN"), (layout.port("WH-A", "out"), node(1), node(2), node(3), node(4)))
     )
-    fleet, carts, origin, destination, handle = build_simple_system(
-        env,
-        layout=layout,
-        nodes=roles,
-        products=[sku],
-        initial_inventory_a={sku: 10},
-    )
+    system = build_simple_system(env, layout=layout, nodes=roles, products=[sku], source_capacity=10)
     layout.place(
-        origin,
+        system.source,
         position=Point(-2, 0),
         rotation=0,
         footprint=Footprint(2, 2),
         obstacle=True,
         ports={"out": Port(Point(1, 0), Point(1, 0), Connector())},
     )
-    layout.require_path(layout.port(origin, "out"), node(4))
+    layout.require_path(layout.port(system.source, "out"), node(4))
     result = layout.prepare()
-    assert fleet.graph is result.network.graph
-    order = fleet.create_order(sku=sku, quantity=1, origin=origin, destination=destination)
-    fleet.submit(order)
+    assert system.fleet.graph is result.network.graph
+    request = system.transfer()
     env.run()
-    assert order.status.name == "COMPLETED"
-    print(order.status.name)
+    assert request.mission is not None and request.mission.concluded_at is not None
+    print(request.mission.concluded_at)
 ```
 
 `neighbors=8` adds diagonals but forbids corner cutting. Obstacle boundaries count as contact; clearance expands
@@ -457,13 +449,14 @@ float64 even when supplied as large JSON integers. Counts and logical indices re
 
 ## Builders, fleets and traffic
 
-`build_simple_system(env)` builds on `env.layout` (or on the layout passed as `layout=`) and returns a `GraphRef` as
-its fifth value. With no declared network it declares its usual five-node line. With an existing network, pass the
-complete `nodes` mapping of handles, as in the lattice example above, with role keys `WH_A_OUT`, `N1`, `N2`, `N3`,
-`WH_B_IN`. Use distinct mappings into a declared union network to compose systems; `prefix` names their entities but
-never implicitly merges or replaces a network. Its AGVs are named `vehicle-<i>` without a prefix and
-`<prefix>agv-<i>` with one. An `AGV` constructed directly keeps its generated `agv-<n>` id unless `agv_id` is given.
-Builder warehouses are not obstacles unless explicitly placed as such.
+`build_simple_system(env)` builds on `env.layout` (or on the layout passed as `layout=`) and returns a `SimpleSystem`,
+whose `graph` is a `GraphRef`; its `source` and `sink` are `Buffer`s, so a transfer is `system.transfer()`. With no
+declared network it declares its usual five-node line. With an existing network, pass the complete `nodes` mapping of
+handles, as in the lattice example above, with role keys `WH_A_OUT`, `N1`, `N2`, `N3`, `WH_B_IN`. Use distinct mappings
+into a declared union network to compose systems; `prefix` names their entities but never implicitly merges or
+replaces a network. Its AGVs are named `vehicle-<i>` without a prefix and `<prefix>agv-<i>` with one. An `AGV`
+constructed directly keeps its generated `agv-<n>` id unless `agv_id` is given. Builder buffers are not obstacles
+unless explicitly placed as such.
 
 **Traffic on the layout graph.** A `ReservationController` built with `graph=layout.graph()` registers itself as the
 layout's resource owner and reads the resolved graph, the node capacities and the zones when the layout binds; it

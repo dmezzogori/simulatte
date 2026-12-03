@@ -19,7 +19,8 @@ import pytest
 from simulatte import Layout
 from simulatte._wire import freeze
 from simulatte.environment import Environment
-from simulatte.intralogistics import FreeFlowController, ReservationController, build_simple_system
+from simulatte.intralogistics import FreeFlowController, ReservationController
+from simulatte.intralogistics.builders import _legacy_simple_system
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
@@ -179,7 +180,7 @@ def builder_line_arrivals(reserve: bool) -> list[tuple[str, float]]:
     layout = Layout(env)
     replay = FullReplay(env)
     controller = ReservationController(env=env, graph=layout.graph()) if reserve else FreeFlowController()
-    fleet, (agv,), _, _, _ = build_simple_system(env, n_agvs=1, traffic_controller=controller, agv_length=1.0)
+    fleet, (agv,), _, _, _ = _legacy_simple_system(env, n_agvs=1, traffic_controller=controller, agv_length=1.0)
     if reserve:
         TrafficInvariants(env, controller)
     env.activate()

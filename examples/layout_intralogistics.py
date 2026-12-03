@@ -8,13 +8,14 @@ and prepares it before the run.
 from __future__ import annotations
 
 from simulatte import Environment
-from simulatte.intralogistics import FleetKPIs, OrderStatus, build_simple_system
+from simulatte.intralogistics import FleetKPIs, OrderStatus
+from simulatte.intralogistics.builders import _legacy_simple_system
 
 
 def main() -> None:
     with Environment(seed=17) as env:
         layout = env.layout
-        fleet, agvs, origin, destination, graph_ref = build_simple_system(env)
+        fleet, agvs, origin, destination, graph_ref = _legacy_simple_system(env)
         assert graph_ref == layout.graph()
         kpis = FleetKPIs(fleet).attach(env)
         sku = next(iter(origin.inventory))

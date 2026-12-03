@@ -18,7 +18,7 @@ from simulatte.environment import Environment
 from simulatte.events import RunFailed
 from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
-from simulatte.intralogistics.builders import build_simple_system
+from simulatte.intralogistics.builders import _legacy_simple_system
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,
@@ -192,14 +192,14 @@ def test_a_run_plans_through_a_low_battery() -> None:
 
 @pytest.mark.parametrize("reserve", [False, True])
 def test_the_builders_vehicle_at_rest_with_an_empty_battery_fails_the_run(reserve: bool) -> None:
-    """``build_simple_system`` with one vehicle and a battery of 25, two orders: the first delivery leaves the level
+    """``_legacy_simple_system`` with one vehicle and a battery of 25, two orders: the first delivery leaves the level
     at exactly 0 on ``WH_B_IN``, where the default profile's speed, proportional to the level, is 0. The run that would
     start there for the second order cannot move the vehicle and its first arc needs 5: the run fails at that instant,
     before any segment starts, instead of stalling for ever and returning as completed."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     controller = ReservationController(env=env, graph=env.layout.graph()) if reserve else FreeFlowController()
-    fleet, (agv,), origin, destination, _ = build_simple_system(
+    fleet, (agv,), origin, destination, _ = _legacy_simple_system(
         env, n_agvs=1, agv_battery_capacity=25.0, traffic_controller=controller, agv_length=1.0
     )
     sku = next(iter(origin.inventory))

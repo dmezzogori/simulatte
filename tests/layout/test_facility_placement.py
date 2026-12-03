@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from simulatte import Environment
-from simulatte.intralogistics.builders import build_simple_system
+from simulatte.intralogistics.builders import _legacy_simple_system
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.parking import ParkingArea
@@ -340,7 +340,7 @@ def test_a_graph_record_naming_a_missing_node_is_refused():
     with pytest.raises(LayoutError, match="Z"):
         NetworkGeometry.from_record(record)
     env = Environment(seed=1)
-    build_simple_system(env)
+    _legacy_simple_system(env)
     data = env.layout.prepare().bundle.to_dict()
     data["network"]["graph"]["arcs"][0]["target"] = "nowhere"
     data.update(hashes(data))
@@ -413,13 +413,13 @@ _SCRIPT = """
 import hashlib, io, json, runpy, sys
 from contextlib import redirect_stdout
 from simulatte import Environment
-from simulatte.intralogistics.builders import build_simple_system
+from simulatte.intralogistics.builders import _legacy_simple_system
 
 def digest(bundle):
     return hashlib.sha256(json.dumps(bundle.to_dict(), sort_keys=True).encode()).hexdigest()
 
 env = Environment(seed=1)
-build_simple_system(env)
+_legacy_simple_system(env)
 print(digest(env.layout.prepare().bundle))
 
 class Prepared(Exception):
@@ -535,7 +535,7 @@ def test_each_warehouse_of_the_examples_is_beside_its_first_input_bay(example, k
 
 def test_a_simple_system_places_its_warehouses_and_its_station():
     env = Environment(seed=1)
-    build_simple_system(env)
+    _legacy_simple_system(env)
     bundle = env.layout.prepare().bundle
     assert placed(bundle, "WH-A") == (-1.5, 0.0)
     assert placed(bundle, "WH-B") == (21.5, 0.0)

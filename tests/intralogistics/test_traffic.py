@@ -141,12 +141,12 @@ class TestFreeFlowController:
     def test_built_systems_of_two_environments_cannot_share_one_controller(self) -> None:
         """The successor of the explicit-mode rule for two graphs in one environment: one environment has one network
         (spec §5.6), so the controller refuses only a fleet of another environment's layout."""
-        from simulatte.intralogistics import build_simple_system
+        from simulatte.intralogistics.builders import _legacy_simple_system
 
         controller = FreeFlowController()
-        build_simple_system(Environment(), traffic_controller=controller)
+        _legacy_simple_system(Environment(), traffic_controller=controller)
         with pytest.raises(ValueError, match="another environment's layout"):
-            build_simple_system(Environment(), traffic_controller=controller)
+            _legacy_simple_system(Environment(), traffic_controller=controller)
 
     def test_two_fleets_on_one_graph_share_one_controller(self) -> None:
         from simulatte.intralogistics.fleet import FleetCoordinator

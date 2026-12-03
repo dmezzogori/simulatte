@@ -386,6 +386,11 @@ built with `default_metrics=False`.
       heading_level: 3
       members: false
 
+::: simulatte.intralogistics.SimpleSystem
+    options:
+      heading_level: 3
+      members: false
+
 ## Cancellation and recovery
 
 Cancelling a terminal order is a no-op, including a completed order whose AGV is still repositioning.
