@@ -610,6 +610,30 @@ Result: 42 passed. Number literals: no expected time changed (the diff touches t
 constructor only). The arrivals of `builder_line_arrivals` were also compared with the old builder's, run once from a
 script with `_legacy_simple_system`: equal under both controllers (10 arrivals each). No expectation changed.
 
+**`tests/intralogistics/test_motion.py`** (classification written before the file was edited):
+
+| Tests | Class |
+|---|---|
+| `test_trapezoidal_motion_integrates_to_travel_time` (4 cases), `test_motion_reuses_the_factors_of_travel_time`, `test_motion_edge_cases` | kept as is (profiles only) |
+| `test_move_started_after_the_claim_is_granted`, `test_a_shared_profile_describes_each_run_with_the_limits_sampled_at_its_start` | kept as is: a `Fleet` without a coordinator in place of `StillFleet`, travels through `fleet.executor.travels`; the two vehicles already share one type object (W29) |
+| `test_move_events_carry_the_segment`, `test_stalled_segment_ends_at_infinity` | moved to buffers with times unchanged: a source buffer on `OUT` and a sink buffer on `IN` (pick and put 1.0, as the warehouses), the order a transport request at time 0 served by a coordinator with `NearestIdle` dispatch |
+| `test_interrupted_move_ends_at_the_next_node` (3 causes) | restated at travel level, times unchanged: the unloaded travel `C1 -> OUT` of the vehicle (the first leg of the old order's mission) interrupted at 2.0 with the cause; the event at 4.5 on `OUT` with the reason is asserted as before. Deleted: the end of the order (`CANCELLED` for `cancelled`, `COMPLETED` after a requeue otherwise), since no command interrupts a started mission (design §5.4) |
+| `test_a_cancelled_loaded_order_stops_at_the_first_feasible_node_and_the_energy_is_that_of_the_arcs_covered` (2 controllers) | restated at travel level, times and energies unchanged: the loaded travel `N0 -> N6` from 2.0 (when the order's loaded travel started) interrupted at 14.0 rests at `N3` with 995, 990 and 985 on `N1` to `N3`. Deleted: the cargo carried back (980, 975, 970 on the way to `N0`), the order `CANCELLED` and the origin's stock of 100, since no command interrupts a started mission (design §5.4) and load recovery is removed (§5.8) |
+
+Changes in `test_motion.py`:
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_interrupted_move_ends_at_the_next_node` (3 causes) | after the stop: the order `CANCELLED` and the vehicle idle (`cancelled`), or the order `COMPLETED` after a requeue (`breakdown`, None) | the travel's process caught the cause and the vehicle is idle on `OUT`; the event at 4.5 on `OUT` with its reason unchanged | no command interrupts a started mission (design §5.4) |
+| `test_a_cancelled_loaded_order_stops_at_the_first_feasible_node_and_the_energy_is_that_of_the_arcs_covered`, renamed `test_a_loaded_travel_stopped_rests_at_the_first_feasible_node_and_the_energy_is_that_of_the_arcs_covered` (2 controllers) | after the stop on `N3` (995, 990, 985): the cargo carried back (980, 975, 970 on `N2`, `N1`, `N0`), the vehicle idle on `N0` with 970, the order `CANCELLED`, the origin's stock 100 | the stop on `N3` with 995, 990, 985 unchanged; the vehicle idle on `N3` with 985 | no command interrupts a started mission (design §5.4) and load recovery is removed (§5.8). The loaded travel's start at 2.0 is now given (the travel starts at the time the order's loaded travel started) rather than produced by the pick-up and load |
+
+Result: 15 passed. Number literals: no expected time changed; the numbers removed are those of the deleted assertions
+above and of the warehouses (slots 2, stock 100 and 0, quantity 10), and the buffers keep the pick and put times 1.0.
+`test_move_events_carry_the_segment` keeps every value, the deltas of the `agv.move_ended` at 4.5 included.
+
+**`tests/intralogistics/test_motion_piecewise.py`**: every test kept as is; the module reads the kinematics, the
+motion fraction and the committed fixture only, and builds no fleet. Not edited (no diff); it passes alone.
+
 ## Evidence
 
 ### Task 5

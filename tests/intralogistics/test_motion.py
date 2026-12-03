@@ -7,22 +7,25 @@ import math
 from typing import Any
 
 import pytest
+import simpy
 
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveInterrupted, AgvMoveStarted
-from simulatte.intralogistics.fleet import FleetCoordinator
-from simulatte.intralogistics.order import OrderStatus
+from simulatte.intralogistics.buffer import Buffer
+from simulatte.intralogistics.control import Controller
+from simulatte.intralogistics.coordinator import Coordinator
+from simulatte.intralogistics.fleet import Fleet
+from simulatte.intralogistics.policies import NearestIdle
 from simulatte.intralogistics.speed import LINEAR_MOTION, TrapezoidalProfile, describe_motion
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic import FreeFlowController
-from simulatte.intralogistics.warehouse import Warehouse
 
-from tests.intralogistics.test_entities import SKU_A, _agv_type, _line_graph, _system, _warehouses
+from tests.intralogistics.test_entities import SKU_A, _agv_type, _line_graph
 from tests.intralogistics.test_fleet_events import FleetReplay
 from tests.intralogistics.test_travel import steady
-from tests.intralogistics.traffic_support import FullReplay, StillFleet, TrafficInvariants, declare, line
+from tests.intralogistics.traffic_support import FullReplay, TrafficInvariants, World, declare, line
 
 
 def agv_heading(nodes: Any, source: str, target: str) -> float:
@@ -30,6 +33,42 @@ def agv_heading(nodes: Any, source: str, target: str) -> float:
     by_id = {node.id: node for node in nodes}
     a, b = by_id[source], by_id[target]
     return math.atan2(b.y - a.y, b.x - a.x)
+
+
+def _system(env: Environment, agv_type: AGVType | None = None) -> tuple[Coordinator, AGV, Buffer, Buffer, World]:
+    """The line OUT - C1 - C2 - IN declared on the layout of `env`, with a source buffer WH-A of SKU-A on OUT and a
+    sink buffer WH-B on IN (two positions each, pick and put 1.0, the times of the warehouses they replace), one AGV
+    at C1 (`agv_type`, default ``_agv_type()``) in a fleet whose coordinator dispatches with ``NearestIdle``."""
+    world = declare(env, _line_graph()[1])
+    source, sink = (
+        Buffer(env=env, name=name, node=world.ref(node), capacity=2, pick_time=1.0, put_time=1.0, **kind)
+        for name, node, kind in (("WH-A", "OUT", {"source": [SKU_A]}), ("WH-B", "IN", {"sink": True}))
+    )
+    agv = AGV(env=env, agv_type=agv_type or _agv_type(), initial_node=world.ref("C1"))
+    fleet = Fleet(env=env, graph=world.graph, vehicles=[agv])
+    coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle()))
+    return coordinator, agv, source, sink, world
+
+
+def _request(coordinator: Coordinator, source: Buffer, sink: Buffer) -> None:
+    """Open a transport request of a pallet of SKU-A from `source` to `sink`."""
+    pallet = source.available(SKU_A)
+    assert pallet is not None
+    coordinator.request(pallet, sink)
+
+
+def _travel(fleet: Fleet, agv: AGV, goal: Any, *, loaded: bool, at: float = 0.0, caught: list[object]) -> Any:
+    """A travel of `agv` to `goal` from the time `at` through the fleet's travel executor, in the state a mission
+    gives it, then ``IDLE``; the cause of an interrupt the travel raises again goes to `caught`."""
+    env = fleet.env
+    if at:
+        yield env.timeout(at - env.now)
+    agv.transition_to(AGVState.LOADED_TRAVEL if loaded else AGVState.UNLOADED_TRAVEL)
+    try:
+        yield from fleet.executor.travels.travel(agv, goal, loaded=loaded)
+    except simpy.Interrupt as interrupt:
+        caught.append(interrupt.cause)
+    agv.transition_to(AGVState.IDLE)
 
 
 def _position(description: Any, t: float) -> tuple[float, float, float]:
@@ -120,12 +159,12 @@ def test_motion_edge_cases() -> None:
 def test_move_events_carry_the_segment() -> None:
     env = Environment(debug=True)
     replay = FleetReplay(env)
-    coordinator, (agv,), wh_a, wh_b, world = _system(env)
+    coordinator, agv, wh_a, wh_b, world = _system(env)
     seen: list[DomainEvent] = []
     env.bus.subscribe(seen.append, (AgvMoveStarted, AgvMoveEnded))
     observed: list[Any] = []
     env.bus.subscribe(lambda event: observed.append(agv.snapshot()["motion"]), (AgvMoveStarted,))
-    coordinator.submit(coordinator.create_order(sku=SKU_A, quantity=1, origin=wh_a, destination=wh_b))
+    _request(coordinator, wh_a, wh_b)
     env.run()
 
     started, ended = seen[0], seen[1]
@@ -162,14 +201,7 @@ def test_move_started_after_the_claim_is_granted() -> None:
     sized = dataclasses.replace(_agv_type(), length=1.0)
     blocker, waiter = (AGV(env=env, agv_type=sized, initial_node=world.ref(node)) for node in ("C1", "OUT"))
     traffic = ReservationController(graph=world.graph, env=env)
-    coordinator = StillFleet(
-        env=env,
-        graph=world.graph,
-        fleet=[blocker, waiter],
-        warehouses=[],
-        charging_stations=[],
-        traffic_controller=traffic,
-    )
+    fleet = Fleet(env=env, graph=world.graph, vehicles=[blocker, waiter], traffic_controller=traffic)
     started: list[tuple[float, str, str, str]] = []
 
     def on_started(event: AgvMoveStarted) -> None:
@@ -183,8 +215,8 @@ def test_move_started_after_the_claim_is_granted() -> None:
     nodes = [world.node(name) for name in ("OUT", "C1", "C2", "IN")]
     out, c1, c2, end = nodes
     # The waiter asks first and waits for C1, which the blocker holds until its tail has cleared it.
-    env.process(coordinator._executor.travel(waiter, c1, loaded=False))
-    env.process(coordinator._executor.travel(blocker, end, loaded=False))
+    env.process(fleet.executor.travels.travel(waiter, c1, loaded=False))
+    env.process(fleet.executor.travels.travel(blocker, end, loaded=False))
     env.run()
 
     assert started == [
@@ -212,20 +244,13 @@ def test_a_shared_profile_describes_each_run_with_the_limits_sampled_at_its_star
     blocker, waiter = (AGV(env=env, agv_type=shared, initial_node=world.ref(node)) for node in ("C1", "OUT"))
     waiter.battery.level = 500.0
     traffic = ReservationController(graph=world.graph, env=env)
-    coordinator = StillFleet(
-        env=env,
-        graph=world.graph,
-        fleet=[blocker, waiter],
-        warehouses=[],
-        charging_stations=[],
-        traffic_controller=traffic,
-    )
+    fleet = Fleet(env=env, graph=world.graph, vehicles=[blocker, waiter], traffic_controller=traffic)
     started: list[AgvMoveStarted] = []
     env.bus.subscribe(started.append, (AgvMoveStarted,))
     env.activate()
     c1, end = world.node("C1"), world.node("IN")
-    env.process(coordinator._executor.travel(waiter, c1, loaded=False))
-    env.process(coordinator._executor.travel(blocker, end, loaded=False))
+    env.process(fleet.executor.travels.travel(waiter, c1, loaded=False))
+    env.process(fleet.executor.travels.travel(blocker, end, loaded=False))
     env.run()
 
     def peak(description: Any) -> float:
@@ -243,21 +268,22 @@ def test_a_shared_profile_describes_each_run_with_the_limits_sampled_at_its_star
 
 @pytest.mark.parametrize("cause", ["cancelled", "breakdown", None])
 def test_interrupted_move_ends_at_the_next_node(cause: str | None) -> None:
-    """An interrupt during a segment takes effect at its end node (spec §8.3)."""
+    """An interrupt during a segment takes effect at its end node (spec §8.3): the travel C1 -> OUT, interrupted
+    half-way."""
     env = Environment(debug=True)
     replay = FleetReplay(env)
-    coordinator, (agv,), wh_a, wh_b, world = _system(env)
-    order = coordinator.create_order(sku=SKU_A, quantity=1, origin=wh_a, destination=wh_b)
+    world = declare(env, _line_graph()[1])
+    agv = AGV(env=env, agv_type=_agv_type(), initial_node=world.ref("C1"))
+    fleet = Fleet(env=env, graph=world.graph, vehicles=[agv])
     interrupted: list[AgvMoveInterrupted] = []
     env.bus.subscribe(interrupted.append, (AgvMoveInterrupted,))
-    coordinator.submit(order)
+    env.activate()
+    caught: list[object] = []
+    process = env.process(_travel(fleet, agv, world.node("OUT"), loaded=False, caught=caught))
     env.run(until=2.0)  # half-way through C1 -> OUT
     assert agv.motion is not None and agv.motion["to"] == "OUT"
 
-    if cause == "cancelled":
-        coordinator.cancel(order)
-    else:
-        coordinator._active_missions[order.id].interrupt(cause)
+    process.interrupt(cause)
     env.run(until=4.5 + 1e-9)
 
     first = interrupted[0]
@@ -265,29 +291,21 @@ def test_interrupted_move_ends_at_the_next_node(cause: str | None) -> None:
     assert first.deltas.ops == ()  # agv.move_ended cleared the motion
     assert agv.current_node == world.node("OUT") and env.entities.bind_node(world.node("OUT")).agvs[0] == agv.id
     env.run()
-    if cause == "cancelled":
-        assert order.status is OrderStatus.CANCELLED and agv.state is AGVState.IDLE
-    else:
-        assert order.status is OrderStatus.COMPLETED  # re-queued and dispatched again
+    assert caught == [cause] and agv.state is AGVState.IDLE
     assert replay.events > 5
 
 
 def test_stalled_segment_ends_at_infinity() -> None:
     env = Environment(debug=True)
     FleetReplay(env)
-    world = declare(env, _line_graph()[1])
-    wh_a, wh_b = _warehouses(env, world)
     stalled = TrapezoidalProfile(2.0, 1.0, 1.0, load_speed_factor_fn=lambda weight: 0.0)
     agv_type = AGVType(
         name="stalled", speed_profile=stalled, battery_capacity=1000.0, weight_capacity=100.0, volume_capacity=10.0
     )
-    agv = AGV(env=env, agv_type=agv_type, initial_node=world.ref("C1"))
-    coordinator = FleetCoordinator(
-        env=env, graph=world.graph, fleet=[agv], warehouses=[wh_a, wh_b], charging_stations=[]
-    )
+    coordinator, agv, wh_a, wh_b, _ = _system(env, agv_type)
     started: list[AgvMoveStarted] = []
     env.bus.subscribe(started.append, (AgvMoveStarted,))
-    coordinator.submit(coordinator.create_order(sku=SKU_A, quantity=1, origin=wh_a, destination=wh_b))
+    _request(coordinator, wh_a, wh_b)
     env.run(until=100)
 
     assert started[0].t_end == math.inf
@@ -296,29 +314,15 @@ def test_stalled_segment_ends_at_infinity() -> None:
 
 
 @pytest.mark.parametrize("reserve", [False, True])
-def test_a_cancelled_loaded_order_stops_at_the_first_feasible_node_and_the_energy_is_that_of_the_arcs_covered(
+def test_a_loaded_travel_stopped_rests_at_the_first_feasible_node_and_the_energy_is_that_of_the_arcs_covered(
     reserve: bool,
 ) -> None:
-    """Spec §17 (stop requests): six 10 m arcs at 0.5 energy per metre, the order cancelled on the second arc at
-    cruising speed. The AGV rests at ``N3``, the first node it can stop at, having paid for 3 arcs (15) and no more; it
-    carries the cargo back, pays for 3 arcs again, and ends idle on ``N0`` with 970 and the order ``CANCELLED``."""
+    """Spec §17 (stop requests): six 10 m arcs at 0.5 energy per metre, a loaded travel from 2.0 (after a pick-up and a
+    load of 1 s each) stopped at 14.0 on the second arc at cruising speed. The AGV rests at ``N3``, the first node it
+    can stop at, having paid for 3 arcs (15) and no more."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     world = line(env, 7)
-    warehouses = [
-        Warehouse(
-            env=env,
-            name=name,
-            input_bays=[world.ref(node)],
-            output_bays=[world.ref(node)],
-            n_slots=2,
-            products=[SKU_A],
-            initial_inventory={SKU_A: stock},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        for name, node, stock in (("ORIGIN", "N0", 100), ("DEST", "N6", 0))
-    ]
     kind = AGVType(
         name="cart",
         speed_profile=steady(),
@@ -332,23 +336,16 @@ def test_a_cancelled_loaded_order_stops_at_the_first_feasible_node_and_the_energ
     )
     agv = AGV(env=env, agv_type=kind, agv_id="A", initial_node=world.ref("N0"))
     controller: Any = ReservationController(env=env, graph=world.graph) if reserve else FreeFlowController()
-    fleet = FleetCoordinator(
-        env=env,
-        graph=world.graph,
-        fleet=[agv],
-        warehouses=warehouses,
-        charging_stations=[],
-        traffic_controller=controller,
-        default_metrics=False,
-    )
+    fleet = Fleet(env=env, graph=world.graph, vehicles=[agv], traffic_controller=controller)
     if reserve:
         TrafficInvariants(env, controller)
-    order = fleet.create_order(sku=SKU_A, quantity=10, origin=warehouses[0], destination=warehouses[1])
-    fleet.submit(order)
+    env.activate()
+    caught: list[object] = []
+    process = env.process(_travel(fleet, agv, world.node("N6"), loaded=True, at=2.0, caught=caught))
 
     def cancel() -> Any:
-        yield env.timeout(14.0)  # the AGV picks (1 s) and loads (1 s), then 12 s into its first arcs
-        fleet.cancel(order)
+        yield env.timeout(14.0)  # 12 s into the first arcs
+        process.interrupt("cancelled")
 
     env.process(cancel())
     env.run()
@@ -359,9 +356,6 @@ def test_a_cancelled_loaded_order_stops_at_the_first_feasible_node_and_the_energ
     assert (interrupted.node, interrupted.reason) == ("N3", "cancelled")
     outbound = [e for e in replay.of(AgvMoveEnded) if e.t <= interrupted.t]
     assert [(e.node, e.battery) for e in outbound] == [("N1", 995.0), ("N2", 990.0), ("N3", 985.0)]
-    returning = [e for e in replay.of(AgvMoveEnded) if e.t > interrupted.t]
-    assert [(e.node, e.battery) for e in returning] == [("N2", 980.0), ("N1", 975.0), ("N0", 970.0)]
-    assert order.status is OrderStatus.CANCELLED and agv.state is AGVState.IDLE and agv.current_load is None
-    assert agv.current_node is not None and agv.current_node.id == "N0"
-    assert agv.battery.level == 970.0
-    assert warehouses[0].get_inventory_level(SKU_A) == 100  # the cargo is back
+    assert caught == ["cancelled"] and agv.state is AGVState.IDLE
+    assert agv.current_node is not None and agv.current_node.id == "N3"
+    assert agv.battery.level == 985.0
