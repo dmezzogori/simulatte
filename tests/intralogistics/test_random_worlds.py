@@ -728,6 +728,32 @@ def test_a_trip_to_park_without_a_slot_is_a_violation_as_it_starts(monkeypatch, 
     assert found[0] == pytest.approx(at, abs=1e-3) and found[2:] == (node, agv)
 
 
+def _instants(record, kind, agv, **fields):
+    """The instants, to the millisecond, of the events of `kind` about `agv` whose fields have the given values."""
+    found = []
+    for event, payload in record.events:
+        values = dict(payload)
+        if event is kind and values["agv"] == agv and all(values[key] == value for key, value in fields.items()):
+            found.append(round(values["t"], 3))
+    return found
+
+
+@pytest.mark.parametrize(
+    ("seed", "router", "agv", "instants"),
+    [(2000040, "shortest", "agv-f", (396.493, 398.195)), (2000422, "fastest", "agv-d", (72.963, 74.838, 76.713))],
+)
+def test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel(seed, router, agv, instants):
+    """W61: a vehicle in the retry delay of a mission's give-up is sent to park out of the way; the move gives up in a
+    deadlock, its slot is given back (``stopped``) and the vehicle goes back to ``TRAFFIC_WAIT``, its retry delay, not
+    to ``IDLE``. The travel has ended there: before the fix of Task 20 the monitor reported "parking slot given back
+    during a travel to the area's node" at these instants."""
+    record = run_world(world_spec(seed), controller="reservation", router=router)
+    released = _instants(record, logistics_events.ParkingReleased, agv, reason="stopped")
+    back = _instants(record, logistics_events.AgvStateChanged, agv, state="TRAFFIC_WAIT", previous="UNLOADED_TRAVEL")
+    assert set(instants) <= set(released) & set(back)
+    assert not record.violations
+
+
 def test_a_segment_granted_against_a_body_is_a_violation(monkeypatch):
     """Seed 54: a ledger that ignores agv-a's holdings of single-lane segments admits a vehicle head-on against its
     body, and the two bodies then lie head-on on the segment."""

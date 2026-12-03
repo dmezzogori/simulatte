@@ -1630,6 +1630,10 @@ class Monitor:
             self._track_slot(event)
         elif isinstance(event, AgvStateChanged) and event.state == "TRAFFIC_WAIT":
             self._waited_from[event.agv] = event.previous
+            if event.agv not in self.waits:  # back to the retry delay of a give-up (W28, W61): the travel has ended
+                for key in self._left:
+                    if key[1] == event.agv:
+                        self._left[key] = True
         elif isinstance(event, AgvStateChanged) and event.state not in TRAVELING:
             for key in self._left:  # a travel that ends leaves the travelling state, at least for an instant
                 if key[1] == event.agv:
