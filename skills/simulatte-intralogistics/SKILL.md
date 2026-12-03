@@ -290,7 +290,11 @@ interrupted and the new work starts where the vehicle comes to rest
 policy `GiveUp(retry_after)`) returns to `confirmed` at the head of the queue;
 the vehicle stands out the delay in `TRAFFIC_WAIT` and may be moved out of the
 way meanwhile (the delay keeps running); a charge ends the delay. A loaded travel
-never gives up.
+never gives up. A rest or make-way move that gives up ends with no delay; its
+vehicle counts such give-ups until one of its moves arrives or one of its
+missions concludes, and the traffic policy's `max_give_ups` bounds that count as
+it bounds a mission's: past it the deadlock stands and the run fails with
+`RunFailure(deadlock)`.
 
 A charge at a full station is queued first in first out, reserves nothing, and
 the vehicle waits in `CHARGING_WAIT` where it stands; when a place is freed the
@@ -321,7 +325,8 @@ board; a vehicle carries one pallet or none.
 
 Traffic policies: `StandardTrafficPolicy(reroute_after=30.0, max_detour=1.5,
 max_resolutions=8, max_give_ups=3, retry_after=1.0)` (reroute, step aside, give
-up; the bound on give-ups and the delay are its parameters) and `WaitOnly()` (a
+up; the bound on give-ups, of a mission or of a vehicle's moves, and the delay
+are its parameters) and `WaitOnly()` (a
 blocked vehicle waits for ever, no deadlock is broken, so the run fails with
 `RunFailure(deadlock)`, and no idle vehicle is asked to make way, so a wait
 behind an idle vehicle is reported stuck and goes on).

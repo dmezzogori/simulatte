@@ -343,7 +343,11 @@ the parking areas' nodes out.
 
 **A move that gave up at once.** A vehicle whose rest move ended at the current instant without leaving its node
 (`view.move_returned` is `"rest"`) is not sent again at that instant. When it must move, it counts as one without a target,
-so the `Wait` above brings it back one `retry_after` later while some vehicle is busy outside a wait.
+so the `Wait` above brings it back one `retry_after` later while some vehicle is busy outside a wait. The give-ups of a
+vehicle's rest and make-way moves count against the traffic policy's bound (`StandardTrafficPolicy(max_give_ups=3)`) until
+one of its moves arrives or one of its missions concludes. A rest slot that keeps sending a vehicle into the same deadlock
+does not repeat it for ever: past the bound the vehicle's move is offered no give-up, so another member is moved, or the
+deadlock stands and the run fails with `deadlock`.
 
 ### Charging
 
@@ -455,7 +459,8 @@ with Environment() as env:
 ```
 
 The other kinds come from the traffic and energy rules: `deadlock` when the traffic controller reports a deadlock that
-the traffic policy does not resolve, `battery_depleted` when a drain would take a level below zero, and `stalled` when
+the traffic policy does not resolve (the standard policy's bound on give-ups counts a mission's give-ups and a vehicle's
+give-ups of rest and make-way moves), `battery_depleted` when a drain would take a level below zero, and `stalled` when
 settling or a round does not end. See [Deadlocks](intralogistics.md#deadlocks-and-stuck-waits) and
 [Energy](intralogistics.md#energy-and-idle-power). Experiments record the kind, the instant and the KPIs of a failed
 replication (see [Experiments](experiments.md#failed-replications)).

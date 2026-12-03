@@ -462,6 +462,8 @@ activation. Emits `traffic.reserved`, `traffic.released`, `traffic.wait_started`
 Zone(id: str, members: tuple[Node | tuple[Node, Node], ...], capacity: int = 1, hold_back: bool = False)
 
 StandardTrafficPolicy(*, reroute_after=30.0, max_detour=1.5, max_resolutions=8, max_give_ups=3, retry_after=1.0)
+# GiveUp only while wait.give_ups < max_give_ups: a mission's give-ups, or for a rest or make-way move the vehicle's
+# give-ups of moves since one of its moves arrived or one of its missions concluded
 WaitOnly()  # keeps waiting, breaks no deadlock (the run fails), answers StayIdle() to make_way_target
 
 

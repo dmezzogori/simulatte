@@ -355,7 +355,9 @@ available, else the first there, which is then refused as `parking_full`. A `Cha
 its node and reserves nothing. A move reserves a place of the parking area; the vehicle takes it on arrival and frees it
 when it leaves, and a move that ends elsewhere gives the reservation back (`parking.released`).
 
-A move that gives up carries no retry delay. A rest move that ends where it started, because its first claim was given up,
+A move that gives up carries no retry delay; the vehicle counts the give-ups of its rest and make-way moves until one of
+its moves arrives or one of its missions concludes, and the traffic policy bounds that count as it bounds a mission's (see
+the [intralogistics guide](intralogistics.md#deadlocks-and-stuck-waits)). A rest move that ends where it started, because its first claim was given up,
 is recorded: `fleet.move_returned(agv)` returns the move's purpose until the instant ends, and `None` otherwise. The stock
 rest slots do not send the same move again at that instant (it would end the same way, without end), and the round does not
 fail such a vehicle for standing on a service node for that instant.

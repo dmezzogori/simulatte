@@ -1343,8 +1343,9 @@ validates the commands; its `MissionExecutor` is the host of the fleet's travels
 a wait; the environment's one `Coordinator` runs the decision round and the make-way moves.
 
 - **The fleet's part in waits (§7.1, §7.9).** The traffic module's `Wait` is named `TrafficWait` (W33). `WaitHooks`
-  gains `give_ups()`, the give-ups of the travel's mission so far (0 for a travel without a mission), and its `give_up`
-  takes the retry delay of the `GiveUp`; `TrafficWait` carries `give_ups`. `loaded` means a pallet on board. The
+  gains `give_ups()`, the give-ups that count against the policy's bound (a mission's so far; for a rest or make-way
+  move, the vehicle's give-ups of moves since one of its moves arrived or one of its missions concluded, W63), and its
+  `give_up` takes the retry delay of the `GiveUp`; `TrafficWait` carries `give_ups`. `loaded` means a pallet on board. The
   `give_up` hook is the host's `may_give_up(agv, retry_after)`: refused with a pallet on board and for the travel of a
   charge; accepted for the unloaded travel of a mission, which keeps the delay, and for a rest or make-way move, which
   ends with no delay. The coordinator calls the controller's `idle(agv)` at the end of each decision round for the
@@ -1358,11 +1359,15 @@ a wait; the environment's one `Coordinator` runs the decision round and the make
   `FleetCoordinator(max_traffic_requeues=)` are gone: the bound belongs to the policy,
   `StandardTrafficPolicy(*, reroute_after=30.0, max_detour=1.5, max_resolutions=8, max_give_ups=3, retry_after=1.0)`.
   Its `on_deadlock` offers `GiveUp(retry_after)` to an unloaded member at the bound on resolutions only while that
-  member's mission has given up fewer than `max_give_ups` times (with `max_give_ups=0`, to no member), then `Reroute`
+  member's `give_ups` is below `max_give_ups` (with `max_give_ups=0`, to no member), then `Reroute`
   and `StepAside` to the members below the bound, as before. `GiveUp(retry_after)` raises `ValueError` for a delay that
-  is not positive and finite, and so does the policy at construction. A move has no mission, so its `give_ups` is 0 and
-  the bound does not count its give-ups. **Placeholder:** the rule for the give-ups of a move is pending Davide's ruling
-  on the 100381 livelock, see the acceptance record.
+  is not positive and finite, and so does the policy at construction. The give-ups of a vehicle's rest and make-way
+  moves count against the same bound, per vehicle (W63, Davide's ruling of 2026-12-03 on the 100381 livelock): the
+  executor counts them and resets the count when a move of that vehicle arrives or a mission of it concludes, and a
+  move's `give_ups()` answers that count; a mission's give-ups stay its own (W28). Past the bound the policy offers the
+  move no give-up: when no other reaction resolves the deadlock it stands, and the run fails with
+  `RunFailure(deadlock)`. Without it, a rest slot that sent a vehicle into the same deadlock after each give-up repeated
+  it until the battery ran out (seed 100381, congestion router).
 - **`on_blocked` (§7.9).** With no stranded state there is no stranded-blocker branch: the first call keeps waiting with
   `KeepWaiting(reroute_after)`, and a review offers `Reroute(avoid=blocked resources, max_cost_ratio=max_detour)` while
   the wait's resolutions are below `max_resolutions`, then `KeepWaiting(reroute_after)`.

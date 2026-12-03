@@ -3006,7 +3006,7 @@ asked for it in so many words); **open** where it waits for his ruling and nothi
 | 64 | Task 20 (finding 2) | A random world whose fleet cannot reach a charger everywhere | A battery capacity for the whole run (`charge_unreachable`) | awaiting |
 | 65 | Task 17, review Minor 2 | Transport requests no vehicle has taken, in the Overview | Not shown | open |
 | 66 | Task 18, review Minors 2 and 3 | `swap` on the old slot protocol, and the two meanings of `charging.ended` | Left as they are | open |
-| 67 | Task 20 (finding 1) | The 100381 livelock of rest moves given up in a deadlock | Nothing decided: pending Davide's ruling on the 100381 livelock (Evidence, Task 20, finding 1) | open |
+| 67 | Task 20 (finding 1) | The 100381 livelock of rest moves given up in a deadlock | W63: the give-ups of a vehicle's rest and make-way moves count against the traffic policy's `max_give_ups`, reset when a move or a mission of that vehicle completes; past the bound the deadlock stands and the run fails with `RunFailure(deadlock)`; the bound stays in the policy (W43). Built at Task 20c (Changed expectations, Task 20c) | Davide, 2026-12-03 (W63) |
 
-Counts: 67 questions; 9 confirmed or ruled by Davide (W46 to W49, W53, W54 on 2026-12-02; W60 to W62 on 2026-12-03);
-55 awaiting his confirmation, 6 of them flagged in this record (rows 54 to 58 and 61); 3 open for his ruling.
+Counts: 67 questions; 10 confirmed or ruled by Davide (W46 to W49, W53, W54 on 2026-12-02; W60 to W63 on 2026-12-03);
+55 awaiting his confirmation, 6 of them flagged in this record (rows 54 to 58 and 61); 2 open for his ruling.
