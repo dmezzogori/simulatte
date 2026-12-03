@@ -392,7 +392,7 @@ def test_speed_limited_transport_reproduces_the_fingerprint_both_modes_agreed_on
         outcomes.append((env.initial_state, env.entities.snapshot(), env.fingerprint()))
         env.close()
     assert outcomes[0] == outcomes[1]
-    assert outcomes[1][2].digest == "40e0857cd68c402a188b0f2494bbf69182f7073d633a9c1e1192753f9f6bd1fe"
+    assert outcomes[1][2].digest == "b676524cd80b6c9bda3b965cd16ae8bb608d440da2f07cdf5bb66399bbf9d605"
 
 
 def test_a_controller_without_occupancy_needs_no_registration():

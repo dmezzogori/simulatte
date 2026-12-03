@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.graph import Node, NodeBinding
     from simulatte.intralogistics.network import ClaimItem
     from simulatte.intralogistics.order import TransferOrder
+    from simulatte.intralogistics.pallet import Pallet
     from simulatte.intralogistics.sku import SKU
     from simulatte.intralogistics.speed import SpeedProfile
     from simulatte.intralogistics.traffic import Blocker
@@ -155,6 +156,7 @@ class AGV(Entity, kind="agv"):
             "state": FieldSpec("str"),
             "battery": FieldSpec("float"),
             "load": FieldSpec("int", nullable=True, collection="map"),
+            "pallet": FieldSpec("str", nullable=True),
             "order": FieldSpec("str", nullable=True),
             "motion": FieldSpec("map", nullable=True),
             "fleet": FieldSpec("str", nullable=True),
@@ -181,6 +183,8 @@ class AGV(Entity, kind="agv"):
         )
         node = self._current_node
         self.current_load: dict[SKU, int] | None = None
+        self.pallet: Pallet | None = None
+        """The pallet on board, or None. Set and cleared by the library as a pallet moves (``pallet.moved``)."""
         self.fleet: FleetCoordinator | None = None
         """The coordinator that took this AGV (owner field, spec §5.2)."""
         self.order: TransferOrder | None = None
@@ -347,6 +351,7 @@ class AGV(Entity, kind="agv"):
             "state": self._state.name,
             "battery": wire_float(self.battery.level),
             "load": None if load is None else {sku.id: quantity for sku, quantity in load.items()},
+            "pallet": None if self.pallet is None else self.pallet.id,
             "order": None if order is None else order.id,
             "motion": self.motion,
             "fleet": None if fleet is None else fleet.id,

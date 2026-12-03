@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from .binding import Placement
 
 PLACEMENTS: Mapping[str, Placement] = MappingProxyType(
-    {"warehouse": "beside", "parking_area": "centred", "charging_station": "centred"}
+    {"warehouse": "beside", "buffer": "beside", "parking_area": "centred", "charging_station": "centred"}
 )
-"""A warehouse is placed beside its first node, a parking area and a charging station are centred on it."""
+"""A warehouse and a buffer are placed beside their first node, a parking area and a charging station are centred on
+it."""

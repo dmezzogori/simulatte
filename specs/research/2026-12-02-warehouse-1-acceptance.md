@@ -325,6 +325,23 @@ da2ff749 (Evidence, Task 7).
 | `tests/core/test_map_frame_fixtures.py::test_map_frame_fixtures_up_to_date` (`sprites.json`) | the hand-built row with A2, A7 `TRAVELING_EMPTY`, A3 `TRAVELING_LOADED`, A4 `WAITING_LOAD`, H3 `WAITING_UNLOAD` | `TRAFFIC_WAIT`, `UNLOADED_TRAVEL`, `LOADED_TRAVEL`, `SERVICE`, `SERVICE`; A1 keeps `STRANDED`, the row the map keeps for older recordings; each vehicle is shown as before | W19 (fix round 1) |
 
 
+### Task 8: pallets, positions, holders and `Buffer` (W4, W14, W23, §5.1, §5.2)
+
+The `agv` state gains the field `pallet` (null until a pallet is on board), which is part of every vehicle's initial
+state, so every pinned fingerprint of a run with a vehicle changes and nothing else does: each of these tests keeps
+every other assertion (events, failures, features, violations, KPIs, times). No test is deleted.
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `tests/intralogistics/test_entities.py::test_kinds_ids_and_initial_state` | the initial state of `agv-0` has 13 fields | one more, `"pallet": None` after `"load"` | §5.9 (the `agv` state gains `pallet`) |
+| `tests/intralogistics/test_builders.py::test_builder_digest` | `6797cc7b...aa799` | `e2dc42ad...19176` | §5.9 |
+| `tests/layout/test_binding.py::test_speed_limited_transport_reproduces_the_fingerprint_both_modes_agreed_on` (three modes) | `40e0857c...bd1fe` | `b676524c...05d` | §5.9 |
+| `tests/layout/test_builders.py::test_prefixed_trajectories_and_kpis_reproduce_the_run_both_modes_agreed_on` | `4a41bdea...cca7` | `1ec57f79...470a` | §5.9 |
+| `tests/intralogistics/test_random_worlds.py::test_a_world_reproduces_the_run_both_modes_agreed_on` (26, 88, 182, 236, 272), `::test_a_run_of_the_safety_check_returns_with_no_violation` (the five runs) | their fingerprints (`FINGERPRINTS` and `SAFETY`) | pinned again; failures (kind and instant), features and violations unchanged | §5.9 |
+| `tests/core/test_map_frame_fixtures.py::test_map_frame_fixtures_up_to_date` | the recorded frames of `studio/fixtures/map` without `pallet` in an `agv` state | the eight recorded frames regenerated (`generate_map_frames.py`); only the new field differs | §5.9 |
+| `tests/core/test_trace_fixtures.py::test_generated_fixtures_canonically_up_to_date` | the generated traces in `tests/fixtures/traces/generated` | `example_traffic` regenerated (`generate.py`): its vehicles carry the new field, and its expected checks move with it; the other generated traces keep their files, whose canonical content is unchanged | §5.9 |
+
+
 ### Fixes after the review of stage 1 (`specs/research/2026-12-02-warehouse-stage-1-review.md`)
 
 No pinned value changes: no fingerprint, time, count or digest of an existing test moves, and the safety gate gives the

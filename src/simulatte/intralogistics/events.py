@@ -2,8 +2,8 @@
 charging stations and parking areas.
 
 Every event is emitted after the state change it describes, and its deltas carry every change of ``agv``,
-``order``, ``fleet``, ``node``, ``warehouse``, ``charging_station`` and ``parking_area`` state made since the
-previous event, so replaying the deltas reproduces the live state at each event. Payload values come from data the
+``order``, ``fleet``, ``node``, ``warehouse``, ``buffer``, ``charging_station`` and ``parking_area`` state made since
+the previous event, so replaying the deltas reproduces the live state at each event. Payload values come from data the
 transition already computed.
 """
 
@@ -29,8 +29,13 @@ __all__ = [
     "OrderAssigned",
     "OrderStatusChanged",
     "OrderUnassigned",
+    "PalletCreated",
+    "PalletMoved",
+    "PalletRemoved",
     "ParkingEntered",
     "ParkingLeft",
+    "PositionReleased",
+    "PositionReserved",
     "TrafficDeadlock",
     "TrafficReleased",
     "TrafficReserved",
@@ -411,3 +416,62 @@ class ParkingLeft(DomainEvent):
 
     area: str
     agv: str
+
+
+# --- pallets and positions ---------------------------------------------------------------------------------
+
+
+@event_type("pallet.created", touches={"buffer": ("pallets", "skus")})
+class PalletCreated(DomainEvent):
+    """A pallet of `sku` was created at `position` of `holder`; the holder's ``pallets`` and ``skus`` gain it."""
+
+    pallet: str
+    sku: str
+    holder: str
+    position: str
+    tags: FrozenMap
+
+
+@event_type("pallet.moved", touches={"buffer": ("pallets", "skus"), "agv": ("pallet",)})
+class PalletMoved(DomainEvent):
+    """The pallet went from `source` to `target`, each the id of a position or of a vehicle.
+
+    The deltas remove the pallet from the holder of a source position and from ``pallet`` of a source vehicle, and
+    add it to the holder of a target position and to ``pallet`` of a target vehicle.
+    """
+
+    pallet: str
+    source: str
+    target: str
+
+
+@event_type("pallet.removed", touches={"buffer": ("pallets", "skus")})
+class PalletRemoved(DomainEvent):
+    """The pallet left the model from `position` of `holder`; the holder's ``pallets`` and ``skus`` lose it."""
+
+    pallet: str
+    holder: str
+    position: str
+
+
+@event_type("position.reserved", touches={"buffer": ("reserved", "exits")})
+class PositionReserved(DomainEvent):
+    """A mission reserved `position`: for the pallet it brings (`exit` false, the holder's ``reserved``) or for the
+    pallet it will take away (`exit` true, ``exits``)."""
+
+    holder: str
+    position: str
+    mission: str
+    exit: bool
+
+
+@event_type("position.released", touches={"buffer": ("reserved", "exits")})
+class PositionReleased(DomainEvent):
+    """A reservation of `position` ended, with `reason` ``"arrived"``, ``"departed"``, ``"revoked"`` or
+    ``"replaced"``."""
+
+    holder: str
+    position: str
+    mission: str
+    exit: bool
+    reason: str

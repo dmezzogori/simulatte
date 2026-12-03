@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from simulatte.intralogistics.agv import AGV, BUSY_STATES, AGVState, AGVType
     from simulatte.intralogistics.battery import Battery
+    from simulatte.intralogistics.buffer import Buffer
     from simulatte.intralogistics.builders import build_simple_system
     from simulatte.intralogistics.charging import ChargingStation
     from simulatte.intralogistics.fleet import FleetCoordinator
@@ -21,6 +22,18 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.metrics import FleetKPIs, FleetTimeSeries, OrderEMACollector, TrafficKPIs
     from simulatte.intralogistics.network import Claim, ClaimItem, Corridor, Segment, Zone
     from simulatte.intralogistics.order import OrderStatus, TransferOrder
+    from simulatte.intralogistics.pallet import (
+        Holder,
+        Operation,
+        Pallet,
+        Phase,
+        Position,
+        PositionState,
+        Service,
+        create_pallet,
+        live_pallets,
+        remove_pallet,
+    )
     from simulatte.intralogistics.parking import ParkingArea
     from simulatte.intralogistics.policies import (
         DispatchContext,
@@ -77,6 +90,7 @@ _MODULES = {
     "AGVType": "agv",
     "BUSY_STATES": "agv",
     "Battery": "battery",
+    "Buffer": "buffer",
     "build_simple_system": "builders",
     "ChargingStation": "charging",
     "FleetCoordinator": "fleet",
@@ -95,6 +109,16 @@ _MODULES = {
     "Zone": "network",
     "OrderStatus": "order",
     "TransferOrder": "order",
+    "Holder": "pallet",
+    "Operation": "pallet",
+    "Pallet": "pallet",
+    "Phase": "pallet",
+    "Position": "pallet",
+    "PositionState": "pallet",
+    "Service": "pallet",
+    "create_pallet": "pallet",
+    "live_pallets": "pallet",
+    "remove_pallet": "pallet",
     "ParkingArea": "parking",
     "DispatchContext": "policies",
     "DispatchStrategy": "policies",
@@ -198,6 +222,18 @@ __all__ = [
     "Battery",
     # warehouse
     "Warehouse",
+    # pallets and holders
+    "Pallet",
+    "Position",
+    "PositionState",
+    "Operation",
+    "Holder",
+    "Phase",
+    "Service",
+    "create_pallet",
+    "remove_pallet",
+    "live_pallets",
+    "Buffer",
     # charging
     "ChargingStation",
     # parking

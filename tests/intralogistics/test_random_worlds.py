@@ -55,11 +55,11 @@ FAILED = {
 are low, and without the charging diversions and the stranding of the travels they ran with until the energy and
 failure rules, two of them empty a battery and two meet a deadlock that no resolution breaks."""
 FINGERPRINTS = {
-    26: "095b15a349d5cdabc4682ec077984a2a5318fd637991f9c760b04d03fb63f9a7",
-    88: "42e18b7e06c5767d7063a47f481b45c777414ee03f3ee20844f03eb9ee624bee",
-    182: "a0b558b8cdf2ec08476e2744416760d64945ce29339934cf913739c7bcc5b0bc",
-    236: "2e9edbf8311c5a7374ac27fcb8ae6f0e64481c493c88597d5df7289e7b89a310",
-    272: "07523649f96b9b40206247fd33a5cfc6528f9775eba32e682a217ac2a4d9bbb3",
+    26: "329677ffc68a16352ea852b563806429e760dea3e1fed7de61852c95128d2382",
+    88: "8ae4e55c3a9650966087cb7c355728b26e73dfb5db0bf6aaa6844b5d206c694b",
+    182: "25c008cd5d88777b082b939591176516adf69d34e61f0eede2ffa3a99e16e3fd",
+    236: "fb39e67a0a09f231fe04c5ea9a85e7066f6770e0198554eb0d96289c46489952",
+    272: "dc20b83ef76d3bdf240d3cc6285a6b21dff32b2451a2a2020c4248710c942808",
 }
 """``env.fingerprint()`` of the runs of the tests below, pinned at the last commit with explicit mode (e4afae4), where
 the run built with concrete objects and the run built through the layout gave equal run records. All are pinned again
@@ -77,27 +77,27 @@ SAFETY = {
     (100017, "reservation", "shortest"): (
         {"a passing segment held by two", "a deadlock"},
         ("battery_depleted", 1179.271),
-        "51a98252948f747aace0135e47b4e33c9da95d5059c40c7f06519a4c2e581fb1",
+        "0fc41bddbd6a3b37b650ed7a62c0747aa00493b85de623d67f059a852a8db81d",
     ),
     (100039, "reservation", "congestion"): (
         {"a zone held by two", "a deadlock", "charging"},
         ("battery_depleted", 396.785),
-        "bce48d958876512a4ba3ce0c1c988fa89b530ed4cb70071c9c8fba38769f069b",
+        "b0328e4d4bc9c82fc4b40319813abbf195ed781a56d82b7b835de7b33944194a",
     ),
     (100083, "reservation", "fastest"): (
         {"a zone held by two", "charging"},
         ("battery_depleted", 321.627),
-        "b9a14f066f40c56616f30152e924f919193512935509a76cd124a9576b0d8f1e",
+        "892c1c048b65897e2aba3a3e8d1f8f95a9616ec0a55a9cd11bf9d4fe592f5c04",
     ),
     (100040, "reservation", "fastest"): (
         {"a deadlock"},
         ("deadlock", 242.798),
-        "7624f371b3a8d369efef5ad0e3cea3579ce5fadce6407e12ac9061f98081df52",
+        "17e1fbad82d2e2dd66b5d59548dbccf65526401cfc10d355fdcf5d398718c496",
     ),
     (100045, "free", "fastest"): (
         {"a passing segment traversed", "parking entered", "charging", "the second fleet moves"},
         ("battery_depleted", 487.968),
-        "d4e9596c166ba90b17d6d6f3babd7fa241e3fd048b4a06538ac5cdb4b4b06dc1",
+        "5e1fcadc7889ca527f733fa7ad893612089203abbbcf62562749fc803b67667f",
     ),
 }
 """Five runs of the safety check (`benchmarks/layout_safety.py`, spec §8.4), by (seed, controller, router): what each

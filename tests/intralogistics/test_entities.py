@@ -151,6 +151,7 @@ def test_kinds_ids_and_initial_state() -> None:
         "state": "IDLE",
         "battery": 1000.0,
         "load": None,
+        "pallet": None,
         "order": None,
         "motion": None,
         "fleet": "fleet-0",

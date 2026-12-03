@@ -8,7 +8,7 @@ const VERSIONS: readonly string[] = ["1.0", "1.1"];
 export const isKnownLayoutVersion = (version: unknown): boolean => typeof version === "string" && VERSIONS.includes(version);
 /** The names of the automatic placement: `layered-v2` exactly when a target carries `size` or `node_ids` (studio map spec §6.5). */
 const AUTO_ALGORITHMS: readonly string[] = ["layered-v1", "layered-v2"];
-const BOUND_KINDS: readonly string[] = ["warehouse", "parking_area", "charging_station"];
+const BOUND_KINDS: readonly string[] = ["warehouse", "buffer", "parking_area", "charging_station"];
 const FIELDS = "schema_version algorithms stages topology targets layers dependencies resolved network aliases bindings diagnostics auto leaves required_paths full_hash physical_hash layers_hash".split(" ");
 type Map = Readonly<Record<string, Wire>>;
 function map(value: unknown): Map {
