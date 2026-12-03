@@ -39,14 +39,11 @@ from simulatte.intralogistics.traffic import (
     WaitHooks,
 )
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
-from tests.intralogistics.test_idle_traffic import (
-    SKU_A,
-    Always,
-    Mission,
-    idle_times,
-    lane,
-    mission_world,
-)
+from tests.intralogistics.test_idle_traffic import idle_times, lane
+from tests.intralogistics.traffic_support import LEGACY_SKU_A as SKU_A
+from tests.intralogistics.traffic_support import LegacyAlways as Always
+from tests.intralogistics.traffic_support import LegacyMission as Mission
+from tests.intralogistics.traffic_support import legacy_mission_world as mission_world
 from tests.intralogistics.test_travel import vehicle, world
 from tests.intralogistics.traffic_support import World as Declared
 from tests.intralogistics.traffic_support import build, line

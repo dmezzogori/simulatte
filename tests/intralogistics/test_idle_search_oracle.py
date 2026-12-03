@@ -359,27 +359,27 @@ class TestScenes:
 
     def test_a_parking_node_dearer_than_a_plain_node_wins(self) -> None:
         m = mission_world(lane, {"A": "M"}, parking={"PA": ("FAR", 1)})
-        assert search(m.fleet, m.agvs["A"], idle=True) is m.nodes["FAR"]  # 25 m against 10 m to D, S and SIDE
-        assert search(m.fleet, m.agvs["A"]) is m.nodes["D"]
+        assert search(m.fleet.executor, m.agvs["A"], idle=True) is m.nodes["FAR"]  # 25 m against 10 m to D, S and SIDE
+        assert search(m.fleet.executor, m.agvs["A"]) is m.nodes["D"]
 
     def test_roomy_looks_at_service_nodes_with_room(self) -> None:
-        m = mission_world(charger_fork, {"A": "Q"}, bays={"WP": "P", "WQ": "Q"}, chargers={"CS": ("CH", 2)})
+        m = mission_world(charger_fork, {"A": "Q"}, sources={"WP": "P"}, sinks={"WQ": "Q"}, chargers={"CS": ("CH", 2)})
         a = m.agvs["A"]
-        assert search(m.fleet, a, idle=True, purpose="clear_node") is None
-        assert search(m.fleet, a, idle=True, purpose="clear_node", roomy=True) is m.nodes["CH"]
+        assert search(m.fleet.executor, a, idle=True, purpose="rest") is None
+        assert search(m.fleet.executor, a, idle=True, purpose="rest", roomy=True) is m.nodes["CH"]
 
     def test_roomy_may_arrive_over_a_segment_a_pending_claim_names(self) -> None:
         """A on BAY; B's pending claim from X to BAY names CH~Y, the last segment of A's way to the two-slot charger
         node CH. The strict search refuses CH, the fallback takes it (``bay_line`` of ``test_idle_traffic``)."""
-        m = mission_world(bay_line, {"A": "BAY", "B": "X"}, bays={"WW": "W", "WB": "BAY"}, chargers={"CS": ("CH", 2)})
+        m = mission_world(bay_line, {"A": "BAY", "B": "X"}, sinks={"WW": "W", "WB": "BAY"}, chargers={"CS": ("CH", 2)})
         nodes, controller = m.nodes, m.controller
         b = m.agvs["B"]
         route = tuple(nodes[name] for name in ("X", "CH", "Y", "BAY"))
         controller.request(b, controller.next_claim(b, route, 0), fake_hooks(route))
         assert controller.view.pending(controller.network.segment(nodes["CH"], nodes["Y"])) == 1
         options: dict[str, Any] = {"concerned": (b,), "idle": True, "purpose": "make_way"}
-        assert search(m.fleet, m.agvs["A"], **options) is None
-        assert search(m.fleet, m.agvs["A"], roomy=True, **options) is nodes["CH"]
+        assert search(m.fleet.executor, m.agvs["A"], **options) is None
+        assert search(m.fleet.executor, m.agvs["A"], roomy=True, **options) is nodes["CH"]
 
     def test_the_blockers_filter_counts_zones_and_corridors_not_segments(self) -> None:
         """P and FAR have two slots; B on FAR holds the segment FAR~P towards P (a granted claim), which blocks M's
@@ -663,9 +663,9 @@ class TestUserCallables:
         view, today, ranked = m.controller.view, [], []
         monkeypatch.setattr(m.controller, "view", RecordingView(view, today, ("X", "P")))
         with pytest.raises(LookupError):
-            oracle_standard_target(m.fleet, m.agvs["M"], idle=True)
+            oracle_standard_target(m.fleet.executor, m.agvs["M"], idle=True)
         monkeypatch.setattr(m.controller, "view", RecordingView(view, ranked, ("X", "P")))
-        assert standard_target(m.fleet, m.agvs["M"], idle=True) is m.nodes["T"]
+        assert standard_target(m.fleet.executor, m.agvs["M"], idle=True) is m.nodes["T"]
         assert ("blockers", "M", "X", "T") in ranked and ("blockers", "M", "X", "T") not in today
         assert ("blockers", "M", "X", "P") in today and ("blockers", "M", "X", "P") not in ranked
 

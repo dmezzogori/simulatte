@@ -16,13 +16,18 @@ import simpy
 
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent, apply_deltas
+from simulatte.intralogistics.events import AgvRouted, AgvStateChanged
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
+from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.control import Controller
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.fleet import Fleet, FleetCoordinator
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node, NodeBinding
+from simulatte.intralogistics.parking import ParkingArea
+from simulatte.intralogistics.policies import RepositioningContext
 from simulatte.intralogistics.reservation import ReservationController, SegmentBinding, ZoneBinding
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
+from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import (
     FreeFlowController,
@@ -33,6 +38,7 @@ from simulatte.intralogistics.traffic import (
     WaitHooks,
 )
 from simulatte.intralogistics.travel import TravelOutcome
+from simulatte.intralogistics.warehouse import Warehouse
 from simulatte.layout import Explicit, GraphRef, NodeRef
 
 
@@ -466,10 +472,9 @@ def claimed_again_twice(*, make: Callable[..., TravelWorld] | None = None) -> tu
     return w, router
 
 
-# Legacy: the 0.18.0 layer, for the modules not migrated yet. ``test_idle_traffic`` (Task 13, part 3) uses
-# `legacy_world`; ``test_random_worlds`` (Task 13, part 4), whose monitor patches ``FleetCoordinator._executor``, uses
-# `legacy_claimed_again_twice`. Each part removes its use when it migrates its module; the old layer and these helpers
-# go in Task 18.
+# Legacy: the 0.18.0 layer, for the modules not migrated yet. ``test_random_worlds`` (Task 13, part 4), whose monitor
+# patches ``FleetCoordinator._executor``, uses `legacy_claimed_again_twice`, which builds its world with
+# `legacy_world`. Part 4 removes them when it migrates its module; the old layer and these helpers go in Task 18.
 
 
 class LegacyTravelWorld(TravelWorld):
@@ -539,3 +544,134 @@ def legacy_world(
 def legacy_claimed_again_twice() -> tuple[TravelWorld, AroundOnRequest]:
     """:func:`claimed_again_twice` on a 0.18.0 ``FleetCoordinator`` (:func:`legacy_world`)."""
     return claimed_again_twice(make=legacy_world)
+
+
+# Legacy, for ``test_traffic_termination`` and ``test_traffic_scenarios`` until part 3 of Task 13 migrates them: the
+# 0.18.0 ``mission_world`` of ``test_idle_traffic``, with its world and its repositioning policy ``Always``.
+
+LEGACY_SKU_A = SKU(id="SKU-A", weight=5.0, volume=0.1)
+
+
+class LegacyAlways:
+    """A repositioning policy that always names the node `node`."""
+
+    def __init__(self, node: Node) -> None:
+        self.node = node
+
+    def reposition(self, agv: AGV, context: RepositioningContext) -> Node | None:
+        return self.node
+
+
+@dataclass
+class LegacyMission:
+    env: Environment
+    fleet: Any
+    nodes: dict[str, Node]
+    agvs: dict[str, AGV]
+    warehouses: dict[str, Any]
+    areas: dict[str, ParkingArea]
+    stations: dict[str, ChargingStation]
+    replay: FullReplay
+    orders: list[Any] = field(default_factory=list)
+
+    @property
+    def controller(self) -> Any:
+        return self.fleet.traffic_controller
+
+    def order(self, origin: str, destination: str, *, at: float = 0.0) -> Any:
+        """Create an order now and submit it at the absolute time `at`."""
+        order = self.fleet.create_order(
+            sku=LEGACY_SKU_A, quantity=1, origin=self.warehouses[origin], destination=self.warehouses[destination]
+        )
+        self.orders.append(order)
+        self.at(at, lambda: self.fleet.submit(order))
+        return order
+
+    def at(self, time: float, action: Any) -> None:
+        def later() -> Any:
+            yield self.env.timeout(time - self.env.now)
+            action()
+
+        self.env.process(later())
+
+    def events(self, *types: type, agv: str | None = None) -> list[Any]:
+        return [e for e in self.replay.of(*types) if agv is None or getattr(e, "agv", None) == agv]
+
+    def states(self, agv: str) -> list[tuple[float, str]]:
+        return [(e.t, e.state) for e in self.events(AgvStateChanged, agv=agv)]
+
+    def routed(self, agv: str) -> list[tuple[str, str, str]]:
+        """``(reason, origin, destination)`` of each route of `agv`."""
+        return [(e.reason, e.origin, e.destination) for e in self.events(AgvRouted, agv=agv)]
+
+
+def legacy_mission_world(
+    shape: Callable[[Environment], World],
+    agvs: dict[str, str],
+    *,
+    bays: dict[str, str] | None = None,
+    parking: dict[str, tuple[str, int]] | None = None,
+    chargers: dict[str, tuple[str, int]] | None = None,
+    reserve: bool = True,
+    agv_type: AGVType | None = None,
+    battery: dict[str, float] | None = None,
+    controller_options: dict[str, Any] | None = None,
+    controller_type: type[ReservationController] = ReservationController,
+    **options: Any,
+) -> LegacyMission:
+    """An activated world with missions: one warehouse per entry of `bays` (name to node id, input and output bay),
+    parking areas and charging stations by name to ``(node id, size)``, one fleet with the AGVs. `battery` sets the
+    level of some AGVs before the replay starts. `shape` declares the graph on the environment's layout, as for
+    ``world`` of ``test_travel``; ``Mission.nodes`` holds the canonical nodes of the resolved network."""
+    env = Environment(debug=True)
+    declared = shape(env)
+    controller: Any = (
+        controller_type(env=env, graph=declared.graph, **(controller_options or {}))
+        if reserve
+        else FreeFlowController()
+    )
+    kind = agv_type or vehicle()
+    vehicles = {
+        name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=declared.ref(start)) for name, start in agvs.items()
+    }
+    warehouses = {
+        name: Warehouse(
+            env=env,
+            name=name,
+            input_bays=[declared.ref(node)],
+            output_bays=[declared.ref(node)],
+            n_slots=4,
+            products=[LEGACY_SKU_A],
+            initial_inventory={LEGACY_SKU_A: 100},
+            pick_time=1.0,
+            put_time=1.0,
+        )
+        for name, node in (bays or {}).items()
+    }
+    areas = {
+        name: ParkingArea(env=env, name=name, node=declared.ref(node), capacity=size)
+        for name, (node, size) in (parking or {}).items()
+    }
+    stations = {
+        name: ChargingStation(env=env, name=name, node=declared.ref(node), n_slots=size)
+        for name, (node, size) in (chargers or {}).items()
+    }
+    fleet = FleetCoordinator(
+        env=env,
+        graph=declared.graph,
+        fleet=list(vehicles.values()),
+        warehouses=list(warehouses.values()),
+        charging_stations=list(stations.values()),
+        parking_areas=list(areas.values()),
+        traffic_controller=controller,
+        default_metrics=False,
+        **options,
+    )
+    for name, level in (battery or {}).items():
+        vehicles[name].battery.level = level
+    replay = FullReplay(env, from_snapshot=True)
+    if reserve:
+        TrafficInvariants(env, controller)
+    env.activate()
+    nodes = {node.id: node for node in declared.canonical_graph().nodes}
+    return LegacyMission(env, fleet, nodes, vehicles, warehouses, areas, stations, replay)

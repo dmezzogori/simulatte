@@ -64,7 +64,9 @@ from simulatte.intralogistics.events import (
 from simulatte.intralogistics.reservation import SegmentBinding, ZoneBinding
 from simulatte.intralogistics.travel import TravelOutcome
 from simulatte.trace import Trace, TraceRecorder
-from tests.intralogistics.test_idle_traffic import SKU_A, Mission, mission_world
+from tests.intralogistics.traffic_support import LEGACY_SKU_A as SKU_A
+from tests.intralogistics.traffic_support import LegacyMission as Mission
+from tests.intralogistics.traffic_support import legacy_mission_world as mission_world
 from tests.intralogistics.test_travel import steady, vehicle, world
 from tests.intralogistics.test_travel_motion import straight
 from tests.intralogistics.traffic_support import (

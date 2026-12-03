@@ -1,10 +1,11 @@
 """The coordinator and its decision round (design §5.3 to §5.5, W6, W25, W27, W35, W40, W49): a round only at an instant
 with a raised trigger, the slots asked in a fixed order for the triggers they listen to, each decision applied before
 the next question, ``Wait``, requests, the end of the round, the rest rule, the hooks of a layer above, the wake-ups
-and the settle passes, and the make-way moves of 0.18.0 restated against ``Coordinator.make_way``.
+and the settle passes, and the rules of ``Coordinator.make_way`` that 0.18.0 did not have (``test_idle_traffic`` holds
+the make-way tests of 0.18.0).
 
 The worlds of the round are the builder's five-node line of ``pallet_support`` with a full replay and the pallet
-invariants after every event; the make-way worlds are those of ``test_idle_traffic`` built on the new layer.
+invariants after every event; the make-way worlds are built like those of ``test_idle_traffic``.
 """
 
 from __future__ import annotations
@@ -16,7 +17,6 @@ from enum import StrEnum
 from typing import Any
 
 import pytest
-import simpy
 
 import simulatte.intralogistics.control as control
 from simulatte.environment import Environment
@@ -59,18 +59,14 @@ from simulatte.intralogistics.pallet import Pallet, Position, remove_pallet
 from simulatte.intralogistics.policies import StayInPlace
 from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.reservation import ReservationController
-from simulatte.intralogistics.traffic import ClaimRequest, FreeFlowController, GaveUp, WaitHooks
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
-from simulatte.intralogistics.travel import standard_target
 from simulatte.layout.types import placement_defaults
 
 from tests.intralogistics.pallet_support import SKU_A, FleetWorld, PalletInvariants, builder_type, line_world
-from tests.intralogistics.test_idle_traffic import Unreachable, fork
 from tests.intralogistics.traffic_support import (
     FullReplay,
     TrafficInvariants,
     build,
-    fake_hooks,
     t_layout,
     vehicle,
 )
@@ -1166,7 +1162,7 @@ def test_make_way_refuses_a_vehicle_of_no_fleet_of_the_coordinator() -> None:
     assert c.make_way(w.agvs["stray"], w.nodes["N2"]) is False
 
 
-# --- make way: test_idle_traffic restated against Coordinator.make_way ---------------------------------------------
+# --- make way: the rules of Coordinator.make_way beyond 0.18.0's (which test_idle_traffic tests) -------------------
 
 
 @dataclass
@@ -1256,54 +1252,6 @@ def travel(w: Ways, name: str, goal: str) -> Any:
     agv.transition_to(AGVState.IDLE)
 
 
-def test_make_way_refuses_what_cannot_move() -> None:
-    w = ways(t_layout, {"A": "C1", "B": "STORE_OUT"})
-    c, a, b, nodes = w.coordinator, w.agvs["A"], w.agvs["B"], w.nodes
-    b.transition_to(AGVState.UNLOADED_TRAVEL)
-    assert c.make_way(b, nodes["C2"]) is False  # not idle
-    assert c.make_way(a, nodes["C1"]) is False  # its own node
-    assert c.make_way(a, concerned=(b,)) is True  # the standard search: C2 and PARK tie, C2 comes first
-    assert a.state is AGVState.UNLOADED_TRAVEL  # out of IDLE before make_way returned
-    assert c.make_way(a, nodes["C2"]) is False  # one move at a time
-    assert c.make_way(a) is False
-    w.env.run()
-    assert [destination for _, _, destination in w.routed("A")] == ["C2"]
-
-
-def test_make_way_takes_the_given_target() -> None:
-    w = ways(t_layout, {"A": "C1"})
-    assert w.coordinator.make_way(w.agvs["A"], w.nodes["C2"]) is True
-    w.env.run()
-    assert w.agvs["A"].current_node == w.nodes["C2"]
-    assert [(reason, destination) for reason, _, destination in w.routed("A")] == [("make_way", "C2")]
-
-
-@pytest.mark.parametrize(("capacity", "expected"), [(2, "R"), (1, None)])
-def test_make_way_falls_back_to_a_root_with_room(capacity: int, expected: str | None) -> None:
-    """Idle A on X blocks B's dead-end claim from P to Q. R is the root of the buffers on L1 and L2: the fallback takes
-    it when its capacity is above 1."""
-    w = ways(
-        lambda env: build(
-            env,
-            [("P", 0, 0), ("X", 10, 0), ("Q", 20, 0), ("R", 10, 10), ("L1", 0, 20), ("L2", 20, 20)],
-            [("P", "X"), ("X", "Q"), ("X", "R"), ("R", "L1"), ("R", "L2")],
-            capacities={"R": capacity},
-        ),
-        {"A": "X", "B": "P"},
-        sinks={"W1": "L1", "W2": "L2"},
-    )
-    nodes, controller = w.nodes, w.controller
-    route = tuple(nodes[name] for name in ("P", "X", "Q"))
-    b = w.agvs["B"]
-    controller.request(b, controller.next_claim(b, route, 0), fake_hooks(route))
-    a = w.agvs["A"]
-    assert controller.view.branch_root(nodes["R"])
-    assert standard_target(w.fleet.executor, a, concerned=(b,), idle=True, purpose="make_way") is None
-    assert w.coordinator.make_way(a, concerned=(b,)) is (expected is not None)
-    w.env.run()
-    assert a.current_node == nodes[expected or "X"]
-
-
 def chain() -> Ways:
     """The world of the chain test of ``test_idle_traffic``, run until X made way from A to B."""
     zones = {"Z1": {"members": ["A1", "A"], "capacity": 2}, "Z2": {"members": ["B", "B1"], "capacity": 2}}
@@ -1328,22 +1276,6 @@ def chain() -> Ways:
     return w
 
 
-def test_an_agv_does_not_make_way_back_within_a_chain_of_moves_until_its_next_mission() -> None:
-    """X made way from A to B, where it blocks W2's wait: the chain goes on, and a move back to A is refused although A
-    is free and reachable. A mission ends the chain."""
-    w = chain()
-    nodes, c, x = w.nodes, w.coordinator, w.agvs["X"]
-    assert w.routed("X") == [("make_way", "A", "B")]
-    assert w.controller.view.waiting_on(x) == (w.agvs["W2"],)
-    assert c.make_way(x, nodes["A"]) is False  # X made way from A in this chain
-    pallet = w.buffers["WP1"].positions[0].pallet
-    assert pallet is not None
-    w.fleet.assign(pallet, w.buffers["WP2"].positions[0], x)  # X is ready: the round starts it and the chain ends
-    w.env.run(until=w.env.now + 1.0)
-    assert x.state is AGVState.UNLOADED_TRAVEL
-    assert x not in c._chains
-
-
 def test_no_make_way_move_starts_from_a_node_the_chain_left() -> None:
     """X, sent back to A by its rest slot's decision, blocks W1's wait there: it is not moved again from A."""
     w = chain()
@@ -1364,51 +1296,6 @@ def test_a_make_way_move_to_a_parking_node_reserves_a_place() -> None:
     assert w.coordinator.make_way(w.agvs["B"], w.nodes["PARK"]) is False  # every place is taken or reserved
     w.env.run()
     assert area.parked == (w.agvs["A"],)
-
-
-def test_make_way_refuses_a_target_the_router_cannot_reach(caplog: pytest.LogCaptureFixture) -> None:
-    w = ways(t_layout, {"A": "C1"})
-    w.fleet.router = Unreachable(w.nodes["PARK"])
-    before = len(w.replay.events)
-    assert w.coordinator.make_way(w.agvs["A"], w.nodes["PARK"]) is False
-    assert w.agvs["A"].state is AGVState.IDLE
-    assert len(w.replay.events) == before  # no travel, no state change
-    assert [r for r in caplog.records if r.levelname == "ERROR"] == []  # and no error is logged
-
-
-class GivesUpFirst(FreeFlowController):
-    """Ends the first travel with ``GaveUp`` at once (a make-way move may give up, with no delay)."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.travels = 0
-
-    def request(self, agv: AGV, claim: Any, hooks: WaitHooks) -> ClaimRequest:
-        self.travels += 1
-        if self.travels > 1:
-            return super().request(agv, claim, hooks)
-        assert hooks.give_up(0.0)
-        event = simpy.Event(agv.env)
-        event.succeed(GaveUp())
-        return ClaimRequest(agv, claim, hooks, event)
-
-
-def test_a_make_way_move_that_ends_at_once_is_not_repeated_at_the_same_instant() -> None:
-    """A move that fails at once, where it started: on the new layer a travel without a route is an error (W42), so
-    the move that fails is one that gives up at its first claim."""
-    w = ways(fork, {"A": "S"}, traffic=lambda env, graph: GivesUpFirst())
-    c, a, sl = w.coordinator, w.agvs["A"], w.nodes["SL"]
-    assert c.make_way(a, sl) is True
-    while a.state is not AGVState.IDLE:
-        w.env.step()
-    assert (w.env.now, a.current_node) == (0, w.nodes["S"])  # the move failed at once, where it started
-    assert c.make_way(a, sl) is False  # not again at this instant
-    assert a.state is AGVState.IDLE
-    w.env.run(until=2.0)
-    assert c.make_way(a, sl) is True  # a later time: allowed again
-    w.env.run()
-    assert (a.state, a.current_node) == (AGVState.IDLE, sl)
-    assert [float(e.t) for e in w.replay.of(AgvRouted) if e.reason == "make_way"] == [0.0, 2.0]
 
 
 @pytest.mark.parametrize(("policy", "asked"), [(WaitOnly, []), (StandardTrafficPolicy, ["A"])])
