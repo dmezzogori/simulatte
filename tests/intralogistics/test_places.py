@@ -34,6 +34,7 @@ from simulatte.intralogistics.events import (
     PositionReleased,
 )
 from simulatte.intralogistics.graph import Node
+from simulatte.intralogistics.traffic import FreeFlowController
 from simulatte.intralogistics.speed import TrapezoidalProfile
 
 from tests.intralogistics.pallet_support import FleetWorld, builder_type, line_world
@@ -309,6 +310,27 @@ def test_a_give_up_of_a_rest_move_releases_with_stopped() -> None:
     (released,) = w.of(ParkingReleased)
     assert (float(released.t), released.reason, released.agv) == (0.0, "stopped", agv.id)
     assert agv.current_node == w.nodes["N1"] and agv.state is AGVState.IDLE and area.available == 1
+
+
+def test_a_move_that_ends_on_its_parking_target_takes_the_place_whatever_its_outcome() -> None:
+    """A move whose travel ends on the area's node keeps the place, as 0.18.0's rule had it, though the travel reports
+    no arrival (here a stand-in travel that puts the vehicle there and answers ``GAVE_UP``); a move that ends elsewhere
+    releases it (above)."""
+    from simulatte.intralogistics.travel import TravelOutcome
+
+    w = far_line(controller=lambda env, graph: FreeFlowController())
+    agv, area = w.agvs["vehicle-0"], w.areas["PA"]
+
+    def gives_up_on_the_target(goal_agv: AGV, goal: Node, **options: Any) -> Any:
+        goal_agv.current_node = goal
+        return TravelOutcome.GAVE_UP
+        yield  # pragma: no cover
+
+    w.fleet.executor.travels.travel = gives_up_on_the_target  # type: ignore[method-assign]
+    w.fleet.send(agv, area, "rest")
+    w.env.run()
+    assert area.parked == (agv,) and w.of(ParkingReleased) == []
+    assert [e.agv for e in w.of(ParkingEntered)] == [agv.id] and agv.state is AGVState.IDLE
 
 
 def test_send_to_a_moving_vehicle_is_refused() -> None:

@@ -419,8 +419,8 @@ class MissionExecutor:
     def move(self, agv: AGV, target: Node, purpose: SendPurpose) -> None:
         """Move `agv` without a pallet to `target`: ``UNLOADED_TRAVEL`` at once, a travel with `purpose`, then ``IDLE``
         and ``VEHICLE_IDLE`` (``CHARGING_WAIT`` for a vehicle whose charge request is queued). A parking place the
-        fleet reserved at `target` becomes the vehicle's on arrival; a move that ends elsewhere (a give-up) releases
-        it with ``stopped``. ``ValueError`` for a busy vehicle.
+        fleet reserved at `target` becomes the vehicle's when the move ends on `target`, whatever the travel's outcome;
+        a move that ends elsewhere (a give-up) releases it with ``stopped``. ``ValueError`` for a busy vehicle.
 
         The retry delay of a give-up keeps running during a make-way move (W61): when the move ends before the delay,
         the vehicle is back in ``TRAFFIC_WAIT`` until the delay ends; when the delay ended during the move, the vehicle
@@ -587,7 +587,7 @@ class MissionExecutor:
         area = record.area
         if area is not None:
             record.area = None
-            if outcome is TravelOutcome.ARRIVED:
+            if outcome is TravelOutcome.ARRIVED or (outcome is not None and agv.current_node == target):
                 area.arrive(agv)
                 record.parked = area
             else:
