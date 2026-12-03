@@ -433,7 +433,7 @@ def _route_cost(
     if cost < 0 or math.isnan(cost):
         raise ValueError(
             f"{type(_fleet(view, agv).router).__name__} returned a route of cost {cost} from {origin.id} to "
-            f"{destination.id}; a route cost must be finite and >= 0"
+            f"{destination.id}; a route cost must not be negative or NaN"
         )
     return cost
 

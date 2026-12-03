@@ -146,8 +146,8 @@ A component that needs a graph or a node takes a handle of the environment's lay
   `ChargingStation(node=)` and `ParkingArea(node=)`.
 - `layout.port(entity, name)` is a named port of a placed entity, accepted wherever a node handle is.
 
-The layout resolves the handles when it is prepared. `AGV(initial_node=None)` stays valid. A concrete `LayoutGraph` or `Node` raises `LayoutError` with the code `foreign-handle` and a message that
-names what to write:
+The layout resolves the handles when it is prepared. `AGV(initial_node=None)` stays valid. A concrete `LayoutGraph` or
+`Node` raises `LayoutError` with the code `foreign-handle` and a message that names what to write:
 
 - `Fleet(graph=...) takes layout.graph(); declare the graph with env.layout.set_network(Explicit(graph))`
 - `Buffer(node=...) takes layout.node(id) or layout.port(...) handles, not Node objects`

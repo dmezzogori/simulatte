@@ -1820,8 +1820,10 @@ def test_a_route_query_about_a_vehicle_at_zero_on_its_stations_node_finds_no_rou
 #
 # 0.18.0's tests of ``NearestIdleStrategy``, ``RoundRobinStrategy``, ``StayInPlace`` and ``NearestParkingPolicy``
 # (``test_policies.py``, which goes with those classes in Task 18) chose a vehicle or a parking area for a hand-built
-# order or vehicle. Here the same worlds, with the same distances and costs, run through the coordinator, and the choice
-# is read from ``decision.applied``: an order is a transport request, the output bay of a warehouse the position of its
+# order or vehicle. Here the same choices, in the same worlds but for two (the least-router-cost test runs on the slow
+# arm where 0.18.0 had a four-node line, and the nearest-area test has areas at 10 m and 20 m with capacities 1 and 2
+# where 0.18.0 had 10 m and 30 m with 2 and 2), run through the coordinator, and the choice is read from
+# ``decision.applied``: an order is a transport request, the output bay of a warehouse the position of its
 # pallet, a context's ``cost`` the view's ``route_cost``.
 
 
@@ -1994,7 +1996,7 @@ def test_round_robin_skips_a_busy_and_an_incompatible_vehicle() -> None:
 
 def test_nearest_parking_takes_the_nearest_area_with_a_place() -> None:
     """Two vehicles on ``WH_A_OUT`` and areas ``PN`` (one place, 10 m away by ``N1``) and ``PF`` (two places, 20 m by
-    ``N3``): the first vehicle takes ``PN`` and the second, ``PN` being taken, ``PF`` (0.18.0
+    ``N3``): the first vehicle takes ``PN`` and the second, ``PN`` being taken, ``PF`` (0.18.0
     ``test_returns_nearest_parking_node_with_capacity`` and ``test_returns_none_when_all_full``: a full area is
     not chosen)."""
     w, _ = coordinated(

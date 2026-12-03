@@ -498,7 +498,8 @@ def test_the_energy_estimate_sums_the_route_arc_lengths(profile: object) -> None
     )
     env.activate()
     assert m.coordinator is not None
-    assert m.coordinator.view.energy(m.agvs["AGV-1"], m.node("A"), m.node("C")) == pytest.approx(22.0, abs=1e-9)
+    energy = m.coordinator.view.energy(m.agvs["AGV-1"], m.node("A"), m.node("C"))
+    assert 22.0 - 1e-9 <= energy <= 22.0  # a level of 22.0 covers it, as at 0.18.0's boundary
 
 
 def test_the_station_a_level_reaches_is_chosen_by_the_level_now() -> None:

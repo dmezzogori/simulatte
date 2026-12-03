@@ -161,7 +161,8 @@ def test_target_fields_round_trip_and_name_the_algorithm():
     assert sized.size == (1.0, 0.5) and type(sized.size[0]) is float
     assert sized.to_dict() == {"kind": "agv", "explicitly_placed": False, "size": [1.0, 0.5]}
     assert bound.to_dict() == {"kind": "buffer", "explicitly_placed": False, "node_ids": ["A"]}
-    for item in (sized, bound):
+    several = TargetMetadata("parking_area", node_ids=("A", "B"))  # a target may still bind several nodes
+    for item in (sized, bound, several):
         assert TargetMetadata.from_dict(json.loads(json.dumps(item.to_dict()))) == item
     for name in ("parking_area", "charging_station"):
         assert TargetMetadata(name, node_ids=("A",)).node_ids == ("A",)
@@ -250,8 +251,10 @@ def test_facilities_bound_to_nodes_without_a_vehicle_length_give_layered_v2():
 
 def test_a_bundle_saved_before_the_size_reresolves_as_it_did(unbound):
     # Before the change a model with sized vehicles saved the very bundle of the same model without a length (its
-    # sha256 was PINNED_UNSIZED_BUNDLE for both), so this is the bundle the code before the size saved for either model.
-    # Since Task 12 the model's facilities carry node_ids; withheld, it is that bundle again.
+    # sha256 was PINNED_UNSIZED_BUNDLE for both), so this is the bundle of the model with its sizes withheld, saved
+    # under layered-v1. It is pinned for the model with
+    # buffers (plan 1c, Task 15), which no code before the size could save: a pin of the layered-v1 path, not a saved
+    # release. Since Task 12 the model's facilities carry node_ids; withheld, it is that bundle again.
     saved = LayoutBundle.from_dict(json.loads(json.dumps(simple().to_dict())))
     assert sha(saved.to_dict()) == PINNED_UNSIZED_BUNDLE
     patch = {"schema_version": "1.0", "placements": {"WH-A": {"kind": "buffer", "visual": {"label": "Alpha"}}}}

@@ -29,6 +29,7 @@ from simulatte.layout.identity import hashes
 from simulatte.layout.layers import FileLayer, resolve_layers
 from simulatte.layout.topology import StaticTopology
 from simulatte.layout.types import Point
+from simulatte.server import Server
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -197,11 +198,13 @@ def test_a_gridded_item_beside_facilities_placed_at_inexact_coordinates_reresolv
     layout.set_network(Explicit(LayoutGraph([a, b], [Arc(a, b, bidirectional=False)])))
     for name in ("Store", "Annex", "Depot"):
         Buffer(env=env, name=name, node=layout.node("A"), capacity=1)
+    Server(env=env, capacity=1, name="Loose")  # no node: a gridded item, placed around the facilities
     bundle = layout.prepare().bundle
     # Annex, Depot, Store in id order: consecutive steps of 1 m above A
     assert [placed(bundle, key) for key in ("Annex", "Depot", "Store")] == [
         (0.3, -0.45 + step) for step in (1.5, 2.5, 3.5)
     ]
+    assert "node_ids" not in bundle["targets"]["Loose"] and placed(bundle, "Loose") is not None
     saved = LayoutBundle.from_dict(json.loads(json.dumps(bundle.to_dict())))
     replay = reresolve_presentation(saved, {"schema_version": "1.0"})
     assert replay.bundle is not None
@@ -358,11 +361,13 @@ def test_a_model_records_the_bound_nodes_and_reresolves_them():
         Explicit(LayoutGraph([x, y, z], [Arc(x, y, bidirectional=False), Arc(y, z, bidirectional=False)]))
     )
     Buffer(env=env, name="Store", node=layout.node("Z"), capacity=1)
+    Server(env=env, capacity=1, name="Loose")
     ParkingArea(env=env, name="Bay", node=layout.node("X"), capacity=1)
     ChargingStation(env=env, name="Plug", node=layout.node("X"), n_slots=1)
     bundle = layout.prepare().bundle
     assert bundle["targets"]["Store"]["node_ids"] == ("Z",)
     assert bundle["targets"]["Bay"]["node_ids"] == bundle["targets"]["Plug"]["node_ids"] == ("X",)
+    assert "node_ids" not in bundle["targets"]["Loose"] and placed(bundle, "Loose") is not None
     assert bundle["algorithms"]["auto"] == "layered-v2"
     assert placed(bundle, "Store") == (21.5, 0.0)  # beside Z, away from Y
     assert placed(bundle, "Bay") == placed(bundle, "Plug") == (0.0, 0.0)
@@ -382,7 +387,6 @@ _SCRIPT = """
 import hashlib, io, json, runpy, sys
 from contextlib import redirect_stdout
 from simulatte import Environment
-from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.builders import build_simple_system
 
 def digest(bundle):

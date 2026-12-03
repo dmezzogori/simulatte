@@ -1734,6 +1734,22 @@ it): `TestContexts::test_invalid_route_cost_raises` pinned the refusal, so it is
 own, `39d79852` (`policies._route_cost`, five call sites). The infinite cost cannot be kept: `route_cost` answers `inf` for
 no route and for a route of infinite cost, and the slots skip both; this is the row of the table above.
 
+#### Fix round 1 (review of Task 15)
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_facility_placement.py::test_a_gridded_item_beside_facilities_placed_at_inexact_coordinates_reresolves_to_the_live_placements` and `::test_a_model_records_the_bound_nodes_and_reresolves_them` | the first version of this task dropped `Loose`, the warehouse without bays that the layout put on the grid, with its assertion `"node_ids" not in bundle["targets"]["Loose"] and placed(bundle, "Loose") is not None` (unrecorded) | `Loose` is a `Server` (a buffer cannot be unbound: `Buffer(node=None)` raises `LayoutError`), placed on the grid, with no `node_ids`; the assertion is back in both tests and the replay equality covers it | §5.2: the unbound item of the 0.18.0 test is any entity with no node |
+| `test_vehicle_size.py::test_target_fields_round_trip_and_name_the_algorithm` | `TargetMetadata("warehouse", node_ids=("A", "B"))` round-trips | the buffer target has one node; a `parking_area` target with `("A", "B")` is added, so that metadata with several nodes still round-trips (the first version dropped it, unrecorded) | §5.2 |
+| `test_bindings.py::test_numbers_are_managed` | the pick and the put run in simulated time: `env.now` 3.0, 7.5, then 14.5 after the recharge of 7 | the draws are read from `Service.extra` (3.0 and 4.5); only the recharge runs: `env.now == 7.0` | a buffer's time is a draw of its service, which the mission's executor spends (§5.3) |
+| `test_charging.py::test_the_energy_estimate_sums_the_route_arc_lengths` | 21.9 is out of reach and 22.0 in reach | the estimate is in `[22.0 - 1e-9, 22.0]`, so that a level of 22.0 covers it (the first version accepted a value just above 22.0) | the boundary of 0.18.0 kept |
+| `test_stock_slots.py` header and `test_vehicle_size.py::test_a_bundle_saved_before_the_size_reresolves_as_it_did` | "the same worlds, with the same distances and costs"; "the bundle the code before the size saved" | the comment names the two worlds that differ without changing a choice (the slow arm for the least-router-cost test; areas at 10 m and 20 m, capacities 1 and 2, where 0.18.0 had 10 m and 30 m, 2 and 2); the bundle is a pin of the layered-v1 path of the model with buffers | wording |
+| `policies._route_cost` message | "a route cost must be finite and >= 0" | "a route cost must not be negative or NaN" (an infinite cost is read as no route) | wording |
+
+`test_public_api.py::FLEET_LAYER` now lists every name `simulatte.intralogistics` exports that the base of plan 1
+(`07fbc29a`) did not (46, plus `StayInPlace`, rebuilt), derived from `__all__` against that base, so that dropping one
+fails. Left as they are, from the review's minors: the choice of two helpers for `station_world` (Minor 8) and the
+length of `test_stock_slots.py` (Minor 10, a split when Task 18 removes `test_policies.py`).
+
 ### Task 16: collectors of the fleet layer; examples and benchmarks on buffers (§6.6 generic part, §8, W18, W53, W58)
 
 Base `13aec861`. The modules were classified here before they were edited. The classes: **kept** (as is), **restated**
