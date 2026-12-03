@@ -1274,9 +1274,9 @@ none it fails at the no-route path (cause `empty`, no arc), at the same instant 
 `benchmarks/layout_safety.py --worlds 100 --first 100000` on `b44fb3ba`: the output recorded in the gate section, line
 for line but the wall-clock time (49 s), exit status 0. Whole suite with coverage after the round (on `b44fb3ba`, with
 Task 14's two commits under it): 7300 passed, 1 skipped, coverage 99.06 %, 162.28 s; `ruff check`, `ruff format
---check` (495 files) and `ty check src` clean. The coverage fell from 99.13 % with Task 14's commits, which move tests
-off the 0.18.0 layer (stage 1 review, Minor 8 of the first review of this part); the headroom over the floor is 0.06
-points.
+--check` (495 files) and `ty check src` clean. The coverage was 99.13 % after fix round 2, before Task 14's commits;
+which change took it to 99.06 % was not measured (Minor 8 of the review of this part expected the old layer's lines
+to lose coverage as tests leave it). The headroom over the floor is 0.06 points.
 
 Controller rulings recorded for Davide's confirmation (the review's Important 3), in the form of the exemption of
 13.1. The fixes `7de6fc5c` and `11ae8dc2` amend design rules; they were made as the smallest fix of two livelocks the
