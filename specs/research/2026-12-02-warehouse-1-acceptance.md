@@ -18,6 +18,12 @@ Fixes after the review of stage 1: a vehicle at rest with an empty battery fails
 reported whatever raised it and no settle pass follows it, and the random-world monitor closes the failure instant; the
 whole suite passes with coverage 99.23 %, and the safety gate gives the counts of Task 7 with no violation (Gates).
 
+Task 13 (travel, routing and traffic tests on the new layer): the random worlds run on fleets, buffers and transport
+requests with a battery mapping under which no vehicle runs out outside three undersized worlds; the safety gate over
+200 worlds exits 0 with no defect failure, and over the base's 100 worlds sees 10,970 traffic waits and 3,331 resolved
+deadlocks under `ReservationController` (floors 9,939 and 3,263, `N = 100`); the 36 hole runs reach their end; three
+livelocks and dead ends the worlds found are fixed in `src/` (Gates, Changed expectations).
+
 ## Changed expectations
 
 Every test whose expected value changes, and every test deleted, with the old expectation, the new one and the cause
@@ -1013,6 +1019,180 @@ kept); no expectation changed. `traffic_support.LegacyStillFleet` stays for `tes
 and `tests/layout/test_traffic_fields.py` (Tasks 14 to 16), and `legacy_world`, `LegacyTravelWorld` and
 `legacy_claimed_again_twice` for `test_random_worlds.py` (part 4); their docstrings and comments say so.
 
+#### Part 4: the random worlds, the safety check and the gate
+
+Base `f6de291c`. The modules of this part were classified here before their tests were changed (below); the random-world
+modules are not travel, motion or routing modules, and the one such module touched, `test_travel.py`, only gains a
+test (`git diff f6de291c -- tests/intralogistics/test_travel.py`: 34 lines added, none removed).
+
+**Three fixes in `src/`, each a commit of its own with its test**, all found by random worlds on the new layer:
+
+| Commit | Defect | Fix | Test |
+|---|---|---|---|
+| `d55932b1` | On a one-way network the standard search could send a waiting vehicle aside to a node from which the router finds no route to its goal; the travel ended `NO_ROUTE` there, which a mission's or a move's travel turns into a `ValueError` (world 100031, `reservation`, shortest, found with its batteries made ample) | `_Trip._try_step_aside`: a node of the standard search with no route back to the goal is left out and the search made again; a target given to `StepAside` keeps its behaviour (`test_no_route_back_after_a_step_aside` unchanged) | `test_travel.py::test_a_step_aside_of_the_standard_search_leaves_out_a_node_with_no_route_back` (fails before: A's travel `NO_ROUTE` at `D`) |
+| `7de6fc5c` | A livelock of rest and make-way moves: on a line whose only rest nodes lie between service nodes, a vehicle made way onto a service node, the rest slot sent it back to the node it left, and the other vehicle made way in turn, for ever (world 100280, `reservation`, shortest: the run never returned) | the make-way chain (`Coordinator._chains`) lasts while the vehicle stands on a service node, and `View.standard_target` leaves out the nodes of the vehicle's current chain | `test_stock_slots.py::test_a_vehicle_that_made_way_onto_a_service_node_is_not_sent_back_to_rest_where_it_made_way_from` (fails before: 84 routes by 1000) |
+| `11ae8dc2` | The same livelock through `NearestParking`: a vehicle that made way from its parking area onto a service node was sent back to park there (world 9933007, `reservation`, congestion) | `NearestParking` leaves out an area on a node of the vehicle's current chain, read through a new view query, `View.made_way_from`, which `View.standard_target` also uses | `test_stock_slots.py::test_nearest_parking_does_not_send_a_vehicle_back_to_park_where_it_made_way_from` (fails before: the rest move goes back to `A0`) |
+
+Changed expectations of existing tests from the fixes:
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `tests/intralogistics/test_view.py::test_the_view_exposes_queries_only` | `QUERIES` holds 25 names | 26: `made_way_from` added | the view query of fix `11ae8dc2` |
+| `tests/intralogistics/test_resource_events.py::test_replay_equals_live_full_registry_fleet_example[congested]` | the event kinds include `agv.move_interrupted` | without it: the run (1,573 events, 20 missions concluded by 1000; 1,711 and 22 before) pre-empts no rest move | fix `11ae8dc2`: the one rest move pre-empted before (V2 at 743.92) was a move back to an area V2 had made way from |
+
+**`tests/intralogistics/random_worlds.py`.** `world_spec` and the spec dataclasses are not edited: the SHA-256 of
+`repr(world_spec(seed))` for seeds 0 to 199, taken before any change (`d315166e...cf68`), is pinned and checked
+(`SPEC_DRAWS`). `build_world` builds each world on the new layer by the rules of the plan: a warehouse becomes a source
+`Buffer` at each output bay (`len(skus) * max(1, n)` positions, `n` the orders leaving from its first output bay, else
+`len(skus)`) and a sink `Buffer` at each input bay (2 positions), with the warehouse's pick and put times, named
+`<warehouse>-out-<bay>` and `<warehouse>-in-<bay>`; an order becomes at its time a request of `source.available(sku)` at
+the origin's first output bay to the sink at the destination's first input bay; one `Coordinator` with
+`ThresholdThenFull(threshold=THRESHOLD)`, `NearestIdle` or `RoundRobin` by the first fleet's `strategy`, and the rest slot
+`Rest` (a `NearestParking` that answers as `NearestParking` for the fleets whose spec draws `parking_policy` and as
+`StayInPlace` for the others); each fleet's type is compatible only with the pallets at and positions of its own buffers.
+`recovery`, `clear_service_nodes`, `quantity` and the two battery thresholds are not applied (§5.8). A disturbance that
+cancels takes one of the fleet's live requests (open, or with a mission neither concluded nor revoked) by its draw and
+cancels it if open, else revokes its mission if confirmed, else nothing; one that interrupts keeps its delay and does
+nothing (§5.4). Every reservation run uses `StandardTrafficPolicy()`; for seeds from 9930000 on, a draw of
+`random.Random(seed * 7919 + 2)` gives `WaitOnly()` in one world of four (`traffic_policy`). `FEATURES` loses "a
+breakdown", and "an order cancelled" becomes "a request cancelled or a mission revoked" (`request.closed` with reason
+`cancelled`, or `mission.revoked`). `measures` counts what a recorded run saw (below). `ample` is removed: no test uses it.
+
+The battery mapping (`battery_mapping`, its docstring gives the derivation): a world whose first fleet draws a low battery
+gets the capacity `C` that its draw gives or, when larger, the least for which `THRESHOLD * C` covers, from above the
+threshold, the worst interval between two charging decisions and leaves `FLOOR * C`:
+`THRESHOLD * C >= T * (1 + OFF_SERVICE + MAKE_WAY) + max(M, p * IDLE) + p * (n - 1) * (C + LEAVE) + FLOOR * C`, with
+`T` a travel (`DETOUR` times the network's diameter by shortest distance, at an energy per metre of
+`1 + p * (1 / v + o / s)`: the arc's length, the depletion at the arc cap under the default depletion, plus idle power `p`
+over the time of a metre at the slowest speed `v`, `v_max * FLOOR` under the default profile that slows with the level
+(W60) or the lowest speed limit, and over the overhead `o` of a stop at each node, accelerating and braking at the scaled
+limits plus 2.0 for a turn, spread over the shortest arc `s`), `M` a mission (two travels, idle power over its two
+services, the longest pick or put time plus the vehicle's load or unload time, and over `WAITS` of traffic waits), an
+idle stretch `p * IDLE`, the way to a station one travel, and, before a place at a full station (W62), idle power over
+every other vehicle of the fleet charging from zero to full ahead of it one place at a time (`C` each at the default
+recharge rate, plus `LEAVE` to leave the place), `OFF_SERVICE` move off a service node and `MAKE_WAY` make-way moves or
+step-asides. Values: `THRESHOLD = 0.7`, `DETOUR = 2.0`, `FLOOR = 0.1`, `WAITS = 200.0`, `OFF_SERVICE = 1`,
+`MAKE_WAY = 2`, `LEAVE = 50.0`, `IDLE = 2000.0`. Make-way moves, step-asides, waits and idle stretches have no a-priori
+bound: those are stated allowances. Over seeds 100000 to 100199, 114 worlds draw a low battery; 111 are mapped (median
+7.2 times the drawn capacity, from 3.0 to 30.6) and 3 are undersized; in the mapped worlds no vehicle falls below 0.459 of
+its capacity in any of the 1,200 runs, 453 charges start in 55 worlds and a vehicle queues at a full station 116 times.
+`THRESHOLD = 0.7` is chosen so that charging stays common: with a draft of the margins, 0.5 made vehicles charge in 6 of
+the first 100 worlds; with the mapping above, 0.7 makes them charge in 27 of them (the undersized worlds included).
+
+Undersized worlds (`UNDERSIZED`, kept with their drawn batteries, for the failure path): **100017, 100041, 100087**,
+each failing `battery_depleted` under all six runs with drawn batteries; 100017 is also a pinned safety run.
+
+The monitor on the new layer: the travel wrapper of each fleet is `fleet.executor.travels.travel`; parking places follow
+`parking.reserved` (taken at the decision), `parking.entered` (the arrival), `parking.left` and `parking.released` (given
+back), and a release with reason `preempted` (a move cut short by a mission or a charge, W47) counts as the end of the
+travel there; a trip to park is checked for a vehicle without a mission in progress (the replayed `mission`); a vehicle
+in `TRAFFIC_WAIT` without an open wait stands out a retry delay and travels nowhere (W28); a blocker's disposition in a
+stuck report is `IDLE` for a replayed `IDLE`, `TRAFFIC_WAIT` without an open wait (W61) or `CHARGING_WAIT` (W48), as
+`traffic.disposition_of` has it (W19). After every event it also checks `PalletInvariants` and that each vehicle's state
+durations sum to the time observed. The closing check of the failure instant (`Monitor.at_failure`) is unchanged and
+its tests pass on the migrated worlds.
+
+**`tests/intralogistics/test_random_worlds.py`** (classification written before the tests were changed):
+
+| Tests | Class |
+|---|---|
+| `test_world_spec_is_deterministic_per_seed`, `test_no_world_has_two_nodes_at_one_position`, `test_every_world_has_vehicles_in_every_fleet`, `test_the_features_are_named_once` | kept as is |
+| the monitor's tests of the layout (`..._ignores_node_capacity`, `..._built_network_that_differs_...`, `..._move_on_an_arc_the_spec_lacks_...`, `..._node_capacity_the_layout_resolves_wrongly`, `..._zone_the_layout_resolves_wrongly` (4)), the traffic-report mutants of `test_a_wrong_or_missing_traffic_report_is_a_violation` on world 26 | kept: the same worlds and mutants on the new layer; the mutants that ran world 26 with ample batteries run it mapped |
+| `test_a_world_reproduces_the_run_both_modes_agreed_on` (5), `test_a_run_of_the_safety_check_returns_with_no_violation` (5) | re-pinned on the new layer (fingerprints, failures, features) |
+| the parking mutants (`_slot_given_back_at_the_decision`, `_every_slot_given_back_twice`, `_slot_given_back_after_arrival`, `_no_slot_ever_taken`, `_fail_at_the_first_trip_to_park`) and their tests | restated on the new layer's places (`ParkingArea.reserve`, `arrive`, `leave`, `Fleet.send`), re-pinned |
+| `test_a_segment_granted_against_a_body_is_a_violation`, `test_an_open_wait_with_no_report_is_a_violation[_no_scan...]`, `test_a_victim_staged_in_the_round_before_an_unresolved_one_does_not_move` (2) | the same assertion on another seed that shows the case on the new layer |
+| the reversal tests (`REVERSAL`, `REFUSED`) and the both-directions mutants | restated: no random run of the new layer shows the case (below) |
+| the hole runs (36), the eager-rule test | re-derived: 16 kept, 20 replaced (below) |
+| `test_the_monitor_takes_the_body_as_it_arrived_from_its_entry_at_the_re_claim`, `test_a_state_that_ends_when_the_segment_is_granted_again_is_a_violation`, the failure-instant tests | kept: the world of a segment claimed again twice is the migrated `traffic_support.claimed_again_twice` (one `Fleet`) |
+| new: `test_world_spec_draws_are_those_taken_before_the_new_layer`, `test_the_battery_mapping_keeps_the_draws_and_only_ever_raises_a_low_capacity`, `test_an_undersized_world_runs_out_of_battery_and_the_same_world_mapped_does_not`, `test_the_measures_of_a_run_count_its_events`, `test_a_replacement_hole_run_shows_the_case_of_the_run_it_replaces` (20), `test_a_both_directions_state_that_admission_does_not_read_lets_a_second_holder_in` | — |
+
+Changes in `test_random_worlds.py` (every run is now a run of fleets, buffers and requests with the battery mapping, plan
+1c Task 13; the cause column names what else moved):
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_a_world_reproduces_the_run_both_modes_agreed_on` | `FINGERPRINTS` 26 `f5211b02...`, 88 `5441f430...`, 182 `cadae6a2...`, 236 `68b839d8...`, 272 `589f4df5...`; `FAILED` 26 `battery_depleted` 288.874, 182 `deadlock` 381.973, 236 `deadlock` 739.746, 272 `battery_depleted` 291.151; features with `charging` (26, 182, 236), "an order cancelled" (88), "a make-way move" (236), "a passing segment held by two" (272) | `b9fabbd3...`, `168e211e...`, `817db6e3...`, `94b743c5...`, `3aec37c3...`; `FAILED` 182 `deadlock` 435.654, 272 `deadlock` 180.452; 26, 88 and 236 reach their end; features: 26 hold-back zone, second fleet, a zone held by two; 88 as before with "a request cancelled or a mission revoked"; 182 without `charging`; 236 block piece, one-way arc, a node of capacity 2 held by two; 272 recorded length, a make-way move | the new layer; no battery runs out under the mapping, and none of these runs charges. "Explicit and layout-built" (the plan) cannot hold: the explicit mode was removed with layout-only models, so each runs as built through the layout's `Explicit` (Deviations) |
+| `test_a_run_of_the_safety_check_returns_with_no_violation` | 100017 `battery_depleted` 1179.271 `1462ea01...`; 100039 `battery_depleted` 396.785 `458bf45f...`; 100083 `battery_depleted` 321.627 `fcfb0ab7...`; 100040 `deadlock` 242.798 `522014bf...`; 100045 `battery_depleted` 487.968 `84443a3b...`; each run fails | 100017 `battery_depleted` 658.069 `aa3ff559...` (undersized); 100039 `deadlock` 501.632 `7c95593d...`; 100083 reaches its end `d8388949...`; 100040 `deadlock` 156.432 `ffe16478...`; 100045 reaches its end `8e30cd8c...`; `charging` now only in 100017's features (100039, 100083 and 100045 no longer charge), 100083 adds "a deadlock" | the new layer and the mapping |
+| `test_an_open_wait_with_no_report_is_a_violation` | world 26 with ample batteries; `NO_SCAN_SEED` 9931677 | world 26 as mapped; `NO_SCAN_SEED` 9936206 (the first of 9936200 to 9936499 that shows the open wait a release unblocked) | 9931677 no longer shows it |
+| `test_a_wrong_or_missing_traffic_report_is_a_violation` | the mutants of `AMPLE` on world 26 with ample batteries; the two parking mutants on world 88 | world 26 as mapped for all; the parking mutants on world 26 (88's run no longer parks) | `ample` removed; 88 no longer parks |
+| `test_a_slot_given_back_while_its_agv_rests_parked_is_a_violation` | 619 `free` with ample batteries: P0, agv-a, 115.340 and 120.340 | 619 as mapped: P1, agv-a, 53.001 and 58.001 | the new layer |
+| `test_a_trip_to_park_without_a_slot_is_a_violation_as_it_starts`, `test_a_trip_to_park_without_a_slot_at_the_failure_instant_is_a_violation` (4) | 619 `free` 86.385 `g0_0` agv-e; 88 `reservation` 137.397 `c03` agv-e | 619 `free` 47.521 `g0_0` agv-a; 26 `reservation` 158.079 `g0_0` agv-e | the new layer; 88 no longer parks |
+| `test_a_segment_granted_against_a_body_is_a_violation` | seed 58 | seed 54 (agv-a's holdings ignored) | 58 no longer shows the admission |
+| `test_with_the_rule_undone_the_monitor_reports_the_admission_before_the_physical_conflict`, `test_with_the_rule_undone_an_admission_against_a_body_is_reported_without_a_physical_conflict` | REVERSAL: admission against agv-c's body on `g0_2~g1_0` at 471.171, then the physical conflict; REFUSED: one admission at 314.707 on `g1_1~g2_2` | one test, `test_with_the_rule_undone_the_monitor_reports_a_body_against_its_recorded_direction` (2 cases): with the rule undone each run reports only bodies against their recorded direction, from the first re-claim (REVERSAL 30.619 `c03~g1_0` agv-g; REFUSED 61.807 `c03~c04` agv-a) | on the new layer no vehicle asks for a segment against a body that reverses on it: none of 4,500 reservation runs searched with the rule undone (seeds 9934000 to 9934699 and 9935000 to 9935799, three routers) has an admission against a body; the vehicles still reverse on segments |
+| `test_a_run_where_a_vehicle_reverses_on_a_segment_admits_no_vehicle_against_its_body` | both runs fail `deadlock` with no violation | both reach their end with no violation | the new layer |
+| `test_a_both_directions_state_that_is_wrong_is_a_violation` | `_state_unread` on REVERSAL (first kind the admission, then a second holder); `_state_on_passing_segments` on 4400003 shortest | `_state_unread` moved to `test_a_both_directions_state_that_admission_does_not_read_lets_a_second_holder_in`, on the world of a segment claimed again twice with the whole monitor (B a second holder of `U~V` at 20.5, the first violation; the traffic invariants of that world switched off); the passing mutant on 9936000 shortest; the three other mutants on REVERSAL as before | REVERSAL has no second claimant of a segment in the state; 4400003 shows no state on a passing segment |
+| `test_a_run_with_a_gate_waiver_...`, `test_a_run_with_a_wait_behind_a_reported_wait_...` (36) | `HOLE_OUTCOMES`: 14 reach their end, 22 fail (19 `battery_depleted`, 3 `deadlock`) | every hole run reaches its end, quiescent, with no violation (`assert_hole_run`); 16 kept, 20 replaced (`REPLACED`, below); `HOLE_OUTCOMES` removed | the mapping leaves no `battery_depleted`; the 20 that fail all fail `deadlock`, which the mapping does not touch, and are replaced (plan) |
+| `test_a_controller_that_reports_waits_stuck_too_eagerly_does_not_clear_the_hole_runs` | 28 runs (`ENDED_EARLIER` 8 left out) | 24 runs: the 20 replacements and 4 kept runs; `EAGER_UNSEEN` lists the 12 kept runs that no longer show the eager rule's fault | the new layer |
+| `test_a_victim_staged_in_the_round_before_an_unresolved_one_does_not_move` | 100021 shortest agv-b 465.021; 100029 shortest agv-g 859.984 | 100059 shortest agv-a 516.902; 100076 shortest agv-d 606.453 | the two runs no longer stage a step aside before an unresolved round |
+| `test_the_monitor_finds_the_deadlock_a_failure_reports`, `test_a_deadlock_failure_with_no_report_is_a_violation_at_the_failure` | 100040 fastest, failure at 242.798 | 100040 fastest, failure at 156.432; assertions unchanged | the new layer |
+
+The hole runs. Kept (they reach their end): 8102359 c, 100281 s and f, 7700058 s, f and c, 4109344 s, 4300647 f, 4301217
+s, 500198 f, 4320963 c, 4317874 s, f and c, 4411303 s, 4412497 f. Replaced (each failed `deadlock` at the instant given;
+the replacement from 9933000 on reaches its end and shows the case, checked by
+`test_a_replacement_hole_run_shows_the_case_of_the_run_it_replaces`, and the eager rule's fault):
+
+| Replaced | Failure | Replacement | Case shown |
+|---|---|---|---|
+| 7702388 shortest (hole A) | 158.595 | 9933164 fastest | a gate waived (the waits form a cycle only through fairness gates), waits open at the end; the only such run of 900 (9933000 to 9933299, three routers), so it keeps no router of its own |
+| 8103231 shortest | 348.157 | 9933153 shortest | a wait behind a reported wait open at the end (each below) |
+| 7701490 fastest | 522.306 | 9933064 fastest | as above |
+| 4100399 congestion | 248.873 | 9933042 congestion | as above |
+| 4102230 shortest | 326.836 | 9933162 shortest | as above |
+| 4103675 fastest | 385.097 | 9933094 fastest | as above |
+| 4106591 shortest | 423.637 | 9933180 shortest | as above |
+| 4106711 congestion | 659.947 | 9933149 congestion | as above |
+| 4109857 fastest | 341.861 | 9933107 fastest | as above |
+| 4109857 congestion | 342.869 | 9933192 congestion | as above |
+| 500064 congestion | 363.394 | 9933263 congestion | as above |
+| 4310551 congestion | 424.256 | 9933276 congestion | as above |
+| 4312795 shortest | 287.989 | 9933182 shortest | as above |
+| 4315085 fastest | 183.151 | 9933123 fastest | as above |
+| 4316274 shortest | 259.863 | 9933186 shortest | as above |
+| 4410006 shortest | 403.725 | 9933211 shortest | as above |
+| 4410659 fastest | 875.223 | 9933283 fastest | as above |
+| 4410659 shortest | 652.574 | 9933289 shortest | as above |
+| 4411325 congestion | 103.151 | 9933280 congestion | as above |
+| 4411943 congestion | 86.303 | 9933294 congestion | as above |
+
+"A wait behind a reported wait open at the end": at the end of the run a wait is open whose stuck report names a waiting
+blocker whose own wait is open too, so the check of the open waits at the end (`Monitor.final`) examines a wait behind a
+reported wait. Among seeds 9933000 to 9933299 (900 reservation runs) 451 reach their end and 84 show it; the
+replacements are, per router, the first of those that also show the eager rule's fault, all distinct seeds.
+
+**`tests/intralogistics/test_capacities_and_counters.py`** (the random-world tests part 3 left to this part):
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_a_random_world_writes_no_constant_in_a_delta_and_counts_every_traffic_event` | seeds 9930309 and 9930019 | 9930319 and 9930019 | 9930309 now fails `deadlock`; 9930319 is the only world of 9930000 to 9930399 with two fleets, two chargers and two parking areas that reaches its end with waits, stuck waits and deadlocks |
+| `test_the_counters_are_kept_without_subscribers` | 9930406, counters (58, 13, 38) | 9930406, counters (32, 7, 25) | the new layer; the run still ends with an unresolved deadlock after a resolved one, with stuck waits |
+
+**`tests/intralogistics/test_layout_safety.py`**: `test_clean_runs_exit_zero_and_are_counted` (worlds 5 and 6) no longer
+has six `battery_depleted` failures (world 5 is mapped): no run fails, and the measures lines are asserted
+(`ReservationController` runs 6: 6 reach their end, 1,600 arcs, 156 waits, 19 resolved deadlocks, 2 stuck waits, 105
+missions, simulated time 4,431). New: `test_a_failure_that_is_a_defect_of_the_worlds_exits_one` (3 kinds) and
+`test_a_battery_failure_of_an_undersized_world_and_a_deadlock_are_outcomes`. The other tests are kept as they are.
+
+**`benchmarks/layout_safety.py`** prints, beside runs, events and failures by kind, the runs that failed with a kind
+that is a defect of these worlds (`stalled` or `invalid_decision` in any world, `battery_depleted` outside
+`UNDERSIZED`; each such run makes the exit status 1 and is listed), the undersized worlds of the range, and the measures
+for all runs, for the `ReservationController` runs, for the runs of the undersized worlds and for the
+`ReservationController` runs of the other worlds. `benchmarks/README.md` says so.
+
+**`tests/intralogistics/traffic_support.py`**: `legacy_world`, `LegacyTravelWorld` and `legacy_claimed_again_twice`
+are removed (no user left); `LegacyStillFleet` stays for `test_coordinator.py`, `test_idle_power.py` and
+`tests/layout/test_traffic_fields.py` (Tasks 14 to 16).
+
+Found and not fixed (worlds with drawn batteries only, outside the gate's worlds; listed in the report):
+
+- A vehicle whose charge request is queued at a full station (W62), or that stands out a retry delay (W61), may be sent
+  off a service node or out of the way to a node from which its station or its mission's origin has no route (one-way
+  arcs): its charge travel then raises `ValueError` "no route ... a travel its fleet validated" (seen on 100019
+  `reservation` fastest with all batteries drawn, on the tree before the fixes above; that run now ends
+  `battery_depleted` at 393.445).
+- A vehicle whose battery idle power empties while it waits in `CHARGING_WAIT` under a router whose costs are times
+  (fastest, congestion) gets no route for its charge travel, and the run raises `ValueError` before the drain fails it
+  with `battery_depleted` (100039 `free` fastest and congestion, all batteries drawn).
+
 ## Evidence
 
 ### Task 5
@@ -1137,5 +1317,127 @@ runs that failed 236: invalid_decision 0, deadlock 64, battery_depleted 172, sta
   `except KeyboardInterrupt`, which executes nothing on the normal path; the settling step's new checks run only for an
   environment with a settle callback, which the benchmark's models do not register; `execute_until` checks only before
   it returns or raises.
+
+### Task 13
+
+On the tree of commit `f4e2920c` (the random worlds' commit, on the source of `11ae8dc2`), on bigboss (Apple M4 Pro, 12
+cores, CPython 3.14.3), 10 worker processes; a run on the same source before that commit printed the same, line for
+line but the wall-clock time.
+
+`uv run --all-extras python benchmarks/layout_safety.py --worlds 200 --first 100000`, load average 13 at the start
+(another session was running), exit status 0, 93 s:
+
+```
+worlds 200 (seeds 100000..100199), runs 1200, events 1586471
+runs that raised 0, runs that did not return within the limit 0, runs that ended with the queue not empty 0, runs with monitor violations 0
+runs that failed 177: invalid_decision 0, deadlock 159, battery_depleted 18, stalled 0
+runs that failed with a kind that is a defect of these worlds 0
+wall-clock limit 120 s per run, 93 s
+undersized worlds in the range 3: 100017, 100041, 100087
+measures: reached the end, arcs, traffic waits, resolved deadlocks, stuck waits, missions concluded, simulated time
+  all runs 1200: reached the end 1023, arcs 276619, traffic waits 21642, resolved deadlocks 6192, stuck waits 956, missions concluded 20880, simulated time 833248; failed: invalid_decision 0, deadlock 159, battery_depleted 18, stalled 0
+  ReservationController runs 600: reached the end 432, arcs 141449, traffic waits 21642, resolved deadlocks 6192, stuck waits 956, missions concluded 8632, simulated time 418282; failed: invalid_decision 0, deadlock 159, battery_depleted 9, stalled 0
+  runs of the undersized worlds 18: reached the end 0, arcs 2486, traffic waits 216, resolved deadlocks 48, stuck waits 0, missions concluded 178, simulated time 7719; failed: invalid_decision 0, deadlock 0, battery_depleted 18, stalled 0
+  ReservationController runs of the other worlds 591: reached the end 432, arcs 140223, traffic waits 21426, resolved deadlocks 6144, stuck waits 956, missions concluded 8558, simulated time 413845; failed: invalid_decision 0, deadlock 159, battery_depleted 0, stalled 0
+feature: worlds that contain it, worlds where a run exercised it, runs that exercised it
+  an AGV moves: 200, 198, 1188
+  the second fleet moves: 63, 60, 345
+  a recorded length traversed: 114, 108, 528
+  a block piece traversed: 83, 83, 498
+  a one-way arc traversed: 60, 47, 217
+  a passing segment traversed: 125, 114, 621
+  a passing segment held by two: 125, 19, 41
+  a node of capacity 2 held by two: 154, 105, 272
+  a zone reserved: 132, 117, 340
+  a zone waited for: 132, 101, 275
+  a zone held by two: 132, 34, 93
+  a hold-back zone reserved: 83, 72, 209
+  a corridor reserved: 177, 158, 474
+  parking entered: 135, 127, 632
+  a request cancelled or a mission revoked: 66, 23, 97
+  charging: 114, 56, 211
+  a traffic wait: 0, 197, 587
+  a stuck wait: 0, 124, 278
+  a deadlock: 0, 188, 531
+  a make-way move: 0, 172, 488
+```
+
+No run raised, timed out, ended with the queue not empty or shows a violation; no run fails with `stalled`,
+`invalid_decision`, or `battery_depleted` outside the undersized worlds (100017, 100041, 100087, whose 18 runs all fail
+`battery_depleted` and are counted apart).
+
+The traffic floors are met over the base's own worlds, so `N = 100`. `uv run --all-extras python
+benchmarks/layout_safety.py --worlds 100 --first 100000`, exit status 0, 50 s:
+
+```
+worlds 100 (seeds 100000..100099), runs 600, events 807732
+runs that raised 0, runs that did not return within the limit 0, runs that ended with the queue not empty 0, runs with monitor violations 0
+runs that failed 86: invalid_decision 0, deadlock 68, battery_depleted 18, stalled 0
+runs that failed with a kind that is a defect of these worlds 0
+wall-clock limit 120 s per run, 50 s
+undersized worlds in the range 3: 100017, 100041, 100087
+measures: reached the end, arcs, traffic waits, resolved deadlocks, stuck waits, missions concluded, simulated time
+  all runs 600: reached the end 514, arcs 147815, traffic waits 10970, resolved deadlocks 3331, stuck waits 516, missions concluded 10010, simulated time 413248; failed: invalid_decision 0, deadlock 68, battery_depleted 18, stalled 0
+  ReservationController runs 300: reached the end 223, arcs 75912, traffic waits 10970, resolved deadlocks 3331, stuck waits 516, missions concluded 4161, simulated time 209951; failed: invalid_decision 0, deadlock 68, battery_depleted 9, stalled 0
+  runs of the undersized worlds 18: reached the end 0, arcs 2486, traffic waits 216, resolved deadlocks 48, stuck waits 0, missions concluded 178, simulated time 7719; failed: invalid_decision 0, deadlock 0, battery_depleted 18, stalled 0
+  ReservationController runs of the other worlds 291: reached the end 223, arcs 74686, traffic waits 10754, resolved deadlocks 3283, stuck waits 516, missions concluded 4087, simulated time 205514; failed: invalid_decision 0, deadlock 68, battery_depleted 0, stalled 0
+feature: worlds that contain it, worlds where a run exercised it, runs that exercised it
+  an AGV moves: 100, 99, 594
+  the second fleet moves: 31, 30, 171
+  a recorded length traversed: 52, 49, 234
+  a block piece traversed: 44, 44, 264
+  a one-way arc traversed: 31, 26, 128
+  a passing segment traversed: 60, 52, 282
+  a passing segment held by two: 60, 6, 9
+  a node of capacity 2 held by two: 76, 56, 146
+  a zone reserved: 64, 57, 165
+  a zone waited for: 64, 52, 141
+  a zone held by two: 64, 15, 42
+  a hold-back zone reserved: 39, 32, 92
+  a corridor reserved: 88, 81, 243
+  parking entered: 70, 67, 336
+  a request cancelled or a mission revoked: 34, 17, 77
+  charging: 60, 27, 97
+  a traffic wait: 0, 99, 295
+  a stuck wait: 0, 58, 134
+  a deadlock: 0, 94, 265
+  a make-way move: 0, 85, 240
+```
+
+Seeds 100000 to 100099 beside the base column of the stage 1 review (600 runs on `07fbc29a`; waits, deadlocks and stuck
+waits come from the 300 `ReservationController` runs; "orders delivered" there, missions concluded here), and the head
+of Task 5 (the stage 1 review's head column):
+
+| Measure, seeds 100000 to 100099 | base `07fbc29a` | Task 5 head | Task 13 | floor |
+|---|---|---|---|---|
+| runs that reach their end (of 600) | 600 | 364 | 514 | |
+| arcs travelled (`agv.move_ended`) | 118,276 | 104,202 | 147,815 | |
+| traffic waits (`ReservationController`) | 9,939 | 7,085 | 10,970 | >= 9,939: met |
+| deadlocks resolved (`ReservationController`) | 3,263 | 1,899 | 3,331 | >= 3,263: met |
+| stuck waits (`ReservationController`) | 610 | 299 | 516 | |
+| orders delivered / missions concluded | 9,053 | 8,161 | 10,010 | |
+| simulated time | 421,298 | 361,393 | 413,248 | |
+| runs that fail `battery_depleted` | 0 | 172 | 18 (the undersized worlds only) | 0 outside them: met |
+| runs that fail `deadlock` | 0 | 64 | 68 | |
+
+Without the 9 `ReservationController` runs of the undersized worlds the floors still hold: 10,754 waits and 3,283
+resolved deadlocks over the other 291. Over all 200 worlds, 21,642 waits and 6,192 resolved deadlocks under
+`ReservationController`. The worlds are not the base's worlds: buffers, requests, one coordinator and the mapped
+batteries change every run; more arcs and missions come from runs that are no longer cut short.
+
+Liveness claim of the new layer (stage 1 review, point 6): every run of the gate returns, either at its end with every
+open wait reported (`Monitor.final`: each open wait carries a stuck report or stands in an unresolved report; no review
+timer and no pending claim of a moving vehicle left), or with a typed `RunFailure` whose deadlock the monitor confirmed
+by its own reduction at the failure instant (`Monitor.at_failure`), or, in an undersized world, with `battery_depleted`.
+Share of `ReservationController` runs that end in `deadlock`: under `StandardTrafficPolicy`, 68 of 300 in seeds 100000
+to 100099 (159 of 600 in 100000 to 100199; every seed below 9930000 runs `StandardTrafficPolicy`); among seeds 9933000
+to 9933299, which draw `WaitOnly` in one world of four, 209 of 618 runs under `StandardTrafficPolicy` and 240 of 282
+under `WaitOnly`.
+
+Whole suite with coverage (`uv run --all-extras pytest -n auto -p no:cacheprovider`, load average 2.5 at the start):
+7317 passed, 1 skipped, 1 failed, coverage 99.13 %, 174.76 s; the failure,
+`tests/execution/test_replay.py::test_digest_mismatch_is_unverified_not_hidden`, is one of the two replay tests known to
+fail under parallel load, and the module passes alone (6 passed). `ruff check src tests benchmarks examples docs`,
+`ruff format --check src tests benchmarks examples docs` (493 files) and `ty check src`: clean.
 
 ## Benchmark
