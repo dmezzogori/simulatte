@@ -652,8 +652,12 @@ class _Trip:
                 kin: Kinematics | None = None
                 if self.kinematic:
                     kin = self._limits()
+                    stalled = cannot_move(kin)
                 else:
                     plan = self._rest_plan(current, next_node)
+                    stalled = not math.isfinite(plan.duration)
+                if stalled:  # as the vehicle comes to rest, before a turn and before any claim ahead
+                    self._check_stall_energy(current, next_node)
                 if self.turned != self.index:  # spec §8.1 step 5
                     self.turned = self.index
                     wait = self._turn_wait(self.index)
@@ -662,9 +666,13 @@ class _Trip:
                         yield from self._turn(wait)
                         agv.accrue_idle_power()  # the limits and the plan of the run read the level after the turn
                         kin = None
+                        if agv.agv_type.idle_power:  # the only change of the turn: its idle power lowers the level
+                            if self.kinematic:
+                                kin = self._limits()
+                                stalled = cannot_move(kin)
+                            if stalled:
+                                self._check_stall_energy(current, next_node)
                 self._start_run(kin)
-                if self.stalled if self.kinematic else not math.isfinite(cast("_ArcPlan", plan).duration):
-                    self._check_stall_energy(current, next_node)
 
             if self.request is not None or (self.stop_at is None and self.horizon < len(self.route) - 1):
                 self._claim_ahead()  # otherwise there is nothing to take and nothing to ask for
@@ -688,7 +696,10 @@ class _Trip:
         """A run that starts at rest here cannot move the AGV. When the battery is empty, or when it does not cover the
         energy of the next arc at speed 0 (within the tolerance of a drain), the run fails now with ``battery_depleted``
         and the level unchanged, as a drain of that energy would (design §5.7): the stalled segment would otherwise wait
-        for ever and the run end as if completed. A vehicle that cannot move with energy enough stalls (spec §8.3)."""
+        for ever and the run end as if completed. A vehicle that cannot move with energy enough stalls (spec §8.3).
+
+        It is called as the vehicle comes to rest, before a turn wait and before any claim ahead, and again after a
+        turn wait only for a type with idle power, the one thing a turn changes (limits and plans are pure)."""
         agv, index = self.agv, self.index
         distance = self.lengths[index]
         energy = _arc_energy(agv, current, next_node, distance, self.load_weight, 0.0)

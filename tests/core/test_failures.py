@@ -295,6 +295,22 @@ def test_a_failure_raised_directly_at_activation_is_reported_by_run() -> None:
     assert caught.value is env.failure and [event.message for event in seen] == ["at activation"]
 
 
+def test_a_failure_raised_directly_at_activation_is_reported_under_execute_until() -> None:
+    """As under run(), a ``RunFailure`` raised without :func:`fail` by an activation initializer of a managed run is
+    reported: the run's failure is set and ``run.failed`` emitted once."""
+    env = Environment()
+    seen: list[RunFailed] = []
+    env.bus.subscribe(seen.append, (RunFailed,))
+
+    def refuse() -> None:
+        raise RunFailure("invalid_decision", "at activation", Diagnosis(time=0.0))
+
+    env.on_activate(refuse)
+    with pytest.raises(RunFailure) as caught:
+        execute_until(env, Horizon(until=10))
+    assert caught.value is env.failure and env._run_failed and [event.message for event in seen] == ["at activation"]
+
+
 def test_a_failure_reported_while_a_model_is_built_stops_the_run() -> None:
     env = Environment()
     with pytest.raises(RunFailure) as caught, env._building():

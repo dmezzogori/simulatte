@@ -286,7 +286,7 @@ Known limit: a claim granted late, after the vehicle has entered an arc whose pr
 
 ### Turning
 
-`AGVType.corner_speed` and `turn_time` take the heading change at a node in radians, in `[0, pi]`, measured between the chords of the arcs in and out. `corner_speed` caps the speed through the node (0 is a stop, infinity no cap; profiles with limits only). A positive `turn_time` stops the vehicle at the node and waits that long before it leaves. A vehicle's heading is that of the last arc it traversed (the `heading` field of its state) and is unknown after placement; an unknown heading turns for free. Both default to no effect. At rest the energy check for the next arc comes first, then the turn wait; a traffic wait counts only the time lost beyond the turn.
+`AGVType.corner_speed` and `turn_time` take the heading change at a node in radians, in `[0, pi]`, measured between the chords of the arcs in and out. `corner_speed` caps the speed through the node (0 is a stop, infinity no cap; profiles with limits only). A positive `turn_time` stops the vehicle at the node and waits that long before it leaves. A vehicle's heading is that of the last arc it traversed (the `heading` field of its state) and is unknown after placement; an unknown heading turns for free. Both default to no effect. At rest a vehicle that cannot move and whose battery is empty or does not cover the next arc fails the run first ([Energy and idle power](#energy-and-idle-power)), before the turn wait and before any claim ahead; a type with idle power is checked again after the turn, whose idle power may empty the battery. A traffic wait counts only the time lost beyond the turn.
 
 ### Energy and idle power
 

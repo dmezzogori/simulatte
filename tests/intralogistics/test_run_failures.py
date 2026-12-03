@@ -26,6 +26,7 @@ from simulatte.intralogistics.events import (
     AgvMoveStarted,
     ChargingEnded,
     TrafficDeadlock,
+    TrafficReserved,
 )
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.order import OrderStatus
@@ -223,7 +224,8 @@ def test_the_builders_vehicle_at_rest_with_an_empty_battery_fails_the_run(reserv
         "WH_B_IN->N3",
         5.0,
     )
-    assert detail["node"] == "WH_B_IN" and detail["route"][0] == "WH_B_IN"
+    assert detail["node"] == "WH_B_IN" and detail["route"] == ("WH_B_IN", "N3", "N2")
+    assert bool(diagnosis.held and diagnosis.held[0][1]) is reserve  # under reservation it holds at least its node
     assert isinstance(replay.events[-1], RunFailed) and len(replay.of(RunFailed)) == 1
     assert not [e for e in replay.of(AgvMoveStarted) if e.t_end == math.inf]
 
@@ -245,6 +247,57 @@ def test_a_level_set_to_zero_by_the_tolerance_fails_the_next_run() -> None:
     assert len(w.of(AgvMoveStarted)) == 1
 
 
+@pytest.mark.parametrize("reserve", [False, True])
+def test_a_vehicle_that_comes_to_rest_empty_before_a_turn_fails_as_it_comes_to_rest(reserve: bool) -> None:
+    """A battery of 10 empties on N0 to N1, where a turn of 3 s stops the vehicle: the run fails as it comes to rest
+    on N1, before the turn and before any claim asked at rest, not 3 s later. Under reservation the diagnosis holds
+    what the ledger holds, ``N1~N2`` and ``N2`` included: the run's look-ahead claimed them at its start, at 0."""
+    w = world(lambda env: line(env, 3), {"A": "N0"}, reserve=reserve, agv_type=cart(10.0, turn_time=lambda angle: 3.0))
+    w.go("A", "N2")
+    failure = fails(w)
+    assert (failure.kind, failure.diagnosis.time, w.env.now) == ("battery_depleted", ARRIVAL, ARRIVAL)
+    detail = dict(failure.diagnosis.detail or {})
+    assert (detail["level"], detail["needed"], detail["arc"], detail["node"]) == (0.0, 10.0, "N1->N2", "N1")
+    held = failure.diagnosis.held
+    if reserve:
+        assert held == (("A", ("N1", "N1~N2", "N2")),) and held[0][1] == tuple(w.held("A"))
+        assert [(e.t, e.resources) for e in w.of(TrafficReserved)] == [(0.0, ("N0~N1", "N1")), (0.0, ("N1~N2", "N2"))]
+    else:
+        assert held == ()
+
+
+def test_a_turn_whose_idle_power_empties_the_battery_fails_after_the_turn() -> None:
+    """With idle power, the turn is the one thing that changes the level at rest: a vehicle that arrives on N1 with
+    the 3 units its turn of 3 s drains comes out of the turn at 0, cannot move, and fails at the end of the turn."""
+    battery = 10.0 + ARRIVAL + 3.0
+    w = world(
+        lambda env: line(env, 3),
+        {"A": "N0"},
+        agv_type=cart(battery, turn_time=lambda angle: 3.0, idle_power=1.0),
+    )
+    w.go("A", "N2")
+    failure = fails(w)
+    assert (failure.kind, failure.diagnosis.time) == ("battery_depleted", ARRIVAL + 3.0)
+    detail = dict(failure.diagnosis.detail or {})
+    assert (detail["level"], detail["needed"], detail["arc"]) == (0.0, 10.0, "N1->N2")
+
+
+def test_an_empty_battery_fails_even_for_an_arc_that_costs_nothing_at_rest() -> None:
+    """A level of exactly 0 fails a run that cannot move whatever the next arc costs: here the depletion is 0 at speed
+    0 (10 on the move), so the level covers it, and only the empty battery makes it a failure (otherwise it stalls)."""
+    w = world(
+        lambda env: line(env, 3),
+        {"A": "N0"},
+        agv_type=cart(10.0, depletion_fn=lambda distance, weight, speed: 10.0 if speed > 0 else 0.0),
+    )
+    w.go("A", "N1")
+    w.go("A", "N2", at=100.0)
+    failure = fails(w)
+    assert (failure.kind, failure.diagnosis.time) == ("battery_depleted", 100.0)
+    detail = dict(failure.diagnosis.detail or {})
+    assert (detail["level"], detail["needed"], detail["arc"]) == (0.0, 0.0, "N1->N2")
+
+
 class RestToRest:
     """A profile without limits (the executor moves it rest to rest, arc by arc): ``1.5 * factor(level)`` m/s, and an
     infinite travel time where that speed is not positive. The default factor is the battery level."""
@@ -259,12 +312,14 @@ class RestToRest:
         return distance / speed if speed > 0.0 else math.inf
 
 
+@pytest.mark.parametrize("reserve", [False, True])
 @pytest.mark.parametrize("profile", ["kinematic", "rest_to_rest"])
-def test_a_vehicle_at_rest_with_a_level_of_zero_fails_at_the_start_of_its_run(profile: str) -> None:
+def test_a_vehicle_at_rest_with_a_level_of_zero_fails_at_the_start_of_its_run(profile: str, reserve: bool) -> None:
     """A battery of 10 empties to exactly 0 on the first arc; the travel onwards from N1 cannot move the vehicle, with
-    a profile that has limits and with one that moves rest to rest: the run fails at its start."""
+    a profile that has limits and with one that moves rest to rest, under free flow and under reservation: the run
+    fails at its start."""
     speed = TrapezoidalProfile(1.5, 0.8, 0.8) if profile == "kinematic" else RestToRest()
-    w = world(lambda env: line(env, 3), {"A": "N0"}, agv_type=cart(10.0, speed_profile=speed))
+    w = world(lambda env: line(env, 3), {"A": "N0"}, reserve=reserve, agv_type=cart(10.0, speed_profile=speed))
     w.go("A", "N1")
     w.go("A", "N2", at=100.0)
     failure = fails(w)
@@ -273,6 +328,7 @@ def test_a_vehicle_at_rest_with_a_level_of_zero_fails_at_the_start_of_its_run(pr
     assert (detail["level"], detail["needed"], detail["arc"]) == (0.0, 10.0, "N1->N2")
     assert w.agvs["A"].current_node == w.nodes["N1"] and w.agvs["A"].motion is None
     assert len(w.of(AgvMoveStarted)) == 1
+    assert failure.diagnosis.held == ((("A", tuple(w.held("A"))),) if reserve else ())
 
 
 @pytest.mark.parametrize("profile", ["kinematic", "rest_to_rest"])

@@ -8,6 +8,7 @@ import math
 from typing import Any
 
 from simulatte._wire import MAX_SAFE_INT
+from simulatte.failures import RunFailure
 
 
 def _finite(value: Any, name: str) -> float:
@@ -224,7 +225,9 @@ def execute_until(env: Any, policy: Horizon | FinitePopulation, control: Any = N
             if isinstance(policy, FinitePopulation):
                 # The checks below precede the next step, which would raise a failure the last one reported while
                 # returning normally (a process or callback that caught it): raise it here instead. The checks of
-                # `reached` need no guard: the step that sets it processes only the driver's own event.
+                # `reached` need no guard: the step that sets it processes only the driver's own event, and under a
+                # settling step (Environment.at_settle) it also runs a pass, which is safe because _settling_step
+                # raises a failure reported in that pass.
                 if population.drained:
                     _raise_failure(env)
                     return StopResult(policy, "drained", float(env.now))
@@ -242,8 +245,12 @@ def execute_until(env: Any, policy: Horizon | FinitePopulation, control: Any = N
             elif reached:
                 return StopResult(policy, "horizon", float(env.now))
             env.step()
-    except BaseException:
+    except BaseException as error:
         env._run_failed = True
+        # A RunFailure raised without fail() outside any step (an activation initializer) is reported here, as
+        # Environment.run does; one raised in a step was reported by the step.
+        if isinstance(error, RunFailure) and env.failure is None:
+            env._report_failure(error)
         raise
     finally:
         env._run_seconds += time.perf_counter() - started
