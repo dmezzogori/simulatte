@@ -50,6 +50,7 @@ QUERIES = {
     "parking_free",
     "on_service_node",
     "standard_target",
+    "move_returned",
 }
 """The public attributes of the view: queries only."""
 

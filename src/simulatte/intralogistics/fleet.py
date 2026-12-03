@@ -1679,6 +1679,12 @@ class Fleet(Entity, kind="fleet"):
         delay keeps running during a make-way move made meanwhile (W61)."""
         return self.executor.delayed(agv)
 
+    def move_returned(self, agv: AGV) -> SendPurpose | None:
+        """The purpose of the last move (:meth:`send`) of `agv` when it ended at the current time without leaving its
+        node (for example a travel given up at its first claim), where the vehicle still stands. None otherwise: for a
+        move cut short by a mission or a charge, and once another move is sent."""
+        return self.executor.move_returned(agv)
+
     # Commands
 
     def assign(self, pallet: Pallet, destination: Position, agv: AGV, after: Mission | None = None) -> Mission:

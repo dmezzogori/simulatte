@@ -186,6 +186,15 @@ class _Where(NamedTuple):
     mission: str
 
 
+class _Ended(NamedTuple):
+    """How a move that was not cut short ended."""
+
+    time: float
+    origin: Node | None  # the node it started from
+    node: Node | None  # the node it ended on
+    purpose: SendPurpose
+
+
 class _Vehicle:
     """What the executor knows of one vehicle."""
 
@@ -194,6 +203,8 @@ class _Vehicle:
         "area",
         "charge",
         "delay",
+        "ended",
+        "origin",
         "parked",
         "pending",
         "preempted",
@@ -215,6 +226,8 @@ class _Vehicle:
         self.travelling = False  # the move's process has started its travel, which an interrupt now stops
         self.delay: _Delay | None = None  # the retry delay in progress
         self.retry: float | None = None  # the delay of the give-up the travel in progress was allowed
+        self.origin: Node | None = None  # the node the move in progress started from
+        self.ended: _Ended | None = None  # the last move, unless it was cut short or another move was sent since
 
 
 class MissionExecutor:
@@ -368,6 +381,18 @@ class MissionExecutor:
         record = self._vehicles.get(agv)
         return record is not None and record.delay is not None
 
+    def move_returned(self, agv: AGV) -> SendPurpose | None:
+        """The purpose of the last move of `agv` when that move ended at the current time without leaving its node
+        (for example a travel given up at its first claim), where the vehicle still stands; else None. A move cut short
+        by a mission or a charge answers None, and so does a vehicle sent another move since."""
+        record = self._vehicles.get(agv)
+        ended = None if record is None else record.ended
+        if ended is None:
+            return None
+        if ended.time != float(self.env.now) or ended.node != ended.origin or agv.current_node != ended.origin:
+            return None
+        return ended.purpose
+
     def waiting_to_charge(self, agv: AGV) -> bool:
         """Whether the charge request of `agv` is queued at a full station while the vehicle stands still in
         ``CHARGING_WAIT``."""
@@ -406,6 +431,7 @@ class MissionExecutor:
             raise ValueError(f"{agv.id} cannot move: its {record.activity} is in progress")
         record.area = next((a for a in self.fleet.parking_areas if a.node == target and agv in a.reserved), None)
         record.activity, record.purpose, record.preempted = "move", purpose, False
+        record.origin, record.ended = agv.current_node, None
         agv.transition_to(AGVState.UNLOADED_TRAVEL)
         record.process = self.env.process(self._move(agv, target, purpose, record))
 
@@ -556,6 +582,8 @@ class MissionExecutor:
                 outcome = yield from self._travel(agv, record, target, loaded=False, purpose=purpose, state=state)
             except simpy.Interrupt:
                 pass
+        if outcome is not None:  # a move that ended by itself, not cut short
+            record.ended = _Ended(float(self.env.now), record.origin, agv.current_node, purpose)
         area = record.area
         if area is not None:
             record.area = None

@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.charging import ChargingStation
     from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
-    from simulatte.intralogistics.fleet import Fleet
+    from simulatte.intralogistics.fleet import Fleet, SendPurpose
     from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.mission import Mission
     from simulatte.intralogistics.pallet import Holder, Operation
@@ -110,6 +110,13 @@ class View:
         """Whether `agv` has a charge, from the charge decision until it leaves the station's node (``Fleet.charging``):
         the fleet refuses it a mission or another charge meanwhile."""
         return self._fleet(agv).charging(agv)
+
+    def move_returned(self, agv: AGV) -> SendPurpose | None:
+        """The purpose of the last move of `agv` when it ended at the current time without leaving its node (for example
+        a travel given up at its first claim), where the vehicle still stands (``Fleet.move_returned``); else None,
+        also for a move cut short and once another move is sent. Sending the same move again at this instant would end
+        the same way."""
+        return self._fleet(agv).move_returned(agv)
 
     def queue(self, agv: AGV) -> tuple[Mission, ...]:
         """The confirmed missions of `agv` not started, in the order they will start."""

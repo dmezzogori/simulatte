@@ -198,7 +198,12 @@ class _RestSlot:
     def decide(self, view: View) -> Send | Wait | None:
         """The rest move of the first vehicle, in fleet order and then id order, that is at rest and either must move
         or was raised ``VEHICLE_IDLE`` this round, and for which :meth:`_move` names one; else a ``Wait`` when a vehicle
-        that must move has none and some vehicle is busy outside a wait (:func:`_progressing`); else None."""
+        that must move has none and some vehicle is busy outside a wait (:func:`_progressing`); else None.
+
+        A vehicle whose rest move ended at the current time without leaving its node (``view.move_returned``, for
+        example a travel given up at its first claim) is skipped at this instant, as one with no move: sent again now,
+        the move would end the same way, at the same instant, without end (the guard ``Coordinator.make_way`` has for
+        make-way moves)."""
         raised = _raised(view, Trigger.VEHICLE_IDLE)
         stuck = False
         for agv in _in_fleet_order(view):
@@ -206,6 +211,9 @@ class _RestSlot:
                 continue
             must = _must_move(view, agv)
             if not must and not _contains(tuple(raised), agv):
+                continue
+            if view.move_returned(agv) == "rest":
+                stuck = stuck or must
                 continue
             send = self._move(view, agv, must)
             if send is not None:
@@ -241,6 +249,12 @@ class StayInPlace(_RestSlot):
     and it answers None, so that a run without a horizon ends: the vehicle stays where it is, a charged one on its
     station, holding the place, until a later ``VEHICLE_IDLE`` or ``PLACE_FREED`` asks again. `retry_after`,
     keyword-only, is finite and above 0 (``ValueError`` otherwise).
+
+    A vehicle whose rest move ended at the current time without leaving its node (for example its first claim given
+    up, ``view.move_returned``) is not sent again at that instant. When it must move it counts as one that has no
+    target, so the ``Wait`` above brings it back one ``retry_after`` later while some vehicle is busy outside a wait
+    (and None otherwise: it stays until a later ``VEHICLE_IDLE`` or ``PLACE_FREED``); when it need not move it stays
+    where it is.
 
     As a repositioning policy of the old ``FleetCoordinator`` (:meth:`reposition`) it names no node.
     """
@@ -573,7 +587,8 @@ class NearestParking(_RestSlot):
 
     A vehicle that must move and gets no move makes it answer ``Wait(until=now + retry_after)`` when some vehicle is
     busy outside a wait, and None otherwise, as :class:`StayInPlace` does; `retry_after` is keyword-only, finite and
-    above 0. None when no vehicle needs a move.
+    above 0. None when no vehicle needs a move. A vehicle whose rest move ended at once where it started is skipped at
+    that instant, as :class:`StayInPlace` does.
     """
 
     def _move(self, view: View, agv: AGV, must: bool) -> Send | None:

@@ -208,7 +208,9 @@ class Charge(_Shown):
 @dataclass(frozen=True, repr=False)
 class Stay(_Shown):
     """Leave the idle `agv` where it stands; illegal on a service node from which the standard search finds a way off
-    (rule ``stay_on_service_node``)."""
+    (rule ``stay_on_service_node``), unless the vehicle's last rest move ended at this instant without leaving its node
+    (``View.move_returned`` is ``"rest"``): then it is waiting to move, not resting by choice, and staying is legal
+    for that instant only."""
 
     agv: AGV
 
@@ -305,7 +307,8 @@ class Controller:
     @property
     def decides_rest(self) -> bool:
         """Whether the controller decides where idle vehicles rest: then a vehicle left idle on a service node from
-        which the standard search finds a way off fails the round (rule ``stay_on_service_node``). True when the rest
+        which the standard search finds a way off fails the round (rule ``stay_on_service_node``; not a vehicle whose
+        last rest move ended at this instant without leaving its node, ``View.move_returned``). True when the rest
         slot is set; a joint controller may override it."""
         return self.rest is not None
 

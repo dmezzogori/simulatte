@@ -502,6 +502,54 @@ files changed: the diff of each is the import and the name (and the name in comm
 - Left for Tasks 16 and 18 (they describe the old API and are not run as blocks): `docs/guides/events-and-traces.md`,
   `docs/api/layout.md`, `docs/tutorials/building-an-agv-system.md`, `skills/simulatte-intralogistics/`, `CHANGELOG.md`.
 
+### Task 13: travel, routing and traffic tests on the new layer (W30, §9)
+
+#### A rest move that gives up at once is not sent again at the same instant
+
+Before the migration, a fix in a commit of its own (stage 2 result, ruling 30 and "Plan 1c, Task 13"): a rest move
+whose first claim was given up ended where it started, the vehicle was idle again, and the stock rest slots sent the
+same move again at the same instant until `settle_limit` failed the run as `stalled`. The executor now keeps how a
+vehicle's last move ended, read through a new query, `MissionExecutor.move_returned`, `Fleet.move_returned` and
+`View.move_returned`: the purpose of the last move when it ended at the current time without leaving its node, where the
+vehicle still stands; None otherwise, for a move cut short by a mission or a charge, and once another move is sent.
+`StayInPlace` and `NearestParking` skip a vehicle whose rest move returned so at this instant. When it must move it
+counts as one without a target, so their `Wait(now + retry_after)` brings it back while some vehicle is busy outside a
+wait, and they answer None otherwise (it then stays until a later `VEHICLE_IDLE` or `PLACE_FREED`, as a vehicle without
+a target does under stage 2 ruling 23); when it need not move it stays where it is.
+
+**Controller ruling (Task 13, fix round 1), for Davide's confirmation:** the round's rule `stay_on_service_node` (at the
+end of the round and for `Stay`) does not fail a vehicle whose last rest move ended at this instant without leaving its
+node (`view.move_returned(agv) == "rest"`). This amends design §5.4 / W56 (no vehicle rests on a service node) for that
+one instant, as the same class as ruling 23's "no target" exception: the vehicle is waiting to move, not resting by
+choice. Without it the skip turns the stall into `invalid_decision` on a real path (the review restored the rule and got
+`invalid_decision` at 2.0 in the head-on world below). A later instant applies the rule again; a vehicle left on a
+service node for good is one that the stock `StayInPlace` already left there under ruling 23 (nothing busy).
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `tests/intralogistics/test_view.py::test_the_view_exposes_queries_only` | `QUERIES` holds 24 names | 25: `move_returned` added | the view's new query of this fix |
+
+New tests in `tests/intralogistics/test_stock_slots.py`:
+
+- `test_a_rest_move_that_gives_up_at_once_is_not_sent_again_at_the_same_instant` (`NearestParking`, one `agv.routed`
+  of reason `rest` at 0, no failure, the vehicle idle where it started; `move_returned` is `"rest"` at 0, None at 1.0);
+- `test_a_vehicle_on_a_service_node_whose_rest_move_gives_up_at_once_is_moved_later` (`StayInPlace` and
+  `NearestParking`: routes of reason `rest` at 0.0 and 1.0, one `Wait` until 1.0, the vehicle parked off the service
+  node);
+- `test_a_vehicle_whose_rest_move_gives_up_at_once_with_nothing_busy_stays_on_the_service_node` (both slots: no `Wait`,
+  last answer None, the run returns at 0 with the vehicle on `WH_B_IN`; `Stay` legal at 0, refused with
+  `stay_on_service_node` at 1.0);
+- `test_move_returned_answers_none_for_a_move_cut_short_and_after_another_move` (a move cut short by a mission; a second
+  move sent at the same instant, then cut short);
+- `test_a_rest_move_given_up_in_a_head_on_wait_is_not_sent_again_at_that_instant` (the review's real-path world:
+  `ReservationController` with `StandardTrafficPolicy(max_resolutions=0)`; without the fix `stalled` at 2.0 with 1001
+  rest routes; with it routes `rest` 0.0, `make_way` 2.0, `rest` 6.5 and the run returns at 28.36).
+
+No other expected value changes and no test is deleted. Left as follow-ups (review Minors 6 and 8):
+`Coordinator.make_way` keeps its own `_returned` map rather than reading `fleet.move_returned(agv) == "make_way"`; each
+retry is a full send, a move's give-ups are not counted against `max_give_ups`, and `_resolutions[(agv, goal)]`
+persists (`travel.py`).
+
 ## Evidence
 
 ### Task 5

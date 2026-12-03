@@ -17,13 +17,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import simpy
 
 from simulatte import Trace, TraceRecorder
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import ChargingStation
-from simulatte.intralogistics.control import Controller, Send, Trigger, Wait
+from simulatte.intralogistics.control import Controller, InvalidDecision, Send, Stay, Trigger, Wait
 from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
 from simulatte.intralogistics.events import (
     AgvRouted,
@@ -54,6 +55,7 @@ from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import FastestRouter
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
+from simulatte.intralogistics.traffic import ClaimRequest, GaveUp, WaitHooks
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from simulatte.intralogistics.travel import standard_target
 from simulatte.layout import Explicit
@@ -590,6 +592,173 @@ def test_a_vehicle_that_must_move_and_cannot_with_nothing_busy_gets_no_wait(slot
     w.env.run()
     assert [answer for _, answer, _ in rest.answers] == [None] and w.env.now == 0.0
     assert w.agvs["vehicle-0"].current_node == w.nodes["WH_B_IN"]
+
+
+class GivesUpUntil(ReservationController):
+    """A reservation controller that ends with ``GaveUp`` at once every claim asked before `until` (inclusive) for a
+    travel that may give up (a rest move may, with no delay); later claims are a reservation controller's."""
+
+    def __init__(self, env: Environment, graph: Any, until: float = 0.0) -> None:
+        super().__init__(env=env, graph=graph)
+        self.until = until
+
+    def request(self, agv: AGV, claim: Any, hooks: WaitHooks) -> ClaimRequest:
+        if agv.env.now <= self.until and hooks.give_up(0.0):
+            event = simpy.Event(agv.env)
+            event.succeed(GaveUp())
+            return ClaimRequest(agv, claim, hooks, event)
+        return super().request(agv, claim, hooks)
+
+
+def giving_up(until: float = 0.0) -> Callable[[Environment, Any], GivesUpUntil]:
+    return lambda env, graph: GivesUpUntil(env, graph, until)
+
+
+def test_a_rest_move_that_gives_up_at_once_is_not_sent_again_at_the_same_instant() -> None:
+    """``vehicle-0``, idle on ``N1``, is sent to the parking area ``PA``; the controller ends the move's first claim
+    with ``GaveUp``, so the move ends at once where it started and the vehicle is idle again. Before the fix the slot
+    sent the same move again at the same instant until ``settle_limit`` failed the run as ``stalled``; now it skips the
+    vehicle at that instant (``view.move_returned`` names the move's purpose then, and nothing later), and the vehicle,
+    which may rest on ``N1``, stays there."""
+    w, c = coordinated(
+        Controller(rest=NearestParking()),
+        agv_type=builder_type(length=0.0),
+        controller=giving_up(),
+        sides=[("P", 15.0, 5.0, "N3")],
+        areas={"PA": ("P", 1)},
+        idle=["vehicle-0"],
+    )
+    w.env.run()
+    assert routed(w, "vehicle-0") == [(0.0, "rest", "N1", "P")]
+    assert applied(w, "rest") == [(0.0, "rest", "send", ("vehicle-0", "PA"))]
+    agv = w.agvs["vehicle-0"]
+    assert (agv.state, agv.current_node, w.env.now) == (AGVState.IDLE, w.nodes["N1"], 0.0)
+    assert w.areas["PA"].reserved == () and w.areas["PA"].parked == ()
+    assert c.view.move_returned(agv) == "rest"
+    w.env.run(until=1.0)
+    assert c.view.move_returned(agv) is None
+
+
+@pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
+def test_a_vehicle_on_a_service_node_whose_rest_move_gives_up_at_once_is_moved_later(slot: type) -> None:
+    """``vehicle-0`` stands on ``WH_B_IN``, a service node, and must move; ``vehicle-1`` picks up on ``WH_A_OUT`` from
+    time 0 to 1. Every claim asked at time 0 is given up, so the rest move ends at once where it started: the slot does
+    not send it again at that instant but answers ``Wait`` one ``retry_after`` later, since ``vehicle-1`` is busy, and
+    at 1.0 the move is sent again and the vehicle leaves the service node for ``P`` (the parking area ``PA`` there,
+    which both slots take)."""
+    rest = Spy(slot())
+
+    def assign(w: FleetWorld, c: Coordinator) -> None:
+        w.fleet.assign(source_pallets(w)[0], w.sink.positions[1], w.agvs["vehicle-1"])
+
+    w, _ = coordinated(
+        Controller(rest=rest),
+        vehicles={"vehicle-0": "WH_B_IN", "vehicle-1": "WH_A_OUT"},
+        agv_type=builder_type(length=0.0),
+        controller=giving_up(),
+        sides=[("P", 20.0, 5.0, "WH_B_IN")],
+        areas={"PA": ("P", 1)},
+        idle=["vehicle-0"],
+        after=assign,
+    )
+    w.env.run()
+    assert [r[:2] for r in routed(w, "vehicle-0")] == [(0.0, "rest"), (1.0, "rest")]
+    waits = [(time, answer.until) for time, answer, _ in rest.answers if isinstance(answer, Wait)]
+    assert waits == [(0.0, 1.0)]
+    agv = w.agvs["vehicle-0"]
+    assert (agv.state, agv.current_node) == (AGVState.IDLE, w.nodes["P"]) and w.areas["PA"].parked == (agv,)
+    assert len(w.of(MissionConcluded)) == 1
+
+
+@pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
+def test_a_vehicle_whose_rest_move_gives_up_at_once_with_nothing_busy_stays_on_the_service_node(slot: type) -> None:
+    """``vehicle-0`` alone on ``WH_B_IN``, a service node, and every claim at time 0 given up: its rest move ends at
+    once where it started, no vehicle is busy, so the slot answers nothing more (no ``Wait``: nothing can change by
+    itself, as for a vehicle without a target, ruling 23) and the run ends at 0 without a failure, the vehicle on the
+    service node. ``Stay`` of that vehicle is legal at that instant (it waits to move, it does not rest by choice) and
+    refused once time has passed."""
+    rest = Spy(slot())
+    w, c = coordinated(
+        Controller(rest=rest),
+        vehicles={"vehicle-0": "WH_B_IN"},
+        agv_type=builder_type(length=0.0),
+        controller=giving_up(),
+        sides=[("P", 20.0, 5.0, "WH_B_IN")],
+        areas={"PA": ("P", 1)},
+        idle=["vehicle-0"],
+    )
+    w.env.run()
+    agv = w.agvs["vehicle-0"]
+    assert routed(w, "vehicle-0") == [(0.0, "rest", "WH_B_IN", "P")]
+    answers = [answer for _, answer, _ in rest.answers]
+    assert sum(isinstance(answer, Send) for answer in answers) == 1 and answers[-1] is None
+    assert not any(isinstance(answer, Wait) for answer in answers)
+    assert (w.env.now, agv.state, agv.current_node) == (0.0, AGVState.IDLE, w.nodes["WH_B_IN"])
+    assert c.view.on_service_node(agv) and c.view.standard_target(agv) is not None
+    assert c.apply(Stay(agv)) == ("vehicle-0",)
+    w.env.run(until=1.0)
+    with pytest.raises(InvalidDecision) as refused:
+        c.apply(Stay(agv))
+    assert refused.value.rule == "stay_on_service_node"
+
+
+def test_move_returned_answers_none_for_a_move_cut_short_and_after_another_move() -> None:
+    """Without a coordinator: a rest move cut short by a mission before it travelled ends where it started at that
+    instant, but was not given up, so ``move_returned`` answers None; a rest move given up at once answers ``"rest"``
+    until another move is sent at the same instant, and stays None when that move is cut short in turn."""
+    w = line_world(
+        vehicles={"vehicle-0": "N1", "vehicle-1": "N2"},
+        agv_type=builder_type(length=0.0),
+        controller=giving_up(),
+    )
+    fleet, first, second = w.fleet, *source_pallets(w)
+    v0, v1 = w.agvs["vehicle-0"], w.agvs["vehicle-1"]
+    fleet.send(v0, w.nodes["N3"], "rest")
+    fleet.assign(first, w.sink.positions[0], v0)  # cuts the move short before it travels
+    while fleet.current(v0) is None:
+        w.env.step()
+    assert (w.env.now, v0.current_node) == (0.0, w.nodes["N1"]) and fleet.move_returned(v0) is None
+    fleet.send(v1, w.nodes["N3"], "rest")
+    while fleet.busy(v1):
+        w.env.step()
+    assert (w.env.now, v1.current_node, fleet.move_returned(v1)) == (0.0, w.nodes["N2"], "rest")
+    fleet.send(v1, w.nodes["N3"], "make_way")
+    assert fleet.move_returned(v1) is None  # another move was sent
+    fleet.assign(second, w.sink.positions[1], v1)  # and cut short
+    while fleet.current(v1) is None:
+        w.env.step()
+    assert (w.env.now, v1.current_node) == (0.0, w.nodes["N2"]) and fleet.move_returned(v1) is None
+
+
+def test_a_rest_move_given_up_in_a_head_on_wait_is_not_sent_again_at_that_instant() -> None:
+    """The regression on a real path, under ``ReservationController`` with ``StandardTrafficPolicy(max_resolutions=0)``:
+    ``vehicle-0`` is idle on ``WH_B_IN``, ``vehicle-1`` picks up on ``N3`` for the sink, and the parking area ``PA``
+    is beyond ``N3`` (on ``P``, beside ``N2``); a spur ``S2`` leaves ``WH_B_IN``. The rest move to ``PA`` waits on
+    ``vehicle-1`` and gives up at 2.0, where it started. Before the fix ``NearestParking`` sent it again at 2.0, each
+    move given up at once, until the run failed ``stalled`` at 2.0 with 1001 rest routes. Now it is skipped at 2.0,
+    the controller moves ``vehicle-0`` out of the way to ``S2``, and the rest move is made at 6.5; the run returns."""
+    policy = StandardTrafficPolicy(max_resolutions=0)
+
+    def assign(w: FleetWorld, c: Coordinator) -> None:
+        pallet = w.holders["SRC"].positions[0].pallet
+        w.fleet.assign(pallet, w.sink.positions[1], w.agvs["vehicle-1"])
+
+    w, _ = coordinated(
+        Controller(rest=NearestParking()),
+        vehicles={"vehicle-0": "WH_B_IN", "vehicle-1": "N3"},
+        agv_type=builder_type(length=1.0),
+        controller=reserving(policy),
+        sides=[("P", 10.0, 5.0, "N2"), ("S2", 20.0, 5.0, "WH_B_IN")],
+        areas={"PA": ("P", 1)},
+        holders=lambda env, ref: {
+            "SRC": Buffer(env=env, name="SRC", node=ref("N3"), capacity=1, initial={SKU_A: 1}, pick_time=1.0)
+        },
+        idle=["vehicle-0"],
+        after=assign,
+    )
+    w.env.run()
+    assert [r[:2] for r in routed(w, "vehicle-0")] == [(0.0, "rest"), (2.0, "make_way"), (6.5, "rest")]
+    assert round(w.env.now, 2) == 28.36 and len(w.of(MissionConcluded)) == 1
 
 
 def test_nearest_parking_moves_a_charged_vehicle_off_a_station_on_a_parking_node() -> None:

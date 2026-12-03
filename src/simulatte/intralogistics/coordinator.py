@@ -137,7 +137,9 @@ class Coordinator(Entity, kind="coordinator"):
     ``decide`` is called again while a call applied a decision. Then, in vehicle id order: every ready vehicle starts
     its next mission; with ``controller.decides_rest``, a vehicle raised ``VEHICLE_IDLE`` that is still idle on a
     service node, from which the standard search finds a node, fails the run (slot ``rest``, rule
-    ``stay_on_service_node``); every vehicle raised ``VEHICLE_IDLE`` or ``MISSION_RETURNED`` that has nothing in
+    ``stay_on_service_node``), unless its last rest move ended at this instant without leaving its node
+    (``view.move_returned`` is ``"rest"``): it is waiting to move, not resting by choice, like a vehicle the standard
+    search finds no node for; every vehicle raised ``VEHICLE_IDLE`` or ``MISSION_RETURNED`` that has nothing in
     progress is passed to its traffic controller's ``idle`` (dispatch first, then make-way, as in 0.18.0).
 
     An :class:`~simulatte.intralogistics.control.InvalidDecision` fails the run with ``RunFailure("invalid_decision")``:
@@ -352,7 +354,8 @@ class Coordinator(Entity, kind="coordinator"):
         ``Fleet.assign``, and the request closes with the mission. ``ReplacePallet``: the mission's fleet; a pallet with
         an open request is refused (``request_mismatch``), since the mission serves no request of it; then
         ``Fleet.replace_pallet``. ``Stay``: an idle vehicle (``not_idle``), not on a service node from which the
-        standard search finds a node (``stay_on_service_node``); nothing changes. The others are their fleet's command.
+        standard search finds a node (``stay_on_service_node``) unless its last rest move ended at this instant without
+        leaving its node (``view.move_returned`` is ``"rest"``); nothing changes. The others are their fleet's command.
         """
         if isinstance(item, Assign):
             agv = item.agv
@@ -544,8 +547,11 @@ class Coordinator(Entity, kind="coordinator"):
                 self._chains.pop(agv, None)  # idle where it blocks no wait: its chain of make-way moves ends
 
     def _stays_on_service_node(self, agv: AGV) -> bool:
+        """Whether `agv` would stay on a service node it can leave: one from which the standard search finds a node,
+        unless its last rest move ended at this instant without leaving its node (one sent now would end the same way):
+        it is waiting to move, not resting by choice."""
         view = self._view
-        return view.on_service_node(agv) and view.standard_target(agv) is not None
+        return view.on_service_node(agv) and view.move_returned(agv) != "rest" and view.standard_target(agv) is not None
 
     def _wait(self, item: Wait) -> None:
         """A slot's ``Wait``: a ``TIMER`` trigger at `item.until` whose subject is the slot's name. A slot has one
