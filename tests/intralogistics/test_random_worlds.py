@@ -754,6 +754,18 @@ def test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel(seed,
     assert not record.violations
 
 
+def test_a_trip_to_park_pre_empted_in_its_instant_needs_no_slot():
+    """2000575 fastest: agv-a, queued at the full station C0, is sent to park on g3_1 out of the way (slot reserved at
+    991.355); in the same instant a place frees and the charging slot takes it from the queue, which pre-empts the move
+    (W47, ``parking.released`` with reason ``preempted``); the vehicle stops at c04 and is routed to charge. The trip
+    no longer goes to the area: before the fix of Task 20 the monitor reported "trip to park without a slot"."""
+    record = run_world(world_spec(2000575), controller="reservation", router="fastest")
+    assert 991.355 in _instants(record, logistics_events.AgvRouted, "agv-a", reason="make_way", destination="g3_1")
+    assert 991.355 in _instants(record, logistics_events.ParkingReleased, "agv-a", reason="preempted")
+    assert 998.792 in _instants(record, logistics_events.AgvRouted, "agv-a", reason="charging")
+    assert record.failure is None and not record.violations
+
+
 def test_a_segment_granted_against_a_body_is_a_violation(monkeypatch):
     """Seed 54: a ledger that ignores agv-a's holdings of single-lane segments admits a vehicle head-on against its
     body, and the two bodies then lie head-on on the segment."""

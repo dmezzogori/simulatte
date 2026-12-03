@@ -1390,6 +1390,7 @@ class Monitor:
         self._left: dict[tuple[str, str], bool] = {}  # slots given back in this instant: whether a travel ended since
         self._departed: set[tuple[str, str]] = set()  # (agv, node) of the moves started in this instant
         self._trips: dict[str, str] = {}  # AGVs routed in this instant to start a travel: the node each goes to
+        self._preempted: set[str] = set()  # AGVs whose trip of this instant was pre-empted since it was routed (W47)
         self._waited_from: dict[str, str] = {}  # the travel state each AGV entered its last traffic wait from
         fleet_of = {agv_id: fleet.vehicle for fleet in world.spec.fleets for agv_id, _ in fleet.agvs}
         self.extents = {agv_id: vehicle.length + vehicle.min_gap for agv_id, vehicle in fleet_of.items()}
@@ -1626,6 +1627,7 @@ class Monitor:
             # A travel's first route (or its route again after a step aside), not a reroute in traffic.
             if event.reason in ("travel", "make_way", "rest", "charging"):
                 self._trips[event.agv] = event.destination
+                self._preempted.discard(event.agv)
         elif isinstance(event, ParkingReserved | ParkingEntered | ParkingLeft | ParkingReleased):
             self._track_slot(event)
         elif isinstance(event, AgvStateChanged) and event.state == "TRAFFIC_WAIT":
@@ -1774,6 +1776,8 @@ class Monitor:
             # A move pre-empted by a mission or a charge (W47) no longer goes to the area: it stops where the
             # interrupt brings it to rest, routed afresh from there.
             self._left[key] = isinstance(event, ParkingReleased) and event.reason == "preempted"
+            if self._left[key]:
+                self._preempted.add(event.agv)
             return
         if isinstance(event, ParkingEntered) and key in self.slots:  # the arrival on the reserved slot
             return
@@ -1837,10 +1841,11 @@ class Monitor:
         # is an area's node (a move to that node is a move to the area), and a full area is not a target. An AGV of a
         # fleet that uses the parking areas, routed in this instant to a parking node that has none of its chargers (a
         # charge on such a node takes no slot) and, at the end of the instant, travelling empty there with no mission
-        # in progress (a mission's travel takes none), holds a slot of an area on that node.
+        # in progress (a mission's travel takes none), holds a slot of an area on that node. A trip pre-empted by a
+        # mission or a charge after it was routed (W47) no longer goes to the area, as for `_check_slots`.
         for agv_id, goal in self._trips.items():
             chargers = self.parkers.get(agv_id)
-            if chargers is None or goal in chargers or self.bodies[agv_id].at == goal:
+            if chargers is None or goal in chargers or self.bodies[agv_id].at == goal or agv_id in self._preempted:
                 continue
             areas = [area for area, (node, _) in self.areas.items() if node == goal]
             if not areas or self._travel_state(agv_id) != "UNLOADED_TRAVEL" or self._on_mission(agv_id):
@@ -1848,6 +1853,7 @@ class Monitor:
             if not any((area, agv_id) in self.slots for area in areas):
                 self.violation("trip to park without a slot", goal, agv_id, at=self._instant)
         self._trips.clear()
+        self._preempted.clear()
 
     def _travel_state(self, agv_id: str) -> str:
         """The replayed state of `agv_id`, or in a traffic wait the travel state the wait was entered from; a vehicle
