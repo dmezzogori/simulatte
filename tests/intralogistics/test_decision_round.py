@@ -308,6 +308,26 @@ def test_a_wait_for_ever_asks_the_slot_no_more() -> None:
     assert dispatch.times == [1.0] and w.env.now == 1.0
 
 
+def test_a_slot_has_one_pending_retry_the_earliest() -> None:
+    """Round 2, N2: a slot that answers ``Wait`` while a retry of it is pending gets no second timer; the earliest of
+    its retries is kept (the later one, scheduled first, asks nothing). Three waits of one round, until 2.0, 1.0 and
+    1.0, ask the slot again at 1.0 only."""
+
+    class Waiting(Counting):
+        def __init__(self) -> None:
+            super().__init__()
+            self.asking = "rest"
+
+        def decide(self, view: Any) -> Iterable[Any]:
+            self.calls.append(view.now)
+            return [Wait(2.0), Wait(1.0), Wait(1.0)] if len(self.calls) == 1 else []
+
+    joint = Waiting()
+    w, _ = coordinated(joint)
+    w.env.run()
+    assert joint.calls == [0.0, 1.0] and w.env.now == 2.0
+
+
 @pytest.mark.parametrize("until", [1.0, 0.5, math.nan])
 def test_a_wait_that_is_not_later_than_now_is_an_invalid_decision(until: float) -> None:
     dispatch = Scripted(Trigger.REQUEST_OPENED, answers=[Wait(until)])

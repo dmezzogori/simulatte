@@ -623,6 +623,96 @@ def test_a_vehicle_queued_to_charge_is_not_sent_to_park() -> None:
     assert w.env.now == 3000.0
 
 
+def stepped(env: Environment, limit: int = 5000) -> bool:
+    """Step `env` until its queue is empty or `limit` steps were taken; whether the queue emptied (the run ended)."""
+    for _ in range(limit):
+        if env.peek() == math.inf:
+            return True
+        env.step()
+    return env.peek() == math.inf
+
+
+@pytest.mark.parametrize(("policy", "end"), [(WaitOnly, 49.98), (StandardTrafficPolicy, 51.0)])
+@pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
+def test_no_retry_is_answered_behind_a_wait_that_never_ends(policy: type, end: float, slot: type) -> None:
+    """Round 2, N1 (the review's q3): ``vehicle-0`` concludes on ``WH_B_IN`` and must move, but finds no node, while
+    ``vehicle-1``, loaded, waits behind it for good. A vehicle in a traffic wait produces no event by itself, so it does
+    not count as busy for the retry: the slot answers nothing, and the run without a horizon ends with its stuck wait
+    where it ended before the slots retried, at 49.98 (``StandardTrafficPolicy``: its last review, at 51.0). Before this
+    fix the slot answered ``Wait`` every 1.0 for ever."""
+    rest = Spy(slot())
+    w, _ = coordinated(
+        Controller(rest=rest),
+        vehicles={"vehicle-0": "N1", "vehicle-1": "SA"},
+        agv_type=builder_type(length=1.0, unload_time=30.0),
+        sides=[("SA", 5.0, 5.0, "N1")],
+        holders=lambda env, ref: {"X": Buffer(env=env, name="X", node=ref("SA"), capacity=1)},
+        controller=reserving(policy()),
+    )
+    first, second = source_pallets(w)
+    w.fleet.assign(first, w.sink.positions[0], w.agvs["vehicle-0"])
+    w.at(12.0, lambda: w.fleet.assign(second, w.sink.positions[1], w.agvs["vehicle-1"]))
+    assert stepped(w.env)
+    assert round(w.env.now, 2) == end and [e.agv for e in w.of(TrafficWaitStuck)] == ["vehicle-1"]
+    assert not any(isinstance(answer, Wait) for _, answer, _ in rest.answers)
+    assert w.agvs["vehicle-1"].state is AGVState.TRAFFIC_WAIT and len(w.of(MissionConcluded)) == 1
+
+
+def test_off_grid_questions_add_no_retry_chain() -> None:
+    """Round 2, N2 (the review's q5): ``vehicle-0`` must leave ``WH_B_IN`` and finds no node while ``vehicle-2``
+    charges on ``N2`` for 90.0, so the rest slot answers ``Wait`` one ``retry_after`` later. Twenty ``PLACE_FREED``
+    raised off the timer's grid ask it twenty more times; each answer finds a retry pending and adds none, so from then
+    on the slot is asked once per ``retry_after``, and the run ends when the charge has."""
+    rest = Spy(StayInPlace())
+
+    def nudge(w: FleetWorld, c: Coordinator) -> None:
+        def nudges() -> Any:
+            yield w.env.timeout(10.05)
+            for _ in range(20):
+                yield w.env.timeout(0.37)
+                c.raise_trigger(Trigger.PLACE_FREED, w.sink)
+
+        w.env.process(nudges())
+
+    w, _ = coordinated(
+        Controller(charging=ThresholdThenFull(), rest=rest),
+        vehicles={"vehicle-0": "WH_B_IN", "vehicle-1": "N1", "vehicle-2": "N2", "vehicle-3": "N3"},
+        levels={"vehicle-2": 10.0},
+        stations={"CS": ("N2", 1)},
+        agv_type=builder_type(length=0.0),
+        controller=reserving(),
+        idle=["vehicle-0", "vehicle-2"],
+        after=nudge,
+    )
+    assert stepped(w.env, 20000)
+    (ended,) = w.of(ChargingEnded)
+    assert float(ended.t) == 90.0
+    asked = [time for time, answer, _ in rest.answers if isinstance(answer, Wait)]
+    assert len([time for time in asked if 30.0 <= time < 80.0]) == 50  # one per retry_after, after the nudges
+    assert len([time for time in asked if 10.0 <= time < 18.0]) == 8 + 20  # the grid's and the nudges'
+    assert asked[-1] < 90.0 and w.agvs["vehicle-0"].current_node == w.nodes["WH_B_IN"]
+
+
+def test_nearest_parking_names_no_area_its_vehicle_may_not_rest_on() -> None:
+    """Round 2, N3 (the review's q6): the parking area ``PC`` shares ``C`` with the station ``CS``, a service node under
+    a controller of occupancy. ``NearestParking`` does not send the idle ``vehicle-0`` there (it would have to move off
+    again, and before this fix it went back and forth until its battery was empty): it stays on ``N1``, and the run
+    ends."""
+    rest = Spy(NearestParking())
+    w, _ = coordinated(
+        Controller(rest=rest),
+        agv_type=builder_type(length=1.0),
+        sides=[("C", 10.0, 5.0, "N2"), ("F", 15.0, 5.0, "N3")],
+        areas={"PC": ("C", 1)},
+        stations={"CS": ("C", 1)},
+        controller=reserving(),
+        idle=["vehicle-0"],
+    )
+    assert stepped(w.env)
+    assert applied(w) == [] and [answer for _, answer, _ in rest.answers] == [None]
+    assert w.agvs["vehicle-0"].current_node == w.nodes["N1"] and w.env.now == 0.0
+
+
 # --- charging ---------------------------------------------------------------------------------------------------------
 
 

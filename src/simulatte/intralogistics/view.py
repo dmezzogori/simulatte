@@ -129,11 +129,13 @@ class View:
         battery = agv.battery
         return None if battery is None else battery.capacity
 
-    def on_service_node(self, agv: AGV) -> bool:
+    def on_service_node(self, agv: AGV, node: Node | None = None) -> bool:
         """Whether `agv` stands on a service node, where no vehicle may rest (W56), under a traffic controller that
-        controls occupancy; always false under free flow."""
+        controls occupancy; always false under free flow. With `node`, whether `node` is such a node for `agv` (a
+        target where it could not stay)."""
         fleet = self._fleet(agv)
-        return fleet.traffic_controller.controls_occupancy and agv.current_node in fleet.service_nodes
+        where = agv.current_node if node is None else node
+        return fleet.traffic_controller.controls_occupancy and where in fleet.service_nodes
 
     def standard_target(self, agv: AGV, *, parking: bool = True) -> Node | None:
         """The node of the standard search for `agv` as an idle vehicle resting there (purpose ``rest``), or None.

@@ -198,7 +198,7 @@ class _RestSlot:
     def decide(self, view: View) -> Send | Wait | None:
         """The rest move of the first vehicle, in fleet order and then id order, that is at rest and either must move
         or was raised ``VEHICLE_IDLE`` this round, and for which :meth:`_move` names one; else a ``Wait`` when a vehicle
-        that must move has none and some vehicle is busy; else None."""
+        that must move has none and some vehicle is busy outside a wait (:func:`_progressing`); else None."""
         raised = _raised(view, Trigger.VEHICLE_IDLE)
         stuck = False
         for agv in _in_fleet_order(view):
@@ -211,7 +211,7 @@ class _RestSlot:
             if send is not None:
                 return send
             stuck = stuck or must
-        if stuck and any(view.busy(agv) for agv in _in_fleet_order(view)):
+        if stuck and any(_progressing(view, agv) for agv in _in_fleet_order(view)):
             return Wait(view.now + self.retry_after)
         return None
 
@@ -235,10 +235,12 @@ class StayInPlace(_RestSlot):
     Staying anywhere else is the absence of a decision.
 
     When a vehicle that must move has no target (the standard search finds no node) and some vehicle of the view is
-    busy, with a mission, a move or a charge in progress, so that the network can still change, it answers
-    ``Wait(until=now + retry_after)`` and is asked again then; when no vehicle is busy nothing can change by itself and
-    it answers None, so that a run without a horizon ends: the vehicle stays where it is, a charged one on its station,
-    holding the place. `retry_after`, keyword-only, is finite and above 0 (``ValueError`` otherwise).
+    busy, with a mission, a move or a charge in progress, and not in ``TRAFFIC_WAIT`` or ``OPERATIONAL_WAIT``, so that
+    the network can still change by itself, it answers ``Wait(until=now + retry_after)`` and is asked again then (the
+    coordinator keeps one pending retry per slot). Otherwise nothing can change by itself, since a wait may never end,
+    and it answers None, so that a run without a horizon ends: the vehicle stays where it is, a charged one on its
+    station, holding the place, until a later ``VEHICLE_IDLE`` or ``PLACE_FREED`` asks again. `retry_after`,
+    keyword-only, is finite and above 0 (``ValueError`` otherwise).
 
     As a repositioning policy of the old ``FleetCoordinator`` (:meth:`reposition`) it names no node.
     """
@@ -439,6 +441,17 @@ def _must_move(view: View, agv: AGV) -> bool:
     return _charged_on_station(view, agv) or view.on_service_node(agv)
 
 
+_WAITS = frozenset({AGVState.TRAFFIC_WAIT, AGVState.OPERATIONAL_WAIT})
+
+
+def _progressing(view: View, agv: AGV) -> bool:
+    """Whether `agv` will produce an event by itself: busy (``view.busy``) and in neither ``TRAFFIC_WAIT`` nor
+    ``OPERATIONAL_WAIT``. A wait may never end; a rest slot's retry counts only on such a vehicle, and a retry not made
+    is safe, since the slot examines every vehicle that must move again at each later ``VEHICLE_IDLE`` and
+    ``PLACE_FREED``."""
+    return view.busy(agv) and agv.state not in _WAITS
+
+
 def _in_fleet_order(view: View) -> list[AGV]:
     """The vehicles of the view's fleets, in fleet order, then id order within a fleet."""
     return [agv for fleet in view.fleets() for agv in sorted(fleet.vehicles, key=lambda vehicle: vehicle.id)]
@@ -550,15 +563,17 @@ class NearestParking(_RestSlot):
     under a controller of occupancy), whether raised or not. A vehicle that stands on the node of a parking area of its
     fleet and need not move stays. For the others: ``Send(agv, area, "rest")`` to the area with a place available
     (``view.parking_free``) of least ``view.route_cost`` (purpose ``rest``), ties by the fleet's order of its areas,
-    leaving out an area on the vehicle's own node (a station there is no place to rest). When no area with a place has a
-    route, it falls back to :class:`StayInPlace`'s rule for that vehicle (which moves it off a service node, and off its
-    station once charged, when the standard search finds a node). A vehicle whose charge request is queued is never sent
-    to a parking area, whose distance its level was not budgeted for: it gets :class:`StayInPlace`'s rule only, the
-    move off a service node under a controller of occupancy, without the parking areas' nodes.
+    leaving out an area on the vehicle's own node and an area on a node where it may not rest (a service node under a
+    controller of occupancy, ``view.on_service_node``), from which it would have to move again. When no area with a
+    place has a route, it falls back to :class:`StayInPlace`'s rule for that vehicle (which moves it off a service
+    node, and off its station once charged, when the standard search finds a node). A vehicle whose charge request is
+    queued is never sent to a parking area, whose distance its level was not budgeted for: it gets
+    :class:`StayInPlace`'s rule only, the move off a service node under a controller of occupancy, without the parking
+    areas' nodes.
 
     A vehicle that must move and gets no move makes it answer ``Wait(until=now + retry_after)`` when some vehicle is
-    busy, and None when none is, as :class:`StayInPlace` does; `retry_after` is keyword-only, finite and above 0. None
-    when no vehicle needs a move.
+    busy outside a wait, and None otherwise, as :class:`StayInPlace` does; `retry_after` is keyword-only, finite and
+    above 0. None when no vehicle needs a move.
     """
 
     def _move(self, view: View, agv: AGV, must: bool) -> Send | None:
@@ -570,7 +585,7 @@ class NearestParking(_RestSlot):
             return None
         best: tuple[float, ParkingArea] | None = None
         for area in areas:
-            if area.node == node or view.parking_free(area) < 1:
+            if area.node == node or view.parking_free(area) < 1 or view.on_service_node(agv, area.node):
                 continue
             cost = view.route_cost(agv, node, area.node, purpose="rest")
             if math.isfinite(cost) and (best is None or cost < best[0]):

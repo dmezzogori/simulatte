@@ -132,7 +132,7 @@ class Coordinator(Entity, kind="coordinator"):
     **The round** runs in the settle pass of an instant at which a trigger was raised, never after a failure of the
     run. It calls :meth:`before_round` once, then ``controller.decide(view)``, and applies each item in turn: a
     :class:`Wait` later than now schedules a ``TIMER`` trigger at its time whose subject is the asking slot's name
-    (none for an infinite one); any other item
+    (none for an infinite one), one pending per slot, the earliest; any other item
     goes through :meth:`apply`, and ``decision.applied`` is emitted. Triggers raised meanwhile join the round's set.
     ``decide`` is called again while a call applied a decision. Then, in vehicle id order: every ready vehicle starts
     its next mission; with ``controller.decides_rest``, a vehicle raised ``VEHICLE_IDLE`` that is still idle on a
@@ -181,6 +181,7 @@ class Coordinator(Entity, kind="coordinator"):
         self._chains: dict[AGV, set[Node]] = {}  # the nodes each vehicle made way from in its current chain of moves
         self._making_way: dict[AGV, Node] = {}  # the origin of each make-way move in progress
         self._returned: dict[AGV, tuple[float, Node]] = {}  # make-way moves that ended where they started: time, node
+        self._retries: dict[str, float] = {}  # the pending retry of each slot that answered a Wait: its time
         self._view = View(self, self._raised_pairs)
         fleets = tuple(fleets)
         for index, fleet in enumerate(fleets):  # checked before anything changes
@@ -547,7 +548,9 @@ class Coordinator(Entity, kind="coordinator"):
         return view.on_service_node(agv) and view.standard_target(agv) is not None
 
     def _wait(self, item: Wait) -> None:
-        """A slot's ``Wait``: a ``TIMER`` trigger at `item.until` whose subject is the slot's name."""
+        """A slot's ``Wait``: a ``TIMER`` trigger at `item.until` whose subject is the slot's name. A slot has one
+        pending retry: when one is pending at or before `item.until` nothing is scheduled; an earlier one replaces it,
+        and the later timer, which cannot be withdrawn, raises nothing when it fires."""
         env = self.env
         now = float(env.now)
         until = item.until
@@ -556,8 +559,15 @@ class Coordinator(Entity, kind="coordinator"):
         if math.isinf(until):
             return
         slot = self.controller.asking
+        pending = self._retries.get(slot)
+        if pending is not None and pending <= until:
+            return
+        self._retries[slot] = until
 
         def timer(_: object) -> None:
+            if self._retries.get(slot) != until:  # replaced by an earlier retry, which has fired or will
+                return
+            del self._retries[slot]
             self.raise_trigger(Trigger.TIMER, slot)
 
         delay = until - now
