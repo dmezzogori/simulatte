@@ -828,9 +828,9 @@ def test_a_shallow_copy_of_a_router_shares_its_states() -> None:
 
 
 def build_with_router(env: Environment, router: Any) -> Any:
-    from simulatte.intralogistics.builders import _legacy_simple_system
+    from simulatte.intralogistics.builders import build_simple_system
 
-    return _legacy_simple_system(env, router=router)
+    return build_simple_system(env, router=router)
 
 
 def extract_one(system: Any) -> int:

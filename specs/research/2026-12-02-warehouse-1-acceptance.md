@@ -666,6 +666,14 @@ passes alone (47 cases), with every expected time as it was.
 Result: 136 passed. Number literals: the diff against the base has none (it changes imports and the fleet of
 `congested_run`). No expectation changed.
 
+**`tests/intralogistics/test_route_search.py`** (classification written before the file was edited): every test kept as
+is (routers, views and stores; `random_worlds.world_spec` and `graph_of` only draw graphs). The one builder user,
+`test_a_parallel_runner_takes_a_builder_that_carries_a_used_router` (`build_with_router`), moves from
+`_legacy_simple_system` to the new `build_simple_system` with the same `router` argument; its expectation (`[1, 1]`
+from two runs to 50.0) is unchanged.
+
+Result: 869 passed. Number literals: the diff has none. No expectation changed.
+
 ## Evidence
 
 ### Task 5
