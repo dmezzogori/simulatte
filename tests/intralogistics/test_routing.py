@@ -855,6 +855,13 @@ def test_a_leg_outside_the_graph_raises_as_the_view_does() -> None:
             timing.leg(nodes[0], far)
 
 
+def test_the_free_flow_view_has_no_speed_limit_off_the_graph() -> None:
+    """The free-flow view raises for the limit of two nodes no arc joins, as for their length."""
+    graph, nodes = mesh()
+    with pytest.raises(ValueError, match="Nodes N00 and far are not connected by an arc"):
+        free_view(graph).speed_limit(nodes[0], Node("far", 9.0, 9.0))
+
+
 def opposed_mesh() -> tuple[LayoutGraph, list[Node]]:
     """A 4 x 4 grid written by hand in which every pair of neighbours is joined by two one-way arcs of one length and
     different speed limits (drawn from :data:`MESH_SEED`): a leg read the wrong way round has the wrong limit."""
