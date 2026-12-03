@@ -17,10 +17,11 @@
   `-1b-fleet-layer.md`, `-1c-migration.md`, `-2-components.md`, `-3a-configuration-and-builder.md`,
   `-3b-rules-and-slots.md`, `-3c-trace-kpis-failures.md`, `-4-demand-and-policies.md`, `-5-studio.md`. None is
   implemented.
-- **Decision ids:** `W1` to `W62`, recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
+- **Decision ids:** `W1` to `W63`, recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
   were taken while the plans were written. Of those, Davide confirmed W36, W37, W46 to W50, W54 and W55 and ruled on
   W53 on 2026-12-02; the others await his confirmation. W60 and W61 are his rulings of 2026-12-03 on the two points the
-  review of stage 1 left open; W62 is his confirmation of the same day of a ruling of stage 2.
+  review of stage 1 left open; W62 is his confirmation of the same day of a ruling of stage 2, and W63 his ruling of
+  the same day on finding 1 of the plan 1 evidence.
 - **Builder check:** a reviewer read revision 1 on 2026-12-02 as a builder would. Its seven questions, three
   corrections and four contradictions are answered in the text (W14, W16, W17, W25 to W30, §5.3 to §5.7) and
   listed in §15.
@@ -147,7 +148,8 @@ Decisions W1 to W13, W31 and W32 are Davide's, taken on 2026-12-01 and 2026-12-0
 calls, made while writing this document; each can be overturned at approval. W33 to W58 were taken while the plans
 were written, each in the plan that names it in brackets, and are marked "planning". Davide confirmed W36, W37, W39,
 W46 to W50, W54 and W55 on 2026-12-02 and ruled on W53 the same day, replacing its second half; with W39 he decided
-W59, which is his. On 2026-12-03 he ruled W60 and W61, the two points the review of stage 1 left open, and confirmed W62. The rows say so.
+W59, which is his. On 2026-12-03 he ruled W60 and W61, the two points the review of stage 1 left open, confirmed W62, and ruled W63 on
+finding 1 of plan 1's evidence. The rows say so.
 The others await his confirmation. Where one of them contradicts an earlier
 decision or a passage of §5 to §11, that passage has been corrected and the earlier decision carries a pointer to it.
 
@@ -215,6 +217,7 @@ decision or a passage of §5 to §11, that passage has been corrected and the ea
 | W60 | Decided by Davide on 2026-12-03 (Open 1 of the review of stage 1). The default speed profile keeps slowing a vehicle in proportion to its battery level (`battery_degradation_fn`, as in 0.18.0): the default stays as it is, and the guide says that an undersized battery shows as a slow vehicle before it shows as a failure. A drain beyond the level, or a run that starts at rest with a level of 0 or one that does not cover the next arc, fails the run (W8). The plant's vehicles are not slowed (W52). |
 | W61 | Decided by Davide on 2026-12-03 (Open 2 of the review of stage 1). A vehicle in the retry delay after a give-up (its mission back at the head of its queue, the vehicle in `traffic_wait`, W28) may be moved out of the way: `Fleet.send` with purpose `make_way` and the coordinator's make-way accept it, as 0.18.0 moved the idle vehicle of a head-on pair after a give-up. Amends §5.7 and plan 1b, Tasks 9 and 10. |
 | W62 | Decided by Davide on 2026-12-03 (ruling 26 of the stage 2 result, part review I4). A vehicle whose charge request is queued at a full station (`charging_wait`, W48) is only moved off a service node by the rest slot and is never sent to park: a parking move spends energy no charging rule budgets. The stock rest slots `StayInPlace` and `NearestParking` follow it. Amends W48 ("may be moved by the rest slot"). |
+| W63 | Decided by Davide on 2026-12-03 (finding 1 of the plan 1 evidence, seed 100381: a vehicle queued at a full station was sent by the rest slot on 94 rest moves, each given up at once in the same deadlock, until its battery ran out). The give-ups of a vehicle's rest and make-way moves count against the traffic policy's `max_give_ups`, per vehicle; the count is reset when a move or a mission of that vehicle completes (arrives). Past the bound the policy offers the move no give-up: the deadlock stands unless another reaction resolves it, and the run fails with `RunFailure(deadlock)`. A mission's give-ups are counted on the mission, as before (W28). The bound stays in the traffic policy (W43). Extends W43. |
 
 ## 5. Design: the generic layer
 
