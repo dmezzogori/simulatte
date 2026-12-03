@@ -18,7 +18,8 @@ from simulatte.environment import Environment
 from simulatte.events import RunFailed
 from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
-from simulatte.intralogistics.builders import _legacy_simple_system
+from simulatte.intralogistics.buffer import Buffer
+from simulatte.intralogistics.builders import build_simple_system
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,
@@ -29,7 +30,7 @@ from simulatte.intralogistics.events import (
     TrafficReserved,
 )
 from simulatte.intralogistics.graph import Node
-from simulatte.intralogistics.order import OrderStatus
+from simulatte.intralogistics.mission import MissionState
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import (
@@ -41,7 +42,7 @@ from simulatte.intralogistics.traffic import (
     TrafficWait,
 )
 from simulatte.intralogistics.travel import TravelOutcome
-from tests.intralogistics.test_idle_traffic import lane, mission_world
+from tests.intralogistics.test_idle_traffic import SKU_A, lane
 from tests.intralogistics.test_travel_motion import arrivals
 from tests.intralogistics.traffic_support import FullReplay
 from tests.intralogistics.traffic_support import TravelWorld as World
@@ -192,26 +193,25 @@ def test_a_run_plans_through_a_low_battery() -> None:
 
 @pytest.mark.parametrize("reserve", [False, True])
 def test_the_builders_vehicle_at_rest_with_an_empty_battery_fails_the_run(reserve: bool) -> None:
-    """``_legacy_simple_system`` with one vehicle and a battery of 25, two orders: the first delivery leaves the level
-    at exactly 0 on ``WH_B_IN``, where the default profile's speed, proportional to the level, is 0. The run that would
-    start there for the second order cannot move the vehicle and its first arc needs 5: the run fails at that instant,
-    before any segment starts, instead of stalling for ever and returning as completed."""
+    """``build_simple_system`` with one vehicle and a battery of 25, two transfers: the first delivery leaves the level
+    at exactly 0 on ``WH_B_IN``, where the default profile's speed, proportional to the level, is 0. The charge that the
+    builder's charging slot decides there cannot move the vehicle and its first arc needs 5: the run fails at that
+    instant, before any segment starts, instead of stalling for ever and returning as completed."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     controller = ReservationController(env=env, graph=env.layout.graph()) if reserve else FreeFlowController()
-    fleet, (agv,), origin, destination, _ = _legacy_simple_system(
+    system = build_simple_system(
         env, n_agvs=1, agv_battery_capacity=25.0, traffic_controller=controller, agv_length=1.0
     )
-    sku = next(iter(origin.inventory))
-    orders = [fleet.create_order(sku=sku, quantity=1, origin=origin, destination=destination) for _ in range(2)]
-    for order in orders:
-        fleet.submit(order)
+    (agv,) = system.agvs
+    requests = [system.transfer() for _ in range(2)]
     with pytest.raises(RunFailure) as caught:
         env.run()
     failure = caught.value
     assert env.failure is failure and failure.kind == "battery_depleted"
     assert failure.diagnosis.time == env.now == pytest.approx(22.8)
-    assert orders[0].status is OrderStatus.COMPLETED
+    first, second = requests
+    assert first.mission is not None and first.mission.state is MissionState.CONCLUDED and second.open
     assert agv.battery.level == 0.0 and agv.current_node.id == "WH_B_IN" and agv.motion is None
     diagnosis = failure.diagnosis
     assert diagnosis.vehicles == (agv.id,)
@@ -425,15 +425,30 @@ def test_an_unresolved_deadlock_fails_the_run() -> None:
 
 def test_a_failed_mission_leaves_everything_as_it_was_and_run_failed_is_the_last_event() -> None:
     """A mission whose battery cannot cover the way back from its pickup: the run fails at that arrival. The mission's
-    cleanup does not run (the order keeps its AGV and its status, the vehicle its order), ``run.failed`` is the last
-    event, and every later run raises the same failure without processing anything."""
-    m = mission_world(lane, {"A": "S"}, bays={"WH-S": "S", "WH-D": "D"}, agv_type=cart(25.0))
-    order = m.order("WH-D", "WH-S")
-    failure = fails_mission(m)
+    cleanup does not run (the mission stays in progress, the pallet on its vehicle), ``run.failed`` is the last event,
+    and every later run raises the same failure without processing anything."""
+    buffers: dict[str, Buffer] = {}
+
+    def shape(env: Environment) -> Any:
+        declared = lane(env)
+        buffers["source"] = Buffer(
+            env=env, name="WH-D", node=declared.ref("D"), capacity=4, source=[SKU_A], pick_time=1.0, put_time=1.0
+        )
+        buffers["sink"] = Buffer(
+            env=env, name="WH-S", node=declared.ref("S"), capacity=4, sink=True, pick_time=1.0, put_time=1.0
+        )
+        return declared
+
+    m = world(shape, {"A": "S"}, agv_type=cart(25.0))
     agv = m.agvs["A"]
+    pallet = buffers["source"].available(SKU_A)
+    assert pallet is not None
+    mission = m.fleet.assign(pallet, buffers["sink"].positions[0], agv)
+    failure = fails_mission(m)
     assert m.env.failure is failure and failure.kind == "battery_depleted"
+    assert failure.diagnosis.time == 50.479166666666664 and dict(failure.diagnosis.detail or {})["arc"] == "D->M"
     assert isinstance(m.replay.events[-1], RunFailed) and len(m.replay.of(RunFailed)) == 1
-    assert order.status.name == "IN_TRANSIT" and order.assigned_agv is agv and agv.order is order
+    assert mission.state is MissionState.LOADED_TRAVEL and m.fleet.current(agv) is mission and agv.pallet is pallet
     assert agv.state is AGVState.LOADED_TRAVEL and agv.motion is not None
     now, events = m.env.now, len(m.replay.events)
     with pytest.raises(RunFailure) as again:

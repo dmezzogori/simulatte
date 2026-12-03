@@ -750,6 +750,25 @@ Changes in `test_vehicle_states.py`:
 Result: 14 passed. Number literals: the diff changes no expected time; the end of run 100.0 becomes `> 100.0` with the
 cause above, and the values 50.0 and 100.0 of the durations and of B's state changes are as they were.
 
+**`tests/intralogistics/test_run_failures.py`** (classification written before the file was edited):
+
+| Tests | Class |
+|---|---|
+| every test on `world()` (battery, idle power, turns, stalls, deadlocks, the failure instant) | kept as is, each failure's kind and instant unchanged; they run on the migrated `world()` since the commit of `traffic_support.py` |
+| `test_the_builders_vehicle_at_rest_with_an_empty_battery_fails_the_run` (2 controllers) | moved to buffers with times unchanged: the new `build_simple_system` (one vehicle, battery 25, length 1.0) and two `system.transfer()` at time 0. The failure keeps its kind, instant (22.8) and detail (level 0, needed 5, arc `WH_B_IN->N3`, route `WH_B_IN, N3, N2`): the vehicle that the first delivery leaves empty on `WH_B_IN` is sent to charge at `CS-CENTER` by the builder's `ThresholdThenFull`, as the old coordinator sent it; the first order's `COMPLETED` becomes the first request's mission concluded, and the second request is still open |
+| `test_a_failed_mission_leaves_everything_as_it_was_and_run_failed_is_the_last_event` | moved to buffers with times unchanged, on `world()`: `lane` with a source buffer on `D` and a sink buffer on `S` (pick and put 1.0, as `mission_world`'s warehouses), the order a `fleet.assign` command at time 0 (the old order was dispatched at once). The failure keeps its kind and its instant, 50.479166666666664 (measured on the old test, now pinned), with the arc `D->M`; the order's `IN_TRANSIT`, `assigned_agv` and `agv.order` become the mission in `loaded_travel`, the fleet's current mission of A, and the pallet on A |
+
+Changes in `test_run_failures.py`:
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_the_builders_vehicle_at_rest_with_an_empty_battery_fails_the_run` | the first order is `COMPLETED` | the first request's mission is concluded and the second request open | orders removed (§5.8); the failure's kind, instant 22.8 and detail unchanged (the diagnosis's `purpose`, not asserted, is now `charging` where it was `travel`: the charge is the charging slot's, design §5.4) |
+| `test_a_failed_mission_leaves_everything_as_it_was_and_run_failed_is_the_last_event` | the order `IN_TRANSIT`, assigned to A, A's order | the mission `loaded_travel`, A's current mission, its pallet on A; the instant 50.479166666666664 and the arc `D->M` now asserted | orders removed (§5.8); no instant moved |
+
+No failure instant moved. Result: 28 passed. Number literals: the diff changes none of the existing ones; it adds the
+buffers' capacities (4, the warehouses' slots) and times (1.0, unchanged) and the pinned instant 50.479166666666664.
+`test_run_failures.py` no longer imports `mission_world`.
+
 ## Evidence
 
 ### Task 5
