@@ -257,6 +257,8 @@ def test_the_defaults_of_a_buffer() -> None:
         {"capacity": 2, "pick_time": -1.0},
         {"capacity": 2, "put_time": float("nan")},
         {"capacity": 2, "put_time": float("inf")},
+        {"capacity": 2, "pick_time": True},
+        {"capacity": 2, "put_time": False},
     ],
 )
 def test_an_invalid_constructor_argument_raises_and_attaches_nothing(arguments: dict[str, Any]) -> None:

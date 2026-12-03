@@ -80,6 +80,8 @@ class Buffer(Holder, Entity, kind="buffer"):
         if sum(initial.values()) > capacity:
             raise ValueError(f"Buffer {name!r}: {sum(initial.values())} initial pallets exceed its capacity {capacity}")
         for field, value in (("pick_time", pick_time), ("put_time", put_time)):
+            if isinstance(value, bool):
+                raise ValueError(f"Buffer {name!r}: {field} must be a number, a description or a callable, got {value!r}")
             if isinstance(value, numbers.Real) and not (math.isfinite(float(value)) and float(value) >= 0):
                 raise ValueError(f"Buffer {name!r}: {field} must be finite and not negative, got {value!r}")
         self.env = env
