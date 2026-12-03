@@ -713,6 +713,35 @@ def test_nearest_parking_names_no_area_its_vehicle_may_not_rest_on() -> None:
     assert w.agvs["vehicle-0"].current_node == w.nodes["N1"] and w.env.now == 0.0
 
 
+@pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
+@pytest.mark.parametrize("two", [True, False], ids=["two-areas", "one-area"])
+def test_no_rest_target_is_a_parking_node_that_is_a_service_node(slot: type, two: bool) -> None:
+    """Round 3, R1 (the review's r1 and q6): parking areas on the nodes of stations, service nodes under a controller of
+    occupancy, and one idle vehicle on ``WH_B_IN``. The standard search of the rest slots leaves such nodes out, so the
+    vehicle is sent once, to a node where it may rest, and stays (before: with two such areas it went from one to the
+    other until its battery was empty; with one, it made a hop through it first)."""
+    areas = {"PC": ("C", 1), "PF": ("F", 1)} if two else {"PC": ("C", 1)}
+    stations = {"CS": ("C", 1), "FS": ("F", 1)} if two else {"CS": ("C", 1)}
+    rest = Spy(slot())
+    w, c = coordinated(
+        Controller(rest=rest),
+        vehicles={"vehicle-0": "WH_B_IN"},
+        agv_type=builder_type(length=1.0),
+        sides=[("C", 10.0, 5.0, "N2"), ("F", 15.0, 5.0, "N3"), ("G", 5.0, 5.0, "N1")],
+        areas=areas,
+        stations=stations,
+        controller=reserving(),
+        idle=["vehicle-0"],
+    )
+    assert stepped(w.env)
+    agv = w.agvs["vehicle-0"]
+    (send,) = applied(w, "rest")
+    here = agv.current_node
+    assert send[3] == ("vehicle-0", here.id)
+    assert here not in w.fleet.service_nodes and all(area.node != here for area in w.areas.values())
+    assert agv.state is AGVState.IDLE and not c.view.on_service_node(agv)
+
+
 # --- charging ---------------------------------------------------------------------------------------------------------
 
 

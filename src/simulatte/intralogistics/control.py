@@ -215,7 +215,9 @@ class Stay(_Shown):
 
 @dataclass(frozen=True, repr=False)
 class Wait(_Shown):
-    """Ask the slot again at `until`, later than now (a ``TIMER`` trigger whose subject is the slot's name)."""
+    """Ask the slot again at `until`, later than now (a ``TIMER`` trigger whose subject is the slot's name). A slot has
+    one pending retry: a ``Wait`` answered while an earlier retry of the same slot is pending schedules nothing, and
+    the slot is asked again at the earlier time."""
 
     until: float
 
@@ -230,7 +232,9 @@ Decision = Assign | Revoke | ReplacePallet | Send | Charge | Stay
 
 
 class Dispatch(Protocol):
-    """Which vehicle carries which open transport request; asked when a trigger of `listens` was raised."""
+    """Which vehicle carries which open transport request; asked when a trigger of `listens` was raised. A ``Wait``
+    answered while an earlier retry of the slot is pending schedules nothing: the slot is asked again at the earlier
+    time."""
 
     listens: frozenset[StrEnum]
 
@@ -238,7 +242,8 @@ class Dispatch(Protocol):
 
 
 class Rest(Protocol):
-    """What an idle vehicle does: stay, or go where; asked when a trigger of `listens` was raised."""
+    """What an idle vehicle does: stay, or go where; asked when a trigger of `listens` was raised. A ``Wait`` answered
+    while an earlier retry of the slot is pending schedules nothing: the slot is asked again at the earlier time."""
 
     listens: frozenset[StrEnum]
 
@@ -247,7 +252,8 @@ class Rest(Protocol):
 
 class Charging(Protocol):
     """Whether a vehicle goes to charge now, where and up to which level; asked when a trigger of `listens` was
-    raised."""
+    raised. A ``Wait`` answered while an earlier retry of the slot is pending schedules nothing: the slot is asked
+    again at the earlier time."""
 
     listens: frozenset[StrEnum]
 
