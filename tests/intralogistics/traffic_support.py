@@ -312,9 +312,23 @@ class TravelWorld:
         return self.controller._pending[self.agvs[agv]].request.hooks
 
 
-def may_give_up(agv: AGV, retry_after: float) -> bool:
-    """0.18.0's rule of whether a travel may give up: never with a pallet on board, otherwise always."""
-    return not agv.loaded
+def may_give_up(fleet: Fleet) -> Callable[[AGV, float], bool]:
+    """The rule of whether a travel of `fleet` may give up, for :func:`world`: the library's own rule
+    (``MissionExecutor.may_give_up``, which also keeps a mission's retry delay) for a vehicle with a mission or a move
+    in progress (``fleet.executor.busy``), and 0.18.0's rule, never with a pallet on board and otherwise always, for a
+    travel driven directly (:meth:`TravelWorld.go`), outside any mission or move. Three tests need that raw-travel
+    answer: ``test_travel.py::test_hooks_of_a_waiting_travel``,
+    ``test_wait_route_state.py::test_every_end_of_a_wait_clears_it[gave_up]`` and
+    ``test_wait_route_state.py::test_giving_up_clears_the_route_at_the_next_state_change``."""
+    executor = fleet.executor
+    library = executor.may_give_up
+
+    def rule(agv: AGV, retry_after: float) -> bool:
+        if executor.busy(agv):
+            return library(agv, retry_after)
+        return not agv.loaded
+
+    return rule
 
 
 def world(
@@ -332,9 +346,10 @@ def world(
 
     Idle AGVs make way only with `make_way`, which adds a `Coordinator` with an empty ``Controller()`` (spec §7.10;
     tests of idle traffic have their own file); without it the fleet has no coordinator and refuses every make-way
-    request, so an idle blocker stays where it stands. The fleet's ``executor.may_give_up`` is 0.18.0's rule,
-    :func:`may_give_up` (``not agv.loaded``): ``MissionExecutor.may_give_up`` lets only a mission or a move give up,
-    and the tests of these modules drive travels directly (:meth:`TravelWorld.go`), outside any mission. `shape`
+    request, so an idle blocker stays where it stands. The fleet's ``executor.may_give_up`` is :func:`may_give_up`:
+    the library's rule for a vehicle with a mission or a move in progress, and 0.18.0's rule (``not agv.loaded``) for
+    a travel driven directly (:meth:`TravelWorld.go`), outside any mission, which ``MissionExecutor.may_give_up`` would
+    never let give up. `shape`
     declares the graph on the environment's layout (a builder of this module or of a test file, its other arguments
     bound); `options` go to the ``ReservationController``. ``World.nodes`` holds the canonical nodes of the resolved
     network."""
@@ -356,7 +371,7 @@ def world(
         router=router,
         lookahead_margin=lookahead_margin,
     )
-    fleet.executor.may_give_up = may_give_up
+    fleet.executor.may_give_up = may_give_up(fleet)
     if make_way:
         Coordinator(env=env, fleets=[fleet], controller=Controller())
     if reserve:

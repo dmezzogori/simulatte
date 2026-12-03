@@ -534,3 +534,50 @@ def test_a_loaded_travel_ended_with_gave_up_is_a_controller_error() -> None:
     with pytest.raises(RuntimeError, match=r"Bypass.*A.*cargo"):
         m.env.run()
     assert order.status is not OrderStatus.FAILED  # not mapped like a missing route
+
+
+class GiveUpOnce:
+    """Gives up the first blocked travel with a retry delay of 5.0; every later wait keeps waiting."""
+
+    def __init__(self) -> None:
+        self.done = False
+
+    def on_blocked(self, wait: TrafficWait, view: Any) -> tuple[Any, ...]:
+        if self.done:
+            return (KeepWaiting(),)
+        self.done = True
+        return (GiveUp(5.0),)
+
+    def on_deadlock(self, waits: Any, view: Any) -> list[Any]:
+        return []
+
+    def make_way_target(self, blocker: AGV, wait: TrafficWait, view: Any) -> Node | None:
+        return None
+
+
+def test_a_mission_on_world_whose_unloaded_travel_gives_up_restarts_after_its_delay() -> None:
+    """A mission on ``world()``: A's unloaded travel to the source on LINE_IN waits behind B, idle on C1, and gives up
+    at once with a delay of 5.0; B leaves at 2.0, and the mission starts again at 5.0 and concludes. ``world()`` asks
+    the library whether a vehicle with a mission may give up, which keeps the mission's retry delay."""
+    from simulatte.intralogistics.buffer import Buffer
+    from simulatte.intralogistics.events import MissionConcluded, MissionStarted, MissionStateChanged
+    from tests.intralogistics.traffic_support import t_layout
+
+    buffers: dict[str, Buffer] = {}
+
+    def shape(env: Environment) -> Declared:
+        declared = t_layout(env)
+        buffers["source"] = Buffer(env=env, name="SRC", node=declared.ref("LINE_IN"), capacity=1, source=[SKU_A])
+        buffers["sink"] = Buffer(env=env, name="SNK", node=declared.ref("STORE_OUT"), capacity=1, sink=True)
+        return declared
+
+    w = world(shape, {"A": "STORE_OUT", "B": "C1"}, policy=GiveUpOnce())
+    pallet = buffers["source"].positions[0].pallet
+    assert pallet is not None
+    mission = w.fleet.assign(pallet, buffers["sink"].positions[0], w.agvs["A"])
+    w.go("B", "PARK", at=2.0)
+    w.env.run()
+    (returned,) = [e for e in w.of(MissionStateChanged) if e.reason == "gave_up"]
+    assert (float(returned.t), returned.agv) == (0.0, "A")
+    assert [float(e.t) for e in w.of(MissionStarted, agv="A")] == [0.0, 5.0]
+    assert [e.mission for e in w.of(MissionConcluded)] == [mission.id] and mission.give_ups == 1

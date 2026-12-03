@@ -781,6 +781,18 @@ Base `99e3cfa8`. Each module was classified here before it was edited, then run 
 were diffed against the base after the edit (`git diff 99e3cfa8 -- <file> | grep -E '^[-+].*[0-9]'`), with the result
 written under the module.
 
+**`traffic_support.world()` asks the library whether a mission or a move may give up** (from the review of part 2,
+in a commit of its own). Part 2 replaced `fleet.executor.may_give_up` by 0.18.0's rule for every travel of the fleet,
+missions included, so a mission on `world()` whose unloaded travel gave up raised `RuntimeError` (the executor's retry
+delay, kept by `MissionExecutor.may_give_up`, was never stored). `traffic_support.may_give_up(fleet)` now answers with
+the library's own rule for a vehicle with a mission or a move in progress (`fleet.executor.busy`) and with 0.18.0's
+rule (`not agv.loaded`) otherwise, for the travels driven directly by `TravelWorld.go`. Three tests need that raw-travel
+answer: `test_travel.py::test_hooks_of_a_waiting_travel`, `test_wait_route_state.py::test_every_end_of_a_wait_clears_it[gave_up]`
+and `test_wait_route_state.py::test_giving_up_clears_the_route_at_the_next_state_change`. New test:
+`test_traffic_termination.py::test_a_mission_on_world_whose_unloaded_travel_gives_up_restarts_after_its_delay` (A gives
+up at 0.0 behind the idle B with a delay of 5.0, starts again at 5.0 and concludes; before the fix, `RuntimeError`). No
+expectation of an existing test changes; the part-2 modules and every other user of `world()` pass.
+
 **`tests/intralogistics/test_reservation.py`** (79 tests, 87 cases; classification written before the module was
 looked at for edits): every test kept as is. The module builds no fleet: its stand-ins (`SimpleNamespace` with
 `vehicles`, `parking_areas`, `charging_stations` and `graph`) carry what `ReservationController.register_fleet` and the
