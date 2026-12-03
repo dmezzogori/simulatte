@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
+from typing import Any
+
 import pytest
+import simpy
 from simpy.core import EmptySchedule
 
 from simulatte import RunFailure
 from simulatte.environment import Environment
+from simulatte.events import RunFailed
 from simulatte.failures import Diagnosis, fail
 from simulatte.stopping import Horizon, execute_until
 
@@ -353,3 +358,75 @@ def test_passes_under_execute_until_with_a_horizon(delays: tuple[int, int], pass
     assert result.reason == "horizon"
     assert env.now == 5.0
     assert seen == passes
+
+
+def test_no_pass_after_a_failure_that_a_process_swallows() -> None:
+    """Review I1: a model process wraps a library generator in ``try/except Exception``, swallows the failure that
+    generator reports at 1 and goes on waiting. Nothing is left at that instant, yet no pass runs after ``run.failed``:
+    the settling step raises the run's failure after the inner step."""
+    env = Environment()
+    log: list[tuple[str, float]] = []
+    env.bus.subscribe(lambda event: log.append(("run.failed", float(env.now))), (RunFailed,))
+    env.at_settle(lambda: log.append(("pass", float(env.now))))
+
+    def library() -> Generator[simpy.Event, Any, None]:
+        yield env.timeout(1)
+        fail(env, "invalid_decision", "refused", Diagnosis(time=float(env.now)))
+
+    def model() -> Generator[simpy.Event, Any, None]:
+        try:
+            yield from library()
+        except Exception:
+            pass
+        yield env.timeout(5)
+
+    env.process(model())
+    with pytest.raises(RunFailure) as caught:
+        env.run()
+    assert env.failure is caught.value and env.now == 1.0
+    assert log == [("pass", 0.0), ("run.failed", 1.0)]
+
+
+def test_a_failure_raised_directly_in_a_pass_is_reported_by_the_step() -> None:
+    """Review I2: a settle callback that raises a ``RunFailure`` without :func:`fail` is reported by the settling step,
+    also under manual stepping: the run's failure is set, ``run.failed`` emitted once, and the next step raises it."""
+    env = Environment()
+    seen: list[RunFailed] = []
+    env.bus.subscribe(seen.append, (RunFailed,))
+
+    def refuse() -> None:
+        raise RunFailure("invalid_decision", "raised directly", Diagnosis(time=float(env.now)))
+
+    env.at_settle(refuse)
+    env.timeout(1)
+    env.timeout(3)
+    env.activate()
+    with pytest.raises(RunFailure) as caught:
+        env.step()
+    assert env.failure is caught.value and env._run_failed
+    assert [event.message for event in seen] == ["raised directly"]
+    with pytest.raises(RunFailure) as again:
+        env.step()
+    assert again.value is caught.value and env.now == 1.0 and len(seen) == 1
+
+
+def test_a_failure_swallowed_in_a_pass_ends_the_pass() -> None:
+    """Review I1, in a pass: the first callback reports a failure and swallows it. The second callback does not run
+    after ``run.failed``, and the settling step raises the failure."""
+    env = Environment()
+    log: list[str] = []
+    env.bus.subscribe(lambda event: log.append("run.failed"), (RunFailed,))
+
+    def swallow() -> None:
+        try:
+            fail(env, "invalid_decision", "swallowed", Diagnosis(time=float(env.now)))
+        except RunFailure:
+            log.append("swallowed")
+
+    env.at_settle(swallow)
+    env.at_settle(lambda: log.append("second"))
+    env.timeout(1)
+    env.activate()
+    with pytest.raises(RunFailure) as caught:
+        env.step()
+    assert env.failure is caught.value and log == ["run.failed", "swallowed"]

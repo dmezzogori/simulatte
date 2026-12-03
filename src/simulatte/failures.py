@@ -133,6 +133,11 @@ class RunFailure(Exception):
     ``args == (kind, message, diagnosis)``, and the attributes are read from them, so the copy SimPy makes when it
     re-raises a failed process is an equal failure. Raises `ValueError` for a kind that is not one of
     :data:`FailureKind`. Models raise it through :func:`fail`.
+
+    A failure raised without :func:`fail` is reported only when it reaches the environment's step (or
+    ``Environment.run``): until then :attr:`Environment.failure <simulatte.environment.Environment.failure>` is None,
+    so the cleanup code it passes on its way out (the ``finally`` blocks of the processes it fails) runs as for any
+    other error, and cannot leave the model as it was at the failure. ``fail`` reports it before raising it.
     """
 
     kind: FailureKind

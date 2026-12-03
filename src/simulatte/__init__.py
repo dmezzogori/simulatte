@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent, Event, ObserverEvent
-from simulatte.failures import RunFailure
+from simulatte.failures import RunFailure, fail
 from simulatte.kpi import KPI, Collector
 from simulatte.model import Description, Length, Range, get_model_spec, model
 from simulatte.provenance import Provenance
@@ -42,6 +42,7 @@ __all__ = [
     "Runner",
     "Trace",
     "TraceRecorder",
+    "fail",
 ]
 
 

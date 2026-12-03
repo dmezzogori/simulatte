@@ -53,11 +53,15 @@ See the [architecture diagram](../introduction/architecture.md) for how these ob
 
 ## Run failures
 
-A model ends a run it cannot continue with `fail(env, kind, message, diagnosis)`, which raises a `RunFailure` (exported
-as `simulatte.RunFailure`) with one of four kinds: `invalid_decision`, `deadlock`, `battery_depleted` or `stalled`. The
-`Diagnosis` names the instant and the vehicles, missions, positions and resources involved; `fail` emits `run.failed`
-with it when a subscriber wants the event, and trace recorders report the run as `failed`. A failure raised inside a
-SimPy process reaches `env.run()` with the same kind, message and diagnosis.
+A model ends a run it cannot continue with `fail(env, kind, message, diagnosis)` (exported as `simulatte.fail`), which
+raises a `RunFailure` (exported as `simulatte.RunFailure`) with one of four kinds: `invalid_decision`, `deadlock`,
+`battery_depleted` or `stalled`. The `Diagnosis` names the instant and the vehicles, missions, positions and resources
+involved; `fail` emits `run.failed` with it when a subscriber wants the event, and trace recorders report the run as
+`failed`. A failure raised inside a SimPy process reaches `env.run()` with the same kind, message and diagnosis. After
+the failure nothing more happens: every later `env.step()` or `env.run()` raises it again, and no settle pass runs,
+even if the code that reported it caught it. A `RunFailure` raised without `fail` is reported by the step it reaches,
+under `env.run()`, manual stepping and managed runs alike, but only then: the cleanup code it passes on its way there
+runs first, as for any other error. Raise failures with `fail`.
 
 `env.at_settle(callback)` runs `callback` once the events of each instant are processed, before time advances. A
 callback that schedules an event at the current instant gets another pass after it; more than `env.settle_limit`

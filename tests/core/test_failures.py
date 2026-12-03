@@ -16,6 +16,7 @@ from simulatte._wire import FrozenMap, freeze
 from simulatte.environment import Environment
 from simulatte.events import Event, RunFailed
 from simulatte.failures import Diagnosis, fail
+from simulatte.stopping import FinitePopulation, Horizon, Population, execute_until
 from simulatte.trace import Trace, TraceRecorder
 
 
@@ -173,6 +174,92 @@ def test_a_failure_raised_directly_stops_the_run() -> None:
             advance()
         assert again.value is failure
     assert ticks == [] and env.now == 2.0 and len(seen) == 1
+
+
+def test_a_failure_raised_directly_is_reported_by_a_manual_step() -> None:
+    """Review I2: under manual stepping, the step that a ``RunFailure`` raised without :func:`fail` reaches reports it:
+    the run's failure is that failure, ``run.failed`` is emitted once, a process due at 3 never runs, and every later
+    step raises the same failure."""
+    env = Environment()
+    seen: list[RunFailed] = []
+    env.bus.subscribe(seen.append, (RunFailed,))
+    ticks: list[float] = []
+
+    def ticker() -> Generator[simpy.Event, Any, None]:
+        yield env.timeout(3)
+        ticks.append(float(env.now))
+
+    env.process(failing_process(env, Diagnosis(time=2.0)))
+    env.process(ticker())
+    env.activate()
+    with pytest.raises(RunFailure) as caught:
+        for _ in range(10):
+            env.step()
+    failure = caught.value
+    assert env.failure is failure and env._run_failed and env.now == 2.0
+    assert [(float(event.t), event.kind) for event in seen] == [(2.0, "deadlock")]
+    for _ in range(2):
+        with pytest.raises(RunFailure) as again:
+            env.step()
+        assert again.value is failure
+    assert ticks == [] and env.now == 2.0 and len(seen) == 1
+
+
+def test_a_failure_raised_directly_is_reported_under_execute_until(tmp_path: Path) -> None:
+    """Review I2: a managed run (``execute_until``) reports a ``RunFailure`` raised without :func:`fail`: the run's
+    failure is set and the trace records ``run.failed`` and the outcome ``failed``."""
+    path = tmp_path / "run.simtrace"
+    env = Environment(seed=1)
+    recorder = TraceRecorder(env, path)
+    env.process(failing_process(env, Diagnosis(time=2.0)))
+    with pytest.raises(RunFailure) as caught:
+        execute_until(env, Horizon(until=10))
+    assert env.failure is caught.value and env.now == 2.0
+    recorder.close()
+    trace = Trace.open(path)
+    assert trace.outcome == "failed"
+    assert [(event.t, event.payload["kind"]) for event in trace.events() if event.type == "run.failed"] == [
+        (2.0, "deadlock")
+    ]
+
+
+def test_execute_until_does_not_return_a_drained_run_that_failed() -> None:
+    """Review I3: the step that completes the last member of a finite population also reports a failure (the process
+    calls :func:`fail` after completing it). ``execute_until`` raises the failure instead of returning ``drained``."""
+    policy = FinitePopulation(arrivals=1, safety_limit=10)
+    env = Environment()
+    population = Population(env, policy)
+
+    def job() -> Generator[simpy.Event, Any, None]:
+        population.admit("job")
+        yield env.timeout(2)
+        population.complete("job")
+        fail(env, "stalled", "after the last job", Diagnosis(time=float(env.now)))
+
+    env.process(job())
+    with pytest.raises(RunFailure) as caught:
+        execute_until(env, policy)
+    assert caught.value is env.failure and caught.value.message == "after the last job" and env.now == 2.0
+
+
+def test_execute_until_raises_a_failure_rather_than_an_incomplete_population() -> None:
+    """An event callback at 2 reports a failure and swallows it, with the population's member admitted and not
+    completed and only the driver's events left in the queue: ``execute_until`` raises the failure, not the
+    ``StoppingError`` of an incomplete population."""
+    policy = FinitePopulation(arrivals=1, safety_limit=10)
+    env = Environment()
+    Population(env, policy).admit("job")
+
+    def swallow(_: simpy.Event) -> None:
+        try:
+            fail(env, "stalled", "swallowed", Diagnosis(time=float(env.now)))
+        except RunFailure:
+            pass
+
+    env.timeout(2).callbacks.append(swallow)
+    with pytest.raises(RunFailure) as caught:
+        execute_until(env, policy)
+    assert caught.value is env.failure and caught.value.message == "swallowed" and env.now == 2.0
 
 
 def test_a_failure_reported_while_a_model_is_built_stops_the_run() -> None:

@@ -536,7 +536,8 @@ class Environment(simpy.Environment):
         A run that has failed (:attr:`failure`) raises its failure, also when SimPy's run ends normally: a process
         waiting on the event `until` can fail in the step that processes it, ahead of the callback that stops the
         run, and an `until` event processed already makes SimPy return without a step. A ``RunFailure`` raised
-        without :func:`~simulatte.failures.fail` is reported as it reaches this method, as ``fail`` would have.
+        without :func:`~simulatte.failures.fail` is reported by the step it reaches (:meth:`step`), or as it reaches
+        this method when it is raised outside a step.
         """
         self._guard_layout_advance()
         try:
@@ -731,8 +732,14 @@ class Environment(simpy.Environment):
             self._settle_describes.append(describe)
 
     def _settling_step(self) -> None:
-        """:meth:`step`, then a settle pass if the instant is over (installed by :meth:`at_settle`)."""
+        """:meth:`step`, then a settle pass if the instant is over (installed by :meth:`at_settle`).
+
+        A failure reported during the step or by a callback of the pass is raised at once, even when the code that
+        reported it caught it: no pass, and no further callback of the pass, runs after ``run.failed``.
+        """
         type(self).step(self)
+        if self._failure is not None:
+            raise self._failure
         queue = self._queue
         now = self._now
         if queue and queue[0][0] <= now:
@@ -747,9 +754,15 @@ class Environment(simpy.Environment):
         try:
             for callback in self._settle_callbacks:  # a callback registered during the pass runs in it too
                 callback()
+                if self._failure is not None:
+                    raise self._failure
         except KeyboardInterrupt:
             self._interrupted = True
             raise StopSimulation("KeyboardInterrupt")
+        except RunFailure as error:
+            if self._failure is None:
+                self._report_failure(error)
+            raise
 
     def _stalled(self) -> NoReturn:
         detail: dict[str, Any] = {}
@@ -817,6 +830,10 @@ class Environment(simpy.Environment):
         If user interrupts the simulation via KeyboardInterrupt
         raise a StopSimulation exception to gently pause the simulation; trace recorders then report the run
         as ``cancelled``.
+
+        A ``RunFailure`` that reaches the step without having been reported (raised without
+        :func:`~simulatte.failures.fail`) is reported here, as ``fail`` would have, and raised: the run fails at that
+        step under :meth:`run`, under manual stepping and under :func:`~simulatte.stopping.execute_until` alike.
         """
 
         if not self._activated:
@@ -835,6 +852,11 @@ class Environment(simpy.Environment):
         except KeyboardInterrupt:
             self._interrupted = True
             raise StopSimulation("KeyboardInterrupt")
+        except RunFailure as error:
+            # A failure raised without fail() is the run's from the step it reaches (manual stepping, managed runs).
+            if self._failure is None:
+                self._report_failure(error)
+            raise
 
     def close(self) -> None:
         """Close the trace recorders attached to this environment, then its log sinks. Idempotent.
