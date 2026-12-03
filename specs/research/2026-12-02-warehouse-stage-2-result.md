@@ -19,11 +19,17 @@ cause (sections Task 8 to Task 11 and "Fixes after the review of the fleet layer
 | part review | `967daa27` | fix(intralogistics): close the findings of the review of the fleet layer |
 | part review | `78f2ef3f` | fix(intralogistics): one retry per slot and no rest timer behind a stuck wait |
 | part review | `e9fad9e0` | fix(intralogistics): no rest target on a parking node that is a service node |
+| rulings | `85be56f1` | docs: record Davide's rulings W60 and W61 on the two points left open by the stage 1 review |
+| W61 | `f5bbe0ce` | feat(intralogistics): a vehicle in a give-up's retry delay may be moved out of the way (W61) |
 
 All commits are signed and made with `SKIP=pytest`. Fix rounds of a task review were amended into the task's commit
 (Task 8 one round, Task 9 one, Task 10 two, Task 11 one).
 
-The parts of Tasks 9 and 10 that depend on Davide's ruling on Open 2 are not written (below, "Left open").
+Davide's rulings on the two points the stage 1 review left open reached the stage through the coordinator after the
+part review: W60 (the default speed profile keeps slowing a vehicle with its battery; the guide says that an undersized
+battery shows as a slow vehicle before it shows as a failure) and W61 (a vehicle in the retry delay after a give-up may
+be moved out of the way). `85be56f1` records them in the design's decision table and restates plans 1b and 1c at the
+notes that waited for them; `f5bbe0ce` builds W61 and writes W60's sentence in `docs/guides/intralogistics.md`.
 
 ## Gates
 
@@ -34,7 +40,8 @@ The parts of Tasks 9 and 10 that depend on Davide's ruling on Open 2 are not wri
 | After Task 11: part gate (three transfers) | `test_stock_slots.py::test_three_transfers_keep_the_018_times` | `89057139` and every later commit | pass: missions conclude at 20.976315789473684, 20.976315789473684, 59.7914673046252 on `vehicle-0`, `vehicle-1`, `vehicle-0`; final levels 35.0 and 75.0 | the test |
 | After Task 11: part review | one review of the part against §5.1 to §5.5 and W25 to W29 (Fable), with the two named checks | `89057139` | with fixes: five Important findings (I1 to I5) and seven minor; both named checks pass (below) | this note |
 | Fix re-reviews | scoped re-review of each fix commit (Fable), probes re-run | `967daa27`, `78f2ef3f`, `e9fad9e0` | the first found three regressions of its own I1 change (N1 to N3), fixed in `78f2ef3f`; that one left R1, fixed in `e9fad9e0`; last verdict Approved | this note |
-| Overhead on the final code | as after Task 9 | `e9fad9e0` | pass: released -27.1 %, -25.1 %; stripped +6.9 %, +7.9 %; load 2.84 at the start, 3.58 at the end (other sessions were running) | table below |
+| W61 review | review of `f5bbe0ce` as a task (Fable), with probes: 60 stress runs with 1,329 give-ups and 1,433 make-way routes and a monitor of restarts and delays; charges decided in and around the delay; determinism on CPython and PyPy | `f5bbe0ce` | Approved; three minor findings (below) | this note |
+| Overhead on the code of the part review | as after Task 9 | `e9fad9e0` (W61's commit touches no per-step path) | pass: released -27.1 %, -25.1 %; stripped +6.9 %, +7.9 %; load 2.84 at the start, 3.58 at the end (other sessions were running) | table below |
 | Final | `uv run --all-extras pytest -n auto -p no:cacheprovider`, `ruff check src tests`, `ruff format --check src tests benchmarks examples docs`, `ty check src` | the final commit of the stage (this note) | see "Final run" | "Final run" |
 
 Overhead, after Task 9 (`f5d14049`):
@@ -177,6 +184,17 @@ Rulings of the controller, in the order they were made, each with what it costs 
     pending schedules nothing; stated at `Wait` and in the slot protocols); `NearestParking` names no area on a node the
     vehicle may not rest on; `View.standard_target` excludes the fleet's parking nodes that are service nodes under
     occupancy control (`travel.standard_target` and `Coordinator.make_way` are unchanged).
+29. W61, what the ruling leaves open: `send` with purpose `make_way` and `Coordinator.make_way` accept a vehicle in its
+    retry delay, and `send` with purpose `rest` still refuses it ("moved out of the way" is make-way). The delay keeps
+    running during the make-way move: when the move ends first the vehicle waits in `TRAFFIC_WAIT` for the rest of the
+    delay, then is ready, as after an uninterrupted delay; when the delay ends first it is ready at the move's end. A
+    charge decided during the delay clears it. The `CHARGING_WAIT` exception (rest and make-way) applies whatever the
+    vehicle's mission queue, which closes the case the part review found (a ready vehicle whose charge was queued at a
+    full station could be neither rested nor made way). Cost if wrong: a mission restarts no earlier than the policy's
+    delay; a rest slot cannot park a vehicle in its delay.
+30. No further fix round for the pre-existing loop the W61 review found (below, plan 1c, Task 13): the failure is loud
+    (`stalled`, with a diagnosis) and appeared under a non-default policy. Cost if wrong: stage 3 meets it in migrated
+    worlds.
 
 ## Interfaces of later plans that this stage made wrong or must be told
 
@@ -186,13 +204,17 @@ Rulings of the controller, in the order they were made, each with what it costs 
 - **Plan 1c, Task 13 (migration of tests and random worlds):** the restated make-way test "ends at once" has routes
   `[0.0, 2.0]` instead of `[2.0]` (W42; acceptance record, Task 10); the make-way chain is not ended by a direct
   `fleet.assign` to a vehicle on a make-way move, and a charge that pre-empts one leaves the chain until the next
-  `VEHICLE_IDLE` (a refused make-way, a wait reported stuck); in the reviewer's stress worlds under
+  `VEHICLE_IDLE` (a refused make-way, a wait reported stuck); a rest move whose first claim gives up at once is sent
+  again by the stock rest slot at the same instant until `settle_limit` fails the run as `stalled` (9 of 60 stress runs
+  of the W61 review, with `max_give_ups=50`; identical before W61; a move's give-ups are not counted against
+  `max_give_ups`), and the make-way path has a guard for that case that the rest slots lack; in the reviewer's stress worlds under
   `ReservationController`, depletions remain where a vehicle queued to charge makes a move off a service node or a
   step-aside that no charging rule budgets: the retuning of the random worlds' batteries must allow for it.
 - **Plan 1c, Task 18:** a public `Layout.validate_fleet`; `charging.ended` loses its `slots_in_use` touch;
   `ChargingStation.swap`'s `finally` is still unguarded; `ChargingStation.request` stores `until`, which nothing reads
   (the executor keeps it).
-- **Plan 1c, Task 19:** document the SimPy floor, the rest slots' must-move rule and `retry_after`, the one-retry rule
+- **Plan 1c, Task 19:** document that `View.moving_vehicles` may hold a vehicle with a queued mission (in its retry
+  delay, or queued to charge), to which `Assign(after=None)` is refused `vehicle_busy`; the SimPy floor, the rest slots' must-move rule and `retry_after`, the one-retry rule
   of `Wait`, the request lifecycle (ruling 18), `mission.revoked` without `mission.state_changed`, and that
   `TravelExecutor.stop_node` read by a subscriber of an event at a node passed at speed gives that node.
 - **Plan 2, Task 26:** `MissionExecutor._travel` returns `ARRIVED` before the travel executor sees `tail` when the
@@ -204,16 +226,12 @@ Rulings of the controller, in the order they were made, each with what it costs 
 
 ## Left open
 
-- **Open 1 and Open 2, for Davide.** He was notified by push notification at the start of Task 9 (with the
-  coordinator's recommendation: keep the default speed profile and document it; yes, a vehicle in its retry delay may be
-  moved), and no ruling was recorded by the end of the stage. Open 1: the default profile is unchanged and no test pins
-  a time or outcome of a vehicle just above an empty battery. Open 2: not written. The change points are
-  `Fleet._unavailable` (`send`'s `vehicle_busy`) and `Coordinator._cannot_make_way` (the make-way refusal), each one
-  predicate. Found by the part review, beyond the plan's note: a ready vehicle whose `Charge` was queued at a full
-  station can be neither rested nor made way until the station frees (the queue test comes before the `CHARGING_WAIT`
-  exception in both predicates and in the rest slots); and `MissionExecutor.move` clears a retry delay, so under "yes"
-  the mission would restart at the end of the make-way move, not at the end of the delay. Whoever writes the ruling
-  decides both.
+- **Open 1 and Open 2** are closed by Davide's rulings W60 and W61 (above). He was notified once by this session, at the
+  start of Task 9; the rulings came through the coordinator.
+- W61's review left three minor findings: the charge decided during a make-way move in the delay has no test of its own
+  (the reviewer's probe bodies exist); nothing is raised when a vehicle returns to `TRAFFIC_WAIT` after its make-way
+  move, so the traffic controller's check of waits with no review left waits for the delay's end (bounded by
+  `retry_after`); and `View.moving_vehicles` may now hold a vehicle with a queued mission (plan 1c, Task 19).
 - **Ruling 26 (I4)** is for Davide to confirm.
 - Recorded and not changed: the round's stay rule tests `view.idle_vehicles()`, which leaves out a charged vehicle on
   its station and a queued vehicle, so a custom rest slot that leaves them fails nothing (part review M1); no vehicle
@@ -244,3 +262,21 @@ after Task 9 (Task 8's implementer ran `pnpm -r test`; Task 9's reports it passi
 machine.
 
 ## Final run
+
+`uv run --all-extras pytest -n auto -p no:cacheprovider` on bigboss (Apple M4 Pro, CPython 3.14.3, load average 1.84
+at the start), on the tree of the final commit of the stage (this note; the amend that writes this section changes
+nothing else), then `ruff check src tests`, `ruff format --check src tests benchmarks examples docs` and `ty check src`:
+
+```
+TOTAL                                               27096    119   9352    137    99%
+Coverage XML written to file coverage.xml
+Required test coverage of 99% reached. Total coverage: 99.29%
+=========== 7287 passed, 1 skipped, 36 warnings in 127.76s (0:02:07) ===========
+All checks passed!
+493 files already formatted
+All checks passed!
+```
+
+The 36 warnings are the `StarletteDeprecationWarning`s of `tests/core/test_studio.py`, unchanged since the base. The two
+load-sensitive tests of `tests/execution/test_replay.py` failed once in each of two implementers' whole-suite runs
+under parallel load and passed alone; they passed here.
