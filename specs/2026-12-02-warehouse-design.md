@@ -17,9 +17,10 @@
   `-1b-fleet-layer.md`, `-1c-migration.md`, `-2-components.md`, `-3a-configuration-and-builder.md`,
   `-3b-rules-and-slots.md`, `-3c-trace-kpis-failures.md`, `-4-demand-and-policies.md`, `-5-studio.md`. None is
   implemented.
-- **Decision ids:** `W1` to `W58`, recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
+- **Decision ids:** `W1` to `W61`, recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
   were taken while the plans were written. Of those, Davide confirmed W36, W37, W46 to W50, W54 and W55 and ruled on
-  W53 on 2026-12-02; the others await his confirmation.
+  W53 on 2026-12-02; the others await his confirmation. W60 and W61 are his rulings of 2026-12-03 on the two points the
+  review of stage 1 left open.
 - **Builder check:** a reviewer read revision 1 on 2026-12-02 as a builder would. Its seven questions, three
   corrections and four contradictions are answered in the text (W14, W16, W17, W25 to W30, §5.3 to §5.7) and
   listed in §15.
@@ -146,7 +147,8 @@ Decisions W1 to W13, W31 and W32 are Davide's, taken on 2026-12-01 and 2026-12-0
 calls, made while writing this document; each can be overturned at approval. W33 to W58 were taken while the plans
 were written, each in the plan that names it in brackets, and are marked "planning". Davide confirmed W36, W37, W39,
 W46 to W50, W54 and W55 on 2026-12-02 and ruled on W53 the same day, replacing its second half; with W39 he decided
-W59, which is his. The rows say so. The others await his confirmation. Where one of them contradicts an earlier
+W59, which is his. On 2026-12-03 he ruled W60 and W61, the two points the review of stage 1 left open. The rows say so.
+The others await his confirmation. Where one of them contradicts an earlier
 decision or a passage of §5 to §11, that passage has been corrected and the earlier decision carries a pointer to it.
 
 | Id | Decision |
@@ -210,6 +212,8 @@ decision or a passage of §5 to §11, that passage has been corrected and the ea
 | W57 | Planning (plan 4 P4-D13). A reference policy's registry name is its class name, one per class; the routing reference is `ShortestDistanceRouter`. Amends companion §15 and §16.1. |
 | W58 | Planning (plan 3 Task 48, built by plan 1 Task 3). Experiments record a failed replication's kind, its failure instant and its KPIs over the window up to the failure; it stays out of every mean and interval. States §5.7 and §6.6. |
 | W59 | Decided by Davide on 2026-12-02, with his confirmation of W39 (built by plan 4 Tasks 56 and 57, with a hook of plan 1 Task 9 and a trigger of plan 3 Task 42). The reference mission policies, `ByAppointmentNearestVehicle` under separate and shared management and `ByAssignmentNearestVehicle`, never assign a mission whose destination or origin position lies in a staging row that another vehicle holds: a row in which another mission that is confirmed and not concluded has its staging-side position, or in which another vehicle still stands. So at most one active mission is in a row at a time and no vehicle of these policies waits at a row's junction; with three rows per column up to three vehicles still work in one area. When every row the policy could use is held it waits, and it is asked again on the triggers that free a row: a mission revoked (`MISSION_REVOKED`), a mission concluded (`VEHICLE_IDLE`) and a vehicle leaving a row (`ROW_LEFT`, new in plan 3). It is a rule of the reference policies, not a fixed rule of the plant: a user policy may queue vehicles for a row, and a deadlock that follows is a result about that policy. Companion F-34. |
+| W60 | Decided by Davide on 2026-12-03 (Open 1 of the review of stage 1). The default speed profile keeps slowing a vehicle in proportion to its battery level (`battery_degradation_fn`, as in 0.18.0): the default stays as it is, and the guide says that an undersized battery shows as a slow vehicle before it shows as a failure. A drain beyond the level, or a run that starts at rest with a level of 0 or one that does not cover the next arc, fails the run (W8). The plant's vehicles are not slowed (W52). |
+| W61 | Decided by Davide on 2026-12-03 (Open 2 of the review of stage 1). A vehicle in the retry delay after a give-up (its mission back at the head of its queue, the vehicle in `traffic_wait`, W28) may be moved out of the way: `Fleet.send` with purpose `make_way` and the coordinator's make-way accept it, as 0.18.0 moved the idle vehicle of a head-on pair after a give-up. Amends §5.7 and plan 1b, Tasks 9 and 10. |
 
 ## 5. Design: the generic layer
 

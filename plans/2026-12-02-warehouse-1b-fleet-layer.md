@@ -430,13 +430,10 @@ Validation, in this order, with the rule each failure raises:
   (`invalid_level`); level now below `until * capacity` (`level_reached`); `rules.check_charge`; a route from
   `start_node(agv)` (`unreachable`).
 
-**Open, waits for Davide's ruling (Open 2 of the stage 1 review):** may a vehicle in the retry delay of a give-up
-(`TRAFFIC_WAIT`, its mission back at the head of its queue) be moved out of the way? As written, `send` refuses it
-(`vehicle_busy`, the queue is not empty), so a head-on pair that 0.18.0 resolved by moving the idle vehicle may
-deadlock again after each delay until `max_give_ups`, and then fail the run. The review asks for the ruling before
-this task. Until it is given, the implementer builds the rest of the task, leaves unwritten the `vehicle_busy` rule
-of `send` for a vehicle in its retry delay and every test that depends on the answer, and asks (execution file, "When
-the maintainer is needed").
+**Ruled by Davide on 2026-12-03 (W61, Open 2 of the stage 1 review):** a vehicle in the retry delay of a give-up
+(`TRAFFIC_WAIT`, its mission back at the head of its queue) may be moved out of the way. `send` with purpose `make_way`
+accepts it (an exception to `vehicle_busy`, as for a vehicle whose charge request is queued), so a head-on pair that
+0.18.0 resolved by moving the idle vehicle is resolved again; `send` with purpose `rest` still refuses it.
 
 Applying: `assign` reserves the pallet's exit and the destination, links the queue, emits `mission.confirmed` with
 the two `position.reserved`, and calls `rules.confirmed`; without a coordinator a mission with an idle vehicle starts
@@ -521,12 +518,11 @@ environment reports every `RunFailure` whatever raised it (`Environment.step`, t
 but a failure raised without `fail` cannot stop cleanup code that runs before it reaches the environment, which is why
 the rule above holds.
 
-**Open, waits for Davide's ruling (Open 1 of the stage 1 review):** the default speed profile slows a vehicle in
-proportion to its battery level (`speed.py`, `battery_degradation_fn`), so a nearly empty vehicle crawls rather than
-fails; a drain beyond the level, or a run that starts at rest with a level of 0 or one that does not cover the next arc,
-fails it (stage 1's fix of B1). Either that default stays and the guide says so, or it becomes no degradation from
-0.19.0, which re-pins every time of a test that uses the default profile with a battery. Until he rules, this task
-leaves the default profile as it is and pins no time or outcome of a vehicle travelling just above an empty battery.
+**Ruled by Davide on 2026-12-03 (W60, Open 1 of the stage 1 review):** the default speed profile keeps slowing a
+vehicle in proportion to its battery level (`speed.py`, `battery_degradation_fn`), so a nearly empty vehicle crawls
+rather than fails; a drain beyond the level, or a run that starts at rest with a level of 0 or one that does not cover
+the next arc, fails it (stage 1's fix of B1). The default stays as it is, and the guide says that an undersized battery
+shows as a slow vehicle before it shows as a failure. No time of a test changes.
 
 Events:
 
@@ -586,8 +582,7 @@ travels, and the traffic reasons as today.
   with `give_ups == 1`, the vehicle in `TRAFFIC_WAIT` from the give-up to the restart at the give-up time plus 2.5,
   and a revocation during the delay makes it `IDLE` at once; the vehicle enters the delay by `transition_to`, with no
   open wait. `test_the_give_up_bound_ends_in_a_deadlock_failure` (end to end, `StandardTrafficPolicy`, a head-on
-  pair on a world where neither member has a node to be moved to, so that the test holds whatever the ruling on Open
-  2): the mission gives up `max_give_ups` times, restarting after each delay, and the run fails with
+  pair on a world where neither member has a node to be moved to, so that no make-way move (W61) resolves it): the mission gives up `max_give_ups` times, restarting after each delay, and the run fails with
   `RunFailure(deadlock)` at the meeting after the bound. A queue of two runs back to back; a vehicle type without a
   battery runs a mission (also under `FastestRouter` and a kinematic profile): its state has `battery: None`, its
   `agv.move_ended` events carry `battery: None`, its times are those of a full battery, and no `agv.battery_changed`
@@ -815,14 +810,11 @@ policy did not answer `StayIdle`: for a `FleetCoordinator` as today, for a `Flee
 `coordinator.make_way(...)` and a refusal (False) without a coordinator (Task 9). One coordinator per environment
 (`ValueError` for a second); a fleet joins one coordinator.
 
-**Open, waits for Davide's ruling (Open 2 of the stage 1 review; see Task 9):** whether a vehicle in the retry delay
-of a give-up may be moved out of the way. As written, `make_way` keeps the 0.18.0 refusal of a vehicle that is not
-`IDLE`, and `send` refuses a vehicle with a queued mission, so such a vehicle is never made way. The note concerns the
-retry delay only: a vehicle in `CHARGING_WAIT` whose charge request is queued and that is not travelling is an
-exception to the `IDLE` refusal, and is made way (Task 9's rule for `send` with purpose `make_way`; Task 11,
-`test_a_queued_vehicle_makes_way`). Until he rules, this task restates the 0.18.0 refusals for the other states and
-writes neither the branch for a vehicle in its retry delay nor a test of it, and the implementer asks (execution file,
-"When the maintainer is needed").
+**Ruled by Davide on 2026-12-03 (W61, Open 2 of the stage 1 review; see Task 9):** a vehicle in the retry delay of a
+give-up may be moved out of the way. `make_way` keeps the 0.18.0 refusal of a vehicle that is not `IDLE`, with two
+exceptions that are made way through `fleet.send(agv, target, "make_way")`: a vehicle in `CHARGING_WAIT` whose charge
+request is queued and that is not travelling (Task 9's rule for `send` with purpose `make_way`; Task 11,
+`test_a_queued_vehicle_makes_way`), and a vehicle in the retry delay of a give-up (`TRAFFIC_WAIT` with no open wait).
 
 Recorded state of `coordinator`: `requests` (list of open request ids). Events:
 
@@ -933,11 +925,9 @@ covers a model without such moves only, and that the charging slot is asked agai
 move. A `Charge` answered in a round makes the vehicle busy, so the rest slot asked after it in the same round does
 not move it.
 
-**Open, waits for Davide's ruling (Open 1 of the stage 1 review; see Task 9):** the default speed profile slows a
-vehicle with its battery level, so the energies the charging slots read (`view.energy`, at the arc cap) and the times
-of the gate test below depend on that default. Until he rules, this task's tests compute their expected values with
-the default profile as it is and pin no time or outcome of a vehicle travelling just above an empty battery, and the
-implementer asks (execution file, "When the maintainer is needed").
+**Ruled by Davide on 2026-12-03 (W60, Open 1 of the stage 1 review; see Task 9):** the default speed profile keeps
+slowing a vehicle with its battery level, so the energies the charging slots read (`view.energy`, at the arc cap) and
+the times of the gate test below are computed with that default as it is.
 
 - [ ] Tests: each class on a hand-built world with values computed in the test; `NearestIdle` ties by id, skips a
   request whose pallet was taken and one whose destination is full (Review Focus 5: served at the `POSITION_FREED`

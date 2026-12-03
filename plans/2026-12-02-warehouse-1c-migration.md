@@ -118,11 +118,11 @@ docstring gives the derivation: the worst case between two charging decisions is
 unloaded, 20 m loaded) and then 10 m to the charger at `N2`, 50 units; a threshold of 0.5 is exactly enough and 0.6
 leaves 10 units for a step aside; the three pinned transfers are unchanged (the levels at the decisions are 100 and 75).
 
-**Open, waits for Davide's ruling (Open 1 of the stage 1 review):** the default speed profile slows a vehicle in
-proportion to its battery level; whether that default stays, or becomes no degradation from 0.19.0, is his. The
-derivation above and "a larger default is not available" assume it stays. Until he rules, this task keeps the ruled
-default (battery 100.0, `ThresholdThenFull(threshold=0.6)`) with the times pinned under the profile as it is, and
-pins nothing about a vehicle travelling just above an empty battery.
+**Ruled by Davide on 2026-12-03 (W60, Open 1 of the stage 1 review):** the default speed profile keeps slowing a
+vehicle in proportion to its battery level; the default stays, and the guide says that an undersized battery shows as
+a slow vehicle before it shows as a failure. The derivation above and "a larger default is not available" hold: this
+task keeps the default (battery 100.0, `ThresholdThenFull(threshold=0.6)`) with the times pinned under the profile as
+it is.
 
 - [ ] Tests (`test_builders.py`, migrated): the existing builder tests restated on `SimpleSystem` (names, nodes, the
   `nodes` mapping, prefixes, errors, placement, handles before preparation, `agv_length` and `agv_width`);
@@ -166,17 +166,15 @@ runs the gate counts apart. `battery_depleted` then leaves every other random wo
 substitute for the pinned seeds: it changes speeds (the default profile slows with the level), so it gives a different
 run.
 
-**Open, waits for Davide's ruling (Open 1 of the stage 1 review):** the default speed profile slows a vehicle with its
-battery level; the battery mapping above (energies at the arc cap, the margin) and the remark on `ample` assume that
-default stays. Until he rules, the mapping is derived with the profile as it is and its docstring says so; no run is
-pinned on a vehicle travelling just above an empty battery.
+**Ruled by Davide on 2026-12-03 (W60, Open 1 of the stage 1 review):** the default speed profile keeps slowing a
+vehicle with its battery level; the battery mapping above (energies at the arc cap, the margin) and the remark on
+`ample` are derived with that default, and the mapping's docstring says so.
 
-**Open, waits for Davide's ruling (Open 2 of the stage 1 review):** whether a vehicle in the retry delay of a give-up
-may be moved out of the way. If not, the traffic scenarios of the 0.18.0 acceptance that relied on a give-up resolving
-a head-on pair may fail the run after `max_give_ups` delays. Until he rules, each such scenario in
-`test_traffic_scenarios.py` and each random-world run whose outcome turns on it is migrated with its outcome on the
-new layer as it then is, and listed in the acceptance file as depending on this ruling, to be revisited when it is
-given.
+**Ruled by Davide on 2026-12-03 (W61, Open 2 of the stage 1 review):** a vehicle in the retry delay of a give-up may be
+moved out of the way (plan 1b, Tasks 9 and 10 build it), so the traffic scenarios of the 0.18.0 acceptance that relied
+on a give-up resolving a head-on pair keep that resolution on the new layer; each such scenario in
+`test_traffic_scenarios.py` is migrated with its 0.18.0 outcome, and any whose outcome still changes is listed in the
+acceptance file with its cause.
 
 The monitor adds, after every event, `PalletInvariants` and the check that each vehicle's state durations sum to the
 observed time; a run ends as returned, as a `RunFailure` (kind and time recorded) or as a violation, exception or
@@ -535,10 +533,8 @@ end of each), `specs/2026-12-02-warehouse-design.md` (status line: plan 1 implem
   `WaitOnly` separately, per evidence run (`WaitOnly` is drawn only from seed 9930000 on), beside stage 1's 64 of 300
   reservation runs of seeds 100000 to 100099 under the policies the worlds draw.
 
-**Open, waits for Davide's ruling (Open 2 of the stage 1 review):** whether a vehicle in the retry delay of a give-up
-may be moved out of the way. The share of reservation runs that end in `deadlock` depends on it. Until he rules, the
-acceptance file records the share as measured on the layer as built, says that it depends on this ruling, and draws
-no conclusion from its size.
+**Ruled by Davide on 2026-12-03 (W61, Open 2 of the stage 1 review):** a vehicle in the retry delay of a give-up may be
+moved out of the way. The share of reservation runs that end in `deadlock` is measured on the layer with that rule.
 - [ ] Commit `docs: acceptance of the fleet rework; amendments to the traffic, layout and Studio map designs`.
 
 **Acceptance (gate):** plan 1 complete; plans 2 and 5 may start.
