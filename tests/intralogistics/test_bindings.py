@@ -30,8 +30,6 @@ def _agv_type(**kwargs: object) -> AGVType:
         name="test",
         speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
         battery_capacity=100.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         **kwargs,  # ty: ignore[invalid-argument-type]
     )
 
@@ -84,6 +82,8 @@ def test_numbers_are_managed() -> None:
 
     def process() -> ProcessGenerator:
         agv.battery.level = 10.0
+        station.reserve(agv)  # the vehicle charges on its place
+        station.arrive(agv)
         yield from station.recharge(agv, target_pct=1.0)  # the context (levels) is ignored
         assert env.now == 7.0
 
@@ -101,6 +101,8 @@ def test_defaults_are_managed_zero_and_rate_based_recharge() -> None:
     station = _station(env)  # no recharge_time: the battery's own rate-based computation
     agv.battery.level = 50.0
 
+    station.reserve(agv)  # the vehicle charges on its place
+    station.arrive(agv)
     env.process(station.recharge(agv, target_pct=1.0))
     env.run()
     assert env.now == pytest.approx(50.0)  # (target - current) * 1.0, the battery's default rate
@@ -140,6 +142,8 @@ def test_contextual_callable_keeps_signature_and_is_opaque() -> None:
         yield env.timeout(_serve(buffer, agv, "pick_up"))
         yield env.timeout(_serve(buffer, agv, "drop_off"))
         agv.battery.level = 40.0
+        station.reserve(agv)  # the vehicle charges on its place
+        station.arrive(agv)
         yield from station.recharge(agv, target_pct=1.0)
 
     env.process(process())
@@ -183,6 +187,8 @@ def test_distribution_streams_per_entity() -> None:
         yield env.timeout(_serve(buffer, first, "pick_up"))
         yield env.timeout(_serve(buffer, first, "drop_off"))
         first.battery.level = 0.0
+        station.reserve(first)  # the vehicle charges on its place
+        station.arrive(first)
         yield from station.recharge(first, target_pct=1.0)
 
     env.process(process())

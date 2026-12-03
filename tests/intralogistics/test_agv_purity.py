@@ -27,8 +27,6 @@ def _build(env: Environment, profile: TrapezoidalProfile) -> AGV:
         name="test",
         speed_profile=profile,
         battery_capacity=100.0,
-        weight_capacity=500.0,
-        volume_capacity=2.0,
     )
     return AGV(env=env, agv_type=agv_type)
 

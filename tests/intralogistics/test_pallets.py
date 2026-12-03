@@ -52,8 +52,6 @@ class Rig:
             name="t",
             speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
             battery_capacity=100.0,
-            weight_capacity=100.0,
-            volume_capacity=1.0,
         )
         self.agv = AGV(env=env, agv_type=agv_type, agv_id="vehicle-0")
         env.activate()

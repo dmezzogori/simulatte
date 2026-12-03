@@ -241,9 +241,10 @@ def test_prefixed_trajectories_and_kpis_reproduce_the_run_both_modes_agreed_on()
     The fingerprint is pinned again for the vehicle's ``wait`` and ``route`` (studio map spec §6.2), then for the
     capacities and the traffic counters (§6.4, §6.6), then for the eight vehicle states (design W19: the same events
     with the new state names), then for the system on buffers, its four transfers and the KPIs of the fleet layer
-    (design §5.8, §6.6), each time the only change to the run's projection."""
+    (design §5.8, §6.6), then without the vehicle's ``load`` and ``order`` and the fleet's ``pending`` (Task 18), each
+    time the only change to the run's projection."""
     fingerprint, kpis, *_ = outcome = transport()
-    assert fingerprint.digest == "16be44799091f1c3d0f25419d5d8416f0be5103bcffdc8a0f80433ea86b4c141"
+    assert fingerprint.digest == "26cc1eafaae7c20c155a9d26aaf3e0c6f3176f9e4b7a933cceb3adb8e2b947c2"
     assert kpis == {
         "line.fleet/charges": 2.0,
         "line.fleet/empty_leg_time": 11.791666666666666,

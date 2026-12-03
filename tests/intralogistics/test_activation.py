@@ -25,8 +25,8 @@ from tests.intralogistics.traffic_support import declare
 
 def test_requests_and_pallets_made_before_activation() -> None:
     """Pallets and requests made before activation are prelude events and part of the initial state; the round of
-    time 0 serves the first request and the second waits for the only vehicle. 0.18.0's ``PENDING_ACTIVATION`` goes
-    with ``TransferOrder`` (§5.8)."""
+    time 0 serves the first request and the second waits for the only vehicle. 0.18.0's ``PENDING_ACTIVATION`` went
+    with its transfer orders (§5.8)."""
     env = Environment()
     created: list[EntityCreated] = []
     env.bus.subscribe(created.append, (EntityCreated,))

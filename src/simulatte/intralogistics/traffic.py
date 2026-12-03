@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     from simulatte.events import DeltaBuilder
     from simulatte.intralogistics.agv import AGV
-    from simulatte.intralogistics.fleet import Fleet, FleetCoordinator
+    from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import LayoutGraph, Node
     from simulatte.intralogistics.network import Resource
 
@@ -234,7 +234,7 @@ class TrafficController(Protocol):
     controls_occupancy: bool
     view: TrafficView
 
-    def register_fleet(self, fleet: FleetCoordinator | Fleet) -> None: ...
+    def register_fleet(self, fleet: Fleet) -> None: ...
     def place(self, agv: AGV, node: Node) -> None: ...
     def next_claim(self, agv: AGV, route: Sequence[Node], index: int) -> Claim: ...
     def request(self, agv: AGV, claim: Claim, hooks: WaitHooks) -> ClaimRequest: ...
@@ -305,13 +305,12 @@ def count_traffic(counter: TrafficCounter, agvs: Iterable[AGV]) -> tuple[tuple[s
     """Add one to the traffic counter `counter` of each distinct fleet that has a vehicle among `agvs` and return the
     ``(fleet id, new value)`` pairs, in the order of the vehicles (studio map spec §6.6).
 
-    A controller calls it where it emits the counted event (``waits`` for ``traffic.wait_started``, ``stuck_waits``
-    for ``traffic.wait_stuck``, ``deadlocks`` for ``traffic.deadlock``), whether or not the event is wanted, and adds
+    A controller calls it where it emits the counted event (``waits`` for ``traffic.wait_started``, ``stuck_waits`` for
+    ``traffic.wait_stuck``, ``deadlocks`` for ``traffic.deadlock``), whether or not the event is wanted, and adds
     :func:`counter_deltas` of the result to the event's deltas, so that a replay of the deltas equals the snapshot. A
     vehicle that no fleet took (``agv.fleet`` is None) counts nowhere. Otherwise ``agv.fleet`` must be a
-    :class:`~simulatte.intralogistics.fleet.Fleet`, a :class:`~simulatte.intralogistics.fleet.FleetCoordinator`, or an
-    object with their ``id`` and ``_count_traffic`` method; another object raises ``AttributeError`` at the first
-    counted event.
+    :class:`~simulatte.intralogistics.fleet.Fleet` or an object with its ``id`` and ``_count_traffic`` method; another
+    object raises ``AttributeError`` at the first counted event.
     """
     fleets = dict.fromkeys(agv.fleet for agv in agvs if agv.fleet is not None)
     return tuple((fleet.id, fleet._count_traffic(counter)) for fleet in fleets)
@@ -386,10 +385,10 @@ class FreeFlowController:
     controls_occupancy = False
 
     def __init__(self) -> None:
-        self._fleet: FleetCoordinator | Fleet | None = None
+        self._fleet: Fleet | None = None
         self.view: TrafficView = _FreeFlowView(self)
 
-    def register_fleet(self, fleet: FleetCoordinator | Fleet) -> None:
+    def register_fleet(self, fleet: Fleet) -> None:
         """Serve `fleet`; it must be on the network of the fleets already registered (spec §7.6).
 
         A fleet's graph is ``layout.graph()`` of its environment's layout, and an environment has one network (spec

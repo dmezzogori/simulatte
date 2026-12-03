@@ -287,8 +287,6 @@ def test_a_stopped_travel_of_a_mission_rests_at_the_first_feasible_node(reserve:
         name="cart",
         speed_profile=steady(),
         battery_capacity=1000.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         load_time=1.0,
         unload_time=1.0,
         length=0.0,
@@ -321,27 +319,25 @@ def test_a_stopped_travel_of_a_mission_rests_at_the_first_feasible_node(reserve:
 # --- the battery --------------------------------------------------------------------------------------------------
 
 
-def weak(depletion: Any = None, *, capacity: float = 1000.0, threshold: float = 0.05, profile: Any = None) -> AGVType:
+def weak(depletion: Any = None, *, capacity: float = 1000.0, profile: Any = None) -> AGVType:
     return AGVType(
         name="weak",
         speed_profile=steady() if profile is None else profile,
         battery_capacity=capacity,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         depletion_fn=depletion,
-        critical_battery_threshold=threshold,
         length=0.0,
     )
 
 
 @pytest.mark.parametrize("reserve", [False, True])
 def test_a_critical_level_found_at_the_goal_arrives(reserve: bool) -> None:
-    """A critical level on arrival at the goal does not change the outcome (spec §8.2): the travel arrives."""
-    kind = weak(lambda distance, load, speed: distance * 60.0, threshold=0.5)
+    """A critical level on arrival at the goal (at most half the capacity, 0.18.0's threshold here) does not change the
+    outcome (spec §8.2): the travel arrives."""
+    kind = weak(lambda distance, load, speed: distance * 60.0)
     w = world(lambda env: line(env, 2), {"A": "N0"}, reserve=reserve, agv_type=kind)
     w.go("A", "N1")
     w.env.run()
-    assert w.outcomes == {"A": TravelOutcome.ARRIVED} and w.agvs["A"].battery.is_critical
+    assert w.outcomes == {"A": TravelOutcome.ARRIVED} and w.agvs["A"].battery.level_pct <= 0.5
 
 
 class Fixed:

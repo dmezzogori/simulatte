@@ -27,7 +27,7 @@ from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import FreeFlowController
 from simulatte.layout import Explicit, Layout, LayoutError, LayoutNotReady, Point
 
-CART = AGVType("cart", TrapezoidalProfile(2, 1, 1), 100, 100, 100, length=0.5)
+CART = AGVType("cart", TrapezoidalProfile(2, 1, 1), 100, length=0.5)
 GRAPH_FIX = "takes layout.graph(); declare the graph with env.layout.set_network(Explicit(graph))"
 NODE_FIX = "takes layout.node(id) or layout.port(...) handles, not Node objects"
 

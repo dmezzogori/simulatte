@@ -8,6 +8,7 @@ reader against the same files. Nothing here needs Node.
 
 from __future__ import annotations
 
+import gzip
 import importlib.util
 import json
 import subprocess
@@ -16,11 +17,18 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from simulatte.trace import Trace
+import pytest
+
+from simulatte.trace import Trace, TraceCorrupted
 
 TRACES = Path(__file__).resolve().parents[1] / "fixtures" / "traces"
 GENERATED = TRACES / "generated"
 FROZEN = TRACES / "frozen"
+LEGACY = TRACES / "legacy" / "example_traffic-0.18.0.simtrace.gz"
+"""The ``example_traffic`` fixture of the 0.18.0 release (``git show
+v0.18.0:tests/fixtures/traces/generated/example_traffic.simtrace``), warehouses bound to their nodes in its layout,
+stored gzip-compressed: its header names a KPI of 0.18.0's traffic collector that the removal grep of plan 1c, Task 18
+(it reads binary files) must not find in the tree."""
 
 
 def _generate_module() -> ModuleType:
@@ -97,3 +105,15 @@ def test_frozen_fixtures_cover_the_hard_cases() -> None:
     hostile = json.dumps(_expected(FROZEN / "hostile_keys.expected.json"))
     for key in ("__proto__", "constructor", "prototype", "~x", "~__proto__"):
         assert json.dumps(key) + ":" in hostile, key
+
+
+def test_a_trace_of_0_18_0_with_warehouses_is_refused_naming_the_kind(tmp_path: Path) -> None:
+    """Review Focus 4 (W12, W13): the Python reader of 0.19.0 refuses a trace recorded by 0.18.0 whose layout has a
+    warehouse bound to its nodes, with ``TraceCorrupted`` wrapping the ``LayoutError`` that names the kind. Studio's
+    reader still opens it (``studio/packages/trace/test/metadata.test.ts``)."""
+    legacy = tmp_path / "example_traffic-0.18.0.simtrace"
+    legacy.write_bytes(gzip.decompress(LEGACY.read_bytes()))
+    with pytest.raises(TraceCorrupted, match="warehouse") as refused:
+        Trace.open(legacy)
+    assert "LayoutError" in str(refused.value) and "node_ids requires a buffer" in str(refused.value)
+    assert isinstance(refused.value.__cause__, ValueError) and "warehouse" in str(refused.value.__cause__)

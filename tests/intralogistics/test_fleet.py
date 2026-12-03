@@ -64,8 +64,6 @@ def kind(
         name="test-type",
         speed_profile=speed,
         battery_capacity=battery_capacity,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         load_time=load_time,
         unload_time=unload_time,
         length=length,
@@ -230,7 +228,7 @@ def concluded(m: Model) -> list[tuple[float, str]]:
 
 def test_a_held_claim_delays_the_mission_until_released() -> None:
     """The delivery waits at A for B, held by the other vehicle, until that vehicle leaves B at 5; the fleet refuses to
-    move it out of the way (no coordinator), as 0.18.0's ``StillFleet`` did."""
+    move it out of the way (no coordinator), as the still fleet of 0.18.0's tests did."""
     env = Environment()
     m = model(
         env,
@@ -389,8 +387,8 @@ def test_a_concluded_mission_keeps_the_destination_node_held() -> None:
 
 
 def test_a_vehicle_reports_its_utilization_and_time_allocation_after_a_mission() -> None:
-    """0.18.0's fleet aggregates (``fleet_utilization``, ``fleet_time_allocation``, ``agv_report``) are gone with
-    ``FleetCoordinator`` (§5.8); each vehicle reports its own: a utilization in (0, 1] and shares summing to one, over
+    """0.18.0's fleet aggregates (``fleet_utilization``, ``fleet_time_allocation``, ``agv_report``) are gone with its
+    coordinator (§5.8); each vehicle reports its own: a utilization in (0, 1] and shares summing to one, over
     a run that ends at 5.01."""
     env = Environment()
     m = model(env, line(*SIMPLE), vehicles={"AGV-1": "WH_A_OUT"})

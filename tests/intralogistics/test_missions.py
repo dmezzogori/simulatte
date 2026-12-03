@@ -30,7 +30,7 @@ from simulatte.intralogistics.events import (
     TrafficWaitEnded,
     TrafficWaitStarted,
 )
-from simulatte.intralogistics.fleet import Fleet, FleetCoordinator, MissionRules
+from simulatte.intralogistics.fleet import Fleet, MissionRules
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.kinematics import Kinematics
 from simulatte.intralogistics.mission import MissionState
@@ -368,16 +368,6 @@ def test_a_vehicle_without_a_battery_runs_a_mission_at_the_times_of_a_full_batte
     assert agv.snapshot()["battery"] is None
 
 
-def test_the_old_coordinator_refuses_a_vehicle_without_a_battery() -> None:
-    env = Environment()
-    a = Node("A", 0.0, 0.0)
-    env.layout.set_network(Explicit(LayoutGraph([a], [])))
-    agv = AGV(env=env, agv_type=builder_type(battery_capacity=None), agv_id="cart", initial_node=env.layout.node("A"))
-    with pytest.raises(ValueError, match="battery is switched off"):
-        FleetCoordinator(env=env, graph=env.layout.graph(), fleet=[agv], warehouses=[], charging_stations=[])
-    assert agv.fleet is None
-
-
 @pytest.mark.parametrize(
     ("command", "reason"),
     [("rest", "rest"), ("make_way", "make_way"), ("charging", "charging"), ("charge", "charging")],
@@ -432,10 +422,13 @@ def test_a_drain_that_fails_the_run_during_a_mission_names_the_mission() -> None
     assert agv.mission is mission and mission.state is MissionState.LOADED_TRAVEL  # left as it was at the failure
 
 
-def test_a_fleet_and_a_fleet_coordinator_share_the_kind_fleet_and_its_counters() -> None:
+def test_a_fleet_has_its_own_state_the_three_traffic_counters() -> None:
+    """The state of the kind ``fleet`` is the three traffic counters of its vehicles and no ``pending``, which 0.18.0's
+    coordinator, the other class of the kind until plan 1c, Task 18, recorded; a wait of the fleet's vehicle counts in
+    the live state, the snapshot and the replay of the deltas."""
     env = Environment(debug=True)
     replay = FullReplay(env)
-    nodes = {name: Node(name, 5.0 * i, 0.0) for i, name in enumerate(("W", "N1", "N2", "N3", "E", "OLD"))}
+    nodes = {name: Node(name, 5.0 * i, 0.0) for i, name in enumerate(("W", "N1", "N2", "N3", "E"))}
     arcs = [
         Arc(nodes[a], nodes[b], bidirectional=True) for a, b in (("W", "N1"), ("N1", "N2"), ("N2", "N3"), ("N3", "E"))
     ]
@@ -444,23 +437,13 @@ def test_a_fleet_and_a_fleet_coordinator_share_the_kind_fleet_and_its_counters()
     kind = builder_type(length=0.0)
     mover = AGV(env=env, agv_type=kind, agv_id="mover", initial_node=ref("N2"))
     blocker = AGV(env=env, agv_type=kind, agv_id="blocker", initial_node=ref("N1"))
-    old = AGV(env=env, agv_type=kind, agv_id="old", initial_node=ref("OLD"))
     source = Buffer(env=env, name="SRC", node=ref("W"), capacity=1, source=[SKU_A])
     sink = Buffer(env=env, name="DST", node=ref("E"), capacity=1, sink=True)
     controller = ReservationController(env=env, graph=graph, policy=GiveUpOnce())
-    coordinator = FleetCoordinator(
-        env=env,
-        graph=graph,
-        fleet=[old],
-        warehouses=[],
-        charging_stations=[],
-        traffic_controller=controller,
-        default_metrics=False,
-        name="legacy",
-    )
     fleet = Fleet(env=env, graph=graph, vehicles=[mover, blocker], traffic_controller=controller, name="new")
-    assert type(fleet).kind == type(coordinator).kind == "fleet"
-    assert Fleet.state_schema == FleetCoordinator.state_schema
+    assert type(fleet).kind == "fleet"
+    assert list(Fleet.state_schema) == ["waits", "stuck_waits", "deadlocks", "label"]
+    assert {Fleet.state_schema[name].wire_type for name in ("waits", "stuck_waits", "deadlocks")} == {"int"}
     env.activate()
     pallet = source.positions[0].pallet
     assert pallet is not None
@@ -469,8 +452,8 @@ def test_a_fleet_and_a_fleet_coordinator_share_the_kind_fleet_and_its_counters()
     waits = [e for e in replay.events if isinstance(e, TrafficWaitStarted)]
     assert [e.agv for e in waits] == ["mover"]
     state = env.entities.snapshot()
-    assert fleet.snapshot()["pending"] == [] and state["new"]["pending"] == () and state["new"]["waits"] == 1
-    assert state["legacy"]["waits"] == 0
+    assert "pending" not in fleet.snapshot() and "pending" not in state["new"]
+    assert (state["new"]["waits"], state["new"]["stuck_waits"], state["new"]["deadlocks"]) == (1, 0, 0)
     assert replay.state["new"]["waits"] == 1
 
 

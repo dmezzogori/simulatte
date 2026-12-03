@@ -1,7 +1,7 @@
 """Simulatte: discrete-event simulation for production planning and control and intralogistics.
 
-The package exports the stable entry points. Component classes (``Server``, ``ShopFloor``, ``FleetCoordinator`` and
-so on) stay importable from their modules.
+The package exports the stable entry points. Component classes (``Server``, ``ShopFloor``, ``Fleet`` and so on)
+stay importable from their modules.
 """
 
 from __future__ import annotations

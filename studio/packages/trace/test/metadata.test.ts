@@ -66,6 +66,7 @@ describe("KPI declarations", () => {
 });
 
 import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 const layoutExpected = JSON.parse(readFileSync(new URL("../../../../tests/fixtures/traces/generated/layout_full.expected.json", import.meta.url), "utf8")) as { layout: Record<string, unknown> };
 
 it("exposes immutable layout metadata, including unknown schemas, without interpreting future data", async () => {
@@ -200,6 +201,16 @@ it.each([
   layout["algorithms"].auto = layout["auto"].algorithm = "layered-v2";
   const trace = await openTrace(buildTrace({ ...INITIAL, layout }));
   expect((trace.layout?.["targets"] as any).store.node_ids).toEqual(ids);
+});
+
+// the 0.18.0 release's trace of the corridor example, which the Python reader of 0.19.0 refuses (Review Focus 4)
+it("opens a trace recorded by 0.18.0 whose warehouses are bound to their nodes", async () => {
+  const legacy = new URL("../../../../tests/fixtures/traces/legacy/example_traffic-0.18.0.simtrace.gz", import.meta.url);
+  const trace = await openTrace(new Uint8Array(gunzipSync(readFileSync(legacy))).buffer);
+  const targets = trace.layout?.["targets"] as Record<string, { kind: string; node_ids?: string[] }>;
+  const warehouses = Object.values(targets).filter((target) => target.kind === "warehouse");
+  expect(warehouses.length).toBeGreaterThan(0);
+  expect(warehouses.every((target) => (target.node_ids ?? []).length > 0)).toBe(true);
 });
 
 it("reads the corridor example's buffers with the node each is bound to", () => {

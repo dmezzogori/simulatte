@@ -61,18 +61,20 @@ FAILED = {
 """How the runs of :data:`EXERCISED` that do not run to their end fail: kind and instant (design §5.7). Under the
 battery mapping no battery runs out, and two runs meet a deadlock that no resolution breaks."""
 FINGERPRINTS = {
-    26: "b9fabbd3d19409da15209044270748d6a0e1ed441d6097e4bc33ab69794d5ccc",
-    88: "168e211eaa1a475428228bfc65f3dfc75cf65ed4a7cdae94c0abbabce4cb912b",
-    182: "817db6e354c1ba673a6ef7c4f0c125e5eea397910e73b8ca3d9e18e7b36eb4eb",
-    236: "94b743c5625f9ef54e070bcf59f0028b7934160f28811f25d344e954ff5e030e",
-    272: "3aec37c394ece2b48a89989f9e4f12ac4823a24a8f6d6d36f2bc3ed98d8dd068",
+    26: "8829dee5804f7ff9000443f6b00ff8bf6a3f0a08e5eca7a460e1a8b9e8a1a428",
+    88: "df5d62d75ce207840f7cb0e22e610baea0838d9aa34b23e245e1c512d2de9c10",
+    182: "82d283e11732452eb8e7011349ded1674b651b074dcc0cb7cdf6f93b1c96253b",
+    236: "2d4cd8d9d286f67711eb00dc32d2cffc11d296ebcfdd4ed77b52d496ca82dbd2",
+    272: "539296f47db9573c3b17384673b6a3d325ce86476956f1022724269f872ce206",
 }
 """``env.fingerprint()`` of the runs of the tests below. They were pinned at the last commit with explicit mode
 (e4afae4), where the run built with concrete objects and the run built through the layout gave equal run records, and
 re-pinned for each change of the model since (the vehicle's ``wait`` and ``route``, the capacities and the traffic
 counters, the energy and failure rules, the eight vehicle states, the fleet layer's state). All are pinned again on
 fleets, buffers and transport requests with the battery mapping (plan 1c, Task 13): the worlds are built from the same
-draws, so the networks, vehicles and order times are those of 0.18.0, but every run is a run of the new layer."""
+draws, so the networks, vehicles and order times are those of 0.18.0, but every run is a run of the new layer. Pinned
+again when the vehicle's ``load`` and ``order`` and the fleet's ``pending`` left the state (plan 1c, Task 18): the
+events, compared payload by payload, are those of the previous pins."""
 SPEC_DRAWS = "d315166ed39e89e1ff6149ad9f71de3bdcc308a12069edabd27a2c1490cf5e68"
 """SHA-256 of ``repr(world_spec(seed))`` for seeds 0 to 199, each followed by a newline, taken before the worlds moved
 to the new layer (plan 1c, Task 13): the draws of `world_spec` are unchanged, so seeds stay comparable."""
@@ -82,33 +84,34 @@ SAFETY = {
     (100017, "reservation", "shortest"): (
         {"a passing segment held by two", "a deadlock", "charging"},
         ("battery_depleted", 658.069),
-        "aa3ff559c3c12619a693c96b710300acebb16a97622bd23417ecee15d1ae46d6",
+        "24f77258ea0ea7bfb010d2351130417177131fe9d95a79569bf921d73c549f0a",
     ),
     (100039, "reservation", "congestion"): (
         {"a zone held by two", "a deadlock"},
         ("deadlock", 501.632),
-        "7c95593d3ca638fa98f7376628db2d0b212c0fa3e6867dfb91daf96748c6a346",
+        "71afe93e76946f56e04efea73bcc2efe78d4d06f25b77213eabf011abd0081c7",
     ),
     (100083, "reservation", "fastest"): (
         {"a zone held by two", "a deadlock"},
         None,
-        "d8388949e3b7863ce53a740a0f580cca5adc9a87835cba5e01b8a03010653388",
+        "70c1be4302ad7bbe6162f24340af94751d7bc4ccf5ea7ffdef404637d99234eb",
     ),
     (100040, "reservation", "fastest"): (
         {"a deadlock"},
         ("deadlock", 156.432),
-        "ffe16478f2da5c38ab957e34bcda8ef09fb706827c0dc41a9a5667d5c0edcb22",
+        "bb66af98dcfc43e1736b11a149f0ad5d33cc5e9de2e60c3911bd96d859aad2a6",
     ),
     (100045, "free", "fastest"): (
         {"a passing segment traversed", "parking entered", "the second fleet moves"},
         None,
-        "8e30cd8cca46b7c4d10df6764b3a7ec57b6f8fc6a9de73ca10d8a2857dc479e1",
+        "1de9650f6a7395303aeca16ee8497dfebe8b22e16e7c4cb7185b4714b4c6b0aa",
     ),
 }
 """Five runs of the safety check (`benchmarks/layout_safety.py`, spec §8.4), by (seed, controller, router): what each
 exercises, how it ends (None when it reaches its end, else the kind and instant of its ``RunFailure``, design §5.7) and
 its ``env.fingerprint()``. Pinned again on fleets, buffers and transport requests with the battery mapping (plan 1c,
-Task 13), after a history of re-pins on 0.18.0's layer (the vehicle's ``wait`` and ``route``, the capacities and the
+Task 13), and when the vehicle's ``load`` and ``order`` and the fleet's ``pending`` left the state (Task 18, the same
+events), after a history of re-pins on 0.18.0's layer (the vehicle's ``wait`` and ``route``, the capacities and the
 traffic counters, the energy and failure rules, the give-up bound of the traffic policy, the eight vehicle states, the
 fleet layer's state). 100017 is an undersized world (`UNDERSIZED`) and still runs out of battery; 100083 and 100045,
 which did before, now reach their end; 100039 now meets a deadlock no resolution breaks. Together they exercise
@@ -130,10 +133,17 @@ def test_world_spec_is_deterministic_per_seed():
 
 def test_world_spec_draws_are_those_taken_before_the_new_layer():
     """Every draw of `world_spec` for seeds 0 to 199 is the one taken before the worlds moved to fleets, buffers and
-    requests (:data:`SPEC_DRAWS`): the battery mapping and the buffers are made where a world is built."""
+    requests (:data:`SPEC_DRAWS`): the battery mapping and the buffers are made where a world is built. Three fields
+    that no world applies were renamed when 0.18.0's names went (plan 1c, Task 18); the repr is read with the names
+    they had when the digest was taken."""
+    suffixes = (("low_battery", "_threshold"), ("critical_battery", "_threshold"), ("clear_service", "_nodes"))
+    renamed = [(f"{name}=", f"{name}{suffix}=") for name, suffix in suffixes]
     digest = hashlib.sha256()
     for seed in range(200):
-        digest.update(repr(world_spec(seed)).encode())
+        text = repr(world_spec(seed))
+        for name, then in renamed:
+            text = text.replace(name, then)
+        digest.update(text.encode())
         digest.update(b"\n")
     assert digest.hexdigest() == SPEC_DRAWS
 

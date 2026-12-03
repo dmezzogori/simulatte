@@ -35,9 +35,9 @@ if TYPE_CHECKING:
 
 
 def _require_current_node(agv: AGV) -> Node:
-    """Return the AGV's current node, or fail on a broken mission invariant: the baseline's
-    ``FleetCoordinator._require_current_node``, which the search called on its host, copied unchanged here since the
-    host of a ``Fleet``, ``MissionExecutor``, has no such method."""
+    """Return the AGV's current node, or fail on a broken mission invariant: the baseline's ``_require_current_node``
+    of 0.18.0's coordinator, which the search called on its host, copied unchanged here since the host of a ``Fleet``,
+    ``MissionExecutor``, has no such method."""
     if agv.current_node is None:
         raise RuntimeError(f"{agv.agv_id} has no current node")
     return agv.current_node
@@ -117,7 +117,7 @@ def oracle_standard_target(
     service: frozenset[Node] = frozenset()
     if idle:
         for area in fleet.parking_areas:
-            (parking if area.available_capacity > 0 else full).add(area.node)
+            (parking if area.available > 0 else full).add(area.node)
         full -= parking
         service = fleet.service_nodes
     best: Node | None = None

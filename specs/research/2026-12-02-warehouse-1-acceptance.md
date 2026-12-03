@@ -39,6 +39,11 @@ negative or NaN cost as 0.18.0's ranking did; the five minor findings deferred b
 its single node or for the entities of the new layer; no legacy module was needed, and the whole suite passes with
 coverage 99.01 % (Evidence).
 
+Task 18 (removal of the aggregate model): `Warehouse`, `TransferOrder`, `FleetCoordinator`, the 0.18.0 strategies and
+policies, `OrderEMACollector`, their events and state fields are gone with the legacy test modules; the removal grep
+finds nothing; a 0.18.0 bundle or trace with a warehouse is refused naming the kind (Studio still opens it); the whole suite passes with coverage 99.34 %
+(99.3378 %) and the overhead gate passes (Gates).
+
 ## Changed expectations
 
 Every test whose expected value changes, and every test deleted, with the old expectation, the new one and the cause
@@ -1979,6 +1984,105 @@ v0.18.0:studio/fixtures/map/corridor-wait.json`, the frame the 0.18.0 release re
 are no longer read by the map generator; `tests/intralogistics/test_legacy_examples.py` still runs them (the coverage
 floor, Task 16), so they stay until Task 18.
 
+### Task 18: removal of the aggregate model (W12, W13, W42, §5.8, §5.9)
+
+Base `16262a6e`. Deleted: `warehouse.py`, `order.py`, `FleetCoordinator` and its helpers (`fleet.py`), the old
+strategies and policies (`DispatchStrategy`, `DispatchContext`, `NearestIdleStrategy`, `RoundRobinStrategy`,
+`RepositioningPolicy`, `RepositioningContext`, `NearestParkingPolicy`, `ReplenishmentPolicy`, `ReorderPointPolicy`,
+`LoadRecoveryStrategy`, `ReturnToOrigin`, `ResumeDelivery`, `StayInPlace.reposition`, `ranking_route`, `_cost`),
+`OrderEMACollector`, the events `order.*`, `fleet.pending_changed`, `warehouse.*` and `agv.load_changed`, the vehicle's
+`current_load`, `order` and `can_carry` with the state fields `load` and `order`, `AGVType.weight_capacity`,
+`volume_capacity`, `low_battery_threshold`, `critical_battery_threshold` and `compatibility_fn`, the battery's
+thresholds, `is_low` and `is_critical`, `TravelOutcome.NO_ROUTE` (the trip raises W42's `ValueError` naming the router
+at its two no-route places; the mission executor lost its branch), `ParkingArea.enter` and `available_capacity`,
+`ChargingStation.recharge(on_granted=)` with the slot wait it served, the purpose `clear_node`, `_legacy_simple_system`,
+the layout's `warehouse` placement and the production kind `order`. Changed: `Fleet` has its own `FLEET_STATE`
+(`waits`, `stuck_waits`, `deadlocks`; no `pending`); `charging.ended` declares no touch (stage 2 ruling 11); a swap
+reports the slot it frees with `charging.left` after its `charging.ended`, and its `finally` releases the slot only
+while the run has not failed (as `recharge`); `ChargingStation.request(agv)` no longer takes or stores `until` (the
+executor keeps it); `recharge` charges only a vehicle on its place (`ValueError` otherwise); `Layout.validate_fleet` is
+public; the `node_ids` error names the target's kind and lists `buffer`, `parking_area` and `charging_station`, so a
+0.18.0 bundle with a `warehouse` target raises `LayoutError` naming it and `Trace.open` of a 0.18.0 trace raises
+`TraceCorrupted` wrapping it (controller ruling B2; Studio's reader still opens both).
+
+#### Classification of the modules
+
+Written while each module was edited (not before every edit: see the report's deviations). Classes as in Task 16.
+
+| Module (tests at the base) | Kept | Restated | Deleted | New |
+|---|---|---|---|---|
+| `test_warehouse.py` (12), `test_order.py` (9), `test_policies.py` (52 collected) | | | all: `Warehouse`, `TransferOrder` and the 0.18.0 strategies and policies (§5.8, W12); the choices of the policies were restated on the stock slots in Task 15 | |
+| `test_legacy_coordinator.py` (54 collected), `test_legacy_examples.py` (7), `test_legacy_charging.py` (4), and `tests/fixtures/traces/legacy_examples/` (four 0.18.0 example copies, read by nothing else) | | | all: kept only for the coverage floor until the old layer went (Tasks 14 to 16) | |
+| `test_parking.py` | the route-cost test, `TestRepr` | `TestAvailableCapacity` (3) on `available` with `reserve`, `arrive`, `leave` | 15 collected: `TestEnterLeaveLifecycle`, `TestBlockingWhenFull`, `TestPerAGVRequestTracking`, `test_enter_already_parked_is_noop` (2), `test_simultaneous_entries_share_one_admission` (2), `test_interrupted_entry_releases_its_reservation` (3), `test_duplicate_waiters_cancel_independently` (4): `ParkingArea.enter`, a waiting admission, is removed (§5.8; places are reserved at the decision, W48, F-16; `test_places.py` covers reserve, arrive, leave) | |
+| `test_resource_events.py` | the traffic tests, the replay of full systems | the swap test (`charging.left` added), the recharge test on places with the request queue, the interruption cleanup (swap 3 phases, recharge on its place); `test_slot_request_withdrawn_while_waiting_emits_nothing` and `test_container_built_like_simpy_reports_nothing`, the resources' own cases, as one test on a station's slots and swap pool | `test_inventory_levels_replay` (`Warehouse`, §5.8); the two parking tests of `enter`; the recharge cases `queued` and `granted` (the slot wait of `recharge`) | |
+| `test_charging.py` | the swap tests, the fleet tests | 6 tests on places (`_on_place`: reserve and arrive), `test_slot_blocking` as a queued request served at the first vehicle's departure, `test_metrics_tracking` with the recharged vehicles leaving | `test_interrupted_operation_releases_slot[queued-recharge]`, `[granted-recharge]` (the slot wait of `recharge`) | the swap's guarded `finally` |
+| `test_idle_power.py` | all but one | | `test_a_recharge_outside_the_charging_state_does_not_drain_while_it_charges_but_does_while_it_waits`: the slot path of `recharge` (a fleet's charge in `CHARGING` is covered by the test above it) | |
+| `test_agv.py` | all but five | `test_load_weight_and_loaded_read_the_cargo` on a pallet | the four `can_carry` tests: capacities and `compatibility_fn` (§5.8; `compatible` replaces the latter) | |
+| `test_battery.py` | all but two | | `test_is_low_threshold`, `test_is_critical_threshold` (thresholds removed, §5.8; charging is the charging slot's decision) | |
+| `test_missions.py` | all but two | `test_a_fleet_and_a_fleet_coordinator_share_the_kind_fleet_and_its_counters` as `test_a_fleet_has_its_own_state_the_three_traffic_counters` (the same world without the old coordinator's vehicle) | `test_the_old_coordinator_refuses_a_vehicle_without_a_battery` (`FleetCoordinator`) | |
+| `test_collectors.py` | the fleet collectors' tests | | the three `OrderEMACollector` tests (§5.8) | |
+| `test_builders.py` (intralogistics) | all | five export tests on the names of 0.19.0 | | |
+| `test_import_audit.py`, `tests/core/test_public_api.py` | all | the component check and the subprocess import on `Fleet` | | `test_removed_modules_are_gone`, `test_removed_names_are_not_exported`, `test_the_exports_of_0_19_0` |
+| `tests/layout/test_facility_placement.py`, `tests/core/test_trace_fixtures.py`, `studio/packages/trace/test/metadata.test.ts` | all | | | the 0.18.0 bundle and trace refused naming `warehouse` (Review Focus 4); Studio opens that trace |
+| `test_travel.py`, `test_wait_route_state.py`, `test_stop_requests.py`, `test_run_failures.py`, `test_entities.py`, `test_places.py`, `test_bindings.py`, `test_idle_traffic.py`, `test_traffic_scenarios.py`, `test_vehicle_states.py`, `test_buffer.py`, `test_stock_slots.py`, `test_idle_search_oracle.py`, `test_random_worlds.py`, `tests/layout/*` | all, with the changes below | | | |
+
+The other test files that named the capacities (36 files with `AGVType(weight_capacity=, volume_capacity=)`, among
+them `pallet_support.py`, `traffic_support.py`, `test_buffer.py`, `test_pallets.py`, and the examples, benchmarks,
+`studio/bench/glyphs.py` and the docs blocks that run) only lose the two arguments; the positional calls of
+`tests/layout` (`test_handles_only.py`, `test_vehicle_size.py`, `test_binding.py`, `test_traffic_fields.py`) lose the
+two positional capacities (and, in the positional-order test, the compatibility function and the thresholds).
+
+#### Changed expectations
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_travel.py::test_no_route` (2) | outcome `TravelOutcome.NO_ROUTE` | `ValueError` "ShortestDistanceRouter returned no route from A to B for V, a travel its fleet validated"; the log line unchanged | W42: the trip raises at its two no-route places (removed name `NO_ROUTE`) |
+| `test_travel.py::test_no_route_back_after_a_step_aside`, `test_wait_route_state.py` l. 331 | outcomes `{B: ARRIVED, A: NO_ROUTE}` | `ValueError` "... no route from D to S for A"; the run then continues and `B` arrives (`{B: ARRIVED}`); A on `D`, its route cleared | as above |
+| `test_wait_route_state.py::test_no_route_leaves_the_route_null` | `{V: NO_ROUTE}` | `ValueError`; `outcomes == {}`; every recorded route null | as above |
+| `test_travel.py::test_purpose_make_way_and_clear_node_are_the_routed_reason` | renamed `..._make_way_and_rest_...`; purposes `make_way`, `clear_node`, `charge`, reasons `make_way`, `clear_node`, `travel` | purposes `make_way`, `rest`, `charge`, reasons `make_way`, `rest`, `travel` | the purpose `clear_node` went with `FleetCoordinator._clear_service_node` |
+| `test_stop_requests.py::test_a_critical_level_found_at_the_goal_arrives` | `battery.is_critical` with a threshold of 0.5 | `battery.level_pct <= 0.5` | thresholds removed (§5.8) |
+| `test_run_failures.py::test_a_run_plans_through_a_low_battery` | `critical_battery_threshold=0.5` on the type | no threshold; times and level unchanged | as above |
+| `test_run_failures.py::test_idle_power_that_overdraws_at_a_charge_keeps_the_slot` | the recharge waits for a slot | the vehicle reserves and arrives at 10, then recharges; failure at 10, `slots_in_use` 1, no `charging.ended` (unchanged) | the slot wait of `recharge` removed |
+| `test_charging.py` (5 recharge tests), `test_bindings.py` (4) | `recharge` of a vehicle with no place | the vehicle reserves and arrives first; every time unchanged (50, 50 and 100, 25, 0, 50, 92; 7, 50, 8, the drawn sum) | as above |
+| `test_charging.py::test_slot_blocking` | the second recharge waits for the slot | the second vehicle's request is queued; it is reserved when the first leaves at 50; finish times 50 and 100 unchanged | as above (W48) |
+| `test_charging.py::test_metrics_tracking` | the swap waits for a slot until the second recharge ends | the recharged vehicles leave at once; the swap gets the slot at 40; totals 2, 1 and 92 unchanged | as above |
+| `test_resource_events.py::test_swap_updates_pool_and_battery` | `charging.ended` sets `slots_in_use` | `charging.ended` carries no delta; a `charging.left` after it sets `slots_in_use` (1, 2, 1, 0 unchanged) | stage 2 ruling 11; brief |
+| `test_resource_events.py::test_recharge_slots_and_interruption` | ended A 5, started B 5, ended B 6 (interrupted), started C 6, ended C 11 | ended A 5, left A 5, started B 5, left B 6 (no `charging.ended`: its charge did not end), started C 6, ended C 11, left C 11 | places held until the vehicle leaves (W48); the slot wait removed |
+| `test_resource_events.py::test_charging_interruption_replays_resource_cleanup[recharge-active]` | started == ended == `["W"]` | started == left == `["W"]`, ended `[]` | as above |
+| `test_entities.py::test_kinds_ids_and_initial_state` | the `agv` state with `load` and `order`, the `fleet` state with `pending` | without them | removed state fields (§5.8) |
+| `test_entities.py::test_facility_snapshots_follow_their_resources` | parked by `enter` | parked by `arrive` before activation; `["B", "A"]` unchanged | `enter` removed |
+| `test_agv.py::test_creation`; `test_load_weight_and_loaded_read_the_cargo` | `current_load is None`; a load of 0.3 and 5.0 kg summed | `pallet is None`; a pallet of 2.0 kg | `current_load` removed |
+| `test_agv.py::test_defaults`; `test_battery.py::test_creation_defaults` | `compatibility_fn(sku)`; `is_low`, `is_critical` false | lines removed | removed names |
+| `test_vehicle_states.py::test_a_travel_reads_the_cargo_only_through_load_weight_and_loaded` | the travel module reads neither `current_load` nor `pallet` | it does not read `pallet` | `current_load` removed |
+| `test_places.py::test_the_places_refuse_what_they_cannot_hold` | `request(agv, 1.0)` | `request(agv)`; a recharge of a reserved vehicle not arrived raises `ValueError` | `request` no longer stores `until`; recharge on a place only |
+| `test_idle_traffic.py` (11 reads) | `area.available_capacity` | `area.available`, the same values (every place holds a request of the area's resource) | `available_capacity` removed |
+| `test_buffer.py::test_a_buffer_is_placed_beside_its_node_like_a_facility` | `placement_defaults("buffer") == placement_defaults("warehouse")` | `== placement_defaults("parking_area")` | `warehouse` is no placement kind (B2) |
+| `tests/layout/test_auto.py` (4 tests), `tests/layout/test_types.py` | kind `warehouse` placed automatically; `order` not placeable | `buffer`; `coordinator` in the list of kinds not placed | as above; `order` is no production kind |
+| `test_idle_search_oracle.py` (2) | bindings of `standard_target` in `fleet` and `travel` | `travel` only | `fleet.py` no longer imports it |
+| `test_stock_slots.py::test_the_slots_listen_to_their_triggers` | `StayInPlace().reposition(...) is None` | line removed | `StayInPlace.reposition` removed |
+| `test_traffic_scenarios.py::test_with_the_default_router_...` | the reference patches `View.route_cost`, `NearestIdleStrategy.select`, `NearestParkingPolicy.reposition` and three `FleetCoordinator` methods; it records `order.assigned` too | `View.route_cost` only; `mission.confirmed` and `agv.routed` (the same decisions: no run reached the others) | the classes removed |
+| `test_random_worlds.py::test_world_spec_draws_are_those_taken_before_the_new_layer` | `repr(world_spec)` with `low_battery_threshold`, `critical_battery_threshold`, `clear_service_nodes` | the fields renamed `low_battery`, `critical_battery`, `clear_service` (drawn, not applied); the test maps the names back and `SPEC_DRAWS` is unchanged | the grep of the task |
+| `test_random_worlds.py` `FINGERPRINTS` (26, 88, 182, 236, 272) and `SAFETY` (100017, 100039, 100040, 100045, 100083); `tests/layout/test_binding.py::test_speed_limited_transport_...` (3 modes); `tests/layout/test_builders.py::test_prefixed_trajectories_...`; `test_builders.py::test_builder_digest` | the digests of the base | re-pinned (values in the tests); the events, payload and deltas, recorded at the base and here with a bus subscriber, are identical once the `load`, `order` and `pending` keys are dropped from the `create` operations | the state fields removed (§5.8) |
+| `tests/layout/test_final_regressions.py::test_diagnostics_follow_execution_order_then_file_and_unstaged` | the name | `test_diagnostics_follow_the_order_of_execution_then_file_and_unstaged` | the grep's `on_order_` matched `execution_order_` |
+| `test_examples.py` (3 lines) | `Warehouse inventory`, `Multi-Warehouse Distribution Hub` | `Buffer stock`, `Multi-Buffer Distribution Hub` (the examples' printed headings, and the docs page's copy) | the grep |
+| `test_fleet_events.py::FLEET_KINDS` | with `order` | without | the kind is gone |
+
+Fixtures regenerated: the frames of `studio/fixtures/map` (nine of ten; `production.json` unchanged) each equal the
+previous one with the vehicles' `load` and `order` and the fleet's `pending` removed (checked by comparing the parsed
+JSON); `sprites.json` is built by hand in `generate_map_frames.py`, whose vehicles and fleet lose those keys.
+`tests/fixtures/traces/generated/example_traffic.simtrace` and its expected JSON are regenerated (the expected document
+equals the previous one without the three keys); the other generated traces were regenerated and restored, their
+canonical content unchanged. The frozen fixtures are unchanged. New: `tests/fixtures/traces/legacy/example_traffic-0.18.0.simtrace.gz`,
+the byte copy of `git show v0.18.0:tests/fixtures/traces/generated/example_traffic.simtrace` gzip-compressed (its
+header names a KPI of 0.18.0's `TrafficKPIs` that the removal grep, reading binary files, would find), read by the
+two B2 tests and the TypeScript test.
+
+The number literals of every edited test module were diffed against the base by their syntax trees: the modules whose
+multiset changed lose only the capacities and thresholds of the vehicle types, the literals of the deleted tests and
+of `path_length_rankings`' removed patches, and gain the literals of the new tests (`test_charging.py`, `test_import_audit.py`,
+`test_facility_placement.py`, `test_resource_events.py` 11 and 12 for the times of the restated events); no time of a
+kept scenario changed.
+
 ## Evidence
 
 ### Task 5
@@ -2314,5 +2418,37 @@ buffers, 6,000 requests, 5,100 concluded); both check and verify. The bench page
 by `serve.py` and opened by `run.mjs chromium '...?mode=performance'` (ANGLE Metal, not software), three runs each:
 `fleet100` open about 2.0 s, scene p95 4.3 to 4.4 ms (projection 2.6), no error; `lanes1000` open about 0.64 s, scene
 p95 19.9 to 23.9 ms (projection 8.1 to 8.7), no error. The 0.18.0 figures were 4.2 and 22.1 ms.
+
+### Task 18
+
+On bigboss (Apple M4 Pro, 12 cores, CPython 3.14.3), the tree of the task's commit: whole suite with coverage (`uv run
+--all-extras pytest -n auto -p no:cacheprovider`): 7183 passed, 1 skipped, coverage 99.34 % (99.3378 %), 163 s. The two replay tests known to fail under load passed in
+the run. `ruff check src tests benchmarks examples studio/bench`, `ruff format --check src tests benchmarks examples
+docs studio/bench` (491 files) and `ty check src`: clean. `pnpm typecheck` clean; `pnpm test`: trace 354, playback 24,
+scene 260, export 15, viewer 86, all passed; `pnpm test:browser` (macOS, Chromium, Firefox, WebKit): 96 passed (the
+Linux map screenshots were not run: the frames changed only by keys the map does not read).
+`tests/core/test_map_frame_fixtures.py` and `tests/core/test_trace_fixtures.py` pass on the regenerated fixtures.
+
+The removal grep of the brief, run exactly as written in a directory extracted from `git archive` of the commit (the
+worktree's untracked `__pycache__` files hold compiled copies of the deleted modules), prints nothing and exits 1. In
+the worktree it prints only `Binary file ... __pycache__ ... matches` lines.
+
+Overhead gate: the CI `bench` job's "Mode none" step, replicated in a private temp dir from a `git archive` of
+`7b99ad1c` (whose `src/` and `benchmarks/` equal the final commit's: later amends touched tests and this record only),
+CPython 3.14.3, `--warmup 1 --repeat 5 --processes 3`, head an editable install with `[all]`, released 0.12.0 with
+the head's dependency versions, the stripped copy from `benchmarks/strip_debug.py`. Pass. Load 6.71 at the start (the
+whole suite had just ended), 2.95 at the end.
+
+```
+| Interpreter | Workload | Base | Head | Base median (IQR) | Head median (IQR) | Ratio | Overhead | Limit | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| cpython 3.14.3 | jobshop10-u90-5k.json | simulatte 0.12.0 `none` | head `none` | 0.651 s (0.005) | 0.486 s (0.003) | 0.746 | -25.4% | +5.0% (3.0% + 2.0%) | pass |
+| cpython 3.14.3 | jobshop10-u90-5k.json | 0.12.0 without env.debug calls `none` | head `none` | 0.452 s (0.007) | 0.486 s (0.003) | 1.075 | +7.5% | +12.5% (10.5% + 2.0%) | pass |
+| cpython 3.14.3 | jobshop10-u95-5k.json | simulatte 0.12.0 `none` | head `none` | 0.683 s (0.007) | 0.527 s (0.004) | 0.772 | -22.8% | +5.0% (3.0% + 2.0%) | pass |
+| cpython 3.14.3 | jobshop10-u95-5k.json | 0.12.0 without env.debug calls `none` | head `none` | 0.487 s (0.005) | 0.527 s (0.004) | 1.081 | +8.1% | +12.5% (10.5% + 2.0%) | pass |
+```
+
+Against the stage 2 result's final code (`e9fad9e0`: -27.1 %, -25.1 %; +6.9 %, +7.9 %) the figures are within a point
+or two, at a higher load.
 
 ## Benchmark

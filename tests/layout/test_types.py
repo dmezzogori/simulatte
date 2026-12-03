@@ -59,13 +59,13 @@ def test_defaults_normalization_and_immutability():
     assert Connector().approach_margin == 0.01
     assert Connector().direction == "both"
     assert LayoutLimits().max_file_bytes == 16 * 1024 * 1024
-    for kind in ("server", "psp", "warehouse", "charging_station", "parking_area"):
+    for kind in ("server", "psp", "buffer", "charging_station", "parking_area"):
         assert placement_defaults(kind).auto_position
         assert placement_defaults(kind).footprint == Footprint(1, 1)
     for kind in ("agv", "node"):
         assert not placement_defaults(kind).auto_position
     assert placement_defaults("node").footprint == Footprint(0.1, 0.1)
-    for kind in ("shopfloor", "router", "fleet", "job", "order"):
+    for kind in ("shopfloor", "router", "fleet", "coordinator", "job"):
         assert not placement_defaults(kind).placeable
         assert placement_defaults(kind).footprint is None
     assert placement_defaults("custom").placeable

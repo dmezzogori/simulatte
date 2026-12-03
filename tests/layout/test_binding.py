@@ -34,7 +34,7 @@ def vehicle(env, node, name=None):
         env=env,
         agv_id=name,
         initial_node=node,
-        agv_type=AGVType("cart", TrapezoidalProfile(2, 1, 1), 100, 100, 100, length=0.5),
+        agv_type=AGVType("cart", TrapezoidalProfile(2, 1, 1), 100, length=0.5),
     )
 
 
@@ -353,7 +353,7 @@ def test_speed_limited_transport_reproduces_the_fingerprint_both_modes_agreed_on
     and the traffic counters (§6.4, §6.6), then for the eight vehicle states (design W19: the same events with the new
     state names), each time the only change to the run's projection. It is pinned once more for the model on buffers:
     two buffers and a transport request in place of two warehouses and an order (design §5.8), whose entities and
-    events differ."""
+    events differ, and once more without the vehicle's ``load`` and ``order`` and the fleet's ``pending`` (Task 18)."""
     outcomes = []
     for run in range(2):
         env = Environment(seed=17, debug=mode == "debug")
@@ -385,11 +385,11 @@ def test_speed_limited_transport_reproduces_the_fingerprint_both_modes_agreed_on
         outcomes.append((env.initial_state, env.entities.snapshot(), env.fingerprint()))
         env.close()
     assert outcomes[0] == outcomes[1]
-    assert outcomes[1][2].digest == "f30eb843ee90dd3f6c0ab1b9bc47c480dc372cf028c27993647aa2a017fdf9d4"
+    assert outcomes[1][2].digest == "8d5e74467868a00f96cd3d1d01a1acb78be82f6e001a02750e937e0bde61a8b0"
 
 
 def test_a_controller_without_occupancy_needs_no_registration():
-    """``_validate_fleet`` accepts any controller whose ``controls_occupancy`` is false, whatever its class."""
+    """``validate_fleet`` accepts any controller whose ``controls_occupancy`` is false, whatever its class."""
 
     class Unregistered(FreeFlowController):
         pass
@@ -413,7 +413,7 @@ def test_a_reservation_controller_must_be_the_registered_owner_of_its_environmen
 
 
 def test_the_registered_resource_owner_is_accepted_whatever_its_class():
-    """spec §12: ``_validate_fleet`` checks the layout's record of resource owners, not the controller's class."""
+    """spec §12: ``validate_fleet`` checks the layout's record of resource owners, not the controller's class."""
 
     class Owner(FreeFlowController):
         controls_occupancy = True
@@ -530,7 +530,7 @@ def test_an_agv_drives_a_recorded_explicit_length_and_not_the_chord():
             buffer(env, "origin", layout.node("A"), source=True),
             buffer(env, "destination", layout.node("B")),
         )
-        kind = AGVType("cart", ConstantSpeed(), 100, 100, 100, length=0.5)
+        kind = AGVType("cart", ConstantSpeed(), 100, length=0.5)
         cart = AGV(env=env, agv_id="cart", initial_node=layout.node("A"), agv_type=kind)
         fleet = Fleet(env=env, graph=layout.graph(), vehicles=[cart])
         transfer(env, fleet, origin, destination)

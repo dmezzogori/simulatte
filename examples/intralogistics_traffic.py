@@ -114,8 +114,6 @@ def main() -> None:
                 battery_degradation_fn=lambda level: 1.0,  # full speed at any battery level
             ),
             battery_capacity=1000.0,
-            weight_capacity=100.0,
-            volume_capacity=2.0,
             length=1.2,
             min_gap=0.3,
             load_time=5.0,

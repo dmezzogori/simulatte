@@ -26,8 +26,6 @@ AGV_TYPE = AGVType(
     name="t",
     speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
     battery_capacity=100.0,
-    weight_capacity=100.0,
-    volume_capacity=1.0,
 )
 
 
@@ -301,7 +299,7 @@ def test_a_concrete_node_is_refused() -> None:
 
 
 def test_a_buffer_is_placed_beside_its_node_like_a_facility() -> None:
-    assert placement_defaults("buffer") == placement_defaults("warehouse")
+    assert placement_defaults("buffer") == placement_defaults("parking_area")  # 0.18.0's warehouse had them too
     env = Environment()
     where = world(env)
     Buffer(env=env, name="WH", node=where.ref("Y"), capacity=1)

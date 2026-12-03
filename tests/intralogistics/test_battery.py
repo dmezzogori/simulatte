@@ -11,22 +11,11 @@ class TestBattery:
         assert b.capacity == 100.0
         assert b.level == 100.0
         assert b.level_pct == pytest.approx(1.0)
-        assert b.is_low is False
-        assert b.is_critical is False
 
     def test_creation_partial_charge(self) -> None:
         b = Battery(capacity=100.0, initial_level=50.0)
         assert b.level == 50.0
         assert b.level_pct == pytest.approx(0.5)
-
-    def test_is_low_threshold(self) -> None:
-        b = Battery(capacity=100.0, initial_level=20.0, low_threshold=0.2)
-        assert b.is_low is True
-        assert b.is_critical is False
-
-    def test_is_critical_threshold(self) -> None:
-        b = Battery(capacity=100.0, initial_level=5.0, critical_threshold=0.05)
-        assert b.is_critical is True
 
     def test_recharge_time_default(self) -> None:
         b = Battery(capacity=100.0, initial_level=50.0)

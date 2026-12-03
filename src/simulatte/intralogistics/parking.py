@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import simpy
 import simpy.resources.resource
-from simpy.events import ProcessGenerator
 
 from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
@@ -19,13 +17,6 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.graph import Node
 
 
-@dataclass
-class _PendingEntry:
-    request: simpy.resources.resource.Request
-    waiters: int = 0
-    admitted: bool = False
-
-
 class ParkingArea(Entity, kind="parking_area"):
     """A facility where idle AGVs wait for their next assignment: `capacity` places on one node. Its id is ``name``.
 
@@ -34,16 +25,10 @@ class ParkingArea(Entity, kind="parking_area"):
     reservation back (:meth:`release`). Available places are ``capacity - len(parked) - len(reserved)`` (design §5.2,
     companion F-16). :meth:`arrive` before activation records a vehicle that starts on the area's node.
 
-    ``FleetCoordinator`` takes a place with :meth:`enter`, a process that waits for one when the area is full; a place
-    it obtains is taken at once, as a reservation and an arrival in one step. It gives it back when the AGV next departs
-    from that node or when the move ends without arriving, which for a move that turns to charge is when it turns,
-    unless the charger is on the area's own node: there the AGV keeps the place (it is given back if the AGV does not
-    get there) and rests parked after the charge (spec §7.10). Every place, reserved or taken, holds a request of one
-    ``simpy.Resource``, so that the waits of :meth:`enter` count them.
+    Every place, reserved or taken, holds a request of one ``simpy.Resource`` of `capacity` places.
 
-    Events: ``parking.reserved``, ``parking.entered`` (an arrival, or a place obtained by :meth:`enter`),
-    ``parking.left`` and ``parking.released``. Recorded state: ``parked`` (in order of arrival), ``reserved`` (in order
-    of reservation) and ``capacity``.
+    Events: ``parking.reserved``, ``parking.entered`` (an arrival), ``parking.left`` and ``parking.released``. Recorded
+    state: ``parked`` (in order of arrival), ``reserved`` (in order of reservation) and ``capacity``.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
@@ -69,7 +54,6 @@ class ParkingArea(Entity, kind="parking_area"):
         self._resource = simpy.Resource(env, capacity=capacity)
         self._capacity = int(self._resource.capacity)  # the state's constant, read once (studio map spec §6.4)
         self._agv_requests: dict[AGV, simpy.resources.resource.Request] = {}  # the request of every place held
-        self._pending_entries: dict[AGV, _PendingEntry] = {}
         self._parked: list[AGV] = []
         self._reserved: list[AGV] = []
         self._starting: list[AGV] = []  # vehicles recorded by an arrival before activation, checked at activation
@@ -108,11 +92,6 @@ class ParkingArea(Entity, kind="parking_area"):
         return self.capacity - len(self._parked) - len(self._reserved)
 
     @property
-    def available_capacity(self) -> int:
-        """The places :meth:`enter` would obtain at once (``FleetCoordinator``'s reading of :attr:`available`)."""
-        return int(self._resource.capacity - self._resource.count)
-
-    @property
     def parked(self) -> tuple[AGV, ...]:
         """The AGVs on their places, in order of arrival."""
         return tuple(self._parked)
@@ -127,7 +106,7 @@ class ParkingArea(Entity, kind="parking_area"):
         holds one here."""
         if agv in self._agv_requests:
             raise ValueError(f"{self.id}: {agv.id} already holds a place here, it cannot {action}")
-        if self.available < 1 or self.available_capacity < 1:
+        if self.available < 1:
             raise ValueError(f"{self.id}: no place is available for {agv.id} to {action}")
         request = self._resource.request()
         assert request.triggered  # a place is available: SimPy grants it at once
@@ -208,50 +187,6 @@ class ParkingArea(Entity, kind="parking_area"):
                     deltas=Deltas.build().remove(self.id, "reserved", agv.id).done(),
                 )
             )
-
-    def enter(self, agv: AGV) -> ProcessGenerator:
-        """Request a parking place for ``FleetCoordinator``. Blocks if the area is full.
-
-        Emits ``parking.entered`` once the place is obtained. Entering again for an already parked AGV is a
-        no-op: it keeps its original place and emits no event. Concurrent calls for the same AGV share one
-        admission. Interrupting a waiting call cancels only that caller's wait; the reservation is cancelled
-        or released when no callers remain waiting for it.
-        """
-        if agv in self._agv_requests:
-            return
-        pending = self._pending_entries.get(agv)
-        if pending is None:
-            pending = _PendingEntry(self._resource.request())
-            self._pending_entries[agv] = pending
-        pending.waiters += 1
-        try:
-            yield pending.request
-            # Remember admission on the shared reservation: a previous caller may
-            # already have left the area before another caller resumes.
-            if pending.admitted:
-                return
-            pending.admitted = True
-            del self._pending_entries[agv]
-            self._agv_requests[agv] = pending.request
-            parked = self._parked
-            parked.append(agv)
-            env = self.env
-            if env.wants(ParkingEntered):
-                env.emit(
-                    ParkingEntered(
-                        area=self.id,
-                        agv=agv.id,
-                        deltas=Deltas.build().insert(self.id, "parked", len(parked) - 1, agv.id).done(),
-                    )
-                )
-        finally:
-            pending.waiters -= 1
-            if not pending.admitted and pending.waiters == 0:
-                del self._pending_entries[agv]
-                pending.request.cancel()
-                # The slot may have been granted before the interrupt was delivered.
-                if pending.request.triggered:
-                    self._resource.release(pending.request)
 
     def leave(self, agv: AGV) -> None:
         """Free the place of the parked *agv*, which left the area's node; emits ``parking.left``.

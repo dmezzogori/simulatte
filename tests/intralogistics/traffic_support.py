@@ -238,8 +238,6 @@ def vehicle(length: float | None = 0.0, profile: Any = None, battery: float = 10
         name="cart",
         speed_profile=profile if profile is not None else steady(),
         battery_capacity=battery,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         length=length,
     )
 
@@ -377,8 +375,6 @@ def reverser(turn: Callable[[float], float] | None = None) -> AGVType:
         name="cart",
         speed_profile=profile,
         battery_capacity=1e9,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         length=3.0,
         turn_time=turn,
     )

@@ -143,8 +143,6 @@ agv_type = AGVType(
     name="standard",
     speed_profile=speed_profile,
     battery_capacity=200.0,
-    weight_capacity=100.0,
-    volume_capacity=3.0,
     ...
 )
 
@@ -340,8 +338,6 @@ def main(*, plot: bool = True) -> None:
             name="standard",
             speed_profile=speed_profile,
             battery_capacity=200.0,
-            weight_capacity=100.0,
-            volume_capacity=3.0,
             depletion_fn=lambda distance, load_weight, speed: distance * 0.01,
             load_time=10.0,
             unload_time=8.0,
@@ -408,7 +404,7 @@ def main(*, plot: bool = True) -> None:
             )
 
         print()
-        print("Warehouse inventory:")
+        print("Buffer stock:")
         for sku in skus:
             rm_now = len(raw_materials.pallets(sku))
             fg_now = len(finished_goods.pallets(sku))
@@ -483,7 +479,7 @@ def outbound_order_stream(env, coordinator, ...):
 **Sample output:**
 
 ```
-Multi-Warehouse Distribution Hub — Advanced Example
+Multi-Buffer Distribution Hub — Advanced Example
 Layout: 16 nodes, 16 arcs
 Fleet: 5 AGVs
 Simulation time: 28800s (480 min)
@@ -611,8 +607,8 @@ def outbound_order_stream(
     dispatch: Buffer,
     skus: list[SKU],
     orders: list[Order],
-    weight_capacity: float,
-    volume_capacity: float,
+    max_weight: float,
+    max_volume: float,
 ) -> ProcessGenerator:
     rng = env.rng("outbound-orders")
     interval = env.bind(Uniform(300, 600), kind="scalar", stream="outbound-orders/interval", owner="outbound-orders")
@@ -620,8 +616,8 @@ def outbound_order_stream(
     while True:
         yield env.timeout(interval())
         sku = rng.choice(skus)
-        max_by_weight = max(1, int(weight_capacity // sku.weight))
-        max_by_volume = max(1, int(volume_capacity // sku.volume))
+        max_by_weight = max(1, int(max_weight // sku.weight))
+        max_by_volume = max(1, int(max_volume // sku.volume))
         max_qty = min(max_by_weight, max_by_volume)
         quantity = rng.randint(1, min(3, max_qty))
         order = Order(sku, env.now, due_date=env.now + due_offset())
@@ -701,7 +697,7 @@ def main(*, plot: bool = True) -> None:
 
         # --- Arcs (16) ---
         arcs = [
-            # Warehouse bays (bidirectional, adjacent pairs)
+            # Buffer bays (bidirectional, adjacent pairs)
             Arc(rcv_in, rcv_out, bidirectional=True),
             Arc(dsp_in, dsp_out, bidirectional=True),
             # Upper corridor (bidirectional)
@@ -779,8 +775,6 @@ def main(*, plot: bool = True) -> None:
             name="heavy-duty",
             speed_profile=speed_profile,
             battery_capacity=100.0,
-            weight_capacity=150.0,
-            volume_capacity=1.5,
             depletion_fn=lambda distance, load_weight, speed: distance * 0.02 * (1.0 + load_weight / 200),
             load_time=12.0,
             unload_time=10.0,
@@ -832,8 +826,8 @@ def main(*, plot: bool = True) -> None:
                 dispatch,
                 skus,
                 outbound_orders,
-                agv_type.weight_capacity,
-                agv_type.volume_capacity,
+                150.0,  # an order weighs at most 150 kg
+                1.5,  # and takes at most 1.5 m3
             )
         )
         reorder_points = {sku: 10 for sku in skus}
@@ -862,7 +856,7 @@ def main(*, plot: bool = True) -> None:
             avg_fulfillment = math.fsum(spans) / len(spans)
 
         # --- Text output ---
-        print("Multi-Warehouse Distribution Hub — Advanced Example")
+        print("Multi-Buffer Distribution Hub — Advanced Example")
         print(f"Layout: {len(graph.nodes)} nodes, {len(arcs)} arcs")
         print(f"Fleet: {len(agvs)} AGVs")
         print(f"Simulation time: {env.now:.0f}s ({env.now / 60:.0f} min)")
@@ -879,7 +873,7 @@ def main(*, plot: bool = True) -> None:
         print(f"  Late outbound orders: {late}")
         print()
 
-        print("Warehouse inventory (start -> end):")
+        print("Buffer stock (start -> end):")
         for name, buffers in stock.items():
             print(f"  {name}:")
             for sku in skus:
@@ -1103,8 +1097,6 @@ def main() -> None:
                 battery_degradation_fn=lambda level: 1.0,  # full speed at any battery level
             ),
             battery_capacity=1000.0,
-            weight_capacity=100.0,
-            volume_capacity=2.0,
             length=1.2,
             min_gap=0.3,
             load_time=5.0,

@@ -32,7 +32,7 @@ _TARGET_FIELDS = frozenset({"kind", "explicitly_placed", "graph_position", "node
 _CENTRED = frozenset(kind for kind, placement in PLACEMENTS.items() if placement == "centred")
 """Bound kinds centred on their node with a default footprint of 3 m by 3 m (studio map spec §6.3, M21)."""
 _NOT_OBSTACLES = frozenset({"node", *_CENTRED})
-"""Explicit placements a node-placed warehouse may overlap."""
+"""Explicit placements a node-placed buffer may overlap."""
 _ZERO_MEAN = 1e-9
 """Below this length the mean of the unit vectors to a node's neighbours is zero: they cancel."""
 
@@ -45,7 +45,7 @@ class TargetMetadata:
     graph_position is authoritative for node kinds; node_id identifies an AGV's
     canonical bound node. An unbound AGV has no derived world position.
     size is an AGV's ``(length, width)``, its default footprint, present when its
-    type declares a length; node_ids are the nodes a warehouse, parking area or
+    type declares a length; node_ids are the nodes a buffer, parking area or
     charging station is bound to, in binding order. Either names the algorithm
     ``layered-v2`` (studio map spec §6.5).
     """
@@ -73,7 +73,10 @@ class TargetMetadata:
             object.__setattr__(self, "size", tuple(number(value, "size", positive=True) for value in self.size))
         if self.node_ids is not None:
             if self.kind not in _BOUND_KINDS or not isinstance(self.node_ids, tuple) or not self.node_ids:
-                raise LayoutError("node_ids requires a warehouse, parking_area or charging_station target and ids")
+                raise LayoutError(
+                    f"node_ids requires a buffer, parking_area or charging_station target and ids, got a target of "
+                    f"kind {self.kind!r}"
+                )
             for node in self.node_ids:
                 id_key(node)
 
@@ -393,11 +396,11 @@ def _place_facilities(
 ) -> None:
     """Studio map spec §6.3: each of `keys`, in id order, at the first node it is bound to.
 
-    A parking area or a charging station is centred on its node. A warehouse is moved from its node along the
-    direction away from the network by half its extent along it plus 1 m, then further by its own extent while its raw
-    footprint overlaps an obstacle (the raw footprint of an explicit placement other than a node, a parking area or a
-    charging station) or a warehouse placed before it. Positions are exact until a single conversion to float; the
-    overlap test uses the exact centre and the exact boxes of the warehouses placed before, never their rounding.
+    A parking area or a charging station is centred on its node. A buffer is moved from its node along the direction
+    away from the network by half its extent along it plus 1 m, then further by its own extent while its raw footprint
+    overlaps an obstacle (the raw footprint of an explicit placement other than a node, a parking area or a charging
+    station) or a buffer placed before it. Positions are exact until a single conversion to float; the overlap test
+    uses the exact centre and the exact boxes of the buffers placed before, never their rounding.
     """
     index = _BoundsIndex({key: box for key, box in obstacles.items() if targets[key].kind not in _NOT_OBSTACLES})
     placed: list[Bounds] = []
@@ -430,7 +433,7 @@ def _place_facilities(
                 raise LayoutError("auto placement exceeds float64 precision for its extent")
             k = max(k + 1, *(_clearing_step(other, half, origin, direction, start, extent) for other in hits))
         placements[key]["position"] = (point.x, point.y, 0.0)
-        placed.append(box)  # exact: a later warehouse is tested against this box, not against its rounding
+        placed.append(box)  # exact: a later buffer is tested against this box, not against its rounding
 
 
 def auto_layout(

@@ -25,7 +25,7 @@ from simulatte.scenario import Scenario
 
 
 def kind(**size):
-    return AGVType("cart", TrapezoidalProfile(2, 1, 1), 100, 100, 100, **size)
+    return AGVType("cart", TrapezoidalProfile(2, 1, 1), 100, **size)
 
 
 def sha(data):
@@ -72,12 +72,12 @@ def test_width_is_validated_like_length(width):
 
 def test_width_is_keyword_only_and_the_positional_order_is_unchanged():
     profile, depletion, recharge = TrapezoidalProfile(2, 1, 1), lambda d, w, s: d, lambda b, t: t
-    positional = AGVType("cart", profile, 100, 200, 300, bool, depletion, recharge, 0.3, 0.1, 2.0, 3.0, 1.5, 0.25)
+    positional = AGVType("cart", profile, 100, depletion, recharge, 2.0, 3.0, 1.5, 0.25)
     assert (positional.length, positional.min_gap, positional.width) == (1.5, 0.25, None)
     assert (positional.load_time, positional.unload_time) == (2.0, 3.0)
     assert inspect.signature(AGVType).parameters["width"].kind is inspect.Parameter.KEYWORD_ONLY
     with pytest.raises(TypeError):
-        AGVType("cart", profile, 100, 200, 300, bool, None, None, 0.2, 0.05, 0.0, 0.0, 1.5, 0.25, None, None, 0.0, 1.0)
+        AGVType("cart", profile, 100, None, None, 0.0, 0.0, 1.5, 0.25, None, None, 0.0, 1.0)
 
 
 @pytest.mark.parametrize(

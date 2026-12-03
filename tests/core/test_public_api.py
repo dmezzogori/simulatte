@@ -50,7 +50,7 @@ def test_top_level_exports() -> None:
 
 
 def test_component_classes_stay_in_their_modules() -> None:
-    for name in ("Server", "ShopFloor", "ProductionJob", "PreShopPool", "Router", "FleetCoordinator"):
+    for name in ("Server", "ShopFloor", "ProductionJob", "PreShopPool", "Router", "Fleet"):
         assert name not in simulatte.__all__
         assert not hasattr(simulatte, name)
 
@@ -160,8 +160,8 @@ def test_intralogistics_names_are_imported_on_first_use() -> None:
             "-c",
             "import sys; from simulatte.intralogistics.graph import LayoutGraph; "
             "assert 'simulatte.intralogistics.fleet' not in sys.modules; "
-            "from simulatte.intralogistics import FleetCoordinator; "
-            "from simulatte.intralogistics.fleet import FleetCoordinator as Fleet; assert FleetCoordinator is Fleet",
+            "from simulatte.intralogistics import Fleet; "
+            "from simulatte.intralogistics.fleet import Fleet as F; assert Fleet is F",
         ],
         capture_output=True,
         text=True,
@@ -239,11 +239,125 @@ def test_the_names_of_the_fleet_layer_are_exported_and_imported_on_first_use() -
             "import sys; from simulatte.intralogistics.graph import LayoutGraph; "
             "assert 'simulatte.intralogistics.coordinator' not in sys.modules; "
             "from simulatte.intralogistics import Coordinator, Buffer; "
-            "from simulatte.intralogistics.coordinator import Coordinator as C; assert Coordinator is C; "
-            "assert 'simulatte.intralogistics.warehouse' not in sys.modules",
+            "from simulatte.intralogistics.coordinator import Coordinator as C; assert Coordinator is C",
         ],
         capture_output=True,
         text=True,
         timeout=60,
     )
     assert result.returncode == 0, result.stderr
+
+
+EXPORTS = frozenset(
+    {
+        # graph and routing
+        "Node",
+        "Arc",
+        "LayoutGraph",
+        "Router",
+        "Route",
+        "RouteRequest",
+        "ShortestDistanceRouter",
+        "FastestRouter",
+        "CongestionAwareRouter",
+        # traffic
+        "TrafficController",
+        "TrafficView",
+        "TrafficPolicy",
+        "FreeFlowController",
+        "ReservationController",
+        "StandardTrafficPolicy",
+        "WaitOnly",
+        "KeepWaiting",
+        "Reroute",
+        "StepAside",
+        "GiveUp",
+        "StayIdle",
+        "Zone",
+        "Claim",
+        "ClaimItem",
+        "ClaimRequest",
+        "Segment",
+        "Corridor",
+        "WaitHooks",
+        "TrafficWait",
+        "Blocker",
+        "Disposition",
+        "Granted",
+        "Rerouted",
+        "SteppedAside",
+        "GaveUp",
+        # vehicles
+        "SKU",
+        "AGV",
+        "AGVType",
+        "AGVState",
+        "BUSY_STATES",
+        "LiftSpeeds",
+        "SpeedProfile",
+        "TrapezoidalProfile",
+        "Kinematics",
+        "Battery",
+        # pallets, holders and facilities
+        "Pallet",
+        "Position",
+        "PositionState",
+        "Operation",
+        "Holder",
+        "Phase",
+        "Service",
+        "create_pallet",
+        "remove_pallet",
+        "live_pallets",
+        "Buffer",
+        "ChargingStation",
+        "StationUse",
+        "ParkingArea",
+        # fleet, missions and decisions
+        "Fleet",
+        "MissionRules",
+        "SendPurpose",
+        "Mission",
+        "MissionState",
+        "MissionExecutor",
+        "Trigger",
+        "InvalidDecision",
+        "register_rules",
+        "Coordinator",
+        "TransportRequest",
+        "Controller",
+        "View",
+        "Dispatch",
+        "Rest",
+        "Charging",
+        "Decision",
+        "Assign",
+        "Revoke",
+        "ReplacePallet",
+        "Send",
+        "Charge",
+        "Stay",
+        "Wait",
+        "NearestIdle",
+        "RoundRobin",
+        "NearestParking",
+        "StayInPlace",
+        "ThresholdThenFull",
+        "EnergyAware",
+        # collectors and builders
+        "FleetTimeSeries",
+        "FleetKPIs",
+        "TrafficKPIs",
+        "build_simple_system",
+        "SimpleSystem",
+    }
+)
+"""The names ``simulatte.intralogistics`` exports in 0.19.0."""
+
+
+def test_the_exports_of_0_19_0() -> None:
+    import simulatte.intralogistics as intralogistics
+
+    assert len(intralogistics.__all__) == len(EXPORTS)
+    assert set(intralogistics.__all__) == EXPORTS
+    assert set(intralogistics._MODULES) == EXPORTS

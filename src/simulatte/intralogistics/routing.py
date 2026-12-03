@@ -33,8 +33,9 @@ if TYPE_CHECKING:
 @dataclass(frozen=True)
 class RouteRequest:
     """What a router is asked (spec §10.1): a route for `agv` from `origin` to `destination` with `load_weight` on
-    board, avoiding the resources and nodes in `avoid`. `purpose` names the travel: ``"travel"``, ``"make_way"``,
-    ``"step_aside"`` or ``"clear_node"``. `agv` may be None for a request that is not made for a vehicle."""
+    board, avoiding the resources and nodes in `avoid`. `purpose` names the travel: ``"travel"``, ``"rest"``,
+    ``"make_way"``, ``"charging"`` or ``"step_aside"``. `agv` may be None for a request that is not made for a
+    vehicle."""
 
     agv: AGV | None
     origin: Node

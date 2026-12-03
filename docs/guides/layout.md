@@ -119,8 +119,6 @@ with Environment(seed=7) as env:
         name="cart",
         speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
         battery_capacity=100.0,
-        weight_capacity=10.0,
-        volume_capacity=1.0,
         length=1.0,
     )
     agv = AGV(env=env, agv_type=cart, initial_node=layout.node("a"))

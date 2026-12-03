@@ -266,8 +266,6 @@ def cart(profile: Any = None, **options: Any) -> AGVType:
         name="cart",
         speed_profile=profile if profile is not None else steady(),
         battery_capacity=1000.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         **options,
     )
 
@@ -1100,8 +1098,6 @@ def test_the_fastest_router_samples_the_limits_at_the_battery_level_now(router: 
         name="drained",
         speed_profile=TrapezoidalProfile(2.0, 1.0, 1.0),
         battery_capacity=100.0,
-        weight_capacity=10.0,
-        volume_capacity=1.0,
         idle_power=0.1,
     )
     agv = AGV(env=env, agv_type=kind, initial_node=declared.ref("A"))

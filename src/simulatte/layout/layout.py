@@ -36,7 +36,7 @@ _CANONICAL_NODE = (
 )
 """Where the canonical node an AGV moves to comes from (spec §5.4)."""
 
-_PRODUCTION_KINDS = frozenset({"server", "psp", "node", "shopfloor", "router", "job", "order"})
+_PRODUCTION_KINDS = frozenset({"server", "psp", "node", "shopfloor", "router", "job"})
 """The kinds of the production layer that are targets; the kinds of components are targets once registered."""
 
 
@@ -305,8 +305,7 @@ class Layout:
 
     def _bound_nodes(self, refs: Sequence[NodeRef | PortRef]) -> tuple[str, ...] | None:
         """The ids of the nodes a facility is bound to, in binding order, each once: the ``node_ids`` of its target,
-        the input of its placement (studio map spec §6.3, §6.5). A warehouse lists its input bays, then its output
-        bays."""
+        the input of its placement (studio map spec §6.3, §6.5)."""
         return tuple(dict.fromkeys(self._resolve_node(ref).id for ref in refs))
 
     def _resolve_late_node(self, ref: NodeRef | PortRef) -> Node:
@@ -439,13 +438,13 @@ class Layout:
         self._resource_owner = owner
         self._custom_managers.append((manager, owner, binder))
 
-    def _validate_fleet(self, members: Sequence[Any], controller: Any) -> None:
+    def validate_fleet(self, members: Sequence[Any], controller: Any) -> None:
         """Check a fleet's members and traffic controller: a controller that does not control occupancy needs no
         registration; a built-in controller registered with this layout must be its resource owner; any other
         controller must be registered with :meth:`register_resource_owner`. The layout's own record of registered
         owners decides (spec §12); the class of the controller only tells a built-in `ReservationController` that
         its constructor set another environment (the layout it registered with) from a controller that was never
-        registered, which is told to register."""
+        registered, which is told to register. Called by every :class:`~simulatte.intralogistics.fleet.Fleet`."""
         for member in members:
             if getattr(member, "env", None) is not self.env or not self.env.entities.is_live(member):
                 raise LayoutError("fleet member must be live in the same environment")

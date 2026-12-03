@@ -232,13 +232,11 @@ class RecordingView:
 
 class TestCheckedSearches:
     def test_it_reaches_every_binding_of_the_library_and_restores_them(self) -> None:
-        from simulatte.intralogistics import fleet
-
         library = travel.standard_target
         with CheckedSearches() as checked:
-            assert checked.bindings == ["simulatte.intralogistics.fleet", "simulatte.intralogistics.travel"]
-            assert travel.standard_target is checked and fleet.standard_target is checked
-        assert travel.standard_target is library and fleet.standard_target is library
+            assert checked.bindings == ["simulatte.intralogistics.travel"]
+            assert travel.standard_target is checked
+        assert travel.standard_target is library
 
     def test_an_answer_like_the_oracles_is_returned_and_counted(self) -> None:
         w = fan_world()
@@ -722,11 +720,8 @@ class TestUserCallables:
 
 @contextmanager
 def bound(patch: pytest.MonkeyPatch, function: Callable[..., Any]) -> Iterator[None]:
-    """`function` in place of the library's standard search, at every binding."""
-    from simulatte.intralogistics import fleet
-
+    """`function` in place of the library's standard search, at its one binding (``travel``)."""
     patch.setattr(travel, "standard_target", function)
-    patch.setattr(fleet, "standard_target", function)
     yield
 
 

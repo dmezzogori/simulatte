@@ -143,7 +143,7 @@ def _outbound(
     bulk: list[Buffer],
     dispatch: Buffer,
     skus: list[SKU],
-    agv_type: AGVType,
+    limits: tuple[float, float],
     interval: tuple[float, float],
     orders: list[_Order],
 ):
@@ -153,9 +153,7 @@ def _outbound(
     while True:
         yield env.timeout(gap())
         sku = rng.choice(skus)
-        max_qty = min(
-            max(1, int(agv_type.weight_capacity // sku.weight)), max(1, int(agv_type.volume_capacity // sku.volume))
-        )
+        max_qty = min(max(1, int(limits[0] // sku.weight)), max(1, int(limits[1] // sku.volume)))
         quantity = rng.randint(1, min(3, max_qty))
         order = _Order(sku, "outbound", env.now, env.now + due())
         _place(coordinator, order, quantity, bulk, dispatch)
@@ -240,8 +238,6 @@ def run(args: argparse.Namespace, *, mode: str, trace_path: Path | None) -> dict
             load_speed_factor_fn=lambda weight: max(0.5, 1.0 - weight / 300),
         ),
         battery_capacity=100.0,
-        weight_capacity=150.0,
-        volume_capacity=1.5,
         depletion_fn=lambda distance, load_weight, speed: distance * 0.02 * (1.0 + load_weight / 200),
         load_time=12.0,
         unload_time=10.0,
@@ -269,7 +265,8 @@ def run(args: argparse.Namespace, *, mode: str, trace_path: Path | None) -> dict
         FleetKPIs(fleet).attach(env)
     orders: list[_Order] = []
     interval = (args.interval_min, args.interval_max)
-    env.process(_outbound(env, coordinator, bulk, dispatch, skus, agv_type, interval, orders))
+    # an order's quantity is bounded by the weight and volume a vehicle of 0.18.0 carried (150 kg, 1.5 m3)
+    env.process(_outbound(env, coordinator, bulk, dispatch, skus, (150.0, 1.5), interval, orders))
     quantities = dict(zip(skus, (1, 1, 5, 1, 10), strict=True))
     env.process(_replenishment(env, coordinator, receiving, bulk, quantities, orders))
     feeder._check_logging(env, active=mode != "bare")

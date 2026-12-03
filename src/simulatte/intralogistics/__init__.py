@@ -1,4 +1,4 @@
-"""Warehouse-to-warehouse material transport by AGV fleets.
+"""Pallet transport by AGV fleets between buffers and other holders.
 
 The names of ``__all__`` are imported from their modules on first use, so that importing one module of the package,
 such as ``graph`` for the network of a layout, does not import the fleet, traffic and AGV modules (spec §9 of
@@ -34,13 +34,12 @@ if TYPE_CHECKING:
         register_rules,
     )
     from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
-    from simulatte.intralogistics.fleet import Fleet, FleetCoordinator, MissionRules, SendPurpose
+    from simulatte.intralogistics.fleet import Fleet, MissionRules, SendPurpose
     from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
     from simulatte.intralogistics.kinematics import Kinematics
-    from simulatte.intralogistics.metrics import FleetKPIs, FleetTimeSeries, OrderEMACollector, TrafficKPIs
+    from simulatte.intralogistics.metrics import FleetKPIs, FleetTimeSeries, TrafficKPIs
     from simulatte.intralogistics.mission import Mission, MissionExecutor, MissionState
     from simulatte.intralogistics.network import Claim, ClaimItem, Corridor, Segment, Zone
-    from simulatte.intralogistics.order import OrderStatus, TransferOrder
     from simulatte.intralogistics.pallet import (
         Holder,
         Operation,
@@ -55,22 +54,10 @@ if TYPE_CHECKING:
     )
     from simulatte.intralogistics.parking import ParkingArea
     from simulatte.intralogistics.policies import (
-        DispatchContext,
-        DispatchStrategy,
         EnergyAware,
-        LoadRecoveryStrategy,
         NearestIdle,
-        NearestIdleStrategy,
         NearestParking,
-        NearestParkingPolicy,
-        ReorderPointPolicy,
-        ReplenishmentPolicy,
-        RepositioningContext,
-        RepositioningPolicy,
-        ResumeDelivery,
-        ReturnToOrigin,
         RoundRobin,
-        RoundRobinStrategy,
         StayInPlace,
         ThresholdThenFull,
     )
@@ -107,7 +94,6 @@ if TYPE_CHECKING:
     )
     from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
     from simulatte.intralogistics.view import View
-    from simulatte.intralogistics.warehouse import Warehouse
 
 _MODULES = {
     "AGV": "agv",
@@ -139,7 +125,6 @@ _MODULES = {
     "Coordinator": "coordinator",
     "TransportRequest": "coordinator",
     "Fleet": "fleet",
-    "FleetCoordinator": "fleet",
     "MissionRules": "fleet",
     "SendPurpose": "fleet",
     "Arc": "graph",
@@ -148,7 +133,6 @@ _MODULES = {
     "Kinematics": "kinematics",
     "FleetKPIs": "metrics",
     "FleetTimeSeries": "metrics",
-    "OrderEMACollector": "metrics",
     "TrafficKPIs": "metrics",
     "Mission": "mission",
     "MissionExecutor": "mission",
@@ -158,8 +142,6 @@ _MODULES = {
     "Corridor": "network",
     "Segment": "network",
     "Zone": "network",
-    "OrderStatus": "order",
-    "TransferOrder": "order",
     "Holder": "pallet",
     "Operation": "pallet",
     "Pallet": "pallet",
@@ -171,18 +153,6 @@ _MODULES = {
     "live_pallets": "pallet",
     "remove_pallet": "pallet",
     "ParkingArea": "parking",
-    "DispatchContext": "policies",
-    "DispatchStrategy": "policies",
-    "LoadRecoveryStrategy": "policies",
-    "NearestIdleStrategy": "policies",
-    "NearestParkingPolicy": "policies",
-    "ReorderPointPolicy": "policies",
-    "ReplenishmentPolicy": "policies",
-    "RepositioningContext": "policies",
-    "RepositioningPolicy": "policies",
-    "ResumeDelivery": "policies",
-    "ReturnToOrigin": "policies",
-    "RoundRobinStrategy": "policies",
     "StayInPlace": "policies",
     "NearestIdle": "policies",
     "RoundRobin": "policies",
@@ -220,7 +190,6 @@ _MODULES = {
     "StandardTrafficPolicy": "traffic_policy",
     "WaitOnly": "traffic_policy",
     "View": "view",
-    "Warehouse": "warehouse",
 }
 """The module of each exported name."""
 
@@ -278,8 +247,6 @@ __all__ = [
     "Kinematics",
     # battery
     "Battery",
-    # warehouse
-    "Warehouse",
     # pallets and holders
     "Pallet",
     "Position",
@@ -297,25 +264,9 @@ __all__ = [
     "StationUse",
     # parking
     "ParkingArea",
-    # order
-    "OrderStatus",
-    "TransferOrder",
     # policies
-    "DispatchContext",
-    "DispatchStrategy",
-    "NearestIdleStrategy",
-    "RoundRobinStrategy",
-    "ReplenishmentPolicy",
-    "ReorderPointPolicy",
-    "RepositioningPolicy",
-    "RepositioningContext",
     "StayInPlace",
-    "NearestParkingPolicy",
-    "LoadRecoveryStrategy",
-    "ReturnToOrigin",
-    "ResumeDelivery",
     # fleet
-    "FleetCoordinator",
     "Fleet",
     "MissionRules",
     "SendPurpose",
@@ -347,7 +298,6 @@ __all__ = [
     "ThresholdThenFull",
     "EnergyAware",
     # metrics
-    "OrderEMACollector",
     "FleetTimeSeries",
     "FleetKPIs",
     "TrafficKPIs",

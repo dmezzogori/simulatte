@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 from dataclasses import replace
 from typing import Any
 
@@ -39,8 +40,6 @@ class TestAGVType:
             name="standard",
             speed_profile=simple_speed_profile,
             battery_capacity=100.0,
-            weight_capacity=500.0,
-            volume_capacity=2.0,
         )
         with pytest.raises(AttributeError):
             agv_type.name = "other"  # ty: ignore[invalid-assignment]
@@ -50,11 +49,7 @@ class TestAGVType:
             name="standard",
             speed_profile=simple_speed_profile,
             battery_capacity=100.0,
-            weight_capacity=500.0,
-            volume_capacity=2.0,
         )
-        sku = SKU(id="any", weight=1.0, volume=0.1)
-        assert agv_type.compatibility_fn(sku) is True
         assert agv_type.load_time == 0.0
         assert agv_type.unload_time == 0.0
 
@@ -65,8 +60,6 @@ class TestAGV:
             name="test",
             speed_profile=profile,
             battery_capacity=100.0,
-            weight_capacity=500.0,
-            volume_capacity=2.0,
         )
         return AGV(env=env, agv_type=agv_type, initial_node=node)
 
@@ -76,7 +69,7 @@ class TestAGV:
         env.layout.prepare()
         assert agv.state == AGVState.IDLE
         assert agv.current_node == node_a
-        assert agv.current_load is None
+        assert agv.pallet is None
         assert agv.battery.level == 100.0
 
     def test_load_weight_and_loaded_read_the_cargo(
@@ -84,10 +77,10 @@ class TestAGV:
     ) -> None:
         agv = self._make_agv(env, simple_speed_profile)
         assert (agv.load_weight, agv.loaded) == (0.0, False)
-        agv.current_load = {SKU(id="L", weight=0.1, volume=0.1): 3, SKU(id="H", weight=2.5, volume=0.1): 2}
-        assert agv.load_weight == math.fsum([0.1 * 3, 2.5 * 2]) and type(agv.load_weight) is float
+        agv.pallet = SimpleNamespace(sku=SKU(id="H", weight=2, volume=0.1))  # ty: ignore[invalid-assignment]
+        assert agv.load_weight == 2.0 and type(agv.load_weight) is float
         assert agv.loaded is True
-        agv.current_load = None
+        agv.pallet = None
         assert (agv.load_weight, agv.loaded) == (0.0, False)
 
     def test_auto_id(self, env: Environment, simple_speed_profile: TrapezoidalProfile) -> None:
@@ -100,41 +93,9 @@ class TestAGV:
             name="test",
             speed_profile=simple_speed_profile,
             battery_capacity=100.0,
-            weight_capacity=500.0,
-            volume_capacity=2.0,
         )
         agv = AGV(env=env, agv_type=agv_type, agv_id="my-agv-1")
         assert agv.agv_id == "my-agv-1"
-
-    def test_can_carry_compatible(
-        self, env: Environment, simple_speed_profile: TrapezoidalProfile, steel_sku: SKU
-    ) -> None:
-        agv = self._make_agv(env, simple_speed_profile)
-        assert agv.can_carry(steel_sku, quantity=10) is True
-
-    def test_can_carry_exceeds_weight(
-        self, env: Environment, simple_speed_profile: TrapezoidalProfile, steel_sku: SKU
-    ) -> None:
-        agv = self._make_agv(env, simple_speed_profile)
-        assert agv.can_carry(steel_sku, quantity=100) is False
-
-    def test_can_carry_exceeds_volume(self, env: Environment, simple_speed_profile: TrapezoidalProfile) -> None:
-        bulky = SKU(id="BULKY", weight=0.1, volume=1.5)
-        agv = self._make_agv(env, simple_speed_profile)
-        assert agv.can_carry(bulky, quantity=2) is False
-
-    def test_can_carry_incompatible_sku(self, env: Environment, simple_speed_profile: TrapezoidalProfile) -> None:
-        agv_type = AGVType(
-            name="test",
-            speed_profile=simple_speed_profile,
-            battery_capacity=100.0,
-            weight_capacity=500.0,
-            volume_capacity=2.0,
-            compatibility_fn=lambda sku: sku.id != "HAZMAT",
-        )
-        agv = AGV(env=env, agv_type=agv_type)
-        hazmat = SKU(id="HAZMAT", weight=1.0, volume=0.1)
-        assert agv.can_carry(hazmat, quantity=1) is False
 
     def test_transition_to(self, env: Environment, simple_speed_profile: TrapezoidalProfile) -> None:
         agv = self._make_agv(env, simple_speed_profile)
@@ -223,8 +184,6 @@ class TestAGV:
             name="test",
             speed_profile=simple_speed_profile,
             battery_capacity=100.0,
-            weight_capacity=500.0,
-            volume_capacity=2.0,
         )
         agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-42")
         assert repr(agv) == "AGV(id='AGV-42', state=IDLE)"
@@ -240,8 +199,6 @@ class TestIdlePower:
             name="test",
             speed_profile=profile,
             battery_capacity=100.0,
-            weight_capacity=500.0,
-            volume_capacity=2.0,
             **options,
         )
 

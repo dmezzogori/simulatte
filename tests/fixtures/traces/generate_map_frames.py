@@ -322,7 +322,6 @@ def sprites_frame() -> Plain:
         status: str,
         *,
         heading: float | None = 0.0,
-        load: Plain | None = None,
         wait: Plain | None = None,
         route: Plain | None = None,
         motion: Plain | None = None,
@@ -336,7 +335,6 @@ def sprites_frame() -> Plain:
             "fleet": "fleet",
             "heading": heading,
             "label": label,
-            "load": load,
             "mission": mission,
             "motion": motion,
             "node": node,
@@ -460,7 +458,6 @@ def sprites_frame() -> Plain:
             "$kind": "fleet",
             "deadlocks": 0,
             "label": "fleet",
-            "pending": [],
             "stuck_waits": 0,
             "waits": 2,
         },  # fmt: skip
@@ -472,9 +469,7 @@ def sprites_frame() -> Plain:
     initial: Plain = {k: json.loads(json.dumps(v)) for k, v in state.items()}
     for fields in initial.values():
         if fields["$kind"] == "agv":
-            fields.update(
-                heading=None, load=None, mission=None, motion=None, pallet=None, route=None, state="IDLE", wait=None
-            )
+            fields.update(heading=None, mission=None, motion=None, pallet=None, route=None, state="IDLE", wait=None)
         elif fields["$kind"] in {"segment"}:
             fields.update(backward=[], forward=[])
         elif fields["$kind"] == "node":

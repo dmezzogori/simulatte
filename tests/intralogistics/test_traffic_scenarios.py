@@ -36,14 +36,12 @@ from simulatte.intralogistics import (
     AGV,
     AGVType,
     Arc,
-    FleetCoordinator,
     FreeFlowController,
     LayoutGraph,
     Node,
     ReservationController,
     SKU,
     TrapezoidalProfile,
-    Warehouse,
 )
 from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.builders import SimpleSystem, build_simple_system
@@ -57,7 +55,6 @@ from simulatte.intralogistics.events import (
     ChargingStarted,
     MissionConfirmed,
     MissionStateChanged,
-    OrderAssigned,
     TrafficDeadlock,
     TrafficReleased,
     TrafficReserved,
@@ -175,8 +172,6 @@ def appendix_a(
             "name": "std",
             "speed_profile": TrapezoidalProfile(max_speed=1.5, acceleration=0.8, deceleration=0.8),
             "battery_capacity": 1000.0,
-            "weight_capacity": 50.0,
-            "volume_capacity": 2.0,
             "load_time": 5.0,
             "unload_time": 5.0,
             "length": 0.0,
@@ -560,7 +555,7 @@ def stream_world(env: Environment, **network: Any) -> Declared:
     )
 
 
-def stream(port: int, *, clear_service_nodes: bool) -> tuple[MissionWorld, TrafficInvariants]:
+def stream(port: int, *, clear_service: bool) -> tuple[MissionWorld, TrafficInvariants]:
     """The fairness scenario on :func:`stream_world` with the port J2 of capacity `port`: forward stream A1 (x1 to y2)
     and A2 (y1 to w2), W the other way (x2 to u1), and A3 (z1 to v2) at 20, after the corridor is held forward."""
     m, invariants = scenario(
@@ -569,7 +564,7 @@ def stream(port: int, *, clear_service_nodes: bool) -> tuple[MissionWorld, Traff
         sources={name.upper(): name for name in ("x1", "y1", "z1", "x2")},
         sinks={name.upper(): name for name in ("u1", "y2", "w2", "v2")},
         parking={"P1": ("p1", 4), "P2": ("p2", 4)},
-        rest=StayInPlace() if clear_service_nodes else None,
+        rest=StayInPlace() if clear_service else None,
     )
     m.order("X1", "Y2")  # A1
     m.order("Y1", "W2")  # A2
@@ -593,7 +588,7 @@ def test_a_stream_does_not_delay_an_opposite_waiter_beyond_the_vehicles_already_
     The AGVs do not clear service nodes here. With clearing on, A1 leaves its delivery bay y2 for the parking area
     through J2 while W still waits, and takes a slot of J2 without holding the corridor: a third party, for which the
     gate does not apply (see the next test). This test is about the stream vehicles only."""
-    m, invariants = stream(port, clear_service_nodes=False)
+    m, invariants = stream(port, clear_service=False)
     spots = Spots(m)
     m.env.run()
     assert_ran(m, invariants, orders=4)
@@ -616,7 +611,7 @@ def test_known_lapse_a_vehicle_outside_the_corridor_on_the_waiters_port_lets_the
     above at port capacity 2 with service-node clearing on, A1 delivers at the bay y2 and its clearance travel to the
     parking area p2 passes J2 at 42.731, when A2's claim ahead holds the other slot. W is then blocked on J2 by A1,
     which holds no corridor, so the gate does not hold A3 back and A3 enters before W."""
-    m, invariants = stream(2, clear_service_nodes=True)
+    m, invariants = stream(2, clear_service=True)
     m.env.run()
     assert_ran(m, invariants, orders=4)
     assert corridor_grants(m) == ["A1", "A2", "A3", "W"]
@@ -1172,110 +1167,34 @@ def test_the_examples_hold_the_traffic_invariants_under_a_reservation_controller
 
 
 def path_length_rankings(patch: pytest.MonkeyPatch) -> None:
-    """Put back, through `patch`, the rankings of the end of part B: the dispatch of ``NearestIdleStrategy``, the
-    choice of ``NearestParkingPolicy``, the bays and both charger searches rank by ``graph.path_distance`` of
-    ``graph.shortest_path`` (the chords), the bays through the warehouse's chord helper. On the new layer (Appendix A),
-    the view's ``route_cost``, which the dispatch and parking slots rank by, is the same chord path length."""
-    from simulatte.intralogistics.policies import NearestIdleStrategy, NearestParkingPolicy
-    from simulatte.intralogistics.speed import KinematicProfile
-    from simulatte.intralogistics.travel import estimate_arc_energy
+    """Put back, through `patch`, the rankings of the end of part B: by ``graph.path_distance`` of
+    ``graph.shortest_path`` (the chords). On the new layer (Appendix A) the view's ``route_cost``, which the dispatch
+    and parking slots rank by, is replaced by that chord path length. (The patches of 0.18.0's dispatch strategy,
+    parking policy, bays and charger searches went with those classes in plan 1c, Task 18: no run reached them.)"""
 
     def distance(graph: LayoutGraph, origin: Node, destination: Node) -> float:
         path = graph.shortest_path(origin, destination)
         return math.inf if path is None else graph.path_distance(path)
-
-    def select(self: Any, order: Any, fleet: Any, context: Any) -> AGV | None:
-        graph = context.graph
-        candidates = [
-            agv
-            for agv in fleet
-            if agv.state.name == "IDLE" and agv.current_node is not None and agv.can_carry(order.sku, order.quantity)
-        ]
-        if not candidates:
-            return None
-
-        def key(agv: AGV) -> tuple[float, str]:
-            assert agv.current_node is not None
-            bay = order.origin.nearest_output_bay(agv.current_node, graph)
-            return (distance(graph, agv.current_node, bay), agv.agv_id)
-
-        best = min(candidates, key=key)
-        return None if key(best)[0] == math.inf else best
-
-    def reposition(self: Any, agv: AGV, context: Any) -> Node | None:
-        available = [area for area in context.parking_areas if area.available_capacity > 0]
-        if not available or agv.current_node is None:
-            return None
-        current = agv.current_node
-        return min(available, key=lambda area: distance(context.graph, current, area.node)).node
-
-    def best_bay(self: FleetCoordinator, agv: AGV, bays: Any, *, load_weight: float = 0.0) -> Node:
-        assert agv.current_node is not None
-        return Warehouse._nearest_bay(agv.current_node, bays, self.graph)
-
-    def nearest_charger(self: FleetCoordinator, agv: AGV) -> Any:
-        if not self.charging_stations or agv.current_node is None:
-            return None
-        current = agv.current_node
-        best = min(self.charging_stations, key=lambda cs: distance(self.graph, current, cs.node))
-        return best if distance(self.graph, current, best.node) < math.inf else None
-
-    def reachable_charger(self: FleetCoordinator, agv: AGV) -> Any:
-        if not self.charging_stations or agv.current_node is None:
-            return None
-        reachable = []
-        for cs in self.charging_stations:
-            path = self.graph.shortest_path(agv.current_node, cs.node)
-            if path is None:
-                continue
-            total = self.graph.path_distance(path)
-            profile = agv.agv_type.speed_profile
-            if isinstance(profile, KinematicProfile):
-                kin = profile.limits(0.0, agv.battery.level_pct)
-                needed = math.fsum(
-                    estimate_arc_energy(
-                        agv.battery,
-                        kin,
-                        self.graph.length(u, v),
-                        0.0,
-                        cast(Arc, self.graph.arc_between(u, v)).speed_limit,
-                    )
-                    for u, v in zip(path, path[1:])
-                )
-            else:
-                time = profile.travel_time(total, 0.0, agv.battery.level_pct)
-                needed = agv.battery.estimate_energy(total, 0.0, total / time if time > 0 else 0.0)
-            if agv.battery.level >= needed:
-                reachable.append((total, cs))
-        return min(reachable, key=lambda item: item[0])[1] if reachable else None
 
     def route_cost(self: View, agv: AGV, origin: Any, destination: Any, **options: Any) -> float:
         graph = cast(Fleet, agv.fleet).graph
         return distance(graph, getattr(origin, "node", origin), getattr(destination, "node", destination))
 
     patch.setattr(View, "route_cost", route_cost)
-    patch.setattr(NearestIdleStrategy, "select", select)
-    patch.setattr(NearestParkingPolicy, "reposition", reposition)
-    patch.setattr(FleetCoordinator, "best_bay", best_bay)
-    patch.setattr(FleetCoordinator, "_find_nearest_charger", nearest_charger)
-    patch.setattr(FleetCoordinator, "_find_reachable_charger", reachable_charger)
 
 
 def decisions(name: str, capsys: pytest.CaptureFixture[str]) -> list[tuple[Any, ...]]:
-    """The ``order.assigned`` (``mission.confirmed`` on the new layer) and ``agv.routed`` events of the example or
-    Appendix A scenario `name`, in order."""
+    """The ``mission.confirmed`` and ``agv.routed`` events of the example or Appendix A scenario `name`, in order."""
     seen: list[tuple[Any, ...]] = []
 
     def record(env: Environment) -> None:
         def handler(event: Any) -> None:
-            if isinstance(event, OrderAssigned):
-                seen.append((float(env.now), "assigned", event.order, event.agv))
-            elif isinstance(event, MissionConfirmed):
+            if isinstance(event, MissionConfirmed):
                 seen.append((float(env.now), "assigned", event.mission, event.agv, event.origin, event.destination))
             else:
                 seen.append((float(env.now), "routed", event.agv, event.nodes, event.cost, event.reason))
 
-        env.bus.subscribe(handler, (OrderAssigned, MissionConfirmed, AgvRouted))
+        env.bus.subscribe(handler, (MissionConfirmed, AgvRouted))
 
     if name.startswith("appendix_a_"):
         with Environment() as env:

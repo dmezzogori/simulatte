@@ -290,8 +290,6 @@ def build_world(
             max_speed=1.5, acceleration=0.5, deceleration=0.5, battery_degradation_fn=_full_speed
         ),
         battery_capacity=battery,
-        weight_capacity=100.0,
-        volume_capacity=2.0,
         recharge_fn=_fast_recharge,
         load_time=3.0,
         unload_time=3.0,

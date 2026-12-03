@@ -609,18 +609,20 @@ def test_the_places_refuse_what_they_cannot_hold() -> None:
     w.env.activate()
     station, (a, b, c) = w.stations["CS"], (w.agvs[name] for name in ("vehicle-0", "vehicle-1", "vehicle-2"))
     with pytest.raises(ValueError, match="reserve it"):
-        station.request(a, 1.0)
+        station.request(a)
     with pytest.raises(ValueError, match="no reserved place"):
         station.arrive(a)
     station.reserve(a)
-    for refused in (lambda: station.reserve(a), lambda: station.request(a, 1.0)):
+    for refused in (lambda: station.reserve(a), lambda: station.request(a)):
         with pytest.raises(ValueError, match="already holds"):
             refused()
     with pytest.raises(ValueError, match="no place is available"):
         station.reserve(b)
-    station.request(b, 1.0)
+    station.request(b)
     with pytest.raises(ValueError, match="occupies no place"):
         station.leave(a)
+    with pytest.raises(ValueError, match="occupies no place here: reserve one and arrive before recharging"):
+        next(station.recharge(a))  # reserved, not arrived: a recharge happens on a place only
     station.arrive(a)
     assert station.leave(a) is b and station.reserved == (b,) and station.queue == ()
     assert use(station) == StationUse(0, 1, 0, 1)

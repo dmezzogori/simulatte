@@ -33,8 +33,6 @@ def _make_agv(env: Environment, node: NodeRef | None = None) -> AGV:
         name="test",
         speed_profile=profile,
         battery_capacity=100.0,
-        weight_capacity=500.0,
-        volume_capacity=2.0,
     )
     return AGV(env=env, agv_type=agv_type, initial_node=node)
 

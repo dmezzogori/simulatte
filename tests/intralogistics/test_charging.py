@@ -11,7 +11,7 @@ from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.control import Controller, Trigger
-from simulatte.intralogistics.events import ChargingEnded, ChargingStarted, DecisionApplied
+from simulatte.intralogistics.events import AgvBatteryChanged, ChargingEnded, ChargingStarted, DecisionApplied
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.policies import ThresholdThenFull
 from simulatte.intralogistics.routing import FastestRouter
@@ -40,14 +40,19 @@ def agv_type() -> AGVType:
         name="test-agv",
         speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
         battery_capacity=100.0,
-        weight_capacity=100.0,
-        volume_capacity=1.0,
     )
 
 
 def _make_agv(env: Environment, agv_type: AGVType, battery_level: float) -> AGV:
     agv = AGV(env=env, agv_type=agv_type)
     agv.battery.level = battery_level
+    return agv
+
+
+def _on_place(station: ChargingStation, agv: AGV) -> AGV:
+    """`agv` on a place of `station`: reserved and arrived, as a fleet's charge leaves it (the only way to recharge)."""
+    station.reserve(agv)
+    station.arrive(agv)
     return agv
 
 
@@ -60,7 +65,7 @@ class TestChargingStationRecharge:
             node=charging_node,
             n_slots=1,
         )
-        agv = _make_agv(env, agv_type, battery_level=50.0)
+        agv = _on_place(station, _make_agv(env, agv_type, battery_level=50.0))
 
         # Default recharge: (target - current) * 1.0 = (100 - 50) * 1.0 = 50.0
         expected_time = 50.0
@@ -76,15 +81,16 @@ class TestChargingStationRecharge:
         assert agv.battery.level_pct == pytest.approx(1.0)
 
     def test_slot_blocking(self, env: Environment, charging_node: NodeRef, agv_type: AGVType) -> None:
-        """1-slot station, two AGVs. Second AGV waits until first finishes."""
+        """1-slot station, two AGVs. The second AGV's request is queued until the first, charged, leaves its place."""
         station = ChargingStation(
             env=env,
             name="CS1",
             node=charging_node,
             n_slots=1,
         )
-        agv1 = _make_agv(env, agv_type, battery_level=50.0)
+        agv1 = _on_place(station, _make_agv(env, agv_type, battery_level=50.0))
         agv2 = _make_agv(env, agv_type, battery_level=50.0)
+        station.request(agv2)
 
         recharge_time_each = 50.0  # (100 - 50) * 1.0
 
@@ -93,9 +99,11 @@ class TestChargingStationRecharge:
         def recharge_agv(agv: AGV) -> ProcessGenerator:
             yield from station.recharge(agv, target_pct=1.0)
             finish_times.append(env.now)
+            if station.leave(agv) is agv2:  # the place goes to the queued request
+                station.arrive(agv2)
+                env.process(recharge_agv(agv2))
 
         env.process(recharge_agv(agv1))
-        env.process(recharge_agv(agv2))
         env.run()
 
         # Both should finish, first at 50.0, second at 100.0
@@ -122,7 +130,7 @@ class TestChargingStationRecharge:
             n_slots=1,
             recharge_time=fast_recharge,
         )
-        agv = _make_agv(env, agv_type, battery_level=50.0)
+        agv = _on_place(station, _make_agv(env, agv_type, battery_level=50.0))
 
         # Station override: (100 - 50) * 0.5 = 25.0 (vs battery default 50.0)
         expected_time = 25.0
@@ -274,7 +282,7 @@ class TestChargingStationRechargeEdgeCases:
             node=charging_node,
             n_slots=1,
         )
-        agv = _make_agv(env, agv_type, battery_level=100.0)
+        agv = _on_place(station, _make_agv(env, agv_type, battery_level=100.0))
 
         def process() -> ProcessGenerator:
             yield from station.recharge(agv, target_pct=1.0)
@@ -297,7 +305,7 @@ class TestChargingStationRechargeEdgeCases:
             n_slots=1,
             recharge_time=None,
         )
-        agv = _make_agv(env, agv_type, battery_level=50.0)
+        agv = _on_place(station, _make_agv(env, agv_type, battery_level=50.0))
 
         def process() -> ProcessGenerator:
             yield from station.recharge(agv, target_pct=1.0)
@@ -312,7 +320,8 @@ class TestChargingStationRechargeEdgeCases:
 
 class TestChargingStationMetrics:
     def test_metrics_tracking(self, env: Environment, charging_node: NodeRef, agv_type: AGVType) -> None:
-        """total_recharges, total_swaps, total_occupied_time accumulate correctly."""
+        """total_recharges, total_swaps, total_occupied_time accumulate correctly; the swap waits for a slot until the
+        second recharged vehicle leaves its place."""
         station = ChargingStation(
             env=env,
             name="CS-metrics",
@@ -324,12 +333,13 @@ class TestChargingStationMetrics:
             swap_recharge_time=30.0,
         )
 
-        agv1 = _make_agv(env, agv_type, battery_level=50.0)
-        agv2 = _make_agv(env, agv_type, battery_level=60.0)
+        agv1 = _on_place(station, _make_agv(env, agv_type, battery_level=50.0))
+        agv2 = _on_place(station, _make_agv(env, agv_type, battery_level=60.0))
         agv3 = _make_agv(env, agv_type, battery_level=10.0)
 
         def recharge_agv(agv: AGV) -> ProcessGenerator:
             yield from station.recharge(agv, target_pct=1.0)
+            station.leave(agv)
 
         def swap_agv(agv: AGV) -> ProcessGenerator:
             yield from station.swap(agv)
@@ -345,11 +355,14 @@ class TestChargingStationMetrics:
         assert station.total_occupied_time == pytest.approx(92.0)
 
 
-@pytest.mark.parametrize("mode", ["recharge", "swap"])
-@pytest.mark.parametrize("phase", ["queued", "granted", "active"])
+@pytest.mark.parametrize(
+    ("mode", "phase"), [("swap", "queued"), ("swap", "granted"), ("swap", "active"), ("recharge", "active")]
+)
 def test_interrupted_operation_releases_slot(
     env: Environment, charging_node: NodeRef, agv_type: AGVType, mode: str, phase: str
 ) -> None:
+    """An interrupted swap cancels its wait or releases its slot. A recharge happens on a place (there is no slot wait
+    to interrupt): interrupted, it changes no level, and the place is freed when the vehicle leaves."""
     station = ChargingStation(
         env=env,
         name="CS",
@@ -362,18 +375,26 @@ def test_interrupted_operation_releases_slot(
     )
     interrupted = _make_agv(env, agv_type, 20.0)
     follower = _make_agv(env, agv_type, 30.0)
-    operation = station.recharge if mode == "recharge" else station.swap
     causes = []
 
     def run_interrupted() -> ProcessGenerator:
         try:
-            yield from operation(interrupted)
+            if mode == "recharge":
+                yield from station.recharge(_on_place(station, interrupted))
+            else:
+                yield from station.swap(interrupted)
         except simpy.Interrupt as exc:
             causes.append(exc.cause)
+            if mode == "recharge":
+                station.leave(interrupted)
+
+    def recharge_and_leave(agv: AGV) -> ProcessGenerator:
+        yield from station.recharge(_on_place(station, agv))
+        station.leave(agv)
 
     if phase == "queued":
         holder = _make_agv(env, agv_type, 40.0)
-        env.process(station.recharge(holder))
+        env.process(recharge_and_leave(holder))
     process = env.process(run_interrupted())
     env.activate()
     if phase == "granted":
@@ -381,7 +402,7 @@ def test_interrupted_operation_releases_slot(
     else:
         env.run(until=1.0)
     process.interrupt("breakdown")
-    follower_process = env.process(operation(follower))
+    follower_process = env.process(recharge_and_leave(follower) if mode == "recharge" else station.swap(follower))
     env.run()
 
     assert causes == ["breakdown"]
@@ -392,6 +413,30 @@ def test_interrupted_operation_releases_slot(
     assert not station._slots.queue
     assert station._swap_pool is not None
     assert station._swap_pool.level == 1
+
+
+def test_a_run_that_fails_during_a_swap_leaves_its_slot_taken(
+    env: Environment, charging_node: NodeRef, agv_type: AGVType
+) -> None:
+    """A swap's ``finally`` releases its slot only while the run has not failed (design §5.7, as ``recharge``): a
+    failure raised at the swap's ``agv.battery_changed`` leaves the place taken and reports no end of the swap."""
+    from simulatte.failures import Diagnosis, RunFailure, fail
+
+    station = ChargingStation(
+        env=env, name="CS", node=charging_node, n_slots=1, supports_swap=True, swap_pool_size=1, swap_time=1.0
+    )
+    agv = _make_agv(env, agv_type, 20.0)
+    ended: list[object] = []
+    env.bus.subscribe(ended.append, (ChargingEnded,))
+    env.bus.subscribe(
+        lambda _: fail(env, "invalid_decision", "refused", Diagnosis(time=float(env.now))), (AgvBatteryChanged,)
+    )
+    env.process(station.swap(agv))
+    with pytest.raises(RunFailure):
+        env.run()
+    assert env.failure is not None and float(env.now) == 1.0
+    assert station.snapshot()["slots_in_use"] == 1 and station._slots.count == 1 and station.occupants == (agv,)
+    assert ended == []
 
 
 @pytest.mark.parametrize("phase", ["queued", "granted"])

@@ -83,8 +83,6 @@ def fleet100(path: Path, until: float, seed: int) -> None:
                 max_speed=1.5, acceleration=0.5, deceleration=0.5, battery_degradation_fn=lambda level: 1.0
             ),
             battery_capacity=100_000.0,
-            weight_capacity=100.0,
-            volume_capacity=2.0,
             length=1.2,
             min_gap=0.3,
             load_time=3.0,
@@ -145,8 +143,6 @@ def lanes1000(path: Path, until: float, seed: int) -> None:
                 max_speed=10.0, acceleration=2.0, deceleration=2.0, battery_degradation_fn=lambda level: 1.0
             ),
             battery_capacity=1_000_000.0,
-            weight_capacity=10.0,
-            volume_capacity=1.0,
             length=0.8,
             min_gap=0.2,
             load_time=1.0,

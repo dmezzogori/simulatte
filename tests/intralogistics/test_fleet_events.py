@@ -84,15 +84,15 @@ from simulatte.layout import LayoutError
 from tests.intralogistics.test_entities import SKU_A, _agv_type, _line_graph
 from tests.intralogistics.traffic_support import declare
 
-FLEET_KINDS = frozenset({"agv", "fleet", "coordinator", "buffer", "order"})
-"""The kinds :class:`FleetReplay` compares by default; ``order`` while the old layer's tests use it (Task 18)."""
+FLEET_KINDS = frozenset({"agv", "fleet", "coordinator", "buffer"})
+"""The kinds :class:`FleetReplay` compares by default."""
 
 
 class FleetReplay:
     """Applies the deltas of every domain event and compares the replayed state of `kinds` with the live registry.
 
-    By default the ``agv``, ``fleet``, ``coordinator`` and ``buffer`` entities are compared (and ``order``, while the
-    old layer's tests use this class); ``test_resource_events.py`` compares every kind.
+    By default the ``agv``, ``fleet``, ``coordinator`` and ``buffer`` entities are compared; ``test_resource_events.py``
+    compares every kind.
     """
 
     def __init__(self, env: Environment, kinds: frozenset[str] = FLEET_KINDS) -> None:

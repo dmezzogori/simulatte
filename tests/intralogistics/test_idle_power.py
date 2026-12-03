@@ -235,7 +235,7 @@ def station_world(power: float, *, swap: bool = False, fleet: bool = False) -> t
     """Two vehicles ``A`` and ``B`` on ``N0`` of a two-node line, at the level 50 of a battery of 100, and a station of
     one place on ``N0`` (with a swap pool of one when `swap`). With `fleet` they are the vehicles of a fleet whose
     coordinator moves a vehicle off the station once it has charged (``StayInPlace``), and the run is activated; without
-    it they and the station stand alone, for the station's own recharge and swap."""
+    it they and the station stand alone, for the station's own swap."""
     env = Environment(debug=True)
     declared = line(env, 2)
     kind = replace(vehicle(), idle_power=power, battery_capacity=100.0)
@@ -287,20 +287,6 @@ def test_time_spent_charging_does_not_drain_but_time_queued_for_a_slot_does() ->
     assert [(e.agv, float(e.t)) for e in replay.of(ChargingStarted)] == [("A", 10.0), ("B", 65.0)]
 
 
-def test_a_recharge_outside_the_charging_state_does_not_drain_while_it_charges_but_does_while_it_waits() -> None:
-    env, replay, (a, b), station = station_world(0.5)
-    env.process(station.recharge(a))
-    env.process(station.recharge(b))  # IDLE, queued for the slot until A is done at 50
-    env.run()
-    assert battery_changes(replay, "A") == [(50.0, 100.0)]
-    # B waited 50 in IDLE: 50 - 25; then charges 75 without draining.
-    assert battery_changes(replay, "B") == [(50.0, 25.0), (125.0, 100.0)]
-    env.run(until=env.now + 10.0)
-    a.accrue_idle_power()
-    b.accrue_idle_power()
-    assert (a.battery.level, b.battery.level) == (57.5, 95.0)  # A went idle at 50, B at 125
-
-
 def test_a_swap_restores_the_level_and_time_counts_again_from_its_end() -> None:
     env, replay, (a, _), station = station_world(0.5, swap=True)
     env.process(station.swap(a))
@@ -330,8 +316,6 @@ def mission_world(
         name="test-type",
         speed_profile=TrapezoidalProfile(max_speed=10.0, acceleration=1000.0, deceleration=1000.0),
         battery_capacity=100.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         load_time=3.0,
         unload_time=20.0,
         idle_power=power,

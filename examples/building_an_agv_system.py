@@ -116,8 +116,6 @@ def main() -> None:
             name="standard",
             speed_profile=speed_profile,
             battery_capacity=1000.0,
-            weight_capacity=50.0,
-            volume_capacity=2.0,
             load_time=5.0,
             unload_time=5.0,
         )

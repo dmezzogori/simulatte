@@ -236,8 +236,6 @@ def test_a_shared_profile_describes_each_run_with_the_limits_sampled_at_its_star
         name="shared",
         speed_profile=TrapezoidalProfile(2.0, 1.0, 1.0),
         battery_capacity=1000.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         length=0.0,
     )
     world = declare(env, _line_graph()[1])
@@ -299,9 +297,7 @@ def test_stalled_segment_ends_at_infinity() -> None:
     env = Environment(debug=True)
     FleetReplay(env)
     stalled = TrapezoidalProfile(2.0, 1.0, 1.0, load_speed_factor_fn=lambda weight: 0.0)
-    agv_type = AGVType(
-        name="stalled", speed_profile=stalled, battery_capacity=1000.0, weight_capacity=100.0, volume_capacity=10.0
-    )
+    agv_type = AGVType(name="stalled", speed_profile=stalled, battery_capacity=1000.0)
     coordinator, agv, wh_a, wh_b, _ = _system(env, agv_type)
     started: list[AgvMoveStarted] = []
     env.bus.subscribe(started.append, (AgvMoveStarted,))
@@ -327,8 +323,6 @@ def test_a_loaded_travel_stopped_rests_at_the_first_feasible_node_and_the_energy
         name="cart",
         speed_profile=steady(),
         battery_capacity=1000.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         load_time=1.0,
         unload_time=1.0,
         depletion_fn=lambda distance, load_weight, speed: 0.5 * distance,

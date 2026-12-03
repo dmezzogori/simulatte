@@ -4,7 +4,6 @@ import pytest
 
 from simulatte.environment import Environment
 from simulatte.intralogistics.graph import Node
-from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
 
 
@@ -26,8 +25,3 @@ def node_a() -> Node:
 @pytest.fixture
 def node_b() -> Node:
     return Node(id="B", x=10.0, y=0.0)
-
-
-@pytest.fixture
-def steel_sku() -> SKU:
-    return SKU(id="STEEL", weight=10.0, volume=0.05)

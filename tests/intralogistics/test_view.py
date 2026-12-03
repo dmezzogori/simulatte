@@ -247,7 +247,7 @@ def test_route_costs_and_energies() -> None:
 
 def test_the_route_cost_asks_the_router_for_the_travel_of_the_vehicle() -> None:
     """The router is asked as for the travel the cost is for: the vehicle, the two nodes, the load weight, no node to
-    avoid and the purpose ``travel`` (0.18.0's ``DispatchContext.cost`` and ``RepositioningContext.cost``)."""
+    avoid and the purpose ``travel``, as 0.18.0's dispatch and repositioning contexts asked it."""
 
     class Spy:
         def __init__(self) -> None:

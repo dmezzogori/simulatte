@@ -1,11 +1,11 @@
-"""Events of the intralogistics subsystem (spec §6.4, §6.5): fleet, AGVs, transfer orders, traffic, warehouses,
-charging stations, parking areas, pallets, missions and the coordinator's requests and decisions.
+"""Events of the intralogistics subsystem (spec §6.4, §6.5): fleet, AGVs, traffic, charging stations, parking areas,
+pallets, missions and the coordinator's requests and decisions.
 
-Every event is emitted after the state change it describes, and its deltas carry every change of ``agv``,
-``order``, ``fleet``, ``node``, ``warehouse``, ``buffer``, ``charging_station``, ``parking_area`` and ``coordinator``
-state made since the previous event, so replaying the deltas reproduces the live state at each event. Payload values
-come from data the transition already computed. Missions are plain objects (design W14): their events change the
-``mission`` and ``queue`` of the vehicle that carries them out.
+Every event is emitted after the state change it describes, and its deltas carry every change of ``agv``, ``fleet``,
+``node``, ``buffer``, ``charging_station``, ``parking_area`` and ``coordinator`` state made since the previous event,
+so replaying the deltas reproduces the live state at each event. Payload values come from data the transition already
+computed. Missions are plain objects (design W14): their events change the ``mission`` and ``queue`` of the vehicle
+that carries them out.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from simulatte.events import DomainEvent, event_type
 
 __all__ = [
     "AgvBatteryChanged",
-    "AgvLoadChanged",
     "AgvMoveEnded",
     "AgvMoveInterrupted",
     "AgvMoveStarted",
@@ -30,15 +29,11 @@ __all__ = [
     "ChargingStarted",
     "DecisionApplied",
     "FleetAgvAdded",
-    "FleetPendingChanged",
     "MissionConcluded",
     "MissionConfirmed",
     "MissionRevoked",
     "MissionStarted",
     "MissionStateChanged",
-    "OrderAssigned",
-    "OrderStatusChanged",
-    "OrderUnassigned",
     "PalletCreated",
     "PalletMoved",
     "PalletRemoved",
@@ -59,8 +54,6 @@ __all__ = [
     "TrafficWaitEnded",
     "TrafficWaitStarted",
     "TrafficWaitStuck",
-    "WarehouseInventoryChanged",
-    "WarehouseSlotChanged",
 ]
 
 
@@ -69,67 +62,9 @@ __all__ = [
 
 @event_type("fleet.agv_added", touches={"agv": ("fleet",)})
 class FleetAgvAdded(DomainEvent):
-    """A fleet coordinator took the AGV at construction; the AGV's owner field ``fleet`` becomes its id."""
+    """A fleet took the AGV at construction; the AGV's owner field ``fleet`` becomes its id."""
 
     fleet: str
-    agv: str
-
-
-@event_type("fleet.pending_changed", touches={"fleet": ("pending",)})
-class FleetPendingChanged(DomainEvent):
-    """An order entered (`op` ``"added"``, ``insert`` at `index`) or left (``"removed"``, from `index`) the pending
-    queue of the fleet."""
-
-    fleet: str
-    order: str
-    op: str
-    index: int
-
-
-# --- orders ------------------------------------------------------------------------------------------------
-
-
-@event_type("order.status_changed", touches={"order": ("status", "dispatched_at", "delivered_at", "agv")})
-class OrderStatusChanged(DomainEvent):
-    """The status of an order was assigned; `previous` may equal `status` when a site reassigns the same value.
-
-    At dispatch this event precedes the ``order.assigned`` event that links the order and the AGV, so an observer
-    of this event must take the link from the next event, not from the live order.
-
-    The deltas set ``status`` and, for ``DISPATCHED`` and ``COMPLETED``, the matching timestamp
-    (``dispatched_at``, ``delivered_at``); with reason ``load_recovery`` they also set the order's ``agv`` when the
-    strategy changed it together with the status (``ReturnToOrigin`` clears it). `reason` names the transition:
-    ``awaiting_activation``, ``no_idle_agv``, ``dispatched``, ``arrived_at_origin``, ``picked``,
-    ``arrived_at_destination``, ``delivered``, ``interrupted`` (re-queued before pickup), ``traffic_requeued``
-    (re-queued before pickup because the AGV gave up its travel in traffic, spec §8.2), ``cancelled``,
-    ``load_recovery`` (set by the load-recovery strategy), ``travel_failed`` (the router found no route),
-    ``cargo_dropped`` or ``retries_exhausted``.
-    """
-
-    order: str
-    status: str
-    previous: str
-    reason: str
-
-
-@event_type("order.assigned", touches={"order": ("agv",), "agv": ("order",)})
-class OrderAssigned(DomainEvent):
-    """The order was dispatched to the AGV: the order's ``agv`` and the AGV's ``order`` point to each other."""
-
-    order: str
-    agv: str
-
-
-@event_type("order.unassigned", touches={"order": ("agv",), "agv": ("order",)})
-class OrderUnassigned(DomainEvent):
-    """One side of an order-AGV link was cleared; the deltas say which.
-
-    The order's ``agv`` is cleared when the order goes back to the pending queue after an interruption, or when the
-    load-recovery strategy clears it without changing the status; the AGV's ``order`` is cleared at mission cleanup
-    (completion, failure, cancellation, interruption). A completed or failed order keeps its ``agv``.
-    """
-
-    order: str
     agv: str
 
 
@@ -169,7 +104,7 @@ class AgvRouted(DomainEvent):
 
     `reason` is ``"travel"`` for a new travel, or for the route back to the goal after a step aside,
     ``"blocked"`` or ``"deadlock"`` for a reroute the traffic controller staged, ``"step_aside"`` for a step aside,
-    and ``"make_way"`` or ``"clear_node"`` for the coordinator's moves of those purposes. Its deltas set the AGV's
+    and ``"rest"``, ``"make_way"`` or ``"charging"`` for a fleet's moves of those purposes. Its deltas set the AGV's
     ``route`` to ``{nodes, destination, reason}`` (studio map spec §6.2).
     """
 
@@ -230,15 +165,6 @@ class AgvMoveInterrupted(DomainEvent):
     agv: str
     node: str | None
     reason: str
-
-
-@event_type("agv.load_changed", touches={"agv": ("load",), "order": ("picked_at",)})
-class AgvLoadChanged(DomainEvent):
-    """The AGV's cargo changed: loaded at pickup (the deltas also set the order's ``picked_at``), unloaded at
-    delivery, returned to the origin or dropped."""
-
-    agv: str
-    load: FrozenMap | None
 
 
 @event_type("agv.battery_changed", touches={"agv": ("battery",)})
@@ -355,31 +281,6 @@ class TrafficDeadlock(DomainEvent):
     action: str
 
 
-# --- warehouses --------------------------------------------------------------------------------------------
-
-
-@event_type("warehouse.inventory_changed", touches={"warehouse": ("inventory",)})
-class WarehouseInventoryChanged(DomainEvent):
-    """The inventory of `sku` changed by `delta` (positive for a put, negative for a get) to `level`.
-
-    Emitted by the inventory container itself when SimPy completes the put or the get, which for a get that waited
-    for stock happens when a later put is processed.
-    """
-
-    warehouse: str
-    sku: str
-    level: float
-    delta: float
-
-
-@event_type("warehouse.slot_changed", touches={"warehouse": ("slots_in_use",)})
-class WarehouseSlotChanged(DomainEvent):
-    """A pick or put slot was acquired or released; `in_use` is the number of slots in use afterwards."""
-
-    warehouse: str
-    in_use: int
-
-
 # --- charging stations -------------------------------------------------------------------------------------
 
 
@@ -388,9 +289,8 @@ class ChargingStarted(DomainEvent):
     """The AGV took a place of the charging station and its charge starts; `mode` is ``"recharge"`` or ``"swap"``.
 
     A fleet's vehicle arrives on the place reserved for it (``ChargingStation.arrive``): the deltas remove it from the
-    station's ``reserved`` and set ``slots_in_use``. Under ``FleetCoordinator`` a slot granted to ``recharge`` or
-    ``swap`` sets ``slots_in_use`` only; a swap then takes a battery from the pool, which emits
-    ``charging.pool_changed``.
+    station's ``reserved`` and set ``slots_in_use``. A slot granted to ``swap`` sets ``slots_in_use`` only; the swap
+    then takes a battery from the pool, which emits ``charging.pool_changed``.
     """
 
     station: str
@@ -398,11 +298,11 @@ class ChargingStarted(DomainEvent):
     mode: str
 
 
-@event_type("charging.ended", touches={"charging_station": ("slots_in_use",)})
+@event_type("charging.ended")
 class ChargingEnded(DomainEvent):
-    """The charge of the AGV ended. A fleet's vehicle reached its level and keeps its place until it leaves the
-    station's node (``charging.left``): no delta. Under ``FleetCoordinator`` the slot is released with it (completed
-    or interrupted) and the deltas set ``slots_in_use``."""
+    """The charge of the AGV ended: no delta. A fleet's vehicle reached its level and keeps its place until it leaves
+    the station's node (``charging.left``); a swap (completed or interrupted) frees its slot with the
+    ``charging.left`` that follows."""
 
     station: str
     agv: str
@@ -430,7 +330,8 @@ class ChargingRequested(DomainEvent):
 
 @event_type("charging.left", touches={"charging_station": ("slots_in_use",)})
 class ChargingLeft(DomainEvent):
-    """The AGV left the station's node and its place is free (``ChargingStation.leave``)."""
+    """The AGV's place is free: it left the station's node (``ChargingStation.leave``), or its swap ended and released
+    the slot."""
 
     station: str
     agv: str
@@ -452,8 +353,8 @@ class ChargingPoolChanged(DomainEvent):
 
 @event_type("parking.entered", touches={"parking_area": ("reserved", "parked")})
 class ParkingEntered(DomainEvent):
-    """The AGV took a place of the parking area: it arrived on the place reserved for it (``ParkingArea.arrive``, the
-    area's ``reserved`` loses it), or ``ParkingArea.enter`` obtained a slot; the area's ``parked`` gains it."""
+    """The AGV took a place of the parking area: it arrived on the place reserved for it (``ParkingArea.arrive``); the
+    area's ``reserved`` loses it and its ``parked`` gains it."""
 
     area: str
     agv: str

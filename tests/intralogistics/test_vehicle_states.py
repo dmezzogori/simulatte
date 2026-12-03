@@ -361,7 +361,8 @@ class WaitRecorder(WaitOnly):
 
 def test_a_travel_reads_the_cargo_only_through_load_weight_and_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
     """The executor reads what its vehicle carries through ``AGV.load_weight`` and ``AGV.loaded`` alone, so a vehicle
-    whose cargo is not a pallet (``agv.pallet``) travels with its weight and waits as loaded."""
+    whose cargo is not a pallet (``agv.pallet``) travels with its weight and waits as loaded. It never reads
+    ``agv.pallet``."""
     monkeypatch.setattr(AGV, "load_weight", property(lambda self: 7.5))
     monkeypatch.setattr(AGV, "loaded", property(lambda self: True))
     router = LoadRecorder()
@@ -381,7 +382,7 @@ def test_a_travel_reads_the_cargo_only_through_load_weight_and_loaded(monkeypatc
     assert router.weights and set(router.weights) == {7.5}
     tree = ast.parse(Path(travel_module.__file__).read_text())
     read = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
-    assert not read & {"current_load", "pallet"}
+    assert "pallet" not in read
 
 
 def test_the_mission_executor_is_the_host_of_its_fleets_travels() -> None:

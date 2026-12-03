@@ -9,7 +9,7 @@ costs; nothing of future demand.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from simulatte.intralogistics.charging import StationUse
 from simulatte.intralogistics.pallet import Pallet, Position, PositionState, live_pallets
@@ -316,7 +316,7 @@ class View:
         fleet = agv.fleet
         if fleet is None or not any(fleet is owner for owner in self._coordinator.fleets):
             raise ValueError(f"{agv.id} is not a vehicle of a fleet of {self._coordinator.id}")
-        return cast("Fleet", fleet)
+        return fleet
 
 
 def _idle(fleet: Fleet, agv: AGV) -> bool:

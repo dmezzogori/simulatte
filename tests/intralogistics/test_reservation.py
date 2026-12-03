@@ -53,8 +53,6 @@ def cart(length: float | None = 4.0, min_gap: float = 0.0, name: str = "cart") -
         name=name,
         speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
         battery_capacity=1000.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         length=length,
         min_gap=min_gap,
     )

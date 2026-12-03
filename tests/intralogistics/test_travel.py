@@ -161,13 +161,13 @@ def test_free_flow_arrivals_and_events() -> None:
     assert not [e for e in w.events if e.type_name.startswith("traffic.")]
 
 
-def test_purpose_make_way_and_clear_node_are_the_routed_reason() -> None:
+def test_purpose_make_way_and_rest_are_the_routed_reason() -> None:
     w = world(lambda env: line(env, 3), {"A": "N0"}, reserve=False)
     w.go("A", "N1", purpose="make_way")
-    w.go("A", "N2", at=50.0, purpose="clear_node")
+    w.go("A", "N2", at=50.0, purpose="rest")
     w.go("A", "N0", at=100.0, purpose="charge")
     w.env.run()
-    assert [e.reason for e in w.of(AgvRouted)] == ["make_way", "clear_node", "travel"]
+    assert [e.reason for e in w.of(AgvRouted)] == ["make_way", "rest", "travel"]
 
 
 def test_goal_equal_to_current_node_arrives_without_events() -> None:
@@ -315,12 +315,14 @@ class OwnFleet(Fleet):
 
 @pytest.mark.parametrize("kind", [Fleet, OwnFleet])
 def test_no_route(kind: type[Fleet]) -> None:
+    """A travel for which the router finds no route raises ``ValueError`` naming the router (W42), after logging the
+    missing path."""
     env = Environment(log_history_size=100)
     declared = build(env, [("A", 0, 0), ("B", 10, 0)], [])
     agv = AGV(env=env, agv_type=vehicle(), agv_id="V", initial_node=declared.ref("A"))
     fleet = kind(env=env, graph=declared.graph, vehicles=[agv])
-    outcome = env.run(env.process(fleet.executor.travels.travel(agv, declared.node("B"), loaded=False)))
-    assert outcome is TravelOutcome.NO_ROUTE
+    with pytest.raises(ValueError, match="^ShortestDistanceRouter returned no route from A to B for V, a travel"):
+        env.run(env.process(fleet.executor.travels.travel(agv, declared.node("B"), loaded=False)))
     (error,) = env.log_history.query(component="MissionExecutor")
     assert error.message == "No path from A to B for V"
 
@@ -394,8 +396,10 @@ def test_no_route_back_after_a_step_aside() -> None:
     policy.deadlock = ("A", StepAside(w.nodes["D"]))
     w.go("B", "T")
     w.go("A", "S")
-    w.env.run()
-    assert w.outcomes == {"B": TravelOutcome.ARRIVED, "A": TravelOutcome.NO_ROUTE}
+    with pytest.raises(ValueError, match="^ShortestDistanceRouter returned no route from D to S for A"):
+        w.env.run()
+    w.env.run()  # the rest of the run: B arrives
+    assert w.outcomes == {"B": TravelOutcome.ARRIVED}
     assert w.agvs["A"].current_node == w.nodes["D"]
 
 
@@ -403,7 +407,7 @@ def test_a_step_aside_of_the_standard_search_leaves_out_a_node_with_no_route_bac
     """The world above with a second way out of ``C1``, the two-way spur ``E``, longer than the one-way ``D``. The
     deadlock is resolved by a step aside to the node of the standard search: ``D``, the cheapest, has no route back to
     ``S`` and is left out, so ``A`` steps aside to ``E`` and arrives. Before, it stepped aside to ``D`` and its travel
-    ended ``NO_ROUTE`` there, which a mission's travel turns into a ``ValueError`` (random world 100031, shortest)."""
+    ended without a route there, which raises ``ValueError`` (random world 100031, shortest)."""
     points = [("C1", 10, 0), ("S", 0, 0), ("D", 10, 10), ("T", 20, 0), ("E", 10, -12)]
     nodes = {name: Node(name, x, y) for name, x, y in points}
     graph = LayoutGraph(
@@ -707,8 +711,6 @@ def turning(profile: Any) -> AGVType:
         name="cart",
         speed_profile=profile,
         battery_capacity=1000.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         length=2.0,
         turn_time=lambda angle: 5.0 if abs(angle) > 0.1 else 0.0,
     )
@@ -1351,7 +1353,7 @@ def test_a_step_aside_that_empties_the_battery_fails_the_run_when_the_travel_rou
     """A, on ``C1`` at 10 of 100 (a profile slowed by the level, the default), steps aside to ``PARK``, 10 m, to let B
     pass, and arrives there at a level of exactly 0. Routing again to its goal, it cannot move: the run fails
     ``battery_depleted`` at 67.698 under every router. Before, a router that costs by time found no route and the
-    travel ended ``NO_ROUTE`` (the second no-route path of a trip, Task 13 part 4, fix round 3)."""
+    travel ended without a route (the second no-route path of a trip, Task 13 part 4, fix round 3)."""
     from simulatte.failures import RunFailure
     from simulatte.intralogistics.routing import CongestionAwareRouter, FastestRouter
     from tests.intralogistics.traffic_support import may_give_up

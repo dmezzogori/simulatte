@@ -999,8 +999,6 @@ def kind_type(
         name=kind,
         speed_profile=profile,
         battery_capacity=1.0,
-        weight_capacity=50.0,
-        volume_capacity=1.0,
         turn_time=Turning("turn_time", turn_time, log) if turns else None,
         corner_speed=Turning("corner_speed", corner_speed, log) if corners else None,
     )

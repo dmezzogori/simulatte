@@ -47,7 +47,7 @@ def test_intralogistics_intermediate_example_runs(monkeypatch, capsys) -> None:
     assert "8 completed" in captured.out
     assert "0 open" in captured.out
     assert "Fleet report:" in captured.out
-    assert "Warehouse inventory:" in captured.out
+    assert "Buffer stock:" in captured.out
     assert "Steel Sheets           RM:  20 ->  17  FG:   0 ->   3" in captured.out
     assert "Steel Sheets" in captured.out
     assert "Plastic Pellets" in captured.out
@@ -68,7 +68,7 @@ def test_intralogistics_advanced_example_runs(monkeypatch, capsys) -> None:
         example_globals["main"](plot=False)
 
     captured = capsys.readouterr()
-    assert "Multi-Warehouse Distribution Hub" in captured.out
+    assert "Multi-Buffer Distribution Hub" in captured.out
     assert "16 nodes" in captured.out
     assert "5 AGVs" in captured.out
     assert "Shift summary:" in captured.out
@@ -85,7 +85,7 @@ def test_intralogistics_advanced_example_runs(monkeypatch, capsys) -> None:
     # charging percentage to actually guard the documented charging behavior.
     charging_pcts = re.findall(r"charging=([\d.]+)%", captured.out)
     assert charging_pcts and any(float(p) > 0 for p in charging_pcts), "expected >=1 AGV to have charged"
-    assert "Warehouse inventory" in captured.out
+    assert "Buffer stock" in captured.out
     assert "Receiving:" in captured.out
     assert "Bulk Storage:" in captured.out
     assert "Dispatch:" in captured.out

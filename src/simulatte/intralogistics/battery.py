@@ -43,27 +43,15 @@ class Battery:
         initial_level: float | None = None,
         depletion_fn: Callable[[float, float, float], float] | None = None,
         recharge_fn: Callable[[float, float], float] | None = None,
-        low_threshold: float = 0.2,
-        critical_threshold: float = 0.05,
     ) -> None:
         self.capacity = capacity
         self.level = initial_level if initial_level is not None else capacity
         self._depletion_fn = depletion_fn or _default_depletion
         self._recharge_fn = recharge_fn or _default_recharge
-        self.low_threshold = low_threshold
-        self.critical_threshold = critical_threshold
 
     @property
     def level_pct(self) -> float:
         return self.level / self.capacity if self.capacity > 0 else 0.0
-
-    @property
-    def is_low(self) -> bool:
-        return self.level_pct <= self.low_threshold
-
-    @property
-    def is_critical(self) -> bool:
-        return self.level_pct <= self.critical_threshold
 
     def estimate_energy(self, distance: float, load_weight: float, speed: float) -> float:
         return self._depletion_fn(distance, load_weight, speed)

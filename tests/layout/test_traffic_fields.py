@@ -693,8 +693,6 @@ def test_a_mission_runs_the_same_on_the_subdivided_graph_and_on_its_layout_twin(
             name="t",
             speed_profile=TrapezoidalProfile(max_speed=1.5, acceleration=0.8, deceleration=0.8),
             battery_capacity=1e9,
-            weight_capacity=10.0,
-            volume_capacity=1.0,
             length=2.0,
         )
         fleet = Fleet(
@@ -1196,8 +1194,6 @@ def vehicle_type() -> AGVType:
         "cart",
         TrapezoidalProfile(1.5, 0.8, 0.8, battery_degradation_fn=lambda level: 1.0),
         1000,
-        100,
-        10,
         length=2.0,
     )
 

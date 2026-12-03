@@ -650,7 +650,7 @@ class Coordinator(Entity, kind="coordinator"):
         ``make_way``). When the search finds no node, a service node or a root of capacity above 1 is taken under the
         same rules (the fallback of 0.18.0).
 
-        The rules of 0.18.0's ``FleetCoordinator.make_way``. Nothing happens, and false is returned, for a vehicle that
+        The rules of 0.18.0's make-way moves. Nothing happens, and false is returned, for a vehicle that
         cannot be moved (:meth:`_cannot_make_way`), without a target, for a target that is the vehicle's node, that its
         fleet's router cannot reach (asked with purpose ``make_way``) or a parking node whose areas are all full, and
         when the vehicle's previous make-way move ended at the current time on the node it started from, and for a

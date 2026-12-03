@@ -160,8 +160,6 @@ def main(*, plot: bool = True) -> None:
             name="standard",
             speed_profile=speed_profile,
             battery_capacity=200.0,
-            weight_capacity=100.0,
-            volume_capacity=3.0,
             depletion_fn=lambda distance, load_weight, speed: distance * 0.01,
             load_time=10.0,
             unload_time=8.0,
@@ -228,7 +226,7 @@ def main(*, plot: bool = True) -> None:
             )
 
         print()
-        print("Warehouse inventory:")
+        print("Buffer stock:")
         for sku in skus:
             rm_now = len(raw_materials.pallets(sku))
             fg_now = len(finished_goods.pallets(sku))

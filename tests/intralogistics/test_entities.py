@@ -43,8 +43,6 @@ def _agv_type() -> AGVType:
         name="test",
         speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
         battery_capacity=1000.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         load_time=1.0,
         unload_time=1.0,
     )
@@ -150,11 +148,9 @@ def test_kinds_ids_and_initial_state() -> None:
         "node": "C1",
         "state": "IDLE",
         "battery": 1000.0,
-        "load": None,
         "pallet": None,
         "mission": None,
         "queue": (),
-        "order": None,
         "motion": None,
         "fleet": "fleet-0",
         "heading": None,
@@ -165,7 +161,6 @@ def test_kinds_ids_and_initial_state() -> None:
     }
     assert state["fleet-0"] == {
         "$kind": "fleet",
-        "pending": (),
         "waits": 0,
         "stuck_waits": 0,
         "deadlocks": 0,
@@ -202,9 +197,6 @@ def test_kinds_ids_and_initial_state() -> None:
     assert state["PARK"] == {"$kind": "parking_area", "parked": (), "reserved": (), "capacity": 2, "label": "PARK"}
     assert state["C1"] == {"$kind": "node", "x": 5.0, "y": 0.0, "agvs": ("agv-0",), "reserved_by": (), "label": "C1"}
 
-    agv.current_load = {SKU_A: 2}
-    assert agv.snapshot()["load"] == {"SKU-A": 2}
-
 
 def test_facility_snapshots_follow_their_resources() -> None:
     env = Environment()
@@ -213,11 +205,8 @@ def test_facility_snapshots_follow_their_resources() -> None:
     area = ParkingArea(env=env, name="PARK", node=world.ref("OUT"), capacity=2)
     agvs = [AGV(env=env, agv_type=_agv_type(), agv_id=name, initial_node=world.ref("OUT")) for name in ("B", "A")]
 
-    def park() -> Any:
-        for agv in agvs:
-            yield from area.enter(agv)
-
-    env.process(park())
+    for agv in agvs:
+        area.arrive(agv)  # each starts parked
     env.run()
     assert station.snapshot() == {
         "slots_in_use": 0,
@@ -370,7 +359,7 @@ nodes = [Node(id=name, x=float(i), y=0.0) for i, name in enumerate(names)]
 env = Environment(seed=1)
 env.layout.set_network(Explicit(LayoutGraph(nodes, [Arc(source=a, target=b) for a, b in zip(nodes, nodes[1:])])))
 agv_type = AGVType(name="t", speed_profile=TrapezoidalProfile(max_speed=1.0, acceleration=1.0, deceleration=1.0),
-                   battery_capacity=1.0, weight_capacity=1.0, volume_capacity=1.0, length=0.5)
+                   battery_capacity=1.0, length=0.5)
 first, second = AGV(env=env, agv_type=agv_type), AGV(env=env, agv_type=agv_type)
 traffic = ReservationController(graph=env.layout.graph(), env=env)
 Fleet(env=env, graph=env.layout.graph(), vehicles=[first, second], traffic_controller=traffic)

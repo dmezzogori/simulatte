@@ -327,8 +327,10 @@ def test_no_route_back_after_a_step_aside_leaves_the_route_null() -> None:
     watch = Watch(w)
     w.go("B", "T")
     w.go("A", "S")
-    w.env.run()
-    assert w.outcomes == {"B": TravelOutcome.ARRIVED, "A": TravelOutcome.NO_ROUTE}
+    with pytest.raises(ValueError, match="^ShortestDistanceRouter returned no route from D to S for A"):
+        w.env.run()
+    w.env.run()  # the rest of the run: B arrives
+    assert w.outcomes == {"B": TravelOutcome.ARRIVED}
     assert [route["reason"] for _, _, route in watch.of("A", AgvRouted)] == ["travel", "step_aside"]
     assert watch.of("A", AgvMoveEnded)[-1][2] is None and w.agvs["A"].route is None
     watch.check()
@@ -371,8 +373,9 @@ def test_no_route_leaves_the_route_null() -> None:
     w = world(lambda env: build(env, [("A", 0, 0), ("B", 10, 0)], []), {"V": "A"}, reserve=False)
     watch = Watch(w)
     w.go("V", "B")
-    w.env.run()
-    assert w.outcomes == {"V": TravelOutcome.NO_ROUTE}
+    with pytest.raises(ValueError, match="^ShortestDistanceRouter returned no route from A to B for V"):
+        w.env.run()
+    assert w.outcomes == {}
     assert all(route is None for _, _, route in watch.of("V"))
     watch.check()
 

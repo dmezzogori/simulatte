@@ -154,8 +154,9 @@ class VehicleSpec:
     battery_capacity: float
     length: float
     min_gap: float
-    low_battery_threshold: float = 0.2
-    critical_battery_threshold: float = 0.05
+    low_battery: float = 0.2
+    critical_battery: float = 0.05
+    """Two levels the generator draws and no world applies (0.18.0's battery thresholds, design §5.8)."""
     corner_speed: bool = False
     turn_time: bool = False
     idle_power: float = 0.0
@@ -186,7 +187,7 @@ class FleetSpec:
     parking_policy: bool = False
     recovery: str = "origin"
     lookahead_margin: float = 0.0
-    clear_service_nodes: bool = True
+    clear_service: bool = True
     disturbances: tuple[tuple[float, float, bool], ...] = ()
     """``(delay, choice in [0, 1), cancel)``: after the delay, cancel or interrupt one of the live missions."""
 
@@ -530,14 +531,10 @@ def vehicle_type(spec: VehicleSpec) -> AGVType:
         name=spec.name,
         speed_profile=profile,
         battery_capacity=spec.battery_capacity,
-        weight_capacity=50.0,
-        volume_capacity=2.0,
         load_time=1.0,
         unload_time=1.0,
         length=spec.length,
         min_gap=spec.min_gap,
-        low_battery_threshold=spec.low_battery_threshold,
-        critical_battery_threshold=spec.critical_battery_threshold,
         corner_speed=_corner_speed if spec.corner_speed else None,
         turn_time=_turn_time if spec.turn_time else None,
         idle_power=spec.idle_power,
@@ -630,7 +627,7 @@ def build_world(
     `Coordinator` takes every fleet, with ``ThresholdThenFull`` at the threshold of `battery_mapping`, `NearestIdle` or
     `RoundRobin` by the first fleet's ``strategy``, and the rest slot `Rest`. Each fleet's type is compatible only with
     the pallets and positions of its own buffers, so a request is served by the fleet whose order it was. ``recovery``,
-    ``clear_service_nodes``, ``quantity`` and the two battery thresholds of a spec are not applied (design §5.8). Every
+    ``clear_service``, ``quantity`` and the two battery levels of a spec are not applied (design §5.8). Every
     reservation run uses ``StandardTrafficPolicy()``, but for seeds from 9930000 on, ``WaitOnly()`` in one world of four
     (`traffic_policy`)."""
     from simulatte.layout import Explicit

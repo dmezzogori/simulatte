@@ -119,10 +119,10 @@ class TestImportSurface:
 
         assert Battery is not None
 
-    def test_warehouse_export(self) -> None:
-        from simulatte.intralogistics import Warehouse
+    def test_buffer_export(self) -> None:
+        from simulatte.intralogistics import Buffer
 
-        assert Warehouse is not None
+        assert Buffer is not None
 
     def test_charging_export(self) -> None:
         from simulatte.intralogistics import ChargingStation
@@ -134,50 +134,38 @@ class TestImportSurface:
 
         assert ParkingArea is not None
 
-    def test_order_exports(self) -> None:
-        from simulatte.intralogistics import OrderStatus, TransferOrder
+    def test_request_exports(self) -> None:
+        from simulatte.intralogistics import Coordinator, TransportRequest
 
-        assert OrderStatus is not None
-        assert TransferOrder is not None
+        assert Coordinator is not None
+        assert TransportRequest is not None
 
     def test_policies_exports(self) -> None:
         from simulatte.intralogistics import (
-            DispatchStrategy,
-            LoadRecoveryStrategy,
-            NearestIdleStrategy,
-            NearestParkingPolicy,
-            ReorderPointPolicy,
-            ReplenishmentPolicy,
-            RepositioningContext,
-            RepositioningPolicy,
-            ResumeDelivery,
-            ReturnToOrigin,
-            RoundRobinStrategy,
+            EnergyAware,
+            NearestIdle,
+            NearestParking,
+            RoundRobin,
             StayInPlace,
+            ThresholdThenFull,
         )
 
-        assert DispatchStrategy is not None
-        assert NearestIdleStrategy is not None
-        assert RoundRobinStrategy is not None
-        assert ReplenishmentPolicy is not None
-        assert ReorderPointPolicy is not None
-        assert RepositioningPolicy is not None
-        assert RepositioningContext is not None
+        assert NearestIdle is not None
+        assert RoundRobin is not None
         assert StayInPlace is not None
-        assert NearestParkingPolicy is not None
-        assert LoadRecoveryStrategy is not None
-        assert ReturnToOrigin is not None
-        assert ResumeDelivery is not None
+        assert NearestParking is not None
+        assert ThresholdThenFull is not None
+        assert EnergyAware is not None
 
     def test_fleet_export(self) -> None:
-        from simulatte.intralogistics import FleetCoordinator
+        from simulatte.intralogistics import Fleet
 
-        assert FleetCoordinator is not None
+        assert Fleet is not None
 
     def test_metrics_exports(self) -> None:
-        from simulatte.intralogistics import FleetKPIs, FleetTimeSeries, OrderEMACollector
+        from simulatte.intralogistics import FleetKPIs, FleetTimeSeries, TrafficKPIs
 
-        assert OrderEMACollector is not None
+        assert TrafficKPIs is not None
         assert FleetTimeSeries is not None
         assert FleetKPIs is not None
 
@@ -265,7 +253,8 @@ class TestBuildSimpleSystem:
         """The warehouses' weight and volume capacities and initial inventories are gone with the warehouses (§5.8)."""
         from simulatte.intralogistics import build_simple_system
 
-        for name in ("agv_weight_capacity", "agv_volume_capacity", "initial_inventory_a", "initial_inventory_b"):
+        capacities = [f"agv_{what}_capacity" for what in ("weight", "volume")]
+        for name in (*capacities, "initial_inventory_a", "initial_inventory_b"):
             with pytest.raises(TypeError, match=name):
                 build_simple_system(env, **{name: 1})  # type: ignore[arg-type]  # ty: ignore[invalid-argument-type]
 
@@ -586,13 +575,14 @@ with Environment(seed=17) as env:
     print(env.fingerprint().digest)
 """
 
-DIGEST = "bde079836a8bcf6128abdd51c8d070967dab6b7a06269ca66347e282ab4e3962"
+DIGEST = "73d3b31c43ea2b6ac4bdac6de52caf4fd0216d4e00b5b0d72b7d8f685bc4121f"
 
 
 def test_builder_digest() -> None:
     """The digest of a run of the builder's model on the environment's layout, its AGVs named ``vehicle-<i>``. Pinned
     again for the new layer (buffers, pallets, requests, missions, the coordinator and its decisions replace the
-    warehouses, orders and the fleet coordinator: the run's projection changes with its entities); the same value in
+    warehouses, orders and the fleet coordinator: the run's projection changes with its entities), and again without
+    the vehicle's ``load`` and ``order`` and the fleet's ``pending`` (Task 18, the same events); the same value in
     fresh processes with different ``PYTHONHASHSEED`` values."""
     digests = set()
     for hash_seed in ("0", "1", "123"):

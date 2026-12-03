@@ -163,8 +163,6 @@ with Environment() as env:
         name="cart",
         speed_profile=TrapezoidalProfile(max_speed=1.5, acceleration=0.5, deceleration=0.5),
         battery_capacity=1000.0,
-        weight_capacity=10.0,
-        volume_capacity=1.0,
         length=1.2,  # required by ReservationController
         min_gap=0.3,  # extent 1.5
     )

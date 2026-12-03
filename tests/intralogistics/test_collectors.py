@@ -1,7 +1,6 @@
 """Fleet collectors on the event bus (spec §12.1-§12.3, §13, D52; design §6.6, the generic part).
 
-``FleetKPIs``, ``TrafficKPIs`` and ``FleetTimeSeries`` are bound to a ``Fleet``. ``OrderEMACollector`` is bound to a
-0.18.0 ``FleetCoordinator``: its three tests stay on the old builder and go with it in Task 18 (plan 1c)."""
+``FleetKPIs``, ``TrafficKPIs`` and ``FleetTimeSeries`` are bound to a ``Fleet``."""
 
 from __future__ import annotations
 
@@ -24,27 +23,23 @@ from simulatte.intralogistics import (
     Controller,
     Coordinator,
     Fleet,
-    FleetCoordinator,
     FleetKPIs,
     FleetTimeSeries,
     LayoutGraph,
     NearestIdle,
     Node,
-    OrderEMACollector,
     TrafficKPIs,
-    TransferOrder,
 )
 from simulatte.intralogistics.coordinator import TransportRequest
 from simulatte.intralogistics.agv import BUSY_STATES
 from simulatte.intralogistics.control import Assign
-from simulatte.intralogistics.builders import SimpleSystem, _legacy_simple_system, build_simple_system
+from simulatte.intralogistics.builders import SimpleSystem, build_simple_system
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,
     AgvRouted,
     AgvStateChanged,
     MissionConcluded,
     MissionStateChanged,
-    OrderStatusChanged,
     TrafficDeadlock,
     TrafficWaitEnded,
     TrafficWaitStarted,
@@ -57,33 +52,7 @@ from simulatte.typing import ProcessGenerator
 
 from tests.intralogistics.pallet_support import SKU_A, builder_type, line_world
 
-EMA_FIELDS = (
-    "ema_fulfillment_time",
-    "ema_dispatch_delay",
-    "ema_travel_time_empty",
-    "ema_travel_time_loaded",
-    "ema_late_orders",
-)
 ROLES = ("WH_A_OUT", "N1", "N2", "N3", "WH_B_IN")  # the nodes of the builder's line, in line order
-
-
-def _two_orders(env: Environment, **options: Any) -> tuple[FleetCoordinator, list[TransferOrder]]:
-    """One AGV and two orders submitted before activation: the second waits in the pending queue (old layer)."""
-    coordinator, _, wh_a, wh_b, _ = _legacy_simple_system(env, n_agvs=1, layout=env.layout, **options)
-    sku_a, sku_b = list(wh_a.inventory)
-    orders = [
-        coordinator.create_order(sku=sku_a, quantity=2, origin=wh_a, destination=wh_b),
-        coordinator.create_order(sku=sku_b, quantity=3, origin=wh_a, destination=wh_b, due_date=1.0),
-    ]
-    for order in orders:
-        coordinator.submit(order)
-    return coordinator, orders
-
-
-def _times(order: TransferOrder) -> tuple[float, float, float, float]:
-    """``(created_at, dispatched_at, picked_at, delivered_at)`` of a completed order."""
-    assert order.dispatched_at is not None and order.picked_at is not None and order.delivered_at is not None
-    return order.created_at, order.dispatched_at, order.picked_at, order.delivered_at
 
 
 def _declare_lines(env: Environment, *prefixes: str) -> None:
@@ -110,73 +79,6 @@ def _stream(env: Environment, system: SimpleSystem, stream: str) -> ProcessGener
     while True:
         yield env.timeout(rng.uniform(3.0, 12.0))
         system.transfer(rng.choice(skus))
-
-
-# ---------------------------------------------------------------------------------------------------------
-# Default EMA collector
-# ---------------------------------------------------------------------------------------------------------
-
-
-def test_default_metrics_opt_out() -> None:
-    env = Environment()
-    env.layout.set_network(Explicit(LayoutGraph([Node("A", 0.0, 0.0)], [])))
-    fleet = FleetCoordinator(
-        env=env, graph=env.layout.graph(), fleet=[], warehouses=[], charging_stations=[], default_metrics=False
-    )
-    assert fleet.metrics is None
-    assert env.collectors == ()
-    assert not env.wants(OrderStatusChanged)  # nothing listens: the unobserved fast path stays
-
-
-def test_default_order_ema_collector() -> None:
-    env = Environment()
-    coordinator, (first, second) = _two_orders(env)
-    metrics = coordinator.metrics
-    assert isinstance(metrics, OrderEMACollector)
-    assert metrics.scope is coordinator and metrics.alpha == 0.01
-    assert env.collectors == (metrics,)
-    assert all(getattr(metrics, name) is None for name in EMA_FIELDS)  # no order completed yet
-    env.run()
-
-    c1, d1, p1, v1 = _times(first)
-    c2, d2, p2, v2 = _times(second)
-    assert d2 == v1  # the second order waited for the only AGV
-
-    def ema(a: float, b: float) -> float:
-        return a + 0.01 * (b - a)  # the first order seeds the average
-
-    assert metrics.ema_fulfillment_time == ema(v1 - c1, v2 - c2)
-    assert metrics.ema_dispatch_delay == ema(d1 - c1, d2 - c2)
-    assert metrics.ema_travel_time_empty == ema(p1 - d1, p2 - d2)
-    assert metrics.ema_travel_time_loaded == ema(v1 - p1, v2 - p2)
-    assert metrics.ema_late_orders == ema(0.0, 1.0)  # the second is late, the first has no due date
-    assert metrics.scalars() == {}  # the EMAs are attributes, not window KPIs
-
-
-def test_order_ema_collector_attached_by_hand() -> None:
-    env = Environment()
-    coordinator, _, wh_a, wh_b, graph = _legacy_simple_system(env, n_agvs=1, layout=env.layout)
-    other = FleetCoordinator(
-        env=env, graph=graph, fleet=[], warehouses=[], charging_stations=[], default_metrics=False, name="other"
-    )
-    mine = OrderEMACollector(other, alpha=1.0).attach(env)
-    sku = next(iter(wh_a.inventory))
-    order = coordinator.create_order(sku=sku, quantity=1, origin=wh_a, destination=wh_b)
-    coordinator.submit(order)
-    env.run()
-
-    assert order.delivered_at is not None
-    assert all(getattr(mine, name) is None for name in EMA_FIELDS)  # another fleet's order
-    metrics = OrderEMACollector(coordinator, alpha=1.0).attach(env)
-    late = coordinator.create_order(sku=sku, quantity=1, origin=wh_a, destination=wh_b, due_date=env.now)
-    coordinator.submit(late)
-    env.run()
-    created, dispatched, picked, delivered = _times(late)
-    assert metrics.ema_fulfillment_time == delivered - created
-    assert metrics.ema_dispatch_delay == dispatched - created
-    assert metrics.ema_travel_time_empty == picked - dispatched
-    assert metrics.ema_travel_time_loaded == delivered - picked
-    assert metrics.ema_late_orders == 1.0
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -271,8 +173,6 @@ def scripted(
         name="steady",
         speed_profile=Steady(),
         battery_capacity=100.0,
-        weight_capacity=100.0,
-        volume_capacity=1.0,
         recharge_fn=lambda current, target: (target - current) / 10.0,
         load_time=1.0,
         unload_time=1.0,

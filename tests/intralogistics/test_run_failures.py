@@ -150,8 +150,8 @@ def test_idle_power_that_overdraws_fails_at_the_accrual() -> None:
 
 
 def test_idle_power_that_overdraws_at_a_charge_keeps_the_slot() -> None:
-    """A station's recharge accounts the idle power when its slot is granted: an overdraw there fails the run and the
-    slot stays granted, as it was at the failure."""
+    """A station's recharge accounts the idle power when it starts, on the vehicle's place: an overdraw there fails the
+    run and the place stays taken, as it was at the failure."""
     stations: list[ChargingStation] = []
 
     def shape(env: Any) -> Any:
@@ -164,6 +164,8 @@ def test_idle_power_that_overdraws_at_a_charge_keeps_the_slot() -> None:
 
     def charge() -> Any:
         yield w.env.timeout(10.0)
+        station.reserve(w.agvs["A"])
+        station.arrive(w.agvs["A"])
         yield from station.recharge(w.agvs["A"])
 
     w.env.process(charge())
@@ -173,12 +175,12 @@ def test_idle_power_that_overdraws_at_a_charge_keeps_the_slot() -> None:
 
 
 def test_a_run_plans_through_a_low_battery() -> None:
-    """Three arcs with a battery of 30 and a critical threshold of 0.5: the level at N2 is 10, critical, where the old
+    """Three arcs with a battery of 30: the level at N2 is 10, critical at 0.18.0's threshold of 0.5, where the old
     energy horizon ended the plan at rest. The run now passes N2 at speed: the arrival times equal those with a full
     battery, and the vehicle arrives with a level of 0."""
     found = []
     for battery in (1000.0, 30.0):
-        kind = dataclasses.replace(vehicle(battery=battery, profile=steady()), critical_battery_threshold=0.5)
+        kind = vehicle(battery=battery, profile=steady())
         w = world(lambda env: line(env, 4), {"A": "N0"}, agv_type=kind)
         w.go("A", "N3")
         w.env.run()

@@ -22,8 +22,8 @@ gives each transport request to the nearest idle vehicle. `fleet100` is 100 vehi
 `ReservationController`, carrying crates between 12 sites (a source and a sink buffer on one node each) for 300 s;
 `lanes1000` is 1,000 vehicles on 50 `Lanes` with the default controller, one fleet of 20 per lane, with a source and
 a sink buffer at each end of every lane, for 120 s. `--until` and `--seed` override the simulated time and the seed.
-Since 0.19.0 the workloads have no `Warehouse` and no `FleetCoordinator`: their recordings, and the figures measured
-on them, are not those of the 0.18.0 workloads of the same names.
+Since 0.19.0 the workloads have no warehouse and no fleet coordinator of 0.18.0: their recordings, and the figures
+measured on them, are not those of the 0.18.0 workloads of the same names.
 
 In another terminal:
 

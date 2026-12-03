@@ -155,8 +155,6 @@ def test_limits_are_sampled_per_run(reserve: bool) -> None:
         name="draining",
         speed_profile=TrapezoidalProfile(1.5, 0.8, 0.8),  # v_max and accel scale with the battery level
         battery_capacity=800.0,
-        weight_capacity=100.0,
-        volume_capacity=10.0,
         depletion_fn=lambda distance, load, speed: 10.0 * distance,
         length=0.0,
     )

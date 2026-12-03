@@ -255,11 +255,11 @@ def mission_world(
     `sources` and a sink buffer (capacity 4, put time 1.0) for each entry of `sinks` (name to node id), as the
     warehouses of 0.18.0 had four slots and pick and put times of 1.0; parking areas and charging stations by name to
     ``(node id, size)``; one fleet with the AGVs under a coordinator that dispatches with ``NearestIdle`` and rests with
-    `rest` (None: no rest slot, so a vehicle may stay on a service node, as with 0.18.0's
-    ``clear_service_nodes=False``) and charges with `charging`. `traffic` builds the traffic controller from the
-    environment and the graph handle (default a `controller_type` with `controller_options`, or ``FreeFlowController``
-    without `reserve`). `battery` sets the level of some AGVs before the replay starts. `shape` declares the graph on
-    the environment's layout; ``MissionWorld.nodes`` holds the canonical nodes of the resolved network."""
+    `rest` (None: no rest slot, so a vehicle may stay on a service node, as 0.18.0's coordinator did when told not to
+    clear service nodes) and charges with `charging`. `traffic` builds the traffic controller from the environment and
+    the graph handle (default a `controller_type` with `controller_options`, or ``FreeFlowController`` without
+    `reserve`). `battery` sets the level of some AGVs before the replay starts. `shape` declares the graph on the
+    environment's layout; ``MissionWorld.nodes`` holds the canonical nodes of the resolved network."""
     env = Environment(debug=True)
     declared = shape(env)
     if traffic is not None:
@@ -633,7 +633,7 @@ def test_a_parking_node_gets_its_capacity_from_its_area() -> None:
 
 def test_agvs_placed_on_a_parking_node_take_no_slot() -> None:
     m = mission_world(t_layout, {"A": "PARK", "B": "PARK"}, parking={"P": ("PARK", 2)})
-    assert m.areas["P"].available_capacity == 2
+    assert m.areas["P"].available == 2
     assert m.events(ParkingEntered) == []
 
 
@@ -648,7 +648,7 @@ def test_repositioning_reserves_the_place_at_the_decision_and_releases_it_at_dep
     )
     area = m.areas["P"]
     seen: list[tuple[float, int]] = []
-    m.env.bus.subscribe(lambda e: seen.append((float(e.t), area.available_capacity)), (AgvRouted,))
+    m.env.bus.subscribe(lambda e: seen.append((float(e.t), area.available)), (AgvRouted,))
     m.order("WH-S", "WH-D")
     m.env.run(until=60.0)
     a = m.agvs["A"]
@@ -660,7 +660,7 @@ def test_repositioning_reserves_the_place_at_the_decision_and_releases_it_at_dep
     assert [available for t, available in seen if t == reserved.t] == [1]  # reserved before the first event of the move
     (entered,) = m.events(ParkingEntered)
     assert (entered.agv, entered.area) == ("A", "P") and entered.t > reserved.t  # taken on arrival
-    assert parked(m, "P") == ["A"] and area.available_capacity == 1
+    assert parked(m, "P") == ["A"] and area.available == 1
     assert m.events(ParkingLeft) == []
     # the next departure from the parking node gives the place back
     m.order("WH-S", "WH-D", at=m.env.now)
@@ -668,7 +668,7 @@ def test_repositioning_reserves_the_place_at_the_decision_and_releases_it_at_dep
     (left,) = m.events(ParkingLeft)
     assert (left.agv, left.area) == ("A", "P")
     assert left.t == [e for e in m.events(AgvRouted, agv="A") if e.origin == "FAR"][0].t
-    assert parked(m, "P") == [] and area.available_capacity == 2
+    assert parked(m, "P") == [] and area.available == 2
 
 
 def test_a_repositioning_travel_that_does_not_arrive_gives_the_slot_back() -> None:
@@ -689,7 +689,7 @@ def test_a_repositioning_travel_that_does_not_arrive_gives_the_slot_back() -> No
     (released,) = m.events(ParkingReleased)
     assert (reserved.t, released.reason) == (released.t, "stopped")
     assert m.events(ParkingEntered) == []
-    assert m.areas["P"].available_capacity == 1
+    assert m.areas["P"].available == 1
     assert m.agvs["A"].current_node is m.nodes["D"]
 
 
@@ -789,7 +789,7 @@ def test_a_full_area_is_not_a_target() -> None:
         rest=StayInPlace(),
     )
     m.areas["P"].reserve(m.agvs["B"])  # B holds the only place
-    assert m.areas["P"].available_capacity == 0
+    assert m.areas["P"].available == 0
     order = m.order("WH-S", "WH-D")
     m.env.run()
     assert order.concluded
@@ -857,7 +857,7 @@ def test_a_step_aside_through_the_goal_keeps_the_parking_slot_of_the_goal() -> N
         ("travel", "T", "G"),  # the way back after a step aside is routed with reason travel, as in 0.18.0
     ]
     assert a.current_node is nodes["G"]
-    assert parked(m, "P") == ["A"] and m.areas["P"].available_capacity == 0
+    assert parked(m, "P") == ["A"] and m.areas["P"].available == 0
     assert m.events(ParkingLeft) == []
 
 
@@ -891,15 +891,15 @@ def test_clearing_takes_a_parking_slot() -> None:
     m.env.run()
     assert m.routed("A")[-1] == ("rest", "D", "FAR")  # the parking node comes first, though M is nearer
     (entered,) = m.events(ParkingEntered)
-    assert entered.agv == "A" and m.areas["P"].available_capacity == 0
+    assert entered.agv == "A" and m.areas["P"].available == 0
 
 
 def test_make_way_takes_a_parking_slot_and_gives_it_back_when_it_does_not_arrive() -> None:
     m = mission_world(t_layout, {"A": "C1"}, parking={"P": ("PARK", 1)}, traffic=lambda env, graph: GivesUpFirst())
     assert m.fleet.make_way(m.agvs["A"], m.nodes["PARK"]) is True  # the move gives up at its first claim
-    assert m.areas["P"].available_capacity == 0  # reserved at the decision, before the move runs
+    assert m.areas["P"].available == 0  # reserved at the decision, before the move runs
     m.env.run()
-    assert m.areas["P"].available_capacity == 1
+    assert m.areas["P"].available == 1
     assert [e.type_name for e in m.events(ParkingReserved, ParkingReleased)] == ["parking.reserved", "parking.released"]
 
 
@@ -911,7 +911,7 @@ def test_a_parked_agv_that_makes_way_departs_from_its_slot() -> None:
     assert m.fleet.make_way(m.agvs["A"], m.nodes["C2"]) is True
     m.env.run()
     assert parked(m, "P") == []
-    assert m.areas["P"].available_capacity == 1
+    assert m.areas["P"].available == 1
 
 
 def test_standard_target_for_an_idle_agv_prefers_the_cheapest_parking_area_with_a_free_slot() -> None:
@@ -1904,13 +1904,9 @@ def test_make_way_moves_into_a_full_zone_do_not_go_on_for_ever() -> None:
         name="t",
         speed_profile=Steady(),
         battery_capacity=1e9,
-        weight_capacity=50.0,
-        volume_capacity=2.0,
         load_time=1.0,
         unload_time=1.0,
         length=3.0,
-        low_battery_threshold=0.35,
-        critical_battery_threshold=0.02,
         corner_speed=lambda angle: 0.4 if angle > 0.5 else float("inf"),
     )
     starts = {"agv-c": "s07", "agv-e": "c02", "agv-g": "s12"}

@@ -104,8 +104,6 @@ def builder_type(**changes: Any) -> AGVType:
         "name": "standard",
         "speed_profile": TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
         "battery_capacity": 100.0,
-        "weight_capacity": 500.0,
-        "volume_capacity": 10.0,
         "load_time": 1.0,
         "unload_time": 1.0,
     }

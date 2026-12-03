@@ -9,13 +9,12 @@ from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.control import Controller
 from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
-from simulatte.intralogistics.fleet import Fleet, FleetCoordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.policies import NearestIdle, StayInPlace, ThresholdThenFull
 from simulatte.intralogistics.sku import SKU
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.warehouse import Warehouse
 
 if TYPE_CHECKING:
     from simulatte.environment import Environment
@@ -176,8 +175,6 @@ def build_simple_system(
             max_speed=agv_max_speed, acceleration=agv_acceleration, deceleration=agv_acceleration
         ),
         battery_capacity=agv_battery_capacity,
-        weight_capacity=500.0,
-        volume_capacity=10.0,
         load_time=1.0,
         unload_time=1.0,
         length=agv_length,
@@ -220,172 +217,6 @@ def build_simple_system(
             name="coordinator",
         )
     return SimpleSystem(coordinator, fleet, agvs, source, sink, charging_station, parking_area, graph)
-
-
-def _legacy_simple_system(
-    env: Environment,
-    *,
-    n_agvs: int = 2,
-    agv_max_speed: float = 2.0,
-    agv_acceleration: float = 1.0,
-    agv_battery_capacity: float = 100.0,
-    agv_weight_capacity: float = 500.0,
-    agv_volume_capacity: float = 10.0,
-    products: list[SKU] | None = None,
-    initial_inventory_a: dict[SKU, int] | None = None,
-    initial_inventory_b: dict[SKU, int] | None = None,
-    prefix: str = "",
-    layout: Layout | None = None,
-    nodes: Mapping[str, NodeRef | PortRef] | None = None,
-    traffic_controller: TrafficController | None = None,
-    router: Router | None = None,
-    agv_length: float | None = None,
-    agv_width: float | None = None,
-) -> tuple[FleetCoordinator, list[AGV], Warehouse, Warehouse, GraphRef]:
-    """The builder of 0.18.0 on ``FleetCoordinator`` and ``Warehouse``, kept for the modules not migrated yet (Task 18
-    deletes it). Create a complete intralogistics system with sensible defaults.
-
-    Builds a 5-node linear graph::
-
-        WH_A_OUT(0,0) -- N1(5,0) -- N2(10,0) -- N3(15,0) -- WH_B_IN(20,0)
-
-    with bidirectional arcs, two warehouses (A at the left end, B at the right
-    end), a charging station at N2, and *n_agvs* AGVs starting at N1.
-
-    Entities are named ``f"{prefix}{default}"``: nodes as above, warehouses ``WH-A`` and ``WH-B``, charging
-    station ``CS-CENTER``, parking area ``PA-N1`` and coordinator ``fleet``. AGVs are named ``f"{prefix}agv-{i}"``
-    when a prefix is given and ``vehicle-<i>`` without one. A prefix keeps several systems apart in one environment.
-
-    ``layout`` defaults to ``env.layout``. All components receive handles of it and the fifth return value is
-    ``layout.graph()``, a ``GraphRef``. Physical getters become available after ``layout.prepare()`` or environment
-    activation.
-
-    If no network is declared, the builder declares the five-node line.
-    Otherwise ``nodes`` is required: its exact role keys are ``WH_A_OUT``, ``N1``,
-    ``N2``, ``N3``, ``WH_B_IN`` (unprefixed), with node/port refs from this layout.
-    Declare a union network and pass distinct mappings to compose independent lines;
-    the builder never replaces an existing network. Partial file network patches
-    may override the builder defaults.
-
-    ``traffic_controller`` and ``router`` go to the coordinator (defaults: free flow, shortest distance);
-    ``agv_length`` is the ``length`` of the AGV type, which ``ReservationController`` requires; ``agv_width`` is its
-    ``width`` (by default half the length; the two give the vehicle's footprint on the layout).
-
-    The warehouses are placed with ``obstacle=False``. Plain bay nodes have no owner
-    clearance exemption: use a port connector for an obstructing warehouse.
-
-    Returns:
-        ``(coordinator, agvs, warehouse_a, warehouse_b, graph)``
-    """
-    layout = env.layout if layout is None else layout
-    if layout.env is not env:
-        from simulatte.layout import LayoutError
-
-        raise LayoutError("builder layout belongs to another environment")
-
-    # -- Default products --
-    if products is None:
-        products = [SKU("A", 1.0, 0.1), SKU("B", 2.0, 0.2)]
-
-    # -- Graph --
-    graph, endpoints = _layout_graph(layout, nodes, prefix)
-    wh_a_out, n1, n2, _, wh_b_in = endpoints
-    bays_a, bays_b = [wh_a_out], [wh_b_in]
-
-    # -- Default inventories --
-    if initial_inventory_a is None:
-        initial_inventory_a = {sku: 100 for sku in products}
-    if initial_inventory_b is None:
-        initial_inventory_b = {}
-
-    # -- Warehouses --
-    warehouse_a = Warehouse(
-        env=env,
-        name=f"{prefix}WH-A",
-        input_bays=bays_a,
-        output_bays=bays_a.copy(),
-        n_slots=max(2, n_agvs),
-        products=products,
-        initial_inventory=initial_inventory_a,
-        pick_time=1.0,
-        put_time=1.0,
-    )
-
-    warehouse_b = Warehouse(
-        env=env,
-        name=f"{prefix}WH-B",
-        input_bays=bays_b,
-        output_bays=bays_b.copy(),
-        n_slots=max(2, n_agvs),
-        products=products,
-        initial_inventory=initial_inventory_b,
-        pick_time=1.0,
-        put_time=1.0,
-    )
-
-    layout.place(warehouse_a, obstacle=False)
-    layout.place(warehouse_b, obstacle=False)
-
-    # -- Charging station at N2 (center) --
-    charging_station = ChargingStation(
-        env=env,
-        name=f"{prefix}CS-CENTER",
-        node=n2,
-        n_slots=max(1, n_agvs),
-    )
-
-    # -- Speed profile and AGV type --
-    speed_profile = TrapezoidalProfile(
-        max_speed=agv_max_speed,
-        acceleration=agv_acceleration,
-        deceleration=agv_acceleration,
-    )
-
-    agv_type = AGVType(
-        name="standard",
-        speed_profile=speed_profile,
-        battery_capacity=agv_battery_capacity,
-        weight_capacity=agv_weight_capacity,
-        volume_capacity=agv_volume_capacity,
-        load_time=1.0,
-        unload_time=1.0,
-        length=agv_length,
-        width=agv_width,
-    )
-
-    # -- Fleet --
-    agvs: list[AGV] = [
-        AGV(
-            env=env,
-            agv_type=agv_type,
-            agv_id=f"{prefix}agv-{i}" if prefix else f"vehicle-{i}",
-            initial_node=n1,
-        )
-        for i in range(n_agvs)
-    ]
-
-    # -- Parking area at N1 --
-    parking_area = ParkingArea(
-        env=env,
-        name=f"{prefix}PA-N1",
-        node=n1,
-        capacity=n_agvs,
-    )
-
-    # -- Coordinator --
-    coordinator = FleetCoordinator(
-        env=env,
-        graph=graph,
-        fleet=agvs,
-        warehouses=[warehouse_a, warehouse_b],
-        charging_stations=[charging_station],
-        parking_areas=[parking_area],
-        traffic_controller=traffic_controller,
-        router=router,
-        name=f"{prefix}fleet",
-    )
-
-    return coordinator, agvs, warehouse_a, warehouse_b, graph
 
 
 _ROLES = ("WH_A_OUT", "N1", "N2", "N3", "WH_B_IN")

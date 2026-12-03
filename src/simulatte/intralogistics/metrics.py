@@ -8,8 +8,6 @@
 - :class:`FleetTimeSeries`: fleet utilization, open requests, cumulative missions and the fill of every buffer over
   time (``fleet_utilization_ts``, ``open_requests_ts``, ``throughput_ts``, ``buffer_fill_ts``) with ``plot_*``
   helpers.
-- :class:`OrderEMACollector`: exponential moving averages of the orders of a 0.18.0 ``FleetCoordinator``, which
-  attaches one by default; it goes with that class.
 
 The collectors of a fleet are bound to it (their scope), take only the events of its vehicles and of the missions
 those vehicles carry out, and are attached with ``collector.attach(env)``; ``env.collectors`` lists the attached ones.
@@ -38,7 +36,6 @@ from simulatte.intralogistics.events import (
     MissionRevoked,
     MissionStarted,
     MissionStateChanged,
-    OrderStatusChanged,
     PalletCreated,
     PalletMoved,
     PalletRemoved,
@@ -58,89 +55,16 @@ if TYPE_CHECKING:  # pragma: no cover
 
     from simulatte.events import Event
     from simulatte.intralogistics.coordinator import Coordinator
-    from simulatte.intralogistics.fleet import Fleet, FleetCoordinator
+    from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import Node
-    from simulatte.intralogistics.order import TransferOrder
 
-__all__ = ["FleetKPIs", "FleetTimeSeries", "OrderEMACollector", "TrafficKPIs"]
+__all__ = ["FleetKPIs", "FleetTimeSeries", "TrafficKPIs"]
 
 _UTILIZED: frozenset[str] = frozenset(state.name for state in BUSY_STATES)
 """Names of the vehicle states that count as utilized (``AGV.utilization``)."""
 
 _STATES: tuple[str, ...] = tuple(state.name for state in AGVState)
 """Names of the eight exclusive vehicle states, in declaration order."""
-
-
-def _own_order(collector: Collector, event: OrderStatusChanged) -> TransferOrder | None:
-    """The order of `event` when it belongs to the collector's fleet (its ``fleet`` owner field), else None."""
-    order: TransferOrder = collector.env.entities.get(event.order)  # ty: ignore[invalid-assignment]  # an order id
-    return order if order.fleet_id == collector._scope_id else None
-
-
-# ---------------------------------------------------------------------------------------------------------
-# Exponential moving averages
-# ---------------------------------------------------------------------------------------------------------
-
-
-class OrderEMACollector(Collector):
-    """Exponential moving averages (EMA) of the orders a fleet delivers, updated when an order is delivered.
-
-    - ``ema_fulfillment_time``: time from order creation to delivery.
-    - ``ema_dispatch_delay``: time from creation to the (last) dispatch.
-    - ``ema_travel_time_empty``: time from the dispatch to the pickup.
-    - ``ema_travel_time_loaded``: time from the pickup to the delivery.
-    - ``ema_late_orders``: share of orders delivered after their due date (orders without one are on time).
-
-    Each is None until the first delivery, which seeds it; then it moves by ``alpha * (value - ema)`` per order.
-    The update runs at ``order.status_changed`` with reason ``delivered``. The averages are not window KPIs: they
-    include orders delivered during the warm-up and are not part of
-    :meth:`~simulatte.environment.Environment.fingerprint`; :class:`FleetKPIs` has the windowed results.
-
-    Example:
-        A fleet coordinator attaches one by default; set its ``ema_alpha`` or attach your own::
-
-            coordinator = FleetCoordinator(..., default_metrics=False)
-            metrics = OrderEMACollector(coordinator, alpha=0.05).attach(env)
-            env.run(until=1000)
-            print(metrics.ema_fulfillment_time)
-    """
-
-    subscribes: ClassVar = (OrderStatusChanged,)
-
-    def __init__(self, fleet: FleetCoordinator, alpha: float = 0.01) -> None:
-        super().__init__(fleet)
-        self.alpha = alpha
-        """Smoothing factor in ``(0, 1]``."""
-        self.ema_fulfillment_time: float | None = None
-        self.ema_dispatch_delay: float | None = None
-        self.ema_travel_time_empty: float | None = None
-        self.ema_travel_time_loaded: float | None = None
-        self.ema_late_orders: float | None = None
-
-    def _update(self, current: float | None, value: float) -> float:
-        return value if current is None else current + self.alpha * (value - current)
-
-    def on_event(self, event: OrderStatusChanged) -> None:  # ty: ignore[incompatible-method-override]  # subscribes to it only
-        if event.reason != "delivered":
-            return
-        order = _own_order(self, event)
-        if order is None:
-            return
-        created, dispatched, picked, delivered = (
-            order.created_at,
-            order.dispatched_at,
-            order.picked_at,
-            order.delivered_at,
-        )
-        # A delivery always follows a dispatch and a pickup.
-        assert dispatched is not None and picked is not None and delivered is not None
-        due = order.due_date
-        update = self._update
-        self.ema_fulfillment_time = update(self.ema_fulfillment_time, delivered - created)
-        self.ema_dispatch_delay = update(self.ema_dispatch_delay, dispatched - created)
-        self.ema_travel_time_empty = update(self.ema_travel_time_empty, picked - dispatched)
-        self.ema_travel_time_loaded = update(self.ema_travel_time_loaded, delivered - picked)
-        self.ema_late_orders = update(self.ema_late_orders, 1.0 if due is not None and delivered > due else 0.0)
 
 
 # ---------------------------------------------------------------------------------------------------------

@@ -337,10 +337,8 @@ class MissionExecutor:
             granted = station.leave(agv)
             self._raise(Trigger.PLACE_FREED, station)
             if granted is not None:
-                from simulatte.intralogistics.fleet import Fleet  # at run time: the fleet module imports this one
-
                 owner = granted.fleet
-                assert isinstance(owner, Fleet)  # a station's queue holds the requests of fleets' vehicles
+                assert owner is not None  # a station's queue holds the requests of fleets' vehicles
                 owner.executor.granted(granted)
         self.fleet.rules.departed(agv, node)
 
@@ -474,7 +472,7 @@ class MissionExecutor:
             station.reserve(agv)
             charge.phase = "reserved"
         else:
-            station.request(agv, until)
+            station.request(agv)
         if record.activity == "move":
             self._preempt(agv, record, None)
             return
@@ -572,8 +570,8 @@ class MissionExecutor:
         tail: tuple[Node, ...] = (),
     ) -> ProcessGenerator:
         """A travel of `agv` to `goal` in the vehicle state `state`; nothing changes for a vehicle on the goal. A router
-        that finds no route for it raises ``ValueError`` naming the router (W42). The delay of a give-up allowed
-        during the travel is kept only when the travel gives up."""
+        that finds no route for it raises ``ValueError`` naming the router (W42, raised by the travel). The delay of a
+        give-up allowed during the travel is kept only when the travel gives up."""
         if agv.current_node == goal:
             return TravelOutcome.ARRIVED
         if agv.state is not state:
@@ -584,12 +582,6 @@ class MissionExecutor:
         finally:
             if outcome is not TravelOutcome.GAVE_UP:
                 record.retry = None
-        if outcome is TravelOutcome.NO_ROUTE:
-            origin = agv.current_node
-            raise ValueError(
-                f"{type(self.router).__name__} returned no route from {getattr(origin, 'id', None)} to {goal.id} for "
-                f"{agv.id}, a travel its fleet validated"
-            )
         return outcome
 
     # Moves

@@ -62,7 +62,7 @@ if TYPE_CHECKING:
     from simulatte.layout.network import ResolvedNetwork
     from simulatte.layout.refs import GraphRef
     from simulatte.intralogistics.agv import AGV
-    from simulatte.intralogistics.fleet import Fleet, FleetCoordinator
+    from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import LayoutGraph
     from simulatte.intralogistics.network import Resource
     from simulatte.intralogistics.traffic import Reaction, TrafficPolicy, WaitHooks
@@ -138,7 +138,7 @@ class ReservationController:
         self._hold_back_dead_ends = hold_back_dead_ends
         self._policy: TrafficPolicy = StandardTrafficPolicy() if policy is None else policy
         self._priority_fn: Callable[[AGV], float] = priority_fn or (lambda agv: 0.0)
-        self._fleets: list[FleetCoordinator | Fleet] = []
+        self._fleets: list[Fleet] = []
         self._network: TrafficNetwork | None = None
         self.ledger = HoldingsLedger(env)
         self._queue: list[_Pending] = []  # sorted by key
@@ -198,7 +198,7 @@ class ReservationController:
 
     # Protocol
 
-    def register_fleet(self, fleet: FleetCoordinator | Fleet) -> None:
+    def register_fleet(self, fleet: Fleet) -> None:
         """Take the vehicles and facilities of `fleet` into account; only before activation."""
         if self._network is not None:
             raise RuntimeError("register_fleet: the traffic network is already built; register before activation")
@@ -312,15 +312,14 @@ class ReservationController:
         """`agv` has just come to rest without a travel where it stands, ``IDLE``, or its run stalled (spec §7.1,
         §7.10): ask it to make way for the open waits it blocks when it is idle.
 
-        The waits are taken in request order. An idle AGV's fleet is asked once (``make_way``: a ``FleetCoordinator``
-        decides itself, a ``Fleet`` passes the call to its coordinator and refuses without one), with the policy's
-        ``make_way_target`` for the first wait and the AGVs of all of them as the concerned ones; a stalled AGV is not
-        asked, and neither is the fleet when the target is ``StayIdle()`` (design §5.4). When the AGV does not move (it
-        has no fleet, the policy answered ``StayIdle()``, the fleet refused, or it is stalled) each of those waits is
-        checked for the stuck condition (spec §7.9) now, with its blockers recomputed, since a sleeping wait has no
-        review left to report it. This is not a review: ``on_blocked`` is not called, no review is counted and no timer
-        is scheduled. Then the waits with no review left are checked (:meth:`_check_asleep`), whether or not the AGV
-        blocks a wait.
+        The waits are taken in request order. An idle AGV's fleet is asked once (``make_way``: a ``Fleet`` passes the
+        call to its coordinator and refuses without one), with the policy's ``make_way_target`` for the first wait and
+        the AGVs of all of them as the concerned ones; a stalled AGV is not asked, and neither is the fleet when the
+        target is ``StayIdle()`` (design §5.4). When the AGV does not move (it has no fleet, the policy answered
+        ``StayIdle()``, the fleet refused, or it is stalled) each of those waits is checked for the stuck condition
+        (spec §7.9) now, with its blockers recomputed, since a sleeping wait has no review left to report it. This is
+        not a review: ``on_blocked`` is not called, no review is counted and no timer is scheduled. Then the waits with
+        no review left are checked (:meth:`_check_asleep`), whether or not the AGV blocks a wait.
         """
         self._idle(agv)
         self._check_asleep()

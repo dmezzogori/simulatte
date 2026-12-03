@@ -18,14 +18,12 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from simulatte.environment import Environment
-    from simulatte.intralogistics.fleet import Fleet, FleetCoordinator
+    from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.mission import Mission
     from simulatte.events import DeltaBuilder
     from simulatte.intralogistics.graph import Node, NodeBinding
     from simulatte.intralogistics.network import ClaimItem
-    from simulatte.intralogistics.order import TransferOrder
     from simulatte.intralogistics.pallet import Pallet, Position
-    from simulatte.intralogistics.sku import SKU
     from simulatte.intralogistics.speed import SpeedProfile
     from simulatte.intralogistics.traffic import Blocker
     from simulatte.rng import SamplerDescription
@@ -91,8 +89,8 @@ class LiftSpeeds:
 
 @dataclass(frozen=True)
 class AGVType:
-    """The settings shared by the AGVs of one kind: speed profile, battery, capacities, load and unload times, the
-    vehicle's size (``length``, ``width``, ``min_gap``) and its turning and idle-power models.
+    """The settings shared by the AGVs of one kind: speed profile, battery, load and unload times, the vehicle's size
+    (``length``, ``width``, ``min_gap``) and its turning and idle-power models.
 
     ``battery_capacity=None`` switches the battery off (design W41): ``AGV.battery`` is None, nothing drains, the
     ``battery`` and ``battery_capacity`` fields of the vehicle's state are null and a fleet refuses to charge it.
@@ -101,17 +99,12 @@ class AGVType:
     name: str
     speed_profile: SpeedProfile
     battery_capacity: float | None
-    weight_capacity: float
-    volume_capacity: float
-    compatibility_fn: Callable[[Any], bool] = field(default=lambda sku: True)
     depletion_fn: Callable[[float, float, float], float] | None = None
     """Energy for ``(distance, load_weight, speed)``; None for one unit per unit of distance. The travel executor drains
     it at the end of each arc, at the arc's average speed; an energy that is negative or NaN raises ``ValueError``
-    naming the arc. It must be pure (the same arguments give the same energy,
-    and nothing else changes): the charger choice of the fleet coordinator calls it for arcs that are not travelled."""
+    naming the arc. It must be pure (the same arguments give the same energy, and nothing else changes): the view's
+    energy estimate (``View.energy``) calls it for arcs that are not travelled."""
     recharge_fn: Callable[[float, float], float] | None = None
-    low_battery_threshold: float = 0.2
-    critical_battery_threshold: float = 0.05
     load_time: SamplerDescription[float] | float | Callable[[], float] = 0.0
     """Load duration: a distribution description or a number (managed), or a zero-argument callable (opaque).
 
@@ -178,8 +171,8 @@ class AGV(Entity, kind="agv"):
 
     Its id is ``agv_id`` when given, otherwise ``agv-<n>`` in attachment order; :attr:`agv_id` is an alias of
     :attr:`id`. Setting :attr:`current_node` keeps the ``agvs`` lists of the node bindings up to date and emits
-    ``agv.placed``; movement along the graph goes through the fleet coordinator, which emits the ``agv.move_*``
-    events. :meth:`transition_to` is the only writer of the state and emits ``agv.state_changed``.
+    ``agv.placed``; movement along the graph goes through the executor of the vehicle's fleet, which emits the
+    ``agv.move_*`` events. :meth:`transition_to` is the only writer of the state and emits ``agv.state_changed``.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
@@ -187,11 +180,9 @@ class AGV(Entity, kind="agv"):
             "node": FieldSpec("str", nullable=True),
             "state": FieldSpec("str"),
             "battery": FieldSpec("float", nullable=True),
-            "load": FieldSpec("int", nullable=True, collection="map"),
             "pallet": FieldSpec("str", nullable=True),
             "mission": FieldSpec("map", nullable=True),
             "queue": FieldSpec("str", collection="list"),
-            "order": FieldSpec("str", nullable=True),
             "motion": FieldSpec("map", nullable=True),
             "fleet": FieldSpec("str", nullable=True),
             "heading": FieldSpec("float", nullable=True),
@@ -216,7 +207,6 @@ class AGV(Entity, kind="agv"):
             env, initial_node, component="AGV", parameter="initial_node", optional=True
         )
         node = self._current_node
-        self.current_load: dict[SKU, int] | None = None
         self.pallet: Pallet | None = None
         """The pallet on board, or None. Set and cleared by the library as a pallet moves (``pallet.moved``)."""
         self.mission: Mission | None = None
@@ -224,10 +214,8 @@ class AGV(Entity, kind="agv"):
         ``mission.concluded``, a give-up)."""
         self.queue: tuple[Mission, ...] = ()
         """The confirmed missions not started, in the order they will start. Set by the vehicle's fleet."""
-        self.fleet: FleetCoordinator | Fleet | None = None
+        self.fleet: Fleet | None = None
         """The fleet that took this AGV (owner field, spec §5.2)."""
-        self.order: TransferOrder | None = None
-        """The order of the AGV's current mission."""
         self.motion: FrozenMap | None = None
         """The active movement segment ``{from, to, t_start, t_end, description}`` (spec §6.5), or None."""
         self.heading: float | None = None
@@ -253,8 +241,6 @@ class AGV(Entity, kind="agv"):
                 capacity=capacity,
                 depletion_fn=agv_type.depletion_fn,
                 recharge_fn=agv_type.recharge_fn,
-                low_threshold=agv_type.low_battery_threshold,
-                critical_threshold=agv_type.critical_battery_threshold,
             )
         )
         """The battery, or None for a type whose battery is switched off (``battery_capacity=None``, W41)."""
@@ -300,20 +286,16 @@ class AGV(Entity, kind="agv"):
 
     @property
     def load_weight(self) -> float:
-        """The weight on board: the weight of the SKU of :attr:`pallet`, or the ``math.fsum`` of each SKU's weight
-        times its quantity in :attr:`current_load`, 0 with nothing on board. The travel executor and the coordinators
-        read the cargo's weight only here."""
+        """The weight on board: the weight of the SKU of :attr:`pallet`, 0 with nothing on board. The travel executor
+        and the coordinator read the cargo's weight only here."""
         pallet = self.pallet
-        if pallet is not None:
-            return float(pallet.sku.weight)
-        load = self.current_load
-        return math.fsum(sku.weight * quantity for sku, quantity in load.items()) if load else 0.0
+        return 0.0 if pallet is None else float(pallet.sku.weight)
 
     @property
     def loaded(self) -> bool:
-        """Whether the vehicle carries something (a :attr:`pallet`, or :attr:`current_load` is set). The travel
-        executor and the coordinators read whether it is loaded only here."""
-        return self.pallet is not None or self.current_load is not None
+        """Whether the vehicle carries a :attr:`pallet`. The travel executor and the coordinator read whether it is
+        loaded only here."""
+        return self.pallet is not None
 
     @property
     def current_node(self) -> Node | None:
@@ -393,19 +375,17 @@ class AGV(Entity, kind="agv"):
         return build
 
     def snapshot(self) -> dict[str, Any]:
-        """Current entity state; nodes, SKUs, the order and the fleet are referenced by id. ``battery_capacity`` is the
-        type's, read at construction: a constant, written once in the initial state."""
-        node, load, order, fleet = self._current_node, self.current_load, self.order, self.fleet
+        """Current entity state; the node, the pallet, the missions and the fleet are referenced by id.
+        ``battery_capacity`` is the type's, read at construction: a constant, written once in the initial state."""
+        node, fleet = self._current_node, self.fleet
         battery, mission = self.battery, self.mission
         return {
             "node": None if node is None else node.id,
             "state": self._state.name,
             "battery": None if battery is None else wire_float(battery.level),
-            "load": None if load is None else {sku.id: quantity for sku, quantity in load.items()},
             "pallet": None if self.pallet is None else self.pallet.id,
             "mission": None if mission is None else mission.wire(),
             "queue": [queued.id for queued in self.queue],
-            "order": None if order is None else order.id,
             "motion": self.motion,
             "fleet": None if fleet is None else fleet.id,
             "heading": None if self.heading is None else wire_float(self.heading),
@@ -730,13 +710,6 @@ class AGV(Entity, kind="agv"):
         """Declare the level up to date as of now without draining: the time since it was last accounted was spent
         charging (a station's recharge or swap used outside the ``CHARGING`` state)."""
         self._accrued_at = self.env.now
-
-    def can_carry(self, sku: SKU, quantity: int) -> bool:
-        if not self.agv_type.compatibility_fn(sku):
-            return False
-        total_weight = sku.weight * quantity
-        total_volume = sku.volume * quantity
-        return total_weight <= self.agv_type.weight_capacity and total_volume <= self.agv_type.volume_capacity
 
     def _durations_now(self) -> dict[AGVState, float]:
         """``state_durations`` plus the open interval of the current state, as a copy.

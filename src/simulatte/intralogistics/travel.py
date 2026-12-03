@@ -21,7 +21,7 @@ import math
 from dataclasses import dataclass
 from enum import Enum, auto
 from heapq import heapify, heappop
-from typing import TYPE_CHECKING, Protocol, cast
+from typing import TYPE_CHECKING, NoReturn, Protocol, cast
 
 import simpy
 
@@ -66,8 +66,8 @@ __all__ = ["TravelExecutor", "TravelHost", "TravelOutcome", "estimate_arc_energy
 
 
 class TravelHost(Protocol):
-    """What the travel executor reads of whatever runs its travels (design §5.3): ``FleetCoordinator`` today, a fleet's
-    ``MissionExecutor`` later. The executor reads these members and nothing else.
+    """What the travel executor reads of whatever runs its travels (design §5.3): a fleet's ``MissionExecutor``. The
+    executor reads these members and nothing else.
 
     ``lane_nodes``, :meth:`head` and the ``tail`` of :meth:`TravelExecutor.travel` are an extension point for routes
     composed into and out of lanes: with no lane node, an empty head and an empty tail a travel asks its router as it
@@ -122,7 +122,7 @@ class TravelHost(Protocol):
         """`agv` leaves `node` for another node: called for every node it leaves, as each of its moves along an arc
         starts, the travel's goal included (a step aside can pass through the goal and come back to it). What the
         host holds at the goal for the travel in progress it keeps through such a departure, and releases when the
-        travel ends away from the goal, as ``FleetCoordinator`` does for the parking slot of an idle travel."""
+        travel ends away from the goal, as ``MissionExecutor`` does for the parking place of a rest move."""
         ...
 
     def may_give_up(self, agv: AGV, retry_after: float) -> bool:
@@ -140,14 +140,14 @@ class TravelHost(Protocol):
 
 
 class TravelOutcome(Enum):
-    """How a travel ended (spec §8.2)."""
+    """How a travel ended (spec §8.2). A travel for which the router finds no route raises ``ValueError`` naming the
+    router (design W42)."""
 
     ARRIVED = auto()
-    NO_ROUTE = auto()
     GAVE_UP = auto()
 
 
-_OWN_REASONS = frozenset({"make_way", "clear_node", "rest", "charging"})
+_OWN_REASONS = frozenset({"make_way", "rest", "charging"})
 """Purposes that ``agv.routed`` reports as its reason; every other purpose is reported as ``travel``."""
 
 _BUILT_IN_ROUTERS = frozenset({ShortestDistanceRouter, FastestRouter, CongestionAwareRouter})
@@ -168,8 +168,8 @@ def estimate_arc_energy(
     battery: Battery, kin: Kinematics, length: float, load_weight: float, speed_limit: float | None
 ) -> float:
     """The energy estimated for an arc of `length` under the limits `kin` (spec §9.5): the battery's depletion function
-    at the arc cap ``u = min(v_max, speed_limit)``, at speed 0 for a vehicle that cannot move. The fleet coordinator's
-    choice of a reachable charger uses it."""
+    at the arc cap ``u = min(v_max, speed_limit)``, at speed 0 for a vehicle that cannot move. The view's energy
+    estimate (``View.energy``) uses it."""
     cap = kin.v_max if speed_limit is None else min(kin.v_max, speed_limit)
     return battery.estimate_energy(length, load_weight, max(cap, 0.0))
 
@@ -328,7 +328,7 @@ def standard_target(
     service: frozenset[Node] = frozenset()
     if idle:
         for area in host.parking_areas:
-            (parking if area.available_capacity > 0 else full).add(area.node)
+            (parking if area.available > 0 else full).add(area.node)
         full -= parking
         service = host.service_nodes
     # a built-in router's routes on the host's own graph are checked when examined, any other route when returned
@@ -446,17 +446,18 @@ class TravelExecutor:
         """Move `agv` to `goal` and return a :class:`TravelOutcome`.
 
         `loaded` is passed to ``agv.move_started`` and selects the load weight of the arcs; `purpose` goes to the router
-        and, for ``make_way``, ``clear_node``, ``rest`` and ``charging``, is the reason of ``agv.routed``. `tail` is the
-        fixed in-row end of the route: with no lane node in the host, an empty head for `agv` and an empty tail the
-        router is asked as for any travel; otherwise the travel raises ``NotImplementedError`` (routes through lanes do
-        not exist yet). An AGV already at the goal arrives at once, without events. When a claim leaves the AGV waiting
-        it is in ``TRAFFIC_WAIT`` until the wait ends, then back in the state it was in. An interrupt while waiting for
-        a claim takes effect at once; one received while moving takes effect where the AGV comes to rest: the end of the
-        arc for a profile without limits, the first node of the horizon at which a run can be at rest given its speed
-        and deceleration (spec §8.3). The arc being traversed keeps its profile, so the AGV passes its end at the speed
-        planned for it. Either way the AGV is at rest at a node and ``agv.move_interrupted`` is emitted before the
-        interrupt is raised again. A turn wait is a wait at rest, so an interrupt received during it takes effect at
-        once.
+        and, for ``make_way``, ``rest`` and ``charging``, is the reason of ``agv.routed``. `tail` is the fixed in-row
+        end of the route: with no lane node in the host, an empty head for `agv` and an empty tail the router is asked
+        as for any travel; otherwise the travel raises ``NotImplementedError`` (routes through lanes do not exist yet).
+        A router that finds no route raises ``ValueError`` naming it (design W42), after the battery check that fails
+        the run for an empty battery. An AGV already at the goal arrives at once, without events. When a claim leaves
+        the AGV waiting it is in ``TRAFFIC_WAIT`` until the wait ends, then back in the state it was in. An interrupt
+        while waiting for a claim takes effect at once; one received while moving takes effect where the AGV comes to
+        rest: the end of the arc for a profile without limits, the first node of the horizon at which a run can be at
+        rest given its speed and deceleration (spec §8.3). The arc being traversed keeps its profile, so the AGV passes
+        its end at the speed planned for it. Either way the AGV is at rest at a node and ``agv.move_interrupted`` is
+        emitted before the interrupt is raised again. A turn wait is a wait at rest, so an interrupt received during it
+        takes effect at once.
         """
         host = self.host
         if tail or host.lane_nodes or host.head(agv):
@@ -659,7 +660,7 @@ class _Trip:
         origin = _node_of(agv)
         if not self._adopt(origin, self.goal, self.purpose if self.purpose in _OWN_REASONS else "travel"):
             agv._fail_if_emptied(moving=True)  # an empty battery, not the network, may be why no route was found
-            return TravelOutcome.NO_ROUTE
+            self._no_route(origin)
         while True:
             if self.index == len(self.route) - 1:
                 self._settle()
@@ -670,7 +671,7 @@ class _Trip:
                 # Arrived where a step aside led: route to the goal again.
                 if not self._adopt(here, self.goal, "travel"):
                     agv._fail_if_emptied(moving=True)  # as for the first route
-                    return TravelOutcome.NO_ROUTE
+                    self._no_route(here)
                 continue
 
             current, next_node = self.route[self.index], self.route[self.index + 1]
@@ -943,6 +944,14 @@ class _Trip:
         if route is not None:
             _check_route(host, route, origin, destination)
         return route
+
+    def _no_route(self, origin: Node) -> NoReturn:
+        """The router found no route from `origin` to the goal for a travel its host accepted: a defect of the router
+        or the model, not a failure of the run (design W42)."""
+        raise ValueError(
+            f"{type(self.host.router).__name__} returned no route from {origin.id} to {self.goal.id} for "
+            f"{self.agv.id}, a travel its fleet validated"
+        )
 
     def _adopt(self, origin: Node, destination: Node, reason: str) -> bool:
         """Route from `origin` to `destination` and follow that route; false, with the error logged under the
