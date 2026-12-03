@@ -728,6 +728,28 @@ Result: 18 passed. Number literals: the diff changes no expected time; the numbe
 (slots, stocks) replaced by the buffers' capacities, the shared types' lengths moved to `kind`, the parking area's
 node, and the draws of the removed processes (breakdowns every 15 to 30, parking visits of 5 and 1 to 4).
 
+**`tests/intralogistics/test_vehicle_states.py`** (classification written before the file was edited):
+
+| Tests | Class |
+|---|---|
+| `test_the_vehicle_states_are_the_eight_of_the_design`, `test_utilization_counts_the_five_busy_states`, `test_the_executor_reads_its_host_only`, the minimal-host tests (`test_a_minimal_host_drives_a_travel_with_todays_arrival_times`, `test_a_travel_through_lanes_is_not_supported_yet`, `test_a_travel_of_a_vehicle_without_a_node_raises`) | kept as is |
+| `test_a_traffic_wait_is_spent_in_traffic_wait_and_the_travel_state_comes_back_after_it`, `test_an_interrupt_during_a_wait_restores_the_travel_state_before_move_interrupted` | kept as is, times unchanged: back on the migrated `world()` from the temporary `legacy_world` |
+| `test_a_travel_that_gives_up_asks_the_host_with_the_policys_delay` | kept as is: the host whose `may_give_up` and `give_ups` are replaced is the fleet's `executor` |
+| `test_a_travel_reads_the_cargo_only_through_load_weight_and_loaded` | kept as is: `current_load` is not needed (the old layer is not involved), so the vehicle's empty cargo is read as `agv.pallet is None`, and the check that `travel.py` never reads `current_load` also covers `pallet` |
+| `test_a_recharge_under_the_old_coordinator_waits_in_charging_wait_and_charges_in_charging` | mission-level, restated as `test_a_recharge_waits_in_charging_wait_and_charges_in_charging`: the two charges are `fleet.charge` commands at time 0 (the test drove the coordinator's `_charge_agv` directly), under a coordinator whose only slot is `StayInPlace`. A charged vehicle holds the station's place until it leaves its node (W48, W55), so the rest slot moves A off at 50, which frees the place for B at 50, as the slot freed at A's charge end before; every duration and B's first three state changes keep their times. B is moved off at 100 too, so the run ends after its move |
+| `test_the_coordinator_is_the_host_of_its_travels` | kept, restated as `test_the_mission_executor_is_the_host_of_its_fleets_travels` on a `Fleet` built directly (the real host, not `world()`'s rule): its `executor` is the `TravelHost`, the travel executor's `host` and component (`MissionExecutor`) |
+
+Changes in `test_vehicle_states.py`:
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_a_recharge_under_the_old_coordinator_waits_in_charging_wait_and_charges_in_charging`, renamed `test_a_recharge_waits_in_charging_wait_and_charges_in_charging` | B's state changes are exactly `(0, IDLE, CHARGING_WAIT)`, `(50, CHARGING_WAIT, CHARGING)`, `(100, CHARGING, IDLE)`; the run ends at 100.0 | those three come first, unchanged; then each vehicle's rest move off the station's node (`agv.routed` of reason `rest` at 50 for A and 100 for B), so the run ends at 108.54166666666667 (one 10 m arc); every duration (A 0 and 50, B 50 and 50) unchanged | a charged vehicle holds the station's place until it leaves its node (W48, W55), so the place is freed by A's rest move at 50 instead of at A's charge end at 50 |
+| `test_the_coordinator_is_the_host_of_its_travels`, renamed `test_the_mission_executor_is_the_host_of_its_fleets_travels` | the coordinator is the host; `may_give_up(agv, 1.0)` is True | the fleet's `MissionExecutor` is the host (`travels.host`, component `MissionExecutor`); `may_give_up(agv, 1.0)` is False | design §5.3 (the executor is the travel host); `MissionExecutor.may_give_up` lets only a mission or a move give up (W28), and the vehicle has neither |
+| `test_a_travel_reads_the_cargo_only_through_load_weight_and_loaded` | `agv.current_load is None`; `travel.py` reads no `current_load` | `agv.pallet is None`; `travel.py` reads neither `current_load` nor `pallet` | the cargo of the new layer is a pallet (design §5.1); `current_load` was not needed for this test |
+
+Result: 14 passed. Number literals: the diff changes no expected time; the end of run 100.0 becomes `> 100.0` with the
+cause above, and the values 50.0 and 100.0 of the durations and of B's state changes are as they were.
+
 ## Evidence
 
 ### Task 5

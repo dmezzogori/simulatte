@@ -1,8 +1,8 @@
 """The eight exclusive vehicle states (design W19, §5.7) and the explicit travel host of the travel executor (§5.3).
 
 A vehicle is in exactly one state at a time, and its durations sum to the observed time. The travel executor enters
-``TRAFFIC_WAIT`` when a claim leaves it waiting and restores the state it found when the wait ends; a recharge under the
-old coordinator waits for its slot in ``CHARGING_WAIT`` and charges in ``CHARGING``. The executor reads nothing of
+``TRAFFIC_WAIT`` when a claim leaves it waiting and restores the state it found when the wait ends; a recharge waits for
+the station's place in ``CHARGING_WAIT`` and charges in ``CHARGING``. The executor reads nothing of
 whatever runs its travels beyond the members of :class:`~simulatte.intralogistics.travel.TravelHost`.
 """
 
@@ -21,20 +21,24 @@ import simulatte.intralogistics.travel as travel_module
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV, BUSY_STATES, AGVState
 from simulatte.intralogistics.charging import ChargingStation
+from simulatte.intralogistics.control import Controller
+from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
     AgvMoveInterrupted,
+    AgvRouted,
     AgvStateChanged,
     TrafficWaitEnded,
     TrafficWaitStarted,
 )
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import LayoutGraph, Node
+from simulatte.intralogistics.policies import StayInPlace
 from simulatte.intralogistics.routing import Route, RouteRequest, Router, ShortestDistanceRouter
 from simulatte.intralogistics.traffic import FreeFlowController, Reaction, TrafficController, TrafficView, TrafficWait
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from simulatte.intralogistics.travel import TravelExecutor, TravelHost, TravelOutcome
-from tests.intralogistics.traffic_support import FullReplay, StillFleet, line, t_layout, vehicle
-from tests.intralogistics.traffic_support import legacy_world as world
+from tests.intralogistics.traffic_support import FullReplay, line, t_layout, vehicle, world
 
 EIGHT = {
     "IDLE",
@@ -119,7 +123,7 @@ def test_an_interrupt_during_a_wait_restores_the_travel_state_before_move_interr
     assert math.fsum(a._durations_now().values()) == w.env.now
 
 
-def test_a_recharge_under_the_old_coordinator_waits_in_charging_wait_and_charges_in_charging() -> None:
+def test_a_recharge_waits_in_charging_wait_and_charges_in_charging() -> None:
     env = Environment(debug=True)
     declared = line(env, 2)
     kind = vehicle(battery=100.0)
@@ -128,29 +132,25 @@ def test_a_recharge_under_the_old_coordinator_waits_in_charging_wait_and_charges
         agv.battery.level = 50.0
     replay = FullReplay(env, from_snapshot=True)
     station = ChargingStation(env=env, name="CS", node=declared.ref("N0"), n_slots=1)
-    fleet = StillFleet(
-        env=env, graph=declared.graph, fleet=agvs, warehouses=[], charging_stations=[station], default_metrics=False
-    )
+    fleet = Fleet(env=env, graph=declared.graph, vehicles=agvs, charging_stations=[station])
+    Coordinator(env=env, fleets=[fleet], controller=Controller(rest=StayInPlace()))
     env.activate()
-
-    def charge(agv: AGV) -> ProcessGenerator:
-        yield from fleet._charge_agv(agv, station)
-        agv.transition_to(AGVState.IDLE)
-
     for agv in agvs:
-        env.process(charge(agv))
+        fleet.charge(agv, station)
     env.run()
     a, b = agvs
-    # A charges 50 at once; B waits those 50 for the slot, then charges 50.
+    # A charges 50 at once; B waits those 50 for the place, which A frees by leaving the station's node (W48), then
+    # charges 50. Each is moved off the station's node when its charge ends.
     assert (a.state_durations[AGVState.CHARGING_WAIT], a.state_durations[AGVState.CHARGING]) == (0.0, 50.0)
     assert (b.state_durations[AGVState.CHARGING_WAIT], b.state_durations[AGVState.CHARGING]) == (50.0, 50.0)
-    assert states_of(replay.events, "B") == [
+    assert states_of(replay.events, "B")[:3] == [
         (0.0, "IDLE", "CHARGING_WAIT"),
         (50.0, "CHARGING_WAIT", "CHARGING"),
         (100.0, "CHARGING", "IDLE"),
     ]
+    assert [e.reason for e in replay.of(AgvRouted)] == ["rest", "rest"]
     for agv in agvs:
-        assert math.fsum(agv._durations_now().values()) == env.now == 100.0
+        assert math.fsum(agv._durations_now().values()) == env.now > 100.0
 
 
 def test_utilization_counts_the_five_busy_states() -> None:
@@ -320,14 +320,14 @@ def test_a_travel_that_gives_up_asks_the_host_with_the_policys_delay() -> None:
     ``give_ups`` hook reads the host's ``give_ups``."""
     w = blocked_on_t_layout()
     asked: list[tuple[str, float]] = []
-    fleet = w.fleet
+    host = w.fleet.executor
 
     def may_give_up(agv: AGV, retry_after: float) -> bool:
         asked.append((agv.id, retry_after))
         return False
 
-    fleet.may_give_up = may_give_up
-    fleet.give_ups = lambda agv: 7
+    host.may_give_up = may_give_up
+    host.give_ups = lambda agv: 7
     w.go("A", "LINE_IN")
     w.env.run(until=1.0)
     hooks = w.hooks("A")
@@ -361,18 +361,18 @@ class WaitRecorder(WaitOnly):
 
 def test_a_travel_reads_the_cargo_only_through_load_weight_and_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
     """The executor reads what its vehicle carries through ``AGV.load_weight`` and ``AGV.loaded`` alone, so a vehicle
-    whose cargo is not ``current_load`` (a pallet) travels with its weight and waits as loaded."""
+    whose cargo is not a pallet (``agv.pallet``) travels with its weight and waits as loaded."""
     monkeypatch.setattr(AGV, "load_weight", property(lambda self: 7.5))
     monkeypatch.setattr(AGV, "loaded", property(lambda self: True))
     router = LoadRecorder()
     policy = WaitRecorder()
     w = world(t_layout, {"A": "STORE_OUT", "B": "C1"}, policy=policy, router=router)
     a = w.agvs["A"]
-    assert a.current_load is None
+    assert a.pallet is None
 
     def carry() -> ProcessGenerator:
         a.transition_to(AGVState.LOADED_TRAVEL)
-        w.outcomes["A"] = yield from w.fleet._executor.travel(a, w.nodes["LINE_IN"], loaded=True)
+        w.outcomes["A"] = yield from w.fleet.executor.travels.travel(a, w.nodes["LINE_IN"], loaded=True)
 
     w.env.process(carry())
     w.env.run(until=1.0)
@@ -380,19 +380,25 @@ def test_a_travel_reads_the_cargo_only_through_load_weight_and_loaded(monkeypatc
     assert policy.loaded == [("A", True)]
     assert router.weights and set(router.weights) == {7.5}
     tree = ast.parse(Path(travel_module.__file__).read_text())
-    assert not [node for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr == "current_load"]
+    read = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+    assert not read & {"current_load", "pallet"}
 
 
-def test_the_coordinator_is_the_host_of_its_travels() -> None:
-    w = world(lambda env: line(env, 2), {"A": "N0"}, reserve=False)
-    fleet = w.fleet
-    host: TravelHost = fleet
+def test_the_mission_executor_is_the_host_of_its_fleets_travels() -> None:
+    env = Environment()
+    declared = line(env, 2)
+    agv = AGV(env=env, agv_type=vehicle(), agv_id="A", initial_node=declared.ref("N0"))
+    fleet = Fleet(env=env, graph=declared.graph, vehicles=[agv])
+    env.activate()
+    host: TravelHost = fleet.executor
     assert host.lane_nodes == frozenset()
-    assert host.head(w.agvs["A"]) == ()
-    assert fleet.vehicles == (w.agvs["A"],)
-    assert fleet.may_give_up(w.agvs["A"], 1.0) is True
-    assert fleet.give_ups(w.agvs["A"]) == 0
-    assert isinstance(fleet._executor, TravelExecutor) and fleet._executor.host is fleet
+    assert host.head(agv) == ()
+    assert fleet.vehicles == (agv,)
+    assert host.may_give_up(agv, 1.0) is False  # neither a mission nor a move
+    assert host.give_ups(agv) == 0
+    travels = fleet.executor.travels
+    assert isinstance(travels, TravelExecutor) and travels.host is fleet.executor
+    assert travels.component == "MissionExecutor"
 
 
 def test_a_travel_of_a_vehicle_without_a_node_raises() -> None:
