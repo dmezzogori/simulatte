@@ -31,6 +31,14 @@ of the view is fixed in `src/`; 38 old tests stay in `test_legacy_coordinator.py
 floor; the whole suite passes with coverage 99.06 % (Gates, Changed expectations). After fix round 1 (the view's route
 check moved to the energy estimate, the record's missing row and corrections), on top of Task 13's later fixes: 99.04 %.
 
+Task 15 (vehicle, station, policy and layout tests on the new fleet layer): the tests of the vehicle, the stations, the
+bindings and the layout run on buffers, fleets and transport requests, with every kept scenario at its times; the
+0.18.0 choices of the dispatch and rest strategies are restated on the stock slots; the stock slots refuse a route of
+negative or NaN cost as 0.18.0's ranking did; the five minor findings deferred by the stage 2 result each have a test
+(two with a fix in `src/`); ten hash literals are re-pinned, each for the kind and
+its single node or for the entities of the new layer; no legacy module was needed, and the whole suite passes with
+coverage 99.01 % (Evidence).
+
 ## Changed expectations
 
 Every test whose expected value changes, and every test deleted, with the old expectation, the new one and the cause
@@ -1607,6 +1615,125 @@ that cover the lines of the old layer the migrated suite misses: `test_full_orde
 to the figure in Gates) is the old layer's lines that the migrated `test_fleet_events.py`, `test_entities.py`,
 `test_activation.py` and `test_integration.py` covered (the ruling keeps only `test_coordinator.py`'s tests).
 
+### Task 15: vehicle, station, policy and layout tests on the new fleet layer (W30, §5.1 to §5.4, §5.7, §5.9)
+
+Base `94401ad3`. The tests of each module were classified here before it was edited. The classes: **kept** (as is, or
+on the renamed constructors with the same scenario), **restated** (the 0.18.0 scenario on the new layer, the new name or
+module given), **deleted** (the design removes the behaviour; the item is named), **new**. The translation of a scenario
+follows the migration rule of the plan: a warehouse that was an origin or a destination is a `Buffer` on its bay node
+(source, sink, or plain with `initial=`) with the warehouse's pick and put times, an order a transport request, a
+`FleetCoordinator` a `Fleet` with a `Coordinator` where the test needs decisions. A test that attaches `FleetKPIs`,
+`TrafficKPIs` or `FleetTimeSeries` stays on the old layer (Task 16): here `tests/layout/test_builders.py::transport`,
+on `_legacy_simple_system`. No test needed a legacy module: the whole suite stays above the floor (Evidence).
+
+#### Classification of the modules
+
+| Module (functions at the base) | Kept | Restated | Deleted | New |
+|---|---|---|---|---|
+| `test_agv.py` (31) | 31 | | | 2: the snapshot with `pallet`, `mission` and `queue` over a mission and its follower; `time_allocation` over the eight states |
+| `test_agv_purity.py` (1) | 1 | | | |
+| `test_battery.py` (18) | 18: `consume` and its tolerance are Task 5's tests; the threshold tests stay until Task 18 removes `is_low` and `is_critical` | | | |
+| `test_charging.py` (15) | 12: the station's own `recharge`, `swap`, metrics and interrupted operations | 3: the charger estimate tests, below | | 1: two charges through `fleet.charge`: the place held until the vehicle leaves, `CHARGING_WAIT` while queued, the counters |
+| `test_parking.py` (13) | 11: `ParkingArea.enter` and `leave` and their resource, until Task 18 removes `enter`; the places reserved by `send`, taken on arrival, freed on departure and released when a move ends elsewhere are `test_places.py` (Task 9) | 1: `test_nearest_parking_ranks_areas_by_the_fleets_router` | 1: `test_the_repositioning_context_carries_the_fleets_router_and_view` (`RepositioningContext` goes, §5.8) | |
+| `test_policies.py` (46) | 46: the old strategies stay until Task 18 deletes them with their classes | | | |
+| `test_stock_slots.py` (63) | 63 | | | 8: the 0.18.0 choices, below |
+| `test_idle_power.py` (16) | 9: the waits and the moves | 7: the charging tests (the station alone or a fleet with `StayInPlace`) and the four mission tests on a `Coordinator` | | |
+| `test_bindings.py` (4) | | 4: the pick and put times of a `Buffer` | | |
+| `tests/layout/test_builders.py` (11) | 1: `transport`, on the old builder (attaches `FleetKPIs`) | 10: on `build_simple_system` | | |
+| `tests/layout/test_binding.py` (37) | 35: on `Fleet` and `Buffer` | 1: `test_an_unplaced_agv_remains_supported` (the AGV half of `test_preexisting_empty_bays_seal_and_unplaced_agv_remains_supported`) | 1: `test_preexisting_bay_alias_cannot_introduce_concrete_nodes_during_preparation`; the cases `input_bays` and `output_bays` of `test_public_mutation_to_concrete_nodes_is_rejected`; the bays half of `test_preexisting_empty_bays_seal...`: a `Warehouse`'s bay tuples (§5.8); a `Buffer` has one node | |
+| `tests/layout/test_handles_only.py` (20) | 19 | 1: `test_an_agv_without_a_node_is_accepted` (a warehouse without bays cannot be a buffer) | | |
+| `tests/layout/test_traffic_fields.py` (81) | 80: those that drove a `LegacyStillFleet` are on a `Fleet` without a coordinator (it refuses every make-way request, as that class did), `LegacyStillFleet` is removed from `traffic_support.py`; the ring twin test (same name) is on buffers and transfers | 1: `test_a_buffer_on_a_split_edge_keeps_its_node` | | |
+| `tests/layout/test_facility_placement.py` (31) | 20 | 10: the `warehouse` kind is `buffer` in eight of the placement rules, the model test and the simple system | 1: `test_a_warehouse_with_several_bays_is_beside_its_first_input_bay` (a `Buffer` has one node, §5.2) | |
+| `tests/layout/test_activation.py` (36) | 35 | 1: `test_layout_request_cancel_and_initial_placement` | | |
+| `test_environment_layout.py` (12), `test_vehicle_size.py` (20), `test_acceptance.py` (4), `test_hashes.py` (10) | all | | | |
+| `tests/core/test_public_api.py` (7) | 7 | | | 1: the names of parts A and B, each with its defining module |
+
+Where the 0.18.0 tests of the old strategies are restated (`test_policies.py` stays; the choices are those of the vehicle
+chosen, the parking area chosen and ties):
+
+| 0.18.0 (`test_policies.py`) | On the stock slots (`test_stock_slots.py` unless named) |
+|---|---|
+| `NearestIdleStrategy`: closest idle compatible vehicle, tie by id, none idle, none compatible, unreachable | `test_nearest_idle_takes_the_vehicle_of_least_cost_ties_by_id`, `test_nearest_idle_answers_nothing_when_no_vehicle_can_serve`, `test_dispatch_candidates_come_in_fleet_then_id_order` (Task 11) |
+| `test_picks_the_lowest_router_cost_to_the_best_output_bay` | `test_nearest_idle_takes_the_vehicle_of_least_router_cost_and_none_without_a_route` (the bay is the pallet's position) |
+| `test_the_fastest_router_picks_another_agv_than_the_default_one_past_a_slow_arm` | `test_nearest_idle_ranks_by_the_fleets_router_past_a_slow_arm` (two cases) |
+| `test_the_fastest_router_ranks_an_agv_by_its_battery_level_now` | `test_the_fastest_router_ranks_a_vehicle_by_its_battery_level_now` (50.0 and 15.0 as costs; two fleets, one type each, W29) |
+| `test_uses_per_agv_nearest_output_bay` | deleted: the best bay among several bays (§5.8 with `Warehouse`; a position has one node) |
+| `RoundRobinStrategy`: cycles; skips non-idle and incompatible; none left | `test_round_robin_cycles_over_the_idle_vehicles`, `test_round_robin_skips_a_busy_and_an_incompatible_vehicle` (the incompatible one in a fleet of its own, W29), `test_round_robin_answers_nothing_without_a_vehicle` |
+| `StayInPlace.reposition` returns none | `test_stay_in_place_*` (Task 11) |
+| `NearestParkingPolicy`: nearest with a place, all full, ties by the area order, router cost | `test_nearest_parking_takes_the_nearest_area_with_a_place`, `test_nearest_parking_ties_by_the_area_order_and_leaves_a_parked_vehicle`, `test_nearest_parking_ranks_the_areas_by_the_fleets_router` (three routers) |
+| none, no areas, no node | `test_nearest_parking_with_no_place_and_off_a_service_node_answers_nothing`; a vehicle without a node is a `Fleet` that does not place it (`test_fleet.py`) |
+| `test_parking_unreachable_gets_inf_distance` | changed, below |
+| `TestContexts::test_dispatch_cost_asks_the_router_for_the_travel_from_the_agvs_node`, `test_repositioning_cost_asks_the_router_for_an_unloaded_travel`, `test_cost_is_infinite_without_a_route_or_a_node` | `test_view.py::test_the_route_cost_asks_the_router_for_the_travel_of_the_vehicle`, `test_route_costs_and_energies` |
+| `TestContexts::test_invalid_route_cost_raises` (six cases) | `test_a_route_of_negative_or_nan_cost_is_refused_naming_the_router` (six cases), `test_a_route_of_infinite_cost_is_no_route_to_the_stock_slots` (three cases); changed, below |
+| `TestContexts::test_contexts_are_frozen` | deleted: `DispatchContext` and `RepositioningContext` go (§5.8) |
+
+The three charger estimates of `test_charging.py`: `test_the_reachable_charger_estimate_sums_the_route_arc_lengths`
+(two cases) is `test_the_energy_estimate_sums_the_route_arc_lengths` on `View.energy` (22.0); `..._reads_the_level_now`
+is `test_the_station_a_level_reaches_is_chosen_by_the_level_now`; `..._an_arc_longer_than_its_chord_changes_the_charger_and_the_bay`
+is `test_an_arc_longer_than_its_chord_changes_the_station` (the bay half is deleted with the best bay, §5.8).
+
+#### Changed expectations
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_stock_slots.py::test_a_route_of_negative_or_nan_cost_is_refused_naming_the_router` (was `TestContexts::test_invalid_route_cost_raises`) | a route whose cost is negative, NaN or infinite raises `ValueError` ("`Costing` returned a route of cost ... from N0 to N2") from the context's cost | negative and NaN raise the same message from the stock slots' ranking (`policies._route_cost`, commit `39d79852`); a route of infinite cost is read as no route and nothing is decided | `View.route_cost` passes a router's cost on as given (the controller's ruling of Task 14); the stock slots keep the 0.18.0 refusal where it matters to a ranking. Infinite cannot be told from "no route" through `route_cost` (both are `inf`) and the slots already skip any cost that is not finite |
+| `test_stock_slots.py::test_nearest_parking_ranks_the_areas_by_the_fleets_router` and `test_parking.py::test_nearest_parking_ranks_areas_by_the_fleets_router` | `NearestParkingPolicy` returns a node and the mission's coordinator repositions there | `NearestParking` sends the vehicle to the area (`decision.applied`, `rest`, `send`); the vehicle parks on arrival | §5.4 |
+| (`test_policies.py::TestNearestParkingPolicy::test_parking_unreachable_gets_inf_distance`) | an area on an island, the only one, is chosen with an infinite distance | an area with no route is not chosen (`test_nearest_parking_with_no_place_and_off_a_service_node_answers_nothing`) | §5.4: the slot skips a cost that is not finite |
+| `test_charging.py::test_the_station_a_level_reaches_is_chosen_by_the_level_now` (was `..._reads_the_level_now`) | a private estimate answers `None` for one charger at level 20 now and the charger at level 30 accounted | two stations, `ThresholdThenFull` at 100.0: a vehicle accounted at 30 with idle power 0.1 is at 20 now and takes the station it reaches (`CS-NEAR`); with no idle power it takes the cheaper one (`CS-FAR`) | removed names (`_find_reachable_charger`, §5.8) |
+| `test_charging.py::test_the_energy_estimate_sums_the_route_arc_lengths` (was `..._reachable_charger_estimate_...`) | level 21.9 is out of reach and 22.0 in reach | `View.energy == 22.0` (`approx`, 1e-9) for both profiles | the same |
+| `test_idle_power.py::test_the_vehicle_shows_the_level_now_without_accounting_it` (was `test_the_agv_report_shows_the_level_now_without_accounting_it`) | `agv_report()` shows `battery_pct` 0.38 | `agv.battery_level_now() == 38.0` and `view.level(agv) == 38.0` | `agv_report` goes with `FleetCoordinator` (§5.8) |
+| `test_idle_power.py::test_time_spent_charging_does_not_drain_but_time_queued_for_a_slot_does` | both charge through `FleetCoordinator._charge_agv`, the second when the slot of the first is released; ends with 10 more units of idle time | both through `fleet.charge` at 10.0, the second takes the place when the first, moved off the node by the rest slot, has left it; the events of the two vehicles are those of 0.18.0 (`(10.0, 45.0)`, `(65.0, 100.0)`, `(65.0, 17.5)`, `(147.5, 100.0)`) | W48; the tail of 10 units of idle time after the charge is dropped (the first vehicle has moved) |
+| `test_idle_power.py::mission_world` | one warehouse of 100 units at each end, an order of 10; the type's low threshold 0.2 and critical 0.05 | a source of one pallet and a sink, a transport request, `ThresholdThenFull(threshold=0.2)` | §5.7 (thresholds are slot parameters); the battery events are those of 0.18.0 (`(14.0, 36.0)`, level 40.0 without idle power) |
+| `test_bindings.py::test_contextual_callable_keeps_signature_and_is_opaque` | the callable times of a warehouse take `(sku, quantity)` | a buffer's take the pallet | §5.2 |
+| `test_binding.py::test_speed_limited_transport_reproduces_the_fingerprint_both_modes_agreed_on` (three modes) | `53b2b384...f4deb7`, two warehouses and an order | `f30eb843ee90dd3f6c0ab1b9bc47c480dc372cf028c27993647aa2a017fdf9d4`, two buffers and a transport request; identical in `PYTHONHASHSEED` 0, 1 and 123 | the entities and events of the new layer (`buffer`, `coordinator`, `request.*`, `mission.*`, `pallet.*`) |
+| `test_hashes.py::PINNED_BUNDLES["code:system"]` | `11a22e3a0a49b0c11bbec47dc49062aa1a06a988fac6aa294bb6fbd52531948a` | `c1981627174333d58e9edb9ffd66e4e7a14ee0775be8255c8325493aa3fded04`, identical in three hash seeds | the kind (`buffer`) and its single node in the targets |
+| `test_vehicle_size.py`: `PINNED_UNSIZED` (3 hashes), `PINNED_UNSIZED_BUNDLE`, `PINNED_UNSIZED_RERESOLVED`, `PINNED_BOUND` (3 hashes) | `d501def0...`, `f20569ce...`, `dbee1fc6...`; `8c7638d7...`; `7f7516f7...`; `caa6cfd9...`, `957110e4...`, `3d9e1df3...` | `e8ab593a...`, `49d404e9...`, `c030f0f1...`; `6dd17dd2...`; `65b07e11...`; `8ecc26d1...`, `55f59063...`, `9cca77ea...` (full values in the file; identical in three hash seeds) | the kind and its single node; `build_simple_system` in place of the old builder (a coordinator, no vehicle or placement change) |
+| `test_handles_only.py::test_a_component_repr_reads_no_physical_field_before_preparation` | only `ParkingArea` shows its node after preparation | `Buffer` does too (`node=unbound`, then `node='A'`) | `Buffer`'s repr names its node (stage 1, §5.2) |
+| `test_handles_only.py::test_reading_before_preparation_names_the_fix` | seven physical getters (a warehouse's two bay fields) | six (a buffer's `node`) | §5.2 |
+| `test_handles_only.py::test_a_concrete_graph_or_node_raises_with_the_fix` | cases `FleetCoordinator(graph=...)`, `Warehouse(input_bays=...)`, `Warehouse(output_bays=...)` | `Fleet(graph=...)`, `Buffer(node=...)` | removed names |
+| `test_handles_only.py::test_late_components_resolve_at_once` | the late fleet delivers two units by an order | two missions assigned by `Fleet.assign` (`after=`), the late fleet having no coordinator (one cannot be built after activation) | §5.3 |
+| `test_binding.py::test_every_component_kind_is_registered_with_its_fields` and the three registration tests | the kind `warehouse` with `("input_bays", "output_bays")` | the kind `buffer` with `("node",)` | §5.2 |
+| `test_activation.py::test_layout_request_cancel_and_initial_placement` (was `test_layout_submit_cancel_fifo_and_initial_placement`), `test_failed_preparation_leaves_initial_and_command_queue_untouched` (four cases) | the order is `PENDING_ACTIVATION` before the run, `CANCELLED` at 0 with `dispatched_at == 0` | the request is closed at once, with no mission (already recorded for `test_activation.py` of Task 14) | W40; the deferral goes with `TransferOrder` |
+| `test_builders.py::test_layout_builder_defers_binding_and_preserves_five_tuple` | a five-tuple | `SimpleSystem` with named fields | §5.8, Task 12 |
+| `test_builders.py::test_two_prefixed_systems_compose_on_caller_network` | two fleets, two orders of 2 each | one coordinator for both, two transfers of one pallet each per system | §5.8 |
+| `test_facility_placement.py::test_a_model_records_the_bound_nodes_and_reresolves_them` (was `..._in_binding_order_...`) | a warehouse with four bays in three nodes: `node_ids == ("Z", "Y", "X")`, positioned beside its first input bay | a buffer on `Z`: `node_ids == ("Z",)`, positioned beside it (`(21.5, 0.0)`, as before) | §5.2 |
+| `test_traffic_fields.py::test_a_mission_runs_the_same_on_the_subdivided_graph_and_on_its_layout_twin` | six orders between two warehouses of 50, `OrderStatus.COMPLETED` | six transfers between two buffers of capacity 6 holding 3 pallets each, a coordinator with `NearestIdle` and `StayInPlace`; six concluded missions; the twins give the same events | §5.3, §5.8 |
+
+Vehicles that share one `AGVType` object where the 0.18.0 test built equal types apart (W29): the two carts of
+`test_traffic_fields.py::test_a_row_zone_holds_the_second_cart_with_and_without_block_length` and of `run_twin` (the
+explicit and the layout twin of `test_an_explicit_graph_and_its_layout_twin_produce_the_same_event_stream`). The two vehicles of different types in `test_stock_slots.py::test_the_fastest_router_ranks_a_vehicle_by_its_battery_level_now`
+and `test_round_robin_skips_a_busy_and_an_incompatible_vehicle` are one fleet each, under one coordinator.
+
+Hash literals changed by this task, listed from `git diff 94401ad3 -- tests` by the 32-hex-digit pattern: the fingerprint
+of `test_binding.py` (1), `code:system` in `test_hashes.py` (1), and the eight of `test_vehicle_size.py` above. Every
+other hash literal of `tests/layout` and `tests/core` is unchanged and passes: the 14 other whole-bundle pins of
+`test_hashes.py` (including `code:line`, `code:chord_only_square` and `code:shop10`), `PINNED_PRODUCTION` and its
+re-resolution, `test_builders.py`'s fingerprint (the old builder), `test_environment_layout.py`'s `ids`,
+`PINNED_1_0` and `PINNED_ALL_CHORD` of `test_traffic_fields.py`.
+
+The number literals of the time-sensitive modules (`test_idle_power.py`, `test_charging.py`, `test_parking.py`,
+`test_bindings.py`) were diffed against the base files by walking both syntax trees (the multiset of numeric constants):
+what is only in the base file is the removed thresholds (0.05), the removed report percentage (0.38), the ten units of
+idle time after the charge (10.0, 95.0), a warehouse's slots and stock (2, 100.0, 1), the estimate boundary (21.9, 20.0,
+25.0) and a warehouse's time sums (3, 7.5, 14.5); every time and level of a kept scenario is present in the new file.
+
+#### Minor findings deferred by the stage 2 result
+
+Each has a test, in a commit of its own, and the two fixes in `src/` are the smallest change.
+
+| Finding | Commit | Test |
+|---|---|---|
+| a buffer's pick and put times accept `True` (it raised a `TypeError` from the binding after the buffer was attached) | `ffe85025` (fix; two ruff line lengths in `a09765b6`) | `test_buffer.py`: `pick_time=True` and `put_time=False` raise `ValueError` naming the buffer and attach nothing |
+| `Position._place` does not check that the vehicle carries the pallet | `37b0fe7d` (fix) | `test_pallets.py::test_a_place_refuses_a_pallet_its_vehicle_does_not_carry` (fails without the check) |
+| nothing pins the absence of the self-transition of a charge started where a move came to rest | `bc21fd2b` (test) | `test_places.py::test_a_charge_that_starts_where_a_move_came_to_rest_enters_no_state_the_vehicle_is_in` (decided during the move, and a queued request granted during a make-way move; fails without the guard in `_charge_from_rest`) |
+| the `event` variant of the run-until settle test does not reach its case | `6904741f` (test) | `test_decision_round.py::test_after_a_run_until_an_event_processed_after_the_wake_up_the_decisions_come_at_its_instant[event]`: the stop succeeds from the callback of a timeout made after the request, so that it is the last event of the instant; before, the end of the process, processed after it on the way on, gave the pass whether or not SimPy processed the stop again (a probe that removes the re-scheduled stop from the queue shows the old variant passing and the new one failing) |
+| the charge decided during a make-way move in a retry delay has no test | `c0757203` (test) | `test_missions.py::test_a_charge_decided_during_a_make_way_move_in_the_delay_ends_the_delay` (fails if the charge does not end the delay) |
+
+The ruling on `View.route_cost` (a negative, NaN or infinite cost returned as given where 0.18.0's `ranking_route` refused
+it): `TestContexts::test_invalid_route_cost_raises` pinned the refusal, so it is kept in the stock slots by a commit of its
+own, `39d79852` (`policies._route_cost`, five call sites). The infinite cost cannot be kept: `route_cost` answers `inf` for
+no route and for a route of infinite cost, and the slots skip both; this is the row of the table above.
+
 ## Evidence
 
 ### Task 5
@@ -1874,5 +2001,19 @@ Fix round 1, on the tree of its commits (head `dd78f6da` with the fix `530b055d`
 coverage, 7301 passed, 1 skipped, coverage 99.04 %, 141.66 s; `ruff check src tests`, `ruff format --check src tests
 benchmarks examples docs` (495 files) and `ty check src`: clean. The covering modules (`test_view.py`,
 `test_stock_slots.py`, `test_coordinator.py`, `test_fleet.py`): 173 passed.
+
+### Task 15
+
+On the tree of the task's code commits (the last commit adds this record only), on bigboss (Apple M4 Pro, 12 cores,
+CPython 3.14.3), whole suite with coverage (`uv run --all-extras pytest -n auto -p no:cacheprovider`): 7326 passed, 1
+skipped, coverage 99.01 %, 142.32 s, no failure (the two replay tests known to fail under parallel load passed). A run
+before `test_view.py::test_an_invalid_route_is_refused_by_the_energy_estimate_whatever_the_shape` was added (the
+route-shape branches of `View._check_estimated`, which no test reached) gave 98.98 %, 7323 passed: the missed lines are
+those of `FleetCoordinator` (`fleet.py`, 63 statements and branches missed, base 43 of the Task 14 run), `Warehouse`
+(`warehouse.py` 93, 104, 109, 164) and the legacy builder (`builders.py` 282-284), all deleted by Task 18. `ruff check
+src tests`, `ruff format --check src tests benchmarks examples docs` (495 files) and `ty check src`: clean. The
+modules the task touched, run alone (`tests/layout`, `tests/intralogistics` without the execution tests, `tests/core/
+test_public_api.py`): passed. The new `code:system`, fingerprint and vehicle-size pins were read in three processes
+with `PYTHONHASHSEED` 0, 1 and 123 (and 77 for the vehicle-size pins): equal.
 
 ## Benchmark
