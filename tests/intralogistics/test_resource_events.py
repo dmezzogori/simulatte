@@ -82,7 +82,10 @@ import simpy
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent
 from simulatte.intralogistics.agv import AGV, AGVType
+from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import ChargingStation
+from simulatte.intralogistics.control import Controller
+from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,
     ChargingEnded,
@@ -98,18 +101,18 @@ from simulatte.intralogistics.events import (
     WarehouseInventoryChanged,
     WarehouseSlotChanged,
 )
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
-from simulatte.intralogistics.order import OrderStatus
+from simulatte.intralogistics.mission import MissionState
 from simulatte.intralogistics.parking import ParkingArea
-from simulatte.intralogistics.policies import ReorderPointPolicy
+from simulatte.intralogistics.policies import NearestIdle, NearestParking, ThresholdThenFull
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import FreeFlowController
 from simulatte.intralogistics.warehouse import Warehouse
 
 from tests.intralogistics.test_entities import SKU_A, _agv_type, _line_graph
-from tests.intralogistics.traffic_support import FullReplay, StillFleet, World, build, declare
+from tests.intralogistics.traffic_support import FullReplay, World, build, declare
 
 EXAMPLES = Path(__file__).resolve().parents[2] / "examples"
 
@@ -133,11 +136,10 @@ def test_node_capacity_two_reservations() -> None:
     replay = FullReplay(env)
     world = _line(env)
     controller = ReservationController(env=env, graph=world.graph, node_capacity=2)
-    a, b = (AGV(env=env, agv_type=_sized(0.0), agv_id=name, initial_node=world.ref("C1")) for name in ("A", "B"))
-    c = AGV(env=env, agv_type=_sized(0.0), agv_id="C", initial_node=world.ref("OUT"))
-    fleet = StillFleet(
-        env=env, graph=world.graph, fleet=[a, b, c], warehouses=[], charging_stations=[], traffic_controller=controller
-    )
+    kind = _sized(0.0)
+    a, b = (AGV(env=env, agv_type=kind, agv_id=name, initial_node=world.ref("C1")) for name in ("A", "B"))
+    c = AGV(env=env, agv_type=kind, agv_id="C", initial_node=world.ref("OUT"))
+    fleet = Fleet(env=env, graph=world.graph, vehicles=[a, b, c], traffic_controller=controller)
     env.activate()
     c1, c2 = world.node("C1"), world.node("C2")
     with pytest.raises(RuntimeError, match="fully reserved"):
@@ -145,7 +147,7 @@ def test_node_capacity_two_reservations() -> None:
 
     def travel(agv: AGV, goal: Node, delay: float) -> Any:
         yield env.timeout(delay)
-        yield from fleet._executor.travel(agv, goal, loaded=False)
+        yield from fleet.executor.travels.travel(agv, goal, loaded=False)
 
     env.process(travel(c, c1, 0.0))
     env.process(travel(a, c2, 2.0))
@@ -181,25 +183,13 @@ def test_free_traffic_multiple_agvs_on_node() -> None:
     env = Environment(debug=True)
     replay = FullReplay(env)
     world = _line(env)
-    wh_a, wh_b = (
-        Warehouse(
-            env=env,
-            name=name,
-            input_bays=[world.ref(bay)],
-            output_bays=[world.ref(bay)],
-            n_slots=1,
-            products=[SKU_A],
-            initial_inventory={SKU_A: level},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        for name, bay, level in (("WH-A", "OUT", 10), ("WH-B", "IN", 0))
-    )
-    agvs = [AGV(env=env, agv_type=_agv_type(), initial_node=world.ref("C1")) for _ in range(3)]
-    coordinator = FleetCoordinator(
-        env=env, graph=world.graph, fleet=agvs, warehouses=[wh_a, wh_b], charging_stations=[], traffic_controller=None
-    )
-    assert isinstance(coordinator.traffic_controller, FreeFlowController)
+    wh_a = Buffer(env=env, name="WH-A", node=world.ref("OUT"), capacity=3, source=[SKU_A], pick_time=1.0, put_time=1.0)
+    wh_b = Buffer(env=env, name="WH-B", node=world.ref("IN"), capacity=3, pick_time=1.0, put_time=1.0)
+    kind = _agv_type()
+    agvs = [AGV(env=env, agv_type=kind, initial_node=world.ref("C1")) for _ in range(3)]
+    fleet = Fleet(env=env, graph=world.graph, vehicles=agvs, traffic_controller=None)
+    coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle()))
+    assert isinstance(fleet.traffic_controller, FreeFlowController)
     shared: list[int] = []  # after each event: the most AGVs on one node (replay is subscribed first)
     env.bus.subscribe(
         lambda e: shared.append(
@@ -207,8 +197,9 @@ def test_free_traffic_multiple_agvs_on_node() -> None:
         ),
         "*",
     )
-    for _ in range(3):
-        coordinator.submit(coordinator.create_order(sku=SKU_A, quantity=1, origin=wh_a, destination=wh_b))
+    for position in wh_a.positions:
+        assert position.pallet is not None
+        coordinator.request(position.pallet, wh_b)
     env.run()
 
     assert env.initial_state["C1"]["agvs"] == tuple(agv.id for agv in agvs)
@@ -216,47 +207,32 @@ def test_free_traffic_multiple_agvs_on_node() -> None:
     assert replay.of(*TRAFFIC) == []
     assert shared[-1] == 3  # all three delivered to IN: one node, three AGVs
     assert sorted(replay.state["IN"]["agvs"]) == sorted(agv.id for agv in agvs)
-    assert replay.state["WH-B"]["inventory"]["SKU-A"] == 3.0
+    assert len(replay.state["WH-B"]["pallets"]) == 3
 
 
 def test_a_blocked_travel_waits_and_reports_the_idle_blocker() -> None:
-    """A traveler blocked by an idle AGV waits (no failed order, spec §8.4), is reviewed once after 30 and reported
+    """A traveler blocked by an idle AGV waits (no failed mission, spec §8.4), is reviewed once after 30 and reported
     stuck; nothing else is scheduled, so the run ends."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     start, choke, end = Node("START", 0.0, 0.0), Node("CHOKE", 5.0, 0.0), Node("END", 10.0, 0.0)
     world = declare(env, LayoutGraph([start, choke, end], [Arc(start, choke), Arc(choke, end)]))
     controller = ReservationController(env=env, graph=world.graph)
-    blocker = AGV(env=env, agv_type=_sized(1.0), agv_id="blocker", initial_node=world.ref("CHOKE"))
-    traveler = AGV(env=env, agv_type=_sized(1.0), agv_id="traveler", initial_node=world.ref("START"))
-    wh_a, wh_b = (
-        Warehouse(
-            env=env,
-            name=name,
-            input_bays=[world.ref(bay)],
-            output_bays=[world.ref(bay)],
-            n_slots=2,
-            products=[SKU_A],
-            initial_inventory={SKU_A: 5},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        for name, bay in (("WH-S", "START"), ("WH-E", "END"))
-    )
-    coordinator = FleetCoordinator(
-        env=env,
-        graph=world.graph,
-        fleet=[traveler, blocker],
-        warehouses=[wh_a, wh_b],
-        charging_stations=[],
-        traffic_controller=controller,
-    )
-    order = coordinator.create_order(sku=SKU_A, quantity=1, origin=wh_a, destination=wh_b)
-    coordinator.submit(order)
+    kind = _sized(1.0)
+    blocker = AGV(env=env, agv_type=kind, agv_id="blocker", initial_node=world.ref("CHOKE"))
+    traveler = AGV(env=env, agv_type=kind, agv_id="traveler", initial_node=world.ref("START"))
+    wh_a = Buffer(env=env, name="WH-S", node=world.ref("START"), capacity=2, source=[SKU_A], pick_time=1.0)
+    wh_b = Buffer(env=env, name="WH-E", node=world.ref("END"), capacity=2, sink=True, put_time=1.0)
+    fleet = Fleet(env=env, graph=world.graph, vehicles=[traveler, blocker], traffic_controller=controller)
+    coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle()))
+    pallet = wh_a.available(SKU_A)
+    assert pallet is not None
+    coordinator.request(pallet, wh_b)
     env.run()
 
     assert env.now == 32.0
-    assert order.status is OrderStatus.IN_TRANSIT
+    mission = fleet.current(traveler)
+    assert mission is not None and mission.state is MissionState.LOADED_TRAVEL
     seen = [(e.t, e.type_name, e.agv, e.node, e.reason) for e in replay.of(TrafficWaitStarted, TrafficWaitEnded)]
     assert seen == [(2.0, "traffic.wait_started", "traveler", "CHOKE", "occupied")]  # loaded at 2: pick 1, load 1
     (stuck,) = replay.of(TrafficWaitStuck)
@@ -544,8 +520,8 @@ def _run_advanced_example(monkeypatch: pytest.MonkeyPatch) -> FullReplay:
 
 
 def _run_congested(monkeypatch: pytest.MonkeyPatch) -> FullReplay:
-    """A grid with node capacity one, contended warehouse slots, battery swaps and recharges, parking and
-    interruptions."""
+    """A grid with node capacity two, contended buffers, recharges at two stations, parking and cancelled requests,
+    decided by the stock slots."""
     env = Environment(seed=11, debug=True)
     replay = FullReplay(env)
     rng = random.Random(7)
@@ -553,26 +529,15 @@ def _run_congested(monkeypatch: pytest.MonkeyPatch) -> FullReplay:
     arcs = [Arc(grid[i, j], grid[i + 1, j]) for i in range(2) for j in range(3)]
     arcs += [Arc(grid[i, j], grid[i, j + 1]) for i in range(3) for j in range(2)]
     world = declare(env, LayoutGraph(grid.values(), arcs))
-    skus = [SKU_A]
 
-    def warehouse(name: str, node: Node, level: int) -> Warehouse:
-        return Warehouse(
-            env=env,
-            name=name,
-            input_bays=[world.ref(node.id)],
-            output_bays=[world.ref(node.id)],
-            n_slots=1,
-            products=skus,
-            initial_inventory={SKU_A: level},
-            pick_time=4.0,
-            put_time=3.0,
+    def buffer(name: str, node: Node, capacity: int, **kind: Any) -> Buffer:
+        return Buffer(
+            env=env, name=name, node=world.ref(node.id), capacity=capacity, pick_time=4.0, put_time=3.0, **kind
         )
 
-    source, sink, buffer = (
-        warehouse("SRC", grid[0, 0], 12),
-        warehouse("SNK", grid[2, 2], 0),
-        warehouse("BUF", grid[2, 0], 4),
-    )
+    source = buffer("SRC", grid[0, 0], 12, source=[SKU_A])
+    sink = buffer("SNK", grid[2, 2], 1, sink=True)
+    store = buffer("BUF", grid[2, 0], 8, initial={SKU_A: 4})
     agv_type = AGVType(
         name="small",
         speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
@@ -602,52 +567,35 @@ def _run_congested(monkeypatch: pytest.MonkeyPatch) -> FullReplay:
         swap_recharge_time=40.0,
     )
     plug = ChargingStation(env=env, name="PLUG", node=world.ref(grid[1, 2].id), n_slots=1)
-    area = ParkingArea(env=env, name="LOT", node=world.ref(grid[1, 2].id), capacity=1)
+    area = ParkingArea(env=env, name="LOT", node=world.ref(grid[0, 2].id), capacity=1)
     controller = ReservationController(env=env, graph=world.graph, node_capacity=2)
-
-    def low_battery(agv: AGV) -> Any:
-        return swap.swap(agv) if agv.agv_id in ("V0", "V2") else None  # the others recharge at PLUG
-
-    coordinator = FleetCoordinator(
+    fleet = Fleet(
         env=env,
         graph=world.graph,
-        fleet=agvs,
-        warehouses=[source, sink, buffer],
-        charging_stations=[plug],
+        vehicles=agvs,
+        charging_stations=[plug, swap],
         parking_areas=[area],
         traffic_controller=controller,
-        on_low_battery=low_battery,
     )
-    coordinator.add_replenishment_policy(ReorderPointPolicy({SKU_A: 3}, {SKU_A: 4}), source, check_interval=30.0)
+    coordinator = Coordinator(
+        env=env,
+        fleets=[fleet],
+        controller=Controller(charging=ThresholdThenFull(threshold=0.4), dispatch=NearestIdle(), rest=NearestParking()),
+    )
 
     def orders() -> Any:
         while True:
             yield env.timeout(rng.uniform(3.0, 9.0))
-            origin, destination = rng.choice([(source, sink), (buffer, sink), (source, buffer)])
-            order = coordinator.create_order(sku=SKU_A, quantity=1, origin=origin, destination=destination)
-            coordinator.submit(order)
-            if rng.random() < 0.1:
-                coordinator.cancel(order)
-
-    def disruptions() -> Any:
-        while True:
-            yield env.timeout(rng.uniform(15.0, 30.0))
-            missions = [mission for mission in coordinator._active_missions.values() if mission.is_alive]
-            if missions:
-                rng.choice(missions).interrupt("breakdown")
-
-    def parking(agv: AGV, offset: float) -> Any:
-        yield env.timeout(offset)
-        while True:
-            yield from area.enter(agv)
-            yield env.timeout(5.0)
-            area.leave(agv)
-            yield env.timeout(rng.uniform(1.0, 4.0))
+            origin, destination = rng.choice([(source, sink), (store, sink), (source, store)])
+            cancel = rng.random() < 0.1
+            pallet = origin.available(SKU_A)
+            if pallet is None:
+                continue
+            request = coordinator.request(pallet, destination)
+            if cancel and request.open:
+                coordinator.cancel(request)
 
     env.process(orders())
-    env.process(disruptions())
-    for k, agv in enumerate(agvs[:2]):
-        env.process(parking(agv, 1.0 + k))
     env.run(until=1000.0)
     return replay
 
@@ -657,26 +605,22 @@ def test_replay_equals_live_full_registry_fleet_example(scenario: Any, monkeypat
     replay = scenario(monkeypatch)  # FullReplay asserted every entity of every kind after every event
 
     types = {event.type_name for event in replay.events}
-    expected = {
-        "warehouse.inventory_changed",
-        "warehouse.slot_changed",
-        "charging.started",
-        "charging.ended",
-        "agv.battery_changed",
-        "agv.move_ended",
-        "order.status_changed",
-    }
+    expected = {"charging.started", "charging.ended", "agv.battery_changed", "agv.move_ended"}
     if scenario is _run_congested:
         expected |= {
+            "pallet.moved",
+            "mission.concluded",
+            "request.closed",
             "traffic.reserved",
             "traffic.released",
             "traffic.wait_started",
             "traffic.wait_ended",
-            "charging.pool_changed",
             "parking.entered",
             "parking.left",
             "agv.move_interrupted",
         }
+    else:
+        expected |= {"warehouse.inventory_changed", "warehouse.slot_changed", "order.status_changed"}
     assert expected <= types, expected - types
     assert replay.seeded is not None and replay.seeded == replay.state
     assert len(replay.events) > 1000

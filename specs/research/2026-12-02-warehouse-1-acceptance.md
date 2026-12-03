@@ -704,6 +704,30 @@ changed.
 Result: 22 passed. Number literals: the only ones in the diff are the length 2.0 of the shared type, moved from the two
 constructors to `kind`; no expected time or value changed.
 
+**`tests/intralogistics/test_resource_events.py`** (classification written before the file was edited):
+
+| Tests | Class |
+|---|---|
+| `test_node_capacity_two_reservations` | kept as is, times unchanged: a `Fleet` without a coordinator in place of `StillFleet`, travels through `fleet.executor.travels`; one `AGVType` object for A, B and C (W29: each was built apart by `_sized(0.0)`, with equal values) |
+| `test_free_traffic_multiple_agvs_on_node` | moved to buffers, mission-level (it pins no time): a source buffer on `OUT` and a plain buffer `WH-B` on `IN` (pick and put 1.0), three requests at time 0 served by a coordinator with `NearestIdle`; the three vehicles share one type (W29, built apart by `_agv_type()`); the count delivered is read from `WH-B`'s pallets (3) where it was its inventory (3.0) |
+| `test_a_blocked_travel_waits_and_reports_the_idle_blocker` | moved to buffers with times unchanged: a source on `START` and a sink on `END` (pick and put 1.0), the order a request at time 0 served by `NearestIdle` (the traveler, as before); the run still ends at 32.0 with the wait at 2.0 and the stuck report at 32.0 against the idle blocker; the order's `IN_TRANSIT` becomes the traveler's mission in `loaded_travel`; one type for both vehicles (W29) |
+| the warehouse tests (`test_inventory_levels_replay`, `test_slot_request_withdrawn_while_waiting_emits_nothing`, `test_container_built_like_simpy_reports_nothing`) | kept as is: they test the `Warehouse` class and its events, which exist until Task 18 removes them with the class (design §5.8); Task 18 deletes these three tests with it |
+| the charging and parking tests, `test_charging_interruption_replays_resource_cleanup` | kept as is (stations and areas alone, no fleet) |
+| `test_replay_equals_live_full_registry_fleet_example[advanced_example]` | kept as is: it runs `examples/intralogistics_advanced.py`, which Task 16 rewrites |
+| `test_replay_equals_live_full_registry_fleet_example[congested]` (`_run_congested`) | mission-level, restated on the new layer (it pins no time; its point is the full replay of every entity after every event of a busy run): the same grid, node capacity 2, vehicle type, four vehicles and starting nodes, orders at the same random instants and routes; `SRC` a source (capacity 12), `SNK` a sink (capacity 1), `BUF` a plain buffer with 4 pallets (capacity 8), pick 4.0 and put 3.0; `PLUG` and `SWAP` the fleet's stations and `LOT` its parking area, decided by a coordinator with `NearestIdle`, `ThresholdThenFull(0.4)` and `NearestParking`. Deleted, with the design item: the replenishment policy (§5.8), the cancel of an order after it was dispatched (a cancel applies to an open request only; no command interrupts a started mission, §5.4) and the random breakdowns of missions (§5.4), the swaps through `on_low_battery` (a hook, §5.8; battery swap is a non-goal of the fleet layer, §1.3) and the vehicles parked from outside the fleet (`area.enter` and `leave` by the test; the fleet's rest slot parks them now). The expected event types lose `warehouse.*`, `order.status_changed` and `charging.pool_changed` (removed with those behaviours) and `agv.move_interrupted` if no rest move is cut short, and gain `pallet.moved`, `mission.concluded` and `request.closed` |
+
+Changes in `test_resource_events.py`:
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_free_traffic_multiple_agvs_on_node` | `WH-B`'s inventory of `SKU-A` is 3.0 | `WH-B` holds 3 pallets | the warehouse and its inventory are removed (design §5.8); a plain buffer holds the pallets delivered |
+| `test_a_blocked_travel_waits_and_reports_the_idle_blocker` | the order is `IN_TRANSIT` at the end | the traveler's mission is in `loaded_travel` | orders removed (§5.8); 32.0, 2.0 and the stuck report unchanged |
+| `test_replay_equals_live_full_registry_fleet_example[congested]` | the expected event types include `warehouse.inventory_changed`, `warehouse.slot_changed`, `order.status_changed` and `charging.pool_changed` | they include `pallet.moved`, `mission.concluded` and `request.closed` instead (with the traffic, parking, charging and `agv.move_interrupted` types as before) | the scenario restated on the new layer as classified above. One change of placement: `LOT` stands on `N02`, not on `PLUG`'s node `N12`, since a parking node that is a service node is no rest target (W56, the fix `e9fad9e0`) and the run would otherwise park nothing. The run (until 1000, seed 11, `random.Random(7)`) has 1,716 events, 48 requests opened, 22 missions concluded, 4 charges, 10 parkings, 23 traffic waits and one rest move cut short |
+
+Result: 18 passed. Number literals: the diff changes no expected time; the numbers changed are the warehouses'
+(slots, stocks) replaced by the buffers' capacities, the shared types' lengths moved to `kind`, the parking area's
+node, and the draws of the removed processes (breakdowns every 15 to 30, parking visits of 5 and 1 to 4).
+
 ## Evidence
 
 ### Task 5
