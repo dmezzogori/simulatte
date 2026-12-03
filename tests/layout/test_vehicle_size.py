@@ -12,7 +12,7 @@ import pytest
 from simulatte import Environment
 from simulatte.builders import build_immediate_release_system
 from simulatte.intralogistics.agv import AGV, AGVType
-from simulatte.intralogistics.builders import _legacy_simple_system
+from simulatte.intralogistics.builders import build_simple_system
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.layout import Layout, LayoutBundle, LayoutError
 from simulatte.layout.auto import NetworkGeometry, TargetMetadata, auto_layout
@@ -34,7 +34,7 @@ def sha(data):
 
 def simple(length=None, width=None):
     env = Environment(seed=1)
-    _legacy_simple_system(env, agv_length=length)
+    build_simple_system(env, agv_length=length)
     if width is not None:
         for entity in env.entities.live():
             if isinstance(entity, AGV):
@@ -157,10 +157,10 @@ def test_an_explicit_footprint_wins():
 
 def test_target_fields_round_trip_and_name_the_algorithm():
     sized = TargetMetadata("agv", size=(1, 0.5))
-    bound = TargetMetadata("warehouse", node_ids=("A", "B"))
+    bound = TargetMetadata("buffer", node_ids=("A",))
     assert sized.size == (1.0, 0.5) and type(sized.size[0]) is float
     assert sized.to_dict() == {"kind": "agv", "explicitly_placed": False, "size": [1.0, 0.5]}
-    assert bound.to_dict() == {"kind": "warehouse", "explicitly_placed": False, "node_ids": ["A", "B"]}
+    assert bound.to_dict() == {"kind": "buffer", "explicitly_placed": False, "node_ids": ["A"]}
     for item in (sized, bound):
         assert TargetMetadata.from_dict(json.loads(json.dumps(item.to_dict()))) == item
     for name in ("parking_area", "charging_station"):
@@ -168,7 +168,7 @@ def test_target_fields_round_trip_and_name_the_algorithm():
     explicit = resolve_layers((), FileLayer({"schema_version": "1.0"}), targets={})
     network = NetworkGeometry.from_arcs({"A": Point(0, 0), "B": Point(1, 0)}, [("A", "B")])
     assert auto_layout({"w": bound}, StaticTopology(), explicit, network=network).algorithm == "layered-v2"
-    assert auto_layout({"w": TargetMetadata("warehouse")}, StaticTopology(), explicit).algorithm == "layered-v1"
+    assert auto_layout({"w": TargetMetadata("buffer")}, StaticTopology(), explicit).algorithm == "layered-v1"
 
 
 @pytest.mark.parametrize(
@@ -185,10 +185,10 @@ def test_target_fields_round_trip_and_name_the_algorithm():
         {"kind": "agv", "size": 1.0},
         {"kind": "agv", "node_ids": ("A",)},
         {"kind": "server", "node_ids": ("A",)},
-        {"kind": "warehouse", "node_ids": ()},
-        {"kind": "warehouse", "node_ids": ("",)},
-        {"kind": "warehouse", "node_ids": (1,)},
-        {"kind": "warehouse", "node_ids": "A"},
+        {"kind": "buffer", "node_ids": ()},
+        {"kind": "buffer", "node_ids": ("",)},
+        {"kind": "buffer", "node_ids": (1,)},
+        {"kind": "buffer", "node_ids": "A"},
     ],
 )
 def test_invalid_size_and_node_ids(metadata):
@@ -207,18 +207,21 @@ PINNED_PRODUCTION = (
 )
 PINNED_PRODUCTION_RERESOLVED = "42cf5c0939d701f3ca1e8f06eac329809c18cb05b8e4b1730b92cb031a0b532e"
 PINNED_UNSIZED = (
-    "d501def0ac7e5b3da241f2bdc15b086cbe5e3fb10bff5302369c0498f0b8cc9d",
-    "f20569ceb37800a4e8d323a2b98f40261789845cc8d0d6facc8c5a9e56daa4f7",
-    "dbee1fc6aa2c425a435ec4332130ce792cbefd148118216666f203e00669e0a9",
+    "e8ab593aea866ba2cd7a81692561fb67c8042cfa96188805aff99ad5b0dbfde4",
+    "49d404e9106642268dda728ecc6ef3ad98a94767aec699815eeca827fa6aaca3",
+    "c030f0f105ff9be8594a4f86a3f6f8b809cd1e3f5dfd7fc40dbe22ac7b9efc98",
 )
-PINNED_UNSIZED_BUNDLE = "8c7638d75692c5e6130ca4b9a71bec334d4fbaf0437be7fc97b1b7a919a73cc9"
-PINNED_UNSIZED_RERESOLVED = "7f7516f713bf148148ba601d0572d1a2f9f6957c405660c003339c24e074f427"
+PINNED_UNSIZED_BUNDLE = "6dd17dd2f2ce01d7a7f29c10b3cf5a3fd4c2d3117a5b515961feeacb34a024e6"
+PINNED_UNSIZED_RERESOLVED = "65b07e11612f4a12523b5685eced76485059179c573961d49de0d01df2dea6ff"
 # The PINNED_UNSIZED values hold for the simple system with its facilities' node_ids withheld (fixture `unbound`).
-# With them, since Task 12, it is layered-v2 with these hashes; withheld, the code of Task 12 gives the values above.
+# With them, since Task 12, it is layered-v2 with the PINNED_BOUND hashes; withheld, the code of Task 12 gives the
+# values above. The simple-system values were those of its two warehouses (physical hashes d501def0... and caa6cfd9...,
+# bundle 8c7638d7..., reresolved 7f7516f7...) until its two warehouses became buffers (plan 1c, Task 15): the kind is
+# ``buffer`` and each target has the one node of its buffer.
 PINNED_BOUND = (
-    "caa6cfd94829fee53da83368c5492026d6a7df94de6d44f2b682209cc4011fd6",
-    "957110e4055958107ee5ac060ca67489dc1bd6b8396fd7e12fecb8a177f8fab3",
-    "3d9e1df3de16db051ab44ee4559b23d55277b89609fdf676c01b78ce6a8a2fe3",
+    "8ecc26d16dc6bc13ba49f5eb3365456ff7d12d179d15d23534b75e92af7e0c6a",
+    "55f59063d2ddc93be8a3c8acc45428fab6f844c04704794f6a967d9650149032",
+    "9cca77ea7764b402a23b1983a88da174fe9ccfe4e1ce00e03310b3c4a8757322",
 )
 
 
@@ -247,11 +250,11 @@ def test_facilities_bound_to_nodes_without_a_vehicle_length_give_layered_v2():
 
 def test_a_bundle_saved_before_the_size_reresolves_as_it_did(unbound):
     # Before the change a model with sized vehicles saved the very bundle of the same model without a length (its
-    # sha256 was PINNED_UNSIZED_BUNDLE for both), so this is the bundle a released version saved for either model.
+    # sha256 was PINNED_UNSIZED_BUNDLE for both), so this is the bundle the code before the size saved for either model.
     # Since Task 12 the model's facilities carry node_ids; withheld, it is that bundle again.
     saved = LayoutBundle.from_dict(json.loads(json.dumps(simple().to_dict())))
     assert sha(saved.to_dict()) == PINNED_UNSIZED_BUNDLE
-    patch = {"schema_version": "1.0", "placements": {"WH-A": {"kind": "warehouse", "visual": {"label": "Alpha"}}}}
+    patch = {"schema_version": "1.0", "placements": {"WH-A": {"kind": "buffer", "visual": {"label": "Alpha"}}}}
     replay = reresolve_presentation(saved, patch)
     assert replay.bundle is not None and sha(replay.bundle.to_dict()) == PINNED_UNSIZED_RERESOLVED
     assert replay.bundle["auto"]["algorithm"] == "layered-v1"
@@ -261,7 +264,7 @@ def test_a_sized_model_gets_layered_v2_and_new_hashes_and_reresolves_to_layered_
     bundle = simple(1.2)
     assert bundle["algorithms"]["auto"] == "layered-v2"
     assert hash_triple(bundle) != PINNED_UNSIZED
-    patch = {"schema_version": "1.0", "placements": {"WH-A": {"kind": "warehouse", "visual": {"label": "Alpha"}}}}
+    patch = {"schema_version": "1.0", "placements": {"WH-A": {"kind": "buffer", "visual": {"label": "Alpha"}}}}
     replay = reresolve_presentation(bundle, patch)
     assert replay.bundle is not None
     assert replay.bundle["algorithms"]["auto"] == replay.bundle["auto"]["algorithm"] == "layered-v2"

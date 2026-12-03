@@ -168,3 +168,59 @@ def test_intralogistics_names_are_imported_on_first_use() -> None:
         timeout=60,
     )
     assert result.returncode == 0, result.stderr
+
+
+FLEET_LAYER = {
+    "Buffer": "buffer",
+    "Pallet": "pallet",
+    "Position": "pallet",
+    "Holder": "pallet",
+    "Service": "pallet",
+    "Mission": "mission",
+    "MissionState": "mission",
+    "Fleet": "fleet",
+    "MissionRules": "fleet",
+    "Coordinator": "coordinator",
+    "TransportRequest": "coordinator",
+    "Controller": "control",
+    "Assign": "control",
+    "Send": "control",
+    "Charge": "control",
+    "Trigger": "control",
+    "InvalidDecision": "control",
+    "View": "view",
+    "NearestIdle": "policies",
+    "RoundRobin": "policies",
+    "NearestParking": "policies",
+    "StayInPlace": "policies",
+    "ThresholdThenFull": "policies",
+    "EnergyAware": "policies",
+    "SimpleSystem": "builders",
+}
+"""Names parts A and B added to ``simulatte.intralogistics``, each with the module that defines it."""
+
+
+def test_the_names_of_the_fleet_layer_are_exported_and_imported_on_first_use() -> None:
+    import importlib
+
+    import simulatte.intralogistics as intralogistics
+
+    for name, module in FLEET_LAYER.items():
+        assert name in intralogistics.__all__, name
+        defined = importlib.import_module(f"simulatte.intralogistics.{module}")
+        assert getattr(intralogistics, name) is getattr(defined, name), name
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; from simulatte.intralogistics.graph import LayoutGraph; "
+            "assert 'simulatte.intralogistics.coordinator' not in sys.modules; "
+            "from simulatte.intralogistics import Coordinator, Buffer; "
+            "from simulatte.intralogistics.coordinator import Coordinator as C; assert Coordinator is C; "
+            "assert 'simulatte.intralogistics.warehouse' not in sys.modules",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stderr

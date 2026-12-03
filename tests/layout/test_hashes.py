@@ -174,7 +174,9 @@ PINNED_BUNDLES = {
     # carries size [0.5, 0.25] and the bundle is layered-v2. With the size withheld it is f88b12dc...aa91331, as before.
     # Re-pinned when facilities were placed at their node (Task 12): its two warehouses, its parking area and its
     # charging station carry node_ids and new positions. With the node_ids withheld it is b4f0e40f...da140cc21.
-    "code:system": "11a22e3a0a49b0c11bbec47dc49062aa1a06a988fac6aa294bb6fbd52531948a",
+    # Re-pinned when its two warehouses became buffers (plan 1c, Task 15): the kind is ``buffer`` and each target has
+    # the one node of its buffer. The positions are those of the warehouses beside the same nodes.
+    "code:system": "c1981627174333d58e9edb9ffd66e4e7a14ee0775be8255c8325493aa3fded04",
     "code:chord_only_square": "4978578e56733e34f5a86c9835bdb237715ce8979742b1f9f1c8ccbcbbf5a5bc",
     "code:shop10": "40c22e1a7d45de449c7270538333991b672075cacf2100fa53a62014f713aace",
 }
@@ -202,7 +204,7 @@ def _pinned_model(name):
 @pytest.mark.parametrize("name", sorted(PINNED_BUNDLES))
 def test_whole_bundles_are_those_of_the_commit_before_the_bundle_became_lazy(name):
     """The digests were read at 2946ebb, where preparation built and validated the bundle (spec §9), except
-    ``code:system``, re-pinned by the studio map work (vehicle size) and again when facilities were placed at their
-    node (see the comment at the pin)."""
+    ``code:system``, re-pinned by the studio map work (vehicle size), when facilities were placed at their node and
+    when its warehouses became buffers (see the comment at the pin)."""
     bundle = _pinned_model(name).prepare().bundle
     assert hashlib.sha256(json.dumps(bundle.to_dict(), sort_keys=True).encode()).hexdigest() == PINNED_BUNDLES[name]

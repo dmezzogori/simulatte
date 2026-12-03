@@ -285,6 +285,33 @@ def test_an_invalid_route_raises_naming_the_router_in_the_energy_estimate() -> N
         c.view.energy(agv, nodes["N1"], nodes["WH_B_IN"])
 
 
+@pytest.mark.parametrize(
+    ("route", "problem"),
+    [
+        (("N2", "N3", "WH_B_IN"), "it does not start at N1"),
+        (("N1", "N2", "N3"), "it does not end at WH_B_IN"),
+        (("N1", "N3", "WH_B_IN"), "there is no arc from N1 to N3"),
+    ],
+    ids=["wrong-start", "wrong-end", "missing-arc"],
+)
+def test_an_invalid_route_is_refused_by_the_energy_estimate_whatever_the_shape(
+    route: tuple[str, ...], problem: str
+) -> None:
+    """The estimate walks the route's arcs: a route that does not start where asked, does not end where asked or jumps
+    over a node raises the ``ValueError`` of a travel's route, naming the router (the other shape, a node visited
+    twice, is the test above)."""
+
+    class Crooked:
+        def route(self, request: RouteRequest, view: Any) -> Route:
+            return Route(tuple(nodes[name] for name in route), 1.0)
+
+    w, c = world(router=Crooked())
+    nodes = w.nodes
+    agv = w.agvs["vehicle-0"]
+    with pytest.raises(ValueError, match=f"Crooked returned an invalid route from N1 to WH_B_IN: {problem}"):
+        c.view.energy(agv, nodes["N1"], nodes["WH_B_IN"])
+
+
 def test_a_node_equal_to_the_graphs_answers_as_the_graphs_own() -> None:
     """A caller's node equal to the graph's node and another object is accepted as origin or destination: the route
     cost and the energy are those of the graph's own node."""

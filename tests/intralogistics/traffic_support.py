@@ -19,7 +19,7 @@ from simulatte.events import DomainEvent, apply_deltas
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.control import Controller
 from simulatte.intralogistics.coordinator import Coordinator
-from simulatte.intralogistics.fleet import Fleet, FleetCoordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node, NodeBinding
 from simulatte.intralogistics.reservation import ReservationController, SegmentBinding, ZoneBinding
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
@@ -114,17 +114,6 @@ def loop_with_side_node(env: Environment, **network: Any) -> World:
         [("J1", "U"), ("U", "J2"), ("J1", "L"), ("L", "J2"), ("J1", "S1"), ("J2", "S2")],
         **network,
     )
-
-
-class LegacyStillFleet(FleetCoordinator):
-    """A 0.18.0 coordinator whose idle AGVs never make way (spec §7.10): an idle blocker stays where it stands.
-
-    Legacy, for the modules not migrated to fleets yet (``test_idle_power``, ``tests/layout/test_traffic_fields``);
-    removed with the old layer (Task 18) once they are. On
-    the new layer a `Fleet` without a coordinator refuses every make-way request, which is what this class did."""
-
-    def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool:
-        return False
 
 
 class FullReplay:

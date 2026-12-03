@@ -70,7 +70,7 @@ the first: the last declaration wins. After preparation it raises `LayoutError`.
 The layout is finalized when it is prepared, by `layout.prepare()`, `env.activate()` or the first `env.run()`.
 Declare the network before that; afterwards `set_network` raises `LayoutError`, also through `build_simple_system`,
 which declares one, and through a component given a node handle or `layout.graph()` (a first fleet, for one) when no
-network was declared. On a network declared before, an `AGV`, `Warehouse`, `ParkingArea` or `ChargingStation` with
+network was declared. On a network declared before, an `AGV`, `Buffer`, `ParkingArea` or `ChargingStation` with
 handles (see [Handles](#handles)) may still be built later and resolves at once, and so may a fleet on the default
 `FreeFlowController`. A fleet on a `ReservationController` must be built before activation: the controller and its
 fleets register before the network is built, and a later one raises `RuntimeError`.
@@ -85,7 +85,7 @@ position cannot be joined by an arc: a lift or a transfer point is a small offse
 put it along the direction of travel: the lift then adds no turn, where an offset across the lane or against it costs
 one.
 
-The model below has two nodes, a warehouse at each, one vehicle and a `ReservationController`. Its components take
+The model below has two nodes, a buffer at each, one vehicle and a `ReservationController`. Its components take
 `layout.node("a")` and `layout.graph()`, handles described under [Handles](#handles):
 
 ```python { .run }
@@ -94,13 +94,16 @@ from simulatte.intralogistics import (
     AGV,
     AGVType,
     Arc,
-    FleetCoordinator,
+    Buffer,
+    Controller,
+    Coordinator,
+    Fleet,
     LayoutGraph,
+    NearestIdle,
     Node,
     ReservationController,
     SKU,
     TrapezoidalProfile,
-    Warehouse,
 )
 from simulatte.layout import Explicit
 
@@ -110,27 +113,8 @@ with Environment(seed=7) as env:
     layout.set_network(Explicit(LayoutGraph([a, b], [Arc(a, b, bidirectional=True)])))
 
     box = SKU("box", weight=1.0, volume=0.1)
-    store = Warehouse(
-        env=env,
-        name="store",
-        input_bays=[layout.node("a")],
-        output_bays=[layout.node("a")],
-        n_slots=1,
-        products=[box],
-        initial_inventory={box: 5},
-        pick_time=2.0,
-        put_time=2.0,
-    )
-    line = Warehouse(
-        env=env,
-        name="line",
-        input_bays=[layout.node("b")],
-        output_bays=[layout.node("b")],
-        n_slots=1,
-        products=[box],
-        pick_time=2.0,
-        put_time=2.0,
-    )
+    store = Buffer(env=env, name="store", node=layout.node("a"), capacity=5, initial={box: 5}, pick_time=2.0)
+    line = Buffer(env=env, name="line", node=layout.node("b"), capacity=5, put_time=2.0)
     cart = AGVType(
         name="cart",
         speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
@@ -141,22 +125,14 @@ with Environment(seed=7) as env:
     )
     agv = AGV(env=env, agv_type=cart, initial_node=layout.node("a"))
     traffic = ReservationController(env=env, graph=layout.graph())
-    fleet = FleetCoordinator(
-        env=env,
-        graph=layout.graph(),
-        fleet=[agv],
-        warehouses=[store, line],
-        charging_stations=[],
-        parking_areas=[],
-        traffic_controller=traffic,
-    )
+    fleet = Fleet(env=env, graph=layout.graph(), vehicles=[agv], traffic_controller=traffic)
+    coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle()))
 
     layout.prepare()
     assert agv.current_node == a and agv.current_node is not a
-    order = fleet.create_order(sku=box, quantity=1, origin=store, destination=line)
-    fleet.submit(order)
+    request = coordinator.request(store.available(box), line)
     env.run()
-    assert order.status.name == "COMPLETED" and agv.current_node.id == "b"
+    assert request.mission.state.name == "CONCLUDED" and agv.current_node.id == "b"
 ```
 
 ## Handles
@@ -164,25 +140,24 @@ with Environment(seed=7) as env:
 A component that needs a graph or a node takes a handle of the environment's layout, never the `LayoutGraph` or
 `Node` itself:
 
-- `layout.graph()` is the network's graph, for `FleetCoordinator(graph=)` and `ReservationController(graph=)`.
+- `layout.graph()` is the network's graph, for `Fleet(graph=)` and `ReservationController(graph=)`.
 - `layout.node(id)` is the node of an explicit graph with that id, and `layout.node_at(Address(...))` a node of a
-  generated network (a lattice cell or a lane vertex), for `AGV(initial_node=)`, `Warehouse(input_bays=,
-  output_bays=)`, `ChargingStation(node=)` and `ParkingArea(node=)`.
+  generated network (a lattice cell or a lane vertex), for `AGV(initial_node=)`, `Buffer(node=)`,
+  `ChargingStation(node=)` and `ParkingArea(node=)`.
 - `layout.port(entity, name)` is a named port of a placed entity, accepted wherever a node handle is.
 
-The layout resolves the handles when it is prepared. `AGV(initial_node=None)` and a warehouse without bays stay
-valid. A concrete `LayoutGraph` or `Node` raises `LayoutError` with the code `foreign-handle` and a message that
+The layout resolves the handles when it is prepared. `AGV(initial_node=None)` stays valid. A concrete `LayoutGraph` or `Node` raises `LayoutError` with the code `foreign-handle` and a message that
 names what to write:
 
-- `FleetCoordinator(graph=...) takes layout.graph(); declare the graph with env.layout.set_network(Explicit(graph))`
-- `Warehouse(input_bays=...) takes layout.node(id) or layout.port(...) handles, not Node objects`
+- `Fleet(graph=...) takes layout.graph(); declare the graph with env.layout.set_network(Explicit(graph))`
+- `Buffer(node=...) takes layout.node(id) or layout.port(...) handles, not Node objects`
 
 A handle of another environment's layout raises as well.
 
 ## Reading physical fields after preparation
 
-The physical fields of a component are `agv.current_node`, `fleet.graph`, `controller.graph`, a warehouse's
-`input_bays` and `output_bays`, `ChargingStation.node` and `ParkingArea.node`. They hold concrete objects only after
+The physical fields of a component are `agv.current_node`, `fleet.graph`, `controller.graph`, `Buffer.node`,
+`ChargingStation.node` and `ParkingArea.node`. They hold concrete objects only after
 the layout is prepared. Before that, reading one raises `LayoutNotReady`, whose message names `env.layout.prepare()`
 and `env.activate()`; a script that wants to inspect them before running calls either. `repr()` of a component never
 raises.
@@ -197,8 +172,8 @@ and nothing else.
 
 ## What is frozen
 
-After preparation the network and the static endpoints are read-only: bays are tuples, and `fleet.graph`,
-`controller.graph`, `station.node` and `area.node` cannot be assigned. An AGV moves among canonical nodes. Declaring
+After preparation the network and the static endpoints are read-only: `fleet.graph`, `controller.graph`,
+`buffer.node`, `station.node` and `area.node` cannot be assigned. An AGV moves among canonical nodes. Declaring
 the network after activation raises `LayoutError`. A component with handles constructed after
 preparation resolves them at once and may attach to the frozen network, but cannot change it; a
 `ReservationController` constructed then raises, because it takes the network's resources at binding, and so does
@@ -214,8 +189,8 @@ Static entity names and topology determine auto positions;
 `flow` adds topology without invoking routing callbacks or drawing random numbers. Auto coordinates are
 presentation defaults and cannot be consumed as physical inputs.
 
-A warehouse, parking area or charging station bound to a node of the network is the exception to the grid: with no
-explicit position, the layout places it at its node (a warehouse beside its first input bay, away from the network;
+A buffer, parking area or charging station bound to a node of the network is the exception to the grid: with no
+explicit position, the layout places it at its node (a buffer beside its node, away from the network;
 a parking area or charging station centred on its node with a 3 m by 3 m footprint), so that Studio draws it where it
 serves the network. An AGV whose type declares a `length` gets that length and its `width` (half the length when
 there is none) as its default footprint. The rule reads two inputs that the saved bundle keeps in its `targets`, a

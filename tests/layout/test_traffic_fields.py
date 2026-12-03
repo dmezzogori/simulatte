@@ -13,6 +13,7 @@ from jsonschema import Draft202012Validator
 
 from simulatte import Environment, Layout
 from simulatte.intralogistics.agv import AGV, AGVType
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.network import TrafficNetwork, Zone
 from simulatte.intralogistics.reservation import ReservationController
@@ -37,7 +38,6 @@ from simulatte.layout.refs import Address
 from simulatte.layout.schema import parse_patch, schema
 from simulatte.layout.types import LayoutLimits
 from simulatte.server import Server
-from tests.intralogistics.traffic_support import LegacyStillFleet as StillFleet
 from tests.intralogistics.traffic_support import declare
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "layout"
@@ -660,18 +660,20 @@ def twin_node(graph: LayoutGraph, name: str) -> Node:
 
 
 def test_a_mission_runs_the_same_on_the_subdivided_graph_and_on_its_layout_twin():
-    """spec §17 (Layout): two AGVs 2 m long carry orders both ways around a one-way ring of two rows on the 3.3 m
+    """spec §17 (Layout): two AGVs 2 m long carry transfers both ways around a one-way ring of two rows on the 3.3 m
     pitch, split by 1.1, under ``ReservationController``; the twins give the same initial state and the same event
     stream."""
     ring = [*PITCH, *((f"Q{i}", x, 3.3) for i, (_, x, _) in enumerate(PITCH))]
     links = [(f"P{i}", f"P{i + 1}") for i in range(7)] + [(f"Q{i + 1}", f"Q{i}") for i in range(7)]
     links += [("P7", "Q7"), ("Q0", "P0")]
-    from simulatte.intralogistics.fleet import FleetCoordinator
-    from simulatte.intralogistics.order import OrderStatus
+    from simulatte.intralogistics.buffer import Buffer
+    from simulatte.intralogistics.control import Controller
+    from simulatte.intralogistics.coordinator import Coordinator
+    from simulatte.intralogistics.mission import MissionState
+    from simulatte.intralogistics.policies import NearestIdle, StayInPlace
     from simulatte.intralogistics.sku import SKU
-    from simulatte.intralogistics.warehouse import Warehouse
 
-    def run(layout: bool) -> tuple[list[str], list[OrderStatus]]:
+    def run(layout: bool) -> tuple[list[str], list[MissionState]]:
         env = Environment()
         if layout:
             arcs = [{"source": a, "target": b, "direction": "forward"} for a, b in links]
@@ -684,17 +686,7 @@ def test_a_mission_runs_the_same_on_the_subdivided_graph_and_on_its_layout_twin(
             handle, at = world.graph, world.ref
         sku = SKU("stock", 1, 0.1)
         sites = [
-            Warehouse(
-                env=env,
-                name=name,
-                input_bays=[at(node)],
-                output_bays=[at(node)],
-                n_slots=2,
-                products=[sku],
-                initial_inventory={sku: 50},
-                pick_time=1.0,
-                put_time=1.0,
-            )
+            Buffer(env=env, name=name, node=at(node), capacity=6, initial={sku: 3}, pick_time=1.0, put_time=1.0)
             for name, node in (("west", "P0"), ("east", "P7"))
         ]
         kind = AGVType(
@@ -705,33 +697,36 @@ def test_a_mission_runs_the_same_on_the_subdivided_graph_and_on_its_layout_twin(
             volume_capacity=1.0,
             length=2.0,
         )
-        fleet = FleetCoordinator(
+        fleet = Fleet(
             env=env,
             graph=handle,
-            fleet=[
+            vehicles=[
                 AGV(env=env, agv_type=kind, agv_id=name, initial_node=at(node))
                 for name, node in (("a", "P1"), ("b", "P6"))
             ],
-            warehouses=sites,
-            charging_stations=[],
             traffic_controller=ReservationController(env=env, graph=handle),
-            default_metrics=False,
         )
-        orders = [
-            fleet.create_order(sku=sku, quantity=1, origin=sites[k % 2], destination=sites[1 - k % 2]) for k in range(6)
-        ]
-        for order in orders:
-            fleet.submit(order)
+        coordinator = Coordinator(
+            env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle(), rest=StayInPlace())
+        )
+        requests = []
+        for k in range(6):
+            origin, destination = sites[k % 2], sites[1 - k % 2]
+            pallet = origin.available(sku)
+            assert pallet is not None
+            requests.append(coordinator.request(pallet, destination))
         env.activate()
         events: list[Any] = []
         env.bus.subscribe(events.append, "*")
         env.run()
         initial = {entity: dict(state) for entity, state in sorted(env.initial_state.items())}
-        return [repr(initial), *map(repr, events)], [order.status for order in orders]
+        return [repr(initial), *map(repr, events)], [
+            request.mission.state if request.mission else MissionState.REVOKED for request in requests
+        ]
 
     explicit, explicit_orders = run(layout=False)
     twin, twin_orders = run(layout=True)
-    assert explicit_orders == twin_orders == [OrderStatus.COMPLETED] * 6
+    assert explicit_orders == twin_orders == [MissionState.CONCLUDED] * 6
     assert len(explicit) > 100
     assert explicit == twin
 
@@ -803,11 +798,9 @@ def test_ports_and_bays_keep_their_nodes(block_length):
     assert len(ids) == 6 + (expected[0] - 2) + expected[1]
 
 
-def test_a_warehouse_bay_on_a_split_edge_keeps_its_node():
-    from simulatte.intralogistics.sku import SKU
-    from simulatte.intralogistics.warehouse import Warehouse
+def test_a_buffer_on_a_split_edge_keeps_its_node():
+    from simulatte.intralogistics.buffer import Buffer
 
-    sku = SKU("stock", 1, 1)
     env = Environment()
     layout = Layout.from_dict(
         env,
@@ -816,21 +809,12 @@ def test_a_warehouse_bay_on_a_split_edge_keeps_its_node():
             **explicit_patch([{"source": "A", "target": "B", "direction": "both"}], block_length=4),
         },
     )
-    house = Warehouse(
-        env=env,
-        name="house",
-        input_bays=[layout.node("B")],
-        output_bays=[layout.node("A"), layout.node("B")],
-        n_slots=1,
-        products=[sku],
-        initial_inventory={sku: 1},
-        pick_time=0,
-        put_time=0,
-    )
+    house = Buffer(env=env, name="house", node=layout.node("B"), capacity=1)
+    annex = Buffer(env=env, name="annex", node=layout.node("A"), capacity=1)
     network = layout.prepare().network
-    assert [n.id for n in house.input_bays] == ["B"] and [n.id for n in house.output_bays] == ["A", "B"]
-    assert house.input_bays[0] is network.node(explicit_node("B"))
-    assert house.output_bays[0] is network.node(explicit_node("A"))
+    assert house.node.id == "B" and annex.node.id == "A"
+    assert house.node is network.node(explicit_node("B"))
+    assert annex.node is network.node(explicit_node("A"))
     assert sorted(n.id for n in network.graph.nodes) == ["A", "A~B#1", "A~B#2", "B"]
 
 
@@ -1004,18 +988,16 @@ def test_a_row_zone_holds_the_second_cart_with_and_without_block_length():
         layout = Layout.from_dict(env, {"schema_version": "1.1", "grid": {"dx": 10, "dy": 4}, "network": network})
         ReservationController(env=env, graph=layout.graph())
         at = lambda i, j: layout.node_at(Address({"kind": "lattice", "i": i, "j": j}))  # noqa: E731
+        shared = vehicle_type()  # one type to a fleet (W29)
         carts = {
-            "c1": AGV(env=env, agv_type=vehicle_type(), agv_id="c1", initial_node=at(0, 0)),
-            "c2": AGV(env=env, agv_type=vehicle_type(), agv_id="c2", initial_node=at(0, 1)),
+            "c1": AGV(env=env, agv_type=shared, agv_id="c1", initial_node=at(0, 0)),
+            "c2": AGV(env=env, agv_type=shared, agv_id="c2", initial_node=at(0, 1)),
         }
-        fleet = StillFleet(
+        fleet = Fleet(
             env=env,
             graph=layout.graph(),
-            fleet=list(carts.values()),
-            warehouses=[],
-            charging_stations=[],
+            vehicles=list(carts.values()),
             traffic_controller=env.layout._resource_owner,
-            default_metrics=False,
         )
         result = layout.prepare()
         waits: list[Any] = []
@@ -1024,7 +1006,7 @@ def test_a_row_zone_holds_the_second_cart_with_and_without_block_length():
 
         def mission(agv: AGV, goal: Node):
             agv.transition_to(AGVState.UNLOADED_TRAVEL)
-            yield from fleet._executor.travel(agv, goal, loaded=False, purpose="travel")
+            yield from fleet.executor.travels.travel(agv, goal, loaded=False, purpose="travel")
             agv.transition_to(AGVState.IDLE)
 
         env.process(mission(carts["c1"], result.network.node(Address({"kind": "lattice", "i": 2, "j": 0}))))
@@ -1229,18 +1211,16 @@ def run_twin(env: Environment, handle: Any, start: Any, nodes: Any, controller: 
     for it, and both pass through the zone."""
     from simulatte.intralogistics.agv import AGVState
 
+    shared = vehicle_type()  # one type to a fleet (W29)
     carts = {
-        name: AGV(env=env, agv_type=vehicle_type(), agv_id=name, initial_node=start(at))
+        name: AGV(env=env, agv_type=shared, agv_id=name, initial_node=start(at))
         for name, at in (("a1", "P"), ("a2", "M"))
     }
-    fleet = StillFleet(
+    fleet = Fleet(
         env=env,
         graph=handle,
-        fleet=list(carts.values()),
-        warehouses=[],
-        charging_stations=[],
+        vehicles=list(carts.values()),
         traffic_controller=controller,
-        default_metrics=False,
     )
     goals = nodes()
     env.activate()
@@ -1250,7 +1230,7 @@ def run_twin(env: Environment, handle: Any, start: Any, nodes: Any, controller: 
     def mission(agv: AGV, goal: Node, at: float = 0.0):
         yield env.timeout(at)
         agv.transition_to(AGVState.UNLOADED_TRAVEL)
-        yield from fleet._executor.travel(agv, goal, loaded=False, purpose="travel")
+        yield from fleet.executor.travels.travel(agv, goal, loaded=False, purpose="travel")
         agv.transition_to(AGVState.IDLE)
 
     env.process(mission(carts["a1"], goals["Q"]))
@@ -1576,15 +1556,12 @@ def declared_network(graph: LayoutGraph, *, controller: dict[str, Any] | None = 
     fleet_areas = [entity for entity in env.entities.live() if isinstance(entity, ParkingArea)]
     if fleet_areas:  # a registered fleet is what hands its facilities to the controller
         controller_.register_fleet(
-            StillFleet(
+            Fleet(
                 env=env,
                 graph=env.layout.graph(),
-                fleet=[],
-                warehouses=[],
-                charging_stations=[],
+                vehicles=[],
                 parking_areas=fleet_areas,
                 traffic_controller=controller_,
-                default_metrics=False,
             )
         )
     env.activate()
