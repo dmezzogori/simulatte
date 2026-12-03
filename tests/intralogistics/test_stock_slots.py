@@ -11,16 +11,19 @@ test pins a time or an outcome of a vehicle travelling just above an empty batte
 from __future__ import annotations
 
 import math
+import random
 from collections.abc import Callable, Iterable
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from simulatte import Trace, TraceRecorder
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import ChargingStation
-from simulatte.intralogistics.control import Controller, Trigger
+from simulatte.intralogistics.control import Controller, Send, Trigger, Wait
 from simulatte.intralogistics.coordinator import Coordinator, TransportRequest
 from simulatte.intralogistics.events import (
     AgvRouted,
@@ -37,7 +40,7 @@ from simulatte.intralogistics.events import (
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.mission import MissionState
-from simulatte.intralogistics.pallet import Pallet, remove_pallet
+from simulatte.intralogistics.pallet import Pallet, create_pallet, remove_pallet
 from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.policies import (
     EnergyAware,
@@ -64,6 +67,7 @@ DISPATCH = frozenset(
     {Trigger.REQUEST_OPENED, Trigger.VEHICLE_IDLE, Trigger.POSITION_FREED, Trigger.PALLET_CREATED, Trigger.TIMER}
 )
 CHARGING = frozenset({Trigger.VEHICLE_IDLE, Trigger.VEHICLE_READY})
+REST = frozenset({Trigger.VEHICLE_IDLE, Trigger.PLACE_FREED})
 
 
 def coordinated(
@@ -127,7 +131,7 @@ def level(agv: AGV) -> float:
 
 def test_the_slots_listen_to_their_triggers() -> None:
     assert NearestIdle().listens == RoundRobin().listens == DISPATCH
-    assert StayInPlace().listens == NearestParking().listens == frozenset({Trigger.VEHICLE_IDLE})
+    assert StayInPlace().listens == NearestParking().listens == REST
     assert ThresholdThenFull().listens == EnergyAware().listens == CHARGING
     assert StayInPlace().reposition(None, None) is None  # type: ignore[arg-type]  # the old strategy is kept
 
@@ -154,6 +158,16 @@ def test_thresholds_reserves_and_targets_out_of_range_are_refused(build: Callabl
 def test_the_bounds_of_the_ranges_are_accepted() -> None:
     assert (ThresholdThenFull(threshold=0.0, until=1.0).threshold, ThresholdThenFull(threshold=1.0).until) == (0.0, 1.0)
     assert (EnergyAware(reserve=0.0).reserve, EnergyAware(reserve=1.0, until=0.5).until) == (0.0, 0.5)
+
+
+@pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
+@pytest.mark.parametrize("value", [0.0, -1.0, math.nan, math.inf])
+def test_the_rest_slots_refuse_a_retry_delay_that_is_not_finite_and_positive(slot: type, value: float) -> None:
+    with pytest.raises(ValueError, match="retry_after must be finite and > 0"):
+        slot(retry_after=value)
+    with pytest.raises(TypeError):
+        slot(0.5)  # keyword-only
+    assert (slot().retry_after, slot(retry_after=0.5).retry_after) == (1.0, 0.5)
 
 
 # --- dispatch ---------------------------------------------------------------------------------------------------------
@@ -479,6 +493,134 @@ def test_wait_only_with_stay_in_place_leaves_an_idle_blocker_and_the_wait_is_stu
     assert [e.agv for e in w.of(TrafficWaitStuck)] == ["vehicle-0"]
     assert routed(w, "vehicle-1") == [] and w.agvs["vehicle-1"].current_node == w.nodes["N1"]
     assert applied(w) == []
+
+
+class Spy:
+    """A slot that asks `slot` and records each answer: ``(now, answer, state)``, the state of the vehicle a ``Send``
+    names when it is answered (None for another answer)."""
+
+    def __init__(self, slot: Any) -> None:
+        self.slot = slot
+        self.listens = slot.listens
+        self.answers: list[tuple[float, Any, AGVState | None]] = []
+
+    def decide(self, view: Any) -> Any:
+        answer = self.slot.decide(view)
+        self.answers.append((view.now, answer, answer.agv.state if isinstance(answer, Send) else None))
+        return answer
+
+
+def demand_world(seed: int, rest: Any, controller: Any = None) -> tuple[FleetWorld, Coordinator]:
+    """The world of the review's probes: three vehicles on ``N1``, ``N2`` and ``N3`` at levels drawn from 75 to 100,
+    the station ``CS`` of one place on ``S2`` beside ``N2``, the parking areas ``P`` on ``S1`` (beside ``N1``) and
+    ``Q`` on ``S3`` (beside ``N3``) of one place each, a free side node ``S4`` beside ``N2`` and a source of capacity 4;
+    ``ThresholdThenFull(0.6)``, ``NearestIdle`` and `rest`. A request of ``A`` to the sink is opened at exponential
+    intervals of mean 25 while fewer than three are open. The draws come from ``random.Random(seed)``."""
+    rng = random.Random(seed)
+    names = ("vehicle-0", "vehicle-1", "vehicle-2")
+    levels = {name: rng.uniform(75, 100) for name in names}
+    w, c = coordinated(
+        Controller(charging=ThresholdThenFull(0.6), dispatch=NearestIdle(), rest=rest),
+        agv_type=builder_type(length=1.0, battery_capacity=100.0),
+        vehicles=dict(zip(names, ("N1", "N2", "N3"), strict=True)),
+        levels=levels,
+        sides=[("S1", 5.0, 5.0, "N1"), ("S2", 10.0, 5.0, "N2"), ("S3", 15.0, 5.0, "N3"), ("S4", 10.0, -5.0, "N2")],
+        areas={"P": ("S1", 1), "Q": ("S3", 1)},
+        stations={"CS": ("S2", 1)},
+        source_capacity=4,
+        controller=controller,
+    )
+
+    def demand() -> Any:
+        while True:
+            yield w.env.timeout(rng.expovariate(1 / 25.0))
+            pallet = w.source.available(SKU_A)
+            if pallet is not None and len(c.requests) < 3:
+                c.request(pallet, w.sink)
+
+    w.env.process(demand())
+    return w, c
+
+
+def test_the_rest_slot_asks_again_while_a_vehicle_that_must_move_has_no_way_off() -> None:
+    """Review I1, seed 4 of the review's probe, under ``ReservationController`` with ``StandardTrafficPolicy``. Before,
+    the rest slot looked only at the vehicles raised in its round: ``vehicle-0``, charged at 109.86 with no node of the
+    standard search and no free parking place, held the station for ever, and the fleet stopped at 138.13 with three
+    requests open.
+
+    Now, at 106.91, ``vehicle-2`` concludes a mission on the sink's node and is queued at the full station; it is not
+    sent to park (I4), and the search without the parking areas' nodes finds no node while the others move: the slot
+    answers ``Wait`` one ``retry_after`` later and, asked again at each wait, moves it to ``S4`` once that is free,
+    still queued. ``vehicle-0`` leaves the station at the instant it has charged, and the fleet serves requests to the
+    end of the run."""
+    rest = Spy(NearestParking())
+    w, _ = demand_world(4, rest, reserving(StandardTrafficPolicy()))
+    w.env.run(until=3000.0)
+    answers = [(time, answer, state) for time, answer, state in rest.answers]
+    first, wait, _ = next(item for item in answers if isinstance(item[1], Wait))
+    assert wait.until == first + 1.0
+    queued = [float(e.t) for e in w.of(AgvStateChanged, agv="vehicle-2") if e.state == "CHARGING_WAIT"]
+    assert queued[0] == first and w.of(MissionConcluded)[2].agv == "vehicle-2"
+    moved = next(
+        (time, answer.target.id, state)
+        for time, answer, state in answers
+        if isinstance(answer, Send) and answer.agv.id == "vehicle-2"
+    )
+    assert moved[1:] == ("S4", AGVState.CHARGING_WAIT) and moved[0] > first + 10.0
+    asked = [time for time, answer, _ in answers if first < time < moved[0] and isinstance(answer, Wait)]
+    assert len(asked) >= 10  # asked again at its waits until the move
+    (ended, *_) = w.of(ChargingEnded)
+    assert ended.agv == "vehicle-0" and (float(ended.t), "rest", "S2") in [r[:3] for r in routed(w, "vehicle-0")]
+    concluded = [float(e.t) for e in w.of(MissionConcluded)]
+    assert len(concluded) >= 30 and max(concluded) > 2900.0 and w.env.now == 3000.0
+
+
+@pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
+def test_a_vehicle_that_must_move_and_cannot_with_nothing_busy_gets_no_wait(slot: type) -> None:
+    """Every other node of the line is taken and no vehicle is busy: the situation cannot change by itself, so the slot
+    answers nothing (no ``Wait``, no endless timer) and the run ends at once."""
+    rest = Spy(slot())
+    w, _ = coordinated(
+        Controller(rest=rest),
+        vehicles={"vehicle-0": "WH_B_IN", "vehicle-1": "N1", "vehicle-2": "N2", "vehicle-3": "N3"},
+        agv_type=builder_type(length=0.0),
+        controller=reserving(),
+        idle=["vehicle-0"],
+    )
+    w.env.run()
+    assert [answer for _, answer, _ in rest.answers] == [None] and w.env.now == 0.0
+    assert w.agvs["vehicle-0"].current_node == w.nodes["WH_B_IN"]
+
+
+def test_nearest_parking_moves_a_charged_vehicle_off_a_station_on_a_parking_node() -> None:
+    """The station ``CS`` and the parking area ``PC`` share the node ``C``: charged there, ``vehicle-0`` must leave the
+    station all the same. ``PC``'s node is its own, so it goes to ``PB``, the other area."""
+    w, c = station_world(
+        Controller(charging=ThresholdThenFull(), rest=NearestParking()),
+        levels={"vehicle-0": 20.0},
+        sides=[("C", 10.0, 5.0, "N2"), ("P", 15.0, 5.0, "N3")],
+        areas={"PC": ("C", 1), "PB": ("P", 1)},
+    )
+    w.env.run()
+    agv = w.agvs["vehicle-0"]
+    (ended,) = w.of(ChargingEnded)
+    assert applied(w, "rest") == [(float(ended.t), "rest", "send", ("vehicle-0", "PB"))]
+    assert w.areas["PB"].parked == (agv,) and not c.view.charging(agv) and w.stations["CS"].occupants == ()
+
+
+def test_a_vehicle_queued_to_charge_is_not_sent_to_park() -> None:
+    """Review I4 (seed 2 of the review's probe, free flow): ``vehicle-0`` concludes a mission at 153.83 with 23.9 left
+    and is queued at the full station. The rest slot asked in that round leaves it where it stands (under free flow no
+    node is a service node): it is never sent to a parking area, which is how it emptied its battery before, and the
+    run reaches its end."""
+    rest = Spy(NearestParking())
+    w, _ = demand_world(2, rest)
+    w.env.run(until=3000.0)
+    sends = [(time, answer.agv.id, state) for time, answer, state in rest.answers if isinstance(answer, Send)]
+    assert sends and all(state is not AGVState.CHARGING_WAIT for _, _, state in sends)
+    queued = [float(e.t) for e in w.of(AgvStateChanged, agv="vehicle-0") if e.state == "CHARGING_WAIT"]
+    assert queued and math.isclose(queued[0], 153.83, abs_tol=0.01)
+    assert w.env.now == 3000.0
 
 
 # --- charging ---------------------------------------------------------------------------------------------------------
@@ -966,3 +1108,48 @@ def test_three_transfers_keep_the_018_times() -> None:
     assert [level(agv) for agv in agvs] == [35.0, 75.0]
     assert [e.decision for e in replay.of(DecisionApplied)] == ["assign"] * 3
     assert c.requests == () and invariants.checked > 0
+
+
+def test_a_trace_of_a_run_of_the_new_layer_checks_and_verifies(tmp_path: Path) -> None:
+    """Review M7: a run with buffers, initial and tagged pallets, requests, missions, charging and parking, recorded at
+    level ``full``, reads back: ``check`` passes and ``verify`` holds."""
+    out = tmp_path / "run.simtrace"
+    with Environment(seed=7) as env:
+        env.enable_digest()
+        nodes = {name: Node(name, 5.0 * i, 0.0) for i, name in enumerate(LINE)}
+        arcs = [Arc(nodes[a], nodes[b], bidirectional=True) for a, b in zip(LINE, LINE[1:], strict=False)]
+        for name, x, y, at in (("S1", 5.0, 5.0, "N1"), ("S2", 10.0, 5.0, "N2")):
+            nodes[name] = Node(name, x, y)
+            arcs.append(Arc(nodes[name], nodes[at], bidirectional=True))
+        env.layout.set_network(Explicit(LayoutGraph(nodes.values(), arcs)))
+        ref = env.layout.node
+        TraceRecorder(env, out)
+        kind = builder_type()
+        agvs = [AGV(env=env, agv_type=kind, agv_id=f"vehicle-{i}", initial_node=ref("N1")) for i in range(2)]
+        assert agvs[0].battery is not None
+        agvs[0].battery.level = 60.0
+        source = Buffer(env=env, name="WH-A", node=ref("WH_A_OUT"), capacity=3, source=[SKU_A], pick_time=1.0)
+        sink = Buffer(env=env, name="WH-B", node=ref("WH_B_IN"), capacity=2, sink=True, put_time=1.0)
+        store = Buffer(env=env, name="WH-C", node=ref("N3"), capacity=2, initial={SKU_A: 1})
+        create_pallet(store.positions[1], SKU_A, tags={"batch": 3, "order": "o-1"})
+        station = ChargingStation(env=env, name="CS", node=ref("S2"), n_slots=1)
+        area = ParkingArea(env=env, name="PA", node=ref("S1"), capacity=2)
+        fleet = Fleet(
+            env=env, graph=env.layout.graph(), vehicles=agvs, parking_areas=[area], charging_stations=[station]
+        )
+        slots = Controller(charging=ThresholdThenFull(0.6), dispatch=NearestIdle(), rest=NearestParking())
+        c = Coordinator(env=env, fleets=[fleet], controller=slots)
+        for pallet in source.pallets(SKU_A)[:2]:
+            c.request(pallet, sink)
+        first = store.positions[0].pallet
+        assert first is not None
+        c.request(first, sink)
+        env.run(until=400)
+    trace = Trace.open(out)
+    trace.check()
+    assert trace.verify()
+    counts: dict[str, int] = {}
+    for event in trace.events():
+        counts[event.type] = counts.get(event.type, 0) + 1
+    assert (counts["mission.concluded"], counts["request.closed"], counts["charging.ended"]) == (3, 3, 3)
+    assert counts["parking.entered"] > 0 and counts["pallet.created"] == 2

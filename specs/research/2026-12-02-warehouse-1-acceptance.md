@@ -337,7 +337,8 @@ every other assertion (events, failures, features, violations, KPIs, times). No 
 | `tests/intralogistics/test_builders.py::test_builder_digest` | `6797cc7b...aa799` | `e2dc42ad...19176` | §5.9 |
 | `tests/layout/test_binding.py::test_speed_limited_transport_reproduces_the_fingerprint_both_modes_agreed_on` (three modes) | `40e0857c...bd1fe` | `b676524c...05d` | §5.9 |
 | `tests/layout/test_builders.py::test_prefixed_trajectories_and_kpis_reproduce_the_run_both_modes_agreed_on` | `4a41bdea...cca7` | `1ec57f79...470a` | §5.9 |
-| `tests/intralogistics/test_random_worlds.py::test_a_world_reproduces_the_run_both_modes_agreed_on` (26, 88, 182, 236, 272), `::test_a_run_of_the_safety_check_returns_with_no_violation` (the five runs) | their fingerprints (`FINGERPRINTS` and `SAFETY`) | pinned again; failures (kind and instant), features and violations unchanged | §5.9 |
+| `tests/intralogistics/test_random_worlds.py::test_a_world_reproduces_the_run_both_modes_agreed_on` (26, 88, 182, 236, 272) | `FINGERPRINTS`: `095b15a3...`, `42e18b7e...`, `a0b558b8...`, `2e9edbf8...`, `07523649...` | `329677ff...`, `8ae4e55c...`, `25c008cd...`, `fb39e67a...`, `dc20b83e...`; failures (kind and instant), features and violations unchanged | §5.9 |
+| `tests/intralogistics/test_random_worlds.py::test_a_run_of_the_safety_check_returns_with_no_violation` (100017, 100039, 100040, 100083, 100045) | `SAFETY`: `51a98252...`, `bce48d95...`, `7624f371...`, `b9a14f06...`, `d4e9596c...` | `0fc41bdd...`, `b0328e4d...`, `17e1fbad...`, `892c1c04...`, `5e1fcadc...`; failures (kind and instant), features and violations unchanged | §5.9 |
 | `tests/core/test_map_frame_fixtures.py::test_map_frame_fixtures_up_to_date` | the recorded frames of `studio/fixtures/map` without `pallet` in an `agv` state | the eight recorded frames regenerated (`generate_map_frames.py`); only the new field differs | §5.9 |
 | `tests/core/test_trace_fixtures.py::test_generated_fixtures_canonically_up_to_date` | the generated traces in `tests/fixtures/traces/generated` | `example_traffic` regenerated (`generate.py`): its vehicles carry the new field, and its expected checks move with it; the other generated traces keep their files, whose canonical content is unchanged | §5.9 |
 
@@ -414,6 +415,21 @@ every test of `FleetCoordinator` are unchanged.
 The gate of part B, `test_stock_slots.py::test_three_transfers_keep_the_018_times`, reproduces the 0.18.0 delivery
 times of the builder's three transfers on the new layer: 20.976315789473684, 20.976315789473684 and 59.7914673046252
 on `vehicle-0`, `vehicle-1` and `vehicle-0`, final levels 35.0 and 75.0.
+
+### Fixes after the review of the fleet layer (plan 1b, Tasks 8 to 11)
+
+The fixes of the whole-part review of stage 2 (its findings I1 to I5, M2, M3, M6 and M7). No fingerprint, time, count or
+digest of an existing test moves; two expected values change, each a consequence the review's rulings name, and no test
+is deleted:
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `tests/intralogistics/test_stock_slots.py::test_the_slots_listen_to_their_triggers` | `StayInPlace` and `NearestParking` listen to `VEHICLE_IDLE` | to `VEHICLE_IDLE` and `PLACE_FREED` | review I1: the stock rest slots examine every vehicle that must move, and a freed place can give one a way off |
+| `tests/intralogistics/test_decision_round.py::test_pallets_positions_and_vehicles_raise_their_triggers` | the last trigger raised by the revocation of the ready vehicle's only mission is `(POSITION_FREED, WH-B/1)` | the last two are `(POSITION_FREED, WH-B/1)` and `(VEHICLE_IDLE, vehicle-0)` | review I2: a vehicle whose next mission is revoked and that has nothing in progress is raised idle (or ready with a follower) |
+
+Test code changed without a changed expectation: `test_services.Services` takes the class of its phased holder
+(`holder`, default `PhasedBuffer`) and runs in debug mode for that default only, so that the test holder of review I3,
+whose `serving` deltas ride on the service events that declare no touches for its kind, runs without debug mode.
 
 ## Evidence
 

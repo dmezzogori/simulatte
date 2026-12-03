@@ -135,9 +135,13 @@ class View:
         fleet = self._fleet(agv)
         return fleet.traffic_controller.controls_occupancy and agv.current_node in fleet.service_nodes
 
-    def standard_target(self, agv: AGV) -> Node | None:
-        """The node of the standard search for `agv` as an idle vehicle resting there (purpose ``rest``), or None."""
-        return travel.standard_target(self._fleet(agv).executor, agv, idle=True, purpose="rest")
+    def standard_target(self, agv: AGV, *, parking: bool = True) -> Node | None:
+        """The node of the standard search for `agv` as an idle vehicle resting there (purpose ``rest``), or None.
+        Without `parking` the nodes of the parking areas of its fleet are not taken: the move off a service node of a
+        vehicle whose charge request is queued, which the stock rest slots never send to park."""
+        fleet = self._fleet(agv)
+        exclude = () if parking else frozenset(area.node for area in fleet.parking_areas)
+        return travel.standard_target(fleet.executor, agv, idle=True, purpose="rest", exclude=exclude)
 
     # Positions and pallets
 

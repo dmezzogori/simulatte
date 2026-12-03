@@ -17,7 +17,7 @@ import weakref
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal
 
 from simulatte._wire import FrozenMap, freeze
 from simulatte.events import Deltas
@@ -28,6 +28,8 @@ from simulatte.intralogistics.events import (
     PalletRemoved,
     PositionReleased,
     PositionReserved,
+    ServiceEnded,
+    ServiceStarted,
 )
 
 if TYPE_CHECKING:
@@ -35,13 +37,14 @@ if TYPE_CHECKING:
 
     from simulatte.environment import Environment
     from simulatte.intralogistics.agv import AGV, AGVType
+    from simulatte.intralogistics.coordinator import TransportRequest
     from simulatte.intralogistics.graph import Node
+    from simulatte.intralogistics.mission import Mission
     from simulatte.intralogistics.sku import SKU
 
 __all__ = [
     "Holder",
     "Operation",
-    "Owner",
     "Pallet",
     "Phase",
     "Position",
@@ -54,14 +57,6 @@ __all__ = [
 
 Operation = Literal["pick_up", "drop_off"]
 """What a vehicle does at a position."""
-
-
-class Owner(Protocol):
-    """What a position needs of the mission that reserves it: an id. The mission and the transport request of the
-    fleet layer both have one."""
-
-    @property
-    def id(self) -> str: ...
 
 
 class PositionState(Enum):
@@ -85,7 +80,7 @@ class Pallet:
         self.created_at = created_at
         self.tags = tags
         self._holder: Position | AGV | None = holder
-        self._request: Owner | None = None
+        self._request: TransportRequest | None = None
 
     @property
     def holder(self) -> Position | AGV | None:
@@ -93,7 +88,7 @@ class Pallet:
         return self._holder
 
     @property
-    def request(self) -> Owner | None:
+    def request(self) -> TransportRequest | None:
         """The pallet's open transport request, set by the coordinator; None while it has none."""
         return self._request
 
@@ -118,8 +113,8 @@ class Position:
         self._node = node
         self._id: str | None = None
         self._pallet: Pallet | None = None
-        self._reserved_by: Owner | None = None
-        self._exit_by: Owner | None = None
+        self._reserved_by: Mission | None = None
+        self._exit_by: Mission | None = None
 
     @property
     def id(self) -> str:
@@ -146,23 +141,23 @@ class Position:
         return self._pallet
 
     @property
-    def reserved_by(self) -> Owner | None:
+    def reserved_by(self) -> Mission | None:
         """The mission bringing a pallet, while the position is reserved."""
         return self._reserved_by
 
     @property
-    def exit_reserved_by(self) -> Owner | None:
+    def exit_reserved_by(self) -> Mission | None:
         """The mission that will take the pallet away."""
         return self._exit_by
 
-    def reserve(self, mission: Owner) -> None:
+    def reserve(self, mission: Mission) -> None:
         """``FREE`` to ``RESERVED`` for `mission`; ``ValueError`` in any other state."""
         if self.state is not PositionState.FREE:
             raise ValueError(f"position {self.id} is {self.state.value}, only a free position can be reserved")
         self._reserved_by = mission
         self._reserved(mission, exit=False)
 
-    def release(self, mission: Owner, reason: str) -> None:
+    def release(self, mission: Mission, reason: str) -> None:
         """``RESERVED`` to ``FREE``; only the mission that reserved the position can release it (``ValueError``)."""
         if self._reserved_by is not mission:
             raise ValueError(f"position {self.id} is not reserved by {mission.id}: it is {self.state.value}")
@@ -170,7 +165,7 @@ class Position:
         self._released(mission, reason, exit=False)
         raise_on(self.holder.env, Trigger.POSITION_FREED, self)
 
-    def reserve_exit(self, mission: Owner) -> None:
+    def reserve_exit(self, mission: Mission) -> None:
         """Reserve the pallet of an occupied position for `mission`; ``ValueError`` when the position is not occupied
         or already has an exit reservation."""
         if self.state is not PositionState.OCCUPIED:
@@ -180,7 +175,7 @@ class Position:
         self._exit_by = mission
         self._reserved(mission, exit=True)
 
-    def release_exit(self, mission: Owner, reason: str) -> None:
+    def release_exit(self, mission: Mission, reason: str) -> None:
         """End the exit reservation; only the mission that made it can (``ValueError``)."""
         if self._exit_by is not mission:
             raise ValueError(f"position {self.id} has no exit reservation of {mission.id}")
@@ -231,7 +226,7 @@ class Position:
         raise_on(self.holder.env, Trigger.POSITION_FREED, self)
         return pallet
 
-    def _reserved(self, mission: Owner, *, exit: bool) -> None:
+    def _reserved(self, mission: Mission, *, exit: bool) -> None:
         holder = self.holder
         env = holder.env
         if env.wants(PositionReserved):
@@ -246,7 +241,7 @@ class Position:
                 )
             )
 
-    def _released(self, mission: Owner, reason: str, *, exit: bool) -> None:
+    def _released(self, mission: Mission, reason: str, *, exit: bool) -> None:
         holder = self.holder
         env = holder.env
         if env.wants(PositionReleased):
@@ -326,7 +321,12 @@ class Holder:
     A subclass is an entity (it has ``env`` and ``id``), makes its :attr:`positions` once it is attached and records
     the pallet and SKU of each position in its state. The defaults here are those of a holder with no geometry and
     no time of its own; the holders of plan 2 override ``service`` and ``service_lock`` (racks, trucks),
-    ``check_reachable``, ``approach`` and ``lanes`` (staging areas).
+    ``check_reachable``, ``approach`` and ``lanes`` (staging areas), and a holder that records its services
+    (``serving`` of a rack, ``inside`` of a truck) overrides ``_begin_service`` and ``_end_service``.
+
+    A holder must remove its pallets (:func:`remove_pallet`) before it is dropped: the environment keeps its live
+    pallets by weak reference only, so a pallet whose position is no longer reachable vanishes from
+    :func:`live_pallets` without a ``pallet.removed``, and conservation no longer holds for the run's record.
     """
 
     env: Environment
@@ -378,6 +378,48 @@ class Holder:
 
     def dropped_off(self, position: Position, pallet: Pallet) -> None:
         """Hook called after the position changed at the end of a drop-off."""
+
+    def _begin_service(
+        self, position: Position, agv: AGV, mission: Mission, operation: Operation, *, deltas: Deltas = Deltas.EMPTY
+    ) -> None:
+        """Library use: `agv` starts the service `operation` of `mission` at `position`, a service with a phase or a
+        lock (the services that report their events, design W46); called once its lock is granted, after the mission
+        entered ``picking_up`` or ``dropping_off``. Emits ``service.started`` with `deltas` when it is wanted.
+
+        Here the holder keeps no service state, and the deltas are empty. A holder that records its services overrides
+        it: it changes its state whether or not the event is wanted, then calls this method with the deltas of that
+        change. A service of the base time only calls neither hook, so it changes no such state."""
+        env = self.env
+        if env.wants(ServiceStarted):
+            env.emit(
+                ServiceStarted(
+                    holder=self.id,
+                    position=position.id,
+                    agv=agv.id,
+                    mission=mission.id,
+                    operation=operation,
+                    deltas=deltas,
+                )
+            )
+
+    def _end_service(
+        self, position: Position, agv: AGV, mission: Mission, operation: Operation, *, deltas: Deltas = Deltas.EMPTY
+    ) -> None:
+        """Library use: the service that :meth:`_begin_service` started ends, after its last phase and before its lock
+        is released. Emits ``service.ended`` with `deltas` when it is wanted; a holder that records its services
+        overrides it as it overrides :meth:`_begin_service`."""
+        env = self.env
+        if env.wants(ServiceEnded):
+            env.emit(
+                ServiceEnded(
+                    holder=self.id,
+                    position=position.id,
+                    agv=agv.id,
+                    mission=mission.id,
+                    operation=operation,
+                    deltas=deltas,
+                )
+            )
 
 
 class _Book:

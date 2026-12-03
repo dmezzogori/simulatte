@@ -348,9 +348,10 @@ class Coordinator(Entity, kind="coordinator"):
         ``Assign``: the vehicle's fleet; a pallet with an open request is assigned only with that request
         (``request_mismatch``); with a request, the request is open (``request_closed``) and names the same pallet and a
         destination equal to or holding the assigned position (``request_mismatch``); then
-        ``Fleet.assign``, and the request closes with the mission. ``Stay``: an idle vehicle (``not_idle``), not on a
-        service node from which the standard search finds a node (``stay_on_service_node``); nothing changes. The others
-        are their fleet's command.
+        ``Fleet.assign``, and the request closes with the mission. ``ReplacePallet``: the mission's fleet; a pallet with
+        an open request is refused (``request_mismatch``), since the mission serves no request of it; then
+        ``Fleet.replace_pallet``. ``Stay``: an idle vehicle (``not_idle``), not on a service node from which the
+        standard search finds a node (``stay_on_service_node``); nothing changes. The others are their fleet's command.
         """
         if isinstance(item, Assign):
             agv = item.agv
@@ -389,7 +390,13 @@ class Coordinator(Entity, kind="coordinator"):
             return (mission.id, mission.agv.id)
         if isinstance(item, ReplacePallet):
             mission = item.mission
-            self._fleet_of_mission(mission).replace_pallet(mission, item.pallet)
+            fleet = self._fleet_of_mission(mission)
+            held = item.pallet.request
+            if held is not None:
+                raise InvalidDecision(
+                    "request_mismatch", f"{item.pallet.id} has the open request {held.id}; a ReplacePallet names none"
+                )
+            fleet.replace_pallet(mission, item.pallet)
             return (mission.id, item.pallet.id)
         if isinstance(item, Send):
             self._fleet_of(item.agv).send(item.agv, item.target, item.purpose)

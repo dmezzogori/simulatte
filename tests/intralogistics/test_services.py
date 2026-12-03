@@ -10,7 +10,9 @@ from typing import Any
 import pytest
 import simpy
 
+from simulatte.entities import FieldSpec, StateSchema
 from simulatte.environment import Environment
+from simulatte.events import Deltas
 from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState, LiftSpeeds
 from simulatte.intralogistics.buffer import Buffer
@@ -29,6 +31,7 @@ from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import Operation, Pallet, Phase, Position, PositionState, Service
 from simulatte.layout import Explicit
+from simulatte.layout.binding import ComponentKind, register_kind
 
 from tests.intralogistics.pallet_support import SKU_A, PalletInvariants, builder_type, line_world
 from tests.intralogistics.traffic_support import FullReplay
@@ -51,9 +54,43 @@ class PhasedBuffer(Buffer):
         return self.lock
 
 
+class ServingBuffer(PhasedBuffer, kind="serving_buffer"):
+    """A phased buffer that records which vehicle serves each position (``serving``, position id to vehicle id), set
+    when the service starts and cleared when it ends, as plan 2's racks record theirs. Its deltas ride on the service
+    events, whose declared touches do not name this kind: its worlds run without debug mode."""
+
+    state_schema = StateSchema({**Buffer.state_schema, "serving": FieldSpec("str", collection="map")})
+
+    def __init__(self, **options: Any) -> None:
+        self.serving: dict[str, str] = {}
+        super().__init__(**options)
+
+    def snapshot(self) -> dict[str, Any]:
+        return {**super().snapshot(), "serving": dict(self.serving)}
+
+    def _begin_service(
+        self, position: Position, agv: AGV, mission: Mission, operation: Operation, *, deltas: Deltas = Deltas.EMPTY
+    ) -> None:
+        self.serving[position.id] = agv.id
+        super()._begin_service(
+            position, agv, mission, operation, deltas=Deltas.build().put(self.id, "serving", position.id, agv.id).done()
+        )
+
+    def _end_service(
+        self, position: Position, agv: AGV, mission: Mission, operation: Operation, *, deltas: Deltas = Deltas.EMPTY
+    ) -> None:
+        del self.serving[position.id]
+        super()._end_service(
+            position, agv, mission, operation, deltas=Deltas.build().delete(self.id, "serving", position.id).done()
+        )
+
+
+register_kind(ComponentKind("serving_buffer", nodes=("node",)))
+
+
 class Services:
-    """A world of one node ``S`` (``T`` beside it with `beyond`), a source buffer and a phased buffer on ``S``, and
-    vehicles on ``S`` with a load time of 1.0 and an unload time of 2.0, under free flow."""
+    """A world of one node ``S`` (``T`` beside it with `beyond`), a source buffer and a phased buffer on ``S`` (of the
+    class `holder`), and vehicles on ``S`` with a load time of 1.0 and an unload time of 2.0, under free flow."""
 
     def __init__(
         self,
@@ -66,9 +103,10 @@ class Services:
         beyond: bool = False,
         phased_source: bool = False,
         observed: bool = True,
+        holder: type[PhasedBuffer] = PhasedBuffer,
         **changes: Any,
     ) -> None:
-        env = self.env = Environment(debug=True)
+        env = self.env = Environment(debug=holder is PhasedBuffer)
         if observed:
             self.replay = FullReplay(env)
             self.invariants = PalletInvariants(env)
@@ -84,9 +122,7 @@ class Services:
             )
         else:
             self.source = Buffer(env=env, name="SRC", node=ref("S"), capacity=2, source=[SKU_A])
-        self.phased = PhasedBuffer(
-            env=env, name="PH", node=ref("T" if beyond else "S"), capacity=2, drop=drop, locked=locked
-        )
+        self.phased = holder(env=env, name="PH", node=ref("T" if beyond else "S"), capacity=2, drop=drop, locked=locked)
         self.fleet = Fleet(env=env, graph=env.layout.graph(), vehicles=self.agvs)
         env.activate()
 
@@ -216,6 +252,37 @@ def test_a_base_only_service_emits_no_service_event() -> None:
         "dropping_off",
         "concluded",
     ]
+
+
+def test_a_holder_records_its_service_through_the_service_hooks() -> None:
+    """Review I3: the executor opens and closes a reported service through ``Holder._begin_service`` and
+    ``_end_service``. A holder that records which vehicle serves a position changes that state at the start and at the
+    end of the service, and supplies the deltas of ``service.started`` and ``service.ended``: the full replay holds at
+    every event, and a run without subscribers changes the state at the same instants."""
+    drop = Service(before=Phase("lift", 6.0), after=Phase("descent", 3.0))
+    seen: dict[bool, list[tuple[float, dict[str, str]]]] = {}
+    for observed in (True, False):
+        w = Services(drop=drop, locked=True, holder=ServingBuffer, observed=observed)
+        assert isinstance(w.phased, ServingBuffer)
+        phased = w.phased
+        w.assign()
+        samples = seen[observed] = []
+
+        def sample(phased: ServingBuffer = phased, samples: list[Any] = samples, env: Any = w.env) -> Any:
+            for time in (0.5, 11.5, 12.5):
+                yield env.timeout(time - env.now)
+                samples.append((time, dict(phased.serving)))
+
+        w.env.process(sample())
+        w.env.run()
+        if observed:
+            (started,) = w.of(ServiceStarted)
+            (ended,) = w.of(ServiceEnded)
+            assert (float(started.t), float(ended.t)) == (1.0, 12.0)
+            assert started.deltas.ops == (("put", "PH", "serving", "PH/0", "v0"),)
+            assert ended.deltas.ops == (("delete", "PH", "serving", "PH/0"),)
+            assert w.env.entities.snapshot()["PH"]["serving"] == {}
+    assert seen[True] == seen[False] == [(0.5, {}), (11.5, {"PH/0": "v0"}), (12.5, {})]
 
 
 def test_a_leave_on_a_pick_up_raises_naming_the_holder() -> None:

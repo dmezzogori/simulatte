@@ -1762,12 +1762,15 @@ class Fleet(Entity, kind="fleet"):
 
         Applying: both reservations are released (``revoked``), a mission that followed it follows its predecessor, it
         leaves the queue (``mission.revoked``) and ``rules.revoked`` is called. A vehicle standing out the retry delay
-        of the mission is ``IDLE`` at once. A transport request the mission served stays closed: a model that still
-        wants the transport opens a new one.
+        of the mission is ``IDLE`` at once. A vehicle whose next mission it was and that has nothing in progress is
+        raised ``VEHICLE_IDLE`` when its queue is now empty, ``VEHICLE_READY`` when a follower is now next (without a
+        coordinator, it is passed to its traffic controller's ``idle``, or starts the follower). A transport request the
+        mission served stays closed: a model that still wants the transport opens a new one.
         """
         self._check_mission(mission)
         self._check_rule(self.rules.check_revoke(mission), f"the fleet's rules refuse to revoke {mission.id}")
         agv = mission.agv
+        head = bool(agv.queue) and agv.queue[0] is mission
         mission.origin.release_exit(mission, "revoked")
         mission.destination.release(mission, "revoked")
         for follower in agv.queue:
@@ -1783,7 +1786,7 @@ class Fleet(Entity, kind="fleet"):
                 )
             )
         self.rules.revoked(mission)
-        self.executor.revoked(mission)
+        self.executor.revoked(mission, head=head)
 
     def replace_pallet(self, mission: Mission, pallet: Pallet) -> None:
         """Give the confirmed `mission` another pallet: the checks of :meth:`revoke`, then those of the pallet in
@@ -1817,10 +1820,13 @@ class Fleet(Entity, kind="fleet"):
         of the way, and a moving vehicle is busy); an area or a station of the fleet (``unknown_station``); a target
         that is not the vehicle's node (``same_node``); a parking area with a place available, counting reservations
         (``parking_full``); a route (``unreachable``); for purpose ``rest``, a target that is not a service node, unless
-        it is a parking area's node (``target_is_service_node``).
+        it is a parking area's node (``target_is_service_node``). A node that is the node of a parking area of the fleet
+        is that area (companion F-16): the first of the fleet's areas there with a place available, else the first
+        there, which is refused with ``parking_full``.
 
         Applying: a place of the parking area is reserved (``parking.reserved``) and the move starts at once
-        (:meth:`MissionExecutor.move`).
+        (:meth:`MissionExecutor.move`); the vehicle takes the place on arrival and frees it when it leaves, and a move
+        that ends elsewhere gives the reservation back.
         """
         self._check_vehicle(agv)
         if purpose not in _SEND_PURPOSES:
@@ -1838,6 +1844,9 @@ class Fleet(Entity, kind="fleet"):
             node = target.node
         else:
             node = target
+            areas = [candidate for candidate in self.parking_areas if candidate.node == node]
+            if areas:  # the node of a parking area is that area (F-16): the first with a place, else the first
+                area = next((candidate for candidate in areas if candidate.available > 0), areas[0])
         here = agv.current_node
         if node == here:
             raise InvalidDecision("same_node", f"{agv.id} stands on {node.id}")

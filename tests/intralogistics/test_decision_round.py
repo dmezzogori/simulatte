@@ -53,6 +53,7 @@ from simulatte.intralogistics.fleet import Fleet, MissionRules
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.mission import Mission, MissionState
 from simulatte.intralogistics.pallet import Pallet, Position, remove_pallet
+from simulatte.intralogistics.policies import StayInPlace
 from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic import ClaimRequest, FreeFlowController, GaveUp, WaitHooks
@@ -205,7 +206,7 @@ def test_a_slot_is_asked_only_for_the_triggers_it_listens_to() -> None:
 
 def test_pallets_positions_and_vehicles_raise_their_triggers() -> None:
     """One mission from ``WH-A/0`` to ``WH-B/0``, the source refilled at the pick-up, the sink emptied at the drop-off;
-    then a mission revoked frees its destination."""
+    then a mission revoked frees its destination, and its vehicle, which had nothing else, is idle again."""
     listening = Scripted(*Trigger)
     w, c = coordinated(Controller(rest=listening))
     first, second = pallets(w)
@@ -226,7 +227,10 @@ def test_pallets_positions_and_vehicles_raise_their_triggers() -> None:
     ]
     mission = w.fleet.assign(second, w.sink.positions[1], agv)
     w.fleet.revoke(mission)
-    assert c.view.raised()[-1] == (Trigger.POSITION_FREED, w.sink.positions[1])
+    assert c.view.raised()[-2:] == (  # the vehicle had nothing else: idle again (review I2)
+        (Trigger.POSITION_FREED, w.sink.positions[1]),
+        (Trigger.VEHICLE_IDLE, agv),
+    )
 
 
 def test_the_slots_are_asked_in_the_order_charging_dispatch_rest() -> None:
@@ -955,6 +959,98 @@ def test_revoke_replace_and_send_are_applied_by_the_round() -> None:
         ("send", ("vehicle-0", "SIDE")),
     ]
     assert w.of(MissionStarted) == [] and w.agvs["vehicle-0"].current_node == w.nodes["SIDE"]
+
+
+def revoking_world(missions: int) -> tuple[FleetWorld, Coordinator, list[Mission], Scripted]:
+    """``vehicle-0`` on ``N1`` under ``ReservationController`` with `missions` queued missions, one after the other,
+    from the source (capacity 3) to the sink and to ``WH-C`` on ``R``, a side node beside ``N3``; the dispatch slot
+    revokes the second mission in the round in which the vehicle is ready for it, and ``StayInPlace`` is the rest
+    slot."""
+
+    def revoke(view: Any) -> Any:
+        agv = w.agvs["vehicle-0"]
+        head = view.queue(agv)[0]
+        assert head is queued[1] and agv in view.ready_vehicles()
+        return Revoke(head)
+
+    dispatch = Scripted(Trigger.VEHICLE_READY, answers=[None, revoke])
+    rest = Scripted(Trigger.VEHICLE_IDLE, answers=[lambda view: StayInPlace().decide(view)])
+    w, c = coordinated(
+        Controller(dispatch=dispatch, rest=rest),
+        agv_type=builder_type(length=1.0),
+        sides=[("R", 15.0, 5.0, "N3")],
+        holders=lambda env, ref: {"WH-C": Buffer(env=env, name="WH-C", node=ref("R"), capacity=2)},
+        controller=reserving,
+        source_capacity=3,
+    )
+    agv = w.agvs["vehicle-0"]
+    places = [w.sink.positions[0], w.sink.positions[1], w.holders["WH-C"].positions[0]]
+    queued: list[Mission] = []
+    for index in range(missions):
+        after = queued[-1] if queued else None
+        queued.append(w.fleet.assign(pallets(w)[index], places[index], agv, after))
+    return w, c, queued, rest
+
+
+def test_revoking_the_next_mission_of_a_ready_vehicle_raises_it_idle() -> None:
+    """Review I2: ``vehicle-0`` concludes ``mission-0`` on ``WH_B_IN`` and is ready for ``mission-1``, which the
+    dispatch slot revokes in that round. Its queue is empty and nothing is in progress: it is raised ``VEHICLE_IDLE``,
+    so the rest slot is asked in the same round and moves it off the sink's node (before, it stayed there with no
+    trigger)."""
+    w, c, (first, second), rest = revoking_world(2)
+    w.env.run()
+    agv = w.agvs["vehicle-0"]
+    end = first.concluded_at
+    assert second.state is MissionState.REVOKED and end is not None
+    assert rest.asked and rest.asked[0][0] == end
+    assert (Trigger.VEHICLE_IDLE, agv) in rest.asked[0][1]
+    (send,) = [e for e in w.of(DecisionApplied) if e.slot == "rest"]
+    assert (float(send.t), send.decision) == (end, "send")
+    assert agv.current_node not in w.fleet.service_nodes and agv.state is AGVState.IDLE
+
+
+def test_revoking_the_next_mission_of_a_ready_vehicle_with_a_follower_raises_it_ready() -> None:
+    """The follower of the revoked mission is now the head of the queue: the vehicle is raised ``VEHICLE_READY`` and
+    starts it at the end of the round, at the instant ``mission-0`` concluded."""
+    w, c, (first, second, third), rest = revoking_world(3)
+    w.env.run()
+    assert second.state is MissionState.REVOKED and third.after is first
+    started = {e.mission: float(e.t) for e in w.of(MissionStarted)}
+    assert started == {first.id: 0.0, third.id: first.concluded_at}
+    assert third.state is MissionState.CONCLUDED and rest.asked != []
+
+
+def test_a_replace_pallet_naming_a_pallet_with_an_open_request_fails() -> None:
+    """Review I5: ``ReplacePallet`` gets the refusal of ``Assign``: a pallet with an open request is refused with
+    ``request_mismatch`` and nothing changes (before, the replacement was applied and the sink's removal of the pallet
+    raised ``ValueError`` at the drop-off)."""
+
+    class Script(Controller):
+        def __init__(self) -> None:
+            super().__init__()
+            self.asking = "script"
+            self.calls = 0
+
+        def decide(self, view: Any) -> Iterable[Any]:
+            self.calls += 1
+            first, second = pallets(w)
+            if self.calls == 1:
+                yield Assign(first, w.sink.positions[0], w.agvs["vehicle-0"])
+                (mission,) = view.queue(w.agvs["vehicle-0"])
+                yield ReplacePallet(mission, second)
+
+    w, c = coordinated(Script())
+    request = c.request(pallets(w)[1], w.sink)
+    caught = failure(w)
+    assert (caught.kind, caught.diagnosis.slot, caught.diagnosis.rule) == (
+        "invalid_decision",
+        "script",
+        "request_mismatch",
+    )
+    assert "pallet-1 has the open request request-0" in caught.message
+    (mission,) = w.agvs["vehicle-0"].queue
+    assert mission.pallet is pallets(w)[0] and w.source.positions[0].exit_reserved_by is mission
+    assert w.source.positions[1].exit_reserved_by is None and request.open and pallets(w)[1].request is request
 
 
 def test_an_item_that_is_not_a_decision_is_a_type_error() -> None:

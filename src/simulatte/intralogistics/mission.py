@@ -28,9 +28,7 @@ from simulatte.intralogistics.events import (
     MissionConcluded,
     MissionStarted,
     MissionStateChanged,
-    ServiceEnded,
     ServicePhase,
-    ServiceStarted,
 )
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome
 
@@ -42,6 +40,7 @@ if TYPE_CHECKING:
     from simulatte.environment import Environment
     from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.charging import ChargingStation
+    from simulatte.intralogistics.coordinator import TransportRequest
     from simulatte.intralogistics.fleet import Fleet, SendPurpose
     from simulatte.intralogistics.graph import LayoutGraph, Node
     from simulatte.intralogistics.pallet import Operation, Pallet, Phase, Position
@@ -122,7 +121,7 @@ class Mission:
         self.origin = origin
         self.destination = destination
         self.after = after
-        self.request: Any = None
+        self.request: TransportRequest | None = None
         self.state = MissionState.CONFIRMED
         self.confirmed_at = float(env.now)
         self.started_at: float | None = None
@@ -230,8 +229,10 @@ class MissionExecutor:
     ``before`` phase, one timeout of the holder's ``extra`` plus the base time, the physical event (the pallet onto the
     vehicle or into the position, then the holder's ``picked_up`` or ``dropped_off``), the ``after`` phase and, for a
     drop-off, the ``leave`` phase in the mission state ``leaving``; then the lock is released. A phase drains the
-    battery for its distance at its end; a phase of duration 0 takes no time and is not reported. The service events
-    are emitted for a service with a phase or a lock only.
+    battery for its distance at its end; a phase of duration 0 takes no time and is not reported. A service with a
+    phase or a lock only is opened and closed through the holder's ``_begin_service`` and ``_end_service``, which emit
+    the service events with the holder's deltas (right after the base time is drawn, and before the lock is
+    released).
 
     An unloaded travel may give up when the traffic policy says so (W28): the mission goes back to ``confirmed`` at
     the head of the vehicle's queue, counts the give-up, and the vehicle stands out the retry delay in
@@ -439,9 +440,12 @@ class MissionExecutor:
         else:
             self._charge_from_rest(agv, record)
 
-    def revoked(self, mission: Mission) -> None:
-        """The fleet revoked `mission`: a vehicle standing out the retry delay of that mission is ``IDLE`` at once, and
-        a move it interrupted no longer starts it where the vehicle comes to rest."""
+    def revoked(self, mission: Mission, *, head: bool = False) -> None:
+        """The fleet revoked `mission`, the next of its vehicle's queue when `head`: a vehicle standing out the retry
+        delay of that mission is ``IDLE`` at once, and a move it interrupted no longer starts it where the vehicle comes
+        to rest. A vehicle whose next mission it was and that has nothing in progress (a ready vehicle) is told as when
+        it becomes idle or ready: ``VEHICLE_IDLE`` with an empty queue, ``VEHICLE_READY`` with a follower, so that the
+        round's end and the slots see it."""
         agv = mission.agv
         record = self._vehicles.get(agv)
         if record is not None and record.pending is mission:
@@ -449,6 +453,8 @@ class MissionExecutor:
         if record is not None and record.delay is not None and record.delay.mission is mission:
             record.delay = None
             agv.transition_to(AGVState.IDLE)
+            self._idle_or_ready(agv)
+        elif head and (record is None or record.activity is None):
             self._idle_or_ready(agv)
 
     # Vehicles
@@ -756,17 +762,8 @@ class MissionExecutor:
             phase is not None for phase in (service.before, service.after, service.leave)
         )
         where = _Where(holder.id, position.id, agv.id, mission.id) if reported else None
-        if where is not None and env.wants(ServiceStarted):
-            env.emit(
-                ServiceStarted(
-                    holder=where.holder,
-                    position=where.position,
-                    agv=where.agv,
-                    mission=where.mission,
-                    operation=operation,
-                    deltas=Deltas.EMPTY,
-                )
-            )
+        if where is not None:
+            holder._begin_service(position, agv, mission, operation)
         yield from self._phase(mission, service.before, where)
         duration = service.extra + base
         if duration > 0:
@@ -784,17 +781,8 @@ class MissionExecutor:
         if service.leave is not None:
             self._state(mission, MissionState.LEAVING, "dropped_off")
             yield from self._phase(mission, service.leave, where)
-        if where is not None and env.wants(ServiceEnded):
-            env.emit(
-                ServiceEnded(
-                    holder=where.holder,
-                    position=where.position,
-                    agv=where.agv,
-                    mission=where.mission,
-                    operation=operation,
-                    deltas=Deltas.EMPTY,
-                )
-            )
+        if where is not None:
+            holder._end_service(position, agv, mission, operation)
         if lock is not None and request is not None:
             lock.release(request)
 

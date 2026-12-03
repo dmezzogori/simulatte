@@ -122,6 +122,33 @@ def test_a_place_is_reserved_occupied_and_released() -> None:
     assert idle == [float(entered.t), w.env.now]  # after each move
 
 
+def test_a_send_to_the_node_of_a_parking_area_is_a_send_to_the_area() -> None:
+    """Review M2, F-16: a move named by the node of a parking area of the fleet reserves a place of that area, refused
+    with ``parking_full`` when none is available; the vehicle takes the place on arrival, frees it when it leaves, and a
+    move interrupted on its way gives the reservation back."""
+    w = far_line(vehicles={"vehicle-0": "N1", "vehicle-1": "N2"})
+    Recorder(w)
+    v0, v1, area, p = w.agvs["vehicle-0"], w.agvs["vehicle-1"], w.areas["PA"], w.nodes["P"]
+    w.fleet.send(v0, p, "rest")
+    assert (area.reserved, area.available) == ((v0,), 0)
+    with pytest.raises(InvalidDecision) as refused:
+        w.fleet.send(v1, p, "rest")
+    assert refused.value.rule == "parking_full" and area.reserved == (v0,) and not w.fleet.busy(v1)
+    w.env.run()
+    assert area.parked == (v0,) and [e.agv for e in w.of(ParkingEntered)] == ["vehicle-0"]
+    w.fleet.send(v0, w.nodes["X"], "rest")
+    w.env.run()
+    assert area.parked == () and [e.agv for e in w.of(ParkingLeft)] == ["vehicle-0"]
+    w.fleet.send(v1, p, "make_way")
+    assert area.reserved == (v1,)
+    pallet = w.source.positions[0].pallet
+    assert pallet is not None
+    w.at(w.env.now + 1.0, lambda: w.fleet.assign(pallet, w.sink.positions[0], v1))
+    w.env.run()
+    assert [(e.agv, e.reason) for e in w.of(ParkingReleased)] == [("vehicle-1", "preempted")]
+    assert area.reserved == () and area.parked == ()
+
+
 def test_arrive_records_a_vehicle_that_starts_on_the_area_before_activation_only() -> None:
     w = far_line(vehicles={"vehicle-0": "P", "vehicle-1": "N1"}, activate=False)
     area, agv, other = w.areas["PA"], w.agvs["vehicle-0"], w.agvs["vehicle-1"]
