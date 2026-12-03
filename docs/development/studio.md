@@ -177,12 +177,11 @@ detail) and `model.ts` (the types and the shared helpers). The Overview panel's 
 `apps/viewer/src/overview-panel.ts`; the detail is written by `renderDetail` in `map/detail-view.ts`. The panel and
 the detail are built from the model, not from the scene, so the map, the panel and the detail cannot disagree.
 Every displayed name goes through `nameOf`, and every figure that two views show (the seconds of a wait, a
-warehouse's stock, a vehicle's position on its route) is computed once in the model.
+buffer's fill, a vehicle's position on its route) is computed once in the model.
 
 A trace without a layout, and a layout without a network, have no map model: the scene draws the glyphs it drew
 before the map, with the scale bar added when there is a layout. The layout editor builds its own projection with
-no map model and so keeps those glyphs. Orders and fleets are in the model for the panel and are not drawn on a map,
-unless a renderer is registered for their kind.
+no map model and so keeps those glyphs. Missions are fields of their vehicles and appear in the panel as counts by state; fleets and coordinators are not drawn on a map, unless a renderer is registered for their kind.
 
 ### Layers and the level of detail
 
@@ -190,7 +189,7 @@ unless a renderer is registered for their kind.
 `overlay.ts`, `scale-bar.ts`), the picking in `pick.ts` and every colour and pixel size in `palette.ts` and
 `map/model.ts` (`SYMBOL_PX`). Layers, bottom to top: grid, floor strips, held tint with the stronger tint of a
 selection, facilities and their bay lines, ports, nodes, the selected vehicle's route, other glyphs and vehicles,
-wait lines, the selection overlay (the selected vehicle's thicker wait line, the order's arrow), labels, the scale
+wait lines, the selection overlay (the selected vehicle's thicker wait line, its mission's arrow), labels, the scale
 bar and the decorative trails. The route and the stronger tint are below the vehicles so that a route does not
 hide the vehicle ahead. The grid and the floor strips are drawn
 into one graphics object that is redrawn only when its signature changes (the camera, the canvas size, the level

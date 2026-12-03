@@ -1,8 +1,8 @@
 # Intralogistics
 
-For generated lattices, lanes, ports and handles, see the [layout guide](../guides/layout.md).
+For generated lattices, lanes, ports and handles, see the [layout guide](../guides/layout.md). Pallets, positions, holders, missions and the fleet's commands are in [Pallets, positions and missions](pallets-and-missions.md); the slots that decide what the vehicles do are in [Decision slots, the coordinator and the controller](decisions.md). This guide covers the layout's network, the vehicles, traffic control, motion, routing and the fleet's KPIs.
 
-Simulatte's intralogistics subpackage models warehouse-to-warehouse material transport using AGV (Automated Guided Vehicle) fleets. It provides a complete toolkit for building, running, and analyzing intralogistics simulations.
+Simulatte's intralogistics subpackage models the transport of individual pallets between holders (buffers, and the racks, staging areas and docks that layers built on it add) by AGV (Automated Guided Vehicle) fleets. It provides a complete toolkit for building, running, and analyzing intralogistics simulations.
 
 Import everything from a single namespace:
 
@@ -12,27 +12,29 @@ from simulatte.intralogistics import (
     Arc,
     LayoutGraph,  # spatial layout
     SKU,
-    Warehouse,  # products and storage
+    Buffer,  # products and holders of pallets
     AGV,
     AGVType,
-    TrapezoidalProfile,  # vehicle fleet
-    FleetCoordinator,
-    TransferOrder,  # orchestration
+    TrapezoidalProfile,  # vehicles
+    Fleet,
+    Coordinator,  # missions, and the decision round
+    Controller,
+    NearestIdle,
+    RoundRobin,  # dispatch slots
+    StayInPlace,
+    NearestParking,  # rest slots
+    ThresholdThenFull,
+    EnergyAware,  # charging slots
     ChargingStation,
     ParkingArea,  # facilities
     FreeFlowController,  # traffic control (default)
     ReservationController,
     StandardTrafficPolicy,
+    WaitOnly,
     Zone,
     ShortestDistanceRouter,  # routing (default)
     FastestRouter,
     CongestionAwareRouter,
-    NearestIdleStrategy,  # dispatch policies
-    RoundRobinStrategy,
-    NearestParkingPolicy,  # repositioning
-    ReorderPointPolicy,  # replenishment
-    ReturnToOrigin,  # load recovery
-    OrderEMACollector,  # order-level metrics
     FleetTimeSeries,  # time-series + plots
     FleetKPIs,  # window-aware KPIs
     TrafficKPIs,  # waits, deadlocks, reroutes
@@ -45,21 +47,23 @@ from simulatte.intralogistics import (
 
 **Layout** --- Every environment has a layout, `env.layout`, and the transport network is declared on it with `env.layout.set_network(...)`: a `Lattice`, `Lanes`, or `Explicit(graph)` for a directed graph of `Node` and `Arc` objects that you write by hand. Components never take the graph or its nodes themselves: they take handles of the layout (`layout.graph()`, `layout.node(id)`, `layout.node_at(address)`, `layout.port(entity, name)`), which the layout resolves when it is prepared. A concrete `LayoutGraph` or `Node` raises `LayoutError`. After `env.layout.prepare()` or `env.activate()`, `agv.current_node`, `fleet.graph` and the other physical fields hold the resolved objects. Resolved nodes are equal to the ones you declared and are different objects: compare nodes with `==`. The resolved graph is not equal to the declared one, and its arcs are one-way: a two-way arc is two arcs with `bidirectional` false, so test for the way back with `fleet.graph.arc_between(v, u) is not None`. Before that, reading one raises `LayoutNotReady`. In an explicit graph, nodes have (x, y) coordinates; arcs can be one-way or bidirectional, carry an optional `speed_limit`, a travelled `length` (the chord between the endpoints when omitted; never shorter than it) and a `passing` flag (opposite traffic may pass on the arc). `LayoutGraph.length(u, v)` and `path_length(path)` use the travelled length; `distance` and `path_distance` keep the chord.
 
-**Warehouses** --- Each `Warehouse` has input/output bays (layout node handles), finite pick/put slots, and per-SKU inventory tracked as SimPy containers.
+**Pallets and holders** --- Stock is individual pallets. A `Pallet` lies in a `Position` of a holder or stands on a vehicle, and a holder is an entity that owns positions and says how a vehicle serves them. The generic holder is `Buffer`: positions served from one node, optionally an endless source or sink of pallets. See [Pallets, positions and missions](pallets-and-missions.md).
 
-**AGV fleet** --- `AGV` instances are typed by `AGVType`, which bundles a `SpeedProfile`, battery parameters, capacity limits, the vehicle's `length`, `width` and `min_gap`, and optional turning and idle-power models. `TrapezoidalProfile` models acceleration, cruising, and deceleration with optional battery degradation and load speed factors; it reports its kinematic limits, so its vehicles pass nodes at speed (see [Motion](#motion)). Without a `battery_degradation_fn` the speed factor equals the battery level, so maximum speed and acceleration fall in proportion to the charge (deceleration is unscaled); pass `lambda level: 1.0` for full speed at any level. A vehicle is in one of eight exclusive states, whose durations sum to the observed time: `IDLE`, `UNLOADED_TRAVEL` and `LOADED_TRAVEL` (any travel, whatever its purpose), `SERVICE` (a pick-up or a drop-off), `TRAFFIC_WAIT` (a traffic claim leaves it waiting; it is back in its travel state when the wait ends), `OPERATIONAL_WAIT` (a started mission waiting for something that is not traffic; the coordinator does not use it), `CHARGING_WAIT` (waiting for a place at a charging station) and `CHARGING`. `AGV.utilization()` is the share of time in `BUSY_STATES`: the two travels, `SERVICE` and the two waits of a travel or a mission.
+**AGV fleet** --- `AGV` instances are typed by `AGVType`, which bundles a `SpeedProfile`, battery parameters (`battery_capacity=None` switches the battery off), a `compatible` predicate over pallets and positions, the vehicle's `length`, `width` and `min_gap`, and optional turning and idle-power models. A vehicle carries one pallet or none. `TrapezoidalProfile` models acceleration, cruising, and deceleration with optional battery degradation and load speed factors; it reports its kinematic limits, so its vehicles pass nodes at speed (see [Motion](#motion)). Without a `battery_degradation_fn` the speed factor equals the battery level, so maximum speed and acceleration fall in proportion to the charge (deceleration is unscaled); pass `lambda level: 1.0` for full speed at any level. A vehicle is in one of eight exclusive states, whose durations sum to the observed time: `IDLE`, `UNLOADED_TRAVEL` and `LOADED_TRAVEL` (any travel, whatever its purpose), `SERVICE` (a pick-up or a drop-off), `TRAFFIC_WAIT` (a traffic claim leaves it waiting, or it stands out the retry delay of a give-up; it is back in its travel state when the wait ends), `OPERATIONAL_WAIT` (a started mission waiting for something that is not traffic: the exclusive lock of a holder's service), `CHARGING_WAIT` (waiting for a place at a charging station) and `CHARGING`. `AGV.utilization()` is the share of time in `BUSY_STATES`: the two travels, `SERVICE` and the two waits of a travel or a mission.
 
-**FleetCoordinator** --- The central orchestrator (analogous to `ShopFloor` for production). It manages the full mission lifecycle: dispatch, travel, pick, transit, deliver, reposition, and charge. Pluggable strategies control each decision point. Its `traffic_controller` decides which vehicles may move (default `FreeFlowController`, see [Traffic control](#traffic-control)) and its `router` chooses their routes (default `ShortestDistanceRouter`, see [Routing](#routing)).
+**Fleet** --- Owns the vehicles of one `AGVType`, their missions and the commands that change them (`assign`, `revoke`, `replace_pallet`, `send`, `charge`). It takes no decision: it never chooses a vehicle, a station, a parking area or a moment. Its `traffic_controller` decides which vehicles may move (default `FreeFlowController`, see [Traffic control](#traffic-control)) and its `router` chooses their routes (default `ShortestDistanceRouter`, see [Routing](#routing)).
 
-**Policies** --- Dispatch (`NearestIdleStrategy`, `RoundRobinStrategy`), repositioning (`NearestParkingPolicy`, `StayInPlace`), replenishment (`ReorderPointPolicy`), and load recovery (`ReturnToOrigin`, `ResumeDelivery`).
+**Coordinator and slots** --- One `Coordinator` per environment owns the fleets, the open transport requests and the decision round, and asks a `Controller` for decisions at the end of each instant at which something happened. The controller bundles three slots, charging, dispatch and rest, which you choose from the stock ones (`NearestIdle`, `RoundRobin`, `StayInPlace`, `NearestParking`, `ThresholdThenFull`, `EnergyAware`) or write yourself. See [Decision slots, the coordinator and the controller](decisions.md).
 
-**Metrics** --- Collectors on the event bus, bound to a fleet coordinator and attached with `collector.attach(env)`. `OrderEMACollector` tracks exponential moving averages of fulfillment time, dispatch delay, travel times and late orders; every `FleetCoordinator` attaches one as `coordinator.metrics` unless built with `default_metrics=False`. `FleetTimeSeries(coordinator)` records time-series data (inventory keyed by warehouse id and SKU id) and provides plot methods: `plot_fleet_utilization()`, `plot_throughput()`, `plot_pending_orders()`, `plot_inventory()`. `FleetKPIs(coordinator)` computes window-aware KPIs, keyed `"<fleet id>/<kpi>"`. `TrafficKPIs(coordinator)` counts the fleet's traffic waits, deadlocks, reroutes and make-way moves (see [Traffic KPIs](#traffic-kpis)).
+**Failures** --- A run that cannot continue ends with a `RunFailure` of one of four kinds: `invalid_decision`, `deadlock`, `battery_depleted` and `stalled`, with a diagnosis. An emptied battery ends the run; no vehicle is left stranded.
+
+**Metrics** --- Collectors on the event bus, bound to a fleet and attached with `collector.attach(env)`. `FleetTimeSeries(fleet)` records time-series data (fleet utilization, open requests, cumulative missions and the fill of every buffer) and provides plot methods: `plot_fleet_utilization()`, `plot_open_requests()`, `plot_throughput()`, `plot_buffer_fill()`. `FleetKPIs(fleet)` computes window-aware KPIs, keyed `"<fleet id>/<kpi>"` (see [Fleet KPIs](#fleet-kpis)). `TrafficKPIs(fleet)` counts the fleet's traffic waits, deadlocks, reroutes, make-way moves and give-ups (see [Traffic KPIs](#traffic-kpis)).
 
 ## Traffic control
 
 ### The two controllers
 
-A traffic controller grants each AGV the right to move. A travel asks it for a claim before entering the arcs ahead; the coordinator also tells it where the AGVs start and when one becomes idle.
+A traffic controller grants each AGV the right to move. A travel asks it for a claim before entering the arcs ahead; the fleet also tells it where the AGVs start and when one becomes idle.
 
 - `FreeFlowController` (the default) grants everything at once. Vehicles never wait for one another and can share nodes and lanes; it creates no entities and emits no traffic events. Use it when traffic is not what the study is about: travel times are those of a vehicle alone on the layout. One controller serves one environment: registering a fleet of another environment raises `ValueError`, and fleets of different environments each take their own controller, as they do by default.
 - `ReservationController` enforces occupancy. An AGV moves only on resources it holds, so two vehicles never share a node beyond its capacity and never meet head-on on a lane. Use it when congestion, blocking and waiting are part of what you measure. It requires every vehicle type of its fleets to have a `length` (`register_fleet` raises `ValueError` naming the type otherwise).
@@ -78,7 +82,7 @@ ReservationController(
 
 The `priority_fn` of `ReservationController` (no other component takes one) must be a pure function of the model's state, and how many times the controller calls it for an AGV is not specified: the idle search calls it for the candidates it examines, which are fewer than all of them (see [The idle search](#the-idle-search)). In a run of this work's acceptance, a `priority_fn` that draws from a random generator of its own gave a different run in 15 of 20 random worlds when the number of calls changed; a function of the AGV alone gave the same run in all 20.
 
-Fleets register in their constructor and, on a reservation controller, must do so before the environment is activated (a later one raises `RuntimeError`; under `FreeFlowController` a fleet may be built after activation); the network is built by an activation initializer of the controller. A fleet on a reservation controller is passed as `FleetCoordinator(traffic_controller=controller)`. Several fleets share one controller, because an environment has one network. Assigning `AGV.current_node` directly after activation bypasses traffic.
+Fleets register in their constructor and, on a reservation controller, must do so before the environment is activated (a later one raises `RuntimeError`; under `FreeFlowController` a fleet may be built after activation); the network is built by an activation initializer of the controller. A fleet on a reservation controller is passed as `Fleet(traffic_controller=controller)`. Several fleets share one controller, because an environment has one network. Assigning `AGV.current_node` directly after activation bypasses traffic.
 
 ### The traffic network
 
@@ -109,16 +113,19 @@ from simulatte.intralogistics import (
     AGV,
     AGVType,
     Arc,
-    FleetCoordinator,
+    Buffer,
+    Controller,
+    Coordinator,
+    Fleet,
     LayoutGraph,
-    NearestParkingPolicy,
+    NearestIdle,
+    NearestParking,
     Node,
     ParkingArea,
     ReservationController,
     SKU,
     TrafficKPIs,
     TrapezoidalProfile,
-    Warehouse,
 )
 from simulatte.layout import Explicit
 
@@ -138,50 +145,27 @@ with Environment() as env:
         )
     )
     box = SKU("box", weight=1.0, volume=0.1)
-    store = Warehouse(
-        env=env,
-        name="Store",
-        input_bays=[layout.node("BAY")],
-        output_bays=[layout.node("BAY")],
-        n_slots=1,
-        products=[box],
-        initial_inventory={box: 10},
-        pick_time=5.0,
-        put_time=5.0,
-    )
-    line = Warehouse(
-        env=env,
-        name="Line",
-        input_bays=[layout.node("OUT")],
-        output_bays=[layout.node("OUT")],
-        n_slots=1,
-        products=[box],
-        pick_time=5.0,
-        put_time=5.0,
-    )
+    store = Buffer(env=env, name="Store", node=layout.node("BAY"), capacity=10, source=[box], pick_time=5.0)
+    line = Buffer(env=env, name="Line", node=layout.node("OUT"), capacity=10, sink=True, put_time=5.0)
     cart = AGVType(
         name="cart",
         speed_profile=TrapezoidalProfile(max_speed=1.5, acceleration=0.5, deceleration=0.5),
-        battery_capacity=1000.0,
+        battery_capacity=None,
         length=1.2,  # required by ReservationController
         min_gap=0.3,  # extent 1.5
     )
     agvs = [AGV(env=env, agv_type=cart, initial_node=layout.node("PARK")) for _ in range(2)]
     parking = ParkingArea(env=env, name="Parking", node=layout.node("PARK"), capacity=2)  # PARK gets capacity 2
+    for agv in agvs:
+        parking.arrive(agv)  # the vehicles start parked
     traffic = ReservationController(env=env, graph=layout.graph())
-    fleet = FleetCoordinator(
-        env=env,
-        graph=layout.graph(),
-        fleet=agvs,
-        warehouses=[store, line],
-        charging_stations=[],
-        parking_areas=[parking],
-        traffic_controller=traffic,
-        repositioning_policy=NearestParkingPolicy(),
+    fleet = Fleet(env=env, graph=layout.graph(), vehicles=agvs, parking_areas=[parking], traffic_controller=traffic)
+    coordinator = Coordinator(
+        env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle(), rest=NearestParking())
     )
     kpis = TrafficKPIs(fleet).attach(env)
     for _ in range(3):
-        fleet.submit(fleet.create_order(sku=box, quantity=1, origin=store, destination=line))
+        coordinator.request(store.available(box), line)
     env.run()
     print(kpis.scalars())
 ```
@@ -238,19 +222,33 @@ traffic = ReservationController(env=env, graph=env.layout.graph(), policy=EagerR
 
 ### Idle vehicles: make way, service nodes, parking
 
-An idle AGV that stands in the way of a waiting one is asked to move: the controller takes the policy's `make_way_target`, or, when it returns None, the standard search, and calls `fleet.make_way(agv, target)`. When it returns `StayIdle()` the fleet is not asked and the AGV stays, as when the fleet refuses. The search looks outwards by router cost for the nearest node with a free slot that is not on the remaining route of the waiting vehicles, unless it would still have a free slot for each of them after the move; it prefers the cheapest parking area with a free slot, and avoids service nodes, roots of dead-end branches, nodes that other pending claims need and nodes inside a zone or corridor that is closed to the AGV now (a node with a free slot inside a full zone is no place to rest: the AGV would stop short of it, in the way). When nothing qualifies, a service node or root with room to spare is taken. The move is a short travel with purpose `make_way` (`agv.routed` with that reason). A target that the router cannot reach, or a parking area without a free slot, is refused: the AGV stays, even where the standard search would have found a node, and the wait can then be reported stuck. An AGV does not make way to, or start a make-way move from, a node it already made way from in the same chain of moves, which bounds a chain by the number of nodes; the chain ends when the AGV starts a mission or becomes idle where it blocks no wait. `TrafficController.idle(agv)` is how the controller is told that an AGV has come to rest without a travel where it stands, or cannot move: the coordinator calls it when the AGV becomes idle, and the travel executor when a run stalls (a stalled AGV is not asked to make way; the waits it blocks are checked for the stuck condition at once).
+An idle AGV that stands in the way of a waiting one is asked to move: the controller takes the policy's `make_way_target`, or, when it returns None, the standard search, and calls `fleet.make_way(agv, target)`, which hands the request to the fleet's coordinator (`Coordinator.make_way`; a fleet without a coordinator refuses). When it returns `StayIdle()` the fleet is not asked and the AGV stays, as when the fleet refuses. The search looks outwards by router cost for the nearest node with a free slot that is not on the remaining route of the waiting vehicles, unless it would still have a free slot for each of them after the move; it prefers the cheapest parking area with a free slot, and avoids service nodes, roots of dead-end branches, nodes that other pending claims need and nodes inside a zone or corridor that is closed to the AGV now (a node with a free slot inside a full zone is no place to rest: the AGV would stop short of it, in the way). When nothing qualifies, a service node or root with room to spare is taken. The move is `Fleet.send` with the purpose `make_way` (`agv.routed` with that reason), and a mission or a charge decided for the vehicle meanwhile interrupts it where the vehicle comes to rest.
 
-**Service nodes** are the bays of the fleet's warehouses and the nodes of its charging stations. With `FleetCoordinator(clear_service_nodes=True)` (the default) and a controller that enforces occupancy, an AGV that would become idle on a service node, and that the repositioning policy sends nowhere, first moves off it to the standard-search node (`agv.routed` with reason `clear_node`). It stays when there is none, or when an order is pending.
+`TrafficController.idle(agv)` is how the controller is told that an AGV has come to rest without a travel where it stands, or cannot move: the coordinator calls it for a vehicle that has become idle or whose mission was returned, and the travel executor when a run stalls (a stalled AGV is not asked to make way; the waits it blocks are checked for the stuck condition at once).
 
-**Parking.** When a repositioning, a service-node clearance or a make-way move targets the node of a parking area with a free slot, the coordinator takes a slot (`parking.entered`) at the decision and gives it back (`parking.left`) when the AGV next departs from that node or when the move ends without arriving. A full area is not a valid target: a custom repositioning policy that names one gets no move. This holds under both controllers. AGVs placed on a parking node at activation take no slot.
+**What a make-way request may do.** `Coordinator.make_way(agv, target=None, *, concerned=())` returns whether a move was started. Nothing happens, and it returns false, in these cases:
+
+- the vehicle cannot be moved: it is not idle, or has something in progress, or a queued mission. Two exceptions may be moved: a vehicle in `CHARGING_WAIT` whose charge request is queued at a full station and that stands still, whatever its queue, and a vehicle standing out the retry delay of a give-up (its mission is back at the head of its queue), which is moved out of the way and whose delay keeps running;
+- there is no target, or the target is the vehicle's node, or the fleet's router cannot reach it (asked with the purpose `make_way`), or it is the node of a parking area whose places are all taken;
+- the vehicle's previous make-way move ended at this instant on the node it started from (`Fleet.move_returned`: sending it again would end the same way);
+- the target is a node from which the router finds no route to where the vehicle must go next, when its work is decided: the station of a charge that is queued or reserved, or the origin of the mission whose retry delay it stands out. The standard search leaves such a node out and searches again;
+- the vehicle is in a chain of moves and the target, or the node the move would start from, is a node it already made way from (below).
+
+A target that is the node of a parking area of the fleet reserves a place of the first area there with one available.
+
+**The chain of make-way moves.** A vehicle that makes way, and is then asked to make way again from where it came to rest, could go round the network without end. Within one chain of moves it does not make way to, or start a make-way move from, a node it already made way from, which bounds a chain by the number of nodes. The chain ends when the vehicle starts a mission, or becomes idle where it blocks no wait and may stay: off a service node. While it lasts, the nodes it made way from are no rest target either (`View.standard_target`, `NearestParking`), and `View.made_way_from(agv)` lists them. A vehicle that must move off a service node and finds no target stays there, as does one whose only candidates are the nodes of its chain; it keeps the chain until it starts a mission or rests elsewhere.
+
+**Service nodes** are the nodes a holder serves its positions from (a buffer's node) and the nodes of the fleet's charging stations (`fleet.service_nodes`). Under a controller that enforces occupancy, no vehicle may rest on one. This replaces the clearing of service nodes that the coordinator of 0.18.0 did by itself (see the [changelog](https://github.com/dmezzogori/simulatte/blob/main/CHANGELOG.md)): moving off is now a decision of the rest slot (`StayInPlace` and `NearestParking` make it), `Stay` on a service node from which the standard search finds a node is an invalid decision, and the round fails the run when a controller that decides rest leaves an idle vehicle there (rule `stay_on_service_node`; see [the decisions guide](decisions.md#the-service-node-rule)). A vehicle whose last rest move ended at that instant where it started may stay for that instant.
+
+**Parking.** A move to the node of a parking area with a place available reserves the place at the decision (`parking.reserved`); the vehicle takes it on arrival (`parking.entered`) and gives it back when it next departs from that node (`parking.left`), and a move that ends elsewhere, or is interrupted by a mission or a charge, releases the reservation (`parking.released`). A full area is not a valid target: `Fleet.send` refuses it with `parking_full`. This holds under both controllers. AGVs placed on a parking node at activation take a place only if `ParkingArea.arrive(agv)` is called for them before activation.
 
 ### Deadlocks and stuck waits
 
 The controller looks for a deadlock each time an AGV starts to wait: a set of waiting AGVs none of which could proceed even if every vehicle outside the set released everything. Such a set is never a false positive. The policy's `on_deadlock` proposes reactions (the standard policy moves the least important member first: lowest priority, unloaded before loaded, latest to wait) and the controller stages the first that succeeds; `traffic.deadlock` reports the members, the victim and the action (`reroute`, `step_aside` or `give_up`). When no reaction succeeds, the action is `unresolved`: the controller logs an error and the run fails with `RunFailure(deadlock)`, whose diagnosis names the members, what each holds and what its claim still needs, and the members whose reactions were tried. Nothing happens after the failure: `env.run()` raises it, the model stays as it was, and `run.failed` is the last event.
 
-A wait is **stuck** when every vehicle that blocks it is idle or stalled, or is itself waiting in a stuck wait (a cycle of such waits counts). This is not a deadlock: deadlock detection ignores vehicles that are not waiting, so two waiting AGVs that block each other only because an idle one holds a slot between them are not a deadlock. The controller emits `traffic.wait_stuck`, with the blockers and their dispositions, and logs a warning, once per wait: at a review that keeps the wait waiting, when a blocker comes to rest or stalls and does not move, and for the waits behind a wait just reported. A wait with no review scheduled (it sleeps, or its policy asks for no review) is checked whenever the controller is entered for something other than a grant or a release: when a wait opens, a claim is withdrawn, a review ends, or a vehicle comes to rest or stalls; a wait that a review already scheduled will reach is left to that review. A wait whose policy asks for no review that becomes stuck through a grant or a release (a blocker that moves on and frees what it held) is reported at the next of those occasions, not at that instant; a run cut by `until` in between ends without the report, and so does a run in which no such occasion follows: at natural quiescence that needs every vehicle still moving at that instant to end serving for ever (a pick waiting for stock). A stuck wait can still end if traffic changes. A stuck report changes no order's status: standing waits leave their orders as they are, and `env.run()` without `until` still returns unless a deadlock that no reaction resolves fails the run.
+A wait is **stuck** when every vehicle that blocks it is idle or stalled, or is itself waiting in a stuck wait (a cycle of such waits counts). This is not a deadlock: deadlock detection ignores vehicles that are not waiting, so two waiting AGVs that block each other only because an idle one holds a slot between them are not a deadlock. The controller emits `traffic.wait_stuck`, with the blockers and their dispositions, and logs a warning, once per wait: at a review that keeps the wait waiting, when a blocker comes to rest or stalls and does not move, and for the waits behind a wait just reported. A wait with no review scheduled (it sleeps, or its policy asks for no review) is checked whenever the controller is entered for something other than a grant or a release: when a wait opens, a claim is withdrawn, a review ends, or a vehicle comes to rest or stalls; a wait that a review already scheduled will reach is left to that review. A wait whose policy asks for no review that becomes stuck through a grant or a release (a blocker that moves on and frees what it held) is reported at the next of those occasions, not at that instant; a run cut by `until` in between ends without the report, and so does a run in which no such occasion follows: at natural quiescence that needs every vehicle still moving at that instant to end serving for ever (a pick waiting for stock). A stuck wait can still end if traffic changes. A stuck report changes no mission: standing waits leave their missions as they are, and `env.run()` without `until` still returns unless a deadlock that no reaction resolves fails the run. Under `WaitOnly` a vehicle that waits for ever behind an idle one shows in the KPIs (`stuck_waits`, `blocked_time`) and does not fail the run by itself.
 
-An AGV giving up a travel before pickup re-queues its order (reason `traffic_requeued`); the wait's `give_ups` counts those re-queues, and the standard policy offers a give-up only while it is below `StandardTrafficPolicy(max_give_ups=3)`. With `max_give_ups=0` it offers a give-up to no member, not even to a travel without an order (0.18.0's `max_traffic_requeues=0` still let those give up). The bound on give-ups belongs to the policy, and a policy that offers `GiveUp` must check `wait.give_ups` itself: the coordinator no longer refuses a give-up of a travel without cargo.
+An unloaded AGV that gives up a travel of a mission puts the mission back at the head of its queue (state `confirmed`, `mission.state_changed` with the reason `gave_up`) and counts the give-up; the wait's `give_ups` is that count. The policy's `GiveUp(retry_after)` carries a positive, finite delay: the vehicle stands out the delay in `TRAFFIC_WAIT` where it stopped, then the mission starts again, and meanwhile it may be revoked, reassigned or moved out of the way (see [Pallets, positions and missions](pallets-and-missions.md#give-ups)). The standard policy offers a give-up only while the count is below `StandardTrafficPolicy(max_give_ups=3)`; with `max_give_ups=0` it offers a give-up to no member, not even to a travel without a mission. The bound on give-ups and the delay belong to the policy (in 0.18.0 the coordinator held the bound), and a policy that offers `GiveUp` must check `wait.give_ups` itself: nothing else refuses a give-up of an unloaded travel. A loaded travel never gives up, and the give-up of a rest or make-way move ends it with no delay and no event.
 
 ### Designing a layout that avoids deadlocks
 
@@ -258,7 +256,7 @@ Standing deadlocks and stuck waits come from layouts with no place for one vehic
 
 - **Give vehicles a place to pass.** A siding (two lanes between two junctions), or a lane authored with `passing=True` whose end nodes have room for two vehicles, lets opposite traffic pass. See the warning on capacity-defined passing places under [Known limits](#known-limits).
 - **Give nodes room.** A capacity above 1 on junctions, bays and charger nodes lets a vehicle wait there without blocking the one that has to get past.
-- **Give idle vehicles somewhere to go.** Parking areas off the main lanes are where make-way moves and repositioning send idle vehicles; without them, idle AGVs end up on lanes and in front of bays.
+- **Give idle vehicles somewhere to go.** Parking areas off the main lanes are where make-way and rest moves send idle vehicles; without them, idle AGVs end up on lanes and in front of bays.
 - **Use one-way loops** around bays and in busy areas, so that vehicles do not meet head-on at all.
 - **Split long arcs into blocks.** A claim holds a whole segment, so on a long arc a follower waits until the leader has left it. `block_length` in the network declaration replaces every arc longer than it by equal pieces, with generated nodes named `"<a>~<b>#<k>"` (`a` and `b` the endpoint ids in sorted order, `k` counted from `a`; see the [layout guide](layout.md#traffic-fields-schema-11)). For a graph you write by hand, `LayoutGraph.subdivide(max_length)` does the same before you declare it with `Explicit`, with the same nodes and the same arc lengths to the float; it refuses a graph the layout built. With a profile that has kinematic limits, a straight line takes the same free-flow time however many nodes split it.
 
@@ -269,7 +267,7 @@ The [traffic example](../examples/intralogistics.md#traffic) runs a two-way corr
 - **Passing places defined by node capacity.** A vehicle that cannot enter a corridor or a dead-end branch waits one node before its port or root, also when the port or root has capacity above 1. Two vehicles that meet head-on at such a node therefore deadlock, and one steps aside, where they could have passed each other on the node. Authoring `passing` segments, or a siding, gives a passing place that works.
 - **Make-way is not transitive.** An idle blocker whose only free neighbours are held by other idle vehicles stays, and the step-aside search excludes nodes ahead on the routes of the waits concerned even where a retreat exists. Small layouts without parking can therefore end with stuck waits and unresolved deadlocks. Parking areas, capacity above 1 and one-way loops avoid this.
 - **The fairness rule lapses** when a vehicle that does not hold the corridor rests on a slot of the waiting vehicle's port.
-- **Charging.** The coordinator charges a vehicle only at rest, after a mission, when its battery is low. Travels do no energy planning, so a low threshold that leaves too little for the next mission empties the battery on the way, and the run fails with `RunFailure(battery_depleted)`.
+- **Charging.** A vehicle charges only when the charging slot decides it, at one of two points: when it becomes idle, and before a queued mission starts. Travels do no energy planning, so a threshold that leaves too little for the next mission, or for the way to a station, empties the battery on the way, and the run fails with `RunFailure(battery_depleted)`. `EnergyAware` budgets the next mission and the way to the nearest station, and its `reserve` the moves that follow a decision.
 - **Late grants.** See [Look-ahead](#look-ahead).
 
 ## Motion
@@ -278,7 +276,7 @@ A vehicle whose speed profile has a `limits(load_weight, battery_level)` method 
 
 ### Look-ahead
 
-Under `ReservationController` a moving vehicle requests claims ahead until it holds the next arc plus its braking distance `v_max**2 / (2 * decel)` plus `FleetCoordinator(lookahead_margin=0.0)`. When every claim is granted at once, an AGV therefore has exactly the travel times it has under `FreeFlowController`. Holding the braking distance lowers the density of traffic on purpose; `lookahead_margin` adds to it.
+Under `ReservationController` a moving vehicle requests claims ahead until it holds the next arc plus its braking distance `v_max**2 / (2 * decel)` plus `Fleet(lookahead_margin=0.0)`. When every claim is granted at once, an AGV therefore has exactly the travel times it has under `FreeFlowController`. Holding the braking distance lowers the density of traffic on purpose; `lookahead_margin` adds to it.
 
 Known limit: a claim granted late, after the vehicle has entered an arc whose profile already brakes for the end of its holdings, does not change that arc's profile. The vehicle finishes the arc as planned, at worst stopping at the node, and plans again there. The cost is at most one deceleration and acceleration per such node, and it shrinks with the block length.
 
@@ -288,9 +286,17 @@ Known limit: a claim granted late, after the vehicle has entered an arc whose pr
 
 ### Energy and idle power
 
-Each arc depletes the battery on arrival by `depletion_fn(length, load_weight, average speed)`, with the travelled arc length; an energy that is negative or NaN raises `ValueError`. A run is planned to the end of its claims whatever the battery level. A drain that would take the level below zero (beyond a rounding tolerance of 1e-9 of the capacity) fails the run with `RunFailure(battery_depleted)` at that arrival, before `agv.move_ended`: the vehicle stays on the node it left, with its motion, its holdings and its level as they were. The diagnosis names the vehicle, its holdings and, in its detail, the level, the energy needed, the cause, the travel's purpose, the arc, its length and the remaining route. A run that starts at rest and whose limits cannot move the vehicle (the default profile's speed is proportional to the battery level, so it is 0 at a level of 0) fails in the same way at its start, before any segment, when the level is 0 or does not cover the energy of the next arc at speed 0; a vehicle that cannot move for another reason, with energy enough, stalls on its arc as before. With the default speed profile an undersized battery therefore shows as a slow vehicle before it shows as a failure: a nearly empty vehicle crawls, and the run fails only when a drain goes beyond the level or when the vehicle cannot start its next arc.
+Each arc depletes the battery on arrival by `depletion_fn(length, load_weight, average speed)`, with the travelled arc length; an energy that is negative or NaN raises `ValueError`. A run is planned to the end of its claims whatever the battery level: travels do no energy planning, divert to no charger and strand no vehicle. A drain that would take the level below zero (beyond a rounding tolerance of 1e-9 of the capacity) fails the run with `RunFailure(battery_depleted)` at that arrival, before `agv.move_ended`: the vehicle stays on the node it left, with its motion, its holdings and its level as they were. The diagnosis names the vehicle, its holdings and, in its detail, the level, the energy needed, the cause, the travel's purpose, the arc, its length and the remaining route. The cause is `arc` (the depletion of an arc), `idle` (idle power), `service` (the drain of a holder's service phase) or `empty` (see below). A run that starts at rest and whose limits cannot move the vehicle (the default profile's speed is proportional to the battery level, so it is 0 at a level of 0) fails in the same way at its start, before any segment, when the level is 0 or does not cover the energy of the next arc at speed 0; a vehicle that cannot move for another reason, with energy enough, stalls on its arc as before. With the default speed profile an undersized battery therefore shows as a slow vehicle before it shows as a failure: a nearly empty vehicle crawls, and the run fails only when a drain goes beyond the level or when the vehicle cannot start its next arc.
 
-`AGVType.idle_power` (default 0) drains energy per unit time in every state except `CHARGING`, waiting for a place at a station (`CHARGING_WAIT`) included. It is accounted lazily: the level is brought up to date at the events of the AGV that read or change the battery (`agv.battery_changed` when an accrual outside a move changes it), and no timer wakes an idle AGV. `agv.battery.level` is therefore the level as last accounted; `AGV.battery_level_now()` is the level now, without accounting anything. `agv_report()` reports the level now; custom dispatch strategies and `on_low_battery` callbacks that read the battery should use `battery_level_now()`. Idle power that would take the level below zero fails the run as an arc's drain does: at the accrual, or at the arrival of the move whose idle drain it is (with the arc's drain, which is then not kept either). Since the accounting is lazy, the failure comes at the next accounting, not at the instant the battery empties: a vehicle whose idle power empties its battery while it stands idle fails at its next event that reads or changes the level (the start of a travel or of a charge, the check after a mission), at that event's time, and not at all if no such event comes.
+`AGVType.idle_power` (default 0) drains energy per unit time in every state except `CHARGING`, waiting for a place at a station (`CHARGING_WAIT`) included. It is accounted lazily: the level is brought up to date at the events of the AGV that read or change the battery (`agv.battery_changed` when an accrual outside a move changes it), and no timer wakes an idle AGV. `agv.battery.level` is therefore the level as last accounted; `AGV.battery_level_now()` is the level now, without accounting anything. To read the level of a vehicle at any time, use `battery_level_now()`, or `View.level` in a slot. Idle power that would take the level below zero fails the run as an arc's drain does, at the accrual, or at the arrival of the move whose idle drain it is (with the arc's drain, which is then not kept either).
+
+**An emptied battery fails the run when a decision looks at the vehicle's route.** Lazy accounting alone would let a vehicle whose idle power emptied its battery stand idle for ever, and a router that costs by time finds no route for a vehicle that cannot move, which would hide the empty battery that the default router reports. So these decisions check the battery first, under every router:
+
+- a route query of the view (`View.route_cost`, `View.energy`, `View.standard_target`), so a dispatch slot that ranks vehicles by route cost reads every idle vehicle's battery;
+- the route checks of the fleet's commands (`assign`, `replace_pallet`, `send`, `charge`);
+- a make-way request, the standard search for a rest move, and a travel that finds no route.
+
+When the idle power drained since the level was last accounted overdraws the battery, the level is accounted and the run fails with the cause `idle`. When the level is exactly 0, the run fails with the cause `empty` (nothing needed, no arc): a vehicle at rest with a level of 0 cannot move. One exception: a route query about a vehicle at exactly 0 that stands on the node of a charging station of its fleet does not fail, since it can charge there without moving. The query answers that no route leads to any other node (`inf` for `route_cost`), whatever the router; a request to move such a vehicle (a make-way request, the standard search, the move off a service node of a vehicle queued at a full station, a travel that finds no route) fails. A vehicle that nothing looks at keeps the lazy rule: its idle drain is accounted at its next event, and not at all if no event comes. The check does not read whether the profile could move the vehicle: a vehicle type that the level does not slow, at 0, fails at the first such decision too. Where the shortest-distance router finds a route the failure comes at the vehicle's first arc (cause `arc`), and where a router by time finds none it comes at the no-route check (cause `empty`), at the same instant and of the same kind.
 
 ### Pure functions
 
@@ -300,7 +306,7 @@ Do not replace one of these callables on an `AGVType` or a profile that a router
 
 ## Routing
 
-A router answers a `RouteRequest(agv, origin, destination, load_weight, avoid=frozenset(), purpose="travel")` with a `Route(nodes, cost)`, a simple path and its cost, or None. Every route assignment emits `agv.routed` with the nodes, the cost and a reason (`travel`, `blocked`, `deadlock`, `step_aside`, `make_way`, `clear_node`). Pass a router with `FleetCoordinator(router=...)`. A router's cost is in its own unit and is comparable only with costs of the same router.
+A router answers a `RouteRequest(agv, origin, destination, load_weight, avoid=frozenset(), purpose="travel")` with a `Route(nodes, cost)`, a simple path and its cost, or None. Every route assignment emits `agv.routed` with the nodes, the cost and a reason (`travel`, `blocked`, `deadlock`, `step_aside`, and the purpose of a fleet's move without a pallet: `rest`, `make_way` or `charging`). The request's `purpose` is the same word. Pass a router with `Fleet(router=...)`. A router that finds no route for a travel that the fleet's command validated is a defect of the router or the model, and raises `ValueError` naming it, not a failure of the run. A router's cost is in its own unit and is comparable only with costs of the same router.
 
 - `ShortestDistanceRouter(algorithm="dijkstra")` (the default; `"astar"` for A*) minimises the summed arc length; ties break by node id.
 - `FastestRouter()` minimises the time of the request's AGV: each arc costs `length / min(v_max, speed_limit)` with the limits for the request's load and the AGV's battery level now, or the profile's `travel_time` for a profile without limits. With a turning model, a node costs its `turn_time` plus the time lost slowing to the corner speed and regaining speed, and the search runs over (node, incoming arc) states. The cost omits the acceleration from rest at the start and the braking at the end. With turn costs the route is the least-cost walk cut to a simple path, which is not guaranteed to be the least-cost simple path. A request without an AGV is routed by length.
@@ -419,7 +425,7 @@ On the standard search of the 946-node lattice and on the benchmark the figures 
 
 ### What this gains, and what it does not
 
-Measured on a Ryzen 7 3800X with CPython 3.14.0, each run alone, the routers and the idle search before this change against this release's, alternated. The first table is one standard search of an idle AGV and one dispatch decision of `NearestIdleStrategy` (10 idle AGVs, 2 output bays) in the benchmark's world on a 30 x 30 lattice (946 nodes) under `ReservationController`, median of 7 runs, each on a fresh router; "asked again" is the same decision or search from the same origins right after:
+Measured on a Ryzen 7 3800X with CPython 3.14.0, each run alone, the routers and the idle search before this change against this release's, alternated. The first table is one standard search of an idle AGV and one dispatch decision of 0.18.0's nearest-idle strategy (10 idle AGVs, 2 output bays) in the benchmark's world on a 30 x 30 lattice (946 nodes) under `ReservationController`, median of 7 runs, each on a fresh router; "asked again" is the same decision or search from the same origins right after:
 
 | Router | Case | before this change | this release, first time | this release, asked again |
 |---|---|---|---|---|
@@ -439,21 +445,21 @@ Where the time of one simulated hour of that run goes now: the idle search is ab
 
 ### Route cost in decisions
 
-The coordinator's decisions rank candidates by the router's cost of the travel that would follow, with one router call per candidate, asked with the load and purpose of that travel:
+The slots rank candidates by the router's cost of the travel that would follow, with one router call per candidate, asked with the load and purpose of that travel (`View.route_cost(agv, origin, destination, *, load_weight=0.0, purpose="travel", loaded=False)`, `inf` when there is no route):
 
-- `DispatchStrategy.select(order, fleet, context)` receives a `DispatchContext` with `graph`, `router`, `view` and `cost(agv, node, *, load_weight=0.0)` (`inf` when there is no route). `NearestIdleStrategy` picks the idle AGV with the least cost to its best output bay of the origin warehouse, ties by AGV id. A custom strategy receives the whole fleet, including AGVs that are making way (`UNLOADED_TRAVEL` without an order); choose only `IDLE` AGVs.
-- `RepositioningContext` carries `router`, `view` and `cost(agv, node)`. `NearestParkingPolicy` picks the area with a free slot at the least cost, the first in `parking_areas` among equal costs.
-- `FleetCoordinator.best_bay(agv, bays, *, load_weight=0.0)` picks the bay of a mission, and the coordinator picks chargers the same way; the reachable-charger energy estimate is computed on the route the router gives, from its arc lengths and the battery level now. `Warehouse.nearest_input_bay` and `nearest_output_bay` remain as chord-distance helpers that the coordinator no longer calls.
+- `NearestIdle` picks the idle AGV of least cost to the pallet's position (unloaded), among those that also have a route from there to the destination with the pallet's weight; ties by AGV id. A custom dispatch slot reads `view.idle_vehicles()`, which leaves out vehicles that are making way.
+- `NearestParking` picks the parking area with a place available at the least cost (purpose `rest`), the first of the fleet's areas among equal costs.
+- `ThresholdThenFull` and `EnergyAware` pick the station of least cost (purpose `charging`) among those whose energy the level covers, else the nearest; `View.energy` is computed on the route the router gives, from its arc lengths and the battery level now.
 
-Ties go to the first candidate of the sequence for bays, chargers and parking areas, and to the AGV id for dispatch. With the default router these decisions use the summed arc length; on a graph where every arc's length is its chord this is the length the coordinator always used. Under `CongestionAwareRouter` a ranking depends on the traffic at the instant of the decision.
+A route of negative or NaN cost raises `ValueError` naming the router, in the stock slots; `View.route_cost` itself returns the cost as given. Under `CongestionAwareRouter` a ranking depends on the traffic at the instant of the decision.
 
 Rankings ask the router once per candidate. With the built-in routers the candidates asked from one origin share a kept search (see [Searches kept between requests](#searches-kept-between-requests)), so a decision costs about one search per origin and not one per candidate: the table in [What this gains](#what-this-gains-and-what-it-does-not) gives one decision on a 946-node lattice with 10 idle AGVs, from 0.10 ms to 146 ms by router and state. A router of your own, a custom view, A* and the congestion penalty still pay one search per candidate, which on large layouts with frequent decisions can dominate the run time.
 
-The standard search of idle vehicles (see [Idle vehicles](#idle-vehicles-make-way-service-nodes-parking) and [The idle search](#the-idle-search)) asks the router once per candidate node, so its cost grows with the layout: on the 946-node lattice of that table it took 713 ms before this change and 14 ms with the default router, and on the benchmark's 2,562 nodes it is still about two thirds of a run under `ReservationController`. Under that controller it runs when an AGV clears a service node, makes way or steps aside; `FleetCoordinator(clear_service_nodes=False)` removes the first of the three.
+The standard search of idle vehicles (see [Idle vehicles](#idle-vehicles-make-way-service-nodes-parking) and [The idle search](#the-idle-search)) asks the router once per candidate node, so its cost grows with the layout: on the 946-node lattice of that table it took 713 ms before the search was reworked in 0.18.0 and 14 ms with the default router, and on the benchmark's 2,562 nodes it is still about two thirds of a run under `ReservationController`. Under that controller it runs when a rest slot moves a vehicle off a service node, when an AGV makes way, and when it steps aside.
 
 ## Traffic KPIs
 
-`TrafficKPIs(coordinator)` subscribes to the traffic events of the fleet's AGVs and reports, keyed `"<fleet id>/<name>"`:
+`TrafficKPIs(fleet)` subscribes to the traffic events of the fleet's AGVs and reports, keyed `"<fleet id>/<name>"`:
 
 | KPI | Meaning |
 |---|---|
@@ -464,9 +470,9 @@ The standard search of idle vehicles (see [Idle vehicles](#idle-vehicles-make-wa
 | `deadlocks_unresolved` | `traffic.deadlock` events with action `unresolved` |
 | `reroutes` | routes staged by traffic (`agv.routed` with reason `blocked` or `deadlock`) |
 | `make_way_moves` | make-way moves of idle AGVs |
-| `requeued_orders` | orders re-queued because their AGV gave up in traffic |
+| `give_ups` | unloaded travels of missions given up in traffic (`mission.state_changed` with the reason `gave_up`; the give-up of a rest or make-way move emits no event and is not counted) |
 
-A KPI without observations is left out of `scalars()`, so a fleet under `FreeFlowController` reports none. Attach the collector before the run:
+A KPI without observations is left out of `scalars()`, so a fleet under `FreeFlowController` reports none. Deadlocks are counted as resolved or unresolved, not by action; the action is in each `traffic.deadlock` event. Attach the collector before the run:
 
 ```python
 kpis = TrafficKPIs(fleet).attach(env)
@@ -476,16 +482,44 @@ print(kpis.scalars())
 
 The state of each fleet also counts its traffic from the start of the run, with or without observers: `waits` (one per `traffic.wait_started` of its AGVs), `stuck_waits` (one per `traffic.wait_stuck`) and `deadlocks` (one per `traffic.deadlock` with at least one of its AGVs, however many). A trace therefore shows them at any instant. They differ from the KPIs, which count from the end of the warm-up. An AGV that no fleet took counts nowhere. The state also records three constants once, in the initial state: a parking area's `capacity`, a charging station's `slots` and an AGV's `battery_capacity` (that of its type).
 
+## Fleet KPIs
+
+`FleetKPIs(fleet)` reports, keyed `"<fleet id>/<name>"`, over the observation window that starts at the end of the warm-up (`env.configure_kpis(warmup=...)`). Attach it before the run. The time-weighted KPIs are means over the window of a signal that changes with the events, starting from the vehicles' states at activation and clipped at the window's boundaries; the mission KPIs are over the missions of the fleet's vehicles that were concluded in the window (a mission still in progress at the end, or revoked, is not counted).
+
+| KPI | Meaning |
+|---|---|
+| `time_idle`, `time_unloaded_travel`, `time_loaded_travel`, `time_service`, `time_traffic_wait`, `time_operational_wait`, `time_charging_wait`, `time_charging` | the share of the fleet's vehicles in each of the eight states; over a non-empty window they sum to 1 |
+| `utilization` | the share of the vehicles in a busy state (`BUSY_STATES`) |
+| `missions` | missions concluded in the window |
+| `throughput` | `missions` divided by the length of the window |
+| `mission_time` | mean time from `mission.confirmed` to the conclusion |
+| `empty_leg_time` | mean time from the mission's first `mission.started` to its pallet on the vehicle (the `pallet.moved` onto it) |
+| `loaded_leg_time` | mean time from the pallet on the vehicle to the conclusion |
+| `mission_distance` | mean distance: the travelled length of every arc the vehicle ended while the mission was in progress, plus the distance of every `service.phase` of the mission, so that a distance inside a holder (a truck's bed) is counted once |
+| `request_wait` | mean time from `request.opened` to its `request.closed` with a mission of a vehicle of the fleet, over the requests so closed in the window; a request whose mission is later revoked is dropped and counted nowhere |
+| `energy_consumed`, `energy_charged` | the sums of the falls and of the rises of the vehicles' battery levels, each from the vehicle's level before, over the events at or after the warm-up; at the end of the window the fall from each vehicle's last reported level to its level now (the idle power not yet accounted) is added, clipped to the idle power of the window when the last report precedes it; a charge still running adds nothing to `energy_charged`, since the level rises when the charge ends |
+| `charges` | the `charging.started` events of the fleet's vehicles |
+
+A KPI without observations, or over an empty window, is left out of `scalars()`; `missions`, `charges` and the energies are 0 over a non-empty window without one (the energies only for a fleet with a battery). A replication that ends with a `RunFailure` reports its KPIs over the window up to the failure, and they are kept with the failed replication (see [Experiments](experiments.md#failed-replications)). The collectors read simulation objects through pure getters only, so attaching them does not change a run.
+
+```python
+from simulatte.intralogistics import FleetKPIs
+
+kpis = FleetKPIs(fleet).attach(env)
+env.run()
+print(kpis.scalars()[f"{fleet.id}/mission_time"])
+```
+
 ## Placement of facilities
 
-A warehouse, parking area or charging station gets its place on the floor from the layout. With no explicit position, the layout places it at the node it is bound to, so that Studio draws it where it serves the network (the layout's automatic placement of other kinds is unchanged):
+A buffer, parking area or charging station gets its place on the floor from the layout. With no explicit position, the layout places it at the node it is bound to, so that Studio draws it where it serves the network (the layout's automatic placement of other kinds is unchanged):
 
-- A warehouse is placed beside its first input bay, or beside its first output bay when it has no input bay. The direction is away from the network: opposite to the mean of the unit vectors from that node to its neighbours, or +y when they cancel (the mean is shorter than 1e-9). The warehouse's centre is the node moved along that direction by half the warehouse's extent in it plus 1 m, so that its footprint does not cover the lane.
+- A buffer is placed beside its node. The direction is away from the network: opposite to the mean of the unit vectors from that node to its neighbours, or +y when they cancel (the mean is shorter than 1e-9). The buffer's centre is the node moved along that direction by half the buffer's extent in it plus 1 m, so that its footprint does not cover the lane.
 - A parking area or a charging station is centred on its node, with a default footprint of 3 m by 3 m. This default applies only where the rule places the station. Two of them on one node coincide.
-- A warehouse that would overlap the footprint of an explicit placement, or of a warehouse placed before it, is moved further along its direction in steps of its own extent until it does not. Warehouses are processed in id order. Nodes, parking areas and charging stations are not obstacles for this test, so a warehouse and a charging station on the same node overlap by 0.5 m with the default sizes. The automatic grid for the other entities avoids all of these footprints.
+- A buffer that would overlap the footprint of an explicit placement, or of a buffer placed before it, is moved further along its direction in steps of its own extent until it does not. Buffers are processed in id order. Nodes, parking areas and charging stations are not obstacles for this test, so a buffer and a charging station on the same node overlap by 0.5 m with the default sizes. The automatic grid for the other entities avoids all of these footprints.
 - A facility with no node binding, and every production kind, keeps the grid placement.
 
-An explicit position (`layout.place(entity, position=...)`, or a layout file) wins, and so does an explicit footprint. Inside a lattice the neighbours of a node cancel, so a warehouse goes to +y of its node, where it can cover part of the next lane; give it a position. A warehouse with several bays is placed by its first bay only and drawn with a line to the others.
+An explicit position (`layout.place(entity, position=...)`, or a layout file) wins, and so does an explicit footprint. Inside a lattice the neighbours of a node cancel, so a buffer goes to +y of its node, where it can cover part of the next lane; give it a position.
 
 The rule reads two inputs that the layout saves in the bundle's targets: a vehicle's `size` and the `node_ids` a facility is bound to. A bundle that has either is named `layered-v2`, and any other bundle keeps its name `layered-v1` and its hashes. Facility positions are presentation: they are not part of `physical_hash`.
 
@@ -496,13 +530,15 @@ Studio draws the floor from state recorded at each instant. These fields were ad
 | Entity | Field | Value |
 |---|---|---|
 | `agv` | `wait` | null, or `{since, node, resources, blockers}` while a traffic wait is open: set by `traffic.wait_started`, cleared by `traffic.wait_ended`. The blockers are those named when the wait started |
-| `agv` | `route` | null, or `{nodes, destination, reason}` of the travel under way: set by `agv.routed`, cleared when the travel ends (see the event table in [logging](../tutorials/logging.md#fleetcoordinator-agvs-and-transfer-orders)) |
-| `agv` | `battery_capacity` | the type's battery capacity, written once |
+| `agv` | `route` | null, or `{nodes, destination, reason}` of the travel under way: set by `agv.routed`, cleared when the travel ends (see the event table in [logging](../tutorials/logging.md#the-fleet-layer-and-agvs)) |
+| `agv` | `battery_capacity` | the type's battery capacity, written once; null for a vehicle without a battery |
 | `parking_area` | `capacity` | its number of slots, written once |
 | `charging_station` | `slots` | its number of charging slots, written once |
 | `fleet` | `waits`, `stuck_waits`, `deadlocks` | counters from the start of the run, described under [Traffic KPIs](#traffic-kpis) |
 
-Three limits of the route: when a fleet's `on_low_battery` callback replaces the charge without a state transition, the route stays recorded until the vehicle's next state change; a give-up and a one-node route clear it at the next `agv.state_changed`; and the position along the route is not recorded, so a reader finds the vehicle's node or arc in `nodes`. These fields are in the initial state of every run with AGVs, and the waits, routes and counters also in its deltas, so the digest of every run with AGVs differs from a digest of the same model before 0.18.0.
+0.19.0 adds the state of pallets and missions. An `agv` also records its `pallet` (the id of the pallet on board, or null), its `mission` (`{id, pallet, origin, destination, state}`, or null) and its `queue` (the ids of the confirmed missions not started). A `buffer` records `pallets` and `skus` (position id to pallet id and SKU), `reserved` and `exits` (position id to mission id) and its `capacity`. A `parking_area` also records `parked` and `reserved`, a `charging_station` also `slots_in_use`, `reserved` and `queue`, and a `coordinator` its `requests`. The `fleet` loses the `pending` field it had in 0.18.0. Missions, pallets and requests are plain objects, not entities: what happens to one is in the events and in these fields.
+
+Two limits of the route: a give-up and a one-node route clear it at the next `agv.state_changed`; and the position along the route is not recorded, so a reader finds the vehicle's node or arc in `nodes`. These fields are in the initial state of every run with AGVs, and the waits, routes and counters also in its deltas, so the digest of every run with AGVs differs from a digest of the same model before 0.18.0.
 
 ## Examples
 
@@ -512,6 +548,8 @@ Four runnable examples in the [`examples/`](https://github.com/dmezzogori/simula
 
 ## Next
 
+- [Pallets, positions and missions](pallets-and-missions.md)
+- [Decision slots, the coordinator and the controller](decisions.md)
 - [Examples walkthrough](../examples/intralogistics.md)
 - [Basic Usage](../introduction/basic-usage.md) (production planning quick start)
 - [Tutorials](../tutorials/index.md) (job-shop tutorials)

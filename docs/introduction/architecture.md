@@ -1,6 +1,6 @@
 # Core Concepts & Architecture
 
-Simulatte models two complementary domains — production planning (job-shop) and intralogistics (warehouse and AGV) — both built on a shared SimPy `Environment` that drives the simulation clock and event queue. The two domains can run independently or side by side within the same simulation; their orchestrators (`ShopFloor` and `FleetCoordinator`) coordinate all domain-specific behaviour while delegating timing to the common environment.
+Simulatte models two complementary domains — production planning (job-shop) and intralogistics (pallets and AGVs) — both built on a shared SimPy `Environment` that drives the simulation clock and event queue. The two domains can run independently or side by side within the same simulation; their orchestrators (`ShopFloor` and `Coordinator`) coordinate all domain-specific behaviour while delegating timing to the common environment.
 
 ## Production planning
 
@@ -36,16 +36,16 @@ graph TD
 
 ## Intralogistics
 
-A `TransferOrder` is queued in the `FleetCoordinator`, the central orchestrator for all AGV missions. The coordinator assigns an `AGV` via pluggable dispatch and repositioning policies, asks its `Router` for a route across the graph of the environment's layout (`LayoutGraph`, a directed graph of nodes and arcs, declared on `env.layout`), and moves the AGV as its `TrafficController` grants the nodes, lane segments, zones and corridors it needs: `FreeFlowController`, the default, grants everything at once; `ReservationController` enforces occupancy, with a `TrafficPolicy` for waits and deadlocks. The AGV picks inventory from a source `Warehouse`, transits to the destination, puts it down, and then either recharges at a `ChargingStation` or parks at a `ParkingArea`. Every state change is published as an event on the environment's bus, and the order and time-series metrics are collectors subscribed to it.
+Stock is individual `Pallet`s in the positions of holders (`Buffer`, and the holders that layers above add). A `Fleet` owns the `AGV`s of one type and carries out *missions*: a mission moves one pallet from its position to a destination position. The fleet takes no decision. A `Coordinator`, one per environment, owns the fleets and the open transport requests, and at the end of each instant at which something happened it asks a `Controller` for decisions. The controller bundles three slots: dispatch (which vehicle carries which request), rest (what an idle vehicle does) and charging (whether, where and how far a vehicle charges). The coordinator checks each decision against the state and applies it through the fleet's commands; a decision that breaks a rule ends the run with a `RunFailure`. Travels ask a `Router` for a route across the graph of the environment's layout (`LayoutGraph`, a directed graph of nodes and arcs, declared on `env.layout`) and move as the `TrafficController` grants the nodes, lane segments, zones and corridors they need: `FreeFlowController`, the default, grants everything at once; `ReservationController` enforces occupancy, with a `TrafficPolicy` for waits and deadlocks. A vehicle picks a pallet at a holder, delivers it to another, and then charges at a `ChargingStation` or parks at a `ParkingArea` as the slots decide. Every state change is published as an event on the environment's bus, and the fleet's KPIs and time series are collectors subscribed to it.
 
 ```mermaid
 graph TD
     Env2["Environment"]
     LG["Layout network<br/>LayoutGraph: Nodes + Arcs"]
-    WH["Warehouse<br/>inventory + bays"]
-    TO["TransferOrder"]
-    FC["FleetCoordinator<br/>orchestrator"]
-    DP["Dispatch / Repositioning /<br/>Replenishment / Load-recovery policies"]
+    BF["Buffer<br/>positions + pallets"]
+    CO["Coordinator<br/>decision round"]
+    CT["Controller<br/>charging / dispatch / rest slots"]
+    FL["Fleet<br/>missions + commands"]
     RT["Router"]
     TM["TrafficController"]
     AGV["AGV<br/>AGVType + SpeedProfile + Battery"]
@@ -53,20 +53,23 @@ graph TD
     PK["ParkingArea"]
     M["Event bus<br/>collectors · trace"]
 
-    TO -->|queued in| FC
-    FC -->|assigns via| DP
-    FC -->|routes with| RT
+    CO -->|asks| CT
+    CT -->|decisions| CO
+    CO -->|commands| FL
+    FL -->|routes with| RT
     RT -->|searches| LG
-    FC -->|claims from| TM
+    FL -->|claims from| TM
     LG -->|resources of| TM
-    FC -->|commands| AGV
-    AGV -->|picks/puts at| WH
+    FL -->|moves| AGV
+    AGV -->|picks/puts at| BF
     AGV -->|charges at| CH
     AGV -->|parks at| PK
-    Env2 -.drives.-> FC
+    Env2 -.drives.-> CO
     Env2 -.drives.-> AGV
-    FC -.records.-> M
+    CO -.records.-> M
 ```
+
+The decision round runs on `env.at_settle`, a hook that runs once after every event of an instant has been processed. Guides: [Pallets, positions and missions](../guides/pallets-and-missions.md) and [Decision slots, the coordinator and the controller](../guides/decisions.md).
 
 ## The layout
 
@@ -74,8 +77,8 @@ Every `Environment` owns a layout, `env.layout`, created on first use or at acti
 
 ## Observability: events, traces and KPIs
 
-The `Environment` carries an event bus. Components such as `Server`, `ShopFloor`, `PreShopPool`, `FleetCoordinator` and `AGV` register as *entities* with stable ids (`job-0`, `wc-1`, `agv-0`) and publish typed *events* with state deltas when they change. Subscribers sit on the bus and never alter the simulation: log sinks write `log` events, collectors (`EMACollector`, `ShopFloorKPIs`, `FleetTimeSeries`, ...) compute metrics, the semantic digest fingerprints the trajectory and a `TraceRecorder` writes the whole run to a file that `Trace` can replay and verify. Randomness comes from named streams derived from the environment seed, so a seeded run is reproducible and its manifest says how. The [Events, traces and KPIs guide](../guides/events-and-traces.md) covers each piece.
+The `Environment` carries an event bus. Components such as `Server`, `ShopFloor`, `PreShopPool`, `Fleet`, `Coordinator`, `Buffer` and `AGV` register as *entities* with stable ids (`job-0`, `wc-1`, `agv-0`) and publish typed *events* with state deltas when they change. Subscribers sit on the bus and never alter the simulation: log sinks write `log` events, collectors (`EMACollector`, `ShopFloorKPIs`, `FleetTimeSeries`, ...) compute metrics, the semantic digest fingerprints the trajectory and a `TraceRecorder` writes the whole run to a file that `Trace` can replay and verify. Randomness comes from named streams derived from the environment seed, so a seeded run is reproducible and its manifest says how. The [Events, traces and KPIs guide](../guides/events-and-traces.md) covers each piece.
 
 ## How the two domains connect
 
-Both orchestrators — `ShopFloor` for production and `FleetCoordinator` for intralogistics — run as SimPy processes on the same `Environment` clock, so their events interleave naturally without any special coupling. You can combine them in a single simulation by passing the shared `env` instance to both. For the full API surface see the [API Reference](../api/index.md); for worked walkthroughs see the [Production Planning & Control guide](../guides/production-planning.md) and the [Intralogistics guide](../guides/intralogistics.md).
+Both orchestrators — `ShopFloor` for production and `Coordinator` for intralogistics — run on the same `Environment` clock, so their events interleave naturally without any special coupling. You can combine them in a single simulation by passing the shared `env` instance to both. For the full API surface see the [API Reference](../api/index.md); for worked walkthroughs see the [Production Planning & Control guide](../guides/production-planning.md) and the [Intralogistics guide](../guides/intralogistics.md).

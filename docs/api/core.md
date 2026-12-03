@@ -63,9 +63,14 @@ even if the code that reported it caught it. A `RunFailure` raised without `fail
 under `env.run()`, manual stepping and managed runs alike, but only then: the cleanup code it passes on its way there
 runs first, as for any other error. Raise failures with `fail`.
 
-`env.at_settle(callback)` runs `callback` once the events of each instant are processed, before time advances. A
-callback that schedules an event at the current instant gets another pass after it; more than `env.settle_limit`
-passes (default 1000) at one instant fail the run as `stalled`. Without a callback, stepping costs what it did before.
+`env.at_settle(callback, *, describe=None)` runs `callback` once the events of each instant are processed, before time
+advances. A callback that schedules an event at the current instant gets another pass after it; more than
+`env.settle_limit` (default 1000, settable until activation) passes at one instant fail the run as `stalled`, whether or
+not the state changed between them. `describe` returns a map that the `stalled` diagnosis adds to its detail. A stop
+event of `env.run(until=t)` ends the run before the pass at `t`; the pass runs when the run continues, which needs
+`simpy>=4.1.2`. Without a callback, stepping costs what it did before. The intralogistics `Coordinator` registers one
+callback, its decision round (see [Decision slots](../guides/decisions.md)); `env.failure` holds the `RunFailure` that
+ended a run.
 
 ::: simulatte.failures.RunFailure
     options:

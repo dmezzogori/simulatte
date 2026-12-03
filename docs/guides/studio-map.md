@@ -13,13 +13,13 @@ The floor is drawn to scale, in metres.
 - **Zoomed out**, vehicles and facilities are symbols of a fixed size in pixels, so a lane would be thinner than them. A strip is therefore never drawn thinner than 10 pixels while the map is at symbol level. Zoomed in, it has its metric width.
 - **The scale bar** at the bottom left shows a round length in metres (1, 2 or 5 times a power of ten, at most 150 pixels long) for the current zoom. It is part of the scene, so PNG and video exports include it.
 
-Nodes of the network are hidden while zoomed out, except the selected one, and are drawn as small circles with their ids when zoomed in. A node bound to a warehouse is drawn as its bay.
+Nodes of the network are hidden while zoomed out, except the selected one, and are drawn as small circles with their ids when zoomed in. A node bound to a buffer is drawn as its bay.
 
 ## Sprites
 
-![The sprites of the map at symbol level, in one row: vehicles in each state, a parking area, two charging stations, a warehouse with a badge, and a second warehouse](../assets/studio-map-sprites.png)
+![The sprites of the map at symbol level, in one row: vehicles in each state, a parking area, two charging stations and two buffers](../assets/studio-map-sprites.png)
 
-The picture is a hand-built row of elements, not the output of a simulation. From the left: vehicle A5 idle, A1 stranded, A2 waiting (amber, with its dashed ring and wait line), A3 moving with a load, A8 in a state the map does not know, A7 moving; the parking area `Lot` holding three idle vehicles, fanned out; the charging stations `Charger-A` and `Charger-B` with A6 charging; A4 working at a bay; the warehouses `Store`, with the badge of two waiting orders and a line to its bay, and `Dock`. Three vehicles have labels too long for the map, so it shows the trailing digits of their ids: 2 between the parking area and the charging stations, 3 and 1 between `Store` and `Dock`. The scale bar is at the bottom left.
+The picture is a hand-built row of elements, not the output of a simulation. From the left: vehicle A5 idle, A1 stranded (a state of recordings made before 0.19.0), A2 waiting (amber, with its dashed ring and wait line), A3 moving with a load, A8 in a state the map does not know, A7 moving; the parking area `Lot` holding three idle vehicles, fanned out; the charging stations `Charger-A` and `Charger-B` with A6 charging; A4 working at a bay; the buffers `Store`, holding 3 of its 5 positions, and `Dock`, holding 1 of 4. Three vehicles have labels too long for the map, so it shows the trailing digits of their ids: 2 between the parking area and the charging stations, 3 and 1 between `Store` and `Dock`. The scale bar is at the bottom left.
 
 **Vehicle.** A rounded body with a pointed nose toward its heading: the direction of the arc under way, else the recorded heading, else east. At true size the body is the vehicle's footprint. A vehicle is drawn in the first of these states that applies, and each state has a mark as well as a colour:
 
@@ -33,9 +33,9 @@ The picture is a hand-built row of elements, not the output of a simulation. Fro
 | charging | `CHARGING` | green | bolt |
 | at rest | `UNLOADED_TRAVEL`, `LOADED_TRAVEL`, `TRAFFIC_WAIT`, `OPERATIONAL_WAIT`, `CHARGING_WAIT` (`TRAVELING_*` before 0.19.0) | blue | none |
 
-A state the map does not know is drawn grey, and the click detail names it. A vehicle with a load carries a brown square on its deck in every state. When the recording has several fleets, each vehicle has a stripe at its tail in the colour of its fleet (fleets in id order); with one fleet there is no stripe.
+A state the map does not know is drawn grey, and the click detail names it. A vehicle with a pallet on board (`pallet` is set; before 0.19.0 a `load`) carries a brown square on its deck in every state. When the recording has several fleets, each vehicle has a stripe at its tail in the colour of its fleet (fleets in id order); with one fleet there is no stripe.
 
-**Warehouse.** A rectangle with a shelf pattern, its name above and its stock below: the quantity when it holds one SKU, otherwise the number of SKUs. A small white square marks each bay it is bound to, joined to the rectangle by a thin line when they do not touch. A count in a circle at its corner is the number of orders waiting at it (status `PENDING`).
+**Buffer.** A box with a bar that rises from its lower edge in proportion to its fill, its name above and `<occupied> / <capacity>` below, counted from the positions its recorded `pallets` holds. A small white square marks the bay it is bound to; the box is moved 4 px clear of the square, and several buffers on one node stand in a row away from it, clear of one another, with their texts beyond the row. A box is 20 px at symbol level and its footprint at true size. Several buffers on one node are normal: a source and a sink share a bay.
 
 **Parking area.** A dashed outline with a "P" and the count `slots held / capacity`. The slots held include vehicles still on their way to the area. Vehicles are drawn where they stand, not in slots.
 
@@ -43,7 +43,7 @@ A state the map does not know is drawn grey, and the click detail names it. A ve
 
 **Reserved shapes.** Racks, staging areas and docks are not drawn in this release. Their shapes are reserved so that later work does not clash with the sprites above: a rack is a narrow rectangle with cross bars, a staging area a dotted outline with floor positions, and a dock a three-sided bracket on the edge of a building.
 
-**Everything else.** Servers, the pre-shop pool, jobs and kinds the map does not know are drawn as before. Orders and fleets have no place on the floor and are not drawn; they appear in the Overview panel and in the detail.
+**Everything else.** Servers, the pre-shop pool, jobs and kinds the map does not know are drawn as before. Fleets and coordinators have no place on the floor and are not drawn. A recording made by 0.18.0 has `warehouse` and `order` entities: the map draws neither and picks neither, and other kinds it does not know keep their glyph.
 
 ## Three levels of detail
 
@@ -51,7 +51,7 @@ A state the map does not know is drawn grey, and the click detail names it. A ve
 2. **The Overview panel** says a little more, one line for each element.
 3. **The click detail** says everything about one element.
 
-Whether vehicles and facilities are symbols or true-size shapes depends on one number, the zoom in pixels per metre. True size begins at the zoom where the longest vehicle is as long as its symbol (22 pixels), so a symbol never changes size at the switch. For the corridor example, whose vehicles are 1.2 m long, that is about 18 pixels per metre. At true size a vehicle also has a one-line label, `<label> · <what>`. For a vehicle that is moving, or at rest with a route whose destination is known, `<what>` is `to <destination>`: the facility bound to the route's last node, else that node's id. Otherwise it is what the vehicle is doing: `stranded`, `waiting <n> s for <first blocker>` (without the parts that are not recorded), `charging`, `in service` (`loading` and `unloading` in recordings made before 0.19.0), `moving`, `waiting for service`, `waiting to charge`, `stopped` (at rest otherwise), `idle`, or the recorded state in lower case for a state the map does not know.
+Whether vehicles and facilities are symbols or true-size shapes depends on one number, the zoom in pixels per metre. True size begins at the zoom where the longest vehicle is as long as its symbol (22 pixels), so a symbol never changes size at the switch. For the corridor example, whose vehicles are 1.2 m long, that is about 18 pixels per metre. At true size a vehicle also has a one-line label, `<label> · <what>`. For a vehicle that is moving, or at rest with a route whose destination is known, `<what>` is `to <destination>`: the facility bound to the route's last node, else that node's id. Otherwise it is what the vehicle is doing: `stranded`, `waiting <n> s for <first blocker>` (without the parts that are not recorded), `charging`, `picking up`, `dropping off` or `leaving` (from the state of its mission; `in service` when it has none, and `loading` and `unloading` in recordings made before 0.19.0), `moving`, `waiting for service`, `waiting to charge`, `stopped` (at rest otherwise), `idle`, or the recorded state in lower case for a state the map does not know.
 
 Symbols of vehicles at the same position, in a parking area or on a node with capacity above one, are spread sideways by a fixed number of pixels at symbol level. At true size they are drawn where they are, and two vehicles at the same position overlap.
 
@@ -59,10 +59,10 @@ Symbols of vehicles at the same position, in a parking area or on a node with ca
 
 The panel is docked with the Inspector. It is built from the same data as the map, so the two cannot disagree. While playing it refreshes at most four times a second, and at once on pause, step and seek. It has four sections.
 
-- **Vehicles**, grouped by fleet. A group heading counts its vehicles by state: moving, waiting, working, idle, charging, stranded and stopped (a vehicle at rest on a travel). Each line has the state mark, the vehicle's label, its load and destination, and what it is doing, for example `AGV-1 · loaded, 1 crate → East · waiting 6 s for AGV-2`. Stranded vehicles come first, then the waiting ones by longest wait, then the rest by id. A text filter and a **Waiting only** switch narrow the list. A group shows at most 200 lines and says how many are hidden.
-- **Goods.** The open orders by status, and one line for each: quantity, SKU, origin, destination, vehicle and whether it was picked. At most 200 lines, oldest first. An order that has ended (`COMPLETED`, `FAILED` or `CANCELLED`) is not open, even while it is still in the recorded state.
+- **Vehicles**, grouped by fleet. A group heading counts its vehicles by state: moving, waiting, working, idle, charging, stranded and stopped (a vehicle at rest on a travel). Each line has the state mark, the vehicle's label, what it carries (`loaded <pallet id>` or `empty`) and its goal, and what it is doing, for example `AGV-1 · loaded pallet-4 → East-In · waiting 6 s for AGV-2`. The goal is the facility of the mission's origin before the pick-up and of its destination after it, else the route's. Stranded vehicles come first, then the waiting ones by longest wait, then the rest by id. A text filter and a **Waiting only** switch narrow the list. A group shows at most 200 lines and says how many are hidden.
+- **Goods.** The missions under way, counted by mission state (`unloaded_travel`, `picking_up`, `loaded_travel`, `dropping_off`, `leaving`; a confirmed mission has not started and is not a field of its vehicle). It lists no line for a mission: a mission is a field of its vehicle, whose line already names the pallet and the goal. A mission that has concluded or been revoked is not under way. With none, the section says "No missions under way". Transport requests that no vehicle has taken yet are not shown.
 - **Traffic.** The vehicles waiting now and the longest current wait; the waits, stuck waits and deadlocks counted so far, summed over the fleets. A recording without these counters shows only the first two.
-- **Facilities.** One line each: the stock for a warehouse, the occupancy for a parking area or a charging station.
+- **Facilities.** One line each: `<label> · <occupied> / <capacity>` and the pallets of each SKU for a buffer, the occupancy for a parking area or a charging station.
 
 A click on a line selects the element and centres the map on it. Vehicles and facilities are named by their labels. Without a map the panel says "No map for this trace".
 
@@ -70,9 +70,9 @@ A click on a line selects the element and centres the map on it. Vehicles and fa
 
 Selecting an element on the map, in the Overview panel or in the Inspector's entity list fills the Inspector with a readable description first. The raw recorded fields stay below it, collapsed. Names in the description are buttons that select the element they name.
 
-- **Vehicle:** label, fleet and state; load and order; the node it is at or the arc it is on, its heading if it is known, its speed; its battery, with a percentage when the capacity is recorded; its route, with the next node in brackets; its wait (since when, for how long, the node it wants, the resources it needs and its blockers); what it holds; and its size, taken from its type.
-- **Order:** each field in a sentence, and its vehicle.
-- **Warehouse, parking area, charging station:** contents or occupancy, the nodes it is bound to, the vehicles at it and the open orders from and to it.
+- **Vehicle:** label, fleet and state; the pallet on board or "Empty", and its mission (`mission-<n>`, its state, origin and destination, as buttons to the holders); the node it is at or the arc it is on, its heading if it is known, its speed; its battery, with a percentage when the capacity is recorded; its route, with the next node in brackets; its wait (since when, for how long, the node it wants, the resources it needs and its blockers); what it holds; and its size, taken from its type.
+- **Buffer:** the pallets it holds out of its capacity, by SKU, the node it is bound to, the vehicles at it, and the missions from it and to it.
+- **Parking area, charging station:** occupancy, the node it is bound to and the vehicles at it.
 - **Node, segment, zone:** who holds it, who stands on it, its capacity, and for a zone its members and orientation. Segments and zones are selected from the Inspector's list or from a vehicle's detail, not by clicking the floor.
 
 Every other kind of entity keeps the Inspector it had.
@@ -86,13 +86,14 @@ With `ReservationController` the map shows what is held and who waits.
 
 ## Selection
 
-Selecting a vehicle tints the floor it holds in a stronger blue, draws its route from its position to its destination (the part already travelled is left out), makes its wait line thicker, and draws the line of its order from origin to destination. The route and the stronger tint are drawn below the vehicles, so that a route never hides the vehicle ahead; the thicker wait line and the order's line are drawn above them. The line of an order is a curved arrow, so that it does not lie on the corridor it follows.
+Selecting a vehicle tints the floor it holds in a stronger blue, draws its route from its position to its destination (the part already travelled is left out), makes its wait line thicker, and draws the line of its mission from the origin position to the destination position. The route and the stronger tint are drawn below the vehicles, so that a route never hides the vehicle ahead; the thicker wait line and the mission's line are drawn above them. The line of a mission is a curved arrow that runs between the boxes of the two buffers and ends on the destination buffer, so that it does not lie on the corridor it follows.
 
-Selecting an order draws that arrow and highlights the vehicle assigned to it. Selecting a facility highlights its bays and the vehicles bound for it. Selecting a lane, a node or a corridor tints it.
+Selecting a facility highlights its bays and the vehicles bound for it. Selecting a lane, a node or a corridor tints it.
 
 ## Older recordings and production models
 
 - A recording with no layout, written by a version before 0.18, has no map. Its entities keep the labelled fallback grid and the drawing they had.
+- A recording made by 0.18.0 opens in Studio, whose reader accepts both generations of the layout and the state. The map shows its network, vehicles, parking areas and charging stations; its warehouses and orders are skipped without an error, and a vehicle in one of the seven states of 0.18.0 is drawn as in the table above. The Python reader of 0.19.0 does not read such a recording if it has a warehouse (see [Events, traces and KPIs](events-and-traces.md#the-fleet-layer)).
 - A recording with a layout and no network, which is a production-only model, is drawn as before, with the scale bar added.
 - A recording with a network that lacks the fields this version records (`wait`, `route`, the capacities, the fleets' counters, vehicle sizes) still draws the map. Facilities sit in the layout's grid, joined to their bays by a line, vehicles are 1 m by 1 m and lanes 1.4 m wide, no vehicle is shown as waiting and the Traffic section shows only what it has.
 - The layout editor keeps its own glyphs.
@@ -118,14 +119,14 @@ cart = AGVType(
 
 ### A facility's position and footprint
 
-A warehouse, a parking area or a charging station with no explicit position is placed by the layout at the node it serves:
+A buffer, a parking area or a charging station with no explicit position is placed by the layout at the node it serves:
 
-- A warehouse is placed beside its first input bay (its first output bay when it has no input bay). The direction is away from the network: opposite to the mean direction of the neighbours of that node, or towards +y when they cancel. The warehouse is moved along that direction by half its extent plus 1 m, so that it does not cover the lane.
+- A buffer is placed beside its node. The direction is away from the network: opposite to the mean direction of the neighbours of that node, or towards +y when they cancel. The buffer is moved along that direction by half its extent plus 1 m, so that it does not cover the lane.
 - A parking area or a charging station is centred on its node, with a default footprint of 3 m by 3 m.
-- A warehouse that would overlap an explicit placement, or a warehouse placed before it, is moved further along its direction until it does not. Warehouses are processed in id order. The automatic grid then avoids all of these.
+- A buffer that would overlap an explicit placement, or a buffer placed before it, is moved further along its direction until it does not. Buffers are processed in id order. The automatic grid then avoids all of these.
 - A facility with no node binding keeps the grid placement, as every production kind does.
 
-A warehouse with several bays is joined to the other bays by a line. The default footprint of a warehouse is 1 m by 1 m; at symbol level it is drawn at the fixed symbol size, so an undeclared size does not make it invisible.
+The default footprint of a buffer is 1 m by 1 m; at symbol level it is drawn at the fixed symbol size, so an undeclared size does not make it invisible.
 
 To control the place or the size, declare them. The explicit value wins, and the facility is not moved:
 
@@ -138,9 +139,8 @@ layout.place(parking, footprint=Footprint(6, 4))  # the position still follows t
 
 Known limits of the rule:
 
-- Inside a lattice the neighbours of a node cancel, and a warehouse goes to +y of its node, where it can cover part of the next lane. The 100-vehicle bench workload shows it. An explicit position fixes it.
-- A warehouse and a charging station on the same node overlap by 0.5 m with these numbers.
-- A warehouse whose output bay is far from its first input bay is joined to it by a long line across the floor.
+- Inside a lattice the neighbours of a node cancel, and a buffer goes to +y of its node, where it can cover part of the next lane. The 100-vehicle bench workload shows it. An explicit position fixes it.
+- A buffer and a charging station on the same node overlap by 0.5 m with these numbers.
 
 ## Known limits
 

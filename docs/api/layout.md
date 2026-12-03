@@ -39,10 +39,10 @@ Lengths use meters; z must equal zero. Speeds use meters per simulation time uni
 Default footprints are 1×1 m (nodes: 0.1×0.1 m), rotation zero, no ports and `obstacle=False`. A parking area or a
 charging station placed at its node has 3×3 m, and an AGV whose type declares a `length` has that length by its
 `width` (see [placement of facilities](../guides/intralogistics.md#placement-of-facilities)). Servers, pre-shop
-pools, warehouses, charging stations and parking areas receive auto positions; a warehouse, parking area or charging
+pools, buffers, charging stations and parking areas receive auto positions; a buffer, parking area or charging
 station bound to a node is placed at it. Custom kinds require explicit
 placement; graph nodes use graph positions and placed AGVs use their bound node. Shop floors, routers, fleets,
-jobs and orders are not placement targets. Transient jobs/orders never become static obstacles.
+coordinators and jobs are not placement targets. Transient jobs never become static obstacles.
 
 ::: simulatte.layout.Point
 
@@ -87,9 +87,9 @@ addresses; `node(id)` addresses an explicit node, and `port(entity, name)` addre
 | Consumer parameter | Accepted type |
 |---|---|
 | `AGV(initial_node=...)` | `NodeRef \| PortRef \| None` |
-| `Warehouse(input_bays=..., output_bays=...)` | sequences of `NodeRef \| PortRef` |
+| `Buffer(node=...)` | `NodeRef \| PortRef` |
 | `ChargingStation(node=...)`, `ParkingArea(node=...)` | `NodeRef \| PortRef` |
-| `FleetCoordinator(graph=...)`, `ReservationController(graph=...)` | `GraphRef` |
+| `Fleet(graph=...)`, `ReservationController(graph=...)` | `GraphRef` |
 | `build_simple_system(layout=..., nodes=...)` | optional layout, default `env.layout`; role mapping to `NodeRef \| PortRef` |
 
 A component takes handles of its own environment's layout and nothing else. A concrete `LayoutGraph` or `Node`, or a

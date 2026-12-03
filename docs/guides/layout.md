@@ -442,8 +442,36 @@ that same controller. A controller that does not control occupancy, such as the 
 no registration. Any other controller that does must register a common resource owner and a named declared-read
 binder with `register_resource_owner`; the layout checks its own record of registered owners, not the controller's
 class. The model has no continuous collision avoidance: vehicles are kept apart only by the resources they hold.
-Submit and cancel calls before activation keep their FIFO order.
+Requests opened with `Coordinator.request` before activation are decided at time 0 in the order they were opened.
 
+## Components of the fleet layer
+
+Each component kind of the layer registers with the layout, in the module that defines it, instead of the layout keeping
+a list of classes. `simulatte.layout.binding.register_kind(ComponentKind(...))` says how the layout binds the
+components of one entity kind: `nodes` names the fields bound from node handles (`("node",)` for a buffer, a parking area
+and a charging station; a component with several nodes lists several fields), `graph=True` marks a component that holds
+the network's graph (a `Fleet` and a traffic controller), `placement` is the automatic placement at its first node
+(`"beside"`, `"centred"` or `"outlined"`, with an `outline` function that computes the four corners of a facility that
+is drawn as an outline), and `relocate=True` binds a vehicle's `node` through its `current_node` setter. A kind added
+by a layer above is registered in one place on the Python side, with a placement that agrees with
+`simulatte.layout.kinds.PLACEMENTS`; an equal registration again is a no-op, and a different one raises `ValueError`.
+
+The kinds in this release:
+
+| Kind | Component | Bound to | Placed |
+|---|---|---|---|
+| `buffer` | `Buffer` | the node it is served from | beside its node, away from the network |
+| `parking_area` | `ParkingArea` | its node | centred on it, 3 m by 3 m |
+| `charging_station` | `ChargingStation` | its node | centred on it, 3 m by 3 m |
+| `agv` | `AGV` | its initial node, set through `current_node` | footprint from its type's `size` |
+| `fleet` | `Fleet` | the network's graph | no place on the floor; Studio does not draw it |
+| `coordinator` | `Coordinator` | nothing: it registers no node field | no place on the floor; Studio does not draw it. Its recorded state is the open transport requests |
+
+A `buffer` saves the `node_ids` it is bound to in the bundle's targets, as a warehouse did, so a bundle with a buffer is
+named `layered-v2` (the table of hashes is in [Auto layout and saved presentation](#auto-layout-and-saved-presentation)).
+The kinds `warehouse` and `order` of 0.18.0 are not registered: the Python reader refuses a bundle that carries a
+`warehouse` target with `node_ids` (`LayoutError` naming the kind), and Studio's TypeScript reader still opens it, drawing
+the warehouse as a glyph of an unknown kind. 
 ## Traffic fields (schema 1.1)
 
 Author format `1.1` adds four fields for traffic control. They are physical inputs: they enter the dependency

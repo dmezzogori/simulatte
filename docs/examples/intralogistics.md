@@ -2,15 +2,15 @@
 
 For generated lattices, lanes, ports and handles, see the [layout guide](../guides/layout.md).
 
-Four runnable scripts in [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) form a progressive learning path --- from a minimal setup to a full-shift warehouse operation, then traffic control. The first three run under the default `FreeFlowController`, in which vehicles never wait for one another; the fourth uses `ReservationController`.
+Four runnable scripts in [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) form a progressive learning path --- from a minimal setup to a full-shift distribution hub, then traffic control. The first three run under the default `FreeFlowController`, in which vehicles never wait for one another; the fourth uses `ReservationController`. In all four a `Coordinator` with a `Controller` of slots decides which vehicle takes which transport request and where idle vehicles rest; see [Decision slots](../guides/decisions.md).
 
 See also: [Intralogistics API](../api/intralogistics.md)
 
 | Example | Layout | AGVs | SKUs | Key features |
 |---------|--------|------|------|--------------|
-| [Simple](#simple) | 5 nodes (preset) | 2 | 1 | `build_simple_system`, text output |
-| [Intermediate](#intermediate) | 10 nodes (manual) | 3 | 3 | Custom graph, dispatch strategy, parking, staggered orders, plots |
-| [Advanced](#advanced) | 16 nodes (manual) | 5 | 5 | 3 warehouses, battery lifecycle, charging, replenishment, EMA metrics, 4 plots |
+| [Simple](#simple) | 5 nodes (preset) | 2 | 1 | `build_simple_system`, transport requests, text output |
+| [Intermediate](#intermediate) | 10 nodes (manual) | 3 | 3 | Custom graph, dispatch and rest slots, parking, staggered orders, plots |
+| [Advanced](#advanced) | 16 nodes (manual) | 5 | 5 | 4 buffers, battery lifecycle, charging slot, replenishment process, `FleetKPIs`, plots |
 | [Traffic](#traffic) | 13 nodes (manual) | 3 | 1 | `ReservationController`, `FastestRouter`, a passing place, `TrafficKPIs` |
 
 ---
@@ -19,18 +19,45 @@ See also: [Intralogistics API](../api/intralogistics.md)
 
 **File:** [`examples/intralogistics_simple.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/intralogistics_simple.py)
 
-The minimal starting point. Uses `build_simple_system()`, on the environment's layout, to create a 5-node linear graph with two warehouses and two AGVs. Submits four transfer orders and prints results.
+The minimal starting point. Uses `build_simple_system()`, on the environment's layout, to create a 5-node linear graph with a source buffer `WH-A`, a sink buffer `WH-B`, two AGVs and a coordinator whose controller dispatches, parks and charges. Opens four transport requests of one pallet each and prints results.
 
 ```mermaid
 graph LR
     WH_A --- N1 --- N2 --- N3 --- WH_B
 ```
 
+The two buffers sit at the ends (`WH_A_OUT` and `WH_B_IN` in the builder's node names), a parking area at `N1` and a charging station at `N2`.
+
 **What it demonstrates:**
 
 - Using `build_simple_system()` for quick setup
-- Creating orders with `coordinator.create_order()` and `coordinator.submit()`
-- Reading results: order status, inventory levels, fleet utilization
+- Opening transport requests with `system.transfer()`, which calls `coordinator.request(pallet, destination)`, and reading the mission each request was closed with (`request.mission`)
+- Reading results: mission state and times (`confirmed_at`, `picked_up_at`, `dropped_off_at`), buffer stock (a source refills each position, a sink removes each pallet), fleet utilization and battery levels
+
+**Output:**
+
+```
+Simple intralogistics example
+Layout nodes: 5
+AGVs: 2
+Simulation time: 120.0
+Completed transfers: 4/4
+
+WH-A pallets of A: 50 (a source refills each position)
+WH-B pallets received: 4 (a sink removes each pallet)
+
+transfer pallet    state      confirm   pick   drop agv
+       1 pallet-0  concluded     0.0    6.5   21.0 vehicle-0
+       2 pallet-2  concluded     0.0    6.5   21.0 vehicle-1
+       3 pallet-4  concluded    21.0   38.1   59.8 vehicle-0
+       4 pallet-6  concluded    21.0   38.1   59.8 vehicle-1
+
+Fleet utilization: 62.9%
+vehicle-0: state=CHARGING, battery=25.0%, node=N2
+vehicle-1: state=CHARGING, battery=25.0%, node=N2
+```
+
+The vehicles start parked at `N1` with a full battery. The default charging slot, `ThresholdThenFull(threshold=0.6)`, sends each of them to the charging station after its second mission, when its level is at or below 60 %; the run ends at 120 s while both are charging. The transfers are four requests of one pallet each, since a vehicle carries one pallet.
 
 **Run it:**
 
@@ -112,7 +139,7 @@ The examples that plot require `pip install "simulatte[plot]"`; call `main(plot=
 
 **File:** [`examples/intralogistics_intermediate.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/intralogistics_intermediate.py)
 
-A manufacturing plant with Raw Materials and Finished Goods warehouses connected by a corridor with production floor branches. Builds everything manually --- no builder functions.
+A manufacturing plant with a Raw Materials buffer and a Finished Goods buffer connected by a corridor with production floor branches. Builds everything manually --- no builder functions.
 
 ```mermaid
 graph LR
@@ -128,11 +155,11 @@ All corridor arcs are bidirectional. `PROD_A → PROD_B` is one-way, providing a
 **What it demonstrates:**
 
 - **Custom graph construction** --- manual `Node`, `Arc`, and `LayoutGraph`, declared as the network of `env.layout` with `Explicit`, instead of a builder
-- **Multiple SKUs** --- Steel Sheets (80 kg), Plastic Pellets (15 kg), Electronics (2 kg) with weight/volume capacity constraints
-- **Dispatch strategy** --- `NearestIdleStrategy` selects the closest idle AGV for each order
-- **Parking and repositioning** --- `ParkingArea` at node P with `NearestParkingPolicy` sending idle AGVs back to parking
+- **Multiple SKUs** --- Steel Sheets (80 kg), Plastic Pellets (15 kg), Electronics (2 kg), 20 pallets of each in the Raw Materials buffer; an order of `n` pallets is `n` transport requests
+- **Dispatch slot** --- `NearestIdle` gives each open request to the closest idle AGV
+- **Parking and rest** --- `ParkingArea` at node P with the `NearestParking` rest slot sending idle AGVs back to parking
 - **Staggered order batches** --- three batches at t=0, t=30 min, and t=60 min to show queuing dynamics
-- **Time-series plots** --- `FleetTimeSeries` with `plot_fleet_utilization()` and `plot_pending_orders()`
+- **Time-series plots** --- `FleetTimeSeries` with `plot_fleet_utilization()` and `plot_open_requests()`
 
 **Key configuration:**
 
@@ -146,7 +173,7 @@ agv_type = AGVType(
     ...
 )
 
-# 8 orders across 3 batches, all Raw Materials -> Finished Goods
+# 8 orders across 3 batches, all Raw Materials -> Finished Goods; one request per pallet
 batches = [
     (0,    [(steel, 1), (plastic, 2), (electronics, 3)]),
     (1800, [(steel, 1), (plastic, 3), (plastic, 2)]),
@@ -161,8 +188,8 @@ Manufacturing Plant Floor — Intermediate Example
 Layout: 10 nodes, 10 arcs
 Fleet: 3 AGVs
 Simulation time: 7200s (120 min)
-Orders: 8 submitted, 8 completed, 0 failed
-Avg fulfillment time: 144.6s
+Orders: 8 submitted, 8 completed, 0 open
+Avg fulfillment time: 217.1s
 ```
 
 **Run it:**
@@ -426,7 +453,7 @@ if __name__ == "__main__":
 
 **File:** [`examples/intralogistics_advanced.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/intralogistics_advanced.py)
 
-A distribution hub with three warehouses --- Receiving (inbound), Bulk Storage (central), and Dispatch (outbound) --- running a full 8-hour shift. Goods flow inbound via automatic replenishment and outbound via continuous customer orders.
+A distribution hub with three stores --- Receiving (inbound), Bulk Storage (central), and Dispatch (outbound) --- running a full 8-hour shift. Bulk Storage ships from one bay and receives at another, so it is two buffers, and its stock is the sum of the two. Goods flow inbound through a replenishment process of the example and outbound via continuous customer orders, each a set of transport requests.
 
 ```mermaid
 graph LR
@@ -441,14 +468,13 @@ Main corridors are bidirectional. The `B2 → B4 → B5 → B6 → B3` alternate
 
 **What it demonstrates:**
 
-- **3-warehouse topology** --- Receiving, Bulk Storage, and Dispatch with separate input/output bays
+- **Three stores on four buffers** --- Receiving, Bulk Storage (a shipping buffer and a receiving buffer) and Dispatch, each on the bay missions use
 - **Battery lifecycle** --- `TrapezoidalProfile` with `battery_degradation_fn` (speed drops below 30% charge) and `load_speed_factor_fn` (heavier loads = slower)
-- **Charging station** --- `ChargingStation` at CHRG with 2 slots; AGVs charge automatically when battery is low
-- **Automatic replenishment** --- `ReorderPointPolicy` monitors Bulk Storage inventory and triggers transfers from Receiving when stock drops below thresholds
-- **Round-robin dispatch** --- `RoundRobinStrategy` cycles through idle AGVs for balanced fleet utilization
-- **Load recovery** --- `ReturnToOrigin` returns cargo to the origin warehouse if an AGV is interrupted
-- **EMA metrics** --- `OrderEMACollector` (with `alpha=0.05`, in place of the coordinator's default) tracks fulfillment time, dispatch delay, travel times (empty/loaded), and late order rate
-- **4 time-series plots** --- fleet utilization, throughput, pending orders, and inventory levels over time
+- **Charging slot** --- `ChargingStation` at CHRG with 2 slots and the `ThresholdThenFull(threshold=0.2)` slot: a vehicle goes to charge when its level falls to 20 %, to full
+- **Replenishment as a process** --- every minute the example's own process compares the pallets in Bulk Storage and on their way there with a reorder point per SKU and opens transport requests from Receiving; the dispatch slot treats them like any other request
+- **Round-robin dispatch** --- `RoundRobin` cycles through idle AGVs for balanced fleet utilization
+- **Window-aware KPIs** --- `FleetKPIs` reports missions, mission time, request wait, the two legs, distance, energy and charges
+- **4 time-series plots** --- fleet utilization, throughput, open requests, and buffer fill over time
 
 **Key configuration:**
 
@@ -460,20 +486,16 @@ speed_profile = TrapezoidalProfile(
     load_speed_factor_fn=lambda weight: max(0.5, 1.0 - weight / 300),
 )
 
-# Automatic replenishment when Bulk Storage drops below thresholds
-replenishment = ReorderPointPolicy(
-    thresholds={pallet_a: 10, pallet_b: 10, ...},
-    reorder_quantity={pallet_a: 1, pallet_b: 1, pallet_c: 5, ...},
-)
-coordinator.add_replenishment_policy(replenishment, bulk_storage)
+# A coordinator whose controller dispatches in turns, charges at 20 % and parks idle vehicles
+controller = Controller(charging=ThresholdThenFull(threshold=0.2), dispatch=RoundRobin(), rest=NearestParking())
 
-# Continuous outbound orders at random intervals (5-10 min)
+# Continuous outbound orders at random intervals (5-10 min): one request per pallet
 def outbound_order_stream(env, coordinator, ...):
     interval = env.bind(Uniform(300, 600), kind="scalar", stream="outbound-orders/interval", owner="outbound-orders")
     while True:
         yield env.timeout(interval())
         ...
-        coordinator.submit(order)
+        coordinator.request(pallet, dispatch)
 ```
 
 **Sample output:**
@@ -486,26 +508,20 @@ Simulation time: 28800s (480 min)
 
 Shift summary:
   Total orders: 65 (63 outbound, 2 replenishment)
-  Completed: 65, Failed: 0
+  Completed: 65, Failed: 0 (short of stock)
   Outbound:      63 completed, 0 failed
   Replenishment: 2 completed, 0 failed
-  Avg outbound fulfillment time: 204.4s (3.4 min)
+  Avg outbound fulfillment time: 202.0s (3.4 min)
+  Late outbound orders: 0
 ```
+
+The script goes on to print the stock of each store at the start and at the end of the shift, a report per vehicle, and the fleet KPIs: 98 missions, a mean mission time of 196.5 s, a mean request wait of 2.2 s, 6 charges and 639.5 units of energy consumed. "Failed" counts the orders that the stock could not supply when they were placed; none was short.
 
 **Run it:**
 
 ```bash
 uv run --extra plot python examples/intralogistics_advanced.py
 ```
-
-**Under traffic control.** The example runs under the default `FreeFlowController`. Run with every vehicle type given
-a `length` of 0 and the coordinator on its own `ReservationController`, the same shift completes the same 63
-outbound and 2 replenishment orders, with 94 traffic waits, an average outbound fulfillment of about 226 s, 51
-make-way moves and 57 service-node clearances. Its 38 deadlocks are all resolved by a step aside, and each victim is
-an idle AGV on a make-way move whose route passes `R2`, the node where the AGV it makes way for is waiting (37 moves
-`B1 → PARK` and one `BULK_OUT → PARK`): the move meets that AGV head-on. The make-way search checks the target and
-the first claim of the route, not the nodes the route passes. One wait is reported stuck (an AGV behind an idle one
-on its starting node) and ends at its next review with a grant.
 
 ### Run it in the browser
 
@@ -931,7 +947,7 @@ if __name__ == "__main__":
 
 **File:** [`examples/intralogistics_traffic.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/intralogistics_traffic.py)
 
-Two warehouses at the ends of a single-lane corridor exchange crates in both directions, under a `ReservationController`: vehicles hold the nodes, lane segments and corridors they move on, wait when another vehicle holds what they need, and never meet head-on on a lane.
+Two stores at the ends of a single-lane corridor, each a source buffer and a sink buffer on its bay, exchange crates in both directions, under a `ReservationController`: vehicles hold the nodes, lane segments and corridors they move on, wait when another vehicle holds what they need, and never meet head-on on a lane.
 
 ```mermaid
 graph LR
@@ -941,7 +957,7 @@ graph LR
     J2 --> E_S --> E --> E_N --> J2
 ```
 
-Each warehouse bay (`W`, `E`) is on a one-way loop, so vehicles never meet head-on at a bay. The corridor `J1 - M1 - C` and the corridor `D - M2 - J2` are one lane each: vehicles in a corridor all travel in the same direction, and a vehicle going the other way waits at the port. Between `C` and `D` the main lane and the siding through `S` form the passing place. `S` is also the parking area, with three slots, where the AGVs start and return when idle. The siding has a speed limit of 1 m/s, so `FastestRouter` prefers the main lane. The vehicle type overrides the default battery degradation (speed proportional to the battery level) with full speed at any level; without the override speed falls as the batteries drain and the same script takes about twice as long.
+Each bay (`W`, `E`) is on a one-way loop, so vehicles never meet head-on at a bay. The corridor `J1 - M1 - C` and the corridor `D - M2 - J2` are one lane each: vehicles in a corridor all travel in the same direction, and a vehicle going the other way waits at the port. Between `C` and `D` the main lane and the siding through `S` form the passing place. `S` is also the parking area, with three slots, where the AGVs start and return when idle. The siding has a speed limit of 1 m/s, so `FastestRouter` prefers the main lane. The vehicle type overrides the default battery degradation (speed proportional to the battery level) with full speed at any level; without the override speed falls as the batteries drain and the same script takes about twice as long.
 
 **What it demonstrates:**
 
@@ -956,13 +972,13 @@ Each warehouse bay (`W`, `E`) is on a one-way loop, so vehicles never meet head-
 ```
 Two-way corridor with a passing place
 Layout: 13 nodes; fleet: 3 AGVs
-Completed orders: 12/12 at t = 1079.5 s
+Completed orders: 12/12 at t = 907.1 s
 
 Traffic:
-  Blocked time:   408.7 s over 22 waits
-  Deadlocks:      2 resolved, 0 unresolved
+  Blocked time:   260.9 s over 20 waits
+  Deadlocks:      4 resolved, 0 unresolved
   Stuck waits:    0
-  Reroutes:       1
+  Reroutes:       0
   Make-way moves: 0
 
 AGV-1: state=IDLE, node=S
@@ -970,7 +986,7 @@ AGV-2: state=IDLE, node=S
 AGV-3: state=IDLE, node=S
 ```
 
-The two deadlocks (at 131.2 s and 374.9 s) are head-on meetings on the main lane: an eastbound AGV at `C` needs `D` and the corridor beyond it, and a westbound AGV at `D` needs `C` and the corridor beyond that. Each is resolved by the waiting westbound AGV stepping aside from `D` into the siding (`S`), after which the other passes and the AGV in the siding continues. The reroute (at 546.9 s) is a review of a wait at `S`: the AGV leaving the parking area towards `C` waits for the lane from `S` to `C` and, at a review, is rerouted through `D`. The waits are mostly AGVs queuing for a corridor that oncoming traffic holds and for the single bay of each warehouse.
+The four deadlocks (at 131.2, 317.4, 444.0 and 570.6 s) are head-on meetings on the main lane: an eastbound AGV at `C` needs `D` and the corridor beyond it, and a westbound AGV at `D` needs `C` and the corridor beyond that. Each is resolved by the victim, AGV-2 each time, stepping aside from `C` or `D` into the siding (`S`), after which the other passes and the AGV in the siding continues. The waits are mostly AGVs queuing for a corridor that oncoming traffic holds and for the bay of each store. The transport requests are served by the `NearestIdle` slot, and idle vehicles go back to the siding through the `NearestParking` rest slot.
 
 **Run it:**
 
@@ -1159,18 +1175,18 @@ if __name__ == "__main__":
 | Concept | Simple | Intermediate | Advanced | Traffic |
 |---------|--------|--------------|---------|---------|
 | Graph construction | `build_simple_system()` | Manual `Node`/`Arc`/`LayoutGraph` | Manual, 16 nodes | Manual, 13 nodes, one-way loops and a siding |
-| Warehouses | 2 | 2 | 3 | 2 |
+| Buffers | 2 (a source and a sink) | 2 | 4 | 4 (a source and a sink per store) |
 | SKUs | 1 | 3 (varied weight/volume) | 5 | 1 |
 | Fleet size | 2 | 3 | 5 | 3 |
-| Dispatch | Default | `NearestIdleStrategy` | `RoundRobinStrategy` | `NearestIdleStrategy` |
-| Parking | None | `ParkingArea` + `NearestParkingPolicy` | Same | Same, in the siding |
-| Battery | Not a concern | Not a concern | Realistic drain + `ChargingStation` | Not a concern |
+| Dispatch slot | `NearestIdle` (default of the builder) | `NearestIdle` | `RoundRobin` | `NearestIdle` |
+| Rest slot | `StayInPlace` (default of the builder) | `NearestParking` | `NearestParking` | `NearestParking`, in the siding |
+| Charging slot | `ThresholdThenFull(0.6)` (default of the builder) | None | `ThresholdThenFull(0.2)` | None |
+| Battery | 100 units, a charging station | Not a concern | Realistic drain + `ChargingStation` | Not a concern |
 | Speed profile | Default | Basic `TrapezoidalProfile` | With battery/load degradation | `TrapezoidalProfile` without battery degradation |
-| Replenishment | None | None | `ReorderPointPolicy` (event-driven) | None |
-| Load recovery | Default | Default | `ReturnToOrigin` | Default |
-| Order metrics | Default | Default | `OrderEMACollector(alpha=0.05)` | Default, plus `TrafficKPIs` |
+| Replenishment | None | None | A process of the example that opens requests | None |
+| KPIs | None | None | `FleetKPIs` | `TrafficKPIs` |
 | Time-series | None | 2 plots | 4 plots | None |
 | Order flow | All at once | Staggered batches | Continuous random arrivals | Every 30 s, alternating directions |
 | Due dates | None | None | Random due dates | None |
-| Simulation duration | ~2 min | 2 hours | 8 hours (full shift) | Until the last order is delivered (~18 min) |
+| Simulation duration | 2 min | 2 hours | 8 hours (full shift) | Until the last order is delivered (~15 min) |
 | Traffic control | Free flow | Free flow | Free flow | `ReservationController` + `FastestRouter` |

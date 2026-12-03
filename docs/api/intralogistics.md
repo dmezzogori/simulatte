@@ -26,7 +26,7 @@ For a conceptual overview and worked examples, see the
 
 ## Routing
 
-A router finds the routes of a fleet's travels and its cost ranks the candidates of the coordinator's decisions. A cost is in the router's own unit and is comparable only within one router. See the [routing section of the guide](../guides/intralogistics.md#routing).
+A router finds the routes of a fleet's travels and its cost ranks the candidates of the slots' decisions. A cost is in the router's own unit and is comparable only within one router. See the [routing section of the guide](../guides/intralogistics.md#routing).
 
 ::: simulatte.intralogistics.Router
     options:
@@ -62,7 +62,7 @@ A router finds the routes of a fleet's travels and its cost ranks the candidates
 
 A traffic controller grants each AGV the resources it needs to move. `FreeFlowController` is the default; `ReservationController` enforces the occupancy of nodes, segments, zones and corridors. Node capacities and zones are declared with the network on the layout, not on the controller (see the [layout guide](../guides/layout.md#traffic-fields-schema-11)); `Zone` is the value the controller takes from it. See the [traffic section of the guide](../guides/intralogistics.md#traffic-control).
 
-A custom controller that emits `traffic.wait_started`, `traffic.wait_stuck` or `traffic.deadlock` must also keep the fleets' traffic counters: at each such event, whether or not anything subscribes, it calls `count_traffic(counter, agvs)` from `simulatte.intralogistics.traffic` (`counter` is a `TrafficCounter`: `"waits"`, `"stuck_waits"` or `"deadlocks"`), and adds `counter_deltas(build, counter, counted)` to the event's deltas, as `ReservationController` does. The AGVs' `fleet` must be `FleetCoordinator` objects (or None, which counts nowhere).
+A custom controller that emits `traffic.wait_started`, `traffic.wait_stuck` or `traffic.deadlock` must also keep the fleets' traffic counters: at each such event, whether or not anything subscribes, it calls `count_traffic(counter, agvs)` from `simulatte.intralogistics.traffic` (`counter` is a `TrafficCounter`: `"waits"`, `"stuck_waits"` or `"deadlocks"`), and adds `counter_deltas(build, counter, counted)` to the event's deltas, as `ReservationController` does. The AGVs' `fleet` must be `Fleet` objects (or None, which counts nowhere).
 
 ::: simulatte.intralogistics.TrafficController
     options:
@@ -203,36 +203,76 @@ The values a controller and a policy exchange with the travel executor. Custom c
       heading_level: 3
       members: false
 
-## Products & storage
+## Products, pallets and holders
+
+A stock is individual pallets in the positions of holders; see [Pallets, positions and missions](../guides/pallets-and-missions.md).
 
 ::: simulatte.intralogistics.SKU
     options:
       heading_level: 3
       members: false
 
-::: simulatte.intralogistics.Warehouse
+::: simulatte.intralogistics.Pallet
     options:
       heading_level: 3
       members: false
+
+::: simulatte.intralogistics.Position
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.PositionState
+    options:
+      heading_level: 3
+      members: false
+
+`create_pallet(position, sku, *, tags=None)`, `remove_pallet(pallet)` and `live_pallets(env)` create, remove and list pallets.
+
+::: simulatte.intralogistics.Holder
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.Service
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.Phase
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.Buffer
+    options:
+      heading_level: 3
+      members: [node, available, service, service_time, picked_up, dropped_off]
 
 ## Vehicles
 
 ::: simulatte.intralogistics.AGV
     options:
       heading_level: 3
-      members: [battery_level_now, accrue_idle_power]
+      members: [pallet, mission, queue, battery_level_now, accrue_idle_power, utilization]
 
 ::: simulatte.intralogistics.AGVType
     options:
       heading_level: 3
-      members: [depletion_fn, load_time, unload_time, length, width, size, min_gap, corner_speed, turn_time, idle_power]
+      members: [compatible, lift, depletion_fn, load_time, unload_time, length, width, size, min_gap, corner_speed, turn_time, idle_power]
 
 ::: simulatte.intralogistics.AGVState
     options:
       heading_level: 3
       members: false
 
-The entity state of an AGV also holds `wait` and `route` (the traffic wait and the travel under way, or null) and `battery_capacity`; a parking area's state holds `capacity`, a charging station's `slots` and a fleet's `waits`, `stuck_waits` and `deadlocks`. They are described in the [intralogistics guide](../guides/intralogistics.md#state-recorded-for-the-map).
+The entity state of an AGV also holds `pallet`, `mission` and `queue`, `wait` and `route` (the traffic wait and the travel under way, or null) and `battery_capacity` (null without a battery); a parking area's state holds `parked`, `reserved` and `capacity`, a charging station's `slots_in_use`, `reserved`, `queue` and `slots` and a fleet's `waits`, `stuck_waits` and `deadlocks`. They are described in the [intralogistics guide](../guides/intralogistics.md#state-recorded-for-the-map).
+
+::: simulatte.intralogistics.LiftSpeeds
+    options:
+      heading_level: 3
+      members: false
+
 
 ::: simulatte.intralogistics.SpeedProfile
     options:
@@ -259,109 +299,180 @@ The entity state of an AGV also holds `wait` and `route` (the traffic wait and t
 ::: simulatte.intralogistics.ChargingStation
     options:
       heading_level: 3
-      members: false
+      members: [available, occupants, reserved, queue, reserve, request, arrive, leave, recharge, swap]
 
 ::: simulatte.intralogistics.ParkingArea
     options:
       heading_level: 3
-      members: false
+      members: [capacity, available, parked, reserved, reserve, arrive, release, leave]
 
-## Orders
-
-::: simulatte.intralogistics.TransferOrder
+::: simulatte.intralogistics.StationUse
     options:
       heading_level: 3
       members: false
 
-::: simulatte.intralogistics.OrderStatus
+
+## Missions and the fleet
+
+A `Fleet` owns vehicles of one type and the commands that change their missions; it takes no decision. See [Pallets, positions and missions](../guides/pallets-and-missions.md).
+
+::: simulatte.intralogistics.Fleet
+    options:
+      heading_level: 3
+      members: [assign, revoke, replace_pallet, send, charge, make_way, current, queue, busy, moving, charging, delayed, move_returned, start_node, service_nodes]
+
+::: simulatte.intralogistics.Mission
     options:
       heading_level: 3
       members: false
 
-## Orchestration
-
-::: simulatte.intralogistics.FleetCoordinator
-    options:
-      heading_level: 3
-      members: [make_way, best_bay, service_nodes, agv_report]
-
-## Policies
-
-::: simulatte.intralogistics.DispatchContext
-    options:
-      heading_level: 3
-      members: [cost]
-
-::: simulatte.intralogistics.DispatchStrategy
+::: simulatte.intralogistics.MissionState
     options:
       heading_level: 3
       members: false
 
-::: simulatte.intralogistics.NearestIdleStrategy
+::: simulatte.intralogistics.MissionExecutor
     options:
       heading_level: 3
       members: false
 
-::: simulatte.intralogistics.RoundRobinStrategy
+::: simulatte.intralogistics.MissionRules
     options:
       heading_level: 3
       members: false
 
-::: simulatte.intralogistics.ReplenishmentPolicy
+`SendPurpose` is `Literal["rest", "make_way", "charging"]`, the purposes of `Fleet.send`.
+
+## Coordinator, controller and slots
+
+The coordinator runs the decision round; the controller bundles the slots it asks. See [Decision slots, the coordinator and the controller](../guides/decisions.md).
+
+::: simulatte.intralogistics.Coordinator
+    options:
+      heading_level: 3
+      members: [request, cancel, add, make_way, before_round, apply, inputs, raise_trigger, of, view, fleets, requests]
+
+::: simulatte.intralogistics.TransportRequest
     options:
       heading_level: 3
       members: false
 
-::: simulatte.intralogistics.ReorderPointPolicy
+::: simulatte.intralogistics.Controller
     options:
       heading_level: 3
       members: false
 
-::: simulatte.intralogistics.RepositioningPolicy
+### Triggers, decisions and errors
+
+::: simulatte.intralogistics.Trigger
     options:
       heading_level: 3
       members: false
 
-::: simulatte.intralogistics.RepositioningContext
+::: simulatte.intralogistics.Assign
     options:
       heading_level: 3
-      members: [cost]
+      members: false
+
+::: simulatte.intralogistics.Revoke
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.ReplacePallet
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.Send
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.Charge
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.Stay
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.Wait
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.InvalidDecision
+    options:
+      heading_level: 3
+      members: false
+
+`Decision` is the union `Assign | Revoke | ReplacePallet | Send | Charge | Stay`. `register_rules(names)` adds rule names to `simulatte.intralogistics.control.RULES`, the set a command or the round may raise.
+
+### Slots
+
+A slot has a `listens` attribute, a `frozenset` of triggers, and a `decide(view)` method.
+
+::: simulatte.intralogistics.Dispatch
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.Rest
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.Charging
+    options:
+      heading_level: 3
+      members: false
+
+### The view
+
+::: simulatte.intralogistics.View
+    options:
+      heading_level: 3
+      members: null
+      filters: ["!^_"]
+
+### Stock slots
+
+::: simulatte.intralogistics.NearestIdle
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.RoundRobin
+    options:
+      heading_level: 3
+      members: false
 
 ::: simulatte.intralogistics.StayInPlace
     options:
       heading_level: 3
       members: false
 
-::: simulatte.intralogistics.NearestParkingPolicy
+::: simulatte.intralogistics.NearestParking
     options:
       heading_level: 3
       members: false
 
-::: simulatte.intralogistics.LoadRecoveryStrategy
+::: simulatte.intralogistics.ThresholdThenFull
     options:
       heading_level: 3
       members: false
 
-::: simulatte.intralogistics.ReturnToOrigin
-    options:
-      heading_level: 3
-      members: false
-
-::: simulatte.intralogistics.ResumeDelivery
+::: simulatte.intralogistics.EnergyAware
     options:
       heading_level: 3
       members: false
 
 ## Metrics
 
-Built-in fleet collectors on the event bus; `TrafficKPIs` reports nothing for a fleet under `FreeFlowController`. Each is bound to its fleet coordinator and attached with
-`collector.attach(env)`; every `FleetCoordinator` attaches an `OrderEMACollector` as `coordinator.metrics` unless
-built with `default_metrics=False`.
-
-::: simulatte.intralogistics.OrderEMACollector
-    options:
-      heading_level: 3
-      members: false
+Built-in fleet collectors on the event bus. Each is bound to its fleet and attached with `collector.attach(env)`; a fleet attaches none by default. `TrafficKPIs` reports nothing for a fleet under `FreeFlowController`. The KPIs are defined in the [intralogistics guide](../guides/intralogistics.md#fleet-kpis).
 
 ::: simulatte.intralogistics.FleetTimeSeries
     options:
@@ -391,14 +502,6 @@ built with `default_metrics=False`.
       heading_level: 3
       members: false
 
-## Cancellation and recovery
+## Interrupted moves and charges
 
-Cancelling a terminal order is a no-op, including a completed order whose AGV is still repositioning.
-When `ReturnToOrigin` successfully returns cargo after an interruption, the order goes back into the pending queue.
-Interrupts received during recovery are merged until rollback finishes; cancellation remains terminal.
-Idle callbacks run after the previous mission's ownership and order retirement have been updated.
-
-Interrupted charging and battery swaps release granted slots or cancel waiting requests. A swap interrupted before
-installation returns its battery to the pool. An interrupt received while an AGV waits for a claim takes effect at
-once, where it waits; one received while it moves takes effect at the first node where it can come to rest. Entering
-a parking area again for the same parked AGV keeps its existing slot.
+A rest or make-way move is interrupted by a mission or a charge given to its vehicle, and the new work starts at the node where the vehicle comes to rest (`Fleet.start_node`). A vehicle waiting for a claim is interrupted at once, where it waits; one that moves is interrupted at the first node where it can come to rest. A parking place reserved for the move is released at once (`parking.released`). A swap interrupted before the battery is installed returns it to the pool and releases or cancels the slot. A charge queued at a full station keeps its place in the station's queue until a place is freed.

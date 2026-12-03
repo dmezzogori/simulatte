@@ -79,15 +79,17 @@ Ids in payloads are entity ids: `job-0`, `job-1`, ... for jobs, and the `name=` 
 id. The builders name their entities `wc-0`, `wc-1`, ..., `shopfloor`, `router` and `psp`, each with the optional
 `prefix=`.
 
-The intralogistics components (`FleetCoordinator`, AGVs, traffic controllers, warehouses, charging stations and
-parking areas) emit typed events as well. The fleet coordinator keeps its warnings and errors as log messages
-(`component="FleetCoordinator"`); query them from the in-memory history after the run:
+The intralogistics components (fleets, the coordinator, AGVs, traffic controllers, buffers, charging stations and
+parking areas) emit typed events as well. They keep a few warnings and errors as log messages: the travel executor
+logs "No path from ..." under its host's name (`component="MissionExecutor"`), and `ReservationController` logs its
+warnings (a stuck wait) and errors (an unresolved deadlock) under its own name. Query them from the in-memory history
+after the run:
 
 ```python
 # ... run ...
 
-fleet_problems = env.log_history.query(component="FleetCoordinator")
-for e in fleet_problems:
+traffic_problems = env.log_history.query(component="ReservationController")
+for e in traffic_problems:
     print(e.t, e.level, e.message)
 ```
 
@@ -150,30 +152,42 @@ at the server's queue head, followed by `release` when the winner came from the 
 The router has no events of its own. A new job appears as `entity.created` (class `EntityCreated` in
 `simulatte.entities`, with `kind == "job"`), followed in the same instant by `psp.entered` or `shopfloor.entered`.
 
-#### FleetCoordinator, AGVs and transfer orders
+#### The fleet layer and AGVs
 
-Classes in `simulatte.intralogistics.events`. The coordinator keeps its warnings and errors as log messages
-(`component="FleetCoordinator"`, for example "No path from ..."); everything else is an event:
+Classes in `simulatte.intralogistics.events`. Everything is an event; a run that cannot continue ends with `run.failed`
+(see the [events guide](../guides/events-and-traces.md#the-event-catalog)). Pallets, missions and requests are plain
+objects, so what happens to one is these events and the recorded state of its vehicle and its holder.
 
 | Event type | Class | Payload |
 | --- | --- | --- |
-| `fleet.agv_added` | `FleetAgvAdded` | `fleet`, `agv` (at coordinator construction, per AGV) |
-| `fleet.pending_changed` | `FleetPendingChanged` | `fleet`, `order`, `op` (`added` or `removed`), `index` |
-| `order.status_changed` | `OrderStatusChanged` | `order`, `status`, `previous`, `reason` (for example `dispatched`, `picked`, `delivered`, `cancelled`, `travel_failed` when the router found no route, `traffic_requeued` when the AGV gave up its travel in traffic before pickup) |
-| `order.assigned` | `OrderAssigned` | `order`, `agv` |
-| `order.unassigned` | `OrderUnassigned` | `order`, `agv` (re-queue after an interruption, mission cleanup) |
-| `agv.state_changed` | `AgvStateChanged` | `agv`, `state`, `previous` (every `AGV.transition_to`; also clears the AGV's `route` when the travel ended without an event of its own to clear it: a give-up and a travel that ends on its goal with a one-node route; when the fleet's `on_low_battery` callback replaces the charge, the route stays set until the state change after the callback) |
+| `fleet.agv_added` | `FleetAgvAdded` | `fleet`, `agv` (at fleet construction, per AGV) |
+| `agv.state_changed` | `AgvStateChanged` | `agv`, `state`, `previous` (every `AGV.transition_to`; `previous` equals `state` when a mission re-enters its state after charging; also clears the AGV's `route` when the travel ended without an event of its own to clear it: a give-up and a travel that ends on its goal with a one-node route) |
 | `agv.placed` | `AgvPlaced` | `agv`, `node`, `previous` (created at a bound node, or `current_node` assigned directly; the heading becomes unknown) |
-| `agv.routed` | `AgvRouted` | `agv`, `origin`, `destination`, `nodes`, `cost` (in the router's unit), `reason` (`travel`, `blocked`, `deadlock`, `step_aside`, `make_way` or `clear_node`); sets the AGV's `route` to `{nodes, destination, reason}` |
+| `agv.routed` | `AgvRouted` | `agv`, `origin`, `destination`, `nodes`, `cost` (in the router's unit), `reason` (`travel`, `blocked`, `deadlock`, `step_aside`, or the purpose of a move without a pallet: `rest`, `make_way`, `charging`); sets the AGV's `route` to `{nodes, destination, reason}` |
 | `agv.move_started` | `AgvMoveStarted` | `agv`, `from_node`, `to_node`, `t_end`, `motion` (the motion description; `piecewise` for a vehicle with kinematic limits), `loaded` |
-| `agv.move_ended` | `AgvMoveEnded` | `agv`, `node`, `battery` (also sets the AGV's `heading`, and clears its `route` at the route's last node; an interrupted stalled segment ends at its departure node) |
+| `agv.move_ended` | `AgvMoveEnded` | `agv`, `node`, `battery` (null without a battery; also sets the AGV's `heading`, and clears its `route` at the route's last node; an interrupted stalled segment ends at its departure node) |
 | `agv.move_interrupted` | `AgvMoveInterrupted` | `agv`, `node` (the node where the interrupted AGV came to rest), `reason`; clears the AGV's `route` |
-| `agv.load_changed` | `AgvLoadChanged` | `agv`, `load` (SKU id to quantity, or null) |
-| `agv.battery_changed` | `AgvBatteryChanged` | `agv`, `battery` (recharge, battery swap, or idle power accounted outside a move) |
+| `agv.battery_changed` | `AgvBatteryChanged` | `agv`, `battery` (recharge, battery swap, idle power accounted outside a move, or the drain of a service phase) |
+| `pallet.created` | `PalletCreated` | `pallet`, `sku`, `holder`, `position`, `tags` |
+| `pallet.moved` | `PalletMoved` | `pallet`, `source`, `target` (each a position id or a vehicle id; emitted at the end of a service) |
+| `pallet.removed` | `PalletRemoved` | `pallet`, `holder`, `position` |
+| `position.reserved` | `PositionReserved` | `holder`, `position`, `mission`, `exit` (false: for the pallet the mission brings; true: for the pallet it will take away) |
+| `position.released` | `PositionReleased` | `holder`, `position`, `mission`, `exit`, `reason` (`arrived`, `departed`, `revoked` or `replaced`) |
+| `mission.confirmed` | `MissionConfirmed` | `mission`, `agv`, `pallet`, `origin`, `destination`, `after`; appends the mission to the vehicle's `queue` |
+| `mission.started` | `MissionStarted` | `mission`, `agv`; the mission leaves the `queue` and becomes the vehicle's `mission` |
+| `mission.state_changed` | `MissionStateChanged` | `mission`, `agv`, `state`, `previous`, `reason` (`started`, `arrived`, `picked_up`, `dropped_off`, `left` or `gave_up`); sets the vehicle's `mission` |
+| `mission.revoked` | `MissionRevoked` | `mission`, `agv`; removes the mission from the `queue`. No `mission.state_changed` accompanies it |
+| `mission.concluded` | `MissionConcluded` | `mission`, `agv`; the vehicle's `mission` becomes null |
+| `service.started` | `ServiceStarted` | `holder`, `position`, `agv`, `mission`, `operation` (`pick_up` or `drop_off`); only for a service with a phase or a lock |
+| `service.phase` | `ServicePhase` | `holder`, `position`, `agv`, `mission`, `phase` (the holder's phase, or `base`), `duration`, `distance`; only for a positive duration |
+| `service.ended` | `ServiceEnded` | `holder`, `position`, `agv`, `mission`, `operation`; after the last phase, before the lock is released |
+| `request.opened` | `RequestOpened` | `request`, `pallet`, `destination`; appends it to the coordinator's `requests` |
+| `request.closed` | `RequestClosed` | `request`, `mission` (null when cancelled), `reason` (`assigned` or `cancelled`); removes it from `requests` |
+| `decision.applied` | `DecisionApplied` | `coordinator`, `slot` (`charging`, `dispatch`, `rest`, or a joint controller's own name), `decision` (`assign`, `revoke`, `replace_pallet`, `send`, `charge`, `stay`), `subjects` (the ids it concerns); no delta |
 
-An order retires (`entity.retired`) when it reaches `COMPLETED`, `CANCELLED` or `FAILED`, after its mission cleanup.
+A `Wait` of a slot is not a decision and emits nothing.
 
-#### Traffic, warehouses, charging stations and parking areas
+#### Traffic, charging stations and parking areas
 
 Classes in `simulatte.intralogistics.events`:
 
@@ -185,20 +199,23 @@ Classes in `simulatte.intralogistics.events`:
 | `traffic.wait_ended` | `TrafficWaitEnded` | `agv`, `node`, `reason` (`granted`, `rerouted`, `stepped_aside`, `gave_up` or `interrupted`); sets the AGV's `wait` to null |
 | `traffic.wait_stuck` | `TrafficWaitStuck` | `agv`, `blockers` (AGV id to disposition: `IDLE`, `WAITING` or `STALLED`); once per wait; adds one to `stuck_waits` of the AGV's fleet |
 | `traffic.deadlock` | `TrafficDeadlock` | `agvs` (sorted ids), `victim` (id or null), `action` (`reroute`, `step_aside`, `give_up` or `unresolved`, after which the run fails with `run.failed`); adds one to `deadlocks` of each fleet with an AGV in the set, once per fleet |
-| `warehouse.inventory_changed` | `WarehouseInventoryChanged` | `warehouse`, `sku`, `level`, `delta` (positive for a put, negative for a pick) |
-| `warehouse.slot_changed` | `WarehouseSlotChanged` | `warehouse`, `in_use` (a pick or put slot acquired or released) |
-| `charging.started` | `ChargingStarted` | `station`, `agv`, `mode` (`recharge` or `swap`; the AGV was granted a slot) |
-| `charging.ended` | `ChargingEnded` | `station`, `agv`, `mode` (the slot was released) |
+| `charging.reserved` | `ChargingReserved` | `station`, `agv`, `from_queue` (a place was reserved for the vehicle at the decision of a charge, or, with `from_queue`, for the oldest request when a place was freed) |
+| `charging.requested` | `ChargingRequested` | `station`, `agv` (no place was available: the request joins the station's first-in-first-out queue and reserves nothing) |
+| `charging.started` | `ChargingStarted` | `station`, `agv`, `mode` (`recharge` or `swap`; the AGV took a place on arrival, or a swap's slot was granted) |
+| `charging.ended` | `ChargingEnded` | `station`, `agv`, `mode` (the charge or swap ended; no delta: the vehicle keeps its place until `charging.left`) |
+| `charging.left` | `ChargingLeft` | `station`, `agv` (the place is free: the vehicle left the station's node, or a swap released its slot) |
 | `charging.pool_changed` | `ChargingPoolChanged` | `station`, `swap_pool` (a swap took a charged battery, or one was returned) |
-| `parking.entered` | `ParkingEntered` | `area`, `agv` (`ParkingArea.enter`) |
-| `parking.left` | `ParkingLeft` | `area`, `agv` (`ParkingArea.leave`) |
+| `parking.reserved` | `ParkingReserved` | `area`, `agv` (a place was reserved at the decision of a move to the area) |
+| `parking.entered` | `ParkingEntered` | `area`, `agv` (the vehicle arrived on its reserved place, or was recorded on it before activation) |
+| `parking.left` | `ParkingLeft` | `area`, `agv` (the place is free: the vehicle left the area's node) |
+| `parking.released` | `ParkingReleased` | `area`, `agv`, `reason` (`preempted`: a mission or a charge interrupted the move; `stopped`: the move ended elsewhere) |
 
 The `traffic.*` events come from a `ReservationController`, whose resources are `node` entities (their
 `reserved_by`), `segment` entities (`forward` and `backward`) and `zone` entities for zones and corridors
 (`reserved_by`, `orientation`). With the default `FreeFlowController` several AGVs share a node, no `segment` or
 `zone` entity exists and no traffic event occurs. A pending claim of a moving AGV is not a wait and emits nothing.
-The coordinator takes a parking slot (`parking.entered`) when it sends an idle AGV to a parking area and gives it
-back (`parking.left`) when the AGV leaves, under both controllers.
+A move to a parking area reserves a place at the decision (`parking.reserved`), takes it on arrival and frees it when the
+vehicle departs, under both controllers.
 
 #### MaterialCoordinator
 
@@ -285,8 +302,8 @@ Component filters belong to each sink. `env.sinks` lists the sinks attached to t
 
 ```python
 for sink in env.sinks:
-    sink.disable_component("FleetCoordinator")  # Silence the fleet's warnings and errors
-env.log_history.enable_component("FleetCoordinator")  # Re-enable it in the history only
+    sink.disable_component("ReservationController")  # Silence the traffic controller's warnings and errors
+env.log_history.enable_component("ReservationController")  # Re-enable it in the history only
 ```
 
 More sinks attach with `attach(env)`; `env.close()` closes them too:
@@ -295,7 +312,7 @@ More sinks attach with `attach(env)`; `env.close()` closes them too:
 from simulatte.logsinks import HistorySink, JsonSink, TextSink
 
 errors = HistorySink(10_000, level="ERROR").attach(env)
-TextSink("fleet.log", components=["FleetCoordinator"]).attach(env)
+TextSink("traffic.log", components=["ReservationController"]).attach(env)
 JsonSink("trace.jsonl", level="DEBUG", exclude=["agv"]).attach(env)  # log events and domain events, without AGVs
 ```
 
