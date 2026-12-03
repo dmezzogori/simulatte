@@ -805,8 +805,8 @@ def test_a_gate_that_would_complete_a_cycle_is_waived() -> None:
     ``traffic.deadlock`` is reported, the gate is waived and A1 is granted at once. The deadlock reported later, when
     a cycle stands without gates, is a real one and is resolved by a step aside.
 
-    The vehicles of 0.18.0's A0 (on ``y2``) and A1 (on ``b``) swap names: the round starts the ready vehicles in id
-    order (design §5.5), and the order in which the two pick up at 1.0, and so queue for the corridor, is the one the
+    The vehicles of 0.18.0's A0 (on ``y2``) and A1 (on ``b``) swap names: the coordinator's round starts the ready
+    vehicles in id order, and the order in which the two pick up at 1.0, and so queue for the corridor, is the one the
     scenario needs, 0.18.0's dispatch order."""
     sites = ["x1", "y1", "z1", "x2", "y2", "z2", "a", "b", "c"]
     m, invariants = scenario(

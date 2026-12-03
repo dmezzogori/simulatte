@@ -1885,7 +1885,9 @@ def test_make_way_moves_into_a_full_zone_do_not_go_on_for_ever() -> None:
     skus = [SKU(id="s0", weight=1.0, volume=0.1), SKU(id="s1", weight=5.0, volume=0.1)]
     pick = {"W0": 4.087572233010311, "W1": 3.620136737085658, "W2": 2.8339490391814226}
     put = {"W0": 2.1525753034549364, "W1": 3.8710510403947316, "W2": 2.142061978885512}
-    # the bays the orders of 0.18.0 used: a source on each output bay picked at, a sink on each input bay delivered to
+    # the bays the orders of 0.18.0 used: a source on each output bay picked at, a sink on each input bay delivered to;
+    # the two bays no order used, c04 (an output bay of W0) and s10 (an input bay of W2), are sinks too, so that the
+    # service nodes are 0.18.0's
     sources = {
         node: Buffer(
             env=env, name=f"{site}-OUT-{node}", node=declared.ref(node), capacity=4, source=skus, pick_time=pick[site]
@@ -1896,7 +1898,7 @@ def test_make_way_moves_into_a_full_zone_do_not_go_on_for_ever() -> None:
         node: Buffer(
             env=env, name=f"{site}-IN-{node}", node=declared.ref(node), capacity=2, sink=True, put_time=put[site]
         )
-        for site, node in [("W0", "g1_1"), ("W0", "c03"), ("W1", "s13"), ("W2", "s11")]
+        for site, node in [("W0", "g1_1"), ("W0", "c03"), ("W1", "s13"), ("W2", "s11"), ("W0", "c04"), ("W2", "s10")]
     }
     kind = AGVType(
         name="t",
@@ -1969,11 +1971,12 @@ def test_make_way_moves_into_a_full_zone_do_not_go_on_for_ever() -> None:
     PalletInvariants(env)
     env.run(until=5000.0)
     last = replay.events[-1].t
-    # before the rule the moves went on to the end, more than a thousand of them; the last mission concludes at 593.12
-    # and a stuck wait behind an idle AGV ends with its review's reroute
-    assert last < 650.0
+    assert last < 600.0  # before the rule the moves went on to the end, more than a thousand of them
     assert coordinator.requests == ()
     assert all(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in requests)
     assert len(requests) == len(plan)
-    assert len([e for e in replay.of(AgvRouted) if e.reason == "make_way"]) == 16
+    # 0.18.0 made 23 make-way moves; one of them, agv-c's from the charger node c01 to s07 at 252.989, is a rest move
+    # now: the rest slot moves a vehicle at rest on a service node in the round, before the round's end passes it to
+    # the traffic controller, which in 0.18.0 asked it to make way (0.18.0 cleared a service node only after a mission)
+    assert len([e for e in replay.of(AgvRouted) if e.reason == "make_way"]) == 22
     assert controller._queue == []  # no wait is left open
