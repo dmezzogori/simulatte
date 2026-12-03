@@ -1,8 +1,9 @@
 """Tests of 0.18.0's ``FleetCoordinator``, kept unchanged from ``test_coordinator.py`` while the old layer exists
 (plan 1c, Task 14; acceptance record, Task 14): the tests whose lines of the old layer no migrated test covers, so that
 the suite keeps its coverage floor until Task 18 deletes this module with ``FleetCoordinator``, ``Warehouse`` and
-``TransferOrder``. ``TestResumeDeliveryWithHooksAndCollector`` attaches ``FleetTimeSeries`` and is migrated by Task 16.
-Their classes, helpers and bodies are copied verbatim; the classes keep only the chosen tests."""
+``TransferOrder``. ``TestResumeDeliveryWithHooksAndCollector``, which attached ``FleetTimeSeries``, was deleted by
+Task 16 with load recovery and the hooks (design §5.8). Their classes, helpers and bodies are copied verbatim; the
+classes keep only the chosen tests."""
 
 from __future__ import annotations
 
@@ -366,6 +367,52 @@ class TestCancellation:
         # Cancel after completion — should not raise
         coordinator.cancel(order)
         assert order.status == OrderStatus.COMPLETED  # terminal status is immutable
+
+    def test_cancel_pending_order(self, env: Environment, sku_a: SKU, simple_speed: TrapezoidalProfile) -> None:
+        """Cancel a pending (queued) order."""
+        coordinator, agv, wh_a, wh_b = _build_simple_system(env, sku_a, simple_speed, origin_inventory=200)
+        order1 = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_a, destination=wh_b)
+        order2 = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_a, destination=wh_b)
+        env.activate()  # submissions before activation are deferred
+        coordinator.submit(order1)
+        coordinator.submit(order2)
+
+        # order2 is pending — cancel it
+        coordinator.cancel(order2)
+        assert order2.status == OrderStatus.CANCELLED
+        assert order2 not in coordinator._pending_queue
+
+    def test_an_order_cancelled_at_the_instant_of_its_dispatch_stays_cancelled(
+        self, env: Environment, sku_a: SKU, simple_speed: TrapezoidalProfile
+    ) -> None:
+        """The AGV stands on the origin, so the mission's first travel arrives without yielding. The cancellation
+        comes before the mission process has run: the mission must not pick, re-queue or dispatch the order again."""
+        from tests.intralogistics.traffic_support import FullReplay
+
+        replay = FullReplay(env)
+        coordinator, agv, wh_a, wh_b = _build_simple_system(env, sku_a, simple_speed, origin_inventory=20)
+        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_a, destination=wh_b)
+        env.activate()
+
+        def submit_and_cancel():
+            yield env.timeout(1.0)
+            coordinator.submit(order)  # dispatched at once to the idle AGV on the origin
+            assert order.status is OrderStatus.DISPATCHED
+            coordinator.cancel(order)
+
+        env.process(submit_and_cancel())
+        env.run()
+
+        assert order.status is OrderStatus.CANCELLED
+        statuses = [(e.status, e.reason) for e in replay.of(OrderStatusChanged) if e.order == order.id]
+        assert statuses[-2:] == [("DISPATCHED", "dispatched"), ("CANCELLED", "cancelled")]
+        assert [status for status, _ in statuses].count("CANCELLED") == 1
+        assigned = [e for e in replay.events if e.type_name == "order.assigned" and e.order == order.id]
+        assert len(assigned) == 1
+        assert agv.state is AGVState.IDLE and agv.current_load is None and agv.order is None
+        assert wh_a.get_inventory_level(sku_a) == 20 and wh_b.get_inventory_level(sku_a) == 0
+        assert not coordinator._pending_queue and not coordinator._active_missions
+        assert not env.entities.is_live(order)
 
 
 class TestBattery:
@@ -866,6 +913,161 @@ class TestInterruptSafety:
         assert order.status == OrderStatus.CANCELLED
         assert agv.current_load is None
         assert wh_origin.get_inventory_level(sku_a) == 10
+        assert wh_dest.get_inventory_level(sku_a) == 0
+
+    def test_cancel_during_travel_comes_to_rest_at_the_first_node_it_can(
+        self, env: Environment, sku_a: SKU, simple_speed: TrapezoidalProfile
+    ) -> None:
+        """T4: Cancelling a mission mid-arc lets the AGV pass the end of that arc at speed and rest at the first node
+        a braking distance (0.05 m) beyond it, END here (spec §8.3). It then holds END only.
+
+        Graph:  FAR -- NEXT -- END (AGV starts at FAR, origin warehouse
+        output bay is at END, so AGV must travel through NEXT).
+        """
+        node_far = Node(id="FAR", x=0.0, y=0.0)
+        node_next = Node(id="NEXT", x=5.0, y=0.0)
+        node_end = Node(id="END", x=10.0, y=0.0)
+
+        arcs = [
+            Arc(source=node_far, target=node_next),
+            Arc(source=node_next, target=node_end),
+        ]
+        graph = LayoutGraph([node_far, node_next, node_end], arcs)
+        world = declare(env, graph)
+
+        traffic = ReservationController(graph=world.graph, env=env)
+
+        # Origin warehouse is at END so the AGV must travel FAR -> NEXT -> END
+        wh_origin = Warehouse(
+            env=env,
+            name="WH-ORIGIN",
+            input_bays=[world.ref("END")],
+            output_bays=[world.ref("END")],
+            n_slots=2,
+            products=[sku_a],
+            initial_inventory={sku_a: 100},
+            pick_time=1.0,
+            put_time=1.0,
+        )
+        wh_dest = Warehouse(
+            env=env,
+            name="WH-DEST",
+            input_bays=[world.ref("FAR")],
+            output_bays=[world.ref("FAR")],
+            n_slots=2,
+            products=[sku_a],
+            initial_inventory={sku_a: 0},
+            pick_time=1.0,
+            put_time=1.0,
+        )
+
+        agv_type = _make_agv_type(simple_speed, length=0.0)
+        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("FAR"))
+
+        coordinator = FleetCoordinator(
+            env=env,
+            graph=world.graph,
+            fleet=[agv],
+            warehouses=[wh_origin, wh_dest],
+            charging_stations=[],
+            traffic_controller=traffic,
+        )
+
+        # Let initial placement complete
+        env.run(until=0.001)
+        assert traffic.view.holders(world.node("FAR")) == (agv,)
+
+        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_origin, destination=wh_dest)
+        coordinator.submit(order)
+
+        # Travel from FAR to END in one run of 10 m at 10 m/s. Cancel at t=0.2, mid-arc.
+        def cancel_later():
+            yield env.timeout(0.2)
+            coordinator.cancel(order)
+
+        env.process(cancel_later())
+        env.run()
+
+        assert agv.current_node == world.node("END")
+        assert [resource.id for resource in traffic.ledger.held(agv)] == ["END"]
+        assert traffic.view.holders(world.node("FAR")) == traffic.view.holders(world.node("NEXT")) == ()
+        assert order.status == OrderStatus.CANCELLED
+        assert agv.state == AGVState.IDLE
+
+    def test_cancel_after_pickup_returns_inventory_to_origin(
+        self, env: Environment, sku_a: SKU, simple_speed: TrapezoidalProfile
+    ) -> None:
+        """T3: When the AGV is cancelled during loaded travel (after pickup),
+        inventory should be returned to the origin warehouse.
+
+        Graph: ORIGIN -- MID -- DEST (longer to widen the loaded-travel window).
+        """
+        node_origin = Node(id="ORIGIN", x=0.0, y=0.0)
+        node_mid = Node(id="MID", x=50.0, y=0.0)
+        node_dest = Node(id="DEST", x=100.0, y=0.0)
+
+        arcs = [
+            Arc(source=node_origin, target=node_mid),
+            Arc(source=node_mid, target=node_dest),
+        ]
+        graph = LayoutGraph([node_origin, node_mid, node_dest], arcs)
+        world = declare(env, graph)
+
+        wh_origin = Warehouse(
+            env=env,
+            name="WH-ORIGIN",
+            input_bays=[world.ref("ORIGIN")],
+            output_bays=[world.ref("ORIGIN")],
+            n_slots=2,
+            products=[sku_a],
+            initial_inventory={sku_a: 100},
+            pick_time=1.0,
+            put_time=1.0,
+        )
+        wh_dest = Warehouse(
+            env=env,
+            name="WH-DEST",
+            input_bays=[world.ref("DEST")],
+            output_bays=[world.ref("DEST")],
+            n_slots=2,
+            products=[sku_a],
+            initial_inventory={sku_a: 0},
+            pick_time=1.0,
+            put_time=1.0,
+        )
+
+        agv_type = _make_agv_type(simple_speed)
+        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("ORIGIN"))
+
+        coordinator = FleetCoordinator(
+            env=env,
+            graph=world.graph,
+            fleet=[agv],
+            warehouses=[wh_origin, wh_dest],
+            charging_stations=[],
+        )
+
+        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_origin, destination=wh_dest)
+        coordinator.submit(order)
+
+        # AGV starts at origin. pick_time=1.0, load_time=1.0, then loaded travel.
+        # Travel to MID: distance=50, speed=10 -> 5.0s.
+        # Pickup finishes at ~2.0 (pick_time=1 + load_time=1).
+        # Cancel at t=4.0 — during loaded travel.
+        def cancel_later():
+            yield env.timeout(4.0)
+            coordinator.cancel(order)
+
+        env.process(cancel_later())
+        env.run()
+
+        assert order.status == OrderStatus.CANCELLED
+        assert agv.state == AGVState.IDLE
+        assert agv.current_load is None
+        # AGV should have navigated back to origin
+        assert agv.current_node == world.node("ORIGIN")
+        # Inventory should be returned to origin synchronously.
+        assert wh_origin.get_inventory_level(sku_a) == 100
         assert wh_dest.get_inventory_level(sku_a) == 0
 
 
@@ -1448,84 +1650,6 @@ class TestResumeDeliveryStranded:
         assert total == 100
 
 
-class TestResumeDeliveryWithHooksAndCollector:
-    """ResumeDelivery path with hooks and the time-series collector."""
-
-    def test_resume_delivery_fires_hooks_and_collector(
-        self, env: Environment, sku_a: SKU, simple_speed: TrapezoidalProfile
-    ) -> None:
-        from simulatte.intralogistics.metrics import FleetTimeSeries
-        from simulatte.intralogistics.policies import ResumeDelivery
-
-        # Four 25 m arcs under reservation: the interrupt at 4 takes effect at MID, the horizon held then, so the
-        # resumed delivery travels MID -> DEST.
-        node_origin, node_mid, node_dest, graph = _four_arc_line()
-        world = declare(env, graph)
-        traffic = ReservationController(graph=world.graph, env=env)
-        routed: list[AgvRouted] = []
-        env.bus.subscribe(routed.append, (AgvRouted,))
-
-        wh_origin = Warehouse(
-            env=env,
-            name="WH-ORIGIN",
-            input_bays=[world.ref("ORIGIN")],
-            output_bays=[world.ref("ORIGIN")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 100},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-        wh_dest = Warehouse(
-            env=env,
-            name="WH-DEST",
-            input_bays=[world.ref("DEST")],
-            output_bays=[world.ref("DEST")],
-            n_slots=2,
-            products=[sku_a],
-            initial_inventory={sku_a: 0},
-            pick_time=1.0,
-            put_time=1.0,
-        )
-
-        agv_type = _make_agv_type(simple_speed, length=0.0)
-        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("ORIGIN"))
-
-        delivery_hooks: list[tuple[TransferOrder, AGV]] = []
-
-        coordinator = FleetCoordinator(
-            env=env,
-            graph=world.graph,
-            fleet=[agv],
-            warehouses=[wh_origin, wh_dest],
-            charging_stations=[],
-            traffic_controller=traffic,
-            load_recovery_strategy=ResumeDelivery(),
-        )
-        collector = FleetTimeSeries(coordinator).attach(env)
-        coordinator.on_delivery_complete(lambda o, a: delivery_hooks.append((o, a)))
-
-        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_origin, destination=wh_dest)
-        coordinator.submit(order)
-
-        # Interrupt after pickup
-        def interrupt_later():
-            yield env.timeout(4.0)
-            process = coordinator._active_missions.get(order.id)
-            if process is not None and process.is_alive:
-                process.interrupt("test_interrupt")
-
-        env.process(interrupt_later())
-        env.run()
-
-        assert [(e.origin, e.destination) for e in routed][-1] == ("MID", "DEST")  # the resumed leg
-        assert order.status == OrderStatus.COMPLETED
-        assert len(delivery_hooks) >= 1
-        assert delivery_hooks[-1][0] is order
-        assert collector.throughput_ts == [(0.0, 0), (order.delivered_at, 1)]
-        assert coordinator.metrics is not None and coordinator.metrics.ema_fulfillment_time == order.delivered_at
-
-
 class TestInterruptBeforePickup:
     """Non-cancel interrupt before pickup re-queues order (lines 468-470)."""
 
@@ -1951,3 +2075,155 @@ class TestReleaseLifecycleRegressions:
         env.run(until=3.5)
         assert [t for t, _ in calls] == [0, 0, 1, 2, 3]
         assert all(fleet == (agv,) for _, fleet in calls)
+
+
+class TestOnIdleHookAfterInterrupt:
+    """on_agv_idle hook fires after interrupt cleanup (line 481)."""
+
+    def test_idle_hook_fires_after_cancellation(
+        self, env: Environment, sku_a: SKU, simple_speed: TrapezoidalProfile
+    ) -> None:
+        node_far = Node(id="FAR", x=0.0, y=0.0)
+        node_origin = Node(id="ORIGIN", x=100.0, y=0.0)
+        node_dest = Node(id="DEST", x=110.0, y=0.0)
+
+        arcs = [
+            Arc(source=node_far, target=node_origin),
+            Arc(source=node_origin, target=node_dest),
+        ]
+        graph = LayoutGraph([node_far, node_origin, node_dest], arcs)
+        world = declare(env, graph)
+
+        wh_origin = Warehouse(
+            env=env,
+            name="WH-ORIGIN",
+            input_bays=[world.ref("ORIGIN")],
+            output_bays=[world.ref("ORIGIN")],
+            n_slots=2,
+            products=[sku_a],
+            initial_inventory={sku_a: 100},
+            pick_time=1.0,
+            put_time=1.0,
+        )
+        wh_dest = Warehouse(
+            env=env,
+            name="WH-DEST",
+            input_bays=[world.ref("DEST")],
+            output_bays=[world.ref("DEST")],
+            n_slots=2,
+            products=[sku_a],
+            initial_inventory={sku_a: 0},
+            pick_time=1.0,
+            put_time=1.0,
+        )
+
+        agv_type = _make_agv_type(simple_speed)
+        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("FAR"))
+
+        coordinator = FleetCoordinator(
+            env=env,
+            graph=world.graph,
+            fleet=[agv],
+            warehouses=[wh_origin, wh_dest],
+            charging_stations=[],
+        )
+
+        idle_events: list[AGV] = []
+        coordinator.on_agv_idle(lambda a: idle_events.append(a))
+
+        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_origin, destination=wh_dest)
+        coordinator.submit(order)
+
+        # Cancel during travel
+        def cancel_later():
+            yield env.timeout(1.0)
+            coordinator.cancel(order)
+
+        env.process(cancel_later())
+        env.run()
+
+        assert order.status == OrderStatus.CANCELLED
+        assert len(idle_events) >= 1
+        assert idle_events[-1] is agv
+
+
+class TestCancelWithCargoReturn:
+    """H5: Cancellation with cargo must physically return inventory (not fire-and-forget)."""
+
+    def test_cancel_with_cargo_navigates_and_puts(
+        self, env: Environment, sku_a: SKU, simple_speed: TrapezoidalProfile
+    ) -> None:
+        node_origin = Node(id="ORIGIN", x=0.0, y=0.0)
+        node_mid = Node(id="MID", x=50.0, y=0.0)
+        node_dest = Node(id="DEST", x=100.0, y=0.0)
+
+        arcs = [
+            Arc(source=node_origin, target=node_mid),
+            Arc(source=node_mid, target=node_dest),
+        ]
+        graph = LayoutGraph([node_origin, node_mid, node_dest], arcs)
+        world = declare(env, graph)
+
+        wh_origin = Warehouse(
+            env=env,
+            name="WH-ORIGIN",
+            input_bays=[world.ref("ORIGIN")],
+            output_bays=[world.ref("ORIGIN")],
+            n_slots=2,
+            products=[sku_a],
+            initial_inventory={sku_a: 100},
+            pick_time=1.0,
+            put_time=1.0,
+        )
+        wh_dest = Warehouse(
+            env=env,
+            name="WH-DEST",
+            input_bays=[world.ref("DEST")],
+            output_bays=[world.ref("DEST")],
+            n_slots=2,
+            products=[sku_a],
+            initial_inventory={sku_a: 0},
+            pick_time=1.0,
+            put_time=1.0,
+        )
+
+        agv_type = AGVType(
+            name="test-type",
+            speed_profile=simple_speed,
+            battery_capacity=1000.0,
+            weight_capacity=100.0,
+            volume_capacity=10.0,
+            load_time=1.0,
+            unload_time=1.0,
+        )
+        agv = AGV(env=env, agv_type=agv_type, agv_id="AGV-1", initial_node=world.ref("ORIGIN"))
+
+        coordinator = FleetCoordinator(
+            env=env,
+            graph=world.graph,
+            fleet=[agv],
+            warehouses=[wh_origin, wh_dest],
+            charging_stations=[],
+        )
+
+        order = coordinator.create_order(sku=sku_a, quantity=10, origin=wh_origin, destination=wh_dest)
+        coordinator.submit(order)
+
+        # Cancel after pickup (AGV has cargo, mid-travel loaded)
+        # pick_time=1, load_time=1 -> pickup done at t=2.
+        # Loaded travel ORIGIN->MID: distance=50, speed=10 -> 5s, arrives MID at t=7.
+        # MID->DEST: distance=50, speed=10 -> 5s, arrives DEST at t=12.
+        # Cancel at t=4.0 — during loaded travel (before reaching MID).
+        def cancel_after_pickup():
+            yield env.timeout(4.0)
+            coordinator.cancel(order)
+
+        env.process(cancel_after_pickup())
+        env.run()
+
+        assert order.status == OrderStatus.CANCELLED
+        assert agv.current_load is None
+        # AGV should have navigated back to origin
+        assert agv.current_node == world.node("ORIGIN")
+        # Inventory conservation
+        assert wh_origin.get_inventory_level(sku_a) == 100

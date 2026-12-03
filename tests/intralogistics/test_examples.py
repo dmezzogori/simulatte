@@ -21,9 +21,9 @@ def test_intralogistics_simple_example_runs(capsys) -> None:
     assert "Simple intralogistics example" in captured.out
     assert "Layout nodes: 5" in captured.out
     assert "AGVs: 2" in captured.out
-    assert "Completed orders: 4/4" in captured.out
-    assert "WH-A inventory: 100 -> 69" in captured.out
-    assert "WH-B inventory: 0 -> 31" in captured.out
+    assert "Completed transfers: 4/4" in captured.out
+    assert "WH-A pallets of A: 50 (a source refills each position)" in captured.out
+    assert "WH-B pallets received: 4 (a sink removes each pallet)" in captured.out
 
 
 def test_intralogistics_intermediate_example_runs(monkeypatch, capsys) -> None:
@@ -45,9 +45,10 @@ def test_intralogistics_intermediate_example_runs(monkeypatch, capsys) -> None:
     assert "3 AGVs" in captured.out
     assert "8 submitted" in captured.out
     assert "8 completed" in captured.out
-    assert "0 failed" in captured.out
+    assert "0 open" in captured.out
     assert "Fleet report:" in captured.out
     assert "Warehouse inventory:" in captured.out
+    assert "Steel Sheets           RM:  20 ->  17  FG:   0 ->   3" in captured.out
     assert "Steel Sheets" in captured.out
     assert "Plastic Pellets" in captured.out
     assert "Electronics" in captured.out
@@ -90,8 +91,8 @@ def test_intralogistics_advanced_example_runs(monkeypatch, capsys) -> None:
     assert "Dispatch:" in captured.out
     assert "Fleet report:" in captured.out
     assert "Fleet utilization:" in captured.out
-    assert "EMA metrics:" in captured.out
-    assert "Fulfillment time:" in captured.out
+    assert "Fleet KPIs:" in captured.out
+    assert "Mission time:" in captured.out
 
 
 def test_intralogistics_traffic_example_runs(capsys) -> None:
@@ -99,11 +100,11 @@ def test_intralogistics_traffic_example_runs(capsys) -> None:
     runpy.run_path(str(example), run_name="__main__")
     output = capsys.readouterr().out
     assert "Layout: 13 nodes; fleet: 3 AGVs" in output
-    assert "Completed orders: 12/12 at t = 1079.5 s" in output
-    assert "Blocked time:   408.7 s over 22 waits" in output
-    assert "Deadlocks:      2 resolved, 0 unresolved" in output
+    assert "Completed orders: 12/12 at t = 907.1 s" in output
+    assert "Blocked time:   260.9 s over 20 waits" in output
+    assert "Deadlocks:      4 resolved, 0 unresolved" in output
     assert "Stuck waits:    0" in output
-    assert "Reroutes:       1" in output
+    assert "Reroutes:       0" in output
     assert "Make-way moves: 0" in output
     for agv in ("AGV-1", "AGV-2", "AGV-3"):
         assert f"{agv}: state=IDLE, node=S" in output
@@ -116,10 +117,10 @@ def test_layout_intralogistics_example_runs(capsys) -> None:
     assert "Prepared at time: 0" in output
     assert "Layout nodes: 5" in output
     assert "AGVs: vehicle-0, vehicle-1" in output
-    assert "Completed orders: 4/4" in output
-    assert "WH-A inventory: 69" in output
-    assert "WH-B inventory: 31" in output
-    assert "Fulfillment time:" in output
+    assert "Completed transfers: 4/4" in output
+    assert "WH-A pallets: 100" in output
+    assert "WH-B pallets: 0" in output
+    assert "Mission time:" in output
 
 
 def test_layout_stages_example_runs(capsys) -> None:

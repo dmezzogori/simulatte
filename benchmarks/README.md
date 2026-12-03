@@ -14,13 +14,13 @@ the interpreter that runs them, so each version is installed in its own virtual 
 | `workload_gen.py` | Draws a job-shop workload once and writes it as JSON (arrival, SKU, routing as server indices, processing times, due date per job). |
 | `feeder.py` | Builds a 10-server LumsCor job shop with constructors present in both versions and replays a workload through `PreShopPool.add`, without the router and without any random draw. Checks the job and operation counts and fingerprints the trajectory. |
 | `run.py` | Times one mode (`none`, `default`, `default_logging`, `bare`, `kpi`, `digest`, `full`) on a workload: warm-up runs, timed runs, optionally in several fresh processes; peak memory in a separate process; in modes `kpi` and `full` the trace size, in mode `full` also the chunk count and cold-seek latency. Writes JSON. |
-| `intralogistics.py` | Branch-only workload: `examples/intralogistics_advanced.py` scaled up (20 AGVs, an outbound order every 30 to 60 time units, 20 shifts of 28,800 time units: about 22,000 orders). Same modes and JSON as `run.py`; every mode is reported as a ratio to the branch's own `none`. |
+| `intralogistics.py` | Branch-only workload `intralogistics-buffers-v1`: `examples/intralogistics_advanced.py` on buffers, scaled up (20 AGVs, an outbound order of one to three pallets every 30 to 60 time units, 20 shifts of 28,800 time units: about 20,000 orders; receiving a source and dispatch a sink buffer). Modes `none`, `bare`, `kpi`, `digest` and `full`, the JSON of `run.py`; every mode is reported as a ratio to the branch's own `none`. |
 | `compare.py` | Compares two results; exits 1 when both are mode `none` and the median overhead exceeds `--budget + --noise` (`--budget` has no default and is required for such a pair), 2 when the results are not comparable (`--allow-different-trajectory` accepts different counts and hashes, reported only). The Limit column shows the sum and its parts. |
 | `bench_sampling.py` | Router-only workload: a `Scenario.pure_job_shop` router generates a fixed number of jobs into a counting sink (no processing); reports jobs and sampler calls per second. |
 | `summarize.py` | Markdown tables of results (time, peak memory, trace, seeks, sampling) and of their provenance (commit, logging level, hardware). |
 | `strip_debug.py` | Writes a copy of an installed 0.12.0 without its `env.debug(...)` calls, to isolate what SP1 added on the unobserved path; the CI gate's second baseline (D55). |
 | `layout_safety.py` | The randomized safety check of layout-built traffic models (spec §8.4): worlds of `tests/intralogistics/random_worlds.py` (fleets, buffers and transport requests, with the battery mapping) by seed range, both traffic controllers and the three routers, `env.run()` without `until`, under the traffic monitor; prints what the monitor saw (runs that reached their end, arcs, waits, resolved deadlocks, stuck waits, missions concluded, simulated time) for all runs, the `ReservationController` runs and the undersized worlds apart; exits 1 on a violation, an exception, a run that does not return within its wall-clock limit, or a failure that is a defect of these worlds (`stalled`, `invalid_decision`, `battery_depleted` outside the undersized worlds) (POSIX only). Not part of CI. |
-| `large_fleet.py` | Branch-only intralogistics world and runner: 2,562 nodes (a 50 x 50 lattice of one-way aisles and the spurs of its facilities), 100 AGVs, 12 warehouses, 8 parking areas, 6 charging stations and a seeded Poisson stream of orders (`--rate`, orders per AGV per hour), under `--controller reservation` or `free` and `--router default`, `astar`, `fastest` or `congestion`. Runs in slices of `--slice` simulated seconds and prints one line per slice (pending orders, traffic waits, deadlocks, memory) and a summary; `--digest` adds the fingerprint of every slice, `--budget` cuts the run after that many wall seconds (exit status 1), `--profile FILE` writes cProfile stats. A measurement, not a CI gate; `tests/intralogistics/test_large_fleet_benchmark.py` runs a small world. |
+| `large_fleet.py` | Branch-only intralogistics world and runner: 2,562 nodes (a 50 x 50 lattice of one-way aisles and the spurs of its facilities), 100 AGVs, 12 sites of four buffers on the border (two sources, two sinks), 8 parking areas, 6 charging stations and a seeded Poisson stream of transport requests (`--rate`, per AGV per hour), under `--controller reservation` or `free` and `--router default`, `astar`, `fastest` or `congestion`. Runs in slices of `--slice` simulated seconds and prints one line per slice (open requests, traffic waits, deadlocks, memory) and a summary; `--digest` adds the fingerprint of every slice, `--battery` sets the battery capacity, `--profile FILE` writes cProfile stats. Exit status 1 when the run fails (`RunFailure`; the kind and the diagnosis are printed), 2 when `--budget` cuts it after that many wall seconds or it is interrupted. A measurement, not a CI gate; `tests/intralogistics/test_large_fleet_benchmark.py` runs a small world. |
 | `layout_overhead.py` | Branch-only measurement of what a layout costs a production model (spec `specs/2026-11-23-layout-only-models-design.md` §9): construction, `layout.prepare()`, activation, the first bundle hash, preparation of a transport network of 16 to 1,600 nodes (`Explicit` and `Lattice`), and the run of a 10-server job shop with the layout created while building and at activation. Prints the median and minimum of `--repeat` timed repetitions in milliseconds; `--json` writes them. Not part of CI. |
 | `digest_split.py` | Branch-only measurement of where the time of mode `digest` goes (issue #59): the workload run in five stages, each in fresh interpreters (`none`; events built and delivered only; projection; MessagePack encoding; the digest as it ships), with the median wall time of each and what it adds to the one before. The last step is the time spent in `hashlib.blake2b`. `--hash-probe` measures `hashlib.blake2b` and `hashlib.sha256` alone, in MB/s, without importing simulatte. `--processes` pools the samples of several interpreters per stage; `--json` and `--summary` write the result, with the digest without hashing against `none` (budget on PyPy: D107). Run by the CI bench job, reported only. |
 | `workloads/` | The committed CI-size workloads. |
@@ -101,12 +101,12 @@ settle at speeds up to about 10 % apart, which is why the gate pools three proce
   finish time in completion order) must be equal, and `compare.py` refuses results that differ.
 - **Peak memory** is the peak RSS (`ru_maxrss`) of a separate process that loads the workload and runs it once;
   `rss_before_mb` is the peak before the run.
-- **Intralogistics** (`intralogistics.py`): the layout (declared on `env.layout`), SKUs, warehouses, AGV type and
-  strategies of the advanced example, with more AGVs, a shorter order interval and a longer horizon. The run is seeded, so every mode does the
-  same work (the order count, statuses and a fingerprint of the order trajectory are compared by `compare.py`).
-  There is no 0.12.0 side: its intralogistics API differs, so no equivalent-work feeder exists. In `none` the
-  coordinator has no `OrderEMACollector` (`default_metrics=False`); `default` keeps it; `kpi` adds a `FleetKPIs`
-  collector to it and a `TraceRecorder(level="kpi")`.
+- **Intralogistics** (`intralogistics.py`): the layout (declared on `env.layout`), SKUs, buffers, AGV type, slots and
+  replenishment process of the advanced example, with more AGVs, a shorter order interval and a longer horizon. The
+  run is seeded, so every mode does the same work (the order count, statuses and a fingerprint of the orders' missions
+  are compared by `compare.py`). There is no 0.12.0 side: its intralogistics API has no buffers, so no equivalent-work
+  feeder exists. No collector is attached in `none`; `kpi` adds a `FleetKPIs` collector and a
+  `TraceRecorder(level="kpi")`.
 - **Seeks** (mode `full`): `Trace.open` on the trace of the last run, then cold `state_at` calls (the reader's
   chunk cache is cleared before each) at uniformly random times, seed 0.
 - **Sampling** (`bench_sampling.py`): sampler calls per job are the inter-arrival time, the SKU, the routing, one
@@ -190,13 +190,11 @@ bound without increasing false failures. Three processes give limited evidence: 
 calibration across multiple runner batches. The pre-0.13 results and limitations are recorded in
 [`specs/research/2026-10-10-pre-013-hardening.md`](../specs/research/2026-10-10-pre-013-hardening.md).
 
-`intralogistics.py` now also runs the common `none`, `default`, and `default_logging` modes on 0.12.0 through
-an API/RNG compatibility shim. It verifies both the input request hash and a lifecycle trajectory hash with
-UUIDs normalized to submission order. Use `compare.py --report-only` for these comparisons; they have no
-accepted overhead budget. Since the AGV traffic release the branch's trajectory differs from 0.12.0's (see
-[`intralogistics-baseline.md`](intralogistics-baseline.md)), so these pairs also need
-`--allow-different-trajectory`: the row is reported with the verdict `info, trajectories differ` instead of being
-rejected with status 2. The legacy version's required no-op collector callback remains part of its timing.
+`intralogistics.py` ran its workload on 0.12.0 too, through an API and RNG compatibility shim, until the warehouse
+release: its workload `intralogistics-buffers-v1` is built on buffers and transport requests, which 0.12.0 does not
+have, so the shim and the modes `default` and `default_logging` (each version's default collector; no collector is
+attached by default any more) are gone. The earlier comparisons are kept in
+[`intralogistics-baseline.md`](intralogistics-baseline.md).
 
 ## Studio local execution (SP4)
 

@@ -5,6 +5,9 @@ Call ``main(plot=False)`` to run without plotting dependencies.
 
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass, field
+
 from simpy.events import ProcessGenerator
 
 from simulatte.environment import Environment
@@ -12,17 +15,19 @@ from simulatte.intralogistics import (
     AGV,
     AGVType,
     Arc,
-    FleetCoordinator,
+    Buffer,
+    Controller,
+    Coordinator,
+    Fleet,
     FleetTimeSeries,
     LayoutGraph,
-    NearestIdleStrategy,
-    NearestParkingPolicy,
+    NearestIdle,
+    NearestParking,
     Node,
-    OrderStatus,
     ParkingArea,
     SKU,
+    TransportRequest,
     TrapezoidalProfile,
-    Warehouse,
 )
 from simulatte.layout import Explicit
 
@@ -31,13 +36,38 @@ def fmt_time(value: float | None) -> str:
     return "-" if value is None else f"{value:7.1f}"
 
 
+@dataclass
+class Order:
+    """An order of `quantity` pallets of `sku`: one transport request per pallet, complete when every mission is."""
+
+    sku: SKU
+    quantity: int
+    created_at: float
+    requests: list[TransportRequest] = field(default_factory=list)
+
+    def times(self, attribute: str) -> float | None:
+        """The latest `attribute` of the order's missions (``confirmed_at``, ``picked_up_at``, ``concluded_at``), or
+        None while one of them has none."""
+        latest = 0.0
+        for request in self.requests:
+            value = None if request.mission is None else getattr(request.mission, attribute)
+            if value is None:
+                return None
+            latest = max(latest, value)
+        return latest
+
+    @property
+    def agvs(self) -> str:
+        return ",".join(sorted({r.mission.agv.id for r in self.requests if r.mission is not None})) or "-"
+
+
 def order_batches(
     env: Environment,
-    coordinator: FleetCoordinator,
-    raw_materials: Warehouse,
-    finished_goods: Warehouse,
+    coordinator: Coordinator,
+    raw_materials: Buffer,
+    finished_goods: Buffer,
     skus: list[SKU],
-    orders: list,
+    orders: list[Order],
 ) -> ProcessGenerator:
     steel, plastic, electronics = skus
     batches: list[tuple[float, list[tuple[SKU, int]]]] = [
@@ -49,14 +79,12 @@ def order_batches(
         if delay > 0:
             yield env.timeout(delay)
         for sku, quantity in batch:
-            order = coordinator.create_order(
-                sku=sku,
-                quantity=quantity,
-                origin=raw_materials,
-                destination=finished_goods,
-            )
+            order = Order(sku, quantity, env.now)
+            for _ in range(quantity):  # one request per pallet of the order
+                pallet = raw_materials.available(sku)
+                assert pallet is not None, f"no pallet of {sku.id} left in {raw_materials.id}"
+                order.requests.append(coordinator.request(pallet, finished_goods))
             orders.append(order)
-            coordinator.submit(order)
 
 
 def main(*, plot: bool = True) -> None:
@@ -101,35 +129,25 @@ def main(*, plot: bool = True) -> None:
         electronics = SKU(id="Electronics", weight=2.0, volume=0.5)
         skus = [steel, plastic, electronics]
 
-        # --- Warehouses ---
-        def pick_time(sku: SKU, qty: int) -> float:
-            return 15.0 + qty * 5.0
-
-        def put_time(sku: SKU, qty: int) -> float:
-            return 10.0 + qty * 3.0
-
-        raw_materials = Warehouse(
+        # --- Buffers: raw materials ship from their output bay, finished goods arrive at their input bay; a pallet
+        # takes 20 s to pick and 13 s to put away ---
+        raw_materials = Buffer(
             env=env,
             name="Raw Materials",
-            input_bays=[layout.node("RM_IN")],
-            output_bays=[layout.node("RM_OUT")],
-            n_slots=2,
-            products=skus,
-            initial_inventory={sku: 20 for sku in skus},
-            pick_time=pick_time,
-            put_time=put_time,
+            node=layout.node("RM_OUT"),
+            capacity=60,
+            initial={sku: 20 for sku in skus},
+            pick_time=20.0,
+            put_time=13.0,
         )
 
-        finished_goods = Warehouse(
+        finished_goods = Buffer(
             env=env,
             name="Finished Goods",
-            input_bays=[layout.node("FG_IN")],
-            output_bays=[layout.node("FG_OUT")],
-            n_slots=2,
-            products=skus,
-            initial_inventory={sku: 0 for sku in skus},
-            pick_time=pick_time,
-            put_time=put_time,
+            node=layout.node("FG_IN"),
+            capacity=60,
+            pick_time=20.0,
+            put_time=13.0,
         )
 
         # --- Fleet ---
@@ -157,81 +175,69 @@ def main(*, plot: bool = True) -> None:
         # --- Parking ---
         parking = ParkingArea(env=env, name="Parking", node=layout.node("P"), capacity=3)
 
-        # --- Coordinator ---
-        coordinator = FleetCoordinator(
-            env=env,
-            graph=layout.graph(),
-            fleet=agvs,
-            warehouses=[raw_materials, finished_goods],
-            charging_stations=[],
-            parking_areas=[parking],
-            dispatch_strategy=NearestIdleStrategy(),
-            repositioning_policy=NearestParkingPolicy(),
+        # --- Fleet and coordinator: the nearest idle vehicle takes the oldest request, idle vehicles park ---
+        fleet = Fleet(env=env, graph=layout.graph(), vehicles=agvs, parking_areas=[parking])
+        coordinator = Coordinator(
+            env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle(), rest=NearestParking())
         )
 
         # --- Metrics ---
-        ts_collector = FleetTimeSeries(coordinator).attach(env)
+        ts_collector = FleetTimeSeries(fleet).attach(env)
 
-        # Record initial inventory
-        initial_rm = {sku: raw_materials.get_inventory_level(sku) for sku in skus}
-        initial_fg = {sku: finished_goods.get_inventory_level(sku) for sku in skus}
+        # Record initial stock
+        initial_rm = {sku: len(raw_materials.pallets(sku)) for sku in skus}
+        initial_fg = {sku: len(finished_goods.pallets(sku)) for sku in skus}
 
         # Start order generation
-        orders: list = []
+        orders: list[Order] = []
         env.process(order_batches(env, coordinator, raw_materials, finished_goods, skus, orders))
 
         # Run simulation (120 minutes)
         env.run(until=7200.0)
 
         # --- Text output ---
-        completed_orders = [o for o in orders if o.status is OrderStatus.COMPLETED]
-        failed = sum(1 for o in orders if o.status is OrderStatus.FAILED)
+        completed_orders = [o for o in orders if o.times("concluded_at") is not None]
+        still_open = len(orders) - len(completed_orders)
         avg_fulfillment = 0.0
         if completed_orders:
-            avg_fulfillment = sum(
-                o.delivered_at - o.created_at for o in completed_orders if o.delivered_at is not None
-            ) / len(completed_orders)
+            spans = [(o.times("concluded_at") or 0.0) - o.created_at for o in completed_orders]
+            avg_fulfillment = math.fsum(spans) / len(spans)
 
         print("Manufacturing Plant Floor — Intermediate Example")
         print(f"Layout: {len(graph.nodes)} nodes, {len(arcs)} arcs")
         print(f"Fleet: {len(agvs)} AGVs")
         print(f"Simulation time: {env.now:.0f}s ({env.now / 60:.0f} min)")
-        print(f"Orders: {len(orders)} submitted, {len(completed_orders)} completed, {failed} failed")
+        print(f"Orders: {len(orders)} submitted, {len(completed_orders)} completed, {still_open} open")
         print(f"Avg fulfillment time: {avg_fulfillment:.1f}s")
         print()
 
-        print("order sku                   qty status     dispatch    pick deliver agv")
+        print("order sku                   qty confirm    pick conclude agv")
         for idx, order in enumerate(orders, start=1):
-            agv_id = order.assigned_agv.agv_id if order.assigned_agv is not None else "-"
             print(
-                f"{idx:>5} {order.sku.id:<22} {order.quantity:>3} {order.status.name:<10}"
-                f" {fmt_time(order.dispatched_at)}"
-                f" {fmt_time(order.picked_at)}"
-                f" {fmt_time(order.delivered_at)} {agv_id}"
+                f"{idx:>5} {order.sku.id:<22} {order.quantity:>3}"
+                f" {fmt_time(order.times('confirmed_at'))}"
+                f" {fmt_time(order.times('picked_up_at'))}"
+                f" {fmt_time(order.times('concluded_at'))} {order.agvs}"
             )
 
         print()
         print("Fleet report:")
-        for info in coordinator.agv_report():
+        for agv in agvs:
             print(
-                f"  {info['agv_id']}: utilization={info['utilization']:.1%},"
-                f" state={info['state']}, node={info['current_node']}"
+                f"  {agv.id}: utilization={agv.utilization():.1%}, state={agv.state.name}, node={agv.current_node.id}"
             )
 
         print()
         print("Warehouse inventory:")
         for sku in skus:
-            rm_now = raw_materials.get_inventory_level(sku)
-            fg_now = finished_goods.get_inventory_level(sku)
-            print(
-                f"  {sku.id:<22} RM: {initial_rm[sku]:>3.0f} -> {rm_now:>3.0f}"
-                f"  FG: {initial_fg[sku]:>3.0f} -> {fg_now:>3.0f}"
-            )
+            rm_now = len(raw_materials.pallets(sku))
+            fg_now = len(finished_goods.pallets(sku))
+            print(f"  {sku.id:<22} RM: {initial_rm[sku]:>3} -> {rm_now:>3}  FG: {initial_fg[sku]:>3} -> {fg_now:>3}")
 
         # --- Plots ---
         if plot:
             ts_collector.plot_fleet_utilization()
-            ts_collector.plot_pending_orders()
+            ts_collector.plot_open_requests()
 
 
 if __name__ == "__main__":

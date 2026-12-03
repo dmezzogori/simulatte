@@ -1105,11 +1105,11 @@ def test_a_lone_agv_arrives_at_the_same_times_under_both_controllers_on_the_buil
 
 @contextlib.contextmanager
 def under_reservation() -> Iterator[list[tuple[FullReplay, TrafficInvariants]]]:
-    """Run the examples of ``examples/`` with every coordinator on its own ``ReservationController`` (vehicle length 0)
-    with a full replay and the invariants attached; yields the pairs, one per coordinator."""
+    """Run the examples of ``examples/`` with every fleet on its own ``ReservationController`` (vehicle length 0)
+    with a full replay and the invariants attached; yields the pairs, one per fleet."""
     pairs: list[tuple[FullReplay, TrafficInvariants]] = []
 
-    class Reserved(FleetCoordinator):
+    class Reserved(Fleet):
         def __init__(self, *args: Any, **kwargs: Any) -> None:
             controller = ReservationController(env=kwargs["env"], graph=kwargs["graph"])
             super().__init__(*args, **{**kwargs, "traffic_controller": controller})
@@ -1122,7 +1122,7 @@ def under_reservation() -> Iterator[list[tuple[FullReplay, TrafficInvariants]]]:
 
     with pytest.MonkeyPatch.context() as patch:
         for module in (intralogistics, builders):
-            patch.setattr(module, "FleetCoordinator", Reserved)
+            patch.setattr(module, "Fleet", Reserved)
             patch.setattr(module, "AGVType", with_length)
         yield pairs
 

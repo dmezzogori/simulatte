@@ -25,7 +25,7 @@ import tempfile
 import time
 
 from simulatte import Environment, Layout, Trace, TraceRecorder
-from simulatte.intralogistics.builders import _legacy_simple_system
+from simulatte.intralogistics.builders import build_simple_system
 from simulatte.intralogistics.events import AgvMoveEnded
 from simulatte.intralogistics.metrics import FleetKPIs
 from simulatte.intralogistics.sku import SKU
@@ -74,20 +74,17 @@ def model(*, rotation=90, width=6, file=None, record=None):
         for i, role in enumerate(("WH_A_OUT", "N1", "N2", "N3", "WH_B_IN"))
     }
     sku = SKU("part", 1, 1)
-    fleet, carts, origin, destination, _ = _legacy_simple_system(
-        env, layout=layout, nodes=roles, n_agvs=1, products=[sku], initial_inventory_a={sku: 10}
-    )
-    FleetKPIs(fleet).attach(env)
+    system = build_simple_system(env, layout=layout, nodes=roles, n_agvs=1, products=[sku], source_capacity=10)
+    FleetKPIs(system.fleet).attach(env)
     layout.require_path(roles["WH_A_OUT"], roles["WH_B_IN"])
-    order = fleet.create_order(sku=sku, quantity=1, origin=origin, destination=destination)
-    fleet.submit(order)
+    request = system.transfer()
     trajectory = []
     env.bus.subscribe(lambda event: trajectory.append([event.t, event.agv, event.node]), (AgvMoveEnded,))
-    return env, layout, machines, order, trajectory
+    return env, layout, machines, request, trajectory
 
 
 def fixture(*, rotation=90, width=6, file=None, record=None):
-    env, layout, machines, order, trajectory = model(rotation=rotation, width=width, file=file, record=record)
+    env, layout, machines, request, trajectory = model(rotation=rotation, width=width, file=file, record=record)
     result = layout.prepare()
     # Geometric validity applies also to arbitrary rotations: nondegenerate rectangle,
     # expected side lengths, finite points, and all required directed paths resolved.
@@ -98,7 +95,7 @@ def fixture(*, rotation=90, width=6, file=None, record=None):
     assert all(math.isclose(a, b, rel_tol=1e-12) for a, b in zip(sorted(distances), [4, 4, width**2, width**2]))
     assert result.required_paths
     env.run()
-    assert order.status.name == "COMPLETED"
+    assert request.mission is not None and request.mission.state.name == "CONCLUDED"
     fingerprint = asdict(env.fingerprint())
     env.close()
     if record is not None:

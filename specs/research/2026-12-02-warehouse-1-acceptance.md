@@ -1734,6 +1734,133 @@ it): `TestContexts::test_invalid_route_cost_raises` pinned the refusal, so it is
 own, `39d79852` (`policies._route_cost`, five call sites). The infinite cost cannot be kept: `route_cost` answers `inf` for
 no route and for a route of infinite cost, and the slots skip both; this is the row of the table above.
 
+### Task 16: collectors of the fleet layer; examples and benchmarks on buffers (§6.6 generic part, §8, W18, W53, W58)
+
+Base `13aec861`. The modules were classified here before they were edited. The classes: **kept** (as is), **restated**
+(the scenario on the new layer, with the name or module given), **deleted** (the design removes the behaviour; the item
+is named), **new**. The translation of a scenario follows the migration rule: a warehouse that was an origin is a
+source `Buffer` on the bay its missions used, a destination a sink, a warehouse whose stock the example prints one or
+two plain buffers with `initial=` (two when its missions used two bays, as bulk storage of the advanced example does);
+the pick and put times of a buffer are the warehouse's for one unit; an order of `q` units is `q` transport requests of
+one pallet where the horizon holds them (the intermediate and advanced examples; the corridor's orders are of one
+unit), and one request where it does not (the three examples on `build_simple_system` at 120 s and
+`building_an_agv_system.py` at 300 s hold about 8 and 10 missions, not 31 and 17 pallets); a `FleetCoordinator` is a
+`Fleet` under a `Coordinator` whose controller is 0.18.0's strategies restated (`NearestIdle`, `RoundRobin`,
+`NearestParking`, `StayInPlace`, `ThresholdThenFull` at the type's low threshold). Every example keeps its network,
+fleet and horizon.
+
+The collectors as built (`src/simulatte/intralogistics/metrics.py`), each scoped to a `Fleet`, keys `"<fleet id>/<name>"`:
+`FleetKPIs` (`time_<state>` for the eight states and `utilization`, time-weighted from the states at activation;
+`missions`, `throughput`; `mission_time`, `empty_leg_time`, `loaded_leg_time`, `mission_distance` over the missions
+concluded in the window; `request_wait`; `energy_consumed`, `energy_charged`; `charges`), `TrafficKPIs` (as 0.18.0 with
+`give_ups` in place of `requeued_orders`) and `FleetTimeSeries` (`fleet_utilization_ts`, `open_requests_ts`,
+`throughput_ts`, `buffer_fill_ts`; `plot_fleet_utilization`, `plot_open_requests`, `plot_throughput`,
+`plot_buffer_fill`). Every sum of floats is exactly rounded (`math.fsum` or the collectors' `_ExactSum`). Two readings of
+the brief: the energies are the falls and rises of the levels the events report (`agv.move_ended`,
+`agv.battery_changed`), so idle power not yet accounted at the window's end is not counted (the lazy rule, spec §9.5);
+`buffer_fill_ts` starts with a point per buffer at activation, and a buffer made after it starts at its first pallet
+event. `OrderEMACollector` stays, unchanged, on `FleetCoordinator` (Task 18).
+
+#### Classification of the modules
+
+| Module (functions at the base) | Kept | Restated | Deleted | New |
+|---|---|---|---|---|
+| `test_collectors.py` (17) | 3: the `OrderEMACollector` tests, on the old builder (Task 18 deletes them with the class) | 14: `test_fleet_time_series_two_orders` as `test_fleet_time_series_of_the_scripted_run`, `test_fleet_kpis_in_the_window` as `test_fleet_kpis_of_a_scripted_run` (each KPI by hand: two vehicles, a mission each, a charge from 50 to 100, a truck's phase of 6.0 m), `test_fleet_kpis_window_excludes_warmup_orders` as `test_a_mission_concluded_before_the_warm_up_is_not_counted`, `test_fleet_kpis_need_agvs` as `test_fleet_kpis_of_a_fleet_without_vehicles_or_batteries`; the utilization from events, the direct transitions, the scoped pair of systems, the KPIs without observations, the prelude events, purity (with the digest) and the four traffic tests (`give_ups` for `requeued_orders`) under their names | none; the expectations about orders, the pending queue and inventories (`pending_orders_ts`, `inventory_ts`, `pending_orders`, `late_fraction`, `dispatch_delay`) go with them (§5.8) | 6: the window that starts during a mission, the run that fails at 30 (Review Focus 2), the revoked mission, the mission confirmed before the collector, the give-up, a fleet without a coordinator (with a buffer of another kind) |
+| `test_collectors_parity.py` (2 functions) and the fixtures `fleet_collector_parity.json`, `fleet_recovery_regression.json` | | | all: they hold the outputs of collectors removed earlier and of load recovery, `OrderEMACollector` and the order series (§5.8), and cannot be regenerated | |
+| `test_examples.py` (7, 11 collected) | 2 (`layout_stages`, the trace of each example) | 5: the four intralogistics examples and `layout_intralogistics`, their pinned lines below | | |
+| `test_invariance.py` (4, 8 collected) | | 4: the migrated advanced example; `final_state` reads the transport requests and their missions in place of the orders, the stand-ins replace `FleetKPIs` and `FleetTimeSeries`, `reserve_every_fleet` patches `Fleet`, the instrumented runs add `TrafficKPIs` | | |
+| `test_large_fleet_benchmark.py` (19, 33 collected) | 14 (three read `world.requests` in place of `world.orders`) | 5: a small world concludes missions; the budget cut exits 2; the summary against an observer (seed 35 in place of 8, missions in place of orders); the callers of kept searches; the world's sites of buffers | | 1: a world with batteries of 1.0 exits 1 with `battery_depleted` and its diagnosis (Review Focus 5) |
+| `tests/layout/test_builders.py::transport` | | 1: on `build_simple_system`, four transfers, the fleet's `FleetKPIs`; fingerprint and KPIs re-pinned | | |
+| `tests/core/test_optional_dependencies.py` (the plot case) | | 1: the four plot methods' new names | | |
+| `test_legacy_coordinator.py::TestResumeDeliveryWithHooksAndCollector` (1) | | | 1: load recovery and the hooks (§5.8) | |
+| `test_traffic_scenarios.py::under_reservation` | | 1: patches `Fleet` (the examples build fleets) | | |
+| `test_resource_events.py::test_replay_equals_live_full_registry_fleet_example[advanced_example]` | | 1: the event types of the example on buffers | | |
+| `tests/layout/test_facility_placement.py` (2 cases) | | 2: the buffers of the migrated examples, below | | |
+| `test_routing.py` | all | | | 1: the free-flow view's speed limit off the graph (a line the deleted tests reached) |
+
+#### Changed expectations
+
+Pinned lines of `test_examples.py`, old and new, with the cause:
+
+| Example | Old line | New line | Cause |
+|---|---|---|---|
+| simple | `Completed orders: 4/4` | `Completed transfers: 4/4` | an order is a transfer of one pallet (§5.8; the horizon of 120 s, above) |
+| simple | `WH-A inventory: 100 -> 69` | `WH-A pallets of A: 50 (a source refills each position)` | the source buffer refills each position (§5.2); stock is counted in pallets |
+| simple | `WH-B inventory: 0 -> 31` | `WH-B pallets received: 4 (a sink removes each pallet)` | the sink removes each pallet (§5.2) |
+| intermediate | `0 failed` | `0 open` | an order neither fails nor is retried (§5.8, the pending retry loop) |
+| intermediate | (none) | `Steel Sheets           RM:  20 ->  17  FG:   0 ->   3` (added) | the stock in pallets equals 0.18.0's units: three orders of steel of one each |
+| advanced | `EMA metrics:`, `Fulfillment time:` | `Fleet KPIs:`, `Mission time:` | `OrderEMACollector` is `FleetCoordinator`'s (§5.8); the example attaches `FleetKPIs` |
+| traffic | `Completed orders: 12/12 at t = 1079.5 s` | `... at t = 907.1 s` | below |
+| traffic | `Blocked time:   408.7 s over 22 waits` | `Blocked time:   260.9 s over 20 waits` | below |
+| traffic | `Deadlocks:      2 resolved, 0 unresolved` | `Deadlocks:      4 resolved, 0 unresolved` | below |
+| traffic | `Reroutes:       1` | `Reroutes:       0` | below |
+| `layout_intralogistics` | `Completed orders: 4/4`, `WH-A inventory: 69`, `WH-B inventory: 31`, `Fulfillment time:` | `Completed transfers: 4/4`, `WH-A pallets: 100`, `WH-B pallets: 0`, `Mission time:` | as the simple example; the fulfillment time was `OrderEMACollector`'s |
+
+The traffic example's numbers: its assignments, routes, waits and deadlocks are 0.18.0's up to 199.4 s, when `AGV-1` delivers at
+`E` while the order `E -> W` waits. 0.18.0 sent the idle vehicle to park first and dispatched it from the siding at 243.2
+s; the decision round asks the dispatch slot before the rest slot (design §5.4, §5.5), so `AGV-1` takes the request at
+once and picks at `E` from 199.4 s, holding the bay that `AGV-3` reaches at 202.2 s (its wait at `E`). Every later
+assignment and wait follows from that instant: the twelve transfers end at 863.3 s and the fleet is parked at 907.1 s
+(1079.5 s in 0.18.0); 20 waits of 260.9 s in total (22, 408.7 s); four deadlocks, each resolved by a step aside into
+the siding (two); no reroute (one, `AGV-2` at 546.9 s in 0.18.0). The other lines (`13 nodes`, `3 AGVs`, no stuck wait,
+no make-way move, every vehicle idle on `S`) are kept.
+
+Other changed expectations:
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `tests/layout/test_builders.py::test_prefixed_trajectories_and_kpis_reproduce_the_run_both_modes_agreed_on` | digest `bc6b7d05...`; the eight order KPIs | digest `16be44799091f1c3d0f25419d5d8416f0be5103bcffdc8a0f80433ea86b4c141`, identical in `PYTHONHASHSEED` 0, 1 and 123; the nineteen KPIs of `FleetKPIs` (`request_wait` 10.488157894736842 equals the old `dispatch_delay`) | `build_simple_system` on buffers, four transfers of one pallet, the fleet layer's KPIs (§5.8, §6.6) |
+| `tests/layout/test_facility_placement.py::test_the_corridor_and_the_advanced_example_give_the_positions_of_the_map_fixtures` | `Receiving` (-1.5, 30.0), `Bulk Storage` (111.5, 30.0) | `Receiving` (20.0, 31.5) beside `RCV_OUT`, `Bulk Storage` (18.5, 0.0) beside `BULK_OUT`, `Bulk Storage In` (111.5, 30.0) | a buffer on each bay its missions use (the migration rule); a warehouse was placed beside its first input bay |
+| `tests/layout/test_facility_placement.py::test_each_warehouse_of_the_examples_is_beside_its_first_input_bay[intralogistics_traffic]` | no buffer moved by the overlap rule | `West-In` and `East-In` moved one metre further along (`MOVED`) | the corridor's warehouses are a source and a sink on one bay each (the migration rule); the second is placed beyond the first |
+| `test_large_fleet_benchmark.py::test_a_run_cut_by_its_budget_exits_two` (was `..._exits_one`, l. 128) | exit status 1 | 2, and `failures: none` | Review Focus 5: a budget cut is told apart from a failure (exit 1) |
+| `test_large_fleet_benchmark.py::test_the_printed_summary_equals_the_counts_of_an_independent_observer` | seed 8 fails with an unresolved deadlock at 236; completed orders from `order.status_changed` | seed 35 fails so at 241 (seeds 10, 12, 31, 34 and 36 also fail, later; 8 runs to its end); completed requests from `mission.concluded`, pending from `coordinator.requests`, utilization the mean of `AGV.utilization` | the world on buffers and requests (§5.8) |
+| `test_large_fleet_benchmark.py::test_the_librarys_own_callers_are_answered_from_kept_searches` | callers `policies`, `travel`; purposes `travel`, `clear_node`, `make_way` under reservation | callers `fleet`, `travel`, `view`; purposes `travel`, `rest`, `make_way` | the slots rank through `View.route_cost`, the fleet checks the routes of its commands, the rest slot moves vehicles off service nodes (§5.4; `clear_node` goes with Task 18) |
+| `test_large_fleet_benchmark.py::test_the_world_has_the_bays_parking_areas_chargers_and_vehicles_it_documents` | 12 warehouses, two input and two output bays each | 12 sites, two source and two sink buffers each, 48 distinct bay nodes | §5.8 |
+| `test_resource_events.py::test_replay_equals_live_full_registry_fleet_example[advanced_example]` | `warehouse.inventory_changed`, `warehouse.slot_changed`, `order.status_changed` among the event types | `pallet.moved`, `mission.concluded`, `request.closed`, `parking.entered`, `parking.left` | the example on buffers |
+| `tests/core/test_optional_dependencies.py::test_plot_methods_name_missing_extra` | `plot_pending_orders`, `plot_inventory` | `plot_open_requests`, `plot_buffer_fill` | removed names (§5.8) |
+| `test_collectors.py::test_fleet_kpis_without_observations` | `throughput`, `utilization`, `pending_orders` at 0 | the eight `time_*` (`time_idle` 1.0), `utilization`, `missions`, `throughput`, the energies and `charges` at 0 | the KPIs of §6.6 |
+| `test_collectors.py::test_collectors_are_pure_observers` | the order trajectory | the concluded missions and the digest | §5.8 |
+
+The number literals of the edited time-sensitive modules were diffed against the base by their syntax trees:
+`test_examples.py`, `test_traffic_scenarios.py`, `test_resource_events.py`, `test_invariance.py` and
+`test_optional_dependencies.py` have the same multiset; `test_large_fleet_benchmark.py` loses the seed 8 and gains 35 and
+the exit statuses; `tests/layout/test_builders.py` loses the order quantities and the old KPIs and gains the new pins;
+`test_facility_placement.py` the positions above; `test_routing.py` the coordinates of the new test.
+
+Deviations from the brief: the brief names `test_coordinator.py` as attaching `FleetTimeSeries`; that test is in
+`test_legacy_coordinator.py` (Task 14 moved it there) and is deleted with load recovery and the hooks. Changing the
+examples changes two Python tests the plan gives to Task 17: `tests/core/test_trace_fixtures.py` (the generated
+fixture `example_traffic` records the traffic example: regenerated here with `generate.py`; the TypeScript tests of
+`studio/packages/trace` and `scene` pass on it) and `tests/core/test_map_frame_fixtures.py` (the frames are checked
+against facts of the 0.18.0 runs, warehouse inventories, orders, loads): `generate_map_frames.py` records the 0.18.0
+examples from `tests/fixtures/traces/legacy_examples/` (their copies, the collectors that now take a `Fleet` removed),
+so the frames, the TypeScript fixtures and the browser baselines are unchanged until Task 17 records the migrated
+examples. `test_traffic_scenarios.py` (Task 13's) patches `Fleet` in place of `FleetCoordinator` to run the examples
+under reservation.
+
+#### Legacy modules (Task 18 deletes them)
+
+Without them the whole suite is at 98.78 % (floor 99 %). Every line it misses beyond the base's is in
+`FleetCoordinator` (`fleet.py`), `Warehouse` (`warehouse.py` 93, 104, 109), the legacy builder (`builders.py`
+282-284), the slot path of `ChargingStation.recharge` (`charging.py` 336) and `ParkingArea.enter` (`parking.py` 253),
+which the deleted parity tests and the 0.18.0 examples reached; the new collectors are at 100 % and the one line of the
+new layer the deleted tests reached (`traffic.py` 346) has its own test. The modules, each with a docstring saying Task
+18 deletes it:
+
+- `tests/intralogistics/test_legacy_examples.py`: the three example tests of the base's `test_examples.py` (simple,
+  intermediate, advanced), the base's `test_traffic_scenarios.py` test of the examples under reservation with
+  `under_reservation`, `run_example` and `COMPLETED`, and the advanced variant of the base's
+  `test_resource_events.py::test_replay_equals_live_full_registry_fleet_example` with `_run_advanced_example`; verbatim
+  but for the directory of the examples, `tests/fixtures/traces/legacy_examples/` (the copies above).
+- `tests/intralogistics/test_legacy_coordinator.py` (Task 14's) gains five tests of the base's `test_coordinator.py` at
+  `308434f5`, verbatim: `test_cancel_pending_order`, `test_an_order_cancelled_at_the_instant_of_its_dispatch_stays_cancelled`,
+  `test_cancel_during_travel_comes_to_rest_at_the_first_node_it_can`, `test_cancel_after_pickup_returns_inventory_to_origin`
+  and the classes `TestOnIdleHookAfterInterrupt` and `TestCancelWithCargoReturn` (one test each).
+- `tests/intralogistics/test_legacy_charging.py`: the three charger tests of `test_charging.py` at `94401ad3` (four
+  cases) that Task 15 restated on `View.energy`, verbatim with their fixture and helpers.
+
+With them: 99.02 % (Gates).
+
 ## Evidence
 
 ### Task 5
@@ -2015,5 +2142,30 @@ src tests`, `ruff format --check src tests benchmarks examples docs` (495 files)
 modules the task touched, run alone (`tests/layout`, `tests/intralogistics` without the execution tests, `tests/core/
 test_public_api.py`): passed. The new `code:system`, fingerprint and vehicle-size pins were read in three processes
 with `PYTHONHASHSEED` 0, 1 and 123 (and 77 for the vehicle-size pins): equal.
+
+### Task 16
+
+On the tree of the task's last commit, on bigboss (Apple M4 Pro, 12 cores, CPython 3.14.3), whole suite with coverage
+(`uv run --all-extras pytest -n auto -p no:cacheprovider`): 7345 passed, 1 skipped, coverage 99.02 % (99.0179 %),
+158.22 s. A run before it failed the two replay tests known to fail under parallel load
+(`tests/execution/test_replay.py::test_kpi_replication_replayed_at_full_is_verified` and
+`::test_no_compatible_worker_and_uncommitted_requests_fail_before_scheduling`), which then passed alone (6 passed), and
+reached 98.9989 % without their lines. Without the three legacy modules the suite was at 98.78 %. `ruff check src tests
+benchmarks examples`, `ruff format --check src tests benchmarks examples docs` (502 files) and `ty check src`: clean.
+The TypeScript tests of `studio/packages/trace` (351) and `studio/packages/scene` (217) pass on the regenerated
+`example_traffic` fixture. The new pins of `tests/layout/test_builders.py` were read in three processes with
+`PYTHONHASHSEED` 0, 1 and 123: equal.
+
+Every example runs (the plan's gate after Task 16): `intralogistics_simple.py`, `intralogistics_intermediate.py`,
+`intralogistics_advanced.py`, `intralogistics_traffic.py`, `layout_intralogistics.py`, `building_an_agv_system.py` and
+both models of `studio_recording.py` (the fleet trace checks and verifies); their pinned output is unchanged or listed
+in "Task 16" above. `uv run python benchmarks/intralogistics.py --mode none --shifts 1 --repeat 1` (workload
+`intralogistics-buffers-v1`, 20 AGVs, one warm-up): 1,017 orders (1,012 completed, 4 open, 1 short of stock), input
+hash `5182d183816dbc8833ec7db03f7fad4d9b80396779abe2046df84cdb4d4ef26d`, trajectory hash
+`4200de38fb5a807f155fec451517a91ffdea0794af018b9dada998332abe88f3`, 0.585 s, peak 45.0 MB; modes `bare`, `kpi`,
+`digest` and `full` at 0.2 shifts give one trajectory hash and, where recorded, one digest. `benchmarks/large_fleet.py
+--grid 12 --agvs 10 --until 300 --slice 60 --digest` exits 0 (11 requests, 10 concluded, `failures: none`); with
+`--battery 1.0` it exits 1 at 12.3 s with `failures: battery_depleted 1` and the diagnosis (vehicle `V007`, the arc
+`n009_005->n009_006`, cause `arc`).
 
 ## Benchmark

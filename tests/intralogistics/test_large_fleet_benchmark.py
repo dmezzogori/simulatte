@@ -1,10 +1,12 @@
-"""`benchmarks/large_fleet.py` (spec §8.4): a small world runs under both controllers and completes orders, one seed
-gives one fingerprint, the network is one-way along the lattice and two-way on the spurs, and the runner reports a
-run cut by its budget with a non-zero exit status. The 8-hour target run is a measurement, not a test (P9)."""
+"""`benchmarks/large_fleet.py` (spec §8.4): a small world runs under both controllers and concludes missions, one seed
+gives one fingerprint, the network is one-way along the lattice and two-way on the spurs, and the runner reports a run
+that fails with exit status 1, its kind and its diagnosis, and a run cut by its budget with exit status 2 (plan 1c,
+Review Focus 5). The 8-hour target run is a measurement, not a test (P9)."""
 
 from __future__ import annotations
 
 import collections
+import json
 import re
 import signal
 import sys
@@ -14,8 +16,7 @@ import pytest
 from benchmarks import large_fleet
 from simulatte.environment import Environment
 from simulatte.failures import RunFailure
-from simulatte.intralogistics import ReservationController, routing
-from simulatte.intralogistics.order import OrderStatus
+from simulatte.intralogistics import MissionState, ReservationController, routing
 
 SMALL = {"grid": 12, "agvs": 10}
 
@@ -51,9 +52,9 @@ def run(controller: str, *, seed: int = 1, until: float = 120.0) -> tuple[large_
 
 
 @pytest.mark.parametrize("controller", ["reservation", "free"])
-def test_a_small_world_completes_orders_and_one_seed_gives_one_fingerprint(controller):
+def test_a_small_world_concludes_missions_and_one_seed_gives_one_fingerprint(controller):
     world, digest = run(controller)
-    assert any(order.status is OrderStatus.COMPLETED for order in world.orders)
+    assert any(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in world.requests)
     assert digest is not None
     assert run(controller)[1] == digest
     assert run(controller, seed=2)[1] != digest
@@ -110,7 +111,7 @@ def test_every_router_runs_the_small_world(router):
     env = Environment(log_level="CRITICAL")
     world = large_fleet.build_world(env, router=router, **SMALL)
     env.run(until=60.0)
-    assert world.orders
+    assert world.requests
 
 
 def test_the_runner_prints_a_fingerprint_per_slice_and_exits_zero(capsys):
@@ -120,19 +121,34 @@ def test_the_runner_prints_a_fingerprint_per_slice_and_exits_zero(capsys):
     digest = run("reservation")[1]
     assert f"fingerprint: {digest}" in out
     assert "completed: yes" in out and out.count(digest) == 2
+    assert "failures: none" in out
 
 
 @pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="the budget alarm needs SIGALRM")
-def test_a_run_cut_by_its_budget_exits_one(capsys):
+def test_a_run_cut_by_its_budget_exits_two(capsys):
     assert (
-        large_fleet.main(["--grid", "12", "--agvs", "10", "--until", "600", "--slice", "60", "--budget", "1e-9"]) == 1
+        large_fleet.main(["--grid", "12", "--agvs", "10", "--until", "600", "--slice", "60", "--budget", "1e-9"]) == 2
     )
-    assert "completed: NO, CUT SHORT" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "completed: NO, CUT SHORT" in out and "failures: none" in out
     assert signal.getsignal(signal.SIGALRM) is signal.SIG_DFL
 
 
+def test_a_run_that_fails_exits_one_with_its_kind_and_diagnosis(capsys):
+    """Review Focus 5: batteries of 1.0 cannot drive a 3 m arc; the run fails with ``battery_depleted``, the runner
+    prints the kind and the diagnosis and exits 1, not 2 (a budget cut)."""
+    argv = ["--grid", "12", "--agvs", "10", "--until", "600", "--slice", "60", "--battery", "1.0", "--budget", "600"]
+    assert large_fleet.main(argv) == 1
+    out = capsys.readouterr().out
+    (time,) = printed(out, r"completed: NO, CUT SHORT: run failed at simulated ([\d.]+) s: battery_depleted")
+    assert "failures: battery_depleted 1" in out
+    (diagnosis,) = printed(out, r"diagnosis: (\{.*\})")
+    found = json.loads(diagnosis)
+    assert found["detail"]["cause"] == "arc" and len(found["vehicles"]) == 1 and f"{found['time']:.1f}" == time
+
+
 # The printed counts. A world of 30 AGVs on 12 x 12 at 80 orders per AGV per hour has traffic waits, deadlocks and a
-# pending queue that only grows; seed 8 ends at 236 with a deadlock reported unresolved, which fails the run (design
+# pending queue that only grows; seed 35 ends at 241 with a deadlock reported unresolved, which fails the run (design
 # §5.7: the runner exits 1 and prints its summary up to the failure), seed 5 runs to its end with make-way moves. The
 # runner's summary is compared with counts the test takes from the event stream and from its own stepping of an
 # identical world (the runner's `events` are the events processed plus those removed from the queue by
@@ -147,7 +163,7 @@ def printed(out: str, pattern: str) -> tuple[str, ...]:
     return found.groups()
 
 
-@pytest.mark.parametrize(("seed", "present", "fails"), [(8, {"unresolved"}, True), (5, {"make_way"}, False)])
+@pytest.mark.parametrize(("seed", "present", "fails"), [(35, {"unresolved"}, True), (5, {"make_way"}, False)])
 def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, present, fails, capsys):
     argv = ["--grid", "12", "--agvs", "30", "--rate", "80", "--seed", str(seed), "--until", str(SPAN)]
     argv += ["--slice", str(SLICE)]
@@ -176,8 +192,8 @@ def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, 
             count["unresolved"] += event.victim is None
         elif name == "AgvRouted":
             count["make_way"] += event.reason == "make_way"
-        elif name == "OrderStatusChanged" and event.status == OrderStatus.COMPLETED.name:
-            completed.add(event.order)
+        elif name == "MissionConcluded":
+            completed.add(event.mission)
 
     env.bus.subscribe(on_event, "*")
     world = large_fleet.build_world(env, grid=12, agvs=30, rate=80.0, seed=seed)
@@ -211,21 +227,21 @@ def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, 
         except RunFailure as error:  # the runner prints no line for the slice the failure ends
             failure = error
             continue
-        largest_pending = max(largest_pending, len(world.fleet._pending_queue))
+        largest_pending = max(largest_pending, len(world.coordinator.requests))
         slices.append(
             (
                 f"{env.now:.0f}",
-                str(len(world.orders)),
+                str(len(world.requests)),
                 str(len(completed)),
-                str(len(world.fleet._pending_queue)),
+                str(len(world.coordinator.requests)),
                 str(count["stuck"]),
-                f"{world.fleet.fleet_utilization:.2f}",
+                f"{world.utilization():.2f}",
             )
         )
 
     # the world is the stressed one the comment above describes
     assert count["waits"] > 100 and count["deadlocks"] > 5 and all(count[name] > 0 for name in present)
-    assert largest_pending > 50 and most_open > 5 and 0 < len(completed) < len(world.orders)
+    assert largest_pending > 50 and most_open > 5 and 0 < len(completed) < len(world.requests)
     assert (failure is not None) is fails and (failure is None or failure.kind == "deadlock")
     if failure is not None:
         assert printed(out, r"completed: NO, CUT SHORT: run failed at simulated ([\d.]+) s: deadlock") == (
@@ -246,9 +262,9 @@ def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, 
         out,
     )
     assert (int(submitted), int(done), int(pending), int(largest)) == (
-        len(world.orders),
+        len(world.requests),
         len(completed),
-        len(world.fleet._pending_queue),
+        len(world.coordinator.requests),
         largest_pending,
     )
     assert printed(out, r"events processed: (\d+)") == (str(steps + unscheduled),)
@@ -267,7 +283,7 @@ def test_the_printed_summary_equals_the_counts_of_an_independent_observer(seed, 
         str(count["unresolved"]),
         str(most_open),
     )
-    assert printed(out, r"fleet utilization: ([\d.]+)") == (f"{world.fleet.fleet_utilization:.3f}",)
+    assert printed(out, r"fleet utilization: ([\d.]+)") == (f"{world.utilization():.3f}",)
     assert printed(out, r"simulated time reached: ([\d.]+) s") == (f"{env.now:.1f}",)
 
 
@@ -283,7 +299,7 @@ def test_rate_is_orders_per_agv_per_hour():
     world = large_fleet.build_world(env, controller="free", rate=60.0, **SMALL)
     env.run(until=600.0)
     expected = 60.0 * SMALL["agvs"] * 600.0 / 3600.0  # 100 orders, a Poisson count of standard deviation 10
-    assert 70 <= len(world.orders) <= 130
+    assert 70 <= len(world.requests) <= 130
     assert expected == 100.0
 
 
@@ -304,7 +320,7 @@ def test_the_order_stream_follows_the_seed():
         env = Environment(log_level="CRITICAL")
         world = large_fleet.build_world(env, controller="free", seed=seed, **SMALL)
         env.run(until=300.0)
-        return [order.created_at for order in world.orders]
+        return [request.opened_at for request in world.requests]
 
     assert arrivals(1) == arrivals(1) and arrivals(1) != arrivals(2)
 
@@ -364,15 +380,16 @@ def ask(monkeypatch, controller: str, router: str) -> tuple[Asking, large_fleet.
 @pytest.mark.parametrize("controller", ["reservation", "free"])
 def test_the_librarys_own_callers_are_answered_from_kept_searches(controller, router, monkeypatch):
     # The routers' tests call them with requests and views of their own making. This one watches the callers of the
-    # library (ranking for dispatch and bay choice, the travel, clearing a node, making way) on the benchmark world: a
-    # caller that handed the router a wrapped view, a copy of a node or a request that avoids something would lose the
-    # gain of a kept search with every route and fingerprint unchanged.
+    # library (the view's route costs, which the slots rank by, the fleet's route checks of its commands, the travel and
+    # its moves to rest and to make way) on the benchmark world: a caller that handed the router a wrapped view, a copy
+    # of a node or a request that avoids something would lose the gain of a kept search with every route and fingerprint
+    # unchanged.
     asking, world = ask(monkeypatch, controller, router)
     plain = [asked for asked in asking.asked if asked[2]]
     assert len(plain) > 150 and all(kept for *_, kept in plain)
     callers, purposes = ({asked[0] for asked in plain}, {asked[1] for asked in plain})
-    assert callers == {"policies", "travel"}
-    assert purposes == ({"travel", "clear_node", "make_way"} if controller == "reservation" else {"travel"})
+    assert callers == {"fleet", "travel", "view"}
+    assert purposes == ({"travel", "rest", "make_way"} if controller == "reservation" else {"travel"})
     assert len(world.fleet.router.router._states) > 0
 
 
@@ -394,7 +411,9 @@ def test_the_world_has_the_bays_parking_areas_chargers_and_vehicles_it_documents
     env = Environment(log_level="CRITICAL")
     world = large_fleet.build_world(env, grid=50, agvs=100)
     env.activate()
-    assert (len(world.agvs), len(world.warehouses), world.nodes, world.arcs) == (100, 12, 2562, 4962)
-    assert all(len(w.input_bays) == 2 and len(w.output_bays) == 2 for w in world.warehouses)
+    assert (len(world.agvs), len(world.sites), world.nodes, world.arcs) == (100, 12, 2562, 4962)
+    assert all(len(site.sources) == 2 and len(site.sinks) == 2 for site in world.sites)
+    assert all(b.source and not b.sink for site in world.sites for b in site.sources)
+    assert all(b.sink and not b.source for site in world.sites for b in site.sinks)
     assert len(world.fleet.parking_areas) == 8 and len(world.fleet.charging_stations) == 6
-    assert len({bay for w in world.warehouses for bay in (*w.input_bays, *w.output_bays)}) == 48
+    assert len({b.node for site in world.sites for b in (*site.sources, *site.sinks)}) == 48

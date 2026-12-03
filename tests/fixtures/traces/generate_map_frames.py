@@ -4,12 +4,12 @@ Each fixture is one JSON file ``{time, cursor, state, initialState, layout}``, t
 come from a recording. The TypeScript tests (``studio/packages/scene/test/fixtures.ts``) and the render harness
 (``studio/harness``) load them, so the map is developed and looked at without a simulation run.
 
-The four intralogistics examples are recorded as ``generate.record_example`` records them (the corridor with seed 19,
-the advanced one with its own seed 42 and ``main(plot=False)``, the simple and the intermediate one with seed 0). The
-state is the trace's ``state_at`` and the layout is the trace's bundle, cut down to what the scene reads:
-``schema_version``, ``resolved``, ``network.graph``, ``bindings`` and ``targets``. Every other key of the bundle
-(hashes, layers, leaves, dependencies, auto, aliases, algorithms, stages, topology, diagnostics, required_paths, the
-other ``network`` keys) is dropped.
+The four intralogistics examples (their 0.18.0 copies, :data:`LEGACY_EXAMPLES`) are recorded as
+``generate.record_example`` records them (the corridor with seed 19, the advanced one with its own seed 42 and
+``main(plot=False)``, the simple and the intermediate one with seed 0). The state is the trace's ``state_at`` and the
+layout is the trace's bundle, cut down to what the scene reads: ``schema_version``, ``resolved``, ``network.graph``,
+``bindings`` and ``targets``. Every other key of the bundle (hashes, layers, leaves, dependencies, auto, aliases,
+algorithms, stages, topology, diagnostics, required_paths, the other ``network`` keys) is dropped.
 
 Everything the map reads (spec §6: the vehicle size, the facilities' ``node_ids`` and positions, ``wait``, ``route``,
 the capacities and the fleet counters) is recorded; nothing is added by hand except in ``two-fleets`` (a second fleet)
@@ -44,6 +44,10 @@ from simulatte.trace import ChunkLimits
 
 ROOT = Path(__file__).resolve().parents[3]
 OUT = ROOT / "studio" / "fixtures" / "map"
+LEGACY_EXAMPLES = Path(__file__).resolve().parent / "legacy_examples"
+"""The four intralogistics examples of 0.18.0, on warehouses and transfer orders, without their collectors (which take
+a ``Fleet`` since the warehouse release, Task 16 of plan 1c): the frames are recorded from them until the map reads the
+fleet layer (Task 17 records the migrated examples and deletes the copies)."""
 LARGE_SEQ = 10**9
 """A sequence number above every event: ``state_at((t, LARGE_SEQ))`` is the state after everything at time `t`."""
 
@@ -68,7 +72,7 @@ def record_main(path: Path, example: str, *, seed: int, **kwargs: Any) -> None:
             super().__init__(seed=seed, provenance=generate.PROVENANCE)
             TraceRecorder(self, path, chunk_limits=limits)
 
-    main = runpy.run_path(str(generate.EXAMPLES / f"{example}.py"), run_name="__headless__")["main"]
+    main = runpy.run_path(str(LEGACY_EXAMPLES / f"{example}.py"), run_name="__headless__")["main"]
     main.__globals__["Environment"] = Recorded
     with generate.fixed_volatile_metadata(), redirect_stdout(io.StringIO()):
         main(**kwargs)

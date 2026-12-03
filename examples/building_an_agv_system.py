@@ -1,14 +1,14 @@
-"""Building an AGV system from scratch: layout, warehouses, fleet, and metrics.
+"""Building an AGV system from scratch: layout, buffers, fleet, and metrics.
 
 Demonstrates how to assemble a complete intralogistics simulation using
 simulatte's intralogistics modules step by step:
 
 1. Define a layout graph (nodes + arcs) and declare it on the environment's layout
-2. Create warehouses with initial inventory
+2. Create buffers holding pallets
 3. Configure an AGV fleet with a trapezoidal speed profile
-4. Wire everything together with FleetCoordinator + dispatch strategy
-5. Submit transfer orders and run the simulation
-6. Read per-order metrics and fleet utilisation
+4. Wire everything together with a Fleet and a Coordinator whose controller dispatches and parks
+5. Open transport requests, one per pallet, and run the simulation
+6. Read per-mission times and fleet utilisation
 
 Simplification note: a generous battery capacity (1000.0) is used and no
 charging station is added, so the AGVs never need to recharge during the
@@ -18,23 +18,27 @@ advanced intralogistics example for battery lifecycle and charging.
 
 from __future__ import annotations
 
+import math
+
 from simulatte.environment import Environment
 from simulatte.intralogistics import (
     AGV,
     AGVType,
     Arc,
-    FleetCoordinator,
+    Buffer,
+    Controller,
+    Coordinator,
+    Fleet,
     FreeFlowController,
     LayoutGraph,
-    NearestIdleStrategy,
-    NearestParkingPolicy,
+    MissionState,
+    NearestIdle,
+    NearestParking,
     Node,
-    OrderStatus,
     ParkingArea,
     SKU,
     ShortestDistanceRouter,
     TrapezoidalProfile,
-    Warehouse,
 )
 from simulatte.layout import Explicit
 
@@ -74,32 +78,28 @@ def main() -> None:
         layout.set_network(Explicit(graph))
 
         # ------------------------------------------------------------------ #
-        # 2. SKUs and warehouses                                              #
+        # 2. SKUs and buffers                                                 #
         # ------------------------------------------------------------------ #
         sku_a = SKU(id="ComponentA", weight=5.0, volume=0.2)
         sku_b = SKU(id="ComponentB", weight=10.0, volume=0.4)
         products = [sku_a, sku_b]
 
-        storage = Warehouse(
+        # A buffer is a set of positions served from one node, each holding at most one pallet.
+        storage = Buffer(
             env=env,
             name="Storage",
-            input_bays=[layout.node("STORE_OUT")],
-            output_bays=[layout.node("STORE_OUT")],
-            n_slots=3,
-            products=products,
-            initial_inventory={sku_a: 50, sku_b: 30},
-            pick_time=lambda sku, qty: 5.0 + qty * 2.0,
-            put_time=lambda sku, qty: 3.0 + qty * 1.0,
+            node=layout.node("STORE_OUT"),
+            capacity=80,
+            initial={sku_a: 50, sku_b: 30},
+            pick_time=7.0,
+            put_time=4.0,
         )
 
-        production_line = Warehouse(
+        production_line = Buffer(
             env=env,
             name="ProductionLine",
-            input_bays=[layout.node("LINE_IN")],
-            output_bays=[layout.node("LINE_IN")],
-            n_slots=3,
-            products=products,
-            initial_inventory={},
+            node=layout.node("LINE_IN"),
+            capacity=20,
             pick_time=2.0,
             put_time=2.0,
         )
@@ -125,101 +125,89 @@ def main() -> None:
         agvs = [AGV(env=env, agv_type=agv_type, initial_node=layout.node("C1")) for _ in range(2)]
 
         # ------------------------------------------------------------------ #
-        # 4. Parking area and FleetCoordinator                               #
+        # 4. Parking area, fleet and coordinator                              #
         # ------------------------------------------------------------------ #
         parking = ParkingArea(env=env, name="Parking", node=layout.node("PARK"), capacity=2)
 
-        coordinator = FleetCoordinator(
+        fleet = Fleet(
             env=env,
             graph=layout.graph(),
-            fleet=agvs,
-            warehouses=[storage, production_line],
-            charging_stations=[],
+            vehicles=agvs,
             parking_areas=[parking],
             traffic_controller=FreeFlowController(),
             router=ShortestDistanceRouter(),
-            dispatch_strategy=NearestIdleStrategy(),
-            repositioning_policy=NearestParkingPolicy(),
+        )
+        # The controller's slots decide: the nearest idle vehicle takes the oldest open request, an idle vehicle
+        # goes to the nearest parking area with a place.
+        coordinator = Coordinator(
+            env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle(), rest=NearestParking())
         )
 
         # ------------------------------------------------------------------ #
-        # 5. Submit transfer orders                                           #
+        # 5. Open transport requests, one per pallet                          #
         # ------------------------------------------------------------------ #
-        orders = []
-        transfer_requests = [
-            (sku_a, 4),
-            (sku_b, 2),
-            (sku_a, 6),
-            (sku_b, 3),
-            (sku_a, 2),
-        ]
-        for sku, qty in transfer_requests:
-            order = coordinator.create_order(
-                sku=sku,
-                quantity=qty,
-                origin=storage,
-                destination=production_line,
-            )
-            coordinator.submit(order)
-            orders.append(order)
+        requests = []
+        for sku in [sku_a, sku_b, sku_a, sku_b, sku_a]:
+            pallet = storage.available(sku)
+            assert pallet is not None
+            requests.append(coordinator.request(pallet, production_line))
 
-        # Record initial inventory
-        inv_start = {
-            storage: {s: storage.get_inventory_level(s) for s in products},
-            production_line: {s: production_line.get_inventory_level(s) for s in products},
-        }
+        # Record initial stock
+        inv_start = {buffer: {s: len(buffer.pallets(s)) for s in products} for buffer in [storage, production_line]}
 
         # ------------------------------------------------------------------ #
         # 6. Run and print metrics                                            #
         # ------------------------------------------------------------------ #
         env.run(until=300.0)
 
-        completed = [o for o in orders if o.status is OrderStatus.COMPLETED]
+        missions = [request.mission for request in requests]
+        completed = [m for m in missions if m is not None and m.state is MissionState.CONCLUDED]
 
         avg_fulfillment = 0.0
         if completed:
-            avg_fulfillment = sum(o.delivered_at - o.created_at for o in completed if o.delivered_at is not None) / len(
-                completed
-            )
+            avg_fulfillment = math.fsum((m.concluded_at or 0.0) - m.confirmed_at for m in completed) / len(completed)
 
         print("Building an AGV System — step-by-step example")
         print(f"Layout: {len(graph.nodes)} nodes, {len(arcs)} arcs")
         print(f"Fleet: {len(agvs)} AGVs")
-        print(f"Orders: {len(orders)} submitted")
+        print(f"Requests: {len(requests)} opened")
         print(f"Simulation time: {env.now:.1f}s")
         print()
 
-        print(f"Completed orders: {len(completed)}/{len(orders)}")
-        print(f"Avg fulfillment time: {avg_fulfillment:.1f}s")
+        print(f"Completed missions: {len(completed)}/{len(requests)}")
+        print(f"Avg mission time: {avg_fulfillment:.1f}s")
         print()
 
-        print("order sku          qty status      dispatch   pick deliver agv")
-        for idx, order in enumerate(orders, start=1):
-            agv_id = order.assigned_agv.agv_id if order.assigned_agv is not None else "-"
+        print("request sku            state      confirm   pick   drop agv")
+        for idx, (request, mission) in enumerate(zip(requests, missions, strict=True), start=1):
+            state = "open" if mission is None else mission.state.value
             print(
-                f"{idx:>5} {order.sku.id:<14} {order.quantity:>3} {order.status.name:<11}"
-                f" {fmt_time(order.dispatched_at)}"
-                f" {fmt_time(order.picked_at)}"
-                f" {fmt_time(order.delivered_at)} {agv_id}"
+                f"{idx:>7} {request.pallet.sku.id:<14} {state:<10}"
+                f" {fmt_time(None if mission is None else mission.confirmed_at)}"
+                f" {fmt_time(None if mission is None else mission.picked_up_at)}"
+                f" {fmt_time(None if mission is None else mission.dropped_off_at)}"
+                f" {'-' if mission is None else mission.agv.id}"
             )
 
         print()
         print("Inventory (start -> end):")
-        for wh in [storage, production_line]:
-            print(f"  {wh.name}:")
+        for buffer in [storage, production_line]:
+            print(f"  {buffer.name}:")
             for sku in products:
-                start = inv_start[wh][sku]
-                end = wh.get_inventory_level(sku)
-                print(f"    {sku.id:<14} {start:>3.0f} -> {end:>3.0f}")
+                start = inv_start[buffer][sku]
+                end = len(buffer.pallets(sku))
+                print(f"    {sku.id:<14} {start:>3} -> {end:>3}")
 
         print()
         print("Fleet report:")
-        print(f"  Overall utilization: {coordinator.fleet_utilization:.1%}")
-        for info in coordinator.agv_report():
+        utilization = math.fsum(agv.utilization() for agv in agvs) / len(agvs)
+        print(f"  Overall utilization: {utilization:.1%}")
+        for agv in agvs:
+            level = agv.battery_level_now() or 0.0
             print(
-                f"  {info['agv_id']}: state={info['state']},"
-                f" battery={info['battery_pct']:.0%},"
-                f" node={info['current_node']}"
+                f"  {agv.id}: state={agv.state.name},"
+                f" battery={level / agv_type.battery_capacity:.0%},"
+                f" node={agv.current_node.id}"
             )
 
 

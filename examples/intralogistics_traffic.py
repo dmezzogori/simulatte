@@ -1,8 +1,8 @@
 """Traffic control on a two-way corridor with a passing place.
 
-Two warehouses at the ends of a single-lane corridor exchange crates in both directions. Each warehouse sits on a
-one-way loop, so a vehicle never meets another head-on at a bay. In the middle of the corridor a siding (``C - S - D``)
-is the passing place, and its node ``S`` is the parking area::
+Two warehouses at the ends of a single-lane corridor exchange crates in both directions; each is a source buffer and a
+sink buffer on its bay. Each bay sits on a one-way loop, so a vehicle never meets another head-on at a bay. In the
+middle of the corridor a siding (``C - S - D``) is the passing place, and its node ``S`` is the parking area::
 
                         S (parking, 3 slots)
                        / \\
@@ -22,32 +22,41 @@ from simulatte.intralogistics import (
     AGV,
     AGVType,
     Arc,
+    Buffer,
+    Controller,
+    Coordinator,
     FastestRouter,
-    FleetCoordinator,
+    Fleet,
     LayoutGraph,
-    NearestIdleStrategy,
-    NearestParkingPolicy,
+    MissionState,
+    NearestIdle,
+    NearestParking,
     Node,
-    OrderStatus,
     ParkingArea,
     ReservationController,
     SKU,
     TrafficKPIs,
+    TransportRequest,
     TrapezoidalProfile,
-    Warehouse,
 )
 from simulatte.layout import Explicit
 
 
 def order_stream(
-    env: Environment, coordinator: FleetCoordinator, west: Warehouse, east: Warehouse, sku: SKU, orders: list
+    env: Environment,
+    coordinator: Coordinator,
+    west: tuple[Buffer, Buffer],
+    east: tuple[Buffer, Buffer],
+    sku: SKU,
+    requests: list[TransportRequest],
 ) -> ProcessGenerator:
-    """Twelve orders, one every 30 s, alternating west to east and east to west."""
+    """Twelve transfers of one crate, one every 30 s, alternating west to east and east to west; each warehouse is a
+    (source, sink) pair of buffers."""
     for i in range(12):
-        origin, destination = (west, east) if i % 2 == 0 else (east, west)
-        order = coordinator.create_order(sku=sku, quantity=1, origin=origin, destination=destination)
-        coordinator.submit(order)
-        orders.append(order)
+        (origin, _), (_, destination) = (west, east) if i % 2 == 0 else (east, west)
+        pallet = origin.available(sku)
+        assert pallet is not None
+        requests.append(coordinator.request(pallet, destination))
         yield env.timeout(30.0)
 
 
@@ -84,29 +93,15 @@ def main() -> None:
         layout = env.layout
         layout.set_network(Explicit(graph))
 
-        # --- Warehouses ---
+        # --- Warehouses: a source and a sink buffer on each bay ---
         crate = SKU("crate", weight=20.0, volume=0.5)
-        west = Warehouse(
-            env=env,
-            name="West",
-            input_bays=[layout.node("W")],
-            output_bays=[layout.node("W")],
-            n_slots=1,
-            products=[crate],
-            initial_inventory={crate: 50},
-            pick_time=20.0,
-            put_time=15.0,
+        west = (
+            Buffer(env=env, name="West", node=layout.node("W"), capacity=50, source=[crate], pick_time=20.0),
+            Buffer(env=env, name="West-In", node=layout.node("W"), capacity=50, sink=True, put_time=15.0),
         )
-        east = Warehouse(
-            env=env,
-            name="East",
-            input_bays=[layout.node("E")],
-            output_bays=[layout.node("E")],
-            n_slots=1,
-            products=[crate],
-            initial_inventory={crate: 50},
-            pick_time=20.0,
-            put_time=15.0,
+        east = (
+            Buffer(env=env, name="East", node=layout.node("E"), capacity=50, source=[crate], pick_time=20.0),
+            Buffer(env=env, name="East-In", node=layout.node("E"), capacity=50, sink=True, put_time=15.0),
         )
 
         # --- Fleet: a vehicle length is required by the reservation controller ---
@@ -131,27 +126,26 @@ def main() -> None:
 
         # --- Traffic control, routing and the coordinator ---
         traffic = ReservationController(env=env, graph=layout.graph())
-        coordinator = FleetCoordinator(
+        fleet = Fleet(
             env=env,
             graph=layout.graph(),
-            fleet=agvs,
-            warehouses=[west, east],
-            charging_stations=[],
+            vehicles=agvs,
             parking_areas=[parking],
             traffic_controller=traffic,
             router=FastestRouter(),
-            dispatch_strategy=NearestIdleStrategy(),
-            repositioning_policy=NearestParkingPolicy(),
             name="tuggers",
         )
-        kpis = TrafficKPIs(coordinator).attach(env)
+        coordinator = Coordinator(
+            env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle(), rest=NearestParking())
+        )
+        kpis = TrafficKPIs(fleet).attach(env)
 
-        orders: list = []
-        env.process(order_stream(env, coordinator, west, east, crate, orders))
-        env.run()  # ends when the last order is delivered and every AGV is parked
+        requests: list[TransportRequest] = []
+        env.process(order_stream(env, coordinator, west, east, crate, requests))
+        env.run()  # ends when the last crate is delivered and every vehicle is parked
 
         # --- Output ---
-        completed = sum(order.status is OrderStatus.COMPLETED for order in orders)
+        completed = sum(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in requests)
         values = kpis.scalars()
 
         def kpi(name: str) -> float:
@@ -159,7 +153,7 @@ def main() -> None:
 
         print("Two-way corridor with a passing place")
         print(f"Layout: {len(graph.nodes)} nodes; fleet: {len(agvs)} AGVs")
-        print(f"Completed orders: {completed}/{len(orders)} at t = {env.now:.1f} s")
+        print(f"Completed orders: {completed}/{len(requests)} at t = {env.now:.1f} s")
         print()
         print("Traffic:")
         print(f"  Blocked time:   {kpi('blocked_time'):.1f} s over {kpi('waits'):.0f} waits")
@@ -169,8 +163,8 @@ def main() -> None:
         print(f"  Reroutes:       {kpi('reroutes'):.0f}")
         print(f"  Make-way moves: {kpi('make_way_moves'):.0f}")
         print()
-        for agv in coordinator.agv_report():
-            print(f"{agv['agv_id']}: state={agv['state']}, node={agv['current_node']}")
+        for agv in agvs:
+            print(f"{agv.id}: state={agv.state.name}, node={agv.current_node.id}")
 
 
 if __name__ == "__main__":

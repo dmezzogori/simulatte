@@ -398,22 +398,15 @@ jobs:
           /tmp/head/bin/python bench_sampling.py --jobs 20000 --warmup ${{ matrix.warmup }} --repeat 5 --json /tmp/out/head-sampling.json
           /tmp/head/bin/python compare.py /tmp/out/base-sampling.json /tmp/out/head-sampling.json \
             --summary "$GITHUB_STEP_SUMMARY" --no-header
-          # Scaled-up advanced intralogistics example (half-size here), every mode against the branch's own none.
+          # Scaled-up advanced intralogistics example on buffers (half-size here), every mode against the branch's own
+          # none. There is no 0.12.0 side: its intralogistics API has no buffers (benchmarks/intralogistics-baseline.md).
           IL="--shifts 10 --warmup ${{ matrix.pypy && 2 || 1 }} --repeat 3 --no-memory"
-          for mode in none default default_logging bare kpi digest full; do
+          for mode in none bare kpi digest full; do
             /tmp/head/bin/python intralogistics.py --mode $mode $IL --json /tmp/out/il-$mode.json
           done
-          for mode in default default_logging bare kpi digest full; do
+          for mode in bare kpi digest full; do
             /tmp/head/bin/python compare.py /tmp/out/il-none.json /tmp/out/il-$mode.json \
               --summary "$GITHUB_STEP_SUMMARY" --no-header
-          done
-          # The compatibility shim reproduces the same named random streams on 0.12.0, but the branch's traffic
-          # control, motion and routing change the order trajectory (benchmarks/intralogistics-baseline.md, "AGV
-          # traffic release"): the pair is reported with its different trajectories, never rejected or gated.
-          for mode in none default default_logging; do
-            /tmp/base/bin/python intralogistics.py --mode $mode $IL --json /tmp/out/il-base-$mode.json
-            /tmp/head/bin/python compare.py /tmp/out/il-base-$mode.json /tmp/out/il-$mode.json \
-              --report-only --allow-different-trajectory --summary "$GITHUB_STEP_SUMMARY" --no-header
           done
           /tmp/head/bin/python summarize.py /tmp/out/*.json >> "$GITHUB_STEP_SUMMARY"
 

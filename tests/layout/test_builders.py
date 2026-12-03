@@ -6,10 +6,10 @@ from dataclasses import fields
 import pytest
 
 from simulatte import Environment, Layout
-from simulatte.intralogistics import Arc, FleetKPIs, LayoutGraph, Node, OrderStatus
-from simulatte.intralogistics.builders import SimpleSystem, _legacy_simple_system, build_simple_system
+from simulatte.intralogistics import Arc, FleetKPIs, LayoutGraph, Node
+from simulatte.intralogistics.builders import SimpleSystem, build_simple_system
 from simulatte.intralogistics.mission import MissionState
-from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveStarted, OrderStatusChanged
+from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveStarted, MissionStateChanged
 from simulatte.intralogistics.events import TrafficReserved
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic import FreeFlowController
@@ -210,24 +210,16 @@ def test_plain_bay_inside_buffer_obstacle_has_no_owner_exemption():
     assert "connector" in (build_simple_system.__doc__ or "")
 
 
-# This run attaches ``FleetKPIs``, which still reads ``FleetCoordinator``: it stays on the old builder until Task 16
-# migrates the collectors (plan 1c).
 def transport():
     with Environment(seed=17, debug=True) as env:
         env.enable_digest()
-        fleet, _, origin, destination, _ = _legacy_simple_system(env, prefix="line.")
-        kpis = FleetKPIs(fleet).attach(env)
+        system = build_simple_system(env, prefix="line.")
+        kpis = FleetKPIs(system.fleet).attach(env)
         trajectory = []
-        env.bus.subscribe(trajectory.append, (AgvMoveStarted, AgvMoveEnded, OrderStatusChanged))
-        orders = []
-        for quantity in (5, 8, 12, 6):
-            order = fleet.create_order(
-                sku=next(iter(origin.inventory)), quantity=quantity, origin=origin, destination=destination
-            )
-            fleet.submit(order)
-            orders.append(order)
+        env.bus.subscribe(trajectory.append, (AgvMoveStarted, AgvMoveEnded, MissionStateChanged))
+        requests = [system.transfer() for _ in range(4)]  # the four orders of 0.18.0, one pallet each
         env.run(until=120)
-        assert all(order.status is OrderStatus.COMPLETED for order in orders)
+        assert all(request.mission is not None and not request.mission.live for request in requests)
         # Event sequence numbers are envelopes, not transport trajectories.
         observed = [
             (
@@ -248,18 +240,30 @@ def test_prefixed_trajectories_and_kpis_reproduce_the_run_both_modes_agreed_on()
     built with concrete objects gave the same fingerprint, KPIs, trajectory and states; and the run is deterministic.
     The fingerprint is pinned again for the vehicle's ``wait`` and ``route`` (studio map spec §6.2), then for the
     capacities and the traffic counters (§6.4, §6.6), then for the eight vehicle states (design W19: the same events
-    with the new state names), each time the only change to the run's projection."""
+    with the new state names), then for the system on buffers, its four transfers and the KPIs of the fleet layer
+    (design §5.8, §6.6), each time the only change to the run's projection."""
     fingerprint, kpis, *_ = outcome = transport()
-    assert fingerprint.digest == "bc6b7d058c53c277dc4fa9415a8f1044e9acb407c9b9fe194aa6f150e40bd69e"
+    assert fingerprint.digest == "16be44799091f1c3d0f25419d5d8416f0be5103bcffdc8a0f80433ea86b4c141"
     assert kpis == {
-        "line.fleet/dispatch_delay": 10.488157894736842,
-        "line.fleet/fulfillment_time": 40.383891547049444,
-        "line.fleet/late_fraction": 0.0,
-        "line.fleet/pending_orders": 0.34960526315789475,
+        "line.fleet/charges": 2.0,
+        "line.fleet/empty_leg_time": 11.791666666666666,
+        "line.fleet/energy_charged": 0.0,
+        "line.fleet/energy_consumed": 150.0,
+        "line.fleet/loaded_leg_time": 18.104066985645936,
+        "line.fleet/mission_distance": 32.5,
+        "line.fleet/mission_time": 29.8957336523126,
+        "line.fleet/missions": 4.0,
+        "line.fleet/request_wait": 10.488157894736842,
         "line.fleet/throughput": 0.03333333333333333,
-        "line.fleet/travel_time_empty": 10.791666666666666,
-        "line.fleet/travel_time_loaded": 19.104066985645936,
-        "line.fleet/utilization": 0.4982622275385433,
+        "line.fleet/time_charging": 0.3714401534138376,
+        "line.fleet/time_charging_wait": 0.0,
+        "line.fleet/time_idle": 0.0,
+        "line.fleet/time_loaded_travel": 0.26840111642743225,
+        "line.fleet/time_operational_wait": 0.0,
+        "line.fleet/time_service": 0.06666666666666667,
+        "line.fleet/time_traffic_wait": 0.0,
+        "line.fleet/time_unloaded_travel": 0.29349206349206347,
+        "line.fleet/utilization": 0.6285598465861624,
     }
     assert transport() == outcome
 

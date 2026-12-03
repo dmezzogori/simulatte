@@ -618,8 +618,8 @@ def test_replay_equals_live_full_registry_fleet_example(scenario: Any, monkeypat
             "parking.entered",
             "parking.left",
         }
-    else:
-        expected |= {"warehouse.inventory_changed", "warehouse.slot_changed", "order.status_changed"}
+    else:  # the example on buffers: pallets, missions and requests
+        expected |= {"pallet.moved", "mission.concluded", "request.closed", "parking.entered", "parking.left"}
     assert expected <= types, expected - types
     assert replay.seeded is not None and replay.seeded == replay.state
     assert len(replay.events) > 1000

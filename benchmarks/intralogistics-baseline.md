@@ -1,10 +1,26 @@
 # Intralogistics comparison with 0.12.0
 
-`intralogistics.py` runs the same advanced-example workload on released `simulatte==0.12.0` and the current
-branch. Cross-version modes are `none`, `default` and `default_logging`; `bare`, `kpi`, `digest` and `full`
-require SP1. These comparisons are report-only.
+The warehouse release replaced this workload. `intralogistics.py` now runs `intralogistics-buffers-v1`, the advanced
+example on buffers and transport requests (receiving a source and dispatch a sink buffer, the example's replenishment
+process), in the modes `none`, `bare`, `kpi`, `digest` and `full`. Released 0.12.0 has no buffers, so the
+compatibility shim and the cross-version modes `default` and `default_logging` were removed with it, and the CI step
+"Other modes, sampling and intralogistics" compares the branch's modes with its own `none` only. The sections below
+record the comparisons made with the earlier workload `intralogistics-advanced-v2` (warehouses and transfer orders);
+their commands no longer run.
 
-## Compatibility and equal work
+On bigboss (Apple M4 Pro, CPython 3.14.3), `uv run python benchmarks/intralogistics.py --mode none --shifts 1 --repeat
+1` (20 AGVs, intervals 30 to 60, seed 42, one warm-up) gave 1,017 orders (1,012 completed, 4 open at the horizon, 1
+short of stock), input hash `5182d183816dbc8833ec7db03f7fad4d9b80396779abe2046df84cdb4d4ef26d`, trajectory hash
+`4200de38fb5a807f155fec451517a91ffdea0794af018b9dada998332abe88f3`, a median of 0.585 s and a peak of 45.0 MB. The
+workload is not the earlier one, so the time does not compare with the figures below.
+
+## The earlier workload, `intralogistics-advanced-v2`
+
+`intralogistics.py` ran the same advanced-example workload on released `simulatte==0.12.0` and the current
+branch. Cross-version modes were `none`, `default` and `default_logging`; `bare`, `kpi`, `digest` and `full`
+required SP1. These comparisons were report-only.
+
+### Compatibility and equal work
 
 The shim translates warehouse `pick_time`/`put_time` and AGV `load_time`/`unload_time` to the release's
 `*_time_fn` arguments. Durations, capacities, layout, dispatch strategy and replenishment policy are identical.
@@ -32,7 +48,7 @@ There are no injected breakdowns or cancellations in this workload. Deliberately
 trajectories because the pre-0.13 fixes repair recovery and terminal-order behavior. Such mismatches should
 remain failed comparability checks; do not remove fields to make differing runs appear equivalent.
 
-## Commands
+### Commands
 
 Use the two same-interpreter environments described in [README.md](README.md), then run from `benchmarks/`:
 
@@ -49,7 +65,7 @@ done
 The CI-scale workload uses `--shifts 10`. Retain all raw JSON files, which include interpreter, hardware,
 configuration, hashes, samples and per-process medians. The default separate memory probe works on both versions.
 
-## Local verification, 2026-10-10
+### Local verification, 2026-10-10
 
 On Apple M1 Pro (10 cores), CPython 3.14.1, with the release constrained to the branch's dependency versions:
 20 AGVs, one shift, intervals 30–60, one warm-up and three measured repeats in each of two fresh processes.
@@ -71,7 +87,7 @@ The CI-size 10-shift smoke run also matched exactly: 10,979 submitted orders and
 with lifecycle hash `79d15c6fd5acc342e5c91d88c893e0f85406c98fd16d6d377447a7dc14888bf9`.
 Both versions also passed a separate-process memory-probe smoke run.
 
-## AGV traffic release against `main`, 2026-11-22
+### AGV traffic release against `main`, 2026-11-22
 
 The branch `feature/agv-traffic` (traffic control, motion and routing, parts A to C) against `main` at `ea1292c`
 (0.17.0), on Apple M4 Pro (12 cores), CPython 3.14.3, the same interpreter and dependency versions for both sides
@@ -137,7 +153,7 @@ Overhead gate of the core workload (CI job `bench`, step "Mode none against rele
 The core workload does not run the traffic code, so the gate measures the same unobserved path as before this work.
 The PyPy lane of the gate was not run locally (the job runs it on the CI runner).
 
-## Layout-built model against explicit objects, 2026-11-24
+### Layout-built model against explicit objects, 2026-11-24
 
 `benchmarks/intralogistics.py` now builds the branch side through the layout: the graph is declared with
 `env.layout.set_network(Explicit(graph))` and the warehouses, AGVs, charging station, parking area and coordinator take
@@ -171,7 +187,7 @@ empty `dict` on every call (about 7.9 ms); and `Layout._validate_node`, called t
 `current_node`, was a call into the layout each time (about 4.7 ms). The three-shift runs are 0.717 s and 0.752 s.
 The spec leaves this benchmark ungated.
 
-## Cost of a layout-built network, 2026-11-24
+### Cost of a layout-built network, 2026-11-24
 
 Task 9b of the layout-only-models work removed most of the run-time and preparation costs named above. The comparison is
 the commit before it (`1bc1e51`) against the commit after its review fixes (`f6179cd`), the workload above (20 AGVs,

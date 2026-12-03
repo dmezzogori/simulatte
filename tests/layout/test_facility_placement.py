@@ -450,9 +450,10 @@ def test_the_corridor_and_the_advanced_example_give_the_positions_of_the_map_fix
     assert placed(corridor, "Siding") == (45.0, 6.0)
     assert dict(corridor["resolved"]["placements"]["Siding"]["footprint"])["width"] == 3.0
     advanced = example_bundle("intralogistics_advanced", plot=False)
-    expected = {
-        "Receiving": (-1.5, 30.0),
-        "Bulk Storage": (111.5, 30.0),
+    expected = {  # a buffer on each bay its missions use (plan 1c, Task 16)
+        "Receiving": (20.0, 31.5),
+        "Bulk Storage": (18.5, 0.0),
+        "Bulk Storage In": (111.5, 30.0),
         "Dispatch": (140.0, 1.5),
         "Charger": (80.0, 15.0),
         "Parking": (100.0, 15.0),
@@ -460,8 +461,9 @@ def test_the_corridor_and_the_advanced_example_give_the_positions_of_the_map_fix
     assert {key: placed(advanced, key) for key in expected} == expected
 
 
-MOVED: dict[str, set[str]] = {}
-"""Per example, the warehouses the overlap rule moved further along the direction: none."""
+MOVED: dict[str, set[str]] = {"intralogistics_traffic": {"West-In", "East-In"}}
+"""Per example, the buffers the overlap rule moved further along the direction: the sinks of the corridor, which share
+their bay with its sources."""
 
 
 @pytest.mark.parametrize(
