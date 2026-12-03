@@ -1971,6 +1971,8 @@ class Fleet(Entity, kind="fleet"):
         if origin == destination:
             return True
         agv._fail_if_emptied()  # a router by time finds no route for a vehicle whose battery is empty
+        if agv._stranded_on_station():  # at 0 on its station: it can charge there, and move nowhere
+            return False
         request = RouteRequest(agv, origin, destination, load_weight, purpose=purpose)
         return self.router.route(request, self.traffic_controller.view) is not None
 

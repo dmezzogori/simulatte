@@ -1344,3 +1344,48 @@ def test_a_holder_granted_the_segment_again_in_the_direction_of_its_body_stays_i
     assert (granted_b.t, granted_b.reason) == (ended[0][0], "granted")
     assert traffic_at(w, granted_b.t) == [("traffic.wait_ended", "B"), ("traffic.reserved", "B")]
     assert w.outcomes == {"A": TravelOutcome.ARRIVED, "B": TravelOutcome.ARRIVED}
+
+
+@pytest.mark.parametrize("router", ["shortest", "fastest", "congestion"])
+def test_a_step_aside_that_empties_the_battery_fails_the_run_when_the_travel_routes_again(router: str) -> None:
+    """A, on ``C1`` at 10 of 100 (a profile slowed by the level, the default), steps aside to ``PARK``, 10 m, to let B
+    pass, and arrives there at a level of exactly 0. Routing again to its goal, it cannot move: the run fails
+    ``battery_depleted`` at 67.698 under every router. Before, a router that costs by time found no route and the
+    travel ended ``NO_ROUTE`` (the second no-route path of a trip, Task 13 part 4, fix round 3)."""
+    from simulatte.failures import RunFailure
+    from simulatte.intralogistics.routing import CongestionAwareRouter, FastestRouter
+    from tests.intralogistics.traffic_support import may_give_up
+
+    routers = {"shortest": ShortestDistanceRouter, "fastest": FastestRouter, "congestion": CongestionAwareRouter}
+    env = Environment(debug=True)
+    declared = t_layout(env)
+    kind = vehicle(battery=100.0, profile=TrapezoidalProfile(1.5, 0.8, 0.8))
+    agvs = {
+        n: AGV(env=env, agv_type=kind, agv_id=n, initial_node=declared.ref(s))
+        for n, s in (("A", "C1"), ("B", "STORE_OUT"))
+    }
+    battery = agvs["A"].battery
+    assert battery is not None
+    battery.level = 10.0
+    replay = FullReplay(env, from_snapshot=True)
+    controller = ReservationController(env=env, graph=declared.graph, policy=Scripted(deadlock=("A", StepAside())))
+    fleet = Fleet(
+        env=env,
+        graph=declared.graph,
+        vehicles=list(agvs.values()),
+        traffic_controller=controller,
+        router=routers[router](),
+    )
+    fleet.executor.may_give_up = may_give_up(fleet)
+    env.activate()
+    w = World(env, fleet, {node.id: node for node in declared.canonical_graph().nodes}, agvs, replay, 0)
+    w.go("B", "LINE_IN")
+    w.go("A", "STORE_OUT")
+    with pytest.raises(RunFailure) as failed:
+        env.run()
+    assert (failed.value.kind, round(float(env.now), 3), failed.value.diagnosis.vehicles) == (
+        "battery_depleted",
+        67.698,
+        ("A",),
+    )
+    assert agvs["A"].current_node.id == "PARK" and battery.level == 0.0

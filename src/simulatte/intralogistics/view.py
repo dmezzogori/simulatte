@@ -155,7 +155,7 @@ class View:
         vehicle it made way for, without end. Nor, for a vehicle whose next travel is decided (its charge queued, or a
         mission's retry delay), a node from which the router finds no route to that travel's goal
         (``MissionExecutor.reaches_next``): such a node is left out and the search made again."""
-        agv._fail_if_emptied()
+        agv._fail_if_emptied(moving=True)
         fleet = self._fleet(agv)
         exclude = {
             area.node for area in fleet.parking_areas if not parking or self.on_service_node(agv, area.node)
@@ -218,8 +218,10 @@ class View:
         loaded: bool = False,
     ) -> float:
         """The cost of the route the fleet's router gives `agv` from `origin` to `destination`; ``inf`` without one.
-        Costs compare within one router only. A vehicle whose idle power has emptied its battery fails the run with
-        ``battery_depleted`` here (``AGV._fail_if_emptied``), as with :meth:`energy` and :meth:`standard_target`. A
+        Costs compare within one router only. A vehicle whose battery is empty (overdrawn by its idle power, or at
+        exactly 0) fails the run with ``battery_depleted`` here (``AGV._fail_if_emptied``), as with :meth:`energy` and
+        :meth:`standard_target`; one at 0 that stands on the node of a charging station of its fleet does not, and has
+        no route to another node (``inf``), whatever the router: it can charge there, not move. A
         route that is not a simple path of the graph's arcs from `origin` to `destination` raises ``ValueError`` naming
         the router, here and in :meth:`energy`, as a travel's route does."""
         route = self._route(agv, origin, destination, load_weight, purpose, loaded)
@@ -280,6 +282,8 @@ class View:
         fleet = self._fleet(agv)
         start = _end(origin, "pick_up" if loaded else "drop_off")
         goal = _end(destination, "drop_off" if loaded else "pick_up")
+        if start != goal and agv._stranded_on_station():  # at 0 on its station: it can charge, not move
+            return None
         request = RouteRequest(agv, start, goal, load_weight, purpose=purpose)
         route = fleet.router.route(request, fleet.traffic_controller.view)
         if route is not None:  # an invalid answer raises ValueError naming the router, as a travel's does

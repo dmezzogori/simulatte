@@ -1734,3 +1734,76 @@ def test_a_vehicle_at_zero_on_its_station_is_charged_not_failed(router: str) -> 
     )
     w.env.run()
     assert len(w.of(ChargingEnded)) == 1 and level(w.agvs["vehicle-0"]) == 100.0
+
+
+STATION_C = {"sides": [("C", 10.0, 5.0, "N2")], "stations": {"CS": ("C", 1)}}
+"""The station ``CS`` of one place on ``C``, a side node off ``N2``."""
+
+
+@pytest.mark.parametrize("router", sorted(ROUTERS))
+@pytest.mark.parametrize("rest", [True, False], ids=["rest_slot", "no_rest_slot"])
+def test_a_vehicle_at_zero_queued_on_a_full_stations_node_fails_the_run_when_it_must_move(
+    router: str, rest: bool
+) -> None:
+    """``ReservationController`` and the stock slots: ``vehicle-0``, on ``N1`` at 15, is charged first and takes the
+    one place of ``CS``; ``vehicle-1`` at 0 stands on ``C`` and is queued (W62). It must leave the station's node, by
+    the rest slot's move off a service node or by the make-way request of ``vehicle-0``'s wait, and cannot: the run
+    fails ``battery_depleted`` at 0.0 under every router (controller ruling, Task 13 part 4 fix round 3). Before, the
+    routers by time found it no target and the run returned at 30.0 with both vehicles waiting."""
+    slots = Controller(charging=ThresholdThenFull(), rest=StayInPlace() if rest else None)
+    w, _ = coordinated(
+        slots,
+        vehicles={"vehicle-0": "N1", "vehicle-1": "C"},
+        levels={"vehicle-0": 15.0, "vehicle-1": 0.0},
+        idle=["vehicle-0", "vehicle-1"],
+        agv_type=builder_type(length=1.0),
+        controller=reserving(),
+        router=ROUTERS[router](),
+        **STATION_C,
+    )
+    assert _failure(w) == ("battery_depleted", 0.0, ("vehicle-1",))
+
+
+@pytest.mark.parametrize("router", sorted(ROUTERS))
+@pytest.mark.parametrize("reservation", [True, False], ids=["reservation", "free_flow"])
+def test_a_vehicle_at_zero_on_its_stations_node_asked_to_make_way_fails_the_run(router: str, reservation: bool) -> None:
+    """A direct ``make_way`` at 1.0 of ``vehicle-0``, idle at 0 on ``C``, its station's node: it cannot move, and the
+    run fails ``battery_depleted`` at 1.0 under every router, in the call. Before, the shortest-distance router started
+    the move, which failed at its start, and the routers by time found no target and the call answered false."""
+    w, c = coordinated(
+        Controller(),
+        vehicles={"vehicle-0": "C"},
+        levels={"vehicle-0": 0.0},
+        agv_type=builder_type(length=1.0),
+        router=ROUTERS[router](),
+        **({"controller": reserving()} if reservation else {}),
+        **STATION_C,
+    )
+    w.env.run(until=1.0)
+    assert _failure(w, lambda: c.make_way(w.agvs["vehicle-0"])) == ("battery_depleted", 1.0, ("vehicle-0",))
+
+
+@pytest.mark.parametrize("router", sorted(ROUTERS))
+@pytest.mark.parametrize("reservation", [True, False], ids=["reservation", "free_flow"])
+def test_a_route_query_about_a_vehicle_at_zero_on_its_stations_node_finds_no_route(
+    router: str, reservation: bool
+) -> None:
+    """Dispatch only (no charging slot), ``vehicle-0`` idle at 0 on ``C``, a request at 20.0: the dispatch slot's route
+    query answers that no route leads from there, under every router, so the vehicle is not assigned and the run
+    returns at 20.0 with the request open; it could still charge where it stands. Before, the shortest-distance router
+    assigned it and the run failed at 20.0, while the routers by time returned."""
+    w, c = coordinated(
+        Controller(dispatch=NearestIdle()),
+        vehicles={"vehicle-0": "C"},
+        levels={"vehicle-0": 0.0},
+        idle=["vehicle-0"],
+        agv_type=builder_type(length=1.0),
+        router=ROUTERS[router](),
+        **({"controller": reserving()} if reservation else {}),
+        **STATION_C,
+    )
+    w.at(20.0, lambda: c.request(source_pallets(w)[0], w.sink))
+    w.env.run()
+    agv = w.agvs["vehicle-0"]
+    assert float(w.env.now) == 20.0 and len(c.requests) == 1 and agv.current_node.id == "C" and not applied(w)
+    assert c.view.route_cost(agv, agv.current_node, w.nodes["N1"]) == math.inf

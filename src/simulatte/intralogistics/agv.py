@@ -555,17 +555,20 @@ class AGV(Entity, kind="agv"):
                 )
             )
 
-    def _fail_if_emptied(self) -> None:
+    def _fail_if_emptied(self, *, moving: bool = False) -> None:
         """Fail the run with ``battery_depleted`` when the vehicle's battery is empty: when the idle power drained since
         the level was last accounted overdraws it (:meth:`accrue_idle_power` is called then, and fails), or when the
-        level now is exactly 0, unless the vehicle stands on the node of a charging station of its fleet, where it can
-        charge without moving (W60: a vehicle at rest with a level of 0 cannot move); the cause is ``"idle"`` for a
+        level now is exactly 0 (W60: a vehicle at rest with a level of 0 cannot move); the cause is ``"idle"`` for a
         level an idle drain took to 0 (accounted first, ``agv.battery_changed``), else ``"empty"``. Otherwise nothing
-        is accounted or emitted, so the lazy rule holds for a vehicle that nothing looks at (design W8). Called by the
-        decisions that look at a vehicle through its route: a travel that finds no route, the view's route queries, the
-        fleet's route checks and a make-way request, so that a router whose costs are times, which finds no route for a
-        vehicle that cannot move, does not hide an empty battery; a default router's run fails there too, at the first
-        such decision."""
+        is accounted or emitted, so the lazy rule holds for a vehicle that nothing looks at (design W8).
+
+        Called by the decisions that look at a vehicle through its route, so that a router whose costs are times,
+        which finds no route for a vehicle that cannot move, does not hide an empty battery (a default router's run
+        fails there too, at the first such decision): with `moving`, by a request to move it (a make-way request, a
+        travel that finds no route, the standard search for a rest move, ``View.standard_target``); without, by a route
+        query (the view's, the fleet's route checks). A route query about a vehicle at exactly 0 that stands on the node
+        of a charging station of its fleet does not fail: it can charge there without moving, and the query answers
+        that no route leads anywhere else (:meth:`_stranded_on_station`); a request to move it fails."""
         battery = self.battery
         if battery is None or self.motion is not None or self._state in _UNPOWERED:
             return
@@ -575,13 +578,26 @@ class AGV(Entity, kind="agv"):
             self.accrue_idle_power()  # fails
         if battery.level - drain > 0.0:
             return
-        node, fleet = self._current_node, self.fleet
-        stations = getattr(fleet, "charging_stations", ())
-        if node is not None and any(station.node == node for station in stations):
+        if not moving and self._on_own_station():
             return
         if drain:
             self.accrue_idle_power()
         self._depleted(Depleted(battery.level, 0.0), "idle" if drain else "empty", "travel", None, 0.0, ())
+
+    def _on_own_station(self) -> bool:
+        """Whether the vehicle stands on the node of a charging station of its fleet."""
+        node, fleet = self._current_node, self.fleet
+        return node is not None and any(station.node == node for station in getattr(fleet, "charging_stations", ()))
+
+    def _stranded_on_station(self) -> bool:
+        """Whether the vehicle is at a level of exactly 0 at rest on the node of a charging station of its fleet: it
+        can charge there and cannot move, so a route query about it answers that no route leads elsewhere, whatever
+        the router."""
+        battery = self.battery
+        if battery is None or self.motion is not None:
+            return False
+        level = self.battery_level_now()
+        return level is not None and level <= 0.0 and self._on_own_station()
 
     def battery_level_now(self) -> float | None:
         """The battery level now: ``battery.level``, the level as last accounted, less the idle power drained since,
