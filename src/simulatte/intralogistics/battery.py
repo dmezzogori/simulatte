@@ -78,9 +78,14 @@ class Battery:
         if not amount >= 0:
             raise ValueError(f"consume: amount must be >= 0, got {amount}")
         level = self.level
-        if level - amount < -_TOLERANCE * self.capacity:
+        if not self._covers(amount):
             raise Depleted(level, amount)
         self.level = max(0.0, level - amount)
+
+    def _covers(self, amount: float) -> bool:
+        """Whether the level covers a drain of `amount` of energy within the tolerance: :meth:`consume` would accept
+        it."""
+        return self.level - amount >= -_TOLERANCE * self.capacity
 
     def recharge_time(self, target_pct: float = 1.0) -> float:
         target_level = target_pct * self.capacity

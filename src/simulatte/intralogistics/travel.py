@@ -27,6 +27,7 @@ import simpy
 
 from simulatte._wire import FrozenMap, freeze, frozen_map, wire_float
 from simulatte.events import Deltas
+from simulatte.intralogistics.battery import Depleted
 from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveInterrupted, AgvMoveStarted, AgvRouted
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.kinematics import backward_pass, plan_run
@@ -171,6 +172,18 @@ def estimate_arc_energy(
     choice of a reachable charger uses it."""
     cap = kin.v_max if speed_limit is None else min(kin.v_max, speed_limit)
     return battery.estimate_energy(length, load_weight, max(cap, 0.0))
+
+
+def _arc_energy(agv: AGV, current: Node, next_node: Node, distance: float, load_weight: float, speed: float) -> float:
+    """The energy of the arc from `current` to `next_node` by the battery's depletion function at `speed`; user code,
+    so a value below zero or NaN raises `ValueError` naming the type and the arc."""
+    energy = agv.battery.estimate_energy(distance, load_weight, speed)
+    if not energy >= 0:
+        raise ValueError(
+            f"AGVType {agv.agv_type.name!r}: depletion_fn returned {energy} for the arc "
+            f"{current.id}->{next_node.id} (distance {distance}, load {load_weight}, speed {speed}); it must be >= 0"
+        )
+    return energy
 
 
 def _reached(clear: float, odometer: float) -> bool:
@@ -650,6 +663,8 @@ class _Trip:
                         agv.accrue_idle_power()  # the limits and the plan of the run read the level after the turn
                         kin = None
                 self._start_run(kin)
+                if self.stalled if self.kinematic else not math.isfinite(cast("_ArcPlan", plan).duration):
+                    self._check_stall_energy(current, next_node)
 
             if self.request is not None or (self.stop_at is None and self.horizon < len(self.route) - 1):
                 self._claim_ahead()  # otherwise there is nothing to take and nothing to ask for
@@ -668,6 +683,19 @@ class _Trip:
                 self._settle()
                 self.executor._interrupted(agv, self.interrupt.cause)
                 raise self.interrupt
+
+    def _check_stall_energy(self, current: Node, next_node: Node) -> None:
+        """A run that starts at rest here cannot move the AGV. When the battery is empty, or when it does not cover the
+        energy of the next arc at speed 0 (within the tolerance of a drain), the run fails now with ``battery_depleted``
+        and the level unchanged, as a drain of that energy would (design §5.7): the stalled segment would otherwise wait
+        for ever and the run end as if completed. A vehicle that cannot move with energy enough stalls (spec §8.3)."""
+        agv, index = self.agv, self.index
+        distance = self.lengths[index]
+        energy = _arc_energy(agv, current, next_node, distance, self.load_weight, 0.0)
+        battery = agv.battery
+        if battery.level > 0.0 and battery._covers(energy):
+            return
+        agv._depleted(Depleted(battery.level, energy), "arc", self.purpose, (current, next_node), distance, ())
 
     def _rest_plan(self, current: Node, next_node: Node) -> _ArcPlan:
         """The rest-to-rest plan of the arc from the profile's ``travel_time`` and motion description (spec §9.1)."""
@@ -1069,7 +1097,9 @@ class _Trip:
             yield from self._stall(current)
 
     def _stall(self, current: Node) -> ProcessGenerator:
-        """A segment with an infinite travel time is never left (spec §8.3): nothing is released and no timer runs.
+        """A segment with an infinite travel time is never left (spec §8.3): nothing is released and no timer runs. A
+        vehicle whose battery is empty or does not cover the arc never gets here: its run fails at rest
+        (:meth:`_check_stall_energy`).
 
         A request still pending (a look-ahead claim asked for before the run stalled) is withdrawn, since it can never
         be used, and the controller is told that the AGV cannot move (``idle``, spec §7.1): the waits it blocks are
@@ -1150,13 +1180,7 @@ class _Trip:
         # The arc's energy, then the move's idle power, are drained before ``agv.move_ended``, which reports the level
         # after both; a drain below zero fails the run here, with the AGV on `current` and its motion set (§5.7).
         avg_speed = distance / travel_time if travel_time > 0 else 0.0
-        energy = agv.battery.estimate_energy(distance, plan.load_weight, avg_speed)
-        if not energy >= 0:
-            raise ValueError(
-                f"AGVType {agv.agv_type.name!r}: depletion_fn returned {energy} for the arc "
-                f"{current.id}->{next_node.id} (distance {distance}, load {plan.load_weight}, speed {avg_speed}); "
-                "it must be >= 0"
-            )
+        energy = _arc_energy(agv, current, next_node, distance, plan.load_weight, avg_speed)
         agv._drain_move(energy, travel_time, purpose=self.purpose, arc=(current, next_node), distance=distance)
         executor._end_segment(agv, next_node, source=current, last=self.index + 1 == len(self.route) - 1)
         self.index += 1

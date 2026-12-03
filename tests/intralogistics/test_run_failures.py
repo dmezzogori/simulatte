@@ -14,9 +14,11 @@ from typing import Any
 
 import pytest
 
+from simulatte.environment import Environment
 from simulatte.events import RunFailed
 from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
+from simulatte.intralogistics.builders import build_simple_system
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.events import (
     AgvBatteryChanged,
@@ -26,11 +28,21 @@ from simulatte.intralogistics.events import (
     TrafficDeadlock,
 )
 from simulatte.intralogistics.graph import Node
+from simulatte.intralogistics.order import OrderStatus
+from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.speed import TrapezoidalProfile
-from simulatte.intralogistics.traffic import KeepWaiting, Reaction, Reroute, TrafficView, TrafficWait
+from simulatte.intralogistics.traffic import (
+    FreeFlowController,
+    KeepWaiting,
+    Reaction,
+    Reroute,
+    TrafficView,
+    TrafficWait,
+)
 from simulatte.intralogistics.travel import TravelOutcome
 from tests.intralogistics.test_idle_traffic import lane, mission_world
 from tests.intralogistics.test_travel_motion import arrivals
+from tests.intralogistics.traffic_support import FullReplay
 from tests.intralogistics.traffic_support import TravelWorld as World
 from tests.intralogistics.traffic_support import build, line, steady, vehicle, world
 
@@ -172,6 +184,124 @@ def test_a_run_plans_through_a_low_battery() -> None:
         found.append((arrivals(w), w.agvs["A"].battery.level))
     (full, _), (low, level) = found
     assert low == full and [node for node, _ in low] == ["N1", "N2", "N3"] and level == 0.0
+
+
+# --- a vehicle at rest that cannot move for want of energy (review B1) ------------------------------------------
+
+
+@pytest.mark.parametrize("reserve", [False, True])
+def test_the_builders_vehicle_at_rest_with_an_empty_battery_fails_the_run(reserve: bool) -> None:
+    """``build_simple_system`` with one vehicle and a battery of 25, two orders: the first delivery leaves the level
+    at exactly 0 on ``WH_B_IN``, where the default profile's speed, proportional to the level, is 0. The run that would
+    start there for the second order cannot move the vehicle and its first arc needs 5: the run fails at that instant,
+    before any segment starts, instead of stalling for ever and returning as completed."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    controller = ReservationController(env=env, graph=env.layout.graph()) if reserve else FreeFlowController()
+    fleet, (agv,), origin, destination, _ = build_simple_system(
+        env, n_agvs=1, agv_battery_capacity=25.0, traffic_controller=controller, agv_length=1.0
+    )
+    sku = next(iter(origin.inventory))
+    orders = [fleet.create_order(sku=sku, quantity=1, origin=origin, destination=destination) for _ in range(2)]
+    for order in orders:
+        fleet.submit(order)
+    with pytest.raises(RunFailure) as caught:
+        env.run()
+    failure = caught.value
+    assert env.failure is failure and failure.kind == "battery_depleted"
+    assert failure.diagnosis.time == env.now == pytest.approx(22.8)
+    assert orders[0].status is OrderStatus.COMPLETED
+    assert agv.battery.level == 0.0 and agv.current_node.id == "WH_B_IN" and agv.motion is None
+    diagnosis = failure.diagnosis
+    assert diagnosis.vehicles == (agv.id,)
+    assert diagnosis.held == (((agv.id, tuple(r.id for r in controller.ledger.held(agv))),) if reserve else ())
+    detail = dict(diagnosis.detail or {})
+    assert (detail["level"], detail["needed"], detail["cause"], detail["arc"], detail["distance"]) == (
+        0.0,
+        5.0,
+        "arc",
+        "WH_B_IN->N3",
+        5.0,
+    )
+    assert detail["node"] == "WH_B_IN" and detail["route"][0] == "WH_B_IN"
+    assert isinstance(replay.events[-1], RunFailed) and len(replay.of(RunFailed)) == 1
+    assert not [e for e in replay.of(AgvMoveStarted) if e.t_end == math.inf]
+
+
+def test_a_level_set_to_zero_by_the_tolerance_fails_the_next_run() -> None:
+    """A depletion of the level plus 1e-13 leaves the battery at 0 by the tolerance on N1. The next travel, at 5, cannot
+    move the vehicle (the profile's speed is proportional to the level): it fails at its start, naming the arc."""
+    w = world(lambda env: line(env, 3), {"A": "N0"}, agv_type=cart(10.0, depletion_fn=lambda d, w, s: 10.0 + 1e-13))
+    w.go("A", "N1")
+    w.go("A", "N2", at=5.0 + ARRIVAL)
+    failure = fails(w)
+    agv = w.agvs["A"]
+    assert w.outcomes == {"A": TravelOutcome.ARRIVED}
+    assert (failure.kind, failure.diagnosis.time) == ("battery_depleted", 5.0 + ARRIVAL)
+    assert agv.battery.level == 0.0 and agv.current_node == w.nodes["N1"] and agv.motion is None
+    detail = dict(failure.diagnosis.detail or {})
+    assert (detail["level"], detail["cause"], detail["arc"], detail["node"]) == (0.0, "arc", "N1->N2", "N1")
+    assert detail["needed"] == 10.0 + 1e-13
+    assert len(w.of(AgvMoveStarted)) == 1
+
+
+class RestToRest:
+    """A profile without limits (the executor moves it rest to rest, arc by arc): ``1.5 * factor(level)`` m/s, and an
+    infinite travel time where that speed is not positive. The default factor is the battery level."""
+
+    def __init__(self, factor: Any = None) -> None:
+        self.factor = factor or (lambda level: level)
+
+    def travel_time(
+        self, distance: float, load_weight: float = 0.0, battery_level: float = 1.0, speed_limit: float | None = None
+    ) -> float:
+        speed = 1.5 * self.factor(battery_level)
+        return distance / speed if speed > 0.0 else math.inf
+
+
+@pytest.mark.parametrize("profile", ["kinematic", "rest_to_rest"])
+def test_a_vehicle_at_rest_with_a_level_of_zero_fails_at_the_start_of_its_run(profile: str) -> None:
+    """A battery of 10 empties to exactly 0 on the first arc; the travel onwards from N1 cannot move the vehicle, with
+    a profile that has limits and with one that moves rest to rest: the run fails at its start."""
+    speed = TrapezoidalProfile(1.5, 0.8, 0.8) if profile == "kinematic" else RestToRest()
+    w = world(lambda env: line(env, 3), {"A": "N0"}, agv_type=cart(10.0, speed_profile=speed))
+    w.go("A", "N1")
+    w.go("A", "N2", at=100.0)
+    failure = fails(w)
+    assert (failure.kind, failure.diagnosis.time, w.env.now) == ("battery_depleted", 100.0, 100.0)
+    detail = dict(failure.diagnosis.detail or {})
+    assert (detail["level"], detail["needed"], detail["arc"]) == (0.0, 10.0, "N1->N2")
+    assert w.agvs["A"].current_node == w.nodes["N1"] and w.agvs["A"].motion is None
+    assert len(w.of(AgvMoveStarted)) == 1
+
+
+@pytest.mark.parametrize("profile", ["kinematic", "rest_to_rest"])
+@pytest.mark.parametrize(("battery", "fails_run"), [(1000.0, False), (5.0, True)])
+def test_a_vehicle_stalled_for_another_reason_stalls_unless_its_arc_needs_more_than_its_level(
+    profile: str, battery: float, fails_run: bool
+) -> None:
+    """A profile that cannot move the vehicle at any battery level. With a level of 1000 the arc's energy at speed 0
+    (10) is covered: the segment stalls as before (spec §8.3) and the run goes on. With a level of 5 it is not: the run
+    fails at the start of the run, before any segment."""
+    speed = (
+        TrapezoidalProfile(1.5, 0.8, 0.8, load_speed_factor_fn=lambda weight: 0.0)
+        if profile == "kinematic"
+        else RestToRest(lambda level: 0.0)
+    )
+    w = world(lambda env: line(env, 2), {"A": "N0"}, agv_type=cart(battery, speed_profile=speed))
+    w.go("A", "N1")
+    if fails_run:
+        failure = fails(w)
+        assert (failure.kind, failure.diagnosis.time) == ("battery_depleted", 0.0)
+        detail = dict(failure.diagnosis.detail or {})
+        assert (detail["level"], detail["needed"], detail["arc"]) == (5.0, 10.0, "N0->N1")
+        assert not w.of(AgvMoveStarted)
+    else:
+        w.env.run(until=50.0)
+        (started,) = w.of(AgvMoveStarted)
+        motion = w.agvs["A"].motion
+        assert started.t_end == math.inf and motion is not None and motion["stalled"]
+        assert w.env.failure is None and w.agvs["A"].battery.level == battery
 
 
 # --- deadlocks --------------------------------------------------------------------------------------------------
