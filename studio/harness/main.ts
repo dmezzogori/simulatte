@@ -9,10 +9,11 @@ import { createOverviewPanel, renderOverview } from "../apps/viewer/src/overview
 
 const WIDTH = 1200;
 const HEIGHT = 500;
-const fixtures = import.meta.glob("../fixtures/map/*.json", { eager: true, import: "default" }) as Record<
-  string,
-  Pick<PreparedFrame, "time" | "cursor" | "state" | "initialState" | "layout">
->;
+// the map's fixtures, and the frozen frame of a 0.18.0 recording (`corridor-wait-0.18.0`)
+const fixtures = import.meta.glob(["../fixtures/map/*.json", "../fixtures/frozen/*.json"], {
+  eager: true,
+  import: "default",
+}) as Record<string, Pick<PreparedFrame, "time" | "cursor" | "state" | "initialState" | "layout">>;
 
 function number(params: URLSearchParams, name: string): number | null {
   const raw = params.get(name);
@@ -24,7 +25,7 @@ function number(params: URLSearchParams, name: string): number | null {
 
 /** The fixture `name` as the frame a viewer prepares at its cursor. */
 function frameOf(name: string): PreparedFrame {
-  const file = fixtures[`../fixtures/map/${name}.json`];
+  const file = fixtures[`../fixtures/map/${name}.json`] ?? fixtures[`../fixtures/frozen/${name}.json`];
   if (!file) throw new Error(`no fixture named "${name}"`);
   return {
     ...file,

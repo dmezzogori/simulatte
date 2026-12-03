@@ -1877,6 +1877,54 @@ new layer the deleted tests reached (`traffic.py` 346) has its own test. The mod
 
 With them: 99.02 % (Gates).
 
+### Task 17: Studio after `warehouse` and `order`: buffers, vehicles and the bench (§7, W19, W24)
+
+Base `dab8fa6d`. The TypeScript modules were classified before they were edited, with the classes of Task 16
+(**kept**, **restated**, **deleted** with the design item, **new**). Every test that read a fixture value changed because
+the fixtures are recorded from the migrated examples (`examples/*.py`, Task 16) in place of the 0.18.0 copies: the
+corridor at 128 s keeps every traffic fact (AGV-1 waiting at C for AGV-2 since 121.5426 s, AGV-2 on M2 -> D at
+x = 57.53, AGV-3 in `SERVICE` at W, the held floor, the fleet counters 2 / 0 / 0); what changes is the goods.
+
+#### Classification of the modules (`studio/packages/scene/test`, `studio/packages/trace/test`, `studio/browser`)
+
+| Module | Kept | Restated | Deleted | New |
+|---|---|---|---|---|
+| `map-items.test.ts` | the traffic, route, motion, fan-out and hostile-label tests | the vehicles of `corridor-wait` (pallet, mission, goal by the mission's holder, AGV-3 `picking up`), its facilities as buffers, the eight-state table (with `mission: null`, so `SERVICE` stays `in service`), the sprites' buffers, the goal by label (mission, then route), `focusPoint` with a scale on AGV-2 (AGV-1 is not parked in the new frame), SKU keys of `__proto__` on a buffer's `skus`, the stock of a buffer | the orders of `corridor-wait`, the completed order of `advanced-charging`, the selected order's overlay and focus (orders are removed, §5.8; replaced by the tests of missions over) | holders and positions, the fill of a buffer (keys `/x`, beyond the capacity, `/07`, `/-1`, `/1.0`, another holder's), the frozen 0.18.0 frame (Review Focus 3), the flow fallback to the holder, a missing holder |
+| `overview.test.ts` | the traffic, groups, order and caps of vehicle groups | the vehicle lines (`loaded pallet-0 → East-In`), the facility lines (`East · 50 / 50 · crate 50`), the filter (`PICKING UP`), the label test | the order lines and their cap (orders removed, §5.8; Goods counts missions by state) | the frozen frame's lines, a buffer without capacity, the SKUs in natural order |
+| `describe.test.ts` | segments, zones, sizes, headings, waits, hostile labels | the vehicle's second line, the buffer's detail (was the warehouse's), the parking of `advanced-charging`, node E bound to two buffers, the malformed state (buffer fields, a broken mission), the label test, the vehicle leaving W (corridor-idle has none: AGV-3 is moved off W by hand) | the order detail (orders removed, §5.8) | a holder not in the frame, the 0.18.0 vehicle and its warehouses |
+| `pick.test.ts` | vehicles, nodes, renderers, parking growth | the buffer pick (was the warehouse), the fan-out on PARK (AGV-2 for AGV-1) | | the coordinator glyph, the 20 px buffer box 4 px clear of its bay, its footprint, its bar at 3 / 5, the texts of a node's buffers |
+| `map-floor.test.ts`, `labels.test.ts`, `fixtures.test.ts` | the rest | `SYMBOL_PX` with `buffer: 20`; the static model's facilities; the long goal through the mission's destination | | the frozen frame's facts |
+| `vehicle-states.test.ts` | | | | the W19 table on a hand-built frame: 17 vehicles, `shown`, `doing`, `loaded`, `goal`, the Overview line, the detail's second line, the counts |
+| `trace/test/metadata.test.ts` | the rest | the node_ids target as `buffer` and as `warehouse` (it.each) | | the corridor's buffers carry their node |
+| `browser/map.spec.ts` | the shots, the hostile-label tests | the Overview in place (`AGV-1 · loaded pallet-0 → East-In · stopped`), the rebuild (the panel against `two-fleets`, the detail of AGV-3 against `corridor-idle`) | | a 0.18.0 frame draws without an error |
+| `browser/viewer.spec.ts` | the rest | the offline player clicks a sink buffer (its fill colour) and reads `<West|East>-In · buffer` | | |
+
+#### Changed expectations
+
+| Where | Old | New | Cause |
+|---|---|---|---|
+| `generate_map_frames.py` | 0.18.0 copies under `legacy_examples/` | `examples/*.py` | Task 17 records the migrated examples |
+| `check_corridor` | loads, orders `order-0`/`order-1`, inventories 49 / 48, pending `order-3`/`order-4`, "arrived at 103.757" | pallets `pallet-0`/`pallet-50`, missions `mission-0` to `mission-2`, sources 50 / 50, `East-In` reserving two drop-offs, requests `request-3`/`request-4` | §5.8 |
+| `corridor-idle` | first whole second in 1000..1015 (1006) | in 700..715 (709) | the migrated run ends at 907 s |
+| `advanced-charging` | t = 22960, parked AGV-1, AGV-2, AGV-5 | t = 11600 (AGV-3 charges 11565.6 to 11647.9 s), parked AGV-5, AGV-2, AGV-4 | the migrated run charges at other times |
+| `intermediate-moving` | AGV-3 on RM_OUT -> C1 | AGV-3 on C1 -> C2 | the migrated run |
+| `sprites` | warehouses Store (n9, n10) and Dock, orders 1 to 3, A3 with `load` and `order-3`, fleet `pending` | buffers Store (n9, 3 of 5 held) and Dock (n11, 1 of 4), no order, A3 with `pallet-9` and `mission-3` (`Store/2` to `Dock/1`), a coordinator, `pending` empty | §5.8, §7 |
+| shown / doing of AGV-3 in `corridor-wait` | `in service`, goal null | `picking up`, goal West | W19: `doing` of `SERVICE` from the mission's state; the goal from its origin |
+| AGV-1 of `bare-layout` | `stopped`, goal null | `to East-In` | the goal from the mission |
+| Overview Goods | lines of open orders, counts by status, cap 200 | counts of missions by state only; "No missions under way" | orders removed (§5.8); a mission is a field of its vehicle (W14), whose line names it |
+
+The number literals of the edited Python module (`generate_map_frames.py`) were compared with the base by hand: the
+times 128, 1000..1015 -> 700..715 and 22960 -> 11600 above; the positions, the corridor's 57.53 and 121.5426 and the
+seeds are unchanged.
+
+#### Frozen fixture and legacy copies
+
+`studio/fixtures/frozen/corridor-wait-0.18.0.json` is the byte copy of `git show
+v0.18.0:studio/fixtures/map/corridor-wait.json`, the frame the 0.18.0 release recorded (warehouses, orders, the states
+`TRAVELING_LOADED` and `WAITING_LOAD`, `load`); it is never regenerated. The copies of `tests/fixtures/traces/legacy_examples/`
+are no longer read by the map generator; `tests/intralogistics/test_legacy_examples.py` still runs them (the coverage
+floor, Task 16), so they stay until Task 18.
+
 ## Evidence
 
 ### Task 5
@@ -2183,5 +2231,28 @@ hash `5182d183816dbc8833ec7db03f7fad4d9b80396779abe2046df84cdb4d4ef26d`, traject
 --grid 12 --agvs 10 --until 300 --slice 60 --digest` exits 0 (11 requests, 10 concluded, `failures: none`); with
 `--battery 1.0` it exits 1 at 12.3 s with `failures: battery_depleted 1` and the diagnosis (vehicle `V007`, the arc
 `n009_005->n009_006`, cause `arc`).
+
+### Task 17
+
+On bigboss, the tree of the task's commit: `pnpm typecheck` clean; `pnpm test`: trace 353, playback 24, scene 255,
+export 15, viewer 86, all passed; `pnpm test:browser` (macOS, Chromium, Firefox, WebKit): 96 passed. The map
+baselines were regenerated in `mcr.microsoft.com/playwright:v1.64.0-noble` with `--platform linux/arm64` by the
+script of `studio/browser/README-baselines.md`; the check run there passed 14 of 14 (the seven shots compared). Changed:
+`corridor-symbol`, `corridor-select-agv` (buffers in place of warehouses, the selected vehicle's flow from `West/0` to
+`East-In/0`), `advanced-symbol` (five buffers and the frame at 11600 s), `sprites-symbol` (Store and Dock as buffers),
+`no-layout` (the corridor's entities in the fallback grid: four buffers and a coordinator in place of two
+warehouses; orders were never placed there). Unchanged within the tolerance: `corridor-true` (its view, 26 to 66 m, holds no
+facility and the same vehicles) and `production`. `tests/core/test_map_frame_fixtures.py` and
+`tests/core/test_trace_fixtures.py` pass; `generate.py` regenerated into a temporary directory gives the committed
+`generated/` fixtures (the expected documents byte-equal); `tests/fixtures/traces/frozen` unchanged. Whole suite with
+coverage: 7349 passed, 1 skipped, 99.02 %, 157 s. `ruff check src tests benchmarks examples studio/bench`, `ruff format
+--check src tests benchmarks examples docs studio/bench` and `ty check src`: clean.
+
+Bench (`studio/bench/glyphs.py` on `Buffer`, `Fleet`, `Coordinator`): `fleet100` records 300 s (100 vehicles, 24
+buffers, 142 requests, 72 missions concluded, 35 vehicles waiting at the end), `lanes1000` 120 s (1,000 vehicles, 200
+buffers, 6,000 requests, 5,100 concluded); both check and verify. The bench page, built with the scene's `vite`, served
+by `serve.py` and opened by `run.mjs chromium '...?mode=performance'` (ANGLE Metal, not software), three runs each:
+`fleet100` open about 2.0 s, scene p95 4.3 to 4.4 ms (projection 2.6), no error; `lanes1000` open about 0.64 s, scene
+p95 19.9 to 23.9 ms (projection 8.1 to 8.7), no error. The 0.18.0 figures were 4.2 and 22.1 ms.
 
 ## Benchmark

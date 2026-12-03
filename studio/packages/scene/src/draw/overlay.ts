@@ -1,6 +1,6 @@
 import type { Graphics } from "pixi.js";
 import type { Point } from "../project";
-import type { Detail, FacilityItem, MapModel, MapNode } from "../map/model";
+import { holderOf, type Detail, type FacilityItem, type MapModel, type MapNode } from "../map/model";
 import type { Overlay } from "../map/overlay";
 import { BAY_PX, boundNodes, hitsFacility, type FacilityBox } from "./facility";
 import { PALETTE } from "./palette";
@@ -48,8 +48,7 @@ export function drawRouteAhead(g: Graphics, overlay: Overlay, selected: string, 
 
 /**
  * The rest of the selection overlay (spec section 5.5), above the vehicles: the selected vehicle's wait line
- * thicker, the flow of its order or of the selected order, and a ring around the selected vehicle and the related
- * ones. What the vehicle holds is tinted with the held floor, below the sprites; a facility's outline is drawn
+ * thicker, the flow of its mission, and a ring around the selected vehicle and the related ones. What the vehicle holds is tinted with the held floor, below the sprites; a facility's outline is drawn
  * below its sprite (`outlineFacility`).
  */
 export function drawOverlay(g: Graphics, overlay: Overlay, selected: string, context: OverlayContext): void {
@@ -57,9 +56,15 @@ export function drawOverlay(g: Graphics, overlay: Overlay, selected: string, con
   const vehicle = map.vehicles.find((v) => v.id === selected);
   if (overlay.waitLine) drawWaitLine(g, overlay.waitLine, map, scale, detail, SELECTED_WAIT_PX);
   if (overlay.flow) {
-    // the flow's ends are the order's facilities, where they are drawn
-    const order = map.orders.find((o) => o.id === (vehicle ? vehicle.order : selected));
-    drawFlow(g, overlay.flow, context.boxes.get(order?.origin ?? ""), context.boxes.get(order?.destination ?? ""), scale);
+    // the flow's ends are the holders of the mission's positions, where they are drawn
+    const mission = vehicle?.mission ?? null;
+    drawFlow(
+      g,
+      overlay.flow,
+      mission ? context.boxes.get(holderOf(mission.origin)) : undefined,
+      mission ? context.boxes.get(holderOf(mission.destination)) : undefined,
+      scale,
+    );
   }
   for (const id of [selected, ...overlay.related]) outline(g, id, context);
 }
@@ -102,8 +107,7 @@ const grown = (box: FacilityBox | undefined, grow: number): FacilityBox | null =
   box ? { ...box, hw: box.hw + grow, hh: box.hh + grow } : null;
 
 /**
- * The flow of an order (M12): a thin dark curve from its origin facility to its destination, ending in an
- * arrowhead. It bows to the right of the direction of travel, so it leaves the lanes between the two facilities
+ * The flow of a mission (M12): a thin dark curve from its origin to its destination, ending in an arrowhead. It bows to the right of the direction of travel, so it leaves the lanes between the two facilities
  * free and two opposite flows do not cover each other.
  */
 function drawFlow(

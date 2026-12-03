@@ -3,8 +3,10 @@ import type { Point } from "../project";
 import {
   SYMBOL_PX,
   fanOut,
+  holderOf,
   naturalCompare,
   type FacilityItem,
+  type MissionRef,
   type Route,
   type Shown,
   type TrafficSummary,
@@ -55,14 +57,36 @@ const parseRoute = (v: unknown): Route | null => {
   if (destination === null || !Array.isArray(r["nodes"])) return null;
   return { nodes: strings(r["nodes"]), destination, reason: text(r["reason"]) ?? "" };
 };
+/** A recorded `mission` with its five fields strings; null when one is missing or is not a string. */
+const parseMission = (v: unknown): MissionRef | null => {
+  const m = object(v);
+  const id = text(m["id"]),
+    pallet = text(m["pallet"]),
+    origin = text(m["origin"]),
+    destination = text(m["destination"]),
+    state = text(m["state"]);
+  return id === null || pallet === null || origin === null || destination === null || state === null
+    ? null
+    : { id, pallet, origin, destination, state };
+};
+
+/** Mission states before the pick-up, in which the vehicle heads for the origin; after it, for the destination. */
+const TO_ORIGIN = new Set(["confirmed", "unloaded_travel", "picking_up"]);
+const TO_DESTINATION = new Set(["loaded_travel", "dropping_off", "leaving"]);
+/** What a vehicle in `SERVICE` does, by the state of its mission. */
+const SERVICE: Readonly<Record<string, string>> = {
+  picking_up: "picking up",
+  dropping_off: "dropping off",
+  leaving: "leaving",
+};
 
 /** The states shown as working: the service of the eight states, and the two of 0.18.0 recordings. */
 const WORKING = new Set(["SERVICE", "WAITING_LOAD", "WAITING_UNLOAD"]);
 /** The states shown as resting when the vehicle neither waits nor moves; `TRAVELING_*` of 0.18.0 recordings too. */
 const RESTING = new Set(["UNLOADED_TRAVEL", "LOADED_TRAVEL", "TRAFFIC_WAIT", "OPERATIONAL_WAIT", "CHARGING_WAIT"]);
 
-/** The first row of the table of spec section 5.4 that applies, with the eight vehicle states of 0.19.0 (the 0.18.0
- * names keep their rows for older recordings). */
+/** The first row of the table of spec section 5.4 that applies, with the eight vehicle states of 0.19.0 (W19; the
+ * 0.18.0 names keep their rows for older recordings). */
 function shownOf(state: string, wait: Wait | null, moving: boolean): Shown {
   if (state === "STRANDED") return "stranded";
   if (wait) return "waiting";
@@ -101,6 +125,11 @@ export function buildVehicles(input: VehicleInput): VehicleItem[] {
     named(object(object(placements[id])["visual"])["label"]) ?? named(fields["label"]) ?? id;
   // what `nameOf` gives once the model is built: a blocker is named by its label
   const names = new Map(input.facilities.map((f) => [f.id, f.label]));
+  // a mission's holder is named by its label when it is a facility of the map, else by its id
+  const holderName = (position: string): string => {
+    const holder = holderOf(position);
+    return names.get(holder) ?? holder;
+  };
   for (const [id] of input.places) {
     const fields = input.state[id];
     if (fields && fields["$kind"] === "agv") names.set(id, labelOf(id, fields));
@@ -124,12 +153,18 @@ export function buildVehicles(input: VehicleInput): VehicleItem[] {
     const shown = shownOf(state, wait, moving);
     const label = names.get(id)!;
     const load = quantitiesOf(fields["load"]);
+    const pallet = named(fields["pallet"]);
+    const mission = parseMission(fields["mission"]);
     const fleet = text(fields["fleet"]);
     const fleetIndex = input.fleets.length > 1 && fleet !== null ? input.fleets.indexOf(fleet) : -1;
     const goal =
-      route === null
-        ? null
-        : (input.facilities.find((f) => f.nodes.includes(route.destination))?.label ?? route.destination);
+      mission !== null && TO_ORIGIN.has(mission.state)
+        ? holderName(mission.origin)
+        : mission !== null && TO_DESTINATION.has(mission.state)
+          ? holderName(mission.destination)
+          : route === null
+            ? null
+            : (input.facilities.find((f) => f.nodes.includes(route.destination))?.label ?? route.destination);
     const heading =
       place.arc && (place.arc[0].x !== place.arc[1].x || place.arc[0].y !== place.arc[1].y)
         ? Math.atan2(place.arc[1].y - place.arc[0].y, place.arc[1].x - place.arc[0].x)
@@ -149,7 +184,8 @@ export function buildVehicles(input: VehicleInput): VehicleItem[] {
               : state === "WAITING_UNLOAD"
                 ? "unloading"
                 : state === "SERVICE"
-                  ? "in service"
+                  ? ((mission !== null && Object.hasOwn(SERVICE, mission.state) ? SERVICE[mission.state] : null) ??
+                    "in service")
                   : shown === "moving"
                     ? "moving"
                     : state === "OPERATIONAL_WAIT"
@@ -176,10 +212,11 @@ export function buildVehicles(input: VehicleInput): VehicleItem[] {
       shown,
       state,
       load,
-      loaded: Object.keys(load).length > 0,
+      pallet,
+      mission,
+      loaded: pallet !== null || Object.keys(load).length > 0,
       fleet,
       fleetIndex: fleetIndex >= 0 ? fleetIndex : null,
-      order: text(fields["order"]),
       node: text(fields["node"]),
       arc: moving && text(motion["from"]) !== null && text(motion["to"]) !== null
         ? { from: text(motion["from"])!, to: text(motion["to"])! }

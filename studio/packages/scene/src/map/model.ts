@@ -44,6 +44,14 @@ export interface Route {
   destination: string;
   reason: string;
 }
+/** A vehicle's recorded `mission` (design §5.9): positions are `"<holder id>/<index>"`. */
+export interface MissionRef {
+  id: string;
+  pallet: string;
+  origin: string;
+  destination: string;
+  state: string;
+}
 export interface VehicleItem extends Point {
   id: string;
   label: string;
@@ -66,12 +74,17 @@ export interface VehicleItem extends Point {
   shown: Shown;
   /** The recorded state. */
   state: string;
+  /** The recorded `load` of a 0.18.0 recording, per SKU; empty otherwise. */
   load: Readonly<Record<string, number>>;
+  /** The recorded `pallet`; null when empty or not recorded. */
+  pallet: string | null;
+  /** The recorded `mission`; null without one or when a field is missing. */
+  mission: MissionRef | null;
+  /** It carries a pallet, or (a 0.18.0 recording) its `load` is not empty. */
   loaded: boolean;
   fleet: string | null;
   /** Index in `MapModel.fleets`; null with fewer than two fleets. */
   fleetIndex: number | null;
-  order: string | null;
   /** The recorded node the vehicle is at; null when none is recorded. */
   node: string | null;
   /** The arc under way, by node id; null without a motion. */
@@ -80,7 +93,11 @@ export interface VehicleItem extends Point {
   /** Whole seconds waited so far, at least 0; null without a wait or without its `since`. */
   waited: number | null;
   route: Route | null;
-  /** The label of the facility bound to the route's destination, else that node id, else null. */
+  /**
+   * Where it is going: with a mission, the label of the holder of its origin (before the pick-up) or of its
+   * destination (after it); otherwise the label of the facility bound to the route's destination, else that node id;
+   * else null.
+   */
   goal: string | null;
   /** Ids of the nodes, segments and zones whose holder lists contain the vehicle. */
   holds: readonly string[];
@@ -97,7 +114,7 @@ export interface VehicleItem extends Point {
 }
 export interface FacilityItem extends Point {
   id: string;
-  kind: "warehouse" | "parking_area" | "charging_station";
+  kind: "buffer" | "parking_area" | "charging_station";
   label: string;
   /** Metres. */
   width: number;
@@ -106,15 +123,18 @@ export interface FacilityItem extends Point {
   rotation: number;
   /** The nodes it is bound to, in binding order, each once. */
   nodes: readonly string[];
-  /** Stock or occupancy as shown under the name, derived from `stock` for a warehouse; "" when not recorded. */
+  /** Occupancy as shown under the name, `<occupied> / <capacity>`; "" when not recorded. */
   count: string;
   /**
-   * Stock per SKU of a warehouse, the one source of its stock (in a map without a prototype: an SKU may be named
-   * `__proto__`); null for the other kinds and for a warehouse whose inventory is not recorded.
+   * A buffer's held positions and its capacity: the keys of its recorded `pallets` that are positions `"<id>/<n>"`
+   * with `n` a decimal integer below the capacity; null for the other kinds and without a recorded capacity.
+   */
+  fill: { occupied: number; capacity: number } | null;
+  /**
+   * The pallets of a buffer per SKU, over the positions `fill` counts (in a map without a prototype: an SKU may be
+   * named `__proto__`); null for the other kinds and for a buffer whose `fill` is null.
    */
   stock: Readonly<Record<string, number>> | null;
-  /** Orders waiting at it: its own, with status PENDING. */
-  badge: number;
   /** Pixels: the fan-out of facilities sharing a position, at symbol level. */
   offset: Point;
 }
@@ -124,19 +144,6 @@ export interface WaitLine {
   blocker: string;
   from: Point;
   to: Point;
-}
-export interface OrderItem {
-  id: string;
-  sku: string;
-  quantity: number;
-  origin: string;
-  destination: string;
-  status: string;
-  agv: string | null;
-  picked: boolean;
-  createdAt: number;
-  /** False once the order is `COMPLETED`, `FAILED` or `CANCELLED`: it may stay in the state a while. */
-  open: boolean;
 }
 export interface TrafficSummary {
   /** Vehicles shown as waiting; a stranded vehicle with a stale wait is not counted. */
@@ -162,7 +169,6 @@ export interface MapModel {
   vehicles: readonly VehicleItem[];
   facilities: readonly FacilityItem[];
   waitLines: readonly WaitLine[];
-  orders: readonly OrderItem[];
   /** The distinct `fleet` values of the vehicles of the initial state, sorted. */
   fleets: readonly string[];
   traffic: TrafficSummary;
@@ -188,7 +194,7 @@ export interface StaticMap {
 }
 
 /** Pixel sizes of the symbols and the thinnest strip at symbol level. */
-export const SYMBOL_PX = { vehicle: 22, facility: 36, strip: 10 } as const;
+export const SYMBOL_PX = { vehicle: 22, facility: 36, buffer: 20, strip: 10 } as const;
 
 /** True size begins at the threshold, so a symbol never jumps in size at the switch. */
 export const detailAt = (model: MapModel, scale: number): Detail =>
@@ -207,6 +213,32 @@ export function nameOf(model: MapModel, id: string): string {
     labels.set(model, (names = built));
   }
   return names.get(id) ?? id;
+}
+
+/** A mission that is not over: a vehicle may record a `concluded` or `revoked` one until its next change. */
+export const underWay = (mission: MissionRef | null): mission is MissionRef =>
+  mission !== null && mission.state !== "concluded" && mission.state !== "revoked";
+
+/** The holder of a position: everything before the last "/" (`"R1/12"` is a position of `"R1"`); else the id. */
+export function holderOf(position: string): string {
+  const slash = position.lastIndexOf("/");
+  return slash < 0 ? position : position.slice(0, slash);
+}
+
+/** A position index as recorded: a decimal integer, without a sign or a leading zero. */
+export const positionIndex = (text: string): number | null => (/^(?:0|[1-9]\d*)$/.test(text) ? Number(text) : null);
+
+/**
+ * Where a position is on the map: for a position of a buffer of the model (`"<id>/<n>"`, `n` a decimal integer below
+ * its capacity when that is recorded), the buffer's centre; null otherwise.
+ */
+export function positionPoint(model: MapModel, position: string): Point | null {
+  const holder = holderOf(position);
+  if (holder === position) return null;
+  const n = positionIndex(position.slice(holder.length + 1));
+  const facility = model.facilities.find((f) => f.id === holder && f.kind === "buffer");
+  if (!facility || n === null || (facility.fill !== null && n >= facility.fill.capacity)) return null;
+  return { x: facility.x, y: facility.y };
 }
 
 /**

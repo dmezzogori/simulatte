@@ -25,9 +25,10 @@ describe("map labels", () => {
     expect(clipLabel(LONG).endsWith("…")).toBe(true);
   });
   it("clip the whole line of a vehicle whose goal id is 500 characters", () => {
+    // the holder of its mission's destination, which is not in the frame: named by its id
     const frame = edit(loadFrame("corridor-wait"), "AGV-2", (fields) => ({
       ...fields,
-      route: { ...(fields["route"] as Record<string, unknown>), destination: LONG },
+      mission: { ...(fields["mission"] as Record<string, unknown>), destination: `${LONG}/0` },
     }));
     const agv = vehicleIn(frame, "AGV-2");
     expect(agv.line).toContain(LONG);

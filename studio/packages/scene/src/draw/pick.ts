@@ -4,8 +4,11 @@ import { facilityBox, hitsFacility } from "./facility";
 import { NODE_PX } from "./node";
 import { hitsVehicle, vehicleFrame } from "./vehicle";
 
-/** Kinds with no placement (M24): in the map model for the panel, not drawn, labelled or picked on a map. */
-const UNPLACEABLE = new Set(["order", "fleet"]);
+/**
+ * Kinds with no placement (M24): not drawn, labelled or picked on a map. A fleet and the coordinator are entities
+ * without a position; an order is a kind of 0.18.0 recordings.
+ */
+const UNPLACEABLE = new Set(["order", "fleet", "coordinator"]);
 
 /** A glyph is drawn and picked on a map unless its kind has no placement; a registered renderer (`custom`) still wins. */
 export const onMap = (glyph: Glyph, custom: (kind: string) => boolean = () => false): boolean =>

@@ -1,7 +1,7 @@
 import type { PreparedFrame } from "@simulatte/playback";
 import { isKnownLayoutVersion, type State } from "@simulatte/trace";
 import { motionProgress } from "./motion";
-import { buildFacilities, buildOrders } from "./map/facilities";
+import { buildFacilities } from "./map/facilities";
 import { buildFloor } from "./map/floor";
 import type { MapModel, StaticMap } from "./map/model";
 import { buildVehicles, buildWaitLines, summarizeTraffic, type VehiclePlace } from "./map/vehicles";
@@ -246,8 +246,8 @@ export class Projector {
             ? `${status}${fields["load"] ? " · loaded" : " · empty"}${typeof fields["battery"] === "number" ? " · battery " + Number(fields["battery"]).toFixed(1) : ""}`
             : kind === "server"
               ? status
-              : kind === "warehouse"
-                ? `${Object.keys(object(fields["inventory"])).length} SKUs · ${finite(fields["slots_in_use"])} slots used`
+              : kind === "buffer"
+                ? `${Object.keys(object(fields["pallets"])).length} pallets · capacity ${finite(fields["capacity"])}`
                 : kind === "charging_station"
                   ? `${finite(fields["slots_in_use"])} charging slots used`
                   : kind === "parking_area"
@@ -270,16 +270,7 @@ export class Projector {
         )
       : null;
     if (layout && map) {
-      map.orders = buildOrders(frame.state);
-      map.facilities = buildFacilities(
-        {
-          layout,
-          state: frame.state,
-          positions: nodes,
-          orders: map.orders,
-        },
-        cache,
-      );
+      map.facilities = buildFacilities({ layout, state: frame.state, positions: nodes }, cache);
       map.vehicles = buildVehicles({
         time: frame.time,
         layout,

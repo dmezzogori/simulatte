@@ -65,11 +65,9 @@ function build(value: Overview, current: string | null, root: HTMLElement): HTML
     if (rest) vehicles.append(rest);
   }
   const goods = section("Goods");
-  const statuses = Object.entries(value.goods.counts).map(([status, n]) => `${n} ${status.toLowerCase().replaceAll("_", " ")}`);
-  goods.append(el("p", statuses.length ? statuses.join(" · ") : "No open orders", "ov-counts"));
-  for (const entry of value.goods.lines) goods.append(line(entry, current, root));
-  const rest = more(value.goods.hidden);
-  if (rest) goods.append(rest);
+  // the missions under way, by mission state
+  const states = Object.entries(value.goods.counts).map(([state, n]) => `${n} ${state.toLowerCase().replaceAll("_", " ")}`);
+  goods.append(el("p", states.length ? states.join(" · ") : "No missions under way", "ov-counts"));
   const traffic = section("Traffic");
   traffic.append(el("p", value.traffic));
   const facilities = section("Facilities");

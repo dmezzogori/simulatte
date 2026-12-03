@@ -297,9 +297,10 @@ test("a vehicle chosen in the entity list shows its readable detail, and the off
   await offline.getByRole("button", { name: "Next event", exact: true }).click();
   await expect(offline.locator("output")).toContainText("seq");
   await expect(offline.locator("canvas")).toHaveCount(1);
-  // The player's selection shows the readable detail above its raw state view (spec section 5.8): click a warehouse
-  // where the canvas draws it, found by its fill colour (packages/scene/src/draw/palette.ts, warehouse).
-  const warehouse = await offline.locator("canvas").evaluate((source: HTMLCanvasElement) => {
+  // The player's selection shows the readable detail above its raw state view (spec section 5.8): click a buffer
+  // where the canvas draws it, found by its fill colour (packages/scene/src/draw/palette.ts, buffer): one of the two
+  // sinks, which hold no pallet (the sources are filled with the pallet colour).
+  const buffer = await offline.locator("canvas").evaluate((source: HTMLCanvasElement) => {
     const copy = document.createElement("canvas");
     copy.width = source.width;
     copy.height = source.height;
@@ -308,7 +309,7 @@ test("a vehicle chosen in the entity list shows its readable detail, and the off
     const { data } = context.getImageData(0, 0, copy.width, copy.height);
     const rect = source.getBoundingClientRect();
     for (let i = 0; i < data.length; i += 4)
-      if (Math.abs(data[i]! - 0xfd) <= 4 && Math.abs(data[i + 1]! - 0xe6) <= 4 && Math.abs(data[i + 2]! - 0x8a) <= 4) {
+      if (Math.abs(data[i]! - 0xfe) <= 4 && Math.abs(data[i + 1]! - 0xf3) <= 4 && Math.abs(data[i + 2]! - 0xc7) <= 4) {
         const x = (i / 4) % copy.width,
           y = Math.floor(i / 4 / copy.width);
         // a few pixels inside the first fill pixel met, row by row
@@ -316,9 +317,9 @@ test("a vehicle chosen in the entity list shows its readable detail, and the off
       }
     return null;
   });
-  expect(warehouse).not.toBeNull();
-  await offline.mouse.click(warehouse!.x, warehouse!.y);
-  await expect(offline.locator("#detail .detail-line").first()).toContainText("warehouse");
+  expect(buffer).not.toBeNull();
+  await offline.mouse.click(buffer!.x, buffer!.y);
+  await expect(offline.locator("#detail .detail-line").first()).toHaveText(/^(?:West|East)-In · buffer$/);
   expect(requests).toEqual([]);
   expect(errors).toEqual([]);
 });

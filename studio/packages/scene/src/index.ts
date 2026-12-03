@@ -15,7 +15,7 @@ import { drawFloor, drawGrid } from "./draw/floor";
 import { drawNode, NODE_PX } from "./draw/node";
 import { PALETTE } from "./draw/palette";
 import { SCALE_BAR_TEXT, drawScaleBar } from "./draw/scale-bar";
-import { BADGE_PX, drawBayLines, drawFacility, facilityBox, facilityLabels } from "./draw/facility";
+import { drawBayLines, drawFacility, facilityBox, facilityLabels } from "./draw/facility";
 import { LABEL, clipLabel, drawVehicle, ringPx, vehicleFrame, vehicleText } from "./draw/vehicle";
 import { onMap, pickMap } from "./draw/pick";
 import { drawHeld, drawWaitLine } from "./draw/traffic";
@@ -33,11 +33,13 @@ export { Projector, equipment, type Projection, type Glyph } from "./project";
 export { motionProgress, motionSpeed } from "./motion";
 export {
   detailAt,
+  holderOf,
+  positionPoint,
   SYMBOL_PX,
   type Detail,
   type FacilityItem,
   type MapModel,
-  type OrderItem,
+  type MissionRef,
   type Route,
   type Shown,
   type TrafficSummary,
@@ -70,7 +72,8 @@ export type TrustedRenderer = (
 export interface EditorPointer {
   phase: 'start' | 'move' | 'end' | 'cancel'; point: Point; id: string | null; shift: boolean;
 }
-const FACILITIES = new Set(["warehouse", "parking_area", "charging_station"]);
+/** The kinds of the map's facilities (a 0.18.0 `warehouse` is not one: it is drawn as any other glyph). */
+const FACILITIES = new Set(["buffer", "parking_area", "charging_station"]);
 /** Pixels kept around the map when it is fitted: a facility symbol moved clear of its bay, with its name. */
 const FIT_MARGIN_PX = 64;
 // Viewer, editor and export scenes can coexist. Pixi's boolean destroy(true)
@@ -366,7 +369,7 @@ export class Scene {
     };
     this.draw();
   }
-  /** Centres on an element; on a map, an order is centred on its vehicle, else on its origin facility. */
+  /** Centres on an element: on a map, a vehicle or a facility where its symbol is drawn. */
   focus(id: string): void {
     const map = this.#projection?.map ?? null;
     const point = (map && focusPoint(map, id, this.#camera.scale)) ?? this.#projection?.glyphs.find((g) => g.id === id);
@@ -638,7 +641,7 @@ export class Scene {
     }
     const px = 1 / scale;
     const boxes = spriteFacilities.map((facility) => facilityBox(facility, map, nodesById, scale, detail));
-    // bay lines can be long (a warehouse beside its first bay, spec M28): they are not culled
+    // bay lines can be long (a buffer beside its node, spec M28): they are not culled
     spriteFacilities.forEach((facility, i) => drawBayLines(dynamic, facility, boxes[i]!, nodesById, scale));
     for (const [i, facility] of spriteFacilities.entries()) {
       const box = boxes[i]!;
@@ -646,8 +649,14 @@ export class Scene {
       if (outlined.has(facility.id)) outlineFacility(dynamic, box, scale);
       drawFacility(dynamic, facility, box, nodesById, scale);
       if (outlined.has(facility.id)) outlineBays(dynamic, facility, nodesById, scale);
-      const places = facilityLabels(facility, box, map, nodesById, scale),
-        texts = outlined.has(facility.id) ? facilityLabels(facility, outlinedBox(box, scale), map, nodesById, scale) : places;
+      const texts = facilityLabels(
+        facility,
+        outlined.has(facility.id) ? outlinedBox(box, scale) : box,
+        map,
+        nodesById,
+        scale,
+        detail,
+      );
       this.#text(visible, `${facility.id}\u0000name`, clipLabel(facility.label), texts.name.x, texts.name.y, PALETTE.text, {
         anchorY: texts.name.anchorY,
         bold: true,
@@ -655,12 +664,6 @@ export class Scene {
       if (facility.count)
         this.#text(visible, `${facility.id}\u0000count`, facility.count, texts.count.x, texts.count.y, PALETTE.text, {
           anchorY: texts.count.anchorY,
-        });
-      if (facility.kind === "warehouse" && facility.badge > 0)
-        this.#text(visible, `${facility.id}\u0000badge`, String(facility.badge), places.badge.x, places.badge.y, PALETTE.badgeText, {
-          anchorY: 0.5,
-          bold: true,
-          size: BADGE_PX + 3,
         });
     }
     for (const port of projection.ports) dynamic.circle(port.x, port.y, 3 / scale).fill(PALETTE.port);

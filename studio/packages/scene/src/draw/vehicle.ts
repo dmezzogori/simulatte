@@ -144,7 +144,7 @@ export function drawVehicle(g: Graphics, vehicle: VehicleItem, scale: number, de
         [centre - side / 2, side / 2],
       ]),
     )
-      .fill(PALETTE.load)
+      .fill(PALETTE.pallet)
       .stroke({ color: PALETTE.outline, width: px });
   }
   // The state mark sits on the body, ahead of the load. The pause bars turn with the body; the bolt and the cross

@@ -3,8 +3,8 @@ import type { PreparedFrame } from "@simulatte/playback";
 import { Projector } from "../src/project";
 import { motionSpeed } from "../src/motion";
 import { expandHolds, focusPoint, overlayFor, strongHolds } from "../src/map/overlay";
-import { nameOf, routeIndex, type MapModel, type Shown, type VehicleItem } from "../src/map/model";
-import { loadFrame } from "./fixtures";
+import { holderOf, nameOf, positionPoint, routeIndex, type MapModel, type Shown, type VehicleItem } from "../src/map/model";
+import { loadFrame, loadFrozen } from "./fixtures";
 
 const projectFrame = (frame: PreparedFrame) => new Projector(frame.initialState ?? frame.state).project(frame);
 const mapOf = (name: string, frame: PreparedFrame = loadFrame(name)): MapModel => {
@@ -29,28 +29,45 @@ const edit = (frame: PreparedFrame, id: string, fields: Record<string, unknown>)
 });
 
 const HOLDS_AGV1 = ["C", "C~M1", "corridor:M1"];
-const HOLDS_IDLE_AGV1 = ["J1", "J1~W_S", "W", "W_S", "W~W_N", "W~W_S", "corridor:M1"];
+const HOLDS_IDLE_AGV1 = ["E_N", "E~E_N"];
 
 describe("corridor-wait", () => {
   it("carries the time of the frame", () => {
     expect(mapOf("corridor-wait").time).toBe(loadFrame("corridor-wait").time);
   });
-  it("opens the orders that have not ended", () => {
+  it("has buffers, missions on its vehicles and no order", () => {
     const map = mapOf("corridor-wait");
-    expect(map.orders.every((o) => o.open)).toBe(true);
+    expect(map).not.toHaveProperty("orders");
+    expect(map.facilities.map((f) => [f.id, f.kind])).toEqual([
+      ["East", "buffer"],
+      ["East-In", "buffer"],
+      ["Siding", "parking_area"],
+      ["West", "buffer"],
+      ["West-In", "buffer"],
+    ]);
+    expect(map.vehicles.map((v) => v.mission?.id)).toEqual(["mission-0", "mission-1", "mission-2"]);
   });
   const map = mapOf("corridor-wait");
   it("shows AGV-1 waiting for AGV-2", () => {
     const agv = vehicle(map, "AGV-1");
     expect(agv.shown).toBe("waiting");
     expect(agv.loaded).toBe(true);
-    expect(agv.load).toEqual({ crate: 1 });
+    expect(agv.pallet).toBe("pallet-0");
+    expect(agv.load).toEqual({});
+    expect(agv.mission).toEqual({
+      id: "mission-0",
+      pallet: "pallet-0",
+      origin: "West/0",
+      destination: "East-In/0",
+      state: "loaded_travel",
+    });
     expect(agv.doing).toBe("waiting 6 s for AGV-2");
     expect(agv.line).toBe("AGV-1 · waiting 6 s for AGV-2");
     expect(agv.short).toBe("1");
-    expect(agv.goal).toBe("East");
+    // loaded: the holder of the mission's destination
+    expect(agv.goal).toBe("East-In");
     expect(agv.holds).toEqual(HOLDS_AGV1);
-    expect(agv).toMatchObject({ x: 35, y: 0, heading: 0, order: "order-0", fleet: "tuggers", fleetIndex: null });
+    expect(agv).toMatchObject({ x: 35, y: 0, heading: 0, fleet: "tuggers", fleetIndex: null });
     expect(agv.wait).toMatchObject({ node: "D", blockers: ["AGV-2"], resources: ["corridor:M2", "C~D", "D"] });
     expect(agv.route).toMatchObject({ destination: "E", reason: "travel" });
     expect(agv.battery).toBeCloseTo(900.05, 2);
@@ -65,16 +82,18 @@ describe("corridor-wait", () => {
     expect(agv.speed).toBeCloseTo(1.5, 9);
     expect(agv.heading).toBeCloseTo(Math.PI, 9);
     expect(agv.doing).toBe("moving");
-    expect(agv.line).toBe("AGV-2 · to West");
+    expect(agv.line).toBe("AGV-2 · to West-In");
   });
-  it("shows AGV-3 working at a bay", () => {
+  it("shows AGV-3 picking up at its origin", () => {
     const agv = vehicle(map, "AGV-3");
     expect(agv.shown).toBe("working");
-    expect(agv.doing).toBe("in service");
+    expect(agv.doing).toBe("picking up");
     expect(agv.route).toBeNull();
     expect(agv.heading).toBeCloseTo(-2.356194490192345, 12);
-    expect(agv.goal).toBeNull();
-    expect(agv.line).toBe("AGV-3 · in service");
+    // before the pick-up: the holder of the mission's origin
+    expect(agv.goal).toBe("West");
+    expect(agv).toMatchObject({ pallet: null, loaded: false });
+    expect(agv.line).toBe("AGV-3 · picking up");
   });
   it("sizes vehicles from the footprint of their placement", () => {
     expect(vehicle(map, "AGV-1")).toMatchObject({ length: 1.2, width: 0.6 });
@@ -88,27 +107,18 @@ describe("corridor-wait", () => {
     // whole seconds, the vehicles' own `waited` (6.457 s so far)
     expect(map.traffic.longestWait).toBe(6);
   });
-  it("counts stock and parking at the facilities", () => {
-    expect(facility(map, "East")).toMatchObject({ count: "49", badge: 1, kind: "warehouse", nodes: ["E"] });
-    expect(facility(map, "West")).toMatchObject({ count: "48", badge: 1 });
-    expect(facility(map, "Siding")).toMatchObject({ count: "0 / 3", badge: 0, kind: "parking_area", nodes: ["S"] });
-    expect(facility(map, "East")).toMatchObject({ x: 96.5, y: 0, width: 1, depth: 1, rotation: 0 });
-  });
-  it("lists the open orders", () => {
-    expect(map.orders).toHaveLength(5);
-    expect(map.orders.find((o) => o.id === "order-0")).toEqual({
-      id: "order-0",
-      sku: "crate",
-      quantity: 1,
-      origin: "West",
-      destination: "East",
-      status: "IN_TRANSIT",
-      agv: "AGV-1",
-      picked: true,
-      createdAt: 0,
-      open: true,
+  it("counts pallets and parking at the facilities", () => {
+    expect(facility(map, "East")).toMatchObject({
+      count: "50 / 50",
+      fill: { occupied: 50, capacity: 50 },
+      stock: { crate: 50 },
+      kind: "buffer",
+      nodes: ["E"],
     });
-    expect(map.orders.find((o) => o.id === "order-3")).toMatchObject({ agv: null, picked: false, status: "PENDING" });
+    expect(facility(map, "East-In")).toMatchObject({ count: "0 / 50", fill: { occupied: 0, capacity: 50 }, stock: {} });
+    expect(facility(map, "Siding")).toMatchObject({ count: "0 / 3", fill: null, stock: null, kind: "parking_area", nodes: ["S"] });
+    expect(facility(map, "East")).toMatchObject({ x: 96.5, y: 0, width: 1, depth: 1, rotation: 0 });
+    expect(facility(map, "West-In")).toMatchObject({ x: -7.5, y: 0, nodes: ["W"] });
   });
   it("gives a lone vehicle no fan-out", () => {
     for (const agv of map.vehicles) expect(agv.offset).toEqual({ x: 0, y: 0 });
@@ -129,7 +139,7 @@ describe("the eight vehicle states and the names of 0.18.0 recordings", () => {
     ["WAITING_UNLOAD", "working", "unloading"],
     ["TRAVELING_EMPTY", "resting", "stopped"],
   ])("shows AGV-3 at rest in %s as %s, doing %s", (state, shown, doing) => {
-    const map = mapOf("bare-layout", edit(frame, "AGV-3", { state, route: null }));
+    const map = mapOf("bare-layout", edit(frame, "AGV-3", { state, route: null, mission: null }));
     expect(vehicle(map, "AGV-3")).toMatchObject({ shown, doing, state });
   });
 });
@@ -200,16 +210,25 @@ describe("sprites", () => {
     expect(facility(map, "Charger-A")).toMatchObject({ count: "1 / 2", nodes: ["n8"] });
     expect(facility(map, "Charger-B").count).toBe("0 / 1");
   });
-  it("counts the SKUs of a warehouse and its waiting orders", () => {
-    expect(facility(map, "Store")).toMatchObject({ count: "3 SKUs", badge: 2, nodes: ["n9", "n10"] });
-    expect(facility(map, "Dock")).toMatchObject({ count: "3", badge: 0 });
+  it("counts the pallets of a buffer and their SKUs", () => {
+    expect(facility(map, "Store")).toMatchObject({
+      kind: "buffer",
+      count: "3 / 5",
+      fill: { occupied: 3, capacity: 5 },
+      stock: { bolts: 1, nuts: 1, washers: 1 },
+      nodes: ["n9"],
+    });
+    expect(facility(map, "Dock")).toMatchObject({ count: "1 / 4", stock: { bolts: 1 } });
     expect(facility(map, "Lot")).toMatchObject({ count: "3 / 4" });
+  });
+  it("shows the vehicle carrying a pallet as loaded and heading for its destination's holder", () => {
+    expect(vehicle(map, "A3")).toMatchObject({ loaded: true, pallet: "pallet-9", goal: "Dock", line: "A3 · to Dock" });
   });
   it("leaves the conveyor to the glyphs", () => {
     const projection = projectFrame(loadFrame("sprites"));
     expect(projection.glyphs.some((g) => g.id === "Belt")).toBe(true);
     const m = projection.map!;
-    const listed = [...m.vehicles, ...m.facilities, ...m.orders].map((item) => item.id);
+    const listed = [...m.vehicles, ...m.facilities].map((item) => item.id);
     expect(listed).not.toContain("Belt");
     expect(JSON.stringify(m)).not.toContain("Belt");
   });
@@ -250,9 +269,17 @@ describe("rules the fixtures do not exercise", () => {
   it("names the goal by the label of the facility, not its id", () => {
     const facilityLabelled: PreparedFrame = {
       ...frame,
-      state: { ...frame.state, East: { ...frame.state["East"]!, label: "East dock" } },
+      state: {
+        ...frame.state,
+        East: { ...frame.state["East"]!, label: "East source" },
+        "East-In": { ...frame.state["East-In"]!, label: "East dock" },
+      },
     };
+    // by its mission: the holder of its destination; without one, by its route: the first facility bound to its node
     expect(vehicle(mapOf("corridor-wait", facilityLabelled), "AGV-1").goal).toBe("East dock");
+    expect(vehicle(mapOf("corridor-wait", edit(facilityLabelled, "AGV-1", { mission: null })), "AGV-1").goal).toBe(
+      "East source",
+    );
   });
   it("holds what is reserved through the forward list of a segment, each id once", () => {
     const idle = mapOf("corridor-idle");
@@ -270,13 +297,14 @@ describe("rules the fixtures do not exercise", () => {
   });
 });
 
-describe("completed orders", () => {
-  const map = mapOf("advanced-charging");
-  it("are listed but not open, and draw no flow", () => {
-    expect(map.orders.find((o) => o.id === "order-50")!.open).toBe(false);
-    expect(vehicle(map, "AGV-3").order).toBe("order-50");
-    expect(overlayFor(map, "AGV-3")!.flow).toBeNull();
-    expect(overlayFor(map, "order-50")!.flow).toBeNull();
+describe("missions that are over", () => {
+  const frame = loadFrame("corridor-wait");
+  it.each(["concluded", "revoked"])("draw no flow when %s", (state) => {
+    const mission = { ...(frame.state["AGV-1"]!["mission"] as object), state };
+    const map = mapOf("corridor-wait", edit(frame, "AGV-1", { mission }));
+    expect(overlayFor(map, "AGV-1")!.flow).toBeNull();
+    // a mission that is over gives no goal: the route rule applies
+    expect(vehicle(map, "AGV-1").goal).toBe("East");
   });
 });
 
@@ -288,7 +316,7 @@ describe("bare-layout", () => {
       ["AGV-2", "moving", null, null],
       ["AGV-3", "working", null, null],
     ]);
-    expect(vehicle(map, "AGV-1")).toMatchObject({ goal: null, line: "AGV-1 · stopped", length: 1, width: 1 });
+    expect(vehicle(map, "AGV-1")).toMatchObject({ goal: "East-In", line: "AGV-1 · to East-In", length: 1, width: 1 });
   });
   it("leaves the capacity and the totals unknown", () => {
     expect(facility(map, "Siding").count).toBe("");
@@ -317,7 +345,14 @@ describe("items that are not in the frame", () => {
   it("shows the node id as the goal when no facility is bound to it", () => {
     const frame = loadFrame("corridor-wait");
     const route = { ...(frame.state["AGV-1"]!["route"] as object), destination: "M1" };
-    expect(vehicle(mapOf("corridor-wait", edit(frame, "AGV-1", { route })), "AGV-1").goal).toBe("M1");
+    expect(vehicle(mapOf("corridor-wait", edit(frame, "AGV-1", { route, mission: null })), "AGV-1").goal).toBe("M1");
+  });
+  it("names the holder of a mission's position by its id when it is not in the frame", () => {
+    const frame = without(loadFrame("corridor-wait"), "East-In");
+    const map = mapOf("corridor-wait", frame);
+    expect(vehicle(map, "AGV-1").goal).toBe("East-In");
+    // an end on neither a position nor a holder of the map: no flow
+    expect(overlayFor(map, "AGV-1")!.flow).toBeNull();
   });
 });
 
@@ -333,7 +368,8 @@ describe("overlayFor on corridor-wait", () => {
     expect(overlay.holds).toEqual(vehicle(map, "AGV-1").holds);
     expect(overlay.holds).toEqual(HOLDS_AGV1);
     expect(overlay.waitLine).toEqual(map.waitLines[0]);
-    expect(overlay.flow).toEqual([{ x: at("West").x, y: at("West").y }, { x: at("East").x, y: at("East").y }]);
+    // from its origin West/0 to its destination East-In/0: the centres of the two buffers
+    expect(overlay.flow).toEqual([{ x: at("West").x, y: at("West").y }, { x: at("East-In").x, y: at("East-In").y }]);
   });
   it("starts the route of a moving vehicle at the vehicle, on the arc under way", () => {
     const agv2 = vehicle(map, "AGV-2");
@@ -343,13 +379,15 @@ describe("overlayFor on corridor-wait", () => {
     expect(overlay.route[1]).toEqual({ x: d.x, y: d.y });
     expect(overlay.waitLine).toBeNull();
   });
-  it("describes the selected order", () => {
-    const overlay = overlayFor(map, "order-0")!;
-    expect(overlay.flow).toEqual(overlayFor(map, "AGV-1")!.flow);
-    expect(overlay.related).toEqual(["AGV-1"]);
-    expect(overlay.holds).toEqual([]);
-    expect(overlay.route).toEqual([]);
-    expect(overlayFor(map, "order-3")!.related).toEqual([]);
+  it("draws the flow of every vehicle with a mission under way, picked up or not", () => {
+    expect(overlayFor(map, "AGV-2")!.flow).toEqual([{ x: at("East").x, y: at("East").y }, { x: at("West-In").x, y: at("West-In").y }]);
+    expect(overlayFor(map, "AGV-3")!.flow).toEqual([{ x: at("West").x, y: at("West").y }, { x: at("East-In").x, y: at("East-In").y }]);
+  });
+  it("falls back to the holder's centre for a position that is not one of a buffer of the map", () => {
+    const frame = loadFrame("corridor-wait");
+    const mission = { ...(frame.state["AGV-1"]!["mission"] as object), origin: "West/x", destination: "Siding/0" };
+    const flow = overlayFor(mapOf("corridor-wait", edit(frame, "AGV-1", { mission })), "AGV-1")!.flow;
+    expect(flow).toEqual([{ x: at("West").x, y: at("West").y }, { x: at("Siding").x, y: at("Siding").y }]);
   });
   it("relates a facility to the vehicles bound for it", () => {
     expect(overlayFor(map, "East")!.related).toEqual(["AGV-1"]);
@@ -359,6 +397,8 @@ describe("overlayFor on corridor-wait", () => {
   it("selects nothing for null, an unknown id or a server", () => {
     expect(overlayFor(map, null)).toBeNull();
     expect(overlayFor(map, "nobody")).toBeNull();
+    expect(overlayFor(map, "mission-0")).toBeNull();
+    expect(overlayFor(map, "coordinator-0")).toBeNull();
     expect(overlayFor(mapOf("sprites"), "Belt")).toBeNull();
     expect(overlayFor(mapOf("corridor-wait"), "C")).toBeNull();
   });
@@ -396,15 +436,9 @@ describe("focusPoint", () => {
     expect(focusPoint(map, "AGV-2")).toEqual(at("AGV-2"));
     expect(focusPoint(map, "East")).toEqual(at("East"));
   });
-  it("centres an order on its vehicle, else on its origin facility", () => {
-    expect(focusPoint(map, "order-0")).toEqual(at("AGV-1"));
-    expect(focusPoint(map, "order-3")).toEqual(at("East"));
-    expect(focusPoint(map, "order-4")).toEqual(at("West"));
-  });
-  it("has no point for an order whose vehicle and origin are not in the frame, or another id", () => {
-    const frame = loadFrame("corridor-wait");
-    const order = { ...frame.state["order-3"]!, origin: "nowhere" };
-    expect(focusPoint(mapOf("corridor-wait", edit(frame, "order-3", order)), "order-3")).toBeNull();
+  it("has no point for another id", () => {
+    expect(focusPoint(map, "mission-0")).toBeNull();
+    expect(focusPoint(map, "coordinator-0")).toBeNull();
     expect(focusPoint(map, "C")).toBeNull();
     expect(focusPoint(map, "nobody")).toBeNull();
   });
@@ -501,7 +535,7 @@ describe("one source for names, waits, route positions and stock", () => {
     expect(nameOf(map, "AGV-2")).toBe("Tugger two");
     expect(nameOf(map, "East")).toBe("East dock");
     expect(nameOf(map, "AGV-1")).toBe("AGV-1");
-    expect(nameOf(map, "order-0")).toBe("order-0");
+    expect(nameOf(map, "mission-0")).toBe("mission-0");
     expect(nameOf(map, "constructor")).toBe("constructor");
   });
   it("names the blocker of a wait by its label", () => {
@@ -528,21 +562,24 @@ describe("one source for names, waits, route positions and stock", () => {
   });
   it("keeps SKUs named like members of Object.prototype", () => {
     const odd = JSON.parse('{"__proto__": 3, "constructor": 2, "crate": 1}') as Record<string, number>;
-    const map = mapOf("corridor-wait", edit(edit(frame, "AGV-1", { load: odd }), "East", { inventory: odd }));
+    const skus = JSON.parse('{"East/0": "__proto__", "East/1": "constructor", "East/2": "constructor", "East/3": "crate"}');
+    const pallets = { "East/0": "p-0", "East/1": "p-1", "East/2": "p-2", "East/3": "p-3" };
+    const map = mapOf("corridor-wait", edit(edit(frame, "AGV-1", { load: odd }), "East", { pallets, skus }));
     const load = vehicle(map, "AGV-1").load;
     expect(Object.keys(load).sort()).toEqual(["__proto__", "constructor", "crate"]);
     expect(load["constructor"]).toBe(2);
     const stock = facility(map, "East").stock!;
     expect(Object.keys(stock).sort()).toEqual(["__proto__", "constructor", "crate"]);
-    expect(stock["__proto__"]).toBe(3);
-    expect(facility(map, "East").count).toBe("3 SKUs");
+    expect(stock["constructor"]).toBe(2);
+    expect(stock["__proto__"]).toBe(1);
+    expect(facility(map, "East").count).toBe("4 / 50");
   });
-  it("gives stock to a warehouse that records an inventory, null to the others", () => {
+  it("gives stock and a fill to a buffer that records a capacity, null to the others", () => {
     const map = mapOf("corridor-wait");
-    expect(facility(map, "East").stock).toEqual({ crate: 49 });
-    expect(facility(map, "Siding").stock).toBeNull();
-    const unrecorded = facility(mapOf("corridor-wait", edit(frame, "East", { inventory: null })), "East");
-    expect(unrecorded).toMatchObject({ stock: null, count: "" });
+    expect(facility(map, "East").stock).toEqual({ crate: 50 });
+    expect(facility(map, "Siding")).toMatchObject({ stock: null, fill: null });
+    const unrecorded = facility(mapOf("corridor-wait", edit(frame, "East", { capacity: null })), "East");
+    expect(unrecorded).toMatchObject({ stock: null, fill: null, count: "" });
   });
 });
 
@@ -586,12 +623,12 @@ function frame0Moving(route: object): MapModel {
 describe("focusPoint with a scale", () => {
   const map = mapOf("advanced-charging");
   it("centres on a vehicle where its symbol is drawn: its fan-out offset at symbol level", () => {
-    const agv = vehicle(map, "AGV-1");
+    const agv = vehicle(map, "AGV-2");
     expect(agv.offset.x).toBe(-24);
-    expect(focusPoint(map, "AGV-1", 8)).toEqual({ x: agv.x - 3, y: agv.y });
+    expect(focusPoint(map, "AGV-2", 8)).toEqual({ x: agv.x - 3, y: agv.y });
     // at true size every vehicle is drawn where it is
-    expect(focusPoint(map, "AGV-1", 30)).toEqual({ x: agv.x, y: agv.y });
-    expect(focusPoint(map, "AGV-1")).toEqual({ x: agv.x, y: agv.y });
+    expect(focusPoint(map, "AGV-2", 30)).toEqual({ x: agv.x, y: agv.y });
+    expect(focusPoint(map, "AGV-2")).toEqual({ x: agv.x, y: agv.y });
   });
   it("includes a facility's offset", () => {
     const sprites = mapOf("sprites");
@@ -611,10 +648,76 @@ describe("strongHolds", () => {
     expect([...strongHolds(map, "corridor:M2", overlayFor(map, "corridor:M2"))]).toEqual(["D~M2", "M2", "J2~M2"]);
   });
   it("is nothing for another kind, an unknown id or no selection", () => {
-    expect(strongHolds(map, "order-0", overlayFor(map, "order-0")).size).toBe(0);
+    expect(strongHolds(map, "mission-0", overlayFor(map, "mission-0")).size).toBe(0);
     expect(strongHolds(map, "East", overlayFor(map, "East")).size).toBe(0);
     expect(strongHolds(map, "nowhere", null).size).toBe(0);
     expect(strongHolds(map, "constructor", null).size).toBe(0);
     expect(strongHolds(map, null, null).size).toBe(0);
+  });
+});
+
+describe("holders and positions", () => {
+  const map = mapOf("corridor-wait");
+  it("takes the holder of a position as everything before its last slash", () => {
+    expect(holderOf("R1/12")).toBe("R1");
+    expect(holderOf("East-In/0")).toBe("East-In");
+    expect(holderOf("a/b/3")).toBe("a/b");
+    expect(holderOf("Lone")).toBe("Lone");
+  });
+  it("places a position of a buffer at the buffer's centre, and nothing else", () => {
+    expect(positionPoint(map, "West/0")).toEqual({ x: -6.5, y: 0 });
+    expect(positionPoint(map, "East-In/49")).toEqual({ x: 97.5, y: 0 });
+    for (const position of ["East-In/50", "West/x", "West/07", "West/-1", "West", "Siding/0", "Nowhere/0"])
+      expect(positionPoint(map, position), position).toBeNull();
+  });
+});
+
+describe("the fill of a buffer", () => {
+  const frame = loadFrame("sprites");
+  it("counts only the keys that are its own positions below its capacity", () => {
+    const pallets = {
+      "Store/0": "p-0",
+      "Store/4": "p-4",
+      "Store/x": "p-x",
+      "Store/5": "p-5",
+      "Store/07": "p-7",
+      "Store/-1": "p-m",
+      "Store/1.0": "p-f",
+      "Dock/1": "p-d",
+      Store: "p-s",
+    };
+    const skus = { "Store/0": "bolts", "Store/4": "nuts", "Store/x": "bolts", "Store/5": "bolts" };
+    const store = facility(mapOf("sprites", edit(frame, "Store", { pallets, skus })), "Store");
+    expect(store).toMatchObject({ count: "2 / 5", fill: { occupied: 2, capacity: 5 }, stock: { bolts: 1, nuts: 1 } });
+  });
+});
+
+describe("a frame recorded by 0.18.0 (Review Focus 3)", () => {
+  const frame = loadFrozen();
+  const projection = projectFrame(frame);
+  const map = projection.map!;
+  it("projects with warehouse and order entities in its state, and shows neither", () => {
+    const kinds = new Set(Object.values(frame.state).map((f) => f["$kind"]));
+    expect(kinds.has("warehouse") && kinds.has("order")).toBe(true);
+    expect(map.facilities.map((f) => f.id)).toEqual(["Siding"]);
+    expect(JSON.stringify(map)).not.toMatch(/order-\d|"warehouse"/);
+    // its warehouses are glyphs like any kind the map does not know; its orders are not drawn (M24)
+    expect(projection.glyphs.filter((g) => g.kind === "warehouse").map((g) => [g.id, g.unplaced])).toEqual([
+      ["East", false],
+      ["West", false],
+    ]);
+  });
+  it("shows the rest: the floor, the traffic and the vehicles in the 0.18.0 states", () => {
+    expect(map.strips).toHaveLength(15);
+    expect(map.traffic).toMatchObject({ waiting: 1, longestWait: 6, waits: 2 });
+    expect(map.vehicles.map((v) => [v.id, v.state, v.shown, v.doing, v.loaded, v.pallet, v.mission, v.goal])).toEqual([
+      ["AGV-1", "TRAVELING_LOADED", "waiting", "waiting 6 s for AGV-2", true, null, null, "E"],
+      ["AGV-2", "TRAVELING_LOADED", "moving", "moving", true, null, null, "W"],
+      ["AGV-3", "WAITING_LOAD", "working", "loading", true, null, null, null],
+    ]);
+    expect(map.waitLines.map((l) => [l.agv, l.blocker])).toEqual([["AGV-1", "AGV-2"]]);
+    expect(overlayFor(map, "AGV-1")!.flow).toBeNull();
+    expect(overlayFor(map, "order-0")).toBeNull();
+    expect(focusPoint(map, "order-0")).toBeNull();
   });
 });

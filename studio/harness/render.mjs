@@ -29,7 +29,7 @@ const SHOTS = [
   { name: "corridor-symbol", frame: "corridor-wait", scale: 8 },
   { name: "corridor-true", frame: "corridor-wait", scale: 30, x: 46, y: 2 },
   { name: "corridor-select-agv", frame: "corridor-wait", scale: 8, select: "AGV-1" },
-  { name: "corridor-select-order", frame: "corridor-wait", scale: 8, select: "order-0" },
+  { name: "corridor-select-buffer", frame: "corridor-wait", scale: 8, select: "West" },
   { name: "corridor-select-facility", frame: "corridor-wait", scale: 8, select: "East" },
   { name: "idle-symbol", frame: "corridor-idle", scale: 8 },
   { name: "advanced-symbol", frame: "advanced-charging" },
@@ -45,6 +45,8 @@ const SHOTS = [
   { name: "sprites-true-east", frame: "sprites", scale: 30, x: 60 },
   { name: "production", frame: "production" },
   { name: "no-layout", frame: "no-layout" },
+  // a frame recorded by 0.18.0: its warehouses are plain glyphs, its orders are not drawn
+  { name: "frozen-0.18.0", frame: "corridor-wait-0.18.0", scale: 8 },
 ];
 
 // `vite` does not resolve from studio/: run the one of the scene package, with an absolute config path.

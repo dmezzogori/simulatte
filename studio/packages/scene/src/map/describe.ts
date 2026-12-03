@@ -1,4 +1,13 @@
-import { nameOf, routeIndex, type FacilityItem, type MapModel, type OrderItem, type VehicleItem } from "./model";
+import {
+  holderOf,
+  nameOf,
+  naturalCompare,
+  routeIndex,
+  underWay,
+  type FacilityItem,
+  type MapModel,
+  type VehicleItem,
+} from "./model";
 import { finite, strings, type Fields } from "./read";
 
 /** One line of the click detail; `refs` are the ids named in it that can be selected, in order of appearance. */
@@ -24,7 +33,6 @@ function selectableOf(model: MapModel): ReadonlySet<string> {
   if (!ids) {
     ids = new Set<string>([
       ...model.vehicles.map((v) => v.id),
-      ...model.orders.map((o) => o.id),
       ...model.facilities.map((f) => f.id),
       ...model.nodes.map((n) => n.id),
       ...model.strips.map((s) => s.id),
@@ -48,12 +56,9 @@ export function describe(model: MapModel, state: Readonly<Record<string, Fields>
     const refs = [...new Set(named.filter((name) => selectable.has(name)))];
     return refs.length ? { text, refs } : { text };
   };
-  const time = (v: unknown): string | null => (finite(v) === null ? null : one(v as number));
 
   const vehicle = model.vehicles.find((v) => v.id === id);
-  if (vehicle && kind === "agv") return vehicleLines(model, state, vehicle, make);
-  const order = model.orders.find((o) => o.id === id);
-  if (order && kind === "order") return orderLines(model, order, fields!, make, time);
+  if (vehicle && kind === "agv") return vehicleLines(model, vehicle, make);
   const facility = model.facilities.find((f) => f.id === id);
   if (facility && fields) return facilityLines(model, facility, fields, make);
   if (fields && kind === "node" && model.nodes.some((n) => n.id === id)) return nodeLines(model, id, fields, make);
@@ -66,25 +71,20 @@ type Make = (text: string, named?: readonly string[]) => DetailLine;
 /** The names of ids as the line prints them (`nameOf`); the refs stay the ids. */
 const namesOf = (model: MapModel, ids: readonly string[]): string[] => ids.map((id) => nameOf(model, id));
 
-function vehicleLines(model: MapModel, state: Readonly<Record<string, Fields>>, v: VehicleItem, make: Make): DetailLine[] {
+function vehicleLines(model: MapModel, v: VehicleItem, make: Make): DetailLine[] {
   const lines: DetailLine[] = [make([v.label, ...(v.fleet !== null ? [`fleet ${v.fleet}`] : []), v.state].join(" · "))];
 
-  // load and order: the order only when it is open
-  const order = v.order === null ? undefined : model.orders.find((o) => o.id === v.order);
-  const parts = [v.loaded ? `Load ${quantities(v.load)}` : "Empty"];
-  const named: string[] = [];
-  if (v.order !== null && (!order || order.open)) {
-    named.push(v.order);
-    let text = v.order;
-    if (order) {
-      named.push(order.origin, order.destination);
-      text += `, ${nameOf(model, order.origin)} → ${nameOf(model, order.destination)}`;
-      const picked = finite(Object.hasOwn(state, order.id) ? state[order.id]!["picked_at"] : null);
-      if (order.picked && picked !== null) text += `, picked at ${one(picked)}`;
-    }
-    parts.push(text);
-  }
-  lines.push(make(parts.join(" · "), named));
+  // what it carries (a 0.18.0 recording: its load) and its mission, with refs to the two holders in the model
+  const carried = v.pallet !== null ? `Pallet ${v.pallet}` : v.loaded ? `Load ${quantities(v.load)}` : "Empty";
+  const m = v.mission;
+  lines.push(
+    m === null
+      ? make(carried)
+      : make(`${carried} · mission ${m.id} (${m.state}), ${m.origin} → ${m.destination}`, [
+          holderOf(m.origin),
+          holderOf(m.destination),
+        ]),
+  );
 
   // where it is
   const where: string[] = [];
@@ -139,37 +139,15 @@ function nextNode(length: number, v: VehicleItem): number {
   return i >= 0 && i + 1 < length ? i + 1 : -1;
 }
 
-function orderLines(
-  model: MapModel,
-  order: OrderItem,
-  fields: Fields,
-  make: Make,
-  time: (v: unknown) => string | null,
-): DetailLine[] {
-  const lines = [make(`${order.id} · ${order.status}`), make(`Carries ${order.quantity} ${order.sku}`)];
-  lines.push(
-    make(`From ${nameOf(model, order.origin)}`, [order.origin]),
-    make(`To ${nameOf(model, order.destination)}`, [order.destination]),
-  );
-  for (const [label, field] of [
-    ["Created", "created_at"],
-    ["Dispatched", "dispatched_at"],
-    ["Picked", "picked_at"],
-    ["Delivered", "delivered_at"],
-  ] as const) {
-    const t = time(fields[field]);
-    if (t !== null) lines.push(make(`${label} at ${t}`));
-  }
-  lines.push(order.agv !== null ? make(`Vehicle ${nameOf(model, order.agv)}`, [order.agv]) : make("No vehicle yet"));
-  return lines;
-}
-
 function facilityLines(model: MapModel, f: FacilityItem, fields: Fields, make: Make): DetailLine[] {
   const lines = [make(`${f.label} · ${f.kind.replace("_", " ")}`)];
   const slots = finite(fields["slots_in_use"]);
-  if (f.kind === "warehouse") {
-    if (f.stock !== null) lines.push(make(`Stock ${Object.keys(f.stock).length ? quantities(f.stock) : "none"}`));
-    if (slots !== null) lines.push(make(`Slots in use ${slots}`));
+  if (f.kind === "buffer") {
+    if (f.fill !== null) {
+      const stock = Object.entries(f.stock ?? {}).sort(([a], [b]) => naturalCompare(a, b));
+      lines.push(make(`Pallets ${f.fill.occupied} of ${f.fill.capacity}`));
+      lines.push(make(`By SKU: ${joined(stock.map(([sku, n]) => `${sku} ${n}`), "none")}`));
+    }
   } else if (f.kind === "parking_area") {
     const parked = strings(fields["parked"]);
     const capacity = finite(fields["capacity"]);
@@ -184,16 +162,28 @@ function facilityLines(model: MapModel, f: FacilityItem, fields: Fields, make: M
     lines.push(make(`Slots in use ${slots}${total !== null ? ` of ${total}` : ""}`));
   }
   if (f.nodes.length) {
-    lines.push(make(`${f.kind === "warehouse" ? "Bays at" : f.nodes.length > 1 ? "Nodes" : "Node"} ${f.nodes.join(", ")}`, f.nodes));
+    lines.push(make(`${f.nodes.length > 1 ? "Nodes" : "Node"} ${f.nodes.join(", ")}`, f.nodes));
     // a vehicle under way keeps the node it left as its recorded node: it is not at it
     const here = model.vehicles.filter((v) => v.arc === null && v.node !== null && f.nodes.includes(v.node)).map((v) => v.id);
     lines.push(make(`Vehicles at it: ${joined(namesOf(model, here), "none")}`, here));
   }
-  if (f.kind === "warehouse") {
-    const open = model.orders.filter((o) => o.open);
-    const from = open.filter((o) => o.origin === f.id).map((o) => o.id);
-    const to = open.filter((o) => o.destination === f.id).map((o) => o.id);
-    lines.push(make(`Open orders from it: ${joined(from, "none")}`, from), make(`Open orders to it: ${joined(to, "none")}`, to));
+  if (f.kind === "buffer") {
+    // the missions under way, by the holder of their origin and of their destination, in mission id order
+    const bound = model.vehicles
+      .filter((v) => underWay(v.mission))
+      .sort((a, b) => naturalCompare(a.mission!.id, b.mission!.id) || naturalCompare(a.id, b.id));
+    for (const [label, end] of [
+      ["Missions from it", "origin"],
+      ["Missions to it", "destination"],
+    ] as const) {
+      const ofIt = bound.filter((v) => holderOf(v.mission![end]) === f.id);
+      lines.push(
+        make(
+          `${label}: ${joined(ofIt.map((v) => `${v.mission!.id} (${v.label})`), "none")}`,
+          ofIt.map((v) => v.id),
+        ),
+      );
+    }
   }
   return lines;
 }

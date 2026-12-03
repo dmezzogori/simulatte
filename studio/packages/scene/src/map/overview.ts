@@ -1,4 +1,4 @@
-import { nameOf, naturalCompare, type MapModel, type Shown, type VehicleItem } from "./model";
+import { naturalCompare, underWay, type MapModel, type Shown, type VehicleItem } from "./model";
 
 /** One line of the panel: the id to select, the state mark of a vehicle (else null) and the text. */
 export interface OverviewLine {
@@ -17,8 +17,11 @@ export interface OverviewGroup {
 }
 export interface Overview {
   vehicles: readonly OverviewGroup[];
-  /** `counts` has no prototype: a status may be named `__proto__`. */
-  goods: { counts: Readonly<Record<string, number>>; lines: readonly OverviewLine[]; hidden: number };
+  /**
+   * The missions under way, counted by mission state. Each is a field of its vehicle (W14), whose line names its
+   * pallet and goal: the panel lists no line per mission. `counts` has no prototype: a state may be named `__proto__`.
+   */
+  goods: { counts: Readonly<Record<string, number>> };
   traffic: string;
   facilities: readonly OverviewLine[];
 }
@@ -26,7 +29,7 @@ export interface OverviewOptions {
   /** A case-insensitive substring of the vehicle's text. */
   filter: string;
   waitingOnly: boolean;
-  /** Lines per group and for the goods; 200 when omitted. */
+  /** Lines per group; 200 when omitted. */
   cap?: number;
 }
 
@@ -38,10 +41,13 @@ const quantities = (load: Readonly<Record<string, number>>): string =>
     .map(([sku, n]) => `${n} ${sku}`)
     .join(", ");
 
+/** What a vehicle carries: its pallet, else (a 0.18.0 recording) its load, else nothing. */
+const carried = (v: VehicleItem): string =>
+  v.pallet !== null ? `loaded ${v.pallet}` : v.loaded ? `loaded, ${quantities(v.load)}` : "empty";
+
 /** The text of a vehicle, from the model's own `doing` and `goal` so that the map and the panel agree. */
 function vehicleText(v: VehicleItem): string {
-  const load = v.loaded ? `loaded, ${quantities(v.load)}` : "empty";
-  return `${v.label} · ${load}${v.goal !== null ? ` → ${v.goal}` : ""} · ${v.doing}`;
+  return `${v.label} · ${carried(v)}${v.goal !== null ? ` → ${v.goal}` : ""} · ${v.doing}`;
 }
 
 /** Stranded first, then waiting by longest wait, then the rest by id. */
@@ -88,28 +94,18 @@ export function overview(model: MapModel, options: OverviewOptions): Overview {
       .filter((line) => line.text.toLowerCase().includes(filter));
     return { fleet, counts, lines: matching.slice(0, cap), hidden: Math.max(0, matching.length - cap) };
   });
-  const open = model.orders.filter((o) => o.open).sort((a, b) => a.createdAt - b.createdAt || naturalCompare(a.id, b.id));
-  const statuses: Record<string, number> = Object.create(null);
-  for (const o of open) statuses[o.status] = (statuses[o.status] ?? 0) + 1;
-  const goods = open.slice(0, cap).map(
-    (o): OverviewLine => ({
-      id: o.id,
-      shown: null,
-      text: `${o.id} · ${o.quantity} ${o.sku} ${nameOf(model, o.origin)} → ${nameOf(model, o.destination)} · ${
-        o.agv === null ? "unassigned" : o.picked ? `on ${nameOf(model, o.agv)}` : `${nameOf(model, o.agv)}, not picked`
-      }`,
-    }),
-  );
+  const states: Record<string, number> = Object.create(null);
+  for (const v of model.vehicles) if (underWay(v.mission)) states[v.mission.state] = (states[v.mission.state] ?? 0) + 1;
   const facilities = [...model.facilities]
     .sort((a, b) => naturalCompare(a.id, b.id))
     .map((f): OverviewLine => {
       const stock = Object.entries(f.stock ?? {}).sort(([a], [b]) => naturalCompare(a, b));
-      const detail = stock.length ? stock.map(([sku, n]) => `${sku} ${n}`).join(", ") : f.count;
-      return { id: f.id, shown: null, text: detail ? `${f.label} · ${detail}` : f.label };
+      const parts = [f.label, ...(f.count ? [f.count] : []), ...(stock.length ? [stock.map(([sku, n]) => `${sku} ${n}`).join(", ")] : [])];
+      return { id: f.id, shown: null, text: parts.join(" · ") };
     });
   return {
     vehicles,
-    goods: { counts: statuses, lines: goods, hidden: Math.max(0, open.length - cap) },
+    goods: { counts: states },
     traffic: trafficText(model),
     facilities,
   };

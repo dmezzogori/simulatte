@@ -1,31 +1,10 @@
 import type { Point } from "../project";
-import { SYMBOL_PX, fanOut, naturalCompare, type FacilityItem, type OrderItem, type StaticMap } from "./model";
-import { finite, named, object, quantitiesOf, text, type Fields } from "./read";
+import { SYMBOL_PX, fanOut, naturalCompare, positionIndex, type FacilityItem, type StaticMap } from "./model";
+import { finite, named, object, text, type Fields } from "./read";
 
-const CLOSED = new Set(["COMPLETED", "FAILED", "CANCELLED"]);
-const KINDS = ["warehouse", "parking_area", "charging_station"] as const;
+/** The kinds drawn as facilities; any other kind (a 0.18.0 `warehouse` among them) is left to the glyphs. */
+const KINDS = ["buffer", "parking_area", "charging_station"] as const;
 type Kind = (typeof KINDS)[number];
-
-/** Every order in the state, with `open` false for those that ended but are not yet retired. */
-export function buildOrders(state: Readonly<Record<string, Fields>>): OrderItem[] {
-  const orders: OrderItem[] = [];
-  for (const [id, fields] of Object.entries(state)) {
-    if (fields["$kind"] !== "order") continue;
-    orders.push({
-      id,
-      sku: text(fields["sku"]) ?? "",
-      quantity: finite(fields["quantity"]) ?? 0,
-      origin: text(fields["origin"]) ?? "",
-      destination: text(fields["destination"]) ?? "",
-      status: text(fields["status"]) ?? "",
-      agv: text(fields["agv"]),
-      picked: fields["picked_at"] !== null && fields["picked_at"] !== undefined,
-      createdAt: finite(fields["created_at"]) ?? 0,
-      open: !CLOSED.has(String(fields["status"])),
-    });
-  }
-  return orders;
-}
 
 const BOUND = /^(.*):(?:node|(?:input|output)_bays\/\d+)$/;
 
@@ -46,20 +25,34 @@ export function indexBindings(bindings: Fields): Map<string, string[]> {
   return index;
 }
 
-/** A warehouse's stock per SKU; null for the other kinds and for an inventory that is not recorded. */
-function stockOf(kind: Kind, fields: Fields): Record<string, number> | null {
-  const inventory = fields["inventory"];
-  if (kind !== "warehouse" || inventory === null || typeof inventory !== "object" || Array.isArray(inventory)) return null;
-  return quantitiesOf(inventory);
+/**
+ * A buffer's fill and its pallets per SKU: the keys of its `pallets` that are its own positions `"<id>/<n>"`, `n` a
+ * decimal integer below its capacity (any other key is ignored), with the SKU its `skus` records for each. Null for the
+ * other kinds and for a buffer without a recorded capacity.
+ */
+function bufferFill(
+  id: string,
+  kind: Kind,
+  fields: Fields,
+): { fill: FacilityItem["fill"]; stock: Record<string, number> | null } {
+  const capacity = finite(fields["capacity"]);
+  if (kind !== "buffer" || capacity === null || capacity < 0) return { fill: null, stock: null };
+  const skus = object(fields["skus"]);
+  const stock: Record<string, number> = Object.create(null);
+  let occupied = 0;
+  for (const key of Object.keys(object(fields["pallets"]))) {
+    const n = key.startsWith(`${id}/`) ? positionIndex(key.slice(id.length + 1)) : null;
+    if (n === null || n >= capacity) continue;
+    occupied++;
+    const sku = Object.hasOwn(skus, key) ? text(skus[key]) : null;
+    if (sku !== null) stock[sku] = (stock[sku] ?? 0) + 1;
+  }
+  return { fill: { occupied, capacity }, stock };
 }
 
-/** What is shown under the name: a warehouse's stock (from `stockOf`), the occupancy of the others. */
-function countOf(kind: Kind, fields: Fields, stock: Readonly<Record<string, number>> | null): string {
-  if (kind === "warehouse") {
-    if (stock === null) return "";
-    const quantities = Object.values(stock);
-    return quantities.length === 1 ? String(Math.round(quantities[0]!)) : `${quantities.length} SKUs`;
-  }
+/** What is shown under the name: the occupancy `<used> / <capacity>`; "" when the capacity is not recorded. */
+function countOf(kind: Kind, fields: Fields, fill: FacilityItem["fill"]): string {
+  if (kind === "buffer") return fill === null ? "" : `${fill.occupied} / ${fill.capacity}`;
   const capacity = finite(kind === "parking_area" ? fields["capacity"] : fields["slots"]);
   if (capacity === null) return "";
   const used =
@@ -76,10 +69,9 @@ export interface FacilityInput {
   state: Readonly<Record<string, Fields>>;
   /** Positions of every placed entity. */
   positions: ReadonlyMap<string, Point>;
-  orders: readonly OrderItem[];
 }
 
-/** Warehouses, parking areas and charging stations that have a position, in natural id order. */
+/** Buffers, parking areas and charging stations that have a position, in natural id order. */
 export function buildFacilities(input: FacilityInput, cache?: StaticMap): FacilityItem[] {
   const placements = object(object(input.layout["resolved"])["placements"]);
   let bound = cache?.bindings;
@@ -87,9 +79,6 @@ export function buildFacilities(input: FacilityInput, cache?: StaticMap): Facili
     bound = indexBindings(object(input.layout["bindings"]));
     if (cache) cache.bindings = bound;
   }
-  const waiting = new Map<string, number>();
-  for (const order of input.orders)
-    if (order.status === "PENDING") waiting.set(order.origin, (waiting.get(order.origin) ?? 0) + 1);
   const items: Omit<FacilityItem, "offset">[] = [];
   for (const [id, fields] of Object.entries(input.state)) {
     const kind = KINDS.find((k) => k === fields["$kind"]);
@@ -101,7 +90,7 @@ export function buildFacilities(input: FacilityInput, cache?: StaticMap): Facili
       const n = finite(v);
       return n !== null && n > 0 ? n : 1;
     };
-    const stock = stockOf(kind, fields);
+    const { fill, stock } = bufferFill(id, kind, fields);
     items.push({
       id,
       kind,
@@ -112,9 +101,9 @@ export function buildFacilities(input: FacilityInput, cache?: StaticMap): Facili
       depth: size(footprint["depth"]),
       rotation: ((finite(place["rotation"]) ?? 0) * Math.PI) / 180,
       nodes: [...(bound.get(id) ?? [])],
-      count: countOf(kind, fields, stock),
+      count: countOf(kind, fields, fill),
+      fill,
       stock,
-      badge: waiting.get(id) ?? 0,
     });
   }
   items.sort((a, b) => naturalCompare(a.id, b.id));

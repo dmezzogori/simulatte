@@ -188,14 +188,23 @@ it("opens a layered-v2 bundle whose vehicles carry their size, and keeps layered
   expect(layoutExpected.layout["algorithms"]).toEqual({ auto: "layered-v1", network: "network-v1", hash: "layout-hash-v1" });
 });
 
-it("opens a layered-v2 bundle whose facility targets carry node_ids", async () => {
+// a buffer carries the node it is bound to; a warehouse of a 0.18.0 trace keeps opening (Review Focus 3)
+it.each([
+  ["buffer", ["a"]],
+  ["warehouse", ["a", "b"]],
+])("opens a layered-v2 bundle whose %s target carries node_ids", async (kind, ids) => {
   const layout = structuredClone(layoutExpected.layout) as Record<string, any>;
-  const facility = { kind: "warehouse", explicitly_placed: false };
-  layout["targets"]["store"] = { ...facility, explicitly_named: true, node_ids: ["a", "b"] };
-  layout["auto"].targets["store"] = { ...facility, node_ids: ["a", "b"] };
+  const facility = { kind, explicitly_placed: false };
+  layout["targets"]["store"] = { ...facility, explicitly_named: true, node_ids: ids };
+  layout["auto"].targets["store"] = { ...facility, node_ids: ids };
   layout["algorithms"].auto = layout["auto"].algorithm = "layered-v2";
   const trace = await openTrace(buildTrace({ ...INITIAL, layout }));
-  expect((trace.layout?.["targets"] as any).store.node_ids).toEqual(["a", "b"]);
+  expect((trace.layout?.["targets"] as any).store.node_ids).toEqual(ids);
+});
+
+it("reads the corridor example's buffers with the node each is bound to", () => {
+  expect(exampleExpected.layout["targets"]["West"]).toMatchObject({ kind: "buffer", node_ids: ["W"] });
+  expect(exampleExpected.layout["targets"]["West-In"]).toMatchObject({ kind: "buffer", node_ids: ["W"] });
 });
 
 it.each([

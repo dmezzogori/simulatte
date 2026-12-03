@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import { expect, it } from "vitest";
-import { loadFrame } from "./fixtures";
+import { loadFrame, loadFrozen } from "./fixtures";
 
 const NAMES = [
   "corridor-wait",
@@ -36,6 +36,16 @@ it.each(NAMES)("loads %s", (name) => {
 it("records the wait of AGV-1 in corridor-wait", () => {
   const agv = loadFrame("corridor-wait").state["AGV-1"] as { wait: { blockers: string[] } };
   expect(agv.wait.blockers).toEqual(["AGV-2"]);
+});
+
+it("keeps the frozen frame of 0.18.0, with its warehouses, orders and vehicle states", () => {
+  const frame = loadFrozen();
+  const kinds = Object.values(frame.state).map((f) => f["$kind"]);
+  expect(kinds.filter((k) => k === "warehouse")).toHaveLength(2);
+  expect(kinds.filter((k) => k === "order")).toHaveLength(5);
+  expect(frame.state["AGV-3"]).toMatchObject({ state: "WAITING_LOAD", load: { crate: 1 }, order: "order-2" });
+  expect(frame.state["AGV-1"]).not.toHaveProperty("pallet");
+  expect(frame).toMatchObject({ time: 128, cursor: expect.any(Array) });
 });
 
 it("gives bare-layout no wait key", () => {

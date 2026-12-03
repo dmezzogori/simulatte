@@ -2,8 +2,8 @@ import { test, expect, type Page } from "@playwright/test";
 import { existsSync } from "node:fs";
 
 // The map through the render harness (harness/, served on its own port by playwright.config.ts): seven canvases with
-// labels hidden (three of them pin the scene without a map and the sprites), then the Overview panel and the click
-// detail with hostile labels, and their updates in place. The harness sets `document.title = "ready"` once the scene
+// labels hidden (three of them pin the scene without a map and the sprites), a frame recorded by 0.18.0, then the
+// Overview panel and the click detail with hostile labels, and their updates in place. The harness sets `document.title = "ready"` once the scene
 // has drawn.
 const harness = "http://127.0.0.1:4174/";
 const hostile = "</script><img src=x onerror=alert(1)>";
@@ -100,6 +100,20 @@ for (const shot of SHOTS)
     await expect(page.locator("#host canvas")).toHaveScreenshot(`${shot.name}.png`, { maxDiffPixels: 300 });
   });
 
+test("a frame recorded by 0.18.0 draws its floor and vehicles without an error (Review Focus 3)", async ({ page }) => {
+  const problems = await open(page, "frame=corridor-wait-0.18.0&scale=8&labels=0");
+  const counts = await count(page, { strip, moving, waiting });
+  for (const name of ["strip", "moving", "waiting"]) expect(counts[name], `${name} pixels`).toBeGreaterThanOrEqual(20);
+  // its warehouses and orders are not facilities: the panel lists the parking area alone and no mission
+  const panel = await open(page, "frame=corridor-wait-0.18.0&panel=1");
+  await expect(page.locator('#overview .ov-line[data-id="Siding"]')).toHaveCount(1);
+  await expect(page.locator('#overview .ov-line[data-id="East"]')).toHaveCount(0);
+  await expect(page.locator("#overview")).toContainText("No missions under way");
+  const detail = await open(page, "frame=corridor-wait-0.18.0&detail=AGV-3");
+  await expect(page.locator("#detail .detail-line").nth(1)).toHaveText("Load 1 crate");
+  expect([...problems, ...panel, ...detail]).toEqual([]);
+});
+
 test("the Overview panel shows a hostile label as text and a click on a line marks it selected", async ({ page }) => {
   const problems = await open(page, "frame=sprites&panel=1");
   const line = page.locator(`#overview .ov-line[data-id="${hostileVehicle}"]`);
@@ -131,9 +145,9 @@ test("a ref of the detail shows the lines of the entity it names", async ({ page
 });
 
 // The in-place update paths: a second fixture (`then`) is rendered after DOM nodes are tagged with a property, and the
-// tagged nodes must still be in the page with new texts. corridor-wait and corridor-idle differ in the refs of every
-// detail and in the order of the panel's lines, so both views are rebuilt between them (checked last); the pairs
-// below keep the structure and change texts.
+// tagged nodes must still be in the page with new texts. corridor-wait and two-fleets differ in the groups of the
+// panel, and corridor-wait and corridor-idle in the refs of every detail, so those views are rebuilt between them
+// (checked last); the pairs below keep the structure and change texts.
 async function renderThen(page: Page): Promise<void> {
   await page.evaluate(() => (globalThis as unknown as { renderThen: () => void }).renderThen());
   await expect(page).toHaveTitle("then");
@@ -161,18 +175,20 @@ test("the Overview writes new texts into the same lines when its shape is unchan
   await expect(line).toContainText("waiting 6 s for AGV-2");
   await line.evaluate((node) => ((node as unknown as { tagged: boolean }).tagged = true));
   await renderThen(page);
-  await expect(line).toContainText("AGV-1 · loaded, 1 crate · stopped");
+  await expect(line).toContainText("AGV-1 · loaded pallet-0 → East-In · stopped");
   expect(await line.evaluate((node) => (node as unknown as { tagged?: boolean }).tagged === true && node.isConnected)).toBe(true);
   expect(problems).toEqual([]);
 });
 
 test("the Overview and the detail show the second frame after a rebuild", async ({ page }) => {
-  const problems = await open(page, "frame=corridor-wait&then=corridor-idle&panel=1");
+  // AGV-3 moves to a second fleet: the panel gains a group
+  const problems = await open(page, "frame=corridor-wait&then=two-fleets&panel=1");
+  await expect(page.locator("#overview .ov-fleet")).toHaveText(["tuggers"]);
   await renderThen(page);
-  await expect(page.locator('#overview .ov-line[data-id="AGV-3"]')).toContainText("waiting 1 s for AGV-1");
-  await expect(page.locator("#overview")).not.toContainText("waiting 6 s for AGV-2");
-  const detail = await open(page, "frame=corridor-wait&then=corridor-idle&detail=AGV-1");
+  await expect(page.locator("#overview .ov-fleet")).toHaveText(["shuttles", "tuggers"]);
+  await expect(page.locator('#overview .ov-line[data-id="AGV-3"]')).toContainText("AGV-3 · empty → West · picking up");
+  const detail = await open(page, "frame=corridor-wait&then=corridor-idle&detail=AGV-3");
   await renderThen(page);
-  await expect(page.locator("#detail .detail-line").first()).toHaveText("AGV-1 · fleet tuggers · UNLOADED_TRAVEL");
+  await expect(page.locator("#detail .detail-line").first()).toHaveText("AGV-3 · fleet tuggers · UNLOADED_TRAVEL");
   expect([...problems, ...detail]).toEqual([]);
 });

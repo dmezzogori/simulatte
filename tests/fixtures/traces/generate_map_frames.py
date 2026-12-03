@@ -4,20 +4,24 @@ Each fixture is one JSON file ``{time, cursor, state, initialState, layout}``, t
 come from a recording. The TypeScript tests (``studio/packages/scene/test/fixtures.ts``) and the render harness
 (``studio/harness``) load them, so the map is developed and looked at without a simulation run.
 
-The four intralogistics examples (their 0.18.0 copies, :data:`LEGACY_EXAMPLES`) are recorded as
-``generate.record_example`` records them (the corridor with seed 19, the advanced one with its own seed 42 and
-``main(plot=False)``, the simple and the intermediate one with seed 0). The state is the trace's ``state_at`` and the
-layout is the trace's bundle, cut down to what the scene reads: ``schema_version``, ``resolved``, ``network.graph``,
-``bindings`` and ``targets``. Every other key of the bundle (hashes, layers, leaves, dependencies, auto, aliases,
-algorithms, stages, topology, diagnostics, required_paths, the other ``network`` keys) is dropped.
+The four intralogistics examples (``examples/``) are recorded as ``generate.record_example`` records them (the
+corridor with seed 19, the advanced one with its own seed 42 and ``main(plot=False)``, the simple and the intermediate
+one with seed 0). The state is the trace's ``state_at`` and the layout is the trace's bundle, cut down to what the
+scene reads: ``schema_version``, ``resolved``, ``network.graph``, ``bindings`` and ``targets``. Every other key of the
+bundle (hashes, layers, leaves, dependencies, auto, aliases, algorithms, stages, topology, diagnostics,
+required_paths, the other ``network`` keys) is dropped.
 
 Everything the map reads (spec §6: the vehicle size, the facilities' ``node_ids`` and positions, ``wait``, ``route``,
-the capacities and the fleet counters) is recorded; nothing is added by hand except in ``two-fleets`` (a second fleet)
-and ``sprites``, which is built by hand. The generator fails when an example no longer gives the measured facts the
-tests rely on (:func:`check_corridor`, :func:`check_advanced`, :func:`check_moving`). ``bare-layout`` stands for a
-trace recorded before Stage 2: the corridor example is recorded for it once more with the facilities' ``node_ids``
-withheld (:func:`without_node_ids`, which leaves them in the grid), and the vehicle size, ``wait``, ``route``,
-capacities and counters it records are deleted from it (:func:`unsized`, :func:`unrouted`, :func:`uncounted`).
+the capacities, the fleet counters, a buffer's ``pallets`` and a vehicle's ``pallet`` and ``mission``) is recorded;
+nothing is added by hand except in ``two-fleets`` (a second fleet) and ``sprites``, which is built by hand. The
+generator fails when an example no longer gives the measured facts the tests rely on (:func:`check_corridor`,
+:func:`check_advanced`, :func:`check_moving`). ``bare-layout`` stands for a trace recorded before Stage 2: the corridor
+example is recorded for it once more with the facilities' ``node_ids`` withheld (:func:`without_node_ids`, which
+leaves them in the grid), and the vehicle size, ``wait``, ``route``, capacities and counters it records are deleted
+from it (:func:`unsized`, :func:`unrouted`, :func:`uncounted`).
+
+A recording of 0.18.0, with ``warehouse`` and ``order`` entities, is not written here: its frame is frozen in
+``studio/fixtures/frozen/corridor-wait-0.18.0.json`` (made once with simulatte 0.18.0, never regenerated).
 """
 
 from __future__ import annotations
@@ -44,10 +48,6 @@ from simulatte.trace import ChunkLimits
 
 ROOT = Path(__file__).resolve().parents[3]
 OUT = ROOT / "studio" / "fixtures" / "map"
-LEGACY_EXAMPLES = Path(__file__).resolve().parent / "legacy_examples"
-"""The four intralogistics examples of 0.18.0, on warehouses and transfer orders, without their collectors (which take
-a ``Fleet`` since the warehouse release, Task 16 of plan 1c): the frames are recorded from them until the map reads the
-fleet layer (Task 17 records the migrated examples and deletes the copies)."""
 LARGE_SEQ = 10**9
 """A sequence number above every event: ``state_at((t, LARGE_SEQ))`` is the state after everything at time `t`."""
 
@@ -72,7 +72,7 @@ def record_main(path: Path, example: str, *, seed: int, **kwargs: Any) -> None:
             super().__init__(seed=seed, provenance=generate.PROVENANCE)
             TraceRecorder(self, path, chunk_limits=limits)
 
-    main = runpy.run_path(str(LEGACY_EXAMPLES / f"{example}.py"), run_name="__headless__")["main"]
+    main = runpy.run_path(str(generate.EXAMPLES / f"{example}.py"), run_name="__headless__")["main"]
     main.__globals__["Environment"] = Recorded
     with generate.fixed_volatile_metadata(), redirect_stdout(io.StringIO()):
         main(**kwargs)
@@ -213,18 +213,20 @@ def check_corridor(frame: Plain) -> None:
         ("E_S", "J2"), ("E", "E_S"), ("E", "E_N"), ("E_N", "J2"),
     }, one_way  # fmt: skip
     a1, a2, a3 = state["AGV-1"], state["AGV-2"], state["AGV-3"]
-    assert (a1["node"], a1["state"], a1["motion"], a1["load"], a1["order"]) == (
-        "C", "TRAFFIC_WAIT", None, {"crate": 1}, "order-0"
-    )  # fmt: skip
+    assert (a1["node"], a1["state"], a1["motion"], a1["pallet"]) == ("C", "TRAFFIC_WAIT", None, "pallet-0")
+    mission = {"id": "mission-0", "pallet": "pallet-0", "origin": "West/0", "destination": "East-In/0"}
+    assert a1["mission"] == {**mission, "state": "loaded_travel"}, a1["mission"]
     assert a1["heading"] == 0.0
     motion = a2["motion"]
-    assert (motion["from"], motion["to"], a2["state"], a2["order"]) == ("M2", "D", "LOADED_TRAVEL", "order-1")
-    assert math.isclose(a2["heading"], math.pi) and a2["load"] == {"crate": 1}
+    assert (motion["from"], motion["to"], a2["state"], a2["pallet"]) == ("M2", "D", "LOADED_TRAVEL", "pallet-50")
+    assert (a2["mission"]["origin"], a2["mission"]["destination"]) == ("East/0", "West-In/0"), a2["mission"]
+    assert math.isclose(a2["heading"], math.pi)
     # position along the piecewise description: 8.5 s at 1.5 m/s, then a deceleration of 0.5 m/s2
     elapsed = frame["time"] - motion["t_start"]
     run = 1.5 * elapsed if elapsed <= 8.5 else 12.75 + 1.5 * (elapsed - 8.5) - 0.25 * (elapsed - 8.5) ** 2
     assert math.isclose(70.0 - run, 57.53, abs_tol=0.01), "AGV-2 at x = 57.53"
-    assert (a3["node"], a3["state"], a3["motion"]) == ("W", "SERVICE", None)
+    assert (a3["node"], a3["state"], a3["motion"], a3["pallet"]) == ("W", "SERVICE", None, None)
+    assert (a3["mission"]["origin"], a3["mission"]["state"]) == ("West/1", "picking_up"), a3["mission"]
     assert math.isclose(a3["heading"], -2.356, abs_tol=1e-3)
     # held (§5.5): reserved by a vehicle itself, or a member of a zone that is
     members = {m for v in state.values() if v["$kind"] == "zone" and v["reserved_by"] for m in v["members"]}
@@ -237,16 +239,19 @@ def check_corridor(frame: Plain) -> None:
     held_nodes = {k for k in held if state[k]["$kind"] == "node"}
     assert held_nodes == {"C", "D", "W", "M1", "M2"}, held_nodes
     assert not state["C~D"]["forward"] and not state["C~D"]["backward"]
-    assert (state["East"]["inventory"], state["West"]["inventory"]) == ({"crate": 49.0}, {"crate": 48.0})
-    pending = {k: v["origin"] for k, v in state.items() if v["$kind"] == "order" and v["status"] == "PENDING"}
-    assert pending == {"order-3": "East", "order-4": "West"}, pending
+    # the sources keep every position filled; the sinks hold nothing yet and have the drop-offs reserved
+    assert (len(state["East"]["pallets"]), len(state["West"]["pallets"]), state["West"]["capacity"]) == (50, 50, 50)
+    assert (state["West-In"]["pallets"], state["East-In"]["pallets"]) == ({}, {})
+    assert state["East-In"]["reserved"] == {"East-In/0": "mission-0", "East-In/1": "mission-2"}, state["East-In"]
+    assert state["coordinator-0"]["requests"] == ["request-3", "request-4"], state["coordinator-0"]
+    assert not any(v["$kind"] in {"warehouse", "order"} for v in state.values()), "the fleet layer only"
     assert state["Siding"]["parked"] == []
     wait = a1["wait"]
     assert math.isclose(wait["since"], 121.5426, abs_tol=1e-4) and wait["node"] == "D", wait
     assert wait["resources"] == ["corridor:M2", "C~D", "D"] and wait["blockers"] == ["AGV-2"], wait
     assert a1["route"]["nodes"] == ["W", "W_S", "J1", "M1", "C", "D", "M2", "J2", "E_S", "E"]
     assert a2["wait"] is None and a3["wait"] is None
-    assert a3["route"] is None, "AGV-3 arrived at 103.757"
+    assert a3["route"] is None, "AGV-3 arrived"
     fleet = state["tuggers"]
     assert (fleet["waits"], fleet["deadlocks"], fleet["stuck_waits"]) == (2, 0, 0), fleet
     assert state["Siding"]["capacity"] == 3
@@ -258,11 +263,11 @@ def check_corridor(frame: Plain) -> None:
 
 
 def check_moving(frame: Plain, expected: dict[str, tuple[str, str, str]]) -> None:
-    """Every vehicle of `frame` is loaded and moves: its recorded state and the arc under way are `expected`."""
+    """Every vehicle of `frame` carries a pallet and moves: its recorded state and the arc under way are `expected`."""
     agvs = {k: v for k, v in frame["state"].items() if v["$kind"] == "agv"}
     found = {k: (v["state"], v["motion"]["from"], v["motion"]["to"]) for k, v in agvs.items() if v["motion"]}
     assert found == expected, found
-    assert all(v["load"] for v in agvs.values()), "every vehicle is loaded"
+    assert all(v["pallet"] and v["mission"]["state"] == "loaded_travel" for v in agvs.values()), "every one loaded"
 
 
 def check_advanced(frame: Plain) -> None:
@@ -276,7 +281,7 @@ def check_advanced(frame: Plain) -> None:
     agv3 = state["AGV-3"]
     assert (agv3["state"], agv3["node"]) == ("CHARGING", "CHRG"), agv3
     assert state["Charger"]["slots_in_use"] == 1
-    assert state["Parking"]["parked"] == ["AGV-1", "AGV-2", "AGV-5"], state["Parking"]
+    assert state["Parking"]["parked"] == ["AGV-5", "AGV-2", "AGV-4"], state["Parking"]
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -321,7 +326,8 @@ def sprites_frame() -> Plain:
         wait: Plain | None = None,
         route: Plain | None = None,
         motion: Plain | None = None,
-        order: str | None = None,
+        pallet: str | None = None,
+        mission: Plain | None = None,
     ) -> Plain:
         return {
             "$kind": "agv",
@@ -331,9 +337,10 @@ def sprites_frame() -> Plain:
             "heading": heading,
             "label": label,
             "load": load,
+            "mission": mission,
             "motion": motion,
             "node": node,
-            "order": order,
+            "pallet": pallet,
             "route": route,
             "state": status,
             "wait": wait,
@@ -355,8 +362,14 @@ def sprites_frame() -> Plain:
             "A3",
             "n3",
             "LOADED_TRAVEL",
-            load={"box": 2},
-            order="order-3",
+            pallet="pallet-9",
+            mission={
+                "destination": "Dock/1",
+                "id": "mission-3",
+                "origin": "Store/2",
+                "pallet": "pallet-9",
+                "state": "loaded_travel",
+            },
             motion={"description": {"curve": "linear"}, "from": "n3", "t_end": 60.0, "t_start": 45.0, "to": "n4"},
             route={
                 "destination": "n11",
@@ -408,32 +421,25 @@ def sprites_frame() -> Plain:
             "target": "n4",
         },  # fmt: skip
     }
-    orders = {
-        f"order-{i}": {
-            "$kind": "order",
-            "agv": agv,
-            "created_at": 10.0 * i,
-            "delivered_at": None,
-            "destination": "Dock",
-            "dispatched_at": None,
-            "fleet": "fleet",
-            "label": f"order-{i}",
-            "origin": "Store",
-            "picked_at": None,
-            "quantity": 1,
-            "sku": "bolts",
-            "status": status,
-        }  # fmt: skip
-        for i, (agv, status) in {1: (None, "PENDING"), 2: (None, "PENDING"), 3: ("A3", "IN_TRANSIT")}.items()
-    }
+
+    def buffer(name: str, capacity: int, held: dict[int, tuple[str, str]], reserved: dict[int, str]) -> Plain:
+        """A buffer's recorded state: `held` maps a position index to its pallet and SKU."""
+        return {
+            "$kind": "buffer",
+            "capacity": capacity,
+            "exits": {},
+            "label": name,
+            "pallets": {f"{name}/{i}": pallet for i, (pallet, _) in held.items()},
+            "reserved": {f"{name}/{i}": mission for i, mission in reserved.items()},
+            "skus": {f"{name}/{i}": sku for i, (_, sku) in held.items()},
+        }
+
     facilities = {
-        "Store": {
-            "$kind": "warehouse",
-            "inventory": {"bolts": 40.0, "nuts": 12.0, "washers": 7.0},
-            "label": "Store",
-            "slots_in_use": 0,
-        },  # fmt: skip
-        "Dock": {"$kind": "warehouse", "inventory": {"bolts": 3.0}, "label": "Dock", "slots_in_use": 0},
+        # Store holds three of its five positions (its bar three fifths full); A3 carries pallet-9 of Store/2 to Dock/1
+        "Store": buffer(
+            "Store", 5, {0: ("pallet-0", "bolts"), 1: ("pallet-1", "nuts"), 3: ("pallet-3", "washers")}, {}
+        ),
+        "Dock": buffer("Dock", 4, {0: ("pallet-5", "bolts")}, {1: "mission-3"}),
         "Lot": {"$kind": "parking_area", "capacity": 4, "label": "Lot", "parked": ["P1", "P2", "P3"]},
         "Charger-A": {
             "$kind": "charging_station",
@@ -454,17 +460,21 @@ def sprites_frame() -> Plain:
             "$kind": "fleet",
             "deadlocks": 0,
             "label": "fleet",
-            "pending": ["order-1", "order-2"],
+            "pending": [],
             "stuck_waits": 0,
             "waits": 2,
         },  # fmt: skip
+        # no placement: its glyph is neither drawn nor picked on the map
+        "coordinator": {"$kind": "coordinator", "label": "coordinator", "requests": ["request-1", "request-2"]},
     }
-    state: Plain = {**node_states, **segments, **vehicles, **orders, **facilities}
+    state: Plain = {**node_states, **segments, **vehicles, **facilities}
 
-    initial: Plain = {k: json.loads(json.dumps(v)) for k, v in state.items() if v["$kind"] != "order"}
+    initial: Plain = {k: json.loads(json.dumps(v)) for k, v in state.items()}
     for fields in initial.values():
         if fields["$kind"] == "agv":
-            fields.update(heading=None, load=None, motion=None, order=None, route=None, state="IDLE", wait=None)
+            fields.update(
+                heading=None, load=None, mission=None, motion=None, pallet=None, route=None, state="IDLE", wait=None
+            )
         elif fields["$kind"] in {"segment"}:
             fields.update(backward=[], forward=[])
         elif fields["$kind"] == "node":
@@ -472,7 +482,11 @@ def sprites_frame() -> Plain:
         elif fields["$kind"] == "parking_area":
             fields["parked"] = []
         elif fields["$kind"] == "fleet":
-            fields.update(pending=[], waits=0)
+            fields["waits"] = 0
+        elif fields["$kind"] == "coordinator":
+            fields["requests"] = []
+        elif fields["$kind"] == "buffer":
+            fields["reserved"] = {}
     for name in ("Charger-A",):
         initial[name]["slots_in_use"] = 0
 
@@ -504,12 +518,12 @@ def sprites_frame() -> Plain:
     def bind(key: str, node: str) -> None:
         bindings[key] = {"address": {"id": node, "kind": "explicit"}, "endpoint": node}
 
-    # Store: first input bay n9 (neighbours n8 one-way in and n10), direction +y when the mean is zero; here the mean of
-    # the unit vectors (-1, 0) and (1, 0) is zero: (63, 0) + 1.5 * (0, 1) = (63, 1.5). Dock: bay n11, neighbour n10:
-    # direction (1, 0): (77, 0) + 1.5 * (1, 0) = (78.5, 0). Lot is centred on n6, both chargers on n8.
+    # Store: node n9 (neighbours n8 one-way in and n10), direction +y when the mean is zero; here the mean of the unit
+    # vectors (-1, 0) and (1, 0) is zero: (63, 0) + 1.5 * (0, 1) = (63, 1.5). Dock: node n11, neighbour n10: direction
+    # (1, 0): (77, 0) + 1.5 * (1, 0) = (78.5, 0). Lot is centred on n6, both chargers on n8.
     facility_places = {
-        "Store": ("warehouse", (63.0, 1.5), 1.0, 1.0, ["n9", "n10"]),
-        "Dock": ("warehouse", (78.5, 0.0), 1.0, 1.0, ["n11"]),
+        "Store": ("buffer", (63.0, 1.5), 1.0, 1.0, ["n9"]),
+        "Dock": ("buffer", (78.5, 0.0), 1.0, 1.0, ["n11"]),
         "Lot": ("parking_area", (42.0, 0.0), 3.0, 3.0, ["n6"]),
         "Charger-A": ("charging_station", (56.0, 0.0), 3.0, 3.0, ["n8"]),
         "Charger-B": ("charging_station", (56.0, 0.0), 3.0, 3.0, ["n8"]),
@@ -517,10 +531,8 @@ def sprites_frame() -> Plain:
     for name, (kind, xy, width, depth, node_ids) in facility_places.items():
         placements[name] = placement(kind, xy, width, depth)
         targets[name] = {"explicitly_named": True, "explicitly_placed": False, "kind": kind, "node_ids": node_ids}
-    bind("Store:input_bays/0", "n9")
-    bind("Store:output_bays/0", "n10")
-    bind("Dock:input_bays/0", "n11")
-    bind("Dock:output_bays/0", "n11")
+    bind("Store:node", "n9")
+    bind("Dock:node", "n11")
     bind("Lot:node", "n6")
     bind("Charger-A:node", "n8")
     bind("Charger-B:node", "n8")
@@ -600,18 +612,19 @@ def main(argv: list[str] | None = None) -> int:
         check_corridor(corridor_wait)
         frames["corridor-wait"] = corridor_wait
 
-        # the first whole second in 1000..1015 with one vehicle waiting, one moving and one idle
+        # the first whole second in 700..715 with one vehicle waiting, one moving and one idle
         found: float | None = None
-        for second in range(1000, 1016):
+        for second in range(700, 716):
             if waiting_moving_idle(frame_of(c, float(second))["state"]):
                 found = float(second)
                 break
         if found is None:
-            raise SystemExit("no whole second in 1000..1015 has one vehicle waiting, one moving and one idle")
+            raise SystemExit("no whole second in 700..715 has one vehicle waiting, one moving and one idle")
         print(f"corridor-idle: t = {found}")
         frames["corridor-idle"] = frame_of(c, found)
 
-        advanced_frame = frame_of(a, 22960.0)
+        # AGV-3 charges from 11565.6 s to 11647.9 s
+        advanced_frame = frame_of(a, 11600.0)
         check_advanced(advanced_frame)
         frames["advanced-charging"] = advanced_frame
 
@@ -625,7 +638,7 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "AGV-1": ("LOADED_TRAVEL", "C3", "FG_IN"),
                 "AGV-2": ("LOADED_TRAVEL", "C1", "C2"),
-                "AGV-3": ("LOADED_TRAVEL", "RM_OUT", "C1"),
+                "AGV-3": ("LOADED_TRAVEL", "C1", "C2"),
             },
         )
         frames["intermediate-moving"] = intermediate_frame
