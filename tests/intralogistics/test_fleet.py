@@ -390,7 +390,8 @@ def test_a_concluded_mission_keeps_the_destination_node_held() -> None:
 
 def test_a_vehicle_reports_its_utilization_and_time_allocation_after_a_mission() -> None:
     """0.18.0's fleet aggregates (``fleet_utilization``, ``fleet_time_allocation``, ``agv_report``) are gone with
-    ``FleetCoordinator`` (§5.8); each vehicle reports its own: busy 5.0 of 5.0, its shares summing to one."""
+    ``FleetCoordinator`` (§5.8); each vehicle reports its own: a utilization in (0, 1] and shares summing to one, over
+    a run that ends at 5.01."""
     env = Environment()
     m = model(env, line(*SIMPLE), vehicles={"AGV-1": "WH_A_OUT"})
     m.request()

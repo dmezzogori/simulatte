@@ -28,7 +28,8 @@ Task 14 (coordinator and fleet tests on missions and requests): `test_coordinato
 `Coordinator` and `test_fleet.py` created, with every kept 0.18.0 scenario at its times; `test_fleet_events.py`,
 `test_entities.py`, `test_activation.py`, `test_integration.py` and `test_logging.py` run on the new layer; one defect
 of the view is fixed in `src/`; 38 old tests stay in `test_legacy_coordinator.py` until Task 18 for the coverage
-floor; the whole suite passes with coverage 99.06 % (Gates, Changed expectations).
+floor; the whole suite passes with coverage 99.06 % (Gates, Changed expectations). After fix round 1 (the view's route
+check moved to the energy estimate, the record's missing row and corrections), on top of Task 13's later fixes: 99.04 %.
 
 ## Changed expectations
 
@@ -1350,6 +1351,10 @@ lasts the warehouse's pick time plus the load time, as in 0.18.0. Every vehicle 
 
 #### Classification of `tests/intralogistics/test_coordinator.py` (95 functions, 110 collected)
 
+Counts by function: 37 kept, 2 covered, 55 deleted, 1 old layer (95). The row of
+`TestCancelWithCargoReturn::test_cancel_with_cargo_navigates_and_puts` was missing from the first version of this
+table (review of Task 14, Important 2).
+
 | Test (class) | Class | Where, or the design item |
 |---|---|---|
 | `TestBasicLifecycle::test_full_order_lifecycle` | kept | `test_coordinator.py::test_a_request_is_served_and_its_mission_runs_through_its_times` (the timestamps are the request's and the mission's) |
@@ -1398,6 +1403,7 @@ lasts the warehouse's pick time plus the load time, as in 0.18.0. Every vehicle 
 | `TestFindReachableChargerEdgeCases::test_no_reachable_charger_all_unreachable`, `test_find_nearest_charger_unreachable` | covered | `test_stock_slots.py::test_threshold_then_full_answers_nothing_when_no_station_has_a_route` |
 | `TestFindReachableChargerEdgeCases::test_charger_reachable_but_not_enough_energy` | deleted | energy diversion (§5.4, §5.7): the reference slot charges at the station of least route cost when the level covers none, `test_stock_slots.py::test_threshold_then_full_prefers_a_station_the_level_reaches` |
 | `TestFindReachableChargerEdgeCases::test_find_reachable_charger_no_current_node`, `test_find_nearest_charger_no_current_node` | deleted | the private charger searches of `FleetCoordinator`'s default charging and `on_low_battery` (§5.4, §5.8) |
+| `TestCancelWithCargoReturn::test_cancel_with_cargo_navigates_and_puts` | deleted | cancellation of a started order and load recovery (§5.3, §5.8): the cargo of a cancelled order driven back to its origin |
 | `TestRepositioningBeyondTheBattery::test_a_repositioning_beyond_the_battery_fails_the_run` | kept | `test_fleet.py::test_a_rest_move_beyond_the_battery_fails_the_run` |
 | `TestSubmitBeforeRun::test_submit_before_run_with_reservation_controller` | kept | `test_coordinator.py::test_a_request_opened_before_the_run_is_served_under_reservation` |
 | `TestReleaseLifecycleRegressions::test_repeated_interrupts_finish_inventory_recovery` (12) | deleted | load recovery and cancellation of a started order (§5.3, §5.8) |
@@ -1478,17 +1484,30 @@ sinks, station at the centre, vehicles at `N1`).
 `View.route_cost` and `View.energy` passed a router's answer on unchecked: the charging slot's energy estimate failed
 on a bare `AssertionError` (`view.py`, the arc lookup of `energy`), where 0.18.0's charger estimate raised the
 `ValueError` a travel's route raises. Fixed in a commit of its own (`fix(intralogistics): the view's route queries
-refuse an invalid route, naming the router`): `View._route` checks every route with `travel._check_route`, as the
-travels and the standard search do; test `test_view.py::test_an_invalid_route_raises_naming_the_router`. No design rule
-changes. The restated test then raises from `env.run()` (the round's question to the slot) with 0.18.0's message,
-`Detour returned an invalid route from S to P: it visits a node twice`.
+refuse an invalid route, naming the router`). No design rule changes. The restated test then raises from `env.run()`
+(the round's question to the slot) with 0.18.0's message, `Detour returned an invalid route from S to P: it visits a
+node twice`.
+
+Fix round 1 (review of Task 14, Important 1): the first fix checked every route in `View._route` with
+`travel._check_route`, so `route_cost`, which the dispatch slots ask twice per open request and idle vehicle, paid an
+O(route) check that 0.18.0's rankings did not (the review measured 15.0 µs against 4.1 µs per warm query on a 40 x 40
+lattice), and a caller's node equal to the graph's but another object was refused with an error that blamed the router
+(`route_cost` returned 15.0 for it on the base). The commit `fix(intralogistics): the route check runs in the view's
+energy estimate, not in its route cost` moves the check to `View.energy`, which walks the route's arcs and is where
+0.18.0 checked it (its charger estimate), and compares nodes by equality; `route_cost` passes the router's answer on as
+before, and a travel still checks the route it follows. Tests:
+`test_view.py::test_an_invalid_route_raises_naming_the_router_in_the_energy_estimate` (the route cost of the invalid
+answer is its cost, 1.0; the estimate raises) and `test_view.py::test_a_node_equal_to_the_graphs_answers_as_the_graphs_own`
+(15.0 from a copy of `N1`, as origin and as destination; the same energy).
 
 #### Times and events moved within their instant
 
 Every kept scenario of `test_coordinator.py` was run on the base and on the new layer with a recording plugin (every
 `agv.*` event: time, type, vehicle, state, node, origin, destination, reason) and the two sequences compared event by
 event. Every time is equal (delivery, arrival, charge and failure times, up to the nine decimals the plugin keeps; the
-tests pin them exactly). The differences, all within one instant, and the scenarios that show them:
+tests pin them exactly). Removed events aside (0.18.0's `agv.load_changed`, at 1.0 and 4.01 in the simple system's
+scenarios, has no counterpart on the vehicle: the pallet's `pallet.moved` replaces it, below), the differences, all
+within one instant, and the scenarios that show them:
 
 1. A mission whose vehicle stands on the pallet's node: 0.18.0 entered `UNLOADED_TRAVEL` and left it for `SERVICE` at
    the same instant; the vehicle now goes from `IDLE` to `SERVICE` (one `agv.state_changed` fewer). Every scenario that
@@ -1520,6 +1539,14 @@ where 0.18.0's `agv.load_changed` came at 5.5, between the pick and the load; it
 the end of the drop-off, where `warehouse.inventory_changed` and `agv.load_changed` came at 17.03. These replace removed
 events (§5.8); the vehicle's own events do not move.
 
+**For Davide's confirmation:** the change of hands of the pallet thus moves across instants, by the vehicle's load or
+unload time (here 1.0): the pallet is on the vehicle from the end of the pick-up service (6.5) and at the destination
+from the end of the drop-off service (18.03), where 0.18.0 counted the stock as moved between the warehouse's time and
+the vehicle's (5.5 and 17.03). W30 allows a change of order within one instant only; this one comes from part B's
+services in phases (W46: the base time and the holder's time are one service, and the pallet moves at its end), not
+from this task, and the stock-over-time figures of Task 16 inherit it. In the simple system's scenarios of
+`test_coordinator.py` the same holds (0.18.0's load events at 1.0 and 4.01, the pallet's moves now at 2.0 and 5.01).
+
 Number literals: the diff of `test_coordinator.py` and `test_fleet.py` against the base's `test_coordinator.py`
 (`grep` of the numeric literals of both) adds only the times read from the recorded 0.18.0 runs (3.01, 4.001, 5.01,
 5.424213562373096, 6.143401944375588, 7.011, 8.00625, 8.01, 9.002, 9.006, 11.060359173366317, 11.345333333333333),
@@ -1545,6 +1572,9 @@ changes.
 | `test_fleet_events.py::FLEET_KINDS` | `agv`, `order`, `fleet` | `agv`, `fleet`, `coordinator`, `buffer`, and `order` while the old layer's tests use it | §5.9 |
 | `test_activation.py::test_requests_and_pallets_made_before_activation` (was `test_pending_activation_status`) | the first order is `DISPATCHED` as soon as `env.activate()` returns; the second `PENDING` | the first request is still open when `env.activate()` returns and is assigned in the round of time 0 (by 0.5 its mission started at 0.0); the second stays open | §5.5: the round runs at the settle pass of the instant; `PENDING_ACTIVATION` goes with `TransferOrder` |
 | `test_activation.py::test_a_request_cancelled_before_the_run_is_closed_at_once` (was `test_submit_then_cancel_before_run_cancels`) | the submissions and cancellations are deferred to activation; the order is dispatched at 0 (`UNLOADED_TRAVEL`) and then cancelled (`IDLE`) at 0 | `request.opened` and `request.closed` (`cancelled`) at once, before activation; no mission and no vehicle event | requests are not deferred to activation (W40); the deferral goes with `TransferOrder` |
+| `test_integration.py::TestFullMissionLifecycle::test_inventory_changes`, renamed `test_the_pallet_leaves_the_source_and_the_sink_removes_it` | WH-A at 90 and WH-B at 10 after an order of 10 | one `pallet.removed` of the transferred pallet at `WH-B`; every position of the source holds a pallet (it refills) and every position of the sink is free | `Warehouse` removed (§5.8); the builder's source and sink (§5.8) |
+| `test_integration.py` (the other kept tests, `test_order_status_transitions` and `test_all_orders_complete` renamed `test_transfer_is_delivered` and `test_all_transfers_are_delivered`) | order statuses and timestamps | the mission's state and timestamps. The builder's default controller charges at 0.6 and moves charged vehicles off the station, so the runs go on after the deliveries (the concurrent run ends at 154.93 instead of 59.79); no assertion depends on the end time, and the delivery times of the first transfers equal the old helper's (20.976, 59.791, 20.545) | §5.8 (the builder's controller, Task 12) |
+| `test_logging.py::test_intralogistics_transitions_are_events` | the events seen are `order.status_changed`, `agv.state_changed`, `agv.move_started`, `warehouse.inventory_changed`, `warehouse.slot_changed`; no log of `FleetCoordinator`, `AGV`, `Warehouse`, `ReservationController`, `ChargingStation`, `ParkingArea` | `request.opened`, `decision.applied`, `mission.state_changed`, `agv.state_changed`, `agv.move_started`, `pallet.moved`; no log of `Coordinator`, `Fleet`, `MissionExecutor`, `AGV`, `Buffer`, the two traffic controllers and the facilities, and no log at all | removed names (§5.8) |
 | `test_logging.py::test_disable_component_suppresses_its_logs` | `FleetCoordinator`'s ERROR ("No path from") and WARNING ("Repositioning failed") of an unreachable repositioning | `ReservationController`'s WARNING "wait of traveler is stuck: blockers blocker (IDLE)" in the blocked scenario | `RepositioningPolicy` removed (§5.8); the new layer's warning |
 
 Vehicles that share one `AGVType` object where the 0.18.0 test built equal types apart (W29): the two vehicles of
@@ -1839,5 +1869,10 @@ whole suite with coverage (`uv run --all-extras pytest -n auto -p no:cacheprovid
 test_kpi_replication_replayed_at_full_is_verified`, one of the two replay tests known to fail under parallel load; the
 module passes alone, 6 passed). `ruff check src tests`, `ruff format --check src tests benchmarks examples docs` (495
 files) and `ty check src`: clean.
+
+Fix round 1, on the tree of its commits (head `dd78f6da` with the fix `530b055d` and the record): whole suite with
+coverage, 7301 passed, 1 skipped, coverage 99.04 %, 141.66 s; `ruff check src tests`, `ruff format --check src tests
+benchmarks examples docs` (495 files) and `ty check src`: clean. The covering modules (`test_view.py`,
+`test_stock_slots.py`, `test_coordinator.py`, `test_fleet.py`): 173 passed.
 
 ## Benchmark
