@@ -651,6 +651,21 @@ Result: 45 passed. Number literals: no expected time changed; the numbers remove
 100 and 0), the SKU's weight 5.0 and the order's quantity 10 (the speed profile reads no load, so the times do not
 depend on them); `t0 + 12.0` is still the instant of the stop request.
 
+**`tests/intralogistics/test_turning.py`**: every test kept as is. The module builds its worlds with `world()` (through
+`test_travel`'s import) and drives travels with `TravelWorld.go`, so it runs on one `Fleet` per world since the
+commit of `traffic_support.py`; each world gives all its vehicles one type object (W29). Not edited (no diff); it
+passes alone (47 cases), with every expected time as it was.
+
+**`tests/intralogistics/test_routing.py`** (classification written before the file was edited):
+
+| Tests | Class |
+|---|---|
+| every test on `world()` (back from the temporary `legacy_world`), on routers and views alone, and the `CongestionAwareRouter` tests | kept as is, times and costs unchanged |
+| `congested_run` and its three tests (the digest across hash seeds, the reads of the view, the replay and the invariants) | kept: a `Fleet` without a coordinator in place of `StillFleet`, one `AGVType` object shared by the three vehicles (W29: each was built apart by `vehicle()`, with equal values); the digest is compared between runs of the same code and pinned nowhere |
+
+Result: 136 passed. Number literals: the diff against the base has none (it changes imports and the fleet of
+`congested_run`). No expectation changed.
+
 ## Evidence
 
 ### Task 5

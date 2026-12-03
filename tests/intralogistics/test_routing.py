@@ -19,6 +19,7 @@ from simulatte.environment import Environment
 from simulatte.intralogistics import CongestionAwareRouter, FastestRouter
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.events import AgvRouted, TrafficWaitEnded
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.kinematics import Kinematics
 from simulatte.intralogistics.network import Claim, ClaimItem, Corridor, Segment, Zone
@@ -36,12 +37,9 @@ from simulatte.intralogistics.traffic import FreeFlowController, Reroute, Traffi
 from simulatte.intralogistics.traffic_view import ReservationView
 from simulatte.intralogistics.travel import TravelOutcome
 from tests.intralogistics.route_oracle import CheckingRouter, _fastest_route, oracle_shortest_path
-from tests.intralogistics.test_travel import Scripted, diamond, vehicle
-from tests.intralogistics.traffic_support import LegacyTravelWorld as World
-from tests.intralogistics.traffic_support import legacy_world as world
+from tests.intralogistics.test_travel import Scripted, World, diamond, vehicle, world
 from tests.intralogistics.traffic_support import (
     FullReplay,
-    StillFleet,
     TrafficInvariants,
     build,
     declare,
@@ -1414,19 +1412,17 @@ def congested_run(*, probe: bool = False, check: bool = False, router: Router | 
     replay = FullReplay(env) if check else None
     declared = declare(env, two_arms(15.0)[0])
     controller = ReservationController(env=env, graph=declared.graph, derive_corridors=False, hold_back_dead_ends=False)
+    kind = vehicle()
     vehicles = {
-        name: AGV(env=env, agv_type=vehicle(), agv_id=name, initial_node=declared.ref(start))
+        name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=declared.ref(start))
         for name, start in {"A": "S", "B": "K", "C": "Q"}.items()
     }
-    fleet = StillFleet(
+    fleet = Fleet(
         env=env,
         graph=declared.graph,
-        fleet=list(vehicles.values()),
-        warehouses=[],
-        charging_stations=[],
+        vehicles=list(vehicles.values()),
         traffic_controller=controller,
         router=router or CongestionAwareRouter(),
-        default_metrics=False,
     )
     if check:
         TrafficInvariants(env, controller)
