@@ -81,7 +81,8 @@ SKU_A = SKU(id="SKU-A", weight=5.0, volume=0.1)
 
 class Always:
     """A rest slot that sends every vehicle raised ``VEHICLE_IDLE``, idle and not on `node`, to `node` (a parking
-    area's node is that area); a vehicle on `node` stays there."""
+    area's node is that area); a vehicle on `node` stays there, and so does one whose rest move ended at this instant
+    where it started (``view.move_returned``), as the stock rest slots do."""
 
     listens = frozenset({Trigger.VEHICLE_IDLE})
 
@@ -93,7 +94,9 @@ class Always:
         for trigger, subject in view.raised():
             if trigger is not Trigger.VEHICLE_IDLE or not isinstance(subject, AGV):
                 continue
-            if any(subject is agv for agv in idle) and self.node is not None and view.node(subject) != self.node:
+            if view.move_returned(subject) == "rest" or self.node is None:
+                continue
+            if any(subject is agv for agv in idle) and view.node(subject) != self.node:
                 return Send(subject, self.node, "rest")
         return None
 

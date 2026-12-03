@@ -1,8 +1,8 @@
-"""Giving up, bounded traffic re-queues and a quiescent pending loop (spec §8.2, §8.4, §17).
+"""Giving up, bounded give-ups and a run that ends (spec §8.2, §8.4, §17; design §5.7, W28).
 
 Give-ups are provoked by :class:`Quitter`, a ``ReservationController`` that offers every claim of a travel to the hooks'
-``give_up`` and ends the travel with ``GaveUp`` when the coordinator accepts, so that the decision under test is the
-coordinator's. Every world runs ``FullReplay`` and ``TrafficInvariants`` (see ``mission_world``).
+``give_up`` and ends the travel with ``GaveUp`` when the fleet's executor accepts, so that the decision under test is
+the executor's. Every world runs ``FullReplay`` and ``TrafficInvariants`` (see ``mission_world``).
 """
 
 from __future__ import annotations
@@ -13,20 +13,21 @@ from typing import Any
 import pytest
 import simpy
 
+from simulatte.environment import Environment
 from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState
+from simulatte.intralogistics.control import Controller, Trigger
 from simulatte.intralogistics.events import (
     AgvRouted,
     ChargingStarted,
-    FleetPendingChanged,
-    OrderAssigned,
-    OrderStatusChanged,
+    MissionStarted,
+    MissionStateChanged,
     TrafficDeadlock,
     TrafficWaitStuck,
 )
-from simulatte.environment import Environment
 from simulatte.intralogistics.graph import Node
-from simulatte.intralogistics.order import OrderStatus, TransferOrder
+from simulatte.intralogistics.mission import Mission, MissionState
+from simulatte.intralogistics.policies import NearestIdle, StayInPlace, ThresholdThenFull
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic import (
     Claim,
@@ -39,24 +40,29 @@ from simulatte.intralogistics.traffic import (
     WaitHooks,
 )
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
-from tests.intralogistics.test_idle_traffic import idle_times, lane
-from tests.intralogistics.traffic_support import LEGACY_SKU_A as SKU_A
-from tests.intralogistics.traffic_support import LegacyAlways as Always
-from tests.intralogistics.traffic_support import LegacyMission as Mission
-from tests.intralogistics.traffic_support import legacy_mission_world as mission_world
-from tests.intralogistics.test_travel import vehicle, world
+from tests.intralogistics.test_idle_traffic import (
+    SKU_A,
+    Always,
+    AssignTo,
+    MissionWorld,
+    Order,
+    idle_times,
+    lane,
+    mission_world,
+)
+from tests.intralogistics.test_travel import vehicle
 from tests.intralogistics.traffic_support import World as Declared
-from tests.intralogistics.traffic_support import build, line
+from tests.intralogistics.traffic_support import build, line, world
 
 
 class Quitter(ReservationController):
-    """Gives up whenever the coordinator accepts, for the travels whose goal id is in `quits`, while the travel's
+    """Gives up whenever the fleet's executor accepts, for the travels whose goal id is in `quits`, while the travel's
     give-ups are below `max_give_ups`, as ``StandardTrafficPolicy`` offers a give-up.
 
     `asked` lists ``(agv id, goal id, answer)`` for each claim of such a travel, the answer false for a give-up not
     offered or refused by the ``give_up`` hook; a claim not given up goes on to the real controller."""
 
-    ask_hook = True  # a subclass may end travels with GaveUp without asking the coordinator
+    ask_hook = True  # a subclass may end travels with GaveUp without asking the executor
 
     def __init__(
         self,
@@ -93,74 +99,64 @@ def quit_world(
     controller_type: type[Quitter] = Quitter,
     max_give_ups: int = 3,
     **kw: Any,
-) -> Mission:
+) -> MissionWorld:
     options = {"quits": frozenset(goals), "agvs": only, "max_give_ups": max_give_ups}
     return mission_world(shape, agvs, controller_type=controller_type, controller_options=options, **kw)
 
 
-def asked(m: Mission) -> list[tuple[str, str, bool]]:
+def asked(m: MissionWorld) -> list[tuple[str, str, bool]]:
     controller = m.controller
     assert isinstance(controller, Quitter)
     return controller.asked
 
 
-def reasons(m: Mission, order: TransferOrder) -> list[str]:
-    return [e.reason for e in m.events(OrderStatusChanged) if e.order == order.id]
+def mission_of(order: Order) -> Mission:
+    mission = order.mission
+    assert mission is not None
+    return mission
 
 
-class Snapshots:
-    """What an ``on_agv_idle`` hook sees: the AGV, its order and the pending queue at that instant."""
-
-    def __init__(self, m: Mission) -> None:
-        self.seen: list[
-            tuple[float, AGVState, str | None, OrderStatus, AGV | None, list[str], TransferOrder | None]
-        ] = []
-        self.m = m
-        m.fleet.on_agv_idle(self)
-
-    def __call__(self, agv: AGV) -> None:
-        (order,) = self.m.orders
-        node = agv.current_node
-        queue = [o.id for o in self.m.fleet._pending_queue]
-        self.seen.append(
-            (
-                float(self.m.env.now),
-                agv.state,
-                None if node is None else node.id,
-                order.status,
-                order.assigned_agv,
-                queue,
-                agv.order,
-            )
-        )
+def states(m: MissionWorld, mission: Mission) -> list[tuple[float, str, str]]:
+    """``(time, state, reason)`` of each state change of `mission`."""
+    return [(float(e.t), e.state, e.reason) for e in m.events(MissionStateChanged) if e.mission == mission.id]
 
 
-# --- giving up before pickup (spec §8.2, T24) -----------------------------------------------------------------------
+def lane_world(agvs: dict[str, str], *goals: str, **kw: Any) -> MissionWorld:
+    """``quit_world`` on ``lane`` with a source on S, a sink on D and ``StayInPlace``, the 0.18.0 world's bays and its
+    clearing."""
+    options: dict[str, Any] = {"sources": {"WH-S": "S"}, "sinks": {"WH-D": "D"}, "rest": StayInPlace()}
+    options.update(kw)
+    return quit_world(lane, agvs, *goals, **options)
+
+
+# --- giving up before pickup (spec §8.2, T24; W28) ------------------------------------------------------------------
 
 
 @pytest.mark.parametrize("limit", [None, 0, 1])
-def test_an_order_is_requeued_for_traffic_at_most_max_give_ups_times(limit: int | None) -> None:
+def test_a_mission_gives_up_at_most_max_give_ups_times(limit: int | None) -> None:
     options = {} if limit is None else {"max_give_ups": limit}
     bound = 3 if limit is None else limit
-    m = quit_world(lane, {"A": "M"}, "S", bays={"WH-S": "S", "WH-D": "D"}, **options)
+    m = lane_world({"A": "M"}, "S", **options)
     order = m.order("WH-S", "WH-D")
-    snapshots = Snapshots(m)
     m.env.run()
 
     assert asked(m) == [("A", "S", True)] * bound + [("A", "S", False)]  # the next one is refused
-    assert reasons(m, order).count("traffic_requeued") == bound
-    assert order.status is OrderStatus.COMPLETED  # after the last refusal the AGV waits for its claim and goes on
-    # PENDING, unassigned and queued, the AGV idle in place and without the order; the pending-queue check of the
-    # instant does not offer the order back, so each new attempt is the next retry tick (spec §8.2)
-    for tick, seen in enumerate(snapshots.seen[:bound]):
-        assert seen == (float(tick), AGVState.IDLE, "M", OrderStatus.PENDING, None, [order.id], None)
-    statuses = [e.status for e in m.events(OrderStatusChanged) if e.order == order.id]
-    assert statuses[:3] == (
-        ["DISPATCHED", "PENDING", "DISPATCHED"] if bound else ["DISPATCHED", "PICKING", "IN_TRANSIT"]
+    mission = mission_of(order)
+    assert mission.give_ups == bound
+    assert order.concluded  # after the last refusal the AGV waits for its claim and goes on
+    # each give-up returns the mission to the head of A's queue, A standing out the delay of 1.0 where it stopped; the
+    # mission starts again when the delay ends, so each new attempt is one delay later (spec §8.2, W28)
+    returned = [time for time, state, reason in states(m, mission) if reason == "gave_up"]
+    assert returned == [float(tick) for tick in range(bound)]
+    assert [float(e.t) for e in m.events(MissionStarted, agv="A")] == [float(tick) for tick in range(bound + 1)]
+    assert [state for _, state, _ in states(m, mission)][:3] == (
+        ["unloaded_travel", "confirmed", "unloaded_travel"]
+        if bound
+        else ["unloaded_travel", "picking_up", "loaded_travel"]
     )
 
 
-def test_a_give_up_through_the_standard_machinery_requeues_and_the_run_returns() -> None:
+def test_a_give_up_through_the_standard_machinery_returns_the_mission_and_the_run_goes_on() -> None:
     """A blocked unloaded travel with a policy that gives up: the real controller, the real wait, the real hook."""
 
     class GivesUp(StandardTrafficPolicy):
@@ -170,22 +166,18 @@ def test_a_give_up_through_the_standard_machinery_requeues_and_the_run_returns()
     m = mission_world(
         lambda env: line(env, 3),
         {"A": "N0", "B": "N1"},
-        bays={"WH-0": "N0", "WH-2": "N2"},
+        sources={"WH-2": "N2"},
+        sinks={"WH-0": "N0"},
         controller_options={"policy": GivesUp()},
-        dispatch_strategy=_OnlyA(),
+        rest=StayInPlace(),
     )
+    m.coordinator.controller = Controller(dispatch=AssignTo(m.agvs["A"]), rest=StayInPlace())
     order = m.order("WH-2", "WH-0")
-    m.env.run(until=50)  # the custom strategy keeps polling; the order is requeued three times, then waits
-    assert reasons(m, order).count("traffic_requeued") == 3
-    assert order.status is OrderStatus.DISPATCHED
+    m.env.run(until=50)  # the reviews of A's wait go on; the mission gives up three times, then waits
+    mission = mission_of(order)
+    assert mission.give_ups == 3
+    assert mission.state is MissionState.UNLOADED_TRAVEL
     assert (m.agvs["A"].state, m.agvs["A"].current_node) == (AGVState.TRAFFIC_WAIT, m.nodes["N0"])
-
-
-class _OnlyA:
-    """A custom dispatch strategy that sends every order to the AGV ``A`` when it is idle."""
-
-    def select(self, order: TransferOrder, fleet: Any, context: Any) -> AGV | None:
-        return next((agv for agv in fleet if agv.id == "A" and agv.state is AGVState.IDLE), None)
 
 
 def charge_lane(env: Environment) -> Declared:
@@ -197,56 +189,58 @@ def charge_lane(env: Environment) -> Declared:
 
 
 def test_an_agv_with_cargo_does_not_give_up_a_delivery() -> None:
-    m = quit_world(lane, {"A": "S"}, "D", bays={"WH-S": "S", "WH-D": "D"})
+    m = lane_world({"A": "S"}, "D")
     order = m.order("WH-S", "WH-D")
     m.env.run()
     assert asked(m) == [("A", "D", False)]
-    assert order.status is OrderStatus.COMPLETED
-    assert "traffic_requeued" not in reasons(m, order)
+    assert order.concluded
+    assert mission_of(order).give_ups == 0
 
 
-# --- travels with no order --------------------------------------------------------------------------------------
+# --- travels with no mission ------------------------------------------------------------------------------------
 
 
 def test_a_repositioning_travel_that_gives_up_ends_idle_in_place(caplog: pytest.LogCaptureFixture) -> None:
-    m = quit_world(lane, {"A": "S"}, "END", bays={"WH-S": "S", "WH-D": "D"})
-    m.fleet._repositioning_policy = Always(m.nodes["END"])
+    slot = Always()
+    m = lane_world({"A": "S"}, "END", rest=slot)
+    slot.node = m.nodes["END"]
     order = m.order("WH-S", "WH-D")
     m.env.run()
     a = m.agvs["A"]
     assert asked(m) == [("A", "END", True)]
-    assert (a.state, a.current_node, order.status) == (AGVState.IDLE, m.nodes["D"], OrderStatus.COMPLETED)
+    assert (a.state, a.current_node) == (AGVState.IDLE, m.nodes["D"]) and order.concluded
     assert [r for r in caplog.records if r.levelname in {"WARNING", "ERROR"}] == []  # giving up is no failure
-    assert m.routed("A")[-1] == ("travel", "D", "END")
+    assert m.routed("A")[-1] == ("rest", "D", "END")
 
 
 def test_a_clearing_travel_that_gives_up_ends_idle_in_place() -> None:
-    m = quit_world(lane, {"A": "S"}, "FAR", bays={"WH-S": "S", "WH-D": "D"})
+    m = lane_world({"A": "S"}, "FAR")
     m.order("WH-S", "WH-D")
     m.env.run()
     a = m.agvs["A"]
     assert asked(m) == [("A", "FAR", True)]
     assert (a.state, a.current_node) == (AGVState.IDLE, m.nodes["D"])
-    assert m.routed("A")[-1] == ("clear_node", "D", "FAR")
+    assert m.routed("A")[-1] == ("rest", "D", "FAR")
 
 
-def test_a_charging_travel_after_the_mission_that_gives_up_ends_idle_in_place() -> None:
-    m = quit_world(
-        lane,
+def test_a_charging_travel_after_the_mission_does_not_give_up() -> None:
+    """A charge's travel never gives up (W28: only a mission's unloaded travel or a move does): the hook refuses, A
+    charges at FAR and is then moved off the charger."""
+    m = lane_world(
         {"A": "S"},
         "FAR",
-        bays={"WH-S": "S", "WH-D": "D"},
         chargers={"CS": ("FAR", 1)},
         agv_type=vehicle(battery=100.0),
         battery={"A": 38.0},  # low after the delivery
+        charging=ThresholdThenFull(),
     )
     m.order("WH-S", "WH-D")
     m.env.run()
     a = m.agvs["A"]
-    assert asked(m) == [("A", "FAR", True)]
-    assert (a.state, a.current_node) == (AGVState.IDLE, m.nodes["D"])  # not moved on to clear the bay either
-    assert m.events(ChargingStarted) == []
-    assert "clear_node" not in [reason for reason, _, _ in m.routed("A")]
+    assert asked(m) == [("A", "FAR", False)]
+    assert len(m.events(ChargingStarted)) == 1
+    assert [reason for reason, _, _ in m.routed("A")] == ["travel", "charging", "rest"]
+    assert (a.state, a.current_node) == (AGVState.IDLE, m.nodes["END"])
 
 
 class QuittingX(StandardTrafficPolicy):
@@ -282,12 +276,19 @@ def test_a_make_way_move_that_gives_up_at_once_is_not_repeated_at_the_same_insta
 # --- termination (spec §8.4, T23) ---------------------------------------------------------------------------------
 
 
-def swap() -> Mission:
+def swap() -> MissionWorld:
     """Two AGVs on ``line(2)`` that pick up at their own end and carry to the other: a deadlock with no way out. A third
-    order finds no idle AGV."""
-    m = mission_world(lambda env: line(env, 2), {"A": "N0", "B": "N1"}, bays={"W0": "N0", "W1": "N1"})
-    m.order("W1", "W0")  # nearest idle AGV: B
-    m.order("W0", "W1")  # then A
+    request finds no idle AGV. Each end was a warehouse that was both an origin and a destination: a source and a sink
+    on its node."""
+    m = mission_world(
+        lambda env: line(env, 2),
+        {"A": "N0", "B": "N1"},
+        sources={"W0": "N0", "W1": "N1"},
+        sinks={"W0-IN": "N0", "W1-IN": "N1"},
+        rest=StayInPlace(),
+    )
+    m.order("W1", "W0-IN")  # nearest idle AGV: B
+    m.order("W0", "W1-IN")  # then A
     return m
 
 
@@ -298,29 +299,32 @@ def test_two_agvs_swapping_on_a_line_fail_the_run_with_one_unresolved_deadlock()
     assert (caught.value.kind, caught.value.diagnosis.vehicles) == ("deadlock", ("A", "B"))
     (deadlock,) = m.events(TrafficDeadlock)
     assert (deadlock.agvs, deadlock.victim, deadlock.action) == (("A", "B"), None, "unresolved")
-    assert [o.status for o in m.orders] == [OrderStatus.IN_TRANSIT, OrderStatus.IN_TRANSIT]  # none failed
+    assert [mission_of(o).state for o in m.orders] == [MissionState.LOADED_TRAVEL] * 2  # none failed
 
 
-def test_a_serviceable_pending_order_does_not_keep_the_run_alive() -> None:
+def test_a_deadlock_failure_leaves_a_waiting_request_open() -> None:
+    """Review M4: that a pending order does not keep the run alive is true by construction once an unresolved deadlock
+    fails the run; the failure leaves the third request, which no vehicle could take, open (design §5.7)."""
     m = swap()
-    third = m.order("W1", "W0")  # both AGVs are busy
-    with pytest.raises(RunFailure):  # the deadlock ends the run: the pending order does not keep it going
+    third = m.order("W1", "W0-IN")  # both AGVs are busy
+    with pytest.raises(RunFailure) as caught:  # the deadlock ends the run
         m.env.run()
-    assert third.status is OrderStatus.PENDING  # still waiting, not failed
-    assert m.fleet.pending_count == 1
-    assert OrderStatus.FAILED not in [o.status for o in m.orders]
-    assert m.fleet._pending_retry_scheduled is False
+    assert caught.value.kind == "deadlock"
+    assert third.request is not None and third.request.open and third.mission is None
+    assert m.coordinator.requests == (third.request,)
     assert len(m.events(TrafficDeadlock)) == 1
 
 
 def test_a_loaded_agv_stuck_behind_an_idle_one_that_cannot_move_leaves_one_stuck_wait_and_the_run_returns() -> None:
     """spec §17: ``N0 - N1 - N2`` with a bay at each end, capacity 1: B idles on N1 with no node to move to."""
-    m = mission_world(lambda env: line(env, 3), {"A": "N0", "B": "N1"}, bays={"W0": "N0", "W2": "N2"})
+    m = mission_world(
+        lambda env: line(env, 3), {"A": "N0", "B": "N1"}, sources={"W0": "N0"}, sinks={"W2": "N2"}, rest=StayInPlace()
+    )
     order = m.order("W0", "W2")
     m.env.run()
     (stuck,) = m.events(TrafficWaitStuck)
     assert stuck.agv == "A"
-    assert order.status is OrderStatus.IN_TRANSIT
+    assert mission_of(order).state is MissionState.LOADED_TRAVEL
 
 
 def diamond(env: Environment) -> Declared:
@@ -342,96 +346,53 @@ def test_a_travel_between_standing_blockers_is_rerouted_at_most_max_resolutions_
     m = mission_world(
         diamond,
         {"X": "s", "S1": "b1", "S2": "b2"},
-        bays={"A": "s", "B": "t"},
+        sources={"A": "s"},
+        sinks={"B": "t"},
         agv_type=vehicle(battery=1e7),
         controller_options={"derive_corridors": corridors, "policy": StandardTrafficPolicy(max_detour=10.0)},
+        rest=StayInPlace(),
     )
     for name in ("S1", "S2"):
-        m.fleet._transition_agv(m.agvs[name], AGVState.SERVICE)
+        m.agvs[name].transition_to(AGVState.SERVICE)
     order = m.order("A", "B", at=1.0)
     m.env.run()
     rerouted = [reason for reason, _, _ in m.routed("X") if reason == "blocked"]
     assert len(rerouted) == StandardTrafficPolicy().max_resolutions
     assert not m.events(TrafficWaitStuck)
     assert m.agvs["X"].current_node == m.nodes["a1"]
-    assert order.status is OrderStatus.IN_TRANSIT
+    assert mission_of(order).state is MissionState.LOADED_TRAVEL
     assert m.env.peek() == float("inf")
 
 
-def test_no_retry_timer_while_a_serviceable_order_waits_and_dispatch_resumes_when_an_agv_is_idle() -> None:
-    m = mission_world(lane, {"A": "S"}, bays={"WH-S": "S", "WH-D": "D"})
+class Asking(NearestIdle):
+    """``NearestIdle`` that records the triggers raised at each round it is asked in."""
+
+    def __init__(self) -> None:
+        self.raised: list[tuple[float, frozenset[Trigger]]] = []
+
+    def decide(self, view: Any) -> Any:
+        self.raised.append((float(view.now), frozenset(trigger for trigger, _ in view.raised())))
+        return super().decide(view)
+
+
+def test_no_retry_timer_while_a_serviceable_request_waits_and_dispatch_resumes_when_an_agv_is_idle() -> None:
+    """The pending retry loop is removed (design §5.8): the dispatch slot is asked only at an instant with a raised
+    trigger (§5.5), no timer is raised while the second request waits, and it is served when A becomes idle."""
+    m = lane_world({"A": "S"})
+    dispatch = Asking()
+    m.coordinator.controller = Controller(dispatch=dispatch, rest=StayInPlace())
     first, second = m.order("WH-S", "WH-D"), m.order("WH-S", "WH-D")
-    checks: list[float] = []
-    original = m.fleet._check_pending_queue
-
-    def check() -> None:
-        checks.append(float(m.env.now))
-        original()
-
-    m.fleet._check_pending_queue = check  # type: ignore[method-assign]
     m.env.run(until=1.5)
-    assert second.status is OrderStatus.PENDING
-    assert m.fleet._pending_retry_scheduled is False
+    assert second.request is not None and second.request.open
     m.env.run()
-    assert (first.status, second.status) == (OrderStatus.COMPLETED, OrderStatus.COMPLETED)
-    assert set(checks) <= set(idle_times(m, "A"))  # the pending queue was looked at only when the AGV became idle
+    assert first.concluded and second.concluded
+    assert all(Trigger.TIMER not in raised for _, raised in dispatch.raised)
+    one, two = mission_of(first), mission_of(second)
+    assert two.started_at == one.concluded_at
+    assert one.concluded_at in idle_times(m, "A")  # served at the instant A became idle
 
 
-def test_an_unserviceable_order_still_exhausts_its_retries_while_a_serviceable_one_waits() -> None:
-    m = mission_world(lane, {"A": "S"}, bays={"WH-S": "S", "WH-D": "D"}, max_dispatch_retries=3)
-    first, second = m.order("WH-S", "WH-D"), m.order("WH-S", "WH-D")
-    too_heavy = m.fleet.create_order(
-        sku=first.sku, quantity=1000, origin=m.warehouses["WH-S"], destination=m.warehouses["WH-D"]
-    )
-    m.at(0.0, lambda: m.fleet.submit(too_heavy))
-    checks: list[float] = []
-    original = m.fleet._check_pending_queue
-
-    def check() -> None:
-        checks.append(float(m.env.now))
-        original()
-
-    m.fleet._check_pending_queue = check  # type: ignore[method-assign]
-    m.env.run()
-    failed = [e for e in m.events(OrderStatusChanged) if e.order == too_heavy.id and e.status == "FAILED"]
-    assert [(e.t, e.reason) for e in failed] == [(3.0, "retries_exhausted")]
-    assert (first.status, second.status) == (OrderStatus.COMPLETED, OrderStatus.COMPLETED)
-    ticks = [t for t in checks if t not in idle_times(m, "A")]
-    assert ticks == [1.0, 2.0, 3.0]  # the loop stops with the last unserviceable order
-
-
-def test_an_order_an_idle_agv_cannot_reach_still_exhausts_its_retries() -> None:
-    m = mission_world(
-        lambda env: build(env, [("S", 0, 0), ("D", 10, 0), ("Z", 50, 50)], [("S", "D")]),
-        {"A": "Z"},
-        bays={"WH-S": "S", "WH-D": "D"},
-        max_dispatch_retries=3,
-    )
-    order = m.order("WH-S", "WH-D")
-    m.env.run()
-    assert (order.status, m.env.now) == (OrderStatus.FAILED, 3.0)
-    assert [e.reason for e in m.events(OrderStatusChanged) if e.order == order.id][-1] == "retries_exhausted"
-
-
-class _Never:
-    """A custom dispatch strategy that never selects an AGV."""
-
-    def select(self, order: TransferOrder, fleet: Any, context: Any) -> AGV | None:
-        return None
-
-
-def test_a_custom_dispatch_strategy_keeps_the_polling_loop() -> None:
-    m = mission_world(
-        lane, {"A": "S"}, bays={"WH-S": "S", "WH-D": "D"}, dispatch_strategy=_Never(), max_dispatch_retries=3
-    )
-    order = m.order("WH-S", "WH-D")
-    m.env.run(until=1.5)
-    assert m.fleet._pending_retry_scheduled is True
-    m.env.run()
-    assert (order.status, m.env.now) == (OrderStatus.FAILED, 3.0)
-
-
-# --- fix round 1: the AGV that gave up makes way before the order is offered again ------------------------------------
+# --- the AGV that gave up makes way before the mission starts again (W61) -----------------------------------------
 
 
 def head_on(env: Environment) -> Declared:
@@ -445,92 +406,44 @@ def head_on(env: Environment) -> Declared:
 
 def test_a_deadlock_give_up_frees_the_way_before_the_order_is_offered_again() -> None:
     """A carries a load from N3 to N0 and B, unloaded, goes to N3 for the same pickup: head on, with no resolution left
-    but giving up. B gives up once, at the first give-up instant, makes way to SIDE, and A delivers."""
+    but giving up. B gives up once, at the first give-up instant, makes way to SIDE while it stands out its retry
+    delay (W61), and A delivers; B's mission starts again later."""
     m = mission_world(
         head_on,
         {"A": "N3", "B": "N0"},
-        bays={"W3": "N3", "W0": "N0"},
+        sources={"W3": "N3"},
+        sinks={"W0": "N0"},
         controller_options={"policy": StandardTrafficPolicy(max_resolutions=0)},
+        rest=StayInPlace(),
     )
     first = m.order("W3", "W0")
     second = m.order("W3", "W0")
     m.env.run()  # returns
-    requeued = [e for e in m.events(OrderStatusChanged) if e.reason == "traffic_requeued"]
-    assert len(requeued) == 1  # not spent three times at one instant
+    returned = [e for e in m.events(MissionStateChanged) if e.reason == "gave_up"]
+    assert len(returned) == 1  # not spent three times at one instant
     (deadlock,) = [e for e in m.events(TrafficDeadlock) if e.action == "give_up"]
-    assert (deadlock.victim, deadlock.t) == ("B", requeued[0].t)
+    assert (deadlock.victim, deadlock.t) == ("B", returned[0].t)
     (way,) = [e for e in m.events(AgvRouted, agv="B") if e.reason == "make_way"]
-    assert (way.t, way.origin) == (requeued[0].t, "N0")  # B, idle where it stopped, makes way at that instant
-    assert first.status is OrderStatus.COMPLETED  # A delivered
-    assert second.status is OrderStatus.COMPLETED  # and the order went to an AGV later
+    assert (way.t, way.origin) == (returned[0].t, "N0")  # B, standing where it stopped, makes way at that instant
+    assert first.concluded  # A delivered
+    assert second.concluded  # and B's mission went on later
 
 
-def test_the_requeued_order_goes_to_another_idle_agv_at_once() -> None:
-    m = quit_world(
-        lane,
-        {"A": "M", "C": "SIDE"},
-        "S",
-        only=frozenset({"A"}),
-        bays={"WH-S": "S", "WH-D": "D"},
-    )
-    order = m.order("WH-S", "WH-D")
-    log: list[str] = []
-    controller, fleet = m.controller, m.fleet
-    idle, check = controller.idle, fleet._check_pending_queue
-    controller.idle = lambda agv: (log.append(f"idle:{agv.id}"), idle(agv))[-1]  # type: ignore[method-assign]
-    fleet._check_pending_queue = lambda: (log.append("check"), check())[-1]  # type: ignore[method-assign]
-    m.env.run()
-    assigned = [(e.agv, e.t) for e in m.events(OrderAssigned) if e.order == order.id]
-    assert assigned[:2] == [("A", 0), ("C", 0)]  # the same instant, the other AGV
-    assert log[:2] == ["idle:A", "check"]  # A is told first, then the pending queue is checked
-    assert "traffic_requeued" in reasons(m, order)
-    assert m.agvs["A"].state is AGVState.IDLE
-    assert order.status is OrderStatus.COMPLETED
-
-
-def test_the_requeued_order_waits_behind_another_pending_one_which_the_agv_may_take_at_once() -> None:
-    m = quit_world(
-        lane,
-        {"A": "M"},
-        "S",
-        bays={"WH-S": "S", "WH-D": "D", "WH-F": "FAR"},
-        only=frozenset({"A"}),
-    )
-    first = m.fleet.create_order(sku=SKU_A, quantity=1, origin=m.warehouses["WH-S"], destination=m.warehouses["WH-D"])
-    second = m.fleet.create_order(sku=SKU_A, quantity=1, origin=m.warehouses["WH-F"], destination=m.warehouses["WH-D"])
-    m.orders += [first, second]
-    # One step: the first order takes the only AGV, the second finds none and is pending when the first gives up.
-    m.at(0.0, lambda: (m.fleet.submit(first), m.fleet.submit(second)))
-    dispatched: list[tuple[float, str, list[str]]] = []
-    m.fleet.on_order_dispatched(
-        lambda o, a: dispatched.append((float(m.env.now), o.id, [p.id for p in m.fleet._pending_queue]))
-    )
-    m.env.run()
-    added = [(e.order, e.index) for e in m.events(FleetPendingChanged) if e.op == "added"]
-    assert added[:2] == [(second.id, 0), (first.id, 1)]  # pending first, then the re-queued order behind it
-    # at the instant of the give-up the AGV takes the other order, the re-queued one waits behind it
-    assert [(t, o) for t, o, _ in dispatched[:2]] == [(0.0, first.id), (0.0, second.id)]
-    assert dispatched[1][2] == [second.id, first.id]
-    assert (first.status, second.status) == (OrderStatus.COMPLETED, OrderStatus.COMPLETED)
-    later = [t for t, o, _ in dispatched if o == first.id]
-    assert later[1] > 0.0  # the re-queued order goes to the same AGV again only at a later time
-
-
-# --- fix round 1: a give-up with cargo on board is a controller error ------------------------------------------------
+# --- a give-up with cargo on board is a controller error ---------------------------------------------------------
 
 
 class Bypass(Quitter):
-    """Ends the travels it is told to with ``GaveUp`` without asking the coordinator."""
+    """Ends the travels it is told to with ``GaveUp`` without asking the executor."""
 
     ask_hook = False
 
 
 def test_a_loaded_travel_ended_with_gave_up_is_a_controller_error() -> None:
-    m = quit_world(lane, {"A": "S"}, "D", bays={"WH-S": "S", "WH-D": "D"}, controller_type=Bypass)
+    m = lane_world({"A": "S"}, "D", controller_type=Bypass)
     order = m.order("WH-S", "WH-D")
-    with pytest.raises(RuntimeError, match=r"Bypass.*A.*cargo"):
+    with pytest.raises(RuntimeError, match=r"Bypass ended a travel of A that may not give up"):
         m.env.run()
-    assert order.status is not OrderStatus.FAILED  # not mapped like a missing route
+    assert mission_of(order).state is MissionState.LOADED_TRAVEL  # not ended like a missing route
 
 
 class GiveUpOnce:
