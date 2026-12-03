@@ -1212,6 +1212,37 @@ and left open are fixed, each in a commit of its own with tests that fail before
 
 Neither fix changes a run of the gate (its output is the same, event for event) or a pin of the random-world tests.
 
+**Fix round 2 (re-review, `task-13-4-rereview.md`).** Commit `41fa134f` closes two gaps of `7446ed5f`:
+`Coordinator.make_way` asked the router with no check, so an overdrawn idle blocker asked to make way failed
+`battery_depleted` (at 3.0 by a direct call, at 6.531 by a mission through its node) under the shortest-distance router
+and let the run return under a router by time; and a level of exactly 0, not overdrawn, still gave no route under a
+router by time (a 5 m leg from a level of 5: `ValueError` at 53.05; an idle drain of exactly the level, or an idle
+vehicle set at 0: the run returned with the request open). Controller ruling: a vehicle at level 0 that is asked to
+travel, or that a route query is about, is emptied (W60: a run that starts at rest with a level of 0 fails), in the
+same places as the overdraw check and before the make-way search, except a vehicle that stands on the node of a
+charging station of its fleet, which can charge without moving. `AGV._fail_if_emptied` fails it with cause `idle` when
+an idle drain took the level to 0 (accounted first) and the new cause `empty` otherwise (0 needed, no arc). Tests,
+`test_stock_slots.py`: `test_an_idle_blocker_emptied_by_idle_power_fails_the_run_when_asked_to_make_way` (2 forms x 3
+routers), `test_a_battery_at_exactly_zero_fails_the_run_whatever_the_router` (3 forms x 3 routers: 53.05, 10.0, 20.0),
+`test_a_vehicle_at_zero_on_its_station_is_charged_not_failed` (3 routers); the time-based cases fail before the fix.
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `tests/intralogistics/test_run_failures.py::test_the_builders_vehicle_at_rest_with_an_empty_battery_fails_the_run` (2) | `battery_depleted` at 22.8 at the start of the charge travel: detail `needed` 5.0, cause `arc`, arc `WH_B_IN->N3`, distance 5.0, route `(WH_B_IN, N3, N2)` | `battery_depleted` at 22.8, the same instant, at the charging slot's route query: `needed` 0.0, cause `empty`, arc None, distance 0.0, route `()`; level, node, vehicle, holdings and the absence of a stalled segment as before | the ruling above (fix round 2) |
+
+The `battery_depleted` rule of fix rounds 1 and 2 changes runs under the default router too: a view route query, a
+make-way request or a fleet command that checks routes fails a vehicle that is already overdrawn, or at 0 off a
+station, under every router, where before only an event that read or changed its level did. Re-review probe, under
+`ShortestDistanceRouter` and `NearestIdle`: `vehicle-0` full on `N1`, `vehicle-1` on `N3` at 10 with an idle power of
+1.0, a request at 20.0; before, the run returned at 45.295 (vehicle-0 served the request, vehicle-1 was never
+accounted); now it fails `battery_depleted` at 20.0 (vehicle-1, cause `idle`), because dispatch asks its route cost.
+`docs/guides/intralogistics.md` (the paragraph on `AGVType.idle_power`, line 295) still states the old rule, "a vehicle
+whose idle power empties its battery while it stands idle fails at its next event that reads or changes the level
+... and not at all if no such event comes"; Task 19 updates it. No run of the gate changes:
+`benchmarks/layout_safety.py --worlds 100 --first 100000` on `41fa134f` prints the output recorded in the gate section,
+line for line but the wall-clock time (50 s), exit status 0. Whole suite with coverage after the round: 7335 passed,
+1 skipped, coverage 99.13 %, 147.52 s; `ruff check`, `ruff format --check` (493 files) and `ty check src` clean.
+
 Controller rulings recorded for Davide's confirmation (the review's Important 3), in the form of the exemption of
 13.1. The fixes `7de6fc5c` and `11ae8dc2` amend design rules; they were made as the smallest fix of two livelocks the
 random worlds found (100280 and 9933007 never returned):
@@ -1226,6 +1257,11 @@ random worlds found (100280 and 9933007 never returned):
    (the new test of `7de6fc5c` ends with `a` idle on the sink's node `S2` and `P` free). It keeps the chain, and so the
    exception, until it starts a mission or rests elsewhere.
 3. **A new public query, `View.made_way_from(agv)`** (26 queries): the nodes of the vehicle's current chain.
+4. **An empty battery fails the run when a decision looks at the vehicle's route** (fix rounds 1 and 2): a vehicle
+   whose idle power has overdrawn its battery, or whose level is exactly 0 off the node of a charging station of its
+   fleet, fails `battery_depleted` at the first travel that finds no route, view route query (`route_cost`, `energy`,
+   `standard_target`), fleet route check or make-way request about it, under every router; a vehicle that nothing
+   looks at keeps the lazy rule. This changes default-router runs (above) and the rule the guide states (Task 19).
 
 Risks the review names, open: a vehicle left on a service node with a chain keeps it until it starts a mission or rests
 elsewhere, so a later make-way request cannot use the node it came from (a wait reported stuck where before there was a
