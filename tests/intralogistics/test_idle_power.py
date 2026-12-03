@@ -39,7 +39,8 @@ from simulatte.intralogistics.warehouse import Warehouse
 from tests.intralogistics.test_stop_requests import weak
 from tests.intralogistics.test_travel import Plain, World, vehicle, world
 from tests.intralogistics.test_turning import run_l, turning
-from tests.intralogistics.traffic_support import FullReplay, StillFleet, build, declare, line
+from tests.intralogistics.traffic_support import FullReplay, build, declare, line
+from tests.intralogistics.traffic_support import LegacyStillFleet as StillFleet
 from tests.intralogistics.traffic_support import World as Declared
 
 

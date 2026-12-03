@@ -39,7 +39,8 @@ from simulatte.intralogistics.traffic import FreeFlowController, KeepWaiting, St
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
 from simulatte.intralogistics.travel import TravelOutcome, standard_target
 from simulatte.intralogistics.warehouse import Warehouse
-from tests.intralogistics.test_travel import Plain, stalled, vehicle, world
+from tests.intralogistics.test_travel import Plain, stalled, vehicle
+from tests.intralogistics.traffic_support import legacy_world as world
 from tests.intralogistics.traffic_support import (
     FullReplay,
     TrafficInvariants,

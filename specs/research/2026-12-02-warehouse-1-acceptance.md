@@ -550,6 +550,54 @@ No other expected value changes and no test is deleted. Left as follow-ups (revi
 retry is a full send, a move's give-ups are not counted against `max_give_ups`, and `_resolutions[(agv, goal)]`
 persists (`travel.py`).
 
+#### Part 2: `traffic_support.py` and the travel, motion and routing modules
+
+Base `dde21dcb`. Each module was classified here before it was edited, then run alone; the number literals of each
+were diffed against the base after the edit (`git diff dde21dcb -- <file> | grep -E '^[-+].*[0-9]'`), with the result
+written under the module.
+
+**`tests/intralogistics/traffic_support.py`.** `world()` builds one `Fleet` of the given vehicles, of one `AGVType`
+(it always was one type object, `kind`); `make_way=True` adds a `Coordinator` with an empty `Controller()`, and without
+it the fleet has no coordinator, so `Fleet.make_way` refuses every request as `StillFleet` did; `StillFleet` goes.
+`TravelWorld.go` calls `fleet.executor.travels.travel`. `world()` sets `fleet.executor.may_give_up` to 0.18.0's rule
+(`traffic_support.may_give_up`, `not agv.loaded`), said in its docstring: `MissionExecutor.may_give_up` lets only a
+mission or a move give up, and these modules drive travels directly. `claimed_again_twice` takes the builder of its
+world (`make=`). Legacy helpers kept for modules outside this part, each removed when its module migrates and with the
+old layer in Task 18: `LegacyStillFleet` (imported as `StillFleet` by `test_capacities_and_counters.py` and
+`test_coordinator.py`, `test_idle_power.py`, `tests/layout/test_traffic_fields.py`), `legacy_world` with
+`LegacyTravelWorld` (imported as `world` by `test_idle_traffic.py`, which used `test_travel`'s re-export) and
+`legacy_claimed_again_twice` (imported as `claimed_again_twice` by `test_random_worlds.py`, whose monitor patches
+`FleetCoordinator._executor`). Those five modules changed in their imports only.
+
+**`tests/intralogistics/test_travel.py`** (66 tests; classification written before the file was edited):
+
+| Tests | Class |
+|---|---|
+| every test on `world()` (`TravelWorld`), `standard_target`, `claimed_again_twice` and the helpers of this file, 59 tests | kept as is: they run on the migrated `world()` (one `Fleet`, travels driven through `fleet.executor.travels`) with their times unchanged; the four that read `fleet._executor` (`test_goal_equal_to_current_node_arrives_without_events`, `test_resolutions_count_until_arrival_at_the_goal`, `test_a_trip_stopped_before_departing_keeps_what_the_body_still_overlaps`, `test_a_reroute_asked_of_an_agv_on_its_goal_ends_the_travel_as_arrived`) read `fleet.executor.travels`, the same `TravelExecutor` |
+| `test_an_idle_holder_in_the_state_is_asked_to_make_way` | kept as is: `make_way=True` is a `Coordinator` with `Controller()`, whose `make_way` keeps 0.18.0's rules; times unchanged |
+| `test_no_route` (two cases) | kept, on a `Fleet` (and a subclass of it): the log component becomes `MissionExecutor`, the travel host's type (it was the host `FleetCoordinator`, also for a subclass) |
+| `test_coordinator_defaults`, `test_coordinator_registers_with_a_reservation_controller` | kept, on `Fleet`: the defaults and the refusal of a vehicle without a length; `fleet.clear_service_nodes` is no longer asserted (removed with `clear_service_nodes`, design §5.8) |
+| `test_no_route_fails_the_order_after_returning_the_cargo` | mission-level, restated: an order whose travel finds no route no longer fails after returning its cargo (load recovery removed, design §5.3 and W42: a fleet validates the routes of a mission, and a router that then finds none raises `ValueError`); the scenario (two buffers on unconnected nodes, pick and put 1.0, the vehicle at the origin) now asserts that `fleet.assign` refuses with `unreachable`, changing nothing |
+
+Changes in `test_travel.py`:
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_no_route` (both cases) | log component `FleetCoordinator`, for the coordinator and a subclass of it | `MissionExecutor`, for a `Fleet` and a subclass of it | the travel host is the fleet's `MissionExecutor` (design §5.3); its type names the component |
+| `test_coordinator_defaults` | asserts `fleet.clear_service_nodes is True` and `fleet._executor` | the assertion on `clear_service_nodes` dropped; `fleet.executor.travels` | `clear_service_nodes` removed (design §5.8); the travel executor is the executor's `travels` |
+| `test_no_route_fails_the_order_after_returning_the_cargo`, renamed `test_no_route_is_refused_when_the_mission_is_assigned` | the order is `FAILED` (`travel_failed`) after the cargo went back; the origin holds 5 | `fleet.assign` raises `InvalidDecision("unreachable")`; no mission, the pallet stays at the source, no event | load recovery removed and routes validated by the fleet (design §5.3, W42) |
+
+The standard-search tests pass the fleet's `executor` (the `TravelHost`) to `standard_target`; `star` takes the builder
+of its world (`make=`). Number literals: the diff against the base changes no expected time; the only numbers removed
+are the restated test's warehouse inventory (5), slots (1) and order quantity (2), and its pick and put times (1.0)
+are kept on the buffers.
+
+Temporary imports, removed by the migration of each module below in this part: `test_stop_requests.py`,
+`test_idle_search_oracle.py` (with `star(..., make=world)`), `test_routing.py` and `test_vehicle_states.py` import
+`legacy_world` (and `LegacyTravelWorld`) as `world` (and `World`) in the commit of `test_travel.py`, and
+`traffic_support.StillFleet` stays a temporary alias of `LegacyStillFleet` until the modules of this part that build
+it are migrated.
+
 ## Evidence
 
 ### Task 5

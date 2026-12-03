@@ -9,6 +9,7 @@ cause of the interrupt that the travel raised again.
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 import re
 from typing import Any
 
@@ -17,13 +18,13 @@ import simpy
 
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV, AGVType
+from simulatte.intralogistics.buffer import Buffer
+from simulatte.intralogistics.control import InvalidDecision
 from simulatte.intralogistics.events import (
-    AgvLoadChanged,
     AgvMoveEnded,
     AgvMoveInterrupted,
     AgvMoveStarted,
     AgvRouted,
-    OrderStatusChanged,
     TrafficDeadlock,
     TrafficReleased,
     TrafficReserved,
@@ -31,11 +32,10 @@ from simulatte.intralogistics.events import (
     TrafficWaitStarted,
     TrafficWaitStuck,
 )
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.kinematics import ArcProfile, Kinematics, plan_run
 from simulatte.intralogistics.network import Claim
-from simulatte.intralogistics.order import OrderStatus
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.sku import SKU
@@ -52,7 +52,6 @@ from simulatte.intralogistics.traffic import (
     WaitHooks,
 )
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome, standard_target
-from simulatte.intralogistics.warehouse import Warehouse
 from tests.intralogistics.traffic_support import (
     AsideOnce,
     FullReplay,
@@ -174,7 +173,7 @@ def test_purpose_make_way_and_clear_node_are_the_routed_reason() -> None:
 def test_goal_equal_to_current_node_arrives_without_events() -> None:
     w = world(lambda env: line(env, 2), {"A": "N0"})
     before = len(w.events)
-    outcome = w.env.run(w.env.process(w.fleet._executor.travel(w.agvs["A"], w.nodes["N0"], loaded=False)))
+    outcome = w.env.run(w.env.process(w.fleet.executor.travels.travel(w.agvs["A"], w.nodes["N0"], loaded=False)))
     assert outcome is TravelOutcome.ARRIVED
     assert len(w.events) == before
 
@@ -310,62 +309,44 @@ def test_cancel_while_waiting_leaves_only_current_node_reserved(cause: object, r
 # --- outcomes ----------------------------------------------------------------------------------------------------
 
 
-class OwnCoordinator(FleetCoordinator):
-    """A subclass of the coordinator, whose messages keep the coordinator's component name."""
+class OwnFleet(Fleet):
+    """A subclass of the fleet: its messages keep the travel host's component name."""
 
 
-@pytest.mark.parametrize("coordinator", [FleetCoordinator, OwnCoordinator])
-def test_no_route(coordinator: type[FleetCoordinator]) -> None:
+@pytest.mark.parametrize("kind", [Fleet, OwnFleet])
+def test_no_route(kind: type[Fleet]) -> None:
     env = Environment(log_history_size=100)
     declared = build(env, [("A", 0, 0), ("B", 10, 0)], [])
     agv = AGV(env=env, agv_type=vehicle(), agv_id="V", initial_node=declared.ref("A"))
-    fleet = coordinator(env=env, graph=declared.graph, fleet=[agv], warehouses=[], charging_stations=[])
-    outcome = env.run(env.process(fleet._executor.travel(agv, declared.node("B"), loaded=False)))
+    fleet = kind(env=env, graph=declared.graph, vehicles=[agv])
+    outcome = env.run(env.process(fleet.executor.travels.travel(agv, declared.node("B"), loaded=False)))
     assert outcome is TravelOutcome.NO_ROUTE
-    (error,) = env.log_history.query(component="FleetCoordinator")
+    (error,) = env.log_history.query(component="MissionExecutor")
     assert error.message == "No path from A to B for V"
 
 
-def test_no_route_fails_the_order_after_returning_the_cargo() -> None:
+def test_no_route_is_refused_when_the_mission_is_assigned() -> None:
+    """Two buffers on unconnected nodes: the fleet validates the mission's routes and refuses it with ``unreachable``,
+    changing nothing (W42; in 0.18.0 the order failed after its cargo went back)."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     declared = build(env, [("ORIGIN", 0, 0), ("DEST", 10, 0)], [])
     sku = SKU("S", 1.0, 0.1)
-    origin = Warehouse(
-        env=env,
-        name="WH-O",
-        input_bays=[declared.ref("ORIGIN")],
-        output_bays=[declared.ref("ORIGIN")],
-        n_slots=1,
-        products=[sku],
-        initial_inventory={sku: 5},
-        pick_time=1.0,
-        put_time=1.0,
-    )
-    dest = Warehouse(
-        env=env,
-        name="WH-D",
-        input_bays=[declared.ref("DEST")],
-        output_bays=[declared.ref("DEST")],
-        n_slots=1,
-        products=[sku],
-        pick_time=1.0,
-        put_time=1.0,
-    )
+    origin = Buffer(env=env, name="WH-O", node=declared.ref("ORIGIN"), capacity=1, source=[sku], pick_time=1.0)
+    dest = Buffer(env=env, name="WH-D", node=declared.ref("DEST"), capacity=1, sink=True, put_time=1.0)
     agv = AGV(env=env, agv_type=vehicle(), agv_id="V", initial_node=declared.ref("ORIGIN"))
-    fleet = FleetCoordinator(
-        env=env, graph=declared.graph, fleet=[agv], warehouses=[origin, dest], charging_stations=[]
-    )
-    order = fleet.create_order(sku=sku, quantity=2, origin=origin, destination=dest)
-    fleet.submit(order)
+    fleet = Fleet(env=env, graph=declared.graph, vehicles=[agv])
+    env.activate()
+    pallet = origin.available(sku)
+    assert pallet is not None
+    before = len(replay.events)
+    with pytest.raises(InvalidDecision) as refused:
+        fleet.assign(pallet, dest.positions[0], agv)
+    assert refused.value.rule == "unreachable"
     env.run()
-    assert order.status is OrderStatus.FAILED
-    assert origin.get_inventory_level(sku) == 5
-    tail = [e for e in replay.events if isinstance(e, (AgvLoadChanged, OrderStatusChanged))][-2:]
-    assert [(e.type_name, getattr(e, "load", None), getattr(e, "reason", None)) for e in tail] == [
-        ("agv.load_changed", None, None),
-        ("order.status_changed", None, "travel_failed"),
-    ]
+    assert fleet.current(agv) is None and fleet.queue(agv) == ()
+    assert pallet.holder is origin.positions[0]
+    assert len(replay.events) == before
 
 
 def test_a_staged_reroute_is_executed() -> None:
@@ -527,7 +508,7 @@ def test_resolutions_count_until_arrival_at_the_goal() -> None:
     policy = Scripted()
     w = world(diamond, {"A": "S", "B": "P"}, derive_corridors=False, hold_back_dead_ends=False, policy=policy)
     policy.blocked = (Reroute(frozenset({w.nodes["P"]})),)
-    executor = w.fleet._executor
+    executor = w.fleet.executor.travels
     w.go("A", "E")
     w.env.run()
     assert executor._resolutions == {}
@@ -537,10 +518,10 @@ def test_resolutions_count_until_arrival_at_the_goal() -> None:
 # --- standard_target ---------------------------------------------------------------------------------------------
 
 
-def star(capacity_p: int = 1) -> tuple[World, dict[str, Node]]:
+def star(capacity_p: int = 1, *, make: Callable[..., World] = world) -> tuple[World, dict[str, Node]]:
     """``M`` at ``X``; ``C`` at ``R`` waits to go ``R, X, P``. ``Q`` and ``T`` are 10 m from ``X`` as ``P`` is, ``R2``
-    lies behind ``R``, ``FAR`` 20 m away and ``Z`` is isolated."""
-    w = world(
+    lies behind ``R``, ``FAR`` 20 m away and ``Z`` is isolated. `make` builds the world (:func:`world`)."""
+    w = make(
         lambda env: build(
             env,
             [
@@ -570,21 +551,21 @@ def star(capacity_p: int = 1) -> tuple[World, dict[str, Node]]:
 def test_standard_target_is_the_nearest_free_node_off_the_concerned_routes() -> None:
     w, nodes = star()
     m, c = w.agvs["M"], w.agvs["C"]
-    assert standard_target(w.fleet, m, concerned=(c,)) == nodes["Q"]  # P is ahead of C; Q and T tie, Q by id
-    assert standard_target(w.fleet, m) == nodes["P"]
-    assert standard_target(w.fleet, m, concerned=(c,), idle=True) == nodes["Q"]
+    assert standard_target(w.fleet.executor, m, concerned=(c,)) == nodes["Q"]  # P is ahead of C; Q and T tie, Q by id
+    assert standard_target(w.fleet.executor, m) == nodes["P"]
+    assert standard_target(w.fleet.executor, m, concerned=(c,), idle=True) == nodes["Q"]
 
 
 @pytest.mark.parametrize(("capacity", "expected"), [(1, "Q"), (2, "P")])
 def test_a_node_ahead_on_a_concerned_route_needs_a_spare_slot(capacity: int, expected: str) -> None:
     w, nodes = star(capacity)
     # P, Q and T are all 10 m away: P wins on id when it qualifies.
-    assert standard_target(w.fleet, w.agvs["M"], concerned=(w.agvs["C"],)) == nodes[expected]
+    assert standard_target(w.fleet.executor, w.agvs["M"], concerned=(w.agvs["C"],)) == nodes[expected]
 
 
 def test_standard_target_none_when_nothing_qualifies() -> None:
     w = world(lambda env: line(env, 2), {"A": "N0", "B": "N1"})
-    assert standard_target(w.fleet, w.agvs["A"]) is None
+    assert standard_target(w.fleet.executor, w.agvs["A"]) is None
 
 
 def test_standard_target_checks_the_router() -> None:
@@ -592,7 +573,7 @@ def test_standard_target_checks_the_router() -> None:
     w = world(lambda env: line(env, 2), {"A": "N0"}, reserve=False, router=router)
     router.nodes = (w.nodes["N0"],)
     with pytest.raises(ValueError, match="does not end at N1"):
-        standard_target(w.fleet, w.agvs["A"])
+        standard_target(w.fleet.executor, w.agvs["A"])
 
 
 # --- coordinator ---------------------------------------------------------------------------------------------------
@@ -602,13 +583,12 @@ def test_coordinator_defaults() -> None:
     env = Environment()
     declared = line(env, 2)
     agv = AGV(env=env, agv_type=vehicle(length=None), initial_node=declared.ref("N0"))
-    fleet = FleetCoordinator(env=env, graph=declared.graph, fleet=[agv], warehouses=[], charging_stations=[])
+    fleet = Fleet(env=env, graph=declared.graph, vehicles=[agv])
     graph = declared.canonical_graph()  # prepares the layout
     assert isinstance(fleet.traffic_controller, FreeFlowController)
     assert isinstance(fleet.router, ShortestDistanceRouter)
     assert fleet.traffic_controller.view.graph is graph  # the fleet registered with its controller
-    assert isinstance(fleet._executor, TravelExecutor)
-    assert fleet.clear_service_nodes is True
+    assert isinstance(fleet.executor.travels, TravelExecutor)
 
 
 def test_coordinator_registers_with_a_reservation_controller() -> None:
@@ -617,14 +597,7 @@ def test_coordinator_registers_with_a_reservation_controller() -> None:
     controller = ReservationController(env=env, graph=declared.graph)
     agv = AGV(env=env, agv_type=vehicle(length=None), initial_node=declared.ref("N0"))
     with pytest.raises(ValueError, match="has no length"):
-        FleetCoordinator(
-            env=env,
-            graph=declared.graph,
-            fleet=[agv],
-            warehouses=[],
-            charging_stations=[],
-            traffic_controller=controller,
-        )
+        Fleet(env=env, graph=declared.graph, vehicles=[agv], traffic_controller=controller)
 
 
 def test_initial_placement_goes_through_the_controller() -> None:
@@ -691,7 +664,7 @@ def test_a_trip_stopped_before_departing_keeps_what_the_body_still_overlaps() ->
     assert w.caught == {"A": "cancelled"}
     assert a.current_node == w.nodes["N2"]
     assert sorted(w.held("A")) == ["N1", "N1~N2", "N2"]
-    assert sorted(resource.id for resource in w.fleet._executor._trail(a).entries) == ["N1", "N1~N2"]
+    assert sorted(resource.id for resource in w.fleet.executor.travels._trail(a).entries) == ["N1", "N1~N2"]
 
 
 def turning(profile: Any) -> AGVType:
@@ -967,7 +940,7 @@ def test_a_reroute_asked_of_an_agv_on_its_goal_ends_the_travel_as_arrived() -> N
     assert [e.reason for e in w.of(TrafficWaitEnded, agv="A")] == ["stepped_aside", "rerouted"]
     assert w.held("A") == ["G"]
     assert w.controller.view.holders(n["G"]) == (w.agvs["A"],)
-    assert not w.fleet._executor._resolutions  # the count of the goal is dropped, as on any arrival
+    assert not w.fleet.executor.travels._resolutions  # the count of the goal is dropped, as on any arrival
 
 
 # --- a segment claimed again in a new direction (spec §6.6, §7.2 "Both directions") -------------------------------

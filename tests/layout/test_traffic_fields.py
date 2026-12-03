@@ -37,7 +37,8 @@ from simulatte.layout.refs import Address
 from simulatte.layout.schema import parse_patch, schema
 from simulatte.layout.types import LayoutLimits
 from simulatte.server import Server
-from tests.intralogistics.traffic_support import StillFleet, declare
+from tests.intralogistics.traffic_support import LegacyStillFleet as StillFleet
+from tests.intralogistics.traffic_support import declare
 
 FIXTURES = Path(__file__).parents[1] / "fixtures" / "layout"
 

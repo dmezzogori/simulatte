@@ -36,7 +36,9 @@ from simulatte.intralogistics.traffic import FreeFlowController, Reroute, Traffi
 from simulatte.intralogistics.traffic_view import ReservationView
 from simulatte.intralogistics.travel import TravelOutcome
 from tests.intralogistics.route_oracle import CheckingRouter, _fastest_route, oracle_shortest_path
-from tests.intralogistics.test_travel import Scripted, World, diamond, vehicle, world
+from tests.intralogistics.test_travel import Scripted, diamond, vehicle
+from tests.intralogistics.traffic_support import LegacyTravelWorld as World
+from tests.intralogistics.traffic_support import legacy_world as world
 from tests.intralogistics.traffic_support import (
     FullReplay,
     StillFleet,

@@ -25,7 +25,8 @@ from simulatte.intralogistics.traffic import Disposition
 from simulatte.intralogistics.traffic_holdings import HoldingsLedger
 from simulatte.intralogistics.travel import TravelOutcome
 from tests.intralogistics import random_worlds
-from tests.intralogistics.traffic_support import TravelWorld, claimed_again_twice
+from tests.intralogistics.traffic_support import TravelWorld
+from tests.intralogistics.traffic_support import legacy_claimed_again_twice as claimed_again_twice
 from tests.intralogistics.random_worlds import (
     FEATURES,
     exercised,

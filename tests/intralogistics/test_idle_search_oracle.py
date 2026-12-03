@@ -44,7 +44,8 @@ from tests.intralogistics.idle_search_oracle import (
 from tests.intralogistics.random_worlds import ROUTERS, run_world, world_spec
 from tests.intralogistics.test_idle_traffic import bay_line, charger_fork, lane, mission_world
 from tests.intralogistics.test_travel import star
-from tests.intralogistics.traffic_support import TravelWorld, build, fake_hooks, line, world
+from tests.intralogistics.traffic_support import TravelWorld, build, fake_hooks, line
+from tests.intralogistics.traffic_support import legacy_world as world
 from tests.intralogistics.traffic_support import World as Declared
 
 SEEDS = range(9920500, 9920550)
@@ -412,7 +413,7 @@ class TestScenes:
 
     @pytest.mark.parametrize(("capacity", "expected"), [(1, "Q"), (2, "P")])
     def test_a_node_ahead_of_a_concerned_agv_needs_room(self, capacity: int, expected: str) -> None:
-        w, nodes = star(capacity)
+        w, nodes = star(capacity, make=world)
         m, c = w.agvs["M"], w.agvs["C"]
         assert search(w.fleet, m, concerned=(c,)) is nodes[expected]
         assert search(w.fleet, m, concerned=(c,), idle=True, purpose="make_way") is nodes[expected]

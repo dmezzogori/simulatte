@@ -38,7 +38,8 @@ from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.traffic import FreeFlowController
 from simulatte.intralogistics.travel import TravelOutcome
 from simulatte.intralogistics.warehouse import Warehouse
-from tests.intralogistics.test_travel import Plain, World, run_of, steady, vehicle, world
+from tests.intralogistics.test_travel import Plain, World, run_of, steady, vehicle
+from tests.intralogistics.traffic_support import legacy_world as world
 from tests.intralogistics.test_travel_motion import arrivals, at_rest, side_line
 from tests.intralogistics.traffic_support import FullReplay, TrafficInvariants, build, line
 

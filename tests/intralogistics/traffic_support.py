@@ -17,7 +17,9 @@ import simpy
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent, apply_deltas
 from simulatte.intralogistics.agv import AGV, AGVState, AGVType
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.control import Controller
+from simulatte.intralogistics.coordinator import Coordinator
+from simulatte.intralogistics.fleet import Fleet, FleetCoordinator
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node, NodeBinding
 from simulatte.intralogistics.reservation import ReservationController, SegmentBinding, ZoneBinding
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
@@ -114,14 +116,19 @@ def loop_with_side_node(env: Environment, **network: Any) -> World:
     )
 
 
-class StillFleet(FleetCoordinator):
-    """A coordinator whose idle AGVs never make way (spec §7.10): an idle blocker stays where it stands.
+class LegacyStillFleet(FleetCoordinator):
+    """A 0.18.0 coordinator whose idle AGVs never make way (spec §7.10): an idle blocker stays where it stands.
 
-    For tests of the travel executor and of waits, which hold a blocker in place on purpose or drive travels without
-    taking the AGV out of ``IDLE``, as a mission does."""
+    Legacy, for the modules not migrated to fleets yet (``test_capacities_and_counters``, ``test_coordinator``,
+    ``test_idle_power``, ``tests/layout/test_traffic_fields``); removed with the old layer (Task 18) once they are. On
+    the new layer a `Fleet` without a coordinator refuses every make-way request, which is what this class did."""
 
     def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool:
         return False
+
+
+StillFleet = LegacyStillFleet
+"""Temporary: the old name, for the modules of this part not migrated yet; it goes before the part ends."""
 
 
 class FullReplay:
@@ -257,7 +264,7 @@ class TravelWorld:
     """A world of travels: one fleet on a declared graph, with a full replay of its events; see :func:`world`."""
 
     env: Environment
-    fleet: FleetCoordinator
+    fleet: Fleet
     nodes: dict[str, Node]
     agvs: dict[str, AGV]
     replay: FullReplay
@@ -278,7 +285,7 @@ class TravelWorld:
                 yield env.timeout(at - env.now)
             vehicle.transition_to(AGVState.UNLOADED_TRAVEL)
             try:
-                self.outcomes[agv] = yield from self.fleet._executor.travel(
+                self.outcomes[agv] = yield from self.fleet.executor.travels.travel(
                     vehicle, self.nodes[goal], loaded=False, purpose=purpose
                 )
             except simpy.Interrupt as interrupt:
@@ -309,6 +316,11 @@ class TravelWorld:
         return self.controller._pending[self.agvs[agv]].request.hooks
 
 
+def may_give_up(agv: AGV, retry_after: float) -> bool:
+    """0.18.0's rule of whether a travel may give up: never with a pallet on board, otherwise always."""
+    return not agv.loaded
+
+
 def world(
     shape: Callable[[Environment], World],
     agvs: dict[str, str],
@@ -320,10 +332,16 @@ def world(
     lookahead_margin: float = 0.0,
     **options: Any,
 ) -> TravelWorld:
-    """An activated world: `agvs` maps each AGV id to its start node id; one fleet with all the AGVs. Idle AGVs make
-    way only with `make_way` (spec §7.10; tests of idle traffic have their own file). `shape` declares the graph on the
-    environment's layout (a builder of this module or of a test file, its other arguments bound); `options` go to
-    the ``ReservationController``. ``World.nodes`` holds the canonical nodes of the resolved network."""
+    """An activated world: `agvs` maps each AGV id to its start node id; one `Fleet` with all the AGVs, of one type.
+
+    Idle AGVs make way only with `make_way`, which adds a `Coordinator` with an empty ``Controller()`` (spec §7.10;
+    tests of idle traffic have their own file); without it the fleet has no coordinator and refuses every make-way
+    request, so an idle blocker stays where it stands. The fleet's ``executor.may_give_up`` is 0.18.0's rule,
+    :func:`may_give_up` (``not agv.loaded``): ``MissionExecutor.may_give_up`` lets only a mission or a move give up,
+    and the tests of these modules drive travels directly (:meth:`TravelWorld.go`), outside any mission. `shape`
+    declares the graph on the environment's layout (a builder of this module or of a test file, its other arguments
+    bound); `options` go to the ``ReservationController``. ``World.nodes`` holds the canonical nodes of the resolved
+    network."""
     env = Environment(debug=True)
     replay = FullReplay(env)
     declared = shape(env)
@@ -334,17 +352,17 @@ def world(
     vehicles = {
         name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=declared.ref(start)) for name, start in agvs.items()
     }
-    fleet = (FleetCoordinator if make_way else StillFleet)(
+    fleet = Fleet(
         env=env,
         graph=declared.graph,
-        fleet=list(vehicles.values()),
-        warehouses=[],
-        charging_stations=[],
+        vehicles=list(vehicles.values()),
         traffic_controller=controller,
         router=router,
-        default_metrics=False,
         lookahead_margin=lookahead_margin,
     )
+    fleet.executor.may_give_up = may_give_up
+    if make_way:
+        Coordinator(env=env, fleets=[fleet], controller=Controller())
     if reserve:
         TrafficInvariants(env, controller)
     env.activate()
@@ -405,11 +423,12 @@ class AroundOnRequest(ShortestDistanceRouter):
         return super().route(request, view)
 
 
-def claimed_again_twice() -> tuple[TravelWorld, AroundOnRequest]:
+def claimed_again_twice(*, make: Callable[..., TravelWorld] | None = None) -> tuple[TravelWorld, AroundOnRequest]:
     """The world of the test of a segment claimed again twice (``test_travel``, spec §7.2, Ruling A3-n), activated,
-    with its travels scheduled; the router is told to go round at 19.9."""
+    with its travels scheduled; the router is told to go round at 19.9. `make` builds the world, :func:`world` by
+    default (:func:`legacy_claimed_again_twice` passes :func:`legacy_world`)."""
     router = AroundOnRequest()
-    w = world(
+    w = (world if make is None else make)(
         lambda env: build(
             env,
             [("U", 0, 0), ("V", 10, 0), ("W", 12.5, 0), ("Q", 22.5, 0), ("K", 6, -8)],
@@ -434,3 +453,78 @@ def claimed_again_twice() -> tuple[TravelWorld, AroundOnRequest]:
     w.go("A", "V", at=20.0)
     w.go("B", "V", at=20.5)
     return w, router
+
+
+# Legacy: the 0.18.0 layer, for the modules not migrated yet. ``test_idle_traffic`` (Task 13, part 3) uses
+# `legacy_world`; ``test_random_worlds`` (Task 13, part 4), whose monitor patches ``FleetCoordinator._executor``, uses
+# `legacy_claimed_again_twice`. Each part removes its use when it migrates its module; the old layer and these helpers
+# go in Task 18.
+
+
+class LegacyTravelWorld(TravelWorld):
+    """A `TravelWorld` on a 0.18.0 ``FleetCoordinator``; see :func:`legacy_world`."""
+
+    fleet: Any
+
+    def go(self, agv: str, goal: str, *, at: float = 0.0, purpose: str = "travel") -> simpy.Process:
+        """Travel `agv` to `goal` from the absolute time `at`, as a mission does: moving, then idle."""
+        env, vehicle = self.env, self.agvs[agv]
+
+        def mission() -> Any:
+            if at:
+                yield env.timeout(at - env.now)
+            vehicle.transition_to(AGVState.UNLOADED_TRAVEL)
+            try:
+                self.outcomes[agv] = yield from self.fleet._executor.travel(
+                    vehicle, self.nodes[goal], loaded=False, purpose=purpose
+                )
+            except simpy.Interrupt as interrupt:
+                self.caught[agv] = interrupt.cause
+            vehicle.transition_to(AGVState.IDLE)
+
+        return env.process(mission())
+
+
+def legacy_world(
+    shape: Callable[[Environment], World],
+    agvs: dict[str, str],
+    *,
+    reserve: bool = True,
+    agv_type: AGVType | None = None,
+    router: Any = None,
+    make_way: bool = False,
+    lookahead_margin: float = 0.0,
+    **options: Any,
+) -> LegacyTravelWorld:
+    """The 0.18.0 form of :func:`world`: one ``FleetCoordinator`` (a `LegacyStillFleet` without `make_way`)."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    declared = shape(env)
+    controller: Any = (
+        ReservationController(env=env, graph=declared.graph, **options) if reserve else FreeFlowController()
+    )
+    kind = agv_type or vehicle()
+    vehicles = {
+        name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=declared.ref(start)) for name, start in agvs.items()
+    }
+    fleet = (FleetCoordinator if make_way else LegacyStillFleet)(
+        env=env,
+        graph=declared.graph,
+        fleet=list(vehicles.values()),
+        warehouses=[],
+        charging_stations=[],
+        traffic_controller=controller,
+        router=router,
+        default_metrics=False,
+        lookahead_margin=lookahead_margin,
+    )
+    if reserve:
+        TrafficInvariants(env, controller)
+    env.activate()
+    nodes = {node.id: node for node in declared.canonical_graph().nodes}
+    return LegacyTravelWorld(env, fleet, nodes, vehicles, replay, len(replay.events))
+
+
+def legacy_claimed_again_twice() -> tuple[TravelWorld, AroundOnRequest]:
+    """:func:`claimed_again_twice` on a 0.18.0 ``FleetCoordinator`` (:func:`legacy_world`)."""
+    return claimed_again_twice(make=legacy_world)

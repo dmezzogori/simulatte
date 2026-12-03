@@ -32,7 +32,7 @@ from tests.intralogistics.test_deadlock import Scripted
 from tests.intralogistics.test_deadlock import world as stub_world
 from tests.intralogistics.traffic_support import (
     FullReplay,
-    StillFleet,
+    LegacyStillFleet as StillFleet,
     TrafficInvariants,
     line,
     t_layout,

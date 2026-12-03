@@ -33,7 +33,8 @@ from simulatte.intralogistics.routing import Route, RouteRequest, Router, Shorte
 from simulatte.intralogistics.traffic import FreeFlowController, Reaction, TrafficController, TrafficView, TrafficWait
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from simulatte.intralogistics.travel import TravelExecutor, TravelHost, TravelOutcome
-from tests.intralogistics.traffic_support import FullReplay, StillFleet, line, t_layout, vehicle, world
+from tests.intralogistics.traffic_support import FullReplay, StillFleet, line, t_layout, vehicle
+from tests.intralogistics.traffic_support import legacy_world as world
 
 EIGHT = {
     "IDLE",

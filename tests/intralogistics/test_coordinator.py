@@ -25,7 +25,8 @@ from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import FastestRouter, Route, Router, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.traffic import TrafficView
 from simulatte.intralogistics.warehouse import Warehouse
-from tests.intralogistics.traffic_support import StillFleet, declare
+from tests.intralogistics.traffic_support import LegacyStillFleet as StillFleet
+from tests.intralogistics.traffic_support import declare
 
 
 # ---------------------------------------------------------------------------
