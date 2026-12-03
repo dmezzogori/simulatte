@@ -2484,4 +2484,37 @@ whole suite had just ended), 2.95 at the end.
 Against the stage 2 result's final code (`e9fad9e0`: -27.1 %, -25.1 %; +6.9 %, +7.9 %) the figures are within a point
 or two, at a higher load.
 
+### Task 19
+
+Documentation, both skills, `CLAUDE.md`, `README.md` and the changelog; no source change. On bigboss (CPython 3.14.3),
+the tree of the task's commits: whole suite with coverage (`uv run --all-extras pytest -n auto -p no:cacheprovider`):
+7188 passed, 1 skipped, coverage 99.34 %, 247 s (this task adds one test, below; Task 18's own figure was 7183 before its
+fix round). `ruff check src tests
+benchmarks examples`, `ruff format --check src tests benchmarks examples docs` (490 files; ruff formats the Python
+blocks of the Markdown pages, so the two new guides, the tutorial and the other pages were formatted with `ruff format
+docs`) and `ty check src`: clean. `uv run --all-extras zensical build --clean`: "No issues found"; `scripts/
+check_docs_links.py`: all internal links resolve (59 pages). Every object of `docs/api/intralogistics.md` (86 `:::`
+directives) renders.
+
+`tests/test_docs_run_blocks.py` gains `test_the_run_blocks_of_the_fleet_layer_guides_execute`: the `{ .run }` blocks of
+`docs/guides/pallets-and-missions.md` (3) and `docs/guides/decisions.md` (2) execute, with the number of blocks as an
+escape guard, as `tests/layout/test_acceptance.py` does for the layout guide (8). The examples page still equals the four
+examples (4 blocks).
+
+The removal grep of Task 18, extended to `docs skills CLAUDE.md README.md` (run in the worktree, which has no compiled
+copies there), prints nothing and exits 1. The changelog's migration table is the only page that names the removed
+names; `CHANGELOG.md` is not among the grep's paths.
+
+Places where the pages had to choose between the plan and the code: the plan's `docs/intralogistics/` pages are
+redirects and needed no change; the plan's "event tables" of `docs/guides/events-and-traces.md` are one catalog table
+there and the payload tables of `docs/tutorials/logging.md`, both rewritten; `docs/guides/experiments.md` already had the
+failure kinds, instants and KPIs (stage 1), and gained the four kind names and the pointer to the decisions guide; the
+Studio sprite picture of `docs/assets/studio-map-sprites.png` was regenerated with `node studio/harness/render.mjs`
+(shot `sprites-symbol`) so that it shows buffers; the figures of the examples page (sample outputs of the intermediate,
+advanced and traffic examples, the traffic example's four deadlocks) come from running the four examples on this tree;
+the paragraph of the advanced example "under traffic control" (94 waits, 38 deadlocks, ...) described a 0.18.0 run that
+no tree can reproduce now and was removed. The benchmark text of the intralogistics guide (kept searches, the 946-node and
+2,562-node figures) describes 0.18.0's work and is kept as measured, with the name of the old dispatch strategy replaced
+by a description.
+
 ## Benchmark

@@ -2,16 +2,221 @@
 
 All notable changes to Simulatte are documented here.
 
-## Unreleased
+## 0.19.0 — unreleased
+
+The intralogistics package moves individual pallets with missions, and every decision of the fleet is taken by a slot
+that you fill and that the library checks. Stock is pallets in the positions of holders; a `Fleet` carries out missions
+and takes no decision; a `Coordinator` asks a `Controller` of three slots at the end of each instant. Nothing of
+0.18.0's aggregate model remains. The times of travels, motion and routing do not change by the move to buffers, but
+results, digests, fixtures, KPIs and traces of intralogistics models do; see "Changed", "Removed" and "Migration". The
+minimum Python is 3.12. This section is unreleased: its heading takes the day of the tag when the release is made.
+
+### Added
+
+- **Pallets and holders.** `Pallet` (id `pallet-<n>`, `sku`, `tags`, `holder`), `Position` (`free`, `reserved` or
+  `occupied`, with an exit reservation for the mission that will take its pallet), `Holder` (the base of the entities
+  that own positions: `service`, `service_time`, `service_lock`, `check_reachable`, `approach`, `picked_up`,
+  `dropped_off`), `Service` and `Phase` (a service in phases: `extra`, `before`, `after`, and `leave`, a timed phase at
+  the holder in the mission state `leaving`; an optional exclusive lock), `create_pallet`, `remove_pallet`,
+  `live_pallets`, and `Buffer`, the generic holder (positions served from one node, with an optional endless source or
+  sink). Conservation holds after every event: each pallet is at exactly one position or on exactly one vehicle. A
+  position changes at the physical event, so `pallet.moved` comes at the end of a service.
+- **Missions and the fleet.** `Mission` (`mission-<n>`; states `confirmed`, `unloaded_travel`, `picking_up`,
+  `loaded_travel`, `dropping_off`, `leaving`, `concluded`, `revoked`), `Fleet` (the vehicles of one `AGVType`) with five
+  commands, `assign`, `revoke`, `replace_pallet`, `send` (purposes `rest`, `make_way`, `charging`) and `charge`, each
+  validated completely before it changes anything and raising `InvalidDecision(rule, message)` with nothing changed,
+  `MissionExecutor`, and `MissionRules`, the hook with which a layer above adds checks inside a command and
+  notifications after it. A revocation emits `mission.revoked` and no `mission.state_changed`.
+- **The coordinator and its decision round.** `Coordinator` (one per environment) owns the fleets, the open
+  `TransportRequest`s (`request`, `cancel`) and a decision round that runs on `env.at_settle` at each instant at which a
+  `Trigger` was raised, after every physical update of the instant. `Controller(charging=, dispatch=, rest=)` asks its
+  slots in that order; a slot answers a decision (`Assign`, `Revoke`, `ReplacePallet`, `Send`, `Charge`, `Stay`),
+  `Wait(until)` (one pending retry per slot) or `None`, and every decision is validated against the state before it is
+  applied. `View`, the read-only view the slots receive (26 queries, among them `route_cost`, `energy`,
+  `standard_target`, `made_way_from` and `move_returned`). Hooks of a layer above: `Coordinator.before_round`, `apply` and
+  `inputs`, `register_rules`, triggers that are members of any `StrEnum`. `InvalidDecision` carries the rule and the slot.
+- **Stock slots.** Dispatch: `NearestIdle`, `RoundRobin`. Rest: `StayInPlace`, `NearestParking` (both move a charged
+  vehicle off its station under any traffic controller, and ask again after `retry_after=1.0` while a vehicle that must
+  move has no target). Charging: `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(reserve=0.0, until=1.0)`.
+- **Typed failures.** `RunFailure` with a kind (`invalid_decision`, `deadlock`, `battery_depleted`, `stalled`) and a
+  `Diagnosis` (the instant, vehicles, missions, positions, held and requested resources, and for an invalid decision the
+  slot, the decision, the rule and the view's inputs); `fail`, `Environment.failure` and the event `run.failed`.
+  Experiments record the kind, the instant and the KPIs up to the failure of a failed replication, keep it out of every
+  mean and interval, and report counts by kind (`failures_by_kind`, `removed_by_failure`).
+- **The settle hook.** `Environment.at_settle(callback, *, describe=None)` runs a callback once the events of each
+  instant are processed, before time advances; `Environment.settle_limit` (default 1,000) and
+  `Coordinator(max_round_decisions=10_000)` are hard caps, and one more pass or decision fails the run as `stalled`.
+  Stepping costs what it did before when no callback is registered.
+- **Parking and charging places.** A place is reserved when a move towards it is decided (`ParkingArea.reserve`,
+  `ChargingStation.reserve`), taken on arrival (`arrive`) and freed when the vehicle leaves the node (`leave`);
+  `ParkingArea.release` gives back a reservation that ends without an arrival. A charge at a full station joins the
+  station's first-in-first-out queue (`ChargingStation.request`) and reserves nothing; the vehicle waits in
+  `CHARGING_WAIT`, and when a place is freed the oldest request gets it. A charged vehicle keeps its place until it leaves
+  the station's node. `StationUse` summarises a station.
+- **Interrupted moves.** `assign` and `charge` may name a vehicle on a rest or make-way move: the move stops at the node
+  its deceleration allows (`TravelExecutor.stop_node`, `Fleet.start_node`), its parking reservation is released, and the new
+  work starts there.
+- **Traffic.** `TrafficWait` (the `Wait` of 0.18.0's traffic module), `WaitOnly` (every blocked vehicle waits, no
+  deadlock is broken, no idle vehicle is asked to make way) and `StayIdle`; `StandardTrafficPolicy(max_give_ups=3,
+  retry_after=1.0)`; `GiveUp(retry_after)` carries a positive delay. An unloaded travel that gives up returns its mission
+  to the head of the vehicle's queue; the vehicle stands out the delay in `TRAFFIC_WAIT`, and may be moved out of the way
+  meanwhile (the delay keeps running). `TrafficKPIs.give_ups`.
+- **Vehicles.** The eight exclusive states (`IDLE`, `UNLOADED_TRAVEL`, `LOADED_TRAVEL`, `SERVICE`, `TRAFFIC_WAIT`,
+  `OPERATIONAL_WAIT`, `CHARGING_WAIT`, `CHARGING`); `AGVType(compatible=)`, `AGVType(lift=)` with `LiftSpeeds`, and
+  `AGVType(battery_capacity=None)`, which switches the battery off (nothing drains, `agv.battery` is `None`, `charge` is
+  refused with `no_battery`); `agv.pallet`, `agv.mission` and `agv.queue`; `Battery.consume`.
+- **KPIs.** `FleetKPIs`: the time of the fleet's vehicles in each of the eight states (`time_idle`, ...,
+  `time_charging`, summing to 1) and `utilization`; `missions`, `throughput`, `mission_time`, `empty_leg_time`,
+  `loaded_leg_time`, `mission_distance` (arcs travelled plus the distance of service phases), `request_wait`,
+  `energy_consumed`, `energy_charged` and `charges`. `FleetTimeSeries`: `open_requests_ts`, `buffer_fill_ts`,
+  `plot_open_requests()` and `plot_buffer_fill()`. A run that fails reports its KPIs over the window up to the failure.
+- **Layout.** Components register their kinds with the layout (`register_kind`, `ComponentKind`), instead of the layout
+  listing classes; the kinds `buffer`, `parking_area`, `charging_station`, `agv`, `fleet` are registered by their modules.
+  The `buffer` kind is placed beside its node, as a warehouse was. `Layout.validate_fleet` is public.
+- **Events.** `pallet.created`, `pallet.moved`, `pallet.removed`, `position.reserved`, `position.released`,
+  `mission.confirmed`, `mission.started`, `mission.state_changed`, `mission.revoked`, `mission.concluded`,
+  `service.started`, `service.phase`, `service.ended` (only for a service with a phase or a lock), `request.opened`,
+  `request.closed`, `decision.applied`, `charging.reserved`, `charging.requested`, `charging.left`, `parking.reserved`,
+  `parking.released`, `run.failed`. The state of a vehicle records its `pallet`, `mission` and `queue`; a buffer records its
+  `pallets`, `skus`, `reserved`, `exits` and `capacity`; a coordinator records its open `requests`.
+- **`build_simple_system`** returns a `SimpleSystem` (`coordinator`, `fleet`, `agvs`, `source`, `sink`,
+  `charging_station`, `parking_area`, `graph`) built on two buffers; `system.transfer(sku)` opens a request and raises
+  `ValueError` naming the SKU and the source when the source has no pallet of it left.
+- **Studio.** The map draws buffers with their fill, a vehicle's pallet and its mission's arrow from origin to
+  destination, the eight vehicle states, and counts of missions by state in the Overview's Goods section. Studio's reader
+  still opens recordings of 0.18.0 and skips their warehouses and orders.
+- **Documentation.** Two guides, [Pallets, positions and missions](docs/guides/pallets-and-missions.md) and
+  [Decision slots, the coordinator and the controller](docs/guides/decisions.md), the intralogistics guide and API
+  revised, the four examples, the building tutorial and both agent skills rewritten for the new layer.
 
 ### Changed
 
+- **The minimum Python is 3.12, and `simpy>=4.1.2`.** The floor of SimPy is raised because a run that stopped at
+  `run(until=t)` applies the decisions of that instant when it continues, which needs 4.1.2 (it reschedules the stopping
+  event) and not 4.1.1. Users of an older SimPy upgrade. The CI matrix, the classifiers and the ruff target follow.
 - The PyPy lane of CI and the PyPy row of the `bench` job run on PyPy 3.12 instead of PyPy 3.11, which PyPy no
-  longer updates ([pypy/pypy#5838](https://github.com/pypy/pypy/issues/5838)). PyPy 3.11 is no longer tested;
-  the Python floor (`>=3.11`) and the CPython 3.11 lane are unchanged. NumPy no longer supports PyPy and does not
-  install on PyPy 3.12, so the `plot`, `rl` and `all` extras are unavailable there; on PyPy the `bench` job installs
-  the branch without extras and `simulatte==0.12.0` without matplotlib and gymnasium, which the benchmarks never
-  import. See "Running on PyPy".
+  longer updates ([pypy/pypy#5838](https://github.com/pypy/pypy/issues/5838)). PyPy 3.11 is no longer tested. NumPy no
+  longer supports PyPy and does not install on PyPy 3.12, so the `plot`, `rl` and `all` extras are unavailable there; on
+  PyPy the `bench` job installs the branch without extras and `simulatte==0.12.0` without matplotlib and gymnasium,
+  which the benchmarks never import. See "Running on PyPy".
+- **Travels do no energy planning.** A run plans to its claim horizon whatever the battery: the runs cut by estimated
+  energy, the diversion to a charger during a travel, the critical-level stop and the stranded state are gone. Whether and
+  where a vehicle charges is the charging slot's decision, at two points: when a vehicle becomes idle and before a queued
+  mission starts. A drain that would take the level below zero fails the run with `RunFailure("battery_depleted")` at that
+  event: no clamping at 0. The default speed profile still slows a vehicle in proportion to its battery level, so an
+  undersized battery shows as a slow vehicle before it shows as a failure.
+- **An emptied battery or a level of exactly 0 fails the run when a decision looks at the vehicle's route**, whatever the
+  router: a route query of the view (`route_cost`, `energy`, `standard_target`), the route checks of a fleet command, a
+  make-way request, or a travel that finds no route. The causes in the diagnosis are `arc`, `idle`, `service` and `empty`.
+  A route query about a vehicle at 0 on the node of a charging station of its fleet does not fail (it can charge there)
+  and answers that no route leads elsewhere; a request to move it fails. A vehicle that nothing looks at keeps the lazy
+  accounting of idle power. This changes runs under the default router too.
+- **An unresolved deadlock fails the run** with `RunFailure("deadlock")` after `traffic.deadlock` with the action
+  `unresolved`; `env.run()` no longer returns with the vehicles waiting. A long wait is not a deadlock: `traffic.wait_stuck`
+  stays an event and a count and does not fail the run.
+- **Decisions are taken at the end of the instant.** Dispatch, rest and charging are asked after every event of an instant
+  has been processed, so the order of events within one instant changes in models that moved to the coordinator; times of
+  travel, motion and routing are unchanged. Digests, pinned fingerprints and recorded fixtures of intralogistics models
+  change.
+- **No vehicle rests on a service node** (a holder's service node, or a charging station's node) under a traffic controller
+  that controls occupancy: the rest slot must name a target, `Stay` there is an invalid decision (`stay_on_service_node`),
+  and a controller that decides rest and leaves a vehicle idle there fails the run. A vehicle whose last rest move ended
+  at this instant where it started (`Fleet.move_returned`) may stay for that instant; the stock rest slots do not send the
+  same move again at it. Moving a vehicle off a service node, which `clear_service_nodes` did, is the rest slot's decision.
+- **Make-way goes through the coordinator.** `Coordinator.make_way` serves the traffic controller. A vehicle with decided
+  work, its charge queued or a mission's retry delay, is not moved to a node from which the router finds no route to that
+  work. A chain of make-way moves ends when the vehicle starts a mission or is idle where it blocks no wait and may stay,
+  off a service node, and while it lasts the nodes it made way from are no rest target (`View.made_way_from`). A vehicle
+  queued at a full station is moved only off a service node and never sent to park.
+- **`pallet.moved` comes at the end of a service**, after the base time and the holder's `before` phase. A pick-up's
+  pallet is on the vehicle from that instant, and a drop-off's pallet is in the position from it.
+- **Charging.** `ChargingStation.recharge(agv, target_pct)` charges a vehicle that holds a place (`ValueError`
+  otherwise) and `swap(agv)` releases its slot with `charging.ended` and then `charging.left`; `charging.ended` carries no
+  delta, and a vehicle keeps its place until `charging.left`. A vehicle waiting for a place is in `CHARGING_WAIT`, where
+  idle power drains.
+- **A router that finds no route** for a travel that the fleet validated raises `ValueError` naming the router (a defect
+  of the router or the model), where 0.18.0 ended the travel with `NO_ROUTE`.
+- **Layout bundles.** A bundle whose targets include a `buffer` with `node_ids` is named `layered-v2` as one with a
+  warehouse was; other bundles keep `layered-v1`, with the same hashes.
+- **The Python reader refuses what 0.18.0 wrote with a warehouse.** `LayoutBundle.from_dict` raises `LayoutError` naming
+  the kind `warehouse` for a bundle whose targets have a `warehouse` with `node_ids`, and `Trace.open` raises
+  `TraceCorrupted` wrapping it for a trace of 0.18.0 that has one. Studio's TypeScript reader still opens such traces, draws
+  their network, vehicles and facilities, and skips the warehouses and the orders without an error.
+- `build_simple_system` takes `source_capacity` and `sink_capacity` where it took inventories and capacities of
+  warehouses; the default `Controller` of its coordinator charges at 60 % (a vehicle of the default 100-unit battery fails
+  the run after four deliveries with the default threshold of `ThresholdThenFull()`, 0.2).
+
+### Removed
+
+- The aggregate model: `Warehouse`, `TransferOrder`, `OrderStatus`, the `warehouse` and `order` entity kinds with their
+  events, layout placement kind and Studio renderer, and the production kind `order`.
+- `FleetCoordinator` and everything that hung from it: `create_order`, `submit`, `cancel`, `add_replenishment_policy`,
+  `best_bay`, `agv_report`, `fleet_utilization`, `fleet_time_allocation`, the lifecycle hooks (`on_order_submitted`,
+  `on_order_dispatched`, `on_pickup_complete`, `on_delivery_complete`, `on_battery_low`, `on_low_battery`,
+  `on_charging_started`, `on_charging_complete`, `on_agv_idle`, `on_cargo_dropped`), `clear_service_nodes`,
+  `max_traffic_requeues`, `max_dispatch_retries`, `pending_retry_delay`, `default_metrics` and the pending retry loop.
+- The strategies and policies of the old coordinator: `DispatchStrategy`, `DispatchContext`, `NearestIdleStrategy`,
+  `RoundRobinStrategy`, `RepositioningPolicy`, `RepositioningContext`, `NearestParkingPolicy`, `StayInPlace.reposition`,
+  `ReplenishmentPolicy`, `ReorderPointPolicy`, `LoadRecoveryStrategy`, `ReturnToOrigin`, `ResumeDelivery`, `ranking_route`.
+- `OrderEMACollector`, `FleetTimeSeries.plot_pending_orders` and `plot_inventory` (with `pending_orders_ts` and
+  `inventory_ts`), and the order KPIs of `FleetKPIs` (`fulfillment_time`, `dispatch_delay`, `travel_time_empty`,
+  `travel_time_loaded`, `late_fraction`, `pending_orders`).
+- From the vehicle: `AGV.current_load`, `AGV.order`, `AGV.can_carry`, the state fields `load` and `order`;
+  `AGVType.weight_capacity`, `volume_capacity`, `compatibility_fn`, `low_battery_threshold`, `critical_battery_threshold`;
+  `Battery(low_threshold=, critical_threshold=)`, `is_low`, `is_critical`, `deplete` and `drain`; `AGVState.STRANDED`,
+  `Disposition.STRANDED`, the event `agv.stranded` and the stranding branches; the seven states of 0.18.0 (see below).
+- From the facilities: `ParkingArea.enter` and `available_capacity`; `ChargingStation.recharge(on_granted=)` and the slot
+  wait it served; the `TravelOutcome.NO_ROUTE` outcome; the purpose `clear_node` of a route request and the reason
+  `clear_node` of `agv.routed`; the module `intralogistics/warehouse.py` and `order.py`.
+- The events `order.status_changed`, `order.assigned`, `order.unassigned`, `fleet.pending_changed`,
+  `warehouse.inventory_changed`, `warehouse.slot_changed` and `agv.load_changed`, and their classes (`OrderStatusChanged`,
+  `OrderAssigned`, `OrderUnassigned`, `FleetPendingChanged`, `WarehouseInventoryChanged`, `WarehouseSlotChanged`,
+  `AgvLoadChanged`). `TrafficKPIs.requeued_orders`.
+
+### Migration
+
+| Removed | Replacement |
+|---|---|
+| `FleetCoordinator` | `Fleet` (vehicles, parking areas, charging stations, traffic controller, router, `lookahead_margin`) and `Coordinator` (the controller and the decision round); `Fleet(vehicles=)` where `fleet=` was, and no `warehouses=` |
+| `TransferOrder`, `create_order`, `submit`, `cancel`, `OrderStatus` | `Coordinator.request(pallet, destination)` (a pallet and a destination, one request per pallet; `request.mission` is the mission it was closed with, `Coordinator.cancel` closes it) or `Fleet.assign(pallet, destination, agv)` when you choose the vehicle; the mission's `state` and times (`confirmed_at`, `picked_up_at`, `dropped_off_at`, `concluded_at`) replace the order's status and timestamps |
+| `Warehouse` (inventory per SKU, bays, slots, `pick_time=`, `put_time=`) | `Buffer`: pallets in positions served from one node, `capacity`, `initial=`, `source=`, `sink=`, `pick_time=(pallet)`, `put_time=(pallet)`. A warehouse that was both an origin and a destination becomes two buffers on its node (a source and a sink), or one plain buffer with `initial=`; a warehouse with several bays becomes a buffer on each bay a mission uses. `Warehouse.get_inventory_level(sku)` is `len(buffer.pallets(sku))`; `inventory` and `nearest_*_bay` have no equivalent |
+| `DispatchStrategy.select(order, fleet, context)`, `NearestIdleStrategy`, `RoundRobinStrategy`, `DispatchContext` | the dispatch slot: `NearestIdle`, `RoundRobin`, or your own object with `listens` and `decide(view)` returning an `Assign`; `View.route_cost(agv, origin, destination, ...)` replaces `context.cost` |
+| `RepositioningPolicy`, `RepositioningContext`, `NearestParkingPolicy`, `StayInPlace.reposition` | the rest slot: `NearestParking`, `StayInPlace`, or your own, returning `Send(agv, target, "rest")` or `Stay(agv)` |
+| `on_low_battery`, `AGVType.low_battery_threshold`, `critical_battery_threshold`, `Battery.is_low`, `is_critical` | the charging slot: `ThresholdThenFull(threshold=, until=)`, `EnergyAware(reserve=, until=)`, or your own returning `Charge(agv, station, until)` |
+| `ReplenishmentPolicy`, `ReorderPointPolicy`, `add_replenishment_policy` | a process of yours that opens transport requests when stock falls (the advanced example has one) |
+| `LoadRecoveryStrategy`, `ReturnToOrigin`, `ResumeDelivery` | none: a loaded vehicle never abandons its pallet, and a travel with a pallet never gives up |
+| `clear_service_nodes` | the rest slot moves a vehicle off a service node; the round checks it (`stay_on_service_node`) |
+| `max_traffic_requeues` | `StandardTrafficPolicy(max_give_ups=3, retry_after=1.0)`; the give-up returns the mission to the head of the vehicle's queue |
+| `max_dispatch_retries`, `pending_retry_delay`, the pending queue | none: a request that no vehicle can serve stays open and a slot is asked again at the next trigger or `Wait` |
+| the lifecycle hooks of the coordinator (`on_order_submitted`, `on_pickup_complete`, ...) | events: subscribe to `mission.confirmed`, `mission.state_changed`, `mission.concluded`, `request.closed`, `decision.applied`, `charging.*` on `env.bus` |
+| `FleetCoordinator.best_bay`, `agv_report`, `fleet_utilization`, `fleet_time_allocation` | `View.route_cost`; `agv.battery_level_now()`, `agv.state`, `agv.utilization()` and `FleetKPIs` |
+| `AGVState.STRANDED`, `Disposition.STRANDED`, `agv.stranded` | `RunFailure("battery_depleted")` (the run ends; nothing is stranded) |
+| `AGVState.TRAVELING_EMPTY`, `TRAVELING_LOADED`, `WAITING_LOAD`, `WAITING_UNLOAD`, `CHARGING` (waiting for a slot, then charging) | `UNLOADED_TRAVEL`, `LOADED_TRAVEL`, `SERVICE`, `SERVICE`, and `CHARGING_WAIT` then `CHARGING`; new: `TRAFFIC_WAIT`, `OPERATIONAL_WAIT` |
+| `Wait` of `simulatte.intralogistics.traffic` | `TrafficWait` (`Wait` is now the decision of a slot) |
+| `NO_ROUTE` (`TravelOutcome`) | `ValueError` naming the router, for a travel its fleet validated |
+| `ParkingArea.enter`, `available_capacity` | `reserve`, `arrive`, `leave` and `release`; `available` |
+| `ChargingStation.recharge(agv, target_pct, on_granted=)` | the station's places and queue: `reserve` or `request`, `arrive`, `recharge(agv, target_pct)` on the place, `leave`; `Fleet.charge` does all of it |
+| `AGV.current_load`, `AGV.order`, `AGV.can_carry(sku, quantity)`, `AGVType.weight_capacity`, `volume_capacity`, `compatibility_fn` | `AGV.pallet`, `AGV.mission`; `AGVType(compatible=)`, a predicate over a pallet and a position |
+| `OrderEMACollector`, `FleetKPIs` order KPIs, `FleetTimeSeries.pending_orders_ts`, `inventory_ts`, `plot_pending_orders`, `plot_inventory`, `TrafficKPIs.requeued_orders` | `FleetKPIs` mission KPIs (`mission_time`, `empty_leg_time`, `loaded_leg_time`, `request_wait`, ...), `FleetTimeSeries.open_requests_ts`, `buffer_fill_ts`, `plot_open_requests`, `plot_buffer_fill`, `TrafficKPIs.give_ups`; `FleetKPIs(fleet)` and `TrafficKPIs(fleet)` take the fleet |
+| events `order.*`, `fleet.pending_changed`, `warehouse.*`, `agv.load_changed` | `mission.*`, `request.*`, `pallet.*`, `position.*`, `service.*`, `decision.applied` |
+| `build_simple_system` returning `(coordinator, agvs, wh_a, wh_b, graph)`, with `agv_weight_capacity`, `agv_volume_capacity`, `initial_inventory_a`, `initial_inventory_b` | a `SimpleSystem` (`system.coordinator`, `fleet`, `agvs`, `source`, `sink`, ...) with `source_capacity`, `sink_capacity`; `system.transfer(sku)` |
+| `agv.routed` reason `clear_node` | `rest` (a rest slot's move off a service node) |
+| Python 3.11 | Python 3.12 |
+| `simpy>=4.1.1` | `simpy>=4.1.2` |
+
+- Recordings: a trace or layout bundle of 0.18.0 that has a warehouse is not read by the Python reader of 0.19.0 (see
+  "Changed"); Studio opens it. Re-record such models on buffers.
+- Models whose vehicles had equal types built apart share one `AGVType` object; a fleet has one type, and a model whose
+  vehicles really differ builds one fleet per type, under one coordinator.
+- A model with charging and no rest slot keeps charged vehicles on their stations: a charged vehicle takes no mission
+  until it leaves the station's node, and leaving is the rest slot's decision. Give the controller `StayInPlace` or
+  `NearestParking`.
+- A `Fleet` command called before `env.activate()` raises `LayoutNotReady`; `Coordinator.request` before activation is
+  decided at time 0.
+- An `Assign` of a pallet that has an open request must name the request (`Assign(..., request=request)`), else the round
+  fails with `request_mismatch`. A request closed by an `Assign` stays closed if its mission is revoked.
+- Results, digests, pinned fingerprints, layout hashes of models with buffers and recorded fixtures of intralogistics
+  models change; re-record and re-pin them.
 
 ## 0.18.0 — 2026-11-30
 
