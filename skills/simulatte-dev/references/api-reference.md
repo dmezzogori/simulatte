@@ -31,7 +31,9 @@ which closes trace recorders and log sinks on exit.
 `env.emit(event)`, `env.wants(EventClass)`, `env.entities` (registry),
 `env.activate()` / `env.activated` / `env.on_activate(fn)`, `env.configure_kpis(warmup=)`,
 `env.collectors`, `env.enable_digest()`, `env.fingerprint()`, `env.manifest()`,
-`env.opaque_sampler_owners`, `env.sinks`, `env.log_history`, `env.log_db`, `env.close()`.
+`env.opaque_sampler_owners`, `env.sinks`, `env.log_history`, `env.log_db`, `env.close()`,
+`env.at_settle(callback, *, describe=None)` (runs after the last event of each instant; `env.settle_limit`),
+`env.failure` (the `RunFailure` that ended the run, kinds `invalid_decision`, `deadlock`, `battery_depleted`, `stalled`).
 `env.run()` activates on first use; call `env.activate()` before driving manually
 with `env.step()`.
 
@@ -92,7 +94,7 @@ trace.verify()     # True / False / "not_verifiable"
 
 **Catalog** (`entity.created/retired`, `psp.entered/exited`, `shopfloor.entered`,
 `operation.started/completed`, `shopfloor.wip_updated`, `job.finished`, `job.queued/granted/queue_left/released`,
-`server.queue_reordered`, `server.work_credited`, `policy.decision`, and the intralogistics events): classes live in
+`server.queue_reordered`, `server.work_credited`, `policy.decision`, `run.failed`, and the intralogistics events): classes live in
 `simulatte.shopfloor`, `simulatte.server`, `simulatte.psp`, `simulatte.policies`,
 `simulatte.intralogistics.events`. Observer events: `log`, `kpi.sample`.
 

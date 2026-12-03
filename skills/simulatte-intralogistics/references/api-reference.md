@@ -18,7 +18,7 @@ layout = env.layout  # created on first read
 layout.set_network(Explicit(graph, capacities={"N1": 2}, zones={"z": {"capacity": 1, "members": ["N1", ("N1", "N2")]}}))
 # Lattice(...) and Lanes(...) are the other two declarations; a second call before preparation replaces the first.
 
-layout.graph()  # GraphRef: FleetCoordinator(graph=), ReservationController(graph=)
+layout.graph()  # GraphRef: Fleet(graph=), ReservationController(graph=)
 layout.node("N1")  # NodeRef of an explicit node; layout.node_at(Address(...)) for generated networks
 layout.port(entity, "out")  # PortRef of a named port
 ```
@@ -78,7 +78,7 @@ class RouteRequest:
     destination: Node
     load_weight: float = 0.0
     avoid: frozenset = frozenset()  # resources and nodes to avoid
-    purpose: str = "travel"  # "travel", "make_way", "step_aside", "clear_node"
+    purpose: str = "travel"  # "travel", "rest", "make_way", "charging", "step_aside"
 
 
 @dataclass(frozen=True)
@@ -113,43 +113,98 @@ class SKU:
     def get_attribute(self, key: str, default=None) -> Any: ...
 ```
 
-## Warehouses
-
-### Warehouse
+## Pallets, positions and holders
 
 ```python
-class Warehouse:
+class Pallet:  # plain object, id "pallet-<n>"; not an entity
+    id: str
+    sku: SKU
+    created_at: float
+    tags: FrozenMap  # wire values, for a layer above
+    holder: Position | AGV | None  # None once removed
+    request: TransportRequest | None  # its open transport request
+
+
+class Position:  # id "<holder id>/<index>"; holds at most one pallet
+    id: str
+    holder: Holder
+    index: int
+    node: Node  # the service node
+    state: PositionState  # FREE, RESERVED (a mission will bring a pallet), OCCUPIED
+    pallet: Pallet | None
+    reserved_by: Mission | None
+    exit_reserved_by: Mission | None  # the mission that will take the pallet
+
+
+def create_pallet(position: Position, sku: SKU, *, tags: Mapping | None = None) -> Pallet: ...  # pallet.created
+def remove_pallet(pallet: Pallet) -> None: ...  # pallet.removed; ValueError: on a vehicle, exit reserved, open request
+def live_pallets(env) -> tuple[Pallet, ...]: ...  # creation order
+```
+
+A position changes at the physical event: `pallet.moved` is emitted at the end of a service. Conservation holds after every
+event: each pallet is at exactly one position or on exactly one vehicle.
+
+```python
+class Holder:  # base of the entities that own positions
+    positions: tuple[Position, ...]
+
+    def service_nodes(self) -> frozenset[Node]: ...  # no vehicle may rest on one
+    def free_positions(self) -> tuple[Position, ...]: ...
+    def pallets(self, sku: SKU | None = None) -> tuple[Pallet, ...]: ...
+    def check_reachable(self, position, agv, operation) -> str | None: ...  # a registered rule name, or None
+    def service(self, position, pallet, agv, operation) -> Service: ...  # called once when a service starts
+    def service_time(self, agv_type, position, operation, *, load_weight=0.0) -> float: ...
+    def service_lock(self, position) -> simpy.Resource | None: ...  # an exclusive service
+    def approach(self, position, operation) -> tuple[Node, ...]: ...
+    def picked_up(self, position, pallet) -> None: ...  # hooks after the physical event
+    def dropped_off(self, position, pallet) -> None: ...
+
+
+@dataclass(frozen=True)
+class Phase:
+    name: str  # "lift", "descent", "travel_in", "travel_out" or the holder's own
+    duration: float  # finite, >= 0
+    distance: float = 0.0  # metres drained at the end; positive only with a positive duration
+    loaded: bool = False  # pallet on board (the load weight of the drain)
+
+
+@dataclass(frozen=True)
+class Service:
+    extra: float = 0.0  # the holder's time, added to the vehicle's base time in one timeout
+    before: Phase | None = None  # before the base time
+    after: Phase | None = None  # after the physical event
+    leave: Phase | None = None  # drop-off only, in the mission state "leaving"
+```
+
+`Operation` is `"pick_up"` or `"drop_off"`. A service runs: the lock (vehicle in `OPERATIONAL_WAIT`), the state
+`picking_up`/`dropping_off` and `SERVICE`, `before`, `extra + base time`, the physical event, `after`, `leave`, then the
+lock is released.
+
+### Buffer
+
+```python
+class Buffer(Holder):
     def __init__(
         self,
         *,
         env,
         name: str,
-        input_bays: Sequence[NodeRef | PortRef],  # handles of the nodes where AGVs deliver
-        output_bays: Sequence[NodeRef | PortRef],  # handles of the nodes where AGVs pick up
-        n_slots: int,  # concurrent pick/put operations
-        products: list[SKU],
-        initial_inventory: dict[SKU, int] | None = None,
-        pick_time: SamplerDescription | float | Callable[[SKU, int], float],  # streams "<name>/pick", "<name>/put"
-        put_time: SamplerDescription
-        | float
-        | Callable[[SKU, int], float],  # number/description: managed; callable: opaque
+        node: NodeRef | PortRef,
+        capacity: int,  # positions, an int >= 1
+        source: Sequence[SKU] = (),  # every position holds a pallet, refilled at each pick-up; position k: source[k % len]
+        sink: bool = False,  # each drop-off removes the pallet
+        initial: Mapping[SKU, int] | None = None,  # from position 0; not with a source
+        pick_time: SamplerDescription | float | Callable[[Pallet], float] = 0.0,  # streams "<id>/pick", "<id>/put"
+        put_time: SamplerDescription | float | Callable[[Pallet], float] = 0.0,  # number/description: managed; callable: opaque
+        label: str | None = None,
     ) -> None: ...
 
-    def get_inventory_level(self, sku: SKU) -> float: ...
-    def pick(self, sku, quantity, *, on_committed=None) -> ProcessGenerator: ...  # waits for inventory
-    def put(self, sku, quantity) -> ProcessGenerator: ...
-    def nearest_input_bay(self, from_node, graph) -> Node: ...
-    def nearest_output_bay(self, from_node, graph) -> Node: ...
-
-    # Metrics
-    total_picks: int
-    total_puts: int
-    average_pick_time: float  # property
-    average_put_time: float  # property
-
-    # Inventory access (for seeding time-series)
-    inventory: dict[SKU, simpy.Container]
+    node: Node  # after preparation, read-only; a service node
+    def available(self, sku: SKU) -> Pallet | None: ...  # first pallet of the SKU with no exit reservation and no open request
 ```
+
+A source cannot also be a sink or have `initial`. A buffer cannot be both a source and a sink: use two buffers on one node.
+Recorded state: `pallets`, `skus`, `reserved`, `exits` (position id to pallet, SKU, mission) and `capacity`.
 
 ## Vehicles
 
@@ -176,26 +231,24 @@ BUSY_STATES  # UNLOADED_TRAVEL, LOADED_TRAVEL, SERVICE, TRAFFIC_WAIT, OPERATIONA
 class AGVType:
     name: str
     speed_profile: SpeedProfile
-    battery_capacity: float
-    weight_capacity: float
-    volume_capacity: float
-    compatibility_fn: Callable[[Any], bool] = lambda sku: True
+    battery_capacity: float | None  # None switches the battery off: nothing drains, agv.battery is None, charge is refused
     depletion_fn: Callable[[float, float, float], float] | None = None  # (distance, load_weight, speed) -> energy
     recharge_fn: Callable[[float, float], float] | None = None  # (current_level, target_level) -> time
-    low_battery_threshold: float = 0.2  # fraction, triggers charging after mission
-    critical_battery_threshold: float = 0.05  # fraction, triggers mid-trip charging
-    load_time: SamplerDescription | float | Callable[[], float] = 0.0  # bound per AGV: "<agv id>/load"
-    unload_time: SamplerDescription | float | Callable[[], float] = 0.0  # bound per AGV: "<agv id>/unload"
+    load_time: SamplerDescription | float | Callable[[], float] = 0.0  # a pick-up's base time; bound per AGV: "<agv id>/load"
+    unload_time: SamplerDescription | float | Callable[[], float] = 0.0  # a drop-off's base time: "<agv id>/unload"
     length: float | None = None  # required by ReservationController
     min_gap: float = 0.0  # extent = length + min_gap
     corner_speed: Callable[[float], float] | None = None  # heading change (rad) -> speed cap at the node
     turn_time: Callable[[float], float] | None = None  # heading change (rad) -> wait at rest before leaving
     idle_power: float = 0.0  # energy per unit time outside CHARGING, accounted lazily
+    width: float | None = None  # keyword-only; descriptive
+    compatible: Callable[[Pallet | Position], bool] = lambda item: True  # keyword-only; pure
+    lift: LiftSpeeds | None = None  # keyword-only; for holders with positions above the floor
 ```
 
-`depletion_fn`, `corner_speed`, `turn_time`, a profile's `limits` and the `travel_time` of a profile without
-`limits` must be pure: they are also called for arcs and turns that are never travelled, and the routers keep
-searches that used them.
+`depletion_fn`, `corner_speed`, `turn_time`, `compatible`, a profile's `limits` and the `travel_time` of a profile without
+`limits` must be pure: they are also called for arcs and turns that are never travelled, and the routers keep searches
+that used them. All vehicles of a fleet share one type.
 
 Default depletion: `distance * 1.0`. Default recharge: `(target - current) * 1.0`.
 
@@ -210,19 +263,35 @@ class AGV:
     agv_id: str
     agv_type: AGVType
     current_node: Node | None  # after preparation; assign a canonical node of the resolved network only
-    current_load: dict[SKU, int] | None
-    load_weight: float  # property: the weight on board (fsum of weight x quantity), 0.0 when empty
-    loaded: bool  # property: something is on board
-    battery: Battery
+    pallet: Pallet | None  # on board
+    mission: Mission | None  # in progress
+    queue: tuple[Mission, ...]  # confirmed, not started
+    fleet: Fleet | None
+    load_weight: float  # property: the weight on board, 0.0 when empty
+    loaded: bool  # property
+    battery: Battery | None
     state: AGVState  # property
 
     heading: float | None  # direction of the last arc traversed; None after placement
 
-    def can_carry(self, sku: SKU, quantity: int) -> bool: ...  # checks weight AND volume AND compatibility
-    def battery_level_now(self) -> float: ...  # level with unaccounted idle power taken off; changes nothing
+    def battery_level_now(self) -> float | None: ...  # level with unaccounted idle power taken off; changes nothing
     def utilization(self) -> float: ...  # fraction of time in BUSY_STATES
     def state_percentage(self, state) -> float: ...
     def time_allocation(self) -> dict[AGVState, float]: ...
+```
+
+An emptied battery (idle power overdrawn it, or its level is exactly 0) fails the run with `RunFailure(battery_depleted)`
+when a decision looks at the vehicle's route (the view's route queries, the fleet's route checks, a make-way request, a
+travel that finds no route), under every router; a route query about a vehicle at 0 on the node of a station of its fleet
+does not fail and answers "no route".
+
+```python
+@dataclass(frozen=True)
+class LiftSpeeds:  # m/s, each finite and positive
+    up_loaded: float
+    up_unloaded: float
+    down_loaded: float
+    down_unloaded: float
 ```
 
 ### TrapezoidalProfile
@@ -250,27 +319,19 @@ Default battery degradation: `lambda level: level` (proportional). Default load 
 
 ```python
 class Battery:
-    def __init__(
-        self,
-        capacity,
-        initial_level=None,
-        depletion_fn=None,
-        recharge_fn=None,
-        low_threshold=0.2,
-        critical_threshold=0.05,
-    ) -> None: ...
+    def __init__(self, capacity, initial_level=None, depletion_fn=None, recharge_fn=None) -> None: ...
 
     capacity: float
     level: float
     level_pct: float  # property, 0-1
-    is_low: bool  # property, level_pct <= low_threshold
-    is_critical: bool  # property, level_pct <= critical_threshold
 
     def estimate_energy(self, distance, load_weight, speed) -> float: ...
-    def deplete(self, distance, load_weight, speed) -> None: ...
+    def consume(self, amount) -> None: ...  # raises Depleted (the AGV turns it into RunFailure) below -1e-9 * capacity
     def recharge(self, amount) -> None: ...
     def recharge_time(self, target_pct=1.0) -> float: ...
 ```
+
+There are no thresholds on the battery or the type: a charging slot owns them.
 
 ## Facilities
 
@@ -293,13 +354,21 @@ class ChargingStation:
     ) -> None: ...
 
     node: Node  # after preparation, read-only
-    total_recharges: int
-    total_swaps: int
-    total_occupied_time: float
+    available: int  # places neither taken nor reserved
+    occupants: tuple[AGV, ...]  # on their places, charging or not
+    reserved: tuple[AGV, ...]
+    queue: tuple[AGV, ...]  # charge requests waiting for a place, oldest first
 
-    def recharge(self, agv, target_pct=1.0, *, on_granted=None) -> ProcessGenerator: ...  # on_granted() when the slot is granted
+    def reserve(self, agv) -> None: ...  # charging.reserved; ValueError without a place
+    def request(self, agv) -> None: ...  # charging.requested: queue the request, reserve nothing
+    def arrive(self, agv) -> None: ...  # charging.started: the vehicle takes its reserved place
+    def leave(self, agv) -> AGV | None: ...  # charging.left; the oldest request gets the place (returned)
+    def recharge(self, agv, target_pct=1.0) -> ProcessGenerator: ...  # an occupant only; charging.ended; ValueError otherwise
     def swap(self, agv) -> ProcessGenerator: ...  # requires supports_swap=True
 ```
+
+A place is held until the vehicle leaves the station's node, even after its level is reached. `Fleet.charge` makes
+these calls; use them directly only to build a layer above.
 
 ### ParkingArea
 
@@ -308,49 +377,53 @@ class ParkingArea:
     def __init__(self, *, env, name: str, node: NodeRef | PortRef, capacity: int) -> None: ...
 
     node: Node  # after preparation, read-only
-    available_capacity: int  # property
+    capacity: int
+    available: int  # capacity - len(parked) - len(reserved)
+    parked: tuple[AGV, ...]
+    reserved: tuple[AGV, ...]
 
-    def enter(self, agv) -> ProcessGenerator: ...
-    def leave(self, agv) -> None: ...
+    def reserve(self, agv) -> None: ...  # parking.reserved, at the decision of a move
+    def arrive(self, agv) -> None: ...  # parking.entered; before activation: records a vehicle that starts on the node
+    def release(self, agv, reason) -> None: ...  # parking.released: "preempted" or "stopped"
+    def leave(self, agv) -> None: ...  # parking.left
 ```
 
-## Orders
+## Missions
 
-### OrderStatus
+### MissionState
 
 ```python
-class OrderStatus(Enum):
-    PENDING = auto()
-    DISPATCHED = auto()
-    PICKING = auto()
-    IN_TRANSIT = auto()
-    DELIVERING = auto()
-    COMPLETED = auto()
-    FAILED = auto()
-    CANCELLED = auto()
-    PENDING_ACTIVATION = auto()  # submitted before the environment activated
+class MissionState(Enum):
+    CONFIRMED = "confirmed"  # also again after a give-up
+    UNLOADED_TRAVEL = "unloaded_travel"
+    PICKING_UP = "picking_up"
+    LOADED_TRAVEL = "loaded_travel"
+    DROPPING_OFF = "dropping_off"
+    LEAVING = "leaving"  # only for a drop-off whose holder has a leave phase
+    CONCLUDED = "concluded"
+    REVOKED = "revoked"
 ```
 
-### TransferOrder
+### Mission
 
 ```python
-@dataclass
-class TransferOrder:
-    sku: SKU
-    quantity: int
-    origin: Warehouse
-    destination: Warehouse
-    created_at: float
-    id: str = field(default=None, init=False)  # None until attached; then "order-<n>"
-    due_date: float | None = None
-    priority: float = 0.0
-    status: OrderStatus = OrderStatus.PENDING
-
-    # Set by FleetCoordinator during mission
-    dispatched_at: float | None = None
-    picked_at: float | None = None
-    delivered_at: float | None = None
-    assigned_agv: AGV | None = None
+class Mission:  # plain object, id "mission-<n>"; made by Fleet.assign
+    id: str
+    fleet: Fleet
+    agv: AGV
+    pallet: Pallet
+    origin: Position
+    destination: Position
+    after: Mission | None  # the mission it follows in the queue
+    request: TransportRequest | None
+    state: MissionState
+    confirmed_at: float
+    started_at: float | None  # the last start
+    picked_up_at: float | None
+    dropped_off_at: float | None
+    concluded_at: float | None
+    give_ups: int
+    live: bool  # property: neither concluded nor revoked
 ```
 
 ## Traffic
@@ -358,7 +431,7 @@ class TransferOrder:
 ### FreeFlowController
 
 Grants every claim at once; no entities, no traffic events. Default when `traffic_controller` is omitted from
-`FleetCoordinator`. One instance serves the network of one environment.
+`Fleet`. One instance serves the network of one environment.
 
 ### ReservationController
 
@@ -406,185 +479,245 @@ GiveUp(retry_after=1.0)  # positive and finite
 
 ### TrafficKPIs
 
-`TrafficKPIs(coordinator).attach(env)`: `blocked_time`, `waits`, `stuck_waits`, `deadlocks_resolved`,
-`deadlocks_unresolved`, `reroutes`, `make_way_moves`, `requeued_orders`, keyed `"<fleet id>/<kpi>"`; empty under
+`TrafficKPIs(fleet).attach(env)`: `blocked_time`, `waits`, `stuck_waits`, `deadlocks_resolved`,
+`deadlocks_unresolved`, `reroutes`, `make_way_moves`, `give_ups`, keyed `"<fleet id>/<kpi>"`; empty under
 `FreeFlowController`.
 
-## FleetCoordinator
+## Fleet
 
 ```python
-class FleetCoordinator:
+class Fleet:
     def __init__(
         self,
         *,
         env,
         graph: GraphRef,  # layout.graph()
-        fleet: list[AGV],
-        warehouses: list[Warehouse],
-        charging_stations: list[ChargingStation],
-        parking_areas: list[ParkingArea] | None = None,
+        vehicles: Sequence[AGV],  # one AGVType (ValueError otherwise)
+        parking_areas: Sequence[ParkingArea] = (),
+        charging_stations: Sequence[ChargingStation] = (),
         traffic_controller: TrafficController | None = None,  # default: FreeFlowController()
         router: Router | None = None,  # default: ShortestDistanceRouter()
-        dispatch_strategy: DispatchStrategy | None = None,  # default: NearestIdleStrategy
-        repositioning_policy: RepositioningPolicy | None = None,  # default: StayInPlace
-        load_recovery_strategy: LoadRecoveryStrategy | None = None,  # default: ReturnToOrigin
-        clear_service_nodes: bool = True,  # idle AGVs move off bays and charger nodes under traffic control
         lookahead_margin: float = 0.0,  # claims held ahead beyond the braking distance
-        default_metrics: bool = True,  # attach OrderEMACollector as self.metrics
-        on_low_battery: Callable[[AGV], ProcessGenerator | None] | None = None,
-        max_dispatch_retries: int = 10,
-        pending_retry_delay: float = 1.0,
+        rules: MissionRules | None = None,  # the hook of a layer above
         name: str | None = None,  # entity id (default fleet-<n>)
         label: str | None = None,
     ) -> None: ...
 
-    # Order management
-    def create_order(self, *, sku, quantity, origin, destination, **kwargs) -> TransferOrder: ...
-    # Attaches the order at once (id "order-<n>"); there is no id= argument.
-    def submit(self, order) -> None: ...  # deferred until activation if called before env.run()/activate()
-    def cancel(self, order) -> None: ...  # likewise; deferred orders report PENDING_ACTIVATION
+    # Commands: validated completely, applied completely or InvalidDecision(rule, message) with nothing changed.
+    def assign(self, pallet, destination: Position, agv, after: Mission | None = None) -> Mission: ...
+    def revoke(self, mission) -> None: ...  # a confirmed mission only (mission_started)
+    def replace_pallet(self, mission, pallet) -> None: ...
+    def send(self, agv, target: Node | ParkingArea | ChargingStation, purpose: SendPurpose) -> None: ...
+    def charge(self, agv, station, until: float = 1.0) -> None: ...  # 0 < until <= 1
 
-    # Replenishment
-    def add_replenishment_policy(self, policy, warehouse, check_interval=None) -> None: ...
+    # Queries
+    def current(self, agv) -> Mission | None: ...
+    def queue(self, agv) -> tuple[Mission, ...]: ...
+    def busy(self, agv) -> bool: ...  # a mission, a move, or a charge travelling or charging
+    def moving(self, agv) -> bool: ...  # on a rest or make-way move, which assign and charge interrupt
+    def charging(self, agv) -> bool: ...  # a charge, from the command until the vehicle leaves the station's node
+    def delayed(self, agv) -> bool: ...  # standing out the retry delay of a give-up
+    def move_returned(self, agv) -> SendPurpose | None: ...  # a move that ended at this instant where it started
+    def start_node(self, agv) -> Node: ...  # where its next travel starts (the stop node of a moving vehicle)
+    service_nodes: frozenset[Node]  # property: stations' nodes and every holder's service nodes
 
-    # Fleet info
-    fleet_utilization: float  # property, average across fleet
+    def make_way(self, agv, target=None, *, concerned=()) -> bool: ...  # asks the coordinator; False without one
+    executor: MissionExecutor  # also the TravelHost of the fleet's travels
 
-    def fleet_time_allocation(self) -> dict[AGVState, float]: ...
-    def agv_report(self) -> list[dict[str, object]]: ...  # battery_pct is the level now
-    def best_bay(self, agv, bays, *, load_weight=0.0) -> Node: ...  # least router cost, first among equals
-    def make_way(self, agv, target=None, *, concerned=()) -> bool: ...  # move an idle AGV out of the way
 
-    # Lifecycle hooks
-    def on_order_submitted(self, callback) -> None: ...
-    def on_order_dispatched(self, callback) -> None: ...
-    def on_pickup_complete(self, callback) -> None: ...
-    def on_delivery_complete(self, callback) -> None: ...
-    def on_battery_low(self, callback) -> None: ...
-    def on_charging_started(self, callback) -> None: ...
-    def on_charging_complete(self, callback) -> None: ...
-    def on_agv_idle(self, callback) -> None: ...
-    def on_cargo_dropped(self, callback) -> None: ...
+SendPurpose = Literal["rest", "make_way", "charging"]
 ```
 
-## Policies
-
-### Dispatch
+`assign` checks, in order: `unknown_vehicle`; `pallet_not_at_position`, `pallet_taken`, `same_position`; `holder_retired`,
+`destination_not_free`; `incompatible`; `vehicle_charging`; `vehicle_busy` (or `queue_order` with `after`); the holders'
+`check_reachable`; `rules.check_assign`; `unreachable` (a route to the pallet's node and from there to the destination's).
+`send` checks `unknown_vehicle`, `vehicle_busy` (a vehicle whose charge is queued at a full station and that stands still
+may rest or make way whatever its queue; one standing out a retry delay may make way), `unknown_station`, `same_node`,
+`parking_full`, `unreachable`, and for the purpose `rest` `target_is_service_node`. `charge` checks `unknown_vehicle`,
+`no_battery`, `vehicle_busy`, `vehicle_charging`, `unknown_station`, `invalid_level`, `level_reached`,
+`rules.check_charge`, `unreachable`. A mission given to a moving vehicle interrupts the move. Commands called before
+activation raise `LayoutNotReady`.
 
 ```python
-@dataclass(frozen=True)
-class DispatchContext:
-    graph: LayoutGraph
-    router: Router
-    view: TrafficView
-
-    def cost(self, agv, node, *, load_weight=0.0) -> float: ...  # router cost; inf without a route
-
-
-class NearestIdleStrategy:
-    def select(self, order, fleet, context: DispatchContext) -> AGV | None: ...
-
-    # Idle AGV with the least router cost to an output bay of the origin. Tie-breaks by agv_id.
-
-
-class RoundRobinStrategy:
-    def select(self, order, fleet, context: DispatchContext) -> AGV | None: ...
-
-    # Cycles through idle AGVs via internal cursor.
+class MissionRules:  # every method does nothing; override to add a layer's rules
+    def check_assign(self, fleet, pallet, destination, agv, after) -> str | None: ...
+    def check_revoke(self, mission) -> str | None: ...
+    def check_replace(self, mission, pallet) -> str | None: ...
+    def check_charge(self, agv, station) -> str | None: ...
+    def confirmed(self, mission) -> None: ...
+    def revoked(self, mission) -> None: ...
+    def replaced(self, mission, previous) -> None: ...
+    def charging(self, agv) -> None: ...
+    def concluded(self, mission) -> None: ...
+    def departed(self, agv, node) -> None: ...
 ```
 
-### Repositioning
+A check returns a name registered with `register_rules(names)` (`ValueError` otherwise).
+
+## Coordinator
 
 ```python
-class StayInPlace:
-    def reposition(self, agv, context) -> Node | None: ...
+class Coordinator:
+    def __init__(
+        self,
+        *,
+        env,
+        fleets: Sequence[Fleet],
+        controller: Controller | None = None,  # default: a Controller without slots
+        max_round_decisions: int = 10_000,  # more items in one round fail the run as "stalled"
+        name: str | None = None,  # default coordinator-<n>
+        label: str | None = None,
+    ) -> None: ...  # one per environment, built before activation
 
-    # Returns None (AGV stays).
+    @staticmethod
+    def of(env) -> Coordinator | None: ...
+    controller: Controller
+    fleets: tuple[Fleet, ...]  # property
+    requests: tuple[TransportRequest, ...]  # open requests, in opening order
+    view: View
+
+    def add(self, fleet) -> None: ...  # before activation
+    def request(self, pallet, destination: Position | Holder) -> TransportRequest: ...
+    def cancel(self, request) -> None: ...  # ValueError for a request that is not open
+    def raise_trigger(self, trigger: StrEnum, subject=None) -> None: ...
+    def make_way(self, agv, target=None, *, concerned=()) -> bool: ...  # for the traffic controller
+
+    # hooks of a layer above
+    def before_round(self) -> None: ...
+    def apply(self, item) -> tuple[str, ...]: ...  # validate and apply a decision; InvalidDecision
+    def inputs(self, item) -> dict: ...  # the inputs of the diagnosis of an invalid decision
 
 
-class NearestParkingPolicy:
-    def reposition(self, agv, context) -> Node | None: ...
-
-    # Returns the node of the parking area with available capacity at the least context.cost
-    # (first area among equal costs). RepositioningContext has graph, parking_areas,
-    # charging_stations, fleet, router, view and cost(agv, node).
+@dataclass(eq=False)
+class TransportRequest:  # id "request-<n>"
+    id: str
+    pallet: Pallet
+    destination: Position | Holder
+    opened_at: float
+    mission: Mission | None  # set when an Assign closes it
+    open: bool  # property
 ```
 
-### Replenishment
+The round runs in the settle pass of an instant at which a trigger was raised: `before_round()`, then `controller.decide(view)`
+with each answer applied before the next question, then the ready vehicles start, the service-node rule is checked and idle
+vehicles go to their traffic controller. A request closed by an `Assign` stays closed when its mission is revoked.
+`coordinator.request` raises `ValueError` for a pallet not at a position or with an open request. Events: `request.opened`,
+`request.closed`, `decision.applied`.
+
+## Controller, decisions and slots
 
 ```python
-class ReorderPointPolicy:
-    def __init__(self, thresholds: dict[SKU, int], reorder_quantity: dict[SKU, int]) -> None: ...
-    def check(self, warehouse, all_warehouses, in_transit_orders) -> list[TransferOrder]: ...
+class Trigger(StrEnum):
+    REQUEST_OPENED = "request_opened"; PALLET_CREATED = "pallet_created"; POSITION_FREED = "position_freed"
+    POSITION_FILLED = "position_filled"; VEHICLE_IDLE = "vehicle_idle"; VEHICLE_READY = "vehicle_ready"
+    MISSION_RETURNED = "mission_returned"; PLACE_FREED = "place_freed"; TRUCK_ARRIVED = "truck_arrived"; TIMER = "timer"
+    # a layer above defines its own StrEnum; the coordinator accepts a member of any
 
-    # Returns orders for SKUs below threshold (adjusted for in-transit).
-    # Source: warehouse with highest stock (excluding monitored one).
+
+class Controller:
+    def __init__(self, *, charging: Charging | None = None, dispatch: Dispatch | None = None, rest: Rest | None = None) -> None: ...
+
+    asking: str  # the slot being asked: "charging", "dispatch", "rest"; a joint controller sets its own
+    decides_rest: bool  # property: True when the rest slot is set
+    def listens(self) -> frozenset[StrEnum]: ...
+    def decide(self, view: View) -> Iterator[Decision | Wait]: ...  # charging, dispatch, rest; override to decide jointly
+
+
+# Slots: a `listens: frozenset[StrEnum]` attribute and `decide(view)`
+class Dispatch(Protocol):
+    def decide(self, view: View) -> Assign | Wait | None: ...
+class Rest(Protocol):
+    def decide(self, view: View) -> Send | Stay | Wait | None: ...
+class Charging(Protocol):
+    def decide(self, view: View) -> Charge | Wait | None: ...
+
+
+# Decisions (frozen dataclasses)
+Assign(pallet, destination, agv, after=None, request=None)
+Revoke(mission)
+ReplacePallet(mission, pallet)
+Send(agv, target, purpose="rest")
+Charge(agv, station, until=1.0)
+Stay(agv)  # illegal on a service node the standard search can leave (stay_on_service_node), for a vehicle not idle (not_idle)
+Wait(until)  # later than now (wait_not_later); one pending retry per slot; math.inf schedules nothing
+
+
+class InvalidDecision(Exception):
+    def __init__(self, rule: str, message: str, *, slot: str | None = None) -> None: ...
+    rule: str
+    message: str
+    slot: str | None
+
+
+def register_rules(names: Iterable[str]) -> None: ...  # adds to control.RULES
 ```
 
-### Load Recovery
+An `Assign` of a pallet that has an open request must name it (`request_mismatch` otherwise); `request_closed` for a closed
+request. An invalid decision found by the round fails the run with `RunFailure("invalid_decision")`; its diagnosis holds the
+slot, the decision (`repr`), the rule and the inputs.
+
+### View
+
+Queries only (26): `now`, `raised()`, `fleets()`, `requests()`, `idle_vehicles(fleet=None)`, `ready_vehicles(fleet=None)`,
+`moving_vehicles(fleet=None)`, `busy(agv)`, `charging(agv)`, `move_returned(agv)`, `queue(agv)`, `node(agv)`, `level(agv)`,
+`capacity(agv)`, `on_service_node(agv, node=None)`, `standard_target(agv, *, parking=True)`, `made_way_from(agv)`,
+`free_positions(holder)`, `first_free(destination, agv=None)`, `pallets(sku=None, *, holder=None, available=False)`,
+`route_cost(agv, origin, destination, *, load_weight=0.0, purpose="travel", loaded=False)`,
+`energy(agv, origin, destination, *, load_weight=0.0, loaded=False)`, `stations(fleet)`, `station_use(station)`,
+`parking(fleet)`, `parking_free(area)`. Idle: nothing in progress, no queued mission, no charge. Ready: a queued mission,
+nothing in progress, no charge waiting for a place and no retry delay. `moving_vehicles` may hold a vehicle with a queued
+mission, to which `Assign(after=None)` is refused `vehicle_busy`. A position given where a node is wanted stands for its
+node. `route_cost` and `energy` give `inf` without a route and fail the run for an emptied battery (see AGV).
+
+## Stock slots
 
 ```python
-class ReturnToOrigin:
-    def recover(self, order, agv, coordinator) -> ProcessGenerator: ...
-
-    # Sets order to PENDING, coordinator returns cargo physically.
-
-
-class ResumeDelivery:
-    def recover(self, order, agv, coordinator) -> ProcessGenerator: ...
-
-    # Sets order to IN_TRANSIT, coordinator re-attempts delivery.
+NearestIdle()  # dispatch: the idle vehicle of least (route cost, id) takes the oldest request it can serve
+RoundRobin()  # dispatch: candidates in turn
+StayInPlace(*, retry_after=1.0)  # rest: moves a vehicle that must move (charged on its station, or on a service node) to the standard-search node
+NearestParking(*, retry_after=1.0)  # rest: idle vehicles go to the parking area with a place of least route cost
+ThresholdThenFull(threshold=0.2, until=1.0)  # charging: level/capacity <= threshold; station of least cost among those the level covers
+EnergyAware(reserve=0.0, until=1.0)  # charging: before a mission the level does not cover (plus the way to a station and the reserve)
 ```
+
+Dispatch slots listen to `REQUEST_OPENED`, `VEHICLE_IDLE`, `POSITION_FREED`, `PALLET_CREATED` and `TIMER`; rest slots to
+`VEHICLE_IDLE` and `PLACE_FREED`; charging slots to `VEHICLE_IDLE` and `VEHICLE_READY`. The rest slots answer
+`Wait(now + retry_after)` when a vehicle that must move has no target and some vehicle is busy outside a wait, else `None`;
+they never send a vehicle queued at a full station to a parking area. A model with charging and no rest slot keeps charged
+vehicles on their stations.
 
 ## Metrics
 
-Collectors replace the 0.12 `OrderMetricsCollector`, `EMAOrderMetrics`,
-`IntralogisticsTimeSeriesCollector` and `DefaultIntralogisticsCollector`. Each is bound to a
-fleet coordinator and attached with `collector.attach(env)` (before the run); `env.collectors`
-lists them.
-
-### OrderEMACollector
-
-```python
-class OrderEMACollector(Collector):
-    def __init__(self, fleet: FleetCoordinator, alpha: float = 0.01) -> None: ...
-
-    ema_fulfillment_time: float | None  # created_at -> delivered_at
-    ema_dispatch_delay: float | None  # created_at -> dispatched_at
-    ema_travel_time_empty: float | None  # dispatched_at -> picked_at
-    ema_travel_time_loaded: float | None  # picked_at -> delivered_at
-    ema_late_orders: float | None  # fraction (0-1)
-```
-
-First observation initializes EMA directly (no bias toward 0). Every coordinator attaches
-one as `coordinator.metrics` unless `default_metrics=False`. It declares no KPIs, so it is not
-part of the fingerprint.
+Collectors are bound to a fleet and attached with `collector.attach(env)` (before the run); `env.collectors` lists them.
+None is attached by default.
 
 ### FleetTimeSeries
 
 ```python
 class FleetTimeSeries(Collector):
-    def __init__(self, fleet: FleetCoordinator) -> None: ...
+    def __init__(self, fleet: Fleet) -> None: ...
 
     fleet_utilization_ts: list[tuple[float, float]]
-    pending_orders_ts: list[tuple[float, int]]
+    open_requests_ts: list[tuple[float, int]]
     throughput_ts: list[tuple[float, int]]
-    inventory_ts: dict[str, list[tuple[float, dict[str, float]]]]  # warehouse id -> (t, {sku id: level})
+    buffer_fill_ts: dict[str, list[tuple[float, int]]]  # buffer id -> (t, pallets)
 
     def plot_fleet_utilization(self) -> None: ...
-    def plot_pending_orders(self) -> None: ...
+    def plot_open_requests(self) -> None: ...
     def plot_throughput(self) -> None: ...
-    def plot_inventory(self) -> None: ...
+    def plot_buffer_fill(self) -> None: ...
 ```
-
-Built from `agv.state_changed`, `order.status_changed` and `fleet.pending_changed` events.
 
 ### FleetKPIs
 
-`FleetKPIs(fleet)` computes window-aware KPIs (warm-up from `env.configure_kpis`): order means
-`fulfillment_time`, `dispatch_delay`, `travel_time_empty`, `travel_time_loaded`, `late_fraction`,
-`throughput`, and the time-weighted `utilization` and `pending_orders`. Keys are
-`"<fleet id>/<kpi>"`; they appear in `env.fingerprint().kpis`.
+`FleetKPIs(fleet)`: window-aware (warm-up from `env.configure_kpis`), keyed `"<fleet id>/<kpi>"`, merged into
+`env.fingerprint().kpis`. Time-weighted: `time_idle`, `time_unloaded_travel`, `time_loaded_travel`, `time_service`,
+`time_traffic_wait`, `time_operational_wait`, `time_charging_wait`, `time_charging` (shares of the vehicles, summing to 1),
+`utilization`. Over the missions concluded in the window: `missions`, `throughput`, `mission_time` (confirmation to
+conclusion), `empty_leg_time` (first start to the pallet on board), `loaded_leg_time` (pallet on board to conclusion),
+`mission_distance` (arcs travelled plus the distance of service phases), `request_wait` (request opened to closed with a
+mission of the fleet). `energy_consumed`, `energy_charged` (falls and rises of the levels, the idle power not yet accounted
+included) and `charges`. A run that fails reports them over the window up to the failure.
 
 ## Builder
 
@@ -593,24 +726,42 @@ Built from `agv.state_changed`, `order.status_changed` and `fleet.pending_change
 ```python
 def build_simple_system(
     env,
+    *,
     n_agvs: int = 2,
     agv_max_speed: float = 2.0,
     agv_acceleration: float = 1.0,
-    agv_battery_capacity: float = 100.0,
-    agv_weight_capacity: float = 500.0,
-    agv_volume_capacity: float = 10.0,
-    products: list[SKU] | None = None,
-    initial_inventory_a: dict[SKU, int] | None = None,
-    initial_inventory_b: dict[SKU, int] | None = None,
+    agv_battery_capacity: float | None = 100.0,
+    products: Sequence[SKU] | None = None,  # default SKU("A", 1.0, 0.1) and SKU("B", 2.0, 0.2)
+    source_capacity: int = 100,
+    sink_capacity: int | None = None,  # default max(2, n_agvs)
     prefix: str = "",  # entity id prefix, to host several systems in one env
     layout=None,  # default env.layout
     nodes=None,  # role -> NodeRef | PortRef, required when the layout already has a network
     traffic_controller=None,
     router=None,
     agv_length: float | None = None,  # required by ReservationController
-) -> tuple[FleetCoordinator, list[AGV], Warehouse, Warehouse, GraphRef]: ...
+    agv_width: float | None = None,
+    controller: Controller | None = None,  # not accepted when the environment has a coordinator
+) -> SimpleSystem: ...
+
+
+@dataclass(frozen=True)
+class SimpleSystem:
+    coordinator: Coordinator
+    fleet: Fleet
+    agvs: tuple[AGV, ...]
+    source: Buffer  # "WH-A" at WH_A_OUT, with pallets of the products
+    sink: Buffer  # "WH-B" at WH_B_IN
+    charging_station: ChargingStation  # "CS-CENTER" at N2
+    parking_area: ParkingArea  # "PA-N1" at N1, with the vehicles parked
+    graph: GraphRef
+
+    def transfer(self, sku: SKU | None = None) -> TransportRequest: ...  # ValueError naming the SKU when no pallet is available
 ```
 
-Builds on `env.layout`. With no declared network it declares a 5-node linear graph (WH_A → N1 → N2 → N3 → WH_B);
-with one, `nodes` maps the roles `WH_A_OUT`, `N1`, `N2`, `N3` and `WH_B_IN` to handles. Two warehouses, a charging
-station at N2, and *n_agvs* AGVs starting at N1, named `vehicle-<i>` (`<prefix>agv-<i>` with a prefix).
+Builds on `env.layout`. With no declared network it declares a 5-node linear graph (WH_A_OUT, N1, N2, N3, WH_B_IN); with
+one, `nodes` maps these role names to handles. With no `controller` it makes the coordinator `coordinator` with
+`Controller(charging=ThresholdThenFull(threshold=0.6), dispatch=NearestIdle(), rest=StayInPlace())`; a coordinator of the
+environment is joined instead. AGVs are named `vehicle-<i>` (`<prefix>agv-<i>` with a prefix). A threshold of 0.6 leaves the
+default 100-unit battery enough for the worst case between two decisions; `ThresholdThenFull()` (0.2) fails the run with
+`battery_depleted` after four deliveries.
