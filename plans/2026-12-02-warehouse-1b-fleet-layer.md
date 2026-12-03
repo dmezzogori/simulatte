@@ -240,10 +240,19 @@ The `agv` state gains `pallet: str | None` here (set by `pallet.moved`), next to
 **Create:** `src/simulatte/intralogistics/mission.py`, `tests/intralogistics/test_missions.py`,
 `tests/intralogistics/test_fleet_commands.py`, `tests/intralogistics/test_services.py`,
 `tests/intralogistics/test_places.py`.
-**Modify:** `src/simulatte/intralogistics/fleet.py` (add `Fleet` and `MissionRules`), `agv.py`, `events.py`,
-`travel.py` (`stop_node`), `parking.py`, `charging.py`, `traffic.py` (`register_fleet` reads `vehicles`;
-`_DISPOSITIONS`) and `reservation.py` (the make-way callback goes to the fleet's coordinator, Task 10 implements it),
-`__init__.py`; regenerated: the generated trace and map fixtures whose recorded parking or charging state changes
+**Modify:** `src/simulatte/intralogistics/fleet.py` (add `Fleet` and `MissionRules`), `agv.py` (`_UNPOWERED` without
+`CHARGING_WAIT`, the `idle_power` docstring, `battery_level_now`, `accrue_idle_power` and the state's `battery` and
+`battery_capacity` fields for a vehicle without a battery; `AGV.fleet` typed for both fleet classes), `events.py`
+(`agv.move_ended.battery` becomes `float | None`, null without a battery; `agv.battery_changed` is never emitted for
+such a vehicle), `travel.py` (`stop_node`, which needs a record of the trip in progress per vehicle: the executor keeps
+none today; the unguarded reads of `agv.battery` in `_rest_plan`, `_limits`, `_run_plan`, `_move`, `_end_segment` and
+`_check_stall_energy` (stage 1's fix of B1), with a level of 1.0 for the speed profile and no drain when
+`agv.battery is None`; `_OWN_REASONS`, which today reports only `make_way` and `clear_node` as the reason of
+`agv.routed`, gains `rest` and `charging`), `routing.py` (`FastestRouter`'s time key reads `agv.battery.capacity`:
+level 1.0 without a battery), `parking.py`, `charging.py`, `traffic.py` (`_DISPOSITIONS`; the `register_fleet`
+protocol typed for both fleet classes) and `reservation.py` (`register_fleet` reads `fleet.vehicles`, which
+`FleetCoordinator` already has, in place of `fleet.fleet`; the make-way callback, Task 10), `__init__.py`; regenerated:
+the generated trace and map fixtures whose recorded parking or charging state changes
 (`tests/fixtures/traces/generate.py`, `generate_map_frames.py`), each listed in the acceptance file.
 
 **Interfaces (produces):**
@@ -326,6 +335,8 @@ class Fleet(Entity, kind="fleet"):
     def moving(self, agv: AGV) -> bool: ...                 # a rest or make-way move in progress
     def start_node(self, agv: AGV) -> Node: ...             # executor.travels.stop_node when moving, else its node
     def charging(self, agv: AGV) -> bool: ...               # from charge() until it departs the station's node
+    def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool: ...
+        # the reservation controller's call: coordinator.make_way(...) (Task 10); False without a coordinator
     @property
     def service_nodes(self) -> frozenset[Node]: ...
         # its stations' nodes and the service_nodes() of every entity of the environment that defines it (holders;
@@ -378,6 +389,18 @@ one `AGVType` (`ValueError` otherwise, W29). The `agv` state gains `mission` (ma
 `destination`, `state`; null without a current mission) and `queue` (list of mission ids). This task fills the
 `mission` field of the depletion diagnosis of Task 5 from the vehicle's current mission.
 
+`Fleet` beside `FleetCoordinator` (stage 1 review, points 1 and 7). Both are of kind `fleet`, and
+`entities.py` refuses a second state schema for a kind at class creation; a temporary kind for either class would
+break the deltas of the traffic events, which touch the kind `fleet` (`waits`, `stuck_waits`, `deadlocks`) through
+`count_traffic`. Until part C, Task 18, `Fleet.state_schema` is the same `StateSchema` object as
+`FleetCoordinator.state_schema`: `pending`, always empty for a `Fleet`, and the three counters; Task 18 removes
+`pending` with `FleetCoordinator`. `ComponentKind("fleet", graph=True)` is registered already and fits both. `Fleet`
+sets `agv.fleet` on its vehicles and offers what the code reads of `agv.fleet` and of a registered fleet today: `id`
+and `_count_traffic(counter)` (`count_traffic`, with `FleetCoordinator`'s contract); `traffic_controller`, whose
+`ledger` `AGV._depleted` reads for the diagnosis; `vehicles`, which `ReservationController.register_fleet` reads;
+`parking_areas` with `.node` and `.capacity` and `charging_stations` with `.node` and `.n_slots`, which the
+controller reads for its facilities; and `make_way`, which the controller calls for an idle blocker.
+
 Validation, in this order, with the rule each failure raises:
 
 - `assign`: vehicle of this fleet (`unknown_vehicle`); pallet at a position (`pallet_not_at_position`); no exit
@@ -401,6 +424,14 @@ Validation, in this order, with the rule each failure raises:
   (`invalid_level`); level now below `until * capacity` (`level_reached`); `rules.check_charge`; a route from
   `start_node(agv)` (`unreachable`).
 
+**Open, waits for Davide's ruling (Open 2 of the stage 1 review):** may a vehicle in the retry delay of a give-up
+(`TRAFFIC_WAIT`, its mission back at the head of its queue) be moved out of the way? As written, `send` refuses it
+(`vehicle_busy`, the queue is not empty), so a head-on pair that 0.18.0 resolved by moving the idle vehicle may
+deadlock again after each delay until `max_give_ups`, and then fail the run. The review asks for the ruling before
+this task. Until it is given, the implementer builds the rest of the task, leaves unwritten the `vehicle_busy` rule
+of `send` for a vehicle in its retry delay and every test that depends on the answer, and asks (execution file, "When
+the maintainer is needed").
+
 Applying: `assign` reserves the pallet's exit and the destination, links the queue, emits `mission.confirmed` with
 the two `position.reserved`, and calls `rules.confirmed`; without a coordinator a mission with an idle vehicle starts
 at once, with one the vehicle is marked ready and `VEHICLE_READY` is raised (Task 10 starts it at the end of the
@@ -418,22 +449,25 @@ place); plan 3, Task 42 raises `ROW_LEFT` from it (W59).
 Places (W48, companion E-05 to E-07, F-16). `send` to a parking area reserves a place at the decision
 (`parking.reserved`); arrival on its node makes it parked (`parking.entered`); departure from that node
 (`TravelHost.departed`) frees it (`parking.left`, `PLACE_FREED`); a move that ends elsewhere (a give-up) releases it
-with `stopped`. `arrive` before activation records a vehicle that starts on the area's node; nothing calls it by
-itself (plan 3's builder does). Applying `charge`: `rules.charging` first; then with a place available it is reserved
-(`charging.reserved`) and the vehicle travels from `start_node`; on arrival it occupies the place
-(`charging.started`), charges in `CHARGING` until `until`, emits `charging.ended`, and is `IDLE` on the station's node
-with `VEHICLE_IDLE`, or ready with a queued mission. With no place available the request is queued
-(`charging.requested`), nothing is reserved, and the vehicle is in `CHARGING_WAIT` whenever it is not travelling;
-`VEHICLE_IDLE` is raised for it so that the rest slot may move it. When a vehicle departs a station's node, `leave`
-frees its place (`charging.left`, `PLACE_FREED`); the oldest request then gets the place reserved (`charging.reserved`
-with `from_queue`) and its charge travel starts at that instant, pre-empting a move. `Fleet.charging(agv)` is true
-from the `charge` call until the vehicle departs the station's node, so a vehicle sent to charge receives no mission
-until it has left the station (F-15); a mission queued before the charge starts when the charge ends, and its
-departure frees the place. `CHARGING_WAIT` maps to the idle disposition, so that a queued vehicle can be asked to make
-way (the old coordinator refuses make-way to any vehicle that is not `IDLE`; a test of the old layer whose count of
-stuck waits changes by it is listed in the acceptance file with this cause). `FleetCoordinator` keeps `enter`,
-`available_capacity` and `recharge(on_granted=)` until Task 18, written over the places (its slot taken at once is a
-reservation and an arrival). Recorded state of `parking_area`: `parked`, `reserved`, `capacity`; of
+with `stopped`. `arrive` before activation records a vehicle that starts on the area's node; nothing calls it by itself
+(plan 3's builder does). Applying `charge`: `rules.charging` first; then with a place available it is reserved
+(`charging.reserved`) and the vehicle travels from `start_node`; on arrival it occupies the place (`charging.started`),
+charges in `CHARGING` until `until`, emits `charging.ended`, and is `IDLE` on the station's node with `VEHICLE_IDLE`, or
+ready with a queued mission. With no place available the request is queued (`charging.requested`), nothing is reserved,
+and the vehicle is in `CHARGING_WAIT` whenever it is not travelling; `VEHICLE_IDLE` is raised for it so that the rest
+slot may move it. Idle power drains in `CHARGING_WAIT` (stage 1 review, point 4): a queued vehicle may stand anywhere
+for any time, so `_UNPOWERED` (`agv.py`) holds `CHARGING` alone, and the `idle_power` docstring and `battery_level_now`
+say that only `CHARGING` stops the drain. A test of the old layer whose level changes by it (a vehicle with idle power
+waiting for a station's slot under `FleetCoordinator`) is listed in the acceptance file with this cause. When a vehicle
+departs a station's node, `leave` frees its place (`charging.left`, `PLACE_FREED`); the oldest request then gets the
+place reserved (`charging.reserved` with `from_queue`) and its charge travel starts at that instant, pre-empting a move.
+`Fleet.charging(agv)` is true from the `charge` call until the vehicle departs the station's node, so a vehicle sent to
+charge receives no mission until it has left the station (F-15); a mission queued before the charge starts when the
+charge ends, and its departure frees the place. `CHARGING_WAIT` maps to the idle disposition, so that a queued vehicle
+can be asked to make way (the old coordinator refuses make-way to any vehicle that is not `IDLE`; a test of the old
+layer whose count of stuck waits changes by it is listed in the acceptance file with this cause). `FleetCoordinator`
+keeps `enter`, `available_capacity` and `recharge(on_granted=)` until Task 18, written over the places (its slot taken
+at once is a reservation and an arrival). Recorded state of `parking_area`: `parked`, `reserved`, `capacity`; of
 `charging_station`: `slots_in_use` (vehicles on their places, charging or not), `reserved`, `queue`, `swap_pool`,
 `slots`.
 
@@ -457,16 +491,36 @@ when `loaded`; nothing with the battery switched off. A `leave` returned for a p
 holder. Each change of mission state emits `mission.state_changed`; the start emits `mission.started`, the end
 `mission.concluded`, then `rules.concluded` is called.
 
-A travel that gives up (unloaded only; `may_give_up` is false whenever the vehicle carries a pallet and for a
-charge's travel never) returns the mission to `CONFIRMED` at the head of the queue (`mission.state_changed` with
-reason `gave_up`), counts `give_ups`, leaves the vehicle in `TRAFFIC_WAIT` where it stopped (companion M-10; with no
-open wait its disposition is idle, Task 7), raises `MISSION_RETURNED`, and after `retry_after` makes it `IDLE` and
-raises `VEHICLE_READY`; a revocation or reassignment of the mission meanwhile makes it `IDLE` at once. Without a
-coordinator it restarts after the delay. A router that returns no route for a validated travel raises `ValueError`
-naming the router (W42). At the end of a mission the vehicle becomes `IDLE`; with a queued mission it is marked ready
-(`VEHICLE_READY`), otherwise `VEHICLE_IDLE` is raised; without a coordinator the next mission starts at once and
-`traffic_controller.idle(agv)` is called for an idle vehicle. `move`: `UNLOADED_TRAVEL` with the purpose, then `IDLE`
-and `VEHICLE_IDLE`; a give-up ends the move where it stopped.
+A travel that gives up (unloaded only; `may_give_up` is false whenever the vehicle carries a pallet and for a charge's
+travel never) returns the mission to `CONFIRMED` at the head of the queue (`mission.state_changed` with reason
+`gave_up`), counts `give_ups`, leaves the vehicle in `TRAFFIC_WAIT` where it stopped (companion M-10; with no open wait
+its disposition is idle, Task 7), raises `MISSION_RETURNED`, and after `retry_after` makes it `IDLE` and raises
+`VEHICLE_READY`; a revocation or reassignment of the mission meanwhile makes it `IDLE` at once. Without a coordinator it
+restarts after the delay. When the travel returns `GAVE_UP` the controller has already restored the vehicle's travel
+state, so the mission executor enters the delay with `agv.transition_to(TRAFFIC_WAIT)`; the travel executor's
+`_enter_traffic_wait` is for a wait with a pending request, not for the delay (stage 1 review, point 6). Under
+`StandardTrafficPolicy` a member whose `give_ups` reached `max_give_ups` is offered nothing once its resolutions are
+also at `max_resolutions`, so a pair that keeps meeting ends in `RunFailure(deadlock)` at that bound. A router that
+returns no route for a validated travel raises `ValueError` naming the router (W42). At the end of a mission the vehicle
+becomes `IDLE`; with a queued mission it is marked ready (`VEHICLE_READY`), otherwise `VEHICLE_IDLE` is raised; without
+a coordinator the next mission starts at once and `traffic_controller.idle(agv)` is called for an idle vehicle. `move`:
+`UNLOADED_TRAVEL` with the purpose, then `IDLE` and `VEHICLE_IDLE`; a give-up ends the move where it stopped.
+
+Failures in the processes of this part (part A's R2, and stage 1's fixes of I1 to I3; review, point 8). Library code
+of this part fails a run only through `fail(env, kind, ...)`, never by raising `RunFailure` itself, and catches neither
+`RunFailure` nor `Exception`. The `finally` blocks of the mission, move and charge processes read `env.failure` and,
+when it is set, release nothing and emit nothing, so that the state stays as it was at the failure instant. The
+environment reports every `RunFailure` whatever raised it (`Environment.step`, the callbacks of the settling step),
+`execute_until` raises `env.failure` before it returns, and no settle pass, so no decision round, runs after a failure;
+but a failure raised without `fail` cannot stop cleanup code that runs before it reaches the environment, which is why
+the rule above holds.
+
+**Open, waits for Davide's ruling (Open 1 of the stage 1 review):** the default speed profile slows a vehicle in
+proportion to its battery level (`speed.py`, `battery_degradation_fn`), so a nearly empty vehicle crawls rather than
+fails; a drain beyond the level, or a run that starts at rest with a level of 0 or one that does not cover the next arc,
+fails it (stage 1's fix of B1). Either that default stays and the guide says so, or it becomes no degradation from
+0.19.0, which re-pins every time of a test that uses the default profile with a battery. Until he rules, this task
+leaves the default profile as it is and pins no time or outcome of a vehicle travelling just above an empty battery.
 
 Events:
 
@@ -524,9 +578,18 @@ travels, and the traffic reasons as today.
   position 0 at 6.5; the sink removes the pallet at the conclusion; `PalletInvariants` and `FullReplay` hold. A
   scripted give-up (a `ReservationController` with a policy that answers `GiveUp(2.5)`): the mission is `CONFIRMED`
   with `give_ups == 1`, the vehicle in `TRAFFIC_WAIT` from the give-up to the restart at the give-up time plus 2.5,
-  and a revocation during the delay makes it `IDLE` at once. A queue of two runs back to back; a vehicle type without
-  a battery runs a mission and its state has `battery: None`; `may_give_up` is false with a pallet on board; a drain
-  that fails the run during a mission names the mission in `detail["mission"]`.
+  and a revocation during the delay makes it `IDLE` at once; the vehicle enters the delay by `transition_to`, with no
+  open wait. `test_the_give_up_bound_ends_in_a_deadlock_failure` (end to end, `StandardTrafficPolicy`, a head-on
+  pair on a world where neither member has a node to be moved to, so that the test holds whatever the ruling on Open
+  2): the mission gives up `max_give_ups` times, restarting after each delay, and the run fails with
+  `RunFailure(deadlock)` at the meeting after the bound. A queue of two runs back to back; a vehicle type without a
+  battery runs a mission (also under `FastestRouter` and a kinematic profile): its state has `battery: None`, its
+  `agv.move_ended` events carry `battery: None`, its times are those of a full battery, and no `agv.battery_changed`
+  is emitted; the reason of `agv.routed` is `rest`, `make_way` or `charging` for the three purposes of `send` and
+  `charge`; `may_give_up` is false with a pallet on board; a drain that fails the run during a mission names the
+  mission in `detail["mission"]`; a `Fleet` and a `FleetCoordinator` built in one process share the kind `fleet`, and
+  under `ReservationController` the `Fleet`'s state has `pending == []` and counts its vehicle's
+  `traffic.wait_started` in `waits` (`FullReplay`).
 - [ ] Tests (`test_services.py`), with `PhasedBuffer(Buffer)` defined in the test (it overrides `service` and
   `service_lock`), a source buffer and the vehicle on one node `S`, free flow, load 1.0 and unload 2.0:
   `test_phases_around_the_base_time` (before `lift` 6.0, after `descent` 3.0: pallet on board at 1.0, `DROPPING_OFF`
@@ -537,7 +600,10 @@ travels, and the traffic reasons as today.
   concluded at 12.0, state durations summing to 12.0); `test_a_lock_serialises_services` (two vehicles, one lock: the
   second is `OPERATIONAL_WAIT` from 1.0 to 12.0 with its mission in `loaded_travel`, then served from 12.0 to 23.0);
   `test_a_drain_in_a_phase_fails_the_run` (`battery_depleted` at the phase's end with `detail["cause"] ==
-  "service"`); `test_a_base_only_service_emits_no_service_event` (plan 1's buffer missions keep every expected time
+  "service"`; and, by the rule of stage 1's fix of B1, a phase that drains the battery to exactly 0, which is legal,
+  is followed by a travel that cannot start: the run fails at that travel's start with `battery_depleted`, cause
+  `arc`, the level 0.0 unchanged, and does not stall); `test_a_base_only_service_emits_no_service_event` (plan 1's
+  buffer missions keep every expected time
   and event sequence); a `leave` on a pick-up raises; `LiftSpeeds` with 0 or NaN raises; `FullReplay` and
   `PalletInvariants` in every test.
 - [ ] Tests (`test_places.py`): `test_a_place_is_reserved_occupied_and_released` (parking: reserved at the `send`,
@@ -549,6 +615,9 @@ travels, and the traffic reasons as today.
   `test_a_place_is_held_until_the_vehicle_leaves` (charging: reserved at the decision, `charging.started` at the
   arrival, `charging.ended` at the level, `charging.left` at the departure, a new `assign` refused in between);
   `test_the_queue_is_first_in_first_out` (one place, three vehicles: grants in request order at each departure);
+  `test_idle_power_drains_while_queued_to_charge` (a vehicle with idle power queued in `CHARGING_WAIT` away from the
+  station loses `idle_power` per unit time, read by `battery_level_now` and accounted at its next event, and nothing
+  while in `CHARGING`);
   Review Focus 6 (a charged vehicle with a queued mission starts it, and its departure reserves the place for the
   queue's head at the same instant, whose rest move is interrupted at the predicted stop node); `charge` to a queued
   vehicle is refused `vehicle_charging`; `test_ac22_full_station_and_parking` (companion AC-22: a station and a
@@ -568,8 +637,8 @@ tests are unchanged apart from the regenerated fixtures.
 **Create:** `src/simulatte/intralogistics/control.py`, `src/simulatte/intralogistics/view.py`,
 `src/simulatte/intralogistics/coordinator.py`, `tests/intralogistics/test_decision_round.py`,
 `tests/intralogistics/test_view.py`.
-**Modify:** `src/simulatte/intralogistics/reservation.py` (make-way through the coordinator), `events.py`,
-`__init__.py`, `src/simulatte/layout/types.py` (`coordinator` is not placed).
+**Modify:** `src/simulatte/intralogistics/reservation.py` (make-way through `Fleet.make_way` and the coordinator),
+`events.py`, `__init__.py`, `src/simulatte/layout/types.py` (`coordinator` is not placed).
 
 **Interfaces (produces):**
 
@@ -704,9 +773,18 @@ drop off when true. `first_free(destination, agv)` returns the first `FREE` posi
 given the first whose holder's `check_reachable(position, agv, "drop_off")` is None.
 
 The round, fixed: it is the coordinator's `at_settle` callback and runs only when a trigger was raised at the current
-instant. `raise_trigger` records `(trigger, subject)` (a pair once per instant) and, outside the processing of an
-event (before `run`, inside a command called from user code at rest), schedules one wake-up event at `now` so that a
-pass follows. A round calls `before_round()` once, then `controller.decide(view)`, applies each yielded item in turn
+instant. `raise_trigger` records `(trigger, subject)` (a pair once per instant) and schedules one wake-up event at
+`now`, unless a wake-up is already pending at `now` or the round itself is running (stage 1 review, point 5). The
+reason: a settle pass follows a processed event only (`at_settle` then `run()` on an empty queue gives no pass; with
+one event at 5 the only pass is at 5), and the environment gives no way to tell whether a call comes from inside a step
+(`active_process` is None in a timer callback of the reservation controller and inside a pass). Raised inside a step,
+the wake-up is processed at the same instant before the pass that would follow anyway; raised from user code before
+`run` or between runs, or from another settle callback after the round, it makes a pass follow. Every pass a wake-up
+adds counts towards `settle_limit` (Task 2), so a loop of wake-ups fails the run as `stalled`. `run(until=t)` and
+`run(until=event)` return without a pass at the stop instant: right after them the state shows the instant's physical
+updates and not its decisions, and a test that reads the decisions of an instant runs past it (a later `until`, or
+`env.step()` until `env.peek()` is later). No pass, so no round, runs after a failure (Task 9, failures). A round
+calls `before_round()` once, then `controller.decide(view)`, applies each yielded item in turn
 through `apply(item)` and emits `decision.applied`; triggers raised by what it applies join the raised set; when a
 call applied anything, `decide` is called again; the round ends after a call that applied nothing. Then, in vehicle id
 order: each ready vehicle without a charge starts its next mission; when `controller.decides_rest`, a vehicle raised
@@ -726,9 +804,16 @@ destination equal to or holding the assigned position (`request_mismatch`), then
 validates that the vehicle is idle (`not_idle`) and the stay rule above. `make_way` keeps the 0.18.0 rules of
 `FleetCoordinator.make_way` (refusals, the chain of nodes made way from, the instant guard, the standard search with
 its fallback, a given target checked for a route and an available parking place) and moves through `fleet.send(agv,
-target, "make_way")`; `ReservationController` calls `agv.fleet.coordinator.make_way(...)` when both exist and the
-policy did not answer `StayIdle`. One coordinator per environment (`ValueError` for a second); a fleet joins one
-coordinator.
+target, "make_way")`. `ReservationController` keeps calling `agv.fleet.make_way(...)` for an idle blocker when the
+policy did not answer `StayIdle`: for a `FleetCoordinator` as today, for a `Fleet` through `Fleet.make_way`, which is
+`coordinator.make_way(...)` and a refusal (False) without a coordinator (Task 9). One coordinator per environment
+(`ValueError` for a second); a fleet joins one coordinator.
+
+**Open, waits for Davide's ruling (Open 2 of the stage 1 review; see Task 9):** whether a vehicle in the retry delay
+of a give-up may be moved out of the way. As written, `make_way` keeps the 0.18.0 refusal of a vehicle that is not
+`IDLE`, and `send` refuses a vehicle with a queued mission, so such a vehicle is never made way. Until he rules, this
+task restates the 0.18.0 refusals for the other states and writes neither the branch for a vehicle in its retry delay
+nor a test of it.
 
 Recorded state of `coordinator`: `requests` (list of open request ids). Events:
 
@@ -741,23 +826,28 @@ class RequestClosed(DomainEvent): request: str; mission: str | None; reason: str
 class DecisionApplied(DomainEvent): coordinator: str; slot: str; decision: str; subjects: tuple[str, ...]
 ```
 
-- [ ] Tests (`test_decision_round.py`), with scripted slots that return a list of answers: a round only at an
-  instant with a raised trigger (three timeouts and no trigger: no `decide` call); a slot asked only for the triggers
-  it listens to; the fixed order charging, dispatch, rest; each decision applied before the next question (the second
-  answer sees the first's reservation through the view); `decide` called again after a call that applied something
-  and the round ends after an empty call; `Wait(until=7)` asks that slot again at 7 and not before, `Wait(until=now)`
-  fails with `wait_not_later`; the double booking of Review Focus 2 fails with slot `dispatch`, rule `pallet_taken`
-  and the inputs named above; a request served by `Assign(request=...)` is closed with `request.closed` and a
-  mismatching one fails; ready vehicles start at the end of the round and a `Charge` in the same round keeps the
-  mission confirmed; the stay rule with a rest slot that answers `Stay` on a buffer node under
-  `ReservationController`, and no failure under free flow or when the search finds no node; a joint controller
-  subclass yielding a list; a second coordinator raises; `max_round_decisions=5` with an endless slot fails as
-  `stalled`; `FullReplay` and `PalletInvariants` hold; a run with the round and no subscriber has the digest of the
-  same run with every subscriber attached. Hooks: a subclass overriding `before_round` (called once per pass with a
-  raised trigger, before the first `decide`, not at all without one), `apply` (its subjects in `decision.applied`) and
-  `inputs` (its keys in the diagnosis); a trigger of a `StrEnum` defined in the test raised and listened to;
-  `InvalidDecision(..., slot="helper")` from a command fails the run with slot `helper`; `register_rules` adds names
-  and a second registration of one is a no-op.
+- [ ] Tests (`test_decision_round.py`), with scripted slots that return a list of answers: a round only at an instant
+  with a raised trigger (three timeouts and no trigger: no `decide` call); a slot asked only for the triggers it listens
+  to; the fixed order charging, dispatch, rest; each decision applied before the next question (the second answer sees
+  the first's reservation through the view); `decide` called again after a call that applied something and the round
+  ends after an empty call; `Wait(until=7)` asks that slot again at 7 and not before, `Wait(until=now)` fails with
+  `wait_not_later`; the double booking of Review Focus 2 fails with slot `dispatch`, rule `pallet_taken` and the inputs
+  named above; a request served by `Assign(request=...)` is closed with `request.closed` and a mismatching one fails;
+  ready vehicles start at the end of the round and a `Charge` in the same round keeps the mission confirmed; the stay
+  rule with a rest slot that answers `Stay` on a buffer node under `ReservationController`, and no failure under free
+  flow or when the search finds no node; a joint controller subclass yielding a list; a second coordinator raises;
+  `max_round_decisions=5` with an endless slot fails as `stalled`; `FullReplay` and `PalletInvariants` hold; a run with
+  the round and no subscriber has the digest of the same run with every subscriber attached. Hooks: a subclass
+  overriding `before_round` (called once per pass with a raised trigger, before the first `decide`, not at all without
+  one), `apply` (its subjects in `decision.applied`) and `inputs` (its keys in the diagnosis); a trigger of a `StrEnum`
+  defined in the test raised and listened to; `InvalidDecision(..., slot="helper")` from a command fails the run with
+  slot `helper`; `register_rules` adds names and a second registration of one is a no-op. Wake-ups and passes: a request
+  opened before `run` on an otherwise empty queue gets its round at 0; a trigger raised inside a step adds no settle
+  pass to the instant (passes counted with and without the trigger); a trigger raised by a settle callback registered
+  after the coordinator's gets a second pass at the same instant; a settle callback that raises a trigger at every pass
+  fails the run as `stalled` at `settle_limit`; after `run(until=event)` stops at an instant at which a trigger was
+  raised, no decision of that instant is applied yet, and running past it applies them; a round whose second answer
+  is an `InvalidDecision` emits no `decision.applied` and runs no further pass after `run.failed`.
 - [ ] Tests (`test_view.py`): each query on a hand-built world with known values (idle and ready vehicles in id
   order, a vehicle on a rest move in `moving_vehicles` and not in `idle_vehicles`, `first_free` with and without a
   vehicle, `route_cost` equal to the router's cost and `inf` without a route, the same for a buffer position as for
@@ -818,15 +908,40 @@ else the station of least route cost, ties by the fleet's station order; None wh
 station queues the vehicle (Task 9). `EnergyAware` charges such a ready vehicle whose level is below the energy from
 its node to its next mission's origin (unloaded), from the origin to the destination (with the pallet's weight,
 `loaded=True`, positions given as positions) and from the destination to the nearest station, plus `reserve *
-capacity`, summed with `math.fsum`; and such an idle vehicle whose level is below the energy to the nearest station
-plus the reserve. Thresholds and reserves outside `[0, 1]`, and `until` outside `(0, 1]`, raise `ValueError`.
+capacity`, summed with `math.fsum`; and such an idle vehicle whose level is at most the energy from its node to the
+nearest station plus `reserve * capacity`. Thresholds and reserves outside `[0, 1]`, and `until` outside `(0, 1]`,
+raise `ValueError`.
+
+`EnergyAware`'s reserve and the move after a charging decision (stage 1 review, point 10). The idle rule compares with
+"at most", not "below": with the default `reserve=0.0`, a vehicle whose level is below the energy to the nearest
+station can no longer reach it, so "below" would charge only vehicles that cannot get there. Neither rule covers a
+move that follows: the rest slot is asked after the charging slot in the same round and moves a vehicle the charging
+slot left uncharged, and a make-way move may come at any time, so after a mission that leaves just the way to the
+station a move away from it can empty the battery. The reserve is what covers those moves. The docstring states that
+`reserve * capacity` must cover the most energy a rest or make-way move of the model adds to the way to a station (the
+move, plus the way from its target to the nearest station, less the way from where it started), that the default 0.0
+covers a model without such moves only, and that the charging slot is asked again at the `VEHICLE_IDLE` that ends a
+move. A `Charge` answered in a round makes the vehicle busy, so the rest slot asked after it in the same round does
+not move it.
+
+**Open, waits for Davide's ruling (Open 1 of the stage 1 review; see Task 9):** the default speed profile slows a
+vehicle with its battery level, so the energies the charging slots read (`view.energy`, at the arc cap) and the times
+of the gate test below depend on that default. Until he rules, this task's tests compute their expected values with
+the default profile as it is and pin no time or outcome of a vehicle travelling just above an empty battery.
 
 - [ ] Tests: each class on a hand-built world with values computed in the test; `NearestIdle` ties by id, skips a
   request whose pallet was taken and one whose destination is full (Review Focus 5: served at the `POSITION_FREED`
   round); `RoundRobin` cycles; `StayInPlace` under `ReservationController` moves a vehicle off `WH_B_IN` to the
   standard search's node with reason `rest`, and does nothing under free flow; `NearestParking` takes a slot and
   falls back; `ThresholdThenFull` at exactly the threshold charges and just above does not, and prefers a reachable
-  station; `EnergyAware` charges before a mission it cannot cover and not before one it can; the give-up case of
+  station; `EnergyAware` charges before a mission it cannot cover and not before one it can;
+  `test_energy_aware_charges_an_idle_vehicle_with_just_the_way_left` (`reserve=0.0`, a level equal to the energy to
+  the nearest station: `Charge`; a level above it: none);
+  `test_energy_aware_reserve_covers_the_rest_move_after_a_mission` (a mission that leaves the way to the nearest
+  station plus less than the extra energy of the rest move that `StayInPlace` or `NearestParking` would make: with
+  `reserve=0.0` the rest slot sends the vehicle, asserted up to the `Send` and the start of the move only; with a
+  reserve that covers that move, the `Charge` is answered in the round that ends the mission, the rest slot does not
+  move the vehicle, and it reaches the station); the give-up case of
   Review Focus 4; `WaitOnly` with `StayInPlace` leaves an idle blocker in place and the wait is reported stuck.
 - [ ] Tests, charging places: `ThresholdThenFull` to a full station queues the vehicle;
   `test_a_queued_vehicle_is_moved_off_a_service_node` (`StayInPlace` under `ReservationController`);
@@ -839,13 +954,15 @@ plus the reserve. Thresholds and reserves outside `[0, 1]`, and `until` outside 
   pick, put, load and unload 1.0, `TrapezoidalProfile(2.0, 1.0, 1.0)`, battery 100, `Controller(charging=
   ThresholdThenFull(), dispatch=NearestIdle(), rest=StayInPlace())`), three requests of `A` at time 0: missions
   conclude at 20.976315789473684, 20.976315789473684 and 59.7914673046252 (the 0.18.0 delivery times), on `vehicle-0`,
-  `vehicle-1` and `vehicle-0`; final levels 35.0 and 75.0.
+  `vehicle-1` and `vehicle-0`; final levels 35.0 and 75.0. Written against the rule of stage 1's fix of B1: no level
+  of this test reaches 0, so neither a depletion nor a stall bears on it.
 - [ ] Implement.
 - [ ] Focused run, full suite.
 - [ ] Commit `feat(intralogistics): stock dispatch, rest and charging slots`.
 
 **Acceptance (gate):** part B complete; `FleetCoordinator` and its tests unchanged since part A, apart from what Task
-9 lists (the regenerated fixtures, and any stuck-wait count moved by the disposition of `CHARGING_WAIT`).
+9 lists (the regenerated fixtures, any stuck-wait count moved by the disposition of `CHARGING_WAIT`, and any level moved
+by idle power that drains in `CHARGING_WAIT`).
 
 ## Self-review
 
