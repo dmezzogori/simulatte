@@ -976,7 +976,13 @@ def battery_mapping(spec: WorldSpec) -> tuple[float, float]:
 def charge_unreachable(spec: WorldSpec, distances: Mapping[str, Mapping[str, float]] | None = None) -> bool:
     """Whether a vehicle of the first fleet of `spec` may be unable to reach a charging station: the fleet uses none,
     or the start of one of its vehicles or the node of one of its buffers (the bays of its warehouses) has no route to
-    any of the world's stations. `distances` defaults to `_distances` of `reference_graph`."""
+    any of the world's stations. `distances` defaults to `_distances` of `reference_graph`.
+
+    No mapped world of seeds 0 to 999 and of the three ranges of the safety evidence (100000, 2000000, 9930000, a
+    thousand each) has a first fleet without stations; the branch is kept for a spec that has one. Parking nodes are not
+    checked: one with a route to a buffer has one to a station through it, and one without (9 worlds of those ranges, on
+    one-way networks, among them pinned world 26) holds a vehicle that parks there for good, which only idle power
+    drains; none of their runs depletes."""
     fleet = spec.fleets[0]
     if not fleet.chargers or not spec.chargers:
         return True

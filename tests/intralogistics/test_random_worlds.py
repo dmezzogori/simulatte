@@ -1134,7 +1134,9 @@ only waiver with waits open at the end, needs neither). The replacements are tak
 one (9933041, under two routers). Task 20: the whole-run battery rule (`battery_mapping`) changes world 9933162, whose
 congestion run no longer shows the case; 4100399 congestion is replaced by 9936628 congestion, a world of ``WaitOnly``
 that reports only with both fixes undone, as no other run under the congestion router of seeds 9933000 to 9933999 and
-9936500 to 9937299 under ``StandardTrafficPolicy`` does but 9933263 and 9933276, taken."""
+9936500 to 9937299 under ``StandardTrafficPolicy`` does but 9933263 and 9933276, taken. The census above was taken
+under the mapping of Task 13: six more replacement worlds are mapped for the whole run since Task 20 (9933008,
+9933041, 9933172, 9933222, 9933293, 9933336); their runs changed and still show their case."""
 
 
 def _hole(run):
