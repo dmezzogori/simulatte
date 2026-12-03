@@ -39,7 +39,6 @@ from simulatte.intralogistics.travel import (
     TravelExecutor,
     TravelOutcome,
     _check_route,
-    _load_weight,
     estimate_arc_energy,
     standard_target,
 )
@@ -93,7 +92,7 @@ class FleetCoordinator(Entity, kind="fleet"):
 
     It is the :class:`~simulatte.intralogistics.travel.TravelHost` of its travels (design §5.3): it has no lanes
     (``lane_nodes`` is empty and ``head`` is ``()``), and ``departed`` gives back the parking slots a vehicle holds at
-    the node it leaves.
+    the node it leaves, except the slot of the target of its idle travel in progress.
 
     An AGV whose traffic controller tells it to give up a travel (spec §8.2) stops where it stands and becomes ``IDLE``,
     unless it carries cargo, which it never gives up; an order that was not picked up yet goes back to ``PENDING``
@@ -204,7 +203,7 @@ class FleetCoordinator(Entity, kind="fleet"):
 
             raise LayoutError("AGV already belongs to a fleet or occurs twice")
         self.traffic_controller.register_fleet(self)
-        self._executor = TravelExecutor(self)
+        self._executor = TravelExecutor(self, component="FleetCoordinator")
         self.clear_service_nodes = clear_service_nodes
         """Whether an AGV that would become idle on a service node first moves off it (spec §7.10)."""
         self.lookahead_margin = lookahead_margin
@@ -214,6 +213,7 @@ class FleetCoordinator(Entity, kind="fleet"):
         self._returned: dict[AGV, tuple[float, Node]] = {}  # make-way moves that ended where they started: time, node
         self._made_way_from: dict[AGV, set[Node]] = {}  # nodes each AGV made way from in its current chain of moves
         self._slots: dict[AGV, list[ParkingArea]] = {}  # the parking slots taken at a decision or held at rest
+        self._trips: dict[AGV, Node] = {}  # the target of each idle travel in progress, whose slot a departure keeps
         self._dispatch_strategy: DispatchStrategy = dispatch_strategy or NearestIdleStrategy()
         self._repositioning_policy: RepositioningPolicy = repositioning_policy or StayInPlace()
         self._load_recovery_strategy: LoadRecoveryStrategy = load_recovery_strategy or ReturnToOrigin()
@@ -721,11 +721,11 @@ class FleetCoordinator(Entity, kind="fleet"):
             self._trigger_event_driven_replenishment(order.origin)
             self._transition_agv(agv, AGVState.LOADED_TRAVEL)
 
-            dest_input_bay = self.best_bay(agv, order.destination.input_bays, load_weight=_load_weight(agv))
+            dest_input_bay = self.best_bay(agv, order.destination.input_bays, load_weight=agv.load_weight)
             outcome = yield from self._executor.travel(agv, dest_input_bay, loaded=True)
             self._refuse_give_up_with_cargo(agv, outcome)
             if outcome is TravelOutcome.NO_ROUTE:
-                if agv.current_load is not None:
+                if agv.loaded:
                     yield from self._return_cargo_to_origin(order, agv)
                 self._set_status(order, OrderStatus.FAILED, "travel_failed")
                 self._transition_agv(agv, AGVState.IDLE)
@@ -823,7 +823,7 @@ class FleetCoordinator(Entity, kind="fleet"):
 
         if order.status != OrderStatus.CANCELLED:
             # Not an explicit cancellation — handle gracefully
-            if agv.current_load is not None:
+            if agv.loaded:
                 # Has cargo — delegate to load recovery strategy for intent
                 status_before, assigned_before = order.status, order.assigned_agv
                 yield from self._load_recovery_strategy.recover(order, agv, self)
@@ -831,9 +831,9 @@ class FleetCoordinator(Entity, kind="fleet"):
                 if order.id in self._cancelled_missions and order.status != OrderStatus.CANCELLED:
                     self._set_status(order, OrderStatus.CANCELLED, "cancelled")
 
-                if order.status == OrderStatus.IN_TRANSIT and agv.current_load is not None:
+                if order.status == OrderStatus.IN_TRANSIT and agv.loaded:
                     # S6: ResumeDelivery — re-travel to destination from current position
-                    dest_input_bay = self.best_bay(agv, order.destination.input_bays, load_weight=_load_weight(agv))
+                    dest_input_bay = self.best_bay(agv, order.destination.input_bays, load_weight=agv.load_weight)
                     self._transition_agv(agv, AGVState.LOADED_TRAVEL)
                     outcome = yield from self._executor.travel(agv, dest_input_bay, loaded=True)
                     self._refuse_give_up_with_cargo(agv, outcome)
@@ -858,7 +858,7 @@ class FleetCoordinator(Entity, kind="fleet"):
 
                         for cb in self._hooks_on_delivery_complete:
                             cb(order, agv)
-                elif agv.current_load is not None:
+                elif agv.loaded:
                     # ReturnToOrigin (or similar) — physically return cargo
                     yield from self._return_cargo_to_origin(order, agv)
                     if order.status == OrderStatus.PENDING:
@@ -872,7 +872,7 @@ class FleetCoordinator(Entity, kind="fleet"):
                 self._ensure_pending_retry_loop()
         else:
             # Explicit cancellation — physically return cargo to origin
-            if agv.current_load is not None:
+            if agv.loaded:
                 yield from self._return_cargo_to_origin(order, agv)
             # Ensure status stays CANCELLED (may have been changed by _return_cargo_to_origin)
             self._set_status(order, OrderStatus.CANCELLED, "cancelled")
@@ -898,7 +898,7 @@ class FleetCoordinator(Entity, kind="fleet"):
         reads them through :meth:`give_ups`. The delay `retry_after` is ignored: an order given up goes back to the
         pending queue, whose loop retries it.
         """
-        return agv.current_load is None
+        return not agv.loaded
 
     def _refuse_give_up_with_cargo(self, agv: AGV, outcome: TravelOutcome) -> None:
         """Fail loudly when a travel with cargo on board ended with ``GAVE_UP``. The ``give_up`` hook refuses such a
@@ -1057,13 +1057,17 @@ class FleetCoordinator(Entity, kind="fleet"):
 
     def _idle_travel(self, agv: AGV, target: Node, purpose: str = "travel") -> ProcessGenerator:
         """Travel `agv` unloaded to `target` and return the outcome. The parking slot that :meth:`_take_slot` took for
-        `target` is given back, whatever the outcome and for an interrupt, unless the AGV stands on `target` (an
-        interrupt takes effect at the first node where the AGV can be at rest, which may be `target`)."""
+        `target` stays taken when the travel departs from `target` (a step aside through it) and is given back,
+        whatever the outcome and for an interrupt, unless the AGV stands on `target` (an interrupt takes effect at the
+        first node where the AGV can be at rest, which may be `target`)."""
+        self._trips[agv] = target
         try:
             outcome = yield from self._executor.travel(agv, target, loaded=False, purpose=purpose)
         except simpy.Interrupt:
             self._release_slots_unless_there(agv, target)
             raise
+        finally:
+            del self._trips[agv]
         if outcome is not TravelOutcome.ARRIVED:
             self._release_slots_unless_there(agv, target)
         return outcome
@@ -1089,8 +1093,10 @@ class FleetCoordinator(Entity, kind="fleet"):
 
     def departed(self, agv: AGV, node: Node) -> None:
         """`agv` leaves `node` for another node (``TravelHost``): the slots it holds in the parking areas at `node` go
-        back."""
-        self._release_slots(agv, node)
+        back, unless `node` is the target of its idle travel in progress, which comes back to it (:meth:`_idle_travel`
+        gives that slot back if the travel ends elsewhere)."""
+        if self._trips.get(agv) != node:
+            self._release_slots(agv, node)
 
     def _release_slots_unless_there(self, agv: AGV, node: Node) -> None:
         """Give back the slots `agv` holds at `node` unless it stands on `node`."""
@@ -1186,7 +1192,7 @@ class FleetCoordinator(Entity, kind="fleet"):
             return
 
         current_node = self._require_current_node(agv)
-        origin_bay = self.best_bay(agv, order.origin.input_bays, load_weight=_load_weight(agv))
+        origin_bay = self.best_bay(agv, order.origin.input_bays, load_weight=agv.load_weight)
         if current_node != origin_bay:
             self._transition_agv(agv, AGVState.LOADED_TRAVEL)
             outcome = yield from self._executor.travel(agv, origin_bay, loaded=True)

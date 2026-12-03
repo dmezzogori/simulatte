@@ -118,18 +118,19 @@ class TravelHost(Protocol):
         ...
 
     def departed(self, agv: AGV, node: Node) -> None:
-        """`agv` leaves `node` for another node: called as each of its moves along an arc starts, except from the
-        travel's goal (a step aside through the goal leaves it meaning to come back). A travel that then ends elsewhere
-        (interrupted, given up, or without a route) reports no departure from its goal: what the host holds there for
-        the travel, it releases when the travel ends away from the goal, as ``FleetCoordinator`` does for a parking
-        slot."""
+        """`agv` leaves `node` for another node: called for every node it leaves, as each of its moves along an arc
+        starts, the travel's goal included (a step aside can pass through the goal and come back to it). What the
+        host holds at the goal for the travel in progress it keeps through such a departure, and releases when the
+        travel ends away from the goal, as ``FleetCoordinator`` does for the parking slot of an idle travel."""
         ...
 
     def may_give_up(self, agv: AGV, retry_after: float) -> bool:
         """Whether the waiting travel of `agv` may give up now, to retry after `retry_after` (the ``give_up`` hook).
 
-        A true answer commits the give-up: the controller ends the wait and the travel returns ``GAVE_UP``, which
-        carries no delay, so a host that honours the delay keeps `retry_after` from this call."""
+        On a true answer the controller ends the wait with a give-up and the travel returns ``GAVE_UP``, which carries
+        no delay, so a host that honours the delay keeps `retry_after` from this call. The answer does not decide how
+        the travel ends: an interrupt delivered at the same instant wins, and the travel ends with the interrupt, not
+        with ``GAVE_UP``. A host that stores `retry_after` here must clear it when the travel ends any other way."""
         ...
 
     def give_ups(self, agv: AGV) -> int:
@@ -235,11 +236,6 @@ def _node_of(agv: AGV) -> Node:
     if node is None:
         raise RuntimeError(f"{agv.agv_id} has no current node")
     return node
-
-
-def _load_weight(agv: AGV) -> float:
-    load = agv.current_load
-    return math.fsum(sku.weight * quantity for sku, quantity in load.items()) if load else 0.0
 
 
 def standard_target(
@@ -407,10 +403,16 @@ class _ArcPlan:
 
 
 class TravelExecutor:
-    """Runs the travels of the AGVs of one host through its traffic controller and router (spec §8.1)."""
+    """Runs the travels of the AGVs of one host through its traffic controller and router (spec §8.1).
 
-    def __init__(self, host: TravelHost) -> None:
+    `component` is the name its log messages are recorded under (a travel without a route logs an error); None, the
+    default, is the host's class name. A host whose own messages use a fixed name passes it, so that a subclass of the
+    host does not change it.
+    """
+
+    def __init__(self, host: TravelHost, *, component: str | None = None) -> None:
         self.host = host
+        self.component = type(host).__name__ if component is None else component
         self._trails: dict[AGV, _Trail] = {}
         self._resolutions: dict[tuple[AGV, Node], int] = {}
 
@@ -838,7 +840,7 @@ class _Trip:
 
     def _load(self) -> float:
         """The load weight of this travel's arcs and route requests: the cargo's when the travel is loaded, else 0."""
-        return _load_weight(self.agv) if self.loaded else 0.0
+        return self.agv.load_weight if self.loaded else 0.0
 
     def _route(
         self, origin: Node, destination: Node, avoid: frozenset[Resource] = frozenset(), purpose: str | None = None
@@ -859,13 +861,13 @@ class _Trip:
         return route
 
     def _adopt(self, origin: Node, destination: Node, reason: str) -> bool:
-        """Route from `origin` to `destination` and follow that route; false, with the error logged under the host's
-        class name, when there is none."""
+        """Route from `origin` to `destination` and follow that route; false, with the error logged under the
+        executor's component, when there is none."""
         route = self._route(origin, destination)
         if route is None:
             self.env.error(
                 f"No path from {origin.id} to {destination.id} for {self.agv.agv_id}",
-                component=type(self.host).__name__,
+                component=self.executor.component,
             )
             return False
         self._follow(route, reason)
@@ -1102,8 +1104,7 @@ class _Trip:
         """
         executor, agv, env = self.executor, self.agv, self.env
         distance, travel_time = plan.length, plan.duration
-        if current != self.goal:  # a travel that passes its goal (a step aside through it) comes back to it
-            self.host.departed(agv, current)
+        self.host.departed(agv, current)
         self.moving = True
         self.arrival_speed = plan.exit_speed
         arrival = env.timeout(travel_time)
@@ -1215,7 +1216,7 @@ class _Trip:
         return self.route[self.index :]
 
     def _carrying(self) -> bool:
-        return self.agv.current_load is not None
+        return self.agv.loaded
 
     def _resolutions(self) -> int:
         return self.executor._resolutions.get((self.agv, self.goal), 0)

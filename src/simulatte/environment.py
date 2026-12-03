@@ -532,6 +532,11 @@ class Environment(simpy.Environment):
 
         The stopping policy of the manifest is the one of the last call: a horizon for a numeric `until`,
         exhaustion for ``None``. If it raises, trace recorders report the run as ``failed``.
+
+        A run that has failed (:attr:`failure`) raises its failure, also when SimPy's run ends normally: a process
+        waiting on the event `until` can fail in the step that processes it, ahead of the callback that stops the
+        run, and an `until` event processed already makes SimPy return without a step. A ``RunFailure`` raised
+        without :func:`~simulatte.failures.fail` is reported as it reaches this method, as ``fail`` would have.
         """
         self._guard_layout_advance()
         try:
@@ -547,11 +552,17 @@ class Environment(simpy.Environment):
                 self._wall_clock_start = datetime.now(UTC).isoformat()
             started = time.perf_counter()
             try:
-                return super().run(until)
+                result = super().run(until)
             finally:
                 self._run_seconds += time.perf_counter() - started
-        except BaseException:
+            failure = self._failure
+            if failure is not None:
+                raise failure
+            return result
+        except BaseException as error:
             self._run_failed = True
+            if isinstance(error, RunFailure) and self._failure is None:
+                self._report_failure(error)
             raise
 
     # -------------------------------------------------------------------------

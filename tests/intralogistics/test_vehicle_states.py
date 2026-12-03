@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import ast
 import math
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
@@ -28,8 +29,8 @@ from simulatte.intralogistics.events import (
     TrafficWaitStarted,
 )
 from simulatte.intralogistics.graph import LayoutGraph, Node
-from simulatte.intralogistics.routing import Router, ShortestDistanceRouter
-from simulatte.intralogistics.traffic import FreeFlowController, TrafficController
+from simulatte.intralogistics.routing import Route, RouteRequest, Router, ShortestDistanceRouter
+from simulatte.intralogistics.traffic import FreeFlowController, Reaction, TrafficController, TrafficView, TrafficWait
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from simulatte.intralogistics.travel import TravelExecutor, TravelHost, TravelOutcome
 from tests.intralogistics.traffic_support import FullReplay, StillFleet, line, t_layout, vehicle, world
@@ -110,8 +111,10 @@ def test_an_interrupt_during_a_wait_restores_the_travel_state_before_move_interr
     ]
     events = w.events
     restored = next(i for i, e in enumerate(events) if isinstance(e, AgvStateChanged) and e.previous == "TRAFFIC_WAIT")
+    (ended,) = w.of(TrafficWaitEnded, agv="A")
     (interrupted,) = w.of(AgvMoveInterrupted, agv="A")
-    assert restored < events.index(interrupted)
+    assert ended.reason == "interrupted"
+    assert events.index(ended) < restored < events.index(interrupted)
     assert math.fsum(a._durations_now().values()) == w.env.now
 
 
@@ -253,7 +256,7 @@ class MinimalHost:
         self.departures.append((agv.id, node.id))
 
     def may_give_up(self, agv: AGV, retry_after: float) -> bool:
-        return agv.current_load is None
+        return not agv.loaded
 
     def give_ups(self, agv: AGV) -> int:
         return 0
@@ -277,6 +280,7 @@ def test_a_minimal_host_drives_a_travel_with_todays_arrival_times() -> None:
     executor = TravelExecutor(host)
     checked: TravelHost = host  # a minimal class is a TravelHost
     assert checked is host
+    assert executor.component == "MinimalHost"  # without a component, the host's class name
     outcomes: list[object] = []
 
     def run() -> ProcessGenerator:
@@ -329,6 +333,53 @@ def test_a_travel_that_gives_up_asks_the_host_with_the_policys_delay() -> None:
     assert hooks.give_ups() == 7
     assert hooks.give_up(2.5) is False
     assert asked == [("A", 2.5)]
+
+
+class LoadRecorder(ShortestDistanceRouter):
+    """The shortest-distance router, recording the load weight of every request."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.weights: list[float] = []
+
+    def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
+        self.weights.append(request.load_weight)
+        return super().route(request, view)
+
+
+class WaitRecorder(WaitOnly):
+    """``WaitOnly``, recording the vehicle and ``loaded`` of every wait it is asked about."""
+
+    def __init__(self) -> None:
+        self.loaded: list[tuple[str, bool]] = []
+
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> Sequence[Reaction]:
+        self.loaded.append((wait.agv.id, wait.loaded))
+        return super().on_blocked(wait, view)
+
+
+def test_a_travel_reads_the_cargo_only_through_load_weight_and_loaded(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The executor reads what its vehicle carries through ``AGV.load_weight`` and ``AGV.loaded`` alone, so a vehicle
+    whose cargo is not ``current_load`` (a pallet) travels with its weight and waits as loaded."""
+    monkeypatch.setattr(AGV, "load_weight", property(lambda self: 7.5))
+    monkeypatch.setattr(AGV, "loaded", property(lambda self: True))
+    router = LoadRecorder()
+    policy = WaitRecorder()
+    w = world(t_layout, {"A": "STORE_OUT", "B": "C1"}, policy=policy, router=router)
+    a = w.agvs["A"]
+    assert a.current_load is None
+
+    def carry() -> ProcessGenerator:
+        a.transition_to(AGVState.LOADED_TRAVEL)
+        w.outcomes["A"] = yield from w.fleet._executor.travel(a, w.nodes["LINE_IN"], loaded=True)
+
+    w.env.process(carry())
+    w.env.run(until=1.0)
+    assert w.hooks("A").loaded() is True
+    assert policy.loaded == [("A", True)]
+    assert router.weights and set(router.weights) == {7.5}
+    tree = ast.parse(Path(travel_module.__file__).read_text())
+    assert not [node for node in ast.walk(tree) if isinstance(node, ast.Attribute) and node.attr == "current_load"]
 
 
 def test_the_coordinator_is_the_host_of_its_travels() -> None:

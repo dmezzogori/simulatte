@@ -7,6 +7,7 @@ from simpy.core import EmptySchedule
 
 from simulatte import RunFailure
 from simulatte.environment import Environment
+from simulatte.failures import Diagnosis, fail
 from simulatte.stopping import Horizon, execute_until
 
 
@@ -97,6 +98,29 @@ def test_endless_settle_fails_as_stalled() -> None:
     assert detail["rounds"] == 7
     assert env.now == 0.0
     assert env._run_failed
+
+
+def test_a_failure_in_a_settle_callback_keeps_the_failed_step_installed() -> None:
+    """The step state machine as a whole: a failure reported in a settle pass installs the failed step; a callback
+    registered afterwards does not replace it, and every later step() or run() raises the same failure."""
+    env = Environment()
+
+    def refuse() -> None:
+        fail(env, "invalid_decision", "a settle callback refused", Diagnosis(time=float(env.now)))
+
+    env.at_settle(refuse)
+    env.timeout(1)
+    env.timeout(2)
+    with pytest.raises(RunFailure) as caught:
+        env.run()
+    failed = env.__dict__["step"]
+    env.at_settle(lambda: None)
+    assert env.__dict__["step"] == failed
+    for advance in (env.step, env.run):
+        with pytest.raises(RunFailure) as again:
+            advance()
+        assert again.value is caught.value
+    assert env.now == 1.0
 
 
 def test_the_pass_count_wins_over_a_describe_key() -> None:

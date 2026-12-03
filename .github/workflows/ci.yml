@@ -12,7 +12,7 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # Every lane took 16 to 30 minutes, setup included, on the first run with 3.12 and 3.13 without coverage (pull request
+    # Every lane took 16 to 26 minutes, setup included, on the first run with 3.12 and 3.13 without coverage (pull request
     # #101: 3.12 23.3, 3.13 26.0, 3.14 23.6, 3.15 16.3), and one lane varies by up to 1.45 times between runs.
     # The limit is the longest time and a half, rounded up to a multiple of 15, then raised by 15 for that variation.
     timeout-minutes: 60

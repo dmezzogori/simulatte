@@ -310,11 +310,16 @@ def test_cancel_while_waiting_leaves_only_current_node_reserved(cause: object, r
 # --- outcomes ----------------------------------------------------------------------------------------------------
 
 
-def test_no_route() -> None:
+class OwnCoordinator(FleetCoordinator):
+    """A subclass of the coordinator, whose messages keep the coordinator's component name."""
+
+
+@pytest.mark.parametrize("coordinator", [FleetCoordinator, OwnCoordinator])
+def test_no_route(coordinator: type[FleetCoordinator]) -> None:
     env = Environment(log_history_size=100)
     declared = build(env, [("A", 0, 0), ("B", 10, 0)], [])
     agv = AGV(env=env, agv_type=vehicle(), agv_id="V", initial_node=declared.ref("A"))
-    fleet = FleetCoordinator(env=env, graph=declared.graph, fleet=[agv], warehouses=[], charging_stations=[])
+    fleet = coordinator(env=env, graph=declared.graph, fleet=[agv], warehouses=[], charging_stations=[])
     outcome = env.run(env.process(fleet._executor.travel(agv, declared.node("B"), loaded=False)))
     assert outcome is TravelOutcome.NO_ROUTE
     (error,) = env.log_history.query(component="FleetCoordinator")

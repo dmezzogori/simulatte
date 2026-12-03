@@ -406,7 +406,8 @@ def test_other_attributes_and_the_protocols_of_a_handle_are_unchanged() -> None:
         assert copy.copy(handle) == handle
         assert repr(handle).startswith(f"{type(handle).__name__}(owner=")
         # The owner holds the environment, which does not copy or pickle; the error depends on the interpreter
-        # (TypeError on CPython 3.14, AttributeError on 3.11, PicklingError on PyPy) and is not the handle's own.
+        # (TypeError on CPython 3.12 to 3.15 and PyPy 3.12; AttributeError and PicklingError were seen on interpreters
+        # before the 3.12 floor) and is not the handle's own.
         unpicklable = (TypeError, AttributeError, pickle.PicklingError)
         with pytest.raises(unpicklable):
             copy.deepcopy(handle)

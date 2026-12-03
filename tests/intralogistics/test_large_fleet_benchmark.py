@@ -386,8 +386,9 @@ def test_a_search_is_never_kept_for_astar_or_for_a_request_with_a_penalty(contro
 
 
 # The documented world has 2,562 nodes and 4,962 arcs; the check of its layout bundle at the end of the test (see
-# `check_bundles`; `pause_coverage` does not reach it) takes 47 s of the test's 51 s under CPython 3.11 with coverage
-# on a machine 2.4 times slower than a workstation, and the layout cannot be smaller or sampled: one layout.
+# `check_bundles`; `pause_coverage` does not reach it) took 47 s of the test's 51 s under CPython 3.11 with coverage,
+# traced line by line as on CPython 3.12 and 3.13, on a machine 2.4 times slower than a workstation (measured before
+# the 3.12 floor), and the layout cannot be smaller or sampled: one layout.
 @pytest.mark.timeout(240)
 def test_the_world_has_the_bays_parking_areas_chargers_and_vehicles_it_documents():
     env = Environment(log_level="CRITICAL")

@@ -690,8 +690,9 @@ class Via(ShortestDistanceRouter):
 
 
 def test_a_step_aside_through_the_goal_keeps_the_parking_slot_of_the_goal() -> None:
-    """A travels from S to the parking node G, with its slot taken. X, serving on X1, blocks the way; A is sent aside
-    to T along S, Y, G, T, departs from G, comes back to G and arrives: the slot is still its own (spec §7.10)."""
+    """A travels from S to the parking node G, with its slot taken, as the coordinator's idle travels do. X, serving on
+    X1, blocks the way; A is sent aside to T along S, Y, G, T, departs from G (the host is told, as for every node a
+    vehicle leaves), comes back to G and arrives: the slot is still its own (spec §7.10)."""
     policy = StepAsideTo(None)
     m = mission_world(
         lambda env: build(
@@ -707,10 +708,27 @@ def test_a_step_aside_through_the_goal_keeps_the_parking_slot_of_the_goal() -> N
     nodes = m.nodes
     policy.target = nodes["T"]
     a = m.agvs["A"]
-    m.fleet._transition_agv(m.agvs["X"], AGVState.SERVICE)
-    assert m.fleet._take_slot(a, nodes["G"])
-    m.env.process(_travel(m, "A", "G"))
+    fleet = m.fleet
+    fleet._transition_agv(m.agvs["X"], AGVState.SERVICE)
+    departures: list[str] = []
+    departed = fleet.departed
+
+    def recording(agv: AGV, node: Node) -> None:
+        departures.append(node.id)
+        departed(agv, node)
+
+    fleet.departed = recording
+
+    def idle_travel() -> Any:
+        a.transition_to(AGVState.UNLOADED_TRAVEL)
+        yield from fleet._idle_travel(a, nodes["G"])
+        a.transition_to(AGVState.IDLE)
+
+    assert fleet._take_slot(a, nodes["G"])
+    m.env.process(idle_travel())
     m.env.run()
+    assert departures == ["S", "Y", "G", "T"]
+    assert not fleet._trips
     assert [(reason, origin, destination) for reason, origin, destination in m.routed("A")] == [
         ("travel", "S", "G"),
         ("step_aside", "S", "T"),

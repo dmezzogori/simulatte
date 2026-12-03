@@ -77,6 +77,17 @@ class TestAGV:
         assert agv.current_load is None
         assert agv.battery.level == 100.0
 
+    def test_load_weight_and_loaded_read_the_cargo(
+        self, env: Environment, simple_speed_profile: TrapezoidalProfile
+    ) -> None:
+        agv = self._make_agv(env, simple_speed_profile)
+        assert (agv.load_weight, agv.loaded) == (0.0, False)
+        agv.current_load = {SKU(id="L", weight=0.1, volume=0.1): 3, SKU(id="H", weight=2.5, volume=0.1): 2}
+        assert agv.load_weight == math.fsum([0.1 * 3, 2.5 * 2]) and type(agv.load_weight) is float
+        assert agv.loaded is True
+        agv.current_load = None
+        assert (agv.load_weight, agv.loaded) == (0.0, False)
+
     def test_auto_id(self, env: Environment, simple_speed_profile: TrapezoidalProfile) -> None:
         agv = self._make_agv(env, simple_speed_profile)
         assert agv.agv_id is not None

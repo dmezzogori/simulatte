@@ -119,6 +119,62 @@ def test_a_reported_failure_stops_the_run_where_it_is() -> None:
     assert again.value is caught.value and env.now == 1.0
 
 
+def test_a_failure_in_the_step_that_processes_the_until_event_reaches_run() -> None:
+    """A process waiting on the stop event of ``run(until=E)`` fails when E is processed, ahead of SimPy's stop
+    callback, which then ends the run normally: run() raises the failure all the same, and so does a later
+    ``run(until=E)``, for which SimPy returns at once since E is processed."""
+    env = Environment()
+    gate = env.event()
+
+    def waiting() -> Generator[simpy.Event, Any, None]:
+        yield gate
+        fail(env, "deadlock", "at the gate", Diagnosis(time=float(env.now)))
+
+    def opener() -> Generator[simpy.Event, Any, None]:
+        yield env.timeout(1)
+        gate.succeed("opened")
+
+    env.process(waiting())
+    env.process(opener())
+    env.run(until=0.5)  # the process waits on the gate before run(until=gate) adds its stop callback
+    with pytest.raises(RunFailure) as caught:
+        env.run(until=gate)
+    assert caught.value.message == "at the gate" and env.failure is caught.value and env.now == 1.0
+    with pytest.raises(RunFailure) as again:
+        env.run(until=gate)
+    assert again.value is caught.value
+
+
+def test_a_failure_raised_directly_stops_the_run() -> None:
+    """A ``RunFailure`` raised without :func:`fail` is reported as it reaches run(): one ``run.failed``, the run's
+    failure set, and a later run() or step() raises it again without processing anything."""
+    env = Environment()
+    seen: list[RunFailed] = []
+    env.bus.subscribe(seen.append, (RunFailed,))
+    diagnosis = Diagnosis(time=2.0, vehicles=("agv-1", "agv-2"))
+    ticks: list[float] = []
+
+    def ticker() -> Generator[simpy.Event, Any, None]:
+        yield env.timeout(5)
+        ticks.append(float(env.now))
+
+    env.process(failing_process(env, diagnosis))
+    env.process(ticker())
+    with pytest.raises(RunFailure) as caught:
+        env.run()
+    failure = caught.value
+    assert env.failure is failure and env._run_failed
+    assert [(float(event.t), event.kind, event.message) for event in seen] == [
+        (2.0, "deadlock", "agv-1 and agv-2 wait for each other")
+    ]
+    assert seen[0].diagnosis == freeze(diagnosis.to_dict())
+    for advance in (env.run, env.step):
+        with pytest.raises(RunFailure) as again:
+            advance()
+        assert again.value is failure
+    assert ticks == [] and env.now == 2.0 and len(seen) == 1
+
+
 def test_a_failure_reported_while_a_model_is_built_stops_the_run() -> None:
     env = Environment()
     with pytest.raises(RunFailure) as caught, env._building():

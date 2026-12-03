@@ -211,6 +211,8 @@ class AGV:
     agv_type: AGVType
     current_node: Node | None  # after preparation; assign a canonical node of the resolved network only
     current_load: dict[SKU, int] | None
+    load_weight: float  # property: the weight on board (fsum of weight x quantity), 0.0 when empty
+    loaded: bool  # property: something is on board
     battery: Battery
     state: AGVState  # property
 

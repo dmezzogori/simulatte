@@ -249,6 +249,19 @@ class AGV(Entity, kind="agv"):
         return self.id
 
     @property
+    def load_weight(self) -> float:
+        """The weight on board: the ``math.fsum`` of each SKU's weight times its quantity in :attr:`current_load`, 0
+        with nothing on board. The travel executor and the coordinator read the cargo's weight only here."""
+        load = self.current_load
+        return math.fsum(sku.weight * quantity for sku, quantity in load.items()) if load else 0.0
+
+    @property
+    def loaded(self) -> bool:
+        """Whether the vehicle carries something (:attr:`current_load` is set). The travel executor and the coordinator
+        read whether it is loaded only here."""
+        return self.current_load is not None
+
+    @property
     def current_node(self) -> Node | None:
         """The node the AGV is at; during a segment, the node it left."""
         if self._pending_node is not None:
