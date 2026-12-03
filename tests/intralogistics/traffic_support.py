@@ -127,10 +127,6 @@ class LegacyStillFleet(FleetCoordinator):
         return False
 
 
-StillFleet = LegacyStillFleet
-"""Temporary: the old name, for the modules of this part not migrated yet; it goes before the part ends."""
-
-
 class FullReplay:
     """Applies the deltas of every domain event and compares EVERY live entity, of every kind, after each event.
 

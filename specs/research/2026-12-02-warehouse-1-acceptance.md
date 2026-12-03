@@ -769,6 +769,12 @@ No failure instant moved. Result: 28 passed. Number literals: the diff changes n
 buffers' capacities (4, the warehouses' slots) and times (1.0, unchanged) and the pinned instant 50.479166666666664.
 `test_run_failures.py` no longer imports `mission_world`.
 
+Closing part 2: every temporary import named under `test_travel.py` was removed by its module's migration, and the
+temporary alias `traffic_support.StillFleet` is removed; the legacy helpers named under `traffic_support.py` stay for
+the modules of parts 3 and 4 and of Tasks 14 and 15. `test_capacities_and_counters.py` (part 3) builds three worlds
+with `world()` and runs them unchanged on one `Fleet` since the commit of `traffic_support.py` (no edit there beyond
+the import of `LegacyStillFleet`); part 3 classifies them.
+
 ## Evidence
 
 ### Task 5
