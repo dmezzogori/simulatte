@@ -424,6 +424,20 @@ def _fleet(view: View, agv: AGV) -> Fleet:
     return next(fleet for fleet in view.fleets() if any(agv is vehicle for vehicle in fleet.vehicles))
 
 
+def _route_cost(
+    view: View, agv: AGV, origin: Node | Position, destination: Node | Position, **options: object
+) -> float:
+    """``view.route_cost`` as a ranking reads it (0.18.0's ``ranking_route``): a route of negative or NaN cost raises
+    ``ValueError`` naming the router, where the view passes it on. ``inf`` is read as no route, as the slots do."""
+    cost: float = view.route_cost(agv, origin, destination, **options)  # ty: ignore[invalid-argument-type]
+    if cost < 0 or math.isnan(cost):
+        raise ValueError(
+            f"{type(_fleet(view, agv).router).__name__} returned a route of cost {cost} from {origin.id} to "
+            f"{destination.id}; a route cost must be finite and >= 0"
+        )
+    return cost
+
+
 def _at_rest(view: View, agv: AGV) -> bool:
     """Whether `agv` has nothing in progress and no queued mission: idle, queued at a full station standing still
     (whatever its queue: it is not ready until it has charged), or charged and not yet gone from the station."""
@@ -513,11 +527,11 @@ def _servable(view: View) -> Iterator[tuple[TransportRequest, Position, list[tup
                 compatible = agv.agv_type.compatible
                 if not (compatible(pallet) and compatible(position)):
                     continue
-                cost = view.route_cost(agv, view.node(agv), origin, loaded=False)
+                cost = _route_cost(view, agv, view.node(agv), origin, loaded=False)
                 if not math.isfinite(cost):
                     continue
                 weight = float(pallet.sku.weight)
-                if math.isfinite(view.route_cost(agv, origin, position, load_weight=weight, loaded=True)):
+                if math.isfinite(_route_cost(view, agv, origin, position, load_weight=weight, loaded=True)):
                     candidates.append((agv, cost))
         if candidates:
             yield request, position, candidates
@@ -609,7 +623,7 @@ class NearestParking(_RestSlot):
                 or area.node in made_way_from
             ):
                 continue
-            cost = view.route_cost(agv, node, area.node, purpose="rest")
+            cost = _route_cost(view, agv, node, area.node, purpose="rest")
             if math.isfinite(cost) and (best is None or cost < best[0]):
                 best = (cost, area)
         if best is not None:
@@ -657,7 +671,7 @@ def _station(view: View, agv: AGV, level: float) -> ChargingStation | None:
     nearest: tuple[float, ChargingStation] | None = None
     covered: tuple[float, ChargingStation] | None = None
     for station in view.stations(_fleet(view, agv)):
-        cost = view.route_cost(agv, node, station.node, purpose="charging")
+        cost = _route_cost(view, agv, node, station.node, purpose="charging")
         if not math.isfinite(cost):
             continue
         if nearest is None or cost < nearest[0]:
@@ -673,7 +687,7 @@ def _way_to_station(view: View, agv: AGV, origin: Node | Position) -> float:
     by the fleet's order); ``inf`` when no station has a route from there."""
     nearest: tuple[float, ChargingStation] | None = None
     for station in view.stations(_fleet(view, agv)):
-        cost = view.route_cost(agv, origin, station.node, purpose="charging")
+        cost = _route_cost(view, agv, origin, station.node, purpose="charging")
         if math.isfinite(cost) and (nearest is None or cost < nearest[0]):
             nearest = (cost, station)
     return math.inf if nearest is None else view.energy(agv, origin, nearest[1].node)

@@ -2033,3 +2033,56 @@ def test_nearest_parking_ranks_the_areas_by_the_fleets_router(router: Any, chose
     assert arm.decisions() == [("rest", "send", ("agv-a", chosen))]
     area = {"P-slow": "P", "P-fast": "Q"}[chosen]
     assert arm.fleet.vehicles[0].current_node.id == area
+
+
+@pytest.mark.parametrize("cost", [-1.0, math.nan], ids=["negative", "nan"])
+@pytest.mark.parametrize("slot", ["dispatch", "rest", "charging"])
+def test_a_route_of_negative_or_nan_cost_is_refused_naming_the_router(slot: str, cost: float) -> None:
+    """A router that costs the route the slot ranks -1 or NaN (``S>E`` for the dispatch slot, ``S>P`` for the rest slot,
+    ``N1>C`` for the charging slot) is refused by the stock slots as 0.18.0's ranking refused it, with a ``ValueError``
+    naming the router, which ends the run (0.18.0 ``test_invalid_route_cost_raises``). A route of infinite cost reads as
+    no route, where 0.18.0 raised: the slots skip it as unreachable."""
+    if slot == "charging":
+        w, _ = station_world(
+            Controller(charging=ThresholdThenFull()),
+            levels={"vehicle-0": 10.0},
+            router=Costing({"N1>C": cost}),
+        )
+        env = w.env
+    else:
+        controller = Controller(dispatch=NearestIdle()) if slot == "dispatch" else Controller(rest=NearestParking())
+        arm = slow_arm(
+            controller,
+            {"agv-a": "S"},
+            router=Costing({"S>E": cost, "E>D": 1.0, "S>P": cost}),
+            areas={"P-slow": "P"} if slot == "rest" else None,
+        )
+        env = arm.env
+    with pytest.raises(
+        ValueError, match=rf"Costing returned a route of cost {cost} from \S+ to \S+; a route cost must"
+    ):
+        env.run()
+
+
+@pytest.mark.parametrize("slot", ["dispatch", "rest", "charging"])
+def test_a_route_of_infinite_cost_is_no_route_to_the_stock_slots(slot: str) -> None:
+    """Where 0.18.0 raised for it (above), the stock slots read a route of infinite cost as no route: nothing is
+    decided and the run ends."""
+    if slot == "charging":
+        w, _ = station_world(
+            Controller(charging=ThresholdThenFull()),
+            levels={"vehicle-0": 10.0},
+            router=Costing({"N1>C": math.inf}),
+        )
+        w.env.run()
+        assert applied(w) == []
+        return
+    controller = Controller(dispatch=NearestIdle()) if slot == "dispatch" else Controller(rest=NearestParking())
+    arm = slow_arm(
+        controller,
+        {"agv-a": "S"},
+        router=Costing({"S>E": math.inf, "E>D": 1.0, "S>P": math.inf}),
+        areas={"P-slow": "P"} if slot == "rest" else None,
+    )
+    arm.env.run()
+    assert arm.decisions() == []
