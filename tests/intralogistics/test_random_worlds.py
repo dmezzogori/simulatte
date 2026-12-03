@@ -200,6 +200,26 @@ def test_the_battery_mapping_refuses_a_share_that_is_not_positive(monkeypatch):
         battery_mapping(world_spec(100005))
 
 
+def test_a_world_whose_fleet_cannot_reach_a_charger_everywhere_gets_a_capacity_for_the_whole_run():
+    """2000877: its only charger lies where 15 of the 20 nodes, among them agv-f's start and every buffer of the fleet,
+    have no route; the threshold rule gave 472.84 (drawn 85.85), which ran out in all six runs. The whole-run rule
+    gives the horizon times the largest power, ``H * (v + p) / (1 - FLOOR)``. 100005, whose fleet reaches its charger
+    from everywhere, keeps the threshold rule."""
+    spec = world_spec(2000877)
+    assert random_worlds.charge_unreachable(spec)
+    assert battery_mapping(spec)[0] == pytest.approx(296224.98142, rel=1e-9)
+    assert not random_worlds.charge_unreachable(world_spec(100005))
+
+
+@pytest.mark.parametrize("controller", ["reservation", "free"])
+@pytest.mark.parametrize("router", ["shortest", "fastest", "congestion"])
+def test_the_world_that_could_not_charge_reaches_its_end_with_the_whole_run_capacity(controller, router):
+    """2000877 failed ``battery_depleted`` in all six runs under the threshold rule (Task 20); mapped for the whole
+    run, every run reaches its end with no violation."""
+    record = run_world(world_spec(2000877), controller=controller, router=router)
+    assert record.failure is None and record.quiescent and not record.violations
+
+
 def test_a_mapped_world_charges_queues_at_a_full_station_and_reaches_its_end():
     """100005 under ``ReservationController`` and the shortest-distance router: its mapped batteries are charged three
     times, a vehicle enters ``CHARGING_WAIT`` twice to wait for a place at a full station (W62), and the run reaches its
@@ -1012,7 +1032,7 @@ REPLACED = {
     (7702388, "shortest"): (9933246, "shortest"),
     (8103231, "shortest"): (9933008, "shortest"),
     (7701490, "fastest"): (9933024, "fastest"),
-    (4100399, "congestion"): (9933162, "congestion"),
+    (4100399, "congestion"): (9936628, "congestion"),
     (4102230, "shortest"): (9933017, "shortest"),
     (4103675, "fastest"): (9933172, "fastest"),
     (4106591, "shortest"): (9933023, "shortest"),
@@ -1041,7 +1061,10 @@ seeds 9933000 to 9933359 (1,080 runs) 39 runs need them: 35 in worlds of ``WaitO
 them report), 4 under ``StandardTrafficPolicy`` (9933162 shortest and congestion, 9933263 and 9933276 congestion: only
 both undone); no run needs the cascade alone, and no run that needs the check has a gate waiver (9933164 fastest, the
 only waiver with waits open at the end, needs neither). The replacements are taken from those 39, distinct seeds but
-one (9933041, under two routers)."""
+one (9933041, under two routers). Task 20: the whole-run battery rule (`battery_mapping`) changes world 9933162, whose
+congestion run no longer shows the case; 4100399 congestion is replaced by 9936628 congestion, a world of ``WaitOnly``
+that reports only with both fixes undone, as no other run under the congestion router of seeds 9933000 to 9933999 and
+9936500 to 9937299 under ``StandardTrafficPolicy`` does but 9933263 and 9933276, taken."""
 
 
 def _hole(run):
@@ -1158,15 +1181,12 @@ EAGER_UNSEEN = {
     (4317874, "fastest"),
     (4317874, "congestion"),
     (4412497, "fastest"),
-    *(
-        run
-        for run in REPLACED.values()
-        if run not in {(9933162, "congestion"), (9933263, "congestion"), (9933276, "congestion")}
-    ),
+    *(run for run in REPLACED.values() if run not in {(9933263, "congestion"), (9933276, "congestion")}),
 }
 """Hole runs in which the eager stuck rule below does not show its fault: twelve runs kept from 0.18.0, which run
-differently on fleets, buffers and requests, and the seventeen replacements in worlds of ``WaitOnly``. The three
-replacements under ``StandardTrafficPolicy`` show it, with four kept runs."""
+differently on fleets, buffers and requests, and the eighteen replacements in worlds of ``WaitOnly``. The two
+replacements under ``StandardTrafficPolicy`` show it, with four kept runs (Task 20: 9933162 congestion, the third, is
+replaced by 9936628 congestion, of ``WaitOnly``)."""
 
 
 @pytest.mark.parametrize(

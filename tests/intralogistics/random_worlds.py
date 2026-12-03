@@ -843,6 +843,9 @@ LEAVE = 50.0
 """Allowance of time a charged vehicle ahead in a station's queue takes to leave its place."""
 IDLE = 2000.0
 """Allowance of time a vehicle stays idle between a charging decision that leaves it uncharged and the next."""
+GIVE_UPS = 3
+"""Allowance of starts of each request's mission in a world mapped for the whole run: the first and a start after each
+give-up, at most ``max_give_ups`` (3 under ``StandardTrafficPolicy``), so ``1 + GIVE_UPS`` missions per request."""
 UNDERSIZED = frozenset({100017, 100041, 100087})
 """The worlds that keep their drawn, undersized batteries, for the failure path only (``battery_depleted``); the
 safety check counts their runs apart. 100017 is also one of the pinned runs of the safety check."""
@@ -916,6 +919,20 @@ def battery_mapping(spec: WorldSpec) -> tuple[float, float]:
     threshold above the level a rest move leaves would make it.
     Making the batteries ample (1e9) instead is no substitute: under the default profile it changes the speeds, so it
     gives a different run (0.18.0's ``ample`` is gone with its last user).
+
+    **A world that cannot charge everywhere** (`charge_unreachable`: the first fleet uses no charging station, or the
+    start of one of its vehicles or the node of one of its buffers has no route to any of its stations) gets, instead
+    of the threshold rule, a capacity for the whole run, since a vehicle may never reach a charging decision that can
+    send it to a station (world 2000877 depleted under the rule above). A vehicle draws at most ``v + p``: the arc's
+    energy is at most its length (the depletion at the arc cap), covered at most at the top speed ``v`` of its profile,
+    plus idle power ``p`` in every state. Over a run that ends by the horizon ``H`` it spends at most ``H * (v + p)``,
+    and the capacity ``C = H * (v + p) / (1 - FLOOR)`` leaves ``FLOOR * C``. ``H`` is the time of the fleet's last
+    request plus, one after the other, ``1 + GIVE_UPS`` missions per request at their longest (two travels at the
+    slowest speed ``v_s`` of the bound above with the stop overhead of every arc,
+    ``2 * DETOUR * D * (1 / v_s + o / s)``, the two services and ``WAITS``), plus ``IDLE``: any one vehicle may serve
+    every request, each started again after each give-up. ``H`` is an allowance, not a bound: the run has no horizon,
+    and one that outlasts ``H`` (a livelock of moves, say) can still deplete; such a world is investigated as above.
+    The capacity is never below the one the threshold rule gives.
     """
     fleet = spec.fleets[0]
     vehicle = fleet.vehicle
@@ -923,7 +940,8 @@ def battery_mapping(spec: WorldSpec) -> tuple[float, float]:
     if drawn >= 1e9 or spec.seed in UNDERSIZED:
         return drawn, THRESHOLD
     graph = reference_graph(spec)
-    diameter = max(d for row in _distances(graph).values() for d in row.values())
+    distances = _distances(graph)
+    diameter = max(d for row in distances.values() for d in row.values())
     arcs = [arc for node in graph.nodes for _, arc in graph.outgoing(node)]
     shortest = min(arc.length for arc in arcs if arc.length is not None)
     limits = [arc.speed_limit for arc in arcs if arc.speed_limit is not None]
@@ -945,7 +963,29 @@ def battery_mapping(spec: WorldSpec) -> tuple[float, float]:
     share = THRESHOLD - FLOOR - power * others
     if not share > 0:
         raise ValueError(f"world {spec.seed}: the battery mapping has no capacity for a share of {share}")
-    return max(drawn, need / share), THRESHOLD
+    capacity = max(drawn, need / share)
+    if charge_unreachable(spec, distances):
+        top = vehicle.profile[1]
+        longest = 2 * DETOUR * diameter * (1.0 / slowest + overhead / shortest) + services + WAITS
+        last = max((order.time for order in fleet.orders), default=0.0)
+        horizon = last + len(fleet.orders) * (1 + GIVE_UPS) * longest + IDLE
+        capacity = max(capacity, horizon * (top + power) / (1.0 - FLOOR))
+    return capacity, THRESHOLD
+
+
+def charge_unreachable(spec: WorldSpec, distances: Mapping[str, Mapping[str, float]] | None = None) -> bool:
+    """Whether a vehicle of the first fleet of `spec` may be unable to reach a charging station: the fleet uses none,
+    or the start of one of its vehicles or the node of one of its buffers (the bays of its warehouses) has no route to
+    any of the world's stations. `distances` defaults to `_distances` of `reference_graph`."""
+    fleet = spec.fleets[0]
+    if not fleet.chargers or not spec.chargers:
+        return True
+    if distances is None:
+        distances = _distances(reference_graph(spec))
+    stations = {node for _, node, _ in spec.chargers}
+    nodes = {at for _, at in fleet.agvs}
+    nodes.update(bay for warehouse in fleet.warehouses for bay in (*warehouse.input_bays, *warehouse.output_bays))
+    return any(stations.isdisjoint(distances[node]) for node in nodes)
 
 
 # --- recording --------------------------------------------------------------------------------------------------
