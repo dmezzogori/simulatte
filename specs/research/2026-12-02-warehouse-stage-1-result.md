@@ -162,3 +162,82 @@ Coverage XML written to file coverage.xml
 Required test coverage of 99% reached. Total coverage: 99.22%
 =========== 6908 passed, 1 skipped, 36 warnings in 108.30s (0:01:48) ===========
 ```
+
+## After the review
+
+An independent review of the stage (`specs/research/2026-12-02-warehouse-stage-1-review.md`, commit `3d59eeff`)
+found one blocking finding (B1), five Important ones (I1 to I5) and eight minor ones, and two points open for
+Davide. On the coordinator's follow-up assignment they were handled by the same method: each fix written test first
+from the review's failing scenario, each commit reviewed, and a scoped re-review of every fix round.
+
+Commits after `3d59eeff`:
+
+| Commit | Subject | Closes |
+|---|---|---|
+| `1cf4b3ea` | fix(intralogistics): a vehicle at rest with an empty battery fails the run | B1 |
+| `56ed4bc7` | fix: report every run failure, whatever raised it, and stop the settle passes after it | I1, I2, I3 |
+| `01add8c2` | test(intralogistics): the random-world monitor closes the failure instant | I5 |
+| `bf7547e5` | test: tighten the checks the stage 1 review found loose | M1, M2, M3, M5, M7 |
+| `de20360f` | fix: close the minor findings of the review of the stage 1 fixes | findings of the review of these fixes |
+| `dbc4c4d5`, `c9405208` | docs(plans): plan 1c takes the safety evidence and the builder default from the stage 1 review; close the review's gaps in plan 1c | I4 (in plan 1c), the builder default |
+| `6690f8b2`, `dd9a865a` | docs(plans): plan 1b against the code after stage 1 and its review; close the review's gaps in plan 1b | "For stage 2", items 1 to 10 |
+
+Findings closed:
+
+- **B1.** A vehicle at rest whose battery cannot move it (level 0, or the next arc's energy beyond the tolerance)
+  fails the run with `battery_depleted` at the instant it comes to rest, before any turn wait, under free flow and
+  `ReservationController`, for kinematic and rest-to-rest profiles; the diagnosis has the E-03 fields. A profile that
+  cannot move for another reason still stalls (spec §8.3), except at level 0. The failure goes through
+  `AGV._depleted`, the function `_consume` raises through: `_consume` would drain a vehicle that does not move.
+- **I1.** No settle pass, and no further callback of a pass, runs after a failure.
+- **I2, I3.** Every `RunFailure` is reported once by the environment whatever raised it: `Environment.step`, the
+  callbacks of the settling step, `Environment.run`, and `execute_until` (before it returns, and at activation).
+  `fail` is exported from `simulatte`; `RunFailure`'s docstring says a failure raised without `fail` cannot stop
+  cleanup code that runs first. `Environment.step`'s normal path only gained an `except` clause beside the existing
+  one, so the overhead gate was not re-run.
+- **I5.** After a `RunFailure` the random-world monitor closes the failure instant: deadlock detection, the trips to
+  park, and a check that its own reduction confirms the deadlock a deadlock failure names; the slot-holding checks
+  are left out at a failure (slots are taken and given back in sequence within an instant). It found nothing on the
+  236 failed runs of the safety gate.
+- **I4.** Not acted on in code, as assigned: plan 1c's Tasks 13 and 20 carry the review's six points (battery mapping
+  of the random worlds, gates that record and bound what the monitor saw against the base figures, the 36 hole runs
+  restored, the expected failure kinds, the failure instant kept closed, the liveness claim and the deadlock shares).
+- **Builder default.** Plan 1c, Task 12 keeps `agv_battery_capacity=100.0` with
+  `Controller(charging=ThresholdThenFull(threshold=0.6), dispatch=NearestIdle(), rest=StayInPlace())`, the derivation
+  in the docstring, and a test of twenty transfers under both controllers that charges.
+- **For stage 2.** Plan 1b carries the ten items in the tasks that own them, against the code as it now is; a
+  reviewer checked the placement and the code references, and a second round closed its gaps (the shared fleet
+  schema until Task 18 and its end in plan 1c, Task 18; the trigger set cleared per round; the `CHARGING_WAIT`
+  exception to `make_way`'s refusal; a batteryless type refused by `FleetCoordinator`).
+- **Minor.** M1 (non-finite KPIs left out of `Missing.kpis`, stated and tested), M2 (`random_run` suppresses only the
+  expected kind and its caller asserts it), M3 (the builder test asserts four charges), M5 (the acceptance record
+  names the three rows and the edits of `tests/core/test_experiment_results.py`), M7 (the guide says the failure
+  instant of idle power is the next accounting).
+
+No pinned value changed. The safety gate is unchanged: 600 runs, 607,130 events, 0 violations, 236 failed (64
+deadlock, 172 battery_depleted).
+
+Left:
+
+- **Open 1 and Open 2** stay open for Davide, with a visible note in each task they affect: plan 1b Tasks 9 and 11
+  (Open 1) and Tasks 9 and 10 (Open 2); plan 1c Tasks 12 and 13 (Open 1) and Tasks 13 and 20 (Open 2).
+- **M4** (rename or delete `test_a_serviceable_pending_order_does_not_keep_the_run_alive`): moved to plan 1c, Task 13.
+- **M6** (no wait entered from `LOADED_TRAVEL` in `test_vehicle_states.py`): a new scenario, not a few lines.
+- **M8** (the kind registry is global to the process; a test-only kind stays registered): plan 2, Task 22, with the
+  `outline` case already noted.
+- A `RunFailure` raised directly inside a manual `env.activate()` is not reported: its initializers run outside any
+  `try`, and covering them needs one around `activate`'s body. Library code fails only through `fail`.
+- Plan 1b, Task 9 has no test bullet for `FleetCoordinator` refusing a type with `battery_capacity=None`; the coverage
+  floor will require one.
+- Two I2 tests landed in the minors commit `bf7547e5` instead of `56ed4bc7` (history only).
+
+Final run: `uv run --all-extras pytest -n auto -p no:cacheprovider` on bigboss (CPython 3.14.3), on the tree of the
+final commit of the stage (`0c215544`, this section; the amend that writes the output changes nothing else),
+load average 1.97 at the start:
+
+```
+TOTAL                                               24719    119   8592    137    99%
+Coverage XML written to file coverage.xml
+Required test coverage of 99% reached. Total coverage: 99.23%
+=========== 6940 passed, 1 skipped, 36 warnings in 103.10s (0:01:43) ===========
+```
