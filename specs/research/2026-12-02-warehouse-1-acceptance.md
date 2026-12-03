@@ -954,6 +954,48 @@ Result: 18 passed. Number literals: no expected time changed; the numbers remove
 (retries 3, the failure at 3.0, ticks 1.0 to 3.0, quantity 1000, node Z's coordinates) and of the hooks' snapshots; the
 ticks 0, 1, ... of the give-ups and 50 of the standard machinery are kept.
 
+**`tests/intralogistics/test_traffic_scenarios.py`** (28 tests, 47 cases; classification written before the file was
+edited). Its `world()` tests have run on the migrated `world()` since commit `622b19df`, unchanged and passing; this part
+classifies them. The other worlds move to `test_idle_traffic`'s `mission_world` on the new layer (a warehouse that was
+an origin becomes a source on its node, one that was a destination a sink, both when it was both; the bays no order
+used stay as sinks, so that the service nodes are the same; `StayInPlace` for 0.18.0's default clearing, no rest slot
+for `clear_service_nodes=False`), and "every order completed" becomes every request's mission concluded and no open
+request at the end (`assert_ran`). Every scenario keeps its graph, vehicles, starts and times.
+
+| Tests | Class |
+|---|---|
+| `test_a_straight_line_split_into_arcs_takes_the_single_arc_time_under_both_controllers` (6) | kept as is (on `world()`) |
+| `test_appendix_a_scenario_1_completes_every_order`, `test_appendix_a_scenario_2_completes_every_order_and_the_idle_agv_makes_way_to_park`, `test_appendix_a_with_corner_caps_turn_waits_and_idle_power_completes_every_order` (2), `test_the_motion_scenario_is_the_same_with_and_without_observers`, `test_the_motion_scenario_digest_is_the_same_across_hash_seeds` | mission-level, Appendix A on buffers: `Storage` a source on STORE_OUT (capacity 3, pick 5.0), `Line` a sink on LINE_IN (capacity 3, put 2.0), the same vehicle type, starts and order times; the three orders three requests (scenario 1 opened before activation, scenario 2 at 0, 9 and 1509); a coordinator with `NearestIdle` and `StayInPlace`. The appendix's assertions are kept, with `delivered_at` read as the mission's `concluded_at` |
+| the §17 control scenarios on `mission_world` (`test_following_on_a_subdivided_one_way_line`, `test_head_on_in_a_corridor_the_second_agv_waits_before_its_port`, the two swap tests, the stream tests (3 + 1), `test_two_agvs_head_on_at_a_node_of_capacity_two_complete_through_one_resolved_deadlock` (2), the three roomy-port tests, `test_a_swap_past_a_resting_agv_on_a_roomy_root_is_a_reported_deadlock`, `test_a_gate_that_would_complete_a_cycle_is_waived`, `test_a_reroute_asked_of_an_agv_on_its_goal_during_a_step_aside_does_not_raise`) | mission-level, on buffers; their assertions kept, an order's `IN_TRANSIT` read as its mission in `loaded_travel` and `DISPATCHED` as `unloaded_travel`; the reason `clear_node` becomes `rest` |
+| `test_the_default_builder_completes_twenty_transfer_orders_with_no_deadlock_and_no_stuck_wait` | mission-level: the new `build_simple_system` (the same line, two vehicles of length 1.0, battery 200) and 20 `transfer()` requests; the builder's charging slot (`ThresholdThenFull(0.6)`) decides the charges, so their count is the new builder's (each started and ended) |
+| `test_the_default_builder_with_orders_in_both_directions` | mission-level: the new builder with a sink added on `WH_A_OUT` and a source on `WH_B_IN` (a warehouse that was both an origin and a destination), 20 requests alternating directions |
+| `test_two_fleets_share_a_controller` | two `Fleet`s under one coordinator (one coordinator per environment, W25), each with its own type (W29) compatible only with its own pallets (`SKU`) and its own buffers, so that each request is served by the fleet whose order it was |
+| `test_a_lone_agv_arrives_at_the_same_times_under_both_controllers_on_the_appendix_layout` (2), `..._on_a_line_split_into_arcs` (3), `..._on_the_builder_line`, `test_free_flow_creates_no_segment_or_zone_entity_and_emits_no_traffic_event` | mission-level on buffers (the builder line: the new builder with one vehicle, a sink on `WH_A_OUT` and a source on `WH_B_IN` for the order from B to A, no rest slot for `clear_service_nodes=False` and `ThresholdThenFull()` for the old default low-battery charge); the timelines compare arrivals and mission state changes (were order status changes) between the two controllers, equal as before |
+| `test_the_examples_hold_the_traffic_invariants_under_a_reservation_controller` (3), and the example cases of `test_with_the_default_router_dispatch_bays_chargers_and_parking_decide_as_path_length_did` (4) | kept as is: the examples are still on the 0.18.0 layer; Task 16 rewrites them, with `under_reservation` and the old rankings of `path_length_rankings` |
+| the Appendix A cases of `test_with_the_default_router_dispatch_bays_chargers_and_parking_decide_as_path_length_did` (2) | mission-level, restated for the new layer: the decisions recorded are `mission.confirmed` (was `order.assigned`) and `agv.routed`, and the reference run ranks the dispatch slot's candidates by the chord path length (``View.route_cost`` patched) where 0.18.0's reference patched the old strategies |
+
+Changes in `test_traffic_scenarios.py`:
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| every test on `mission_world` and Appendix A | warehouses, orders `COMPLETED` (or `IN_TRANSIT`, `DISPATCHED`) | buffers, requests; every request's mission concluded and no open request (`assert_ran`, `concluded`); `IN_TRANSIT` and `DISPATCHED` read as the missions in `loaded_travel` and `unloaded_travel` | design §5.8 (warehouse, order removed), W23, W30 |
+| `test_appendix_a_scenario_1_completes_every_order`, the part B variant and the motion scenarios | `order-0` delivered at 47.61 | the first mission concluded at 47.61 (the same tolerance); the deadlock, the step aside, the waits, the make-way moves, the node passes, the turn waits and the idle power as before | — (no time moved) |
+| `test_known_lapse_a_vehicle_outside_the_corridor_on_the_waiters_port_lets_the_stream_pass_first` | `("clear_node", "y2", "p2")` in A1's routes | `("rest", "y2", "p2")`; A3 granted at 42.731, as before | clearing is the rest slot (§5.4, W56) |
+| `test_a_gate_that_would_complete_a_cycle_is_waived` | vehicles A0 on y2 and A1 on b; the waived cycle at 16.208 (the docstring said 18.08); A0 granted then; the deadlock's victim A0 | the two vehicles swap names (A1 on y2, A0 on b); the waived cycle at 16.208, A1 (the vehicle on y2) granted then, the deadlock's victim A1 (the vehicle on y2); the members and every time as before | the round starts the ready vehicles in id order (design §5.5, Task 10), where 0.18.0 started each mission when it dispatched it: with the old names the vehicle on y2 picks up first at 1.0, queues first for the corridor and is granted at 7.604, so that the run has no gated cycle; the names restore the order of 0.18.0's dispatch, an order of events within the instant 1.0 |
+| `test_a_reroute_asked_of_an_agv_on_its_goal_during_a_step_aside_does_not_raise` | A2 ends idle on the bay x1 | A2 ends idle on p1, moved off x1 at 75.877 (it concluded at 69.877, as before); the reroute on its goal and the other vehicles' ends unchanged | the stock rest slots move a vehicle left on a service node once the search finds it a node, retrying while some vehicle makes progress (stage 2 ruling 23, W56); 0.18.0 cleared a bay only at the end of a mission |
+| `test_the_default_builder_completes_twenty_transfer_orders_with_no_deadlock_and_no_stuck_wait` | `_legacy_simple_system`; four charges | `build_simple_system` and 20 `transfer()`; seven charges, each started and ended; no deadlock, no stuck wait, waits, as before | the builder's charging slot `ThresholdThenFull(threshold=0.6)` (plan 1c, Task 12) where 0.18.0 charged at the type's low threshold, 0.2 |
+| `test_the_default_builder_with_orders_in_both_directions`, `test_a_lone_agv_arrives_at_the_same_times_under_both_controllers_on_the_builder_line` | `_legacy_simple_system` with inventories at both ends | `build_simple_system` with a source on `WH_B_IN` and a sink on `WH_A_OUT` for the transfers from B to A; the lone AGV's controller has `ThresholdThenFull()` and `NearestIdle` and no rest slot | the builder has one source and one sink (§5.8) |
+| `test_two_fleets_share_a_controller` | two `FleetCoordinator`s on one controller | two `Fleet`s under one coordinator, each type compatible only with its own pallets and sink; A's and B's missions concluded; B's wait on J2 behind A, as before | W25, W29 |
+| the timelines of the three lone-AGV tests | arrivals and order status changes | arrivals and mission state changes; equal under both controllers, as before | orders removed (§5.8) |
+| `test_with_the_default_router_dispatch_bays_chargers_and_parking_decide_as_path_length_did[appendix_a_1, appendix_a_2]` | `order.assigned` and `agv.routed`; the reference patched the old strategies | `mission.confirmed` and `agv.routed`; the reference also patches `View.route_cost` to the chord path length; equal, as before | the dispatch slot ranks by the view's route cost (§5.4) |
+
+Result: 47 passed. Number literals: the diff changes no expected time; the changed numbers are the charges (4 -> 7)
+and the stale 18.08 of the waiver's docstring (16.21, the instant 0.18.0's run had too); the warehouses' slots and
+stocks became buffer capacities (3, 2, 100).
+
+`traffic_support.py`: the temporary `legacy_mission_world` (with `LegacyMission`, `LegacyAlways` and `LEGACY_SKU_A`),
+added by the commit of `test_idle_traffic.py` for these two modules, is removed with their migration.
+
 ## Evidence
 
 ### Task 5

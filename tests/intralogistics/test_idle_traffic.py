@@ -166,7 +166,7 @@ class GivesUpFirst(FreeFlowController):
 
 @dataclass
 class Order:
-    """An order of 0.18.0: a request to carry a pallet of ``SKU_A`` from `origin` to `destination`, opened at `at`."""
+    """An order of 0.18.0: a request to carry a pallet from the source `origin` to `destination`, opened at `at`."""
 
     origin: Buffer
     destination: Buffer
@@ -201,12 +201,13 @@ class MissionWorld:
         return self.fleet.traffic_controller
 
     def order(self, origin: str, destination: str, *, at: float = 0.0) -> Order:
-        """Open a transport request at the absolute time `at` of a pallet of `origin`, a source, to `destination`."""
+        """Open a transport request at the absolute time `at` of a pallet of `origin`, a source (of its first SKU), to
+        `destination`."""
         made = Order(self.buffers[origin], self.buffers[destination], at)
         self.orders.append(made)
 
         def open_request() -> None:
-            pallet = made.origin.available(SKU_A)
+            pallet = made.origin.available(made.origin.source[0])
             assert pallet is not None
             made.request = self.coordinator.request(pallet, made.destination)
 
