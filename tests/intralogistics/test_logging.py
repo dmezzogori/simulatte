@@ -1,83 +1,90 @@
-from __future__ import annotations
+"""Logs of the fleet layer (spec §7.2): transitions are domain events, not log messages; a clean run logs nothing,
+the decision round included, and a warning of the new layer, a wait reported stuck, is muted with its component."""
 
-from typing import Any
+from __future__ import annotations
 
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent
-from simulatte.intralogistics.agv import AGV
-from simulatte.intralogistics.builders import _legacy_simple_system
+from simulatte.intralogistics.builders import build_simple_system
 from simulatte.intralogistics.events import (
     AgvMoveStarted,
     AgvStateChanged,
-    OrderStatusChanged,
-    WarehouseInventoryChanged,
-    WarehouseSlotChanged,
+    DecisionApplied,
+    MissionStateChanged,
+    PalletMoved,
+    RequestOpened,
 )
-from simulatte.intralogistics.graph import Node
+
+from tests.intralogistics.test_fleet import kind, line, model, reserving
 
 
-class _Unreachable:
-    """Repositions every AGV to a node outside the graph, so the fleet logs an error and a warning."""
+def _run_one_transfer(env: Environment) -> None:
+    system = build_simple_system(env, n_agvs=1)
+    system.transfer()
+    env.run()
 
-    def reposition(self, agv: AGV, context: Any) -> Node:
-        return Node(id="NOWHERE", x=99.0, y=99.0)
 
-
-def _run_one_order(env: Environment, *, unreachable_parking: bool = False) -> None:
-    coordinator, agvs, wh_a, wh_b, graph = _legacy_simple_system(env, n_agvs=1, layout=env.layout)
-    if unreachable_parking:
-        coordinator._repositioning_policy = _Unreachable()
-    sku = list(wh_a.inventory.keys())[0]
-    order = coordinator.create_order(
-        sku=sku,
-        quantity=1,
-        origin=wh_a,
-        destination=wh_b,
+def _run_blocked(env: Environment) -> None:
+    """An idle vehicle on CHOKE, the only way, blocks a delivery under ``ReservationController``: the wait is reported
+    stuck at 32 (``test_coordinator.py::test_blocked_by_an_idle_vehicle_the_mission_waits_and_the_run_ends``)."""
+    m = model(
+        env,
+        line("START", "CHOKE", "END"),
+        vehicles={"blocker": "CHOKE", "traveler": "START"},
+        agv_type=kind(length=1.0),
+        source=("WH-START", "START"),
+        sink=("WH-END", "END"),
+        traffic=reserving(),
     )
-    coordinator.submit(order)
+    m.request("WH-START", "WH-END")
     env.run()
 
 
 def test_intralogistics_transitions_are_events() -> None:
-    """Fleet, AGV and warehouse transitions are domain events, not debug logs (spec §7.2): even at DEBUG, a run
-    without errors records no intralogistics log message."""
+    """Fleet, vehicle, request, mission and pallet transitions are domain events, not debug logs (spec §7.2): even at
+    DEBUG, a run without errors records no log message, none from the decision round."""
     env = Environment(log_level="DEBUG", log_history_size=5000)
     seen: list[DomainEvent] = []
     env.bus.subscribe(
         seen.append,
-        (OrderStatusChanged, AgvStateChanged, AgvMoveStarted, WarehouseInventoryChanged, WarehouseSlotChanged),
+        (RequestOpened, DecisionApplied, MissionStateChanged, AgvStateChanged, AgvMoveStarted, PalletMoved),
     )
-    _run_one_order(env)
+    _run_one_transfer(env)
 
     assert {event.type_name for event in seen} == {
-        "order.status_changed",
+        "request.opened",
+        "decision.applied",
+        "mission.state_changed",
         "agv.state_changed",
         "agv.move_started",
-        "warehouse.inventory_changed",
-        "warehouse.slot_changed",
+        "pallet.moved",
     }
-    assert [e.status for e in seen if isinstance(e, OrderStatusChanged)][-1] == "COMPLETED"
+    assert [e.state for e in seen if isinstance(e, MissionStateChanged)][-1] == "concluded"
     for component in (
-        "FleetCoordinator",
+        "Coordinator",
+        "Fleet",
+        "MissionExecutor",
         "AGV",
-        "Warehouse",
+        "Buffer",
+        "FreeFlowController",
         "ReservationController",
         "ChargingStation",
         "ParkingArea",
     ):
         assert env.log_history.query(component=component) == [], component
+    assert env.log_history.query() == []
 
 
 def test_disable_component_suppresses_its_logs() -> None:
-    """``env.log_history.disable_component("FleetCoordinator")`` suppresses the fleet's errors and warnings, which
-    are recorded otherwise."""
+    """``env.log_history.disable_component("ReservationController")`` suppresses the warning of a wait reported
+    stuck, which is recorded otherwise."""
     muted = Environment(log_history_size=5000)
-    muted.log_history.disable_component("FleetCoordinator")
-    _run_one_order(muted, unreachable_parking=True)
-    assert muted.log_history.query(component="FleetCoordinator") == []
+    muted.log_history.disable_component("ReservationController")
+    _run_blocked(muted)
+    assert muted.log_history.query(component="ReservationController") == []
 
     env = Environment(log_history_size=5000)
-    _run_one_order(env, unreachable_parking=True)
-    fleet_events = env.log_history.query(component="FleetCoordinator")
-    assert [event.level for event in fleet_events] == ["ERROR", "WARNING"]
-    assert "No path from" in fleet_events[0].message and "Repositioning failed" in fleet_events[1].message
+    _run_blocked(env)
+    events = env.log_history.query(component="ReservationController")
+    assert [event.level for event in events] == ["WARNING"]
+    assert events[0].message == "wait of traveler is stuck: blockers blocker (IDLE)"

@@ -24,6 +24,12 @@ requests with a battery mapping under which no vehicle runs out outside three un
 deadlocks under `ReservationController` (floors 9,939 and 3,263, `N = 100`); the 36 hole runs reach their end; three
 livelocks and dead ends the worlds found are fixed in `src/` (Gates, Changed expectations).
 
+Task 14 (coordinator and fleet tests on missions and requests): `test_coordinator.py` is rewritten for the
+`Coordinator` and `test_fleet.py` created, with every kept 0.18.0 scenario at its times; `test_fleet_events.py`,
+`test_entities.py`, `test_activation.py`, `test_integration.py` and `test_logging.py` run on the new layer; one defect
+of the view is fixed in `src/`; 38 old tests stay in `test_legacy_coordinator.py` until Task 18 for the coverage
+floor; the whole suite passes with coverage 99.06 % (Gates, Changed expectations).
+
 ## Changed expectations
 
 Every test whose expected value changes, and every test deleted, with the old expectation, the new one and the cause
@@ -1291,6 +1297,251 @@ and the rest searches (Minor 6), floors as options of the safety script (7), the
 missed lines are in `FleetCoordinator`), a replacement for `agv.move_interrupted` in the congested replay (9), and
 `Rest` holding two slot objects (10).
 
+### Task 14: coordinator and fleet tests on missions and requests (W30, §5.3 to §5.5, §5.8)
+
+Base `308434f5`. Each module was classified here before it was edited (`test_fleet.py` is new). The classes: **kept**
+(restated on the new layer with its times; the module named holds it), **covered** (a module of part B, or of Task 13,
+already tests the behaviour on the new layer, named), **deleted** (the design removes the behaviour; the item is
+named), **old layer** (attaches `FleetKPIs`, `TrafficKPIs` or `FleetTimeSeries`: stays on `FleetCoordinator`, Task 16
+migrates it). The translation of a scenario follows the migration rule of the plan's Global Constraints: a warehouse
+that was the origin of the order is a source `Buffer` on its bay with the warehouse's pick time, the destination a sink
+with its put time (two plain buffers with `initial=` where the test counts stock); an order of `n` units is a transport
+request of one pallet opened at the same time, through a `Coordinator` whose controller is 0.18.0's default
+(`NearestIdle`, `StayInPlace`, and `ThresholdThenFull(threshold=0.2)` when the model has a station, the type's
+`low_battery_threshold`); a test that drove `StillFleet` (no make-way) uses a `Fleet` without a coordinator and
+`Fleet.assign` at the same time. The vehicle's load and unload times are its base time of the services, so a pick-up
+lasts the warehouse's pick time plus the load time, as in 0.18.0. Every vehicle of a test shares one `AGVType` object
+(W29); no test of this task has vehicles of different types.
+
+#### Classification of `tests/intralogistics/test_coordinator.py` (95 functions, 110 collected)
+
+| Test (class) | Class | Where, or the design item |
+|---|---|---|
+| `TestBasicLifecycle::test_full_order_lifecycle` | kept | `test_coordinator.py::test_a_request_is_served_and_its_mission_runs_through_its_times` (the timestamps are the request's and the mission's) |
+| `TestBasicLifecycle::test_agv_returns_to_idle`, `test_agv_state_transitions`, `test_agv_current_node_updated` | kept | the same test (states from `agv.state_changed`, not a patched `transition_to`) |
+| `TestBasicLifecycle::test_inventory_changes` | kept | `test_coordinator.py::test_a_pallet_moves_from_one_buffer_to_the_other` (two plain buffers, `initial=`) |
+| `TestBasicLifecycle::test_create_order_sets_created_at` | kept | `test_coordinator.py::test_a_request_records_the_time_it_was_opened` |
+| `TestBasicLifecycle::test_no_agv_available_queues_order` | kept | `test_coordinator.py::test_a_second_request_stays_open_while_the_only_vehicle_is_busy` (`coordinator.requests`, not `_pending_queue`) |
+| `TestCancellation::test_cancel_pending_order` | kept | `test_coordinator.py::test_an_open_request_is_cancelled` |
+| `TestCancellation::test_cancel_mid_travel_before_pickup`, `test_an_order_cancelled_at_the_instant_of_its_dispatch_stays_cancelled` | deleted | cancellation of a started order (§5.3: a started mission cannot be revoked); revoking a confirmed mission in the instant of its confirmation is `test_fleet_commands.py::test_assign_then_revoke_in_one_instant_gives_both_reservations_back` |
+| `TestCancellation::test_cancel_completed_order_is_noop` | kept | `test_coordinator.py::test_a_closed_request_cannot_be_cancelled` (changed: a `ValueError`, below) |
+| `TestBattery::test_low_battery_after_mission_triggers_charge` | kept | `test_fleet.py::test_a_low_battery_after_a_mission_is_charged_at_rest` |
+| `TestBattery::test_pre_arc_insufficient_energy_fails_the_run` | kept | `test_fleet.py::test_a_battery_that_cannot_cover_the_first_arc_fails_the_run` |
+| `TestLifecycleHooks` (5 tests) | deleted | the coordinator's hooks (§5.8; `request.opened`, `decision.applied`, `mission.*` and `agv.state_changed` replace them) |
+| `TestPendingQueue::test_second_order_completes_after_first` | kept | `test_coordinator.py::test_the_second_request_is_delivered_after_the_first` |
+| `TestFleetMetrics` (3 tests) | kept | `test_fleet.py::test_a_vehicle_reports_its_utilization_and_time_allocation_after_a_mission`: `fleet_utilization`, `fleet_time_allocation` and `agv_report` go with `FleetCoordinator` (§5.8, a removed name), each vehicle reports its own; the fleet-level figures are `FleetKPIs` (Task 16) |
+| `TestReplenishment::test_periodic_replenishment` | deleted | replenishment (§5.8, `ReplenishmentPolicy`) |
+| `TestTravelCorrectness::test_no_path_mission_order_failed` | kept | `test_coordinator.py::test_a_request_without_a_route_stays_open` (changed, below) |
+| `TestTravelCorrectness::test_loaded_travel_no_path_returns_cargo_to_origin` | deleted | load recovery (§5.3, §5.8; W42: the fleet validates both routes of a mission); its scenario is refused with `unreachable` in `test_travel.py::test_no_route_is_refused_when_the_mission_is_assigned` (Task 13) |
+| `TestTravelCorrectness::test_two_agvs_on_a_line_both_complete` | kept | `test_coordinator.py::test_two_vehicles_on_a_line_both_deliver` |
+| `TestTravelCorrectness::test_a_held_claim_delays_the_mission_until_released` | kept | `test_fleet.py` (same name); the blocker leaves through `Fleet.send(..., "rest")` |
+| `TestTravelCorrectness::test_a_router_without_route_fails_the_order_cleanly` | kept | `test_coordinator.py::test_a_router_without_routes_leaves_the_request_open` (changed, below) |
+| `TestTravelCorrectness::test_arc_speed_limit_passed_to_speed_profile` | kept | `test_fleet.py::test_an_arc_speed_limit_slows_the_mission` |
+| `TestTravelCorrectness::test_initial_placement_acquires_traffic_resource` | kept | `test_fleet.py::test_the_starting_node_is_held_from_activation` |
+| `TestTravelCorrectness::test_two_agvs_share_the_bays_of_a_diamond` | kept | `test_coordinator.py::test_two_vehicles_share_the_bays_of_a_diamond` |
+| `TestTravelCorrectness::test_blocked_by_an_idle_agv_the_order_waits_and_the_run_ends` | kept | `test_coordinator.py::test_blocked_by_an_idle_vehicle_the_mission_waits_and_the_run_ends` |
+| `TestTravelCorrectness::test_a_review_reroutes_when_an_alternative_exists`, `test_the_traveler_waits_and_then_proceeds` | kept | `test_fleet.py` (same names); the blocker of the second leaves through `Fleet.send(..., "rest")`; `clear_service_nodes=False` is dropped (removed, §5.8; no blocker stands on a service node) |
+| `TestInterruptSafety::test_cancel_during_travel_comes_to_rest_at_the_first_node_it_can`, `test_cancel_keeps_only_what_the_body_overlaps` | deleted | cancellation of a started order (§5.3); where an interrupted move comes to rest and what it then holds are `test_places.py::test_a_rest_move_is_pre_empted`, `test_missions.py::test_a_mission_given_from_inside_the_move_it_interrupts_stops_it_at_the_next_node` and the stop tests of `test_travel.py` (Task 13) |
+| `TestInterruptSafety::test_cancel_after_pickup_returns_inventory_to_origin`, `test_interrupt_during_pick_rolls_back_inventory`, `test_cancel_pick_wait_does_not_consume_later_restock` | deleted | cancellation of a started order and load recovery (§5.3, §5.8); a mission needs its pallet at a position, so no pick waits for stock (`Warehouse` removed, §5.8) |
+| `TestInterruptSafety::test_completed_travel_keeps_destination_node_occupied` | kept | `test_fleet.py::test_a_concluded_mission_keeps_the_destination_node_held` |
+| `TestCriticalBatteryAtTheGoal::test_critical_at_the_destination_delivers_then_charges` | kept | `test_fleet.py::test_a_vehicle_critical_at_its_destination_delivers_then_charges` (the type's `critical_battery_threshold` 0.05 is the slot's `threshold`, §5.7) |
+| `TestChargingHookSignature::test_charging_hooks_receive_agv_and_station` | deleted | the coordinator's hooks (§5.8; `charging.started` names the vehicle and the station) |
+| `TestOnLowBatteryOverride`, `TestOnLowBatteryReturnsNone` | deleted | `on_low_battery` (§5.8; the charging slot decides, §5.4) |
+| `TestUnfulfillableOrderRetries` (2), `TestUnfulfillableOrderAllBusy` (2), `TestConfigurableRetryDelay` (2) | deleted | `max_dispatch_retries` and the pending retry loop (§5.8); a request no vehicle can serve stays open (the dispatch slots skip it, stage 2 ruling 21) |
+| `TestResumeDeliveryRecovery`, `TestResumeDeliveryStranded`, `TestResumeDeliveryFallbackToReturn` (2), `TestResumeDeliveryFallbackChain` (2), `TestReturnToOriginRecoveryPath`, `TestReturnToOriginPhysicalReturn`, `TestDropCargo` (2), `TestReturnCargoToOrigin` (3) | deleted | load recovery (§5.3, §5.8: `LoadRecoveryStrategy`, `ReturnToOrigin`, `ResumeDelivery`, the dropped cargo and `on_cargo_dropped`) |
+| `TestResumeDeliveryWithHooksAndCollector::test_resume_delivery_fires_hooks_and_collector` | old layer | attaches `FleetTimeSeries`; stays on `FleetCoordinator` for Task 16 (where it is, below) |
+| `TestEventDrivenReplenishment`, `TestEventDrivenReplenishmentUnrelatedWarehouse` | deleted | replenishment (§5.8) |
+| `TestFleetEdgeCases::test_fleet_utilization_empty_fleet`, `test_fleet_time_allocation_empty_fleet` | deleted | the fleet aggregates go with `FleetCoordinator` (§5.8, removed names) |
+| `TestFleetEdgeCases::test_on_battery_low_hook_registration` | deleted | the coordinator's hooks (§5.8) |
+| `TestInitialPlacementSkipsNodelessAGV::test_agv_without_node_skipped` | kept | `test_fleet.py::test_a_vehicle_without_a_node_is_not_placed` |
+| `TestRepositioningAfterDelivery::test_agv_repositions_to_parking_after_delivery` | kept | `test_fleet.py::test_a_vehicle_goes_to_park_after_its_delivery` (`NearestParking` as the rest slot) |
+| `TestRepositioningFailure::test_repositioning_fails_gracefully` | kept | `test_fleet.py::test_a_parking_area_without_a_route_leaves_the_vehicle_where_it_delivered` |
+| `TestInterruptBeforePickup::test_interrupt_before_pickup_requeues` | deleted | the interrupt of a started mission and its re-queue (§5.3, load recovery); a give-up that returns a mission to its queue is `test_missions.py::test_a_given_up_travel_returns_its_mission_and_restarts_after_the_delay` |
+| `TestOnIdleHookAfterInterrupt::test_idle_hook_fires_after_cancellation` | deleted | hooks and cancellation of a started order (§5.3, §5.8) |
+| `TestChargeAgvNoStation::test_charge_no_station_available` | kept | `test_fleet.py::test_a_station_without_a_route_is_not_chosen` (and `test_stock_slots.py::test_threshold_then_full_answers_nothing_when_no_station_has_a_route`) |
+| `TestChargeTravelFailure::test_charge_travel_fails` | kept | `test_fleet.py::test_a_charge_beyond_the_battery_fails_the_run` (changed threshold, below) |
+| `TestFindReachableChargerEdgeCases::test_no_reachable_charger_all_unreachable`, `test_find_nearest_charger_unreachable` | covered | `test_stock_slots.py::test_threshold_then_full_answers_nothing_when_no_station_has_a_route` |
+| `TestFindReachableChargerEdgeCases::test_charger_reachable_but_not_enough_energy` | deleted | energy diversion (§5.4, §5.7): the reference slot charges at the station of least route cost when the level covers none, `test_stock_slots.py::test_threshold_then_full_prefers_a_station_the_level_reaches` |
+| `TestFindReachableChargerEdgeCases::test_find_reachable_charger_no_current_node`, `test_find_nearest_charger_no_current_node` | deleted | the private charger searches of `FleetCoordinator`'s default charging and `on_low_battery` (§5.4, §5.8) |
+| `TestRepositioningBeyondTheBattery::test_a_repositioning_beyond_the_battery_fails_the_run` | kept | `test_fleet.py::test_a_rest_move_beyond_the_battery_fails_the_run` |
+| `TestSubmitBeforeRun::test_submit_before_run_with_reservation_controller` | kept | `test_coordinator.py::test_a_request_opened_before_the_run_is_served_under_reservation` |
+| `TestReleaseLifecycleRegressions::test_repeated_interrupts_finish_inventory_recovery` (12) | deleted | load recovery and cancellation of a started order (§5.3, §5.8) |
+| `TestReleaseLifecycleRegressions::test_cancel_completed_order_during_repositioning`, `test_idle_hook_new_mission_keeps_tracking` | deleted | the coordinator's hooks (§5.8) |
+| `TestReleaseLifecycleRegressions::test_builtin_saturated_retries_do_not_scan_compatible_backlog`, `test_custom_strategy_still_sees_busy_full_fleet_each_tick` | deleted | the pending retry loop and `DispatchStrategy.select(order, fleet, context)` (§5.8) |
+| `TestReleaseLifecycleRegressions::test_ema_alpha_option` (2) | deleted | `OrderEMACollector` and the coordinator's `ema_alpha` and `default_metrics` (§5.8); a `Fleet` attaches no collector |
+| `TestRouteCostRankings::test_dispatch_context_exposes_graph` | deleted | `DispatchStrategy.select(order, fleet, context)` and `DispatchContext` (§5.8); the dispatch slots read the view, `test_stock_slots.py::test_nearest_idle_takes_the_vehicle_of_least_cost_ties_by_id` |
+| `TestRouteCostRankings::test_best_bay_ranks_by_router_cost`, `test_best_bay_asks_with_the_load_and_keeps_the_first_of_equal_or_unreachable_bays`, `test_a_mission_travels_to_the_bays_best_bay_picks` (2) | deleted | the best bay among several bays (§5.8 with `Warehouse`: a position has one node, so a mission has no bay to choose) |
+| `TestRouteCostRankings::test_chargers_rank_by_router_cost` | kept | `test_fleet.py::test_stations_rank_by_the_routers_cost` |
+| `TestRouteCostRankings::test_chargers_at_equal_cost_keep_the_order_of_the_stations` | kept | `test_fleet.py::test_stations_at_equal_cost_keep_the_fleets_order` |
+| `TestRouteCostRankings::test_the_reachable_charger_estimate_rejects_an_invalid_route` | kept | `test_fleet.py::test_an_invalid_route_fails_the_charging_decision_naming_the_router`, after the fix below |
+
+#### Classification of the other modules
+
+`tests/intralogistics/test_fleet_events.py` (13 functions, 31 collected):
+
+| Test | Class |
+|---|---|
+| `FleetReplay` (helper, imported by `test_motion.py`, `test_activation.py`, `tests/layout/test_binding.py`) | kept: compares the kinds `agv`, `fleet`, `coordinator`, `buffer`, and `order` while the old layer's tests use it (Task 18) |
+| `test_every_order_status_assignment_emits` (13 cases), `test_status_sites_cover_every_reason` | restated as the sites of the request and mission events: `test_every_request_and_mission_site_emits` (opened, assigned, cancelled; confirmed, started, the five state changes, concluded, revoked) and `test_the_sites_cover_every_reason`; the order statuses and reasons go with `TransferOrder` (§5.8). The cases of load recovery, cancellation of a started order, retries and travels without a route are deleted with those items |
+| `test_return_to_origin_status_event_carries_the_cleared_agv`, `test_load_recovery_changing_only_the_agv` (2) | deleted: load recovery (§5.8) |
+| `test_agv_unassigned_on_cleanup` (3 cases) | `_delivered` kept as `test_the_vehicle_holds_its_mission_from_start_to_conclusion` (`agv.queue`, `agv.mission`); `_cancel_active` and `_travel_failed_loaded` deleted (cancellation of a started order; load recovery, W42) |
+| `test_requeue_unassigns_the_order_then_the_agv` | deleted: the interrupt and re-queue of a started order (§5.3); a give-up's return to the queue is `test_missions.py` |
+| `test_pending_redispatch_replay_at_intermediate_cursors` | kept as `test_open_requests_replay_at_intermediate_cursors`: `request.opened` and `request.closed` on the coordinator's `requests` replace `fleet.pending_changed` |
+| `test_agv_fleet_owner_set_on_coordinator_construction` (2) | kept, on `Fleet`, as `test_agv_fleet_owner_set_on_fleet_construction` |
+| `test_direct_transition_to_emits` | kept as is |
+| `test_agv_placed_at_bound_node_and_on_direct_assignment` (2) | kept, on `Fleet` |
+| `test_replay_equals_live_at_every_event_fleet` | kept, on `build_simple_system` with transfers, a cancelled request and a rest move cut short (the replenishment and the interrupt of a started order go, §5.8, §5.3) |
+| `test_repeated_recovery_interruptions_keep_replay_consistent` (2) | deleted: load recovery (§5.8) |
+| `test_pending_classification_callbacks_see_published_state` | deleted: the fleet's pending queue and its classification (§5.8, the pending retry loop); a `Fleet`'s `pending` is always empty |
+| new | `test_the_events_of_one_transfer`: the sequence of one transfer, every event replayed against the snapshot |
+
+`tests/intralogistics/test_entities.py` (16 functions, 17 collected): the helpers `SKU_A`, `_agv_type`, `_line_graph`
+are kept as is (imported by `test_motion.py`, `test_resource_events.py`); `_system` returns the new layer (a
+`Coordinator`, one `Fleet`, a source `WH-A` on `OUT` and a sink `WH-B` on `IN`); `_warehouses` goes.
+
+| Test | Class |
+|---|---|
+| `test_kinds_ids_and_initial_state` | kept: kinds `buffer`, `agv`, `fleet`, `coordinator`, `charging_station`, `parking_area`, `node`; a request and pallets made before activation; the state fields of part B |
+| `test_facility_snapshots_follow_their_resources`, `test_same_id_different_node_raises` | kept as is |
+| `test_reserved_agv_names_rejected_and_custom_names_kept`, `test_shared_graph_two_fleets_one_binding_per_node`, `test_agv_moves_update_node_agvs`, `test_placement_bookkeeping_changes_no_entity_state`, `test_graph_nodes_order_stable_across_hash_seeds` | kept, on `Fleet` |
+| `test_node_state_tracks_positions_and_reservations_during_a_run` | kept, on requests |
+| `test_order_retired_on_terminal_status_only`, `test_cancelled_and_failed_orders_retire`, `test_discarded_mission_does_not_retire_its_order` (2), `test_direct_order_attached_at_submit`, `test_replenishment_orders_are_attached_and_retired` | deleted: the `order` entity kind (§5.8, §5.9: requests and missions are recorded by events and by the `coordinator` and `agv` state, not as entities), with replenishment and cancellation of a started order |
+| `test_agv_order_kept_when_an_idle_hook_dispatches_the_next_mission` | deleted: the coordinator's hooks (§5.8) |
+| `test_replay_equals_live_for_creation_and_retirement` | kept, on `build_simple_system`: no entity is retired in a run of transfers |
+
+`tests/intralogistics/test_activation.py` (5 functions):
+
+| Test | Class |
+|---|---|
+| `test_pending_activation_status` | kept as `test_requests_and_pallets_made_before_activation`: `PENDING_ACTIVATION` goes with `TransferOrder`; a request opened before activation is in the initial state and served at 0 |
+| `test_submit_then_cancel_before_run_cancels` | kept as `test_a_request_cancelled_before_the_run_is_closed_at_once`: a cancellation before activation is applied at once, not deferred (changed, below) |
+| `test_placement_conflict_raises_at_activation`, `test_a_fleet_built_after_activation_cannot_register_with_a_reservation_controller`, `test_placement_after_activation_runs_at_construction` | kept, on `Fleet` |
+
+`tests/intralogistics/test_integration.py` (10 functions): on `build_simple_system` (the same five-node line, sources,
+sinks, station at the centre, vehicles at `N1`).
+
+| Test | Class |
+|---|---|
+| `TestFullMissionLifecycle` (4) | kept, on `system.transfer()` |
+| `TestConcurrentOrders::test_all_orders_complete` | kept as `test_all_transfers_are_delivered`: three vehicles, five transfers |
+| `TestReplenishmentPolicy::test_replenishment_triggered` | deleted: replenishment (§5.8) |
+| `TestOrderCancellation::test_cancel_mid_mission` | deleted: cancellation of a started order (§5.3) |
+| `TestTrafficManagement::test_no_deadlock` | kept, on the builder with `ReservationController(node_capacity=2)` and `agv_length=1.0` |
+| `TestWarehouseStockout::test_pick_waits_for_put` | deleted: a pick that waits for stock goes with `Warehouse` (§5.8); a mission needs its pallet at a position |
+| `TestBuildSimpleSystemE2E::test_build_simple_system_order_completes` | kept |
+
+`tests/intralogistics/test_logging.py` (2 functions):
+
+| Test | Class |
+|---|---|
+| `test_intralogistics_transitions_are_events` | kept, on `build_simple_system`: no log of `Fleet`, `MissionExecutor`, `Coordinator`, `AGV`, `Buffer`, the traffic controller or the facilities in a clean run, and none from the round |
+| `test_disable_component_suppresses_its_logs` | kept on the new layer's warning: a wait reported stuck under `ReservationController` (the 0.18.0 messages of an unreachable repositioning go with `RepositioningPolicy`, §5.8) |
+
+#### A defect of the new layer found by a migrated scenario
+
+`test_the_reachable_charger_estimate_rejects_an_invalid_route` (a router whose answer visits a node twice) found that
+`View.route_cost` and `View.energy` passed a router's answer on unchecked: the charging slot's energy estimate failed
+on a bare `AssertionError` (`view.py`, the arc lookup of `energy`), where 0.18.0's charger estimate raised the
+`ValueError` a travel's route raises. Fixed in a commit of its own (`fix(intralogistics): the view's route queries
+refuse an invalid route, naming the router`): `View._route` checks every route with `travel._check_route`, as the
+travels and the standard search do; test `test_view.py::test_an_invalid_route_raises_naming_the_router`. No design rule
+changes. The restated test then raises from `env.run()` (the round's question to the slot) with 0.18.0's message,
+`Detour returned an invalid route from S to P: it visits a node twice`.
+
+#### Times and events moved within their instant
+
+Every kept scenario of `test_coordinator.py` was run on the base and on the new layer with a recording plugin (every
+`agv.*` event: time, type, vehicle, state, node, origin, destination, reason) and the two sequences compared event by
+event. Every time is equal (delivery, arrival, charge and failure times, up to the nine decimals the plugin keeps; the
+tests pin them exactly). The differences, all within one instant, and the scenarios that show them:
+
+1. A mission whose vehicle stands on the pallet's node: 0.18.0 entered `UNLOADED_TRAVEL` and left it for `SERVICE` at
+   the same instant; the vehicle now goes from `IDLE` to `SERVICE` (one `agv.state_changed` fewer). Every scenario that
+   starts on the source's node: the request and stock tests, the speed limit, the held claim, the reroute, the waiting
+   traveler, the battery failures, the low and critical batteries, parking, the diamond's first vehicle, the blocked
+   traveler, the request opened before the run.
+2. A rest or charging move decided after a mission: the vehicle becomes `IDLE` when the mission concludes and the round
+   of that instant sends it, so `agv.state_changed` to `IDLE` precedes the one to `UNLOADED_TRAVEL` at the same instant;
+   0.18.0 went from `SERVICE` to `UNLOADED_TRAVEL` (parking after delivery, the rest move beyond the battery, the low
+   battery charged at rest, the charge beyond the battery, the diamond's two moves off the sink). Where the parking area
+   has no route, 0.18.0 went `SERVICE`, `UNLOADED_TRAVEL`, `IDLE` at 5.01; the vehicle now goes `SERVICE`, `IDLE`.
+3. Arriving at a station: 0.18.0 entered `CHARGING_WAIT` and left it for `CHARGING` at the same instant; the vehicle now
+   goes to `CHARGING` from `UNLOADED_TRAVEL` (low battery) or from `IDLE` (the critical battery, charged on the node it
+   delivered to).
+4. The `reason` of `agv.routed` is the purpose of the move (W47): `rest` for a rest move (0.18.0: `travel`, and
+   `clear_node` for the diamond's moves off the sink, now made by `StayInPlace` under `ReservationController`), and
+   `charging` for a charge (0.18.0: `travel`). A changed field, not a moved event.
+5. A blocker moved away by the test (the held claim, the waiting traveler): `Fleet.send(..., "rest")` changes its state
+   (`UNLOADED_TRAVEL` at the start, `IDLE` at the end, both at the instants of its move) where 0.18.0's direct
+   `_executor.travel` left it `IDLE`; the traveler's events and times are unchanged.
+6. `agv.placed` at activation follows the fleet's order of its vehicles (0.18.0: id order). The tests whose orders
+   differed (the reroute, the waiting traveler, the blocked traveler) list their vehicles in id order, so their
+   placement events are unchanged.
+
+In `test_fleet_events.py::test_the_events_of_one_transfer` the `agv.*` events of the transfer keep their order and
+times against 0.18.0's `_delivered`; the order events give way to the request, mission, position and pallet events
+(`ONE_TRANSFER`). The pallet comes on board with `pallet.moved` at 6.5, the end of the pick-up (pick 1.0 and load 1.0),
+where 0.18.0's `agv.load_changed` came at 5.5, between the pick and the load; it leaves with `pallet.moved` at 18.03,
+the end of the drop-off, where `warehouse.inventory_changed` and `agv.load_changed` came at 17.03. These replace removed
+events (§5.8); the vehicle's own events do not move.
+
+Number literals: the diff of `test_coordinator.py` and `test_fleet.py` against the base's `test_coordinator.py`
+(`grep` of the numeric literals of both) adds only the times read from the recorded 0.18.0 runs (3.01, 4.001, 5.01,
+5.424213562373096, 6.143401944375588, 7.011, 8.00625, 8.01, 9.002, 9.006, 11.060359173366317, 11.345333333333333),
+which the old tests left unasserted or asserted as bounds, and the threshold 0.15 (below); no time of a kept test
+changes.
+
+#### Changed expectations
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_coordinator.py::test_a_closed_request_cannot_be_cancelled` (was `test_cancel_completed_order_is_noop`) | cancelling a completed order is a no-op; the status stays `COMPLETED` | `cancel` of the closed request raises `ValueError` ("not an open request"); the mission stays concluded | W40, stage 2 ruling 18: a request closed by an `Assign` stays closed and `cancel` takes open requests only |
+| `test_coordinator.py::test_a_request_without_a_route_stays_open` (was `test_no_path_mission_order_failed`) | the order is `FAILED` after the vehicle picked and found no route (`SERVICE` 0, `LOADED_TRAVEL` 2, `IDLE` 3.0); the vehicle idle | the request stays open, no mission, no vehicle event; the run ends at 0 | load recovery and the retry loop removed (§5.8); W42; the dispatch slot skips a request without the routes the fleet requires (stage 2 ruling 21) |
+| `test_coordinator.py::test_a_router_without_routes_leaves_the_request_open` (was `test_a_router_without_route_fails_the_order_cleanly`) | the order is `FAILED`; the vehicle idle | the request stays open; the vehicle idle at `B` | the same |
+| `test_coordinator.py::test_blocked_by_an_idle_vehicle_the_mission_waits_and_the_run_ends` | `order.status == IN_TRANSIT` | `mission.state is LOADED_TRAVEL` (`env.now == 32.0`, the stuck wait at 32.0 unchanged) | removed name (`TransferOrder`, §5.8) |
+| `test_fleet.py::test_a_charge_beyond_the_battery_fails_the_run` (was `test_charge_travel_fails`) | the type's `low_battery_threshold` 0.2; the run fails on `B->CS` after the delivery | `ThresholdThenFull(threshold=0.15)`; the same failure, the delivery at 9.006 as in 0.18.0 | §5.4: the charging slot also decides before a mission starts; at 0.2 the ready vehicle, at 20 of 100, charges before its delivery and fails on the same arc without delivering |
+| `test_fleet.py::test_a_vehicle_critical_at_its_destination_delivers_then_charges` | the log ends `["delivered", "charging.started"]` (the order's reason) | `["mission.concluded", "charging.started"]`; one recharge | removed name (`order.status_changed`); the type's `critical_battery_threshold` 0.05 is the slot's threshold (§5.7) |
+| `test_fleet.py::test_a_vehicle_reports_its_utilization_and_time_allocation_after_a_mission` (was `TestFleetMetrics`, three tests) | `coordinator.fleet_utilization`, `fleet_time_allocation()`, `agv_report()` | the vehicle's `utilization()` and `time_allocation()`; the run ends at 5.01 | removed names (the aggregates of `FleetCoordinator`, §5.8; `FleetKPIs` in Task 16) |
+| `test_fleet.py` (the restated tests) | `order.status`, `order.delivered_at`, `coordinator._executor.travel(...)`, `coordinator._find_*_charger(agv)` | `mission.state`, `mission.concluded_at`, `Fleet.send(..., "rest")`, the charging slot's decision (`decision.applied`) | removed names; the private reads go (Global Constraints) |
+| `test_entities.py::test_kinds_ids_and_initial_state` | kinds `warehouse`, `agv`, `fleet`, `charging_station`, `parking_area`, `order`, `node`; the `order-0` state | kinds `buffer`, `agv`, `fleet`, `coordinator`, `charging_station`, `parking_area`, `node`; the buffers' and the coordinator's state with `request-0`, made before activation | §5.8, §5.9 |
+| `test_entities.py::test_placement_bookkeeping_changes_no_entity_state` | the system with its coordinator | built without a coordinator | a coordinator's round at 0 follows the pallets made before activation (`env.peek()` would be 0) |
+| `test_entities.py::test_replay_equals_live_for_creation_and_retirement` | `entity.retired` once per order; `entity.created` equals the live entities plus the orders | no `entity.retired`; `entity.created` equals the live entities | requests and missions are not entities (§5.9) |
+| `test_fleet_events.py::test_replay_equals_live_at_every_event_fleet` | the types include `fleet.pending_changed`, `order.*`, `agv.load_changed`; an order interrupted before pickup, replenishment | the types include `request.*`, `decision.applied`, `mission.*`, `pallet.*`, `position.*`, `charging.started`, `parking.reserved` and `agv.move_interrupted`; the interrupt is a mission assigned to `vehicle-0` on its rest move off the station at 145 (W47) | §5.3, §5.8 |
+| `test_fleet_events.py::FLEET_KINDS` | `agv`, `order`, `fleet` | `agv`, `fleet`, `coordinator`, `buffer`, and `order` while the old layer's tests use it | §5.9 |
+| `test_activation.py::test_requests_and_pallets_made_before_activation` (was `test_pending_activation_status`) | the first order is `DISPATCHED` as soon as `env.activate()` returns; the second `PENDING` | the first request is still open when `env.activate()` returns and is assigned in the round of time 0 (by 0.5 its mission started at 0.0); the second stays open | §5.5: the round runs at the settle pass of the instant; `PENDING_ACTIVATION` goes with `TransferOrder` |
+| `test_activation.py::test_a_request_cancelled_before_the_run_is_closed_at_once` (was `test_submit_then_cancel_before_run_cancels`) | the submissions and cancellations are deferred to activation; the order is dispatched at 0 (`UNLOADED_TRAVEL`) and then cancelled (`IDLE`) at 0 | `request.opened` and `request.closed` (`cancelled`) at once, before activation; no mission and no vehicle event | requests are not deferred to activation (W40); the deferral goes with `TransferOrder` |
+| `test_logging.py::test_disable_component_suppresses_its_logs` | `FleetCoordinator`'s ERROR ("No path from") and WARNING ("Repositioning failed") of an unreachable repositioning | `ReservationController`'s WARNING "wait of traveler is stuck: blockers blocker (IDLE)" in the blocked scenario | `RepositioningPolicy` removed (§5.8); the new layer's warning |
+
+Vehicles that share one `AGVType` object where the 0.18.0 test built equal types apart (W29): the two vehicles of
+`test_fleet_events.py::test_agv_fleet_owner_set_on_fleet_construction`. No test of this task needs vehicles of
+different types.
+
+#### `tests/intralogistics/test_legacy_coordinator.py`
+
+Without it the whole suite falls to 98.58 % (base 99.13 %, floor 99 %), and every line it loses is in
+`FleetCoordinator` (`fleet.py`, 160 statements missed against 43 at the base) and `Warehouse` (`warehouse.py` l.
+163-166), which Task 18 deletes. The module keeps, verbatim (classes, helpers and bodies; unused imports and the helpers
+no kept test uses removed), the 38 tests of the base's `test_coordinator.py` (49 collected) chosen greedily as those
+that cover the lines of the old layer the migrated suite misses: `test_full_order_lifecycle`,
+`test_cancel_mid_travel_before_pickup`, `test_cancel_completed_order_is_noop`,
+`test_low_battery_after_mission_triggers_charge`, four of `TestLifecycleHooks`, `test_second_order_completes_after_first`,
+`test_fleet_time_allocation_sums_to_one`, `test_periodic_replenishment`, `test_no_path_mission_order_failed`,
+`test_two_agvs_on_a_line_both_complete`, `test_a_router_without_route_fails_the_order_cleanly`,
+`test_blocked_by_an_idle_agv_the_order_waits_and_the_run_ends`, `test_interrupt_during_pick_rolls_back_inventory`,
+`test_cancel_pick_wait_does_not_consume_later_restock`, `test_charging_hooks_receive_agv_and_station`,
+`test_on_low_battery_callback_overrides_default_charging`, `test_unfulfillable_order_fails_after_max_retries`,
+`test_resume_delivery_completes_after_interrupt`, three of `TestFleetEdgeCases`,
+`test_agv_repositions_to_parking_after_delivery`, `test_repositioning_fails_gracefully`,
+`test_resume_delivery_stranded_clears_cargo`, `test_resume_delivery_fires_hooks_and_collector`,
+`test_interrupt_before_pickup_requeues`, `test_charge_no_station_available`, `test_return_to_origin_clears_load`, two of
+`TestFindReachableChargerEdgeCases`, `test_on_cargo_dropped_hook_fires`, `test_no_cargo_early_return`,
+`test_repeated_interrupts_finish_inventory_recovery` (12 cases), `test_cancel_completed_order_during_repositioning` and
+`test_custom_strategy_still_sees_busy_full_fleet_each_tick`. Its docstring says Task 18 deletes it with the old layer.
+`test_resume_delivery_fires_hooks_and_collector`, which attaches `FleetTimeSeries`, is there for Task 16 (the rewritten
+`test_coordinator.py` keeps no test of the old layer). The rest of the whole suite's shortfall against the base (99.13 %
+to the figure in Gates) is the old layer's lines that the migrated `test_fleet_events.py`, `test_entities.py`,
+`test_activation.py` and `test_integration.py` covered (the ruling keeps only `test_coordinator.py`'s tests).
+
 ## Evidence
 
 ### Task 5
@@ -1543,5 +1794,15 @@ Before the round, whole suite with coverage (`uv run --all-extras pytest -n auto
 `tests/execution/test_replay.py::test_digest_mismatch_is_unverified_not_hidden`, is one of the two replay tests known to
 fail under parallel load, and the module passes alone (6 passed). `ruff check src tests benchmarks examples docs`,
 `ruff format --check src tests benchmarks examples docs` (493 files) and `ty check src`: clean.
+
+### Task 14
+
+On the tree of the task's last commit (source of `bc689cb4`), on bigboss (Apple M4 Pro, 12 cores, CPython 3.14.3),
+whole suite with coverage (`uv run --all-extras pytest -n auto -p no:cacheprovider`): 7279 passed, 1 skipped, coverage
+99.06 %, 157.62 s. Without `test_legacy_coordinator.py` the same run gave 98.58 % (7230 passed); with the base's whole
+`test_coordinator.py` kept as the legacy module, 99.07 % (one failure, `tests/execution/test_replay.py::
+test_kpi_replication_replayed_at_full_is_verified`, one of the two replay tests known to fail under parallel load; the
+module passes alone, 6 passed). `ruff check src tests`, `ruff format --check src tests benchmarks examples docs` (495
+files) and `ty check src`: clean.
 
 ## Benchmark

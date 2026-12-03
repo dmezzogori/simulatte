@@ -1,4 +1,5 @@
-"""Fleet activation: deferred submissions and cancellations, PENDING_ACTIVATION, initial placement (spec §10)."""
+"""Fleet activation (spec §10) on the fleet layer of design §5.3 to §5.5: requests and pallets made before activation,
+a request cancelled before the run, initial placement."""
 
 from __future__ import annotations
 
@@ -11,99 +12,88 @@ from simulatte.entities import EntityCreated
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent
 from simulatte.intralogistics.agv import AGV, AGVState
-from simulatte.intralogistics.fleet import FleetCoordinator
+from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Node
-from simulatte.intralogistics.order import OrderStatus, TransferOrder
+from simulatte.intralogistics.mission import MissionState
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic import FreeFlowController
 
-from tests.intralogistics.test_entities import SKU_A, _agv_type, _line_graph, _system
+from tests.intralogistics.test_entities import _agv_type, _line_graph, _system
 from tests.intralogistics.test_fleet_events import FleetReplay
 from tests.intralogistics.traffic_support import declare
 
 
-def test_pending_activation_status() -> None:
+def test_requests_and_pallets_made_before_activation() -> None:
+    """Pallets and requests made before activation are prelude events and part of the initial state; the round of
+    time 0 serves the first request and the second waits for the only vehicle. 0.18.0's ``PENDING_ACTIVATION`` goes
+    with ``TransferOrder`` (§5.8)."""
     env = Environment()
     created: list[EntityCreated] = []
     env.bus.subscribe(created.append, (EntityCreated,))
-    coordinator, (agv,), wh_a, wh_b, _ = _system(env)
-    first = coordinator.create_order(sku=SKU_A, quantity=1, origin=wh_a, destination=wh_b)
-    second = TransferOrder(sku=SKU_A, quantity=1, origin=wh_a, destination=wh_b, created_at=0.0)
-
-    assert first.id == "order-0" and first.status is OrderStatus.PENDING  # attached at once (R18)
-    assert created[-1].entity == first.id and created[-1].ordinal is None  # a prelude event
-    assert coordinator.submit(first) is None
-    coordinator.submit(second)
-    assert second.id == "order-1"  # attached at submit
-    assert first.status is second.status is OrderStatus.PENDING_ACTIVATION
-    assert coordinator.pending_count == 0 and agv.state is AGVState.IDLE  # nothing ran yet
-
-    env.activate()
-    assert env.initial_state[first.id]["status"] == "PENDING_ACTIVATION"
-    assert env.initial_state[second.id]["status"] == "PENDING_ACTIVATION"
-    assert first.status is OrderStatus.DISPATCHED and first.dispatched_at == 0.0
-    assert second.status is OrderStatus.PENDING and coordinator.snapshot()["pending"] == [second.id]
-
-    third = coordinator.create_order(sku=SKU_A, quantity=1, origin=wh_a, destination=wh_b)
-    coordinator.submit(third)  # after activation: runs at once
-    assert third.status is OrderStatus.PENDING
-
-    env.run()
-    assert all(order.status is OrderStatus.COMPLETED for order in (first, second, third))
-
-
-def test_submit_then_cancel_before_run_cancels() -> None:
-    env = Environment(debug=True)
-    FleetReplay(env)  # live state equals the replay at every event, in the prelude and after activation
-    coordinator, (agv,), wh_a, wh_b, _ = _system(env)
-    order = coordinator.create_order(sku=SKU_A, quantity=1, origin=wh_a, destination=wh_b)
-    queued = coordinator.create_order(sku=SKU_A, quantity=1, origin=wh_a, destination=wh_b)
     seen: list[DomainEvent] = []
     env.bus.subscribe(seen.append, "*")
-    coordinator.submit(order)
-    coordinator.submit(queued)
-    assert coordinator.cancel(order) is None
-    coordinator.cancel(queued)
-    assert order.status is queued.status is OrderStatus.PENDING_ACTIVATION
+    coordinator, fleet, (agv,), source, sink, _ = _system(env, capacity=3)
+    assert coordinator is not None
+    first, second = (coordinator.request(source.positions[i].pallet, sink) for i in range(2))  # type: ignore[arg-type]
 
-    env.run()  # submissions, then cancellations, in call order at time 0
-    assert order.status is queued.status is OrderStatus.CANCELLED
-    assert order.picked_at is None and wh_a.get_inventory_level(SKU_A) == 100
-    assert not env.entities.is_live(order) and not env.entities.is_live(queued)
-    assert agv.state is AGVState.IDLE and agv.order is None
-    # Ruling R19: the order is dispatched at t=0, then cancelled.
-    assert order.dispatched_at == 0 and order.assigned_agv is agv
+    assert (first.id, second.id) == ("request-0", "request-1") and first.open and second.open
+    assert all(e.ordinal is None for e in seen)  # prelude events
+    assert [e.type_name for e in seen].count("pallet.created") == 3
+    assert fleet.current(agv) is None and agv.state is AGVState.IDLE  # nothing ran yet
+
+    env.activate()
+    assert env.initial_state[coordinator.id]["requests"] == (first.id, second.id)
+    assert env.initial_state["WH-A"]["pallets"] == {"WH-A/0": "pallet-0", "WH-A/1": "pallet-1", "WH-A/2": "pallet-2"}
+    assert first.open  # the round of time 0 runs at its settle pass, after activation
+
+    env.run(until=0.5)
+    assert not first.open and first.mission is not None and first.mission.started_at == 0.0
+    assert second.open and coordinator.requests == (second,)
+
+    third = coordinator.request(source.positions[2].pallet, sink)  # type: ignore[arg-type]
+    assert third.open and third.opened_at == 0.5
+
+    env.run()
+    assert all(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in (first, second, third))
+
+
+def test_a_request_cancelled_before_the_run_is_closed_at_once() -> None:
+    """0.18.0 deferred a submission and a cancellation before activation to it, dispatched the order at 0 and then
+    cancelled it. A request is opened and cancelled at once, before activation: its pallet stays where it is and the
+    round of time 0 has nothing to serve."""
+    env = Environment(debug=True)
+    FleetReplay(env)  # live state equals the replay at every event, in the prelude and after activation
+    coordinator, fleet, (agv,), source, sink, _ = _system(env)
+    assert coordinator is not None
+    seen: list[DomainEvent] = []
+    env.bus.subscribe(seen.append, "*")
+    request = coordinator.request(source.positions[0].pallet, sink)  # type: ignore[arg-type]
+    queued = coordinator.request(source.positions[1].pallet, sink)  # type: ignore[arg-type]
+    assert coordinator.cancel(request) is None
+    coordinator.cancel(queued)
+    assert not request.open and not queued.open and coordinator.requests == ()
+
+    env.run()
+    assert request.mission is None and queued.mission is None
+    assert [p.pallet.id for p in source.positions if p.pallet] == ["pallet-0", "pallet-1"]
+    assert agv.state is AGVState.IDLE and fleet.current(agv) is None and env.now == 0
 
     def describe(e: DomainEvent) -> tuple[Any, ...]:
         fields = [getattr(e, name) for name in e.payload_fields if name not in ("motion", "t_end", "loaded")]
         return (e.t, e.type_name, *fields)
 
     assert [describe(e) for e in seen] == [
-        (0, "order.status_changed", order.id, "PENDING_ACTIVATION", "PENDING", "awaiting_activation"),
-        (0, "order.status_changed", queued.id, "PENDING_ACTIVATION", "PENDING", "awaiting_activation"),
+        (0, "request.opened", request.id, "pallet-0", "WH-B"),
+        (0, "request.opened", queued.id, "pallet-1", "WH-B"),
+        (0, "request.closed", request.id, None, "cancelled"),
+        (0, "request.closed", queued.id, None, "cancelled"),
         # preparation: the layout binds the nodes in id order and places the AGV
         (0, "entity.created", "C1", "node", "C1"),
         (0, "entity.created", "C2", "node", "C2"),
         (0, "entity.created", "IN", "node", "IN"),
         (0, "entity.created", "OUT", "node", "OUT"),
         (0, "agv.placed", agv.id, "C1", None),
-        # activation: the queued commands run in call order
-        (0, "order.status_changed", order.id, "DISPATCHED", "PENDING_ACTIVATION", "dispatched"),
-        (0, "order.assigned", order.id, agv.id),
-        (0, "agv.state_changed", agv.id, "UNLOADED_TRAVEL", "IDLE"),
-        (0, "order.status_changed", queued.id, "PENDING", "PENDING_ACTIVATION", "no_idle_agv"),
-        (0, "fleet.pending_changed", coordinator.id, queued.id, "added", 0),
-        (0, "order.status_changed", order.id, "CANCELLED", "DISPATCHED", "cancelled"),
-        (0, "fleet.pending_changed", coordinator.id, queued.id, "removed", 0),
-        (0, "order.status_changed", queued.id, "CANCELLED", "PENDING", "cancelled"),
-        (0, "entity.retired", queued.id, "order"),
-        # the mission was cancelled before it ran: it ends at once, without moving the AGV or touching the order
-        (0, "agv.state_changed", agv.id, "IDLE", "UNLOADED_TRAVEL"),
-        (0, "order.unassigned", order.id, agv.id),
-        (0, "entity.retired", order.id, "order"),
     ]
-    dispatched = seen[7]
-    assert dispatched.deltas.ops == (("set", order.id, "status", "DISPATCHED"), ("set", order.id, "dispatched_at", 0.0))
 
 
 def test_placement_conflict_raises_at_activation() -> None:
@@ -112,9 +102,7 @@ def test_placement_conflict_raises_at_activation() -> None:
     agv_type = dataclasses.replace(_agv_type(), length=1.0)
     agvs = [AGV(env=env, agv_type=agv_type, initial_node=world.ref("C1")) for _ in range(2)]
     traffic = ReservationController(graph=world.graph, env=env)
-    FleetCoordinator(
-        env=env, graph=world.graph, fleet=agvs, warehouses=[], charging_stations=[], traffic_controller=traffic
-    )
+    Fleet(env=env, graph=world.graph, vehicles=agvs, traffic_controller=traffic)
 
     with pytest.raises(RuntimeError, match="cannot place agv-1 at node C1: C1 is fully reserved"):
         env.run()
@@ -131,9 +119,7 @@ def test_a_fleet_built_after_activation_cannot_register_with_a_reservation_contr
     traffic = ReservationController(graph=world.graph, env=env)
     env.activate()
     with pytest.raises(RuntimeError, match="register before activation"):
-        FleetCoordinator(
-            env=env, graph=world.graph, fleet=[agv], warehouses=[], charging_stations=[], traffic_controller=traffic
-        )
+        Fleet(env=env, graph=world.graph, vehicles=[agv], traffic_controller=traffic)
 
 
 def test_placement_after_activation_runs_at_construction() -> None:
@@ -147,7 +133,5 @@ def test_placement_after_activation_runs_at_construction() -> None:
         def place(self, agv: AGV, node: Node) -> None:
             placed.append((agv.id, node.id))
 
-    FleetCoordinator(
-        env=env, graph=world.graph, fleet=[agv], warehouses=[], charging_stations=[], traffic_controller=Recording()
-    )
+    Fleet(env=env, graph=world.graph, vehicles=[agv], traffic_controller=Recording())
     assert placed == [(agv.id, "C2")]
