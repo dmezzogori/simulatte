@@ -438,8 +438,10 @@ class FleetKPIs(Collector):
       report (``agv.move_ended``, ``agv.battery_changed``), and at the window's end the fall from each vehicle's last
       reported level to its level now (``AGV.battery_level_now``, a pure read), the idle power not yet accounted (spec
       §9.5). A change is counted whole at the event that reports it, so the first event at or after the warm-up carries
-      the change since the vehicle's previous event, part of which may precede the warm-up; a charge still running at
-      the window's end adds nothing to ``energy_charged``, since the level rises when the charge ends;
+      the change since the vehicle's previous event, part of which may precede the warm-up; for a vehicle whose last
+      report precedes the warm-up, the fall read at the window's end is clipped to the idle power of the window
+      (``idle_power`` times its length); a charge still running at the window's end adds nothing to ``energy_charged``,
+      since the level rises when the charge ends;
     - ``charges``: the ``charging.started`` events of the fleet's vehicles.
 
     A KPI without observations, or over an empty window, is left out of :meth:`scalars`; ``missions``, ``charges`` and
@@ -501,6 +503,7 @@ class FleetKPIs(Collector):
         self._states: dict[str, TimeWeighted] | None = None  # built at activation, with the warm-up
         self._busy: TimeWeighted | None = None
         self._levels: dict[str, float] | None = None  # each vehicle's last reported level, from activation
+        self._reported: dict[str, float] = {}  # each vehicle's time of that report
         self._consumed = _ExactSum()
         self._charged = _ExactSum()
         self._concluded = 0
@@ -524,6 +527,8 @@ class FleetKPIs(Collector):
         self._states = {name: TimeWeighted(start, count) for name, count in counts.items()}
         self._busy = TimeWeighted(start, sum(counts[name] for name in _UTILIZED))
         self._levels = {agv.id: agv.battery.level for agv in vehicles if agv.battery is not None}
+        now = float(self.env.now)
+        self._reported = dict.fromkeys(self._levels, now)
 
     def on_event(self, event: Event) -> None:
         if isinstance(event, RequestOpened):
@@ -620,6 +625,7 @@ class FleetKPIs(Collector):
             return
         change = level - levels[agv]
         levels[agv] = level
+        self._reported[agv] = t
         if t >= self.env.warmup and change:
             (self._charged if change > 0 else self._consumed).add(abs(change))
 
@@ -655,8 +661,13 @@ class FleetKPIs(Collector):
             consumed, charged = self._consumed.copy(), self._charged.copy()
             for agv in self._fleet.vehicles:  # the levels now: the idle power not yet accounted
                 last, now = levels.get(agv.id), agv.battery_level_now()
-                if last is not None and now is not None and now != last:
-                    (charged if now > last else consumed).add(abs(now - last))
+                if last is None or now is None or now == last:
+                    continue
+                change = now - last
+                if change < 0 and self._reported[agv.id] < window.start:
+                    # reported before the window: the idle drain since then counts from the window's start only
+                    change = max(change, -agv.agv_type.idle_power * (window.end - window.start))
+                (charged if change > 0 else consumed).add(abs(change))
             values["energy_consumed"] = consumed.value()
             values["energy_charged"] = charged.value()
         if states is not None and busy is not None and size:

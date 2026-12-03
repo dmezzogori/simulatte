@@ -509,6 +509,16 @@ def test_energy_consumed_counts_the_idle_power_not_yet_accounted() -> None:
     assert all(agv.battery is not None and agv.battery.level == 100.0 for agv in world.agvs.values())  # unaccounted
 
 
+def test_the_idle_drain_read_at_the_end_is_clipped_to_the_window() -> None:
+    """With a warm-up of 50, two vehicles idle until 100 at 0.1, last reported at activation: each lost 10 since, 5 of
+    them in the window, so 10.0 in all."""
+    world = scripted(idle_power=0.1, warmup=50.0)
+    kpis = FleetKPIs(world.fleet).attach(world.env)
+    world.env.run(until=100)
+    assert [agv.battery_level_now() for agv in world.agvs.values()] == [90.0, 90.0]
+    assert kpis.scalars()["fleet/energy_consumed"] == 10.0
+
+
 def test_energy_consumed_after_a_mission_and_a_long_idle_is_the_fall_of_the_levels() -> None:
     """``v0`` carries a pallet 20 m and then stands idle with ``v1`` until 1000, at an idle power of 0.05: the
     batteries lost 20 by the arcs and 0.05 per second each, 120 in all."""
