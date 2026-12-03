@@ -20,6 +20,7 @@ from simulatte.intralogistics.events import (
     AgvMoveInterrupted,
     AgvMoveStarted,
     AgvRouted,
+    AgvStateChanged,
     ChargingEnded,
     ChargingLeft,
     ChargingRequested,
@@ -296,6 +297,40 @@ def test_a_charge_during_a_make_way_move_is_pre_empted() -> None:
     assert (leg.origin, leg.reason, float(leg.t)) == ("N3", "charging", float(interrupted.t))
     assert [e.agv for e in w.of(ChargingStarted)] == [agv.id]
     assert agv.battery is not None and agv.battery.level == 100.0
+
+
+@pytest.mark.parametrize("granted", [False, True], ids=["decided-during-the-move", "granted-during-the-move"])
+def test_a_charge_that_starts_where_a_move_came_to_rest_enters_no_state_the_vehicle_is_in(granted: bool) -> None:
+    """The vehicle is in ``UNLOADED_TRAVEL`` on its move when the charge starts from where the move came to rest, and
+    its travel to the station goes on in the same state: no ``agv.state_changed`` from ``UNLOADED_TRAVEL`` to
+    ``UNLOADED_TRAVEL``. The charge is decided during the move, or it was queued and its place is freed during a
+    make-way move of the waiting vehicle (W61)."""
+    if granted:
+        w = far_line(vehicles={"vehicle-0": "N1", "vehicle-1": "C"}, levels={"vehicle-0": 50.0, "vehicle-1": 90.0})
+        agv, station = w.agvs["vehicle-0"], w.stations["CS"]
+        w.fleet.charge(w.agvs["vehicle-1"], station)  # charged by 10.0, holds the place until it leaves
+        w.at(2.0, lambda: w.fleet.charge(agv, station))  # queued, in CHARGING_WAIT
+        w.at(11.0, lambda: w.fleet.send(agv, w.nodes["F4"], "make_way"))
+        w.at(12.0, lambda: w.fleet.send(w.agvs["vehicle-1"], w.nodes["X"], "rest"))  # the place goes to vehicle-0
+        expected = [
+            (2.0, "IDLE", "CHARGING_WAIT"),
+            (11.0, "CHARGING_WAIT", "UNLOADED_TRAVEL"),
+            (30.0, "UNLOADED_TRAVEL", "CHARGING"),
+            (110.0, "CHARGING", "IDLE"),
+        ]
+        stopped_at = 18.0
+    else:
+        w = far_line(levels={"vehicle-0": 50.0})
+        agv = w.agvs["vehicle-0"]
+        w.fleet.send(agv, w.nodes["F4"], "make_way")
+        w.at(2.0, lambda: w.fleet.charge(agv, w.stations["CS"]))
+        expected = [(0.0, "IDLE", "UNLOADED_TRAVEL"), (19.0, "UNLOADED_TRAVEL", "CHARGING"), (99.0, "CHARGING", "IDLE")]
+        stopped_at = 7.0
+    w.env.run()
+    (interrupted,) = [e for e in w.of(AgvMoveInterrupted) if e.agv == agv.id]
+    assert (float(interrupted.t), interrupted.node) == (stopped_at, "N3")
+    assert w.states(agv.id) == expected
+    assert all(e.state != e.previous for e in w.of(AgvStateChanged))
 
 
 def test_a_give_up_of_a_rest_move_releases_with_stopped() -> None:
