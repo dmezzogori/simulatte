@@ -14,6 +14,7 @@ from simulatte.intralogistics.charging import StationUse
 from simulatte.intralogistics.control import Trigger, register_rules
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.events import AgvStateChanged
+from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.pallet import Operation, Position
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import Route, RouteRequest
@@ -244,10 +245,11 @@ def test_route_costs_and_energies() -> None:
     assert view.energy(agv, nodes["N1"], nodes["WH_B_IN"]) > 0
 
 
-def test_an_invalid_route_raises_naming_the_router() -> None:
-    """A router's answer that visits a node twice is refused by the route queries with the ``ValueError`` a travel's
-    route raises (0.18.0's charger estimate refused it so); without the check the energy estimate failed on an
-    assertion."""
+def test_an_invalid_route_raises_naming_the_router_in_the_energy_estimate() -> None:
+    """A router's answer that visits a node twice is refused by the energy estimate, which walks its arcs, with the
+    ``ValueError`` a travel's route raises (0.18.0's charger estimate refused it so); without the check the estimate
+    failed on an assertion. The route cost passes the answer on unchecked, as 0.18.0's rankings did: a travel checks
+    the route it follows."""
 
     class Detour:
         def route(self, request: RouteRequest, view: Any) -> Route:
@@ -255,11 +257,22 @@ def test_an_invalid_route_raises_naming_the_router() -> None:
 
     w, c = world(router=Detour())
     agv, nodes = w.agvs["vehicle-0"], w.nodes
-    message = "Detour returned an invalid route from N1 to WH_B_IN: it visits a node twice"
-    with pytest.raises(ValueError, match=message):
-        c.view.route_cost(agv, nodes["N1"], nodes["WH_B_IN"])
-    with pytest.raises(ValueError, match=message):
+    assert c.view.route_cost(agv, nodes["N1"], nodes["WH_B_IN"]) == 1.0
+    with pytest.raises(ValueError, match="Detour returned an invalid route from N1 to WH_B_IN: it visits a node twice"):
         c.view.energy(agv, nodes["N1"], nodes["WH_B_IN"])
+
+
+def test_a_node_equal_to_the_graphs_answers_as_the_graphs_own() -> None:
+    """A caller's node equal to the graph's node and another object is accepted as origin or destination: the route
+    cost and the energy are those of the graph's own node."""
+    w, c = world()
+    agv, nodes = w.agvs["vehicle-0"], w.nodes
+    n1, end = nodes["N1"], nodes["WH_B_IN"]
+    copy = Node(n1.id, n1.x, n1.y)
+    assert copy == n1 and copy is not n1
+    assert c.view.route_cost(agv, copy, end) == c.view.route_cost(agv, n1, end) == 15.0
+    assert c.view.route_cost(agv, end, copy) == c.view.route_cost(agv, end, n1) == 15.0
+    assert c.view.energy(agv, copy, end) == c.view.energy(agv, n1, end) > 0
 
 
 def test_places_service_nodes_and_the_standard_search() -> None:

@@ -19,7 +19,7 @@ from simulatte.intralogistics import travel
 from simulatte.intralogistics.travel import estimate_arc_energy
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from enum import StrEnum
 
     from simulatte.intralogistics.agv import AGV
@@ -221,9 +221,8 @@ class View:
         Costs compare within one router only. A vehicle whose battery is empty (overdrawn by its idle power, or at
         exactly 0) fails the run with ``battery_depleted`` here (``AGV._fail_if_emptied``), as with :meth:`energy` and
         :meth:`standard_target`; one at 0 that stands on the node of a charging station of its fleet does not, and has
-        no route to another node (``inf``), whatever the router: it can charge there, not move. A
-        route that is not a simple path of the graph's arcs from `origin` to `destination` raises ``ValueError`` naming
-        the router, here and in :meth:`energy`, as a travel's route does."""
+        no route to another node (``inf``), whatever the router: it can charge there, not move. The route's shape is
+        not checked here: a travel checks it when it follows the route, :meth:`energy` when it walks it."""
         route = self._route(agv, origin, destination, load_weight, purpose, loaded)
         return math.inf if route is None else route.cost
 
@@ -241,11 +240,19 @@ class View:
 
         For a kinematic profile it is the sum (``math.fsum``) over the route's arcs of ``estimate_arc_energy`` at the
         arc cap, with the limits of `load_weight` at the battery level now; for another profile, the route's length at
-        the profile's average speed over it.
+        the profile's average speed over it. A route that is not a simple path of the graph's arcs from `origin` to
+        `destination` raises ``ValueError`` naming the router, as a travel's route does (0.18.0's charger estimate
+        refused it so).
         """
         route = self._route(agv, origin, destination, load_weight, "travel", loaded)
         if route is None:
             return math.inf
+        fleet = self._fleet(agv)
+        graph = fleet.graph
+        path = route.nodes
+        start = _end(origin, "pick_up" if loaded else "drop_off")
+        goal = _end(destination, "drop_off" if loaded else "pick_up")
+        _check_estimated(fleet, path, start, goal)
         battery = agv.battery
         if battery is None:
             return 0.0
@@ -253,8 +260,6 @@ class View:
         assert level is not None
         capacity = battery.capacity
         pct = level / capacity if capacity > 0 else 0.0
-        graph = self._fleet(agv).graph
-        path = route.nodes
         profile = agv.agv_type.speed_profile
         if isinstance(profile, KinematicProfile):
             kin = profile.limits(load_weight, pct)
@@ -285,10 +290,7 @@ class View:
         if start != goal and agv._stranded_on_station():  # at 0 on its station: it can charge, not move
             return None
         request = RouteRequest(agv, start, goal, load_weight, purpose=purpose)
-        route = fleet.router.route(request, fleet.traffic_controller.view)
-        if route is not None:  # an invalid answer raises ValueError naming the router, as a travel's does
-            travel._check_route(fleet.executor, route, start, goal)
-        return route
+        return fleet.router.route(request, fleet.traffic_controller.view)
 
     # Facilities
 
@@ -330,6 +332,30 @@ def _ready(fleet: Fleet, agv: AGV) -> bool:
 def _available(pallet: Pallet) -> bool:
     holder = pallet.holder
     return isinstance(holder, Position) and holder.exit_reserved_by is None and pallet.request is None
+
+
+def _check_estimated(fleet: Fleet, path: Sequence[Node], start: Node, goal: Node) -> None:
+    """Raise `ValueError`, naming the fleet's router, unless `path` is a simple path of the graph's arcs from `start`
+    to `goal`: the shape the energy estimate walks (0.18.0's charger estimate refused the rest with the travel's
+    message). Nodes are compared by equality, so a caller's node equal to the graph's is accepted; a travel checks
+    their identity when it follows a route (``travel._check_route``)."""
+    problem = None
+    if not path or path[0] != start:
+        problem = f"it does not start at {start.id}"
+    elif path[-1] != goal:
+        problem = f"it does not end at {goal.id}"
+    elif len(set(path)) != len(path):
+        problem = "it visits a node twice"
+    else:
+        graph = fleet.graph
+        for u, v in zip(path, path[1:], strict=False):
+            if graph.arc_between(u, v) is None:
+                problem = f"there is no arc from {u.id} to {v.id}"
+                break
+    if problem is not None:
+        raise ValueError(
+            f"{type(fleet.router).__name__} returned an invalid route from {start.id} to {goal.id}: {problem}"
+        )
 
 
 def _end(point: Node | Position, operation: Operation) -> Node:
