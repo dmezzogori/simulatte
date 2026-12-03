@@ -543,8 +543,13 @@ class Coordinator(Entity, kind="coordinator"):
                 continue
             controller = fleet.traffic_controller
             controller.idle(agv)
-            if agv.state is AGVState.IDLE and not fleet.busy(agv) and not controller.view.waiting_on(agv):
-                self._chains.pop(agv, None)  # idle where it blocks no wait: its chain of make-way moves ends
+            if (
+                agv.state is AGVState.IDLE
+                and not fleet.busy(agv)
+                and not controller.view.waiting_on(agv)
+                and not view.on_service_node(agv)
+            ):
+                self._chains.pop(agv, None)  # idle where it blocks no wait and may stay: its chain of moves ends
 
     def _stays_on_service_node(self, agv: AGV) -> bool:
         """Whether `agv` would stay on a service node it can leave: one from which the standard search finds a node,
@@ -651,8 +656,9 @@ class Coordinator(Entity, kind="coordinator"):
         when the vehicle's previous make-way move ended at the current time on the node it started from. A node the
         vehicle made way from in its current chain of moves is not a target (a given one is refused, the search skips
         it), nor does a move start from such a node, which bounds a chain by the number of nodes. The chain ends when
-        the vehicle starts a mission or becomes idle where it blocks no wait. A target that is the node of a parking
-        area of the fleet reserves a place of the first area there with one available.
+        the vehicle starts a mission or becomes idle where it blocks no wait and may stay, off a service node; while it
+        lasts, the nodes it made way from are no rest target either (``View.standard_target``). A target that is the
+        node of a parking area of the fleet reserves a place of the first area there with one available.
         """
         fleet = agv.fleet
         if not isinstance(fleet, Fleet) or not any(fleet is owner for owner in self._fleets):

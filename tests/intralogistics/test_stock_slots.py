@@ -1441,3 +1441,38 @@ def test_a_trace_of_a_run_of_the_new_layer_checks_and_verifies(tmp_path: Path) -
         counts[event.type] = counts.get(event.type, 0) + 1
     assert (counts["mission.concluded"], counts["request.closed"], counts["charging.ended"]) == (3, 3, 3)
     assert counts["parking.entered"] > 0 and counts["pallet.created"] == 2
+
+
+def test_a_vehicle_that_made_way_onto_a_service_node_is_not_sent_back_to_rest_where_it_made_way_from() -> None:
+    """A livelock of rest and make-way moves (found in random world 100280, ``ReservationController``, shortest): on
+    the line ``S1, X, P, Q, Y, S2`` only ``P`` and ``Q`` are not service nodes, and ``S1`` and ``S2`` hold two vehicles.
+    ``b``, idle on ``S1``, must move and goes to rest on ``Q``, past ``a`` resting on ``P``; ``a`` makes way to ``S2``,
+    the only node with room. Before the fix ``a``, idle on a service node, was sent back to rest on ``P`` past ``b``,
+    which made way to ``S1`` and was sent back to ``Q``, without end (84 routes by 1000). Now the
+    node ``a`` made way from stays out of its rest targets while its chain of make-way moves lasts, which it does while
+    ``a`` stands on a service node: ``a`` has no target and stays on ``S2`` (ruling 23), and the run returns."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    PalletInvariants(env)
+    nodes = {name: Node(name, 10.0 * index, 0.0) for index, name in enumerate(("S1", "X", "P", "Q", "Y", "S2"))}
+    names = list(nodes)
+    graph = LayoutGraph(list(nodes.values()), [Arc(nodes[a], nodes[b]) for a, b in zip(names, names[1:])])
+    env.layout.set_network(Explicit(graph, capacities={"S1": 2, "S2": 2}))
+    ref = env.layout.node
+    controller = ReservationController(env=env, graph=env.layout.graph(), hold_back_dead_ends=False)
+    for name in ("S1", "X", "Y", "S2"):
+        Buffer(env=env, name=f"B-{name}", node=ref(name), capacity=1, sink=True)
+    kind = builder_type(length=1.0, battery_capacity=None)
+    agvs = {
+        name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=ref(at)) for name, at in (("a", "P"), ("b", "S1"))
+    }
+    fleet = Fleet(env=env, graph=env.layout.graph(), vehicles=list(agvs.values()), traffic_controller=controller)
+    coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller(rest=StayInPlace()))
+    env.activate()
+    coordinator.raise_trigger(Trigger.VEHICLE_IDLE, agvs["b"])
+    env.run(until=1000.0)
+    routes = [(round(float(e.t), 2), e.agv, e.reason, e.destination) for e in replay.of(AgvRouted)]
+    assert routes == [(0.0, "b", "rest", "Q"), (7.0, "a", "make_way", "S2")]
+    assert [agvs[name].current_node.id for name in ("a", "b")] == ["S2", "Q"]
+    last = replay.events[-1]  # ``a`` idle on ``S2`` at 24.0: nothing follows, the run returned long before 1000
+    assert isinstance(last, AgvStateChanged) and (last.agv, last.state, float(last.t)) == ("a", "IDLE", 24.0)

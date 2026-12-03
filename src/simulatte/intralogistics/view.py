@@ -150,11 +150,13 @@ class View:
         The node of a parking area of its fleet that is a service node under a traffic controller that controls
         occupancy (:meth:`on_service_node`) is not taken: the vehicle could not stay there. Without `parking` no node of
         a parking area of its fleet is taken: the move off a service node of a vehicle whose charge request is queued,
-        which the stock rest slots never send to park."""
+        which the stock rest slots never send to park. Nor is a node the vehicle made way from in its current chain of
+        make-way moves (``Coordinator.make_way``): sent back there to rest, it would be asked to make way again by the
+        vehicle it made way for, without end."""
         fleet = self._fleet(agv)
         exclude = frozenset(
             area.node for area in fleet.parking_areas if not parking or self.on_service_node(agv, area.node)
-        )
+        ) | self._coordinator._chains.get(agv, frozenset())
         return travel.standard_target(fleet.executor, agv, idle=True, purpose="rest", exclude=exclude)
 
     # Positions and pallets
