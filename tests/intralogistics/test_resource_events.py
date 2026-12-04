@@ -342,7 +342,8 @@ def _run_congested(monkeypatch: pytest.MonkeyPatch) -> FullReplay:
         AGV(env=env, agv_type=agv_type, agv_id=f"V{k}", initial_node=world.ref(node.id))
         for k, node in enumerate(starts)
     ]
-    swap = ChargingStation(env=env, name="SWAP", node=world.ref(grid[0, 1].id), n_slots=1)  # its pool was never used
+    # a second plain station of one place; named SWAP, with a battery pool the fleet never used, until W65
+    second = ChargingStation(env=env, name="PLUG2", node=world.ref(grid[0, 1].id), n_slots=1)
     plug = ChargingStation(env=env, name="PLUG", node=world.ref(grid[1, 2].id), n_slots=1)
     area = ParkingArea(env=env, name="LOT", node=world.ref(grid[0, 2].id), capacity=1)
     controller = ReservationController(env=env, graph=world.graph, node_capacity=2)
@@ -350,7 +351,7 @@ def _run_congested(monkeypatch: pytest.MonkeyPatch) -> FullReplay:
         env=env,
         graph=world.graph,
         vehicles=agvs,
-        charging_stations=[plug, swap],
+        charging_stations=[plug, second],
         parking_areas=[area],
         traffic_controller=controller,
     )

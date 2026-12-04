@@ -221,7 +221,9 @@ def test_a_station_without_a_place_is_refused(env: Environment, charging_node: N
         ChargingStation(env=env, name="CS", node=charging_node, n_slots=0)
 
 
-def test_interrupted_operation_releases_slot(env: Environment, charging_node: NodeRef, agv_type: AGVType) -> None:
+def test_an_interrupted_charge_changes_no_level_and_frees_the_place_on_leaving(
+    env: Environment, charging_node: NodeRef, agv_type: AGVType
+) -> None:
     """A recharge happens on a place (there is no slot wait to interrupt): interrupted, it changes no level, and the
     place is freed when the vehicle leaves."""
     station = ChargingStation(env=env, name="CS", node=charging_node, n_slots=1, recharge_time=10.0)
