@@ -206,6 +206,109 @@ class Buffer(Holder):
 A source cannot also be a sink or have `initial`. A buffer cannot be both a source and a sink: use two buffers on one node.
 Recorded state: `pallets`, `skus`, `reserved`, `exits` (position id to pallet, SKU, mission) and `capacity`.
 
+### Stand, Rack, StagingArea, Dock, Truck
+
+```python
+class Stand(Holder):  # one position "<id>/0" at one node; base time only
+    def __init__(self, *, env, name: str, node: NodeRef | PortRef, label=None) -> None: ...
+    position: Position
+    pallet: Pallet | None
+
+
+class Rack(Holder):
+    def __init__(
+        self,
+        *,
+        env,
+        name: str,
+        aisle: Sequence[NodeRef | PortRef],  # one node per vertical, distinct, in order along the aisle
+        levels: Sequence[float],  # metres, from 0 up, strictly increasing
+        sides: Sequence[RackSide] = ("left", "right"),  # RackSide = Literal["left", "right"]
+        places_per_span: int = 1,  # len(aisle) is a multiple of it
+        bay_width: float = 1.0, depth: float = 1.2, aisle_width: float = 3.0,  # outline only
+        heading: float | None = None,  # degrees; required for one vertical
+        label=None,
+    ) -> None: ...
+
+    def slot(self, span: int, place: int, side: RackSide, level: int) -> Position: ...
+    def address(self, position: Position) -> RackSlot: ...  # RackSlot(span, place, side, level)
+    def vertical(self, position) -> int: ...
+    def height(self, position) -> float: ...
+    def aisle_node(self, vertical: int) -> Node: ...
+    serving: Mapping[str, str]  # position id -> vehicle id, a copy
+```
+
+Position index `((vertical * len(sides)) + sides.index(side)) * len(levels) + level`, `vertical = span * places_per_span +
+place`. One `service_lock` for each vertical. Drop-off at height `h`: `before=Phase("lift", h / up_loaded)`,
+`after=Phase("descent", h / down_unloaded)`; pick-up: `lift` `h / up_unloaded`, `descent` `h / down_loaded`; none at `h == 0`.
+`check_reachable` answers `no_lift` above the floor for a type with `lift=None`. State: the holder fields, `serving` and
+constants `capacity`, `levels`, `sides`, `verticals`, `places_per_span`, `bay_width`, `depth`, `aisle_width`.
+
+```python
+class StagingArea(Holder):
+    def __init__(
+        self,
+        *,
+        env,
+        name: str,
+        rows: Sequence[Sequence[NodeRef | PortRef]],  # rows[r][c]: node of row r, column c; equal lengths
+        access: Sequence[tuple[NodeRef | PortRef, NodeRef | PortRef]],  # (start, end) of each row
+        drop_off: Side = "start", pick_up: Side = "end",  # Side = Literal["start", "end"]; different
+        pitch: tuple[float, float] = (1.2, 0.8), margin: tuple[float, float] = (0.2, 0.0),  # outline only
+        heading: float | None = None,  # required for one column
+        label=None,
+    ) -> None: ...
+
+    def position(self, row: int, column: int) -> Position: ...  # index row * columns + column
+    def address(self, position) -> tuple[int, int]: ...
+    def side(self, operation: Operation) -> Side: ...
+    def lane(self, row: int) -> Lane: ...  # LayoutNotReady before the layout is prepared
+    def lanes(self) -> tuple[Lane, ...]: ...
+    def path(self, position, side: Side) -> tuple[Node, ...]: ...  # access node of `side` up to the position
+    def reachable(self, position, side: Side) -> bool: ...  # no other position on the path occupied or reserved
+    # check_reachable: "lane_blocked", or for a drop-off "lane_conflict", else None; approach(...) = path(...)
+
+
+@dataclass(frozen=True, eq=False)
+class Lane:
+    area: StagingArea
+    row: int
+    nodes: tuple[Node, ...]  # start access node, the positions' nodes, end access node
+    junctions: tuple[Node, Node]  # outside the area; service nodes
+    zone: Zone  # the declared zone: capacity 1, hold_back, exactly the row's nodes
+    def access(self, side: Side) -> Node: ...
+    def path(self, node: Node, side: Side) -> tuple[Node, ...]: ...
+```
+
+Activation (or construction, after the layout is prepared) refuses with `LayoutError` naming the area, row and fault: a
+consecutive pair of row nodes not joined both ways; an access node without exactly two neighbours (its row end and a
+junction outside the area); not exactly one zone on the row, or of capacity other than 1, or without `hold_back`, or whose
+nodes are not exactly the row's (segments between consecutive row nodes may be members); a position joined to a node of
+another row or area; a junction that is a row node of another area. Positions, access nodes and junctions are service
+nodes. `simulatte.intralogistics.lanes.lane_route(router, view, request, *, lane_nodes, head=(), tail=())` composes a route
+with a row's path (internal to the fleet layer; every router call goes through it).
+
+```python
+class Dock(Entity):  # kind "dock"; one truck at a time
+    def __init__(self, *, env, name: str, node: NodeRef | PortRef, length: float = 13.6, width: float = 2.4, label=None) -> None: ...
+    node: Node  # a service node
+    truck: Truck | None
+
+
+class Truck(Holder):  # kind "truck"; not a layout target
+    def __init__(self, *, env, dock: Dock, capacity: int, name: str | None = None, label=None) -> None: ...  # raises Trigger.TRUCK_ARRIVED
+    inside: AGV | None  # set from the start of a service to its end
+    def depart(self) -> tuple[Pallet, ...]: ...  # ValueError, nothing changed: left already, a position reserved or exit-reserved
+    # (naming the mission), a vehicle inside, a pallet with an open request; else pallet.removed per pallet, truck.departed, entity.retired
+```
+
+A drop-off: `before=Phase("travel_in", t_in, length / 2, loaded=True)`, `leave=Phase("travel_out", t_out, length / 2)`, with
+`t = (length / 2) / v_max` from `limits(load_weight, level).v_max` for a `KinematicProfile`, else
+`speed_profile.travel_time(length / 2, load_weight, level)`; `level` is the battery share at the start of the service (1.0
+without a battery); a non-positive or non-finite speed or time raises `ValueError` naming the type, an emptied battery fails the
+run `battery_depleted`. `check_reachable` answers `no_pick_up` for a pick-up. State: the holder fields, `inside` and the
+constants `capacity` and `dock`; a dock records `truck`, `length` and `width`. Events: `truck.arrived`, `truck.departed`.
+
 ## Vehicles
 
 ### AGVState

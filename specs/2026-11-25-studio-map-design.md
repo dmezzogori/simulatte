@@ -732,3 +732,33 @@ in lower case.
   Measured at Task 17 (ANGLE Metal, three runs each): `fleet100` scene p95 4.3 to 4.4 ms, `lanes1000` 19.9 to 23.9 ms,
   against 4.2 and 22.1 ms for the 0.18.0 workloads of the same names, whose recordings differ. The 1,000-vehicle
   workload stays above the 16.7 ms budget, the known limit Davide accepted for 0.18.0 (§14, §8.4).
+
+## Warehouse components amendment (2026-12-05)
+
+The [warehouse design](2026-12-02-warehouse-design.md) (W24, W36, §5.2, §5.9, §7) and plan 2 of its work amend this
+specification. Plan 2 changes no drawing: it makes the recorded state and the layout that plan 5 draws from. The
+[acceptance record](research/2026-12-02-warehouse-2-acceptance.md) holds the evidence.
+
+- **The reader of schema 1.2 (§5.9).** `studio/packages/trace` opens a bundle of version 1.2 (`VERSIONS` gains it) and
+  knows `layered-v3`, `KINDS_1_2`, `OUTLINED_KINDS` and the bound kinds `stand`, `rack`, `staging_area`, `dock` and
+  `production_line`; it validates a target's `outline` and `node_ids`, and the consistency of version, algorithm name and
+  targets, as the Python reader does. The saved file layer and code patches of a bundle still accept 1.0 and 1.1 only,
+  because a layout file is never 1.2. `studio/packages/scene` lists `truck` among the kinds that are never picked
+  (`UNPLACEABLE`).
+- **What the map draws (§5.4).** The reserved shapes of the map (a rack, a staging area, a dock) are not drawn yet, and
+  nor is a stand: a recording with one opens, and the element is drawn with the plain glyph of a kind the map does not
+  know, at the place the layout gave it (`studio/packages/scene/src/index.ts`, where the sprites of the map model are
+  separated from the other glyphs). A truck has no place on the floor and is not drawn. The Overview's untaken requests
+  are as the 2026-12-03 amendment says.
+- **The recorded state plan 5 draws from (Tasks 23 to 25 and 28).** The state of each holder of positions is the buffer's
+  (`pallets`, `skus`, `reserved`, `exits`, `capacity`, each holding only the positions concerned), written in the initial
+  state and changed by the pallet and position events. A rack adds `serving` (position id to vehicle id, set by
+  `service.started`, cleared by `service.ended`) and the constants `levels`, `sides`, `verticals`, `places_per_span`,
+  `bay_width`, `depth` and `aisle_width`; a staging area the constants `rows`, `columns`, `drop_off` and `pick_up`; a truck
+  `dock`, `capacity` and `inside` (the vehicle inside, or null); a dock `truck` (set by `truck.arrived`, cleared by
+  `truck.departed`), `length` and `width`. The zone of each row is an ordinary `zone` entity of the traffic controller
+  (`reserved_by`, `orientation`). No event writes a constant. A reader of a trace sees `levels` and `sides` as arrays.
+- **Fixtures.** `studio/fixtures/map/components.json` is the frame of the components example
+  (`examples/intralogistics_components.py`) at 1,340 s, and `tests/fixtures/traces/generated/example_components.simtrace`
+  its recording, in chunks of 2,000 events, with the expected values beside it; `studio/packages/scene/test/components.test.ts`
+  pins that the map projects the frame, draws no sprite for a new kind and leaves the rest of the frame as it was without them.

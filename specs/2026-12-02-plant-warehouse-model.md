@@ -850,7 +850,12 @@ P(mono)              = Σ_z w_z × P(mono | z)
 - **A-22.** No vehicle waits on a row's access node or on its junction for that row (hold-back over the zone of
   G-34). A loaded B vehicle that cannot enter its row waits on the node before the row's junction, with its pallet on
   board and its mission started, in state `traffic_wait`. There are no dedicated buffers and no removal from the
-  network.
+  network. (Checked by plan 2's stress after every event, not guaranteed by a rule: a vehicle can still wait on a
+  junction in the middle of a move or after a give-up there. When two junctions are consecutive on an aisle, the node
+  before one is the other, and a vehicle waiting for row `r` stands on the way out of row `r - 1`: a geometry with a node
+  between consecutive junctions avoids it. Through traffic toward a waiter on a two-way aisle can close a cycle, a
+  deadlock under `WaitOnly`. Plan 3 checks the plant's geometry against both; plan 2's stress used one-way and
+  two-way aisles of its own, not the backbones of G-31 and G-36.)
 
 ### 9.3 Columns
 
@@ -1544,6 +1549,7 @@ there, and await Davide's confirmation unless the row says he confirmed it.
 | §16.3 | SR-03 static conventions as test data to verify | Normative | Proposal adopted |
 | Dropped | Commit pins, branch and version references, code-reading evidence, phases, traceability matrix, revision history, delivery instructions | Not carried | Not model rules |
 | G-34, A-22, F-13, AC-06, AC-07 | This document as first written: the lane zone over the 11 positions; the wait "off the access node" | The zone covers the two access nodes too; a waiting vehicle stands on the node before the row's junction; the junction is a service node | Planning, W37 (plan 2 D1, D2; evidence in plan 2, Task 27); confirmed by Davide on 2026-12-02 |
+| G-34, A-22 | The zone and the wait as amended by W37 | Built as G-34 says: `StagingArea` accepts exactly one zone for each row, of capacity 1 with hold-back, over the row's nodes, access nodes included, with the segments between consecutive nodes optional as members, and refuses any other declaration and any row joined to another row. Plan 2's evidence adds to A-22: the rule is checked by a stress, not established; consecutive junctions put a waiting vehicle on another row's way out; two-way aisles can close a cycle | Plan 2, Tasks 25 and 27 (acceptance record, Lane evidence) |
 | G-36 | This document as first written: backbone nodes admit `node_capacity` | Backbone nodes admit 2 and backbone arcs allow passing; the residual cycle is stated | Planning, W39 (plan 3 P3-D1, evidence in plan 3, Task 37); confirmed by Davide on 2026-12-02 |
 | F-34, F-24, §15 | This document as first written: the reference mission policies send a vehicle to any position the column rules allow, also into a row another vehicle holds | They never assign a mission into a row another vehicle holds and are asked again when a row is freed (`ROW_LEFT` added to the mission slots' triggers); the residual cycle of G-36 is unreachable from them | W59, decided by Davide on 2026-12-02 with his confirmation of W39 (plan 4, Tasks 56 and 57) |
 | G-37 | This document as first written: silent on speed and battery | Vehicles are not slowed as their battery drains | Planning, W52 (plan 3, Task 38); awaiting Davide's confirmation |

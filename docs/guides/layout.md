@@ -199,6 +199,14 @@ presentation and is not part of `physical_hash`; its footprint and a vehicle's s
 placement field is. The rule, its limits and how to override it are described under
 [placement of facilities](intralogistics.md#placement-of-facilities).
 
+A stand, rack, staging area or dock goes further: a bundle with a target of one of these kinds (or of the plant's
+`production_line`) is **schema 1.2** and its automatic placement is named `layered-v3`. A rack, a staging area and a dock
+carry an `outline` in their target, the four corners of the rectangle they occupy, which the component computes from the
+nodes it is bound to, and the layout places them at the centre of it, with the rectangle's rotation and footprint (see
+[Components of the fleet layer](#components-of-the-fleet-layer)); a stand is placed beside its node, as a buffer. The bundle
+saves those inputs in `targets`, and the readers refuse a bundle whose algorithm name or schema version disagrees with its
+targets. Every bundle without such a target keeps the version, the name and the hashes it had.
+
 ```python { .run }
 from simulatte import Environment
 from simulatte.layout import reresolve_presentation
@@ -456,11 +464,16 @@ is drawn as an outline), and `relocate=True` binds a vehicle's `node` through it
 by a layer above is registered in one place on the Python side, with a placement that agrees with
 `simulatte.layout.kinds.PLACEMENTS`; an equal registration again is a no-op, and a different one raises `ValueError`.
 
-The kinds in this release (the coordinator is listed for its entity kind and registers nothing: it has no node field):
+The kinds in this release (the coordinator and the truck are listed for their entity kinds and register nothing: they have no node field; `production_line` is a schema 1.2 kind that the plant model registers; the readers know it already):
 
 | Kind | Component | Bound to | Placed |
 |---|---|---|---|
 | `buffer` | `Buffer` | the node it is served from | beside its node, away from the network |
+| `stand` | `Stand` | the node it is served from | beside its node, away from the network |
+| `rack` | `Rack` | its aisle nodes (`aisle`) | by its outline: along the aisle from the first vertical to the last, widened by half a bay at each end, across half the aisle plus a depth of slots on each side that has slots |
+| `staging_area` | `StagingArea` | its position nodes (`positions`) and access nodes (`access`) | by its outline: the positions' bounding rectangle in the frame of the first row, widened by `pitch / 2 + margin` on each axis |
+| `dock` | `Dock` | the node a vehicle enters a truck from | by its outline: from its node away from the network by the bed's `length`, `width` across, centred on that line |
+| `truck` | `Truck` | nothing: it registers no node field, and its positions are served from its dock's node | no place on the floor, as a coordinator, and it does not make a bundle 1.2 |
 | `parking_area` | `ParkingArea` | its node | centred on it, 3 m by 3 m |
 | `charging_station` | `ChargingStation` | its node | centred on it, 3 m by 3 m |
 | `agv` | `AGV` | its initial node, set through `current_node` | footprint from its type's `size` |
@@ -469,6 +482,25 @@ The kinds in this release (the coordinator is listed for its entity kind and reg
 
 A `buffer` saves the `node_ids` it is bound to in the bundle's targets, as a warehouse did, so a bundle with a buffer is
 named `layered-v2` (the table of hashes is in [Auto layout and saved presentation](#auto-layout-and-saved-presentation)).
+
+**Outlined placement and schema 1.2.** A kind whose `placement` is `"outlined"` registers an `outline` function, called
+when the layout is prepared with the component and the node ids bound to each of its fields, and answers four corners
+(`layout.auto.outline_box(origin, heading, along, across)` builds them exactly: a heading that is a multiple of 90 degrees
+uses exact unit vectors, so a box of dyadic numbers has exact corners). The target saves the corners and its `node_ids`;
+the layout places the entity at the mean of the corners, with rotation the heading of the first corner to the second and
+a footprint of the two side lengths. A bundle is schema `1.2` exactly when a target is of kind `stand`, `rack`,
+`staging_area`, `dock` or `production_line`; `1.2` without such a target, or `1.0` and `1.1` with one, is refused. **Layout
+files keep `1.0` and `1.1`**: the schema `1.2` is a version of bundles, and no field is added to a file. The Python and
+TypeScript readers open all three.
+
+A rack and a staging area need a direction to draw the rectangle in: from the first aisle node to the last, or from
+position (0, 0) to position (0, last column). A rack of one vertical, or an area of one column, must give `heading=`,
+and the layout raises `LayoutError` naming the component otherwise. Handles that the layout resolves to one node (two
+lane vertices at one intersection) are refused with a `LayoutError` too: the nodes of a rack's aisle, and those of an
+area's positions and access, must be distinct. A rotation that is neither a multiple of 90 degrees nor a heading along an axis is computed
+with `atan2`, which the platform's math library may round differently: the corners, the centre and the footprint are
+exact, but such a rotation is not pinned across platforms, and neither is the hash that contains it. Axis-aligned
+outlines, the usual case, are exact.
 The kinds `warehouse` and `order` of 0.18.0 are not registered: the Python reader refuses a bundle that carries a
 `warehouse` target with `node_ids` (`LayoutError` naming the kind), and Studio's TypeScript reader still opens it, skipping
 the warehouse, which the map neither draws nor picks.
@@ -507,7 +539,8 @@ the graph, or a capacity below 1, raises `LayoutError`.
   with them, and name an unknown id or a pair that is not an arc in a `LayoutError`. `Lattice` and `Lanes` take
   addresses only.
 
-Readers accept `1.0` and `1.1`; a `1.0` file with a `1.1` field is an error that names the field, and `save()`
+Readers of layout files accept `1.0` and `1.1` (a bundle may also be `1.2`, see [Components of the fleet
+layer](#components-of-the-fleet-layer)); a `1.0` file with a `1.1` field is an error that names the field, and `save()`
 writes `1.1` only when a `1.1` field is present. Code declarations (`Lanes`, `Lattice`, `Explicit`, `Connector`,
 `NetworkOverride`) accept the same fields, and a prepared bundle is `1.1` exactly when its layers use one.
 

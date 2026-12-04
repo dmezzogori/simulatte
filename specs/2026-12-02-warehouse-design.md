@@ -3,7 +3,10 @@
 - **Status:** approved by Davide on 2026-12-02 (revision 3, with W17 confirmed); approval is not verification
   evidence. Plan 1 implemented on `feature/warehouse` at `2621453c` (its code is that of `0418a6a4`, W63); the
   commit that completes its acceptance record, `specs/research/2026-12-02-warehouse-1-acceptance.md`, follows.
-  Plans 2 to 5 are not implemented.
+  Plan 2 implemented on `feature/warehouse`: its code is that of `83389e75`; the commit that follows holds its
+  documentation, the amendments to five documents and its acceptance record,
+  `specs/research/2026-12-02-warehouse-2-acceptance.md`, whose long gates are run on the final tree. Plans 3 to 5 are
+  not implemented.
 - **Baseline:** `main` at `814bde89` (version 0.18.0 released, plus CI and dependency commits; the PyPy lanes
   run PyPy 3.12).
 - **Branch:** `feature/warehouse`, from `main`. This work is the 0.19.0 release.
@@ -195,7 +198,7 @@ decision or a passage of §5 to §11, that passage has been corrected and the ea
 | W34 | Planning (plan 1 Task 6). A traffic policy's `make_way_target` may answer `StayIdle()`: the idle blocker is not asked to move, and the waits behind it are reported stuck as when the fleet refuses. `WaitOnly` answers it. |
 | W35 | Planning (plan 1 Tasks 2, 10). The stalled bound is a hard cap, whether or not the state changed: `Environment.settle_limit` (default 1,000) settle passes per instant and `Coordinator(max_round_decisions=10_000)` decisions per round; exceeding either fails the run with `RunFailure(stalled)`. Amends §5.5. |
 | W36 | Planning (plan 2 D8, Task 22); confirmed by Davide on 2026-12-02. Schema 1.2 and `layered-v3` apply exactly to bundles with a target of kind `stand`, `rack`, `staging_area`, `dock` or `production_line`; a bundle whose only new kind is `buffer` keeps its schema and `layered-v2` (a buffer is placed beside its node as a warehouse was); layout files keep 1.0 and 1.1; a `truck` is never placed. Amends W24. |
-| W37 | Planning (plan 2 D1, D2, Tasks 25, 27); confirmed by Davide on 2026-12-02. A row's lane zone covers its two access nodes as well as its positions, so that a vehicle waiting for the row stands on the node before the row's junction and the junction, the row's only way out, stays free; the junction of each access node is a service node. Amends §5.6, companion G-34, A-22 and F-13. |
+| W37 | Planning (plan 2 D1, D2, Tasks 25, 27); confirmed by Davide on 2026-12-02. A row's lane zone covers its two access nodes as well as its positions, so that a vehicle waiting for the row stands on the node before the row's junction and the junction, the row's only way out, stays free; the junction of each access node is a service node. Amends §5.6, companion G-34, A-22 and F-13. Plan 2's evidence is in the amendment at the end of this document. |
 | W38 | Planning (plan 2 D4, Task 28). A `Truck` has `capacity` positions, all served from its dock's node, with no internal geometry, because a mission's destination is a position. Amends §5.2. |
 | W39 | Planning (plan 3 P3-D1, Task 37); confirmed by Davide on 2026-12-02. The interface backbones are two-lane: every backbone node admits two vehicles and every arc between consecutive backbone nodes allows passing. Known limit: two vehicles waiting on one backbone node whose occupants leave through it still close a cycle. A user policy that sends a vehicle to a row another vehicle holds can reach it; the residual deadlock is unreachable from the reference policies, which never do (W59). Amends companion G-36. |
 | W40 | Planning (plan 1 Task 10). Transport requests are recorded: events `request.opened` and `request.closed` and a `requests` field of the `coordinator` entity. Extends §5.9. |
@@ -690,3 +693,40 @@ Corrections: a dead-end claim does not hold the way out (§2, §5.6 rewritten on
 
 Contradictions removed: the outcomes of a travel (§5.3); energy planning against the 0.18.0 diversion (W17);
 conservation and trucks (§5.1, §5.2); the reason for W14 against missions as entities (W14, §5.9).
+
+## Amendment at the end of plan 2 (2026-12-05)
+
+Plan 2 (Tasks 21 to 32) builds `Stand`, `Rack`, `StagingArea` with lanes, `Dock` and `Truck`, the layout kinds of 0.19.0,
+outlined placement, schema 1.2 and `layered-v3`. The [acceptance record](research/2026-12-02-warehouse-2-acceptance.md)
+holds the evidence, the rulings of the work and the decisions below. Decisions D1 to D8 of the plan are the ones this
+document already has: D1 and D2 are W37, D4 is W38, D5 to D7 are W46 to W48 (built by plan 1), D8 is W36. Davide confirmed W36,
+W37 and W46 to W48 on 2026-12-02; D4 (W38) is awaiting his confirmation.
+
+- **§5.6 and W37, the hold-back finding.** The zone over the access nodes does what W37 says, and the evidence adds three
+  points. The hold-back claim reaches the leg onto the junction only when the legs onto the junction and into the row are
+  one route, so the fleet layer composes every route into or out of a row (the routers stay unaware of rows, plan 2 D3).
+  A travel that starts on the junction claims the zone with its first leg and waits on the junction, so the junction is a
+  service node (D2). A vehicle waiting for row `r` stands on the node before its junction, which in a layout of
+  consecutive junctions is row `r - 1`'s junction: W37 keeps free the junction of the row waited for, not another row's.
+- **§5.6, what is not guaranteed.** That no vehicle waits for a row on a junction or an access node is checked by the
+  stress after every event and holds in it, but no rule establishes it: a vehicle can come to wait on a junction mid-move
+  or after a give-up there. Through traffic toward a waiter on a two-way aisle closes a cycle, a deadlock under `WaitOnly`;
+  plan 3's layout is to be checked against it. A row held by a vehicle with no mission is not failed by the round: the
+  stock rest slots retry while some vehicle is busy outside a wait.
+- **§5.6, corridors.** "Whether the corridors derived over the same nodes interfere with the zone is verified in plan 2;
+  if they do, a row is excluded from corridor derivation." They do, in the stress under `WaitOnly`: some rows stay held to
+  the horizon with the corridors derived over rows and not without them. The exclusion is not built, because it would add a
+  layout-file field and files would no longer keep 1.0 and 1.1 (W36); it is awaiting Davide's ruling (acceptance record,
+  ruling R1).
+- **§5.2.** `Rack` serves each vertical from its aisle node, with one lock for each vertical and a `lift` phase and a
+  `descent` phase at the type's `LiftSpeeds` (W31); `Truck` is loaded from its dock's node (W38) and its bed times come
+  from the speed profile (`limits` when it has them, else `travel_time`; an emptied battery fails the run
+  `battery_depleted`); `StagingArea` checks the path inside a row (`lane_blocked`, `lane_conflict`).
+- **§5.4.** The stock dispatch slots ask the origin's and the destination's `check_reachable` as well as the routes, so
+  they are usable with every holder (ruling R3).
+- **§5.9.** The kinds `stand`, `rack`, `staging_area` and `dock` register with the layout; schema 1.2 and `layered-v3`
+  apply to bundles with a target of these kinds or of `production_line`, files keep 1.0 and 1.1 (W36), and a rotation that
+  is not a multiple of 90 degrees comes from `atan2` and is not pinned across platforms. The events `truck.arrived` and
+  `truck.departed` are added; the state touches of the pallet and position events cover the new holder kinds.
+- **§7.** Studio reads schema 1.2 and draws the new kinds as plain glyphs until plan 5; a truck is not drawn.
+

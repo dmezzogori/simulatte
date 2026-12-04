@@ -37,12 +37,13 @@ def test_pairs_cover_all_gallery_scripts() -> None:
     assert sorted(PAIRS.values()) == scripts
 
 
-# intralogistics.md embeds four scripts, in document order.
+# intralogistics.md embeds five scripts, in document order.
 INTRALOGISTICS_BLOCKS = [
     "intralogistics_simple.py",
     "intralogistics_intermediate.py",
     "intralogistics_advanced.py",
     "intralogistics_traffic.py",
+    "intralogistics_components.py",
 ]
 
 
@@ -60,7 +61,7 @@ def test_intralogistics_run_blocks_match_example_files() -> None:
 
 # The two guides of the fleet layer: every { .run } block executes, as the layout guide's do
 # (tests/layout/test_acceptance.py). The counts are the escape guard.
-FLEET_LAYER_GUIDES = {"pallets-and-missions.md": 3, "decisions.md": 2}
+FLEET_LAYER_GUIDES = {"pallets-and-missions.md": 4, "decisions.md": 2}
 
 
 def test_the_run_blocks_of_the_fleet_layer_guides_execute() -> None:

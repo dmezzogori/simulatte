@@ -41,7 +41,7 @@ A state the map does not know is drawn grey, and the click detail names it. A ve
 
 **Charging station.** A filled outline with a bolt and the count `slots in use / slots`.
 
-**Reserved shapes.** Racks, staging areas and docks are not drawn in this release. Their shapes are reserved so that later work does not clash with the sprites above: a rack is a narrow rectangle with cross bars, a staging area a dotted outline with floor positions, and a dock a three-sided bracket on the edge of a building.
+**Reserved shapes.** The map does not draw racks, staging areas, docks or stands yet. A recording that has one opens, reads its schema 1.2 layout and shows the element with the plain glyph that the map gives every kind it does not know, at the place the layout gave it (a rack, an area and a dock by their outlines); its recorded state is what a later release of the map will draw from (a rack's `levels`, `sides` and `serving`, an area's `rows`, `columns` and the zone of each row, a dock's `truck` and a truck's `inside`). A `truck` has no place on the floor and is not drawn. Their shapes are reserved so that later work does not clash with the sprites above: a rack is a narrow rectangle with cross bars, a staging area a dotted outline with floor positions, and a dock a three-sided bracket on the edge of a building.
 
 **Everything else.** Servers, the pre-shop pool, jobs and kinds the map does not know are drawn as before. Fleets and coordinators have no place on the floor and are not drawn. A recording made by 0.18.0 has `warehouse` and `order` entities: the map draws neither and picks neither, and other kinds it does not know keep their glyph.
 

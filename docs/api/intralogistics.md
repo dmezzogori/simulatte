@@ -249,6 +249,45 @@ A stock is individual pallets in the positions of holders; see [Pallets, positio
       heading_level: 3
       members: [node, available, service, service_time, picked_up, dropped_off]
 
+### Stands, racks, staging areas, docks and trucks
+
+These holders build on `Holder`; the guide describes each in [Pallets, positions and missions](../guides/pallets-and-missions.md#stands). A rack's slot is addressed by a `RackSlot(span, place, side, level)`, whose `side` is a `RackSide` (`"left"` or `"right"`); a staging area's rows are `Lane`s, and a lane's `side` is a `Side` (`"start"` or `"end"`). The rules `no_lift`, `lane_blocked`, `lane_conflict` and `no_pick_up` are returned by their holder's `check_reachable`. `simulatte.intralogistics.lanes.lane_route` composes a route with the rows' paths; every router call of the fleet layer goes through it, and its names are not part of the interface.
+
+::: simulatte.intralogistics.Stand
+    options:
+      heading_level: 4
+      members: [node, position, pallet]
+
+::: simulatte.intralogistics.Rack
+    options:
+      heading_level: 4
+      members: [slot, address, vertical, height, aisle_node, aisle, serving, service, service_time, service_lock, check_reachable]
+
+::: simulatte.intralogistics.RackSlot
+    options:
+      heading_level: 4
+      members: false
+
+::: simulatte.intralogistics.StagingArea
+    options:
+      heading_level: 4
+      members: [position, address, side, lane, lanes, path, reachable, approach, check_reachable, service_nodes]
+
+::: simulatte.intralogistics.Lane
+    options:
+      heading_level: 4
+      members: [access, path]
+
+::: simulatte.intralogistics.Dock
+    options:
+      heading_level: 4
+      members: [node, truck]
+
+::: simulatte.intralogistics.Truck
+    options:
+      heading_level: 4
+      members: [inside, depart, service, service_time, service_lock, check_reachable]
+
 ## Vehicles
 
 ::: simulatte.intralogistics.AGV

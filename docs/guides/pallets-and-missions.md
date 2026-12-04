@@ -2,8 +2,8 @@
 
 Stock in Simulatte's intralogistics package is made of individual pallets. A pallet lies in a position of a holder or
 stands on a vehicle, and a vehicle moves it with a mission. This guide describes the objects (pallets, positions,
-holders, `Buffer`), the missions and the `Fleet` commands that make them, the parking and charging places, and the
-rules that keep the stock consistent. The decisions about which vehicle moves which pallet are taken by the slots of the
+holders, `Buffer` and the holders that build on it: `Stand`, `Rack`, `StagingArea`, `Dock` and `Truck`), the missions and
+the `Fleet` commands that make them, the parking and charging places, and the rules that keep the stock consistent. The decisions about which vehicle moves which pallet are taken by the slots of the
 [coordinator](decisions.md); the traffic and routing that carry out the travels are in the
 [intralogistics guide](intralogistics.md).
 
@@ -11,12 +11,17 @@ rules that keep the stock consistent. The decisions about which vehicle moves wh
 from simulatte.intralogistics import (
     SKU,
     Buffer,
+    Dock,
     Fleet,
     Mission,
     MissionState,
     Pallet,
     Position,
     PositionState,
+    Rack,
+    StagingArea,
+    Stand,
+    Truck,
 )
 ```
 
@@ -70,6 +75,7 @@ state. The defaults are those of a holder with no geometry and no time of its ow
 | `service_nodes()` | the nodes a vehicle serves the positions from; no vehicle may rest on one |
 | `free_positions()`, `pallets(sku=None)` | the free positions and the pallets held, in index order |
 | `check_reachable(position, agv, operation)` | the name of a rule that forbids the service now, or `None` |
+| `approach(position, operation)`, `lanes()` | the fixed path inside the holder from the node where the router hands over to the position's node, and the holder's lanes; both empty unless the holder has rows (a `StagingArea`) |
 | `service(position, pallet, agv, operation)` | a `Service`, drawn once when the service starts |
 | `service_time(agv_type, position, operation, *, load_weight=0.0)` | the holder's own time, without drawing anything |
 | `service_lock(position)` | a `simpy.Resource` of capacity 1 for an exclusive service, or `None` |
@@ -97,8 +103,9 @@ board (the load weight of that drain). A service runs in this order:
    node.
 7. `service.ended`, then the lock is released.
 
-A service of the base time only emits no service event. The next example is a drop-off into a truck, built as a
-`Buffer` whose drop-off has a lock, a travel in, a base time of 2 and a travel out:
+A service of the base time only emits no service event. The next example writes such a service by hand, as a
+`Buffer` subclass whose drop-off has a lock, a travel in, a base time of 2 and a travel out; `Rack` and `Truck`, below,
+are holders of this kind that the library provides:
 
 ```python { .run }
 import simpy
@@ -122,7 +129,7 @@ from simulatte.intralogistics.events import MissionStateChanged, PalletMoved, Se
 from simulatte.layout import Explicit
 
 
-class Truck(Buffer):
+class LoadingBay(Buffer):
     """One vehicle at a time; a drop-off drives in for 3, takes 2 and drives out for 5."""
 
     def __init__(self, **kwargs):
@@ -147,7 +154,7 @@ with Environment() as env:
     env.layout.set_network(Explicit(LayoutGraph([a, b], [Arc(a, b)])))
     box = SKU("box", weight=10.0, volume=0.1)
     store = Buffer(env=env, name="Store", node=env.layout.node("A"), capacity=2, initial={box: 1}, pick_time=4.0)
-    truck = Truck(env=env, name="Truck", node=env.layout.node("B"), capacity=2)
+    bay = LoadingBay(env=env, name="Bay", node=env.layout.node("B"), capacity=2)
     cart = AGVType(
         name="cart",
         speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
@@ -163,12 +170,12 @@ with Environment() as env:
 
     env.bus.subscribe(show, (MissionStateChanged, PalletMoved, ServiceStarted, ServicePhase, ServiceEnded))
     env.activate()
-    mission = fleet.assign(store.pallets()[0], truck.positions[0], agv)
+    mission = fleet.assign(store.pallets()[0], bay.positions[0], agv)
     env.run()
     print(mission.state.value, f"battery {agv.battery.level:.1f}")
 ```
 
-The pallet reaches the truck at 21.0, when the base time ends, and the mission is concluded at 26.0, after the way out.
+The pallet reaches the bay at 21.0, when the base time ends, and the mission is concluded at 26.0, after the way out.
 
 ## Buffer
 
@@ -204,6 +211,201 @@ position id to its pallet, its SKU, the mission reserving it and the mission tak
 
 A buffer is placed beside its node by the layout, as a warehouse was in 0.18.0 (see the
 [layout guide](layout.md#components-of-the-fleet-layer)).
+
+## Stands
+
+A `Stand` is one position served from one node: the place where a pallet is handed over, such as the output of a line.
+It has no source and no sink; its owner creates a pallet on it with `create_pallet(stand.position, sku)`, which raises
+while the position is occupied or reserved. Its services take the vehicle's base time only, its node is a service node,
+and every vehicle reaches it.
+
+```python
+Stand(env=env, name="Line output", node=env.layout.node("S"))  # a handle of the layout; label= is optional
+```
+
+`stand.position` and `stand.pallet` read the position and its pallet. The recorded state is that of a buffer of capacity
+1 (`pallets`, `skus`, `reserved`, `exits`, `capacity`). The layout places a stand beside its node, as a buffer.
+
+## Racks
+
+A `Rack` is a set of slots by span, place in the span, side of the aisle and level, along an aisle. The aisle is given as
+one node handle for each **vertical**, the column of slots over one floor location, in order along the aisle. Every slot
+of a vertical, on both sides and at every level, is served from the vertical's aisle node.
+
+```python
+Rack(
+    env=env,
+    name="Rack",
+    aisle=[node("R0"), node("R1"), node("R2"), node("R3")],  # one node per vertical, in order along the aisle
+    levels=(0.0, 1.5, 3.0),  # heights in metres, from 0 up, strictly increasing; one level is allowed
+    sides=("left", "right"),  # the sides that have slots, seen along the aisle from its first node to its last
+    places_per_span=2,  # verticals per span; the number of aisle nodes is a multiple of it
+    bay_width=1.25,
+    depth=1.2,
+    aisle_width=3.0,  # metres; they draw the outline in the layout only
+    heading=None,  # degrees; None takes the direction from the first aisle node to the last
+)
+```
+
+`rack.slot(span, place, side, level)` returns the position, `rack.address(position)` is its inverse (a `RackSlot`), and
+`rack.vertical(position)`, `rack.height(position)` and `rack.aisle_node(vertical)` read where it is. The position of
+slot `(span, place, side, level)` has the index `((vertical * len(sides)) + sides.index(side)) * len(levels) + level`,
+with `vertical = span * places_per_span + place`. A rack of one vertical, or whose first and last aisle nodes coincide,
+has no direction to draw from: give `heading`, or the layout raises `LayoutError` naming the rack at preparation. The aisle
+nodes must be distinct after the layout resolves them.
+
+A vertical is served by one vehicle at a time: the rack has one lock for each vertical, shared by both sides and every
+level, so a second vehicle at the node waits in `OPERATIONAL_WAIT` until the first service ends (a rack's `serving` maps
+the position being served to the vehicle). A service above the floor has a vertical motion before or after the vehicle's
+base time, at the vertical speeds of its type (`AGVType(lift=LiftSpeeds(up_loaded, up_unloaded, down_loaded,
+down_unloaded))`, in metres per second), and the horizontal and vertical motions do not overlap:
+
+| Operation | `before` phase | after the base time |
+|---|---|---|
+| drop-off at height `h` | `lift`, `h / up_loaded` | `descent`, `h / down_unloaded` |
+| pick-up at height `h` | `lift`, `h / up_unloaded` | `descent`, `h / down_loaded` |
+
+At height 0 there is neither phase, and no zero-length timeout. The pallet changes hands between the two: a drop-off's
+slot is occupied when the base time ends, with the descent still to come, and a pick-up's slot is free when the base
+time ends. A vehicle whose type has no `lift` serves level 0 only: a mission to or from a slot above the floor is refused
+with the rule `no_lift`, and `Rack.service_time` raises `ValueError` naming the type. The recorded state is that of a
+holder (`pallets`, `skus`, `reserved`, `exits`) with `serving` and the constants `capacity`, `levels`, `sides`,
+`verticals`, `places_per_span`, `bay_width`, `depth` and `aisle_width`; no event writes a constant. The layout places a
+rack by its own outline (see the [layout guide](layout.md#components-of-the-fleet-layer)).
+
+## Staging areas
+
+A `StagingArea` is a grid of positions, one node per position, in which each row is a lane: a vehicle enters a row from
+one of its two ends, goes along it to its position, serves it, and leaves by the end it entered. It drops off entering
+from the area's `drop_off` side and picks up entering from its `pick_up` side (`"start"`, at column 0, or `"end"`).
+
+```python
+StagingArea(
+    env=env,
+    name="Staging",
+    rows=[[node(f"P{r}{c}") for c in range(4)] for r in range(3)],  # rows[r][c] is the node of row r, column c
+    access=[(node(f"SA{r}"), node(f"EA{r}")) for r in range(3)],  # the (start, end) access nodes of each row
+    drop_off="start",  # the side a drop-off enters from
+    pick_up="end",  # the other side, for a pick-up
+    pitch=(1.5, 2.0),
+    margin=(0.25, 0.25),  # metres; they draw the outline in the layout only
+    heading=None,
+)
+```
+
+The position of row `r`, column `c` has the index `r * columns + c`: `area.position(r, c)` and `area.address(position)` are
+inverse, `area.side(operation)` is the side an operation enters from, and `area.lane(r)` is the row's `Lane` (its `nodes`,
+the two `junctions`, the declared `zone`, `access(side)` and `path(node, side)`). Its services take the vehicle's base time
+only and are not exclusive: the row's zone, not a lock, keeps two vehicles out of one row. The positions, the access nodes
+and the two junctions of every row are service nodes, so no vehicle rests on them.
+
+A position that holds or awaits a pallet is not an obstacle that the traffic controller knows. The area checks the path
+inside the row when a mission is validated (`check_reachable`):
+
+- `lane_blocked`: a position on the path from the operation's side to the target, other than the target, is occupied or
+  reserved (`area.reachable(position, side)` answers the same question);
+- `lane_conflict`, for a drop-off only: the target lies on the in-row path of a mission that holds a reservation or an
+  exit reservation on another position of the same row (it enters from its operation's side).
+
+Either refusal changes nothing. Whether the row's traffic is correct, with which zone over which nodes, is a property of
+the network; [Lanes](intralogistics.md#lanes-the-rows-of-a-staging-area) in the intralogistics guide declares it, says
+where a waiting vehicle stands and what is checked at activation. The area keeps no order logic: which pallet goes to
+which row is the slot's decision.
+
+## Docks and trucks
+
+A `Dock` is the place of one truck, with the node at which a vehicle enters it. A `Truck` is a holder of `capacity`
+positions, all served from the dock's node and without geometry of their own, because the destination of a mission is a
+position: the design reads "no internal positions" as "no internal geometry".
+
+```python
+dock = Dock(env=env, name="Dock", node=env.layout.node("D"), length=13.6, width=2.4)  # the bed, in metres
+truck = Truck(env=env, dock=dock, capacity=6)  # name= is optional: without it the id is truck-<n>
+```
+
+`length` and `width` are the bed that the vehicle drives along, half of it in and half of it out, and draw the dock's
+outline in the layout, away from the network. The dock's node is a service node, though the trucks arrive after
+activation. A truck made at a dock that holds one raises `ValueError` before anything is attached; creating one emits
+`entity.created`, `truck.arrived` and raises the trigger `Trigger.TRUCK_ARRIVED`, which a slot of yours may listen to.
+
+A drop-off into a truck is a service in phases, with one vehicle inside at a time (`truck.inside`, set from the start of
+the service to the end of the last phase): the `travel_in` phase carries the pallet along half the bed (`loaded`, with the
+distance drained from the battery), the base time drops it, and the `travel_out` phase, unloaded, is the mission state
+`leaving`. Each phase takes the time to cover half the bed at the vehicle's speed with that load and at its battery level
+when the service starts: the `v_max` that the type's speed profile reports through `limits(load_weight, level)` if it is a
+`KinematicProfile` (the trapezoidal profile is), else the profile's `travel_time` of that distance. A speed or a time that
+is not positive and finite raises `ValueError` naming the type. A battery that is empty when the service starts fails the
+run with `RunFailure(battery_depleted)`, as it does where a travel looks at it, before the level is read. Nothing is picked
+up from a truck: a pick-up is refused with the rule `no_pick_up`.
+
+`truck.depart()` takes the truck away with its pallets, which it returns in position order. It raises `ValueError`,
+changing nothing, for a truck that left already, a position with a reservation or an exit reservation (naming the
+mission), a vehicle inside (naming it) and a pallet with an open transport request (naming the request). Otherwise it
+emits `pallet.removed` for each pallet in position order, then `truck.departed`, then `entity.retired`, and the fleet
+refuses the truck's positions from then on (`holder_retired`). A transport request destined to a truck that departs stays
+open, and a round that applies it fails `invalid_decision`: closing such requests before a truck departs is the job of
+whatever decides when it does.
+
+The next example stores a pallet at the first level of a rack, which costs a lift and a descent, and loads a second one
+into a truck:
+
+```python { .run }
+from simulatte import Environment
+from simulatte.intralogistics import (
+    AGV,
+    AGVType,
+    Arc,
+    Buffer,
+    Coordinator,
+    Dock,
+    Fleet,
+    LayoutGraph,
+    LiftSpeeds,
+    Node,
+    Rack,
+    SKU,
+    TrapezoidalProfile,
+    Truck,
+)
+from simulatte.intralogistics.events import PalletMoved, ServiceEnded, ServicePhase, ServiceStarted
+from simulatte.layout import Explicit
+
+with Environment() as env:
+    a, r, d = Node("A", 0, 0), Node("R", 10, 0), Node("D", 20, 0)
+    env.layout.set_network(Explicit(LayoutGraph([a, r, d], [Arc(a, r), Arc(r, d)])))
+    box = SKU("box", weight=10.0, volume=0.1)
+    store = Buffer(env=env, name="Store", node=env.layout.node("A"), capacity=2, initial={box: 2})
+    rack = Rack(env=env, name="Rack", aisle=[env.layout.node("R")], levels=(0.0, 3.0), sides=("left",), heading=0.0)
+    dock = Dock(env=env, name="Dock", node=env.layout.node("D"), length=6.0, width=2.5)
+    truck = Truck(env=env, dock=dock, capacity=2, name="Truck")
+    cart = AGVType(
+        name="cart",
+        speed_profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
+        battery_capacity=None,
+        load_time=1.0,
+        unload_time=2.0,
+        lift=LiftSpeeds(up_loaded=0.5, up_unloaded=1.0, down_loaded=0.5, down_unloaded=1.0),
+    )
+    agv = AGV(env=env, agv_type=cart, initial_node=env.layout.node("A"))
+    fleet = Fleet(env=env, graph=env.layout.graph(), vehicles=[agv])
+    Coordinator(env=env, fleets=[fleet])
+
+    def show(event):
+        detail = getattr(event, "phase", None) or getattr(event, "operation", None) or ""
+        print(f"{event.t:6.1f}  {event.type_name:<16}{detail}")
+
+    env.bus.subscribe(show, (PalletMoved, ServiceStarted, ServicePhase, ServiceEnded))
+    env.activate()
+    first, second = store.pallets()
+    stored = fleet.assign(first, rack.slot(span=0, place=0, side="left", level=1), agv)
+    fleet.assign(second, truck.positions[0], agv, after=stored)
+    env.run()
+    print(f"{truck.id} holds {len(truck.pallets())} pallet, {rack.id} holds {len(rack.pallets())}")
+```
+
+The first pallet is lifted 3 m loaded at 0.5 m/s (6 s), dropped (2 s) and the vehicle descends 3 m unloaded at 1 m/s
+(3 s), so the mission ends 11 s after the service starts at 8.0. The second drives 3 m into the truck at the profile's
+2 m/s (1.5 s), is dropped, and drives out for another 1.5 s.
 
 ## Vehicles
 
@@ -388,6 +590,7 @@ vehicle that may stay and has just made way.
 |---|---|
 | fleet commands | `unknown_vehicle`, `pallet_not_at_position`, `pallet_taken`, `same_position`, `holder_retired`, `destination_not_free`, `incompatible`, `vehicle_charging`, `vehicle_busy`, `queue_order`, `unreachable`, `unknown_mission`, `mission_started`, `same_node`, `parking_full`, `target_is_service_node`, `no_battery`, `unknown_station`, `invalid_level`, `level_reached` |
 | decision round | `stay_on_service_node`, `wait_not_later`, `request_closed`, `request_mismatch`, `not_idle` (see the [decisions guide](decisions.md#invalid-decisions-and-run-failures)) |
+| holders of this release | `no_lift` (a `Rack` slot above the floor and a type without `lift`), `lane_blocked` and `lane_conflict` (a `StagingArea`), `no_pick_up` (a `Truck`); each is returned by the holder's `check_reachable` and raised by the command as `InvalidDecision` |
 
 `unknown_station` covers a parking area that is not the fleet's as well as a charging station that is not.
 

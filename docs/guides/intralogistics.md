@@ -2,7 +2,7 @@
 
 For generated lattices, lanes, ports and handles, see the [layout guide](../guides/layout.md). Pallets, positions, holders, missions and the fleet's commands are in [Pallets, positions and missions](pallets-and-missions.md); the slots that decide what the vehicles do are in [Decision slots, the coordinator and the controller](decisions.md). This guide covers the layout's network, the vehicles, traffic control, motion, routing and the fleet's KPIs.
 
-Simulatte's intralogistics subpackage models the transport of individual pallets between holders (buffers, and the racks, staging areas and docks that layers built on it add) by AGV (Automated Guided Vehicle) fleets. It provides a complete toolkit for building, running, and analyzing intralogistics simulations.
+Simulatte's intralogistics subpackage models the transport of individual pallets between holders (buffers, stands, racks, staging areas and docks with trucks) by AGV (Automated Guided Vehicle) fleets. It provides a complete toolkit for building, running, and analyzing intralogistics simulations.
 
 Import everything from a single namespace:
 
@@ -12,7 +12,12 @@ from simulatte.intralogistics import (
     Arc,
     LayoutGraph,  # spatial layout
     SKU,
-    Buffer,  # products and holders of pallets
+    Buffer,
+    Stand,
+    Rack,
+    StagingArea,
+    Dock,
+    Truck,  # products and holders of pallets
     AGV,
     AGVType,
     TrapezoidalProfile,  # vehicles
@@ -47,7 +52,7 @@ from simulatte.intralogistics import (
 
 **Layout** --- Every environment has a layout, `env.layout`, and the transport network is declared on it with `env.layout.set_network(...)`: a `Lattice`, `Lanes`, or `Explicit(graph)` for a directed graph of `Node` and `Arc` objects that you write by hand. Components never take the graph or its nodes themselves: they take handles of the layout (`layout.graph()`, `layout.node(id)`, `layout.node_at(address)`, `layout.port(entity, name)`), which the layout resolves when it is prepared. A concrete `LayoutGraph` or `Node` raises `LayoutError`. After `env.layout.prepare()` or `env.activate()`, `agv.current_node`, `fleet.graph` and the other physical fields hold the resolved objects. Resolved nodes are equal to the ones you declared and are different objects: compare nodes with `==`. The resolved graph is not equal to the declared one, and its arcs are one-way: a two-way arc is two arcs with `bidirectional` false, so test for the way back with `fleet.graph.arc_between(v, u) is not None`. Before that, reading one raises `LayoutNotReady`. In an explicit graph, nodes have (x, y) coordinates; arcs can be one-way or bidirectional, carry an optional `speed_limit`, a travelled `length` (the chord between the endpoints when omitted; never shorter than it) and a `passing` flag (opposite traffic may pass on the arc). `LayoutGraph.length(u, v)` and `path_length(path)` use the travelled length; `distance` and `path_distance` keep the chord.
 
-**Pallets and holders** --- Stock is individual pallets. A `Pallet` lies in a `Position` of a holder or stands on a vehicle, and a holder is an entity that owns positions and says how a vehicle serves them. The generic holder is `Buffer`: positions served from one node, optionally an endless source or sink of pallets. See [Pallets, positions and missions](pallets-and-missions.md).
+**Pallets and holders** --- Stock is individual pallets. A `Pallet` lies in a `Position` of a holder or stands on a vehicle, and a holder is an entity that owns positions and says how a vehicle serves them. The generic holder is `Buffer`: positions served from one node, optionally an endless source or sink of pallets. `Stand`, `Rack`, `StagingArea`, `Dock` and `Truck` are holders that add what a warehouse needs: one handover position, slots served by a lift, rows that are lanes, and a truck loaded from a dock's node. See [Pallets, positions and missions](pallets-and-missions.md).
 
 **AGV fleet** --- `AGV` instances are typed by `AGVType`, which bundles a `SpeedProfile`, battery parameters (`battery_capacity=None` switches the battery off), a `compatible` predicate over pallets and positions, the vehicle's `length`, `width` and `min_gap`, and optional turning and idle-power models. A vehicle carries one pallet or none. `TrapezoidalProfile` models acceleration, cruising, and deceleration with optional battery degradation and load speed factors; it reports its kinematic limits, so its vehicles pass nodes at speed (see [Motion](#motion)). Without a `battery_degradation_fn` the speed factor equals the battery level, so maximum speed and acceleration fall in proportion to the charge (deceleration is unscaled); pass `lambda level: 1.0` for full speed at any level. A vehicle is in one of eight exclusive states, whose durations sum to the observed time: `IDLE`, `UNLOADED_TRAVEL` and `LOADED_TRAVEL` (any travel, whatever its purpose), `SERVICE` (a pick-up or a drop-off), `TRAFFIC_WAIT` (a traffic claim leaves it waiting, or it stands out the retry delay of a give-up; it is back in its travel state when the wait ends), `OPERATIONAL_WAIT` (a started mission waiting for something that is not traffic: the exclusive lock of a holder's service), `CHARGING_WAIT` (waiting for a place at a charging station) and `CHARGING`. `AGV.utilization()` is the share of time in `BUSY_STATES`: the two travels, `SERVICE` and the two waits of a travel or a mission.
 
@@ -238,7 +243,7 @@ A target that is the node of a parking area of the fleet reserves a place of the
 
 **The chain of make-way moves.** A vehicle that makes way, and is then asked to make way again from where it came to rest, could go round the network without end. Within one chain of moves it does not make way to, or start a make-way move from, a node it already made way from, which bounds a chain by the number of nodes. The chain ends when the vehicle starts a mission, or becomes idle where it blocks no wait and may stay: off a service node. While it lasts, the nodes it made way from are no rest target either (`View.standard_target`, `NearestParking`), and `View.made_way_from(agv)` lists them. A vehicle that must move off a service node and finds no target stays there, as does one whose only candidates are the nodes of its chain; it keeps the chain until it starts a mission or rests elsewhere.
 
-**Service nodes** are the nodes a holder serves its positions from (a buffer's node) and the nodes of the fleet's charging stations (`fleet.service_nodes`). Under a controller that enforces occupancy, no vehicle may rest on one. This replaces the clearing of service nodes that the coordinator of 0.18.0 did by itself (see the [changelog](https://github.com/dmezzogori/simulatte/blob/main/CHANGELOG.md)): moving off is now a decision of the rest slot (`StayInPlace` and `NearestParking` make it), `Stay` on a service node from which the standard search finds a node is an invalid decision, and the round fails the run when a controller that decides rest leaves an idle vehicle there (rule `stay_on_service_node`; see [the decisions guide](decisions.md#the-service-node-rule)). A vehicle whose last rest move ended at that instant where it started may stay for that instant.
+**Service nodes** are the nodes a holder serves its positions from (a buffer's, a stand's or a dock's node, a rack's aisle nodes, and a staging area's position and access nodes with the junction of each row) and the nodes of the fleet's charging stations (`fleet.service_nodes`), computed at activation. Under a controller that enforces occupancy, no vehicle may rest on one. This replaces the clearing of service nodes that the coordinator of 0.18.0 did by itself (see the [changelog](https://github.com/dmezzogori/simulatte/blob/main/CHANGELOG.md)): moving off is now a decision of the rest slot (`StayInPlace` and `NearestParking` make it), `Stay` on a service node from which the standard search finds a node is an invalid decision, and the round fails the run when a controller that decides rest leaves an idle vehicle there (rule `stay_on_service_node`; see [the decisions guide](decisions.md#the-service-node-rule)). A vehicle whose last rest move ended at that instant where it started may stay for that instant.
 
 **Parking.** A move to the node of a parking area with a place available reserves the place at the decision (`parking.reserved`); the vehicle takes it on arrival (`parking.entered`) and gives it back when it next departs from that node (`parking.left`), and a move that ends elsewhere, or is interrupted by a mission or a charge, releases the reservation (`parking.released`). A full area is not a valid target: `Fleet.send` refuses it with `parking_full`. This holds under both controllers. AGVs placed on a parking node at activation take a place only if `ParkingArea.arrive(agv)` is called for them before activation.
 
@@ -262,6 +267,90 @@ Standing deadlocks and stuck waits come from layouts with no place for one vehic
 
 The [traffic example](../examples/intralogistics.md#traffic) runs a two-way corridor with one-way loops at the bays and a siding that doubles as the parking area.
 
+### Lanes: the rows of a staging area
+
+A staging area's rows are lanes: one vehicle at a time, entering and leaving a row by the same end. The area keeps
+pallets out of a row's way (`lane_blocked`, `lane_conflict`: see [Staging areas](pallets-and-missions.md#staging-areas));
+the traffic side is the network's, with no claim rule of its own. A row is a chain of nodes, its start access node, the
+nodes of its positions and its end access node, and each access node joins an aisle at a **junction**, a node outside
+the area, which is the row's only way out on that side.
+
+**The declaration.** The network declares one zone for each row, with the network (the `zones` of `Explicit`; see the
+[layout guide](layout.md#traffic-fields-schema-11)): capacity 1, `hold_back` true, and as node members every node of the
+row, the two access nodes included. The segments between consecutive row nodes may be members too; no other node or
+segment may.
+
+```python
+chain = ["SA0", "P00", "P01", "P02", "P03", "EA0"]  # a row: start access node, four positions, end access node
+zones = {"row:0": {"members": [*chain, *zip(chain, chain[1:])], "capacity": 1, "hold_back": True}}
+env.layout.set_network(Explicit(graph, zones=zones))
+```
+
+`StagingArea` refuses any other declaration when the layout is prepared, at activation, or at once when it is made after
+the layout is prepared, with a `LayoutError` that names the area, the row and the fault:
+
+- consecutive row nodes must be joined by arcs in both directions;
+- each access node has exactly two neighbours, ignoring direction: its row end and a junction that is not a node of the
+  area;
+- exactly one zone touches the row, of capacity 1 and with `hold_back`, whose node members are exactly the row's nodes
+  and whose segment members join consecutive row nodes (a zone over the positions only, or with an extra node, is
+  refused);
+- no position is joined, in either direction, to a node of another row of the area or of another staging area, and no
+  junction is a node of another area's row: **rows may not be joined to other rows**.
+
+Lanes are fixed at activation. The fleet computes its lane nodes, the lane of each, and its service nodes then, from the
+areas that exist: an area built afterwards checks its own rows, as above, but no fleet sees it, and a vehicle added to a
+fleet afterwards is not checked against the rows. A vehicle placed on a lane node at activation raises `ValueError`
+naming the vehicle and the lane.
+
+**Where a vehicle waits.** With `hold_back`, the zone is part of the claim of the leg onto the row's junction, granted
+all or nothing together with the rest of the claim. A vehicle that finds the row held therefore waits on the node before
+the junction, and the junction stays free for the vehicle inside to leave by. This is why the zone covers the access
+nodes: over the positions only, the claim of the leg onto the access node would carry the zone, the waiting vehicle would
+stand on the junction, and every wait for an occupied row would end in a deadlock. For the same reason **junctions are
+service nodes**: a travel that starts on a junction claims the zone with its first leg and would wait where it blocks the
+way out, so no vehicle rests there.
+
+**Routes.** Routers know nothing of rows. Every route of the fleet layer that starts or ends inside a row is composed: the
+router's route outside the rows, and the row's own path inside (`lanes.lane_route`). A vehicle that leaves a row follows a
+fixed *head* (its nodes back to the access node of the side it entered by); a vehicle that goes to a position ends with a
+fixed *tail* (the access node of the operation's side to the position). The plain route is asked first and kept when it
+already has that shape, so the router's kept searches still serve most requests; otherwise the router is asked once more
+with the other lane nodes avoided, and the route that has the shape is the answer, or there is none. A vehicle leaves a row
+by the end it entered, whatever is nearer, and a leg whose vehicle already stands on its goal is not travelled. The view's
+`route_cost` and `energy` and every route check of a fleet command compose in the same way, so a position in a row costs
+what its travel costs, and a node of a row that the vehicle is not in costs `inf`. The stock dispatch slots ask the origin's
+and the destination's `check_reachable` as well as the routes, so they never propose what a holder would refuse and can be
+used with every holder. The travel's reroute and step aside are not offered while the vehicle is inside a row, on its head
+or its tail, and a step aside by a vehicle whose travel enters a row never lands on either junction of that row.
+
+**A row held by a vehicle with no mission.** A vehicle that has dropped off in a row and has nothing to do holds its zone
+until it leaves. The round does not fail it: when the standard search finds no way out at that instant the vehicle may
+stay, and the stock rest slots ask again (`Wait`) while some vehicle is busy outside a wait. A rest slot of your own must do
+the same, or the row stays held. A vehicle that stands out the retry delay of a mission or a charge in a row (`View.delayed`)
+holds it too, and the stock rest slots leave it where it is until its retry or a make-way move ends the delay.
+
+**Limits.**
+
+- *Two-way aisles.* Through traffic toward a vehicle that waits for a row on a two-way aisle closes a cycle: the waiter
+  stands on the node before the junction, the through vehicle arrives from the other side, takes the junction and waits for
+  the waiter's node, the waiter waits for the row, and the vehicle in the row waits for the junction. Under `WaitOnly` this
+  is a deadlock, and the standard policy resolves it by a reroute. A layout whose aisles are one-way, with the rows the
+  only two-way pieces, has no such cycle (the [components example](../examples/intralogistics.md#components) is built so).
+  In the random worlds of the lane stress, recorded in the acceptance record of plan 2, two-way aisles account for every
+  deadlock that involves a row under `WaitOnly`.
+- *Waiting off the junction is not guaranteed by a rule.* The rule above keeps the waits for a row off the junctions in the
+  cases examined, and the stress checks it after every event, but a vehicle can still come to wait on a junction in
+  other ways, for example in the middle of a move or after a give-up there.
+- *Consecutive junctions.* When the node before row `r`'s junction is row `r - 1`'s junction, the vehicle waiting for row
+  `r` stands on the other row's way out. A layout that puts a node between consecutive junctions avoids it.
+- *Corridors over rows.* A row between two junctions is a chain of nodes of two neighbours, so the controller derives a
+  corridor over it like any other (a chain between two ports), and it does so now. In the cases the stress examines the
+  corridor changes nothing under a policy that resolves deadlocks, but under `WaitOnly` a corridor that a vehicle keeps
+  while it stands on a row's junction blocks the way out of a vehicle in the row by the other end, and some rows stay held
+  to the end of the run. Whether rows should be left out of the corridor derivation is not decided; a maintainer ruling
+  is pending, and this paragraph describes the behaviour of this release.
+
 ### Known limits
 
 - **Passing places defined by node capacity.** A vehicle that cannot enter a corridor or a dead-end branch waits one node before its port or root, also when the port or root has capacity above 1. Two vehicles that meet head-on at such a node therefore deadlock, and one steps aside, where they could have passed each other on the node. Authoring `passing` segments, or a siding, gives a passing place that works.
@@ -269,6 +358,8 @@ The [traffic example](../examples/intralogistics.md#traffic) runs a two-way corr
 - **The fairness rule lapses** when a vehicle that does not hold the corridor rests on a slot of the waiting vehicle's port.
 - **Charging.** A vehicle charges only when the charging slot decides it, at one of two points: when it becomes idle, and before a queued mission starts. Travels do no energy planning, so a threshold that leaves too little for the next mission, or for the way to a station, empties the battery on the way, and the run fails with `RunFailure(battery_depleted)`. `EnergyAware` budgets the next mission and the way to the nearest station, and its `reserve` the moves that follow a decision.
 - **Late grants.** See [Look-ahead](#look-ahead).
+- **Lanes.** Two-way aisles next to a staging area can close a cycle through traffic and a vehicle waiting for a row, and
+  consecutive junctions put a waiting vehicle on another row's way out; see [Lanes](#lanes-the-rows-of-a-staging-area).
 
 ## Motion
 
@@ -520,10 +611,15 @@ A buffer, parking area or charging station gets its place on the floor from the 
 - A parking area or a charging station is centred on its node, with a default footprint of 3 m by 3 m. This default applies only where the rule places the station. Two of them on one node coincide.
 - A buffer that would overlap the footprint of an explicit placement, or of a buffer placed before it, is moved further along its direction in steps of its own extent until it does not. Buffers are processed in id order. Nodes, parking areas and charging stations are not obstacles for this test, so a buffer and a charging station on the same node overlap by 0.5 m with the default sizes. The automatic grid for the other entities avoids all of these footprints.
 - A facility with no node binding, and every production kind, keeps the grid placement.
+- A stand is placed beside its node, as a buffer. A rack, a staging area and a dock are placed by their own outline: the
+  centre of the four corners that the component computes from its nodes, with the footprint and rotation of that
+  rectangle (a rack from its aisle and slots, an area from its positions widened by `pitch` and `margin`, a dock from its
+  node away from the network by its `length` and `width`). These are placed before the buffers and the stands, which move
+  away from them, and the automatic grid avoids them too. A truck has no place on the floor (it is not a layout target).
 
 An explicit position (`layout.place(entity, position=...)`, or a layout file) wins, and so does an explicit footprint. Inside a lattice the neighbours of a node cancel, so a buffer goes to +y of its node, where it can cover part of the next lane; give it a position.
 
-The rule reads two inputs that the layout saves in the bundle's targets: a vehicle's `size` and the `node_ids` a facility is bound to. A bundle that has either is named `layered-v2`, and any other bundle keeps its name `layered-v1` and its hashes. Facility positions are presentation: they are not part of `physical_hash`.
+The rule reads two inputs that the layout saves in the bundle's targets: a vehicle's `size` and the `node_ids` a facility is bound to. A bundle that has either is named `layered-v2`, and any other bundle keeps its name `layered-v1` and its hashes. A bundle with a stand, rack, staging area or dock is schema 1.2 and named `layered-v3` (see the [layout guide](layout.md#components-of-the-fleet-layer)). Facility positions are presentation: they are not part of `physical_hash`.
 
 ## State recorded for the map
 
@@ -538,15 +634,15 @@ Studio draws the floor from state recorded at each instant. These fields were ad
 | `charging_station` | `slots` | its number of charging slots, written once |
 | `fleet` | `waits`, `stuck_waits`, `deadlocks` | counters from the start of the run, described under [Traffic KPIs](#traffic-kpis) |
 
-0.19.0 adds the state of pallets and missions. An `agv` also records its `pallet` (the id of the pallet on board, or null), its `mission` (`{id, pallet, origin, destination, state}`, or null) and its `queue` (the ids of the confirmed missions not started). A `buffer` records `pallets` and `skus` (position id to pallet id and SKU), `reserved` and `exits` (position id to mission id) and its `capacity`. A `parking_area` also records `parked` and `reserved`, a `charging_station` also `slots_in_use`, `reserved` and `queue`, and a `coordinator` its `requests`. The `fleet` loses the `pending` field it had in 0.18.0. Missions, pallets and requests are plain objects, not entities: what happens to one is in the events and in these fields.
+0.19.0 adds the state of pallets and missions. An `agv` also records its `pallet` (the id of the pallet on board, or null), its `mission` (`{id, pallet, origin, destination, state}`, or null) and its `queue` (the ids of the confirmed missions not started). A `buffer` records `pallets` and `skus` (position id to pallet id and SKU), `reserved` and `exits` (position id to mission id) and its `capacity`. A `stand`, `rack`, `staging_area` and `truck` record the same fields as a buffer; a `rack` also records `serving` (position id to the vehicle serving it) and the constants `levels`, `sides`, `verticals`, `places_per_span`, `bay_width`, `depth` and `aisle_width`, a `staging_area` the constants `rows`, `columns`, `drop_off` and `pick_up`, a `truck` its `dock` and `inside` (the vehicle inside, or null), and a `dock` its `truck` (or null), `length` and `width`. A `parking_area` also records `parked` and `reserved`, a `charging_station` also `slots_in_use`, `reserved` and `queue`, and a `coordinator` its `requests`. The `fleet` loses the `pending` field it had in 0.18.0. Missions, pallets and requests are plain objects, not entities: what happens to one is in the events and in these fields.
 
 Two limits of the route: a give-up and a one-node route clear it at the next `agv.state_changed`; and the position along the route is not recorded, so a reader finds the vehicle's node or arc in `nodes`. These fields are in the initial state of every run with AGVs, and the waits, routes and counters also in its deltas, so the digest of every run with AGVs differs from a digest of the same model before 0.18.0.
 
 ## Examples
 
-Four runnable examples in the [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) folder provide a progressive learning path:
+Five runnable examples in the [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) folder provide a progressive learning path:
 
-- [Examples walkthrough](../examples/intralogistics.md): layout diagrams, feature progression, and annotated output for all four examples, including traffic control on a two-way corridor.
+- [Examples walkthrough](../examples/intralogistics.md): layout diagrams, feature progression, and annotated output for all five examples, including traffic control on a two-way corridor and a model with a stand, a rack, a staging area and a dock.
 
 ## Next
 

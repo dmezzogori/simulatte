@@ -5,21 +5,65 @@ Each task of plan 2 that changes or deletes a test of plan 1, or runs a gate, ad
 
 ## Result
 
-In progress. Task 22 (layout kinds of 0.19.0: outlined placement, schema 1.2, `layered-v3`) is done; no pinned layout
-hash, digest or trace fixture moved. Task 26 (routes into and out of staging rows, `lane_route`) is done; no pinned
-time, fingerprint, digest or fixture moved, and `benchmarks/layout_safety.py --worlds 100 --first 100000` gives the
-base's figures exactly (Gates). Task 27 (lane evidence) is recorded below. Its lane stress first exited 1, through ten
-waits on a junction that a step aside of the standard policy caused (a defect of plan 1's step aside). The follow-up
-fix `8dfcdbe8` (a step aside chooses no lane node and no junction of a lane) made it exit 0 but turned resolvable
-deadlocks into failures; ruling R7' narrows it to the two junctions of the row that the travel's tail enters, and
-`layout_safety.py` keeps the base's figures exactly under both. One result stays open: the stress shows the corridors over the rows interfering with the lanes,
-the condition of Step 3's fallback, which goes to the maintainer (ruling R1); no test of plan 1 changed. The fix of the
-review of `a8731835` (on `8dfcdbe8`) counts a wait as a wait for a row only when another vehicle holds the row's zone,
-makes the corridor comparison a committed option (`lane_safety.py --no-row-corridors`), lets the throughput benchmark's
-missions pre-empt rest moves and split its waits, and makes the stress exit 1 on any failure kind but `deadlock`. **The
-two 2,000-world stress runs (with and without the corridors over rows) and the 8-hour throughput table are to be re-run
-on the final tree**, after a pending ruling of the maintainer; the step-aside rule of `8dfcdbe8` is narrowed (R7'), and
-the figures of those runs below are older and marked so.
+Plan 2 (Tasks 21 to 32) is implemented on `feature/warehouse`. Its code is that of `83389e75`; the commit of Task 32
+adds the documentation, the amendments to five documents and this record. Tasks 21, 29 and 30 were built by plan 1.
+The work is to be read against §5.2, §5.6, §5.9, W5, W16, W24, W31 and W36 to W38 of the design.
+
+| Task | Commits | Built |
+|---|---|---|
+| 22 | `9aaf0248` | layout kinds of 0.19.0: outlined placement, `outline_box`, schema 1.2, `layered-v3`, the TypeScript reader |
+| 23 | `db9e5231` | `Stand` |
+| 24 | `d136fdcf`, `f2fa4daa` | `Rack` (levels, lift and descent phases, one service for each vertical, `no_lift`) |
+| 25 | `6396d5bc`, `c1318ca1` | `StagingArea`, `Lane`, `resolve_lanes` (the lane declaration of D1), `lane_blocked`, `lane_conflict` |
+| 26 | `1a2632f2`, `6feb1632` | routes into and out of rows composed by `lane_route` at the five router call sites; stock dispatch asks both reachability checks |
+| 27 | `a8731835`, `8dfcdbe8`, `9efb1526`, `33b8b5e5` | lane evidence, the lane stress and the throughput benchmark; the step aside that avoids a row's junctions |
+| 28 | `e4c2b19f`, `999a1c01` | `Dock`, `Truck`, `no_pick_up`, `truck.arrived`, `truck.departed` |
+| 31 | `f1bfb5b4`, `83389e75` | `examples/intralogistics_components.py`, its trace fixture and map frame |
+| 32 | the commit of this record | documentation, amendments, this record |
+
+What the evidence shows:
+
+- No pinned time, fingerprint, digest, layout hash or fixture of plan 1 moved. The tests whose expectation changed are
+  listed under "Changed expectations": two stubs of plan 1 that raised `NotImplementedError`, the pinned exports, and the
+  two pins of the documentation tests.
+- `layout_safety.py` gives the base's figures exactly at 100 and 200 worlds (Gates), so no world without a row changed.
+- Each rule of the lane design has a test in a small hand-built network and the cases of §9 run under `WaitOnly` and the
+  standard policy with an independent monitor (Lane evidence). The monitor reports no violation in the 2,000-world
+  stress. The lane stress, the large benchmarks and the other long gates are re-run on the final tree by the controller:
+  their entries in Gates are placeholders until then, and the figures in Lane evidence marked as older are replaced then.
+- The decisions D1 to D8 and the rulings of the work are in Decisions.
+
+Open for Davide:
+
+- **R1, the corridors over rows.** The stress shows corridors derived over the rows interfering with the lanes under
+  `WaitOnly` (a row held to the horizon). The remedy of §5.6, leaving rows out of corridor derivation, needs a
+  layout-file field, which would make files 1.2 against W36; it is not built. Whether to build it, and so to make the
+  exception to D8, is his ruling. The sentences of the documents that describe the current behaviour depend on it
+  (Decisions, R1).
+- **D4 (W38).** A `Truck` has `capacity` positions all served from the dock's node; it awaits his confirmation.
+- The rulings R2 to R9 below were taken by the coordinator and await his confirmation.
+
+Limits and follow-ups, none of them a failure of a gate (the first two are the limits plan 3 must check its geometry
+against):
+
+- Through traffic toward a vehicle waiting for a row on a two-way aisle closes a cycle (Task 27, Step 2): a deadlock
+  under `WaitOnly`.
+- A vehicle waiting for row `r` stands on row `r - 1`'s junction when junctions are consecutive.
+- A transport request destined to a truck that departs stays open; `Fleet.assign` refuses its positions
+  (`holder_retired`), `View.first_free` does not skip a retired holder, and a round that applies the request fails
+  `invalid_decision`. Plan 3's truck admission closes such requests before a truck departs.
+- A follower whose predecessor was revoked and whose origin is the predecessor's destination raises `ValueError` (a gap of
+  plan 1 reachable with lanes): a note for plan 3's slots.
+- From inside a row one idle search asked the router 18 times in the 40-node lane world, 6 of them with `avoid`, which the
+  kept searches do not serve: to be measured before plan 3.
+- A stand, rack, staging area or dock built after activation is not in `Fleet.service_nodes`, and the lanes are fixed at
+  activation.
+- A non-axis-aligned outline's rotation, computed with `atan2`, is not pinned across platforms (M22-1); the outline check
+  looks at two sides only and does not prove a rectangle (M22-3), and outlined targets give no placement-overlap warning
+  (M22-4); a heading of `-1e-20` raises `KeyError` in the exact unit vector.
+- `benchmarks/layout_safety.py` leaves its `SIGALRM` handler installed in the worker (`lane_safety.py` puts it back).
+- `tests/execution/test_replay.py` fails intermittently when the machine is loaded (it passes alone, 6 of 6); it does not
+  touch plan 2.
 
 ## Changed expectations
 
@@ -32,6 +76,13 @@ number and a design or companion item).
 | `tests/intralogistics/test_vehicle_states.py::test_a_travel_through_lanes_is_not_supported_yet` (replaced by `test_a_minimal_hosts_lanes_compose_its_travel`) | a travel with a tail, a head or a lane node raises `NotImplementedError` | without lane nodes a tail or a head leaves the travel and its times as they were (arrival at `LINE_IN` at 21.875); a lane node that the router's only route crosses leaves the travel without a route (`ValueError`, W42); a tail along that lane node arrives | Task 26 fills plan 1's stub (Task 7); design §5.6, D3 |
 | `tests/intralogistics/test_view.py::test_a_position_with_an_approach_is_not_composed_yet` (replaced by `test_a_position_with_an_approach_and_no_lanes_costs_the_routers_route`) | `View.route_cost` of a position whose holder has an approach raises `NotImplementedError` | without lane nodes it is the router's cost to the position's node, as for any position | Task 26 fills plan 1's stub (Task 10); design §5.6, D3 |
 | `tests/intralogistics/test_large_fleet_benchmark.py::test_the_librarys_own_callers_are_answered_from_kept_searches` | expected callers `{"fleet", "travel", "view"}` | unchanged; the test's `Asking` router names the module that called `lane_route` (every router call of the fleet layer now goes through it, so the frame above the router is `lanes`) | Task 26; D3 |
+| `tests/test_docs_run_blocks.py::test_intralogistics_run_blocks_match_example_files` | the page `docs/examples/intralogistics.md` embeds four scripts (`INTRALOGISTICS_BLOCKS`) | five: `intralogistics_components.py` is added after `intralogistics_traffic.py` | Task 32: Task 31's example goes on the examples page |
+| `tests/test_docs_run_blocks.py::test_the_run_blocks_of_the_fleet_layer_guides_execute` | `pallets-and-missions.md` has 3 `{ .run }` blocks (`FLEET_LAYER_GUIDES`) | 4: the new holders' example (a rack and a truck) | Task 32; design §8 |
+| `docs/guides/pallets-and-missions.md`, the first `{ .run }` block (not a test id) | the hand-written holder is a class `Truck(Buffer)` named `Truck` | the class is `LoadingBay` and the entity `Bay`, so that the name `Truck` is the library's; the printed output is the same | Task 32; D4 |
+
+No other test of plan 1 changed an expected value: the digests, pinned fingerprints, layout hashes, fixtures and times of
+plan 1 are as they were, and `test_random_worlds.py` passes unchanged after the monitor split of Task 27 (a refactor of
+`tests/intralogistics/random_worlds.py`, with the base's figures exactly).
 
 ## Lane evidence
 
@@ -440,9 +491,93 @@ cores), on the tree of its commit (base `9efb1526`), other sessions running on t
   `test_traffic_scenarios.py`, `test_deadlock.py`, `test_idle_traffic.py` and `test_wait_route_state.py` pass
   (1,347 tests together).
 
+Task 28 (part), on bigboss (macOS, arm64), on `e4c2b19f`:
+
+- `benchmarks/layout_safety.py --worlds 200 --first 100000`: exit 0, output identical to the base's (`5020d4fc`): 1,200
+  runs, 161 `deadlock`, 18 `battery_depleted`; 21,232 waits, 5,911 resolved deadlocks, 932 stuck waits; no violation.
+- The overhead gate on CPython 3.14.3: u90 -25.1 % against the released 0.12.0 (limit +5 %) and +7.8 % against the
+  stripped build (limit +12.5 %); u95 -23.5 % and +7.9 %: pass.
+
+Task 31, on `f1bfb5b4`: the whole suite 7,588 passed, 1 skipped, total coverage 99.38 %; `cd studio &&
+pnpm typecheck && pnpm test` exit 0; `ruff check`, `ruff format --check` and `ty check src` clean.
+
+Task 32, on bigboss (macOS, arm64, 12 cores), on the tree of the commit that records it (code of `83389e75`, other
+sessions running on the machine, load averages 18 to 21):
+
+- `uv run --all-extras zensical build`: "No issues found". `scripts/check_docs_links.py`: all internal links resolve (59
+  pages). `tests/test_docs_run_blocks.py` and `tests/test_docs_links.py` pass: every `{ .run }` block runs (the
+  intralogistics page's five blocks equal the five examples; the new block of the fleet-layer guide executes).
+- `uv run --all-extras ruff check src tests benchmarks examples docs` and `ruff format --check` on the same paths: clean
+  (509 files formatted); `uv run --all-extras ty check src`: all checks passed.
+- `cd studio && pnpm typecheck && pnpm test`: exit 0 (nothing in `studio/` was changed by this task).
+- `uv run --all-extras pytest -n auto -p no:cacheprovider`: 7,588 passed, 1 skipped, 36 warnings in 215.74 s; total
+  coverage 99.37 % (floor 99 %). `tests/execution/test_replay.py` did not fail in this run.
+
+Gates reserved for the controller, to be run on the final tree after the maintainer's ruling R1 and recorded here with
+the commit and the machine:
+
+- `benchmarks/layout_safety.py --worlds 1000 --first 100000` (exit 0; the base's figures at the start of stage 4: 6,000
+  runs, 989 failed `deadlock` and 18 `battery_depleted`, and for the reservation runs 107,879 waits, 32,289 resolved
+  deadlocks and 4,986 stuck waits, no violation): run by the controller on the final tree.
+- `benchmarks/lane_safety.py --worlds 2000 --first 9942000` (exit 0), and with `--no-row-corridors`, and
+  `benchmarks/lane_throughput.py --hours 8 --jobs 4`: run by the controller on the final tree.
+- The PyPy lane, run locally as plan 1, Task 20 ran it: run by the controller on the final tree.
+- `benchmarks/large_fleet.py` at a span of 10 simulated minutes against plan 1's figures (report only): run by the
+  controller on the final tree.
+- The browser specs of `studio/` and the overhead gate of CI on CPython 3.14 against both baselines: run by the
+  controller on the final tree.
+
 ## Decisions
 
-Decisions that plan 2 takes (D1 to D8 of `plan-common.md`) are copied here by Task 32.
+The decisions of the plan (D1 to D8 of `plan-common.md`), the rulings of the coordinator during the work (R1 to R9), and
+the decisions that Tasks 26 to 28 and 31 took where the plan left a choice open. The design's section 4 records each D
+under a W id; Davide confirmed W36, W37 and W46 to W48 on 2026-12-02, and the others await his confirmation.
+
+Decisions of the plan:
+
+| Plan | Design | Decision | Built by | Davide |
+|---|---|---|---|---|
+| D1 | W37 | The lane zone covers the access nodes as well as the positions (capacity 1, `hold_back`); `StagingArea` refuses any other declaration. Amends companion G-34, A-22, F-13 | Tasks 25, 27 | confirmed 2026-12-02 |
+| D2 | W37 | The junction of each access node is a service node: no vehicle rests there | Tasks 25, 27 | confirmed 2026-12-02 |
+| D3 | none of its own (§5.6, W16: a route inside a row is the holder's path) | Routers know nothing of rows; every route of the fleet layer avoids lane nodes except a fixed head and tail, the plain route is kept when it already has that shape | Task 26 | awaiting |
+| D4 | W38 | `Truck` has `capacity` positions, all served from the dock's node, with no internal geometry; "no internal positions" is read as "no internal geometry" | Task 28 | awaiting |
+| D5 | W47 | `assign` and `charge` may name a vehicle on a rest or make-way move (the move is interrupted) | plan 1, Task 9 | confirmed 2026-12-02 |
+| D6 | W48 | A charge to a station with no available place joins its first-in first-out queue | plan 1, Task 9 | confirmed 2026-12-02 |
+| D7 | W46 | A holder's service is `Holder.service(...)`, which returns phases; `LEAVING` is a timed phase at the holder; `service_time` draws nothing | plan 1, Tasks 8, 9 | confirmed 2026-12-02 |
+| D8 | W36 | Schema 1.2 and `layered-v3` apply exactly to bundles with a target of kind `stand`, `rack`, `staging_area`, `dock` or `production_line`; layout files keep 1.0 and 1.1; a `truck` is never placed | Task 22 | confirmed 2026-12-02 |
+
+Rulings of the coordinator, by id (the text of each is below, under the task it concerns, except where given here):
+
+- **R1** (Task 27, Step 3): the fallback of excluding rows from corridor derivation applies only if a pair of records
+  differs with corridors derived and not; it is not implemented; the stress shows the corridors over rows interfering
+  with the lanes under `WaitOnly`, so **the question is open for Davide**: build the exception to D8 (an option on the
+  lane zone that excludes it from corridor derivation, which is a layout-file field and would make files 1.2) or keep
+  the behaviour and its limit. The reason it is not applied: it changes the layout schema without his sight, against
+  W36.
+- **R2** (Task 26): the direction of a departure is kept in the executor's own record; the protocol
+  `departed(agv, node)` is unchanged. The reason: plan 2 changes no signature of plan 1, and plan 3b reads it as it is.
+- **R3** (Task 26): the stock dispatch slots ask both reachability checks, so they are usable with every holder. The
+  reason: a slot that proposed what a holder refuses would fail the run `invalid_decision`; for buffers `check_reachable`
+  answers `None`, and the figures of `layout_safety.py` did not move.
+- **R4** (Tasks 26, 27): a row held by a vehicle with no mission is not failed by the round; the lane monitor counts it.
+  The reason: a vehicle with no way out at that instant may stay, and a failure would end runs that a later instant
+  resolves.
+- **R5**: commits carry no attribution or session trailer. The reason: the assignment overrides the trailer that plan 1's
+  constraints name.
+- **R6** (Task 28): a profile without `limits` uses `travel_time` for the truck's bed times. The reason: the only
+  built-in profile with kinematic limits is the trapezoidal one, and the plain `travel_time` profiles of the tests would
+  otherwise be refused a truck.
+- **R7** (Task 27 fix): a step aside never chooses a lane node or a node joined to one. The reason: the first run of the
+  stress showed ten waits for a row on a junction, caused by a step aside onto it. **R7'** narrowed it, and it is the rule
+  in force: a step aside leaves out the lane nodes and the two junctions of the row its travel's tail enters. The reason:
+  R7 removed every in-aisle target from two-way aisles and turned resolvable deadlocks into failures (377 to 399 under the
+  standard policy), and D2 concerns only a travel that will claim a lane zone, which is a travel with a tail.
+- **R8** (Task 28): an emptied battery at a truck fails the run `battery_depleted`. The reason: W8 and plan 1's battery
+  rule win over the brief's letter, which had a `ValueError`.
+- **R9** (Task 31): the components trace fixture uses chunks of 2,000 events. The reason: the brief's 200 was written for
+  the short traffic example; about seven chunks still exercise a seek across chunks, and the expected values are ten
+  times smaller (725 KB and 664 KB).
+
 
 Rulings of the coordinator on the open choices of Task 26 (2026-12-04):
 
@@ -478,7 +613,7 @@ Rulings of the coordinator for Task 28 (2026-12-04):
   `test_a_profile_without_limits_is_asked_for_the_travel_time_of_half_the_bed` and the two tests of a bad speed or time.
 
 Decisions of Task 28 that the plan left open:
-- **An emptied battery at a truck (ruling of the coordinator after the review of `e4c2b19f`; design W8 and plan 1's
+- **An emptied battery at a truck (R8, ruling of the coordinator after the review of `e4c2b19f`; design W8 and plan 1's
   battery rule win over the brief's letter).** `Truck.service` reads the level as the travel executor does: it calls
   `agv._fail_if_emptied(moving=True)` (a battery that the idle power drained since the last accounting overdraws, or a
   level of exactly 0, fails the run `RunFailure(battery_depleted)`), then `agv.accrue_idle_power()`, then reads

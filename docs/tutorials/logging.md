@@ -178,9 +178,11 @@ objects, so what happens to one is these events and the recorded state of its ve
 | `mission.state_changed` | `MissionStateChanged` | `mission`, `agv`, `state`, `previous`, `reason` (`started`, `arrived`, `picked_up`, `dropped_off`, `left` or `gave_up`); sets the vehicle's `mission` |
 | `mission.revoked` | `MissionRevoked` | `mission`, `agv`; removes the mission from the `queue`. No `mission.state_changed` accompanies it |
 | `mission.concluded` | `MissionConcluded` | `mission`, `agv`; the vehicle's `mission` becomes null |
-| `service.started` | `ServiceStarted` | `holder`, `position`, `agv`, `mission`, `operation` (`pick_up` or `drop_off`); only for a service with a phase or a lock |
+| `service.started` | `ServiceStarted` | `holder`, `position`, `agv`, `mission`, `operation` (`pick_up` or `drop_off`); only for a service with a phase or a lock; sets a rack's `serving` entry or a truck's `inside` |
 | `service.phase` | `ServicePhase` | `holder`, `position`, `agv`, `mission`, `phase` (the holder's phase, or `base`), `duration`, `distance`; only for a positive duration |
-| `service.ended` | `ServiceEnded` | `holder`, `position`, `agv`, `mission`, `operation`; after the last phase, before the lock is released |
+| `service.ended` | `ServiceEnded` | `holder`, `position`, `agv`, `mission`, `operation`; after the last phase, before the lock is released; clears a rack's `serving` entry or a truck's `inside` |
+| `truck.arrived` | `TruckArrived` | `truck`, `dock`; a `Truck` made at an empty dock, after `entity.created`; sets the dock's `truck` |
+| `truck.departed` | `TruckDeparted` | `truck`, `dock`, `pallets` (their ids in position order, each already removed by a `pallet.removed`); clears the dock's `truck`; `entity.retired` follows |
 | `request.opened` | `RequestOpened` | `request`, `pallet`, `destination`; appends it to the coordinator's `requests` |
 | `request.closed` | `RequestClosed` | `request`, `mission` (null when cancelled), `reason` (`assigned` or `cancelled`); removes it from `requests` |
 | `decision.applied` | `DecisionApplied` | `coordinator`, `slot` (`charging`, `dispatch`, `rest`, or a joint controller's own name), `decision` (`assign`, `revoke`, `replace_pallet`, `send`, `charge`, `stay`), `subjects` (the ids it concerns); no delta |

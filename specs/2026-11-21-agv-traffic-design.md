@@ -1454,3 +1454,62 @@ a wait; the environment's one `Coordinator` runs the decision round and the make
   `StandardTrafficPolicy`, `Fleet.make_way` and `Coordinator.make_way`.
 - **§17 (acceptance).** The traffic evidence, the §17 items, Appendix A and the lone-vehicle parity were run again on
   the reworked fleet: acceptance record, "Evidence", Task 20.
+
+## Warehouse components amendment (2026-12-05)
+
+The [warehouse design](2026-12-02-warehouse-design.md) (W16, W37, §5.6) and plan 2 of its work amend this specification
+for staging rows. What follows states the rules of the code at the end of plan 2; the
+[acceptance record](research/2026-12-02-warehouse-2-acceptance.md) holds the evidence (its "Lane evidence") and the
+rulings made during the work. The traffic code (`ReservationController`, `TrafficNetwork`, the policies) is unchanged: a
+lane is made of the existing zone, hold-back and service-node mechanisms.
+
+- **Lane zones (§6.4, §7.2; W16, W37).** A row of a staging area is a chain of nodes: its start access node, the
+  nodes of its positions and its end access node, each access node joined to an aisle at a junction outside the area. The
+  network declares for each row one zone of capacity 1 with `hold_back` whose node members are exactly the row's nodes,
+  access nodes included (the segments between consecutive row nodes may be members too). The companion's first draft put
+  the zone over the positions only; with it the claim of the leg onto the access node carries the zone, a vehicle waiting
+  for an occupied row stands on the junction, the row's only way out, and the wait ends in a deadlock (evidence: plan 2,
+  Task 27, Step 1, `RunFailure("deadlock")` under `WaitOnly`). `StagingArea` refuses any other declaration at activation.
+- **The junction as the waiting limit (D1, D2).** `TrafficNetwork._ahead` adds a held-back zone to the claim of leg `k`
+  exactly when leg `k + 1` is in the same route and enters the zone, and no leg `0..k` of that route lies in the zone.
+  With the access nodes in the zone the claim of the leg onto the junction carries it, so a vehicle waits on the node
+  before the junction and the junction stays free. This holds only when the legs onto the junction and into the row belong
+  to one travel, which the fleet layer ensures by composing the route (plan 2, Task 26; the routers know nothing of
+  rows). A travel that starts on the junction claims the zone with its first leg and would wait where it blocks the way
+  out, so a junction is a service node (D2) and no vehicle rests there. The rule keeps the waits for a row off the
+  junctions in every case examined and in the stress, which checks it after every event; it does not establish it for
+  every wait: a vehicle can still come to wait on a junction in the middle of a move or after a give-up there.
+- **Where a vehicle waits when junctions are consecutive.** The node before row `r`'s junction may be row `r - 1`'s
+  junction: a vehicle waiting for row `r` then stands on the other row's way out. D1 keeps free the junction of the row
+  waited for, not one that is the node before another row's junction; a layout with a node between consecutive junctions
+  avoids it.
+- **The step aside (§7.9, §7.10).** The standard search of a step aside is not an idle search, so it
+  could choose a junction, a service node by D2, and the vehicle then waited on it for the row (ten violations in the
+  first run of the stress). The search of a step aside by a vehicle whose travel has a tail leaves out the lane nodes and
+  the two junctions of the row the tail enters (`Lane.junctions`, found from the tail and the host's graph); a travel with
+  no tail searches as before. A first rule that left out every node joined to a lane node removed every in-aisle target
+  from two-way aisles and turned resolvable deadlocks into failures, and was narrowed to this one. A reroute or a step
+  aside is not offered while the vehicle stands inside a row (on its head or on the tail of its travel).
+- **Two-way aisles (a limit).** Through traffic toward a vehicle that waits for a row on a two-way aisle closes a cycle:
+  the waiter stands before the junction, the through vehicle takes the junction and waits for the waiter's node, the
+  waiter waits for the row, and the vehicle in the row waits for the junction. Under `WaitOnly` the run fails
+  `RunFailure("deadlock")` (`test_lanes.py::test_through_traffic_toward_a_waiter_on_a_two_way_aisle_closes_a_cycle`); the
+  standard policy resolves it by a reroute. Aisles of one-way loops, with the rows the only two-way pieces, close no such
+  cycle. In the lane stress every deadlock that involves a row under `WaitOnly` is in a world with two-way aisles. The
+  plant's layout (plan 3) is to be checked against this limit.
+- **Corridors over rows (§6.4).** Corridors are derived over a row as over any chain between two ports, junction to
+  junction. In the cases of §9 the corridor over a row changes nothing, because with D1's zone its claim from its port and
+  the zone's held-back claim fall on the same leg. In the stress, under `WaitOnly`, a corridor that a vehicle keeps while
+  it stands on a row's junction blocks the way out of a vehicle in the row by its other end, and some rows stay held to the
+  horizon (seed 9940056: 861.5 s with the corridors, none without). The design's §5.6 ("if they do, a row is excluded from
+  corridor derivation") names the remedy; it is not applied, because it would add a layout-file field (files would no
+  longer keep 1.0 and 1.1, against W36) and awaits a maintainer ruling (ruling R1 of the acceptance record).
+- **A row held by a vehicle with no mission.** The round does not fail it: a vehicle for which the standard search finds
+  no node at the instant it becomes idle may stay, and the stock rest slots retry while some vehicle is busy outside a
+  wait. A vehicle in the retry delay of a mission or a charge holds its row as well, and the rest slots leave it. The
+  stress counts these episodes (`HELD_BOUND` = 60 s); it found 42 in 39 `WaitOnly` runs and one under the standard policy.
+- **Evidence.** The cases of §9 (one vehicle for each lane, the way out held, two rows of one area, both sides at once,
+  through traffic passing a junction while a vehicle waits for its row, the two-way cycle) are tests under both policies;
+  a stress of 2,000 random worlds under both policies has no monitor violation; the traffic evidence of the base is
+  unchanged (`layout_safety.py --worlds 100`, the base's figures exactly). Figures and their commit are in the
+  acceptance record.

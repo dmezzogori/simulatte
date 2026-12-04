@@ -477,3 +477,44 @@ closed by name are now open to registration; the kinds of 0.18.0's aggregate mod
   layout's `GraphRef`) in place of a bare `GraphRef`. Vehicles keep their names; the two warehouses are two buffers, the
   source `<prefix>WH-A` and the sink `<prefix>WH-B`; the fleet is `<prefix>fleet` and the coordinator, one per
   environment, `coordinator`.
+
+## Warehouse components amendment (2026-12-05)
+
+The [warehouse design](2026-12-02-warehouse-design.md) (W24, W36, §5.2, §5.9) and plan 2 of its work amend this
+specification and its two amendments above. The kinds of 0.19.0 beyond the buffer are registered, outlined placement
+exists, and the layout schema has a version 1.2. The [acceptance record](research/2026-12-02-warehouse-2-acceptance.md)
+holds the evidence.
+
+- **The kinds (§5.3, §9).** `stand` (`Stand`, one node, placed beside it as a buffer), `rack` (`Rack`, field `aisle`:
+  one node for each vertical), `staging_area` (`StagingArea`, fields `positions` and `access`) and `dock` (`Dock`, one
+  node) register themselves with `register_kind`. `PLACEMENTS` becomes `buffer`, `stand` and `production_line`
+  `"beside"`, `parking_area` and `charging_station` `"centred"`, and `rack`, `staging_area` and `dock` `"outlined"`;
+  `KINDS_1_2` is `stand`, `rack`, `staging_area`, `dock` and `production_line`. `production_line` is the plant's kind
+  (plan 3): its table entry is made here so that every reader knows the kinds of 0.19.0 before it lands. A `truck` is not
+  a layout target: it registers no node field, it is never placed, and it does not make a bundle 1.2.
+- **Outlined placement.** A kind whose placement is `"outlined"` supplies `outline(entity, nodes, geometry)`, which
+  answers four corners, counter-clockwise from the first; `layout.auto.outline_box(origin, heading, along, across)`
+  builds them from exact arithmetic and rounds once (a heading that is a multiple of 90 degrees has exact unit vectors).
+  The target saves them as `outline` (four `[x, y, 0.0]`, hashed with a number normalization that makes 2 and 2.0 alike)
+  beside its `node_ids`. The placement of the target is the exact mean of the corners, its rotation is the heading of
+  corner 0 to corner 1 (exact for axis-aligned sides, else computed with `atan2`) and its footprint `|c0c1|` by
+  `|c1c2|`, height 0. Targets of outlined kinds are placed before the beside rule, which then avoids them, and the
+  automatic grid avoids them too. `TargetMetadata.from_dict` refuses a null or malformed outline, non-finite or
+  non-positive sides, an outline on a kind that is not outlined, a missing one on an outlined kind, and a 1.2 kind
+  without `node_ids`.
+- **Each outline.** A rack: along its aisle (heading given, else from the first aisle node to the last) from the least to
+  the greatest projection of the aisle nodes, widened by half a bay at each end; across from half the aisle plus one depth
+  of slots on each side that has slots. A staging area: the bounding rectangle of its position nodes in the frame of
+  position (0, 0) with the heading of its first row (or `heading`), widened by `pitch / 2 + margin` on each axis. A dock:
+  from its node along the direction away from the network (the rule of §6.3 of the Studio map design) for the bed's
+  `length`, across `width`, centred on that line. A rack of one vertical or an area of one column has no direction and
+  needs `heading`; handles that resolve to one node, or an aisle whose nodes coincide, raise `LayoutError` naming the
+  component. A rotation that is not a multiple of 90 degrees is computed with `atan2`, which libm may round differently
+  across platforms: corners, centre and footprint are exact, but such a rotation, and the hash that holds it, are not
+  pinned across platforms.
+- **Schema 1.2 and `layered-v3` (W24, W36).** A bundle is 1.2 exactly when a target is of a kind in `KINDS_1_2`, and
+  then its placement algorithm is `layered-v3`; otherwise the rules of the earlier amendment hold (`layered-v2` for a
+  `size` or `node_ids`, else `layered-v1`), and every such bundle keeps its version, name and hashes. A bundle that is 1.2
+  without such a target, or 1.0 or 1.1 with one, is refused. **Layout files keep 1.0 and 1.1**: no file field is added
+  (the fallback of plan 2, Task 27, Step 3 would have added one; it was not applied). The Python and TypeScript readers
+  open all three versions.

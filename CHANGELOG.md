@@ -83,8 +83,39 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `energy_consumed`, `energy_charged` and `charges`. `FleetTimeSeries`: `open_requests_ts`, `buffer_fill_ts`,
   `plot_open_requests()` and `plot_buffer_fill()`. A run that fails reports its KPIs over the window up to the failure.
 - **Layout.** Components register their kinds with the layout (`register_kind`, `ComponentKind`), instead of the layout
-  listing classes; the kinds `buffer`, `parking_area`, `charging_station`, `agv`, `fleet` are registered by their modules.
-  The `buffer` kind is placed beside its node, as a warehouse was. `Layout.validate_fleet` is public.
+  listing classes; the kinds `buffer`, `stand`, `rack`, `staging_area`, `dock`, `parking_area`, `charging_station`,
+  `agv`, `fleet` are registered by their modules. The `buffer` kind is placed beside its node, as a warehouse was.
+  `Layout.validate_fleet` is public.
+- **Stands, racks, staging areas, docks and trucks.** New holders on the interface above. `Stand` is one position at
+  one node. `Rack` has slots by span, place, side and level along an aisle, served from the aisle node of each vertical:
+  one exclusive service for each vertical, a `lift` phase before the vehicle's base time and a `descent` after it at the
+  vertical speeds of the type (`AGVType(lift=LiftSpeeds(...))`), none at height 0, and the rule `no_lift` for a type
+  without `lift` above the floor; it records the vehicle serving each slot (`serving`). `StagingArea` is a grid of rows
+  that are lanes, entered and left by the same end (`drop_off` and `pick_up` sides), with the rules `lane_blocked` and
+  `lane_conflict`. `Dock` is the place of one truck and `Truck` a holder of `capacity` positions all served from the
+  dock's node: a drop-off is a `travel_in` phase with the pallet along half the bed, the base time and the `leaving`
+  phase `travel_out`, one vehicle inside at a time (`truck.inside`), with times from the type's speed profile (`v_max`
+  of `limits`, else `travel_time`) at the vehicle's battery level, `no_pick_up` for a pick-up, an emptied battery failing
+  the run `battery_depleted`, and `depart()`, which removes the pallets and retires the truck, refusing (`ValueError`,
+  nothing changed) while a mission has reserved a position, a vehicle is inside or a pallet has an open request. The
+  events `truck.arrived` and `truck.departed`, the trigger `Trigger.TRUCK_ARRIVED`, and the rules `no_lift`,
+  `lane_blocked`, `lane_conflict` and `no_pick_up`. `RackSlot`, `RackSide`, `Lane` and `Side` describe addresses.
+- **Lanes.** Each row of a staging area is a zone of capacity 1 with `hold_back` over its position nodes and its two
+  access nodes, declared with the network; the area checks the declaration at activation and refuses any other, and a row
+  joined to another row. A vehicle that finds the row held waits on the node before the row's junction, which is a
+  service node, so the way out stays free. Routers know nothing of rows: every router call of the fleet layer composes
+  the router's route outside the rows with the row's path (`lanes.lane_route`), keeps the plain route when it already has
+  that shape, and a vehicle leaves a row by the end it entered. The stock dispatch slots now also ask the origin's and
+  the destination's `check_reachable`, so they are usable with every holder. Known limits: through traffic toward a
+  vehicle waiting for a row on a two-way aisle can close a cycle (a deadlock under `WaitOnly`); the corridors the
+  controller derives over rows stay derived, and under `WaitOnly` some rows are held to the end of a run (see the
+  acceptance record of plan 2); lanes are fixed at activation.
+- **Layout kinds and schema 1.2.** The placement `"outlined"`: a rack, a staging area and a dock carry an `outline`
+  (four corners the component computes from its nodes) and are placed at its centre, with the rectangle's rotation and
+  footprint; a stand is placed beside its node. A bundle with a target of kind `stand`, `rack`, `staging_area`, `dock` or
+  `production_line` is schema 1.2 and its placement is named `layered-v3`; layout files keep 1.0 and 1.1, and a `truck` is
+  never placed. A rotation that is not a multiple of 90 degrees is computed with `atan2` and is not pinned across
+  platforms.
 - **Events.** `pallet.created`, `pallet.moved`, `pallet.removed`, `position.reserved`, `position.released`,
   `mission.confirmed`, `mission.started`, `mission.state_changed`, `mission.revoked`, `mission.concluded`,
   `service.started`, `service.phase`, `service.ended` (only for a service with a phase or a lock), `request.opened`,
@@ -97,10 +128,13 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
 - **Studio.** The map draws buffers with their fill, a vehicle's pallet and its mission's arrow from origin to
   destination, the eight vehicle states, and in the Overview's Goods section counts of missions by state and the
   transport requests nobody has taken. Studio's reader
-  still opens recordings of 0.18.0 and skips their warehouses and orders.
+  still opens recordings of 0.18.0 and skips their warehouses and orders. Stands, racks, staging areas and docks are
+  drawn with the plain glyph of a kind the map does not know, and a truck is not drawn, until the map draws them.
 - **Documentation.** Two guides, [Pallets, positions and missions](docs/guides/pallets-and-missions.md) and
   [Decision slots, the coordinator and the controller](docs/guides/decisions.md), the intralogistics guide and API
-  revised, the four examples, the building tutorial and both agent skills rewritten for the new layer.
+  revised, the four examples, the building tutorial and both agent skills rewritten for the new layer; the guides
+  describe the new holders and lanes, the layout guide the kinds and schema 1.2, and a fifth example,
+  `examples/intralogistics_components.py`, runs a model with a stand, a rack, a staging area and a dock.
 
 ### Changed
 
@@ -163,7 +197,10 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
 - **A router that finds no route** for a travel that the fleet validated raises `ValueError` naming the router (a defect
   of the router or the model), where 0.18.0 ended the travel with `NO_ROUTE`.
 - **Layout bundles.** A bundle whose targets include a `buffer` with `node_ids` is named `layered-v2` as one with a
-  warehouse was; other bundles keep `layered-v1`, with the same hashes.
+  warehouse was; other bundles keep `layered-v1`, with the same hashes. A bundle with a stand, rack, staging area or dock
+  is schema 1.2 and `layered-v3` (see "Added").
+- **A step aside never stops a vehicle on a row's junction.** The search of a step aside by a vehicle whose travel
+  enters a row leaves out the lane nodes and the two junctions of that row; without lanes nothing changes.
 - **The Python reader refuses what 0.18.0 wrote with a warehouse.** `LayoutBundle.from_dict` raises `LayoutError` naming
   the kind `warehouse` for a bundle whose targets have a `warehouse` with `node_ids`, and `Trace.open` raises
   `TraceCorrupted` wrapping it for a trace of 0.18.0 that has one. Studio's TypeScript reader still opens such traces, draws

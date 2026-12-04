@@ -340,7 +340,10 @@ The reference slots keep the behaviour of 0.18.0's strategies, not their results
 `TIMER`. They take the open requests in opening order and answer for the first one they can serve: the pallet is at a
 position with no exit reservation, `view.first_free(destination)` is a position, and some idle vehicle's type is
 compatible with the pallet and the position and has a finite route cost to the pallet and from the pallet to the position
-(the routes `Fleet.assign` requires). `NearestIdle` takes the vehicle of least `(cost, id)`; `RoundRobin` takes
+(the routes `Fleet.assign` requires) and neither holder refuses the service: the origin's `check_reachable` for a pick-up
+and the destination's, through `first_free(destination, agv)`, for a drop-off. A candidate therefore carries its own
+destination position, and the stock slots never propose what a rack, a staging area or a truck would refuse (`no_lift`,
+`lane_blocked`, `lane_conflict`, `no_pick_up`); for buffers `check_reachable` answers `None` and nothing changes. `NearestIdle` takes the vehicle of least `(cost, id)`; `RoundRobin` takes
 `candidates[cursor % len(candidates)]` and advances the cursor, so strict turns are not kept when the candidates change. A
 request whose destination is full stays open and is served at a later round.
 

@@ -4,8 +4,8 @@ description: >
   Use when building, configuring, debugging, or running intralogistics
   simulations with Simulatte. Trigger whenever code imports from
   `simulatte.intralogistics`, references intralogistics classes
-  (Fleet, Coordinator, Controller, AGV, Buffer, Pallet, Mission, LayoutGraph,
-  ChargingStation, ParkingArea), or the user asks about pallet transport,
+  (Fleet, Coordinator, Controller, AGV, Buffer, Stand, Rack, StagingArea, Dock,
+  Truck, Pallet, Mission, LayoutGraph, ChargingStation, ParkingArea), or the user asks about pallet transport,
   AGV fleet management, material transport, or layout design in a Python
   project. Also trigger when the user mentions decision slots (dispatch, rest,
   charging), transport requests, missions, AGV battery management, traffic
@@ -15,7 +15,7 @@ description: >
 # Simulatte Intralogistics Guide
 
 The `simulatte.intralogistics` subpackage models the transport of individual
-pallets between holders (buffers) by AGV fleets. It is a standalone subsystem:
+pallets between holders (buffers, stands, racks, staging areas, docks with trucks) by AGV fleets. It is a standalone subsystem:
 no dependency on the production-planning side (ShopFloor, ProductionJob, etc.).
 Python 3.12 or later and `simpy>=4.1.2`.
 
@@ -30,7 +30,11 @@ use the `simulatte:dev` skill instead.
 - **Pallets** are plain objects (`pallet-<n>`) held in **positions** of a
   **holder**. `Buffer` is the generic holder: positions served from one node,
   optionally an endless source (refills each position) or sink (removes each
-  pallet).
+  pallet). `Stand` is one position at one node. `Rack` serves slots by span,
+  place, side and level from the aisle node of each vertical, with a lift and a
+  descent above the floor. `StagingArea` is a grid whose rows are lanes. `Dock`
+  and `Truck`: a truck of `capacity` positions loaded from the dock's node, one
+  vehicle inside at a time.
 - A **mission** moves one pallet from its position to a destination position
   with one vehicle. A **Fleet** owns the vehicles of one `AGVType` and five
   commands (`assign`, `revoke`, `replace_pallet`, `send`, `charge`). It takes
@@ -56,6 +60,7 @@ use the `simulatte:dev` skill instead.
 | Add battery management and charging          | Fleet section + charging slot           |
 | Analyze fleet performance                    | Metrics section                         |
 | Model congestion, blocking and deadlocks     | Traffic control section                 |
+| Model a rack, a staging area or a truck      | Warehouse holders section               |
 | Route by travel time or around congestion    | Routing section                         |
 | Understand a failed run                      | Failures section                        |
 
@@ -312,6 +317,48 @@ oldest request gets it.
 fleet asks it with the pallet and with the destination). `AGV.pallet` is the pallet on
 board; a vehicle carries one pallet or none.
 
+## Warehouse holders
+
+All are holders on plan 1's interface; entity names are never `<kind>-<n>` (the
+registry refuses them), and a name is never the id of a node. Details and times
+are in `references/api-reference.md`; the guide is
+`docs/guides/pallets-and-missions.md`.
+
+- `Stand(env=, name=, node=)`: one position, base time only.
+- `Rack(env=, name=, aisle=[...], levels=(0.0, 1.5, ...), sides=("left", "right"),
+  places_per_span=1, heading=None)`: slot `(span, place, side, level)` via
+  `rack.slot(...)`. One lock for each vertical (a second vehicle waits in
+  `OPERATIONAL_WAIT`). A service above the floor has a `lift` phase before the
+  base time and a `descent` after it, at the type's
+  `AGVType(lift=LiftSpeeds(up_loaded, up_unloaded, down_loaded, down_unloaded))`;
+  none at level 0. A type without `lift` above the floor: rule `no_lift`. A rack
+  of one vertical needs `heading=`.
+- `StagingArea(env=, name=, rows=[[node, ...], ...], access=[(start, end), ...],
+  drop_off="start", pick_up="end")`: a vehicle enters a row by one end and leaves
+  by the same end. Rules `lane_blocked` and `lane_conflict`. The network must
+  declare one zone for each row: `{"capacity": 1, "hold_back": True, "members":
+  [every row node including both access nodes, optionally the segments between
+  them]}`; any other declaration, or a row joined to another row, raises
+  `LayoutError` at activation. A vehicle waiting for a row stands on the node before
+  the row's junction; junctions are service nodes. Lanes are fixed at activation.
+  Prefer one-way aisles: through traffic toward a waiter on a two-way aisle can
+  close a cycle (a deadlock under `WaitOnly`).
+- `Dock(env=, name=, node=, length=13.6, width=2.4)` and `Truck(env=, dock=,
+  capacity=)`: a drop-off is `travel_in` (loaded), the base time, then the
+  `leaving` phase `travel_out`; nothing is picked up (`no_pick_up`);
+  `truck.depart()` refuses (`ValueError`, nothing changed) while a mission
+  reserves a position, a vehicle is inside or a pallet has an open request;
+  close the requests destined to a truck before it departs. `Trigger.TRUCK_ARRIVED`
+  is raised when a truck is made.
+- Your dispatch slot should ask `view.first_free(destination, agv)` and the
+  origin's `check_reachable`: the stock slots do, and so are usable with every
+  holder. `StagingArea.reachable(position, side)` answers the in-row question.
+- The layout places a rack, a staging area and a dock by their outline and a
+  stand beside its node; the bundle is schema 1.2, `layered-v3`. The Studio map
+  draws these as plain glyphs and does not draw a truck yet.
+
+See `examples/intralogistics_components.py`.
+
 ## Traffic control
 
 `Fleet(traffic_controller=...)` decides whether AGVs can block each other:
@@ -543,9 +590,10 @@ it.
 
 ## Examples
 
-Four progressive examples in `examples/`:
+Five progressive examples in `examples/`:
 
 - `intralogistics_simple.py`: `build_simple_system`, 2 AGVs, four transfers, text output
 - `intralogistics_intermediate.py`: 10-node custom layout, 3 AGVs, 3 SKUs, staggered batches, `FleetTimeSeries`
 - `intralogistics_advanced.py`: 16-node hub, 5 AGVs, 5 SKUs, four buffers, battery, charging slot, replenishment process, `FleetKPIs`
 - `intralogistics_traffic.py`: two-way corridor with a siding, 3 AGVs, `ReservationController`, `FastestRouter`, `TrafficKPIs`
+- `intralogistics_components.py`: a stand, a rack, a staging area whose rows are lanes and a dock with trucks, three fleets, one dispatch slot for each, `WaitOnly`
