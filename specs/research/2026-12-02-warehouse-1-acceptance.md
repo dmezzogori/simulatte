@@ -2305,6 +2305,21 @@ Left, with the cause: `test_two_fleets_share_a_controller` keeps no rest slot (a
 bays and change the times it pins; recorded above); the seeded whole-run series of `FleetTimeSeries` need new
 fixtures, a task of its own.
 
+The fix round of session B (review `.superpowers/sdd/2026-12-02-warehouse-1c-migration/fix-b-review.md`): no
+expectation of an existing test changed. Important 1 corrected M1's text (above). Important 2: since I3,
+`View.idle_vehicles()` raised `LayoutNotReady` before preparation, where it answered before; a vehicle declared with a
+node now counts as having one (`AGV._has_node`, which reads the pending node), in both lists and the rest slots' list,
+so the lists answer before preparation as they did, and only a vehicle declared without a node is left out. Chosen
+over "the lists are read after preparation" because the two lists read no other physical field and answered there in
+the base; `node()` and the route queries still raise. New tests: `test_view.py::test_the_vehicle_lists_answer_before_the_layout_is_prepared`
+(failed with `LayoutNotReady` before the change),
+`test_decision_round.py::test_a_second_round_at_the_same_instant_sees_the_stayed_vehicles_idle_again`, and the I3 test
+parametrized over free flow and `ReservationController`. Minors 1, 2, 5, 6, 7, 9 and 10 are documentation and
+formatting. Left: Minor 3's second half (that the mark is cleared before the end of the round is not observable through
+the public API: a `Stay` and the end-of-round check test the same condition on the state of the same instant); Minor 8
+(moving `speed_world` and `test_fleet.model` to a support module is a refactor of test helpers). Decision 34 is marked
+settled by W65.
+
 W65 (Davide, 2026-12-04; design §4): `ChargingStation.swap` is dropped with the last use of the 0.18.0 slot protocol,
 and `charging.ended` means only the end of a charge at a place (no delta, no place freed). Removed: `swap`,
 `_replenish_pool`, the station's SimPy slot resource (`_SlotRequest`, `_slot_changed`) and its battery pool
