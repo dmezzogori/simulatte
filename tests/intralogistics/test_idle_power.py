@@ -231,11 +231,11 @@ def test_without_idle_power_a_critical_level_does_not_stop_the_vehicle(reserve: 
 # --- charging ----------------------------------------------------------------------------------------------------
 
 
-def station_world(power: float, *, swap: bool = False, fleet: bool = False) -> tuple[Environment, FullReplay, Any, Any]:
+def station_world(power: float, *, fleet: bool = False) -> tuple[Environment, FullReplay, Any, Any]:
     """Two vehicles ``A`` and ``B`` on ``N0`` of a two-node line, at the level 50 of a battery of 100, and a station of
-    one place on ``N0`` (with a swap pool of one when `swap`). With `fleet` they are the vehicles of a fleet whose
-    coordinator moves a vehicle off the station once it has charged (``StayInPlace``), and the run is activated; without
-    it they and the station stand alone, for the station's own swap."""
+    one place on ``N0``. With `fleet` they are the vehicles of a fleet whose coordinator moves a vehicle off the station
+    once it has charged (``StayInPlace``), and the run is activated; without it they and the station stand alone, for
+    the station's own places."""
     env = Environment(debug=True)
     declared = line(env, 2)
     kind = replace(vehicle(), idle_power=power, battery_capacity=100.0)
@@ -243,15 +243,7 @@ def station_world(power: float, *, swap: bool = False, fleet: bool = False) -> t
     for agv in agvs:
         agv.battery.level = 50.0
     replay = FullReplay(env, from_snapshot=True)  # after the levels were set: they were not events
-    station = ChargingStation(
-        env=env,
-        name="CS",
-        node=declared.ref("N0"),
-        n_slots=1,
-        supports_swap=swap,
-        swap_pool_size=1 if swap else 0,
-        swap_time=5.0,
-    )
+    station = ChargingStation(env=env, name="CS", node=declared.ref("N0"), n_slots=1)
     if fleet:
         fleet_ = Fleet(env=env, graph=declared.graph, vehicles=agvs, charging_stations=[station])
         Coordinator(env=env, fleets=[fleet_], controller=Controller(rest=StayInPlace()))
@@ -312,16 +304,6 @@ def test_a_recharge_outside_the_charging_state_does_not_drain_while_it_charges_b
     a.accrue_idle_power()
     b.accrue_idle_power()
     assert (a.battery.level, b.battery.level) == (57.5, 95.0)  # A went idle at 50, B at 125
-
-
-def test_a_swap_restores_the_level_and_time_counts_again_from_its_end() -> None:
-    env, replay, (a, _), station = station_world(0.5, swap=True)
-    env.process(station.swap(a))
-    env.run(until=6.0)
-    assert battery_changes(replay, "A") == [(5.0, 100.0)]
-    env.run(until=15.0)
-    a.accrue_idle_power()
-    assert a.battery.level == 95.0
 
 
 # --- missions and replay -----------------------------------------------------------------------------------------

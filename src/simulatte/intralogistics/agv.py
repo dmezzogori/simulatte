@@ -708,7 +708,7 @@ class AGV(Entity, kind="agv"):
 
     def skip_idle_power(self) -> None:
         """Declare the level up to date as of now without draining: the time since it was last accounted was spent
-        charging (a station's recharge or swap used outside the ``CHARGING`` state)."""
+        charging (a station's recharge used outside the ``CHARGING`` state)."""
         self._accrued_at = self.env.now
 
     def _durations_now(self) -> dict[AGVState, float]:

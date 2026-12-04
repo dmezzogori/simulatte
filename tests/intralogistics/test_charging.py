@@ -12,9 +12,7 @@ from simulatte.intralogistics.agv import AGV, AGVState, AGVType
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.control import Controller, Trigger
 from simulatte.intralogistics.events import (
-    AgvBatteryChanged,
     ChargingEnded,
-    ChargingPoolChanged,
     ChargingStarted,
     DecisionApplied,
 )
@@ -151,134 +149,6 @@ class TestChargingStationRecharge:
         assert agv.battery.level == pytest.approx(100.0)
 
 
-class TestChargingStationSwap:
-    def test_swap_with_available_pool(self, env: Environment, charging_node: NodeRef, agv_type: AGVType) -> None:
-        """Station with available pool batteries. Swap is near-instant (swap_time)."""
-        station = ChargingStation(
-            env=env,
-            name="CS-swap",
-            node=charging_node,
-            n_slots=2,
-            supports_swap=True,
-            swap_pool_size=2,
-            swap_time=1.0,
-            swap_recharge_time=60.0,
-        )
-        agv = _make_agv(env, agv_type, battery_level=20.0)
-
-        finish_time: float = -1.0
-
-        def process() -> ProcessGenerator:
-            nonlocal finish_time
-            yield from station.swap(agv)
-            finish_time = env.now
-
-        env.process(process())
-        env.run()
-
-        # The swap itself finishes at swap_time=1.0; background replenish runs later
-        assert finish_time == pytest.approx(1.0)
-        assert agv.battery.level == pytest.approx(agv.battery.capacity)
-
-    def test_swap_with_empty_pool(self, env: Environment, charging_node: NodeRef, agv_type: AGVType) -> None:
-        """Pool depleted, AGV must wait for swap_recharge_time before pool replenishes."""
-        station = ChargingStation(
-            env=env,
-            name="CS-swap",
-            node=charging_node,
-            n_slots=2,
-            supports_swap=True,
-            swap_pool_size=1,
-            swap_time=1.0,
-            swap_recharge_time=10.0,
-        )
-
-        agv1 = _make_agv(env, agv_type, battery_level=20.0)
-        agv2 = _make_agv(env, agv_type, battery_level=30.0)
-
-        finish_times: list[float] = []
-
-        def swap_agv(agv: AGV) -> ProcessGenerator:
-            yield from station.swap(agv)
-            finish_times.append(env.now)
-
-        env.process(swap_agv(agv1))
-        env.process(swap_agv(agv2))
-        env.run()
-
-        # AGV1 swaps at t=1 (swap_time). Its depleted battery starts a 10s recharge.
-        # AGV2 waits for pool to replenish (t=1+10=11), then swap takes 1s -> finishes at t=12.
-        assert sorted(finish_times) == [
-            pytest.approx(1.0),
-            pytest.approx(12.0),
-        ]
-        assert agv1.battery.level == pytest.approx(100.0)
-        assert agv2.battery.level == pytest.approx(100.0)
-        # Slot occupied: AGV1 holds slot from t=0 to t=1 (1s),
-        # AGV2 holds slot from t=0 to t=12 (12s, including pool wait).
-        assert station.total_occupied_time == pytest.approx(1.0 + 12.0)
-
-    def test_swap_with_zero_pool_blocks_until_replenished(
-        self, env: Environment, charging_node: NodeRef, agv_type: AGVType
-    ) -> None:
-        """T10: swap_pool_size=0 means the pool starts empty. swap() blocks
-        until a battery is explicitly added to the pool."""
-        station = ChargingStation(
-            env=env,
-            name="CS-swap-empty",
-            node=charging_node,
-            n_slots=1,
-            supports_swap=True,
-            swap_pool_size=0,
-            swap_time=1.0,
-            swap_recharge_time=60.0,
-        )
-        agv = _make_agv(env, agv_type, battery_level=20.0)
-
-        finish_time: float = -1.0
-
-        def do_swap() -> ProcessGenerator:
-            nonlocal finish_time
-            yield from station.swap(agv)
-            finish_time = env.now
-
-        def add_battery_later() -> ProcessGenerator:
-            yield env.timeout(5.0)
-            assert station._swap_pool is not None
-            yield station._swap_pool.put(1)
-
-        env.process(do_swap())
-        env.process(add_battery_later())
-
-        # At t=3, the swap should still be blocked (no battery in pool yet)
-        env.run(until=3.0)
-        assert finish_time == -1.0, "Swap should block when pool is empty"
-
-        # Let the simulation finish
-        env.run()
-
-        # Battery added at t=5, swap takes swap_time=1.0, so finish at t=6
-        assert finish_time == pytest.approx(6.0)
-        assert agv.battery.level == pytest.approx(agv.battery.capacity)
-        assert station.total_swaps == 1
-
-    def test_swap_unsupported_raises(self, env: Environment, charging_node: NodeRef, agv_type: AGVType) -> None:
-        """Station with supports_swap=False. Calling swap() raises RuntimeError."""
-        station = ChargingStation(
-            env=env,
-            name="CS-no-swap",
-            node=charging_node,
-            n_slots=1,
-            supports_swap=False,
-        )
-        agv = _make_agv(env, agv_type, battery_level=50.0)
-
-        with pytest.raises(RuntimeError, match="Swap not supported by this station"):
-            # swap() should raise immediately (before yielding anything)
-            gen = station.swap(agv)
-            next(gen)
-
-
 class TestChargingStationRechargeEdgeCases:
     def test_recharge_already_at_target(self, env: Environment, charging_node: NodeRef, agv_type: AGVType) -> None:
         """Recharging an AGV already at target_pct should be a no-op (duration=0)."""
@@ -326,192 +196,61 @@ class TestChargingStationRechargeEdgeCases:
 
 class TestChargingStationMetrics:
     def test_metrics_tracking(self, env: Environment, charging_node: NodeRef, agv_type: AGVType) -> None:
-        """total_recharges, total_swaps, total_occupied_time accumulate correctly; the swap waits for a slot until the
-        second recharged vehicle leaves its place."""
-        station = ChargingStation(
-            env=env,
-            name="CS-metrics",
-            node=charging_node,
-            n_slots=2,
-            supports_swap=True,
-            swap_pool_size=5,
-            swap_time=2.0,
-            swap_recharge_time=30.0,
-        )
+        """total_recharges and total_occupied_time accumulate correctly."""
+        station = ChargingStation(env=env, name="CS-metrics", node=charging_node, n_slots=2)
 
         agv1 = _on_place(station, _make_agv(env, agv_type, battery_level=50.0))
         agv2 = _on_place(station, _make_agv(env, agv_type, battery_level=60.0))
-        agv3 = _make_agv(env, agv_type, battery_level=10.0)
 
         def recharge_agv(agv: AGV) -> ProcessGenerator:
             yield from station.recharge(agv, target_pct=1.0)
             station.leave(agv)
 
-        def swap_agv(agv: AGV) -> ProcessGenerator:
-            yield from station.swap(agv)
-
         env.process(recharge_agv(agv1))  # recharge: (100-50)*1.0 = 50s
         env.process(recharge_agv(agv2))  # recharge: (100-60)*1.0 = 40s
-        env.process(swap_agv(agv3))  # swap: 2s
         env.run()
 
         assert station.total_recharges == 2
-        assert station.total_swaps == 1
-        # occupied_time: 50 + 40 + 2 = 92
-        assert station.total_occupied_time == pytest.approx(92.0)
+        # occupied_time: 50 + 40 = 90
+        assert station.total_occupied_time == pytest.approx(90.0)
 
 
-@pytest.mark.parametrize(
-    ("mode", "phase"), [("swap", "queued"), ("swap", "granted"), ("swap", "active"), ("recharge", "active")]
-)
-def test_interrupted_operation_releases_slot(
-    env: Environment, charging_node: NodeRef, agv_type: AGVType, mode: str, phase: str
-) -> None:
-    """An interrupted swap cancels its wait or releases its slot. A recharge happens on a place (there is no slot wait
-    to interrupt): interrupted, it changes no level, and the place is freed when the vehicle leaves."""
-    station = ChargingStation(
-        env=env,
-        name="CS",
-        node=charging_node,
-        n_slots=1,
-        recharge_time=10.0,
-        supports_swap=True,
-        swap_pool_size=1,
-        swap_time=10.0,
-    )
+def test_a_station_without_a_place_is_refused(env: Environment, charging_node: NodeRef) -> None:
+    """A station has at least one place (``simpy.Resource`` refused a capacity of 0 until design W65 removed it)."""
+    with pytest.raises(ValueError, match="'CS': n_slots must be at least 1, got 0"):
+        ChargingStation(env=env, name="CS", node=charging_node, n_slots=0)
+
+
+def test_interrupted_operation_releases_slot(env: Environment, charging_node: NodeRef, agv_type: AGVType) -> None:
+    """A recharge happens on a place (there is no slot wait to interrupt): interrupted, it changes no level, and the
+    place is freed when the vehicle leaves."""
+    station = ChargingStation(env=env, name="CS", node=charging_node, n_slots=1, recharge_time=10.0)
     interrupted = _make_agv(env, agv_type, 20.0)
     follower = _make_agv(env, agv_type, 30.0)
     causes = []
 
     def run_interrupted() -> ProcessGenerator:
         try:
-            if mode == "recharge":
-                yield from station.recharge(_on_place(station, interrupted))
-            else:
-                yield from station.swap(interrupted)
+            yield from station.recharge(_on_place(station, interrupted))
         except simpy.Interrupt as exc:
             causes.append(exc.cause)
-            if mode == "recharge":
-                station.leave(interrupted)
+            station.leave(interrupted)
 
     def recharge_and_leave(agv: AGV) -> ProcessGenerator:
         yield from station.recharge(_on_place(station, agv))
         station.leave(agv)
 
-    if phase == "queued":
-        holder = _make_agv(env, agv_type, 40.0)
-        env.process(recharge_and_leave(holder))
     process = env.process(run_interrupted())
-    env.activate()
-    if phase == "granted":
-        env.step()  # slot granted by Initialize, before the process resumes
-    else:
-        env.run(until=1.0)
+    env.run(until=1.0)
     process.interrupt("breakdown")
-    follower_process = env.process(recharge_and_leave(follower) if mode == "recharge" else station.swap(follower))
+    follower_process = env.process(recharge_and_leave(follower))
     env.run()
 
     assert causes == ["breakdown"]
     assert interrupted.battery.level == 20.0
     assert follower_process.triggered
     assert follower.battery.level == 100.0
-    assert station._slots.count == 0
-    assert not station._slots.queue
-    assert station._swap_pool is not None
-    assert station._swap_pool.level == 1
-
-
-def test_a_run_that_fails_during_a_swap_leaves_its_slot_taken(
-    env: Environment, charging_node: NodeRef, agv_type: AGVType
-) -> None:
-    """A swap's ``finally`` releases its slot only while the run has not failed (design §5.7, as ``recharge``): a
-    failure raised at the swap's ``agv.battery_changed`` leaves the place taken and reports no end of the swap."""
-    from simulatte.failures import Diagnosis, RunFailure, fail
-
-    station = ChargingStation(
-        env=env, name="CS", node=charging_node, n_slots=1, supports_swap=True, swap_pool_size=1, swap_time=1.0
-    )
-    agv = _make_agv(env, agv_type, 20.0)
-    ended: list[object] = []
-    env.bus.subscribe(ended.append, (ChargingEnded,))
-    env.bus.subscribe(
-        lambda _: fail(env, "invalid_decision", "refused", Diagnosis(time=float(env.now))), (AgvBatteryChanged,)
-    )
-    env.process(station.swap(agv))
-    with pytest.raises(RunFailure):
-        env.run()
-    assert env.failure is not None and float(env.now) == 1.0
-    assert station.snapshot()["slots_in_use"] == 1 and station._slots.count == 1 and station.occupants == (agv,)
-    assert ended == []
-
-
-def test_a_swap_closed_after_a_failed_run_keeps_the_pool_as_at_the_failure(
-    env: Environment, charging_node: NodeRef, agv_type: AGVType
-) -> None:
-    """A run that fails while a swap holds a battery of the pool (during its swap time): closing the suspended swap
-    afterwards, as a collection of it does, neither returns the battery to the pool nor frees the slot, and emits no
-    ``charging.pool_changed`` after the failure (design §5.7)."""
-    from simulatte.failures import Diagnosis, RunFailure, fail
-
-    station = ChargingStation(
-        env=env, name="CS", node=charging_node, n_slots=1, supports_swap=True, swap_pool_size=1, swap_time=10.0
-    )
-    agv = _make_agv(env, agv_type, 20.0)
-    pool_changes: list[object] = []
-    env.bus.subscribe(pool_changes.append, (ChargingPoolChanged,))
-
-    def failing() -> ProcessGenerator:
-        yield env.timeout(5.0)
-        fail(env, "invalid_decision", "refused", Diagnosis(time=float(env.now)))
-
-    swap = env.process(station.swap(agv))
-    env.process(failing())
-    with pytest.raises(RunFailure):
-        env.run()
-    assert len(pool_changes) == 1 and station._swap_pool is not None and station._swap_pool.level == 0
-    swap._generator.close()  # ty: ignore[unresolved-attribute]  # what a collection of the suspended process does
-    assert len(pool_changes) == 1 and station._swap_pool.level == 0
-    assert station._slots.count == 1 and agv.battery.level == 20.0
-
-
-@pytest.mark.parametrize("phase", ["queued", "granted"])
-def test_interrupted_swap_preserves_pool(
-    env: Environment, charging_node: NodeRef, agv_type: AGVType, phase: str
-) -> None:
-    station = ChargingStation(
-        env=env,
-        name="CS",
-        node=charging_node,
-        n_slots=1,
-        supports_swap=True,
-        swap_pool_size=0,
-        swap_time=10.0,
-    )
-    agv = _make_agv(env, agv_type, 20.0)
-
-    def swap() -> ProcessGenerator:
-        try:
-            yield from station.swap(agv)
-        except simpy.Interrupt:
-            pass
-
-    process = env.process(swap())
-    env.run(until=1.0)
-    pool = station._swap_pool
-    assert pool is not None
-    if phase == "granted":
-        pool.put(1)
-        env.step()  # get granted by the put callback, before swap resumes
-    process.interrupt("breakdown")
-    env.run()
-    if phase == "queued":
-        pool.put(1)
-        env.run()
-    assert pool.level == 1
-    assert not pool.get_queue
-    assert station._slots.count == 0
-    assert agv.battery.level == 20.0
-    assert station.total_swaps == 0
+    assert (station.occupants, station.reserved, station.queue, station.available) == ((), (), (), 1)
 
 
 # ── Charges through the fleet and the choice of a station by route cost (spec §10.4) ──────────────────────────────────

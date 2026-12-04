@@ -23,7 +23,6 @@ __all__ = [
     "AgvStateChanged",
     "ChargingEnded",
     "ChargingLeft",
-    "ChargingPoolChanged",
     "ChargingRequested",
     "ChargingReserved",
     "ChargingStarted",
@@ -169,7 +168,7 @@ class AgvMoveInterrupted(DomainEvent):
 
 @event_type("agv.battery_changed", touches={"agv": ("battery",)})
 class AgvBatteryChanged(DomainEvent):
-    """The battery level changed outside movement: a recharge or a battery swap at a charging station, idle power
+    """The battery level changed outside movement: a recharge at a charging station, idle power
     accounted at an event of the AGV outside a move (inside a move it is part of ``agv.move_ended``), or the drain of a
     service phase. Never emitted for a vehicle without a battery."""
 
@@ -286,11 +285,12 @@ class TrafficDeadlock(DomainEvent):
 
 @event_type("charging.started", touches={"charging_station": ("reserved", "slots_in_use")})
 class ChargingStarted(DomainEvent):
-    """The AGV took a place of the charging station and its charge starts; `mode` is ``"recharge"`` or ``"swap"``.
+    """The AGV arrived on the place reserved for it (``ChargingStation.arrive``) and its charge starts: the deltas
+    remove it from the station's ``reserved`` and set ``slots_in_use``.
 
-    A fleet's vehicle arrives on the place reserved for it (``ChargingStation.arrive``): the deltas remove it from the
-    station's ``reserved`` and set ``slots_in_use``. A slot granted to ``swap`` sets ``slots_in_use`` only; the swap
-    then takes a battery from the pool, which emits ``charging.pool_changed``.
+    `mode` is always ``"recharge"``: the battery swap it told apart is gone (design W65), and the field is kept so that
+    the digests of runs stay those of 0.18.0 while the comparison of the random worlds with 0.18.0 is open (I5); its
+    removal is a later step that changes every digest of a run with a charge.
     """
 
     station: str
@@ -300,9 +300,12 @@ class ChargingStarted(DomainEvent):
 
 @event_type("charging.ended")
 class ChargingEnded(DomainEvent):
-    """The charge of the AGV ended: no delta. A fleet's vehicle reached its level and keeps its place until it leaves
-    the station's node (``charging.left``); a swap (completed or interrupted) frees its slot with the
-    ``charging.left`` that follows."""
+    """The charge of the AGV at its place ended: no delta. The vehicle reached its level and keeps its place until it
+    leaves the station's node (``charging.left``); no place is freed by this event (design W65). An interrupted
+    charge does not end and emits none.
+
+    `mode` is always ``"recharge"``, kept for digest stability as that of ``charging.started``.
+    """
 
     station: str
     agv: str
@@ -330,22 +333,10 @@ class ChargingRequested(DomainEvent):
 
 @event_type("charging.left", touches={"charging_station": ("slots_in_use",)})
 class ChargingLeft(DomainEvent):
-    """The AGV's place is free: it left the station's node (``ChargingStation.leave``), or its swap ended and released
-    the slot."""
+    """The AGV's place is free: it left the station's node (``ChargingStation.leave``)."""
 
     station: str
     agv: str
-
-
-@event_type("charging.pool_changed", touches={"charging_station": ("swap_pool",)})
-class ChargingPoolChanged(DomainEvent):
-    """The swap pool of the station changed: a swap took a charged battery, or ``_replenish_pool`` returned one.
-
-    `swap_pool` is the number of charged batteries in the pool afterwards.
-    """
-
-    station: str
-    swap_pool: float
 
 
 # --- parking areas -----------------------------------------------------------------------------------------

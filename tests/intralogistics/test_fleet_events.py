@@ -18,8 +18,7 @@ state       ``agv.py`` ``AGV.transition_to``, the only writer; every transition 
             through it
 battery     ``travel.py``: ``AGV._drain_move`` after the segment, so position and     ``agv.move_ended``
             battery change in one event
-battery     ``charging.py`` ``recharge``: ``battery.recharge``; ``swap``:              ``agv.battery_changed``
-            ``battery.level = capacity``; a service's drain
+battery     ``charging.py`` ``recharge``: ``battery.recharge``; a service's drain     ``agv.battery_changed``
 pallet      ``pallet.py`` ``Position._take`` at the end of a pick-up, ``_place`` at   ``pallet.moved``
             the end of a drop-off
 queue       ``fleet.py`` ``Fleet.assign``: the mission joins the queue                 ``mission.confirmed``

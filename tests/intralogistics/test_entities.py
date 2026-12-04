@@ -112,7 +112,7 @@ def test_kinds_ids_and_initial_state() -> None:
     env.bus.subscribe(created.append, (EntityCreated,))
     coordinator, fleet, (agv,), source, sink, world = _system(env)
     assert coordinator is not None
-    ChargingStation(env=env, name="CS", node=world.ref("C2"), n_slots=1, supports_swap=True, swap_pool_size=2)
+    ChargingStation(env=env, name="CS", node=world.ref("C2"), n_slots=1)
     ParkingArea(env=env, name="PARK", node=world.ref("C1"), capacity=2)
     pallet = source.available(SKU_A)
     assert pallet is not None
@@ -190,7 +190,7 @@ def test_kinds_ids_and_initial_state() -> None:
         "slots_in_use": 0,
         "reserved": (),
         "queue": (),
-        "swap_pool": 2.0,
+        "swap_pool": None,
         "slots": 1,
         "label": "CS",
     }

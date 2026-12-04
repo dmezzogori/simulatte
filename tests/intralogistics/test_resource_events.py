@@ -1,10 +1,7 @@
 """Traffic, charging and parking events (spec §6.4, S6): every mutation of ``node``, ``charging_station`` and
 ``parking_area`` state has an event.
 
-Mutation sites (``traffic.py``, ``charging.py``, ``parking.py``, ``_resources.py``) and the event
-whose deltas carry each. ``NotifyingResource`` and ``NotifyingContainer`` (``_resources.py``) call their owner from
-SimPy's ``_do_put``/``_do_get``, where SimPy changes ``users`` and ``level``: a request or a get that had to wait is
-completed there, in the callback of a later release or put, before the waiting process resumes.
+Mutation sites (``traffic.py``, ``charging.py``, ``parking.py``) and the event whose deltas carry each.
 
 ``node`` state
 
@@ -29,15 +26,11 @@ field         site                                                              
 ============  ==========================================================================  ===========================
 slots_in_use  ``arrive``: a fleet's vehicle takes its reserved place                       charging.started
 slots_in_use  ``leave``: a fleet's vehicle leaves the station's node                         charging.left
-slots_in_use  ``_slots._do_put``: the ``_SlotRequest`` of ``swap`` granted                  charging.started
-slots_in_use  ``_slots._do_get``: the ``finally`` of ``swap`` releases it, after its         charging.left
-              ``charging.ended``, which carries no delta
-swap_pool     ``_swap_pool._do_get``: ``swap`` takes a battery (at once or after a        charging.pool_changed
-              replenishment)
-swap_pool     ``_swap_pool._do_put``: ``_replenish_pool`` returns it                      charging.pool_changed
+swap_pool     never changed: always null since design W65 (kept for digest stability)     entity.created
 ============  ==========================================================================  ===========================
 
-The AGV's ``battery`` set by ``recharge`` and ``swap`` is carried by ``agv.battery_changed`` (Task 15).
+The AGV's ``battery`` set by ``recharge`` is carried by ``agv.battery_changed`` (Task 15). ``charging.ended`` carries
+no delta.
 
 ``parking_area`` state
 
@@ -65,7 +58,6 @@ import pytest
 import simpy
 
 from simulatte.environment import Environment
-from simulatte.events import DomainEvent
 from simulatte.intralogistics.agv import AGV, AGVType
 from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import ChargingStation
@@ -75,7 +67,6 @@ from simulatte.intralogistics.events import (
     AgvBatteryChanged,
     ChargingEnded,
     ChargingLeft,
-    ChargingPoolChanged,
     ChargingStarted,
     TrafficReleased,
     TrafficReserved,
@@ -231,91 +222,6 @@ def _drained(env: Environment, name: str, level: float) -> AGV:
     return agv
 
 
-def test_swap_updates_pool_and_battery() -> None:
-    env = Environment(debug=True)
-    world = _line(env)
-    station = ChargingStation(
-        env=env,
-        name="CS",
-        node=world.ref("OUT"),
-        n_slots=2,
-        supports_swap=True,
-        swap_pool_size=1,
-        swap_time=1.0,
-        swap_recharge_time=10.0,
-    )
-    first, second = _drained(env, "A", 100.0), _drained(env, "B", 200.0)
-    replay = FullReplay(env, from_snapshot=True)
-    env.process(station.swap(first))
-    env.process(station.swap(second))  # waits for the pool
-    env.run()
-
-    seen = [
-        (e.t, e.type_name, getattr(e, "agv", None), getattr(e, "mode", None), getattr(e, "swap_pool", None))
-        for e in replay.of(ChargingStarted, ChargingEnded, ChargingLeft, ChargingPoolChanged, AgvBatteryChanged)
-    ]
-    assert seen == [
-        (0, "charging.started", "A", "swap", None),
-        (0, "charging.started", "B", "swap", None),
-        (0, "charging.pool_changed", None, None, 0.0),  # taken by A; B waits for the pool
-        (1, "agv.battery_changed", "A", None, None),
-        (1, "charging.ended", "A", "swap", None),
-        (1, "charging.left", "A", None, None),  # the slot freed
-        (11, "charging.pool_changed", None, None, 1.0),  # replenished
-        (11, "charging.pool_changed", None, None, 0.0),  # taken by B, before B resumes
-        (12, "agv.battery_changed", "B", None, None),
-        (12, "charging.ended", "B", "swap", None),
-        (12, "charging.left", "B", None, None),
-        (22, "charging.pool_changed", None, None, 1.0),
-    ]
-    in_use = [e.deltas.ops for e in replay.of(ChargingStarted, ChargingLeft)]
-    assert in_use == [(("set", "CS", "slots_in_use", n),) for n in (1, 2, 1, 0)]
-    assert all(e.deltas.ops == () for e in replay.of(ChargingEnded))
-    assert replay.state["A"]["battery"] == replay.state["B"]["battery"] == 1000.0
-    assert replay.state["CS"]["swap_pool"] == 1.0 and replay.state["CS"]["slots_in_use"] == 0
-    assert station.total_swaps == 2
-
-
-def test_a_slot_request_withdrawn_while_waiting_and_a_loose_container_report_nothing() -> None:
-    """The two cases of 0.18.0's warehouse tests that are the resources' own, restated on a station's: a request of the
-    slots interrupted while it waits leaves its ``with`` block, and SimPy releases a request that holds no slot, which
-    changes nothing and emits nothing; a container made with ``type(container)(env, ...)`` has no owner and emits
-    nothing."""
-    env = Environment(debug=True)
-    world = _line(env)
-    station = ChargingStation(
-        env=env, name="CS", node=world.ref("OUT"), n_slots=1, supports_swap=True, swap_pool_size=1, swap_time=2.0
-    )
-    agv = _drained(env, "A", 100.0)
-    replay = FullReplay(env, from_snapshot=True)
-
-    def wait() -> Any:
-        try:
-            with station._slots.request() as request:
-                yield request
-        except simpy.Interrupt:
-            pass
-
-    env.process(station.swap(agv))  # holds the only slot from 0 to 2
-    waiting = env.process(wait())
-    env.run(until=1.0)
-    waiting.interrupt()
-    env.run()
-    seen = [(e.t, e.type_name) for e in replay.of(ChargingStarted, ChargingEnded, ChargingLeft)]
-    assert seen == [(0, "charging.started"), (2, "charging.ended"), (2, "charging.left")]
-    assert station._slots.count == 0 and replay.state["CS"]["slots_in_use"] == 0
-
-    pool = station._swap_pool
-    assert pool is not None
-    changes: list[DomainEvent] = []
-    env.bus.subscribe(changes.append, (ChargingPoolChanged,))
-    loose = type(pool)(env=env, capacity=10, init=5)
-    loose.get(2)
-    loose.put(4)
-    env.run()
-    assert loose.level == 7 and changes == []
-
-
 def test_recharge_slots_and_interruption() -> None:
     """Three vehicles charge in turn on the one place of a station: the first reserves it, the others' requests are
     queued, and each charged (or interrupted) vehicle leaves, which gives the place to the oldest request."""
@@ -371,7 +277,6 @@ def test_recharge_slots_and_interruption() -> None:
     ]
     assert {e.mode for e in replay.of(ChargingStarted, ChargingEnded)} == {"recharge"}
     assert replay.state["B"]["battery"] == 500.0 and replay.state["CS"]["slots_in_use"] == 0
-    assert replay.of(ChargingPoolChanged) == []
 
 
 # --- replay over full systems ------------------------------------------------------------------------------
@@ -437,16 +342,7 @@ def _run_congested(monkeypatch: pytest.MonkeyPatch) -> FullReplay:
         AGV(env=env, agv_type=agv_type, agv_id=f"V{k}", initial_node=world.ref(node.id))
         for k, node in enumerate(starts)
     ]
-    swap = ChargingStation(
-        env=env,
-        name="SWAP",
-        node=world.ref(grid[0, 1].id),
-        n_slots=1,
-        supports_swap=True,
-        swap_pool_size=1,
-        swap_time=2.0,
-        swap_recharge_time=40.0,
-    )
+    swap = ChargingStation(env=env, name="SWAP", node=world.ref(grid[0, 1].id), n_slots=1)  # its pool was never used
     plug = ChargingStation(env=env, name="PLUG", node=world.ref(grid[1, 2].id), n_slots=1)
     area = ParkingArea(env=env, name="LOT", node=world.ref(grid[0, 2].id), capacity=1)
     controller = ReservationController(env=env, graph=world.graph, node_capacity=2)
@@ -506,61 +402,32 @@ def test_replay_equals_live_full_registry_fleet_example(scenario: Any, monkeypat
     assert len(replay.events) > 1000
 
 
-@pytest.mark.parametrize(
-    ("mode", "phase"), [("swap", "queued"), ("swap", "granted"), ("swap", "active"), ("recharge", "active")]
-)
-def test_charging_interruption_replays_resource_cleanup(mode: str, phase: str) -> None:
-    """An interrupted swap cancels its wait or frees its slot; an interrupted recharge, on a place, frees it when the
-    vehicle leaves. A recharge has no slot wait to interrupt."""
+def test_charging_interruption_replays_resource_cleanup() -> None:
+    """An interrupted recharge, on a place, frees it when the vehicle leaves; it does not end. A recharge has no slot
+    wait to interrupt."""
     env = Environment(debug=True)
     world = _line(env)
-    station = ChargingStation(
-        env=env,
-        name="CS",
-        node=world.ref("OUT"),
-        n_slots=1,
-        recharge_time=10.0,
-        supports_swap=True,
-        swap_pool_size=1,
-        swap_time=10.0,
-    )
-    holder, waiter = (_drained(env, name, 500.0) for name in ("H", "W"))
+    station = ChargingStation(env=env, name="CS", node=world.ref("OUT"), n_slots=1, recharge_time=10.0)
+    waiter = _drained(env, "W", 500.0)
     replay = FullReplay(env, from_snapshot=True)
 
-    def on_place(agv: AGV) -> AGV:
-        station.reserve(agv)
-        station.arrive(agv)
-        return agv
-
     def attempt() -> Any:
+        station.reserve(waiter)
+        station.arrive(waiter)
         try:
-            if mode == "recharge":
-                yield from station.recharge(on_place(waiter))
-            else:
-                yield from station.swap(waiter)
+            yield from station.recharge(waiter)
         except simpy.Interrupt:
-            if mode == "recharge":
-                station.leave(waiter)
+            station.leave(waiter)
 
-    def recharge_and_leave(agv: AGV) -> Any:
-        yield from station.recharge(on_place(agv))
-        station.leave(agv)
-
-    if phase == "queued":
-        env.process(recharge_and_leave(holder))
     process = env.process(attempt())
     env.activate()
-    if phase == "granted":
-        env.step()
-    else:
-        env.run(until=1.0)
+    env.run(until=1.0)
     process.interrupt("breakdown")
     env.run()
     started = [event.agv for event in replay.of(ChargingStarted)]
-    ended = [event.agv for event in replay.of(ChargingEnded)]
     left = [event.agv for event in replay.of(ChargingLeft)]
-    assert started == left == (["H"] if phase == "queued" else ["W"])
-    assert ended == ([] if mode == "recharge" else started)  # an interrupted recharge did not end
+    assert started == left == ["W"]
+    assert replay.of(ChargingEnded) == []  # an interrupted recharge did not end
     assert replay.state["CS"]["slots_in_use"] == 0
-    assert replay.state["CS"]["swap_pool"] == 1.0
+    assert replay.state["CS"]["swap_pool"] is None
     assert replay.state["W"]["battery"] == 500.0
