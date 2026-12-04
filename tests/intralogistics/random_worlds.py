@@ -614,6 +614,7 @@ def build_world(
     *,
     router: str = "default",
     controller: Literal["reservation", "free"] = "reservation",
+    policy: Any = None,
 ) -> BuiltWorld:
     """Build `spec` in `env` through ``Explicit`` and the handles of the environment's layout, on fleets, buffers and
     transport requests: the block length, per-node capacities and zones are declared with the network. The order and
@@ -629,7 +630,8 @@ def build_world(
     the pallets and positions of its own buffers, so a request is served by the fleet whose order it was. ``recovery``,
     ``clear_service``, ``quantity`` and the two battery levels of a spec are not applied (design §5.8). Every
     reservation run uses ``StandardTrafficPolicy()``, but for seeds from 9930000 on, ``WaitOnly()`` in one world of four
-    (`traffic_policy`)."""
+    (`traffic_policy`); a `policy` given replaces the drawn one (the safety check runs the worlds of ``WaitOnly`` under
+    ``StandardTrafficPolicy()`` too) and changes no draw."""
     from simulatte.layout import Explicit
 
     layout = env.layout
@@ -650,7 +652,7 @@ def build_world(
             derive_corridors=spec.derive_corridors,
             hold_back_dead_ends=spec.hold_back_dead_ends,
             priority_fn=_priority if spec.priority else None,
-            policy=traffic_policy(spec.seed),
+            policy=traffic_policy(spec.seed) if policy is None else policy,
         )
     elif controller == "free":
         traffic = FreeFlowController()
@@ -1047,13 +1049,15 @@ def run_world(
     router: str = "default",
     controller: Literal["reservation", "free"] = "reservation",
     until: float | None = None,
+    policy: Any = None,
 ) -> RunRecord:
     """Build and run `spec` with a `Monitor`; the final checks run when the run ended with an empty queue. A run that
     raises ``RunFailure`` ends there, with ``failure`` set, the checks of the failure instant made
-    (:meth:`Monitor.at_failure`) and the queue not looked at."""
+    (:meth:`Monitor.at_failure`) and the queue not looked at. `policy`, when given, is the traffic policy of a
+    reservation run in place of the drawn one (`build_world`)."""
     env = Environment(seed=spec.seed, log_level="CRITICAL")
     with env:
-        world = build_world(env, spec, router=router, controller=controller)
+        world = build_world(env, spec, router=router, controller=controller, policy=policy)
         monitor = Monitor(world)
         recorder = StreamRecorder(env)
         env.enable_digest()
