@@ -490,6 +490,8 @@ class TravelExecutor:
         self._trails: dict[AGV, _Trail] = {}
         self._resolutions: dict[tuple[AGV, Node], int] = {}
         self._trips: dict[AGV, _Trip] = {}  # the travel in progress of each AGV, which :meth:`stop_node` reads
+        # the host's lane nodes and graph, and the nodes no step aside chooses that :meth:`_off_aside` computed for them
+        self._off_aside_of: tuple[frozenset[Node], LayoutGraph, frozenset[Node]] | None = None
 
     def travel(
         self, agv: AGV, goal: Node, *, loaded: bool, purpose: str = "travel", tail: tuple[Node, ...] = ()
@@ -538,6 +540,30 @@ class TravelExecutor:
         if trip is None or not trip.moving:
             return _node_of(agv)
         return trip.route[trip.stop_position()]
+
+    def _off_aside(self) -> frozenset[Node]:
+        """The nodes the standard search of a step aside does not choose: the host's lane nodes and the junctions of its
+        lanes, the nodes that are not lane nodes and are joined to one by an arc in either direction (design §5.6, D2:
+        a vehicle waiting for a row stands before the junction, never on it). Empty while the host has no lanes, so a
+        step aside in a model without lanes searches as before. Computed again when the host's lane nodes or graph are
+        other objects than the last time."""
+        host = self.host
+        lane_nodes = host.lane_nodes
+        if not lane_nodes:
+            return lane_nodes
+        graph = host.graph
+        known = self._off_aside_of
+        if known is not None and known[0] is lane_nodes and known[1] is graph:
+            return known[2]
+        junctions = {target for node in lane_nodes for target, _ in graph.outgoing(node) if target not in lane_nodes}
+        junctions.update(
+            node
+            for node in graph.nodes
+            if node not in lane_nodes and any(target in lane_nodes for target, _ in graph.outgoing(node))
+        )
+        off = lane_nodes | junctions
+        self._off_aside_of = (lane_nodes, graph, off)
+        return off
 
     def _trail(self, agv: AGV) -> _Trail:
         trail = self._trails.get(agv)
@@ -1415,8 +1441,9 @@ class _Trip:
                 concerned.update(dict.fromkeys(view.holders(item.resource)))
             concerned.pop(self.agv, None)
             # A node of the search from which the router finds no route back to the goal is left out and the search
-            # made again: the travel would end there (a one-way network).
-            excluded: list[Node] = []
+            # made again: the travel would end there (a one-way network). A lane node or a junction of a lane is never
+            # a step aside's target (D2): a vehicle waiting there for a row would wait on the row's way out.
+            excluded: set[Node] = set(self.executor._off_aside())
             while True:
                 target = standard_target(
                     self.host,
@@ -1428,7 +1455,7 @@ class _Trip:
                 )
                 if target is None or target == self.goal or self._route(target, self.goal) is not None:
                     break
-                excluded.append(target)
+                excluded.add(target)
         if target is None or target == here:
             return False
         route = self._route(here, target, purpose="step_aside")  # as the search asked

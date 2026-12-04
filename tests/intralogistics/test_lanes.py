@@ -42,7 +42,15 @@ from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from simulatte.layout import Explicit
 from tests.intralogistics.lane_support import LANE_TYPE, Aisles, LaneWorld, lane_graph, lane_world, lane_zones
-from tests.intralogistics.lane_worlds import LaneMonitor, LaneRef, bounded, reference_of, support_lanes
+from tests.intralogistics.lane_worlds import (
+    LaneMonitor,
+    LaneRef,
+    bounded,
+    lane_world_spec,
+    reference_of,
+    run_lane_world,
+    support_lanes,
+)
 from tests.intralogistics.pallet_support import SKU_A
 
 POLICIES = ("wait_only", "standard")
@@ -696,3 +704,17 @@ def test_corridors_over_rows_change_nothing(name: str, policy: str, monkeypatch:
     assert corridors(every)["corridor:ET"] == {"SJ2", "ST", "ET", "EJ2"}
     assert [(n, t) for n, t in arrivals_of(every.record, "B-0") if t > 11.0][:1] == [("P1_0", 28.0)]
     assert [(n, t) for n, t in arrivals_of(none.record, "B-0") if t > 11.0][:1] == [("P1_0", 27.0)]
+
+
+@pytest.mark.parametrize("seed", [9_941_020, 9_941_695])
+def test_a_step_aside_does_not_stop_a_vehicle_on_a_junction(seed: int) -> None:
+    """Two of the ten lane worlds of the stress (``--first 9940000``) in which, under the standard policy, a pick-up
+    vehicle that waited before a junction for its row was the victim of a deadlock and stepped aside onto the junction,
+    a service node that only an idle search leaves out; its resumed travel then waited on the junction for the row
+    (seed 9941020: P-0 at 143.271 onto ``a1_EJ0``, its wait at 144.417). A step aside chooses no lane node and no
+    junction of a lane, so no wait for a row starts on a junction or an access node."""
+    record = run_lane_world(lane_world_spec(seed), policy="standard")
+    assert record.violations == ()
+    assert record.outcome in ("returned", "failed")
+    if record.outcome == "failed":
+        assert record.failure is not None and record.failure[0] == "deadlock"
