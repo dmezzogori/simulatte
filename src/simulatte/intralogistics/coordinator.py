@@ -132,13 +132,12 @@ class Coordinator(Entity, kind="coordinator"):
     **The round** runs in the settle pass of an instant at which a trigger was raised, never after a failure of the
     run. It calls :meth:`before_round` once, then ``controller.decide(view)``, and applies each item in turn: a
     :class:`Wait` later than now schedules a ``TIMER`` trigger at its time whose subject is the asking slot's name
-    (none for an infinite one), one pending per slot, the earliest; any other item
-    goes through :meth:`apply`, and ``decision.applied`` is emitted. Triggers raised meanwhile join the round's set.
-    ``decide`` is called again while a call applied a decision. A vehicle a :class:`Stay` was applied for is left out of
-    ``view.idle_vehicles`` until the decisions end, so that a slot without memory that answers ``Stay`` stops. Then,
-    in vehicle id order: every ready vehicle starts
-    its next mission; with ``controller.decides_rest``, a vehicle raised ``VEHICLE_IDLE`` that is still idle on a
-    service node, from which the standard search finds a node, fails the run (slot ``rest``, rule
+    (none for an infinite one), one pending per slot, the earliest; any other item goes through :meth:`apply`, and
+    ``decision.applied`` is emitted. Triggers raised meanwhile join the round's set. ``decide`` is called again while a
+    call applied a decision. A vehicle a :class:`Stay` was applied for is left out of ``view.idle_vehicles`` until the
+    decisions end, so that a slot without memory that answers ``Stay`` stops. Then, in vehicle id order: every ready
+    vehicle starts its next mission; with ``controller.decides_rest``, a vehicle raised ``VEHICLE_IDLE`` that is still
+    idle on a service node, from which the standard search finds a node, fails the run (slot ``rest``, rule
     ``stay_on_service_node``), unless its last rest move ended at this instant without leaving its node
     (``view.move_returned`` is ``"rest"``): it is waiting to move, not resting by choice, like a vehicle the standard
     search finds no node for; every vehicle raised ``VEHICLE_IDLE`` or ``MISSION_RETURNED`` that has nothing in
@@ -186,7 +185,7 @@ class Coordinator(Entity, kind="coordinator"):
         self._making_way: dict[AGV, Node] = {}  # the origin of each make-way move in progress
         self._returned: dict[AGV, tuple[float, Node]] = {}  # make-way moves that ended where they started: time, node
         self._retries: dict[str, float] = {}  # the pending retry of each slot that answered a Wait: its time
-        self._stayed: dict[AGV, None] = {}  # the vehicles a Stay was applied for in the round running, until it ends
+        self._stayed: dict[AGV, None] = {}  # the vehicles a Stay was applied for in this round, until its decisions end
         self._view = View(self, self._raised_pairs)
         fleets = tuple(fleets)
         for index, fleet in enumerate(fleets):  # checked before anything changes

@@ -97,9 +97,7 @@ class View:
         that round (and the other slots, asked again after the ``Stay``, do not see it either)."""
         stayed = self._coordinator._stayed
         return tuple(
-            agv
-            for owner, agv in self._vehicles(fleet)
-            if _idle(owner, agv) and agv not in stayed and agv._has_node()
+            agv for owner, agv in self._vehicles(fleet) if _idle(owner, agv) and agv not in stayed and agv._has_node()
         )
 
     def ready_vehicles(self, fleet: Fleet | None = None) -> tuple[AGV, ...]:
