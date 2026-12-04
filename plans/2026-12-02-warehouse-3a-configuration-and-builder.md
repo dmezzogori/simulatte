@@ -3,7 +3,9 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** written on 2026-12-02 from the approved design and the companion. No task is implemented yet.
+**Status:** amended on 2026-12-04 from the review of plan 1 (`90242def`), section 7 of
+[`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md);
+written on 2026-12-02 from the approved design and the companion. No task is implemented yet.
 
 **Goal:** The static half of the plant layer: `PlantConfig` with its JSON form and a validation that lists every
 problem, the exact sizer with its report, the plant's geometry and generated network (with two-lane interface
@@ -625,17 +627,27 @@ def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lane
     ...   # backbone_lanes=1 exists only for the evidence of P3-D1 and is not a configuration field
 ```
 
-Node ids, fixed (plan 5 and users read them): line i `L<i>` (from 1); backbone of interface `f` in `A`, `B`, `C`:
-`<f>/<j>` with `j` from 0 at y = 0 upwards; the base ends `<f>/base-` (x_f − 1, 0) and `<f>/base+` (x_f + 1, 0); the
-parking path node `<f>/park` (x_f − 1, −2) and the parking node `P<f>` (x_f, −2); the station path node `<f>/charge`
-(x_f + 1, −5) and the station node `S<f>` (x_f, −5); service aisle `k` (Task 36's index): its verticals `W<k>/<v>` (v
-from 0 along the aisle), and longitudinal its accesses `W<k>/in` (left edge) and `W<k>/out` (right edge); an internal
-cross aisle `m` (from the left longitudinal, from the bottom transverse) crossing aisle `k`: `X<m>/<k>`; transverse,
+Node ids, fixed (plan 5 and users read them). Amended 2026-12-04 (review of plan 1, section 7, plans 3a to 3c): the
+first version of this scheme separated the parts of an id with `/`, which the entity registry refuses. A node id is
+checked as an entity name at preparation (`layout/layout.py:513`, `entities.py:340`) and a zone becomes an entity named
+by its id (`traffic_entities.py:82`); a name may not be empty and may contain neither `/` nor NUL (`Node("A/0")` gives
+`LayoutError: invalid entity name 'A/0': must be non-empty without '/' or NUL` at `prepare()`), and may not have the
+form `<kind>-<n>` of a registered kind. The separator is `:`, which the registry accepts (a graph with `A:0`, `A:base-`,
+`SA0.0:3.in`, `W0:out`, `X0:1` and `H1:in` prepares), and it is used for every id below, in AC-49's reference list, in
+Task 39's chronology and in the tests of parts B and C. The `.` inside `SA<g>.<a>` and `<r>.<c>` is unchanged. Plan 4
+(Task 55, whose storage tests name `W0/0` and `W0/1`) and plan 5 (decision P11, which names `stand-<i>`; see Task 38)
+read these ids and are affected; they are not edited here. Position ids of plan 1 and 2's holders (`<holder
+id>/<index>`) are not entity names and keep their `/`. Line i `L<i>` (from 1); backbone of interface `f` in `A`, `B`,
+`C`: `<f>:<j>` with `j` from 0 at y = 0 upwards; the base ends `<f>:base-` (x_f − 1, 0) and `<f>:base+` (x_f + 1, 0);
+the parking path node `<f>:park` (x_f − 1, −2) and the parking node `P<f>` (x_f, −2); the station path node `<f>:charge`
+(x_f + 1, −5) and the station node `S<f>` (x_f, −5); service aisle `k` (Task 36's index): its verticals `W<k>:<v>` (v
+from 0 along the aisle), and longitudinal its accesses `W<k>:in` (left edge) and `W<k>:out` (right edge); an internal
+cross aisle `m` (from the left longitudinal, from the bottom transverse) crossing aisle `k`: `X<m>:<k>`; transverse,
 horizontal aisle `h` (0 the lower end aisle, then the internal cross aisles, then the upper end aisle) at aisle `k`:
-`H<h>/<k>`, its accesses `H<h>/in` and `H<h>/out`; staging area `(g, a)`: position (r, c) `SA<g>.<a>/<r>.<c>` and row
-accesses `SA<g>.<a>/<r>.in` (left) and `SA<g>.<a>/<r>.out` (right), r and c 1-based as in G-11; dock `g`: `D<g>`. Lane
-zones `lane:SA<g>.<a>/<r>`: capacity 1, `hold_back` true, members the row's left access, its 11 positions and its
-right access, and the 12 pairs of consecutive ones (plan 2 D1).
+`H<h>:<k>`, its accesses `H<h>:in` and `H<h>:out`; staging area `(g, a)`: position (r, c) `SA<g>.<a>:<r>.<c>` and row
+accesses `SA<g>.<a>:<r>.in` (left) and `SA<g>.<a>:<r>.out` (right), r and c 1-based as in G-11; dock `g`: `D<g>`. Lane
+zones `lane:SA<g>.<a>:<r>`: capacity 1, `hold_back` true, members the row's left access, its 11 positions and its right
+access, and the 12 pairs of consecutive ones (plan 2 D1).
 
 Rules fixed here: G-30 to G-36 with the generation as one procedure: collect the axis-aligned connections of G-31 to
 G-35 (backbones only between the heights that something connects to, G-31), split every connection at every node that
@@ -647,16 +659,16 @@ along internal cross aisles and between consecutive backbone nodes allow passing
 node two of whose roles conflict raises `AssertionError` naming it.
 
 - [ ] Tests (`test_network.py`): AC-49: `test_ac49_sr01_network`: 124 nodes and 128 connections (256 arcs); the nodes,
-  arcs and lengths of §16.1 "Network" by id (for example `L1`–`A/1` 2.5, `A/1`–`W0/in` 2.5, `W0/in`–`W0/0` 0.6,
-  `W0/0`–`W0/1` 0.9, `W0/2`–`W0/3` 1.1, `W0/out`–`B/4` 2.5, `B/3`–`SA0.0/3.in` 2.5, `SA0.0/3.in`–`SA0.0/3.1` 0.8,
-  consecutive positions 1.2, `SA0.0/3.out`–`C/3` 2.5, `C/4`–`D0` 2.5, `B/0`–`B/1` 0.4, base pieces 1, parking path 2
-  and 1, station path 5 and 1); the parking and station accesses distinct (no arc between `P<f>` or `<f>/park` and
-  `S<f>` or `<f>/charge`); no two arcs crossing except at a node; no duplicated arc; no arc along a long side of an
+  arcs and lengths of §16.1 "Network" by id (for example `L1`–`A:1` 2.5, `A:1`–`W0:in` 2.5, `W0:in`–`W0:0` 0.6,
+  `W0:0`–`W0:1` 0.9, `W0:2`–`W0:3` 1.1, `W0:out`–`B:4` 2.5, `B:3`–`SA0.0:3.in` 2.5, `SA0.0:3.in`–`SA0.0:3.1` 0.8,
+  consecutive positions 1.2, `SA0.0:3.out`–`C:3` 2.5, `C:4`–`D0` 2.5, `B:0`–`B:1` 0.4, base pieces 1, parking path 2
+  and 1, station path 5 and 1); the parking and station accesses distinct (no arc between `P<f>` or `<f>:park` and
+  `S<f>` or `<f>:charge`); no two arcs crossing except at a node; no duplicated arc; no arc along a long side of an
   area; capacities 2 on the 18 backbone nodes, 1 on the parking and station nodes, 1 elsewhere; passing on the 15
   backbone arcs only; 6 lane zones as above; 101 service nodes; every service node reachable both ways from every
   parking node in an empty plant (the router of the layout graph). `test_sr03a_network`: the backbones connect exactly
   the heights of §16.3 (A at 0, 3, 6, 12, 18, 21; B at 0, 3, 12, 21 and the six rows; C at 0, the six rows and the
-  two docks), `L2` and `H1/in` share the backbone node at y 12, cross-aisle nodes `X0/0` and `X0/1` have capacity 2
+  two docks), `L2` and `H1:in` share the backbone node at y 12, cross-aisle nodes `X0:0` and `X0:1` have capacity 2
   and the arcs along y 12 pass, end aisles capacity 1.
 - [ ] AC-13: `test_ac13_docks_taller_than_the_warehouse`: SR-01 with `N_docks` 1 and then 3 given by hand: `Y_layout`
   grows from 28/5 to 92/5, the warehouse is centred (`y_offset_warehouse` 32/5), `N_x`, `N_y` and the capacity are
@@ -668,18 +680,18 @@ node two of whose roles conflict raises `AssertionError` naming it.
   (built through `Explicit` on a fresh environment with plan 2's components bound by id).
 - [ ] Tests (`test_backbones.py`), the evidence of P3-D1, each under `ReservationController` with `WaitOnly`, on the
   SR-01 network declared through `explicit()` and plan 1 and 2 components bound by id (a `StagingArea` on area `SA0.0`
-  with drop-offs from the left, a source buffer on `W0/0`, a sink buffer on `PB`'s path, three or four vehicles of one
+  with drop-offs from the left, a source buffer on `W0:0`, a sink buffer on `PB`'s path, three or four vehicles of one
   fleet, commands called by a scripted test process): `test_two_lane_backbones_break_the_waiter_cycle`: R drops off in
-  row 2, W is confirmed into row 2 once R's drop-off has happened and waits on `B/3` (the node before the junction
-  `B/2`), T travels from `B/4` down to `PB` meanwhile, R leaves towards `W0/out`; with `backbone_lanes=1` the run
+  row 2, W is confirmed into row 2 once R's drop-off has happened and waits on `B:3` (the node before the junction
+  `B:2`), T travels from `B:4` down to `PB` meanwhile, R leaves towards `W0:out`; with `backbone_lanes=1` the run
   fails with `RunFailure("deadlock")` naming R, W and T (plan 2's case), with the generated network every mission
-  concludes, W waited on `B/3` and never on `B/2` or `SA0.0/2.in`, and T was never blocked by W.
+  concludes, W waited on `B:3` and never on `B:2` or `SA0.0:2.in`, and T was never blocked by W.
   `test_a_leaver_and_a_waiter_pass_head_on` (no T: one lane deadlocks, two lanes pass).
   `test_a_vehicle_leaving_a_dock_passes_a_vehicle_waiting_for_it` (two C vehicles, a truck at `D0`, the waiter on
-  `C/4`'s neighbour: one lane deadlocks, two lanes pass). `test_two_waiters_on_one_backbone_node_still_close_a_cycle`
+  `C:4`'s neighbour: one lane deadlocks, two lanes pass). `test_two_waiters_on_one_backbone_node_still_close_a_cycle`
   (the residual of P3-D1: the scripted commands act as a user policy that sends a second vehicle to an occupied row,
   which the reference policies never do (W59, companion F-34); waiters for `SA0.0` row 3 and `SA0.1` row 1 both on
-  `B/4`, whose occupants both leave towards `W0/out`: `RunFailure("deadlock")` with the four vehicles), recorded as
+  `B:4`, whose occupants both leave towards `W0:out`: `RunFailure("deadlock")` with the four vehicles), recorded as
   the known limit of such a policy.
 - [ ] Record in the acceptance file, under "Two-lane backbones": the reading of the traffic code of P3-D1 with the
   functions it relies on, the four results above, and the vehicle counts per backbone for SR-01 to SR-04.
@@ -798,31 +810,36 @@ class OrderIssued(DomainEvent):
 Rules fixed here. `build_plant`, in this order, raising before it declares or creates anything: `validate(config)`
 (errors: `ConfigError`), `preflight` (missing: `PreflightError`), a coordinator already present (`ValueError`), a
 network already declared (`ValueError`, design §6.1), a warm-up mismatch (P3-D14), a trace whose SKU list differs from
-the configuration's (`ValueError`), and a factory that defines `check(config)` and raises from it (`ConfigError`).
-Then: geometry and network (`env.layout.set_network(network.explicit())`); `ReservationController(env, graph,
-node_capacity=..., policy=controller.traffic)` when `congestion` is true, else `FreeFlowController()` (F-33); one
-`AGVType` per fleet: `TrapezoidalProfile(v_unloaded, acceleration, deceleration, battery_degradation_fn=lambda level:
-1.0, load_speed_factor_fn=lambda w: v_loaded / v_unloaded if w > 0 else 1.0)`, `load_time = t_pickup_base`,
-`unload_time = t_dropoff_base`, `lift = LiftSpeeds(v_lift_loaded, v_lift_unloaded, v_descent_loaded,
-v_descent_unloaded)` for A and B and None for C, `battery_capacity = E_max` or None when inactive, `depletion_fn =
-lambda d, w, v: consumption_by_meter * d` (E-02, no idle power), `recharge_fn` at `charging_rate`, `length =
-vehicle_length`, `min_gap`, `compatible` by holder kind (F-04: A and B stands, racks and staging areas; C staging
-areas and trucks); SKUs `SKU(id, 1.0, 1.0)` in master order. Components on the generated ids: a `Stand` `stand-<i>` on
-`L<i>`; one `Rack` `rack-<k>` per service aisle (`aisle` its verticals' nodes, `levels` the level heights, both sides,
-`places_per_span = R`); a `StagingArea` `area-<g>.<a>` per area (`rows[r - 1][c - 1]`, `access`, `drop_off="start"`,
-`pick_up="end"`, `pitch=(longitudinal side, transverse side)`, `margin=(margin_x, margin_y)`); a `Dock` `dock-<g>` on
-`D<g>` (`length` and `width` of the truck bed); `parking-<f>` on `P<f>` and `station-<f>` on `S<f>` with G-35's
-capacities; vehicles `A-<i>`, `B-<i>`, `C-<i>` (or `AB-<i>`, the first `N_A` at `PA`, F-05) started on their parking
-node with the level `initial_charge × E_max` (R-01) and recorded with `ParkingArea.arrive` before activation; fleets
-`fleet-A`, `fleet-B`, `fleet-C` (or `fleet-AB`) with G-35's parking areas and stations, the controller's router; the
-`PlantCoordinator` named `coordinator`; explicit layout placements for racks and areas (their G-23 and G-11 boxes) and
-the outlines of plan 2 for docks. With `controller.traffic` given and `congestion` false, the policy is unused and no
-error is raised. The intake (D-03): at activation one process asks the generator for its first order (a factory is
-called once with a `DemandContext`), and asks again after each issue; an order whose issue is at or after `horizon` is
-dropped unchecked and stops the intake (D-70); otherwise the process waits until its issue, checks it with
-`check_order`, with `Q=getattr(generator, "quantity", None)` (the issue-time checks before the wait, the rest at the
-issue) and raises `DemandError` naming the generator's `name`, the sequence, `repr(order)` and the constraint; at the
-issue it creates the `ShippingOrder`, emits `order.issued` and raises `ORDER_ISSUED` (subject the order). A trace
+the configuration's (`ValueError`), and a factory that defines `check(config)` and raises from it (`ConfigError`). Then:
+geometry and network (`env.layout.set_network(network.explicit())`); `ReservationController(env=env,
+graph=env.layout.graph(), node_capacity=..., policy=controller.traffic)` (all its parameters are keyword-only) when
+`congestion` is true, else `FreeFlowController()` (F-33); one `AGVType` per fleet: `TrapezoidalProfile(v_unloaded,
+acceleration, deceleration, battery_degradation_fn=lambda level: 1.0, load_speed_factor_fn=lambda w: v_loaded /
+v_unloaded if w > 0 else 1.0)`, `load_time = t_pickup_base`, `unload_time = t_dropoff_base`, `lift =
+LiftSpeeds(v_lift_loaded, v_lift_unloaded, v_descent_loaded, v_descent_unloaded)` for A and B and None for C,
+`battery_capacity = E_max` or None when inactive, `depletion_fn = lambda d, w, v: consumption_by_meter * d` (E-02, no
+idle power), `recharge_fn` at `charging_rate`, `length = vehicle_length`, `min_gap`, `compatible` by holder kind (F-04:
+A and B stands, racks and staging areas; C staging areas and trucks); SKUs `SKU(id, 1.0, 1.0)` in master order.
+Components on the generated ids (amended 2026-12-04: a name of the form `<kind>-<n>` is refused once plan 2 and part B
+register `stand`, `rack`, `dock`, `truck` and `production_line`, and an entity is never named as a node, since both
+share one namespace): a `Stand` `stand-L<i>` on `L<i>`; one `Rack` `rack-W<k>` per service aisle (`aisle` its verticals'
+nodes, `levels` the level heights, both sides, `places_per_span = R`); a `StagingArea` `area-<g>.<a>` per area
+(`rows[r - 1][c - 1]`, `access`, `drop_off="start"`, `pick_up="end"`, `pitch=(longitudinal side, transverse side)`,
+`margin=(margin_x, margin_y)`); a `Dock` `dock-D<g>` on `D<g>` (`length` and `width` of the truck bed); `parking-<f>` on
+`P<f>` and `station-<f>` on `S<f>` with G-35's capacities (these, `area-<g>.<a>`, `fleet-<f>` and the vehicles' `A-<i>`
+are not of the refused form: the suffix is not an integer or the prefix is no kind's name); vehicles `A-<i>`, `B-<i>`,
+`C-<i>` (or `AB-<i>`, the first `N_A` at `PA`, F-05) started on their parking node with the level `initial_charge ×
+E_max` (R-01), which no constructor takes: the builder sets `agv.battery.level` after constructing the vehicle and
+before activation, as `benchmarks/large_fleet.py:305` does, and records them with `ParkingArea.arrive` before
+activation; fleets `fleet-A`, `fleet-B`, `fleet-C` (or `fleet-AB`) with G-35's parking areas and stations, the
+controller's router; the `PlantCoordinator` named `coordinator`; explicit layout placements for racks and areas (their
+G-23 and G-11 boxes) and the outlines of plan 2 for docks. With `controller.traffic` given and `congestion` false, the
+policy is unused and no error is raised. The intake (D-03): at activation one process asks the generator for its first
+order (a factory is called once with a `DemandContext`), and asks again after each issue; an order whose issue is at or
+after `horizon` is dropped unchecked and stops the intake (D-70); otherwise the process waits until its issue, checks it
+with `check_order`, with `Q=getattr(generator, "quantity", None)` (the issue-time checks before the wait, the rest at
+the issue) and raises `DemandError` naming the generator's `name`, the sequence, `repr(order)` and the constraint; at
+the issue it creates the `ShippingOrder`, emits `order.issued` and raises `ORDER_ISSUED` (subject the order). A trace
 given as `demand` is issued the same way without a generator (part C). `preflight` requires F-20's list: area
 assignment, missions A and B, missions C, rest, traffic and routing; charging when the battery is active; storage and
 retrieval when `uses_helpers`; a joint controller fills the five barrier slots by overriding `decide` and still names
@@ -839,15 +856,15 @@ C-04, A-11 and T-04.
 - [ ] Tests (`test_builder.py`): Review Focus 5 and the preflight part of F-20: `test_a_missing_slot_builds_nothing`
   (each required slot left out in turn: `PreflightError` whose `missing` names it, no network declared, no entity
   created, then the same environment builds with a complete controller); charging required exactly when the battery is
-  active; `uses_helpers=False` drops storage and retrieval; a joint controller subclass needs only traffic and
-  routing; `test_sr01_builds` (entity kinds and counts: 1 stand, 1 rack of 24 slots, 2 areas of 33 positions, 1 dock,
-  3 fleets of one vehicle each, 3 parking areas and 3 stations of one place; vehicles on `PA`, `PB`, `PC`, each area's
-  lanes resolved, `Plant.horizon == 3600.0`); `test_sr03a_builds` (one fleet `fleet-AB` with `AB-1` and `AB-2` on
-  `PA`, `AB-3` and `AB-4` on `PB`, `station-A` and `station-B` in its stations, `parking-A` and `parking-B` in its
-  parking areas, two racks of 24 slots); the `AGVType` values (a loaded `v_max` of 1.0 and an unloaded of 1.0 in
-  SR-01, `lift` None for C, `battery_capacity` None); `congestion` false selects `FreeFlowController`; a second
-  `build_plant` on the environment raises; a declared network raises; a warm-up mismatch raises;
-  `plant_environment(sr01_config())` has seed 20261129 and warm-up 0.
+  active; `uses_helpers=False` drops storage and retrieval; a joint controller subclass needs only traffic and routing;
+  `test_sr01_builds` (every name above is accepted by the registry; entity kinds and counts: 1 stand, 1 rack of 24
+  slots, 2 areas of 33 positions, 1 dock, 3 fleets of one vehicle each, 3 parking areas and 3 stations of one place;
+  vehicles on `PA`, `PB`, `PC`, each area's lanes resolved, `Plant.horizon == 3600.0`); `test_sr03a_builds` (one fleet
+  `fleet-AB` with `AB-1` and `AB-2` on `PA`, `AB-3` and `AB-4` on `PB`, `station-A` and `station-B` in its stations,
+  `parking-A` and `parking-B` in its parking areas, two racks of 24 slots); the `AGVType` values (a loaded `v_max` of
+  1.0 and an unloaded of 1.0 in SR-01, `lift` None for C, `battery_capacity` None); `congestion` false selects
+  `FreeFlowController`; a second `build_plant` on the environment raises; a declared network raises; a warm-up mismatch
+  raises; `plant_environment(sr01_config())` has seed 20261129 and warm-up 0.
 - [ ] Tests (`test_intake.py`): SR-01's five orders as a fixed list: `order.issued` at 600, 1200, 1800, 2400 and 3000,
   none at 3600, with the composition, appointment and deadline of §16.1 and no deviation field; the generator asked
   six times (the sixth order's issue 3600 is at the horizon: dropped, not issued); each D-02 violation (duplicate SKU,
@@ -890,10 +907,10 @@ here with `v = 1`, `a = d = 0.5`; a stop only where a claim is refused or the tr
   cause; truck arrival and entry; the last C pick-up (the area freed); the last drop-off into the truck; the exit and
   the departure (`loading_end`). Counts and the order of simultaneous events are written explicitly.
 - [ ] The first lines, checked against the rules before the rest is written: issue 600; release 600; order 1 assigned
-  to `area-0.0` of `dock-0` at 600 with assignment sequence 1; batch (order-1, S1) of 4 on `stand-1` at 600, then
+  to `area-0.0` of `dock-D0` at 600 with assignment sequence 1; batch (order-1, S1) of 4 on `stand-L1` at 600, then
   (order-1, S2) of 2 after it; pallet 1 created at 605; A mission 1 confirmed and started at 605 by `A-1` from `PA`
-  along `PA`, `A/park`, `A/base-`, `A/0`, `A/1`, `L1` (9.3 m, 11.3 s): at `L1` at 616.3, pallet on board at 620.3
-  (pallet 2 started on the line then, ready at 625.3); loaded along `L1`, `A/1`, `W0/in`, `W0/0` (5.6 m, 7.6 s): at
+  along `PA`, `A:park`, `A:base-`, `A:0`, `A:1`, `L1` (9.3 m, 11.3 s): at `L1` at 616.3, pallet on board at 620.3
+  (pallet 2 started on the line then, ready at 625.3); loaded along `L1`, `A:1`, `W0:in`, `W0:0` (5.6 m, 7.6 s): at
   627.9; level 0 drop-off: pallet in the slot and mission concluded at 631.9. A line that the derivation finds wrong
   is corrected here, with the reason, before the commit.
 - [ ] The fixture holds the table as data: a list of `{"event": ..., "subject": ..., "time": ...}` in the derived

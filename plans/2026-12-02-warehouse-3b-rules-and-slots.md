@@ -3,7 +3,9 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** written on 2026-12-02 from the approved design and the companion. No task is implemented yet.
+**Status:** amended on 2026-12-04 from the review of plan 1 (`90242def`), section 7 of
+[`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md);
+written on 2026-12-02 from the approved design and the companion. No task is implemented yet.
 
 **Goal:** The plant runs: production by batches, the plant's decision round with its view, controller and slots,
 storage and A missions, area assignment, columns, commitment, retrieval and B missions, the yard, admission, C
@@ -48,6 +50,31 @@ All constraints of part A hold. In addition:
   the C vehicle has left row 1 before a B mission can be confirmed into it; an order's truck arrives at its
   appointment, after its six B drop-offs. Plan 4's re-run with named policies (Task 57) checks it. Elsewhere the test
   policies may send a vehicle to a row another vehicle holds.
+
+## Plan 1 and plan 2 as they now are (amended 2026-12-04, from the review of plan 1)
+
+Facts of the code that these tasks meet; each is repeated in the task it concerns.
+
+- `Coordinator` builds its `View` itself (`coordinator.py:187`, `View(self, self._raised_pairs)`) and has no way to be
+  given a `PlantView` (Task 41).
+- `before_round` runs only at an instant at which a trigger was raised (`coordinator.py:461-466`: `_settle` returns when
+  nothing was raised), so production assignment and admission, which Tasks 40 and 43 put there, run only at such
+  instants.
+- A slot that lists `TIMER` is asked at every slot's timer, not only at its own: `control.py:262-278` matches a listed
+  trigger by member whatever the subject (review of plan 1, M2). Every trigger set of Task 41 lists `TIMER`.
+- `check_assign` runs after the type's `compatible` (`fleet.py:308-326`), so a vehicle that the type's `compatible`
+  refuses gets `incompatible` and never the plant's `wrong_fleet`.
+- `replace_pallet` checks its routes from the node where the mission's turn begins: `_start(agv)`, which during a charge
+  travel is the node the vehicle left (E-08 recomputes the origins after a charge), or the previous mission's destination
+  when the mission is queued behind one (`fleet.py:400-405`).
+- Findings I2 and I3 of the review of plan 1 apply to the plant's slots as to any slot until plan 1's code is fixed. I2:
+  a slot that answers `Stay` is asked again at once (a `Stay` leaves no mark the view shows) and a slot without memory
+  of its own fails the round as `stalled`; a test slot of this part that answers `Stay` answers it once and keeps that
+  memory itself. I3: a vehicle without a node makes the stock slots raise `RuntimeError` out of `env.run()`;
+  `build_plant` places every vehicle on its parking node, so the plant's own models do not meet it.
+- A name of the form `<kind>-<n>` of a registered kind is refused by the registry: the trucks of Task 43 are named
+  `truck-order-<sequence>`, not `truck-<sequence>` (Task 43), and a `ProductionLine` is given a name that is not
+  `production_line-<n>` (Task 40). Node ids use `:`, not `/` (part A, Task 37).
 
 ## Review Focus
 
@@ -132,19 +159,21 @@ above: `state` (`"free"`, `"producing"` or `"awaiting_pickup"`), `batch` (null o
 `producing`, else null), and the constants `stand` (the stand's id) and `index`. Plan 5 draws a line from these fields
 and its stand's `pallets`.
 
-Rules fixed here. At an issue the coordinator records the order's release `appointment − k` (P-01) and, at that
-instant (at once when it equals the issue), emits `order.released` and raises `ORDER_RELEASED`. `before_round` of the
-plant runs, in this order, production assignment then admission (Task 43): while some line is free and some released
-order has a pending batch, the first such order by (appointment, sequence) gives its first pending batch in
-composition order (P-03), the free lines sorted by index are counted, one `u = rng.random()` of
-`env.rng("plant.line_choice")` is drawn for every batch, also when one line is free (P3-D12), and the batch goes to
-line `free[floor(u × n_free)]` (P-04): `batch.assigned`, then `production.started` with `until = now +
+Rules fixed here. At an issue the coordinator records the order's release `appointment − k` (P-01) and, at that instant
+(at once when it equals the issue), emits `order.released` and raises `ORDER_RELEASED`. `before_round` of the plant
+runs, in this order, production assignment then admission (Task 43). Plan 1's `Coordinator` calls it only at an instant
+at which a trigger was raised, so every change of state that can enable an assignment or an admission raises one at its
+own instant (`ORDER_RELEASED`, `LINE_FREED`, `TRUCK_IN_YARD`, `DOCK_FREED`, `AREA_ASSIGNED`). In it, while some line is
+free and some released order has a pending batch, the first such order by (appointment, sequence) gives its first
+pending batch in composition order (P-03), the free lines sorted by index are counted, one `u = rng.random()` of
+`env.rng("plant.line_choice")` is drawn for every batch, also when one line is free (P3-D12), and the batch goes to line
+`free[floor(u × n_free)]` (P-04): `batch.assigned`, then `production.started` with `until = now +
 pallet_production_time[sku]`. At `until`: `create_pallet(stand.position, sku, tags={"batch": id, "order": order id})`
-(P3-D9), then `production.finished` (`produced + 1`, state `awaiting_pickup`), and `PALLET_READY` (subject the
-pallet). The stand's `picked_up` hook (the end of the A base pick-up) starts the next pallet at once
-(`production.started`), or, after the last, emits `batch.completed`, frees the line and raises `LINE_FREED` (P-05).
-Nothing commits a pallet (P-06). At the end of the run timers stay open (P-08). The kind registers against the
-`production_line` entry that plan 2, Task 22 put in `PLACEMENTS` and `KINDS_1_2` (drawing is plan 5's).
+(P3-D9), then `production.finished` (`produced + 1`, state `awaiting_pickup`), and `PALLET_READY` (subject the pallet).
+The stand's `picked_up` hook (the end of the A base pick-up) starts the next pallet at once (`production.started`), or,
+after the last, emits `batch.completed`, frees the line and raises `LINE_FREED` (P-05). Nothing commits a pallet (P-06).
+At the end of the run timers stay open (P-08). The kind registers against the `production_line` entry that plan 2, Task
+22 put in `PLACEMENTS` and `KINDS_1_2` (drawing is plan 5's).
 
 - [ ] Tests: AC-12: `test_ac12_batches_and_lines` (two lines; O1 = [(S1, 3), (S2, 1)] released at its issue, O2
   released later; A pick-ups made by a scripted test process calling `fleet.assign` on the generic layer): S1 is one
@@ -223,7 +252,9 @@ class PlantController(Controller):
     def decide(self, view: PlantView) -> Iterable[PlantDecision | Wait]: ...
         # F-21: area_assignment, charging, missions_ab, missions_c, rest; each slot that listens to a raised trigger
         # (or is the subject of a raised TIMER) is asked until it returns None or a Wait, each answer yielded before
-        # the next question; `asking` is the slot's name, "controller" for a joint controller
+        # the next question; `asking` is the slot's name, "controller" for a joint controller. A slot that lists TIMER
+        # is asked at every slot's timer, not only at its own (plan 1's `control._listening`, review M2): every set
+        # below lists TIMER, so a `Wait` of one slot asks the others again
 
 # plant/view.py
 class PlantView(View):                          # this task's queries; later tasks add theirs
@@ -260,16 +291,25 @@ class PlantView(View):                          # this task's queries; later tas
 class PlantRules(MissionRules): ...            # one per plant; the fleets of build_plant get it
 ```
 
-Rules fixed here. The mission type follows from the pallet's holder: a stand gives A, a rack B, a staging area C
-(C-03); a pallet in a truck is refused by plan 2 (`no_pick_up`). Refusals of this task, checked by
-`PlantRules.check_assign` in this order: the vehicle's fleet is not the type's (`wrong_fleet`, F-02, F-04); an A
-mission whose destination is not a rack slot (`not_a_rack_slot`, F-08, K-06). `PlantCoordinator.apply` refuses an item
-outside `PERMITTED` for the asking slot (`not_permitted`, F-24) and passes plan 1's decisions to the fleets;
+Rules fixed here. The mission type follows from the pallet's holder: a stand gives A, a rack B, a staging area C (C-03);
+a pallet in a truck is refused by plan 2 (`no_pick_up`). Refusals of this task, checked by `PlantRules.check_assign` in
+this order (which runs after the type's `compatible`, `fleet.py:308-326`, so that a vehicle whose type refuses the
+pallet or the destination gets plan 1's `incompatible`, never `wrong_fleet`. With the types of Task 38 (A and B: stands,
+racks, staging areas; C: staging areas and trucks), a C vehicle given an A or B mission and an A or B vehicle given a C
+mission are `incompatible`, and only an A vehicle given a B mission or a B vehicle given an A mission, under separate
+management, is `wrong_fleet`): the vehicle's fleet is not the type's (`wrong_fleet`, F-02, F-04); an A mission whose
+destination is not a rack slot (`not_a_rack_slot`, F-08, K-06). `PlantCoordinator.apply` refuses an item outside
+`PERMITTED` for the asking slot (`not_permitted`, F-24) and passes plan 1's decisions to the fleets;
 `PlantCoordinator.inputs` adds `rule_id`, the order, the type and the helper's answers when a helper was asked. A rack
 slot's drop-off end (the rack's `dropped_off` hook) sets the pallet's warehouse entry time and raises `PALLET_STORED`
 (subject the pallet); `MISSION_REVOKED` is raised by `PlantRules.revoked`. `build_plant` passes the controller's
 `routing` to every fleet, calls `attach` on the slots that define it, and makes the `PlantCoordinator` with the
-controller.
+controller. The `PlantCoordinator` must hold a `PlantView`, and plan 1's `Coordinator` builds its own `View` in its
+constructor (`coordinator.py:187`, `View(self, self._raised_pairs)`), with no parameter to give it another. Open choice,
+which the review of plan 1 leaves open: either a hook is added to plan 1's class (a factory the subclass overrides, or a
+parameter), a change this task makes in `coordinator.py` and tests; or the plant assigns the private field `_view` after
+`super().__init__`. The first is the one that does not read a private name of another module; the choice is recorded in
+the acceptance file's Decisions.
 
 `policies.py` (test code): `NearestSlotFirst` (storage: the free, unreserved slots by the least nominal time from the
 pallet's line, route distance divided by `v_loaded_A` plus `level_height / v_lift_loaded_A`, ties by rack then index;
@@ -279,14 +319,15 @@ pallet's node, id)` and the first slot of `view.storage(pallet)`; one decision p
 `test_controller(config, **overrides)` that fills every slot with the test policies of part B and plan 1's
 `NearestParking`, `WaitOnly`, `ShortestDistanceRouter` and, with the battery active, `ThresholdThenFull(0.2)`.
 
-- [ ] Tests (`test_round.py`): AC-26: `test_ac26_preflight_and_an_incompatible_destination` (the preflight half of
-  Task 38 restated by name; then a missions slot that answers an A mission to a staging position: `RunFailure` of kind
+- [ ] Tests (`test_round.py`): AC-26: `test_ac26_preflight_and_an_incompatible_destination` (the preflight half of Task
+  38 restated by name; then a missions slot that answers an A mission to a staging position: `RunFailure` of kind
   `invalid_decision`, slot `missions_ab`, rule `not_a_rack_slot`, `inputs["rule_id"] == "F-08"`, the inputs naming the
   pallet's position, the destination's state, the vehicle's node, state and queue, and the raised triggers; no
-  `mission.confirmed`, no reservation, `FullReplay` equal before and after). The order of F-21 with five recording
-  slots that each answer once (a `decision.applied` sequence area, charging, A/B, C, rest, then the pass repeated);
-  a slot asked only for the triggers it listens to; `not_permitted` for a rest slot that answers `Assign` and for an
-  area slot that answers `Charge`; `attach` receives a stream equal to `env.rng("policy.storage")`.
+  `mission.confirmed`, no reservation, `FullReplay` equal before and after). The order of F-21 with five recording slots
+  that each answer once (a `decision.applied` sequence area, charging, A/B, C, rest, then the pass repeated); a slot
+  asked only for the triggers it listens to (`TIMER` is one of them for every slot, so a slot's `Wait` also asks the
+  others at its instant, and this test counts no such ask as a fault); `not_permitted` for a rest slot that answers
+  `Assign` and for an area slot that answers `Charge`; `attach` receives a stream equal to `env.rng("policy.storage")`.
 - [ ] Tests (`test_missions_a.py`): with `NearestSlotFirst` and `AppointmentNearest` on SR-01: every pallet of order 1
   reaches a rack slot; each slot is `RESERVED` from the confirmation, `OCCUPIED` and its pallet's `entered_at` set at
   the end of the base drop-off (K-05, C-01); the line's next production starts at each pick-up end; K-06: a rack of
@@ -362,22 +403,28 @@ class CommitmentReleased(DomainEvent): order: str; pallet: str; mission: str; re
 
 Rules fixed here. `AssignArea` (applied by `PlantCoordinator.apply`), refusals in order: an order or area not of this
 plant (`unknown_order`, `unknown_area`); the order not eligible (`order_completed`, or `order_assigned_once` for any
-second assignment, also after its area was freed, A-11); the area not free (`area_not_free`, A-01, A-13). Applying:
-the order gets the area, its dock and the next assignment sequence number (A-11), the dock's queue gains it (T-02,
-used by Task 43), the area's position memory is reset (A-32), `order.assigned`, `COLUMN_OPENED` for column 11 and
-`AREA_ASSIGNED` are raised, and admission is checked at once (F-21; Task 43 implements admission). B missions,
-refusals of `PlantRules.check_assign` after Task 41's: destination not a staging position (`not_a_staging_position`);
-its area assigned to no order (`no_order`); the pallet committed (`pallet_committed`, C-03); `residual(sku) == 0`
-(`no_residual`); destination not `drop_position(order)` (`wrong_position`, A-31, also for a queued mission).
-Confirming commits the pallet (`commitment.made`, C-04). `check_replace`: the mission not B (`not_b_mission`, F-10),
-another SKU (`wrong_sku`, C-05), a committed pallet (`pallet_committed`); applying swaps the commitment in one step
-(`commitment.released` with `replaced`, then `commitment.made`). Revoking a B mission releases its commitment
-(`commitment.released` with `revoked`); the position reopens by plan 1's reservation release (A-31). A staging
-position's drop-off end (the area's `dropped_off` hook) marks it dropped for the order, raises `PALLET_STAGED`, and
-opens the next column when every expected drop-off of the current one has happened (`column.opened`, `COLUMN_OPENED`).
-`PlantRules.departed(agv, node)` (plan 1's hook, Task 9) raises `ROW_LEFT`, subject the area, when `node` is one of a
-row's access nodes (W59, companion F-34); a departure into the row raises it too, which only asks the mission slots
-again.
+second assignment, also after its area was freed, A-11); the area not free (`area_not_free`, A-01, A-13). Applying: the
+order gets the area, its dock and the next assignment sequence number (A-11), the dock's queue gains it (T-02, used by
+Task 43), the area's position memory is reset (A-32), `order.assigned`, `COLUMN_OPENED` for column 11 and
+`AREA_ASSIGNED` are raised, and admission is checked at once (F-21; Task 43 implements admission). B missions, refusals
+of `PlantRules.check_assign` after Task 41's: destination not a staging position (`not_a_staging_position`); its area
+assigned to no order (`no_order`); the pallet committed (`pallet_committed`, C-03); `residual(sku) == 0`
+(`no_residual`); destination not `drop_position(order)` (`wrong_position`, A-31, also for a queued mission). Confirming
+commits the pallet (`commitment.made`, C-04). `check_replace` (plan 1's `replace_pallet` checks its routes from the node
+where the mission's turn begins: the vehicle's start node, which during a charge travel is the node it left, or the
+previous mission's destination when the mission is queued behind one; E-08 recomputes the origins after a charge): the
+mission not B (`not_b_mission`, F-10), another SKU (`wrong_sku`, C-05), a committed pallet (`pallet_committed`);
+applying swaps the commitment in one step (`commitment.released` with `replaced`, then `commitment.made`). Revoking a B
+mission releases its commitment (`commitment.released` with `revoked`); the position reopens by plan 1's reservation
+release (A-31). A staging position's drop-off end (the area's `dropped_off` hook) marks it dropped for the order, raises
+`PALLET_STAGED`, and opens the next column when every expected drop-off of the current one has happened
+(`column.opened`, `COLUMN_OPENED`). `PlantRules.departed(agv, node)` (plan 1's hook, Task 9) raises `ROW_LEFT`, subject
+the area, when `node` is one of a row's access nodes (W59, companion F-34); a departure into the row raises it too,
+which only asks the mission slots again. The hook as plan 1 has it passes only the node left (`travel.py:1206`), not the
+node entered; plan 2's Task 26 decides whether the next node is added to `MissionRules.departed` or the direction is
+kept in the executor's record, and this rule reads whichever it left (with the next node, a departure out and a
+departure into the row can be told apart; without it, `ROW_LEFT` is raised for both, as the sentence above already
+allows).
 
 `policies.py` adds `ReleaseFirstFree` (area assignment: eligible orders by (appointment, sequence); the first with
 `now >= release` gets the first free area by (dock, area); otherwise `Wait(until=the next release)`), `OldestPallet`
@@ -402,7 +449,7 @@ pallet's node, id)`).
   reservation without owner). AC-05: `test_ac05_a_started_b_mission_keeps_its_pallet` (a B mission in
   `unloaded_travel`: a slot's `Revoke` fails with `mission_started`, and in a second run a `ReplacePallet` fails the
   same way; nothing applied; the pallet in its slot with its exit reservation). AC-32:
-  `test_ac32_a_held_node_is_waited_for_on_the_same_route` (under `WaitOnly` a B vehicle's route passes `W0/3` while an
+  `test_ac32_a_held_node_is_waited_for_on_the_same_route` (under `WaitOnly` a B vehicle's route passes `W0:3` while an
   A vehicle serves a slot there: the B vehicle is in `traffic_wait` until the node is freed and resumes with no new
   `agv.routed`; no failure). AC-40: `test_ac40_retrieval_answers_reserve_nothing` (O1 and O2 assigned with residual of
   S, pallets P1 and P2, two free vehicles; the missions slot asks retrieval for O1, then O2, and confirms (O2, P1):
@@ -470,7 +517,7 @@ horizon (T-01): at that instant the order's `actual_arrival` becomes visible, `t
 `TRUCK_IN_YARD` raised. Admission (T-03) runs in `before_round` after production, for each dock in index order, and at
 once after an `AssignArea`: when the dock holds no truck, only the first entry of its queue whose truck has not
 entered is considered; it enters when its truck is in the yard: `Truck(env=env, dock=dock, capacity=TRUCK_CAPACITY,
-name="truck-<sequence>")` (plan 2 emits `entity.created`, `truck.arrived`, raises `TRUCK_ARRIVED`), then
+name="truck-order-<sequence>")` (plan 2 emits `entity.created`, `truck.arrived`, raises `TRUCK_ARRIVED`), then
 `truck.admitted` and `TRUCK_ADMITTED`; otherwise no later truck enters. C missions, refusals of
 `PlantRules.check_assign`, in this order: the truck of the pallet's order is not at its dock (`truck_absent`, F-08);
 the destination is not a position of that truck (`wrong_truck`, T-04); the pallet is not in the order's pick column
@@ -498,27 +545,29 @@ id)`; the destination `truck_position(order)`; one decision per answer, no queue
   O1 is complete; each failure changes nothing (separate runs); O2 gets A1 once freed; O1 is once in its dock's queue
   and keeps area, sequence and dock). Review Focus 4: `test_a_one_pallet_order_with_Q_33` (expected positions (3, 11)
   only, no `column.opened` for 10, the truck leaves at the vehicle's exit after one pallet).
-- [ ] Tests (`test_missions_c.py`): AC-06: `test_ac06_a_new_order_behind_a_vehicle_still_in_the_row` (`Q` 1; O1's last
-  C pick-up done with the C vehicle still in row 3, O1's truck at the dock: assigning O2 to the area is valid; O2's B
+- [ ] Tests (`test_missions_c.py`): AC-06: `test_ac06_a_new_order_behind_a_vehicle_still_in_the_row` (`Q` 1; O1's last C
+  pick-up done with the C vehicle still in row 3, O1's truck at the dock: assigning O2 to the area is valid; O2's B
   mission to (3, 11) is confirmed; its vehicle waits off the junction until the C vehicle has left row 3; O1 stays in
-  its dock's queue until its truck leaves; O2's truck queues behind it). AC-07: `test_ac07_lanes_of_a_generated_area`
-  on SR-01's network under `WaitOnly`: (a) a B and a C vehicle for row 2: one at a time, the other waits on the node
-  before the junction; (b) B drops off in row 1 while C picks up in row 3 and a second B enters row 2: three vehicles
-  in the area, no `traffic.wait_started`; (c) a B vehicle in row 3 finishes while two vehicles pass on backbone B: it
-  leaves by the left access and nothing enters row 3 meanwhile; (d) a mission whose in-row path crosses an occupied
-  position: `invalid_decision` with `lane_blocked` (A-21). AC-08: `test_ac08_columns_open_by_history` (`Q` 4,
-  drop-offs at (3, 11), (2, 11), (1, 11) done, C has picked (3, 11): `drop_position` is (3, 10); column 10 holds only
-  row 3; (3, 11) is not offered again). AC-09: `test_ac09_the_third_pallet_still_on_board` (`Q` 4, two drop-offs of
-  column 11 done, the third pallet on board: a B mission to (3, 10), current or queued, fails `wrong_position`; C
-  picks the two pallets present and its pick column stays 11 until the third is picked). AC-20:
-  `test_ac20_one_vehicle_inside_a_truck` (shared C, two C vehicles, one truck: the second, arriving loaded while the
-  first drops off, waits outside the dock node; the truck leaves at the last exit, not at the last drop-off; each C
-  mission's distance counts 13.6 m of truck bed once). AC-36:
-  `test_ac36_replacing_and_revoking_without_losing_commitments` (a B mission not started given another pallet of the
-  same SKU: one commitment kept; a C mission not started revoked: its pallet stays committed to its order in staging
+  its dock's queue until its truck leaves; O2's truck queues behind it). AC-07: `test_ac07_lanes_of_a_generated_area` on
+  SR-01's network under `WaitOnly`: (a) a B and a C vehicle for row 2: one at a time, the other waits on the node before
+  the junction; (b) B drops off in row 1 while C picks up in row 3 and a second B enters row 2: three vehicles in the
+  area, no `traffic.wait_started`; (c) a B vehicle in row 3 finishes while two vehicles pass on backbone B: it leaves by
+  the left access and nothing enters row 3 meanwhile; (d) a mission whose in-row path crosses an occupied position:
+  `invalid_decision` with `lane_blocked` (A-21). AC-08: `test_ac08_columns_open_by_history` (`Q` 4, drop-offs at (3,
+  11), (2, 11), (1, 11) done, C has picked (3, 11): `drop_position` is (3, 10); column 10 holds only row 3; (3, 11) is
+  not offered again). AC-09: `test_ac09_the_third_pallet_still_on_board` (`Q` 4, two drop-offs of column 11 done, the
+  third pallet on board: a B mission to (3, 10), current or queued, fails `wrong_position`; C picks the two pallets
+  present and its pick column stays 11 until the third is picked). AC-20: `test_ac20_one_vehicle_inside_a_truck` (shared
+  C, two C vehicles, one truck: the second, arriving loaded while the first drops off, waits outside the dock node; the
+  truck leaves at the last exit, not at the last drop-off; each C mission's distance counts 13.6 m of truck bed once).
+  AC-36: `test_ac36_replacing_and_revoking_without_losing_commitments` (a B mission not started given another pallet of
+  the same SKU: one commitment kept; a C mission not started revoked: its pallet stays committed to its order in staging
   and `pick_pallets` of no other order lists it; the batches and lines are unchanged; a B replacement with another SKU
-  fails `wrong_sku`). Review Focus 5: a rest slot answering `Stay` for a B vehicle on the junction `B/2` after it left
-  row 2 fails with `stay_on_service_node`.
+  fails `wrong_sku`). Review Focus 5: a rest slot answering `Stay` once for a B vehicle on the junction `B:2` after it
+  left row 2 fails with `stay_on_service_node` (the slot keeps its own memory of having answered: a `Stay` leaves no
+  mark the view shows and a slot without memory is asked again at once and fails the round as `stalled`, finding I2 of
+  the review of plan 1; and the round checks the stay rule only when the vehicle is raised idle in that round and the
+  search finds a node at that instant, review M3: the test is set up so that both hold).
 - [ ] Test (`test_sr01.py`): `test_sr01_runs_to_its_horizon_with_test_policies`: SR-01 with `test_controller` and the
   fixed demand of §16.1, `PlantInvariants` after every event: no failure; orders 1 and 2 complete (their trucks leave
   before 3600); orders 3 to 5 wait for an area (§16.1); 30 pallets requested, every created pallet accounted for by

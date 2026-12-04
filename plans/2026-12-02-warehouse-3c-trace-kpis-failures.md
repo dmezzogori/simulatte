@@ -3,7 +3,9 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** written on 2026-12-02 from the approved design and the companion. No task is implemented yet.
+**Status:** amended on 2026-12-04 from the review of plan 1 (`90242def`), section 7 of
+[`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md);
+written on 2026-12-02 from the approved design and the companion. No task is implemented yet.
 
 **Goal:** The recorded, replayable demand trace; the plant's KPI collector and how it attaches; SR-01 compared with
 the chronology of Task 39 and checked for determinism; failures of plant runs with the diagnoses the companion asks
@@ -154,7 +156,9 @@ t_stop]` after a failure, whose length is the effective duration `D_eff` (R-08);
 duration-based KPI absent. `D` below is `D_eff`. The KPIs, each with its unit, population and value, by companion
 rule:
 
-- Run (R-08): `planned_duration` (s, `observation_duration`), `observed_duration` (s, `D_eff`).
+- Run (R-08): `planned_duration` (s, `observation_duration`), `observed_duration` (s, `D_eff`: the length of the
+  window, so after a failure `stopped_at` less the warm-up, not `stopped_at`, and absent when the failure came before
+  the warm-up ended).
 - Orders (M-02), population `O_W`, the orders whose deadline is in the window whatever their issue: `orders_due`,
   `orders_completed` (`loading_end < t_1`), `orders_incomplete` (orders); `incomplete_share` (incomplete over
   `|O_W|`, absent when `O_W` is empty); over the completed orders of `O_W`, `lateness_mean` and `lateness_max` (s,
@@ -187,10 +191,24 @@ rule:
   way).
 
 M-10 (time by exclusive state, summing to `D` per vehicle) and M-12 (traffic waits, stuck waits, deadlocks, charges,
-energy) are `FleetKPIs` and `TrafficKPIs` of plan 1, attached by `attach_kpis` for every fleet. A pallet with an exit
-reservation counts as present in its rack until its pick-up ends (M-07); the truck bed is counted once per pallet, in
-the mission's loaded and unloaded distances (T-06). During a give-up's retry delay the vehicle is in `TRAFFIC_WAIT`
-(M-10, P3-D10; plan 1, Task 9 records it).
+energy) are `FleetKPIs` and `TrafficKPIs` of plan 1 (amended 2026-12-04: the traffic counters of plan 1's `TrafficKPIs`
+are `deadlocks_resolved` and `deadlocks_unresolved`, counted from `traffic.deadlock` events with a victim and with the
+action `unresolved`; there is no `deadlocks` KPI, so M-12's deadlock line and every test below name those two), attached
+by `attach_kpis` for every fleet. A pallet with an exit reservation counts as present in its rack until its pick-up ends
+(M-07); the truck bed is counted once per pallet, in the mission's loaded and unloaded distances (T-06). During a
+give-up's retry delay the vehicle is in `TRAFFIC_WAIT` (M-10, P3-D10; plan 1, Task 9 records it).
+
+The collector reads events alone, and three facts of plan 1's mission events bear on M-09 (amended 2026-12-04, review of
+plan 1, plans 3a to 3c). A mission that gives up goes back to the head of its vehicle's queue and starts again: it emits
+`mission.started` again and `mission.started_at` is overwritten at each start, so "start" in `<t>_active_time_mean`,
+`<t>_open_missions` and `<t>_open_partial_mean` is not fixed by M-09 for such a mission; the task states which start it
+means (the events hold every one, the attribute only the last), records it in the acceptance file's Decisions and tests
+a mission that gave up and restarted. A revocation emits `mission.revoked` and no `mission.state_changed` (an unstarted
+mission has no vehicle state to change), so a collector that follows confirmed missions drops one on `mission.revoked`.
+And `replace_pallet` emits no event that names the mission's new pallet (review M8): a reader learns a queued mission's
+pallet from `mission.confirmed` only, and after a replacement it pairs `position.released` (reason `replaced`, `exit`
+true) with the `position.reserved` of the same mission, or reads plant part B's `commitment.released` (`replaced`) and
+`commitment.made`, which name the order, the pallet and the mission.
 
 - [ ] Tests: AC-19: `test_ac19_clipping_and_separate_denominators` (a plant whose demand is an empty trace, warm-up 10
   and observation 10, and a test process emitting the plant's order, truck and dock events at scripted instants: dock
@@ -269,9 +287,10 @@ given in the round.
   whose `build` reads the configuration relative to its file, applies the `Params` fields as overrides by their `__`
   names, and builds SR-01 with `test_controller`): run locally over a project in `tmp_path` with two configurations,
   SR-01 and SR-01 with an undersized battery, two replications each: `report.failures() == {"battery_depleted": 2}`,
-  each failed replication in `missing()` with `stopped_at` and its KPIs (`observed_duration` equal to `stopped_at`),
-  the table's means over the completed replications only, `paired` against SR-01 reports `removed_by_failure == 2`; a
-  configuration whose demand raises a `DemandError` gives `failure_kind` None.
+  each failed replication in `missing()` with `stopped_at` and its KPIs (`observed_duration` equal to `stopped_at` less
+  the warm-up of the configuration, which the test sets above 0 so that the two values differ), the table's means over
+  the completed replications only, `paired` against SR-01 reports `removed_by_failure == 2`; a configuration whose
+  demand raises a `DemandError` gives `failure_kind` None.
 - [ ] Implement.
 - [ ] Focused run of `tests/intralogistics/plant`; full suite; the overhead gate.
 - [ ] Commit `feat(plant): failures of plant runs with their diagnoses, and failed replications' KPIs in experiments`.
@@ -279,15 +298,16 @@ given in the round.
 ### Task 49 — Example, guide, API pages, `CLAUDE.md`, skills and changelog (design §8)
 
 **Create:** `examples/plant_warehouse.py`, `docs/guides/plant.md`.
-**Modify:** `docs/guides/index.md`, `docs/guides/events-and-traces.md` (the plant's events and the `production_line`
-state), `docs/guides/layout.md` (the `production_line` kind), `docs/guides/experiments.md` (experiments with a plant),
-`docs/guides/intralogistics.md` (a pointer to the plant guide; the backbone note), `docs/api/intralogistics.md` (the
-`plant` subpackage), `docs/examples/intralogistics.md`, `zensical.toml` (nav), `CLAUDE.md` (the plant subpackage in
-the intralogistics section and the module list), `skills/simulatte-intralogistics/SKILL.md` and
-`references/api-reference.md`, `skills/simulatte-dev/` where it lists intralogistics features, `CHANGELOG.md`,
-`tests/intralogistics/test_examples.py` (pinned lines), `tests/core/test_public_api.py` (the plant's exports),
-`tests/fixtures/traces/generate.py` (`EXAMPLE_FIXTURES` gains `"example_plant": ("plant_warehouse", 3600)`),
-`tests/fixtures/traces/generated/` (the new fixture).
+**Modify:** `docs/guides/index.md`,
+`docs/guides/events-and-traces.md` (the plant's events and the `production_line` state; how a reader learns a mission's
+pallet after a replacement, Task 46), `docs/guides/layout.md` (the `production_line` kind), `docs/guides/experiments.md`
+(experiments with a plant), `docs/guides/intralogistics.md` (a pointer to the plant guide; the backbone note),
+`docs/api/intralogistics.md` (the `plant` subpackage), `docs/examples/intralogistics.md`, `zensical.toml` (nav),
+`CLAUDE.md` (the plant subpackage in the intralogistics section and the module list),
+`skills/simulatte-intralogistics/SKILL.md` and `references/api-reference.md`, `skills/simulatte-dev/` where it lists
+intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py` (pinned lines),
+`tests/core/test_public_api.py` (the plant's exports), `tests/fixtures/traces/generate.py` (`EXAMPLE_FIXTURES` gains
+`"example_plant": ("plant_warehouse", 3600)`), `tests/fixtures/traces/generated/` (the new fixture).
 
 - [ ] `examples/plant_warehouse.py`: SR-01's configuration written to and read from a temporary JSON file, sized once
   with `size` to show the report, built with a controller whose slots are written in the example (a user policy for
@@ -296,11 +316,11 @@ the intralogistics section and the module list), `skills/simulatte-intralogistic
   mission times by type, the trace hash and failures. The example with named reference policies and the plant
   tutorial are plan 4's.
 - [ ] `docs/guides/plant.md`: the configuration and its JSON form (P3-D5), validation, the sizer and its report, the
-  geometry and the node ids, the two-lane backbones and their limit (P3-D1), `build_plant` and the preflight, the
-  fixed rules written out (production, staging columns, the yard and admission, commitment, departure), the round and
-  its order, every slot with its triggers, view queries, decisions and rules, the demand contract, the trace format
-  and replay, the KPIs table, failures and their diagnoses, experiments with a plant (declared input, overrides by
-  `__` names, failed replications). Every `{ .run }` block runs.
+  geometry and the node ids (the separator is `:`, part A, Task 37), the two-lane backbones and their limit (P3-D1),
+  `build_plant` and the preflight, the fixed rules written out (production, staging columns, the yard and admission,
+  commitment, departure), the round and its order, every slot with its triggers, view queries, decisions and rules, the
+  demand contract, the trace format and replay, the KPIs table, failures and their diagnoses, experiments with a plant
+  (declared input, overrides by `__` names, failed replications). Every `{ .run }` block runs.
 - [ ] `CHANGELOG.md`, unreleased 0.19.0: the plant layer (the generic names it uses are plan 1's and plan 2's
   entries; this plan changes none).
 - [ ] The trace fixture of the example: `tests/core/test_trace_fixtures.py` and the TypeScript conformance reader pass
