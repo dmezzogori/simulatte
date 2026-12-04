@@ -12,7 +12,6 @@ claims the zone with its first leg instead (D2).
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any
@@ -36,7 +35,7 @@ from simulatte.intralogistics.events import (
 )
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
-from simulatte.intralogistics.network import Corridor, TrafficNetwork, Zone
+from simulatte.intralogistics.network import TrafficNetwork, Zone
 from simulatte.intralogistics.pallet import PositionState, create_pallet
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
@@ -44,6 +43,7 @@ from simulatte.layout import Explicit
 from tests.intralogistics.lane_support import LANE_TYPE, Aisles, LaneWorld, lane_graph, lane_world, lane_zones
 from tests.intralogistics.lane_worlds import (
     LaneMonitor,
+    corridors_left_out,
     LaneRef,
     bounded,
     lane_world_spec,
@@ -537,6 +537,7 @@ def test_one_vehicle_per_lane(policy: str) -> None:
     clean(run)
     assert record.outcome is None
     assert record.waits == (("B-0", "SB", "SJ0", 3.0, 8.0),)
+    assert run.monitor.lane_waits == 1 and run.monitor.corridor_waits == 0  # C-0 holds the zone B-0 waits for
     assert at(record, "C-0", "EA0") == 5.0 and at(record, "C-0", "EJ0", after=5.0) == 9.0
     assert at(record, "B-0", "SA0") == 11.0
     assert record.concluded == (("B-0", 13.0), ("C-0", 30.0))
@@ -635,6 +636,8 @@ def test_through_traffic_toward_a_waiter_on_a_two_way_aisle_closes_a_cycle(polic
     run = run_case(CASES["two_way"], policy)
     record = run.record
     clean(run)
+    # W-0 waits for the row B-0 holds; B-0's own wait needs the zone it holds, T-0's none: one wait for a row
+    assert run.monitor.lane_waits == 1 and run.monitor.corridor_waits == 0
     open_ = policy == "wait_only"
     assert record.waits[:3] == (
         ("W-0", "SJ0", "SJ1", 26.0, None if open_ else 32.0),
@@ -651,21 +654,8 @@ def test_through_traffic_toward_a_waiter_on_a_two_way_aisle_closes_a_cycle(polic
 
 # --- Step 3: corridors over the rows --------------------------------------------------------------------------------
 
-ROW_NODE = re.compile(r"(SA|EA)\d+|P\d+_\d+")
-"""The ids of the nodes of the rows of a lane world."""
-
-
-def without_row_corridors(monkeypatch: pytest.MonkeyPatch) -> frozenset[str]:
-    """Make every ``TrafficNetwork`` built from here on derive no corridor with an interior node in a row (what the
-    fallback of Step 3, a lane zone declared with ``corridors: False``, would do; the test stands in for it and changes
-    no schema); returns the row nodes of the 3 by 4 lane world, for the monitor."""
-    original = TrafficNetwork._derive_corridors
-
-    def derive(self: TrafficNetwork, seen: set[Node]) -> list[Corridor]:
-        return [c for c in original(self, seen) if not any(ROW_NODE.fullmatch(n.id) for n in c.nodes[1:-1])]
-
-    monkeypatch.setattr(TrafficNetwork, "_derive_corridors", derive)
-    return frozenset(node.id for node in lane_graph(3, 4, "loop").nodes if ROW_NODE.fullmatch(node.id))
+ROW_NODES = frozenset(node for lane in support_lanes(3, 4) for node in lane.nodes)
+"""The nodes of the rows of the 3 by 4 lane world (access nodes and positions)."""
 
 
 def corridors(run: CaseRun) -> dict[str, frozenset[str]]:
@@ -675,8 +665,10 @@ def corridors(run: CaseRun) -> dict[str, frozenset[str]]:
 
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_corridors_over_rows_change_nothing(name: str, policy: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Every case of Step 2, under either policy, gives equal records (arrivals by vehicle and node, wait intervals,
+def test_corridors_over_rows_change_nothing_in_the_cases_of_step_2(name: str, policy: str) -> None:
+    """The cases of §9 only (Step 2): the stress shows the corridors over rows interfering with the lanes
+    (`test_lane_worlds.test_a_corridor_over_a_row_keeps_a_row_held_under_wait_only`). Every case of Step 2, under either
+    policy, gives equal records (arrivals by vehicle and node, wait intervals,
     conclusions and outcome) with every corridor derived and with every corridor but those over the rows, which run
     from junction to junction through each row: with D1's zone the corridor's claim from its port and the zone's
     held-back claim fall on the same leg, onto the junction.
@@ -691,11 +683,11 @@ def test_corridors_over_rows_change_nothing(name: str, policy: str, monkeypatch:
     case = CASES[name]
     every = run_case(case, policy)
     none = run_case(case, policy, derive_corridors=False)
-    with monkeypatch.context() as patch:
-        rows = run_case(case, policy, no_corridor=without_row_corridors(patch))
+    with corridors_left_out(ROW_NODES):  # the test-only stand-in of the fallback, the monitor told
+        rows = run_case(case, policy, no_corridor=ROW_NODES)
     for run in (every, none, rows):
         clean(run)
-    over_rows = {cid for cid, nodes in corridors(every).items() if any(ROW_NODE.fullmatch(n) for n in nodes)}
+    over_rows = {cid for cid, nodes in corridors(every).items() if nodes & ROW_NODES}
     assert len(over_rows) == 3 and corridors(rows).keys() == corridors(every).keys() - over_rows
     assert rows.record == every.record
     if (name, policy) != ("two_way", "standard"):

@@ -14,13 +14,14 @@ from tests.intralogistics.lane_worlds import (
     AISLES,
     HORIZON,
     LaneMonitor,
+    bounded,
     lane_world_spec,
     reference_of,
     run_lane_world,
     support_lanes,
 )
 from tests.intralogistics.pallet_support import SKU_A
-from tests.intralogistics.test_lanes import POLICIES, assign, run_row
+from tests.intralogistics.test_lanes import POLICIES, SCENARIO_STEPS, assign, run_row
 
 SEEDS = range(9_940_000, 9_940_020)
 
@@ -28,15 +29,16 @@ SEEDS = range(9_940_000, 9_940_020)
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("seed", SEEDS)
 def test_the_first_lane_worlds_run_clean_and_end(seed: int, policy: str) -> None:
-    """No violation; the run returns at its horizon or fails with ``RunFailure("deadlock")``, the one kind these
-    worlds may end with (a ``stalled`` or ``invalid_decision`` would be a defect of the world or its controller)."""
+    """No violation; the run returns at its horizon, having concluded missions (a dispatch that assigned nothing would
+    pass the rest), or fails with ``RunFailure("deadlock")``, the one kind these worlds may end with (a ``stalled`` or
+    ``invalid_decision`` would be a defect of the world or its controller)."""
     record = run_lane_world(lane_world_spec(seed), policy=policy)  # type: ignore[arg-type]
     assert record.violations == ()
     assert record.outcome in ("returned", "failed")
     if record.outcome == "failed":
         assert record.failure is not None and record.failure[0] == "deadlock"
     else:
-        assert record.failure is None and record.now == HORIZON
+        assert record.failure is None and record.now == HORIZON and record.concluded > 0
 
 
 def test_a_world_is_drawn_from_its_seed_alone_within_its_ranges() -> None:
@@ -86,6 +88,7 @@ def test_the_monitor_reports_two_vehicles_on_a_row() -> None:
         plain=set(w.vehicles),
     )
     env.activate()
+    bounded(env, SCENARIO_STEPS)
     assign("source", (0, 0), "B-0")(w)
     assign("P 0 3", None, "C-0")(w)
     env.run()
@@ -138,7 +141,34 @@ def test_the_monitor_counts_a_row_held_without_a_mission() -> None:
             bound=bound,
         )
         env.activate()
+        bounded(env, SCENARIO_STEPS)
         assign("source", (0, 1), "B-0")(w)
         env.run(until=100.0)
         monitor.close(100.0)
         assert monitor.held == held and not monitor.violations
+
+
+def test_a_corridor_over_a_row_keeps_a_row_held_under_wait_only() -> None:
+    """R1's deciding case (seed 9940056, one area of 1 row by 5, ``loop``, ``WaitOnly``). D-0 drops off at P0_0 at 38.48
+    with nothing left to do; its way out, P0_0 to SA0, is blocked by the corridor over row 0, which P-1 still holds the
+    other way while it waits on the junction EJ0 after leaving the row; ``StayInPlace`` finds no node and, no vehicle
+    progressing, answers None, and nothing asks again: D-0 holds the row to the horizon and 4 missions conclude. With no
+    corridor derived over the rows (`corridors_left_out`, the monitor told) no row is held and 97 missions conclude.
+    The monitor's corridor check stays on in both runs."""
+    spec = lane_world_spec(9_940_056)
+    with_corridors = run_lane_world(spec, policy="wait_only")
+    without = run_lane_world(spec, policy="wait_only", row_corridors=False)
+    assert with_corridors.violations == without.violations == ()
+    assert (with_corridors.held, with_corridors.concluded) == (1, 4)
+    assert with_corridors.longest_hold == pytest.approx(861.5245098)
+    assert with_corridors.last_concluded == pytest.approx(38.4754902)
+    assert (without.held, without.concluded, without.row_corridors) == (0, 97, False)
+    assert with_corridors.outcome == without.outcome == "returned"
+
+
+def test_a_wait_for_a_free_row_whose_corridor_is_held_is_counted_apart() -> None:
+    """Seed 9940009 under ``WaitOnly``: one wait for a row whose zone another vehicle holds, and two waits whose claim
+    needs a row's zone that nobody else holds and the row's corridor, which another vehicle holds."""
+    record = run_lane_world(lane_world_spec(9_940_009), policy="wait_only")
+    assert (record.lane_waits, record.corridor_waits) == (1, 2)
+    assert "a wait for a free row whose corridor is held" in record.features

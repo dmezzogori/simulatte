@@ -12,7 +12,13 @@ base's figures exactly (Gates). Task 27 (lane evidence) is recorded below. Its l
 waits on a junction that a step aside of the standard policy caused (a defect of plan 1's step aside); the follow-up
 fix (a step aside chooses no lane node and no junction of a lane) makes it exit 0, and `layout_safety.py` keeps the
 base's figures exactly. One result stays open: the stress shows the corridors over the rows interfering with the lanes,
-the condition of Step 3's fallback, which goes to the maintainer (ruling R1); no test of plan 1 changed.
+the condition of Step 3's fallback, which goes to the maintainer (ruling R1); no test of plan 1 changed. The fix of the
+review of `a8731835` (on `8dfcdbe8`) counts a wait as a wait for a row only when another vehicle holds the row's zone,
+makes the corridor comparison a committed option (`lane_safety.py --no-row-corridors`), lets the throughput benchmark's
+missions pre-empt rest moves and split its waits, and makes the stress exit 1 on any failure kind but `deadlock`. **The
+two 2,000-world stress runs (with and without the corridors over rows) and the 8-hour throughput table are to be re-run
+on the final tree**, after the step-aside rule of `8dfcdbe8` is narrowed; the figures of those runs below are older and
+marked so.
 
 ## Changed expectations
 
@@ -88,10 +94,10 @@ another row's junction. A layout that puts a node between consecutive junctions 
 
 ### Corridors over the rows (Step 3)
 
-`test_corridors_over_rows_change_nothing` runs every case of Step 2 under both policies three ways: every corridor
-derived; every corridor but the three over the rows (each runs from junction to junction through its row; the test
-removes them from `TrafficNetwork`'s derivation, standing in for the fallback's `corridors: False`, and changes no
-schema); and no corridor derived (`derive_corridors=False`). Records compared: arrivals by vehicle and node, wait
+`test_corridors_over_rows_change_nothing_in_the_cases_of_step_2` runs every case of Step 2 (the cases of §9 only) under
+both policies three ways: every corridor derived; every corridor but the three over the rows (each runs from junction
+to junction through its row; `lane_worlds.corridors_left_out` removes them from `TrafficNetwork`'s derivation, standing
+in for the fallback's `corridors: False`, changes no schema, and the monitor is told); and no corridor derived (`derive_corridors=False`). Records compared: arrivals by vehicle and node, wait
 intervals, conclusion times and outcomes.
 
 - Every corridor against every corridor but those over the rows: equal records in all twelve pairs. With D1's zone the
@@ -111,6 +117,15 @@ the rows in the stress", below). The fallback was not implemented; layout files 
 to the maintainer for a ruling.
 
 ### The lane stress (Step 5)
+
+**To be re-run on the final tree.** The output below is the run on the tree of `8dfcdbe8`. The fix of the review of
+`a8731835` changes no simulated behaviour of these worlds, but it changes what the script prints: "waits for a row"
+counts only the waits whose claim needs a row's zone that another vehicle holds (the claim onto a junction always
+carries the zone, so the count below includes waits with the row free: on seeds 9940000 to 9940011 under `WaitOnly`
+97 counted, of which 44 for a held zone, 8 for a free row whose corridor another vehicle holds and 45 with the row free
+and something else blocking); it adds the waits for a free row whose corridor is held, the simulated time by policy,
+the runs with no conclusion in their last 300 s and the runs that failed with a kind other than `deadlock` (exit 1);
+and the step-aside rule of `8dfcdbe8` is to be narrowed.
 
 `uv run --all-extras python benchmarks/lane_safety.py --worlds 2000 --first 9940000 --jobs 6`, on the tree of the
 follow-up fix of the step aside (base `a8731835`), 2,048 s of wall clock (11,330 s of CPU), load averages 8 to 12 from
@@ -224,11 +239,16 @@ of the 399 failures, all in worlds with `two_way` aisles. The monitor reports no
 
 ### Corridors over the rows in the stress
 
-The same 2,000 worlds under both policies, with the corridors over the rows left out of derivation by the test-only
-patch of Step 3 (`test_lanes.without_row_corridors`: `TrafficNetwork._derive_corridors` drops every corridor with an
-interior row node; the script of this comparison is not committed, the monitor's own corridor check was set aside for
-it), on Task 27's tree (`a8731835`, before the follow-up fix of the step aside, so the standard policy's counts with
-the corridors are those of that run: 377 failed) and the same machine, 1,743 s:
+The comparison is now committed: `uv run --all-extras python benchmarks/lane_safety.py --worlds 2000 --first 9940000
+--jobs 6 --no-row-corridors` runs every world with no corridor derived over the rows (`lane_worlds.corridors_left_out`,
+the test-only stand-in for the fallback, with the monitor's reference told, so its corridor check stays on), and
+`test_lane_worlds.py::test_a_corridor_over_a_row_keeps_a_row_held_under_wait_only` pins the deciding case: seed 9940056
+under `WaitOnly` holds row 0 for 861.5 s with 4 missions concluded with the corridors over rows, and holds no row with 97
+missions concluded without them, with no monitor violation either way. **Both 2,000-world runs are to be re-run on the
+final tree** and recorded here with that commit. The table below is the earlier comparison, made by an uncommitted
+script with a regex that matched these worlds' prefixed ids, the monitor's own corridor check set aside, on Task 27's
+tree (`a8731835`, before the follow-up fix of the step aside, so the standard policy's counts with the corridors are
+those of that run: 377 failed), 1,743 s; it is superseded by the two committed runs:
 
 | | with the corridors over rows | without them |
 |---|---|---|
@@ -271,8 +291,14 @@ output above lists their seeds (`HELD`), and two causes are described with it.
 
 ### The cost of a closed row (Step 6)
 
-`uv run --all-extras python benchmarks/lane_throughput.py --hours 8 --jobs 4`, on the tree of this task's commit, every
-configuration for 8 simulated hours (the whole run takes about 20 s of wall clock, so nothing was shortened): exit 0.
+**To be re-run on the final tree.** The fix of the review of `a8731835` changes the benchmark: a vehicle on a rest move
+with nothing queued may be given a mission, which pre-empts the move (D5, W47), so a trip to park no longer keeps a
+vehicle from work; the table splits each mission's traffic waits into waits for a row (a claim that needs a row's zone
+another vehicle holds) and every other wait, and counts each fleet's parking moves. The table below is the earlier run
+on Task 27's tree (`a8731835`, without those changes), every configuration for 8 simulated hours, exit 0; it is
+superseded, and the reading under it is withdrawn until the new table is recorded: the review found that parking trips
+(free flow's pick-up fleet parked 30 times in 2 h against 13 under reservation with one vehicle per fleet) and waits
+that are not for a row (on the aisles, on SB) account for much of the difference this table shows.
 
 ```
 one area of 3 by 11, loop aisles, 8 simulated hours per configuration, 22 s, jobs 4
@@ -292,15 +318,8 @@ vehicles per fleet | controller | hours run | pallets per hour | mean drop-off s
 failures by kind: none
 ```
 
-No configuration fails or ends jammed. `WaitOnly` and the standard policy give identical runs here: the controller and
-the parking spurs leave no deadlock and no wait behind an idle vehicle, so the policy never acts. A closed row costs
-throughput once the fleets are busy: with 3 and 4 vehicles per fleet the reservation controller moves 213.0 and 216.6
-pallets an hour against 234.8 and 247.9 under free flow (9 % and 13 % less), each drop-off taking about 8 s longer
-(46.9 against 38.6 s), and every row is closed about 64 % of the time (under free flow the column is the share of time
-a vehicle stands in the row). With 1 and 2 vehicles per fleet the difference
-is within the noise of a different sequence (76.6 against 73.0, 152.6 against 155.2). A mission waits for a row 1.2 to
-2.5 s on average, 9 to 16 s at the 95th percentile. Adding a fourth vehicle per fleet to three adds 3.6 pallets an hour
-under reservation, 13.1 under free flow: with three rows, the rows are the bottleneck.
+Its earlier reading ("the cost of a closed row" as the whole difference against free flow) is withdrawn; the new table
+will say how much of the waiting is for a row.
 
 ### What this evidence does not show
 
@@ -316,7 +335,8 @@ under reservation, 13.1 under free flow: with three rows, the rows are the bottl
   by one; that says a row is part of the cycle, not that the lane rule caused it. No monitor check failed in any of
   them.
 - The throughput benchmark measures one controller (the plant's sequence in miniature), one area and one seed; under
-  free flow vehicles overlap physically, so it bounds what closing a row costs, it is not a feasible alternative.
+  free flow vehicles overlap physically, so the difference against it bounds what reservation control costs in this
+  area, of which the waits for a row are one part; free flow is not a feasible alternative.
 
 ## Gates
 
@@ -369,6 +389,21 @@ on the tree of its commit (base `a8731835`), other sessions running on the machi
   `test_lane_routes.py` pass.
 - `uv run --all-extras ty check src`, `ruff check src tests benchmarks` and `ruff format --check src tests benchmarks`:
   clean.
+
+Fix of the review of `a8731835`, on bigboss (macOS, arm64, 12 cores), on the tree of the commit that records it (base
+`8dfcdbe8`), other sessions running on the machine:
+
+- `benchmarks/lane_safety.py --worlds 2000 --first 9940000 --jobs 6`, with and without `--no-row-corridors`, and
+  `benchmarks/lane_throughput.py --hours 8 --jobs 4`: **not run on this tree, to be re-run on the final tree** (the
+  step-aside rule of `8dfcdbe8` is to be narrowed first).
+- `uv run --all-extras python benchmarks/layout_safety.py --worlds 100 --first 100000 --jobs 6`: exit 0 with the base's
+  figures exactly: 600 runs, 0 raised, 0 violations; failed 91 (`deadlock` 73, `battery_depleted` 18);
+  `ReservationController` runs 300: traffic waits 10,631, resolved deadlocks 3,098, stuck waits 479.
+- `uv run --all-extras pytest -n auto -p no:cacheprovider`: 7,536 passed, 1 skipped; total coverage 99.37 %; 199.27 s
+  at a load near 7.
+- `uv run --all-extras ty check src`, `ruff check src tests benchmarks` and `ruff format --check src tests benchmarks`:
+  clean. `test_lanes.py` (30), `test_lane_worlds.py` (50), `test_lane_benchmarks.py` (11), `test_random_worlds.py`,
+  `test_large_fleet_benchmark.py` and `test_layout_safety.py` pass (287 together).
 
 ## Decisions
 
@@ -427,7 +462,8 @@ Rulings of the coordinator for Task 27 (2026-12-04):
   triggered, it is not implemented and the differing pair goes to the maintainer (it is an exception to D8). Outcome:
   of Step 2's twelve pairs one differs (`two_way` under the standard policy), through a corridor over no row, which the
   fallback would not change; but the stress shows the corridors over rows interfering with the lanes (a row held to
-  the horizon under `WaitOnly`; Lane evidence, the comparison without them). The fallback was not implemented; layout
+  the horizon under `WaitOnly`; Lane evidence, the comparison without them, now `lane_safety.py --no-row-corridors`
+  and `test_a_corridor_over_a_row_keeps_a_row_held_under_wait_only`). The fallback was not implemented; layout
   files keep 1.0 and 1.1. **Open for the maintainer.**
 - **R4, rows held by a vehicle with no mission.** Counted by `LaneMonitor` over `HELD_BOUND` = 60 s, the episodes in a
   retry delay (`Fleet.delayed`) reported apart; printed by `LaneRunRecord` (`held`, `held_delayed`, `longest_hold`)
@@ -464,3 +500,17 @@ Decisions of Task 27 that the plan left open:
   (`ParkingArea.arrive` before activation), with `NearestParking` as the rest slot: with `StayInPlace` and no node to
   make way to, a vehicle idle on the top of an aisle closed the other fleet's way round and the 4-vehicle runs jammed
   within minutes, which measures the miniature world, not a closed row.
+
+Decisions of the fix of the review of `a8731835`:
+
+- **A wait for a row** is a traffic wait whose claim needs a row's zone that another vehicle holds (the replayed zone's
+  `reserved_by`): a wait's resources are every item of its claim not yet held, blocked or not, and the claim onto a
+  junction always carries the zone. A wait whose claim needs a free row's zone and the row's corridor, held by another
+  vehicle, is counted apart (`corridor_waits`, R1's phenomenon); both features that speak of a vehicle waiting for its
+  row use the first definition. `lane_throughput.py` splits each mission's waits the same way.
+- **A lane wait off a node** (the waiting body on no node) is a monitor violation, not skipped.
+- **The stress exits 1 on any failure kind but `deadlock`**: these worlds have no battery, so `battery_depleted`, like
+  `stalled` and `invalid_decision`, is a defect of the world or its controller. It also lists the runs with no mission
+  concluded in their last 300 s.
+- **The throughput benchmark's dispatch** gives a mission to an idle vehicle or to one on a rest move with nothing
+  queued (D5, W47: the mission pre-empts the move), so that parking trips do not take vehicles from work.

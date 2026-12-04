@@ -14,10 +14,12 @@ the plant's sequence in miniature: a drop-off goes to the free position of great
 (``check_reachable``), ties by row, so the area fills from the column farthest from the drop-off side, three rows per
 column; a column is released to the pick-up fleet once all its three positions hold a pallet, and a pick-up takes the
 pallet of greatest column among the released columns that the area lets it reach, ties by row, so the area empties
-from the column nearest the pick-up side; a column is no longer released once it is empty. Each idle vehicle gets its
-next mission at once; the rest slot is ``NearestParking``, so a vehicle with nothing to do parks on its fleet's spur
-and leaves the aisles free (with ``StayInPlace`` a vehicle left on the top of an aisle closes the other fleet's way
-round, and the miniature world has no other node to make way to).
+from the column nearest the pick-up side; a column is no longer released once it is empty. A vehicle gets its next
+mission as soon as one can be given: when it is idle, or while it is on a rest move with nothing queued (the mission
+pre-empts the move where the vehicle comes to rest, D5, W47), so a trip to park does not keep a vehicle from work. The
+rest slot is ``NearestParking``, so a vehicle with nothing to do parks on its fleet's spur and leaves the aisles free
+(with ``StayInPlace`` a vehicle left on the top of an aisle closes the other fleet's way round, and the miniature world
+has no other node to make way to).
 
 ``--vehicles`` vehicles per fleet (default 1 to 4), each under ``ReservationController`` with ``WaitOnly``, with
 ``StandardTrafficPolicy``, and under ``FreeFlowController`` (which enforces nothing: no row is ever closed, vehicles
@@ -25,12 +27,14 @@ overlap), for ``--hours`` simulated hours. A run that neither reaches its horizo
 SimPy steps per simulated hour is reported as not ended, and the exit status is then 1.
 
 Per configuration: the pallets picked up from the area per simulated hour run; the mean drop-off and pick-up mission
-times (confirmation to conclusion, missions concluded); the mean and 95th percentile (nearest rank) over the missions
-concluded of the time each spent waiting for a row's zone; the share of the time run that each row's zone was held
-(closed to others; under free flow, the share of time a vehicle stood on the row's nodes); and the failures by kind
-with their time; the time of the last conclusion and the vehicles still in a traffic wait at the end, so that a run
-that jams without failing (under ``WaitOnly`` a wait behind an idle vehicle is stuck, not a deadlock) shows. A run that
-fails is measured up to its failure.
+times (confirmation to conclusion, missions concluded); over the missions concluded, the mean and 95th percentile
+(nearest rank) of the time each spent in traffic waits for a row (a wait whose claim needs a row's zone that another
+vehicle holds; the claim onto a junction always carries the zone, held or not) and of the time it spent in every other
+traffic wait; the parking moves of each fleet (rest moves to its spur, pre-empted ones included); the share of the time
+run that each row's zone was held (closed to others; under free flow, the share of time a vehicle stood on the row's
+nodes); the failures by kind with their time; the time of the last conclusion and the vehicles still in a traffic wait
+at the end, so that a run that jams without failing (under ``WaitOnly`` a wait behind an idle vehicle is stuck, not a
+deadlock) shows. A run that fails is measured up to its failure.
 """
 
 from __future__ import annotations
@@ -57,6 +61,7 @@ from simulatte.intralogistics.control import Assign, Controller, Trigger  # noqa
 from simulatte.intralogistics.coordinator import Coordinator  # noqa: E402
 from simulatte.intralogistics.events import (  # noqa: E402
     AgvMoveEnded,
+    AgvRouted,
     AgvMoveStarted,
     MissionConcluded,
     MissionConfirmed,
@@ -159,6 +164,13 @@ class Sequence:
         self.world = world
         self.released: set[int] = set()
 
+    @staticmethod
+    def _available(view: Any, fleet: Any) -> list[Any]:
+        """The fleet's vehicles that may take a mission now: idle, or on a rest move with nothing queued, which the
+        mission pre-empts where the vehicle comes to rest (D5, W47); by id."""
+        moving = [agv for agv in view.moving_vehicles(fleet) if not view.queue(agv)]
+        return sorted((*view.idle_vehicles(fleet), *moving), key=lambda agv: agv.id)
+
     def decide(self, view: Any) -> Assign | None:
         w = self.world
         area = w.area
@@ -168,7 +180,7 @@ class Sequence:
                 self.released.add(column)
             elif all(p.pallet is None for p in positions):
                 self.released.discard(column)
-        for agv in view.idle_vehicles(w.fleets["B"]):
+        for agv in self._available(view, w.fleets["B"]):
             pallet = next(
                 (p.pallet for p in w.source.positions if p.pallet is not None and p.exit_reserved_by is None), None
             )
@@ -179,7 +191,7 @@ class Sequence:
                     position = area.position(row, column)
                     if position.state is PositionState.FREE and self._reaches(view, agv, pallet, position, "drop_off"):
                         return Assign(pallet, position, agv)
-        for agv in view.idle_vehicles(w.fleets["C"]):
+        for agv in self._available(view, w.fleets["C"]):
             destination = view.first_free(w.sink, agv)
             if destination is None:
                 break
@@ -218,10 +230,11 @@ def run(vehicles: int, controller: str, hours: float) -> dict[str, Any]:
         junction = {f"SJ{r}" for r in range(ROWS)} | {f"EJ{r}" for r in range(ROWS)}
         confirmed: dict[str, tuple[float, str]] = {}  # mission -> (time, kind)
         mission_of: dict[str, str] = {}  # vehicle -> mission in progress
-        lane_wait: dict[str, float] = {}  # mission -> time waited for a row's zone
-        waiting: dict[str, float] = {}  # vehicle -> start of its open wait for a row's zone
+        mission_waits: dict[str, list[float]] = {}  # mission -> [time waited for a row, time waited otherwise]
+        waiting: dict[str, tuple[float, int]] = {}  # vehicle -> (start of its open wait, 0 for a row, 1 otherwise)
         times: dict[str, list[float]] = {"drop_off": [], "pick_up": []}
-        waited: list[float] = []
+        waited: list[list[float]] = [[], []]  # per mission concluded: time waited for a row, time waited otherwise
+        parked = {"HB": 0, "HC": 0}
         holders: dict[int, set[str]] = {row: set() for row in range(ROWS)}
         inside: dict[int, set[str]] = {row: set() for row in range(ROWS)}
         closed = dict.fromkeys(range(ROWS), 0.0)
@@ -247,17 +260,23 @@ def run(vehicles: int, controller: str, hours: float) -> dict[str, Any]:
                 start, kind = confirmed.pop(event.mission)
                 times[kind].append(t - start)
                 last_conclusion[0] = t
-                waited.append(lane_wait.pop(event.mission, 0.0))
+                for kind_index, value in enumerate(mission_waits.pop(event.mission, [0.0, 0.0])):
+                    waited[kind_index].append(value)
                 mission_of.pop(event.agv, None)
             elif isinstance(event, PalletMoved) and event.source.startswith("AREA/"):
                 picked[0] += 1
-            elif isinstance(event, TrafficWaitStarted) and any(r in zones for r in event.resources):
-                waiting[event.agv] = t
+            elif isinstance(event, TrafficWaitStarted):
+                # a wait for a row: its claim needs a row's zone that another vehicle holds (the claim onto a junction
+                # always carries the zone, held or not)
+                row_wait = any(r in zones and holders[zones[r]] - {event.agv} for r in event.resources)
+                waiting[event.agv] = (t, 0 if row_wait else 1)
             elif isinstance(event, TrafficWaitEnded) and event.agv in waiting:
-                start = waiting.pop(event.agv)
+                start, kind_index = waiting.pop(event.agv)
                 mission = mission_of.get(event.agv)
                 if mission is not None:
-                    lane_wait[mission] = lane_wait.get(mission, 0.0) + t - start
+                    mission_waits.setdefault(mission, [0.0, 0.0])[kind_index] += t - start
+            elif isinstance(event, AgvRouted) and event.reason == "rest" and event.destination in parked:
+                parked[event.destination] += 1
             elif isinstance(event, TrafficReserved | TrafficReleased):
                 for resource in event.resources:
                     if resource in zones:
@@ -290,8 +309,11 @@ def run(vehicles: int, controller: str, hours: float) -> dict[str, Any]:
         now = float(env.now)
         for row in list(since):
             closed[row] += now - since.pop(row)
-        ordered = sorted(waited)
+        row_waits, other_waits = sorted(waited[0]), sorted(waited[1])
         return {
+            "parking moves": (parked["HB"], parked["HC"]),
+            "other wait mean": _mean(other_waits),
+            "other wait p95": _p95(other_waits),
             "waiting": sum(agv.wait is not None for fleet in world.fleets.values() for agv in fleet.vehicles),
             "last": last_conclusion[0],
             "vehicles": vehicles,
@@ -301,8 +323,8 @@ def run(vehicles: int, controller: str, hours: float) -> dict[str, Any]:
             "drop-off time": _mean(times["drop_off"]),
             "pick-up time": _mean(times["pick_up"]),
             "missions": len(times["drop_off"]) + len(times["pick_up"]),
-            "lane wait mean": _mean(ordered),
-            "lane wait p95": ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)] if ordered else 0.0,
+            "lane wait mean": _mean(row_waits),
+            "lane wait p95": _p95(row_waits),
             "closed": [closed[row] / now if now > 0 else 0.0 for row in range(ROWS)],
             "failure": failure,
             "ended": ended,
@@ -313,6 +335,11 @@ def run(vehicles: int, controller: str, hours: float) -> dict[str, Any]:
 
 def _mean(values: list[float]) -> float:
     return math.fsum(values) / len(values) if values else 0.0
+
+
+def _p95(ordered: list[float]) -> float:
+    """The 95th percentile of sorted `ordered`, nearest rank; 0 for none."""
+    return ordered[max(0, math.ceil(0.95 * len(ordered)) - 1)] if ordered else 0.0
 
 
 def _run(args: tuple[int, str, float]) -> dict[str, Any]:
@@ -343,8 +370,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     print(
         "vehicles per fleet | controller | hours run | pallets per hour | mean drop-off s | mean pick-up s | "
-        "missions | lane wait mean s | lane wait p95 s | rows closed (share of time) | last conclusion s | "
-        "waiting at the end | failures | steps | wall s"
+        "missions | row wait mean s | row wait p95 s | other wait mean s | other wait p95 s | "
+        "parking moves B, C | rows closed (share of time) | last conclusion s | waiting at the end | failures | "
+        "steps | wall s"
     )
     failures: Counter[str] = Counter()
     for row in rows:
@@ -357,7 +385,9 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"{row['vehicles']} | {row['controller']} | {row['hours run']:.3f} | {row['pallets per hour']:.1f} | "
             f"{row['drop-off time']:.1f} | {row['pick-up time']:.1f} | {row['missions']} | "
-            f"{row['lane wait mean']:.1f} | {row['lane wait p95']:.1f} | {closed} | {row['last']:.0f} | "
+            f"{row['lane wait mean']:.1f} | {row['lane wait p95']:.1f} | {row['other wait mean']:.1f} | "
+            f"{row['other wait p95']:.1f} | {row['parking moves'][0]}, {row['parking moves'][1]} | {closed} | "
+            f"{row['last']:.0f} | "
             f"{row['waiting']} | {failure} | {row['steps']} | "
             f"{row['seconds']:.0f}"
         )
