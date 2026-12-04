@@ -55,8 +55,8 @@ documentation run on the new layer, and the removal grep finds nothing (Task 18)
   `test_motion.py` at the test's own timeout) and the export names of Tasks 6 and 7 were added, and two inexact rows
   (the congested replay's instants, the end of the recharge run in `test_vehicle_states.py`) were corrected, each
   against the diff of the commit that made the change.
-- Design questions: 67 in the last section; 10 confirmed or ruled by Davide, 55 awaiting his confirmation (6 of them
-  flagged in this record), 2 open for his ruling.
+- Design questions: 67 in the last section; 22 confirmed or ruled by Davide, 45 awaiting his confirmation, none
+  flagged and none open (updated 2026-12-04).
 
 The lines below were written task by task.
 
@@ -2302,6 +2302,51 @@ Left, with the cause: `test_two_fleets_share_a_controller` keeps no rest slot (a
 bays and change the times it pins; recorded above); the seeded whole-run series of `FleetTimeSeries` need new
 fixtures, a task of its own.
 
+W65 (Davide, 2026-12-04; design §4): `ChargingStation.swap` is dropped with the last use of the 0.18.0 slot protocol,
+and `charging.ended` means only the end of a charge at a place (no delta, no place freed). Removed: `swap`,
+`_replenish_pool`, the station's SimPy slot resource (`_SlotRequest`, `_slot_changed`) and its battery pool
+(`_pool_changed`), the arguments `supports_swap`, `swap_pool_size`, `swap_time`, `swap_recharge_time`, the counter
+`total_swaps`, the event `charging.pool_changed` (`ChargingPoolChanged`, emitted only by the pool) and the module
+`intralogistics/_resources.py` (`NotifyingResource`, `NotifyingContainer`, used only by the station). `n_slots` below 1
+now raises `ValueError` naming the station, where `simpy.Resource` refused it. Kept, by the controller's ruling (option
+1 of `.superpowers/sdd/2026-12-02-warehouse-1c-migration/w65-report.md`): the station's state field `swap_pool`, always
+null, and the field `mode` of `charging.started` and `charging.ended`, always `recharge`. Removing `swap_pool` changes
+the projected initial state of every run with a charging station: measured on the random worlds 100000 to 100019, the
+fingerprint changed in all 20 with events and outcomes equal, and every random world has a charger; removing `mode`
+changes the projection of every charge event. Both stay while the comparison of the random worlds with 0.18.0 is open
+(I5); their removal is a later, digest-changing step for the coordinator to schedule. Removing the slot resource alone
+was measured to change nothing: on the random worlds 100000 to 100099 every recorded run (events, initial and final
+states, end, quiescence, violations, fingerprint, failure) was equal with the station's places reserved without it.
+The safety script on the hundred worlds from 100000 gave output identical to the run before the change (but for the
+wall-clock line).
+
+Classification (written before the test modules were edited): `test_charging.py`: the swap tests deleted with W65
+(`TestChargingStationSwap`, four; `test_a_run_that_fails_during_a_swap_leaves_its_slot_taken`;
+`test_a_swap_closed_after_a_failed_run_keeps_the_pool_as_at_the_failure`; `test_interrupted_swap_preserves_pool`,
+two; the three `swap` cases of `test_interrupted_operation_releases_slot`); `test_metrics_tracking` and the recharge
+case of `test_interrupted_operation_releases_slot` restated without the swap; the rest kept as is.
+`test_resource_events.py`: `test_swap_updates_pool_and_battery` and the three `swap` cases of
+`test_charging_interruption_replays_resource_cleanup` deleted with W65;
+`test_a_slot_request_withdrawn_while_waiting_and_a_loose_container_report_nothing`, the cases of the removed
+`_resources.py`, deleted with W65; the recharge case and `test_recharge_slots_and_interruption` restated; the congested
+replay kept, its second station built without the pool it never used; the traffic tests kept as is.
+`test_idle_power.py`: `test_a_swap_restores_the_level_and_time_counts_again_from_its_end` deleted with W65, the rest
+kept as is (`station_world` loses its `swap` parameter). `test_entities.py`, `test_capacities_and_counters.py`: one
+test each restated. `test_fleet_events.py`: its docstring's table only. The number literals of these five modules were
+diffed against `a0677b52`: every literal that left belongs to a deleted test, a removed swap argument or a row below.
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_charging.py::test_metrics_tracking` | two recharges and a swap; totals 2 recharges, 1 swap, occupied 92 | two recharges; totals 2 recharges, occupied 90 (50 + 40); `total_swaps` gone | W65 |
+| `test_charging.py::test_interrupted_operation_releases_slot` (4 cases) | `[recharge-active]` on a station with a swap pool; asserts the private `_slots.count == 0`, `not _slots.queue`, `_swap_pool.level == 1` | one test, not parametrized, the same recharge case on a plain station; asserts the public `occupants`, `reserved`, `queue` empty and `available == 1` | W65 (the slot resource and the pool removed); the three `swap` cases deleted |
+| `test_resource_events.py::test_charging_interruption_replays_resource_cleanup` (4 cases) | `[recharge-active]`, with a holder `H` used only by `queued`; `swap_pool` 1.0 at the end | one test, not parametrized, the same recharge case; `swap_pool` null; `started == left == ["W"]`, no `charging.ended`, as before | W65 |
+| `test_resource_events.py::test_recharge_slots_and_interruption` | no `charging.pool_changed` | the assertion removed (the event is gone) | W65 |
+| `test_resource_events.py::test_replay_equals_live_full_registry_fleet_example[congested]` | `SWAP` built with a pool of 1 (`swap_time` 2.0, `swap_recharge_time` 40.0), never used by the fleet | `SWAP` a plain station of one place; its `entity.created` records `swap_pool` null where it recorded 1.0, and the other 1,572 events of the run are equal, compared by their projection against `a0677b52`; same assertions | W65 |
+| `test_entities.py::test_kinds_ids_and_initial_state` | `CS` built with a pool of 2: `"swap_pool": 2.0` | `CS` a plain station: `"swap_pool": None` | W65 |
+| `test_capacities_and_counters.py::test_the_facility_constants_keep_their_constructed_values` | the station's `_slots._capacity` set to 7 | that line removed: the station has no SimPy resource; `slots == 3` still asserted | W65 |
+
+New test: `test_charging.py::test_a_station_without_a_place_is_refused` (`n_slots=0`).
+
 ## Evidence
 
 ### Task 5
@@ -3348,23 +3393,25 @@ asked for it in so many words); **open** where it waits for his ruling and nothi
 | 48 | Stage 2, ruling 27 | `send` to a bare node that is a parking node | A send to that area (reservation, `parking_full`) | awaiting |
 | 49 | Stage 2, ruling 28 | Retries and rest targets | One pending timer per slot, the earliest; `NearestParking` names no area on a node its vehicle may not rest on; `View.standard_target` excludes parking nodes that are service nodes | awaiting |
 | 50 | Stage 2, ruling 29 | What W61 leaves open | `send(..., "rest")` still refuses a vehicle in its delay; the delay runs during the move; a charge clears it; the `CHARGING_WAIT` exception whatever the queue | awaiting |
-| 51 | Plan 1c, B1 | `battery_depleted` in the random worlds | Zero outside the undersized worlds, with a stated margin; Davide notified with the figures if it cannot be reached | awaiting |
-| 52 | Plan 1c, B2 | 0.18.0 bundles and traces with a warehouse | The Python reader of 0.19.0 refuses them naming the kind (`TraceCorrupted` for a trace); Studio's reader opens them | awaiting |
-| 53 | Plan 1c, item 27 | The slot a swap frees | Reported by `charging.left` after `charging.ended` | awaiting |
-| 54 | Task 13, fix round 1 of part 1 | A vehicle whose rest move came back at this instant, on a service node | `stay_on_service_node` does not fail it at that instant; `View.move_returned` tells it | flagged |
-| 55 | Task 13, part 4 (`7de6fc5c`, `11ae8dc2`) | When a make-way chain ends | When the vehicle starts a mission or is idle where it blocks no wait and may stay, off a service node; meanwhile its nodes are no rest target | flagged |
-| 56 | Task 13, part 4 | The "no target" exception under the chain rule | A vehicle may stay on a service node while a free rest node exists, when that node is one it made way from | flagged |
-| 57 | Task 13, part 4 | Whether the chain is public | `View.made_way_from(agv)` (26 queries) | flagged |
-| 58 | Task 13, part 4, fix rounds 1 to 3 | An emptied battery under a router by time | Fails `battery_depleted` when a decision looks at the vehicle's route, whatever the router; a vehicle at 0 on its fleet's station node fails a request to move it, and a route query about it answers no route | flagged |
+| 51 | Plan 1c, B1 | `battery_depleted` in the random worlds | Zero outside the undersized worlds, with a stated margin; Davide notified with the figures if it cannot be reached | Davide, 2026-12-04 (stage 3 ruling 1) |
+| 52 | Plan 1c, B2 | 0.18.0 bundles and traces with a warehouse | The Python reader of 0.19.0 refuses them naming the kind (`TraceCorrupted` for a trace); Studio's reader opens them | Davide, 2026-12-04 (stage 3 ruling 1) |
+| 53 | Plan 1c, item 27 | The slot a swap frees | Reported by `charging.left` after `charging.ended`; superseded by W65, which removes the swap | Davide, 2026-12-04 (W65) |
+| 54 | Task 13, fix round 1 of part 1 | A vehicle whose rest move came back at this instant, on a service node | `stay_on_service_node` does not fail it at that instant; `View.move_returned` tells it | Davide, 2026-12-04 (stage 3 ruling 2) |
+| 55 | Task 13, part 4 (`7de6fc5c`, `11ae8dc2`) | When a make-way chain ends | When the vehicle starts a mission or is idle where it blocks no wait and may stay, off a service node; meanwhile its nodes are no rest target | Davide, 2026-12-04 (stage 3 ruling 3) |
+| 56 | Task 13, part 4 | The "no target" exception under the chain rule | A vehicle may stay on a service node while a free rest node exists, when that node is one it made way from | Davide, 2026-12-04 (stage 3 ruling 3) |
+| 57 | Task 13, part 4 | Whether the chain is public | `View.made_way_from(agv)` (26 queries) | Davide, 2026-12-04 (stage 3 ruling 3) |
+| 58 | Task 13, part 4, fix rounds 1 to 3 | An emptied battery under a router by time | Fails `battery_depleted` when a decision looks at the vehicle's route, whatever the router; a vehicle at 0 on its fleet's station node fails a request to move it, and a route query about it answers no route | Davide, 2026-12-04 (stage 3 ruling 4) |
 | 59 | Task 13, part 4 (`d55932b1`) | The standard search for a step aside without a target | Leaves out a node from which the router finds no route to the goal (recorded as a plain correction of spec §7.9) | awaiting |
-| 60 | Task 13, part 4 (`08cfe5b2`) | A move of a vehicle whose next travel is decided | No make-way or rest target from which its next goal has no route (`MissionExecutor.reaches_next`) | awaiting |
-| 61 | Task 14 | When a pallet changes hands | At the end of the pick-up and of the drop-off services (W46), so it moves across instants against 0.18.0 | flagged |
+| 60 | Task 13, part 4 (`08cfe5b2`) | A move of a vehicle whose next travel is decided | No make-way or rest target from which its next goal has no route (`MissionExecutor.reaches_next`) | Davide, 2026-12-04 (stage 3 ruling 3) |
+| 61 | Task 14 | When a pallet changes hands | At the end of the pick-up and of the drop-off services (W46), so it moves across instants against 0.18.0 | Davide, 2026-12-04 (stage 3 ruling 6) |
 | 62 | Tasks 14, 15 | A route cost that is negative, NaN or infinite | `View.route_cost` passes it on; the stock slots refuse negative and NaN, and read infinite as no route | awaiting |
 | 63 | Task 17 | 0.18.0 `warehouse` and `order` entities on a map | Neither drawn nor picked; other unknown kinds keep their glyph | awaiting |
 | 64 | Task 20 (finding 2) | A random world whose fleet cannot reach a charger everywhere | A battery capacity for the whole run (`charge_unreachable`) | awaiting |
-| 65 | Task 17, review Minor 2 | Transport requests no vehicle has taken, in the Overview | Not shown | open |
-| 66 | Task 18, review Minors 2 and 3 | `swap` on the old slot protocol, and the two meanings of `charging.ended` | Left as they are | open |
+| 65 | Task 17, review Minor 2 | Transport requests no vehicle has taken, in the Overview | W64: one line per open request of the coordinator's recorded `requests` in the Goods section, in natural order of id; none for a trace without a coordinator (built in `8dc454bf`) | Davide, 2026-12-04 (W64) |
+| 66 | Task 18, review Minors 2 and 3 | `swap` on the old slot protocol, and the two meanings of `charging.ended` | W65: `swap` dropped with the slot protocol; `charging.ended` is only the end of a charge at a place, no place freed; `swap_pool` (always null) and `mode` kept for digest stability while I5 is open (Changed expectations, After the review of plan 1) | Davide, 2026-12-04 (W65) |
 | 67 | Task 20 (finding 1) | The 100381 livelock of rest moves given up in a deadlock | W63: the give-ups of a vehicle's rest and make-way moves count against the traffic policy's `max_give_ups`, reset when a move or a mission of that vehicle completes; past the bound the deadlock stands and the run fails with `RunFailure(deadlock)`; the bound stays in the policy (W43). Built at Task 20c (Changed expectations, Task 20c) | Davide, 2026-12-03 (W63) |
 
-Counts: 67 questions; 10 confirmed or ruled by Davide (W46 to W49, W53, W54 on 2026-12-02; W60 to W63 on 2026-12-03);
-55 awaiting his confirmation, 6 of them flagged in this record (rows 54 to 58 and 61); 2 open for his ruling.
+Counts: 67 questions; 22 confirmed or ruled by Davide (W46 to W49, W53, W54 on 2026-12-02; W60 to W63 on 2026-12-03;
+on 2026-12-04, his "All ok for me" on the stage 3 result, the controller rulings 1, 2, 3, 4 and 6 of its "Decisions
+taken that the plans did not fix" (rows 51, 52, 54 to 58, 60 and 61), and W64 and W65 (rows 65, 66, and 53, which W65
+supersedes)); 45 awaiting his confirmation, none flagged; none open.
