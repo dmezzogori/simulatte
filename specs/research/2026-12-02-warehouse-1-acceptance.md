@@ -2781,9 +2781,11 @@ and 32.6).
 | 9930000 to 9930999 | 699 of 2,199 (31.8 %) | 700 of 801 (87.4 %) |
 
 **Paired with 0.18.0** (review I5, which found the share above set beside no 0.18.0 figure but stage 1's hundred; D3
-of `specs/research/2026-12-02-warehouse-deadlock-share.md`). Measured on `806d1c85`, whose `src/` is that of
-`8fbbe2bc` (after D1, D2 and the W65 leftovers: "After the investigation of the deadlock share" under "Changed
-expectations"; the evidence after them is "After D1 and D2" below), against per-run rows of 0.18.0 (`07fbc29a`) made by
+of `specs/research/2026-12-02-warehouse-deadlock-share.md`). The head's per-run rows ran on `c28c8a2c`, which has the
+behaviour of `806d1c85` (it changes `src/` by docstrings and one extracted helper, `MissionExecutor._retry_of`, with
+the same checks); the columns headed `806d1c85` below are those rows. Both have the `src/` of `8fbbe2bc` in behaviour
+(after D1, D2 and the W65 leftovers: "After the investigation of the deadlock share" under "Changed expectations"; the
+evidence after them is "After D1 and D2" below). They are set against per-run rows of 0.18.0 (`07fbc29a`) made by
 the investigation's method: the same 1,000 worlds per range, the `ReservationController` runs paired by world and
 router. A run counts when it emits `traffic.deadlock` with action `unresolved`: on 0.18.0 the run goes on, on the head
 it ends there with `RunFailure(deadlock)` (in every head run the two coincide). The head's rows run the worlds that
@@ -2990,7 +2992,7 @@ difference):
 | | `--first 100000` | `--first 2000000` | `--first 9930000` |
 |---|---|---|---|
 | exit status | 0 -> 0 | 0 -> 0 | 0 -> 0 |
-| wall-clock | 416 s -> 525 s | 385 s -> 475 s | 320 s -> 442 s (801 forced runs more) |
+| wall-clock (see the note below the table) | 416 s -> 525 s | 385 s -> 475 s | 320 s -> 442 s (801 forced runs more) |
 | worlds, drawn runs | 1,000, 6,000 | 1,000, 6,000 | 1,000, 6,000 |
 | events of the drawn runs | 7,689,344 -> 7,672,890 (-16,454) | 7,679,078 -> 7,660,104 (-18,974) | 6,572,315 -> 6,556,519 (-15,796) |
 | raised, not returned within 120 s, queue not empty | 0, 0, 0 -> 0, 0, 0 | 0, 0, 0 -> 0, 0, 0 | 0, 0, 0 -> 0, 0, 0 |
@@ -3002,6 +3004,11 @@ difference):
 | failed `stalled`, `invalid_decision` | 0, 0 -> 0, 0 | 0, 0 -> 0, 0 | 0, 0 -> 0, 0 |
 | runs that failed with a kind that is a defect of these worlds | 0 -> 0 | 0 -> 0 | 0 -> 0 |
 | forced runs (the `WaitOnly` worlds under `StandardTrafficPolicy`) | none (no world draws `WaitOnly`) | none | new: 801 runs of 267 worlds, 1,186,028 events; none raised, none without return, no violation; 293 `deadlock` (36.6 %), 508 reached their end |
+
+The wall-clock figures are not a measure of the change. The machine was shared while the three ranges ran (other work
+of this branch ran beside them, and their load was not recorded), so the rise is not attributed: the first two ranges,
+which have no forced runs, took 26 % and 23 % longer while running slightly fewer events, and the change to
+`benchmarks/layout_safety.py` adds no run to their worlds.
 
 Measures of the `ReservationController` runs (reached the end, arcs, traffic waits, resolved deadlocks, stuck waits,
 missions concluded, simulated time):
@@ -3650,6 +3657,40 @@ Against the stripped copy the head is 1.2 and 1.6 points above Task 2's figure a
 limit of 12.5 %; against the released 0.12.0 it is 22.9 % or more faster. The head's medians (0.490 and 0.529 s) are
 0.013 and 0.010 s above Task 2's (0.477 and 0.519 s) and within 0.004 s of Task 18's.
 
+### After the investigation of the deadlock share
+
+The overhead gate again after D1, D2 and the W65 leftovers, on `6327f1f6` (its `src/` is that of `c28c8a2c`), by the
+method of Task 20: the CI `bench` job's "Mode none" step in a private temp dir from a `git archive` of `6327f1f6`,
+CPython 3.14.3, `--warmup 1 --repeat 5 --processes 3`, head an editable install with `[all]`, released 0.12.0 with the
+head's dependency versions, the stripped copy from `benchmarks/strip_debug.py`, the CI budgets and noise bands. Pass,
+exit 0. Started when the one-minute load fell to 3 or below: 2.79 at the start, 3.72 at the end. The machine was not
+idle: two processes of another checkout (an investigation of world 9930742, running for hours) held one core each
+throughout, and a Time Machine backup ran beside them; nothing else of this work ran.
+
+```
+| Interpreter | Workload | Base | Head | Base median (IQR) | Head median (IQR) | Ratio | Overhead | Limit | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| cpython 3.14.3 | jobshop10-u90-5k.json | simulatte 0.12.0 `none` | head `none` | 0.671 s (0.007) | 0.506 s (0.007) | 0.754 | -24.6% | +5.0% (3.0% + 2.0%) | pass |
+| cpython 3.14.3 | jobshop10-u90-5k.json | 0.12.0 without env.debug calls `none` | head `none` | 0.465 s (0.004) | 0.506 s (0.007) | 1.088 | +8.8% | +12.5% (10.5% + 2.0%) | pass |
+| cpython 3.14.3 | jobshop10-u95-5k.json | simulatte 0.12.0 `none` | head `none` | 0.717 s (0.012) | 0.556 s (0.005) | 0.776 | -22.4% | +5.0% (3.0% + 2.0%) | pass |
+| cpython 3.14.3 | jobshop10-u95-5k.json | 0.12.0 without env.debug calls `none` | head `none` | 0.512 s (0.005) | 0.556 s (0.005) | 1.087 | +8.7% | +12.5% (10.5% + 2.0%) | pass |
+```
+
+Beside the earlier figures (overhead against released 0.12.0, u90 and u95; against the stripped copy, u90 and u95):
+
+| Measured | Commit | Released | Stripped | Load at the start |
+|---|---|---|---|---|
+| After Task 2 (stage 1 result) | `19e6b4a4` | -27.3 %, -25.3 % | +6.9 %, +7.1 % | 3.57 |
+| Stage 2 result, final code | `e9fad9e0` | -27.1 %, -25.1 % | +6.9 %, +7.9 % | 2.84 |
+| Task 18 | `7b99ad1c` | -25.4 %, -22.8 % | +7.5 %, +8.1 % | 6.71 |
+| Task 20 | `2621453c` | -24.7 %, -22.9 % | +8.1 %, +8.7 % | 1.9 |
+| After D1 and D2 | `6327f1f6` | -24.6 %, -22.4 % | +8.8 %, +8.7 % | 2.79 |
+
+Against the stripped copy the head is 0.7 and 0.0 points above Task 20's figure and 3.7 and 3.8 points inside the limit
+of 12.5 %. All six medians, of the bases and of the head alike, are 0.012 to 0.032 s above Task 20's, which fits the
+busier machine; the ratios moved by at most 0.007. The commits since Task 20 change `src/` only under
+`src/simulatte/intralogistics/`, which this job-shop workload does not run.
+
 ## Benchmark
 
 ### Task 20: `benchmarks/large_fleet.py`, the 8-hour target run
@@ -3730,6 +3771,39 @@ unchanged: `de6d0fc8406756b0ef81eeefda60bcd5b4a64e559c14b04bb3f0248695c64b3e` (`
 before). One figure differs: 2,650,988 events against 2,651,590 (602 fewer; 301,558 against 301,612 in the first
 hour). The fingerprint and every count of the run are equal, so the events missing are outside the digest; which
 events they are, and which commit between `2621453c` and `bebfcb89` removed them, was not traced.
+
+### After the investigation of the deadlock share
+
+The same 8-hour run on `6327f1f6` (its `src/` is that of `c28c8a2c`: D1, D2 and the W65 leftovers; the working tree
+differed only by this record), `.venv/bin/python -u benchmarks/large_fleet.py --until 28800 --slice 3600 --digest`
+under `/usr/bin/time -l`, on bigboss, CPython 3.14.3. Started when the one-minute load fell to 3 or below: 2.79 before,
+3.58 after (the runner's own reading at its start: 2.97). As for the overhead gate above, two processes of another
+checkout held one core each throughout and a Time Machine backup ran; nothing else of this work ran.
+
+| | 0.18.0 on bigboss | Head, `2621453c` | Head after I1, `bebfcb89` | Head after D1 and D2, `6327f1f6` |
+|---|---|---|---|---|
+| wall time | 304.9 s | 968.8 s | 252.4 s | **268.0 s** (267.99 s by the runner, 269.28 s by `/usr/bin/time`) |
+| wall s per simulated hour, by hour | 38.3 to 40.4 | 111.0 to 131.5 | 30.5 to 32.5 | 34.0, 32.6, 34.8, 32.2, 34.3, 33.5, 32.3, 34.3 |
+| load before / after | 1.37 / 1.47 | 1.80 / 1.56 | 1.66 / 2.47 | 2.79 / 3.58 |
+| completed | yes, exit 0 | yes, exit 0, `failures: none` | yes, exit 0, `failures: none` | yes, exit 0, `failures: none` |
+| events | 2,515,080 | 2,651,590 | 2,650,988 | 2,650,988 |
+| submitted, completed | 8,765, 8,718 | 8,765, 8,715 | 8,765, 8,715 | 8,765, 8,715 |
+| pending queue at the end of every slice | 0 | 0 | 0 | 0 |
+| traffic waits, stuck waits | 27,184, 18 | 25,258, 12 | 25,258, 12 | 25,258, 12 |
+| deadlocks (per simulated minute), make-way moves | 154 (0.321), 1,585 | 68 (0.142), 1,620 | 68 (0.142), 1,620 | 68 (0.142), 1,620 |
+| unresolved deadlocks | 0 | 0 | 0 | 0 |
+| largest number of waits open at once | 22 | 21 | 21 | 21 |
+| fleet utilization | 0.730 | 0.748 | 0.748 | 0.748 |
+| peak resident memory (the runner's; `/usr/bin/time -l`) | 159 MB; 167 MB | 170 MB; 178 MB | 174 MB; 183 MB | 168 MB; 176 MB |
+| fingerprint | `cf6f8d6e...` | `de6d0fc8...` | `de6d0fc8...` | `9273089ee9f28aac31542ff4bba670e7102f89137a5ea43333f16494d4447e7d` |
+
+The fingerprint changed, as expected: D1, D2 and the W65 fields (the station's `swap_pool`, the `mode` of the charging
+events) changed what the digest covers, as they moved the fingerprints of the tests ("After the investigation of the
+deadlock share" under "Changed expectations"). At 3,600 s it is `57a290ff04954098...` (`5dc26b2974ef5d8d...` before).
+Every count of the run is equal to the run after I1, events included (301,558 in the first hour, as there); that no decision changed by D1 or
+D2 occurs in this world is read from the equal counts and was not traced. The wall time is 15.6 s (6 %) above the run after I1, with a busier machine (load 2.79 against 1.66 at the
+start, and two other processes running), and stays below 0.18.0's 304.9 s and the design's 600 s target. Log:
+`/tmp/gates2.FslU/bench.log` on bigboss (not kept).
 
 ## Design questions decided by plan 1
 
