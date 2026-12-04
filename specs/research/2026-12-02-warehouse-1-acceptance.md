@@ -3069,6 +3069,59 @@ no tree can reproduce now and was removed. The benchmark text of the intralogist
 2,562-node figures) describes 0.18.0's work and is kept as measured, with the name of the old dispatch strategy replaced
 by a description.
 
+### Task 20
+
+The release gates of plan 1, on bigboss (Apple M4 Pro, 12 cores, CPython 3.14.3), on `2621453c` (the code of the
+branch's end: `src/`, `tests/`, `benchmarks/` and `examples/` but the prose of `examples/intralogistics_traffic.py` equal
+to W63's `0418a6a4`; the commits after it are documentation and this record). All pass.
+
+- Whole suite with coverage, `uv run --all-extras pytest -n auto -p no:cacheprovider`, exit 0, load average 6.1 at the
+  start (the PyPy lane was running beside it) and 9.1 at the end. The two load-sensitive tests of `test_replay.py`
+  passed in the run.
+
+```
+TOTAL                                               26245    113   9108    119    99%
+Coverage XML written to file coverage.xml
+Required test coverage of 99% reached. Total coverage: 99.34%
+=========== 7205 passed, 1 skipped, 36 warnings in 189.15s (0:03:09) ===========
+```
+
+- `ruff check src tests benchmarks examples`: "All checks passed!". `ruff format --check src tests benchmarks examples
+  docs`: "490 files already formatted". `ty check src`: "All checks passed!".
+- `uv run --all-extras zensical build --clean`: "No issues found", "Build finished in 2.06s".
+- In `studio/`: `pnpm typecheck` clean; `pnpm test`: trace 354, playback 24, scene 260, export 15, viewer 86, all
+  passed. `pnpm test:browser` (macOS; Chromium, Firefox, WebKit): 96 passed (1.7 min). The Linux baseline comparison in
+  the Playwright container, as Task 17 ran it (`mcr.microsoft.com/playwright:v1.64.0-noble`, `--platform linux/arm64`,
+  the script of `studio/browser/README-baselines.md` without `--update-snapshots` and with the committed snapshots
+  copied in, the repository mounted read-only): `pnpm exec playwright test map.spec.ts --project chromium`, 14 passed;
+  the seven map shots compared against their baselines (none skipped).
+- Overhead gate: the CI `bench` job's "Mode none" step, replicated in a private temp dir from a `git archive` of
+  `2621453c`, CPython 3.14.3, `--warmup 1 --repeat 5 --processes 3`, head an editable install with `[all]`, released
+  0.12.0 with the head's dependency versions, the stripped copy from `benchmarks/strip_debug.py`, the CI budgets and
+  noise bands. Pass, exit 0. Run alone, load average 1.9 at the start and 2.0 at the end.
+
+```
+| Interpreter | Workload | Base | Head | Base median (IQR) | Head median (IQR) | Ratio | Overhead | Limit | Verdict |
+|---|---|---|---|---|---|---|---|---|---|
+| cpython 3.14.3 | jobshop10-u90-5k.json | simulatte 0.12.0 `none` | head `none` | 0.650 s (0.007) | 0.490 s (0.005) | 0.753 | -24.7% | +5.0% (3.0% + 2.0%) | pass |
+| cpython 3.14.3 | jobshop10-u90-5k.json | 0.12.0 without env.debug calls `none` | head `none` | 0.453 s (0.004) | 0.490 s (0.005) | 1.081 | +8.1% | +12.5% (10.5% + 2.0%) | pass |
+| cpython 3.14.3 | jobshop10-u95-5k.json | simulatte 0.12.0 `none` | head `none` | 0.685 s (0.008) | 0.529 s (0.007) | 0.771 | -22.9% | +5.0% (3.0% + 2.0%) | pass |
+| cpython 3.14.3 | jobshop10-u95-5k.json | 0.12.0 without env.debug calls `none` | head `none` | 0.486 s (0.004) | 0.529 s (0.007) | 1.087 | +8.7% | +12.5% (10.5% + 2.0%) | pass |
+```
+
+Beside the earlier figures (overhead against released 0.12.0, u90 and u95; against the stripped copy, u90 and u95):
+
+| Measured | Commit | Released | Stripped | Load at the start |
+|---|---|---|---|---|
+| After Task 2 (stage 1 result) | `19e6b4a4` | -27.3 %, -25.3 % | +6.9 %, +7.1 % | 3.57 |
+| Stage 2 result, final code | `e9fad9e0` | -27.1 %, -25.1 % | +6.9 %, +7.9 % | 2.84 |
+| Task 18 | `7b99ad1c` | -25.4 %, -22.8 % | +7.5 %, +8.1 % | 6.71 |
+| Task 20 | `2621453c` | -24.7 %, -22.9 % | +8.1 %, +8.7 % | 1.9 |
+
+Against the stripped copy the head is 1.2 and 1.6 points above Task 2's figure and 4.4 and 3.8 points inside the
+limit of 12.5 %; against the released 0.12.0 it is 22.9 % or more faster. The head's medians (0.490 and 0.529 s) are
+0.013 and 0.010 s above Task 2's (0.477 and 0.519 s) and within 0.004 s of Task 18's.
+
 ## Benchmark
 
 ## Design questions decided by plan 1
