@@ -4,6 +4,7 @@ out by the side a vehicle entered) and fixed tail (the approach of the position 
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from typing import Any
 
@@ -14,6 +15,7 @@ from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import ChargingStation
+from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.control import Controller, InvalidDecision, Stay, Wait
 from simulatte.intralogistics.events import AgvRouted, MissionConcluded
 from simulatte.intralogistics.fleet import Fleet, MissionRules
@@ -23,10 +25,18 @@ from simulatte.intralogistics.pallet import create_pallet
 from simulatte.intralogistics.policies import NearestIdle, RoundRobin, StayInPlace, ThresholdThenFull
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.staging import StagingArea
-from simulatte.intralogistics.traffic import GiveUp, KeepWaiting, Reroute, StepAside, TrafficView, TrafficWait
+from simulatte.intralogistics.traffic import (
+    GiveUp,
+    KeepWaiting,
+    Reroute,
+    StayIdle,
+    StepAside,
+    TrafficView,
+    TrafficWait,
+)
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
 from simulatte.layout import Explicit
-from tests.intralogistics.lane_support import LANE_TYPE, LaneWorld, lane_world, lane_zones
+from tests.intralogistics.lane_support import LANE_TYPE, LaneWorld, lane_graph, lane_world, lane_zones
 from tests.intralogistics.pallet_support import SKU_A, PalletInvariants
 from tests.intralogistics.traffic_support import FullReplay
 
@@ -62,19 +72,26 @@ class GivesUp(StandardTrafficPolicy):
 
 
 class Offers(StandardTrafficPolicy):
-    """The standard policy, except that every wait of `vehicle` is offered a reroute and a step aside at each review,
-    and reviewed every second."""
+    """The standard policy, except that every wait of `vehicle` is offered a reroute around what blocks it, or a step
+    aside, at each review (`kind`), and that no idle blocker is asked to make way."""
 
-    def __init__(self, vehicle: str) -> None:
+    def __init__(self, vehicle: str, kind: str) -> None:
         super().__init__()
         self.vehicle = vehicle
-        self.offered: list[float] = []
+        self.kind = kind
+        self.offered: list[tuple[float, str]] = []
 
     def on_blocked(self, wait: TrafficWait, view: TrafficView) -> Any:
         if wait.agv.id != self.vehicle:
             return super().on_blocked(wait, view)
-        self.offered.append(wait.since)
-        return (Reroute(frozenset()), StepAside(), KeepWaiting(1.0))
+        node = wait.agv.current_node
+        assert node is not None
+        self.offered.append((wait.since, node.id))
+        around = frozenset(resource for blocker in wait.blockers for resource in blocker.resources)
+        return (Reroute(around) if self.kind == "reroute" else StepAside(), KeepWaiting(1.0))
+
+    def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> StayIdle:
+        return StayIdle()
 
 
 class Departures(MissionRules):
@@ -139,6 +156,12 @@ def world(**options: Any) -> tuple[LaneWorld, FullReplay]:
     if junction:
         Buffer(env=env, name="j", node=w.ref("SJ0"), capacity=1, initial={SKU_A: 1}, pick_time=10.0)
     return w, replay
+
+
+def holder_area(env: Environment) -> StagingArea:
+    found = env.entities.get("AREA")
+    assert isinstance(found, StagingArea)
+    return found
 
 
 def holder(w: LaneWorld, name: str) -> Buffer:
@@ -334,24 +357,86 @@ def test_no_route_crosses_a_row() -> None:
     assert refused.value.rule == "unreachable"
 
 
-def test_a_send_whose_only_way_crosses_a_row_is_refused() -> None:
-    """One row of two positions is the only way from ``SB`` to ``EB``."""
-    env = Environment()
+def chain_world(env: Environment) -> tuple[Fleet, AGV]:
+    """One row of two positions, ``P0_0`` and ``P0_1``, is the only way from ``SB`` to ``EB``: the chain ``SB, SJ0,
+    SA0, P0_0, P0_1, EA0, EJ0, EB``, two-way, under free flow. A source buffer ``src`` stands on ``SB``, a sink buffer
+    ``out`` on ``EB``, and the vehicle ``B-0`` of a fleet joined to a coordinator starts on ``SB``."""
     chain = ["SB", "SJ0", "SA0", "P0_0", "P0_1", "EA0", "EJ0", "EB"]
     nodes = [Node(name, float(x), 0.0) for x, name in enumerate(chain)]
     arcs = [Arc(a, b, bidirectional=True) for a, b in zip(nodes, nodes[1:])]
     env.layout.set_network(Explicit(LayoutGraph(nodes, arcs), zones=lane_zones(1, 2, "lane")))
     ref = env.layout.node
     StagingArea(env=env, name="AREA", rows=[[ref("P0_0"), ref("P0_1")]], access=[(ref("SA0"), ref("EA0"))])
+    Buffer(env=env, name="src", node=ref("SB"), capacity=1, source=[SKU_A])
+    Buffer(env=env, name="out", node=ref("EB"), capacity=1, sink=True)
     agv = AGV(env=env, agv_type=LANE_TYPE, agv_id="B-0", initial_node=ref("SB"))
     fleet = Fleet(env=env, graph=env.layout.graph(), vehicles=[agv])
+    Coordinator(env=env, fleets=[fleet], controller=Controller())
+    return fleet, agv
+
+
+def test_a_send_whose_only_way_crosses_a_row_is_refused() -> None:
+    env = Environment()
+    fleet, agv = chain_world(env)
     env.activate()
-    target = env.layout.prepare().network.node(ref("EB").address)
+    target = env.layout.prepare().network.node(env.layout.node("EB").address)
     plain = fleet.router.route(RouteRequest(agv, agv.current_node, target), fleet.traffic_controller.view)  # type: ignore[arg-type]
     assert plain is not None and ids(plain.nodes) == ["SB", "SJ0", "SA0", "P0_0", "P0_1", "EA0", "EJ0", "EB"]
     with pytest.raises(InvalidDecision, match="finds no route for B-0 to EB") as refused:
         fleet.send(agv, target, "rest")
     assert refused.value.rule == "unreachable" and agv.state is AGVState.IDLE
+
+
+def test_the_view_leaves_a_pallet_on_the_vehicles_own_node_by_the_vehicles_way_out() -> None:
+    """A vehicle idle on ``P0_1`` after its drop-off from the start side, and a request for that pallet to the sink on
+    ``EB``: the view costs the loaded leg from the vehicle's head, as ``Fleet.assign`` composes it (the leg to the
+    pallet is not travelled), not from the pick-up side, so ``NearestIdle`` proposes nothing that the fleet refuses
+    (before, it proposed the ``Assign`` at cost 3.0 by the end side and the run failed ``unreachable``)."""
+    env = Environment(debug=True)
+    fleet, agv = chain_world(env)
+    coordinator = Coordinator.of(env)
+    assert coordinator is not None
+    coordinator.controller = Controller(dispatch=NearestIdle())
+    env.activate()
+    area, sink = holder_area(env), env.entities.get("out")
+    assert isinstance(sink, Buffer)
+    fleet.assign(pallet_of(env.entities.get("src")), area.position(0, 1), agv)  # type: ignore[arg-type]
+    env.run()
+    position, view = area.position(0, 1), coordinator.view
+    assert agv.current_node == position.node and ids(fleet.executor.head(agv)) == ["P0_1", "P0_0", "SA0"]
+    assert view.route_cost(agv, view.node(agv), position) == 0.0
+    assert view.route_cost(agv, position, sink.positions[0], loaded=True) == math.inf
+    request = coordinator.request(position.pallet, sink)  # type: ignore[arg-type]
+    env.run()
+    assert env.failure is None and request.open and request.mission is None
+    with pytest.raises(InvalidDecision) as refused:
+        fleet.assign(position.pallet, sink.positions[0], agv)  # type: ignore[arg-type]
+    assert refused.value.rule == "unreachable"
+
+
+def test_a_pallet_on_the_vehicles_own_node_is_dispatched_and_left_by_its_head() -> None:
+    """In the lane world the same request is served: the view's cost is that of the route out by the start side, which
+    the vehicle travels."""
+    w, replay = world(fleets={"B": ("SRC",)})
+    w.coordinator.controller = Controller(dispatch=NearestIdle())
+    w.env.activate()
+    fleet, agv, position = w.fleets["B"], w.vehicles["B-0"], w.area.position(0, 1)
+    fleet.assign(pallet_of(w.source), position, agv)
+    w.env.run()
+    view, head = w.coordinator.view, fleet.executor.head(agv)
+    out = lane_route(
+        fleet.router,
+        fleet.traffic_controller.view,
+        RouteRequest(agv, position.node, w.sink.positions[0].node),
+        lane_nodes=fleet.executor.lane_nodes,
+        head=head,
+    )
+    assert out is not None and ids(out.nodes)[:4] == ["P0_1", "P0_0", "SA0", "SJ0"]
+    assert view.route_cost(agv, position, w.sink.positions[0], loaded=True) == out.cost
+    request = w.coordinator.request(position.pallet, w.sink)  # type: ignore[arg-type]
+    w.env.run()
+    assert request.mission is not None and request.mission.concluded_at is not None and w.env.failure is None
+    assert routed(replay, "B-0")[-1][1] == ids(out.nodes)
 
 
 def test_a_vehicle_placed_on_a_lane_node_is_refused_at_activation() -> None:
@@ -448,23 +533,34 @@ def test_a_row_held_by_a_vehicle_with_no_mission_is_not_failed_by_the_round() ->
         assert b.current_node not in w.fleets["B"].executor.lane_nodes and not w.fleets["B"].executor.head(b)
 
 
-def test_no_reroute_or_step_aside_is_offered_on_a_head() -> None:
-    """``B-0`` waits on ``SA0`` for the junction ``SJ0`` while ``C-0`` picks up there: the reroutes and steps aside the
-    policy offers at each review are refused (the row's path is fixed), and it goes on by its route when ``C-0``
-    leaves."""
-    policy = Offers("B-0")
-    w, replay = world(junction=True, policy=policy)
-    w.coordinator.controller = Controller(rest=StayInPlace())
-    w.env.activate()
-    b, c = w.vehicles["B-0"], w.vehicles["C-0"]
-    w.fleets["B"].assign(pallet_of(w.source), w.area.position(0, 2), b)
-    w.fleets["C"].assign(pallet_of(holder(w, "j")), w.sink.positions[0], c)
-    w.env.run(until=23.0)
-    assert policy.offered == [13.0, 13.0] and b.current_node == w.node("SA0")  # opened, then a review: refused
+@pytest.mark.parametrize("kind", ["reroute", "step_aside"])
+def test_no_reroute_or_step_aside_is_offered_on_a_head(kind: str) -> None:
+    """Two-way aisles and a zone ``up`` with hold-back over ``SJ1`` and the segment ``SJ0``-``SJ1``, held by ``C-0``
+    idle on ``SJ1`` (no make-way). ``B-0`` leaves row 0 for ``ST``: the claim of its leg onto ``SJ0`` holds ``up`` back,
+    so it waits on ``SA0``, though ``SJ0`` is free. A reroute around ``up`` (by ``SB``, ``EB`` and the end aisle) or a
+    step aside to ``SB`` would be admissible; both are refused while it stands on its head, and it goes on by its route
+    once ``C-0`` has left."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    policy = Offers("B-0", kind)
+    w = lane_world(env, aisles="two_way", policy=policy, fleets={"B": ("SRC",), "C": ("SJ1",)})
+    zones = lane_zones(3, 4, "lane")
+    zones["up"] = {"members": ["SJ1", ("SJ0", "SJ1")], "capacity": 1, "hold_back": True}
+    env.layout.set_network(Explicit(lane_graph(3, 4, "two_way"), zones=zones))
+    env.activate()
+    b = w.vehicles["B-0"]
+    mission = w.fleets["B"].assign(pallet_of(w.source), w.area.position(0, 2), b)
+    env.run(until=11.0)
+    assert mission.concluded_at == 10.0
+    w.fleets["B"].send(b, w.node("ST"), "make_way")
+    env.run(until=20.0)
+    assert policy.offered == [(14.0, "SA0"), (14.0, "SA0")]  # the wait opened, then a review: both offers refused
+    assert b.current_node == w.node("SA0") and b.state is AGVState.TRAFFIC_WAIT
+    w.fleets["C"].send(w.vehicles["C-0"], w.node("ET"), "make_way")
+    env.run(until=60.0)
     legs = routed(replay, "B-0")
-    assert [leg[0] for leg in legs] == [1.0, 10.0] and legs[1][1][:5] == ["P0_2", "P0_1", "P0_0", "SA0", "SJ0"]
-    w.env.run(until=60.0)
-    assert b.current_node not in w.fleets["B"].executor.lane_nodes and w.env.failure is None
+    assert legs[1] == (11.0, ["P0_2", "P0_1", "P0_0", "SA0", "SJ0", "SJ1", "SJ2", "ST"], "make_way")
+    assert len(legs) == 2 and b.current_node == w.node("ST") and env.failure is None
 
 
 def test_a_mission_given_up_on_the_access_node_stands_out_its_delay_there_and_retries_by_its_head() -> None:
@@ -492,14 +588,10 @@ def test_a_mission_given_up_on_the_access_node_stands_out_its_delay_there_and_re
     assert second.concluded_at is not None and w.env.failure is None
 
 
-def test_a_charge_given_up_on_the_access_node_keeps_its_place_and_retries_by_its_head() -> None:
-    """``K-0`` drops off at ``P(0,2)`` and is charged at once at the station on ``ST``; its charge travel stops on
-    ``SA0`` while ``C-0`` holds the junction and gives up: it stands out the delay there in ``CHARGING_WAIT`` with its
-    place reserved, the rest slot leaves it, and each retry starts with its head."""
-    env = Environment(debug=True)
-    replay = FullReplay(env)
-    w = lane_world(env, fleets={"C": ("SNK",)}, policy=GivesUp("K-0", retry_after=3.0))
-    j = Buffer(env=env, name="j", node=w.ref("SJ0"), capacity=1, initial={SKU_A: 1}, pick_time=10.0)
+def battery_world(env: Environment, **options: Any) -> tuple[LaneWorld, Fleet, AGV, ChargingStation]:
+    """A lane world with the fleet ``C`` of one vehicle on ``SNK`` and a fleet ``K`` of one vehicle ``K-0`` on ``SRC``
+    with a battery of 100 and a charging station on ``ST``, joined to the coordinator; not activated."""
+    w = lane_world(env, fleets={"C": ("SNK",)}, **options)
     station = ChargingStation(env=env, name="station", node=w.ref("ST"), n_slots=1)
     kind = replace(LANE_TYPE, name="battery", battery_capacity=100.0)
     agv = AGV(env=env, agv_type=kind, agv_id="K-0", initial_node=w.ref("SRC"))
@@ -512,6 +604,65 @@ def test_a_charge_given_up_on_the_access_node_keeps_its_place_and_retries_by_its
         name="K",
     )
     w.coordinator.add(fleet)
+    return w, fleet, agv, station
+
+
+@pytest.mark.parametrize("command", ["assign", "charge"])
+@pytest.mark.parametrize(
+    ("when", "start", "head"),
+    [
+        (11.5, "P0_1", ["P0_1", "P0_0", "SA0"]),
+        (12.5, "P0_0", ["P0_0", "SA0"]),
+        (13.5, "SA0", ["SA0"]),
+        (14.5, "SJ0", []),
+    ],
+)
+def test_a_command_given_during_a_move_out_of_a_row_starts_with_the_rest_of_the_head(
+    command: str, when: float, start: str, head: list[str]
+) -> None:
+    """``K-0`` drops off at ``P(0,2)`` and is sent to rest on ``SRT`` at 11; at `when` it is on its way out of row 0
+    and an interrupt would stop it at `start`, a later node of its head or the junction beyond it. The view's costs from
+    ``view.node``, and an ``assign`` or a ``charge`` given then, start there with the rest of the head."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    w, fleet, agv, station = battery_world(env)
+    env.activate()
+    view, lanes = w.coordinator.view, fleet.executor.lane_nodes
+    fleet.assign(pallet_of(w.source), w.area.position(0, 2), agv)
+    env.run(until=11.0)
+    fleet.send(agv, w.node("SRT"), "rest")
+    env.run(until=when)
+    assert fleet.start_node(agv) == view.node(agv) == w.node(start)
+    goal = w.source.positions[0].node if command == "assign" else station.node
+    composed = lane_route(
+        fleet.router,
+        fleet.traffic_controller.view,
+        RouteRequest(agv, w.node(start), goal),
+        lane_nodes=lanes,
+        head=tuple(w.node(node) for node in head),
+    )
+    assert composed is not None and view.route_cost(agv, view.node(agv), goal) == composed.cost
+    if command == "assign":
+        mission = fleet.assign(pallet_of(w.source, 1), w.sink.positions[0], agv)
+    else:
+        fleet.charge(agv, station, 1.0)
+    env.run(until=60.0)
+    reason = "travel" if command == "assign" else "charging"
+    leg = next(nodes for t, nodes, why in routed(replay, "K-0") if t > when and why == reason)
+    assert leg == ids(composed.nodes) and leg[: len(head)] == head
+    assert [node for node in leg if w.node(node) in lanes] == head and env.failure is None
+    if command == "assign":
+        assert mission.concluded_at is not None
+
+
+def test_a_charge_given_up_on_the_access_node_keeps_its_place_and_retries_by_its_head() -> None:
+    """``K-0`` drops off at ``P(0,2)`` and is charged at once at the station on ``ST``; its charge travel stops on
+    ``SA0`` while ``C-0`` holds the junction and gives up: it stands out the delay there in ``CHARGING_WAIT`` with its
+    place reserved, the rest slot leaves it, and each retry starts with its head."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    w, fleet, agv, station = battery_world(env, policy=GivesUp("K-0", retry_after=3.0))
+    j = Buffer(env=env, name="j", node=w.ref("SJ0"), capacity=1, initial={SKU_A: 1}, pick_time=10.0)
     rest = Logged()
     w.coordinator.controller = Controller(charging=ThresholdThenFull(threshold=1.0), rest=rest)
     env.activate()

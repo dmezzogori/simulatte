@@ -51,8 +51,10 @@ class View:
     when it is true; the route is composed with those approaches as the travels compose it
     (:func:`~simulatte.intralogistics.lanes.lane_route`): it leaves an origin position by its approach reversed and
     reaches a destination position by its approach. A node of a lane is accepted as an origin only when it is
-    :meth:`node` of the vehicle, with the part of its way out of its row from there; any other end on a node of a lane
-    has no route (``inf``). For a holder without approach every value is the router's.
+    :meth:`node` of the vehicle, with the part of its way out of its row from there, also when it is given as a
+    position (the vehicle stands on it: a leg on its goal is not travelled, and the vehicle leaves by the side it
+    entered, as ``Fleet.assign`` composes it); any other end on a node of a lane has no route (``inf``). For a holder
+    without approach every value is the router's.
     """
 
     __slots__ = ("_coordinator", "_raised")
@@ -314,11 +316,11 @@ class View:
         fleet = self._fleet(agv)
         lane_nodes = fleet.executor.lane_nodes
         start, goal = _node(origin), _node(destination)
-        if isinstance(origin, Position):
-            head = origin.holder.approach(origin, "pick_up" if loaded else "drop_off")[::-1]
-        elif lane_nodes and start in lane_nodes and start == fleet.start_node(agv):
+        if lane_nodes and start in lane_nodes and start == fleet.start_node(agv):  # leaves its row by its own way
             way_out = fleet.executor.head(agv)
             head = way_out[way_out.index(start) :] if start in way_out else ()
+        elif isinstance(origin, Position):
+            head = origin.holder.approach(origin, "pick_up" if loaded else "drop_off")[::-1]
         else:
             head = ()
         tail = (

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Literal
 from simulatte.layout.errors import LayoutError
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from simulatte.intralogistics.graph import LayoutGraph, Node
     from simulatte.intralogistics.network import Zone
@@ -95,17 +95,27 @@ def resolve_lanes(
     access: Sequence[tuple[Node, Node]],
     graph: LayoutGraph,
     zones: Sequence[Zone],
+    *,
+    others: Mapping[Node, str] | None = None,
 ) -> tuple[Lane, ...]:
     """The lanes of `area`, row by row, from the canonical nodes of its rows and access nodes and the network's graph
     and zones; ``LayoutError`` naming the area, the row and the fault when a row is not a lane.
 
     A row is a lane when consecutive row nodes are joined by arcs in both directions; each access node has exactly two
-    neighbours, ignoring direction, its row end and a junction that is not a node of the area; and exactly one zone has
-    a member on the row, of capacity 1, with hold-back, whose node members are exactly the row's nodes and whose
-    node-pair members join consecutive row nodes.
+    neighbours, ignoring direction, its row end and a junction that is not a node of the area; no position node is
+    joined, in either direction, to a node of another row of the area or to a node of `others`; no junction is a node
+    of `others`; and exactly one zone has a member on the row, of capacity 1, with hold-back, whose node members are
+    exactly the row's nodes and whose node-pair members join consecutive row nodes. `others` maps the nodes of the
+    rows of the environment's other staging areas to the rows they belong to (``"StagingArea 'B', row 0"``). So the
+    lane nodes joined by arcs to a row's node are exactly that row's nodes, which ``lane_route`` relies on.
     """
+    other_rows = {} if others is None else others
     area_nodes = {node for row in rows for node in row} | {node for pair in access for node in pair}
-    neighbours = _undirected(graph, [node for pair in access for node in pair])
+    row_of = {node: index for index, row in enumerate(rows) for node in row}
+    row_of.update((node, index) for index, pair in enumerate(access) for node in pair)
+    neighbours = _undirected(
+        graph, [*(node for pair in access for node in pair), *(node for row in rows for node in row)]
+    )
     lanes = []
     for index, (positions, (start, end)) in enumerate(zip(rows, access, strict=True)):
         where = f"StagingArea {area.name!r}, row {index}"
@@ -119,14 +129,31 @@ def resolve_lanes(
                 )
         junctions = []
         for node, row_end in ((start, nodes[1]), (end, nodes[-2])):
-            others = sorted(neighbours[node] - {row_end}, key=lambda other: other.id)
-            if len(others) != 1 or others[0] in area_nodes:
+            beside = sorted(neighbours[node] - {row_end}, key=lambda other: other.id)
+            if len(beside) != 1 or beside[0] in area_nodes:
                 found = sorted(neighbours[node], key=lambda other: other.id)
                 raise LayoutError(
                     f"{where}: access node {node.id} must have exactly two neighbours, ignoring direction: its row end "
                     f"{row_end.id} and a junction that is not a node of the area; it has {len(found)}: {_ids(found)}"
                 )
-            junctions.append(others[0])
+            junction = beside[0]
+            if junction in other_rows:
+                raise LayoutError(
+                    f"{where}: the junction {junction.id} of access node {node.id} is a node of "
+                    f"{other_rows[junction]}; a junction is no node of a row"
+                )
+            junctions.append(junction)
+        for position in positions:
+            for neighbour in sorted(neighbours[position], key=lambda other: other.id):
+                row = row_of.get(neighbour)
+                # a node of its own row (another area may be declared over the same nodes), or of no row
+                if row == index or (row is None and neighbour not in other_rows):
+                    continue
+                owner = f"row {row} of the area" if row is not None else other_rows[neighbour]
+                raise LayoutError(
+                    f"{where}: position node {position.id} is joined to {neighbour.id}, a node of {owner}; the "
+                    "nodes of a row are joined to no node of another row"
+                )
         lanes.append(Lane(area, index, nodes, (junctions[0], junctions[1]), _zone(where, nodes, zones)))
     return tuple(lanes)
 
@@ -235,7 +262,8 @@ def _shaped(
 
 def _one_lane(graph: LayoutGraph, lane_nodes: frozenset[Node], start: Node, goal: Node) -> bool:
     """Whether the lane nodes joined by arcs to `start`, itself a lane node, reach `goal`: the two access nodes, or the
-    one, of a row (a junction is no node of its area)."""
+    one, of a row. The walk stays in the row of `start`: :func:`resolve_lanes` refuses a junction that is a node of a
+    row and a position joined to a node of another row."""
     seen = {start}
     stack = [start]
     while stack:

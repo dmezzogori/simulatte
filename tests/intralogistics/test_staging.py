@@ -21,7 +21,7 @@ from simulatte.intralogistics.pallet import PositionState, Service, create_palle
 from simulatte.intralogistics.staging import StagingArea
 from simulatte.layout import Address, Explicit, Lanes, LayoutBundle, LayoutError, LayoutNotReady
 from simulatte.trace import Trace, TraceRecorder
-from tests.intralogistics.lane_support import LANE_TYPE, lane_graph, lane_world
+from tests.intralogistics.lane_support import LANE_TYPE, lane_graph, lane_world, lane_zones
 from tests.intralogistics.pallet_support import SKU_A, FakeMission, PalletInvariants
 from tests.intralogistics.traffic_support import FullReplay
 
@@ -318,6 +318,78 @@ def test_a_junction_inside_the_area_is_refused() -> None:
         LayoutError, match="row 0: access node A0 must have exactly two neighbours.*it has 3: A1, J0, P0"
     ):
         env.activate()
+
+
+def test_a_position_joined_to_another_row_is_refused() -> None:
+    """The lane world with a two-way arc between ``P0_1`` and ``P1_1``: the lane nodes joined to a row would reach the
+    other row, so the row is refused at activation (``lane_route`` tells a head and a tail in one lane by that walk)."""
+    env = Environment()
+    lane_world(env)
+    graph = lane_graph(3, 4, "loop")
+    nodes = {node.id: node for node in graph.nodes}
+    arcs = {id(arc): arc for node in graph.nodes for _, arc in graph.outgoing(node)}
+    joined = [*arcs.values(), Arc(nodes["P0_1"], nodes["P1_1"], bidirectional=True)]
+    env.layout.set_network(Explicit(LayoutGraph(graph.nodes, joined), zones=lane_zones(3, 4, "lane")))
+    with pytest.raises(
+        LayoutError, match="'AREA', row 0: position node P0_1 is joined to P1_1, a node of row 1 of the area"
+    ):
+        env.activate()
+
+
+def two_areas(env: Environment, *, joined: str) -> None:
+    """Two areas of one row of one position, ``WEST`` (``A0, P, B0``) and ``EAST`` (``A1, Q, B1``). `joined` is
+    ``"access"``: one chain ``J, A0, P, B0, A1, Q, B1, K``, where each area's junction is an access node of the other;
+    or ``"positions"``: two rows between their own junctions, one above the other, with an arc between ``P`` and
+    ``Q``."""
+    if joined == "access":
+        chain = ["J", "A0", "P", "B0", "A1", "Q", "B1", "K"]
+        nodes = {name: Node(name, float(x), 0.0) for x, name in enumerate(chain)}
+        arcs = [Arc(nodes[a], nodes[b], bidirectional=True) for a, b in zip(chain, chain[1:])]
+    else:
+        nodes, arcs = {}, []
+        for row, names in enumerate((["J0", "A0", "P", "B0", "K0"], ["J1", "A1", "Q", "B1", "K1"])):
+            nodes.update({name: Node(name, float(x), 2.0 * row) for x, name in enumerate(names)})
+            arcs += [Arc(nodes[a], nodes[b], bidirectional=True) for a, b in zip(names, names[1:])]
+        arcs.append(Arc(nodes["P"], nodes["Q"], bidirectional=True))
+    zones = {
+        f"lane-{name}": {"members": [*row, *zip(row, row[1:])], "capacity": 1, "hold_back": True}
+        for name, row in (("west", ["A0", "P", "B0"]), ("east", ["A1", "Q", "B1"]))
+    }
+    env.layout.set_network(Explicit(LayoutGraph(list(nodes.values()), arcs), zones=zones))
+    ref = env.layout.node
+    StagingArea(env=env, name="WEST", rows=[[ref("P")]], access=[(ref("A0"), ref("B0"))], heading=0.0)
+    StagingArea(env=env, name="EAST", rows=[[ref("Q")]], access=[(ref("A1"), ref("B1"))], heading=0.0)
+
+
+@pytest.mark.parametrize(
+    ("joined", "west", "east"),
+    [
+        (
+            "access",
+            "'WEST', row 0: the junction A1 of access node B0 is a node of StagingArea 'EAST', row 0",
+            "'EAST', row 0: the junction B0 of access node A1 is a node of StagingArea 'WEST', row 0",
+        ),
+        (
+            "positions",
+            "'WEST', row 0: position node P is joined to Q, a node of StagingArea 'EAST', row 0",
+            "'EAST', row 0: position node Q is joined to P, a node of StagingArea 'WEST', row 0",
+        ),
+    ],
+)
+def test_rows_of_two_areas_joined_are_refused(joined: str, west: str, east: str) -> None:
+    """Each area checks its rows against the rows of the areas resolved before it: at activation the first to resolve
+    its lanes refuses, and so does either area asked first once the layout is prepared."""
+    env = Environment()
+    two_areas(env, joined=joined)
+    with pytest.raises(LayoutError, match=west):
+        env.activate()
+    later = Environment()
+    two_areas(later, joined=joined)
+    later.layout.prepare()
+    area = later.entities.get("EAST")
+    assert isinstance(area, StagingArea)
+    with pytest.raises(LayoutError, match=east):
+        area.lanes()
 
 
 def test_the_lanes_are_pending_until_the_layout_is_prepared() -> None:

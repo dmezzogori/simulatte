@@ -209,8 +209,26 @@ class StagingArea(Holder, Entity, kind="staging_area"):
                 [(access[2 * row], access[2 * row + 1]) for row in range(self.rows)],
                 network.graph,
                 network.zones,
+                others=self._other_rows(),
             )
         return lanes
+
+    def _other_rows(self) -> dict[Node, str]:
+        """The nodes of the rows of the environment's other live staging areas whose nodes are resolved, each with its
+        row (``"StagingArea 'B', row 0"``); an area resolved later checks this one in turn."""
+        found: dict[Node, str] = {}
+        for entity in self.env.entities.live():
+            positions = access = None
+            if entity is not self and isinstance(entity, StagingArea):
+                positions, access = entity._positions, entity._access
+            if positions is None or access is None:
+                continue
+            assert isinstance(entity, StagingArea)
+            for index, node in enumerate(positions):
+                found[node] = f"StagingArea {entity.name!r}, row {index // entity.columns}"
+            for index, node in enumerate(access):
+                found[node] = f"StagingArea {entity.name!r}, row {index // 2}"
+        return found
 
     def lane(self, row: int) -> Lane:
         """The lane of `row`."""

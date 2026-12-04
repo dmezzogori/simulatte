@@ -72,8 +72,15 @@ Decisions of Task 26 that the plan left open:
   it. Tested by `test_a_leg_on_its_goal_is_not_travelled_and_the_vehicle_leaves_by_the_side_it_entered`.
 - **"A head and a tail in one lane"** is told inside `lane_route` from the view's graph: the lane nodes joined by arcs
   to the head's access node reach the tail's access node. `lane_route` keeps the brief's signature (the travel reads
-  only `TravelHost`, which has no map of nodes to lanes). Two rows joined end to end through their access nodes, with
-  no aisle between them (which `resolve_lanes` accepts only across two areas), would count as one lane.
+  only `TravelHost`, which has no map of nodes to lanes). The walk is exact because the lane resolution (Task 25's
+  `resolve_lanes`, fix of the review of `1a2632f2`) refuses at activation, with a `LayoutError` naming the area, the
+  row and the nodes, a position joined in either direction to a node of another row of the area or of another
+  staging area, and a junction that is a node of another area's row (one area's own rows were already kept apart by
+  the access-node check). Each area checks the areas resolved before it, so the first to resolve its lanes refuses.
+- **A pallet on the vehicle's own row node** (fix of the review of `1a2632f2`): `View.route_cost` and `energy` compose
+  a leg from a position whose node is the vehicle's start node inside a row with the vehicle's head, as
+  `Fleet.assign` does (the leg to the pallet is not travelled), not with the reversed pick-up approach; so the stock
+  dispatch slots no longer propose such a transfer when the fleet would refuse it `unreachable`.
 - **`lane_route` answers None without a router call** also for an origin that is a lane node and starts neither the
   head nor the tail, and for a destination that is a lane node without a tail: no route has the shape then. So the idle
   search never asks the router for a lane node, and the view's "a lane node that is not the vehicle's gives `inf`"
