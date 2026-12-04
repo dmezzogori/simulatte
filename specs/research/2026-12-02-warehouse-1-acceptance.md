@@ -2685,6 +2685,40 @@ open, 6 short of stock) in every mode, trajectory `5433abba...`, `compare.py` ac
 | `digest` | 19.804 s (0.042) | 1.655 | 71 MB | – |
 | `full` | 26.638 s (0.040) | 2.226 | 86 MB | 47.46 MB |
 
+#### Re-run after W63, on `2621453c`
+
+The runs of this section above were made before W63 (`0418a6a4`), which changes `src/`; they were run again on
+`2621453c` (`src/`, `tests/` and `benchmarks/` equal to `0418a6a4`'s; the commits after it are documentation and the
+prose of `examples/intralogistics_traffic.py`). Bigboss (Apple M4 Pro, 12 cores, CPython 3.14.3).
+
+- The modules of the §17 table (the 19 named above): 1,414 passed (`-n 4`, 20.4 s), as before.
+- Lone-vehicle parity under both controllers, the same 36 tests: 36 passed (8.5 s).
+- Digests across observers and `PYTHONHASHSEED`, the same 27 tests: 27 passed (11.6 s).
+- PyPy lane, in an environment of its own (`UV_PROJECT_ENVIRONMENT=/tmp/...`, `uv sync --dev --python pypy-3.12
+  --frozen`, PyPy 3.12.15; the project `.venv` untouched), `uv run --python pypy-3.12 pytest tests/core tests/execution
+  tests/intralogistics tests/layout -o addopts="-q -p no:cacheprovider" -rs`, exit 0; the 24 skips and 8 warnings are
+  those listed above (load average 2.4 at the start; the whole suite ran beside it for three minutes):
+
+```
+7072 passed, 24 skipped, 8 warnings in 1130.70s (0:18:50)
+```
+
+- `benchmarks/intralogistics.py`, every mode against `none` (report only), the same defaults, one process, alone (load
+  average 1.8 at the start, 2.0 at the end): 21,999 orders (21,990 completed, 3 open, 6 short of stock) in every mode
+  and the trajectory `5433abba...` of the run before W63 (the same run: W63 changes nothing in this workload);
+  `compare.py --report-only` accepted every pair as the same work:
+
+| Mode | Median (IQR) | Ratio to `none` | Peak RSS | Trace |
+|---|---|---|---|---|
+| `none` | 12.195 s (0.037) | 1.000 | 71 MB | – |
+| `bare` | 12.197 s (0.053) | 1.000 | 71 MB | – |
+| `kpi` | 22.327 s (0.097) | 1.831 | 74 MB | 0.16 MB |
+| `digest` | 19.861 s (0.090) | 1.629 | 71 MB | – |
+| `full` | 26.612 s (0.042) | 2.182 | 86 MB | 47.46 MB |
+
+`none` is 1.9 % slower than the run before W63 (12.195 against 11.965 s); the ratios to it are within 0.05 of the
+earlier ones.
+
 ## Gates
 
 ### Task 5
