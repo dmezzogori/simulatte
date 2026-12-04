@@ -383,17 +383,32 @@ cannot be met shows as a failure (below), not as a diversion.
 ## The service-node rule
 
 A vehicle may not rest on a service node: a node a holder serves from (a buffer's node), or the node of a charging station.
-The rule is checked under a traffic controller that controls occupancy (`on_service_node` is false under free flow). It
+The rule holds under a traffic controller that controls occupancy (`on_service_node` is false under free flow). It
 replaces the clearing of service nodes that the coordinator of 0.18.0 did by itself.
 
-- A `Stay` decision for an idle vehicle on a service node from which the standard search finds a node is invalid
-  (`stay_on_service_node`); so is a `Stay` for a vehicle that is not idle (`not_idle`).
+The round checks it at two points, and only for a vehicle from which the standard search (`view.standard_target`) finds a
+node at that instant:
+
+- A `Stay` decision for an idle vehicle on a service node is invalid (`stay_on_service_node`); so is a `Stay` for a vehicle
+  that is not idle (`not_idle`).
 - At the end of a round, when the controller decides rest (`controller.decides_rest`, true when the rest slot is set), a
-  vehicle raised `VEHICLE_IDLE` that is still idle on such a node fails the run, with the slot `rest` and the rule
-  `stay_on_service_node`.
-- The rule yields in two cases. A vehicle for which the standard search finds no node stays, since it cannot do otherwise.
-  A vehicle whose last rest move ended at this instant without leaving its node (`view.move_returned(agv) == "rest"`) is
-  waiting to move and not resting by choice, so it may stay for that instant; the next instant applies the rule again.
+  vehicle raised `VEHICLE_IDLE` in that round that is still idle on a service node fails the run, with the slot `rest` and
+  the rule `stay_on_service_node`.
+
+The rule yields in these cases:
+
+- A vehicle for which the standard search finds no node at that instant stays, since it cannot do otherwise, and no later
+  instant checks it again: the round looks only at vehicles raised `VEHICLE_IDLE` in it.
+- A vehicle whose last rest move ended at this instant without leaving its node (`view.move_returned(agv) == "rest"`) is
+  waiting to move and not resting by choice, so it may stay for that instant.
+- A charged vehicle still on its station and a vehicle queued at a full station are not idle, so neither point checks them;
+  the stock rest slots move them.
+- Nothing is checked under free flow, and the end of the round checks nothing for a controller that does not decide rest
+  (a `Stay` it answers is still checked).
+
+The stock rest slots ask again, `retry_after` later, for every vehicle that must move and has no target, so they move it as
+soon as a way off opens. A rest slot of your own need not; a vehicle it leaves on a service node after the instant it
+became idle is not failed, so a slot that should keep service nodes clear retries as the stock slots do.
 
 ## Invalid decisions and run failures
 

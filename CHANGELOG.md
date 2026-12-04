@@ -126,10 +126,11 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   travel, motion and routing are unchanged. Digests, pinned fingerprints and recorded fixtures of intralogistics models
   change.
 - **No vehicle rests on a service node** (a holder's service node, or a charging station's node) under a traffic controller
-  that controls occupancy: the rest slot must name a target, `Stay` there is an invalid decision (`stay_on_service_node`),
-  and a controller that decides rest and leaves a vehicle idle there fails the run. A vehicle whose last rest move ended
-  at this instant where it started (`Fleet.move_returned`) may stay for that instant; the stock rest slots do not send the
-  same move again at it. Moving a vehicle off a service node, which `clear_service_nodes` did, is the rest slot's decision.
+  that controls occupancy. For a vehicle from which the standard search finds a node, `Stay` there is an invalid decision
+  (`stay_on_service_node`), and a controller that decides rest and leaves idle there a vehicle raised `VEHICLE_IDLE` in
+  that round fails the run; a vehicle with no way off at that instant stays, and a later instant does not check it again.
+  A vehicle whose last rest move ended at this instant where it started (`Fleet.move_returned`) may stay for that instant;
+  the stock rest slots do not send the same move again at it, and ask again after `retry_after`. Moving a vehicle off a service node, which `clear_service_nodes` did, is the rest slot's decision.
 - **Make-way goes through the coordinator.** `Coordinator.make_way` serves the traffic controller. A vehicle with decided
   work, its charge queued or a mission's retry delay, is not moved to a node from which the router finds no route to that
   work. A chain of make-way moves ends when the vehicle starts a mission or is idle where it blocks no wait and may stay,

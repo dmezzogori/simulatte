@@ -214,7 +214,7 @@ decision or a passage of §5 to §11, that passage has been corrected and the ea
 | W53 | Planning (plan 4 P4-D1; plan 1's Global Constraints); ruled by Davide on 2026-12-02, which replaced the second half. A value that must be equal on every supported interpreter never comes from the built-in `sum` of floats, which CPython 3.12 and later compensate and PyPy does not: such sums are `math.fsum`. The built-in demand generator draws with the methods of `random.Random` (`random`, `gammavariate`, `binomialvariate`, `randint`, `sample`) from its named streams; Simulatte does not re-implement the standard library's samplers. The demand it generates for a seed is therefore reproducible on one interpreter version and platform, and is not guaranteed equal between interpreter versions or platforms' maths libraries; a demand trace recorded on one and replayed on the other gives two runs identical demand. States §6.5 and §9's determinism. |
 | W54 | Planning (plan 4 P4-D9, P4-D10, built by plan 1 Task 11); confirmed by Davide on 2026-12-02. `ThresholdThenFull` and `EnergyAware` answer only for an idle or ready vehicle whose level is below `until × capacity`, so they never return a charge the fleet refuses; `ThresholdThenFull` charges at the station of least route cost among those whose energy the level covers, else at the station of least route cost, and a full station queues. Amends companion §15. |
 | W55 | Planning (plan 4 P4-D8, built by plan 3 Task 41); confirmed by Davide on 2026-12-02. A vehicle that has charged becomes free only when it leaves its station, which raises `PLACE_FREED`; the plant's mission slots listen to it, and missions C also to `MISSION_REVOKED`. Amends companion F-24. |
-| W56 | Planning (plan 1 Task 9, plan 2 Tasks 25, 28). The service nodes on which no vehicle may rest are every holder's service nodes (a buffer's node, a stand's node, a rack's aisle nodes, a staging area's positions, access nodes and junctions, a dock's node) and the charging stations' nodes. Amends §5.4's list. |
+| W56 | Planning (plan 1 Task 9, plan 2 Tasks 25, 28). The service nodes on which no vehicle may rest are every holder's service nodes (a buffer's node, a stand's node, a rack's aisle nodes, a staging area's positions, access nodes and junctions, a dock's node) and the charging stations' nodes. Amends §5.4's list. When the round checks the rule, and its exceptions: §5.4 (rewritten after the review of plan 1, M3). |
 | W57 | Planning (plan 4 P4-D13). A reference policy's registry name is its class name, one per class; the routing reference is `ShortestDistanceRouter`. Amends companion §15 and §16.1. |
 | W58 | Planning (plan 3 Task 48, built by plan 1 Task 3). Experiments record a failed replication's kind, its failure instant and its KPIs over the window up to the failure; it stays out of every mean and interval. States §5.7 and §6.6. |
 | W59 | Decided by Davide on 2026-12-02, with his confirmation of W39 (built by plan 4 Tasks 56 and 57, with a hook of plan 1 Task 9 and a trigger of plan 3 Task 42). The reference mission policies, `ByAppointmentNearestVehicle` under separate and shared management and `ByAssignmentNearestVehicle`, never assign a mission whose destination or origin position lies in a staging row that another vehicle holds: a row in which another mission that is confirmed and not concluded has its staging-side position, or in which another vehicle still stands. So at most one active mission is in a row at a time and no vehicle of these policies waits at a row's junction; with three rows per column up to three vehicles still work in one area. When every row the policy could use is held it waits, and it is asked again on the triggers that free a row: a mission revoked (`MISSION_REVOKED`), a mission concluded (`VEHICLE_IDLE`) and a vehicle leaving a row (`ROW_LEFT`, new in plan 3). It is a rule of the reference policies, not a fixed rule of the plant: a user policy may queue vehicles for a row, and a deadlock that follows is a result about that policy. Companion F-34. |
@@ -349,8 +349,20 @@ Whether idle vehicles make way for waiting ones is part of the traffic policy, a
 `StandardTrafficPolicy` asks for make-way moves and `WaitOnly` does not (its `make_way_target` answers `StayIdle()`,
 W34); the bound on give-ups and the retry delay are parameters of `StandardTrafficPolicy` (W43). A vehicle may not
 rest on a service node (a node a holder serves from: a buffer's, a stand's, a rack vertical's, a staging position,
-a row's access node or junction, a dock's; or a charger it is not using; W37, W56): the rest slot must name a
-target, and `stay` there is an illegal decision. This replaces `clear_service_nodes`.
+a row's access node or junction, a dock's; or a charger it is not using; W37, W56), under a traffic controller that
+controls occupancy. This replaces `clear_service_nodes`. The round checks the rule at two points, and only for a
+vehicle from which the standard search finds a node at that instant: `Stay` for an idle vehicle on such a node is an
+illegal decision (`stay_on_service_node`); and at the end of a round of a controller that decides rest (one with a
+rest slot, or a joint controller that says so), a vehicle raised `VEHICLE_IDLE` in that round that is still idle
+there fails the run with the same rule. The recorded exceptions: a vehicle for which the search finds no node at
+that instant stays, and no later instant checks it again; a vehicle whose last rest move ended at that instant
+without leaving its node may stay for that instant (`View.move_returned`, stage 3 ruling 2); a charged vehicle still
+on its station and a vehicle queued at a full station are not idle and are not checked, and the stock rest slots
+move them (stage 2 ruling 23); nothing is checked under free flow, and the end of a round checks nothing for a
+controller that does not decide rest.
+The stock rest slots ask again, after `retry_after`, for a vehicle that must move and has no target; a custom rest
+slot need not, and a vehicle it leaves on a service node after the instant it became idle is not failed (rewritten
+after the review of plan 1, M3).
 
 Slots that are stock behaviours of 0.18.0 keep their behaviour, not their results: digests of all intralogistics
 runs change in this release.
