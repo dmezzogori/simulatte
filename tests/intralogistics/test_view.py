@@ -112,6 +112,27 @@ def test_vehicles_idle_ready_and_moving_in_id_order() -> None:
     assert view.ready_vehicles() == () and mission.state.value == "unloaded_travel"
 
 
+def test_the_vehicle_lists_answer_before_the_layout_is_prepared() -> None:
+    """Before preparation a vehicle's node is pending and ``current_node`` raises ``LayoutNotReady``; the idle and ready
+    lists read no physical field, as in the base of I3, and leave out only a vehicle declared without a node (review
+    of fix session B, Important 2). They answer the same after activation."""
+    from simulatte.intralogistics.control import Controller
+
+    from tests.intralogistics.test_fleet import SIMPLE, line, model
+
+    m = model(
+        Environment(),
+        line(*SIMPLE),
+        vehicles={"real": "WH_B_IN", "ghost": None, "early": "WH_A_OUT"},
+        controller=Controller(),
+    )
+    assert m.coordinator is not None
+    view, agvs = m.coordinator.view, m.agvs
+    assert view.idle_vehicles() == (agvs["early"], agvs["real"]) and view.ready_vehicles() == ()
+    m.env.activate()
+    assert view.idle_vehicles() == (agvs["early"], agvs["real"]) and view.ready_vehicles() == ()
+
+
 def test_charging_and_retry_vehicles_are_neither_idle_nor_ready() -> None:
     w, c = world()
     view, fleet, agvs = c.view, w.fleet, w.agvs

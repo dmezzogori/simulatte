@@ -569,6 +569,11 @@ class AGV(Entity, kind="agv"):
         node, fleet = self._current_node, self.fleet
         return node is not None and any(station.node == node for station in getattr(fleet, "charging_stations", ()))
 
+    def _has_node(self) -> bool:
+        """Whether the vehicle was declared with a node or has one: true for a node still pending before preparation,
+        which reading :attr:`current_node` would refuse (``LayoutNotReady``). A vehicle without a node is not placed."""
+        return self._current_node is not None or self._pending_node is not None
+
     def _stranded_on_station(self) -> bool:
         """Whether the vehicle is at a level of exactly 0 at rest on the node of a charging station of its fleet: it
         can charge there and cannot move, so a route query about it answers that no route leads elsewhere, whatever

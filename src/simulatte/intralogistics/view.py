@@ -88,7 +88,9 @@ class View:
 
     def idle_vehicles(self, fleet: Fleet | None = None) -> tuple[AGV, ...]:
         """The idle vehicles of `fleet`, or of every fleet: nothing in progress, no queued mission, no charge. A vehicle
-        without a node is left out: it is not placed, and the fleet's commands find no route for it.
+        without a node is left out: it is not placed, and the fleet's commands find no route for it. A vehicle declared
+        with a node counts as having one before the layout is prepared: this list and :meth:`ready_vehicles` read no
+        physical field, so they answer before preparation, where :meth:`node` raises ``LayoutNotReady``.
 
         A vehicle a ``Stay`` was applied for in the round running is left out until the round's decisions end: the
         slot has decided where it rests, so a slot that keeps no memory of its answers is not asked about it again in
@@ -97,13 +99,13 @@ class View:
         return tuple(
             agv
             for owner, agv in self._vehicles(fleet)
-            if _idle(owner, agv) and agv not in stayed and agv.current_node is not None
+            if _idle(owner, agv) and agv not in stayed and agv._has_node()
         )
 
     def ready_vehicles(self, fleet: Fleet | None = None) -> tuple[AGV, ...]:
         """The ready vehicles of `fleet`, or of every fleet: a queued mission about to start, no charge request waiting
         for a place and no retry delay; a vehicle without a node is left out, as from :meth:`idle_vehicles`."""
-        return tuple(agv for owner, agv in self._vehicles(fleet) if _ready(owner, agv) and agv.current_node is not None)
+        return tuple(agv for owner, agv in self._vehicles(fleet) if _ready(owner, agv) and agv._has_node())
 
     def moving_vehicles(self, fleet: Fleet | None = None) -> tuple[AGV, ...]:
         """The vehicles of `fleet`, or of every fleet, on a rest or make-way move."""

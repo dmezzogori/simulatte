@@ -179,7 +179,7 @@ def _in_fleet_order(view: View) -> list[AGV]:
         agv
         for fleet in view.fleets()
         for agv in sorted(fleet.vehicles, key=lambda vehicle: vehicle.id)
-        if agv.current_node is not None
+        if agv._has_node()
     ]
 
 
