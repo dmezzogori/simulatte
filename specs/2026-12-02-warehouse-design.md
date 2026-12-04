@@ -1,7 +1,9 @@
 # Pallets, a reworked fleet layer and the plant warehouse
 
-- **Status:** approved by Davide on 2026-12-02 (revision 3, with W17 confirmed). Nothing is implemented;
-  approval is not verification evidence.
+- **Status:** approved by Davide on 2026-12-02 (revision 3, with W17 confirmed); approval is not verification
+  evidence. Plan 1 implemented on `feature/warehouse` at `2621453c` (its code is that of `0418a6a4`, W63); the
+  commit that completes its acceptance record, `specs/research/2026-12-02-warehouse-1-acceptance.md`, follows.
+  Plans 2 to 5 are not implemented.
 - **Baseline:** `main` at `814bde89` (version 0.18.0 released, plus CI and dependency commits; the PyPy lanes
   run PyPy 3.12).
 - **Branch:** `feature/warehouse`, from `main`. This work is the 0.19.0 release.

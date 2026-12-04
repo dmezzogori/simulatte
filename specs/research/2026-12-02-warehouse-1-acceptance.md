@@ -5,9 +5,10 @@ Each task of plan 1 that changes or deletes a test, or runs a gate, adds to this
 
 ## Result
 
-**Draft, written at Task 20 before its release gates and its large-fleet benchmark ran.** It becomes the result once
-Gates and Benchmark hold their Task 20 entries. Finding 1 of the evidence is ruled (W63) and the safety ranges were run
-again after that ruling (Task 20c).
+**Plan 1 is complete at Task 20**, on `2621453c`, whose `src/`, `tests/` and `benchmarks/` are those of W63's
+`0418a6a4` (the commits after it are documentation and the prose of the traffic example). The release gates pass
+there; the large-fleet run completes valid but is 3.18 times slower than 0.18.0 on the same machine, which is
+reported, not changed (Benchmark).
 
 Plan 1 (Tasks 1 to 20) replaces 0.18.0's aggregate model and `FleetCoordinator` with pallets in positions, `Buffer`,
 missions, a `Fleet` with its `MissionExecutor`, one `Coordinator` per environment with its decision round, and the stock
@@ -23,11 +24,30 @@ documentation run on the new layer, and the removal grep finds nothing (Task 18)
   congestion reaches its end. W63 changes 69 runs, all `ReservationController` runs under `StandardTrafficPolicy`.
   Task 13's floors are met over the first 103 worlds from 100000 (11,071 waits, 3,263 resolved deadlocks), no longer
   over the first 100 (10,797 and 3,168: W63 ends the repeated give-ups of moves that were counted as resolved
-  deadlocks). The liveness claim holds for every run.
-- §17 items, Appendix A, lone-vehicle parity, digests across observers and `PYTHONHASHSEED`, the PyPy lane: recorded,
-  passing. `benchmarks/intralogistics.py`, every mode against `none`: recorded (report only).
-- Gates of Task 20: not run yet (the gates of Tasks 5 to 19 are under Gates).
-- Large-fleet benchmark: not run yet.
+  deadlocks). Share of `ReservationController` runs that end in `deadlock`, after W63: under `StandardTrafficPolicy`
+  993 of 3,000 (33.1 %), 975 of 3,000 (32.5 %) and 704 of 2,199 (32.0 %) per range, 69 of 300 (23.0 %) over seeds
+  100000 to 100099 beside stage 1's 64 of 300; under `WaitOnly` (drawn from 9930000 on) 700 of 801 (87.4 %).
+- **Liveness claim of the new layer** (stage 1 review, point 6): a run returns with every open wait reported, or fails
+  with a typed `RunFailure` whose deadlock the monitor confirmed. It holds for every one of the 18,000 runs on
+  `0418a6a4`: 14,610 returned at their end with every open wait reported, 3,372 failed with `RunFailure(deadlock)` whose
+  deadlock the monitor found by its own reduction at the failure instant, and 18 failed with `battery_depleted`, all in
+  the undersized worlds. Before W63 it failed for one run (100381 congestion, finding 1).
+- §17 items, Appendix A, lone-vehicle parity, digests across observers and `PYTHONHASHSEED`, the PyPy lane and
+  `benchmarks/intralogistics.py` every mode against `none`: recorded, passing, and run again after W63 on `2621453c`
+  (1,414, 36 and 27 passed; PyPy 3.12.15 7,072 passed, 24 skipped; the intralogistics workload gives the same run,
+  report only).
+- Gates of Task 20 (Gates, Task 20), on `2621453c`: whole suite with coverage 7,205 passed, 1 skipped, 99.34 %; ruff
+  check and format, ty and the zensical build clean; `pnpm typecheck`, `pnpm test`, the browser specs on macOS (96) and
+  the seven map shots against their Linux baselines in the Playwright container (14 passed); the overhead gate of the
+  CI `bench` job passes (released 0.12.0 -24.7 % and -22.9 %, limit +5.0 %; stripped +8.1 % and +8.7 %, limit
+  +12.5 %), within 2.6 points of Task 2's and the stage 2 result's figures against released 0.12.0 and within 1.6
+  against the stripped copy.
+- Large-fleet benchmark (Benchmark): the 8-hour target run completes with exit 0 and no failure, every request served,
+  no unresolved deadlock, 68 deadlocks and at most 21 open waits (the record: 154 and 22), peak memory 170 MB; wall
+  time 968.8 s on bigboss against 304.9 s for 0.18.0 run there with the same command (the record's run, fingerprint
+  `cf6f8d6e...`), so above the design's target of 600 s on the workstation. The profile puts 92.7 % of the first hour
+  in the standard idle search (80 % for `StayInPlace`'s moves off service nodes, which examine 9.7 times the
+  candidates of 0.18.0's hour); the stock dispatch slots' route queries are 0.4 %. No change in this plan.
 - Amendments: the traffic, layout-only and Studio map designs each end with a "Warehouse amendment (2026-12-03)"
   section. The traffic amendment states W63 where it held a placeholder for finding 1.
 - Changed expectations: checked against the reports and reviews of Tasks 5 to 18; the five entries the reviews found
