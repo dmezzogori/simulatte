@@ -310,6 +310,7 @@ EXPORTS = frozenset(
         "remove_pallet",
         "live_pallets",
         "Buffer",
+        "Stand",
         "ChargingStation",
         "StationUse",
         "ParkingArea",

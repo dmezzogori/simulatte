@@ -495,7 +495,8 @@ def _fixture_outline(entity, nodes, geometry):
 
 @pytest.fixture
 def kinds(monkeypatch):
-    monkeypatch.setattr(binding, "_KINDS", dict(binding._KINDS))
+    # the real stand (simulatte.intralogistics.stand) may be registered by now: the fixture's stands replace it here
+    monkeypatch.setattr(binding, "_KINDS", {k: v for k, v in binding._KINDS.items() if k not in ("stand", "rack")})
     register_kind(ComponentKind("stand", nodes=("node",), placement="beside"))
     register_kind(ComponentKind("rack", nodes=("node",), placement="outlined", outline=_fixture_outline))
 

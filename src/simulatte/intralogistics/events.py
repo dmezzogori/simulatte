@@ -370,7 +370,7 @@ class ParkingReleased(DomainEvent):
 # --- pallets and positions ---------------------------------------------------------------------------------
 
 
-@event_type("pallet.created", touches={"buffer": ("pallets", "skus")})
+@event_type("pallet.created", touches={"buffer": ("pallets", "skus"), "stand": ("pallets", "skus")})
 class PalletCreated(DomainEvent):
     """A pallet of `sku` was created at `position` of `holder`; the holder's ``pallets`` and ``skus`` gain it."""
 
@@ -381,7 +381,7 @@ class PalletCreated(DomainEvent):
     tags: FrozenMap
 
 
-@event_type("pallet.moved", touches={"buffer": ("pallets", "skus"), "agv": ("pallet",)})
+@event_type("pallet.moved", touches={"buffer": ("pallets", "skus"), "stand": ("pallets", "skus"), "agv": ("pallet",)})
 class PalletMoved(DomainEvent):
     """The pallet went from `source` to `target`, each the id of a position or of a vehicle.
 
@@ -394,7 +394,7 @@ class PalletMoved(DomainEvent):
     target: str
 
 
-@event_type("pallet.removed", touches={"buffer": ("pallets", "skus")})
+@event_type("pallet.removed", touches={"buffer": ("pallets", "skus"), "stand": ("pallets", "skus")})
 class PalletRemoved(DomainEvent):
     """The pallet left the model from `position` of `holder`; the holder's ``pallets`` and ``skus`` lose it."""
 
@@ -403,7 +403,7 @@ class PalletRemoved(DomainEvent):
     position: str
 
 
-@event_type("position.reserved", touches={"buffer": ("reserved", "exits")})
+@event_type("position.reserved", touches={"buffer": ("reserved", "exits"), "stand": ("reserved", "exits")})
 class PositionReserved(DomainEvent):
     """A mission reserved `position`: for the pallet it brings (`exit` false, the holder's ``reserved``) or for the
     pallet it will take away (`exit` true, ``exits``)."""
@@ -414,7 +414,7 @@ class PositionReserved(DomainEvent):
     exit: bool
 
 
-@event_type("position.released", touches={"buffer": ("reserved", "exits")})
+@event_type("position.released", touches={"buffer": ("reserved", "exits"), "stand": ("reserved", "exits")})
 class PositionReleased(DomainEvent):
     """A reservation of `position` ended, with `reason` ``"arrived"``, ``"departed"``, ``"revoked"`` or
     ``"replaced"``."""

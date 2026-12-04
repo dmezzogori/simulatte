@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.agv import AGV, BUSY_STATES, AGVState, AGVType, LiftSpeeds
     from simulatte.intralogistics.battery import Battery
     from simulatte.intralogistics.buffer import Buffer
+    from simulatte.intralogistics.stand import Stand
     from simulatte.intralogistics.builders import SimpleSystem, build_simple_system
     from simulatte.intralogistics.charging import ChargingStation, StationUse
     from simulatte.intralogistics.control import (
@@ -103,6 +104,7 @@ _MODULES = {
     "LiftSpeeds": "agv",
     "Battery": "battery",
     "Buffer": "buffer",
+    "Stand": "stand",
     "build_simple_system": "builders",
     "SimpleSystem": "builders",
     "ChargingStation": "charging",
@@ -259,6 +261,7 @@ __all__ = [
     "remove_pallet",
     "live_pallets",
     "Buffer",
+    "Stand",
     # charging
     "ChargingStation",
     "StationUse",
