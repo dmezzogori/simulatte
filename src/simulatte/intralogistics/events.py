@@ -370,7 +370,7 @@ class ParkingReleased(DomainEvent):
 # --- pallets and positions ---------------------------------------------------------------------------------
 
 
-_HOLDERS = ("buffer", "stand", "rack", "staging_area")
+_HOLDERS = ("buffer", "stand", "rack", "staging_area", "truck")
 """The kinds of the holders of positions, whose state the pallet and position events touch."""
 _PALLETS = {kind: ("pallets", "skus") for kind in _HOLDERS}
 _RESERVATIONS = {kind: ("reserved", "exits") for kind in _HOLDERS}
@@ -485,7 +485,7 @@ class MissionConcluded(DomainEvent):
     agv: str
 
 
-@event_type("service.started", touches={"rack": ("serving",)})
+@event_type("service.started", touches={"rack": ("serving",), "truck": ("inside",)})
 class ServiceStarted(DomainEvent):
     """A service with a phase or a lock started at `position` of `holder`; `operation` is ``"pick_up"`` or
     ``"drop_off"``. A service of the base time only emits no service event."""
@@ -511,7 +511,7 @@ class ServicePhase(DomainEvent):
     distance: float
 
 
-@event_type("service.ended", touches={"rack": ("serving",)})
+@event_type("service.ended", touches={"rack": ("serving",), "truck": ("inside",)})
 class ServiceEnded(DomainEvent):
     """The service started by ``service.started`` ended, before its lock is released."""
 
@@ -520,6 +520,24 @@ class ServiceEnded(DomainEvent):
     agv: str
     mission: str
     operation: str
+
+
+@event_type("truck.arrived", touches={"dock": ("truck",)})
+class TruckArrived(DomainEvent):
+    """The truck `truck` arrived at `dock`, which held none: the dock's ``truck`` becomes the truck."""
+
+    truck: str
+    dock: str
+
+
+@event_type("truck.departed", touches={"dock": ("truck",)})
+class TruckDeparted(DomainEvent):
+    """The truck left `dock` with its `pallets` (their ids in position order), each already removed by a
+    ``pallet.removed``: the dock's ``truck`` becomes null. ``entity.retired`` follows."""
+
+    truck: str
+    dock: str
+    pallets: tuple[str, ...]
 
 
 # --- the coordinator: transport requests and decisions -------------------------------------------------------

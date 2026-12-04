@@ -420,7 +420,7 @@ def _norm(x: float, y: float) -> float:
     return math.sqrt(float(Fraction(x) ** 2 + Fraction(y) ** 2))
 
 
-def _direction(anchor: str, network: NetworkGeometry) -> tuple[float, float]:
+def facility_direction(anchor: str, network: NetworkGeometry) -> tuple[float, float]:
     """Away from the network at `anchor`: the opposite of the mean of the unit vectors to its neighbours, else +y."""
     origin = network.positions[anchor]
     xs, ys = [], []
@@ -511,7 +511,7 @@ def _place_facilities(
         if target.kind in _CENTRED:
             placements[key]["position"] = (anchor.x, anchor.y, 0.0)
             continue
-        ux, uy = _direction(target.node_ids[0], network)
+        ux, uy = facility_direction(target.node_ids[0], network)
         extent = _extent(explicit.get(key, {}), placements[key]["footprint"], ux, uy)
         origin, direction = (Fraction(anchor.x), Fraction(anchor.y)), (Fraction(ux), Fraction(uy))
         half = (Fraction(sizes[key][0]) / 2, Fraction(sizes[key][1]) / 2)

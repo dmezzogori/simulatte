@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.rack import Rack, RackSide, RackSlot
     from simulatte.intralogistics.staging import StagingArea
     from simulatte.intralogistics.lanes import Lane, Side
+    from simulatte.intralogistics.dock import Dock, Truck
     from simulatte.intralogistics.builders import SimpleSystem, build_simple_system
     from simulatte.intralogistics.charging import ChargingStation, StationUse
     from simulatte.intralogistics.control import (
@@ -114,6 +115,8 @@ _MODULES = {
     "StagingArea": "staging",
     "Lane": "lanes",
     "Side": "lanes",
+    "Dock": "dock",
+    "Truck": "dock",
     "build_simple_system": "builders",
     "SimpleSystem": "builders",
     "ChargingStation": "charging",
@@ -277,6 +280,8 @@ __all__ = [
     "StagingArea",
     "Lane",
     "Side",
+    "Dock",
+    "Truck",
     # charging
     "ChargingStation",
     "StationUse",

@@ -317,6 +317,8 @@ EXPORTS = frozenset(
         "StagingArea",
         "Lane",
         "Side",
+        "Dock",
+        "Truck",
         "ChargingStation",
         "StationUse",
         "ParkingArea",

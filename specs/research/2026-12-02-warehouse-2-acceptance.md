@@ -28,7 +28,7 @@ number and a design or companion item).
 
 | Test id | Old | New | Cause |
 |---|---|---|---|
-| `tests/core/test_public_api.py::test_the_exports_of_0_19_0` | the pinned `EXPORTS` of plan 1 | plus `Stand` (Task 23), `Rack`, `RackSlot`, `RackSide` (Task 24) and `StagingArea`, `Lane`, `Side` (Task 25) | Tasks 23 to 25; design §5.2, §5.6 |
+| `tests/core/test_public_api.py::test_the_exports_of_0_19_0` | the pinned `EXPORTS` of plan 1 | plus `Stand` (Task 23), `Rack`, `RackSlot`, `RackSide` (Task 24), `StagingArea`, `Lane`, `Side` (Task 25) and `Dock`, `Truck` (Task 28) | Tasks 23 to 25 and 28; design §5.2, §5.6 |
 | `tests/intralogistics/test_vehicle_states.py::test_a_travel_through_lanes_is_not_supported_yet` (replaced by `test_a_minimal_hosts_lanes_compose_its_travel`) | a travel with a tail, a head or a lane node raises `NotImplementedError` | without lane nodes a tail or a head leaves the travel and its times as they were (arrival at `LINE_IN` at 21.875); a lane node that the router's only route crosses leaves the travel without a route (`ValueError`, W42); a tail along that lane node arrives | Task 26 fills plan 1's stub (Task 7); design §5.6, D3 |
 | `tests/intralogistics/test_view.py::test_a_position_with_an_approach_is_not_composed_yet` (replaced by `test_a_position_with_an_approach_and_no_lanes_costs_the_routers_route`) | `View.route_cost` of a position whose holder has an approach raises `NotImplementedError` | without lane nodes it is the router's cost to the position's node, as for any position | Task 26 fills plan 1's stub (Task 10); design §5.6, D3 |
 | `tests/intralogistics/test_large_fleet_benchmark.py::test_the_librarys_own_callers_are_answered_from_kept_searches` | expected callers `{"fleet", "travel", "view"}` | unchanged; the test's `Asking` router names the module that called `lane_route` (every router call of the fleet layer now goes through it, so the frame above the router is `lanes`) | Task 26; D3 |
@@ -464,6 +464,30 @@ Rulings of the coordinator on the open choices of Task 26 (2026-12-04):
   finds no node at the instant it becomes idle may stay, and the stock rest slots retry (`Wait`) while another vehicle
   is busy outside a wait. Tested by `test_a_row_held_by_a_vehicle_with_no_mission_is_not_failed_by_the_round`. The
   count of rows held without a mission (vehicles in a retry delay reported apart) belongs to Task 27's lane monitor.
+
+Rulings of the coordinator for Task 28 (2026-12-04):
+
+- **R6, a speed profile without `limits`.** `limits` exists only for a `KinematicProfile` (`speed.py:116-125`). For a
+  profile that is not one, the truck's phases take `speed_profile.travel_time(length / 2, load_weight, level)` for the
+  loaded travel in and `speed_profile.travel_time(length / 2, 0.0, level)` for the unloaded travel out; a time that is
+  not positive and finite raises `ValueError` naming the type. A `KinematicProfile` keeps `(length / 2) / v_max` from
+  `limits(load_weight, level).v_max`, and a `v_max` that is not positive and finite raises `ValueError` naming the type.
+  The level passed in both cases is a share of the battery capacity (the level now over the type's capacity at the
+  service's start, 1.0 for a type without a battery, W41). `service_time` asks both at a level of 1.0. Tested for both
+  kinds of profile by `test_a_drop_off_into_a_truck` (parametrized),
+  `test_a_profile_without_limits_is_asked_for_the_travel_time_of_half_the_bed` and the two tests of a bad speed or time.
+
+Decisions of Task 28 that the plan left open:
+
+- **The dock's heading** is the facility direction of studio map §6.3, which `layout/auto.py` held as the private
+  `_direction`; it is renamed `facility_direction` so that the dock's `outline` can read it without importing a private
+  name. Its behaviour and the placement of every other kind are unchanged (no pinned hash moves).
+- **A truck is retired by `depart()`**: the pallets are removed first (`pallet.removed` in index order, each raising
+  `POSITION_FREED`), then `truck.departed`, then `entity.retired`; `depart()` also refuses a position with an exit
+  reservation (naming the mission), since `remove_pallet` would refuse it after earlier pallets were removed.
+- **A transport request whose destination is a retired truck** is not handled here: `Fleet.assign` refuses its
+  positions (`holder_retired`) and a round that applies it fails as `invalid_decision`. Plan 3's truck admission owns
+  closing such requests before a truck departs.
 
 Decisions of Task 26 that the plan left open:
 
