@@ -15,7 +15,7 @@ number and a design or companion item).
 
 | Test id | Old | New | Cause |
 |---|---|---|---|
-| `tests/core/test_public_api.py::test_the_exports_of_0_19_0` | the pinned `EXPORTS` of plan 1 | plus `Stand` (Task 23) and `Rack`, `RackSlot`, `RackSide` (Task 24) | Tasks 23, 24; design §5.2 |
+| `tests/core/test_public_api.py::test_the_exports_of_0_19_0` | the pinned `EXPORTS` of plan 1 | plus `Stand` (Task 23), `Rack`, `RackSlot`, `RackSide` (Task 24) and `StagingArea`, `Lane`, `Side` (Task 25) | Tasks 23 to 25; design §5.2, §5.6 |
 
 ## Lane evidence
 

@@ -370,7 +370,7 @@ class ParkingReleased(DomainEvent):
 # --- pallets and positions ---------------------------------------------------------------------------------
 
 
-_HOLDERS = ("buffer", "stand", "rack")
+_HOLDERS = ("buffer", "stand", "rack", "staging_area")
 """The kinds of the holders of positions, whose state the pallet and position events touch."""
 _PALLETS = {kind: ("pallets", "skus") for kind in _HOLDERS}
 _RESERVATIONS = {kind: ("reserved", "exits") for kind in _HOLDERS}
