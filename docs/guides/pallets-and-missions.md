@@ -263,10 +263,12 @@ moved out of the way, as a vehicle queued at a full station may: then its travel
 and the end of the delay starts nothing more. The stock rest slots leave it where it is (`View.delayed`): it goes on by
 itself, and a move would spend energy that no charging rule budgets.
 
-A vehicle in the retry delay may be moved out of the way: `Fleet.send` with the purpose `make_way`, and the
-coordinator's make-way, accept it, as 0.18.0 moved the idle vehicle of a head-on pair after a give-up. The delay keeps
-running during the move: when the move ends first, the vehicle waits in `TRAFFIC_WAIT` for the rest of the delay, then is
-ready; when the delay ends first, it is ready at the end of the move. A `rest` move is still refused.
+A vehicle in the retry delay of a mission may be moved out of the way: `Fleet.send` with the purpose `make_way`, and
+the coordinator's make-way, accept it, as 0.18.0 moved the idle vehicle of a head-on pair after a give-up. The delay
+keeps running during the move: when the move ends first, the vehicle waits in `TRAFFIC_WAIT` for the rest of the delay,
+then is ready; when the delay ends first, it is ready at the end of the move. A `rest` move is still refused. A vehicle in
+the retry delay of a charge's travel is not refused a `rest` move, as a vehicle queued at a full station is not; only
+the stock rest slots leave it where it is.
 
 ## Fleet commands
 

@@ -61,7 +61,7 @@ class WaitHooks:
     route: Callable[[], tuple[Node, ...]]  # remaining route, current node first
     loaded: Callable[[], bool]  # cargo on board
     resolutions: Callable[[], int]
-    give_ups: Callable[[], int]  # give-ups so far: the mission's, or the vehicle's moves' since one completed (W63)
+    give_ups: Callable[[], int]  # the mission's, the vehicle's moves' since one completed (W63), or the charge's
     try_reroute: Callable[[frozenset[Resource], float | None], bool]
     try_step_aside: Callable[[Node | None], bool]
     give_up: Callable[[float], bool]  # the retry delay of the GiveUp

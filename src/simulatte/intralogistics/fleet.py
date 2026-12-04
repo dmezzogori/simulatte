@@ -419,9 +419,10 @@ class Fleet(Entity, kind="fleet"):
         """Move `agv` without a pallet to `target` for `purpose` (``rest``, ``make_way`` or ``charging``).
 
         Validation, in this order: a vehicle of the fleet (``unknown_vehicle``); not busy and with an empty queue
-        (``vehicle_busy``; a vehicle whose charge request is queued and that stands still may be sent to rest or out
-        of the way whatever its queue, a vehicle standing out the retry delay of a give-up may be sent out of the way
-        (W61), and a moving vehicle is busy); an area or a station of the fleet (``unknown_station``); a target
+        (``vehicle_busy``; a vehicle standing still in ``CHARGING_WAIT`` with a charge, its request queued or its
+        travel given up with its place reserved, may be sent to rest or out of the way whatever its queue, a vehicle
+        standing out the retry delay of a mission's give-up may be sent out of the way (W61), and a moving vehicle is
+        busy); an area or a station of the fleet (``unknown_station``); a target
         that is not the vehicle's node (``same_node``); a parking area with a place available, counting reservations
         (``parking_full``); a route (``unreachable``); for purpose ``rest``, a target that is not a service node, unless
         it is a parking area's node (``target_is_service_node``). A node that is the node of a parking area of the fleet
@@ -466,9 +467,10 @@ class Fleet(Entity, kind="fleet"):
 
     def _unavailable(self, agv: AGV, purpose: SendPurpose) -> bool:
         """Whether `agv` cannot be sent for `purpose` now: busy or with a queued mission. Two exceptions: a vehicle
-        whose charge request is queued and that stands still may be sent to rest or out of the way, whatever its queue;
-        a vehicle standing out the retry delay of a give-up, whose mission is back at the head of its queue, may be
-        sent out of the way (W61), not to rest."""
+        standing still in ``CHARGING_WAIT`` with a charge (its request queued, or its travel given up with its place
+        reserved) may be sent to rest or out of the way, whatever its queue; a vehicle standing out the retry delay of
+        a mission's give-up, whose mission is back at the head of its queue, may be sent out of the way (W61), not to
+        rest."""
         if self.executor.waiting_to_charge(agv):
             return purpose == "charging"
         if agv.queue:

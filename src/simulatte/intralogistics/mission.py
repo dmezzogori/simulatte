@@ -473,7 +473,8 @@ class MissionExecutor:
 
     def move(self, agv: AGV, target: Node, purpose: SendPurpose) -> None:
         """Move `agv` without a pallet to `target`: ``UNLOADED_TRAVEL`` at once, a travel with `purpose`, then ``IDLE``
-        and ``VEHICLE_IDLE`` (``CHARGING_WAIT`` for a vehicle whose charge request is queued). A parking place the
+        and ``VEHICLE_IDLE`` (``CHARGING_WAIT`` for a vehicle whose charge request is queued; a charge whose place is
+        reserved, its travel given up before the move, starts its travel again at once). A parking place the
         fleet reserved at `target` becomes the vehicle's when the move ends on `target`, whatever the travel's outcome;
         a move that ends elsewhere (a give-up) releases it with ``stopped``. ``ValueError`` for a busy vehicle.
 
@@ -699,12 +700,7 @@ class MissionExecutor:
         """The travel of `charge` gave up: the charge counts the give-up and keeps its reserved place; the vehicle
         stands out the retry delay in ``CHARGING_WAIT`` where it stopped (``VEHICLE_IDLE``), then its travel starts
         again, unless a move made meanwhile started it at its end."""
-        retry, record.retry = record.retry, None
-        if retry is None:
-            raise RuntimeError(
-                f"{type(self.traffic_controller).__name__} ended a travel of {agv.id} with GaveUp without asking its "
-                "give_up hook"
-            )
+        retry = self._retry_of(agv, record)
         charge.give_ups += 1
         record.activity = "queued"
         agv.transition_to(AGVState.CHARGING_WAIT)
@@ -724,6 +720,17 @@ class MissionExecutor:
         charge.delay = None
         if record.activity == "queued":
             self._charge_from_rest(agv, record)
+
+    def _retry_of(self, agv: AGV, record: _Vehicle) -> float:
+        """The delay of the give-up the travel of `agv` just ended with, taken from its record; ``RuntimeError`` when
+        the controller ended the travel with ``GaveUp`` without asking the ``give_up`` hook."""
+        retry, record.retry = record.retry, None
+        if retry is None:
+            raise RuntimeError(
+                f"{type(self.traffic_controller).__name__} ended a travel of {agv.id} with GaveUp without asking its "
+                "give_up hook"
+            )
+        return retry
 
     def _refuse_give_up(self, agv: AGV, outcome: TravelOutcome) -> None:
         """Fail loudly when a travel that may not give up ended with ``GAVE_UP``: only a controller that ends a travel
@@ -816,12 +823,7 @@ class MissionExecutor:
         queue and counts the give-up; the vehicle stands out the retry delay in ``TRAFFIC_WAIT`` where it stopped
         (``MISSION_RETURNED``), then is ``IDLE`` and ready."""
         agv, env = mission.agv, self.env
-        retry, record.retry = record.retry, None
-        if retry is None:
-            raise RuntimeError(
-                f"{type(self.traffic_controller).__name__} ended a travel of {agv.id} with GaveUp without asking its "
-                "give_up hook"
-            )
+        retry = self._retry_of(agv, record)
         mission.give_ups += 1
         previous, mission.state = mission.state, MissionState.CONFIRMED
         agv.mission = None

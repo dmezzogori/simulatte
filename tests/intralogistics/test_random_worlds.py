@@ -805,23 +805,39 @@ def _instants(record, kind, agv, **fields):
     return found
 
 
-@pytest.mark.parametrize(
-    ("seed", "router", "agv", "instants"),
-    [(100250, "shortest", "agv-e", (322.53,)), (2000422, "fastest", "agv-d", (72.963, 74.838))],
-)
-def test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel(seed, router, agv, instants):
+def _back_into_the_delay(record, agv):
+    """The instants, to the millisecond, at which a move of `agv` to park gave its slot back (``parking.released`` with
+    reason ``stopped``) and the next state change of `agv`, at that instant and with no mission event of `agv` between,
+    is ``TRAFFIC_WAIT`` from ``UNLOADED_TRAVEL``: the move gave up back into a retry delay still running, not into
+    ``IDLE`` followed by a new give-up of the mission."""
+    found, released = [], None
+    for event, payload in record.events:
+        values = dict(payload)
+        if values.get("agv") != agv:
+            continue
+        if event is logistics_events.ParkingReleased:
+            released = values["t"] if values["reason"] == "stopped" else None
+        elif released is not None and event.type_name.startswith("mission."):
+            released = None
+        elif released is not None and event is logistics_events.AgvStateChanged:
+            if (values["t"], values["state"], values["previous"]) == (released, "TRAFFIC_WAIT", "UNLOADED_TRAVEL"):
+                found.append(round(released, 3))
+            released = None
+    return found
+
+
+def test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel():
     """W61: a vehicle in the retry delay of a mission's give-up is sent to park out of the way; the move gives up in a
     deadlock, its slot is given back (``stopped``) and the vehicle goes back to ``TRAFFIC_WAIT``, its retry delay, not
     to ``IDLE``. The travel has ended there: before the fix of Task 20 the monitor reported "parking slot given back
-    during a travel to the area's node" at these instants. In 2000422 the third such give-up, at 76.713, is gone with
-    W63: ``agv-d``'s make-way moves have given up three times since 29.969 (64.215, 72.963, 74.838) with no move
-    arriving and no mission concluded, so its move of 75.838 is offered no give-up and ``agv-c`` reroutes instead.
-    100250 shortest replaced 2000040 shortest (``agv-f`` at 396.493 and 398.195) when ``NearestParking`` left a vehicle
-    that has just made way where it stands (D1): 2000040 shows the case no more."""
-    record = run_world(world_spec(seed), controller="reservation", router=router)
-    released = _instants(record, logistics_events.ParkingReleased, agv, reason="stopped")
-    back = _instants(record, logistics_events.AgvStateChanged, agv, state="TRAFFIC_WAIT", previous="UNLOADED_TRAVEL")
-    assert set(instants) <= set(released) & set(back)
+    during a travel to the area's node" at these instants. In 2000422 fastest the third such give-up, at 76.713, is gone
+    with W63: ``agv-d``'s make-way moves have given up three times since 29.969 (64.215, 72.963, 74.838) with no move
+    arriving and no mission concluded, so its move of 75.838 is offered no give-up and ``agv-c`` reroutes instead. The
+    case of 2000040 shortest (``agv-f`` at 396.493 and 398.195) is gone since ``NearestParking`` leaves a vehicle that
+    has just made way where it stands (D1); no other world found shows it (2000000 to 2000299 shortest, 100000 to
+    100299 under each router)."""
+    record = run_world(world_spec(2000422), controller="reservation", router="fastest")
+    assert _back_into_the_delay(record, "agv-d") == [72.963, 74.838]
     assert not record.violations
 
 

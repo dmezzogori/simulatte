@@ -138,8 +138,9 @@ class TravelHost(Protocol):
 
     def give_ups(self, agv: AGV) -> int:
         """The give-ups that count against a traffic policy's bound for `agv`'s travel so far (the ``give_ups`` hook):
-        ``MissionExecutor`` answers its mission's for a mission's travel and, for a rest or make-way move, the
-        vehicle's give-ups of moves since its last move that arrived or mission that concluded (W63)."""
+        ``MissionExecutor`` answers its mission's for a mission's travel, for a rest or make-way move the vehicle's
+        give-ups of moves since its last move that arrived or mission that concluded (W63), and for a charge's travel
+        the charge's."""
         ...
 
 

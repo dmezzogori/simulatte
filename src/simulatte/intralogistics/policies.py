@@ -151,8 +151,8 @@ def _charged_on_station(view: View, agv: AGV) -> bool:
 
 
 def _queued(view: View, agv: AGV) -> bool:
-    """Whether `agv`, at rest, has a charge request queued at a full station: it has a charge and waits in
-    ``CHARGING_WAIT``."""
+    """Whether `agv` has a charge and waits in ``CHARGING_WAIT``: its request queued at a full station or, in a retry
+    delay (``view.delayed``, which :func:`_at_rest` leaves out), its travel given up with its place reserved."""
     return view.charging(agv) and agv.state is AGVState.CHARGING_WAIT
 
 

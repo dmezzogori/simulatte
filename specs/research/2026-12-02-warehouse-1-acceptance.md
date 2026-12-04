@@ -2393,7 +2393,7 @@ docstrings that tell the change); the others are added by the new tests.
 |---|---|---|---|
 | `test_stock_slots.py::test_a_rest_move_given_up_in_a_head_on_wait_is_not_sent_again_at_that_instant` | routes of `vehicle-0`: rest at 0.0, make-way at 2.0, rest at 6.5; the run ends at 28.36 | rest at 0.0, make-way at 2.0; `vehicle-0` stays on `S2`; the run ends at 19.76 (one mission concluded, as before) | D1: `vehicle-0` is idle at 6.5 at the end of its make-way move, off a service node, so it is not sent to park |
 | `test_random_worlds.py::FAILED[182]`, `FINGERPRINTS[182]` (`test_a_world_reproduces_its_pinned_run[182]`) | `("deadlock", 435.654)`, `82d283e1…` | `("deadlock", 316.938)`, `c2e68ad2…`; the features of `EXERCISED[182]` still exercised, no violation | D1: world 182's first fleet parks (`parking_policy`); a vehicle that made way is left where it went, and the run takes another course |
-| `test_random_worlds.py::test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel[2000040-shortest-agv-f-instants0]` | 2000040 shortest, `agv-f` at 396.493 and 398.195 | replaced by 100250 shortest, `agv-e` at 322.53 | D1: 2000040 shortest runs another course and shows the W61 case no more (no vehicle of the run has a move to park given up back into its retry delay). 100250 is the first world under the shortest router that shows it, scanning 2000000 to 2000299 (none) and 100000 to 100299; under the congestion router 100020 shows it, and none of 2000000 to 2000299. The case of 2000422 fastest is unchanged |
+| `test_random_worlds.py::test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel` (cases `[2000040-shortest-agv-f-instants0]` and `[2000422-fastest-agv-d-instants1]`) | 2000040 shortest, `agv-f` at 396.493 and 398.195; 2000422 fastest, `agv-d` at 72.963 and 74.838 | one case, 2000422 fastest, unchanged; the 2000040 case dropped; the assertion tightened (fix round of the review of fix 2, I1): after `parking.released` with reason `stopped`, the vehicle's next state change, at that instant and with no mission event of the vehicle between, is `TRAFFIC_WAIT` from `UNLOADED_TRAVEL` | D1: 2000040 shortest runs another course and shows the W61 case no more. The commit of D1 first replaced it by 100250 shortest (`agv-e` at 322.53) and wrote that 100020 congestion showed it too; both were false: the old assertion intersected the instants of a `stopped` release and of any `TRAFFIC_WAIT` from `UNLOADED_TRAVEL`, and in 100250 the retry delay had ended 35 s before the move gave up (286.204 + 1.0), so the vehicle went to `IDLE` and the `TRAFFIC_WAIT` found at 322.53 was its mission's next give-up in the same instant. With the tightened assertion no world of 100000 to 100299 under any router, nor of 2000000 to 2000299 under the shortest router, shows the case (the review's scan); 2000422 fastest shows it at 72.963 and 74.838 |
 | `test_random_worlds.py::test_a_victim_staged_in_the_round_before_an_unresolved_one_does_not_move[100059-shortest-agv-a-516.902]` | 100059 shortest, `agv-a` staged at 516.902 | replaced by 100014 shortest, `agv-g` staged at 486.861 | D1: 100059 shortest reaches its end. 100014 is the first world from 100000 under the shortest router whose run fails with a deadlock whose first round stages a step aside that never runs (others: 100023, 100029, 100033, 100036, 100039, 100064, 100066, 100069, and 100076, the other case) |
 | `test_layout_safety.py::test_clean_runs_exit_zero_and_are_counted` | `ReservationController` runs of worlds 5 and 6: arcs 1600, traffic waits 156 | arcs 1574, traffic waits 152 (resolved deadlocks 19, stuck waits 2, missions 105, simulated time 4431, as before) | D1 |
 | `test_view.py::test_the_view_exposes_queries_only` | `QUERIES` without `move_ended` | with `move_ended` | the new query |
@@ -2435,7 +2435,12 @@ failed the run `battery_depleted` where the vehicle would have reached its stati
 delay ends, and the move spends energy no charging rule budgets. A vehicle in a mission's retry delay was already left
 alone (it has a queue). `Fleet.send` still accepts a rest or make-way move of such a vehicle, as of a queued one. The
 investigation's switch moved such a vehicle (it treated it as queued); in world 100019 it is moved by a make-way request,
-and the run is the one the investigation measured (end 834.9).
+and the run is the one the investigation measured (end 834.9). This rule is a controller ruling awaiting Davide's
+confirmation: no design item states it (§5.7 defines `charging_wait` as a wait for a place, and §5.4 does not list the
+vehicle among its exceptions), and the design is not edited here. Removing the clause fails only the lane world, with
+`battery_depleted` (the review measured it: one test of `test_traffic_termination`, `test_stock_slots`,
+`test_random_worlds`, `test_missions` and `test_decision_round` fails, every pinned random world passes), and the test
+added in the fix round below.
 
 Classification before the edit. `tests/intralogistics/test_traffic_termination.py`: kept as is but
 `test_a_charging_travel_after_the_mission_does_not_give_up`, which pins the refusal (restated).
@@ -2474,6 +2479,16 @@ The safety script on the hundred worlds from 100000, after D1 and after D2: dead
 congestion now reaches its end), `battery_depleted` 18 and 18, no run raised, none without return, no violation; under
 `ReservationController` traffic waits 10,567 and 10,631, resolved deadlocks 3,059 and 3,098, stuck waits 470 and 479,
 runs reaching their end 217 and 218.
+
+Fix round of the review of fix 2 (`.superpowers/sdd/2026-12-02-warehouse-1c-migration/fix2-review.md`): I1 is the
+corrected W61 row of D1 above (the only changed expectation). Minors: the docstrings of `TravelHost.give_ups`,
+`WaitHooks.give_ups`, `StandardTrafficPolicy`, `_queued`, `Coordinator._cannot_make_way`, `Fleet.send`,
+`Fleet._unavailable` and `MissionExecutor.move` name the charge's retry delay; the guide says that a `rest` move is
+refused only in a mission's retry delay; the `RuntimeError` of a give-up without the hook is one helper
+(`MissionExecutor._retry_of`). New test `test_stock_slots.py::test_the_rest_slot_leaves_a_vehicle_in_a_charge_retry_delay_on_a_service_node`
+(`StayInPlace`, the vehicle on a buffer's node: no rest move during the delay of 10; without the clause it is sent to
+rest at 5.5). Minors 5 and 6 (the token with a second give-up before the first timer; `move_ended` after a move cut
+short, and `NearestParking` after a make-way move given up on its own node) have no test.
 
 #### W65 leftovers: the station's `swap_pool` and the `mode` of the charging events
 

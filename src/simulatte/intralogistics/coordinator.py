@@ -714,9 +714,10 @@ class Coordinator(Entity, kind="coordinator"):
     @staticmethod
     def _cannot_make_way(fleet: Fleet, agv: AGV) -> bool:
         """Whether `agv` is refused a make-way move, the refusals of 0.18.0: a vehicle that is not ``IDLE`` or has
-        something in progress or a queued mission (a ready vehicle). Two exceptions may be moved: a vehicle in
-        ``CHARGING_WAIT`` whose charge request is queued and that is not travelling, whatever its queue, and a vehicle
-        standing out the retry delay of a give-up (W61), whose mission is back at the head of its queue."""
+        something in progress or a queued mission (a ready vehicle). Two exceptions may be moved: a vehicle standing
+        still in ``CHARGING_WAIT`` with a charge (its request queued, or its travel given up with its place reserved),
+        whatever its queue, and a vehicle standing out the retry delay of a mission's give-up (W61), whose mission is
+        back at the head of its queue."""
         if agv.state is AGVState.CHARGING_WAIT and fleet.executor.waiting_to_charge(agv):
             return False
         if fleet.delayed(agv):

@@ -1200,6 +1200,31 @@ def test_a_charge_travel_that_gives_up_keeps_its_place_and_goes_on_after_the_del
     assert [e.agv for e in w.of(ChargingReserved)] == ["vehicle-0"] and not w.of(ChargingRequested)
 
 
+def test_the_rest_slot_leaves_a_vehicle_in_a_charge_retry_delay_on_a_service_node() -> None:
+    """D2: the scene above without a move, with ``N1`` a buffer's node and ``StayInPlace`` as the rest slot.
+    ``vehicle-0`` gives its charge travel up on ``N1`` at 0.0 and stands out the delay of 10 there in
+    ``CHARGING_WAIT``: the rest slot, which moves a vehicle queued at a full station off a service node (W62), leaves a
+    vehicle in a retry delay where it is (``view.delayed``), since it goes on by itself. Its first rest move is the one
+    off the station once charged."""
+    w, _ = coordinated(
+        Controller(charging=ThresholdThenFull(threshold=0.5), rest=StayInPlace()),
+        vehicles={"vehicle-0": "N1", "vehicle-1": "N2"},
+        levels={"vehicle-0": 50.0},
+        sides=[("C", 15.0, 5.0, "N3"), ("R1", 10.0, -5.0, "N2"), ("R2", 20.0, 5.0, "C")],
+        stations={"CS": ("C", 1)},
+        holders=lambda env, ref: {"B1": Buffer(env=env, name="B1", node=ref("N1"), capacity=1, sink=True)},
+        idle=["vehicle-0"],
+        agv_type=builder_type(length=0.0),
+        controller=reserving(GiveUpOnce(retry_after=10.0)),
+    )
+    w.at(1.0, lambda: w.fleet.send(w.agvs["vehicle-1"], w.nodes["R1"], "rest"))
+    w.env.run()
+    routes = routed(w, "vehicle-0")
+    assert routes[:2] == [(0.0, "charging", "N1", "C"), (10.0, "charging", "N1", "C")]
+    (ended,) = w.of(ChargingEnded)
+    assert [r[:2] for r in routes[2:]] == [(float(ended.t), "rest")]
+
+
 class Recorded(ThresholdThenFull):
     """``ThresholdThenFull`` that records each question: ``(now, answer)``."""
 
