@@ -563,6 +563,44 @@ def test_a_stay_of_a_vehicle_that_is_not_idle_fails() -> None:
     assert (caught.diagnosis.slot, caught.diagnosis.rule) == ("rest", "not_idle")
 
 
+class StayEveryIdle:
+    """A rest slot without memory: ``Stay`` for the first idle vehicle that is not on a service node (review of plan 1,
+    I2)."""
+
+    listens = frozenset({Trigger.VEHICLE_IDLE})
+
+    def decide(self, view: Any) -> Stay | None:
+        for agv in view.idle_vehicles():
+            if not view.on_service_node(agv):
+                return Stay(agv)
+        return None
+
+
+def test_a_rest_slot_without_memory_that_answers_stay_stops_asking() -> None:
+    """The review's probe: a four-node line under free flow, one request, and a rest slot that answers ``Stay`` for
+    every idle vehicle not on a service node. The vehicle a ``Stay`` was applied for is not idle in the view until the
+    round ends, so the slot answers None once it has answered for every idle vehicle, and the round ends: one ``Stay``
+    at the conclusion, no ``stalled`` failure."""
+    from simulatte.intralogistics.policies import NearestIdle
+
+    from tests.intralogistics.test_fleet import line, model
+
+    env = Environment()
+    m = model(
+        env,
+        line("WH_A_OUT", "N1", "N2", "WH_B_IN"),
+        vehicles={"AGV-1": "N1"},
+        controller=Controller(dispatch=NearestIdle(), rest=StayEveryIdle()),
+    )
+    m.at(0.0, m.request)
+    env.run()
+    assert env.failure is None
+    (concluded,) = m.of(MissionConcluded)
+    stays = [(float(e.t), e.subjects) for e in m.of(DecisionApplied) if e.decision == "stay"]
+    assert stays == [(float(concluded.t), ("AGV-1",))]
+    assert m.coordinator is not None and m.coordinator.view.idle_vehicles() == (m.agvs["AGV-1"],)  # after the round
+
+
 def test_a_vehicle_left_idle_on_a_service_node_fails_the_round_when_the_controller_decides_rest() -> None:
     w, c = coordinated(
         Controller(rest=Scripted(Trigger.VEHICLE_IDLE)), agv_type=builder_type(length=0.0), controller=reserving

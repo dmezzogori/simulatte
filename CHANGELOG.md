@@ -32,7 +32,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `Trigger` was raised, after every physical update of the instant. `Controller(charging=, dispatch=, rest=)` asks its
   slots in that order; a slot answers a decision (`Assign`, `Revoke`, `ReplacePallet`, `Send`, `Charge`, `Stay`),
   `Wait(until)` (one pending retry per slot) or `None`, and every decision is validated against the state before it is
-  applied. `View`, the read-only view the slots receive (26 queries, among them `route_cost`, `energy`,
+  applied. A vehicle a `Stay` was applied for is left out of `View.idle_vehicles` until the round's decisions end, so a
+  slot that keeps no memory of its answers stops asking about it. `View`, the read-only view the slots receive (26 queries, among them `route_cost`, `energy`,
   `standard_target`, `made_way_from` and `move_returned`). Hooks of a layer above: `Coordinator.before_round`, `apply` and
   `inputs`, `register_rules`, triggers that are members of any `StrEnum`. `InvalidDecision` carries the rule and the slot.
 - **Stock slots.** Dispatch: `NearestIdle`, `RoundRobin`. Rest: `StayInPlace`, `NearestParking` (both move a charged

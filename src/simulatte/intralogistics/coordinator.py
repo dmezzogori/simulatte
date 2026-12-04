@@ -42,7 +42,7 @@ from simulatte.intralogistics import travel
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import Holder, Pallet, Position, live_pallets
-from simulatte.intralogistics.view import View
+from simulatte.intralogistics.view import View, _idle
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Sequence
@@ -134,7 +134,9 @@ class Coordinator(Entity, kind="coordinator"):
     :class:`Wait` later than now schedules a ``TIMER`` trigger at its time whose subject is the asking slot's name
     (none for an infinite one), one pending per slot, the earliest; any other item
     goes through :meth:`apply`, and ``decision.applied`` is emitted. Triggers raised meanwhile join the round's set.
-    ``decide`` is called again while a call applied a decision. Then, in vehicle id order: every ready vehicle starts
+    ``decide`` is called again while a call applied a decision. A vehicle a :class:`Stay` was applied for is left out of
+    ``view.idle_vehicles`` until the decisions end, so that a slot without memory that answers ``Stay`` stops. Then,
+    in vehicle id order: every ready vehicle starts
     its next mission; with ``controller.decides_rest``, a vehicle raised ``VEHICLE_IDLE`` that is still idle on a
     service node, from which the standard search finds a node, fails the run (slot ``rest``, rule
     ``stay_on_service_node``), unless its last rest move ended at this instant without leaving its node
@@ -184,6 +186,7 @@ class Coordinator(Entity, kind="coordinator"):
         self._making_way: dict[AGV, Node] = {}  # the origin of each make-way move in progress
         self._returned: dict[AGV, tuple[float, Node]] = {}  # make-way moves that ended where they started: time, node
         self._retries: dict[str, float] = {}  # the pending retry of each slot that answered a Wait: its time
+        self._stayed: dict[AGV, None] = {}  # the vehicles a Stay was applied for in the round running, until it ends
         self._view = View(self, self._raised_pairs)
         fleets = tuple(fleets)
         for index, fleet in enumerate(fleets):  # checked before anything changes
@@ -410,12 +413,12 @@ class Coordinator(Entity, kind="coordinator"):
             return (item.agv.id, item.station.id)
         if isinstance(item, Stay):
             agv = item.agv
-            self._fleet_of(agv)
-            view = self._view
-            if not any(agv is idle for idle in view.idle_vehicles()):
+            if not _idle(self._fleet_of(agv), agv):  # idle, whether or not a Stay was applied for it in this round
                 raise InvalidDecision("not_idle", f"{agv.id} is not idle")
             if self._stays_on_service_node(agv):
                 raise InvalidDecision("stay_on_service_node", f"{agv.id} may not rest on {_node_id(agv)}")
+            if self._in_round:  # left out of ``View.idle_vehicles`` until the round's decisions end
+                self._stayed[agv] = None
             return (agv.id,)
         raise TypeError(f"apply: {item!r} is not a decision")
 
@@ -467,6 +470,7 @@ class Coordinator(Entity, kind="coordinator"):
             self._decide()
         finally:  # an exception that is not the run's failure leaves the coordinator able to wake again
             self._in_round = False
+            self._stayed.clear()
         pairs = self._ending = tuple(raised.values())
         self._raised = {}
         try:

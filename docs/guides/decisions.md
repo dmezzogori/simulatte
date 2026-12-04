@@ -151,6 +151,12 @@ decisions are plain frozen dataclasses, printed with the ids of what they name:
 | `Stay` | `agv` | none: leaves an idle vehicle where it stands |
 | `Wait` | `until` | a timer for the slot |
 
+A `Stay` changes nothing in the model, so the round remembers it instead: the vehicle a `Stay` was applied for is left out
+of `view.idle_vehicles()` until the round's decisions end. A rest slot that answers `Stay` for the first idle vehicle it
+finds therefore moves on to the next one and answers `None` when none is left, without keeping a memory of its own; the
+other slots, asked again after the `Stay`, do not see that vehicle in the same round either. The next round sees it idle
+again.
+
 `controller.asking` names the slot being asked (`"charging"`, `"dispatch"` or `"rest"`), and the round reports it with each
 decision it applies and in the diagnosis of an invalid one.
 

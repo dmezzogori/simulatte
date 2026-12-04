@@ -210,7 +210,9 @@ class Stay(_Shown):
     """Leave the idle `agv` where it stands; illegal on a service node from which the standard search finds a way off
     (rule ``stay_on_service_node``), unless the vehicle's last rest move ended at this instant without leaving its node
     (``View.move_returned`` is ``"rest"``): then it is waiting to move, not resting by choice, and staying is legal
-    for that instant only."""
+    for that instant only. Once applied in a round, the vehicle is left out of ``View.idle_vehicles`` until the
+    round's decisions end, so that a slot without memory of its answers stops asking about it; the next round sees it
+    idle again."""
 
     agv: AGV
 

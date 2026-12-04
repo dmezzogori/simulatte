@@ -87,8 +87,13 @@ class View:
         return found
 
     def idle_vehicles(self, fleet: Fleet | None = None) -> tuple[AGV, ...]:
-        """The idle vehicles of `fleet`, or of every fleet: nothing in progress, no queued mission, no charge."""
-        return tuple(agv for owner, agv in self._vehicles(fleet) if _idle(owner, agv))
+        """The idle vehicles of `fleet`, or of every fleet: nothing in progress, no queued mission, no charge.
+
+        A vehicle a ``Stay`` was applied for in the round running is left out until the round's decisions end: the
+        slot has decided where it rests, so a slot that keeps no memory of its answers is not asked about it again in
+        that round (and the other slots, asked again after the ``Stay``, do not see it either)."""
+        stayed = self._coordinator._stayed
+        return tuple(agv for owner, agv in self._vehicles(fleet) if _idle(owner, agv) and agv not in stayed)
 
     def ready_vehicles(self, fleet: Fleet | None = None) -> tuple[AGV, ...]:
         """The ready vehicles of `fleet`, or of every fleet: a queued mission about to start, no charge request waiting
