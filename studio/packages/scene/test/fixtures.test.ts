@@ -13,6 +13,7 @@ const NAMES = [
   "production",
   "no-layout",
   "sprites",
+  "components",
 ];
 
 it("has exactly the documented fixtures", () => {

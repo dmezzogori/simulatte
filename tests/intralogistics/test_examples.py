@@ -110,6 +110,22 @@ def test_intralogistics_traffic_example_runs(capsys) -> None:
         assert f"{agv}: state=IDLE, node=S" in output
 
 
+def test_intralogistics_components_example_runs(capsys) -> None:
+    example = Path(__file__).resolve().parents[2] / "examples" / "intralogistics_components.py"
+    runpy.run_path(str(example), run_name="__main__")
+    output = capsys.readouterr().out
+    assert "Layout: 54 nodes; fleets: A, B, C of 2 vehicles each; horizon 3600 s" in output
+    assert "Pallets created: 61" in output
+    assert "Pallets stored:  60" in output
+    assert "Pallets staged:  36" in output
+    assert "Pallets loaded:  30" in output
+    assert "Trucks departed: 5" in output
+    assert "Failures:        none" in output
+    assert "Rack:    24 of 24 slots occupied" in output
+    assert "Staging: 6 of 12 positions occupied" in output
+    assert "Dock:    empty" in output
+
+
 def test_layout_intralogistics_example_runs(capsys) -> None:
     example = Path(__file__).resolve().parents[2] / "examples" / "layout_intralogistics.py"
     runpy.run_path(str(example), run_name="__main__")
@@ -140,6 +156,7 @@ def test_layout_stages_example_runs(capsys) -> None:
         "intralogistics_intermediate",
         "intralogistics_advanced",
         "intralogistics_traffic",
+        "intralogistics_components",
         "building_an_agv_system",
     ],
 )

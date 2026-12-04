@@ -4,21 +4,22 @@ Each fixture is one JSON file ``{time, cursor, state, initialState, layout}``, t
 come from a recording. The TypeScript tests (``studio/packages/scene/test/fixtures.ts``) and the render harness
 (``studio/harness``) load them, so the map is developed and looked at without a simulation run.
 
-The four intralogistics examples (``examples/``) are recorded as ``generate.record_example`` records them (the
-corridor with seed 19, the advanced one with its own seed 42 and ``main(plot=False)``, the simple and the intermediate
-one with seed 0). The state is the trace's ``state_at`` and the layout is the trace's bundle, cut down to what the
-scene reads: ``schema_version``, ``resolved``, ``network.graph``, ``bindings`` and ``targets``. Every other key of the
-bundle (hashes, layers, leaves, dependencies, auto, aliases, algorithms, stages, topology, diagnostics,
-required_paths, the other ``network`` keys) is dropped.
+The intralogistics examples (``examples/``) are recorded as ``generate.record_example`` records them (the corridor
+with seed 19, the advanced one with its own seed 42 and ``main(plot=False)``, the simple and the intermediate one with
+seed 0, the model with a stand, a rack, a staging area and a dock with seed 19). The state is the trace's
+``state_at`` and the layout is the trace's bundle, cut down to what the scene reads: ``schema_version``,
+``resolved``, ``network.graph``, ``bindings`` and ``targets``. Every other key of the bundle (hashes, layers, leaves,
+dependencies, auto, aliases, algorithms, stages, topology, diagnostics, required_paths, the other ``network`` keys)
+is dropped.
 
 Everything the map reads (spec §6: the vehicle size, the facilities' ``node_ids`` and positions, ``wait``, ``route``,
 the capacities, the fleet counters, a buffer's ``pallets`` and a vehicle's ``pallet`` and ``mission``) is recorded;
 nothing is added by hand except in ``two-fleets`` (a second fleet) and ``sprites``, which is built by hand. The
 generator fails when an example no longer gives the measured facts the tests rely on (:func:`check_corridor`,
-:func:`check_advanced`, :func:`check_moving`). ``bare-layout`` stands for a trace recorded before Stage 2: the corridor
-example is recorded for it once more with the facilities' ``node_ids`` withheld (:func:`without_node_ids`, which
-leaves them in the grid), and the vehicle size, ``wait``, ``route``, capacities and counters it records are deleted
-from it (:func:`unsized`, :func:`unrouted`, :func:`uncounted`).
+:func:`check_advanced`, :func:`check_moving`, :func:`check_components`). ``bare-layout`` stands for a trace recorded
+before Stage 2: the corridor example is recorded for it once more with the facilities' ``node_ids`` withheld
+(:func:`without_node_ids`, which leaves them in the grid), and the vehicle size, ``wait``, ``route``, capacities and
+counters it records are deleted from it (:func:`unsized`, :func:`unrouted`, :func:`uncounted`).
 
 A recording of 0.18.0, with ``warehouse`` and ``order`` entities, is not written here: its frame is frozen in
 ``studio/fixtures/frozen/corridor-wait-0.18.0.json`` (made once with simulatte 0.18.0, never regenerated).
@@ -282,6 +283,20 @@ def check_advanced(frame: Plain) -> None:
     assert (agv3["state"], agv3["node"]) == ("CHARGING", "CHRG"), agv3
     assert state["Charger"]["slots_in_use"] == 1
     assert state["Parking"]["parked"] == ["AGV-5", "AGV-2", "AGV-4"], state["Parking"]
+
+
+def check_components(frame: Plain) -> None:
+    """At 1340 s the second truck holds 4 pallets with C-1 inside it, the rack 23 and the staging area 1, and every
+    fleet has a vehicle at work."""
+    state = frame["state"]
+    kinds = {fields["$kind"] for fields in state.values()}
+    assert {"stand", "rack", "staging_area", "dock", "truck"} <= kinds, kinds
+    assert state["Dock"]["truck"] == "truck-1", state["Dock"]
+    truck = state["truck-1"]
+    assert (len(truck["pallets"]), truck["inside"]) == (4, "C-1"), truck
+    assert (len(state["Rack"]["pallets"]), len(state["Staging"]["pallets"])) == (23, 1)
+    working = {fields["fleet"] for fields in state.values() if fields["$kind"] == "agv" and fields["state"] != "IDLE"}
+    assert working == {"A", "B", "C"}, working
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -587,12 +602,14 @@ def main(argv: list[str] | None = None) -> int:
         bare = Path(tmp) / "bare.simtrace"
         simple = Path(tmp) / "simple.simtrace"
         intermediate = Path(tmp) / "intermediate.simtrace"
+        components = Path(tmp) / "components.simtrace"
         record_main(corridor, "intralogistics_traffic", seed=19)
         with without_node_ids():
             record_main(bare, "intralogistics_traffic", seed=19)
         record_main(advanced, "intralogistics_advanced", seed=42, plot=False)
         record_main(simple, "intralogistics_simple", seed=0)
         record_main(intermediate, "intralogistics_intermediate", seed=0, plot=False)
+        record_main(components, "intralogistics_components", seed=19)
         sys.path.insert(0, str(generate.EXAMPLES))
         import studio_recording
 
@@ -647,6 +664,10 @@ def main(argv: list[str] | None = None) -> int:
         frames["no-layout"] = no_layout
         frames["production"] = frame_of(p, 60.0)
         frames["sprites"] = sprites_frame()
+        # the second truck loading, its fourth pallet in, with every fleet at work (stage 4, Task 31)
+        components_frame = frame_of(Recording(components), 1340.0)
+        check_components(components_frame)
+        frames["components"] = components_frame
 
         for name in ("corridor-wait", "corridor-idle"):
             for vid, fields in sorted(frames[name]["state"].items()):
