@@ -23,6 +23,9 @@ from simulatte.intralogistics.events import (
     PalletMoved,
     PositionReleased,
     ServiceEnded,
+    TrafficReleased,
+    TrafficWaitEnded,
+    TrafficWaitStarted,
     ServicePhase,
     ServiceStarted,
 )
@@ -31,9 +34,11 @@ from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import Pallet, Phase, Position, PositionState, Service, create_pallet
 from simulatte.intralogistics.rack import Rack, RackSlot
-from simulatte.layout import Explicit, LayoutBundle, LayoutError, LayoutNotReady
+from simulatte.intralogistics.reservation import ReservationController
+from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
+from simulatte.layout import Address, Explicit, Lanes, LayoutBundle, LayoutError, LayoutNotReady
 from simulatte.trace import Trace, TraceRecorder
-from tests.intralogistics.pallet_support import SKU_A, PalletInvariants, builder_type
+from tests.intralogistics.pallet_support import SKU_A, PalletInvariants, builder_type, line_world
 from tests.intralogistics.traffic_support import FullReplay
 
 LEVELS = (0.0, 1.5, 3.0)
@@ -249,6 +254,60 @@ def test_ac21_one_service_per_vertical() -> None:
     leaves = [e for e in w.of(AgvMoveStarted, agv="v1") if e.from_node == "R"]
     assert float(leaves[0].t) == 10.0  # B leaves the node as A's service starts
     assert a.concluded_at == 12.0 and a_slot.pallet is not None and b.concluded_at is not None
+
+
+def test_ac21_under_reservation_control_the_node_is_held_until_the_vehicle_leaves() -> None:
+    """AC-21 with the node reserved (K-03: the node stays occupied until the vehicle leaves). On the builder's line, the
+    rack ``rack-N2`` has its one vertical at ``N2``; B (1 m long) stands there and picks up from level 1 for the sink
+    ``WH-B``, A brings a pallet from ``WH-A`` for level 0. The slot is free at the end of B's base pick-up (4.0) and the
+    service ends at 10.0, when B moves off, but B holds ``N2`` until its length has cleared the node, sqrt(2) s later
+    at 1 m/s²: only then is A, waiting before ``N2`` since 6.5, granted the node, and its service starts on arrival."""
+    w = line_world(
+        vehicles={"A": "WH_A_OUT", "B": "N2"},
+        agv_type=builder_type(load_time=1.0, unload_time=2.0, lift=LIFT, length=1.0),
+        holders=lambda env, ref: {
+            "rack": Rack(env=env, name="rack-N2", aisle=[ref("N2")], levels=LEVELS, sides=("left",), heading=0.0)
+        },
+        controller=lambda env, graph: ReservationController(env=env, graph=graph, policy=StandardTrafficPolicy()),
+    )
+    rack = w.holders["rack"]
+    low, high = rack.positions[0], rack.positions[1]
+    a_pallet = w.source.positions[0].pallet
+    assert a_pallet is not None and (rack.height(low), rack.height(high)) == (0.0, 1.5)
+    a = w.fleet.assign(a_pallet, low, w.agvs["A"])
+    b_pallet = create_pallet(high, SKU_A)
+    b = w.fleet.assign(b_pallet, w.sink.positions[0], w.agvs["B"])
+    held = []
+
+    def look() -> Any:
+        for time in (4.5, 10.5, 11.0, 11.5):
+            yield w.env.timeout(time - w.env.now)
+            held.append((time, high.state, w.env.entities.snapshot()["N2"]["reserved_by"]))
+
+    w.env.process(look())
+    w.env.run()
+    left = 10.0 + math.sqrt(2.0)
+    assert [(float(e.t), e.phase, e.duration) for e in w.of(ServicePhase, agv="B")] == [
+        (0.0, "lift", 3.0),
+        (3.0, "base", 1.0),
+        (4.0, "descent", 6.0),
+    ]
+    (taken,) = [e for e in w.of(PalletMoved, pallet=b_pallet.id) if e.source == "rack-N2/1"]
+    assert float(taken.t) == 4.0 == b.picked_up_at
+    assert [float(e.t) for e in w.of(ServiceEnded, agv="B")] == [10.0]
+    assert [float(e.t) for e in w.of(AgvMoveStarted, agv="B", from_node="N2")] == [10.0]
+    (waited,) = w.of(TrafficWaitStarted, agv="A")
+    assert (float(waited.t), waited.node, waited.resources, waited.blockers) == (6.5, "N2", ("N1~N2", "N2"), ("B",))
+    free = PositionState.FREE
+    assert held == [(4.5, free, ("B",)), (10.5, free, ("B",)), (11.0, free, ("B",)), (11.5, free, ("A",))]
+    (released,) = [e for e in w.of(TrafficReleased, agv="B") if "N2" in e.resources]
+    (granted,) = w.of(TrafficWaitEnded, agv="A")
+    assert float(released.t) == float(granted.t) == left and granted.reason == "granted"
+    assert [(float(e.t), float(f.t)) for e, f in zip(w.of(ServiceStarted, agv="A"), w.of(ServiceEnded, agv="A"))] == [
+        (15.995792509741516, 17.995792509741516)
+    ]
+    assert a.concluded_at == 17.995792509741516 and low.pallet is a_pallet and b.concluded_at == 20.0
+    assert "OPERATIONAL_WAIT" not in {e.state for e in w.of(AgvStateChanged, agv="A")}  # the node orders them first
 
 
 def test_the_serving_state_replays_and_does_not_depend_on_observers() -> None:
@@ -487,6 +546,40 @@ def test_a_rack_of_one_vertical_needs_a_heading() -> None:
     placement = bundle["resolved"]["placements"]["rack-R"]
     assert tuple(placement["position"]) == (0.0, 0.0, 0.0) and placement["rotation"] == 90.0
     assert dict(placement["footprint"]) == {"width": 1.25, "depth": 5.0, "height": 0.0}
+
+
+def test_two_aisle_handles_of_one_node_are_refused() -> None:
+    """Two lanes that meet: the last vertex of ``L`` and the first of ``M`` are distinct handles of one intersection
+    node. A rack on both would have two verticals, two locks and one node: preparation refuses it, and so does a rack
+    made once the layout is prepared."""
+
+    def lanes() -> tuple[Environment, list[Any]]:
+        env = Environment()
+        vertex = lambda name, x, y: {"id": name, "position": [x, y, 0]}  # noqa: E731
+        env.layout.set_network(
+            Lanes(
+                {
+                    "L": {"vertices": [vertex("a", 0, 0), vertex("b", 10, 0)]},
+                    "M": {"vertices": [vertex("a", 10, 0), vertex("b", 10, 10)]},
+                }
+            )
+        )
+        refs = [
+            env.layout.node_at(Address({"kind": "lane_vertex", "lane": lane, "vertex": name}))
+            for lane, name in (("L", "b"), ("M", "a"))
+        ]
+        assert refs[0] != refs[1]
+        return env, refs
+
+    env, refs = lanes()
+    Rack(env=env, name="rack-R", aisle=refs, levels=LEVELS, heading=0.0)
+    with pytest.raises(LayoutError, match="'rack-R'.*resolve to one node"):
+        env.layout.prepare()
+    env, refs = lanes()
+    env.layout.prepare()
+    with pytest.raises(LayoutError, match="'rack-R'.*resolve to one node"):
+        Rack(env=env, name="rack-R", aisle=refs, levels=LEVELS, heading=0.0)
+    assert all(entity.kind != "rack" for entity in env.entities.live())
 
 
 def test_a_rack_whose_ends_coincide_needs_a_heading() -> None:

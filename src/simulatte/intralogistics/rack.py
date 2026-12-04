@@ -49,6 +49,8 @@ _SIDES: tuple[RackSide, ...] = ("left", "right")
 
 register_rules(("no_lift",))
 
+_ALIASED = "Rack {name!r}: two of its aisle handles resolve to one node; the aisle nodes must be distinct"
+
 
 @dataclass(frozen=True)
 class RackSlot:
@@ -152,6 +154,8 @@ class Rack(Holder, Entity, kind="rack"):
         self._aisle: tuple[Node, ...] | None = None
         self._pending_aisle: tuple[NodeRef | PortRef, ...] | None = handles
         if len(nodes) == len(handles):  # the layout is finalized: every handle resolved at once
+            if len(set(nodes)) != len(nodes):
+                raise LayoutError(_ALIASED.format(name=name))
             self._aisle, self._pending_aisle = nodes, None
         self.levels: tuple[float, ...] = tuple(float(height) for height in heights)
         self.sides: tuple[RackSide, ...] = chosen
@@ -364,7 +368,10 @@ def _outline(rack: Rack, nodes: Mapping[str, tuple[str, ...]], geometry: Network
     """The rack's box: along the aisle from the least to the greatest projection of its aisle nodes on the heading,
     widened by half a bay at each end; across from the right edge to the left one, a depth of slots beyond half the
     aisle on each side that has slots."""
-    points = [geometry.positions[node_id] for node_id in nodes["aisle"]]
+    ids = nodes["aisle"]
+    if len(ids) != rack.verticals:  # the layout lists each bound node once
+        raise LayoutError(_ALIASED.format(name=rack.id))
+    points = [geometry.positions[node_id] for node_id in ids]
     origin = points[0]
     heading = rack.heading if rack.heading is not None else _heading(rack, origin, points[-1])
     cosine, sine = _unit(heading)
