@@ -337,8 +337,9 @@ def standard_target(
     Every candidate's first claim holds the items of the leg by which its route leaves the AGV's node, so when every
     arc leaving that node has a blocked item now no candidate can pass, and an idle search (`idle`) answers None at
     once: it does not ask the router, reads no route cost, makes none of the checks above and calls no user code they
-    would reach (nor is an invalid route of a router that is not built in then seen). The answer is the one the whole
-    search gives. A search that is not idle is not cut short. Under that controller and view, an examined candidate's
+    would reach. The answer is the one the whole search gives when that search answers; where it would raise, from
+    the router or from the check of an invalid route of a router that is not built in, the search answers None
+    instead. A search that is not idle is not cut short. Under that controller and view, an examined candidate's
     first claim is also tested for a blocked item right after the check of its route and before every other check,
     once per distinct claim of the search; a candidate refused there reads neither the view nor ``priority_fn``,
     which the controller's own admissibility test does not read for such a claim either. Any other controller or view

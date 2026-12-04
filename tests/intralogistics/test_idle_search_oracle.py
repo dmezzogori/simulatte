@@ -901,3 +901,29 @@ class TestNoWayOut:
         assert [entry for entry in log if entry[0] == "check"] == [("check", "P"), ("check", "FAR"), ("check", "Q")]
         assert len(tested) == len(set(tested)) == 2
         assert search(w.fleet.executor, w.agvs["M"], idle=True) is w.nodes["Q"]
+
+    def test_a_router_that_would_raise_is_not_asked_and_the_answer_is_none(self) -> None:
+        """Where the whole search raises (here a router of the user's own that raises for every request), the idle
+        search cut short answers None; a search that is not idle still asks the router and raises."""
+
+        class Raising:
+            calls = 0
+
+            def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
+                Raising.calls += 1
+                raise LookupError(f"no route to {request.destination.id}")
+
+        agvs, network = EXITS["zone"]
+        w = world(
+            lambda env: exits(env, **network),
+            {"M": "X", **agvs},
+            router=Raising(),
+            derive_corridors=False,
+            hold_back_dead_ends=False,
+        )
+        assert standard_target(w.fleet.executor, w.agvs["M"], idle=True) is None
+        assert Raising.calls == 0
+        with pytest.raises(LookupError):
+            oracle_standard_target(w.fleet.executor, w.agvs["M"], idle=True)
+        with pytest.raises(LookupError):
+            standard_target(w.fleet.executor, w.agvs["M"])
