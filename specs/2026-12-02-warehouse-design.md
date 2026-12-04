@@ -19,7 +19,7 @@
   `-1b-fleet-layer.md`, `-1c-migration.md`, `-2-components.md`, `-3a-configuration-and-builder.md`,
   `-3b-rules-and-slots.md`, `-3c-trace-kpis-failures.md`, `-4-demand-and-policies.md`, `-5-studio.md`. None is
   implemented.
-- **Decision ids:** `W1` to `W65`, recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
+- **Decision ids:** `W1` to `W66` (W66 an open point, not a decision), recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
   were taken while the plans were written. Of those, Davide confirmed W36, W37, W46 to W50, W54 and W55 and ruled on
   W53 on 2026-12-02; the others await his confirmation. W60 and W61 are his rulings of 2026-12-03 on the two points the
   review of stage 1 left open; W62 is his confirmation of the same day of a ruling of stage 2, and W63 his ruling of
@@ -224,6 +224,7 @@ decision or a passage of §5 to §11, that passage has been corrected and the ea
 | W63 | Decided by Davide on 2026-12-03 (finding 1 of the plan 1 evidence, seed 100381: a vehicle queued at a full station was sent by the rest slot on 94 rest moves, each given up at once in the same deadlock, until its battery ran out). The give-ups of a vehicle's rest and make-way moves count against the traffic policy's `max_give_ups`, per vehicle; the count is reset when a move or a mission of that vehicle completes (arrives). Past the bound the policy offers the move no give-up: the deadlock stands unless another reaction resolves it, and the run fails with `RunFailure(deadlock)`. A mission's give-ups are counted on the mission, as before (W28). The bound stays in the traffic policy (W43). Extends W43. |
 | W64 | Decided by Davide on 2026-12-04 (open point of the stage 3 result). Transport requests that nobody has taken appear in Studio's Overview: its Goods section lists, beside the counts of missions by state, one line per open request of the coordinator's recorded `requests` (W40), in natural order of id. A trace without a coordinator, such as one recorded by 0.18.0, shows none. Adds to the Overview of §7, which named no request line. |
 | W65 | Decided by Davide on 2026-12-04 (review of plan 1). `ChargingStation.swap` is dropped, with the last use of the 0.18.0 slot protocol. With it gone, `charging.ended` means only the end of a charge at a place: a fleet's vehicle reached its level and keeps its place until it leaves the station's node (`charging.left`); no slot is released by it. The code follows in a later commit. |
+| W66 | **Open, for Davide; not decided.** Whether the rest decision is taken once per mission or charge, as in 0.18.0, or kept as stage 2's ruling 23 has it (the stock rest slots asked at every `VEHICLE_IDLE`, retrying a vehicle that must move). The investigation of the deadlock share (`specs/research/2026-12-02-warehouse-deadlock-share.md`, §2.2 and §4) measured its cost at 98 deadlocked runs in 8,199 reservation runs of the random worlds under the standard policy, and found it behind the review's I1 and the livelock D1. Until Davide rules, after plan 3's first profile, ruling 23 stands and nothing changes it. |
 
 ## 5. Design: the generic layer
 
