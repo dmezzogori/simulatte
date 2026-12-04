@@ -103,7 +103,7 @@ board (the load weight of that drain). A service runs in this order:
    node.
 7. `service.ended`, then the lock is released.
 
-A service of the base time only emits no service event. The next example writes such a service by hand, as a
+A service of the base time only emits no service event. The next example writes a service with phases and a lock by hand, as a
 `Buffer` subclass whose drop-off has a lock, a travel in, a base time of 2 and a travel out; `Rack` and `Truck`, below,
 are holders of this kind that the library provides:
 

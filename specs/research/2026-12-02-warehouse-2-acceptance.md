@@ -29,7 +29,7 @@ What the evidence shows:
 - `layout_safety.py` gives the base's figures exactly at 100 and 200 worlds (Gates), so no world without a row changed.
 - Each rule of the lane design has a test in a small hand-built network and the cases of §9 run under `WaitOnly` and the
   standard policy with an independent monitor (Lane evidence). The monitor reports no violation in the 2,000-world
-  stress. The lane stress, the large benchmarks and the other long gates are re-run on the final tree by the controller:
+  stress (measured on `8dfcdbe8`; re-run on the final tree). The lane stress, the large benchmarks and the other long gates are re-run on the final tree by the controller:
   their entries in Gates are placeholders until then, and the figures in Lane evidence marked as older are replaced then.
 - The decisions D1 to D8 and the rulings of the work are in Decisions.
 
@@ -79,6 +79,8 @@ number and a design or companion item).
 | `tests/test_docs_run_blocks.py::test_intralogistics_run_blocks_match_example_files` | the page `docs/examples/intralogistics.md` embeds four scripts (`INTRALOGISTICS_BLOCKS`) | five: `intralogistics_components.py` is added after `intralogistics_traffic.py` | Task 32: Task 31's example goes on the examples page |
 | `tests/test_docs_run_blocks.py::test_the_run_blocks_of_the_fleet_layer_guides_execute` | `pallets-and-missions.md` has 3 `{ .run }` blocks (`FLEET_LAYER_GUIDES`) | 4: the new holders' example (a rack and a truck) | Task 32; design §8 |
 | `docs/guides/pallets-and-missions.md`, the first `{ .run }` block (not a test id) | the hand-written holder is a class `Truck(Buffer)` named `Truck` | the class is `LoadingBay` and the entity `Bay`, so that the name `Truck` is the library's; the printed output is the same | Task 32; D4 |
+| `studio/packages/scene/test/fixtures.test.ts` (`NAMES`) | lists the map fixtures of plan 1 | plus `components`, the frame of the components example | Task 31 |
+| `studio/packages/scene/src/draw/pick.ts` (`UNPLACEABLE`) and `studio/packages/scene/test/pick.test.ts` | the kinds never picked or drawn on the map: those of plan 1 | plus `truck`; a new test pins that a truck is neither drawn nor picked, and that a stand and a rack are | Task 22; D8 |
 
 No other test of plan 1 changed an expected value: the digests, pinned fingerprints, layout hashes, fixtures and times of
 plan 1 are as they were, and `test_random_worlds.py` passes unchanged after the monitor split of Task 27 (a refactor of

@@ -109,7 +109,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   the destination's `check_reachable`, so they are usable with every holder. Known limits: through traffic toward a
   vehicle waiting for a row on a two-way aisle can close a cycle (a deadlock under `WaitOnly`); the corridors the
   controller derives over rows stay derived, and under `WaitOnly` some rows are held to the end of a run (see the
-  acceptance record of plan 2); lanes are fixed at activation.
+  repository's acceptance record, `specs/research/2026-12-02-warehouse-2-acceptance.md`; a maintainer ruling on leaving
+  rows out of corridor derivation is pending); lanes are fixed at activation. A step aside by a vehicle whose travel
+  enters a row never stops on either junction of that row.
 - **Layout kinds and schema 1.2.** The placement `"outlined"`: a rack, a staging area and a dock carry an `outline`
   (four corners the component computes from its nodes) and are placed at its centre, with the rectangle's rotation and
   footprint; a stand is placed beside its node. A bundle with a target of kind `stand`, `rack`, `staging_area`, `dock` or
@@ -199,8 +201,6 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
 - **Layout bundles.** A bundle whose targets include a `buffer` with `node_ids` is named `layered-v2` as one with a
   warehouse was; other bundles keep `layered-v1`, with the same hashes. A bundle with a stand, rack, staging area or dock
   is schema 1.2 and `layered-v3` (see "Added").
-- **A step aside never stops a vehicle on a row's junction.** The search of a step aside by a vehicle whose travel
-  enters a row leaves out the lane nodes and the two junctions of that row; without lanes nothing changes.
 - **The Python reader refuses what 0.18.0 wrote with a warehouse.** `LayoutBundle.from_dict` raises `LayoutError` naming
   the kind `warehouse` for a bundle whose targets have a `warehouse` with `node_ids`, and `Trace.open` raises
   `TraceCorrupted` wrapping it for a trace of 0.18.0 that has one. Studio's TypeScript reader still opens such traces, draws

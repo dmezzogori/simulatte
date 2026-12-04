@@ -337,8 +337,9 @@ holds it too, and the stock rest slots leave it where it is until its retry or a
   the waiter's node, the waiter waits for the row, and the vehicle in the row waits for the junction. Under `WaitOnly` this
   is a deadlock, and the standard policy resolves it by a reroute. A layout whose aisles are one-way, with the rows the
   only two-way pieces, has no such cycle (the [components example](../examples/intralogistics.md#components) is built so).
-  In the random worlds of the lane stress, recorded in the acceptance record of plan 2, two-way aisles account for every
-  deadlock that involves a row under `WaitOnly`.
+  In the random worlds of the lane stress, recorded in the repository's acceptance record
+  (`specs/research/2026-12-02-warehouse-2-acceptance.md`; measured on `8dfcdbe8`, re-run on the final tree), two-way
+  aisles account for every deadlock that involves a row under `WaitOnly`.
 - *Waiting off the junction is not guaranteed by a rule.* The rule above keeps the waits for a row off the junctions in the
   cases examined, and the stress checks it after every event, but a vehicle can still come to wait on a junction in
   other ways, for example in the middle of a move or after a give-up there.

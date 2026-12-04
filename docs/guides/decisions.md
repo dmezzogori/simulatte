@@ -88,7 +88,7 @@ triggers. Components raise triggers as things happen.
 | `VEHICLE_READY` | a vehicle has nothing in progress and a queued mission | the vehicle |
 | `MISSION_RETURNED` | a mission gave up its unloaded travel and is confirmed again | the mission |
 | `PLACE_FREED` | a parking place or a station place is freed | the area or the station |
-| `TRUCK_ARRIVED` | a truck arrives (raised by a layer above) | the truck |
+| `TRUCK_ARRIVED` | a truck arrives at its dock (a `Truck` raises it itself when it is made) | the truck |
 | `TIMER` | a slot's own `Wait` fires | the slot's name |
 
 A layer above defines its own `StrEnum` of triggers: `coordinator.raise_trigger(trigger, subject=None)` accepts a member of

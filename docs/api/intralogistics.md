@@ -251,7 +251,7 @@ A stock is individual pallets in the positions of holders; see [Pallets, positio
 
 ### Stands, racks, staging areas, docks and trucks
 
-These holders build on `Holder`; the guide describes each in [Pallets, positions and missions](../guides/pallets-and-missions.md#stands). A rack's slot is addressed by a `RackSlot(span, place, side, level)`, whose `side` is a `RackSide` (`"left"` or `"right"`); a staging area's rows are `Lane`s, and a lane's `side` is a `Side` (`"start"` or `"end"`). The rules `no_lift`, `lane_blocked`, `lane_conflict` and `no_pick_up` are returned by their holder's `check_reachable`. `simulatte.intralogistics.lanes.lane_route` composes a route with the rows' paths; every router call of the fleet layer goes through it, and its names are not part of the interface.
+These holders build on `Holder`; the guide describes each in [Pallets, positions and missions](../guides/pallets-and-missions.md#stands). A rack's slot is addressed by a `RackSlot(span, place, side, level)`, whose `side` is a `RackSide` (`"left"` or `"right"`); a staging area's rows are `Lane`s, whose methods `access` and `path` take a `side`, a `Side` (`"start"` or `"end"`). The rules `no_lift`, `lane_blocked`, `lane_conflict` and `no_pick_up` are returned by their holder's `check_reachable`. `simulatte.intralogistics.lanes.lane_route` composes a route with the rows' paths; every router call of the fleet layer goes through it, and its names are not part of the interface.
 
 ::: simulatte.intralogistics.Stand
     options:

@@ -1510,6 +1510,6 @@ lane is made of the existing zone, hold-back and service-node mechanisms.
   stress counts these episodes (`HELD_BOUND` = 60 s); it found 42 in 39 `WaitOnly` runs and one under the standard policy.
 - **Evidence.** The cases of §9 (one vehicle for each lane, the way out held, two rows of one area, both sides at once,
   through traffic passing a junction while a vehicle waits for its row, the two-way cycle) are tests under both policies;
-  a stress of 2,000 random worlds under both policies has no monitor violation; the traffic evidence of the base is
+  a stress of 2,000 random worlds under both policies has no monitor violation (measured on `8dfcdbe8`, before the narrowing R7'; re-run on the final tree); the traffic evidence of the base is
   unchanged (`layout_safety.py --worlds 100`, the base's figures exactly). Figures and their commit are in the
   acceptance record.
