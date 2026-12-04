@@ -172,8 +172,15 @@ def _progressing(view: View, agv: AGV) -> bool:
 
 
 def _in_fleet_order(view: View) -> list[AGV]:
-    """The vehicles of the view's fleets, in fleet order, then id order within a fleet."""
-    return [agv for fleet in view.fleets() for agv in sorted(fleet.vehicles, key=lambda vehicle: vehicle.id)]
+    """The vehicles of the view's fleets that have a node, in fleet order, then id order within a fleet: a vehicle
+    without a node is not placed and has no route (``view.node`` raises for it), so a rest slot leaves it where it is,
+    as ``view.idle_vehicles`` leaves it out."""
+    return [
+        agv
+        for fleet in view.fleets()
+        for agv in sorted(fleet.vehicles, key=lambda vehicle: vehicle.id)
+        if agv.current_node is not None
+    ]
 
 
 def _off_service_node(view: View, agv: AGV) -> Send | None:

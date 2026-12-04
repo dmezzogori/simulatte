@@ -87,18 +87,23 @@ class View:
         return found
 
     def idle_vehicles(self, fleet: Fleet | None = None) -> tuple[AGV, ...]:
-        """The idle vehicles of `fleet`, or of every fleet: nothing in progress, no queued mission, no charge.
+        """The idle vehicles of `fleet`, or of every fleet: nothing in progress, no queued mission, no charge. A vehicle
+        without a node is left out: it is not placed, and the fleet's commands find no route for it.
 
         A vehicle a ``Stay`` was applied for in the round running is left out until the round's decisions end: the
         slot has decided where it rests, so a slot that keeps no memory of its answers is not asked about it again in
         that round (and the other slots, asked again after the ``Stay``, do not see it either)."""
         stayed = self._coordinator._stayed
-        return tuple(agv for owner, agv in self._vehicles(fleet) if _idle(owner, agv) and agv not in stayed)
+        return tuple(
+            agv
+            for owner, agv in self._vehicles(fleet)
+            if _idle(owner, agv) and agv not in stayed and agv.current_node is not None
+        )
 
     def ready_vehicles(self, fleet: Fleet | None = None) -> tuple[AGV, ...]:
         """The ready vehicles of `fleet`, or of every fleet: a queued mission about to start, no charge request waiting
-        for a place and no retry delay."""
-        return tuple(agv for owner, agv in self._vehicles(fleet) if _ready(owner, agv))
+        for a place and no retry delay; a vehicle without a node is left out, as from :meth:`idle_vehicles`."""
+        return tuple(agv for owner, agv in self._vehicles(fleet) if _ready(owner, agv) and agv.current_node is not None)
 
     def moving_vehicles(self, fleet: Fleet | None = None) -> tuple[AGV, ...]:
         """The vehicles of `fleet`, or of every fleet, on a rest or make-way move."""

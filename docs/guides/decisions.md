@@ -273,8 +273,8 @@ real control system could know. Vehicles are listed in id order; a Position give
 |---|---|
 | `now`, `raised()` | the time, and the triggers raised for this round with their subjects |
 | `fleets()`, `requests()` | the coordinator's fleets and open requests |
-| `idle_vehicles(fleet=None)` | nothing in progress, no queued mission, no charge |
-| `ready_vehicles(fleet=None)` | nothing in progress, a queued mission, no charge waiting for a place, no retry delay: the mission starts at the end of the round |
+| `idle_vehicles(fleet=None)` | nothing in progress, no queued mission, no charge; not a vehicle without a node, nor one a `Stay` was applied for in this round |
+| `ready_vehicles(fleet=None)` | nothing in progress, a queued mission, no charge waiting for a place, no retry delay: the mission starts at the end of the round; not a vehicle without a node |
 | `moving_vehicles(fleet=None)` | on a rest or make-way move |
 | `busy(agv)`, `charging(agv)`, `queue(agv)` | a mission, move or charge in progress; a charge from its decision until the vehicle leaves the station's node; the confirmed missions not started |
 | `node(agv)` | where its next travel starts (the stop node for a moving vehicle) |

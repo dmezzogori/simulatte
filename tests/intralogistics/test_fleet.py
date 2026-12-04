@@ -35,7 +35,14 @@ from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.mission import Mission, MissionState
 from simulatte.intralogistics.parking import ParkingArea
-from simulatte.intralogistics.policies import NearestIdle, NearestParking, StayInPlace, ThresholdThenFull
+from simulatte.intralogistics.policies import (
+    EnergyAware,
+    NearestIdle,
+    NearestParking,
+    RoundRobin,
+    StayInPlace,
+    ThresholdThenFull,
+)
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import FastestRouter, Route, Router, RouteRequest
 from simulatte.intralogistics.sku import SKU
@@ -359,6 +366,44 @@ def test_a_vehicle_without_a_node_is_not_placed() -> None:
     traffic = m.fleet.traffic_controller
     assert isinstance(traffic, ReservationController)
     assert traffic.view.holders(m.node("A")) == (m.agvs["with-node"],)
+
+
+@pytest.mark.parametrize(
+    "slots",
+    [
+        pytest.param(lambda: Controller(dispatch=NearestIdle()), id="NearestIdle"),
+        pytest.param(lambda: Controller(dispatch=RoundRobin()), id="RoundRobin"),
+        pytest.param(lambda: Controller(rest=StayInPlace()), id="StayInPlace"),
+        pytest.param(lambda: Controller(rest=NearestParking()), id="NearestParking"),
+        pytest.param(lambda: Controller(charging=ThresholdThenFull(threshold=0.2)), id="ThresholdThenFull"),
+        pytest.param(lambda: Controller(charging=EnergyAware()), id="EnergyAware"),
+    ],
+)
+def test_the_stock_slots_leave_out_a_vehicle_without_a_node(slots: Any) -> None:
+    """The review's model (plan 1, I3): ``ghost`` without a node, ``real`` on ``WH_B_IN``, one request at 0, and
+    ``ghost`` raised ``VEHICLE_IDLE`` at 0 with a tenth of its battery (as a user's ``raise_trigger`` may), so that
+    every slot reads it. The view lists neither as idle nor ready a vehicle without a node, and the rest slots do not
+    examine it: no slot asks for its node (``RuntimeError: ghost has no current node`` before), and the request is
+    served by ``real`` under a dispatch slot. 0.18.0's policies skipped such a vehicle in the same way."""
+    env = Environment()
+    m = model(
+        env,
+        line(*SIMPLE),
+        vehicles={"ghost": None, "real": "WH_B_IN"},
+        levels={"ghost": 100.0},
+        stations={"CS": "CORRIDOR"},
+        controller=slots(),
+    )
+    assert m.coordinator is not None
+    ghost = m.agvs["ghost"]
+    m.coordinator.raise_trigger(Trigger.VEHICLE_IDLE, ghost)
+    m.at(0.0, m.request)
+    env.run(until=100.0)
+    assert env.failure is None and ghost.current_node is None
+    view = m.coordinator.view
+    assert ghost not in view.idle_vehicles() and ghost not in view.ready_vehicles()
+    served = m.coordinator.controller.dispatch is not None
+    assert [agv for _, agv in concluded(m)] == (["real"] if served else [])
 
 
 def test_a_concluded_mission_keeps_the_destination_node_held() -> None:
