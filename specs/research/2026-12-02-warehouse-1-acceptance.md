@@ -2257,6 +2257,34 @@ for an answer of None). Where the whole search would raise (a router that raises
 the user's own), the idle search cut short answers None: documented in the docstring and the guide rather than made
 equal, which would mean asking the router; a new scene in `TestNoWayOut` shows it.
 
+I2, I3 and I4 of the review: no expectation of an existing test changed. I2: the round keeps the vehicles a `Stay`
+was applied for until its decisions end and `View.idle_vehicles` leaves them out (the alternative not chosen: a query
+`View.stayed()`, which every slot would have to read); the `not_idle` check of a `Stay` reads the fleet's own idle
+state, so a slot that answers `Stay` for the same vehicle without reading the view still stalls
+(`test_more_decisions_in_a_round_than_its_bound_stall_the_run`, unchanged). New test
+`test_decision_round.py::test_a_rest_slot_without_memory_that_answers_stay_stops_asking` (the review's probe; failed
+`stalled` at 6.0275 before). I3: `View.idle_vehicles`, `ready_vehicles` and the stock rest slots' vehicle list leave
+out a vehicle without a node; new test `test_fleet.py::test_the_stock_slots_leave_out_a_vehicle_without_a_node`, one
+case per stock slot, on the review's model: before the fix `NearestIdle`, `RoundRobin`, `NearestParking`,
+`ThresholdThenFull` and `EnergyAware` raised `RuntimeError: ghost has no current node`; `StayInPlace` never asks for
+the node of a vehicle that need not move (none without a node must), and its case failed only on the view's list. I4:
+new tests `test_view.py::test_the_energy_of_a_route_is_drawn_at_each_arc_cap` and
+`test_travel.py::test_an_arc_drains_its_energy_at_its_average_speed`, values by hand; each fails under one of the
+review's mutations (drain at twice the average speed; estimate without the arc's limit; estimate without the floor at
+0), checked by editing `travel.py` and restoring it. The safety script on the hundred worlds from 100000 gave output
+identical to the run before the fixes (but for the wall-clock line) after I2, after I3 and at the end.
+
+M1 of the review, left to documentation (the alternative the review names): a refusal at construction would refuse the
+`Controller(charging=...)` without a rest slot that 21 call sites of the existing tests build on purpose
+(`test_stock_slots` 14, `test_fleet` 2, `test_charging` 2, `test_idle_power`, `test_traffic_scenarios`,
+`test_decision_round`; and two cases of the new I3 test); none in the examples, benchmarks or random worlds; the
+docstring of `Controller` and the guide now say that such a vehicle is lost to the stock dispatch slots and that nothing
+fails the run. M3: the design's §5.4 sentence, W56's row and the guide give the rule the round has. M7, left: a refusal
+in `Fleet.assign` needs the request the mission serves passed to the fleet (the coordinator calls `assign` while the
+request is still open), the same refusal in `Fleet.replace_pallet`, and it makes illegal the scenario of
+`test_stock_slots.py::test_nearest_idle_skips_a_request_whose_pallet_was_taken`, which takes a requested pallet by a
+direct `assign`; no random world calls `fleet.assign`.
+
 M9 of the review (corrections of this record, no test changed): the two §17 scenarios of `test_traffic_scenarios.py`
 that run differently from 0.18.0 across instants are now rows of its table, with the review's measurements on both
 trees, and the sentence that said every scenario keeps its graph, vehicles, starts and times names them; the row of
