@@ -746,7 +746,8 @@ def test_an_interrupted_idle_move_of_a_kinematic_vehicle_gives_the_slot_back_eve
     """The parking node END lies beyond FAR and F2 (15 m, then 7.5 m each). Interrupted in the first arc, the vehicle
     passes FAR at speed and rests at F2, the first node a braking distance (1.40625 m) beyond it; interrupted in the
     second arc it passes F2 at speed and rests at END (spec §8.3). The interrupt is a mission assigned to A on its
-    rest move (W47), which releases the reservation at once, also when A comes to rest on END."""
+    rest move (W47), which releases the reservation at once, also when A comes to rest on END. Where the move comes to
+    rest, A holds that node only and has no pending claim (0.18.0's ``TestInterruptSafety``, at mission level)."""
     slot = Always()
     m = mission_world(
         lambda env: build(
@@ -771,10 +772,22 @@ def test_an_interrupted_idle_move_of_a_kinematic_vehicle_gives_the_slot_back_eve
     slot.node = m.nodes["END"]
     m.order("WH-S", "WH-D")
     _interrupt_with_a_mission(m, interrupt_after)
+    traffic = m.fleet.traffic_controller
+    assert isinstance(traffic, ReservationController)
+    a, graph = m.agvs["A"], traffic.view.graph
+    resources = {r for u in graph.nodes for v, _ in graph.outgoing(u) for r in traffic.view.resources(u, v)}
+    at_rest: list[tuple[tuple[str, ...], int]] = []
+
+    def holding(_: Any) -> None:
+        held = tuple(getattr(r, "id", repr(r)) for r in traffic.ledger.held(a))
+        at_rest.append((held, sum(traffic.view.pending(r) for r in resources)))
+
+    m.env.bus.subscribe(holding, (AgvMoveInterrupted,))
     m.env.run()
-    (reserved,) = m.events(ParkingReserved)[:1]
-    (interrupted,) = [e for e in m.events(AgvMoveInterrupted) if e.t >= reserved.t][:1]
+    reserved = m.events(ParkingReserved)[0]
+    (interrupted,) = [e for e in m.events(AgvMoveInterrupted) if e.t >= reserved.t]
     assert interrupted.node == ("END" if kept else "F2")
+    assert at_rest == [((interrupted.node,), 0)]
     (released,) = m.events(ParkingReleased)
     assert (released.agv, released.reason) == ("A", "preempted")
 

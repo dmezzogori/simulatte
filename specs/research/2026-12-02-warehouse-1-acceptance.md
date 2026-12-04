@@ -2251,6 +2251,18 @@ that run differently from 0.18.0 across instants are now rows of its table, with
 trees, and the sentence that said every scenario keeps its graph, vehicles, starts and times names them; the row of
 `test_time_spent_charging_does_not_drain_but_time_queued_for_a_slot_does` no longer calls B's events those of 0.18.0.
 
+M10 of the review, the parts that are a small test edit moving no pinned value:
+`test_idle_traffic.py::test_an_interrupted_idle_move_of_a_kinematic_vehicle_gives_the_slot_back_even_if_it_ends_on_the_target`
+(kept as is but for these assertions) again requires exactly one interrupt after the first parking reservation, as
+0.18.0 did (`07fbc29a:tests/intralogistics/test_idle_traffic.py:713`; the first reservation is read as `[0]`, since
+the rest slot reserves the place again after the second mission), and asserts at mission level, under
+`ReservationController`, what the pre-empted move holds where it comes to rest: that node only (`ledger.held`, `F2`
+or `END`) and no pending claim (`view.pending` over every resource), the property 0.18.0's
+`TestInterruptSafety` (`07fbc29a:tests/intralogistics/test_coordinator.py:1578`, `:1883`) asserted. No value moved.
+Left, with the cause: `test_two_fleets_share_a_controller` keeps no rest slot (a rest slot would add the moves off the
+bays and change the times it pins; recorded above); the seeded whole-run series of `FleetTimeSeries` need new
+fixtures, a task of its own.
+
 ## Evidence
 
 ### Task 5
