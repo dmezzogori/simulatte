@@ -3,9 +3,13 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** amended on 2026-12-04 from the review of plan 1 (`90242def`), section 7 of
+**Status:** amended again on 2026-12-04 at the start of stage 4, against the code at `5020d4fc` (after the two fix
+rounds of plan 1: I1 to I4, W65's leftovers, D1 and D2 of the deadlock-share investigation; points marked "amended at
+stage 4"); amended on 2026-12-04 from the review of plan 1 (`90242def`), section 7 of
 [`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md);
-written on 2026-12-02 from the approved design. No task is implemented yet.
+written on 2026-12-02 from the approved design. No task is implemented yet. Below, "D1" and "D2" without qualification
+are this plan's decisions (the lane zone, the junction); the fix round's D1 (`NearestParking`, `055f9374`) and D2 (a
+charge's travel may give up, `547d68df`) are named with their commits.
 
 **Goal:** The generic holders `Stand`, `Rack`, `StagingArea` with lanes, `Dock` and `Truck` on plan 1's holder
 interface; the layout kinds of 0.19.0 with their placement, schema 1.2 and the placement algorithm `layered-v3`; each
@@ -63,16 +67,31 @@ All constraints of plan 1 (part A's list and the additions of parts B and C) hol
 
 The signatures this plan consumes are in the code as the plan writes them: the `Holder` interface, `Service`, `Phase`,
 `LiftSpeeds`, `AGVType.lift`, the `Position` interface, `create_pallet`, `remove_pallet`, `register_rules`,
-`Trigger.TRUCK_ARRIVED`, `ComponentKind` with `outline`, `TravelHost.lane_nodes`, `head` and `travel(tail=)` (stubs that
-raise `NotImplementedError`), `PalletInvariants` and `FullReplay`. Tasks 21, 29 and 30 were built by plan 1. What is new
+`Trigger.TRUCK_ARRIVED`, `ComponentKind` with `outline`, `TravelHost.lane_nodes` and `head` (which answer empty values,
+`mission.py:325-332`), `TravelExecutor.travel`, which raises `NotImplementedError` for a tail, a lane node or a head
+(`travel.py:507`), the view's `_end`, which raises it for a position whose holder has an approach (`view.py:384-390`,
+behind `View.route_cost` and `energy`; so from Task 25 until Task 26 a view cost or a mission on a staging position
+raises), `PalletInvariants` and `FullReplay` (amended at stage 4). Tasks 21, 29 and 30 were built by plan 1. What is new
 or different, for the authors of the tasks below (each point is also stated in the task it concerns):
 
 - Plan 1's review (section 7, point 12, finding I1) is done before this plan starts: Task 26 rewrites the router calls of
   `travel.standard_target`, which the fix of I1 (parts (a) and (b): a `None` before any router call when every arc
   leaving the vehicle's node has a blocked item, and the first claim tested first, once per distinct claim) changes.
   Start Task 26 from the function as that fix leaves it, and keep what its docstring then says of the router not being
-  asked.
-- `View.move_returned` and `View.made_way_from` exist (the rest slots and the standard search read them); a route
+  asked. Amended at stage 4: the early None is narrower than "every arc has a blocked item" alone. It applies only to an
+  idle search, under exactly `ReservationController` with its own `ReservationView`, on the host's graph
+  (`travel.py:353-355`); free flow, a custom controller or view, and a step aside get the whole search. It reads every
+  arc leaving the node (`host.graph.outgoing(origin)`), including arcs a head forbids, so with a head it stays correct
+  and fires only when the other arcs are blocked too. Task 26 keeps these conditions, and changes the docstring's "asks
+  the router once for each node" (`travel.py:313-314`) to once, or twice when the host has lane nodes and the plain
+  route crosses a row.
+- `View.move_returned`, `View.made_way_from`, and (amended at stage 4) `View.move_ended` (`view.py:137`) and
+  `View.delayed` (`view.py:124`) exist; the view's `idle_vehicles` and `ready_vehicles` leave out a vehicle without a
+  node, and a vehicle a `Stay` was applied for is left out of `idle_vehicles` until the round's decisions end (I2,
+  `0a82d927`); the stock rest slots leave alone a vehicle in a retry delay, of a mission or of a charge
+  (`policies.py:132-137`), and `NearestParking` does not park again a vehicle that has just made way
+  (`policies.py:314-315`); a charge's travel may give up, the vehicle keeping its place and standing out the delay in
+  `CHARGING_WAIT` where it stopped (`547d68df`, `mission.py:699-722`). A route
   query about a vehicle with an emptied battery fails the run (`agv._fail_if_emptied`; `Fleet._reachable`, `View`'s
   reads); `Fleet.service_nodes` is computed once, at activation, from the live entities that define `service_nodes()`
   (a `Dock` covers its trucks, as Task 28 says, though they arrive after activation).
@@ -80,9 +99,11 @@ or different, for the authors of the tasks below (each point is also stated in t
   the old set).
 - `Controller` has three slots (charging, dispatch, rest): a per-fleet dispatch needs a joint controller.
 - `ChargingStation.request` takes no `until`.
-- Rulings of 2026-12-04, in progress in the fix round that precedes this plan: `ChargingStation.swap` is being removed
-  (nothing here may use it; a charge is a `Charge` decision), and untaken transport requests will appear in Studio's
-  Overview (the Overview checks of Tasks 31 and 32 read the panel as that change leaves it).
+- Rulings of 2026-12-04, done (amended at stage 4): `ChargingStation.swap`, the station's `swap_pool` field and the
+  `mode` of the charging events are removed (W65, `afcef110`, `8fbbe2bc`; a charge is a `Charge` decision); the
+  Overview lists untaken transport requests (W64, `8dc454bf`) and `docs/guides/studio-map.md` already says so.
+- The file:line references below are those of `5020d4fc` (amended at stage 4). The travel's router call is in
+  `_Trip._route` (`travel.py:974-990`), a method of the trip, not of `TravelExecutor`.
 
 ## Decisions this plan takes
 
@@ -141,9 +162,13 @@ This plan changes no signature of plan 1. It fills these extension points:
 1. A vehicle that has dropped off in a row and has no mission: if the rest slot leaves it there it holds the row's
    zone for ever. The standard search must find a node outside by the side it entered. Plan 1's round fails a `Stay`
    (rule `stay_on_service_node`) only in the case it checks: the vehicle was raised idle in that round and the search
-   finds a node at that instant (review M3; `coordinator.py:532-539`). A vehicle in a row whose way out is not
+   finds a node at that instant (review M3; `coordinator.py:535-542`). A vehicle in a row whose way out is not
    admissible at that instant stays, legally; the stock slots retry, a custom slot may never. Task 26 tests the case the
-   round catches, and decides how a row held by a vehicle with no mission is caught otherwise.
+   round catches, and decides how a row held by a vehicle with no mission is caught otherwise. Amended at stage 4: a
+   vehicle in the retry delay of a mission (`TRAFFIC_WAIT`) or of a charge (`CHARGING_WAIT`, `547d68df`) also holds its
+   row with no mission in progress; it is not idle, the round's stay rule does not apply and the stock rest slots leave
+   it (`view.delayed`), so it leaves by its own retry or a make-way move. Whatever counts rows held without a mission
+   says whether it counts these.
 2. Two drop-offs confirmed into one row from the same side, in either order, and a pick-up whose path crosses a
    reserved position: the later confirmation is refused with `lane_conflict` or `lane_blocked` and nothing changes.
    Test in Task 26.
@@ -158,13 +183,15 @@ Tasks run in order; Tasks 21, 29 and 30 were folded into plan 1 and are kept as 
 difficult ones and should go to the most capable implementer; Tasks 23 and 28 are routine. The fix of finding I1 of the
 review of plan 1 (the idle search, parts (a) and (b)) comes before Task 26, which rewrites the same function. Gates:
 after Task 22, every pinned layout hash unchanged; after Task 26, `benchmarks/layout_safety.py --worlds 100 --first
-100000` exits 0 with the counts of plan 1's record after W63 for those hundred worlds (69 runs failed `deadlock`, 18
-`battery_depleted`, 10,797 waits, 3,168 resolved deadlocks), which Task 26 must leave unchanged (no world of that run
-has a row), and plan 1's gate test `test_three_transfers_keep_the_018_times` unchanged (the floors of plan 1's Task 13
-are met over the first 103 worlds, not 100, so a run over exactly 100 worlds is compared with these four figures and not
-with the floors); after Task 27, the lane evidence recorded; after Task 28, the overhead gate of CI (plan 1, Task 2) and
-`layout_safety.py --worlds 200 --first 100000` exits 0 with any change in its counts listed (against the figures above
-for the first 100 worlds; plan 1's floors are met at 103); after Task 32, the gates of the acceptance record and one
+100000` exits 0 with the counts of the base of this stage (`5020d4fc`, measured at the start of stage 4, after the fix
+round's D1 and D2: 600 runs, 73 failed `deadlock`, 18 `battery_depleted`, and for the reservation runs 10,631 waits,
+3,098 resolved deadlocks and 479 stuck waits, no violation), which Task 26 must leave unchanged (no world of that run
+has a row), and plan 1's gate tests `test_three_transfers_keep_the_018_times` (`test_builders.py` and
+`test_stock_slots.py`) unchanged (the floors of plan 1's Task 13 are met over the first 105 worlds, not 100, so a run
+over exactly 100 worlds is compared with these figures and not with the floors); after Task 27, the lane evidence
+recorded; after Task 28, the overhead gate of CI (plan 1, Task 2) and `layout_safety.py --worlds 200 --first 100000`
+exits 0 with any change in its counts listed (against the base's figures for 200 worlds: 1,200 runs, 161 `deadlock`, 18
+`battery_depleted`; 21,232 waits, 5,911 resolved deadlocks, 932 stuck waits); after Task 32, the gates of the acceptance record and one
 review of the whole plan against §5.2, §5.6, §5.9, W5, W16, W24, W31 and W36 to W38.
 
 ---
@@ -472,29 +499,37 @@ over the environment's holders, computed at activation; a vehicle whose node at 
 `ValueError` naming the vehicle and the lane. A travel with a tail records (lane, tail) for its vehicle; `head(agv)` is
 the reversed tail from the vehicle's node to the tail's access node while the vehicle's node is on that tail, else ().
 The record is cleared by a departure from an access node to its junction. As the code is, `departed(agv, node)`
-(`travel.py:1206`) passes only the node left, so that "a departure from an access node to its junction" cannot be told
+(`travel.py:1248`) passes only the node left, so that "a departure from an access node to its junction" cannot be told
 from a departure from the same node into the row (amended 2026-12-04, review of plan 1, section 7, point 3). Open choice
 for the implementer of this task, which the review leaves open: either add the next node to the protocol
 (`TravelHost.departed` and `MissionRules.departed`, which plan 3b's `PlantRules.departed` also reads, Task 42), or keep
 the direction in the executor's record. Whichever is taken, a test departs from an access node into the row and out of
 it, and only the second clears the record; plan 3b is told which. The mission legs already pass their approaches as
 tails and every travel its head (plan 1, Task 9). Every router call of the fleet layer goes through `lane_route`, and
-they are more than the travel and the search (amended 2026-12-04, review point 5): `Fleet._reachable` (`fleet.py:566`,
-shared by `assign`, `replace_pallet`, `send` and `charge`); the idle search (`travel.py:361`, each candidate, with
-`head(agv)`); the travel (`TravelExecutor._route`, `travel.py:932-948`: its start, a reroute and a step aside);
-`View._route` (`view.py:293`, behind the view's costs and energies; the view's `standard_target` now takes `parking=`
-and leaves out the nodes of `View.made_way_from`, which the composed search keeps); and `MissionExecutor.reaches_next`
-(`mission.py:423`, new in plan 1's stage 3, used by make-way and by the rest search). One more case is not a router
-call: `MissionExecutor._travel` returns `ARRIVED` when the vehicle is already on the goal (`mission.py:585`), before the
-travel executor sees a tail, so a non-empty tail would be skipped; this task says what a leg with a tail does for a
-vehicle standing on its goal and tests it. A reroute or a step aside is not offered while the vehicle is on a node of
-its head or its tail. `Fleet.assign` validates two legs: from the vehicle's node (or `after.destination`) to the
-pallet's position unloaded, and from it to the destination loaded, each composed as the executor will travel it, after
-the holders' `check_reachable` (plan 1's order), with `unreachable`. The view composes a position's approach by plan 1's
-meaning of `loaded` (Task 10); an origin node that is a lane node is accepted only as `agv`'s own node, with
-`head(agv)`; any other lane node end gives `inf`. The stock slots of plan 1 cost vehicles with positions (plan 1, Task
+they are more than the travel and the search (amended 2026-12-04, review point 5; lines amended at stage 4, and these
+five are all the router calls of the fleet layer at `5020d4fc`): `Fleet._reachable` (`fleet.py:567`, its router call at
+`:575`, shared by `assign`, `replace_pallet`, `send` and `charge`); the idle search (`travel.py:390`, each candidate,
+with `head(agv)`); the travel (`_Trip._route`, `travel.py:974-990`, called at `:1003`, `:1375`, `:1379`, `:1406`,
+`:1411`: its start, a reroute and a step aside); `View._route` (`view.py:300`, router call at `:316`, behind the view's
+costs and energies; the view's `standard_target` now takes `parking=` and leaves out the nodes of
+`View.made_way_from`, which the composed search keeps); and `MissionExecutor.reaches_next` (`mission.py:431`, router
+call at `:449`, used by make-way and by the rest search). One more case is not a router call: `MissionExecutor._travel`
+returns `ARRIVED` when the vehicle is already on the goal (`mission.py:612`), before the travel executor sees a tail, so
+a non-empty tail would be skipped; this task says what a leg with a tail does for a vehicle standing on its goal and
+tests it. Amended at stage 4: the same shortcut is taken in `TravelExecutor.travel` (`travel.py:509`), `Fleet._reachable`
+(`fleet.py:569`, which answers True when origin equals destination) and `MissionExecutor.reaches_next`
+(`mission.py:446`); what this task fixes holds in all four, and `reaches_next` composes a delayed mission's leg with its
+pick-up approach as tail, as the leg is travelled (`mission.py:785-789`). A reroute or a step aside is not offered while
+the vehicle is on a node of its head or its tail. `Fleet.assign` validates two legs: from `Fleet.start_node(agv)` (the
+vehicle's node or, on a rest or make-way move, the node at which an interrupt would stop it, `TravelExecutor.stop_node`,
+possibly a later node of its head; amended at stage 4, `fleet.py:251-261`, `:334`; `replace_pallet` and `charge` start
+there too) or `after.destination` to the pallet's position unloaded, and from it to the destination loaded, each
+composed as the executor will travel it, after the holders' `check_reachable` (plan 1's order), with `unreachable`. The
+view composes a position's approach by plan 1's meaning of `loaded` (Task 10); an origin node that is a lane node is
+accepted only as `start_node(agv)` (which `View.node(agv)` returns), with the part of `head(agv)` from that node on; any
+other lane node end gives `inf`. The stock slots of plan 1 cost vehicles with positions (plan 1, Task
 11) through the view, so their costs use the composed legs; but the stock dispatch slots do not use them unchanged for
-holders with these rules (amended 2026-12-04, review point 6): `policies.py:212` calls
+holders with these rules (amended 2026-12-04, review point 6): `policies.py:221` calls
 `view.first_free(request.destination)` without the vehicle, and no stock slot asks the origin's `check_reachable`, so
 that `Fleet.assign` refuses (`lane_blocked`, `lane_conflict`, `no_lift`) and the round fails the run as
 `invalid_decision`. Open choice, which the review leaves open: either the stock slot's `_servable` asks both checks (the
@@ -513,14 +548,20 @@ every value is plan 1's.
   when the plain answer has the shape, two when it crosses a row); Review Focus 1:
   `test_a_vehicle_left_in_a_row_is_sent_out` (`view.standard_target` of a B vehicle at P(0,2) is outside the area,
   reached by the start side; at the instant the vehicle is raised idle, with that node found, a rest slot that answers
-  `Stay` once for it fails the run `invalid_decision`, rule `stay_on_service_node`. The slot answers once and keeps
-  that memory itself: a slot without memory is asked again at once, `Stay` leaves no mark the view shows, and the
-  round fails as `stalled`, finding I2 of the review of plan 1, which this test must not depend on), and, as restated
-  (amended 2026-12-04, review point 4), `test_a_row_held_by_a_vehicle_with_no_mission_is_not_failed_by_the_round`
-  (the vehicle's way out, the access node on its side, is not admissible at the instant it becomes idle: `Stay` is not
-  refused; the stock rest slots retry at their cadence and the vehicle leaves when the way is free; the row is not
-  held for ever) and, if the choice below is taken, the lane monitor's count of a row held by a vehicle with no mission
-  for longer than a bound; a give-up of an empty leg on the start access node restarts with the head. Open choice for the
+  `Stay` for it fails the run `invalid_decision`, rule `stay_on_service_node`. Amended at stage 4: the slot needs no
+  memory; once a `Stay` is applied the vehicle is left out of `view.idle_vehicles()` until the round's decisions end
+  (I2, `0a82d927`), so the round ends and fails with that rule; the stayed vehicle is hidden from the dispatch slot too
+  for the rest of that round), and, as restated (amended 2026-12-04, review point 4; cause amended at stage 4),
+  `test_a_row_held_by_a_vehicle_with_no_mission_is_not_failed_by_the_round` (the standard search finds no node at the
+  instant the vehicle becomes idle. The access node is in the zone the vehicle holds and is never the cause; a case
+  that occurs is a vehicle idle on its access node at the end of a rest move that gave up there, the junction held,
+  under the standard policy: `Stay` is not refused; the stock rest slots answer `Wait` while some other vehicle is busy
+  outside a wait (`policies.py:59-61`, `:168-173`), else None until a later `VEHICLE_IDLE` or `PLACE_FREED`, and the
+  vehicle leaves when the way is free; the row is not held for ever) and, if the choice below is taken, the lane
+  monitor's count of a row held by a vehicle with no mission for longer than a bound; a give-up of an empty leg, and
+  (amended at stage 4) of a charge's travel (`547d68df`), on the start access node: the vehicle stands out the delay
+  there (`TRAFFIC_WAIT`, or `CHARGING_WAIT` with its place kept), the stock rest slots do not move it
+  (`view.delayed`), and the retry, or a make-way move made meanwhile, starts with the head. Open choice for the
   implementer, which the review leaves open: whether such a row is caught some other way (a count in Task 27's lane
   monitor) or by nothing beyond the stock slots' retries; the plan's earlier statement that the stay rule fails the run
   in every such case does not hold; Review Focus
@@ -534,8 +575,8 @@ every value is plan 1's.
   after the fix of finding I1 the idle search does not ask the router at all when every arc leaving the vehicle's node
   has a blocked item, so no test of this task counts the router's calls of the idle search.
 - [ ] Implement; focused runs of `tests/intralogistics`, full suite; `benchmarks/layout_safety.py --worlds 100 --first
-  100000` exits 0 with 69 `deadlock` and 18 `battery_depleted` failures, 10,797 waits and 3,168 resolved deadlocks
-  (plan 1's record after W63).
+  100000` exits 0 with the base's figures (amended at stage 4: 73 `deadlock` and 18 `battery_depleted` failures,
+  10,631 waits, 3,098 resolved deadlocks and 479 stuck waits, as measured on `5020d4fc`).
 - [ ] Commit `feat(intralogistics): routes into and out of staging rows are composed from the router and the area`.
 
 ### Task 27 — Lane evidence (W5, W16, §5.6, §9, §12, D1)
@@ -564,7 +605,7 @@ class LaneRunRecord: outcome: str; failure: tuple[str, float] | None; events: in
 
 `LaneMonitor(Monitor)` cannot extend plan 1's monitor as it is (amended 2026-12-04, review of plan 1, section 7, point
 7): `Monitor.__init__` takes a `BuiltWorld` and reads its `WorldSpec` throughout, with `reference_graph(spec)` for the
-geometry (`tests/intralogistics/random_worlds.py:1388` on), and a lane world has neither. Open choice for the
+geometry (`tests/intralogistics/random_worlds.py:1392` on, `__init__` at `:1413`, lines of `5020d4fc`), and a lane world has neither. Open choice for the
 implementer, which the review leaves open: either give lane worlds a spec the monitor can read (a `WorldSpec` for the
 lane worlds, with the reference graph of their network), or split the part of the monitor that needs no spec into a base
 that `LaneMonitor` extends; the interface above holds for both.
@@ -751,8 +792,7 @@ staged, loaded, trucks departed and failures.
 - [ ] Generate the trace fixture and the map frame; `tests/core/test_trace_fixtures.py` and the TypeScript conformance
   reader pass on it; `components.test.ts`: the frame projects without error, and every map item of another kind equals
   that of the same frame with the entities of the new kinds removed; the Overview panel builds (it also lists the
-  untaken transport requests, by the ruling of 2026-12-04 in progress when this was amended: generate the frame after
-  that change, and let the test expect the requests the example leaves untaken at its end, if any).
+  untaken transport requests, W64: let the test expect the requests the example leaves untaken at its end, if any).
 - [ ] In `studio/`: `pnpm typecheck && pnpm test`. Full suite.
 - [ ] Commit `feat(examples): a model with a stand, a rack, a staging area and a dock`.
 
@@ -762,7 +802,9 @@ staged, loaded, trucks departed and failures.
 truck's bed; lanes and composed routes, reachability rules, docks and trucks), `docs/guides/intralogistics.md` (lanes in
 the traffic section: the declaration, where a vehicle waits, the two-way aisle limit), `docs/guides/layout.md` (the four
 kinds, outlined placement, schema 1.2, `layered-v3`), `docs/guides/events-and-traces.md` (every event added or changed),
-`docs/guides/studio-map.md` (the new kinds are recorded and not drawn; the Overview lists untaken transport requests),
+`docs/guides/studio-map.md` (amended at stage 4: a stand, rack, staging area and dock keep the plain glyph of a kind
+the map does not know until plan 5, `studio/packages/scene/src/index.ts:613-617`; a truck is not drawn; the Overview's
+untaken requests are already documented),
 `docs/api/intralogistics.md`, `docs/examples/intralogistics.md`, `zensical.toml` if pages are added, `CLAUDE.md`,
 `skills/simulatte-intralogistics/SKILL.md` and `references/api-reference.md`, `CHANGELOG.md` (the unreleased 0.19.0
 section: the new holders, lanes, layout kinds and schema 1.2), `specs/2026-11-21-agv-traffic-design.md`,
@@ -778,9 +820,9 @@ section: the new holders, lanes, layout kinds and schema 1.2), `specs/2026-11-21
   otherwise.
 - [ ] Gates: full suite with coverage, ruff check and format, ty, zensical, `pnpm typecheck && pnpm test` and the
   browser specs, the overhead gate on CPython 3.14 against both baselines, `benchmarks/layout_safety.py --worlds 1000
-  --first 100000` (exit 0; plan 1's record after W63 for those worlds: 6,000 runs, 993 failed `deadlock` and 18
-  `battery_depleted`, and for the reservation runs 109,030 waits, 32,776 resolved deadlocks and 4,958 stuck waits, with
-  no violation) and `benchmarks/lane_safety.py --worlds 2000 --first 9942000` (exit 0), the PyPy lane run locally as
+  --first 100000` (exit 0; the base's figures for those worlds, measured on `5020d4fc` at the start of stage 4: 6,000
+  runs, 989 failed `deadlock` and 18 `battery_depleted`, and for the reservation runs 107,879 waits, 32,289 resolved
+  deadlocks and 4,986 stuck waits, with no violation) and `benchmarks/lane_safety.py --worlds 2000 --first 9942000` (exit 0), the PyPy lane run locally as
   plan 1 Task 20 ran it, `benchmarks/large_fleet.py` at a span of 10 simulated minutes against plan 1's figures (report
   only).
 - [ ] The acceptance file complete: Result; Changed expectations; Lane evidence; Gates; Decisions (D1 to D8 with
