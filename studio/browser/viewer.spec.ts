@@ -263,6 +263,8 @@ test("a seek into a recorded wait shows it in the detail and the Overview withou
     .filter({ has: page.getByRole("heading", { name: "Traffic", exact: true }) })
     .locator("p");
   await expect(trafficLine).toHaveText(/^1 waiting/);
+  // the requests nobody has taken (W64): the coordinator's recorded `requests` at the cursor
+  await expect(page.locator(".overview .ov-request")).toHaveText(["request-3 · waiting for a vehicle", "request-4 · waiting for a vehicle"]);
   expect((await page.locator(".status").textContent())?.trim()).toBe("paused"); // still paused: nothing played since the seek
   expect(errors).toEqual([]);
 });

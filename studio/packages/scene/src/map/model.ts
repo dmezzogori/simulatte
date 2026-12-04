@@ -172,6 +172,11 @@ export interface MapModel {
   /** The distinct `fleet` values of the vehicles of the initial state, sorted. */
   fleets: readonly string[];
   traffic: TrafficSummary;
+  /**
+   * The open transport requests (W64): the ids the coordinators record in `requests`, once each, in natural order.
+   * A request a vehicle took is closed and no longer recorded. Empty without a coordinator (a 0.18.0 recording).
+   */
+  requests: readonly string[];
 }
 
 /** The strips of a floor without what a frame decides (`held`). */

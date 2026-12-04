@@ -517,6 +517,7 @@ input[type="range"] {
   font-size: 12px;
 }
 .ov-counts,
+.ov-request,
 .ov-more,
 .ov-empty {
   color: #516158;

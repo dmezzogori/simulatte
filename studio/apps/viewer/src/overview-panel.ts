@@ -68,6 +68,8 @@ function build(value: Overview, current: string | null, root: HTMLElement): HTML
   // the missions under way, by mission state
   const states = Object.entries(value.goods.counts).map(([state, n]) => `${n} ${state.toLowerCase().replaceAll("_", " ")}`);
   goods.append(el("p", states.length ? states.join(" · ") : "No missions under way", "ov-counts"));
+  // the transport requests no vehicle has taken: not elements of the map, so plain text and not selectable lines
+  for (const entry of value.goods.requests) goods.append(el("p", entry.text, "ov-request"));
   const traffic = section("Traffic");
   traffic.append(el("p", value.traffic));
   const facilities = section("Facilities");

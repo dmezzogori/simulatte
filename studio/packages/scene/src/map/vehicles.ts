@@ -272,3 +272,10 @@ export function summarizeTraffic(vehicles: readonly VehicleItem[], state: Readon
     deadlocks: total("deadlocks"),
   };
 }
+
+/** The open transport requests of the frame (W64): the ids of the `requests` of every coordinator, each once, in natural order. */
+export function openRequests(state: Readonly<Record<string, Fields>>): string[] {
+  const ids = new Set<string>();
+  for (const fields of Object.values(state)) if (fields["$kind"] === "coordinator") for (const id of strings(fields["requests"])) ids.add(id);
+  return [...ids].sort(naturalCompare);
+}

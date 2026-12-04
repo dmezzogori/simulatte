@@ -60,7 +60,7 @@ describe("corridor-wait", () => {
     expect(group(model, "tuggers", { filter: "zzz", waitingOnly: false }).counts.waiting).toBe(1);
   });
   it("counts the missions of the vehicles by mission state", () => {
-    expect(overview(model, none).goods).toEqual({ counts: { loaded_travel: 2, picking_up: 1 } });
+    expect(overview(model, none).goods.counts).toEqual({ loaded_travel: 2, picking_up: 1 });
   });
   it("lists the facilities in id order, a buffer with its fill and its pallets per SKU", () => {
     expect(overview(model, none).facilities).toEqual([
@@ -115,7 +115,7 @@ describe("other frames", () => {
       "AGV-2 · loaded, 1 crate → W · moving",
       "AGV-3 · loaded, 1 crate · loading",
     ]);
-    expect(value.goods).toEqual({ counts: {} });
+    expect(value.goods).toEqual({ counts: {}, requests: [] });
     expect(value.facilities).toEqual([{ id: "Siding", shown: null, text: "Siding · 0 / 3" }]);
   });
 });
@@ -177,5 +177,41 @@ describe("names and keys", () => {
     expect(Object.keys(counts).sort()).toEqual(["__proto__", "constructor", "x"]);
     expect(counts["constructor"]).toBe(1);
     expect(counts["__proto__"]).toBe(1);
+  });
+});
+
+describe("transport requests nobody has taken (W64)", () => {
+  /** The corridor frame with a coordinator that records these open requests; a request a vehicle took is closed and absent. */
+  const withRequests = (requests: unknown, kind = "coordinator"): MapModel => {
+    const frame = loadFrame("corridor-wait");
+    const state = { ...frame.state, "coordinator-0": { $kind: kind, label: "coordinator", requests } };
+    return mapOf("corridor-wait", { ...frame, state });
+  };
+  it("lists one line per open request, in natural order of id, beside the counts of the missions under way", () => {
+    // three requests were opened and request-3 was taken: its mission is under way, so it is no longer recorded
+    const value = overview(withRequests(["request-10", "request-4", "request-2"]), none);
+    expect(value.goods.requests).toEqual([
+      { id: "request-2", shown: null, text: "request-2 · waiting for a vehicle" },
+      { id: "request-4", shown: null, text: "request-4 · waiting for a vehicle" },
+      { id: "request-10", shown: null, text: "request-10 · waiting for a vehicle" },
+    ]);
+    expect(value.goods.counts).toEqual({ loaded_travel: 2, picking_up: 1 });
+  });
+  it("shows no line for a coordinator without open requests, and ignores a value that is not a list of ids", () => {
+    expect(overview(withRequests([]), none).goods.requests).toEqual([]);
+    expect(overview(withRequests(null), none).goods.requests).toEqual([]);
+    expect(overview(withRequests(["request-1", 7, "request-1"]), none).goods.requests.map((l) => l.id)).toEqual(["request-1"]);
+  });
+  it("shows none for a frame without a coordinator, for a 0.18.0 recording, and for an entity of another kind", () => {
+    const frame = loadFrame("corridor-wait");
+    const state = Object.fromEntries(Object.entries(frame.state).filter(([, f]) => f["$kind"] !== "coordinator"));
+    expect(overview(mapOf("corridor-wait", { ...frame, state }), none).goods.requests).toEqual([]);
+    expect(overview(mapOf("frozen", loadFrozen()), none).goods.requests).toEqual([]);
+    expect(overview(withRequests(["request-1"], "fleet"), none).goods.requests).toEqual([]);
+  });
+  it("reads the requests of the fixtures that record some", () => {
+    expect(overview(mapOf("corridor-wait"), none).goods.requests.map((l) => l.id)).toEqual(["request-3", "request-4"]);
+    expect(overview(mapOf("intermediate-moving"), none).goods.requests.map((l) => l.id)).toEqual(["request-3", "request-4", "request-5"]);
+    expect(overview(mapOf("corridor-idle"), none).goods.requests).toEqual([]);
   });
 });

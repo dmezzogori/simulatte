@@ -20,8 +20,10 @@ export interface Overview {
   /**
    * The missions under way, counted by mission state. Each is a field of its vehicle (W14), whose line names its
    * pallet and goal: the panel lists no line per mission. `counts` has no prototype: a state may be named `__proto__`.
+   * `requests` is one line per open transport request (W64), the ones no vehicle has taken, in natural order of id.
+   * The coordinator records the ids only, so a line names the id and says that it waits.
    */
-  goods: { counts: Readonly<Record<string, number>> };
+  goods: { counts: Readonly<Record<string, number>>; requests: readonly OverviewLine[] };
   traffic: string;
   facilities: readonly OverviewLine[];
 }
@@ -105,7 +107,7 @@ export function overview(model: MapModel, options: OverviewOptions): Overview {
     });
   return {
     vehicles,
-    goods: { counts: states },
+    goods: { counts: states, requests: model.requests.map((id): OverviewLine => ({ id, shown: null, text: `${id} · waiting for a vehicle` })) },
     traffic: trafficText(model),
     facilities,
   };

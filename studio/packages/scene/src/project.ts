@@ -4,7 +4,7 @@ import { motionProgress } from "./motion";
 import { buildFacilities } from "./map/facilities";
 import { buildFloor } from "./map/floor";
 import type { MapModel, StaticMap } from "./map/model";
-import { buildVehicles, buildWaitLines, summarizeTraffic, type VehiclePlace } from "./map/vehicles";
+import { buildVehicles, buildWaitLines, openRequests, summarizeTraffic, type VehiclePlace } from "./map/vehicles";
 export interface Point {
   x: number;
   y: number;
@@ -283,6 +283,7 @@ export class Projector {
       });
       map.waitLines = buildWaitLines(map.vehicles);
       map.traffic = summarizeTraffic(map.vehicles, frame.state);
+      map.requests = openRequests(frame.state);
     }
     return { glyphs, links, ports, fallback: !layout, map };
   }
