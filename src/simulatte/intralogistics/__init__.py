@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.battery import Battery
     from simulatte.intralogistics.buffer import Buffer
     from simulatte.intralogistics.stand import Stand
+    from simulatte.intralogistics.rack import Rack, RackSide, RackSlot
     from simulatte.intralogistics.builders import SimpleSystem, build_simple_system
     from simulatte.intralogistics.charging import ChargingStation, StationUse
     from simulatte.intralogistics.control import (
@@ -105,6 +106,9 @@ _MODULES = {
     "Battery": "battery",
     "Buffer": "buffer",
     "Stand": "stand",
+    "Rack": "rack",
+    "RackSlot": "rack",
+    "RackSide": "rack",
     "build_simple_system": "builders",
     "SimpleSystem": "builders",
     "ChargingStation": "charging",
@@ -262,6 +266,9 @@ __all__ = [
     "live_pallets",
     "Buffer",
     "Stand",
+    "Rack",
+    "RackSlot",
+    "RackSide",
     # charging
     "ChargingStation",
     "StationUse",

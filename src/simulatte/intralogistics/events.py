@@ -370,7 +370,13 @@ class ParkingReleased(DomainEvent):
 # --- pallets and positions ---------------------------------------------------------------------------------
 
 
-@event_type("pallet.created", touches={"buffer": ("pallets", "skus"), "stand": ("pallets", "skus")})
+_HOLDERS = ("buffer", "stand", "rack")
+"""The kinds of the holders of positions, whose state the pallet and position events touch."""
+_PALLETS = {kind: ("pallets", "skus") for kind in _HOLDERS}
+_RESERVATIONS = {kind: ("reserved", "exits") for kind in _HOLDERS}
+
+
+@event_type("pallet.created", touches=_PALLETS)
 class PalletCreated(DomainEvent):
     """A pallet of `sku` was created at `position` of `holder`; the holder's ``pallets`` and ``skus`` gain it."""
 
@@ -381,7 +387,7 @@ class PalletCreated(DomainEvent):
     tags: FrozenMap
 
 
-@event_type("pallet.moved", touches={"buffer": ("pallets", "skus"), "stand": ("pallets", "skus"), "agv": ("pallet",)})
+@event_type("pallet.moved", touches={**_PALLETS, "agv": ("pallet",)})
 class PalletMoved(DomainEvent):
     """The pallet went from `source` to `target`, each the id of a position or of a vehicle.
 
@@ -394,7 +400,7 @@ class PalletMoved(DomainEvent):
     target: str
 
 
-@event_type("pallet.removed", touches={"buffer": ("pallets", "skus"), "stand": ("pallets", "skus")})
+@event_type("pallet.removed", touches=_PALLETS)
 class PalletRemoved(DomainEvent):
     """The pallet left the model from `position` of `holder`; the holder's ``pallets`` and ``skus`` lose it."""
 
@@ -403,7 +409,7 @@ class PalletRemoved(DomainEvent):
     position: str
 
 
-@event_type("position.reserved", touches={"buffer": ("reserved", "exits"), "stand": ("reserved", "exits")})
+@event_type("position.reserved", touches=_RESERVATIONS)
 class PositionReserved(DomainEvent):
     """A mission reserved `position`: for the pallet it brings (`exit` false, the holder's ``reserved``) or for the
     pallet it will take away (`exit` true, ``exits``)."""
@@ -414,7 +420,7 @@ class PositionReserved(DomainEvent):
     exit: bool
 
 
-@event_type("position.released", touches={"buffer": ("reserved", "exits"), "stand": ("reserved", "exits")})
+@event_type("position.released", touches=_RESERVATIONS)
 class PositionReleased(DomainEvent):
     """A reservation of `position` ended, with `reason` ``"arrived"``, ``"departed"``, ``"revoked"`` or
     ``"replaced"``."""
@@ -479,7 +485,7 @@ class MissionConcluded(DomainEvent):
     agv: str
 
 
-@event_type("service.started")
+@event_type("service.started", touches={"rack": ("serving",)})
 class ServiceStarted(DomainEvent):
     """A service with a phase or a lock started at `position` of `holder`; `operation` is ``"pick_up"`` or
     ``"drop_off"``. A service of the base time only emits no service event."""
@@ -505,7 +511,7 @@ class ServicePhase(DomainEvent):
     distance: float
 
 
-@event_type("service.ended")
+@event_type("service.ended", touches={"rack": ("serving",)})
 class ServiceEnded(DomainEvent):
     """The service started by ``service.started`` ended, before its lock is released."""
 
