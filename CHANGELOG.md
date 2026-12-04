@@ -130,12 +130,22 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   (`stay_on_service_node`), and a controller that decides rest and leaves idle there a vehicle raised `VEHICLE_IDLE` in
   that round fails the run; a vehicle with no way off at that instant stays, and a later instant does not check it again.
   A vehicle whose last rest move ended at this instant where it started (`Fleet.move_returned`) may stay for that instant;
-  the stock rest slots do not send the same move again at it, and ask again after `retry_after`. Moving a vehicle off a service node, which `clear_service_nodes` did, is the rest slot's decision.
+  the stock rest slots do not send the same move again at it, and ask again after `retry_after` while some vehicle is
+  busy outside a traffic or operational wait. Moving a vehicle off a service node, which `clear_service_nodes` did, is the
+  rest slot's decision.
 - **Make-way goes through the coordinator.** `Coordinator.make_way` serves the traffic controller. A vehicle with decided
   work, its charge queued or a mission's retry delay, is not moved to a node from which the router finds no route to that
   work. A chain of make-way moves ends when the vehicle starts a mission or is idle where it blocks no wait and may stay,
   off a service node, and while it lasts the nodes it made way from are no rest target (`View.made_way_from`). A vehicle
   queued at a full station is moved only off a service node and never sent to park.
+- **The idle search answers at once for a vehicle with no way out.** Under `ReservationController` with its own view
+  (those exact types), an idle search (a rest or make-way move, `standard_target` with `idle=True`) whose vehicle has a
+  blocked resource on every arc leaving its node answers None before step 1: no router is asked, of any type, no route
+  is checked and no user code those checks reach is called. Where the whole search would raise (a router that raises,
+  or an invalid route of a router of your own) it answers None instead. Under that controller and view an examined
+  candidate's first claim is tested for a blocked resource right after its route is checked, once per distinct claim.
+  A search that is not idle, and every search under another controller or view, is as before. On the first simulated
+  hour of the 100-AGV benchmark, 1,698 of the 3,005 idle searches end this way.
 - **`pallet.moved` comes at the end of a service**, after the base time and the holder's `before` phase. A pick-up's
   pallet is on the vehicle from that instant, and a drop-off's pallet is in the position from it.
 - **Charging.** `ChargingStation.recharge(agv, target_pct)` charges a vehicle that holds a place (`ValueError`

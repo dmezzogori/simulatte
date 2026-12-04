@@ -360,7 +360,8 @@ without leaving its node may stay for that instant (`View.move_returned`, stage 
 on its station and a vehicle queued at a full station are not idle and are not checked, and the stock rest slots
 move them (stage 2 ruling 23); nothing is checked under free flow, and the end of a round checks nothing for a
 controller that does not decide rest.
-The stock rest slots ask again, after `retry_after`, for a vehicle that must move and has no target; a custom rest
+The stock rest slots ask again, after `retry_after`, for a vehicle that must move and has no target, while some
+vehicle is busy outside a traffic or operational wait; a custom rest
 slot need not, and a vehicle it leaves on a service node after the instant it became idle is not failed (rewritten
 after the review of plan 1, M3).
 

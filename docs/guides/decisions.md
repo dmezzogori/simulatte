@@ -242,6 +242,13 @@ with Environment() as env:
 A user who wants to decide jointly subclasses `Controller` and overrides `decide(view)` to yield or return decisions. The
 round calls it at every round, whatever was raised, so it examines `view.raised()` itself. It sets `self.asking` to the name
 the round should report. `decides_rest` is true when the rest slot is set; a joint controller that decides rest overrides it.
+A joint controller that answers `Stay` should dispatch first: the vehicle it stays is left out of `view.idle_vehicles()` for
+the rest of the round, so a request that only that vehicle could serve stays open, with no failure, until a later trigger
+starts another round.
+
+The mark of a `Stay` shows only through `view.idle_vehicles()`. A slot that picks its vehicles otherwise (from
+`view.raised()`, or from `fleet.vehicles` with `view.busy` and `view.queue`, as the stock rest slots do) and answers `Stay`
+must remember its answers itself, or it is asked again and answers again until the round fails as `stalled`.
 
 ```python
 class Joint(Controller):
@@ -415,8 +422,9 @@ The rule yields in these cases:
 - Nothing is checked under free flow, and the end of the round checks nothing for a controller that does not decide rest
   (a `Stay` it answers is still checked).
 
-The stock rest slots ask again, `retry_after` later, for every vehicle that must move and has no target, so they move it as
-soon as a way off opens. A rest slot of your own need not; a vehicle it leaves on a service node after the instant it
+The stock rest slots ask again, `retry_after` later, for every vehicle that must move and has no target, as long as some
+vehicle is busy outside a traffic or operational wait (otherwise at the next `VEHICLE_IDLE` or `PLACE_FREED`), so they move
+it once a way off opens. A rest slot of your own need not; a vehicle it leaves on a service node after the instant it
 became idle is not failed, so a slot that should keep service nodes clear retries as the stock slots do.
 
 ## Invalid decisions and run failures
