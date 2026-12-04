@@ -31,6 +31,7 @@ from simulatte.intralogistics.battery import Depleted
 from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveInterrupted, AgvMoveStarted, AgvRouted
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.kinematics import backward_pass, plan_run
+from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.network import Segment
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import (
@@ -71,9 +72,9 @@ class TravelHost(Protocol):
     """What the travel executor reads of whatever runs its travels (design §5.3): a fleet's ``MissionExecutor``. The
     executor reads these members and nothing else.
 
-    ``lane_nodes``, :meth:`head` and the ``tail`` of :meth:`TravelExecutor.travel` are an extension point for routes
-    composed into and out of lanes: with no lane node, an empty head and an empty tail a travel asks its router as it
-    always did, and a travel with any of them raises ``NotImplementedError`` until routes through lanes exist.
+    ``lane_nodes``, :meth:`head` and the ``tail`` of :meth:`TravelExecutor.travel` compose the routes into and out of
+    lanes (:func:`~simulatte.intralogistics.lanes.lane_route`, design §5.6, D3): with no lane node a travel asks its
+    router once, as it always did.
     """
 
     @property
@@ -310,8 +311,12 @@ def standard_target(
     0 for the node of a parking area with a free slot when `idle`, else 1); keys differ in their node ids. The order in
     which candidates are examined is not specified; the result is.
 
+    Routes are composed with the host's lanes (:func:`~simulatte.intralogistics.lanes.lane_route`): each starts with
+    ``host.head(agv)`` and has no other lane node, so a node of a lane is never a candidate.
+
     Unless it answers at once (last paragraph), the search asks the router once for each node that passes the checks
-    that need no route, in the order of ``view.graph.nodes``, and keeps each node that has a route with its key. It then
+    that need no route, or twice when the host has lane nodes and the plain route crosses a row, in the order of
+    ``view.graph.nodes``, and keeps each node that has a route with its key. It then
     examines the kept candidates from the least key up and returns the first that passes the checks of its route; those
     checks read the controller and the host without changing them, so the first that passes is the one of least key
     among all that pass. When the cost of a route is NaN or not exactly a ``float`` or an ``int`` (a subclass of either
@@ -354,6 +359,7 @@ def standard_target(
     if idle and built_in and all(view.blockers(agv, origin, target) for target, _ in host.graph.outgoing(origin)):
         return None  # every candidate's first claim holds the items of a leg leaving `origin`, all of them blocked
     ahead = [view.route_of(other)[1:] for other in concerned]
+    lane_nodes, head = host.lane_nodes, host.head(agv)
     parking: set[Node] = set()  # nodes of parking areas with a free slot
     full: set[Node] = set()  # nodes of parking areas that are all full
     service: frozenset[Node] = frozenset()
@@ -387,7 +393,8 @@ def standard_target(
             named = view.pending(node)
             if named and free - 1 < named:
                 continue
-        route = host.router.route(RouteRequest(agv, origin, node, load_weight, purpose=purpose), view)
+        request = RouteRequest(agv, origin, node, load_weight, purpose=purpose)
+        route = lane_route(host.router, view, request, lane_nodes=lane_nodes, head=head)
         if route is None:
             continue
         if checked:
@@ -491,11 +498,12 @@ class TravelExecutor:
 
         `loaded` is passed to ``agv.move_started`` and selects the load weight of the arcs; `purpose` goes to the router
         and, for ``make_way``, ``rest`` and ``charging``, is the reason of ``agv.routed``. `tail` is the fixed in-row
-        end of the route: with no lane node in the host, an empty head for `agv` and an empty tail the router is asked
-        as for any travel; otherwise the travel raises ``NotImplementedError`` (routes through lanes do not exist yet).
-        A router that finds no route raises ``ValueError`` naming it (design W42), after the battery check that fails
-        the run for an empty battery. An AGV already at the goal arrives at once, without events. When a claim leaves
-        the AGV waiting it is in ``TRAFFIC_WAIT`` until the wait ends, then back in the state it was in. An interrupt
+        end of the route, from an access node to `goal`; every route of the travel is composed with it and with
+        ``host.head(agv)`` (:func:`~simulatte.intralogistics.lanes.lane_route`), and while the AGV stands on its head or
+        on its tail no reroute or step aside is offered. A router that finds no route raises ``ValueError`` naming it
+        (design W42), after the battery check that fails the run for an empty battery. An AGV already at the goal
+        arrives at once, without events, whatever the tail. When a claim leaves the AGV waiting it is in
+        ``TRAFFIC_WAIT`` until the wait ends, then back in the state it was in. An interrupt
         while waiting for a claim takes effect at once; one received while moving takes effect where the AGV comes to
         rest: the end of the arc for a profile without limits, the first node of the horizon at which a run can be at
         rest given its speed and deceleration (spec §8.3). The arc being traversed keeps its profile, so the AGV passes
@@ -504,11 +512,9 @@ class TravelExecutor:
         takes effect at once.
         """
         host = self.host
-        if tail or host.lane_nodes or host.head(agv):
-            raise NotImplementedError(f"{agv.id}: routes into and out of lanes are not supported yet")
         if agv.current_node == goal:
             return TravelOutcome.ARRIVED
-        trip = _Trip(self, agv, goal, loaded, purpose)
+        trip = _Trip(self, agv, goal, loaded, purpose, tail)
         self._trips[agv] = trip
         try:
             return (yield from trip.run())
@@ -636,7 +642,9 @@ class TravelExecutor:
 class _Trip:
     """One travel of one AGV: its current route, the claims it holds ahead and the hooks it gives the controller."""
 
-    def __init__(self, executor: TravelExecutor, agv: AGV, goal: Node, loaded: bool, purpose: str) -> None:
+    def __init__(
+        self, executor: TravelExecutor, agv: AGV, goal: Node, loaded: bool, purpose: str, tail: tuple[Node, ...]
+    ) -> None:
         host = executor.host
         self.executor = executor
         self.host = host
@@ -647,6 +655,7 @@ class _Trip:
         self.goal = goal
         self.loaded = loaded
         self.purpose = purpose
+        self.tail = tail  # the fixed in-row end of the routes to the goal
         self.route: tuple[Node, ...] = ()
         self.index = 0  # position of the AGV's node in the route
         self.horizon = 0  # position of the last node the granted claims cover
@@ -974,20 +983,30 @@ class _Trip:
     def _route(
         self, origin: Node, destination: Node, avoid: frozenset[Resource] = frozenset(), purpose: str | None = None
     ) -> Route | None:
-        """The router's route, checked, or None; asked with the travel's purpose unless `purpose` is given."""
-        host = self.host
+        """The router's route, composed and checked, or None; asked with the travel's purpose unless `purpose` is given.
+
+        It is composed (:func:`~simulatte.intralogistics.lanes.lane_route`) with the host's head of the AGV when
+        `origin` is the AGV's node and with the travel's tail when `destination` is the goal."""
+        host, agv = self.host, self.agv
         request = RouteRequest(
-            self.agv,
+            agv,
             origin,
             destination,
             self._load(),
             avoid=avoid,
             purpose=self.purpose if purpose is None else purpose,
         )
-        route = host.router.route(request, self.controller.view)
+        head = host.head(agv) if origin == agv.current_node else ()
+        tail = self.tail if destination == self.goal else ()
+        route = lane_route(host.router, self.controller.view, request, lane_nodes=host.lane_nodes, head=head, tail=tail)
         if route is not None:
             _check_route(host, route, origin, destination)
         return route
+
+    def _in_row(self, here: Node) -> bool:
+        """Whether the AGV, on `here`, stands on its head or on the travel's tail, where no reroute or step aside is
+        offered: the row's path is fixed."""
+        return here in self.tail or here in self.host.head(self.agv)
 
     def _no_route(self, origin: Node) -> NoReturn:
         """The router found no route from `origin` to the goal for a travel its host accepted: a defect of the router
@@ -1372,6 +1391,8 @@ class _Trip:
         if here == self.goal:
             self._stage(Route((here,), 0.0))
             return True
+        if self._in_row(here):
+            return False
         route = self._route(here, self.goal, avoid)
         if route is None or not self._admissible_now(route):
             return False
@@ -1384,6 +1405,8 @@ class _Trip:
 
     def _try_step_aside(self, target: Node | None) -> bool:
         here = self.route[self.index]
+        if self._in_row(here):
+            return False
         if target is None:
             view = self.controller.view
             concerned: dict[AGV, None] = dict.fromkeys(view.waiting_on(self.agv))

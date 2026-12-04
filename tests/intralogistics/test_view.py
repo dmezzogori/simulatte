@@ -420,7 +420,9 @@ def test_a_vehicle_of_no_fleet_of_the_coordinator_is_refused() -> None:
         c.view.node(other.agvs["vehicle-0"])
 
 
-def test_a_position_with_an_approach_is_not_composed_yet() -> None:
+def test_a_position_with_an_approach_and_no_lanes_costs_the_routers_route() -> None:
+    """Without lane nodes a position's approach does not change the route: the router is asked once."""
+
     class Approached(Buffer):
         def approach(self, position: Position, operation: Operation) -> tuple[Any, ...]:
             return (position.node,)
@@ -431,8 +433,12 @@ def test_a_position_with_an_approach_is_not_composed_yet() -> None:
     )
     c = Coordinator(env=w.env, fleets=[w.fleet])
     w.env.activate()
-    with pytest.raises(NotImplementedError, match="approach of AP"):
-        c.view.route_cost(w.agvs["vehicle-0"], w.nodes["N1"], w.holders["AP"].positions[0])
+    agv, position = w.agvs["vehicle-0"], w.holders["AP"].positions[0]
+    assert w.fleet.executor.lane_nodes == frozenset()
+    assert c.view.route_cost(agv, w.nodes["N1"], position) == c.view.route_cost(agv, w.nodes["N1"], w.nodes["N2"])
+    assert c.view.route_cost(agv, position, w.nodes["N1"], loaded=True) == c.view.route_cost(
+        agv, w.nodes["N2"], w.nodes["N1"]
+    )
 
 
 def test_the_view_exposes_queries_only() -> None:

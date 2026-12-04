@@ -356,7 +356,11 @@ class Asking:
     def route(self, request, view):
         before = len(self.answers)
         route = self.router.route(request, view)
-        caller = sys._getframe(1).f_globals["__name__"].rsplit(".", 1)[-1]
+        frame = sys._getframe(1)
+        if frame.f_globals["__name__"] == "simulatte.intralogistics.lanes":  # every caller asks through lane_route
+            frame = frame.f_back
+        assert frame is not None
+        caller = frame.f_globals["__name__"].rsplit(".", 1)[-1]
         self.asked.append((caller, request.purpose, not request.avoid, len(self.answers) > before))
         return route
 

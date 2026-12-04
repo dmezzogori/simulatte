@@ -298,21 +298,36 @@ def test_a_minimal_host_drives_a_travel_with_todays_arrival_times() -> None:
     assert host.departures == [("A", "PARK"), ("A", "C1"), ("A", "C2")]
 
 
-@pytest.mark.parametrize("where", ["tail", "head", "lane"])
-def test_a_travel_through_lanes_is_not_supported_yet(where: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Lanes, heads and tails are an extension point: with none, a travel asks its router as before."""
-    env, host, agv, nodes, _ = minimal_world()
+@pytest.mark.parametrize("where", ["tail", "head", "lane", "lane_tail"])
+def test_a_minimal_hosts_lanes_compose_its_travel(where: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A host's lanes, heads and tails compose its travels (``lane_route``): without lane nodes a head or a tail does
+    not change the route; a lane node that the router's only route crosses leaves the travel without a route, unless
+    the travel's tail goes along it."""
+    env, host, agv, nodes, replay = minimal_world()
     executor = TravelExecutor(host)
     tail: tuple[Node, ...] = ()
-    if where == "tail":
+    if where in ("tail", "lane_tail"):
         tail = (nodes["C2"], nodes["LINE_IN"])
-    elif where == "head":
+    if where == "head":
         monkeypatch.setattr(MinimalHost, "head", lambda self, agv: (nodes["PARK"], nodes["C1"]))
-    else:
-        monkeypatch.setattr(MinimalHost, "lane_nodes", property(lambda self: frozenset({nodes["C2"]})))
-    with pytest.raises(NotImplementedError, match="lane"):
-        next(executor.travel(agv, nodes["LINE_IN"], loaded=False, tail=tail))
-    assert agv.current_node == nodes["PARK"] and not host.departures
+    if where in ("lane", "lane_tail"):
+        lanes = frozenset({nodes["C2"]} if where == "lane" else {nodes["C2"], nodes["LINE_IN"]})
+        monkeypatch.setattr(MinimalHost, "lane_nodes", property(lambda self: lanes))
+    outcomes: list[object] = []
+
+    def run() -> ProcessGenerator:
+        outcomes.append((yield from executor.travel(agv, nodes["LINE_IN"], loaded=False, tail=tail)))
+
+    env.process(run())
+    if where == "lane":
+        with pytest.raises(ValueError, match="no route from PARK to LINE_IN for A, a travel its fleet validated"):
+            env.run()
+        assert agv.current_node == nodes["PARK"] and not host.departures
+        return
+    env.run()
+    assert outcomes == [TravelOutcome.ARRIVED]
+    assert [(float(e.t), e.node) for e in replay.of(AgvMoveEnded)][-1] == (21.875, "LINE_IN")
+    assert host.departures == [("A", "PARK"), ("A", "C1"), ("A", "C2")]
 
 
 def test_a_travel_that_gives_up_asks_the_host_with_the_policys_delay() -> None:

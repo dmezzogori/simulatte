@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import weakref
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 
 import simpy
 
@@ -30,6 +30,8 @@ from simulatte.intralogistics.events import (
     MissionStateChanged,
     ServicePhase,
 )
+from simulatte.intralogistics.lanes import lane_route
+from simulatte.intralogistics.pallet import Holder
 from simulatte.intralogistics.routing import RouteRequest
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome
 
@@ -44,6 +46,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.coordinator import TransportRequest
     from simulatte.intralogistics.fleet import Fleet, SendPurpose
     from simulatte.intralogistics.graph import LayoutGraph, Node
+    from simulatte.intralogistics.lanes import Lane
     from simulatte.intralogistics.pallet import Operation, Pallet, Phase, Position
     from simulatte.intralogistics.parking import ParkingArea
     from simulatte.intralogistics.routing import Router
@@ -191,6 +194,19 @@ class _Where(NamedTuple):
     mission: str
 
 
+class _Entry(NamedTuple):
+    """A lane and the in-row path from one of its access nodes to a position (a tail)."""
+
+    lane: Lane
+    tail: tuple[Node, ...]
+
+    @property
+    def junction(self) -> Node:
+        """The junction of the tail's access node."""
+        lane = self.lane
+        return lane.junctions[0] if self.tail[0] == lane.nodes[0] else lane.junctions[1]
+
+
 class _Ended(NamedTuple):
     """How a move that was not cut short ended."""
 
@@ -209,6 +225,7 @@ class _Vehicle:
         "charge",
         "delay",
         "ended",
+        "entry",
         "give_ups",
         "origin",
         "parked",
@@ -218,6 +235,7 @@ class _Vehicle:
         "purpose",
         "retry",
         "travelling",
+        "trip",
     )
 
     def __init__(self) -> None:
@@ -235,6 +253,8 @@ class _Vehicle:
         self.origin: Node | None = None  # the node the move in progress started from
         self.ended: _Ended | None = None  # the last move, unless it was cut short or another move was sent since
         self.give_ups = 0  # the give-ups of moves since the last move or mission that completed (W63)
+        self.entry: _Entry | None = None  # the lane the vehicle entered and the tail it entered by, until it leaves
+        self.trip: _Entry | None = None  # the lane and the tail of the travel in progress, while it runs
 
 
 class MissionExecutor:
@@ -271,6 +291,11 @@ class MissionExecutor:
     new work starts where the vehicle comes to rest, the node :meth:`TravelExecutor.stop_node
     <simulatte.intralogistics.travel.TravelExecutor.stop_node>` predicts.
 
+    Lanes (design §5.6, D3): a travel to a position whose holder has an approach ends with that approach (its tail),
+    and a travel of a vehicle inside a row starts with the way out by the side it entered (:meth:`head`). A leg whose
+    vehicle already stands on its goal is not travelled, tail or not: the vehicle stays in its row and leaves it later
+    by the side it entered.
+
     Failures: the executor fails a run only through the battery's drains (``AGV._consume``) and the travel executor;
     it catches neither ``RunFailure`` nor ``Exception``, and after a failure nothing of it runs again, so the state
     stays as it was at the failure.
@@ -281,16 +306,38 @@ class MissionExecutor:
         self.travels = TravelExecutor(self)
         """The travel executor of the fleet's travels."""
         self._vehicles: dict[AGV, _Vehicle] = {}
+        self._lanes: dict[Node, Lane] | None = None  # the lane of each lane node, computed at activation
+        self._lane_nodes: frozenset[Node] = frozenset()
         fleet.env.on_activate(self._parked_at_start)
 
     def _parked_at_start(self) -> None:
         """Activation initializer: a vehicle that a parking area of the fleet recorded on its place before activation
-        (``ParkingArea.arrive``) holds it until it departs."""
+        (``ParkingArea.arrive``) holds it until it departs. The lanes of the environment's holders are resolved, and a
+        vehicle that stands on a node of a lane raises ``ValueError`` naming it and the lane: it would have no side it
+        entered by."""
+        lanes = self._lanes = self._find_lanes()
+        self._lane_nodes = frozenset(lanes)
+        for agv in self.fleet.vehicles:
+            node = agv.current_node
+            lane = None if node is None else lanes.get(node)
+            if lane is not None:
+                assert node is not None
+                raise ValueError(f"{agv.id} stands on {node.id}, a node of {lane!r}; a vehicle may not start in a row")
         areas = self.fleet.parking_areas
         for agv in self.fleet.vehicles:
             for area in areas:
                 if agv in area.parked:
                     self._record(agv).parked = area
+
+    def _find_lanes(self) -> dict[Node, Lane]:
+        """The lane of each node of a lane of a live holder of the environment."""
+        found: dict[Node, Lane] = {}
+        for entity in self.env.entities.live():
+            if isinstance(entity, Holder):
+                for lane in cast("tuple[Lane, ...]", entity.lanes()):
+                    for node in lane.nodes:
+                        found[node] = lane
+        return found
 
     # TravelHost
 
@@ -324,18 +371,44 @@ class MissionExecutor:
 
     @property
     def lane_nodes(self) -> frozenset[Node]:
-        """The nodes of every lane: none until the holders have lanes (plan 2)."""
-        return frozenset()
+        """The nodes of every lane of the environment's holders (``Holder.lanes``), computed at activation; before
+        activation, those of the live holders now."""
+        if self._lanes is None:
+            return frozenset(self._find_lanes())
+        return self._lane_nodes
 
     def head(self, agv: AGV) -> tuple[Node, ...]:
-        """The in-row path out from `agv`'s node: ``()`` until the holders have lanes (plan 2)."""
-        return ()
+        """The in-row path out from `agv`'s node, which its travels start with: while it stands on the tail by which it
+        entered its row, that tail reversed from its node to the tail's access node; else ``()``.
+
+        A travel with a tail records the tail when the vehicle moves from the junction onto the tail's access node; the
+        record is cleared when the vehicle moves from that access node to its junction."""
+        record = self._vehicles.get(agv)
+        entry = None if record is None else record.entry
+        if entry is None:
+            return ()
+        tail = entry.tail
+        node = agv.current_node
+        if node not in tail:
+            return ()
+        return tail[tail.index(node) :: -1]
 
     def departed(self, agv: AGV, node: Node) -> None:
         """`agv` leaves `node`: a parking place it holds there is freed (``parking.left``, ``PLACE_FREED``), and so is a
         station place whose charge ended (``charging.left``, ``PLACE_FREED``), whose oldest request then gets the place
-        and starts its charge travel at once. Then the fleet's ``rules.departed`` is called, whatever the node."""
+        and starts its charge travel at once. Then the fleet's ``rules.departed`` is called, whatever the node.
+
+        The record of :meth:`head` follows the vehicle (the direction is told by the travel in progress, not by the
+        protocol): a departure from the access node of the tail it entered by clears it unless the travel in progress
+        goes along that tail (into the row: a route that ends with a tail enters its access node from the junction and
+        leaves it for the row, and any other route leaves it for the junction); a departure from the junction of the
+        travel's tail records that tail (the next node of such a route is the access node)."""
         record = self._record(agv)
+        entry, trip = record.entry, record.trip
+        if entry is not None and node == entry.tail[0] and not (trip is not None and trip.tail[0] == node):
+            record.entry = None  # out of the row, to its junction
+        if trip is not None and node == trip.junction:
+            record.entry = trip  # onto the access node of the travel's tail
         area = record.parked
         if area is not None and area.node == node:
             record.parked = None
@@ -431,22 +504,26 @@ class MissionExecutor:
     def reaches_next(self, agv: AGV, node: Node) -> bool:
         """Whether the fleet's router finds a route from `node` to where `agv` must go next, its work already decided:
         the station of a charge whose place is queued or reserved (purpose ``charging``), else the origin of the
-        mission whose retry delay it stands out (purpose ``travel``). True for a vehicle with no such work, and on
-        that goal. A move to a node it is false for would leave the next travel without a route."""
+        mission whose retry delay it stands out (purpose ``travel``, composed with the origin's pick-up approach as its
+        tail, as the leg is travelled; :func:`~simulatte.intralogistics.lanes.lane_route`). True for a vehicle with no
+        such work, and on that goal. A move to a node it is false for would leave the next travel without a route."""
         record = self._vehicles.get(agv)
         if record is None:
             return True
+        tail: tuple[Node, ...] = ()
         charge = record.charge
         if charge is not None and charge.phase in ("queued", "reserved"):
             goal, purpose = charge.station.node, "charging"
         elif record.delay is not None and agv.queue:
-            goal, purpose = agv.queue[0].origin.node, "travel"
+            origin = agv.queue[0].origin
+            goal, purpose, tail = origin.node, "travel", origin.holder.approach(origin, "pick_up")
         else:
             return True
         if goal == node:
             return True
         request = RouteRequest(agv, node, goal, 0.0, purpose=purpose)
-        return self.router.route(request, self.traffic_controller.view) is not None
+        view = self.traffic_controller.view
+        return lane_route(self.router, view, request, lane_nodes=self.lane_nodes, tail=tail) is not None
 
     def waiting_to_charge(self, agv: AGV) -> bool:
         """Whether `agv` stands still in ``CHARGING_WAIT`` with a charge: its request queued at a full station, or its
@@ -606,17 +683,22 @@ class MissionExecutor:
         state: AGVState,
         tail: tuple[Node, ...] = (),
     ) -> ProcessGenerator:
-        """A travel of `agv` to `goal` in the vehicle state `state`; nothing changes for a vehicle on the goal. A router
-        that finds no route for it raises ``ValueError`` naming the router (W42, raised by the travel). The delay of a
-        give-up allowed during the travel is kept only when the travel gives up."""
+        """A travel of `agv` to `goal` in the vehicle state `state`, ending with `tail`; nothing changes for a vehicle
+        on the goal, whatever the tail (it stays in its row, if it is in one). A router that finds no route for it
+        raises ``ValueError`` naming the router (W42, raised by the travel). The delay of a give-up allowed during the
+        travel is kept only when the travel gives up."""
         if agv.current_node == goal:
             return TravelOutcome.ARRIVED
         if agv.state is not state:
             agv.transition_to(state)
         outcome: TravelOutcome | None = None
+        lanes = self._lanes
+        lane = None if not tail or lanes is None else lanes.get(tail[0])
+        record.trip = None if lane is None else _Entry(lane, tail)
         try:
             outcome = yield from self.travels.travel(agv, goal, loaded=loaded, purpose=purpose, tail=tail)
         finally:
+            record.trip = None
             if outcome is not TravelOutcome.GAVE_UP:
                 record.retry = None
         return outcome

@@ -208,22 +208,28 @@ _DISPATCH_TRIGGERS: frozenset[StrEnum] = frozenset(
 )
 
 
-def _servable(view: View) -> Iterator[tuple[TransportRequest, Position, list[tuple[AGV, float]]]]:
-    """The open requests that can be served now, in opening order, each with the position it would take and its
-    candidates: the idle vehicles whose type is compatible with the pallet and the position, that have a route to the
-    pallet and from the pallet to the position with its weight (the routes ``Fleet.assign`` requires), in fleet then id
-    order, with the cost of the route to the pallet (unloaded, from ``view.node``)."""
+def _servable(view: View) -> Iterator[tuple[TransportRequest, list[tuple[AGV, float, Position]]]]:
+    """The open requests that can be served now, in opening order, each with its candidates: the idle vehicles whose
+    origin holder lets them pick the pallet up (``check_reachable``), for which ``view.first_free(destination, agv)``
+    is a position (the destination holder lets them drop off there), whose type is compatible with the pallet and that
+    position, and that have a route to the pallet and from the pallet to the position with its weight (the routes
+    ``Fleet.assign`` requires), in fleet then id order, each with the cost of the route to the pallet (unloaded, from
+    ``view.node``) and its position. A request whose destination has no free position at all is skipped at once."""
     for request in view.requests():
         pallet = request.pallet
         origin = pallet.holder
         if not isinstance(origin, Position) or origin.exit_reserved_by is not None:
             continue
-        position = view.first_free(request.destination)
-        if position is None:
+        if view.first_free(request.destination) is None:
             continue
-        candidates: list[tuple[AGV, float]] = []
+        candidates: list[tuple[AGV, float, Position]] = []
         for fleet in view.fleets():
             for agv in view.idle_vehicles(fleet):
+                if origin.holder.check_reachable(origin, agv, "pick_up") is not None:
+                    continue
+                position = view.first_free(request.destination, agv)
+                if position is None:
+                    continue
                 compatible = agv.agv_type.compatible
                 if not (compatible(pallet) and compatible(position)):
                     continue
@@ -232,9 +238,9 @@ def _servable(view: View) -> Iterator[tuple[TransportRequest, Position, list[tup
                     continue
                 weight = float(pallet.sku.weight)
                 if math.isfinite(_route_cost(view, agv, origin, position, load_weight=weight, loaded=True)):
-                    candidates.append((agv, cost))
+                    candidates.append((agv, cost, position))
         if candidates:
-            yield request, position, candidates
+            yield request, candidates
 
 
 class NearestIdle:
@@ -242,18 +248,21 @@ class NearestIdle:
 
     Asked at ``REQUEST_OPENED``, ``VEHICLE_IDLE``, ``POSITION_FREED``, ``PALLET_CREATED`` and ``TIMER``. It takes the
     open requests in opening order and answers for the first one it can serve: its pallet stands at a position with no
-    exit reservation, ``view.first_free(destination)`` is a position, and some idle vehicle of a fleet whose type is
-    compatible with the pallet and that position has a finite ``view.route_cost`` from ``view.node(agv)`` to the
-    pallet's position (unloaded) and from there to the position (with the pallet's weight). The vehicle of least
-    ``(cost, id)`` gets ``Assign(pallet, position, agv, request=request)``. A request whose destination is full stays
-    open and is served at a later round, such as the one a freed position raises; None when no request can be served.
+    exit reservation, and some idle vehicle of a fleet may pick it up there (the origin holder's ``check_reachable``),
+    has a position ``view.first_free(destination, agv)`` (the first free position whose holder lets it drop off there),
+    has a type compatible with the pallet and that position, and has a finite ``view.route_cost`` from
+    ``view.node(agv)`` to the pallet's position (unloaded) and from there to the position (with the pallet's weight).
+    The vehicle of least ``(cost, id)`` gets ``Assign(pallet, position, agv, request=request)`` with its position, so
+    that ``Fleet.assign`` never refuses it for a holder's rule (``lane_blocked``, ``lane_conflict``, ``no_lift``). A
+    request whose destination is full stays open and is served at a later round, such as the one a freed position
+    raises; None when no request can be served.
     """
 
     listens: frozenset[StrEnum] = _DISPATCH_TRIGGERS
 
     def decide(self, view: View) -> Assign | None:
-        for request, position, candidates in _servable(view):
-            agv = min(candidates, key=lambda candidate: (candidate[1], candidate[0].id))[0]
+        for request, candidates in _servable(view):
+            agv, _, position = min(candidates, key=lambda candidate: (candidate[1], candidate[0].id))
             return Assign(request.pallet, position, agv, request=request)
         return None
 
@@ -261,9 +270,10 @@ class NearestIdle:
 class RoundRobin:
     """Dispatch slot: the idle vehicles take the requests in turn (design §5.4).
 
-    The requests and the candidates of :class:`NearestIdle` (idle, compatible, with a route to the pallet), in fleet
-    then id order; the vehicle is ``candidates[cursor % len(candidates)]`` and the cursor advances by one with each
-    answer. As in 0.18.0, strict turns are not kept when the set of candidates changes between answers.
+    The requests and the candidates of :class:`NearestIdle` (idle, allowed by the holders' checks, compatible, with a
+    route to the pallet), in fleet then id order; the vehicle is ``candidates[cursor % len(candidates)]``, with its
+    position, and the cursor advances by one with each answer. As in 0.18.0, strict turns are not kept when the set of
+    candidates changes between answers.
     """
 
     listens: frozenset[StrEnum] = _DISPATCH_TRIGGERS
@@ -272,8 +282,8 @@ class RoundRobin:
         self._cursor = 0
 
     def decide(self, view: View) -> Assign | None:
-        for request, position, candidates in _servable(view):
-            agv = candidates[self._cursor % len(candidates)][0]
+        for request, candidates in _servable(view):
+            agv, _, position = candidates[self._cursor % len(candidates)]
             self._cursor += 1
             return Assign(request.pallet, position, agv, request=request)
         return None

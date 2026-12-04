@@ -1,0 +1,648 @@
+"""Routes into and out of staging rows (design §5.6, D3; companion A-20, A-21, F-31): every router call of the fleet
+layer goes through ``lane_route``, which composes the router's route outside the rows with a row's fixed head (the way
+out by the side a vehicle entered) and fixed tail (the approach of the position it goes to)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any
+
+import pytest
+
+from simulatte.environment import Environment
+from simulatte.failures import RunFailure
+from simulatte.intralogistics.agv import AGV, AGVState
+from simulatte.intralogistics.buffer import Buffer
+from simulatte.intralogistics.charging import ChargingStation
+from simulatte.intralogistics.control import Controller, InvalidDecision, Stay, Wait
+from simulatte.intralogistics.events import AgvRouted, MissionConcluded
+from simulatte.intralogistics.fleet import Fleet, MissionRules
+from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
+from simulatte.intralogistics.lanes import lane_route
+from simulatte.intralogistics.pallet import create_pallet
+from simulatte.intralogistics.policies import NearestIdle, RoundRobin, StayInPlace, ThresholdThenFull
+from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
+from simulatte.intralogistics.staging import StagingArea
+from simulatte.intralogistics.traffic import GiveUp, KeepWaiting, Reroute, StepAside, TrafficView, TrafficWait
+from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
+from simulatte.layout import Explicit
+from tests.intralogistics.lane_support import LANE_TYPE, LaneWorld, lane_world, lane_zones
+from tests.intralogistics.pallet_support import SKU_A, PalletInvariants
+from tests.intralogistics.traffic_support import FullReplay
+
+
+def ids(nodes: Any) -> list[str]:
+    return [node.id for node in nodes]
+
+
+class Counting:
+    """A shortest-distance router that counts its calls."""
+
+    def __init__(self) -> None:
+        self.router = ShortestDistanceRouter()
+        self.calls = 0
+
+    def route(self, request: RouteRequest, view: TrafficView) -> Route | None:
+        self.calls += 1
+        return self.router.route(request, view)
+
+
+class GivesUp(StandardTrafficPolicy):
+    """The standard policy, except that the unloaded waits of `vehicles` give up as soon as they open: the tests make a
+    vehicle stop on an access node whose junction is held."""
+
+    def __init__(self, *vehicles: str, retry_after: float = 1.0) -> None:
+        super().__init__(retry_after=retry_after)
+        self.vehicles = vehicles
+
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> Any:
+        if not wait.loaded and wait.agv.id in self.vehicles:
+            return (GiveUp(self.retry_after), *super().on_blocked(wait, view))
+        return super().on_blocked(wait, view)
+
+
+class Offers(StandardTrafficPolicy):
+    """The standard policy, except that every wait of `vehicle` is offered a reroute and a step aside at each review,
+    and reviewed every second."""
+
+    def __init__(self, vehicle: str) -> None:
+        super().__init__()
+        self.vehicle = vehicle
+        self.offered: list[float] = []
+
+    def on_blocked(self, wait: TrafficWait, view: TrafficView) -> Any:
+        if wait.agv.id != self.vehicle:
+            return super().on_blocked(wait, view)
+        self.offered.append(wait.since)
+        return (Reroute(frozenset()), StepAside(), KeepWaiting(1.0))
+
+
+class Departures(MissionRules):
+    """Records, at each departure of a vehicle of the fleet, the node left and the vehicle's head after the fleet's own
+    handling of the departure."""
+
+    def __init__(self) -> None:
+        self.fleet: Fleet | None = None
+        self.seen: list[tuple[str, list[str]]] = []
+
+    def departed(self, agv: AGV, node: Node) -> None:
+        assert self.fleet is not None
+        self.seen.append((node.id, ids(self.fleet.executor.head(agv))))
+
+
+class Staying(StayInPlace):
+    """A rest slot that answers ``Stay`` for the first idle vehicle (the view leaves a stayed one out); with `at`, only
+    at those instants, and ``StayInPlace``'s answer at any other."""
+
+    def __init__(self, at: tuple[float, ...] | None = None) -> None:
+        super().__init__()
+        self.at = at
+        self.stays: list[tuple[float, str]] = []
+
+    def decide(self, view: Any) -> Any:
+        if self.at is not None and view.now not in self.at:
+            return super().decide(view)
+        for agv in view.idle_vehicles():
+            self.stays.append((view.now, agv.id))
+            return Stay(agv)
+        return None
+
+
+class Logged(StayInPlace):
+    """``StayInPlace`` with a record of its answers."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.answers: list[tuple[float, Any]] = []
+
+    def decide(self, view: Any) -> Any:
+        answer = super().decide(view)
+        self.answers.append((view.now, answer))
+        return answer
+
+
+def routed(replay: FullReplay, agv: str) -> list[tuple[float, list[str], str]]:
+    return [(float(event.t), list(event.nodes), event.reason) for event in replay.of(AgvRouted) if event.agv == agv]
+
+
+def world(**options: Any) -> tuple[LaneWorld, FullReplay]:
+    """An activated lane world with a full replay; `east` adds a buffer of one pallet on ``EB``, `junction` a buffer of
+    one pallet on ``SJ0`` whose pick-up takes 10 s more than the base time."""
+    east = options.pop("east", False)
+    junction = options.pop("junction", False)
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    PalletInvariants(env)
+    w = lane_world(env, **options)
+    if east:
+        Buffer(env=env, name="east", node=w.ref("EB"), capacity=1, initial={SKU_A: 1})
+    if junction:
+        Buffer(env=env, name="j", node=w.ref("SJ0"), capacity=1, initial={SKU_A: 1}, pick_time=10.0)
+    return w, replay
+
+
+def holder(w: LaneWorld, name: str) -> Buffer:
+    found = w.env.entities.get(name)
+    assert isinstance(found, Buffer)
+    return found
+
+
+def pallet_of(buffer: Buffer, index: int = 0) -> Any:
+    pallet = buffer.positions[index].pallet
+    assert pallet is not None
+    return pallet
+
+
+# --- lane_route --------------------------------------------------------------------------------------------------
+
+
+def test_lane_route_composes_with_one_or_two_router_calls() -> None:
+    w, _ = world(east=True)
+    w.env.activate()
+    fleet, agv = w.fleets["B"], w.vehicles["B-0"]
+    view, lanes = fleet.traffic_controller.view, fleet.executor.lane_nodes
+    area = w.area
+    assert len(lanes) == 18 and w.node("SJ0") not in lanes and w.node("SA0") in lanes
+    tail = area.approach(area.position(1, 2), "drop_off")
+    router = Counting()
+    shaped = lane_route(router, view, RouteRequest(agv, w.node("SRC"), w.node("P1_2")), lane_nodes=lanes, tail=tail)
+    assert shaped is not None and router.calls == 1
+    assert ids(shaped.nodes) == ["SRC", "SB", "SJ0", "SJ1", "SA1", "P1_0", "P1_1", "P1_2"] and shaped.cost == 10.0
+    router.calls = 0
+    plain = router.route(RouteRequest(agv, w.node("EB"), w.node("P1_2")), view)
+    assert plain is not None and ids(plain.nodes) == ["EB", "EJ0", "EJ1", "EA1", "P1_3", "P1_2"]  # by the end side
+    router.calls = 0
+    composed = lane_route(router, view, RouteRequest(agv, w.node("EB"), w.node("P1_2")), lane_nodes=lanes, tail=tail)
+    assert composed is not None and router.calls == 2
+    assert ids(composed.nodes) == ["EB", "SB", "SJ0", "SJ1", "SA1", "P1_0", "P1_1", "P1_2"] and composed.cost == 15.0
+    # with no lane nodes the router is asked once and its answer returned, whatever the head and the tail
+    router.calls = 0
+    once = lane_route(router, view, RouteRequest(agv, w.node("EB"), w.node("P1_2")), lane_nodes=frozenset(), tail=tail)
+    assert once == plain and router.calls == 1
+
+
+def test_lane_route_answers_none_without_a_router_call_where_no_route_has_the_shape() -> None:
+    w, _ = world()
+    w.env.activate()
+    fleet, agv = w.fleets["B"], w.vehicles["B-0"]
+    view, lanes, area = fleet.traffic_controller.view, fleet.executor.lane_nodes, w.area
+    router = Counting()
+    out_start = area.approach(area.position(0, 1), "drop_off")[::-1]  # P0_1, P0_0, SA0
+    into_end = area.approach(area.position(0, 3), "pick_up")  # EA0, P0_3
+    into_start = area.approach(area.position(0, 0), "drop_off")  # SA0, P0_0
+    other_row = area.approach(area.position(1, 3), "pick_up")  # EA1, P1_3
+
+    def ask(origin: str, destination: str, **ends: Any) -> Route | None:
+        request = RouteRequest(agv, w.node(origin), w.node(destination))
+        return lane_route(router, view, request, lane_nodes=lanes, **ends)
+
+    assert ask("P0_1", "P0_3", head=out_start, tail=into_end) is None  # out by one end, in by the other
+    assert ask("P0_1", "P0_0", head=out_start, tail=into_start) is None  # out and in by one end
+    assert ask("P0_1", "SNK") is None  # a lane node is no origin without a head
+    assert ask("SRC", "P0_1") is None  # nor a destination without a tail
+    assert ask("SRC", "SA0") is None
+    assert router.calls == 0
+    across = ask("P0_1", "P1_3", head=out_start, tail=other_row)
+    assert across is not None and router.calls == 2
+    assert ids(across.nodes) == ["P0_1", "P0_0", "SA0", "SJ0", "SB", "EB", "EJ0", "EJ1", "EA1", "P1_3"]
+    with pytest.raises(ValueError, match="the head P0_1, P0_0, SA0 does not start at the origin SNK"):
+        ask("SNK", "SRC", head=out_start)
+    with pytest.raises(ValueError, match="the tail EA0, P0_3 does not end at the destination SNK"):
+        ask("SRC", "SNK", tail=into_end)
+
+
+# --- the legs of a mission ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("controller", ["reservation", "free"])
+def test_a_drop_off_enters_by_the_drop_off_side(controller: str) -> None:
+    """Under either controller, the loaded leg from ``EB`` ends with the start access and the positions before
+    ``P(1,2)``, although the router's own route goes by the end side; no node of another row, no end access."""
+    w, replay = world(east=True, controller=controller, fleets={"B": ("SRC",)})
+    w.env.activate()
+    agv = w.vehicles["B-0"]
+    mission = w.fleets["B"].assign(pallet_of(holder(w, "east")), w.area.position(1, 2), agv)
+    w.env.run()
+    assert mission.concluded_at == 26.0
+    (_, empty, _), (_, loaded, _) = routed(replay, "B-0")
+    assert empty == ["SRC", "SB", "EB"]
+    assert loaded == ["EB", "SB", "SJ0", "SJ1", "SA1", "P1_0", "P1_1", "P1_2"]
+    lane_nodes = {node.id for node in w.fleets["B"].executor.lane_nodes}
+    assert [node for node in loaded if node in lane_nodes] == ["SA1", "P1_0", "P1_1", "P1_2"]
+    assert ids(w.fleets["B"].executor.head(agv)) == ["P1_2", "P1_1", "P1_0", "SA1"]
+
+
+def test_a_vehicle_leaves_by_the_side_it_entered() -> None:
+    """A C vehicle picks up at ``P(1,0)`` from the end side and leaves by it although the start side is nearer the
+    buffer on ``SB``; a B vehicle's next queued leg starts with the way back from its drop-off."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    w = lane_world(env)
+    west = Buffer(env=env, name="west", node=w.ref("SB"), capacity=1)
+    picked = create_pallet(w.area.position(1, 0), SKU_A)
+    env.activate()
+    fleet_b, fleet_c = w.fleets["B"], w.fleets["C"]
+    b, c = w.vehicles["B-0"], w.vehicles["C-0"]
+    view = fleet_c.traffic_controller.view
+    plain = fleet_c.router.route(RouteRequest(c, w.node("P1_0"), w.node("SB")), view)
+    assert plain is not None and ids(plain.nodes)[:3] == ["P1_0", "SA1", "SJ1"]
+    fleet_c.assign(picked, west.positions[0], c)
+    first = fleet_b.assign(pallet_of(w.source), w.area.position(0, 1), b)
+    second = fleet_b.assign(pallet_of(w.source, 1), w.sink.positions[0], b, after=first)
+    env.run()
+    assert second.concluded_at is not None and west.positions[0].pallet is picked
+    c_legs = routed(replay, "C-0")
+    assert c_legs[0][1] == ["SNK", "EB", "EJ0", "EJ1", "EA1", "P1_3", "P1_2", "P1_1", "P1_0"]
+    assert c_legs[1][1][:6] == ["P1_0", "P1_1", "P1_2", "P1_3", "EA1", "EJ1"] and "SA1" not in c_legs[1][1]
+    b_legs = routed(replay, "B-0")  # its first empty leg is on its goal: the source's node
+    assert b_legs[0][1][-3:] == ["SA0", "P0_0", "P0_1"]
+    assert b_legs[1][1][:4] == ["P0_1", "P0_0", "SA0", "SJ0"] and "EA0" not in b_legs[1][1]
+
+
+def test_a_leg_on_its_goal_is_not_travelled_and_the_vehicle_leaves_by_the_side_it_entered() -> None:
+    """A vehicle that dropped a pallet off at ``P(0,1)`` from the start side is given that pallet to take to the sink:
+    its empty leg, whose tail comes from the end side, is not travelled (it stands on the goal), it picks up there and
+    leaves by the start side, as the fleet validated the loaded leg."""
+    w, replay = world(fleets={"B": ("SRC",)})
+    w.env.activate()
+    fleet, agv, position = w.fleets["B"], w.vehicles["B-0"], w.area.position(0, 1)
+    pallet = pallet_of(w.source)
+    fleet.assign(pallet, position, agv)
+    w.env.run()
+    assert agv.current_node == position.node and position.pallet is pallet
+    router = Counting()
+    fleet.router = router
+    second = fleet.assign(pallet, w.sink.positions[0], agv)
+    assert router.calls == 2  # none for the leg on its goal; the loaded leg's plain route leaves by the end side
+    w.env.run()
+    assert second.concluded_at is not None and w.sink.positions[0].pallet is None  # the sink removed it
+    legs = routed(replay, "B-0")
+    assert len(legs) == 2  # the drop-off's loaded leg, then the second mission's loaded leg: no empty leg
+    assert legs[1][1][:4] == ["P0_1", "P0_0", "SA0", "SJ0"] and "EA0" not in legs[1][1]
+
+
+def test_a_departure_into_the_row_keeps_the_record_and_one_out_to_the_junction_clears_it() -> None:
+    w, _ = world(fleets={"B": ("SRC",)})
+    rules = Departures()
+    fleet = w.fleets["B"]
+    rules.fleet, fleet.rules = fleet, rules
+    w.coordinator.controller = Controller(rest=StayInPlace())
+    w.env.activate()
+    fleet.assign(pallet_of(w.source), w.area.position(0, 2), w.vehicles["B-0"])
+    w.env.run()
+    assert rules.seen[:3] == [("SRC", []), ("SB", []), ("SJ0", [])]
+    assert rules.seen[3:6] == [("SA0", ["SA0"]), ("P0_0", ["P0_0", "SA0"]), ("P0_1", ["P0_1", "P0_0", "SA0"])]
+    assert rules.seen[6:10] == [
+        ("P0_2", ["P0_2", "P0_1", "P0_0", "SA0"]),
+        ("P0_1", ["P0_1", "P0_0", "SA0"]),
+        ("P0_0", ["P0_0", "SA0"]),
+        ("SA0", []),  # out to the junction: the record is cleared
+    ]
+    assert all(head == [] for _, head in rules.seen[10:])
+
+
+# --- no route crosses a row ---------------------------------------------------------------------------------------
+
+
+def test_no_route_crosses_a_row() -> None:
+    """In a world of one column, a rest move and a make-way move from ``SJ1`` to the end side take the way around,
+    where the router's route crosses row 1."""
+    w, replay = world(columns=1, aisles="crossing", fleets={"B": ("SJ1", "SRC")})
+    w.env.activate()
+    fleet, agv = w.fleets["B"], w.vehicles["B-0"]
+    view = fleet.traffic_controller.view
+    for target in ("ER1", "EF1"):
+        plain = fleet.router.route(RouteRequest(agv, w.node("SJ1"), w.node(target)), view)
+        assert plain is not None and "P1_0" in ids(plain.nodes)
+    fleet.send(agv, w.node("ER1"), "rest")
+    w.env.run()
+    assert routed(replay, "B-0")[0][1] == ["SJ1", "SJ0", "SB", "EB", "ERB", "ER0", "ER1"]
+    other = w.vehicles["B-1"]
+    fleet.send(other, w.node("SJ1"), "make_way")
+    w.env.run()
+    assert w.coordinator.make_way(other, w.node("EF1"))
+    w.env.run()
+    assert routed(replay, "B-1")[-1][1] == ["SJ1", "SJ0", "SB", "EB", "EJ0", "EJ1", "EF1"]
+    with pytest.raises(InvalidDecision, match="finds no route for B-1 to P1_0") as refused:
+        fleet.send(other, w.node("P1_0"), "make_way")
+    assert refused.value.rule == "unreachable"
+
+
+def test_a_send_whose_only_way_crosses_a_row_is_refused() -> None:
+    """One row of two positions is the only way from ``SB`` to ``EB``."""
+    env = Environment()
+    chain = ["SB", "SJ0", "SA0", "P0_0", "P0_1", "EA0", "EJ0", "EB"]
+    nodes = [Node(name, float(x), 0.0) for x, name in enumerate(chain)]
+    arcs = [Arc(a, b, bidirectional=True) for a, b in zip(nodes, nodes[1:])]
+    env.layout.set_network(Explicit(LayoutGraph(nodes, arcs), zones=lane_zones(1, 2, "lane")))
+    ref = env.layout.node
+    StagingArea(env=env, name="AREA", rows=[[ref("P0_0"), ref("P0_1")]], access=[(ref("SA0"), ref("EA0"))])
+    agv = AGV(env=env, agv_type=LANE_TYPE, agv_id="B-0", initial_node=ref("SB"))
+    fleet = Fleet(env=env, graph=env.layout.graph(), vehicles=[agv])
+    env.activate()
+    target = env.layout.prepare().network.node(ref("EB").address)
+    plain = fleet.router.route(RouteRequest(agv, agv.current_node, target), fleet.traffic_controller.view)  # type: ignore[arg-type]
+    assert plain is not None and ids(plain.nodes) == ["SB", "SJ0", "SA0", "P0_0", "P0_1", "EA0", "EJ0", "EB"]
+    with pytest.raises(InvalidDecision, match="finds no route for B-0 to EB") as refused:
+        fleet.send(agv, target, "rest")
+    assert refused.value.rule == "unreachable" and agv.state is AGVState.IDLE
+
+
+def test_a_vehicle_placed_on_a_lane_node_is_refused_at_activation() -> None:
+    env = Environment()
+    lane_world(env, fleets={"B": ("SRC", "P0_1")})
+    with pytest.raises(ValueError, match=r"B-1 stands on P0_1, a node of Lane\(area='AREA', row=0\)"):
+        env.activate()
+
+
+# --- the counts of the router's calls -------------------------------------------------------------------------------
+
+
+def test_the_plain_route_is_kept_when_it_has_the_shape() -> None:
+    """A validation and a travel ask the router once for a leg whose plain route has the shape, and twice for one whose
+    plain route crosses a row."""
+    w, _ = world(east=True, fleets={"B": ("SRC",)})
+    w.env.activate()
+    fleet, agv = w.fleets["B"], w.vehicles["B-0"]
+    router = Counting()
+    fleet.router = router
+    fleet.assign(pallet_of(holder(w, "east")), w.area.position(1, 2), agv)
+    assert router.calls == 1 + 2  # SRC -> EB has the shape; EB -> P(1,2) crosses row 1 by the end side
+    router.calls = 0
+    w.env.run(until=5.0)
+    assert router.calls == 1  # the empty leg
+    w.env.run()
+    assert router.calls == 1 + 2  # and the loaded leg
+    router.calls = 0
+    fleet.assign(pallet_of(w.source), w.area.position(2, 0), agv)
+    assert router.calls == 1 + 1  # out of row 1 by its start side, round to the source; into row 2 from the start side
+
+
+# --- Review Focus 1: a vehicle with no mission in a row --------------------------------------------------------------
+
+
+def test_a_vehicle_left_in_a_row_is_sent_out() -> None:
+    """A vehicle that dropped off at ``P(0,2)`` and has no mission: the standard search finds a node outside the area,
+    reached by the start side, so a rest slot that answers ``Stay`` for it at the instant it is raised idle fails the
+    run with ``stay_on_service_node``."""
+    w, replay = world(fleets={"B": ("SRC",)})
+    slot = Staying()
+    w.coordinator.controller = Controller(rest=slot)
+    w.env.activate()
+    agv = w.vehicles["B-0"]
+    view = w.coordinator.view
+    w.fleets["B"].assign(pallet_of(w.source), w.area.position(0, 2), agv)
+    with pytest.raises(RunFailure) as failed:
+        w.env.run()
+    assert failed.value.kind == "invalid_decision"
+    assert failed.value.diagnosis.rule == "stay_on_service_node" and slot.stays == [(10.0, "B-0")]
+    target = view.standard_target(agv)
+    assert target is not None and target not in w.fleets["B"].executor.lane_nodes
+    assert ids(w.fleets["B"].executor.head(agv)) == ["P0_2", "P0_1", "P0_0", "SA0"]
+    route = lane_route(
+        w.fleets["B"].router,
+        w.fleets["B"].traffic_controller.view,
+        RouteRequest(agv, w.node("P0_2"), target, purpose="rest"),
+        lane_nodes=w.fleets["B"].executor.lane_nodes,
+        head=w.fleets["B"].executor.head(agv),
+    )
+    assert route is not None and ids(route.nodes)[:5] == ["P0_2", "P0_1", "P0_0", "SA0", "SJ0"]
+    assert replay.of(MissionConcluded)
+
+
+def test_a_row_held_by_a_vehicle_with_no_mission_is_not_failed_by_the_round() -> None:
+    """``B-0`` leaves row 0 after its drop-off and stops on ``SA0`` while ``C-0`` picks up on the junction ``SJ0`` for
+    11 s; its rest move gives up there (a policy that gives up at once). At that instant the standard search finds no
+    node: a ``Stay`` is not refused, and ``StayInPlace`` answers ``Wait`` while ``C-0`` is busy outside a wait, then
+    moves ``B-0`` out by its head once the junction is free; after a ``Stay``, the next ``VEHICLE_IDLE`` (``C-0``'s, at
+    the end of its mission) moves it out. The row is not held for ever."""
+    for rest in (Staying(at=(13.0,)), Logged()):
+        w, replay = world(junction=True, policy=GivesUp("B-0"))
+        w.coordinator.controller = Controller(rest=rest)
+        w.env.activate()
+        b, c = w.vehicles["B-0"], w.vehicles["C-0"]
+        w.fleets["B"].assign(pallet_of(w.source), w.area.position(0, 2), b)
+        w.fleets["C"].assign(pallet_of(holder(w, "j")), w.sink.positions[0], c)
+        w.env.run(until=13.5)
+        assert b.current_node == w.node("SA0") and b.state is AGVState.IDLE and w.env.failure is None
+        assert w.coordinator.view.standard_target(b) is None  # the junction is held: no way out now
+        legs = routed(replay, "B-0")
+        assert legs[1] == (10.0, ["P0_2", "P0_1", "P0_0", "SA0", "SJ0", "SB", "SRB"], "rest")
+        w.env.run(until=60.0)
+        assert w.env.failure is None
+        out = [leg for leg in routed(replay, "B-0") if leg[0] >= 13.0]
+        if isinstance(rest, Staying):
+            assert rest.stays == [(13.0, "B-0")]  # stayed: legal, not failed
+            assert out[0][0] == routed(replay, "C-0")[-1][0] == 35.0  # C-0's rest move: it was raised idle then
+        else:
+            answers = [(when, answer) for when, answer in rest.answers if 13.0 <= when < 23.0]
+            assert len(answers) == 10 and all(answer == Wait(when + 1.0) for when, answer in answers)
+            assert out[0][0] == 23.0
+        assert out[0][1][:2] == ["SA0", "SJ0"]
+        assert b.current_node not in w.fleets["B"].executor.lane_nodes and not w.fleets["B"].executor.head(b)
+
+
+def test_no_reroute_or_step_aside_is_offered_on_a_head() -> None:
+    """``B-0`` waits on ``SA0`` for the junction ``SJ0`` while ``C-0`` picks up there: the reroutes and steps aside the
+    policy offers at each review are refused (the row's path is fixed), and it goes on by its route when ``C-0``
+    leaves."""
+    policy = Offers("B-0")
+    w, replay = world(junction=True, policy=policy)
+    w.coordinator.controller = Controller(rest=StayInPlace())
+    w.env.activate()
+    b, c = w.vehicles["B-0"], w.vehicles["C-0"]
+    w.fleets["B"].assign(pallet_of(w.source), w.area.position(0, 2), b)
+    w.fleets["C"].assign(pallet_of(holder(w, "j")), w.sink.positions[0], c)
+    w.env.run(until=23.0)
+    assert policy.offered == [13.0, 13.0] and b.current_node == w.node("SA0")  # opened, then a review: refused
+    legs = routed(replay, "B-0")
+    assert [leg[0] for leg in legs] == [1.0, 10.0] and legs[1][1][:5] == ["P0_2", "P0_1", "P0_0", "SA0", "SJ0"]
+    w.env.run(until=60.0)
+    assert b.current_node not in w.fleets["B"].executor.lane_nodes and w.env.failure is None
+
+
+def test_a_mission_given_up_on_the_access_node_stands_out_its_delay_there_and_retries_by_its_head() -> None:
+    w, replay = world(junction=True, policy=GivesUp("B-0", retry_after=3.0))
+    rest = Logged()
+    w.coordinator.controller = Controller(rest=rest)
+    w.env.activate()
+    b, c = w.vehicles["B-0"], w.vehicles["C-0"]
+    fleet = w.fleets["B"]
+    first = fleet.assign(pallet_of(w.source), w.area.position(0, 2), b)
+    second = fleet.assign(pallet_of(w.source, 1), w.sink.positions[0], b, after=first)
+    w.fleets["C"].assign(pallet_of(holder(w, "j")), w.sink.positions[1], c)
+    w.env.run(until=13.5)
+    assert b.current_node == w.node("SA0") and b.state is AGVState.TRAFFIC_WAIT and second.give_ups == 1
+    assert w.coordinator.view.delayed(b) and not any(
+        getattr(answer, "agv", None) is b for _, answer in rest.answers
+    )  # the stock rest slot leaves it
+    fleet.send(b, w.node("ST"), "make_way")  # a make-way move during the delay starts with the head
+    w.env.run(until=14.5)
+    assert routed(replay, "B-0")[-1][1][:2] == ["SA0", "SJ0"]
+    assert b.current_node == w.node("SA0") and b.state is AGVState.TRAFFIC_WAIT  # the move gave up; the delay goes on
+    w.env.run()
+    retries = [leg for leg in routed(replay, "B-0") if leg[2] == "travel" and leg[1][-1] == "SRC" and leg[0] > 13.0]
+    assert [leg[0] for leg in retries][:1] == [16.0] and all(leg[1][:2] == ["SA0", "SJ0"] for leg in retries)
+    assert second.concluded_at is not None and w.env.failure is None
+
+
+def test_a_charge_given_up_on_the_access_node_keeps_its_place_and_retries_by_its_head() -> None:
+    """``K-0`` drops off at ``P(0,2)`` and is charged at once at the station on ``ST``; its charge travel stops on
+    ``SA0`` while ``C-0`` holds the junction and gives up: it stands out the delay there in ``CHARGING_WAIT`` with its
+    place reserved, the rest slot leaves it, and each retry starts with its head."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    w = lane_world(env, fleets={"C": ("SNK",)}, policy=GivesUp("K-0", retry_after=3.0))
+    j = Buffer(env=env, name="j", node=w.ref("SJ0"), capacity=1, initial={SKU_A: 1}, pick_time=10.0)
+    station = ChargingStation(env=env, name="station", node=w.ref("ST"), n_slots=1)
+    kind = replace(LANE_TYPE, name="battery", battery_capacity=100.0)
+    agv = AGV(env=env, agv_type=kind, agv_id="K-0", initial_node=w.ref("SRC"))
+    fleet = Fleet(
+        env=env,
+        graph=env.layout.graph(),
+        vehicles=[agv],
+        charging_stations=[station],
+        traffic_controller=w.traffic,
+        name="K",
+    )
+    w.coordinator.add(fleet)
+    rest = Logged()
+    w.coordinator.controller = Controller(charging=ThresholdThenFull(threshold=1.0), rest=rest)
+    env.activate()
+    mission = fleet.assign(pallet_of(w.source), w.area.position(0, 2), agv)
+    w.fleets["C"].assign(pallet_of(j), w.sink.positions[0], w.vehicles["C-0"])
+    env.run(until=13.5)
+    assert mission.concluded_at == 10.0 and fleet.charging(agv)
+    assert agv.current_node == w.node("SA0") and agv.state is AGVState.CHARGING_WAIT
+    assert w.coordinator.view.delayed(agv) and agv in station.reserved
+    env.run(until=60.0)
+    charging = [leg for leg in routed(replay, "K-0") if leg[2] == "charging"]
+    assert charging[0][1][:5] == ["P0_2", "P0_1", "P0_0", "SA0", "SJ0"]
+    retries = [leg for leg in charging if 10.0 < leg[0] < 30.0]
+    assert [leg[0] for leg in retries] == [16.0, 19.0, 22.0, 25.0]  # every 3 s: the junction is held until 23
+    assert all(leg[1] == ["SA0", "SJ0", "SJ1", "SJ2", "ST"] for leg in retries) and env.failure is None
+    left = retries[-1][0]  # the travel that reached the station: until then the rest slot never moved K-0
+    assert not any(getattr(answer, "agv", None) is agv for when, answer in rest.answers if when <= left)
+
+
+# --- Review Focus 2: drop-offs and pick-ups into one row -------------------------------------------------------------
+
+
+def snapshot(w: LaneWorld) -> Any:
+    return (
+        {p.id: (p.state, p.reserved_by, p.exit_reserved_by) for p in (*w.area.positions, *w.source.positions)},
+        {agv.id: (agv.queue, agv.mission) for agv in w.vehicles.values()},
+    )
+
+
+@pytest.mark.parametrize("second_vehicle", ["C-0", "B-0"])
+@pytest.mark.parametrize(
+    ("first", "second", "rule"), [(3, 1, "lane_conflict"), (1, 3, "lane_blocked")], ids=["3-then-1", "1-then-3"]
+)
+def test_two_drop_offs_into_one_row_from_one_side(first: int, second: int, rule: str, second_vehicle: str) -> None:
+    w, replay = world()
+    w.env.activate()
+    b = w.vehicles["B-0"]
+    confirmed = w.fleets["B"].assign(pallet_of(w.source), w.area.position(0, first), b)
+    other = w.vehicles[second_vehicle]
+    after = confirmed if other is b else None
+    before, events = snapshot(w), len(replay.events)
+    with pytest.raises(InvalidDecision) as refused:
+        w.fleets[second_vehicle[0]].assign(pallet_of(w.source, 1), w.area.position(0, second), other, after=after)
+    assert refused.value.rule == rule
+    assert snapshot(w) == before and len(replay.events) == events
+
+
+def test_a_pick_up_past_a_reserved_position_is_refused() -> None:
+    w, replay = world()
+    w.env.activate()
+    w.fleets["B"].assign(pallet_of(w.source), w.area.position(0, 2), w.vehicles["B-0"])
+    pallet = create_pallet(w.area.position(0, 0), SKU_A)  # picked up from the end side, past the reservation
+    before, events = snapshot(w), len(replay.events)
+    with pytest.raises(InvalidDecision) as refused:
+        w.fleets["C"].assign(pallet, w.sink.positions[0], w.vehicles["C-0"])
+    assert refused.value.rule == "lane_blocked"
+    assert snapshot(w) == before and len(replay.events) == events
+
+
+# --- the view ------------------------------------------------------------------------------------------------------
+
+
+def test_the_view_composes_the_costs_of_positions() -> None:
+    env = Environment(debug=True)
+    w = lane_world(env)
+    create_pallet(w.area.position(0, 0), SKU_A)
+    env.activate()
+    view, area = w.coordinator.view, w.area
+    b, c = w.vehicles["B-0"], w.vehicles["C-0"]
+    fleet = w.fleets["C"]
+    target = area.position(1, 2)
+    composed = lane_route(
+        fleet.router,
+        fleet.traffic_controller.view,
+        RouteRequest(c, w.node("SNK"), target.node),
+        lane_nodes=fleet.executor.lane_nodes,
+        tail=area.approach(target, "drop_off"),
+    )
+    assert composed is not None and composed.cost == 17.0
+    assert view.route_cost(c, view.node(c), target, loaded=True) == composed.cost  # to drop off: by the start side
+    assert view.route_cost(c, view.node(c), target) == 9.0  # to pick up: by the end side
+    assert view.route_cost(c, target, w.sink.positions[0], loaded=True) == 9.0  # left by the end side
+    assert view.route_cost(c, target, w.sink.positions[0]) == 17.0  # left by the start side, after a drop-off
+    assert view.energy(c, view.node(c), target, loaded=True) == 0.0  # no battery; the composed route is walked
+    assert view.route_cost(c, w.node("P0_1"), w.node("SNK")) == float("inf")  # not the vehicle's lane node
+    assert view.route_cost(c, w.node("SNK"), w.node("P0_1")) == float("inf")  # a lane node, no approach
+    assert view.route_cost(c, target, target) == 0.0  # on its goal
+    # first_free skips a position whose path from the drop-off side is blocked by the pallet on P(0,0)
+    assert view.first_free(area) is area.position(0, 1)
+    assert view.first_free(area, b) is area.position(1, 0)
+    # a vehicle in a row: its own node is an origin, with its way out
+    w.fleets["B"].assign(pallet_of(w.source), area.position(1, 1), b)
+    env.run()
+    head = w.fleets["B"].executor.head(b)
+    assert ids(head) == ["P1_1", "P1_0", "SA1"]
+    out = lane_route(
+        w.fleets["B"].router,
+        w.fleets["B"].traffic_controller.view,
+        RouteRequest(b, head[0], w.node("SNK")),
+        lane_nodes=w.fleets["B"].executor.lane_nodes,
+        head=head,
+    )
+    assert out is not None and view.route_cost(b, view.node(b), w.node("SNK")) == out.cost
+    assert view.route_cost(b, w.node("P1_0"), w.node("SNK")) == float("inf")  # on its head, but not its node
+
+
+# --- R3: the stock dispatch slots ask both checks --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("dispatch", [NearestIdle, RoundRobin])
+def test_a_stock_dispatch_slot_never_proposes_what_the_holders_refuse(dispatch: Any) -> None:
+    """A pallet on ``P(0,0)`` blocks the drop-off side of row 0, and the pallet on ``P(1,2)`` the pick-up side of
+    ``P(1,0)``. The requests, in opening order: the pallet on ``P(1,0)`` to the sink, the pallet on ``P(1,2)`` to the
+    sink, a pallet of the source into the area, a pallet of the source to ``P(0,1)``. The slot passes over the first
+    until the pallet on ``P(1,2)`` has left, gives the third the first position the vehicle may drop off at, not
+    ``P(0,1)``, and never serves the fourth; nothing is refused."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    w = lane_world(env, fleets={"B": ("SRC",)})
+    area = w.area
+    create_pallet(area.position(0, 0), SKU_A)
+    behind = create_pallet(area.position(1, 0), SKU_A)
+    blocking = create_pallet(area.position(1, 2), SKU_A)
+    w.coordinator.controller = Controller(dispatch=dispatch())
+    env.activate()
+    view, b = w.coordinator.view, w.vehicles["B-0"]
+    assert view.first_free(area) is area.position(0, 1)  # the position the slot proposed before R3
+    assert area.check_reachable(area.position(1, 0), b, "pick_up") == "lane_blocked"
+    first = w.coordinator.request(behind, w.sink)
+    second = w.coordinator.request(blocking, w.sink)
+    third = w.coordinator.request(pallet_of(w.source), area)
+    fourth = w.coordinator.request(pallet_of(w.source, 1), area.position(0, 1))
+    env.run()
+    assert env.failure is None and fourth.open and fourth.mission is None
+    missions = [request.mission for request in (first, second, third)]
+    assert all(mission is not None and mission.concluded_at is not None for mission in missions)
+    assert [mission.id for mission in missions] == ["mission-1", "mission-0", "mission-2"]  # type: ignore[union-attr]
+    assert missions[0].confirmed_at >= missions[1].picked_up_at  # type: ignore[union-attr,operator]
+    assert missions[2].destination is area.position(1, 0)  # row 0 is closed by P(0,0); P(1,0) is free again
+    assert replay.of(MissionConcluded)

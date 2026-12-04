@@ -12,6 +12,7 @@ import math
 from typing import TYPE_CHECKING
 
 from simulatte.intralogistics.charging import StationUse
+from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.pallet import Pallet, Position, PositionState, live_pallets
 from simulatte.intralogistics.routing import RouteRequest
 from simulatte.intralogistics.speed import KinematicProfile
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.fleet import Fleet, SendPurpose
     from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.mission import Mission
-    from simulatte.intralogistics.pallet import Holder, Operation
+    from simulatte.intralogistics.pallet import Holder
     from simulatte.intralogistics.parking import ParkingArea
     from simulatte.intralogistics.routing import Route
     from simulatte.intralogistics.sku import SKU
@@ -47,8 +48,11 @@ class View:
     A :class:`~simulatte.intralogistics.pallet.Position` given to :meth:`route_cost` or :meth:`energy` stands for its
     node. For a holder with an approach, an origin position is left after a drop-off when `loaded` is false and after a
     pick-up when it is true, and a destination position is reached to pick up when `loaded` is false and to drop off
-    when it is true; routes through an approach are not composed yet, and such a position raises
-    `NotImplementedError` (the travels raise it too).
+    when it is true; the route is composed with those approaches as the travels compose it
+    (:func:`~simulatte.intralogistics.lanes.lane_route`): it leaves an origin position by its approach reversed and
+    reaches a destination position by its approach. A node of a lane is accepted as an origin only when it is
+    :meth:`node` of the vehicle, with the part of its way out of its row from there; any other end on a node of a lane
+    has no route (``inf``). For a holder without approach every value is the router's.
     """
 
     __slots__ = ("_coordinator", "_raised")
@@ -273,8 +277,8 @@ class View:
         fleet = self._fleet(agv)
         graph = fleet.graph
         path = route.nodes
-        start = _end(origin, "pick_up" if loaded else "drop_off")
-        goal = _end(destination, "drop_off" if loaded else "pick_up")
+        start = _node(origin)
+        goal = _node(destination)
         _check_estimated(fleet, path, start, goal)
         battery = agv.battery
         if battery is None:
@@ -308,12 +312,30 @@ class View:
     ) -> Route | None:
         agv._fail_if_emptied()
         fleet = self._fleet(agv)
-        start = _end(origin, "pick_up" if loaded else "drop_off")
-        goal = _end(destination, "drop_off" if loaded else "pick_up")
+        lane_nodes = fleet.executor.lane_nodes
+        start, goal = _node(origin), _node(destination)
+        if isinstance(origin, Position):
+            head = origin.holder.approach(origin, "pick_up" if loaded else "drop_off")[::-1]
+        elif lane_nodes and start in lane_nodes and start == fleet.start_node(agv):
+            way_out = fleet.executor.head(agv)
+            head = way_out[way_out.index(start) :] if start in way_out else ()
+        else:
+            head = ()
+        tail = (
+            destination.holder.approach(destination, "drop_off" if loaded else "pick_up")
+            if isinstance(destination, Position)
+            else ()
+        )
+        if lane_nodes and ((start in lane_nodes and not head) or (goal in lane_nodes and not tail)):
+            return None  # a node of a lane that is not the vehicle's, or not reached by an approach
         if start != goal and agv._stranded_on_station():  # at 0 on its station: it can charge, not move
             return None
         request = RouteRequest(agv, start, goal, load_weight, purpose=purpose)
-        return fleet.router.route(request, fleet.traffic_controller.view)
+        if start == goal:  # on its goal: no leg to travel, whatever the approaches
+            head = tail = ()
+            lane_nodes = frozenset()
+        view = fleet.traffic_controller.view
+        return lane_route(fleet.router, view, request, lane_nodes=lane_nodes, head=head, tail=tail)
 
     # Facilities
 
@@ -381,10 +403,6 @@ def _check_estimated(fleet: Fleet, path: Sequence[Node], start: Node, goal: Node
         )
 
 
-def _end(point: Node | Position, operation: Operation) -> Node:
+def _node(point: Node | Position) -> Node:
     """The node a route starts or ends at for `point`; a position stands for its node."""
-    if not isinstance(point, Position):
-        return point
-    if point.holder.approach(point, operation):
-        raise NotImplementedError(f"{point.id}: routes through the approach of {point.holder.id} are not composed yet")
-    return point.node
+    return point.node if isinstance(point, Position) else point

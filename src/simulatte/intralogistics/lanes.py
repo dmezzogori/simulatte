@@ -5,11 +5,15 @@ access node joins the aisle of its side at a junction, a node outside the area. 
 zone of capacity 1 with hold-back whose node members are exactly the row's nodes, the access nodes included (W37):
 the zone admits one vehicle, and hold-back puts it in the claim of the leg onto the junction, so a vehicle waiting for
 the row stands before the junction and the row's way out stays free. :func:`resolve_lanes` checks that declaration.
+
+Routers know nothing of rows (D3). A route of the fleet layer that starts or ends inside a row is composed by
+:func:`lane_route` from the router's route outside the rows and the row's own path: a fixed head out of the row the
+vehicle stands in, a fixed tail into the row of the position it goes to; no route crosses a row otherwise.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import pairwise
 from typing import TYPE_CHECKING, Literal
 
@@ -20,9 +24,11 @@ if TYPE_CHECKING:
 
     from simulatte.intralogistics.graph import LayoutGraph, Node
     from simulatte.intralogistics.network import Zone
+    from simulatte.intralogistics.routing import Route, Router, RouteRequest
     from simulatte.intralogistics.staging import StagingArea
+    from simulatte.intralogistics.traffic import TrafficView
 
-__all__ = ["Lane", "Side", "resolve_lanes"]
+__all__ = ["Lane", "Side", "lane_route", "resolve_lanes"]
 
 Side = Literal["start", "end"]
 """An end of a row: ``"start"`` at column 0, ``"end"`` at the last column."""
@@ -161,3 +167,83 @@ def _zone(where: str, nodes: tuple[Node, ...], zones: Sequence[Zone]) -> Zone:
     if extra:
         raise LayoutError(f"{where}: zone {zone.id!r} has members outside the row: {', '.join(extra)}; {rule}")
     return zone
+
+
+# Routes into and out of rows (design §5.6, D3)
+
+
+def lane_route(
+    router: Router,
+    view: TrafficView,
+    request: RouteRequest,
+    *,
+    lane_nodes: frozenset[Node],
+    head: tuple[Node, ...] = (),
+    tail: tuple[Node, ...] = (),
+) -> Route | None:
+    """The route of `request` composed with the rows' paths, or None: every router call of the fleet layer goes
+    through this function (D3).
+
+    `lane_nodes` are the nodes of every lane. `head`, when given, is the in-row path from ``request.origin`` to an
+    access node, which the route must start with (the vehicle leaves its row by the side it entered); `tail`, when
+    given, the in-row path from an access node to ``request.destination``, which the route must end with. A route has
+    the shape when it starts with `head`, ends with `tail` and has no other lane node.
+
+    With no lane nodes the router is asked `request` once and its answer returned, whatever `head` and `tail`. Otherwise
+    the answer is None, without a router call, for a head and a tail in one lane (the lane nodes joined by arcs to the
+    head's access node reach the tail's access node: a row is left and entered again by its two ends, or by one end),
+    for an origin that is a lane node and starts neither `head` nor `tail`, and for a destination that is a lane node
+    without `tail` (a route goes into a row only to a position, by its approach). Else the router is asked `request`
+    as it is and its answer kept when it has the shape (so a router's kept searches still serve it); else it is asked
+    once more with ``avoid = request.avoid | (lane_nodes - head - tail)`` and that answer kept when it has the shape;
+    else None.
+    The route and its cost are the router's. ``ValueError`` for a head that does not start at the origin or a tail
+    that does not end at the destination.
+    """
+    origin, destination = request.origin, request.destination
+    if head and head[0] != origin:
+        raise ValueError(f"lane_route: the head {_ids(head)} does not start at the origin {origin.id}")
+    if tail and tail[-1] != destination:
+        raise ValueError(f"lane_route: the tail {_ids(tail)} does not end at the destination {destination.id}")
+    if not lane_nodes:
+        return router.route(request, view)
+    if head and tail and _one_lane(view.graph, lane_nodes, head[-1], tail[0]):
+        return None
+    if origin in lane_nodes and not head and not (tail and tail[0] == origin):
+        return None
+    if destination in lane_nodes and not tail:
+        return None
+    route = router.route(request, view)
+    if route is not None and _shaped(route.nodes, lane_nodes, head, tail):
+        return route
+    avoid = request.avoid | (lane_nodes - set(head) - set(tail))
+    route = router.route(replace(request, avoid=avoid), view)
+    if route is not None and _shaped(route.nodes, lane_nodes, head, tail):
+        return route
+    return None
+
+
+def _shaped(
+    nodes: tuple[Node, ...], lane_nodes: frozenset[Node], head: tuple[Node, ...], tail: tuple[Node, ...]
+) -> bool:
+    """Whether `nodes` starts with `head`, ends with `tail` and has no other lane node."""
+    first, last = len(head), len(nodes) - len(tail)
+    if last < first or nodes[:first] != head or nodes[last:] != tail:
+        return False
+    return not any(node in lane_nodes for node in nodes[first:last])
+
+
+def _one_lane(graph: LayoutGraph, lane_nodes: frozenset[Node], start: Node, goal: Node) -> bool:
+    """Whether the lane nodes joined by arcs to `start`, itself a lane node, reach `goal`: the two access nodes, or the
+    one, of a row (a junction is no node of its area)."""
+    seen = {start}
+    stack = [start]
+    while stack:
+        node = stack.pop()
+        if node == goal:
+            return True
+        for target, _ in graph.outgoing(node):
+            if target in lane_nodes and target not in seen:
+                seen.add(target)
+                stack.append(target)
+    return False

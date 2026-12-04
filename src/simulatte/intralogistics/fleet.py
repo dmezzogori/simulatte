@@ -10,6 +10,7 @@ from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics import control
 from simulatte.intralogistics.control import InvalidDecision, Trigger
 from simulatte.intralogistics.events import FleetAgvAdded, MissionConfirmed, MissionRevoked
+from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.mission import Mission, MissionExecutor, MissionState
 from simulatte.intralogistics.pallet import Position, PositionState
 from simulatte.intralogistics.parking import ParkingArea
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
     from simulatte.layout.refs import GraphRef
     from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.graph import LayoutGraph, Node
-    from simulatte.intralogistics.pallet import Pallet
+    from simulatte.intralogistics.pallet import Operation, Pallet
     from simulatte.intralogistics.routing import Router
     from simulatte.intralogistics.traffic import TrafficController, TrafficCounter
 
@@ -295,7 +296,12 @@ class Fleet(Entity, kind="fleet"):
         unless it is moving (``vehicle_busy``), else `after` the last mission of the queue, or the mission in progress
         with an empty queue, neither concluded nor revoked (``queue_order``); the holders' ``check_reachable``;
         ``rules.check_assign``; a route from :meth:`start_node` (or from `after`'s destination) to the pallet's node and
-        from there to the destination's node (``unreachable``).
+        from there to the destination's node (``unreachable``), each composed as the executor will travel it
+        (:func:`~simulatte.intralogistics.lanes.lane_route`): the first starts with the vehicle's way out of its row
+        from the start node (the part of ``executor.head`` from there, or, after `after`, the reversal of the approach
+        by which `after` drops off) and ends with the pick-up approach; the second starts with the reversal of the
+        pick-up approach, or with the first's head when the vehicle already stands on the pallet's node (a leg on its
+        goal is not travelled), and ends with the drop-off approach.
 
         Applying: the pallet's exit and the destination are reserved, the mission joins the queue
         (``mission.confirmed``) and ``rules.confirmed`` is called. A mission given to an idle vehicle starts at once
@@ -331,8 +337,11 @@ class Fleet(Entity, kind="fleet"):
             destination.holder.check_reachable(destination, agv, "drop_off"), f"{agv.id} cannot reach {destination.id}"
         )
         self._check_rule(self.rules.check_assign(self, pallet, destination, agv, after), "the fleet's rules refuse it")
-        start = self._start(agv) if after is None else after.destination.node
-        self._check_routes(agv, start, origin, destination, pallet)
+        if after is None:
+            start, head = self._start_head(agv)
+        else:
+            start, head = after.destination.node, _out(after.destination, "drop_off")
+        self._check_routes(agv, start, head, origin, destination, pallet)
         mission = Mission(fleet=self, agv=agv, pallet=pallet, origin=origin, destination=destination, after=after)
         origin.reserve_exit(mission)
         destination.reserve(mission)
@@ -407,8 +416,11 @@ class Fleet(Entity, kind="fleet"):
         self._check_rule(origin.holder.check_reachable(origin, agv, "pick_up"), f"{agv.id} cannot reach {origin.id}")
         self._check_rule(self.rules.check_replace(mission, pallet), f"the fleet's rules refuse {pallet.id}")
         after = mission.after
-        start = after.destination.node if after is not None and after.state not in _OVER else self._start(agv)
-        self._check_routes(agv, start, origin, destination, pallet)
+        if after is not None and after.state not in _OVER:
+            start, head = after.destination.node, _out(after.destination, "drop_off")
+        else:
+            start, head = self._start_head(agv)
+        self._check_routes(agv, start, head, origin, destination, pallet)
         previous = mission.pallet
         mission.origin.release_exit(mission, "replaced")
         origin.reserve_exit(mission)
@@ -457,7 +469,7 @@ class Fleet(Entity, kind="fleet"):
             raise InvalidDecision("same_node", f"{agv.id} stands on {node.id}")
         if area is not None and area.available < 1:
             raise InvalidDecision("parking_full", f"{area.id} has no place available")
-        if here is None or not self._reachable(agv, here, node, 0.0, purpose):
+        if here is None or not self._reachable(agv, here, node, 0.0, purpose, head=self.executor.head(agv)):
             raise InvalidDecision("unreachable", f"{self._router_name} finds no route for {agv.id} to {node.id}")
         if purpose == "rest" and node in self.service_nodes and not any(a.node == node for a in self.parking_areas):
             raise InvalidDecision("target_is_service_node", f"{node.id} is a service node: no vehicle rests there")
@@ -504,8 +516,8 @@ class Fleet(Entity, kind="fleet"):
         if level is None or not level < until * battery.capacity:
             raise InvalidDecision("level_reached", f"{agv.id} is at {level}, not below {until} of its capacity")
         self._check_rule(self.rules.check_charge(agv, station), f"the fleet's rules refuse to charge {agv.id}")
-        start = self._start(agv)
-        if start is None or not self._reachable(agv, start, station.node, 0.0, "charging"):
+        start, head = self._start_head(agv)
+        if start is None or not self._reachable(agv, start, station.node, 0.0, "charging", head=head):
             raise InvalidDecision("unreachable", f"{self._router_name} finds no route for {agv.id} to {station.id}")
         self.rules.charging(agv)
         self.executor.charge(agv, station, until)
@@ -560,32 +572,67 @@ class Fleet(Entity, kind="fleet"):
             return None
         return self.start_node(agv)
 
+    def _start_head(self, agv: AGV) -> tuple[Node | None, tuple[Node, ...]]:
+        """:meth:`start_node` (None for a vehicle without a node) and the way out of its row that a travel from there
+        starts with: the part of ``executor.head`` from that node on (a moving vehicle stops on a node of its head or
+        beyond its row)."""
+        start = self._start(agv)
+        head = self.executor.head(agv)
+        return start, (head[head.index(start) :] if start in head else ())
+
     @property
     def _router_name(self) -> str:
         return type(self.router).__name__
 
-    def _reachable(self, agv: AGV, origin: Node, destination: Node, load_weight: float, purpose: str) -> bool:
-        """Whether the fleet's router finds a route from `origin` to `destination` for `agv`; a route of one node is."""
+    def _reachable(
+        self,
+        agv: AGV,
+        origin: Node,
+        destination: Node,
+        load_weight: float,
+        purpose: str,
+        *,
+        head: tuple[Node, ...] = (),
+        tail: tuple[Node, ...] = (),
+    ) -> bool:
+        """Whether the fleet's router finds a route from `origin` to `destination` for `agv`, composed with `head` and
+        `tail` (:func:`~simulatte.intralogistics.lanes.lane_route`); a vehicle on its goal needs no route, whatever the
+        tail (the leg is not travelled)."""
         if origin == destination:
             return True
         agv._fail_if_emptied()  # a router by time finds no route for a vehicle whose battery is empty
         if agv._stranded_on_station():  # at 0 on its station: it can charge there, and move nowhere
             return False
         request = RouteRequest(agv, origin, destination, load_weight, purpose=purpose)
-        return self.router.route(request, self.traffic_controller.view) is not None
+        view, lane_nodes = self.traffic_controller.view, self.executor.lane_nodes
+        return lane_route(self.router, view, request, lane_nodes=lane_nodes, head=head, tail=tail) is not None
 
     def _check_routes(
-        self, agv: AGV, start: Node | None, origin: Position, destination: Position, pallet: Pallet
+        self,
+        agv: AGV,
+        start: Node | None,
+        head: tuple[Node, ...],
+        origin: Position,
+        destination: Position,
+        pallet: Pallet,
     ) -> None:
-        """A route from `start` to the pallet's node, unloaded, and from there to the destination's node with the
-        pallet's weight (``unreachable``)."""
-        if start is None or not self._reachable(agv, start, origin.node, 0.0, "travel"):
+        """A route from `start`, starting with `head`, to the pallet's node, unloaded, and from there to the
+        destination's node with the pallet's weight (``unreachable``), each composed as the executor travels it."""
+        pick_up = origin.holder.approach(origin, "pick_up")
+        if start is None or not self._reachable(agv, start, origin.node, 0.0, "travel", head=head, tail=pick_up):
             raise InvalidDecision("unreachable", f"{self._router_name} finds no route for {agv.id} to {origin.id}")
         weight = float(pallet.sku.weight)
-        if not self._reachable(agv, origin.node, destination.node, weight, "travel"):
+        out = head if start == origin.node else pick_up[::-1]  # a leg on its goal is not travelled
+        drop_off = destination.holder.approach(destination, "drop_off")
+        if not self._reachable(agv, origin.node, destination.node, weight, "travel", head=out, tail=drop_off):
             raise InvalidDecision(
                 "unreachable", f"{self._router_name} finds no route for {agv.id} from {origin.id} to {destination.id}"
             )
+
+
+def _out(position: Position, operation: Operation) -> tuple[Node, ...]:
+    """The way out of the row of `position` after `operation` there: its approach for that operation, reversed."""
+    return position.holder.approach(position, operation)[::-1]
 
 
 register_kind(ComponentKind("fleet", graph=True))
