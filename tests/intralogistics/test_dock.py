@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from simulatte.failures import RunFailure
 from simulatte.entities import EntityCreated, EntityRetired
 from simulatte.environment import Environment
 from simulatte.intralogistics import control
@@ -34,6 +35,7 @@ from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.kinematics import Kinematics
 from simulatte.intralogistics.metrics import FleetKPIs
 from simulatte.intralogistics.mission import Mission
+from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.pallet import Phase, PositionState, Service
 from simulatte.layout import Explicit, LayoutBundle, LayoutNotReady
 from tests.intralogistics.pallet_support import SKU_A, FakeMission, PalletInvariants, builder_type
@@ -102,16 +104,24 @@ class DockWorld:
         sink: bool = True,
         controller: Controller | None = None,
         length: float = 12.0,
+        observed: bool = True,
+        **type_options: Any,
     ) -> None:
-        env = self.env = Environment(debug=True)
-        self.replay = FullReplay(env)
-        self.invariants = PalletInvariants(env)
+        env = self.env = Environment(debug=observed)
+        if observed:
+            self.replay = FullReplay(env)
+            self.invariants = PalletInvariants(env)
         d, n = Node("D", 0.0, 0.0), Node("N", -5.0, 0.0)
         env.layout.set_network(Explicit(LayoutGraph([d, n], [Arc(d, n, bidirectional=True)])))
         ref = env.layout.node
         self.profile = BedLimits() if profile is None else profile
         kind = builder_type(
-            name="bed", speed_profile=self.profile, battery_capacity=battery, load_time=1.0, unload_time=2.0
+            name="bed",
+            speed_profile=self.profile,
+            battery_capacity=battery,
+            load_time=1.0,
+            unload_time=2.0,
+            **type_options,
         )
         self.agvs = [AGV(env=env, agv_type=kind, agv_id=f"v{i}", initial_node=ref("D")) for i in range(vehicles)]
         self.source = Buffer(env=env, name="SRC", node=ref("D"), capacity=vehicles, source=[SKU_A])
@@ -536,3 +546,60 @@ def test_the_direction_of_a_dock_is_away_from_the_network() -> None:
     assert rotation({"D": (0.0, 0.0), "E": (3.0, 3.0)}, ()) == 90.0  # no neighbour: towards +y
     corners = outline(dock_bundle({"D": (0.0, 0.0), "N": (0.0, 5.0)}, (("D", "N"),)))
     assert corners == [(-1.0, 0.0), (-1.0, -12.0), (1.0, -12.0), (1.0, 0.0)]  # down from the node, across 2 m
+
+
+# --- the battery, a plain model, a dock that is not one -----------------------------------------------------------
+
+
+def test_an_emptied_battery_at_a_truck_fails_the_run_as_battery_depleted() -> None:
+    """Design W8: the second vehicle waits for the truck's lock, its idle power overdraws the battery, and the service
+    that starts then accounts it as the travel does: the run fails ``battery_depleted``, not with a ``ValueError`` of
+    the speed profile (a level of 0 gives it a speed of 0)."""
+    w = DockWorld(
+        vehicles=2,
+        profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0),
+        idle_power=5.0,
+        battery=40.0,
+    )
+    truck = w.truck(capacity=2)
+    w.drop(0, truck.positions[0]), w.drop(1, truck.positions[1])
+    with pytest.raises(RunFailure) as caught:
+        w.env.run()
+    assert caught.value.kind == "battery_depleted"
+    assert dict(caught.value.diagnosis.detail or {})["cause"] == "idle"
+    assert w.of(ServiceStarted, agv="v1") == []  # it never went in
+
+
+def test_a_battery_at_exactly_zero_fails_the_run_at_a_truck() -> None:
+    w = DockWorld(
+        battery=40.0, profile=TrapezoidalProfile(max_speed=2.0, acceleration=1.0, deceleration=1.0), observed=False
+    )
+    truck = w.truck()
+    battery = w.agvs[0].battery
+    assert battery is not None
+    w.drop(0, truck.positions[0])
+    battery.level = 0.0
+    with pytest.raises(RunFailure) as caught:
+        w.env.run()
+    assert caught.value.kind == "battery_depleted"
+
+
+def test_a_truck_loads_the_same_without_a_subscriber() -> None:
+    results = []
+    for observed in (True, False):
+        w = DockWorld(observed=observed)
+        assert w.env.wants(TruckArrived) is False or observed
+        truck = w.truck(capacity=1)
+        mission = w.drop(0, truck.positions[0])
+        inside = w.sample((0.5, 1.5, 11.5, 12.5), lambda truck=truck: truck.inside)
+        w.env.run()
+        assert truck.depart() == (mission.pallet,) and w.dock.truck is None
+        results.append(([(t, None if agv is None else agv.id) for t, agv in inside], mission.concluded_at))
+    assert results[0] == results[1] == ([(0.5, None), (1.5, "v0"), (11.5, "v0"), (12.5, None)], 12.0)
+
+
+def test_a_truck_needs_a_dock() -> None:
+    w = DockWorld()
+    for dock in (w.source, None, "dock-D"):
+        with pytest.raises(ValueError, match="dock must be a Dock"):
+            Truck(env=w.env, dock=dock, capacity=1)  # type: ignore[arg-type]

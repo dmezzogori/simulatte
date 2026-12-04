@@ -478,6 +478,14 @@ Rulings of the coordinator for Task 28 (2026-12-04):
   `test_a_profile_without_limits_is_asked_for_the_travel_time_of_half_the_bed` and the two tests of a bad speed or time.
 
 Decisions of Task 28 that the plan left open:
+- **An emptied battery at a truck (ruling of the coordinator after the review of `e4c2b19f`; design W8 and plan 1's
+  battery rule win over the brief's letter).** `Truck.service` reads the level as the travel executor does: it calls
+  `agv._fail_if_emptied(moving=True)` (a battery that the idle power drained since the last accounting overdraws, or a
+  level of exactly 0, fails the run `RunFailure(battery_depleted)`), then `agv.accrue_idle_power()`, then reads
+  `battery.level_pct` (the share of `battery.capacity`, as `routing.py`, `view.py` and `travel.py` do). The `ValueError`
+  naming the type remains only for a profile that answers a bad speed or time at a positive level. Tested by
+  `test_an_emptied_battery_at_a_truck_fails_the_run_as_battery_depleted` (two vehicles, idle power, the second waits for
+  the lock) and `test_a_battery_at_exactly_zero_fails_the_run_at_a_truck`.
 
 - **The dock's heading** is the facility direction of studio map §6.3, which `layout/auto.py` held as the private
   `_direction`; it is renamed `facility_direction` so that the dock's `outline` can read it without importing a private

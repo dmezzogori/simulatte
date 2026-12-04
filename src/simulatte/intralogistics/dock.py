@@ -129,8 +129,8 @@ class Truck(Holder, Entity, kind="truck"):
     ``length`` at the vehicle's speed with that load, at the vehicle's battery level when the service starts (a share of
     the battery's capacity, 1.0 without a battery): the ``v_max`` of the type's speed profile when it has ``limits``,
     else ``travel_time`` of the profile; a speed or a time that is not positive and finite raises ``ValueError`` naming
-    the type. Nothing is picked up from a truck (rule ``no_pick_up``). :meth:`depart` removes its pallets and retires
-    it.
+    the type. An emptied battery fails the run as ``battery_depleted`` before the level is read. Nothing is picked up
+    from a truck (rule ``no_pick_up``). :meth:`depart` removes its pallets and retires it.
 
     Its recorded state maps position ids to the pallet, the SKU, the mission reserving the position and the mission
     taking its pallet (``pallets``, ``skus``, ``reserved``, ``exits``) and holds ``inside`` (the vehicle inside, or
@@ -160,6 +160,8 @@ class Truck(Holder, Entity, kind="truck"):
     ) -> None:
         if type(capacity) is not int or capacity < 1:
             raise ValueError(f"Truck: capacity must be an int of at least 1, got {capacity!r}")
+        if not isinstance(dock, Dock):
+            raise ValueError(f"Truck: dock must be a Dock, got {type(dock).__name__}")
         if not env.entities.is_live(dock):
             raise ValueError(f"Truck: {dock!r} is not a dock of this environment")
         if dock.truck is not None:
@@ -219,13 +221,16 @@ class Truck(Holder, Entity, kind="truck"):
 
     @staticmethod
     def _level(agv: AGV) -> float:
-        """The share of the battery's capacity that is left now; 1.0 for a type without a battery."""
-        level = agv.battery_level_now()
-        if level is None:
-            return 1.0
-        capacity = agv.agv_type.battery_capacity
-        assert capacity is not None  # a vehicle with a battery has a type with a capacity
-        return level / capacity if capacity > 0 else 0.0
+        """The share of the battery's capacity that is left when the service starts, 1.0 for a type without a battery.
+
+        As the travel executor reads the level before a run: a battery that is empty fails the run with
+        ``battery_depleted`` (the idle power drained since the level was last accounted overdraws it, or the level is
+        exactly 0, design W8), and otherwise the idle power is accounted first, so that the profile reads the level
+        the vehicle has."""
+        agv._fail_if_emptied(moving=True)
+        agv.accrue_idle_power()
+        battery = agv.battery
+        return 1.0 if battery is None else battery.level_pct
 
     def _bed_time(self, agv_type: AGVType, load_weight: float, level: float) -> float:
         """The time to travel half the bed with `load_weight` at battery share `level`: ``(length / 2) / v_max`` for a
