@@ -170,6 +170,23 @@ def test_purpose_make_way_and_rest_are_the_routed_reason() -> None:
     assert [e.reason for e in w.of(AgvRouted)] == ["make_way", "rest", "travel"]
 
 
+def test_an_arc_drains_its_energy_at_its_average_speed() -> None:
+    """A rest move ``A -> B -> C`` of the world of ``test_view.speed_world`` (2 m/s, 1 m/s² both ways, ``B -- C``
+    limited to 1 m/s, depletion ``distance * speed``; review of plan 1, I4), by hand. ``A -> B``: from rest to 2 m/s in
+    2 s over 2 m, down to the 1 m/s of the next arc in 1 s over 1.5 m, 6.5 m at 2 m/s in 3.25 s: 6.25 s, an average
+    of 10 / 6.25 = 1.6 m/s, 10 * 1.6 = 16. ``B -> C``: 9.5 m at 1 m/s in 9.5 s and down to rest in 1 s over 0.5 m:
+    10.5 s, an average of 10 / 10.5 m/s, 100 / 10.5. The battery reads 984 at ``B`` and 1000 - 16 - 100 / 10.5 at
+    ``C``; at twice the average speed it would read 968 at ``B``."""
+    from tests.intralogistics.test_view import speed_world
+
+    m = speed_world()
+    agv = m.agvs["AGV-1"]
+    m.at(0.0, lambda: m.fleet.send(agv, m.node("C"), "rest"))
+    m.env.run()
+    ended = [(float(e.t), e.node, e.battery) for e in m.of(AgvMoveEnded)]
+    assert ended == [(6.25, "B", 984.0), (16.75, "C", 1000.0 - 16.0 - 100.0 / 10.5)]
+
+
 def test_goal_equal_to_current_node_arrives_without_events() -> None:
     w = world(lambda env: line(env, 2), {"A": "N0"})
     before = len(w.events)

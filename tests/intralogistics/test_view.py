@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import StationUse
@@ -17,6 +18,7 @@ from simulatte.intralogistics.events import AgvStateChanged
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.pallet import Operation, Position
 from simulatte.intralogistics.reservation import ReservationController
+from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.travel import estimate_arc_energy, standard_target
 
@@ -243,6 +245,47 @@ def test_route_costs_and_energies() -> None:
         assert view.energy(agv, nodes["N1"], nodes["WH_B_IN"], load_weight=weight) == expected
         assert view.energy(agv, nodes["N1"], w.sink.positions[0], load_weight=weight, loaded=True) == expected
     assert view.energy(agv, nodes["N1"], nodes["WH_B_IN"]) > 0
+
+
+SPEED_PROFILE = TrapezoidalProfile(
+    2.0, 1.0, 1.0, battery_degradation_fn=lambda _: 1.0, load_speed_factor_fn=lambda weight: -1.0 if weight else 1.0
+)
+"""2 m/s, 1 m/s² both ways, at every battery level; any load makes ``v_max`` -2 m/s, a vehicle that cannot move."""
+
+
+def speed_world() -> Any:
+    """``A(0,0) -- B(10,0) -- C(20,0)``, two-way arcs of 10 m, ``B -- C`` limited to 1 m/s; one vehicle ``AGV-1`` on
+    ``A`` of :data:`SPEED_PROFILE` with a battery of 1000 whose depletion function is the distance times the speed
+    (review of plan 1, I4); a coordinator without slots, free flow."""
+    from simulatte.intralogistics.agv import AGVType
+    from simulatte.intralogistics.control import Controller
+    from simulatte.intralogistics.graph import Arc, LayoutGraph
+
+    from tests.intralogistics.test_fleet import model
+
+    a, b, c = Node("A", 0.0, 0.0), Node("B", 10.0, 0.0), Node("C", 20.0, 0.0)
+    graph = LayoutGraph([a, b, c], [Arc(a, b), Arc(b, c, speed_limit=1.0)])
+    kind = AGVType(
+        name="speed",
+        speed_profile=SPEED_PROFILE,
+        battery_capacity=1000.0,
+        depletion_fn=lambda distance, load_weight, speed: distance * speed,
+    )
+    return model(
+        Environment(), graph, vehicles={"AGV-1": "A"}, agv_type=kind, source=None, sink=None, controller=Controller()
+    )
+
+
+def test_the_energy_of_a_route_is_drawn_at_each_arc_cap() -> None:
+    """``View.energy`` from ``A`` to ``C`` with a depletion function ``distance * speed``, by hand: ``A -> B`` at its
+    cap ``min(v_max, no limit) = 2``, 10 * 2 = 20; ``B -> C`` at ``min(2, 1) = 1``, 10 * 1 = 10; 30 in all (40 if the
+    arc's limit were not read). With a load ``v_max`` is -2, so both caps are -2 and the estimate is at speed 0, the
+    floor: 0 (-40 without the floor)."""
+    m = speed_world()
+    m.env.activate()
+    view, agv = m.coordinator.view, m.agvs["AGV-1"]
+    assert view.energy(agv, m.node("A"), m.node("C")) == 30.0
+    assert view.energy(agv, m.node("A"), m.node("C"), load_weight=5.0) == 0.0
 
 
 def test_the_route_cost_asks_the_router_for_the_travel_of_the_vehicle() -> None:
