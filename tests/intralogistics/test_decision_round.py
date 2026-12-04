@@ -601,6 +601,31 @@ def test_a_rest_slot_without_memory_that_answers_stay_stops_asking() -> None:
     assert m.coordinator is not None and m.coordinator.view.idle_vehicles() == (m.agvs["AGV-1"],)  # after the round
 
 
+def test_a_second_round_at_the_same_instant_sees_the_stayed_vehicles_idle_again() -> None:
+    """The mark of a ``Stay`` lasts one round: a trigger raised after the first round at 0 (from a settle callback)
+    makes a second round at 0, in which the slot without memory answers ``Stay`` once more for each idle vehicle, and
+    the run ends (review of fix session B, Minor 3)."""
+    w, c = coordinated(
+        Controller(rest=StayEveryIdle()), vehicles={"vehicle-0": "N1", "vehicle-1": "N2"}, activate=False
+    )
+    for agv in w.agvs.values():
+        c.raise_trigger(Trigger.VEHICLE_IDLE, agv)
+    raised: list[float] = []
+
+    def again() -> None:
+        if not raised:
+            raised.append(float(w.env.now))
+            c.raise_trigger(Trigger.VEHICLE_IDLE, w.agvs["vehicle-0"])
+
+    w.env.at_settle(again)
+    w.env.activate()
+    w.env.run()
+    stays = [(float(e.t), e.subjects) for e in w.of(DecisionApplied) if e.decision == "stay"]
+    assert raised == [0.0]
+    assert stays == [(0.0, ("vehicle-0",)), (0.0, ("vehicle-1",))] * 2
+    assert c.view.idle_vehicles() == (w.agvs["vehicle-0"], w.agvs["vehicle-1"])
+
+
 def test_a_vehicle_left_idle_on_a_service_node_fails_the_round_when_the_controller_decides_rest() -> None:
     w, c = coordinated(
         Controller(rest=Scripted(Trigger.VEHICLE_IDLE)), agv_type=builder_type(length=0.0), controller=reserving

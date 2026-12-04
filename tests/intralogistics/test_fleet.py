@@ -379,19 +379,24 @@ def test_a_vehicle_without_a_node_is_not_placed() -> None:
         pytest.param(lambda: Controller(charging=EnergyAware()), id="EnergyAware"),
     ],
 )
-def test_the_stock_slots_leave_out_a_vehicle_without_a_node(slots: Any) -> None:
+@pytest.mark.parametrize("reservation", [False, True], ids=["free_flow", "reservation"])
+def test_the_stock_slots_leave_out_a_vehicle_without_a_node(slots: Any, reservation: bool) -> None:
     """The review's model (plan 1, I3): ``ghost`` without a node, ``real`` on ``WH_B_IN``, one request at 0, and
     ``ghost`` raised ``VEHICLE_IDLE`` at 0 with a tenth of its battery (as a user's ``raise_trigger`` may), so that
     every slot reads it. The view lists neither as idle nor ready a vehicle without a node, and the rest slots do not
     examine it: no slot asks for its node (``RuntimeError: ghost has no current node`` before), and the request is
-    served by ``real`` under a dispatch slot. 0.18.0's policies skipped such a vehicle in the same way."""
+    served by ``real`` under a dispatch slot. 0.18.0's policies skipped such a vehicle in the same way. Under
+    ``ReservationController`` too (vehicles of length 1.0), where the end of the round passes ``ghost`` to the traffic
+    controller's ``idle``."""
     env = Environment()
     m = model(
         env,
         line(*SIMPLE),
         vehicles={"ghost": None, "real": "WH_B_IN"},
+        agv_type=kind(length=1.0) if reservation else None,
         levels={"ghost": 100.0},
         stations={"CS": "CORRIDOR"},
+        traffic=reserving() if reservation else None,
         controller=slots(),
     )
     assert m.coordinator is not None
