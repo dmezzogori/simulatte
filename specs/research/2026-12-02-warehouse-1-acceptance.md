@@ -3379,7 +3379,7 @@ asked for it in so many words); **open** where it waits for his ruling and nothi
 | 31 | Stage 2, ruling 8 | `InvalidDecision` through SimPy's re-raise | `slot` carried in `args` | awaiting |
 | 32 | Stage 2, ruling 9 | The fleet's layout check | Private at first; public `Layout.validate_fleet` since Task 18 | awaiting |
 | 33 | Stage 2, ruling 10 | Which rule a replacement asks | `rules.check_replace`, not `check_revoke` | awaiting |
-| 34 | Stage 2, ruling 11 | The touch of `charging.ended` | None (kept until Task 18 for the old coordinator) | awaiting |
+| 34 | Stage 2, ruling 11 | The touch of `charging.ended` | None (kept until Task 18 for the old coordinator); settled by W65: `charging.ended` is only the end of a charge at a place, with no delta and no place freed | Davide, 2026-12-04 (W65) |
 | 35 | Stage 2, ruling 12 | Events of a revocation | `mission.revoked` and no `mission.state_changed` | awaiting |
 | 36 | Stage 2, ruling 13 | `send` to another fleet's area or station; a station as a target | Refused `unknown_station`; a station named by `send` stands for its node; a purpose outside the three raises `ValueError` | awaiting |
 | 37 | Stage 2, ruling 14 | What the fleet reads of its executor | Public queries (`busy`, `moving`, `charging`, `waiting_to_charge`, `delayed`) and notifications; a move pre-empted before its process ran does not travel | awaiting |
