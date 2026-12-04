@@ -999,8 +999,8 @@ uv run python examples/intralogistics_traffic.py
 ```python { .run }
 """Traffic control on a two-way corridor with a passing place.
 
-Two warehouses at the ends of a single-lane corridor exchange crates in both directions; each is a source buffer and a
-sink buffer on its bay. Each bay sits on a one-way loop, so a vehicle never meets another head-on at a bay. In the
+Two bays at the ends of a single-lane corridor exchange crates in both directions; each bay holds a source buffer and a
+sink buffer. Each bay sits on a one-way loop, so a vehicle never meets another head-on at a bay. In the
 middle of the corridor a siding (``C - S - D``) is the passing place, and its node ``S`` is the parking area::
 
                         S (parking, 3 slots)
@@ -1049,7 +1049,7 @@ def order_stream(
     sku: SKU,
     requests: list[TransportRequest],
 ) -> ProcessGenerator:
-    """Twelve transfers of one crate, one every 30 s, alternating west to east and east to west; each warehouse is a
+    """Twelve transfers of one crate, one every 30 s, alternating west to east and east to west; each end is a
     (source, sink) pair of buffers."""
     for i in range(12):
         (origin, _), (_, destination) = (west, east) if i % 2 == 0 else (east, west)
@@ -1061,7 +1061,7 @@ def order_stream(
 
 def main() -> None:
     with Environment() as env:
-        # --- Layout: one-way loops at the warehouses, a two-way corridor with a siding in the middle ---
+        # --- Layout: one-way loops at the bays, a two-way corridor with a siding in the middle ---
         w_north, west_bay, w_south, j1 = Node("W_N", 0, 5), Node("W", -5, 0), Node("W_S", 0, -5), Node("J1", 5, 0)
         m1, c, s, d, m2 = Node("M1", 20, 0), Node("C", 35, 0), Node("S", 45, 6), Node("D", 55, 0), Node("M2", 70, 0)
         j2, e_north, east_bay, e_south = Node("J2", 85, 0), Node("E_N", 90, 5), Node("E", 95, 0), Node("E_S", 90, -5)
@@ -1092,7 +1092,7 @@ def main() -> None:
         layout = env.layout
         layout.set_network(Explicit(graph))
 
-        # --- Warehouses: a source and a sink buffer on each bay ---
+        # --- Buffers: a source and a sink buffer on each bay ---
         crate = SKU("crate", weight=20.0, volume=0.5)
         west = (
             Buffer(env=env, name="West", node=layout.node("W"), capacity=50, source=[crate], pick_time=20.0),

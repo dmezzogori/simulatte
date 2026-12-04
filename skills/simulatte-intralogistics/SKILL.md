@@ -293,8 +293,8 @@ way meanwhile (the delay keeps running); a charge ends the delay. A loaded trave
 never gives up. A rest or make-way move that gives up ends with no delay; its
 vehicle counts such give-ups until one of its moves arrives or one of its
 missions concludes, and the traffic policy's `max_give_ups` bounds that count as
-it bounds a mission's: past it the deadlock stands and the run fails with
-`RunFailure(deadlock)`.
+it bounds a mission's: past it, unless another reaction of the policy resolves
+the deadlock, it stands and the run fails with `RunFailure(deadlock)`.
 
 A charge at a full station is queued first in first out, reserves nothing, and
 the vehicle waits in `CHARGING_WAIT` where it stands; when a place is freed the

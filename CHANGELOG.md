@@ -62,7 +62,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   to the head of the vehicle's queue; the vehicle stands out the delay in `TRAFFIC_WAIT`, and may be moved out of the way
   meanwhile (the delay keeps running). The give-ups of a vehicle's rest and make-way moves count against `max_give_ups`
   until one of its moves arrives or one of its missions concludes, so a rest slot cannot repeat a deadlock without end:
-  past the bound the deadlock stands and the run fails with `RunFailure(deadlock)`. `TrafficKPIs.give_ups`.
+  past the bound, unless another reaction of the policy resolves the deadlock, it stands and the run fails with
+  `RunFailure(deadlock)`. `TrafficKPIs.give_ups`.
 - **Vehicles.** The eight exclusive states (`IDLE`, `UNLOADED_TRAVEL`, `LOADED_TRAVEL`, `SERVICE`, `TRAFFIC_WAIT`,
   `OPERATIONAL_WAIT`, `CHARGING_WAIT`, `CHARGING`); `AGVType(compatible=)`, `AGVType(lift=)` with `LiftSpeeds`, and
   `AGVType(battery_capacity=None)`, which switches the battery off (nothing drains, `agv.battery` is `None`, `charge` is
