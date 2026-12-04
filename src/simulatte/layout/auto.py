@@ -1,9 +1,12 @@
-"""Pure layered-v1/layered-v2 presentation defaults and deterministic cell packing.
+"""Pure layered-v1/layered-v2/layered-v3 presentation defaults and deterministic cell packing.
 
 ``layered-v2`` is ``layered-v1`` plus two inputs a target may carry (studio map spec §6.5): a vehicle's ``size``, its
-default footprint, and a facility's ``node_ids``, which place it at its node instead of in the grid (§6.3). One
-implementation serves both names; a bundle is named ``layered-v2`` exactly when a target carries one of them, so every
-other bundle keeps its name, its output and its hashes.
+default footprint, and a facility's ``node_ids``, which place it at its node instead of in the grid (§6.3).
+``layered-v3`` adds the kinds of 0.19.0: a rack, a staging area and a dock carry an ``outline``, four corners that
+place them where they stand, and a stand and a production line are placed beside their node. One implementation serves
+the three names; a bundle is named ``layered-v3`` exactly when a target is of a kind of 0.19.0, else ``layered-v2``
+exactly when a target carries ``size`` or ``node_ids``, so every other bundle keeps its name, its output and its
+hashes.
 
 Graph positions and node-bound AGV locations are returned separately from auto
 leaves: neither may accidentally acquire auto-origin physical provenance.
@@ -17,18 +20,23 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from .errors import LayoutDiagnostic, LayoutError
 from .identity import AUTO_ALGORITHMS
-from .kinds import PLACEMENTS
+from .kinds import KINDS_1_2, PLACEMENTS
 from .layers import ResolvedValues, _thaw
 from .topology import StaticTopology, id_key
 from .types import LayoutLimits, Point, _freeze, normalize_rotation, number, placement_defaults
 
+if TYPE_CHECKING:
+    from .binding import Outline
+
 _BOUND_KINDS = frozenset(PLACEMENTS)
 """The kinds whose target may carry ``node_ids``."""
-_TARGET_FIELDS = frozenset({"kind", "explicitly_placed", "graph_position", "node_id", "size", "node_ids"})
+_TARGET_FIELDS = frozenset({"kind", "explicitly_placed", "graph_position", "node_id", "size", "node_ids", "outline"})
+_OUTLINED = frozenset(kind for kind, placement in PLACEMENTS.items() if placement == "outlined")
+"""The kinds placed by their own outline: their target carries one and needs one."""
 _CENTRED = frozenset(kind for kind, placement in PLACEMENTS.items() if placement == "centred")
 """Bound kinds centred on their node with a default footprint of 3 m by 3 m (studio map spec §6.3, M21)."""
 _NOT_OBSTACLES = frozenset({"node", *_CENTRED})
@@ -45,9 +53,12 @@ class TargetMetadata:
     graph_position is authoritative for node kinds; node_id identifies an AGV's
     canonical bound node. An unbound AGV has no derived world position.
     size is an AGV's ``(length, width)``, its default footprint, present when its
-    type declares a length; node_ids are the nodes a buffer, parking area or
-    charging station is bound to, in binding order. Either names the algorithm
-    ``layered-v2`` (studio map spec §6.5).
+    type declares a length; node_ids are the nodes a buffer, parking area,
+    charging station or a component of 0.19.0 is bound to, in binding order. Either
+    names the algorithm ``layered-v2`` (studio map spec §6.5). outline is the four
+    corners of a rack, staging area or dock, counter-clockwise from the first; the
+    kinds of 0.19.0 (``KINDS_1_2``) all carry ``node_ids``, and name the algorithm
+    ``layered-v3``.
     """
 
     kind: str
@@ -56,6 +67,7 @@ class TargetMetadata:
     node_id: str | None = None
     size: tuple[float, float] | None = None
     node_ids: tuple[str, ...] | None = None
+    outline: Outline | None = None
 
     def __post_init__(self) -> None:
         id_key(self.kind)
@@ -74,11 +86,25 @@ class TargetMetadata:
         if self.node_ids is not None:
             if self.kind not in _BOUND_KINDS or not isinstance(self.node_ids, tuple) or not self.node_ids:
                 raise LayoutError(
-                    f"node_ids requires a buffer, parking_area or charging_station target and ids, got a target of "
-                    f"kind {self.kind!r}"
+                    f"node_ids requires a buffer, parking_area or charging_station target (or a kind of 0.19.0) and "
+                    f"ids, got a target of kind {self.kind!r}"
                 )
             for node in self.node_ids:
                 id_key(node)
+        elif self.kind in KINDS_1_2:
+            raise LayoutError(f"a target of kind {self.kind!r} requires node_ids")
+        if self.outline is not None:
+            if self.kind not in _OUTLINED:
+                raise LayoutError(f"outline requires a rack, staging_area or dock target, got kind {self.kind!r}")
+            if (
+                not isinstance(self.outline, tuple)
+                or len(self.outline) != 4
+                or not all(isinstance(corner, Point) for corner in self.outline)
+            ):
+                raise LayoutError("outline must be four points")
+            _outline_frame(self.outline)  # sides of positive length
+        elif self.kind in _OUTLINED:
+            raise LayoutError(f"a target of kind {self.kind!r} requires an outline")
 
     @property
     def versioned(self) -> bool:
@@ -95,6 +121,8 @@ class TargetMetadata:
             result["size"] = list(self.size)
         if self.node_ids is not None:
             result["node_ids"] = list(self.node_ids)
+        if self.outline is not None:
+            result["outline"] = [[corner.x, corner.y, 0.0] for corner in self.outline]
         return result
 
     @classmethod
@@ -104,11 +132,18 @@ class TargetMetadata:
             raise LayoutError("invalid layout target fields")
         if "graph_position" in copied:
             copied["graph_position"] = Point(*copied["graph_position"])
-        for name in ("size", "node_ids"):
+        for name in ("size", "node_ids", "outline"):
             if name in copied and copied[name] is None:
                 raise LayoutError(f"layout target {name} must be omitted, not null")
             if isinstance(copied.get(name), (list, tuple)):
                 copied[name] = tuple(copied[name])
+        if "outline" in copied:
+            corners = copied["outline"]
+            if not isinstance(corners, tuple) or not all(
+                isinstance(corner, (list, tuple)) and len(corner) == 3 for corner in corners
+            ):
+                raise LayoutError("outline must be four [x, y, z] points")
+            copied["outline"] = tuple(Point(*corner) for corner in corners)
         return cls(**copied)
 
 
@@ -145,8 +180,73 @@ class NetworkGeometry:
 
 
 def auto_algorithm(targets: Iterable[TargetMetadata]) -> str:
-    """``layered-v2`` exactly when a target carries ``size`` or ``node_ids``, else ``layered-v1``."""
-    return AUTO_ALGORITHMS[any(target.versioned for target in targets)]
+    """``layered-v3`` exactly when a target is of a kind of 0.19.0, else ``layered-v2`` exactly when a target carries
+    ``size`` or ``node_ids``, else ``layered-v1``."""
+    level = 0
+    for target in targets:
+        if target.kind in KINDS_1_2:
+            return AUTO_ALGORITHMS[2]
+        level |= target.versioned
+    return AUTO_ALGORITHMS[level]
+
+
+def outline_box(origin: Point, heading: float, along: tuple[float, float], across: tuple[float, float]) -> Outline:
+    """The four corners of the rectangle ``along[0]..along[1]`` by ``across[0]..across[1]`` in the frame at `origin`
+    turned by `heading` degrees, `across` positive to the left; counter-clockwise from ``(along[0], across[0])``.
+
+    The corners are computed exactly and rounded once, and a heading that is a multiple of 90 degrees uses exact unit
+    vectors, so a box with dyadic numbers has exact corners. Shared by the components that declare an outline.
+    """
+    heading = normalize_rotation(heading)
+    if heading % 90 == 0:
+        cosine, sine = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}[int(heading)]
+        cosine, sine = Fraction(cosine), Fraction(sine)
+    else:
+        cosine, sine = Fraction(math.cos(math.radians(heading))), Fraction(math.sin(math.radians(heading)))
+    a0, a1 = (Fraction(number(value, "along")) for value in along)
+    c0, c1 = (Fraction(number(value, "across")) for value in across)
+    if not (a0 < a1 and c0 < c1):
+        raise LayoutError("an outline box needs along and across ranges of positive length")
+    x0, y0 = Fraction(origin.x), Fraction(origin.y)
+    corners = []
+    for a, c in ((a0, c0), (a1, c0), (a1, c1), (a0, c1)):
+        try:
+            corners.append(Point(float(x0 + a * cosine - c * sine), float(y0 + a * sine + c * cosine)))
+        except OverflowError as exc:
+            raise LayoutError("outline exceeds finite float64 range") from exc
+    return corners[0], corners[1], corners[2], corners[3]
+
+
+def _side(a: Point, b: Point) -> float:
+    """The length of the side from `a` to `b`: the exact sum of squares, rounded once, then the square root."""
+    dx, dy = Fraction(b.x) - Fraction(a.x), Fraction(b.y) - Fraction(a.y)
+    try:
+        return math.sqrt(float(dx * dx + dy * dy))
+    except OverflowError as exc:
+        raise LayoutError("outline side exceeds finite float64 range") from exc
+
+
+def _outline_frame(outline: Outline) -> tuple[Point, float, float, float]:
+    """The centre (the mean of the four corners), the rotation (the heading of corner 0 to corner 1 in degrees,
+    modulo 360), the width ``|c0 c1|`` and the depth ``|c1 c2|`` of an outline; its sides must have positive length."""
+    c0, c1, c2, c3 = outline
+    width, depth = _side(c0, c1), _side(c1, c2)
+    if not width > 0 or not depth > 0:
+        raise LayoutError("outline sides must have positive length")
+    dx, dy = Fraction(c1.x) - Fraction(c0.x), Fraction(c1.y) - Fraction(c0.y)
+    if dy == 0:
+        rotation = 0.0 if dx > 0 else 180.0
+    elif dx == 0:
+        rotation = 90.0 if dy > 0 else 270.0
+    else:
+        rotation = math.degrees(math.atan2(float(dy), float(dx))) % 360
+        if rotation >= 360:  # a tiny negative angle rounds up to a full turn
+            rotation = 0.0
+    centre = Point(
+        float(sum((Fraction(corner.x) for corner in outline), Fraction(0)) / 4),
+        float(sum((Fraction(corner.y) for corner in outline), Fraction(0)) / 4),
+    )
+    return centre, rotation, width, depth
 
 
 @dataclass(frozen=True)
@@ -451,7 +551,8 @@ def auto_layout(
     Node visual positions are ignored in favor of metadata graph coordinates;
     consumers must use `.derived_positions` as the authoritative display location.
     `network` holds the node positions and neighbours that a target with ``node_ids`` is placed from; it is required
-    when a target carries them.
+    when a target carries them. A rack, staging area or dock is placed at the centre of its outline (``layered-v3``):
+    before the facilities of the beside rule, which then avoid it, and the grid avoids it too.
     """
     if len(targets) > limits.max_placements:
         raise LayoutError(
@@ -467,6 +568,7 @@ def auto_layout(
 
     explicit = explicit_values.explicit_data.get("placements", {})
     facing = []  # the facilities the rule of §6.3 places at their node, in id order
+    outlined = {}  # the targets placed at the centre of their outline: key -> exact padded bounds
     for key, target in ordered.items():
         defaults = placement_defaults(target.kind, explicitly_placed=target.explicitly_placed)
         if not defaults.placeable or (not defaults.auto_position and target.kind not in ("agv", "node")):
@@ -477,6 +579,10 @@ def auto_layout(
         if target.size is not None:  # layered-v2: the vehicle's own size (the placement's x axis is its heading)
             default_footprint["width"], default_footprint["depth"] = target.size
         placement = explicit.get(key, {})
+        rotation, centre = 0.0, None
+        if target.outline is not None:  # layered-v3: the footprint and the rotation of the outline
+            centre, rotation, default_footprint["width"], default_footprint["depth"] = _outline_frame(target.outline)
+            default_footprint["height"] = 0.0
         if target.node_ids is not None:
             # layered-v2: placed from its node, which the network must hold (studio map spec §6.3), unless its
             # position is explicit or explicitly unset; only a station the rule places gets the 3 m by 3 m default
@@ -485,19 +591,27 @@ def auto_layout(
             if (
                 "position" not in placement
                 and explicit_values.at(("placements", key, "position"), explicit=True).state != "unset"
+                and centre is None
             ):
                 facing.append(key)
                 if target.kind in _CENTRED:
                     default_footprint["width"] = default_footprint["depth"] = 3.0
         placements[key] = {
             "kind": target.kind,
-            "rotation": 0.0,
+            "rotation": rotation,
             "footprint": default_footprint,
             "ports": {},
             "obstacle": False,
             "visual": {},
         }
-        sizes[key] = _size(placement, default_footprint)
+        # the size of an outlined target is turned by its explicit rotation, else by the heading of its outline
+        sizes[key] = _size(placement if centre is None else {"rotation": rotation, **placement}, default_footprint)
+        if centre is not None and (
+            "position" not in placement
+            and explicit_values.at(("placements", key, "position"), explicit=True).state != "unset"
+        ):
+            placements[key]["position"] = (centre.x, centre.y, 0.0)
+            outlined[key] = _bounds(centre, sizes[key])
         if target.kind == "agv":
             node = ordered.get(target.node_id) if target.node_id is not None else None
             if node is not None and node.graph_position is not None:
@@ -514,12 +628,14 @@ def auto_layout(
         if "position" in placement:
             pinned[key] = _bounds(Point(*placement["position"]), sizes[key])
     unpadded = {key: (box[0] + 1, box[1] + 1, box[2] - 1, box[3] - 1) for key, box in pinned.items()}
-    occupancy = dict(pinned)
+    occupancy = {**pinned, **outlined}
     if facing:
         # Placed before the grid, which then avoids them as it avoids explicit placements. Without such
-        # facilities (every layered-v1 bundle) the occupancy is the explicit placements alone, as before.
+        # facilities (every layered-v1 bundle) the occupancy is the explicit placements alone, as before. The
+        # outlined targets are obstacles of the rule, as explicit placements are.
         assert network is not None
-        _place_facilities(facing, ordered, network, placements, explicit, sizes, unpadded)
+        obstacles = {**unpadded, **{key: (b[0] + 1, b[1] + 1, b[2] - 1, b[3] - 1) for key, b in outlined.items()}}
+        _place_facilities(facing, ordered, network, placements, explicit, sizes, obstacles)
         occupancy.update((key, _bounds(Point(*placements[key]["position"]), sizes[key])) for key in facing)
     pinned_index = _BoundsIndex(occupancy)
     overlap_index = _BoundsIndex(unpadded)
@@ -548,6 +664,7 @@ def auto_layout(
         and explicit_values.at(("placements", key, "position"), explicit=True).state != "unset"
     }
     auto_ids.difference_update(facing)  # placed at their node, not in the grid
+    auto_ids.difference_update(outlined)  # placed at their outline
     if auto_ids:
         cell_width = number(max(sizes[key][0] for key in auto_ids) + 2, "auto cell width", positive=True)
         cell_depth = number(max(sizes[key][1] for key in auto_ids) + 2, "auto cell depth", positive=True)

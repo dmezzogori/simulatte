@@ -13,6 +13,7 @@ from .binding import _loaded, bind_components, registered
 from .dependencies import MISSING, DependencyClosure
 from .errors import LayoutDiagnostic, LayoutError, LayoutNotReady, sort_diagnostics
 from .io import load_layout, save_layout
+from .kinds import KINDS_1_2
 from .layers import FileLayer, ResolvedValues, _thaw, resolve_layers
 from .lifecycle import PreparationCoordinator, PreparationState
 from .network import ResolvedNetwork, resolve_network
@@ -481,20 +482,28 @@ class Layout:
         required = []
         metadata = {}
         facilities: dict[str, list[NodeRef | PortRef]] = {}
+        components: dict[str, tuple[Any, Any, dict[str, list[NodeRef | PortRef]]]] = {}  # the kinds of 0.19.0
         for entity in self.env.entities.live():
             if entity.id not in coordinator.values.targets:
                 continue
             node_id = None
             spec = registered(entity.kind)
+            by_field: dict[str, list[NodeRef | PortRef]] = {}
             for field in () if spec is None else spec.nodes:
                 refs = getattr(entity, "_pending_" + field, None)
                 for ref in refs if isinstance(refs, tuple) else (() if refs is None else (refs,)):
                     coordinator._owner(ref)
                     required.append(ref.address)
+                    by_field.setdefault(field, []).append(ref)
                     if entity.kind == "agv":
                         node_id = self._resolve_node(ref).id
                     elif entity.kind in _BOUND_KINDS:
                         facilities.setdefault(entity.id, []).append(ref)
+            if entity.kind in KINDS_1_2:
+                # a target of these kinds needs its node_ids (and an outline) at its creation: built below, once the
+                # network has checked the nodes
+                components[entity.id] = (entity, spec, by_field)
+                continue
             # A vehicle's size comes from its type (studio map spec §6.1); the layout reads it without importing
             # the intralogistics package.
             size = getattr(getattr(entity, "agv_type", None), "size", None) if entity.kind == "agv" else None
@@ -523,12 +532,21 @@ class Layout:
                 },
             )
         for key, refs in facilities.items():
-            metadata[key] = replace(metadata[key], node_ids=self._bound_nodes(refs))
+            if key not in components:
+                metadata[key] = replace(metadata[key], node_ids=self._bound_nodes(refs))
         graph = coordinator.network.graph
         geometry = NetworkGeometry.from_arcs(
             {node.id: Point(node.x, node.y) for node in graph.nodes},
             ((a.id, b.id) for a in graph.nodes for b in graph.neighbors(a)),
         )
+        for key, (entity, spec, by_field) in components.items():
+            node_ids = self._bound_nodes(facilities.get(key, ())) or None
+            outline = None
+            if node_ids is not None and spec is not None and spec.placement == "outlined":
+                outline = spec.outline(
+                    entity, {field: self._bound_nodes(refs) for field, refs in by_field.items()}, geometry
+                )
+            metadata[key] = TargetMetadata(entity.kind, key in self._placed, node_ids=node_ids, outline=outline)
         self._auto = auto_layout(
             metadata,
             snapshot_topology(self.env, tuple(self._flows)),

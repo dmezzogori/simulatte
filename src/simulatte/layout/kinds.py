@@ -1,4 +1,4 @@
-"""The automatic placement rule of each component kind that is placed at its node (layered-v2).
+"""The automatic placement rule of each component kind that is placed at its node (layered-v2, layered-v3).
 
 This is a static table, not a registry: a bundle reader must know the rules without importing the component modules.
 A component module registers its kind with `simulatte.layout.binding.register_kind`, whose `placement` must agree with
@@ -15,6 +15,20 @@ if TYPE_CHECKING:
     from .binding import Placement
 
 PLACEMENTS: Mapping[str, Placement] = MappingProxyType(
-    {"buffer": "beside", "parking_area": "centred", "charging_station": "centred"}
+    {
+        "buffer": "beside",
+        "parking_area": "centred",
+        "charging_station": "centred",
+        "stand": "beside",
+        "production_line": "beside",
+        "rack": "outlined",
+        "staging_area": "outlined",
+        "dock": "outlined",
+    }
 )
-"""A buffer is placed beside its first node, a parking area and a charging station are centred on it."""
+"""A buffer, a stand and a production line are placed beside their first node, a parking area and a charging station
+are centred on it, and a rack, a staging area and a dock take the four corners of their own outline."""
+
+KINDS_1_2: frozenset[str] = frozenset({"stand", "rack", "staging_area", "dock", "production_line"})
+"""The kinds of 0.19.0. A bundle with a target of one of them is schema 1.2 and names its placement ``layered-v3``;
+a ``truck`` is never placed and does not make a bundle 1.2."""

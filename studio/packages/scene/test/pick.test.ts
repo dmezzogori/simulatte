@@ -150,6 +150,19 @@ describe("what a map draws and picks (M24)", () => {
     expect(pickMap(map, [...projection.glyphs, far], camera, at.x, at.y)).toBeNull();
     expect(pickMap(map, [...projection.glyphs, far], camera, at.x, at.y, (kind) => kind === "order")).toBe("order-x");
   });
+  it("neither draws nor picks a truck: it is never placed, whatever kind of entity stands under the pointer", () => {
+    expect(onMap(glyph("truck"))).toBe(false);
+    expect(onMap(glyph("truck"), (kind) => kind === "truck")).toBe(true);
+    expect(onMap(glyph("stand"))).toBe(true);
+    expect(onMap(glyph("rack"))).toBe(true);
+    const projection = projectionOf("corridor-wait"),
+      map = mapOf(projection),
+      camera = cameraAt(8);
+    const truck = { ...glyph("truck"), id: "truck-x", x: 45, y: 30, width: 4, depth: 4 };
+    const at = screen(camera, truck);
+    expect(pickMap(map, [...projection.glyphs, truck], camera, at.x, at.y)).toBeNull();
+    expect(pickMap(map, [...projection.glyphs, truck], camera, at.x, at.y, (kind) => kind === "truck")).toBe("truck-x");
+  });
   it("does not pick the coordinator: it has no placement, its glyph is in the unplaced row", () => {
     const projection = projectionOf("corridor-wait"),
       map = mapOf(projection),

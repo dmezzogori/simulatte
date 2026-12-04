@@ -452,7 +452,7 @@ class PlacementDefaults:
 
 @lru_cache(maxsize=256)  # a pure function of its arguments, called once per target and per placement
 def placement_defaults(kind: str, *, explicitly_placed: bool = False) -> PlacementDefaults:
-    if kind in ("shopfloor", "router", "fleet", "coordinator", "job"):
+    if kind in ("shopfloor", "router", "fleet", "coordinator", "job", "truck"):
         return PlacementDefaults(False, False, None)
     return PlacementDefaults(
         True,
