@@ -3348,6 +3348,18 @@ vehicle off a service node (2,508 searches, 80 % of the profile). Why a search e
 layer was not investigated further; no change is made in this plan (brief of Task 20). Logs and the profile:
 `/tmp/t20d/lf/` on bigboss (not kept).
 
+**After the fix of I1 (review of plan 1, parts (a) and (b), `d7f8cf74`).** The same 8-hour run, `.venv/bin/python -u
+benchmarks/large_fleet.py --until 28800 --slice 3600 --digest`, on bigboss, alone (load 1.66 before, 2.47 after), on
+the code of `bebfcb89`: **252.4 s** (252.37 s by the runner, 253.60 s by `/usr/bin/time`), against 968.8 s before the
+fix and 304.9 s for 0.18.0 on the same machine, and below the design's 600 s target. Wall seconds per simulated hour:
+32.1, 30.5, 31.7, 30.5, 32.4, 32.2, 30.5, 32.5. The other figures are those above: 8,765 submitted and 8,715
+concluded, pending queue 0 at every slice, 25,258 waits, 12 stuck waits, 68 deadlocks, 1,620 make-way moves, at most
+21 open waits, `failures: none`, peak resident memory 174 MB (`/usr/bin/time -l`: 183 MB), and the fingerprint is
+unchanged: `de6d0fc8406756b0ef81eeefda60bcd5b4a64e559c14b04bb3f0248695c64b3e` (`5dc26b2974ef5d8d...` at 3,600 s, as
+before). One figure differs: 2,650,988 events against 2,651,590 (602 fewer; 301,558 against 301,612 in the first
+hour). The fingerprint and every count of the run are equal, so the events missing are outside the digest; which
+events they are, and which commit between `2621453c` and `bebfcb89` removed them, was not traced.
+
 ## Design questions decided by plan 1
 
 The report of the plan's author is not in the repository; the questions are collected from the decisions of the
@@ -3429,7 +3441,7 @@ asked for it in so many words); **open** where it waits for his ruling and nothi
 | 66 | Task 18, review Minors 2 and 3 | `swap` on the old slot protocol, and the two meanings of `charging.ended` | W65: `swap` dropped with the slot protocol; `charging.ended` is only the end of a charge at a place, no place freed; `swap_pool` (always null) and `mode` kept for digest stability while I5 is open (Changed expectations, After the review of plan 1) | Davide, 2026-12-04 (W65) |
 | 67 | Task 20 (finding 1) | The 100381 livelock of rest moves given up in a deadlock | W63: the give-ups of a vehicle's rest and make-way moves count against the traffic policy's `max_give_ups`, reset when a move or a mission of that vehicle completes; past the bound the deadlock stands and the run fails with `RunFailure(deadlock)`; the bound stays in the policy (W43). Built at Task 20c (Changed expectations, Task 20c) | Davide, 2026-12-03 (W63) |
 
-Counts: 67 questions; 22 confirmed or ruled by Davide (W46 to W49, W53, W54 on 2026-12-02; W60 to W63 on 2026-12-03;
+Counts: 67 questions; 23 confirmed or ruled by Davide (W46 to W49, W53, W54 on 2026-12-02; W60 to W63 on 2026-12-03;
 on 2026-12-04, his "All ok for me" on the stage 3 result, the controller rulings 1, 2, 3, 4 and 6 of its "Decisions
 taken that the plans did not fix" (rows 51, 52, 54 to 58, 60 and 61), and W64 and W65 (rows 65, 66, and 53, which W65
-supersedes)); 45 awaiting his confirmation, none flagged; none open.
+supersedes), and row 34, which W65 settles); 44 awaiting his confirmation, none flagged; none open.
