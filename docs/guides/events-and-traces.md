@@ -87,7 +87,7 @@ Every `@event_type` is registered in a global catalog with its payload fields, t
 | Missions and services | `mission.confirmed`, `mission.started`, `mission.state_changed`, `mission.revoked`, `mission.concluded`, `service.started`, `service.phase`, `service.ended` | `simulatte.intralogistics.events` |
 | Coordinator | `request.opened`, `request.closed`, `decision.applied` | `simulatte.intralogistics.events` |
 | Traffic | `traffic.reserved`, `traffic.released`, `traffic.wait_started`, `traffic.wait_ended`, `traffic.wait_stuck`, `traffic.deadlock` | `simulatte.intralogistics.events` |
-| Charging and parking | `charging.reserved`, `charging.requested`, `charging.started`, `charging.ended`, `charging.left`, `charging.pool_changed`, `parking.reserved`, `parking.entered`, `parking.left`, `parking.released` | `simulatte.intralogistics.events` |
+| Charging and parking | `charging.reserved`, `charging.requested`, `charging.started`, `charging.ended`, `charging.left`, `parking.reserved`, `parking.entered`, `parking.left`, `parking.released` | `simulatte.intralogistics.events` |
 | Observer events | `log`, `kpi.sample` | `simulatte.events` |
 
 The [Logging tutorial](../tutorials/logging.md#3-built-in-events-and-component-logs) lists the payload of each production and intralogistics event.

@@ -348,11 +348,7 @@ class ChargingStation:
         node: NodeRef | PortRef,
         n_slots: int,
         recharge_time=None,  # number | description | (current_level, target_level) -> time; stream "<name>/recharge"
-        supports_swap=False,
-        swap_pool_size=0,
-        swap_time=0.0,
-        swap_recharge_time=0.0,
-    ) -> None: ...
+    ) -> None: ...  # ValueError for n_slots below 1
 
     node: Node  # after preparation, read-only
     available: int  # places neither taken nor reserved
@@ -365,8 +361,9 @@ class ChargingStation:
     def arrive(self, agv) -> None: ...  # charging.started: the vehicle takes its reserved place
     def leave(self, agv) -> AGV | None: ...  # charging.left; the oldest request gets the place (returned)
     def recharge(self, agv, target_pct=1.0) -> ProcessGenerator: ...  # an occupant only; charging.ended; ValueError otherwise
-    def swap(self, agv) -> ProcessGenerator: ...  # requires supports_swap=True
 ```
+
+`charging.ended` is only the end of a charge at a place: no delta, no place freed (an interrupted charge emits none).
 
 A place is held until the vehicle leaves the station's node, even after its level is reached. `Fleet.charge` makes
 these calls; use them directly only to build a layer above.

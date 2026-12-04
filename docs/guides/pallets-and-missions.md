@@ -467,10 +467,9 @@ before `env.activate()`, as `build_simple_system` does; a vehicle that was not r
 (`charging.reserved`), `arrive(agv)` (`charging.started`: the charge starts), `leave(agv)` (`charging.left`). The
 vehicle keeps its place after its level is reached, until it leaves the station's node, so it takes no mission and no
 other charge meanwhile. `recharge(agv, target_pct=1.0)` charges a vehicle that holds a place; a vehicle without one raises
-`ValueError`, and `charging.ended` is emitted when the level is reached (no delta: the place is still held). The time of the
-charge drains no idle power, whatever state the vehicle is in.
-`swap(agv)` is the battery swap, with a pool of charged batteries; it takes a slot, emits `charging.started` with mode
-`swap`, and on release `charging.ended` and then `charging.left`.
+`ValueError`, and `charging.ended` is emitted when the level is reached. That is all `charging.ended` means: the end of a
+charge at a place, with no delta and no place freed (the place is freed by `charging.left`); an interrupted charge emits
+none. The time of the charge drains no idle power, whatever state the vehicle is in.
 
 A charge that finds no place available is queued: `request(agv)` (`charging.requested`) adds it to the station's
 first-in-first-out `queue` and reserves nothing. The vehicle is in `CHARGING_WAIT` where it stands, and it drains idle power

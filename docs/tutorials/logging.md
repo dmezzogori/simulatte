@@ -167,7 +167,7 @@ objects, so what happens to one is these events and the recorded state of its ve
 | `agv.move_started` | `AgvMoveStarted` | `agv`, `from_node`, `to_node`, `t_end`, `motion` (the motion description; `piecewise` for a vehicle with kinematic limits), `loaded` |
 | `agv.move_ended` | `AgvMoveEnded` | `agv`, `node`, `battery` (null without a battery; also sets the AGV's `heading`, and clears its `route` at the route's last node; an interrupted stalled segment ends at its departure node) |
 | `agv.move_interrupted` | `AgvMoveInterrupted` | `agv`, `node` (the node where the interrupted AGV came to rest), `reason`; clears the AGV's `route` |
-| `agv.battery_changed` | `AgvBatteryChanged` | `agv`, `battery` (recharge, battery swap, idle power accounted outside a move, or the drain of a service phase) |
+| `agv.battery_changed` | `AgvBatteryChanged` | `agv`, `battery` (recharge, idle power accounted outside a move, or the drain of a service phase) |
 | `pallet.created` | `PalletCreated` | `pallet`, `sku`, `holder`, `position`, `tags` |
 | `pallet.moved` | `PalletMoved` | `pallet`, `source`, `target` (each a position id or a vehicle id; emitted at the end of a service) |
 | `pallet.removed` | `PalletRemoved` | `pallet`, `holder`, `position` |
@@ -201,10 +201,9 @@ Classes in `simulatte.intralogistics.events`:
 | `traffic.deadlock` | `TrafficDeadlock` | `agvs` (sorted ids), `victim` (id or null), `action` (`reroute`, `step_aside`, `give_up` or `unresolved`, after which the run fails with `run.failed`); adds one to `deadlocks` of each fleet with an AGV in the set, once per fleet |
 | `charging.reserved` | `ChargingReserved` | `station`, `agv`, `from_queue` (a place was reserved for the vehicle at the decision of a charge, or, with `from_queue`, for the oldest request when a place was freed) |
 | `charging.requested` | `ChargingRequested` | `station`, `agv` (no place was available: the request joins the station's first-in-first-out queue and reserves nothing) |
-| `charging.started` | `ChargingStarted` | `station`, `agv`, `mode` (`recharge` or `swap`; the AGV took a place on arrival, or a swap's slot was granted) |
-| `charging.ended` | `ChargingEnded` | `station`, `agv`, `mode` (the charge or swap ended; no delta: the vehicle keeps its place until `charging.left`) |
-| `charging.left` | `ChargingLeft` | `station`, `agv` (the place is free: the vehicle left the station's node, or a swap released its slot) |
-| `charging.pool_changed` | `ChargingPoolChanged` | `station`, `swap_pool` (a swap took a charged battery, or one was returned) |
+| `charging.started` | `ChargingStarted` | `station`, `agv`, `mode` (always `recharge`, kept for digest stability; the AGV arrived on its reserved place) |
+| `charging.ended` | `ChargingEnded` | `station`, `agv`, `mode` (the charge at a place ended; no delta and no place freed: the vehicle keeps its place until `charging.left`) |
+| `charging.left` | `ChargingLeft` | `station`, `agv` (the place is free: the vehicle left the station's node) |
 | `parking.reserved` | `ParkingReserved` | `area`, `agv` (a place was reserved at the decision of a move to the area) |
 | `parking.entered` | `ParkingEntered` | `area`, `agv` (the vehicle arrived on its reserved place, or was recorded on it before activation) |
 | `parking.left` | `ParkingLeft` | `area`, `agv` (the place is free: the vehicle left the area's node) |

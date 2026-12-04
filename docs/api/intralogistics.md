@@ -299,7 +299,7 @@ The entity state of an AGV also holds `pallet`, `mission` and `queue`, `wait` an
 ::: simulatte.intralogistics.ChargingStation
     options:
       heading_level: 3
-      members: [available, occupants, reserved, queue, reserve, request, arrive, leave, recharge, swap]
+      members: [available, occupants, reserved, queue, reserve, request, arrive, leave, recharge]
 
 ::: simulatte.intralogistics.ParkingArea
     options:
@@ -504,4 +504,4 @@ Built-in fleet collectors on the event bus. Each is bound to its fleet and attac
 
 ## Interrupted moves and charges
 
-A rest or make-way move is interrupted by a mission or a charge given to its vehicle, and the new work starts at the node where the vehicle comes to rest (`Fleet.start_node`). A vehicle waiting for a claim is interrupted at once, where it waits; one that moves is interrupted at the first node where it can come to rest. A parking place reserved for the move is released at once (`parking.released`). A swap interrupted before the battery is installed returns it to the pool and releases or cancels the slot. A charge queued at a full station keeps its place in the station's queue until a place is freed.
+A rest or make-way move is interrupted by a mission or a charge given to its vehicle, and the new work starts at the node where the vehicle comes to rest (`Fleet.start_node`). A vehicle waiting for a claim is interrupted at once, where it waits; one that moves is interrupted at the first node where it can come to rest. A parking place reserved for the move is released at once (`parking.released`). A charge queued at a full station keeps its place in the station's queue until a place is freed.

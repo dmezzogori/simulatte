@@ -139,9 +139,13 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
 - **`pallet.moved` comes at the end of a service**, after the base time and the holder's `before` phase. A pick-up's
   pallet is on the vehicle from that instant, and a drop-off's pallet is in the position from it.
 - **Charging.** `ChargingStation.recharge(agv, target_pct)` charges a vehicle that holds a place (`ValueError`
-  otherwise) and `swap(agv)` releases its slot with `charging.ended` and then `charging.left`; `charging.ended` carries no
-  delta, and a vehicle keeps its place until `charging.left`. A vehicle waiting for a place is in `CHARGING_WAIT`, where
-  idle power drains.
+  otherwise). `charging.ended` means only the end of a charge at a place: it carries no delta and frees no place, and
+  the vehicle keeps its place until `charging.left`, when it leaves the station's node; an interrupted charge emits
+  none. A vehicle waiting for a place is in `CHARGING_WAIT`, where idle power drains. `ChargingStation(n_slots=)` below 1
+  raises `ValueError` naming the station. The station's state field `swap_pool` (always null) and the `mode` of
+  `charging.started` and `charging.ended` (always `recharge`) are kept so that digests stay those of 0.18.0 while the
+  comparison of the random worlds with 0.18.0 is open; removing them is a later step that changes every digest of a run
+  with a charging station.
 - **A router that finds no route** for a travel that the fleet validated raises `ValueError` naming the router (a defect
   of the router or the model), where 0.18.0 ended the travel with `NO_ROUTE`.
 - **Layout bundles.** A bundle whose targets include a `buffer` with `node_ids` is named `layered-v2` as one with a
@@ -174,12 +178,14 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `Battery(low_threshold=, critical_threshold=)`, `is_low`, `is_critical`, `deplete` and `drain`; `AGVState.STRANDED`,
   `Disposition.STRANDED`, the event `agv.stranded` and the stranding branches; the seven states of 0.18.0 (see below).
 - From the facilities: `ParkingArea.enter` and `available_capacity`; `ChargingStation.recharge(on_granted=)` and the slot
-  wait it served; the `TravelOutcome.NO_ROUTE` outcome; the purpose `clear_node` of a route request and the reason
+  wait it served; battery swapping, the last use of the slot protocol of 0.18.0 (`supports_swap`, `swap_pool_size`,
+  `swap_time`, `swap_recharge_time`, `total_swaps`, the station's SimPy slot resource and its pool, and the module
+  `intralogistics/_resources.py`); the `TravelOutcome.NO_ROUTE` outcome; the purpose `clear_node` of a route request and the reason
   `clear_node` of `agv.routed`; the module `intralogistics/warehouse.py` and `order.py`.
 - The events `order.status_changed`, `order.assigned`, `order.unassigned`, `fleet.pending_changed`,
   `warehouse.inventory_changed`, `warehouse.slot_changed` and `agv.load_changed`, and their classes (`OrderStatusChanged`,
   `OrderAssigned`, `OrderUnassigned`, `FleetPendingChanged`, `WarehouseInventoryChanged`, `WarehouseSlotChanged`,
-  `AgvLoadChanged`). `TrafficKPIs.requeued_orders`.
+  `AgvLoadChanged`). `TrafficKPIs.requeued_orders`. The event `charging.pool_changed` (`ChargingPoolChanged`).
 
 ### Migration
 
@@ -210,6 +216,7 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
 | `NO_ROUTE` (`TravelOutcome`) | `ValueError` naming the router, for a travel its fleet validated |
 | `ParkingArea.enter`, `available_capacity` | `reserve`, `arrive`, `leave` and `release`; `available` |
 | `ChargingStation.recharge(agv, target_pct, on_granted=)` | the station's places and queue: `reserve` or `request`, `arrive`, `recharge(agv, target_pct)` on the place, `leave`; `Fleet.charge` does all of it |
+| `ChargingStation.swap(agv)`, `ChargingStation(supports_swap=, swap_pool_size=, swap_time=, swap_recharge_time=)`, `total_swaps`, the event `charging.pool_changed` | none: a vehicle charges on a place with `recharge`; `charging.ended` is only the end of such a charge |
 | `AGV.current_load`, `AGV.order`, `AGV.can_carry(sku, quantity)`, `AGVType.weight_capacity`, `volume_capacity`, `compatibility_fn` | `AGV.pallet`, `AGV.mission`; `AGVType(compatible=)`, a predicate over a pallet or a position, asked with the pallet and with the destination |
 | `OrderEMACollector`, `FleetKPIs` order KPIs, `FleetTimeSeries.pending_orders_ts`, `inventory_ts`, `plot_pending_orders`, `plot_inventory`, `TrafficKPIs.requeued_orders` | `FleetKPIs` mission KPIs (`mission_time`, `empty_leg_time`, `loaded_leg_time`, `request_wait`, ...), `FleetTimeSeries.open_requests_ts`, `buffer_fill_ts`, `plot_open_requests`, `plot_buffer_fill`, `TrafficKPIs.give_ups`; `FleetKPIs(fleet)` and `TrafficKPIs(fleet)` take the fleet |
 | events `order.*`, `fleet.pending_changed`, `warehouse.*`, `agv.load_changed` | `mission.*`, `request.*`, `pallet.*`, `position.*`, `service.*`, `decision.applied` |
