@@ -27,6 +27,14 @@ documentation run on the new layer, and the removal grep finds nothing (Task 18)
   deadlocks). Share of `ReservationController` runs that end in `deadlock`, after W63: under `StandardTrafficPolicy`
   993 of 3,000 (33.1 %), 975 of 3,000 (32.5 %) and 704 of 2,199 (32.0 %) per range, 69 of 300 (23.0 %) over seeds
   100000 to 100099 beside stage 1's 64 of 300; under `WaitOnly` (drawn from 9930000 on) 700 of 801 (87.4 %).
+- After the investigation of the deadlock share (`specs/research/2026-12-02-warehouse-deadlock-share.md`; D1, D2 and
+  the W65 leftovers, then D3 on `806d1c85`): the three ranges exit 0, no violation, every run returned or failed typed,
+  `battery_depleted` only in the undersized worlds; `deadlock` 989, 972 and 1,400 runs; the `WaitOnly` worlds also run
+  under `StandardTrafficPolicy` (801 runs, all returned, 293 `deadlock`). Task 13's floors are met at `N = 105` (11,189
+  waits, 3,269 resolved deadlocks). Paired with 0.18.0 by world and router, runs with an unresolved deadlock: under the
+  standard policy in every world 2,244 (24.9 %) on 0.18.0 and 2,954 (32.8 %) on the head, of 9,000; under `WaitOnly`
+  231 (28.8 %) and 700 (87.4 %) of 801. The rise is in the worlds as the migration built them, not in the layer (the
+  report's accounting). Stage 2's ruling 23 is unchanged (W66 open).
 - **Liveness claim of the new layer** (stage 1 review, point 6): a run returns with every open wait reported, or fails
   with a typed `RunFailure` whose deadlock the monitor confirmed. It holds for every one of the 18,000 runs on
   `0418a6a4`: 14,610 returned at their end with every open wait reported, 3,372 failed with `RunFailure(deadlock)` whose
@@ -2531,6 +2539,27 @@ Docs: the changelog loses the lines that kept the fields "so that the digests ma
 under "Removed"; `CLAUDE.md`, the class docstrings of `ChargingStation`, `ChargingStarted` and `ChargingEnded` and the
 logging tutorial's table of events no longer name them.
 
+#### The safety evidence under both policies (D3)
+
+D3 of the investigation: the evidence ran the worlds that draw `WaitOnly` (one in four from seed 9930000 on) under
+`WaitOnly` only. `benchmarks/layout_safety.py` now runs the `ReservationController` runs of such a world a second time
+under `StandardTrafficPolicy` (three more runs per world, "forced") and reports them apart; `run_world` and
+`build_world` of `tests/intralogistics/random_worlds.py` take an optional `policy` in place of the drawn one. No draw
+of `world_spec` and no existing run changes: the counts, the four groups of measures and the feature table count the
+six drawn runs of each world as before, and new lines give the forced runs and the reservation runs by policy. A forced
+run that raised, did not return, shows a violation or fails with a kind that is a defect is listed, marked
+`(StandardTrafficPolicy forced)`, and sets the exit status to 1. Chosen over a flag: the forced runs exist only in
+ranges where a world draws `WaitOnly`, so the default output of the first two ranges gains only lines of zeros, and the
+evidence of the third covers the standard policy in every world without an option to remember.
+
+Classification before the edit: `tests/intralogistics/test_layout_safety.py` kept as is;
+`test_clean_runs_exit_zero_and_are_counted` gains one assertion (the line of forced runs, 0 for worlds 5 and 6); two
+new tests, `test_the_worlds_that_draw_wait_only_are_also_run_under_the_standard_policy_and_counted_apart` (worlds 5 and
+6 made to draw `WaitOnly`: their forced runs give exactly the standard measures the first test pins, and the drawn
+lines count the `WaitOnly` runs) and `test_a_forced_run_that_raises_is_named_and_exits_one`. No expectation of an
+existing test changed; the whole suite passes (99.34 %; `tests/execution/test_replay.py::test_digest_mismatch_is_unverified_not_hidden`
+failed under parallel load and passed alone, the known case). Evidence: "After D1 and D2" under "Evidence", Task 20.
+
 ## Evidence
 
 ### Task 5
@@ -2736,7 +2765,8 @@ base column:
 
 Without the 9 reservation runs of the undersized worlds: 10,747 waits and 3,291 resolved deadlocks over 291 runs. On
 `b62c51e8` the hundred gave the Task 13 output exactly. After W63 the hundred give 10,797 waits and 3,168 resolved
-deadlocks, below the second floor, and the floors are met at `N = 103` (11,071 and 3,263; "After W63" below). Per world over the whole ranges, under
+deadlocks, below the second floor, and the floors are met at `N = 103` (11,071 and 3,263; "After W63" below); after D1
+and D2 at `N = 105` (11,189 and 3,269; "After D1 and D2" below). Per world over the whole ranges, under
 `ReservationController`: 109.1, 111.2 and 84.6 waits; 33.0, 32.9 and 24.3 resolved deadlocks (the base hundred: 99.4
 and 32.6).
 
@@ -2749,6 +2779,90 @@ and 32.6).
 | 100000 to 100999 | 994 of 3,000 (33.1 %; 994 of the 2,991 outside the undersized worlds) | none drawn |
 | 2000000 to 2000999 | 971 of 3,000 (32.4 %) | none drawn |
 | 9930000 to 9930999 | 699 of 2,199 (31.8 %) | 700 of 801 (87.4 %) |
+
+**Paired with 0.18.0** (review I5, which found the share above set beside no 0.18.0 figure but stage 1's hundred; D3
+of `specs/research/2026-12-02-warehouse-deadlock-share.md`). Measured on `806d1c85`, whose `src/` is that of
+`8fbbe2bc` (after D1, D2 and the W65 leftovers: "After the investigation of the deadlock share" under "Changed
+expectations"; the evidence after them is "After D1 and D2" below), against per-run rows of 0.18.0 (`07fbc29a`) made by
+the investigation's method: the same 1,000 worlds per range, the `ReservationController` runs paired by world and
+router. A run counts when it emits `traffic.deadlock` with action `unresolved`: on 0.18.0 the run goes on, on the head
+it ends there with `RunFailure(deadlock)` (in every head run the two coincide). The head's rows run the worlds that
+draw `WaitOnly` under `StandardTrafficPolicy` too, as `benchmarks/layout_safety.py` now does, so the standard policy
+covers all 3,000 runs of each range and `WaitOnly` its drawn quarter of the third. 0.18.0 has one traffic policy, so
+the `WaitOnly` rows compare two policies: under `WaitOnly` every deadlock is unresolved by design. No run raised, failed
+to return or showed a monitor violation on either side; under free flow neither side has an unresolved deadlock (the
+controller reports none). The rows were made by scripts outside the repository (`/tmp/simwh-018-driver/runs.py` on a
+`git archive` copy of `07fbc29a` in its own environment, and a copy of it run with this worktree's environment, on
+bigboss; not kept).
+
+| Range, policy on the head | Router | Runs | 0.18.0 | Head | Both | Only 0.18.0 | Only head | Neither |
+|---|---|---|---|---|---|---|---|---|
+| 100000, standard | all | 3,000 | 748 (24.9 %) | 989 (33.0 %) | 536 | 212 | 453 | 1,799 |
+| | shortest | 1,000 | 269 | 351 | 197 | 72 | 154 | 577 |
+| | fastest | 1,000 | 270 | 360 | 197 | 73 | 163 | 567 |
+| | congestion | 1,000 | 209 | 278 | 142 | 67 | 136 | 655 |
+| 2000000, standard | all | 3,000 | 735 (24.5 %) | 972 (32.4 %) | 518 | 217 | 454 | 1,811 |
+| | shortest | 1,000 | 272 | 331 | 188 | 84 | 143 | 585 |
+| | fastest | 1,000 | 266 | 360 | 192 | 74 | 168 | 566 |
+| | congestion | 1,000 | 197 | 281 | 138 | 59 | 143 | 660 |
+| 9930000, standard, every world | all | 3,000 | 761 (25.4 %) | 993 (33.1 %) | 528 | 233 | 465 | 1,774 |
+| | shortest | 1,000 | 283 | 350 | 190 | 93 | 160 | 557 |
+| | fastest | 1,000 | 291 | 368 | 205 | 86 | 163 | 546 |
+| | congestion | 1,000 | 187 | 275 | 133 | 54 | 142 | 671 |
+| of which drawn standard | all | 2,199 | 530 (24.1 %) | 700 (31.8 %) | 368 | 162 | 332 | 1,337 |
+| of which forced (the `WaitOnly` worlds) | all | 801 | 231 (28.8 %) | 293 (36.6 %) | 160 | 71 | 133 | 437 |
+| | shortest | 267 | 83 | 105 | 55 | 28 | 50 | 134 |
+| | fastest | 267 | 85 | 107 | 60 | 25 | 47 | 135 |
+| | congestion | 267 | 63 | 81 | 45 | 18 | 36 | 168 |
+| 9930000, `WaitOnly` | all | 801 | 231 (28.8 %) | 700 (87.4 %) | 212 | 19 | 488 | 82 |
+| | shortest | 267 | 83 | 240 | 77 | 6 | 163 | 21 |
+| | fastest | 267 | 85 | 239 | 79 | 6 | 160 | 22 |
+| | congestion | 267 | 63 | 221 | 56 | 7 | 165 | 39 |
+| **all three, standard, every world** | all | **9,000** | **2,244 (24.9 %)** | **2,954 (32.8 %)** | 1,582 | 662 | 1,372 | 5,384 |
+| all three, standard as drawn (the report's set) | all | 8,199 | 2,013 (24.6 %) | 2,661 (32.5 %) | 1,422 | 591 | 1,239 | 4,947 |
+
+Worlds with at least one such run under the standard policy: 354, 354 and 371 on 0.18.0; 443, 444 and 440 on the head
+(the report: 449, 446 and, with the `WaitOnly` runs, 561; on `806d1c85` with the drawn policies, 556).
+
+Beside the report's figures on `90242def` (its §1; that head had W63 and neither D1 nor D2, and its counts are those
+of "After W63" below), the head's count, then the pairs as "then -> now":
+
+| Run set | Runs | 0.18.0 | Head, `90242def` | Head, `806d1c85` | Both | Only 0.18.0 | Only head | Neither |
+|---|---|---|---|---|---|---|---|---|
+| 100000, standard | 3,000 | 748 | 993 (33.1 %) | 989 (33.0 %) | 530 -> 536 | 218 -> 212 | 463 -> 453 | 1,789 -> 1,799 |
+| 2000000, standard | 3,000 | 735 | 975 (32.5 %) | 972 (32.4 %) | 523 -> 518 | 212 -> 217 | 452 -> 454 | 1,813 -> 1,811 |
+| 9930000, drawn standard | 2,199 | 530 | 704 (32.0 %) | 700 (31.8 %) | 366 -> 368 | 164 -> 162 | 338 -> 332 | 1,331 -> 1,337 |
+| 9930000, forced standard | 801 | 231 | 291 (36.3 %), one run that does not return (D1) | 293 (36.6 %), every run returns | not given -> 160 | not given -> 71 | not given -> 133 | not given -> 437 |
+| 9930000, `WaitOnly` | 801 | 231 | 700 (87.4 %) | 700 (87.4 %) | 212 -> 212 | 19 -> 19 | 488 -> 488 | 82 -> 82 |
+| all three, standard as drawn | 8,199 | 2,013 | 2,672 (32.6 %) | 2,661 (32.5 %) | 1,419 -> 1,422 | 594 -> 591 | 1,253 -> 1,239 | 4,933 -> 4,947 |
+
+The shares, 0.18.0 against the head: under the standard policy in every world 24.9 % and 32.8 % (2,244 and 2,954 of
+9,000); under `WaitOnly`, in the quarter of the third range that draws it, 28.8 % and 87.4 % (231 and 700 of 801).
+The runs are not the same runs: 1,372 of the head's 2,954 are in runs where 0.18.0 had none, and 662 that had one on
+0.18.0 have none now; every digest changed in this release, and one changed decision moves a run to another trajectory,
+so a cause cannot be read off a pair (the report, §1).
+
+The accounting of the report (§2.3), measured on `90242def` by in-memory switches over the 8,199 runs under the
+standard policy as drawn, and not measured again here:
+
+| | Runs with an unresolved deadlock, of 8,199 |
+|---|---|
+| 0.18.0 | 2,013 |
+| 0.18.0 on the head's worlds (the four switches of the report's §2.1) | 2,740 (+727) |
+| the head, `90242def` | 2,672 (-68 from the line above) |
+| the head with the six rules of the report's §2.2 set as in 0.18.0 | 2,508 (-164 from the head) |
+| the head, `806d1c85` (D1, D2) | 2,661 (-11 from `90242def`) |
+
+In short: the rise is in the worlds, not in the layer. Given the worlds as the migration built them (Task 13's battery
+mapping, under which no vehicle strands, +434 alone: 0.18.0's lower share was traffic thinned by stranded vehicles; one
+bay per order, W12 and W23; the disturbances and the clearing of service nodes, within what any change moves), 0.18.0
+has 2,740 runs with an unresolved deadlock, more than the head. Inside the layer, its rules that differ from 0.18.0 add
+164, nearly all of them stage 2's ruling 23 (the rest decision at every `VEHICLE_IDLE`, 98) and W28 (a mission given up
+restarts on its vehicle, 26 in 6,000); 232 runs the other way (the layer better than 0.18.0 on equal worlds) were not
+attributed. D1 and D2 take 11 more off: against the runs of "After W63", 69 runs now fail with `deadlock` and 80 no
+longer do, none of them under `WaitOnly`; the report measured about 50 runs per range changing outcome in each
+direction for D1 alone, so the net is within what the change moves. Stage 2's ruling 23 is unchanged (W66 open): its
+98 runs stay in the head's figures.
 
 **Liveness claim of the new layer (stage 1 review, point 6).** In the 18,000 runs on `40a7bcce` every run returned:
 14,617 at their end with every open wait reported (`Monitor.final`: no wait open without a stuck report or a standing
@@ -2860,6 +2974,96 @@ Seeds of the `deadlock` failures on `0418a6a4` (as above):
 ```
 
 </details>
+
+#### After D1 and D2, on `806d1c85`
+
+Measured on `806d1c85`: its `src/` is that of `8fbbe2bc` (D1, D2 and the W65 leftovers, "After the investigation of the
+deadlock share" under "Changed expectations"), and its `benchmarks/layout_safety.py` also runs the `ReservationController`
+runs of each world that draws `WaitOnly` under `StandardTrafficPolicy` ("forced" runs, reported apart; the lines of the
+drawn runs keep their meaning). The same machine and 10 worker processes,
+`uv run --all-extras python benchmarks/layout_safety.py --worlds 1000 --first <range>`. `c28c8a2c`, committed while
+the ranges ran, changes `src/` by docstrings and one extracted helper (`MissionExecutor._retry_of`, the same checks),
+with no change of behaviour; the third range, the run of 105 worlds and the per-run rows of the paired comparison ran
+on it, and those rows give the script's counts in all three ranges. Beside "After W63" (`0418a6a4`; old -> new,
+difference):
+
+| | `--first 100000` | `--first 2000000` | `--first 9930000` |
+|---|---|---|---|
+| exit status | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| wall-clock | 416 s -> 525 s | 385 s -> 475 s | 320 s -> 442 s (801 forced runs more) |
+| worlds, drawn runs | 1,000, 6,000 | 1,000, 6,000 | 1,000, 6,000 |
+| events of the drawn runs | 7,689,344 -> 7,672,890 (-16,454) | 7,679,078 -> 7,660,104 (-18,974) | 6,572,315 -> 6,556,519 (-15,796) |
+| raised, not returned within 120 s, queue not empty | 0, 0, 0 -> 0, 0, 0 | 0, 0, 0 -> 0, 0, 0 | 0, 0, 0 -> 0, 0, 0 |
+| runs with monitor violations | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| failed `deadlock` (runs, worlds) | 993, 449 -> 989, 443 (-4, -6) | 975, 446 -> 972, 444 (-3, -2) | 1,404, 561 -> 1,400, 556 (-4, -5) |
+| of which under `WaitOnly` | none drawn | none drawn | 700 -> 700 (0) |
+| runs that changed outcome (now `deadlock`, no longer) | 25, 29 | 27, 30 | 17, 21 (none under `WaitOnly`) |
+| failed `battery_depleted` | 18 -> 18: 100017, 100041, 100087, all six runs each (undersized) | 0 -> 0 | 0 -> 0 |
+| failed `stalled`, `invalid_decision` | 0, 0 -> 0, 0 | 0, 0 -> 0, 0 | 0, 0 -> 0, 0 |
+| runs that failed with a kind that is a defect of these worlds | 0 -> 0 | 0 -> 0 | 0 -> 0 |
+| forced runs (the `WaitOnly` worlds under `StandardTrafficPolicy`) | none (no world draws `WaitOnly`) | none | new: 801 runs of 267 worlds, 1,186,028 events; none raised, none without return, no violation; 293 `deadlock` (36.6 %), 508 reached their end |
+
+Measures of the `ReservationController` runs (reached the end, arcs, traffic waits, resolved deadlocks, stuck waits,
+missions concluded, simulated time):
+
+| Run set | `0418a6a4` | `806d1c85` | Difference |
+|---|---|---|---|
+| 100000 (3,000) | 1,998; 674,598; 109,030; 32,776; 4,958; 39,568; 2,013,694 | 2,002; 672,195; 107,879; 32,289; 4,986; 39,635; 2,019,578 | +4; -2,403; -1,151; -487; +28; +67; +5,884 |
+| 2000000 (3,000) | 2,025; 689,758; 111,144; 32,768; 5,025; 39,777; 2,069,708 | 2,028; 686,945; 109,725; 32,294; 5,021; 39,808; 2,068,414 | +3; -2,813; -1,419; -474; -4; +31; -1,294 |
+| 9930000, drawn (3,000) | 1,596; 512,243; 84,308; 24,136; 5,225; 31,260; 1,685,404 | 1,600; 509,398; 83,448; 23,805; 5,248; 31,298; 1,685,224 | +4; -2,845; -860; -331; +23; +38; -180 |
+| 9930000, drawn standard (2,199) | not split | 1,499; 476,406; 79,728; 23,805; 3,737; 28,956; 1,494,185 | |
+| 9930000, drawn `WaitOnly` (801) | 101; 32,992; 3,720; 0; 1,511; 2,342; 191,039 (as on `40a7bcce`) | the same | 0 |
+| 9930000, forced standard (801) | not run | 508; 169,686; 29,525; 9,596; 1,350; 10,048; 535,377 | |
+| 9930000, standard in every world (3,000) | not run | 2,007; 646,092; 109,253; 33,401; 5,087; 39,004; 2,029,562 | |
+
+The free-flow runs all reach their end but the 9 of the undersized worlds, as before, and no run under `WaitOnly`
+changed outcome (their measures are equal). D1 removes the rest moves sent at the end of a make-way move, which were
+travels that could wait and deadlock: fewer arcs, waits and resolved deadlocks in every range. The feature counts differ from those of `40a7bcce` by at most 15
+runs per feature (the largest: "a stuck wait" 1,360 -> 1,345 and "a node of capacity 2 held by two" 1,382 -> 1,392 in
+the 100000 range); "a deadlock" 2,598 -> 2,597, 2,574 -> 2,570, 2,599 -> 2,600. Per world under
+`ReservationController`: 107.9, 109.7 and 83.4 waits, 32.3, 32.3 and 23.8 resolved deadlocks (109.3 and 33.4 under the
+standard policy in every world of the third range; the base hundred: 99.4 and 32.6).
+
+**Task 13's floors** (>= 9,939 traffic waits and >= 3,263 resolved deadlocks under `ReservationController` over the
+first `N` worlds from 100000; `N` the least that reaches both). D1 and D2 lower the resolved deadlocks of the hundred
+further (D1 3,168 -> 3,059, D2 3,098; "After the investigation of the deadlock share"), so `N` grows from 103 to
+**`N = 105`**:
+
+| First worlds from 100000 | traffic waits, `0418a6a4` -> `806d1c85` | resolved deadlocks, `0418a6a4` -> `806d1c85` | both floors |
+|---|---|---|---|
+| 100 | 10,797 -> 10,631 | 3,168 -> 3,098 | not met -> not met |
+| 103 | 11,071 -> 10,905 | 3,263 -> 3,193 | met -> not met |
+| 104 | -> 11,125 | -> 3,254 | -> not met |
+| 105 | -> 11,189 | -> 3,269 | -> met |
+
+The sums for 103 and 104 are from the per-run rows of the paired comparison (above), which give the script's totals for
+every range; `--worlds 105 --first 100000` on `806d1c85`, exit 0, 52 s: 630 runs, 851,346 events, 77 `deadlock`, 18
+`battery_depleted` (undersized), no violation; `ReservationController` runs 315: 229 reached the end, 79,938 arcs,
+**11,189 traffic waits (>= 9,939: met), 3,269 resolved deadlocks (>= 3,263: met)**, 483 stuck waits, 4,418 missions
+concluded, 221,889 simulated time.
+
+**Liveness claim after D1 and D2.** In the 18,000 drawn runs every run returned: 14,621 at their end with every open
+wait reported, 3,361 with `RunFailure(deadlock)` that the monitor found by its own reduction at the failure instant,
+and 18 with `battery_depleted`, all in the undersized worlds. The 801 forced runs all returned too: 508 at their end,
+293 with `RunFailure(deadlock)` confirmed by the monitor. World 9930742 under the fastest router, which did not return
+under the standard policy before D1, ends at 663.093 with 1,952 events (the shortest and congestion routers at 745.442
+and 628.724). The claim holds for every run, and the standard policy now covers every world of the three ranges.
+
+**The paired share against 0.18.0** is under "Share of `ReservationController` runs that end in `deadlock`" in
+"Task 20" above ("Paired with 0.18.0"). Stage 2's ruling 23 (the stock rest slots asked at every `VEHICLE_IDLE`,
+retrying a vehicle that must move) is unchanged; W66, Davide's ruling on it, is open.
+
+Runs that changed outcome against "After W63" (offset from the range's first seed, router letters as above; all under
+`StandardTrafficPolicy` as drawn):
+
+- 100000, now `deadlock` (25): 21sf 28f 59f 60sf 200c 218c 220s 221f 238f 246f 270c 285s 360f 400s 453s 479c 572s 653s
+  669f 738s 875f 908c 953s; no longer (29): 19c 59s 106sf 169s 185f 215f 268sfc 298sfc 299s 377c 451c 503f 526f 557c
+  577f 746f 769f 781c 880sf 884c 902c 908f 957f.
+- 2000000, now `deadlock` (27): 50c 52c 55f 78f 90s 156sf 186s 295sf 296c 311sc 380f 581c 607f 631fc 736sf 738s 747f
+  791s 858s 873s 942c 956c; no longer (30): 6c 40s 51sf 52sf 118f 224s 240s 357f 403c 420s 437c 473f 581s 582f 627c
+  630s 633f 649f 856sf 886sf 936c 956sf 989sfc.
+- 9930000, now `deadlock` (17): 75f 257f 273s 304fc 309f 428s 602f 640sc 707f 906f 913sc 931sf 969s; no longer (21):
+  75c 109f 149s 225s 255f 309c 329f 467c 608f 614c 643f 646sf 812sc 855c 858sc 906s 928s 968f.
 
 #### Failures and violations investigated
 
@@ -3236,7 +3440,8 @@ worlds, which are unchanged. Whole suite with coverage after the round: 7317 pas
 
 Later changes: Task 20's whole-run battery rule moved the hundred to 10,963 waits and 3,339 resolved deadlocks (`N = 100`
 still); W63 (Task 20c) to 10,797 and 3,168, below the second floor, so `N = 103`: 11,071 waits and 3,263 resolved
-deadlocks over seeds 100000 to 100102 (Evidence, Task 20, "After W63").
+deadlocks over seeds 100000 to 100102 (Evidence, Task 20, "After W63"); D1 and D2 to 10,631 and 3,098, so `N = 105`:
+11,189 waits and 3,269 resolved deadlocks over seeds 100000 to 100104 (Evidence, Task 20, "After D1 and D2").
 
 Before the round, whole suite with coverage (`uv run --all-extras pytest -n auto -p no:cacheprovider`, load average
 2.5 at the start): 7317 passed, 1 skipped, 1 failed, coverage 99.13 %, 174.76 s; the failure,
