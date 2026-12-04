@@ -20,7 +20,7 @@ from simulatte.intralogistics.control import Controller, InvalidDecision, Stay, 
 from simulatte.intralogistics.events import AgvRouted, MissionConcluded
 from simulatte.intralogistics.fleet import Fleet, MissionRules
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
-from simulatte.intralogistics.lanes import lane_route
+from simulatte.intralogistics.lanes import lane_route, row_junctions
 from simulatte.intralogistics.pallet import create_pallet
 from simulatte.intralogistics.policies import NearestIdle, RoundRobin, StayInPlace, ThresholdThenFull
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
@@ -561,6 +561,72 @@ def test_no_reroute_or_step_aside_is_offered_on_a_head(kind: str) -> None:
     legs = routed(replay, "B-0")
     assert legs[1] == (11.0, ["P0_2", "P0_1", "P0_0", "SA0", "SJ0", "SJ1", "SJ2", "ST"], "make_way")
     assert len(legs) == 2 and b.current_node == w.node("ST") and env.failure is None
+
+
+@pytest.mark.parametrize("tail", [True, False])
+def test_a_step_aside_avoids_only_the_junctions_of_the_row_its_travel_enters(tail: bool) -> None:
+    """Two-way aisles; ``C-0`` waits on ``EB``, the node before the junction ``EJ0``, and is offered a step aside at
+    each review (no idle blocker makes way). The standard search's two cheapest nodes from ``EB`` are ``EJ0`` and
+    ``SNK``, both 2 m away, and ``EJ0`` has the lesser id.
+
+    With a tail: ``B-0`` has dropped a pallet off at ``P(0,0)`` and stands idle in row 0, holding its zone; ``C-0``,
+    sent at 10 to pick up at ``P(0,3)`` from the end side, waits on ``EB`` from 12, its claim onto ``EJ0`` holding the
+    zone back. ``EJ0`` is a junction of the row its tail enters, refused (its route from ``EJ0`` would wait there for
+    the row); it steps aside to ``SNK``. Without a tail: ``C-0``, sent at 10 to ``ET``, waits on ``EB`` for a zone
+    ``up`` with hold-back over ``EJ1`` and the segment ``EJ0``-``EJ1``, held by ``D-0`` idle on ``EJ1``; its route
+    enters no row, so it steps aside to ``EJ0``, a junction too."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    w = lane_world(
+        env, aisles="two_way", policy=Offers("C-0", "step_aside"), fleets={"B": ("SRC",), "C": ("SNK",), "D": ("EJ1",)}
+    )
+    zones = lane_zones(3, 4, "lane")
+    zones["up"] = {"members": ["EJ1", ("EJ0", "EJ1")], "capacity": 1, "hold_back": True}
+    env.layout.set_network(Explicit(lane_graph(3, 4, "two_way"), zones=zones))
+    picked = create_pallet(w.area.position(0, 3), SKU_A)
+    env.activate()
+    b, c = w.vehicles["B-0"], w.vehicles["C-0"]
+    if tail:
+        mission = w.fleets["B"].assign(pallet_of(w.source), w.area.position(0, 0), b)
+        env.run(until=10.0)
+        assert mission.concluded_at is not None and b.current_node == w.node("P0_0")
+        w.fleets["C"].assign(picked, w.sink.positions[0], c)
+    else:
+        env.run(until=10.0)
+        w.fleets["C"].send(c, w.node("ET"), "rest")
+    env.run(until=13.0)
+    first, aside = routed(replay, "C-0")[:2]
+    if tail:
+        assert first == (10.0, ["SNK", "EB", "EJ0", "EA0", "P0_3"], "travel")
+        assert aside == (12.0, ["EB", "SNK"], "step_aside")
+    else:
+        assert first == (10.0, ["SNK", "EB", "EJ0", "EJ1", "EJ2", "ET"], "rest")
+        assert aside == (12.0, ["EB", "EJ0"], "step_aside")
+    assert env.failure is None
+
+
+def test_the_junctions_of_a_row_are_its_lanes_junctions() -> None:
+    """``row_junctions`` from either access node of each row gives the row's ``Lane.junctions``, in a two-way lane world
+    with a node ``X`` joined both ways to the position ``P1_1``, which the lane resolution accepts and which is no
+    junction; for a node that is not a lane node it gives none."""
+    env = Environment()
+    w = lane_world(env, aisles="two_way")
+    graph = lane_graph(3, 4, "two_way")
+    x = Node("X", 3.0, 3.0)
+    p11 = next(node for node in graph.nodes if node.id == "P1_1")
+    arcs = [Arc(source, target, bidirectional=False) for source in graph.nodes for target, _ in graph.outgoing(source)]
+    env.layout.set_network(
+        Explicit(LayoutGraph([*graph.nodes, x], [*arcs, Arc(p11, x)]), zones=lane_zones(3, 4, "lane"))
+    )
+    env.activate()
+    lanes = w.area.lanes()
+    lane_nodes = frozenset(node for lane in lanes for node in lane.nodes)
+    resolved = w.fleets["B"].graph
+    assert len(lanes) == 3 and w.node("X") in resolved.neighbors(w.node("P1_1"))
+    for lane in lanes:
+        for access in (lane.nodes[0], lane.nodes[-1]):
+            assert row_junctions(resolved, lane_nodes, access) == frozenset(lane.junctions)
+    assert row_junctions(resolved, lane_nodes, w.node("SB")) == frozenset()
 
 
 def test_a_mission_given_up_on_the_access_node_stands_out_its_delay_there_and_retries_by_its_head() -> None:

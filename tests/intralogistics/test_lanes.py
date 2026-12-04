@@ -703,8 +703,9 @@ def test_a_step_aside_does_not_stop_a_vehicle_on_a_junction(seed: int) -> None:
     """Two of the ten lane worlds of the stress (``--first 9940000``) in which, under the standard policy, a pick-up
     vehicle that waited before a junction for its row was the victim of a deadlock and stepped aside onto the junction,
     a service node that only an idle search leaves out; its resumed travel then waited on the junction for the row
-    (seed 9941020: P-0 at 143.271 onto ``a1_EJ0``, its wait at 144.417). A step aside chooses no lane node and no
-    junction of a lane, so no wait for a row starts on a junction or an access node."""
+    (seed 9941020: P-0 at 143.271 onto ``a1_EJ0``, its wait at 144.417). A step aside of a travel with a tail chooses
+    neither junction of the row the tail enters (ruling R7'), and in these runs no wait for a row starts on a junction
+    or an access node."""
     record = run_lane_world(lane_world_spec(seed), policy="standard")
     assert record.violations == ()
     assert record.outcome in ("returned", "failed")

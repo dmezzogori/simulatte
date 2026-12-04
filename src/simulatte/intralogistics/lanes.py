@@ -260,6 +260,36 @@ def _shaped(
     return not any(node in lane_nodes for node in nodes[first:last])
 
 
+def row_junctions(graph: LayoutGraph, lane_nodes: frozenset[Node], access: Node) -> frozenset[Node]:
+    """The two junctions of the row whose access node is `access` (:attr:`Lane.junctions`), from the graph and the
+    lane nodes alone; empty when `access` is not a lane node.
+
+    The row is the set of lane nodes joined by arcs to `access` (as in ``lane_route``, the walk stays in the row);
+    its access nodes are its nodes with exactly one neighbour, ignoring direction, among the lane nodes (a position has
+    its two row neighbours), and the junction of each is its one neighbour that is not a lane node. Exact because
+    :func:`resolve_lanes` joins consecutive row nodes both ways, gives each access node exactly two neighbours, its
+    row end and a junction that is no node of a row, and joins no position to a node of another row; a node that is
+    not a lane node and is joined to a position is no junction."""
+    if access not in lane_nodes:
+        return frozenset()
+    row = {access}
+    stack = [access]
+    while stack:
+        node = stack.pop()
+        for target, _ in graph.outgoing(node):
+            if target in lane_nodes and target not in row:
+                row.add(target)
+                stack.append(target)
+    neighbours = _undirected(graph, [node for node in graph.nodes if node in row])
+    return frozenset(
+        other
+        for node, around in neighbours.items()
+        if len(around & lane_nodes) == 1
+        for other in around
+        if other not in lane_nodes
+    )
+
+
 def _one_lane(graph: LayoutGraph, lane_nodes: frozenset[Node], start: Node, goal: Node) -> bool:
     """Whether the lane nodes joined by arcs to `start`, itself a lane node, reach `goal`: the two access nodes, or the
     one, of a row. The walk stays in the row of `start`: :func:`resolve_lanes` refuses a junction that is a node of a

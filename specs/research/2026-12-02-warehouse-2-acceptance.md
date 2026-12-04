@@ -9,16 +9,17 @@ In progress. Task 22 (layout kinds of 0.19.0: outlined placement, schema 1.2, `l
 hash, digest or trace fixture moved. Task 26 (routes into and out of staging rows, `lane_route`) is done; no pinned
 time, fingerprint, digest or fixture moved, and `benchmarks/layout_safety.py --worlds 100 --first 100000` gives the
 base's figures exactly (Gates). Task 27 (lane evidence) is recorded below. Its lane stress first exited 1, through ten
-waits on a junction that a step aside of the standard policy caused (a defect of plan 1's step aside); the follow-up
-fix (a step aside chooses no lane node and no junction of a lane) makes it exit 0, and `layout_safety.py` keeps the
-base's figures exactly. One result stays open: the stress shows the corridors over the rows interfering with the lanes,
+waits on a junction that a step aside of the standard policy caused (a defect of plan 1's step aside). The follow-up
+fix `8dfcdbe8` (a step aside chooses no lane node and no junction of a lane) made it exit 0 but turned resolvable
+deadlocks into failures; ruling R7' narrows it to the two junctions of the row that the travel's tail enters, and
+`layout_safety.py` keeps the base's figures exactly under both. One result stays open: the stress shows the corridors over the rows interfering with the lanes,
 the condition of Step 3's fallback, which goes to the maintainer (ruling R1); no test of plan 1 changed. The fix of the
 review of `a8731835` (on `8dfcdbe8`) counts a wait as a wait for a row only when another vehicle holds the row's zone,
 makes the corridor comparison a committed option (`lane_safety.py --no-row-corridors`), lets the throughput benchmark's
 missions pre-empt rest moves and split its waits, and makes the stress exit 1 on any failure kind but `deadlock`. **The
 two 2,000-world stress runs (with and without the corridors over rows) and the 8-hour throughput table are to be re-run
-on the final tree**, after the step-aside rule of `8dfcdbe8` is narrowed; the figures of those runs below are older and
-marked so.
+on the final tree**, after a pending ruling of the maintainer; the step-aside rule of `8dfcdbe8` is narrowed (R7'), and
+the figures of those runs below are older and marked so.
 
 ## Changed expectations
 
@@ -125,7 +126,7 @@ carries the zone, so the count below includes waits with the row free: on seeds 
 97 counted, of which 44 for a held zone, 8 for a free row whose corridor another vehicle holds and 45 with the row free
 and something else blocking); it adds the waits for a free row whose corridor is held, the simulated time by policy,
 the runs with no conclusion in their last 300 s and the runs that failed with a kind other than `deadlock` (exit 1);
-and the step-aside rule of `8dfcdbe8` is to be narrowed.
+and the step-aside rule of `8dfcdbe8` has since been narrowed (R7', item 1 below), which changes the standard runs.
 
 `uv run --all-extras python benchmarks/lane_safety.py --worlds 2000 --first 9940000 --jobs 6`, on the tree of the
 follow-up fix of the step aside (base `a8731835`), 2,048 s of wall clock (11,330 s of CPU), load averages 8 to 12 from
@@ -193,29 +194,46 @@ Every run ended: none raised, none reached the wall-clock limit (600 s), none re
 2,000 `WaitOnly` runs and 399 of the standard runs. The gate of Step 5 (exit 0) is met after the follow-up fix of item
 1; item 2 is a second finding, evidence only (R4):
 
-1. **A step aside onto a junction (fixed).** Task 27's run of this stress, on the tree of its commit (`a8731835`),
-   exited 1 with ten monitor violations of one check, "LANE waited for a row on its access node or junction", in ten
-   runs under the standard policy (seeds 9940111, 9940329, 9940423, 9940466, 9940810, 9941020, 9941021, 9941317,
-   9941594 and 9941695), all in areas with `two_way` aisles and all at the end junction EJ0 of row 0. A pick-up vehicle
-   waiting on EB, the node before the junction (as D1 means), is chosen as a deadlock's victim and steps aside onto EJ0
-   (in seed 9941695 from EJ1); its travel then resumes from EJ0, whose first leg EJ0->EA0 carries the row's zone (D2),
-   and it waits on the junction for the row, held by a drop-off vehicle that waits on SA0 to leave by the other side.
-   Seed 9941020 at 143.271: `traffic.deadlock` (D-0, P-0, P-2, T-1) with victim P-0 and action `step_aside`, routed
-   (a1_EB, a1_EJ0); at 144.417 P-0 is routed (a1_EJ0, a1_EA0, a1_P0_2) and waits on a1_EJ0 for `a1_lane:0`. The cause
-   was in the step aside (`travel._Trip._try_step_aside`): it asks `standard_target` with `idle` false, and only an
-   idle search leaves the service nodes out, so a junction, a service node by D2, could be a step-aside target. The fix
-   (`TravelExecutor._off_aside`) passes the host's lane nodes and the junctions of its lanes (the nodes that are not
-   lane nodes and are joined to one by an arc) to the step aside's search as excluded nodes; with no lanes the set is
-   empty and the search is as before, so `layout_safety.py` keeps the base's figures exactly. The ten runs now show no
-   violation; four of them end in `RunFailure("deadlock")` (9940111 at 414.0, 9941020 at 115.4, 9941317 at 832.1,
-   9941695 at 86.4; before, 9941020, 9941317 and 9941695 failed later, at 288.2, 830.8 and 225.2, and 9940111 reached
-   the horizon), the other six reach the horizon. `test_lanes.py::test_a_step_aside_does_not_stop_a_vehicle_on_a_junction`
-   runs seeds 9941020 and 9941695. Against Task 27's run the `WaitOnly` counts are equal (no step aside there); under
-   the standard policy failed `deadlock` rises from 377 to 399 (a deadlock whose only step-aside target was a junction
-   is no longer resolved that way), deadlock reports with a row / without, resolved, fall from 1,048 / 23,365 to 992 /
-   22,694 and unresolved go from 17 / 360 to 16 / 383, moves that ended where they started from 26 in 7 runs to 37 in 9,
-   the rest slot's `Wait` answers from 3,731 in 279 runs to 3,472 in 263; waits for a row 34,648 to 34,280, traffic
-   waits 456,584 to 452,421, missions concluded 168,310 to 167,565; the rows held without a mission are unchanged.
+1. **A step aside onto a junction (fixed, rule R7').** Task 27's run of this stress, on the tree of its commit
+   (`a8731835`), exited 1 with ten monitor violations of one check, "LANE waited for a row on its access node or
+   junction", in ten runs under the standard policy (seeds 9940111, 9940329, 9940423, 9940466, 9940810, 9941020,
+   9941021, 9941317, 9941594 and 9941695), all in areas with `two_way` aisles and all at the end junction EJ0 of row 0.
+   A pick-up vehicle waiting on EB, the node before the junction (as D1 means), is chosen as a deadlock's victim and
+   steps aside onto EJ0 (in seed 9941695 from EJ1); its travel then resumes from EJ0, whose first leg EJ0->EA0 carries
+   the row's zone (D2), and it waits on the junction for the row, held by a drop-off vehicle that waits on SA0 to leave
+   by the other side. Seed 9941020 at 143.271: `traffic.deadlock` (D-0, P-0, P-2, T-1) with victim P-0 and action
+   `step_aside`, routed (a1_EB, a1_EJ0); at 144.417 P-0 is routed (a1_EJ0, a1_EA0, a1_P0_2) and waits on a1_EJ0 for
+   `a1_lane:0`. The cause was in the step aside (`travel._Trip._try_step_aside`): it asks `standard_target` with
+   `idle` false, and only an idle search leaves the service nodes out, so a junction, a service node by D2, could be a
+   step-aside target.
+
+   The first fix, `8dfcdbe8`, left every lane node and every node joined to one by an arc out of every step aside's
+   search. The run above is on its tree: exit 0, but against Task 27's run failed `deadlock` under the standard policy
+   rose from 377 to 399 (in `two_way` aisles every aisle node between B and T is a junction, so a vehicle there lost
+   every in-aisle target; seed 9941695 failed at 86.4 s with 7 missions instead of 225.2 s with 13, seed 9940078 at
+   47.6 s with 5 instead of reaching the horizon with 48), deadlock reports with a row / without, resolved, went from
+   1,048 / 23,365 to 992 / 22,694 and unresolved from 17 / 360 to 16 / 383, moves that ended where they started from
+   26 in 7 runs to 37 in 9, the rest slot's `Wait` answers from 3,731 in 279 runs to 3,472 in 263, waits for a row
+   34,648 to 34,280, traffic waits 456,584 to 452,421, missions concluded 168,310 to 167,565; `WaitOnly` was equal (no
+   step aside there). It could also leave out a node joined to a position, which is no junction.
+
+   The rule now (R7'): a travel with a tail does not step aside onto either junction of the row its tail enters
+   (`Lane.junctions`, found from the tail's access node, the host's lane nodes and its graph by
+   `lanes.row_junctions`); a travel without a tail searches as before `8dfcdbe8` (lane nodes are never candidates of
+   the search, `lane_route`). With no lanes nothing changes, so `layout_safety.py` keeps the base's figures. Quick
+   checks on the R7' tree (the 2,000-world run waits for the final tree): the ten seeds under the standard policy show
+   no violation and 3 runs failed `deadlock`, 9941020 at 292.0, 9941317 at 830.8 and 9941695 at 226.3 (Task 27's tree:
+   10 violations, the same 3 failed, at 288.2, 830.8, 225.2; `8dfcdbe8`: no violation, 4 failed); `lane_safety.py
+   --worlds 80 --first 9940000 --jobs 6` exits 0 with no violation, standard failed `deadlock` 20 and missions
+   concluded 4,930 (Task 27's tree 21 and 4,921, `8dfcdbe8` 23 and 4,891; `WaitOnly` 51 failed and 1,928 missions
+   under all three). `test_lane_routes.py::test_a_step_aside_avoids_only_the_junctions_of_the_row_its_travel_enters`
+   pins the step aside of a vehicle on EB with a tail (to SNK, the junction EJ0 refused) and without one (to EJ0), and
+   `test_lanes.py::test_a_step_aside_does_not_stop_a_vehicle_on_a_junction` runs seeds 9941020 and 9941695.
+
+   The rule removes the step aside that caused these ten waits; it does not by itself establish D2 for every wait. A
+   vehicle can still come to wait on a junction for a row in other ways, for example mid-move (seed 9940111 on the tree
+   of `8dfcdbe8`, from 408.77 to 414.03) or after a give-up there; that the waits for a row stay off the junctions is
+   what the stress's monitor checks, not what the rule guarantees.
 2. **A row held for the rest of the run (R4, `WaitOnly`).** 42 episodes in 39 `WaitOnly` runs, the longest 868.3 s,
    none in a retry delay; one under the standard policy (125.1 s). Seed 9940056 (one area of 1 row by 5, `loop`): D-0
    drops off at P0_0 at 38.48 and is idle there with nothing to do (the area is full). At that instant its way out,
@@ -405,6 +423,23 @@ Fix of the review of `a8731835`, on bigboss (macOS, arm64, 12 cores), on the tre
   clean. `test_lanes.py` (30), `test_lane_worlds.py` (50), `test_lane_benchmarks.py` (11), `test_random_worlds.py`,
   `test_large_fleet_benchmark.py` and `test_layout_safety.py` pass (287 together).
 
+Ruling R7' (a step aside avoids only the junctions of the row its travel's tail enters), on bigboss (macOS, arm64, 12
+cores), on the tree of its commit (base `9efb1526`), other sessions running on the machine:
+
+- `benchmarks/lane_safety.py --worlds 2000 --first 9940000 --jobs 6` and `benchmarks/lane_throughput.py`: **not run on
+  this tree**, to be re-run once on the final tree. Quick checks: the ten seeds of item 1 and `lane_safety.py --worlds
+  80 --first 9940000 --jobs 6` (exit 0; Lane evidence, item 1).
+- `uv run --all-extras python benchmarks/layout_safety.py --worlds 100 --first 100000 --jobs 4`: exit 0 with the base's
+  figures exactly: 600 runs, 0 raised, 0 violations; failed 91 (`deadlock` 73, `battery_depleted` 18);
+  `ReservationController` runs 300: traffic waits 10,631, resolved deadlocks 3,098, stuck waits 479.
+- `uv run --all-extras pytest -n auto -p no:cacheprovider`: 7,539 passed, 1 skipped; total coverage
+  99.36 % (`travel.py` and `lanes.py` at 100 %); 253 s.
+- `uv run --all-extras ty check src`, `ruff check src tests benchmarks` and `ruff format --check src tests benchmarks`:
+  clean. The idle-search and route oracles, `test_random_worlds.py`, `test_lanes.py`, `test_lane_worlds.py`,
+  `test_lane_routes.py`, `test_staging.py`, `test_lane_benchmarks.py` and the step-aside tests of `test_travel.py`,
+  `test_traffic_scenarios.py`, `test_deadlock.py`, `test_idle_traffic.py` and `test_wait_route_state.py` pass
+  (1,347 tests together).
+
 ## Decisions
 
 Decisions that plan 2 takes (D1 to D8 of `plan-common.md`) are copied here by Task 32.
@@ -468,6 +503,11 @@ Rulings of the coordinator for Task 27 (2026-12-04):
 - **R4, rows held by a vehicle with no mission.** Counted by `LaneMonitor` over `HELD_BOUND` = 60 s, the episodes in a
   retry delay (`Fleet.delayed`) reported apart; printed by `LaneRunRecord` (`held`, `held_delayed`, `longest_hold`)
   and `lane_safety.py`. Evidence only, no failure.
+- **R7', the junctions a step aside avoids.** `8dfcdbe8` left every lane node and every node joined to one out of
+  every step aside's search, which removed every in-aisle target in `two_way` aisles and turned resolvable deadlocks
+  into failures. The search of a step aside leaves out the lane nodes and the two junctions (`Lane.junctions`) of the
+  row that the travel's tail enters; a travel without a tail leaves out nothing beyond what it did before `8dfcdbe8`.
+  The row is found from the tail, the host's lane nodes and its graph; no protocol changes (Lane evidence, item 1).
 - **Termination.** Every scenario run of the new tests is bounded by 100,000 SimPy steps, every stress run by
   1,000,000, every throughput run by 1,000,000 per simulated hour (`lane_worlds.bounded`, `StepLimit`); a run that
   reaches its bound fails its test and makes the scripts exit non-zero. The rest slot's `Wait` answers and the moves

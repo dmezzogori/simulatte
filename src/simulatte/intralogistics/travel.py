@@ -31,7 +31,7 @@ from simulatte.intralogistics.battery import Depleted
 from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveInterrupted, AgvMoveStarted, AgvRouted
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.kinematics import backward_pass, plan_run
-from simulatte.intralogistics.lanes import lane_route
+from simulatte.intralogistics.lanes import lane_route, row_junctions
 from simulatte.intralogistics.network import Segment
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import (
@@ -490,8 +490,9 @@ class TravelExecutor:
         self._trails: dict[AGV, _Trail] = {}
         self._resolutions: dict[tuple[AGV, Node], int] = {}
         self._trips: dict[AGV, _Trip] = {}  # the travel in progress of each AGV, which :meth:`stop_node` reads
-        # the host's lane nodes and graph, and the nodes no step aside chooses that :meth:`_off_aside` computed for them
-        self._off_aside_of: tuple[frozenset[Node], LayoutGraph, frozenset[Node]] | None = None
+        # the host's lane nodes and graph, and the junctions of the rows :meth:`_tail_junctions` found for them, by the
+        # first node of a tail
+        self._junctions_of: tuple[frozenset[Node], LayoutGraph, dict[Node, frozenset[Node]]] | None = None
 
     def travel(
         self, agv: AGV, goal: Node, *, loaded: bool, purpose: str = "travel", tail: tuple[Node, ...] = ()
@@ -541,29 +542,22 @@ class TravelExecutor:
             return _node_of(agv)
         return trip.route[trip.stop_position()]
 
-    def _off_aside(self) -> frozenset[Node]:
-        """The nodes the standard search of a step aside does not choose: the host's lane nodes and the junctions of its
-        lanes, the nodes that are not lane nodes and are joined to one by an arc in either direction (design §5.6, D2:
-        a vehicle waiting for a row stands before the junction, never on it). Empty while the host has no lanes, so a
-        step aside in a model without lanes searches as before. Computed again when the host's lane nodes or graph are
-        other objects than the last time."""
+    def _tail_junctions(self, tail: tuple[Node, ...]) -> frozenset[Node]:
+        """The two junctions of the row that `tail` enters (:attr:`~simulatte.intralogistics.lanes.Lane.junctions`,
+        :func:`~simulatte.intralogistics.lanes.row_junctions`), or none for an empty tail or one that does not start
+        on a lane node. Kept by the tail's access node; what is kept assumes that the host's lane nodes and graph are
+        fixed after activation, and is dropped when either is another object than the last time."""
+        if not tail:
+            return frozenset()
         host = self.host
-        lane_nodes = host.lane_nodes
-        if not lane_nodes:
-            return lane_nodes
-        graph = host.graph
-        known = self._off_aside_of
-        if known is not None and known[0] is lane_nodes and known[1] is graph:
-            return known[2]
-        junctions = {target for node in lane_nodes for target, _ in graph.outgoing(node) if target not in lane_nodes}
-        junctions.update(
-            node
-            for node in graph.nodes
-            if node not in lane_nodes and any(target in lane_nodes for target, _ in graph.outgoing(node))
-        )
-        off = lane_nodes | junctions
-        self._off_aside_of = (lane_nodes, graph, off)
-        return off
+        lane_nodes, graph = host.lane_nodes, host.graph
+        known = self._junctions_of
+        if known is None or known[0] is not lane_nodes or known[1] is not graph:
+            known = self._junctions_of = (lane_nodes, graph, {})
+        junctions = known[2].get(tail[0])
+        if junctions is None:
+            junctions = known[2][tail[0]] = row_junctions(graph, lane_nodes, tail[0])
+        return junctions
 
     def _trail(self, agv: AGV) -> _Trail:
         trail = self._trails.get(agv)
@@ -1441,9 +1435,10 @@ class _Trip:
                 concerned.update(dict.fromkeys(view.holders(item.resource)))
             concerned.pop(self.agv, None)
             # A node of the search from which the router finds no route back to the goal is left out and the search
-            # made again: the travel would end there (a one-way network). A lane node or a junction of a lane is never
-            # a step aside's target (D2): a vehicle waiting there for a row would wait on the row's way out.
-            excluded: set[Node] = set(self.executor._off_aside())
+            # made again: the travel would end there (a one-way network). A travel with a tail does not step aside onto
+            # either junction of the row its tail enters (D2): its resumed route would wait there for the row, on the
+            # row's way out. Lane nodes are never candidates (``lane_route``).
+            excluded: set[Node] = set(self.executor._tail_junctions(self.tail))
             while True:
                 target = standard_target(
                     self.host,
