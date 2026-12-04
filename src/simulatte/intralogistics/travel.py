@@ -32,6 +32,7 @@ from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveInterrupted, Ag
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.kinematics import backward_pass, plan_run
 from simulatte.intralogistics.network import Segment
+from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import (
     CongestionAwareRouter,
     FastestRouter,
@@ -45,6 +46,7 @@ from simulatte.intralogistics.routing import (
 )
 from simulatte.intralogistics.speed import KinematicProfile, describe_motion
 from simulatte.intralogistics.traffic import GaveUp, Granted, Rerouted, WaitHooks
+from simulatte.intralogistics.traffic_view import ReservationView
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
@@ -56,7 +58,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.battery import Battery
     from simulatte.intralogistics.graph import LayoutGraph
     from simulatte.intralogistics.kinematics import ArcProfile, Kinematics
-    from simulatte.intralogistics.network import Resource
+    from simulatte.intralogistics.network import Claim, Resource
     from simulatte.intralogistics.parking import ParkingArea
     from simulatte.intralogistics.routing import Router
     from simulatte.intralogistics.speed import MotionDescription
@@ -263,6 +265,14 @@ def _node_of(agv: AGV) -> Node:
     return node
 
 
+def _first_claim_blocked(controller: ReservationController, agv: AGV, claim: Claim) -> bool:
+    """Whether an item of `claim` that `agv` does not hold yet has holders that make it inadmissible for `agv` now: the
+    first test of ``ReservationController``'s admissibility, which calls no user code; a claim it holds is never
+    admissible."""
+    ledger = controller.ledger
+    return any(ledger.blockers(agv, item) for item in ledger.needed(agv, claim))
+
+
 def standard_target(
     host: TravelHost,
     agv: AGV,
@@ -299,18 +309,18 @@ def standard_target(
     0 for the node of a parking area with a free slot when `idle`, else 1); keys differ in their node ids. The order in
     which candidates are examined is not specified; the result is.
 
-    The search asks the router once for each node that passes the checks that need no route, in the order of
-    ``view.graph.nodes``, and keeps each node that has a route with its key. It then examines the kept candidates from
-    the least key up and returns the first that passes the checks of its route; those checks read the controller and
-    the host without changing them, so the first that passes is the one of least key among all that pass. When the
-    cost of a route is NaN or not exactly a ``float`` or an ``int`` (a subclass of either does not count), the
-    candidates are examined in node order instead and their keys compared among those that pass only, so that no two
-    costs are compared that the rule does not compare. A route is checked as a simple path of the host's graph from
-    the AGV's node to the candidate, through the graph's own nodes (``ValueError`` otherwise). When the router's type
-    is exactly one of the three built-in routers and the view's graph is the host's graph, a route is checked only
-    when its candidate is examined: those routers return paths along the arcs of the view's graph, so the check cannot
-    fail for them. Any other router's route, and every route under a view that shows another graph, is checked when
-    the router returns it, so an invalid one raises wherever its candidate ranks.
+    Unless it answers at once (last paragraph), the search asks the router once for each node that passes the checks
+    that need no route, in the order of ``view.graph.nodes``, and keeps each node that has a route with its key. It then
+    examines the kept candidates from the least key up and returns the first that passes the checks of its route; those
+    checks read the controller and the host without changing them, so the first that passes is the one of least key
+    among all that pass. When the cost of a route is NaN or not exactly a ``float`` or an ``int`` (a subclass of either
+    does not count), the candidates are examined in node order instead and their keys compared among those that pass
+    only, so that no two costs are compared that the rule does not compare. A route is checked as a simple path of the
+    host's graph from the AGV's node to the candidate, through the graph's own nodes (``ValueError`` otherwise). When
+    the router's type is exactly one of the three built-in routers and the view's graph is the host's graph, a route is
+    checked only when its candidate is examined: those routers return paths along the arcs of the view's graph, so the
+    check cannot fail for them. Any other router's route, and every route under a view that shows another graph, is
+    checked when the router returns it, so an invalid one raises wherever its candidate ranks.
 
     What user code can observe: ``route.cost`` is read for every routed candidate. Every router call of a search comes
     before the first check of a route that reads the controller or the view (the view's ``resources``, ``blockers``
@@ -320,10 +330,27 @@ def standard_target(
     candidates only, and how many times it is called is not specified, so it must be a pure function of the model's
     state, as a function of the AGV alone is. An exception it raises for a candidate leaves the search only if that
     candidate is examined.
+
+    Under the built-in controller and its own view (their types exactly ``ReservationController`` and its view, the
+    view's graph the host's), the search relies on a property of that controller: a claim with an item that its
+    holders make inadmissible for the AGV now (a blocked item, as ``view.blockers`` reports them) is never admissible.
+    Every candidate's first claim holds the items of the leg by which its route leaves the AGV's node, so when every
+    arc leaving that node has a blocked item now no candidate can pass, and an idle search (`idle`) answers None at
+    once: it does not ask the router, reads no route cost, makes none of the checks above and calls no user code they
+    would reach (nor is an invalid route of a router that is not built in then seen). The answer is the one the whole
+    search gives. A search that is not idle is not cut short. Under that controller and view, an examined candidate's
+    first claim is also tested for a blocked item right after the check of its route and before every other check,
+    once per distinct claim of the search; a candidate refused there reads neither the view nor ``priority_fn``,
+    which the controller's own admissibility test does not read for such a claim either. Any other controller or view
+    gets the whole search.
     """
     controller = host.traffic_controller
     view = controller.view
     origin = _node_of(agv)
+    # the built-in controller and its own view, on the host's graph: a claim with a blocked item is never admissible
+    built_in = type(controller) is ReservationController and type(view) is ReservationView and view.graph is host.graph
+    if idle and built_in and all(view.blockers(agv, origin, target) for target, _ in host.graph.outgoing(origin)):
+        return None  # every candidate's first claim holds the items of a leg leaving `origin`, all of them blocked
     ahead = [view.route_of(other)[1:] for other in concerned]
     parking: set[Node] = set()  # nodes of parking areas with a free slot
     full: set[Node] = set()  # nodes of parking areas that are all full
@@ -369,11 +396,24 @@ def standard_target(
         keys.append(((rank, cost, node.id), len(found)))
         found.append((node, route))
 
+    reserving = cast("ReservationController", controller)  # read only under the built-in controller
+    first_claims: dict[Claim, bool] = {}  # under the built-in controller, whether each first claim tested is blocked
+
     def passes(node: Node, route: Route) -> bool:
-        """The checks of a candidate's route, in the order in which the search made them before it ranked its
-        candidates; both ways of examining the candidates below call this one function."""
+        """The checks of a candidate's route; both ways of examining the candidates below call this one function. The
+        route is checked first; under the built-in controller its first claim is then tested for a blocked item, once
+        per distinct claim of the search, and the other checks follow in the order in which the search made them
+        before it ranked its candidates."""
         if not checked:
             _check_route(host, route, origin, node)
+        claim = None
+        if built_in:
+            claim = controller.next_claim(agv, route.nodes, 0)
+            blocked = first_claims.get(claim)
+            if blocked is None:
+                blocked = first_claims[claim] = _first_claim_blocked(reserving, agv, claim)
+            if blocked:
+                return False
         if idle and any(
             view.pending(resource) > 0
             for resource in view.resources(route.nodes[-2], node)
@@ -384,7 +424,7 @@ def standard_target(
             not isinstance(resource, (Node, Segment)) for resource, _ in view.blockers(agv, route.nodes[-2], node)
         ):
             return False  # a node inside a full zone or a corridor held the other way is no free rest
-        return view.admissible(agv, controller.next_claim(agv, route.nodes, 0))
+        return view.admissible(agv, controller.next_claim(agv, route.nodes, 0) if claim is None else claim)
 
     if ordered:
         heapify(keys)  # the keys differ in their node ids; the index, in node order, would break a tie as the loop does

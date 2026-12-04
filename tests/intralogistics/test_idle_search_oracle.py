@@ -796,3 +796,108 @@ def router_of(seed: int) -> str:
     """The router of `seed` in the standing check: the three in turn, in a phase that gives every world of the sample
     with a search under some router one under its own."""
     return ROUTERS[(seed + 1) % len(ROUTERS)]
+
+
+# --- no way out (finding I1 of the review of plan 1) ----------------------------------------------------------------
+
+
+def exits(env: Any, **network: Any) -> Declared:
+    """``X`` with two ways out, to ``P`` (10 m) and to ``Q`` (30 m); ``FAR`` and ``W`` hang off ``P``, ``Z`` is in no
+    arc."""
+    return build(
+        env,
+        [("X", 0, 0), ("P", 10, 0), ("Q", 0, 30), ("FAR", 20, 0), ("W", 10, 10), ("Z", 99, 99)],
+        [("X", "P"), ("X", "Q"), ("P", "FAR"), ("P", "W")],
+        **network,
+    )
+
+
+PW_ZONE = {"zones": {"z": {"members": ["P", "W"], "capacity": 1}}}
+"""On :func:`exits`, with an AGV on ``W``: the zone is full, so the leg from ``X`` to ``P`` has a blocked item."""
+
+EXITS = {
+    "held": ({"B": "P", "C": "Q"}, {}),  # both ways out end on a held node
+    "zone": ({"B": "W", "C": "Q"}, PW_ZONE),  # the way to P enters the full zone, the way to Q ends on a held node
+    "open": ({"B": "W"}, PW_ZONE),  # the way to Q is free
+}
+
+
+def exits_world(scene: str) -> TravelWorld:
+    """``M`` on ``X`` of :func:`exits`, with the AGVs and the zone of `scene` in :data:`EXITS`."""
+    agvs, network = EXITS[scene]
+    return world(
+        lambda env: exits(env, **network),
+        {"M": "X", **agvs},
+        derive_corridors=False,
+        hold_back_dead_ends=False,
+    )
+
+
+class OwnController(ReservationController):
+    """A controller of no built-in type that changes nothing."""
+
+
+class TestNoWayOut:
+    """Under the built-in controller and its own view, an idle search for an AGV whose every way out has an item its
+    holders make inadmissible now answers None before it asks the router; otherwise the search runs as before."""
+
+    @pytest.mark.parametrize("scene", ["held", "zone"])
+    def test_none_without_asking_the_router(self, monkeypatch: pytest.MonkeyPatch, scene: str) -> None:
+        w = exits_world(scene)
+        with logged(monkeypatch, ShortestDistanceRouter) as log:
+            assert standard_target(w.fleet.executor, w.agvs["M"], idle=True, purpose="rest") is None
+            assert log == []
+            assert oracle_standard_target(w.fleet.executor, w.agvs["M"], idle=True, purpose="rest") is None
+            assert ("route", "FAR") in log  # the oracle asks the router, for a node it reaches
+
+    def test_a_search_that_is_not_idle_asks_the_router(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        w = exits_world("zone")
+        with logged(monkeypatch, ShortestDistanceRouter) as log:
+            assert standard_target(w.fleet.executor, w.agvs["M"]) is None
+        assert [entry for entry in log if entry[0] == "route"] == [("route", node) for node in ("P", "FAR", "Z")]
+        assert search(w.fleet.executor, w.agvs["M"]) is None
+
+    def test_a_way_out_that_is_free_asks_the_router(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        w = exits_world("open")
+        with logged(monkeypatch, ShortestDistanceRouter) as log:
+            assert standard_target(w.fleet.executor, w.agvs["M"], idle=True) is w.nodes["Q"]
+        assert [entry for entry in log if entry[0] == "route"] == [("route", node) for node in ("P", "Q", "FAR", "Z")]
+        assert search(w.fleet.executor, w.agvs["M"], idle=True) is w.nodes["Q"]
+
+    def test_under_another_controller_the_whole_search_runs(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        w = exits_world("zone")
+        w.controller.__class__ = OwnController
+        assert w.fleet.executor.traffic_controller is w.controller
+        with logged(monkeypatch, ShortestDistanceRouter) as log:
+            assert standard_target(w.fleet.executor, w.agvs["M"], idle=True) is None
+        assert log == [("route", "P"), ("route", "FAR"), ("route", "Z"), ("check", "P"), ("check", "FAR")]
+        assert search(w.fleet.executor, w.agvs["M"], idle=True) is None
+
+    def test_under_another_view_the_whole_search_runs_and_reads_it_as_before(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        w = exits_world("zone")
+        calls: list[Any] = []
+        monkeypatch.setattr(w.controller, "view", RecordingView(w.controller.view, calls))
+        with logged(monkeypatch, ShortestDistanceRouter) as log, CheckedSearches(calls=calls) as checked:
+            assert travel.standard_target(w.fleet.executor, w.agvs["M"], idle=True) is None
+        assert (checked.searches, checked.differences) == (1, [])
+        assert log[:3] == [("route", "P"), ("route", "FAR"), ("route", "Z")]
+
+    def test_the_first_claim_is_tested_once_per_distinct_claim(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """P (10 m) and FAR (20 m) share their first claim, which the full zone blocks; Q (30 m) passes. The first
+        claim of the two is tested once, before the filters, and an examined route is still checked first."""
+        w = exits_world("open")
+        tested: list[Claim] = []
+        blocked = travel._first_claim_blocked
+
+        def counted(controller: Any, agv: AGV, claim: Claim) -> bool:
+            tested.append(claim)
+            return blocked(controller, agv, claim)
+
+        monkeypatch.setattr(travel, "_first_claim_blocked", counted)
+        with logged(monkeypatch, ShortestDistanceRouter) as log:
+            assert standard_target(w.fleet.executor, w.agvs["M"], idle=True) is w.nodes["Q"]
+        assert [entry for entry in log if entry[0] == "check"] == [("check", "P"), ("check", "FAR"), ("check", "Q")]
+        assert len(tested) == len(set(tested)) == 2
+        assert search(w.fleet.executor, w.agvs["M"], idle=True) is w.nodes["Q"]

@@ -2228,6 +2228,20 @@ before the change (the first reads 0 for every move, the second runs to its hori
 `battery_depleted` at 2729.129). The W61 tests (`test_missions.py`, `test_decision_round.py`, `test_places.py`,
 `test_stock_slots.py`) pass unchanged.
 
+### After the review of plan 1
+
+I1 (a) and (b) of `specs/research/2026-12-02-warehouse-plan-1-review.md`, in `travel.standard_target`: none changed.
+No expectation of an existing test changed and `tests/intralogistics/idle_search_oracle.py` passes unedited; the new
+tests are `TestNoWayOut` in `tests/intralogistics/test_idle_search_oracle.py`. The choice for (a): restricted to the
+built-in controller and its own view (types exactly `ReservationController` and `ReservationView`, the view's graph
+the host's), as the deferred route check is restricted to the built-in routers; the `TrafficView` protocol is
+unchanged, since a property stated there binds every user controller, and one that broke it would get None where a
+node passes, with nothing to detect it. (a) is also restricted to idle searches (rest and make-way moves, those of
+I1): applied to every search it leaves the router unasked in `TestScenes::test_no_candidate_has_a_route`, whose
+pinned router log (search and oracle each ask for `Z`) would change. (b) tests the first claim for a blocked item
+under that controller and view only, after the check of the route (which `TestRouters` pins first), once per distinct
+claim of a search.
+
 ## Evidence
 
 ### Task 5
