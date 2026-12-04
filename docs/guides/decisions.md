@@ -263,10 +263,19 @@ A charged vehicle holds its station's place, and takes no new mission, until it 
 decision of the rest slot, so a model with charging and no rest slot keeps its charged vehicles on their stations until a
 mission queued for them starts.
 
-Such a vehicle is never idle again, so the stock dispatch slots never give it a mission, and nothing fails the run: it
-stands on its station to the end, its level falling by its idle power if it has one, and a request that no other vehicle
-can serve stays open. The coordinator accepts such a controller, since a model may move its charged vehicles with fleet
-commands of its own; with the stock slots, give the controller `StayInPlace` or `NearestParking` as its rest slot.
+What happens next depends on the traffic control:
+
+- Under free flow, or under a traffic policy that asks for no make-way move (`WaitOnly`), nothing moves the vehicle. It is
+  never idle again, so the stock dispatch slots never give it a mission, and nothing fails the run: it stands on its
+  station to the end, its level falling by its idle power if it has one, and a request that no other vehicle can serve
+  stays open.
+- Under a traffic controller that asks for make-way moves (`ReservationController` with `StandardTrafficPolicy`), a
+  vehicle whose wait the charged vehicle blocks has it make way: it leaves the station's node and is idle again, and
+  dispatch can use it. A vehicle with idle power that stood on the station until its battery emptied fails the run with
+  `battery_depleted` at that make-way request.
+
+The coordinator accepts such a controller, since a model may move its charged vehicles with fleet commands of its own;
+with the stock slots, give the controller `StayInPlace` or `NearestParking` as its rest slot.
 
 ## The view
 

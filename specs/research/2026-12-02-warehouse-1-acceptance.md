@@ -2279,7 +2279,10 @@ M1 of the review, left to documentation (the alternative the review names): a re
 (`test_stock_slots` 14, `test_fleet` 2, `test_charging` 2, `test_idle_power`, `test_traffic_scenarios`,
 `test_decision_round`; and two cases of the new I3 test); none in the examples, benchmarks or random worlds; the
 docstring of `Controller` and the guide now say that such a vehicle is lost to the stock dispatch slots and that nothing
-fails the run. M3: the design's §5.4 sentence, W56's row and the guide give the rule the round has. M7, left: a refusal
+fails the run (corrected in the fix round of this session: that holds under free flow and `WaitOnly`; under
+`ReservationController` with `StandardTrafficPolicy` a make-way request moves the vehicle off the station and it is idle
+again, and with idle power and a battery emptied meanwhile that request fails the run with `battery_depleted`, as the
+review of this session measured; the docstring, the guide and the changelog now state both cases). M3: the design's §5.4 sentence, W56's row and the guide give the rule the round has. M7, left: a refusal
 in `Fleet.assign` needs the request the mission serves passed to the fleet (the coordinator calls `assign` while the
 request is still open), the same refusal in `Fleet.replace_pallet`, and it makes illegal the scenario of
 `test_stock_slots.py::test_nearest_idle_skips_a_request_whose_pallet_was_taken`, which takes a requested pallet by a
