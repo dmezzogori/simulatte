@@ -294,7 +294,10 @@ class Controller:
 
     A charged vehicle holds its station's place, and takes no new mission, until it leaves the station's node: leaving
     is the rest slot's decision (the stock rest slots move it off), so a model with charging and no rest slot keeps its
-    charged vehicles on their stations until a mission queued for them starts.
+    charged vehicles on their stations until a mission queued for them starts. Such a vehicle is never idle again, so
+    the stock dispatch slots never give it a mission, and nothing fails the run: it stands on its station to the end
+    and a request no other vehicle can serve stays open. The coordinator accepts such a controller (a model may move
+    its charged vehicles with fleet commands of its own); give it a rest slot unless that is meant.
     """
 
     def __init__(

@@ -222,8 +222,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
 - Models whose vehicles had equal types built apart share one `AGVType` object; a fleet has one type, and a model whose
   vehicles really differ builds one fleet per type, under one coordinator.
 - A model with charging and no rest slot keeps charged vehicles on their stations: a charged vehicle takes no mission
-  until it leaves the station's node, and leaving is the rest slot's decision. Give the controller `StayInPlace` or
-  `NearestParking`.
+  until it leaves the station's node, and leaving is the rest slot's decision. Nothing fails the run: under the stock
+  dispatch slots the vehicle stands on its station to the end. Give the controller `StayInPlace` or `NearestParking`.
 - A `Fleet` command called before `env.activate()` raises `LayoutNotReady`; `Coordinator.request` before activation is
   decided at time 0.
 - An `Assign` of a pallet that has an open request must name the request (`Assign(..., request=request)`), else the round

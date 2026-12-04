@@ -263,6 +263,11 @@ A charged vehicle holds its station's place, and takes no new mission, until it 
 decision of the rest slot, so a model with charging and no rest slot keeps its charged vehicles on their stations until a
 mission queued for them starts.
 
+Such a vehicle is never idle again, so the stock dispatch slots never give it a mission, and nothing fails the run: it
+stands on its station to the end, its level falling by its idle power if it has one, and a request that no other vehicle
+can serve stays open. The coordinator accepts such a controller, since a model may move its charged vehicles with fleet
+commands of its own; with the stock slots, give the controller `StayInPlace` or `NearestParking` as its rest slot.
+
 ## The view
 
 A slot receives a `View`, the coordinator's view of the live state (`coordinator.view`). It is read-only by convention: it
