@@ -21,7 +21,7 @@ from simulatte.intralogistics.pallet import PositionState, Service, create_palle
 from simulatte.intralogistics.staging import StagingArea
 from simulatte.layout import Address, Explicit, Lanes, LayoutBundle, LayoutError, LayoutNotReady
 from simulatte.trace import Trace, TraceRecorder
-from tests.intralogistics.lane_support import LANE_TYPE, lane_world
+from tests.intralogistics.lane_support import LANE_TYPE, lane_graph, lane_world
 from tests.intralogistics.pallet_support import SKU_A, FakeMission, PalletInvariants
 from tests.intralogistics.traffic_support import FullReplay
 
@@ -554,3 +554,34 @@ def test_the_lane_worlds_run_a_transfer_around_the_area(aisles: str, controller:
     mission = world.fleets["B"].assign(pallet, world.sink.positions[0], world.vehicles["B-0"])
     env.run()
     assert mission.concluded_at == 13.0 and replay.of(MissionConcluded)
+
+
+@pytest.mark.parametrize("aisles", ["loop", "two_way", "crossing"])
+def test_the_aisles_of_the_lane_worlds_run_as_their_style_says(aisles: str) -> None:
+    graph = lane_graph(3, 4, aisles)  # type: ignore[arg-type]
+    by_id = {node.id: node for node in graph.nodes}
+
+    def ways(a: str, b: str) -> tuple[bool, bool]:
+        return graph.arc_between(by_id[a], by_id[b]) is not None, graph.arc_between(by_id[b], by_id[a]) is not None
+
+    both, up = (True, True), (True, False)
+    for side in ("S", "E"):
+        aisle = [f"{side}B", f"{side}J0", f"{side}J1", f"{side}J2", f"{side}T"]
+        for a, b in zip(aisle, aisle[1:]):
+            assert ways(a, b) == (both if aisles == "two_way" else up), (a, b)
+        for row in range(3):
+            assert ways(f"{side}J{row}", f"{side}A{row}") == both
+        back = [f"{side}T", f"{side}RT", f"{side}R2", f"{side}R1", f"{side}R0", f"{side}RB", f"{side}B"]
+        if aisles == "two_way":
+            assert not any(name in by_id for name in back[1:-1])
+        else:
+            for a, b in zip(back, back[1:]):
+                assert ways(a, b) == up, (a, b)
+        for row in range(3):
+            feeder = f"{side}F{row}"
+            if aisles == "crossing":
+                assert ways(f"{side}R{row}", feeder) == ways(feeder, f"{side}J{row}") == up
+            else:
+                assert feeder not in by_id
+    for a, b in (("SB", "EB"), ("ST", "ET"), ("SRC", "SB"), ("SNK", "EB"), ("SA0", "P0_0"), ("P0_3", "EA0")):
+        assert ways(a, b) == both, (a, b)

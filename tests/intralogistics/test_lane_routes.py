@@ -204,7 +204,10 @@ def test_lane_route_answers_none_without_a_router_call_where_no_route_has_the_sh
     assert router.calls == 0
     across = ask("P0_1", "P1_3", head=out_start, tail=other_row)
     assert across is not None and router.calls == 2
-    assert ids(across.nodes) == ["P0_1", "P0_0", "SA0", "SJ0", "SB", "EB", "EJ0", "EJ1", "EA1", "P1_3"]
+    assert ids(across.nodes) == [
+        *("P0_1", "P0_0", "SA0", "SJ0", "SJ1", "SJ2", "ST"),  # up the one-way start aisle
+        *("SRT", "SR2", "SR1", "SR0", "SRB", "SB", "EB", "EJ0", "EJ1", "EA1", "P1_3"),  # down its return aisle
+    ]
     with pytest.raises(ValueError, match="the head P0_1, P0_0, SA0 does not start at the origin SNK"):
         ask("SNK", "SRC", head=out_start)
     with pytest.raises(ValueError, match="the tail EA0, P0_3 does not end at the destination SNK"):
@@ -305,24 +308,27 @@ def test_a_departure_into_the_row_keeps_the_record_and_one_out_to_the_junction_c
 
 
 def test_no_route_crosses_a_row() -> None:
-    """In a world of one column, a rest move and a make-way move from ``SJ1`` to the end side take the way around,
-    where the router's route crosses row 1."""
+    """In a world of one column, a move sent from ``SJ1`` to ``EJ2`` and a make-way move from ``SJ1`` to ``EJ1`` take
+    the way around, by the feeders of the end aisle, where the router's route crosses row 1. With one-way aisles the
+    router's route crosses a row only to a junction of the end aisle above the row (to any other node going around the
+    top road is as short, and the router's ties do not cross the row), so both moves are make-way moves: a rest move
+    may not end on a junction."""
     w, replay = world(columns=1, aisles="crossing", fleets={"B": ("SJ1", "SRC")})
     w.env.activate()
     fleet, agv = w.fleets["B"], w.vehicles["B-0"]
     view = fleet.traffic_controller.view
-    for target in ("ER1", "EF1"):
+    for target in ("EJ2", "EJ1"):
         plain = fleet.router.route(RouteRequest(agv, w.node("SJ1"), w.node(target)), view)
         assert plain is not None and "P1_0" in ids(plain.nodes)
-    fleet.send(agv, w.node("ER1"), "rest")
+    fleet.send(agv, w.node("EJ2"), "make_way")
     w.env.run()
-    assert routed(replay, "B-0")[0][1] == ["SJ1", "SJ0", "SB", "EB", "ERB", "ER0", "ER1"]
+    assert routed(replay, "B-0")[0][1] == ["SJ1", "SJ2", "ST", "ET", "ERT", "ER2", "EF2", "EJ2"]
     other = w.vehicles["B-1"]
     fleet.send(other, w.node("SJ1"), "make_way")
     w.env.run()
-    assert w.coordinator.make_way(other, w.node("EF1"))
+    assert w.coordinator.make_way(other, w.node("EJ1"))
     w.env.run()
-    assert routed(replay, "B-1")[-1][1] == ["SJ1", "SJ0", "SB", "EB", "EJ0", "EJ1", "EF1"]
+    assert routed(replay, "B-1")[-1][1] == ["SJ1", "SJ2", "ST", "ET", "ERT", "ER2", "ER1", "EF1", "EJ1"]
     with pytest.raises(InvalidDecision, match="finds no route for B-1 to P1_0") as refused:
         fleet.send(other, w.node("P1_0"), "make_way")
     assert refused.value.rule == "unreachable"
@@ -427,13 +433,13 @@ def test_a_row_held_by_a_vehicle_with_no_mission_is_not_failed_by_the_round() ->
         assert b.current_node == w.node("SA0") and b.state is AGVState.IDLE and w.env.failure is None
         assert w.coordinator.view.standard_target(b) is None  # the junction is held: no way out now
         legs = routed(replay, "B-0")
-        assert legs[1] == (10.0, ["P0_2", "P0_1", "P0_0", "SA0", "SJ0", "SB", "SRB"], "rest")
+        assert legs[1] == (10.0, ["P0_2", "P0_1", "P0_0", "SA0", "SJ0", "SJ1", "SJ2", "ST"], "rest")
         w.env.run(until=60.0)
         assert w.env.failure is None
         out = [leg for leg in routed(replay, "B-0") if leg[0] >= 13.0]
         if isinstance(rest, Staying):
             assert rest.stays == [(13.0, "B-0")]  # stayed: legal, not failed
-            assert out[0][0] == routed(replay, "C-0")[-1][0] == 35.0  # C-0's rest move: it was raised idle then
+            assert out[0][0] == routed(replay, "C-0")[-1][0] == 51.0  # C-0's rest move: it was raised idle then
         else:
             answers = [(when, answer) for when, answer in rest.answers if 13.0 <= when < 23.0]
             assert len(answers) == 10 and all(answer == Wait(when + 1.0) for when, answer in answers)
@@ -587,8 +593,8 @@ def test_the_view_composes_the_costs_of_positions() -> None:
     assert composed is not None and composed.cost == 17.0
     assert view.route_cost(c, view.node(c), target, loaded=True) == composed.cost  # to drop off: by the start side
     assert view.route_cost(c, view.node(c), target) == 9.0  # to pick up: by the end side
-    assert view.route_cost(c, target, w.sink.positions[0], loaded=True) == 9.0  # left by the end side
-    assert view.route_cost(c, target, w.sink.positions[0]) == 17.0  # left by the start side, after a drop-off
+    assert view.route_cost(c, target, w.sink.positions[0], loaded=True) == 21.0  # left by the end side, up EJ1
+    assert view.route_cost(c, target, w.sink.positions[0]) == 29.0  # left by the start side, after a drop-off
     assert view.energy(c, view.node(c), target, loaded=True) == 0.0  # no battery; the composed route is walked
     assert view.route_cost(c, w.node("P0_1"), w.node("SNK")) == float("inf")  # not the vehicle's lane node
     assert view.route_cost(c, w.node("SNK"), w.node("P0_1")) == float("inf")  # a lane node, no approach

@@ -126,7 +126,7 @@ def lane_graph(rows: int, columns: int, aisles: Aisles) -> LayoutGraph:
         arcs.append(Arc(nodes[a], nodes[b], bidirectional=True))
 
     def one_way(a: str, b: str) -> None:
-        arcs.append(Arc(nodes[a], nodes[b]))
+        arcs.append(Arc(nodes[a], nodes[b], bidirectional=False))
 
     for row in range(rows):
         y = 2.0 * row
