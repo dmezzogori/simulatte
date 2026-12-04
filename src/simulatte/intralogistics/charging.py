@@ -58,9 +58,10 @@ class ChargingStation(Entity, kind="charging_station"):
     §9.5) does not drain while the AGV is charging: a recharge brings the level up to date when it starts and the time
     after that is not accounted. Recorded state: ``slots_in_use`` (vehicles on their places, charging or not),
     ``reserved``, ``queue`` (oldest first), ``swap_pool`` and ``slots``. ``swap_pool`` is always null: the battery swap
-    it counted is gone (design W65), and the field is kept so that the digests of runs stay those of 0.18.0 while the
-    comparison of the random worlds with 0.18.0 is open (I5); its removal is a later step that changes every digest of
-    a run with a charging station.
+    it counted is gone (design W65), and the field is kept so that the digests made before W65 stay equal while the
+    comparison of the random worlds with 0.18.0 is open (finding I5 of the review of plan 1,
+    ``specs/research/2026-12-02-warehouse-plan-1-review.md``); its removal is a later step that changes every digest
+    of a run with a charging station.
 
     ``recharge_time`` is a distribution description or a number (managed) or a callable
     ``(current_level, target_level) -> float`` (opaque), bound to the stream ``<name>/recharge``; without it the

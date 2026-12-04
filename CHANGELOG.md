@@ -89,7 +89,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `charging_station`, `parking_area`, `graph`) built on two buffers; `system.transfer(sku)` opens a request and raises
   `ValueError` naming the SKU and the source when the source has no pallet of it left.
 - **Studio.** The map draws buffers with their fill, a vehicle's pallet and its mission's arrow from origin to
-  destination, the eight vehicle states, and counts of missions by state in the Overview's Goods section. Studio's reader
+  destination, the eight vehicle states, and in the Overview's Goods section counts of missions by state and the
+  transport requests nobody has taken. Studio's reader
   still opens recordings of 0.18.0 and skips their warehouses and orders.
 - **Documentation.** Two guides, [Pallets, positions and missions](docs/guides/pallets-and-missions.md) and
   [Decision slots, the coordinator and the controller](docs/guides/decisions.md), the intralogistics guide and API
@@ -153,9 +154,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   the vehicle keeps its place until `charging.left`, when it leaves the station's node; an interrupted charge emits
   none. A vehicle waiting for a place is in `CHARGING_WAIT`, where idle power drains. `ChargingStation(n_slots=)` below 1
   raises `ValueError` naming the station. The station's state field `swap_pool` (always null) and the `mode` of
-  `charging.started` and `charging.ended` (always `recharge`) are kept so that digests stay those of 0.18.0 while the
-  comparison of the random worlds with 0.18.0 is open; removing them is a later step that changes every digest of a run
-  with a charging station.
+  `charging.started` and `charging.ended` (always `recharge`) are kept so that the digests made before W65 stay equal;
+  removing them is a later step that changes every digest of a run with a charging station.
 - **A router that finds no route** for a travel that the fleet validated raises `ValueError` naming the router (a defect
   of the router or the model), where 0.18.0 ended the travel with `NO_ROUTE`.
 - **Layout bundles.** A bundle whose targets include a `buffer` with `node_ids` is named `layered-v2` as one with a
