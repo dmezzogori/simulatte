@@ -286,31 +286,20 @@ class TrafficDeadlock(DomainEvent):
 @event_type("charging.started", touches={"charging_station": ("reserved", "slots_in_use")})
 class ChargingStarted(DomainEvent):
     """The AGV arrived on the place reserved for it (``ChargingStation.arrive``) and its charge starts: the deltas
-    remove it from the station's ``reserved`` and set ``slots_in_use``.
-
-    `mode` is always ``"recharge"``: the battery swap it told apart is gone (design W65), and the field is kept so that
-    the digests made before W65 stay equal while the comparison of the random worlds with 0.18.0 is open (finding I5 of
-    the review of plan 1, ``specs/research/2026-12-02-warehouse-plan-1-review.md``); its removal is a later step that
-    changes every digest of a run with a charge.
-    """
+    remove it from the station's ``reserved`` and set ``slots_in_use``."""
 
     station: str
     agv: str
-    mode: str
 
 
 @event_type("charging.ended")
 class ChargingEnded(DomainEvent):
     """The charge of the AGV at its place ended: no delta. The vehicle reached its level and keeps its place until it
     leaves the station's node (``charging.left``); no place is freed by this event (design W65). An interrupted
-    charge does not end and emits none.
-
-    `mode` is always ``"recharge"``, kept for digest stability as that of ``charging.started``.
-    """
+    charge does not end and emits none."""
 
     station: str
     agv: str
-    mode: str
 
 
 @event_type("charging.reserved", touches={"charging_station": ("reserved", "queue")})

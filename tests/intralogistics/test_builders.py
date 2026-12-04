@@ -575,15 +575,16 @@ with Environment(seed=17) as env:
     print(env.fingerprint().digest)
 """
 
-DIGEST = "73d3b31c43ea2b6ac4bdac6de52caf4fd0216d4e00b5b0d72b7d8f685bc4121f"
+DIGEST = "63f5f00fa3313f6c4d2de1db84c9830cef56578e76dc7130e92dfb63dbed1338"
 
 
 def test_builder_digest() -> None:
     """The digest of a run of the builder's model on the environment's layout, its AGVs named ``vehicle-<i>``. Pinned
     again for the new layer (buffers, pallets, requests, missions, the coordinator and its decisions replace the
     warehouses, orders and the fleet coordinator: the run's projection changes with its entities), and again without
-    the vehicle's ``load`` and ``order`` and the fleet's ``pending`` (Task 18, the same events); the same value in
-    fresh processes with different ``PYTHONHASHSEED`` values."""
+    the vehicle's ``load`` and ``order`` and the fleet's ``pending`` (Task 18, the same events), and again without the
+    charging station's ``swap_pool`` and the ``mode`` of the charging events (W65); the same value in fresh processes
+    with different ``PYTHONHASHSEED`` values."""
     digests = set()
     for hash_seed in ("0", "1", "123"):
         completed = subprocess.run(

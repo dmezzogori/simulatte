@@ -444,14 +444,12 @@ def sprites_frame() -> Plain:
             "label": "Charger-A",
             "slots": 2,
             "slots_in_use": 1,
-            "swap_pool": None,
         },
         "Charger-B": {
             "$kind": "charging_station",
             "label": "Charger-B",
             "slots": 1,
             "slots_in_use": 0,
-            "swap_pool": None,
         },
         "Belt": {"$kind": "conveyor", "label": "Belt", "speed": 0.5},
         "fleet": {

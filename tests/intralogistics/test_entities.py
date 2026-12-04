@@ -190,7 +190,6 @@ def test_kinds_ids_and_initial_state() -> None:
         "slots_in_use": 0,
         "reserved": (),
         "queue": (),
-        "swap_pool": None,
         "slots": 1,
         "label": "CS",
     }
@@ -212,7 +211,6 @@ def test_facility_snapshots_follow_their_resources() -> None:
         "slots_in_use": 0,
         "reserved": [],
         "queue": [],
-        "swap_pool": None,
         "slots": 1,
         "label": "Charger",
     }

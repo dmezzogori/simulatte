@@ -201,8 +201,8 @@ Classes in `simulatte.intralogistics.events`:
 | `traffic.deadlock` | `TrafficDeadlock` | `agvs` (sorted ids), `victim` (id or null), `action` (`reroute`, `step_aside`, `give_up` or `unresolved`, after which the run fails with `run.failed`); adds one to `deadlocks` of each fleet with an AGV in the set, once per fleet |
 | `charging.reserved` | `ChargingReserved` | `station`, `agv`, `from_queue` (a place was reserved for the vehicle at the decision of a charge, or, with `from_queue`, for the oldest request when a place was freed) |
 | `charging.requested` | `ChargingRequested` | `station`, `agv` (no place was available: the request joins the station's first-in-first-out queue and reserves nothing) |
-| `charging.started` | `ChargingStarted` | `station`, `agv`, `mode` (always `recharge`, kept for digest stability; the AGV arrived on its reserved place) |
-| `charging.ended` | `ChargingEnded` | `station`, `agv`, `mode` (the charge at a place ended; no delta and no place freed: the vehicle keeps its place until `charging.left`) |
+| `charging.started` | `ChargingStarted` | `station`, `agv` (the AGV arrived on its reserved place) |
+| `charging.ended` | `ChargingEnded` | `station`, `agv` (the charge at a place ended; no delta and no place freed: the vehicle keeps its place until `charging.left`) |
 | `charging.left` | `ChargingLeft` | `station`, `agv` (the place is free: the vehicle left the station's node) |
 | `parking.reserved` | `ParkingReserved` | `area`, `agv` (a place was reserved at the decision of a move to the area) |
 | `parking.entered` | `ParkingEntered` | `area`, `agv` (the vehicle arrived on its reserved place, or was recorded on it before activation) |

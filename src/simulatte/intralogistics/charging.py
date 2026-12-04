@@ -57,11 +57,7 @@ class ChargingStation(Entity, kind="charging_station"):
     ``charging.left`` when it leaves the station's node, and ``agv.battery_changed`` after a recharge. Idle power (spec
     §9.5) does not drain while the AGV is charging: a recharge brings the level up to date when it starts and the time
     after that is not accounted. Recorded state: ``slots_in_use`` (vehicles on their places, charging or not),
-    ``reserved``, ``queue`` (oldest first), ``swap_pool`` and ``slots``. ``swap_pool`` is always null: the battery swap
-    it counted is gone (design W65), and the field is kept so that the digests made before W65 stay equal while the
-    comparison of the random worlds with 0.18.0 is open (finding I5 of the review of plan 1,
-    ``specs/research/2026-12-02-warehouse-plan-1-review.md``); its removal is a later step that changes every digest
-    of a run with a charging station.
+    ``reserved``, ``queue`` (oldest first) and ``slots``.
 
     ``recharge_time`` is a distribution description or a number (managed) or a callable
     ``(current_level, target_level) -> float`` (opaque), bound to the stream ``<name>/recharge``; without it the
@@ -73,7 +69,6 @@ class ChargingStation(Entity, kind="charging_station"):
             "slots_in_use": FieldSpec("int"),
             "reserved": FieldSpec("str", collection="list"),
             "queue": FieldSpec("str", collection="list"),
-            "swap_pool": FieldSpec("float", nullable=True),
             "slots": FieldSpec("int"),
         }
     )
@@ -127,14 +122,12 @@ class ChargingStation(Entity, kind="charging_station"):
 
     def snapshot(self) -> dict[str, Any]:
         """Current entity state: the places in use (vehicles on their places, charging or not), the ids of the AGVs with
-        a reserved place and of those whose request is queued (oldest first), ``swap_pool``, always None (kept for
-        digest stability, see the class), and the number of slots, a constant written once in the initial state
-        (studio map spec §6.4)."""
+        a reserved place and of those whose request is queued (oldest first), and the number of slots, a constant
+        written once in the initial state (studio map spec §6.4)."""
         return {
             "slots_in_use": len(self._occupants),
             "reserved": [agv.id for agv in self._reserved],
             "queue": [agv.id for agv in self._queue],
-            "swap_pool": None,
             "slots": self._n_slots,
             "label": self.label,
         }
@@ -218,7 +211,6 @@ class ChargingStation(Entity, kind="charging_station"):
                 ChargingStarted(
                     station=self.id,
                     agv=agv.id,
-                    mode="recharge",
                     deltas=Deltas.build()
                     .remove(self.id, "reserved", agv.id)
                     .set(self.id, "slots_in_use", len(occupants))
@@ -282,7 +274,7 @@ class ChargingStation(Entity, kind="charging_station"):
                 agv.skip_idle_power()  # the time since the charge started was spent charging: it does not drain
         env = self.env
         if env.failure is None and env.wants(ChargingEnded):
-            env.emit(ChargingEnded(station=self.id, agv=agv.id, mode="recharge", deltas=Deltas.EMPTY))
+            env.emit(ChargingEnded(station=self.id, agv=agv.id, deltas=Deltas.EMPTY))
 
     def _charge(self, agv: AGV, target_pct: float) -> ProcessGenerator:
         """The charge itself, on a place: from the level now to `target_pct` of the capacity."""

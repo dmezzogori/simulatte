@@ -63,11 +63,11 @@ FAILED = {
 """How the runs of :data:`EXERCISED` that do not run to their end fail: kind and instant (design §5.7). Under the
 battery mapping no battery runs out, and two runs meet a deadlock that no resolution breaks."""
 FINGERPRINTS = {
-    26: "8829dee5804f7ff9000443f6b00ff8bf6a3f0a08e5eca7a460e1a8b9e8a1a428",
-    88: "df5d62d75ce207840f7cb0e22e610baea0838d9aa34b23e245e1c512d2de9c10",
-    182: "c2e68ad2a6f6ff9773e7b4fdeb1e69322e812a51d524a757f9ca2375f976a247",
-    236: "2d4cd8d9d286f67711eb00dc32d2cffc11d296ebcfdd4ed77b52d496ca82dbd2",
-    272: "539296f47db9573c3b17384673b6a3d325ce86476956f1022724269f872ce206",
+    26: "c65e54da58fda395a19f0ab4c6a77ec7420643eb0cfb856843c389f49ae5e14b",
+    88: "f8b435229c527d6a197897003c8f4af064f9b8ed960387be5683069018b49623",
+    182: "573a3895a12e1476056534f5c513fa4e795b8a58acb3fa1a70708f7caeb03d37",
+    236: "96b865df7edefe8e1bd23c08dc4d27a59d841bbe7c1d8d4032412b4d08c0c10d",
+    272: "2b4352e624e51060d6566759cc2777870dc89ff68b711fc1079bbdc561667a15",
 }
 """``env.fingerprint()`` of the runs of the tests below. They were pinned at the last commit with explicit mode
 (e4afae4), where the run built with concrete objects and the run built through the layout gave equal run records, and
@@ -77,7 +77,9 @@ fleets, buffers and transport requests with the battery mapping (plan 1c, Task 1
 draws, so the networks, vehicles and order times are those of 0.18.0, but every run is a run of the new layer. Pinned
 again when the vehicle's ``load`` and ``order`` and the fleet's ``pending`` left the state (plan 1c, Task 18): the
 events, compared payload by payload, are those of the previous pins. 182 pinned again when ``NearestParking`` left a
-vehicle that has just made way where it stands (D1 of the investigation of the deadlock share)."""
+vehicle that has just made way where it stands (D1 of the investigation of the deadlock share). All pinned again when
+the charging station's ``swap_pool`` and the ``mode`` of ``charging.started`` and ``charging.ended`` left the
+projection (W65): the events, initial and final states and ends are those of the previous pins but for those fields."""
 SPEC_DRAWS = "d315166ed39e89e1ff6149ad9f71de3bdcc308a12069edabd27a2c1490cf5e68"
 """SHA-256 of ``repr(world_spec(seed))`` for seeds 0 to 199, each followed by a newline, taken before the worlds moved
 to the new layer (plan 1c, Task 13): the draws of `world_spec` are unchanged, so seeds stay comparable."""
@@ -87,27 +89,27 @@ SAFETY = {
     (100017, "reservation", "shortest"): (
         {"a passing segment held by two", "a deadlock", "charging"},
         ("battery_depleted", 658.069),
-        "24f77258ea0ea7bfb010d2351130417177131fe9d95a79569bf921d73c549f0a",
+        "e3d04954475d9faae3ecfa186db749c2942f1f436ff7f3a88cc1502df27cb224",
     ),
     (100039, "reservation", "congestion"): (
         {"a zone held by two", "a deadlock"},
         ("deadlock", 501.632),
-        "71afe93e76946f56e04efea73bcc2efe78d4d06f25b77213eabf011abd0081c7",
+        "94b606ea3690b41081abf38ca64a5025bf3e016ece94ae1cc9b1604ca99064d8",
     ),
     (100083, "reservation", "fastest"): (
         {"a zone held by two", "a deadlock"},
         None,
-        "70c1be4302ad7bbe6162f24340af94751d7bc4ccf5ea7ffdef404637d99234eb",
+        "cb06a199274f3d6bb3ddef855ee8e43b7668b7203838d28f600a0d026636b802",
     ),
     (100040, "reservation", "fastest"): (
         {"a deadlock"},
         ("deadlock", 156.432),
-        "bb66af98dcfc43e1736b11a149f0ad5d33cc5e9de2e60c3911bd96d859aad2a6",
+        "5d4a68a4935ae4d4ad75797b97dc6c4bc2b1e96484f4a71c590f983be44799b8",
     ),
     (100045, "free", "fastest"): (
         {"a passing segment traversed", "parking entered", "the second fleet moves"},
         None,
-        "1de9650f6a7395303aeca16ee8497dfebe8b22e16e7c4cb7185b4714b4c6b0aa",
+        "facdfc225031c3e3ce2fa7543140ff7a1373560d0508f7a86dc7db8c8ca27ce4",
     ),
 }
 """Five runs of the safety check (`benchmarks/layout_safety.py`, spec §8.4), by (seed, controller, router): what each
@@ -119,7 +121,8 @@ traffic counters, the energy and failure rules, the give-up bound of the traffic
 fleet layer's state). 100017 is an undersized world (`UNDERSIZED`) and still runs out of battery; 100083 and 100045,
 which did before, now reach their end; 100039 now meets a deadlock no resolution breaks. Together they exercise
 charging, a zone and a passing segment held by two, a deadlock, and both failure kinds, which the monitor checks up to
-the failure."""
+the failure. The fingerprints are pinned again when the charging station's ``swap_pool`` and the ``mode`` of the
+charging events left the projection (W65; the same events, states and ends but for those fields)."""
 
 
 def test_world_spec_is_deterministic_per_seed():

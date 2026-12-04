@@ -159,9 +159,7 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   otherwise). `charging.ended` means only the end of a charge at a place: it carries no delta and frees no place, and
   the vehicle keeps its place until `charging.left`, when it leaves the station's node; an interrupted charge emits
   none. A vehicle waiting for a place is in `CHARGING_WAIT`, where idle power drains. `ChargingStation(n_slots=)` below 1
-  raises `ValueError` naming the station. The station's state field `swap_pool` (always null) and the `mode` of
-  `charging.started` and `charging.ended` (always `recharge`) are kept so that the digests made before W65 stay equal;
-  removing them is a later step that changes every digest of a run with a charging station.
+  raises `ValueError` naming the station.
 - **A router that finds no route** for a travel that the fleet validated raises `ValueError` naming the router (a defect
   of the router or the model), where 0.18.0 ended the travel with `NO_ROUTE`.
 - **Layout bundles.** A bundle whose targets include a `buffer` with `node_ids` is named `layered-v2` as one with a
@@ -193,10 +191,11 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `AGVType.weight_capacity`, `volume_capacity`, `compatibility_fn`, `low_battery_threshold`, `critical_battery_threshold`;
   `Battery(low_threshold=, critical_threshold=)`, `is_low`, `is_critical`, `deplete` and `drain`; `AGVState.STRANDED`,
   `Disposition.STRANDED`, the event `agv.stranded` and the stranding branches; the seven states of 0.18.0 (see below).
-- From the facilities: `ParkingArea.enter` and `available_capacity`; `ChargingStation.recharge(on_granted=)` and the slot
-  wait it served; battery swapping, the last use of the slot protocol of 0.18.0 (`supports_swap`, `swap_pool_size`,
+- From the facilities: `ParkingArea.enter` and `available_capacity`; `ChargingStation.recharge(on_granted=)` and the
+  slot wait it served; battery swapping, the last use of the slot protocol of 0.18.0 (`supports_swap`, `swap_pool_size`,
   `swap_time`, `swap_recharge_time`, `total_swaps`, the station's SimPy slot resource and its pool, and the module
-  `intralogistics/_resources.py`); the `TravelOutcome.NO_ROUTE` outcome; the purpose `clear_node` of a route request and the reason
+  `intralogistics/_resources.py`), with the station's state field `swap_pool` and the field `mode` of `charging.started`
+  and `charging.ended`; the `TravelOutcome.NO_ROUTE` outcome; the purpose `clear_node` of a route request and the reason
   `clear_node` of `agv.routed`; the module `intralogistics/warehouse.py` and `order.py`.
 - The events `order.status_changed`, `order.assigned`, `order.unassigned`, `fleet.pending_changed`,
   `warehouse.inventory_changed`, `warehouse.slot_changed` and `agv.load_changed`, and their classes (`OrderStatusChanged`,

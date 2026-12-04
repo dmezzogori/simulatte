@@ -2475,6 +2475,47 @@ congestion now reaches its end), `battery_depleted` 18 and 18, no run raised, no
 `ReservationController` traffic waits 10,567 and 10,631, resolved deadlocks 3,059 and 3,098, stuck waits 470 and 479,
 runs reaching their end 217 and 218.
 
+#### W65 leftovers: the station's `swap_pool` and the `mode` of the charging events
+
+Davide agreed on 2026-12-04 to remove the two fields kept by the ruling on W65 (above, "After the review of plan 1"),
+now that the fingerprints move anyway. Removed: the state field `swap_pool` of `charging_station` (always null; from
+the schema and the snapshot) and the field `mode` of `charging.started` and `charging.ended` (always `recharge`). Nothing
+read either: no Python module but the station and the two event classes, and no Studio module (the map, the Overview
+panel and the trace reader read neither name).
+
+Classification before the edit. `tests/intralogistics/test_entities.py`, `tests/intralogistics/test_resource_events.py`:
+kept as is but the assertions on the two fields (restated). `tests/intralogistics/test_random_worlds.py`,
+`tests/intralogistics/test_builders.py`, `tests/layout/test_builders.py`: kept as is but the pinned fingerprints and
+digests. `tests/fixtures/traces/generate_map_frames.py`: the hand-built `sprites` state loses the field. No other test
+changed; the whole suite passes. The number literals of these modules were diffed against `547d68df`: none changed.
+
+The ten pinned random-world runs were compared with the same runs at `547d68df` (events without `deltas` and `mode`,
+initial and final states without `swap_pool`, failure and end time): equal in every run. The safety script on the
+hundred worlds from 100000 gave the same output as after D2.
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_entities.py::test_kinds_ids_and_initial_state`, `::test_facility_snapshots_follow_their_resources` | the station's state has `"swap_pool": None` | no `swap_pool` key | W65 leftover |
+| `test_resource_events.py::test_recharge_slots_and_interruption` | `{e.mode for e in ...} == {"recharge"}` | `mode` is a payload field of neither `ChargingStarted` nor `ChargingEnded` | W65 leftover |
+| `test_resource_events.py::test_charging_interruption_replays_resource_cleanup` | `replay.state["CS"]["swap_pool"] is None` | `swap_pool` not in the station's replayed state | W65 leftover |
+| `test_resource_events.py` (module docstring) | the table of `charging_station` fields lists `swap_pool` | the row removed | W65 leftover |
+| `test_random_worlds.py::FINGERPRINTS` (26, 88, 182, 236, 272) | `8829dee5…`, `df5d62d7…`, `c2e68ad2…` (182, set by D1 above), `2d4cd8d9…`, `539296f4…` | `c65e54da…`, `f8b43522…`, `573a3895…`, `96b865df…`, `2b4352e6…` | W65 leftover: every random world has a charging station; the same runs |
+| `test_random_worlds.py::SAFETY` (100017 shortest, 100039 congestion, 100083 fastest, 100040 fastest, 100045 free fastest) | `24f77258…`, `71afe93e…`, `70c1be43…`, `bb66af98…`, `1de9650f…` | `e3d04954…`, `94b606ea…`, `cb06a199…`, `5d4a68a4…`, `facdfc22…` | W65 leftover; the same runs, outcomes and features |
+| `test_builders.py::test_builder_digest` (`DIGEST`) | `73d3b31c…` | `63f5f00f…` | W65 leftover: the builder's system has a station |
+| `layout/test_builders.py::test_prefixed_trajectories_and_kpis_reproduce_the_run_both_modes_agreed_on` | `26cc1eaf…` | `9d4246ed…`; the KPIs unchanged | W65 leftover |
+
+Fixtures. Python: `tests/fixtures/traces/generated/` regenerated with `generate.py`; the four traces whose bytes
+carried either field (`example_traffic`, `execution_full`, `layout_kpi`, `layout_traffic`) are replaced and the others
+kept (their canonical content and every `.expected.json` are unchanged, and their bytes differ between machines).
+Studio: `studio/fixtures/map/` regenerated with `generate_map_frames.py`; three frames change, by the field only
+(`advanced-charging`, `simple-moving`, `sprites`). `pnpm test` in `studio/` passes (trace 354, playback 24, scene 264,
+export 15, viewer 86). The render harness gave byte-identical PNGs for all 19 shots with the old and the new frames, so
+no compared screenshot changes and the Linux baselines were not regenerated.
+
+Docs: the changelog loses the lines that kept the fields "so that the digests made before W65 stay equal" and lists them
+under "Removed"; `CLAUDE.md`, the class docstrings of `ChargingStation`, `ChargingStarted` and `ChargingEnded` and the
+logging tutorial's table of events no longer name them.
+
 ## Evidence
 
 ### Task 5

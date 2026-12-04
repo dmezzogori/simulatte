@@ -26,7 +26,6 @@ field         site                                                              
 ============  ==========================================================================  ===========================
 slots_in_use  ``arrive``: a fleet's vehicle takes its reserved place                       charging.started
 slots_in_use  ``leave``: a fleet's vehicle leaves the station's node                         charging.left
-swap_pool     never changed: always null since design W65 (kept for digest stability)     entity.created
 ============  ==========================================================================  ===========================
 
 The AGV's ``battery`` set by ``recharge`` is carried by ``agv.battery_changed`` (Task 15). ``charging.ended`` carries
@@ -275,7 +274,7 @@ def test_recharge_slots_and_interruption() -> None:
         (11, "charging.ended", "C"),
         (11, "charging.left", "C"),
     ]
-    assert {e.mode for e in replay.of(ChargingStarted, ChargingEnded)} == {"recharge"}
+    assert "mode" not in ChargingStarted.payload_fields and "mode" not in ChargingEnded.payload_fields  # W65
     assert replay.state["B"]["battery"] == 500.0 and replay.state["CS"]["slots_in_use"] == 0
 
 
@@ -430,5 +429,5 @@ def test_charging_interruption_replays_resource_cleanup() -> None:
     assert started == left == ["W"]
     assert replay.of(ChargingEnded) == []  # an interrupted recharge did not end
     assert replay.state["CS"]["slots_in_use"] == 0
-    assert replay.state["CS"]["swap_pool"] is None
+    assert "swap_pool" not in replay.state["CS"]  # W65
     assert replay.state["W"]["battery"] == 500.0
