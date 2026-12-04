@@ -264,8 +264,9 @@ class Fleet(Entity, kind="fleet"):
         return self.executor.charging(agv)
 
     def delayed(self, agv: AGV) -> bool:
-        """Whether `agv` stands out the retry delay of a mission given up, which is back at the head of its queue; the
-        delay keeps running during a make-way move made meanwhile (W61)."""
+        """Whether `agv` stands out the retry delay of a give-up: of a mission, which is back at the head of its queue,
+        the delay running on during a make-way move made meanwhile (W61); or of a charge's travel, its place reserved,
+        in ``CHARGING_WAIT``, until the delay ends or a move made meanwhile ends."""
         return self.executor.delayed(agv)
 
     def move_returned(self, agv: AGV) -> SendPurpose | None:

@@ -55,6 +55,7 @@ QUERIES = {
     "standard_target",
     "move_returned",
     "move_ended",
+    "delayed",
     "made_way_from",
 }
 """The public attributes of the view: queries only."""

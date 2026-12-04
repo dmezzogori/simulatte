@@ -95,7 +95,8 @@ class Blocker:
 class TrafficWait:
     """A waiting AGV as the policy sees it; `priority` is the one the controller read when the request was made, and
     `give_ups` counts the give-ups of the travel's mission so far or, for a rest or make-way move, the vehicle's
-    give-ups of moves since its last move that arrived or mission that concluded (W63); 0 for a charge's travel."""
+    give-ups of moves since its last move that arrived or mission that concluded (W63), or, for a charge's travel, the
+    charge's give-ups."""
 
     agv: AGV
     claim: Claim

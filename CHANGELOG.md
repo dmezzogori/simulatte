@@ -35,13 +35,15 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   applied. A vehicle a `Stay` was applied for is left out of `View.idle_vehicles` until the round's decisions end, so a
   slot that keeps no memory of its answers stops asking about it. A vehicle without a node is listed neither by
   `View.idle_vehicles` nor by `View.ready_vehicles`, and the stock rest slots leave it where it is, as 0.18.0's policies
-  skipped it. `View`, the read-only view the slots receive (27 queries, among them `route_cost`, `energy`,
-  `standard_target`, `made_way_from`, `move_returned` and `move_ended`). Hooks of a layer above: `Coordinator.before_round`, `apply` and
-  `inputs`, `register_rules`, triggers that are members of any `StrEnum`. `InvalidDecision` carries the rule and the slot.
+  skipped it. `View`, the read-only view the slots receive (28 queries, among them `route_cost`, `energy`,
+  `standard_target`, `made_way_from`, `move_returned`, `move_ended` and `delayed`). Hooks of a layer above:
+  `Coordinator.before_round`, `apply` and `inputs`, `register_rules`, triggers that are members of any `StrEnum`.
+  `InvalidDecision` carries the rule and the slot.
 - **Stock slots.** Dispatch: `NearestIdle`, `RoundRobin`. Rest: `StayInPlace`, `NearestParking` (both move a charged
   vehicle off its station under any traffic controller, and ask again after `retry_after=1.0` while a vehicle that must
-  move has no target; `NearestParking` leaves where it stands a vehicle that may stay and has just ended a make-way move,
-  `View.move_ended`, since parking it again can loop for ever). Charging: `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(reserve=0.0, until=1.0)`.
+  move has no target; `NearestParking` leaves where it stands a vehicle that may stay and has just ended a make-way
+  move, `View.move_ended`, since parking it again can loop for ever). Charging: `ThresholdThenFull(threshold=0.2,
+  until=1.0)`, `EnergyAware(reserve=0.0, until=1.0)`.
 - **Typed failures.** `RunFailure` with a kind (`invalid_decision`, `deadlock`, `battery_depleted`, `stalled`) and a
   `Diagnosis` (the instant, vehicles, missions, positions, held and requested resources, and for an invalid decision the
   slot, the decision, the rule and the view's inputs); `fail`, `Environment.failure` and the event `run.failed`.
@@ -62,12 +64,15 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   work starts there.
 - **Traffic.** `TrafficWait` (the `Wait` of 0.18.0's traffic module), `WaitOnly` (every blocked vehicle waits, no
   deadlock is broken, no idle vehicle is asked to make way) and `StayIdle`; `StandardTrafficPolicy(max_give_ups=3,
-  retry_after=1.0)`; `GiveUp(retry_after)` carries a positive delay. An unloaded travel that gives up returns its mission
-  to the head of the vehicle's queue; the vehicle stands out the delay in `TRAFFIC_WAIT`, and may be moved out of the way
-  meanwhile (the delay keeps running). The give-ups of a vehicle's rest and make-way moves count against `max_give_ups`
-  until one of its moves arrives or one of its missions concludes, so a rest slot cannot repeat a deadlock without end:
-  past the bound, unless another reaction of the policy resolves the deadlock, it stands and the run fails with
-  `RunFailure(deadlock)`. `TrafficKPIs.give_ups`.
+  retry_after=1.0)`; `GiveUp(retry_after)` carries a positive delay. An unloaded travel that gives up returns its
+  mission to the head of the vehicle's queue; the vehicle stands out the delay in `TRAFFIC_WAIT`, and may be moved out
+  of the way meanwhile (the delay keeps running). A charge's travel may give up too, as in 0.18.0: the charge keeps its
+  reserved place and counts the give-up against `max_give_ups`, and the vehicle stands out the delay in `CHARGING_WAIT`
+  where it stopped, may be moved out of the way, and goes on to the station when the delay or such a move ends; the
+  stock rest slots leave a vehicle in a retry delay where it is (`View.delayed`). The give-ups of a vehicle's rest and
+  make-way moves count against `max_give_ups` until one of its moves arrives or one of its missions concludes, so a rest
+  slot cannot repeat a deadlock without end: past the bound, unless another reaction of the policy resolves the
+  deadlock, it stands and the run fails with `RunFailure(deadlock)`. `TrafficKPIs.give_ups`.
 - **Vehicles.** The eight exclusive states (`IDLE`, `UNLOADED_TRAVEL`, `LOADED_TRAVEL`, `SERVICE`, `TRAFFIC_WAIT`,
   `OPERATIONAL_WAIT`, `CHARGING_WAIT`, `CHARGING`); `AGVType(compatible=)`, `AGVType(lift=)` with `LiftSpeeds`, and
   `AGVType(battery_capacity=None)`, which switches the battery off (nothing drains, `agv.battery` is `None`, `charge` is

@@ -254,7 +254,14 @@ An unloaded travel may give up when the traffic policy offers a `GiveUp(retry_af
 queue, keeps its pallet and destination, counts the give-up, and the vehicle stands in `TRAFFIC_WAIT` where it stopped
 for the positive retry delay; then it is ready and the mission starts again. During the delay the mission can be
 revoked (the vehicle is idle at once) or the pallet replaced, and a charge decided for the vehicle ends the delay. A
-loaded travel never gives up, and neither does a charge's travel.
+loaded travel never gives up.
+
+A charge's travel may give up too, as 0.18.0 let a charging travel give up. The charge keeps its reserved place and
+counts the give-up (the policy bounds that count as it bounds a mission's); the vehicle stands out the retry delay in
+`CHARGING_WAIT` where it stopped, and its travel to the station starts again when the delay ends. Meanwhile it may be
+moved out of the way, as a vehicle queued at a full station may: then its travel starts again at the end of that move,
+and the end of the delay starts nothing more. The stock rest slots leave it where it is (`View.delayed`): it goes on by
+itself, and a move would spend energy that no charging rule budgets.
 
 A vehicle in the retry delay may be moved out of the way: `Fleet.send` with the purpose `make_way`, and the
 coordinator's make-way, accept it, as 0.18.0 moved the idle vehicle of a head-on pair after a give-up. The delay keeps

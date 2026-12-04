@@ -19,6 +19,8 @@ from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.control import Controller, Trigger
 from simulatte.intralogistics.events import (
     AgvRouted,
+    AgvStateChanged,
+    ChargingReserved,
     ChargingStarted,
     MissionStarted,
     MissionStateChanged,
@@ -223,9 +225,12 @@ def test_a_clearing_travel_that_gives_up_ends_idle_in_place() -> None:
     assert m.routed("A")[-1] == ("rest", "D", "FAR")
 
 
-def test_a_charging_travel_after_the_mission_does_not_give_up() -> None:
-    """A charge's travel never gives up (W28: only a mission's unloaded travel or a move does): the hook refuses, A
-    charges at FAR and is then moved off the charger."""
+def test_a_charging_travel_after_the_mission_gives_up_to_the_bound_keeping_its_place() -> None:
+    """A charge's travel may give up, as 0.18.0 let a charging travel after a mission give up (D2 of the investigation
+    of the deadlock share; until then the hook refused). A, on D after the delivery, gives up at its first claim three
+    times, each time standing out the delay of 1.0 in ``CHARGING_WAIT`` on D with its place at FAR kept (one
+    reservation), and the rest slot leaves it there; the give-ups count on the charge, so the fourth is refused
+    (``max_give_ups`` 3). A charges once at FAR and is then moved off the charger."""
     m = lane_world(
         {"A": "S"},
         "FAR",
@@ -237,9 +242,11 @@ def test_a_charging_travel_after_the_mission_does_not_give_up() -> None:
     m.order("WH-S", "WH-D")
     m.env.run()
     a = m.agvs["A"]
-    assert asked(m) == [("A", "FAR", False)]
-    assert len(m.events(ChargingStarted)) == 1
-    assert [reason for reason, _, _ in m.routed("A")] == ["travel", "charging", "rest"]
+    assert asked(m) == [("A", "FAR", True)] * 3 + [("A", "FAR", False)]
+    assert len(m.events(ChargingStarted)) == len(m.events(ChargingReserved)) == 1
+    assert [reason for reason, _, _ in m.routed("A")] == ["travel", *["charging"] * 4, "rest"]
+    waits = [round(float(e.t), 3) for e in m.events(AgvStateChanged) if e.agv == "A" and e.state == "CHARGING_WAIT"]
+    assert waits == [17.208, 18.208, 19.208]
     assert (a.state, a.current_node) == (AGVState.IDLE, m.nodes["END"])
 
 

@@ -153,20 +153,24 @@ class Mission:
 
 Activity = Literal["mission", "move", "charge", "queued"]
 """What a vehicle is doing: a mission in progress, a move without a pallet, a charge (its travel to the station and the
-charge itself), or the wait in ``CHARGING_WAIT`` of a charge whose request is queued, standing still."""
+charge itself), or the wait in ``CHARGING_WAIT`` of a charge, standing still: its request queued, or its travel given up
+with its place reserved, standing out the retry delay."""
 
 
 class _Charge:
     """A charge of a vehicle, from the command until the vehicle leaves the station's node: ``queued`` (its request
     waits for a place), ``reserved`` (a place waits for it), ``charging`` (on its place) or ``done`` (the level was
-    reached; the place is held until it leaves)."""
+    reached; the place is held until it leaves). It counts the give-ups of its travel (bounded by the traffic policy,
+    as W63 bounds moves) and keeps the retry delay of the last one while it runs."""
 
-    __slots__ = ("phase", "station", "until")
+    __slots__ = ("delay", "give_ups", "phase", "station", "until")
 
     def __init__(self, station: ChargingStation, until: float) -> None:
         self.station = station
         self.until = until
         self.phase: Literal["queued", "reserved", "charging", "done"] = "queued"
+        self.give_ups = 0  # the give-ups of its travel
+        self.delay: object | None = None  # the retry delay in progress after a give-up; its identity tells a later one
 
 
 class _Delay:
@@ -250,15 +254,17 @@ class MissionExecutor:
     the service events with the holder's deltas (right after the base time is drawn, and before the lock is
     released).
 
-    An unloaded travel may give up when the traffic policy says so (W28): the mission goes back to ``confirmed`` at
-    the head of the vehicle's queue, counts the give-up, and the vehicle stands out the retry delay in
-    ``TRAFFIC_WAIT`` where it stopped; then it is ``IDLE`` and the mission starts again, or the coordinator is told
-    that the vehicle is ready. Meanwhile it may be moved out of the way (W61): the delay keeps running during the move.
-    A revocation of the mission meanwhile makes it ``IDLE`` at once (where the move ends, on a move), and a charge ends
-    the delay. A loaded travel and a charge's travel never give up. A rest or make-way move that gives up ends where
-    the vehicle stopped, with no delay; the vehicle counts the give-ups of its moves until one of its moves arrives or
-    one of its missions concludes, and a move's ``give_ups`` hook answers that count, which the traffic policy bounds
-    (W63).
+    An unloaded travel may give up when the traffic policy says so (W28): the mission goes back to ``confirmed`` at the
+    head of the vehicle's queue, counts the give-up, and the vehicle stands out the retry delay in ``TRAFFIC_WAIT``
+    where it stopped; then it is ``IDLE`` and the mission starts again, or the coordinator is told that the vehicle is
+    ready. Meanwhile it may be moved out of the way (W61): the delay keeps running during the move. A revocation of the
+    mission meanwhile makes it ``IDLE`` at once (where the move ends, on a move), and a charge ends the delay. A loaded
+    travel never gives up. A charge's travel that gives up keeps its reserved place and counts the give-up on the
+    charge; the vehicle stands out the retry delay in ``CHARGING_WAIT`` where it stopped, where it may be moved as a
+    vehicle whose charge request is queued, and goes on with its charge when the delay ends or at the end of a move made
+    meanwhile. A rest or make-way move that gives up ends where the vehicle stopped, with no delay; the vehicle counts
+    the give-ups of its moves until one of its moves arrives or one of its missions concludes, and a move's ``give_ups``
+    hook answers that count, which the traffic policy bounds (W63).
 
     A move (:meth:`move`) and a charge (:meth:`charge`) run as described there. A mission or a charge given to a
     vehicle on a rest or make-way move interrupts the move (W47): its parking reservation is released at once and the
@@ -348,24 +354,29 @@ class MissionExecutor:
         self.fleet.rules.departed(agv, node)
 
     def may_give_up(self, agv: AGV, retry_after: float) -> bool:
-        """Whether the waiting travel of `agv` may give up now: never with a pallet on board, nor for a charge's travel;
-        the delay of a mission's give-up is kept until the travel ends (a move that gives up ends, with no delay)."""
+        """Whether the waiting travel of `agv` may give up now: never with a pallet on board; the delay of the give-up
+        of a mission's or a charge's travel is kept until the travel ends (a move that gives up ends, with no delay)."""
         record = self._vehicles.get(agv)
-        if agv.loaded or record is None or record.activity not in ("mission", "move"):
+        if agv.loaded or record is None or record.activity not in ("mission", "move", "charge"):
             return False
-        if record.activity == "mission":
+        if record.activity != "move":
             record.retry = retry_after
         return True
 
     def give_ups(self, agv: AGV) -> int:
         """The give-ups of the travel of `agv` so far: those of its mission in progress (W28); on a rest or make-way
-        move, the vehicle's give-ups of moves since its last move that arrived or its last mission concluded (W63); 0
-        otherwise."""
+        move, the vehicle's give-ups of moves since its last move that arrived or its last mission concluded (W63); on
+        a charge's travel, those of the charge; 0 otherwise."""
         mission = agv.mission
         if mission is not None:
             return mission.give_ups
         record = self._vehicles.get(agv)
-        return record.give_ups if record is not None and record.activity == "move" else 0
+        if record is None:
+            return 0
+        if record.activity == "move":
+            return record.give_ups
+        charge = record.charge
+        return charge.give_ups if record.activity == "charge" and charge is not None else 0
 
     # Queries, for the fleet
 
@@ -385,10 +396,15 @@ class MissionExecutor:
         return record is not None and record.charge is not None
 
     def delayed(self, agv: AGV) -> bool:
-        """Whether `agv` stands out the retry delay of a mission given up (its mission is back at the head of its
-        queue; it is ready when the delay ends), also during a make-way move made meanwhile (W61)."""
+        """Whether `agv` stands out the retry delay of a give-up: of a mission (its mission is back at the head of its
+        queue; it is ready when the delay ends), also during a make-way move made meanwhile (W61), or of a charge's
+        travel (its place reserved; the travel starts again when the delay ends, or at the end of a move made
+        meanwhile)."""
         record = self._vehicles.get(agv)
-        return record is not None and record.delay is not None
+        if record is None:
+            return False
+        charge = record.charge
+        return record.delay is not None or (charge is not None and charge.delay is not None)
 
     def move_returned(self, agv: AGV) -> SendPurpose | None:
         """The purpose of the last move of `agv` when that move ended at the current time without leaving its node
@@ -433,8 +449,8 @@ class MissionExecutor:
         return self.router.route(request, self.traffic_controller.view) is not None
 
     def waiting_to_charge(self, agv: AGV) -> bool:
-        """Whether the charge request of `agv` is queued at a full station while the vehicle stands still in
-        ``CHARGING_WAIT``."""
+        """Whether `agv` stands still in ``CHARGING_WAIT`` with a charge: its request queued at a full station, or its
+        travel given up, its place reserved, in the retry delay."""
         record = self._vehicles.get(agv)
         return record is not None and record.activity == "queued"
 
@@ -651,6 +667,7 @@ class MissionExecutor:
         assert charge is not None
         if charge.phase == "reserved":
             record.activity = "charge"
+            charge.delay = None  # a retry delay in progress ends: the travel starts again now
             if agv.current_node != charge.station.node and agv.state is not AGVState.UNLOADED_TRAVEL:
                 agv.transition_to(AGVState.UNLOADED_TRAVEL)
             self.env.process(self._charging(agv, record, charge))
@@ -666,7 +683,9 @@ class MissionExecutor:
         station = charge.station
         state = AGVState.UNLOADED_TRAVEL
         outcome = yield from self._travel(agv, record, station.node, loaded=False, purpose="charging", state=state)
-        self._refuse_give_up(agv, outcome)
+        if outcome is TravelOutcome.GAVE_UP:
+            self._charge_returned(agv, record, charge)
+            return
         station.arrive(agv)
         charge.phase = "charging"
         agv.transition_to(AGVState.CHARGING)
@@ -675,6 +694,36 @@ class MissionExecutor:
         record.activity = None
         agv.transition_to(AGVState.IDLE)
         self._idle_or_ready(agv)
+
+    def _charge_returned(self, agv: AGV, record: _Vehicle, charge: _Charge) -> None:
+        """The travel of `charge` gave up: the charge counts the give-up and keeps its reserved place; the vehicle
+        stands out the retry delay in ``CHARGING_WAIT`` where it stopped (``VEHICLE_IDLE``), then its travel starts
+        again, unless a move made meanwhile started it at its end."""
+        retry, record.retry = record.retry, None
+        if retry is None:
+            raise RuntimeError(
+                f"{type(self.traffic_controller).__name__} ended a travel of {agv.id} with GaveUp without asking its "
+                "give_up hook"
+            )
+        charge.give_ups += 1
+        record.activity = "queued"
+        agv.transition_to(AGVState.CHARGING_WAIT)
+        delay = charge.delay = object()
+        if self.fleet.coordinator is None:
+            self.traffic_controller.idle(agv)
+        else:
+            self._raise(Trigger.VEHICLE_IDLE, agv)
+        self.env.timeout(retry).callbacks.append(lambda _: self._charge_retry(agv, charge, delay))
+
+    def _charge_retry(self, agv: AGV, charge: _Charge, delay: object) -> None:
+        """The retry delay `delay` of `charge` ended: unless a move started the travel again meanwhile, or is in
+        progress and will at its end, the travel starts again now."""
+        record = self._vehicles[agv]
+        if record.charge is not charge or charge.delay is not delay:
+            return
+        charge.delay = None
+        if record.activity == "queued":
+            self._charge_from_rest(agv, record)
 
     def _refuse_give_up(self, agv: AGV, outcome: TravelOutcome) -> None:
         """Fail loudly when a travel that may not give up ended with ``GAVE_UP``: only a controller that ends a travel

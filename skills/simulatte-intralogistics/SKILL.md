@@ -294,7 +294,11 @@ interrupted and the new work starts where the vehicle comes to rest
 policy `GiveUp(retry_after)`) returns to `confirmed` at the head of the queue;
 the vehicle stands out the delay in `TRAFFIC_WAIT` and may be moved out of the
 way meanwhile (the delay keeps running); a charge ends the delay. A loaded travel
-never gives up. A rest or make-way move that gives up ends with no delay; its
+never gives up. A charge's travel that gives up keeps its reserved place and
+counts the give-up on the charge; the vehicle stands out the delay in
+`CHARGING_WAIT` where it stopped, may be moved out of the way meanwhile, and its
+travel starts again when the delay or that move ends (`view.delayed(agv)`; the
+stock rest slots leave it where it is). A rest or make-way move that gives up ends with no delay; its
 vehicle counts such give-ups until one of its moves arrives or one of its
 missions concludes, and the traffic policy's `max_give_ups` bounds that count as
 it bounds a mission's: past it, unless another reaction of the policy resolves

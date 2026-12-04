@@ -32,6 +32,8 @@ from simulatte.intralogistics.events import (
     AgvRouted,
     AgvStateChanged,
     ChargingEnded,
+    ChargingRequested,
+    ChargingReserved,
     ChargingStarted,
     DecisionApplied,
     MissionConcluded,
@@ -1150,6 +1152,52 @@ def test_a_queued_vehicle_makes_way() -> None:
     first, second = w.of(ChargingEnded)
     assert (first.agv, second.agv) == ("vehicle-0", "vehicle-1")
     assert routed(w, "vehicle-1")[1] == (float(first.t), "charging", "SIDE", "C")
+
+
+@pytest.mark.parametrize(("made_way", "retry_after"), [(False, 10.0), (True, 10.0), (True, 2.5)])
+def test_a_charge_travel_that_gives_up_keeps_its_place_and_goes_on_after_the_delay_or_a_move(
+    made_way: bool, retry_after: float
+) -> None:
+    """D2 of the investigation of the deadlock share: ``vehicle-0`` is sent to charge at ``CS`` on ``C`` from ``N1``;
+    its first claim is blocked by ``vehicle-1``, idle on ``N2``, and the policy gives the wait up with a delay of
+    `retry_after`. Before the fix the hook refused (a charge's travel never gave up). Now the travel gives up:
+    ``vehicle-0`` stands in ``CHARGING_WAIT`` on ``N1`` with its place reserved (``view.delayed``). ``vehicle-1`` leaves
+    at 1.0. Without a move ``vehicle-0`` goes on at 10.0, when the delay ends. Made way to ``SIDE`` at 2.0, as a
+    vehicle queued at a full station may be, it goes on from ``SIDE`` at the end of that move, whether the delay ends
+    after the move (10.0: its end then starts nothing more) or during it (2.5). Either way it charges once, on the place
+    reserved at 0.0."""
+    w, c = coordinated(
+        Controller(charging=ThresholdThenFull(threshold=0.5)),
+        vehicles={"vehicle-0": "N1", "vehicle-1": "N2"},
+        levels={"vehicle-0": 50.0},
+        sides=[("C", 15.0, 5.0, "N3"), ("SIDE", 5.0, 5.0, "N1"), ("R1", 10.0, -5.0, "N2")],
+        stations={"CS": ("C", 1)},
+        idle=["vehicle-0"],
+        agv_type=builder_type(length=0.0),
+        controller=reserving(GiveUpOnce(retry_after=retry_after)),
+    )
+    agv, station = w.agvs["vehicle-0"], w.stations["CS"]
+    seen: list[tuple[float, AGVState, tuple[AGV, ...], bool]] = []
+
+    def look() -> None:
+        seen.append((w.env.now, agv.state, station.reserved, c.view.delayed(agv)))
+
+    w.at(0.5, look)
+    w.at(1.0, lambda: w.fleet.send(w.agvs["vehicle-1"], w.nodes["R1"], "rest"))
+    if made_way:
+        w.at(2.0, lambda: c.make_way(agv, w.nodes["SIDE"]))
+    w.env.run()
+    assert seen == [(0.5, AGVState.CHARGING_WAIT, (agv,), True)] and not c.view.delayed(agv)
+    routes = routed(w, "vehicle-0")
+    if made_way:
+        _, _, (resumed, reason, origin, _) = routes
+        assert routes[:2] == [(0.0, "charging", "N1", "C"), (2.0, "make_way", "N1", "SIDE")]
+        assert (resumed, reason, origin) == (8.5, "charging", "SIDE")  # at the end of the move, in both cases
+    else:
+        assert routes == [(0.0, "charging", "N1", "C"), (10.0, "charging", "N1", "C")]
+    assert w.states("vehicle-0")[:2] == [(0.0, "IDLE", "UNLOADED_TRAVEL"), (0.0, "UNLOADED_TRAVEL", "CHARGING_WAIT")]
+    assert len(w.of(ChargingStarted)) == len(w.of(ChargingEnded)) == 1 and agv.current_node != w.nodes["N1"]
+    assert [e.agv for e in w.of(ChargingReserved)] == ["vehicle-0"] and not w.of(ChargingRequested)
 
 
 class Recorded(ThresholdThenFull):

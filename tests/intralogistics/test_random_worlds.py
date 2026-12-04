@@ -1323,26 +1323,30 @@ def test_a_victim_staged_in_the_round_before_an_unresolved_one_does_not_move(see
     assert not [f for f in stepped if f["reason"] == "step_aside"]
 
 
-def test_the_rest_moves_of_100381_give_up_to_the_bound_and_the_run_reaches_its_end():
-    """W63, finding 1 of the plan 1 evidence: in 100381 congestion ``agv-f`` was sent on 94 rest moves, each given up in
-    the same deadlock, until its battery ran out at 2729.129. The give-ups of its moves now count against the bound
-    (3): with no move arrived and no mission concluded since 78.324, its moves give up at 969.106, 1029.389 and
-    1032.997 (997.239 is its mission's), the deadlock of 1065.834 offers it no give-up and is resolved by ``bot-y``
-    stepping aside, and the run reaches its end."""
-    record = run_world(world_spec(100381), controller="reservation", router="congestion")
+def test_the_moves_of_a_vehicle_give_up_to_the_bound_and_the_run_reaches_its_end():
+    """W63: in 100540 congestion the make-way moves of ``agv-a`` give up at 210.404, 246.910 and 617.376, with no move
+    arrived and no mission concluded between (the give-ups at 613.320 and 621.432 are its mission's, counted on the
+    mission); the deadlock of 625.488 offers its next make-way move no give-up and is resolved by ``bot-y`` stepping
+    aside, and the run reaches its end. With the give-ups of moves not counted the run fails with ``deadlock`` at
+    637.7. Until a charge's travel could give up (D2 of the investigation of the deadlock share) this test ran 100381
+    congestion, the world of finding 1 (``agv-f``'s rest moves given up at 969.106, 1029.389 and 1032.997, then the
+    deadlock of 1065.834 resolved by ``bot-y``); there ``agv-b``'s charge travel now gives up at 393.248 and the run
+    takes another course, which reaches its end with or without the count."""
+    record = run_world(world_spec(100540), controller="reservation", router="congestion")
     assert record.failure is None and record.quiescent and not record.violations
     reports = [
         (round(f["t"], 3), f["victim"], f["action"])
         for kind, f in ((kind, dict(fields)) for kind, fields in record.events)
         if kind is logistics_events.TrafficDeadlock
     ]
-    assert [t for t, victim, action in reports if (victim, action) == ("agv-f", "give_up")] == [
-        969.106,
-        997.239,
-        1029.389,
-        1032.997,
+    assert [t for t, victim, action in reports if (victim, action) == ("agv-a", "give_up")] == [
+        210.404,
+        246.91,
+        613.32,
+        617.376,
+        621.432,
     ]
-    assert (1065.834, "bot-y", "step_aside") in reports
+    assert (625.488, "bot-y", "step_aside") in reports
 
 
 def test_world_9930742_under_the_standard_policy_parks_no_vehicle_that_has_just_made_way_and_returns(monkeypatch):
@@ -1357,6 +1361,28 @@ def test_world_9930742_under_the_standard_policy_parks_no_vehicle_that_has_just_
     assert record.failure is None and record.quiescent and not record.violations
     assert len(record.events) == 1952
     assert round(max(dict(fields)["t"] for _, fields in record.events), 3) == 663.093
+
+
+def test_a_charge_travel_of_100019_gives_up_keeping_its_place_and_the_run_reaches_its_end():
+    """D2 of the investigation of the deadlock share: in 100019 congestion ``agv-f``, on its way to the station ``C0``
+    on ``s14``, steps aside for ``agv-a`` until its resolutions run out; at 513.599 the policy offers it ``GiveUp``. A
+    charge's travel could not give up, and the run failed there with ``deadlock``. It now gives up, keeps its reserved
+    place and stands in ``CHARGING_WAIT``, is moved out of the way to ``c05`` at once, goes on to the station at the end
+    of that move (519.161) and charges from 525.254; the run reaches its end at 834.898, as the investigation measured
+    with the switch."""
+    record = run_world(world_spec(100019), controller="reservation", router="congestion")
+    assert record.failure is None and record.quiescent and not record.violations
+    events = [(kind, dict(fields)) for kind, fields in record.events]
+    assert (513.599, "agv-f", "give_up") in [
+        (round(f["t"], 3), f["victim"], f["action"]) for kind, f in events if kind is logistics_events.TrafficDeadlock
+    ]
+    assert 513.599 in _instants(record, logistics_events.AgvStateChanged, "agv-f", state="CHARGING_WAIT")
+    assert 513.599 in _instants(record, logistics_events.AgvRouted, "agv-f", reason="make_way", destination="c05")
+    assert 519.161 in _instants(record, logistics_events.AgvRouted, "agv-f", reason="charging", destination="s14")
+    started = min(t for t in _instants(record, logistics_events.ChargingStarted, "agv-f") if t > 513.599)
+    asked = (logistics_events.ChargingReserved, logistics_events.ChargingRequested)
+    assert not [f for kind, f in events if kind in asked and f["agv"] == "agv-f" and 513.599 <= f["t"] <= started]
+    assert started == 525.254 and round(max(f["t"] for _, f in events), 3) == 834.898
 
 
 # --- the instant a failure cuts (design §5.7) ----------------------------------------------------------------------

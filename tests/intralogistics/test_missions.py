@@ -449,10 +449,10 @@ def test_a_travel_with_a_pallet_on_board_may_not_give_up() -> None:
     w.env.run()
     assert answers == [(2.0, False, True), (10.0, True, False)]
     assert mission.state is MissionState.CONCLUDED
-    w.fleet.charge(agv, w.stations["CS"])  # a charge's travel never gives up
+    w.fleet.charge(agv, w.stations["CS"])  # a charge's travel may give up (D2), unloaded
     w.at(w.env.now + 1.0, ask)
     w.env.run()
-    assert answers[-1][1:] == (False, False)
+    assert answers[-1][1:] == (False, True)
 
 
 def test_a_drain_that_fails_the_run_during_a_mission_names_the_mission() -> None:
@@ -658,6 +658,24 @@ def test_the_delay_of_a_moves_give_up_is_not_kept_for_a_later_mission() -> None:
     with pytest.raises(RuntimeError, match="without asking its give_up hook"):
         w.env.run()
     assert w.env.now == 0.0 and not [e for e in w.of(MissionStateChanged) if e.reason == "gave_up"]
+
+
+def test_a_charge_travel_gives_up_keeping_its_place_and_an_unasked_give_up_raises() -> None:
+    """Without a coordinator (D2 of the investigation of the deadlock share): a charge's travel whose hook accepted
+    gives up, keeps its reserved place and stands out the delay of 2.5 in ``CHARGING_WAIT`` where it stopped (its
+    traffic controller is told that it is idle); at 2.5 the travel starts again, and the controller ends it with
+    ``GaveUp`` without asking the hook, which raises, as for a mission's travel."""
+    w = line_world(levels={"vehicle-0": 60.0}, stations={"CS": ("N3", 1)}, controller=lambda env, g: AsksOnceThenNot())
+    agv, station = w.agvs["vehicle-0"], w.stations["CS"]
+    w.fleet.charge(agv, station)
+    with pytest.raises(RuntimeError, match="without asking its give_up hook"):
+        w.env.run()
+    assert w.env.now == 2.5 and station.reserved == (agv,) and agv.current_node == w.nodes["N1"]
+    assert w.states("vehicle-0") == [
+        (0.0, "IDLE", "UNLOADED_TRAVEL"),
+        (0.0, "UNLOADED_TRAVEL", "CHARGING_WAIT"),
+        (2.5, "CHARGING_WAIT", "UNLOADED_TRAVEL"),
+    ]
 
 
 class Immobile:

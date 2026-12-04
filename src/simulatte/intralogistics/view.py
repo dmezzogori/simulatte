@@ -121,6 +121,12 @@ class View:
         the fleet refuses it a mission or another charge meanwhile."""
         return self._fleet(agv).charging(agv)
 
+    def delayed(self, agv: AGV) -> bool:
+        """Whether `agv` stands out the retry delay of a give-up (``Fleet.delayed``): a mission's, its mission back at
+        the head of its queue, or a charge's travel, its place reserved, in ``CHARGING_WAIT``. It goes on by itself when
+        the delay ends; meanwhile it may be moved out of the way, and the stock rest slots leave it where it is."""
+        return self._fleet(agv).delayed(agv)
+
     def move_returned(self, agv: AGV) -> SendPurpose | None:
         """The purpose of the last move of `agv` when it ended at the current time without leaving its node (for example
         a travel given up at its first claim), where the vehicle still stands (``Fleet.move_returned``); else None,

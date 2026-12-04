@@ -305,6 +305,7 @@ real control system could know. Vehicles are listed in id order; a Position give
 | `made_way_from(agv)` | the nodes it made way from in its current chain of make-way moves |
 | `move_returned(agv)` | the purpose of its last move when it ended at this instant where it started |
 | `move_ended(agv)` | the purpose of its last move when it ended at this instant, arrived or given up, where the vehicle stands |
+| `delayed(agv)` | it stands out the retry delay of a give-up, a mission's or a charge's travel; it goes on by itself |
 | `free_positions(holder)`, `first_free(destination, agv=None)`, `pallets(sku=None, holder=None, available=False)` | positions and pallets |
 | `route_cost(agv, origin, destination, *, load_weight=0.0, purpose="travel", loaded=False)`, `energy(...)` | the router's cost and the estimated energy; `inf` without a route |
 | `stations(fleet)`, `station_use(station)`, `parking(fleet)`, `parking_free(area)` | facilities and their occupancy |
@@ -375,7 +376,9 @@ finite and above 0.
 
 **A vehicle queued at a full station.** One whose charge request is queued (`CHARGING_WAIT`) is only moved off a service
 node by the rest slot and is never sent to park (a parking move spends energy no charging rule budgets): its search leaves
-the parking areas' nodes out.
+the parking areas' nodes out. A vehicle standing out the retry delay of a give-up (`view.delayed`), a mission's or a
+charge's travel, is left where it is: it goes on by itself when the delay ends, and may be moved out of the way
+meanwhile.
 
 **A move that gave up at once.** A vehicle whose rest move ended at the current instant without leaving its node
 (`view.move_returned` is `"rest"`) is not sent again at that instant. When it must move, it counts as one without a target,

@@ -2418,6 +2418,63 @@ traffic waits 10,797 and 10,567, resolved deadlocks 3,168 and 3,059, stuck waits
 222 and 217. The investigation measured 993 and 991 runs with an unresolved deadlock over the thousand worlds of this
 range, with about 50 runs changing outcome in each direction; 5 more in these 300 runs is within that.
 
+#### D2: a charge's travel may give up, keeping its place
+
+The change, in `MissionExecutor`: `may_give_up` accepts a charge's travel (unloaded; never with a pallet on board) and
+keeps its delay as for a mission. A travel that gives up leaves the charge's place reserved and counts the give-up on the
+charge (`give_ups` answers that count for a charge's travel, so `max_give_ups` bounds it, as W63 bounds moves); the
+vehicle stands out the delay in `CHARGING_WAIT` where it stopped (activity `queued`, `VEHICLE_IDLE`, so the round hands
+it to its traffic controller), may be moved out of the way as a vehicle queued at a full station may, and its travel
+starts again when the delay ends or at the end of a move made meanwhile (then the end of the delay starts nothing).
+`Fleet.delayed` covers that delay too, and the view gains `View.delayed(agv)`.
+
+One choice beyond the investigation's switch: the stock rest slots leave a vehicle in a retry delay where it is
+(`_at_rest` is false under `view.delayed`). Without it `StayInPlace` moved such a vehicle off a service node as it moves
+one queued at a full station (W62), and in `test_traffic_termination.py`'s lane world that move (20 m with 18 left)
+failed the run `battery_depleted` where the vehicle would have reached its station: the vehicle goes on by itself when the
+delay ends, and the move spends energy no charging rule budgets. A vehicle in a mission's retry delay was already left
+alone (it has a queue). `Fleet.send` still accepts a rest or make-way move of such a vehicle, as of a queued one. The
+investigation's switch moved such a vehicle (it treated it as queued); in world 100019 it is moved by a make-way request,
+and the run is the one the investigation measured (end 834.9).
+
+Classification before the edit. `tests/intralogistics/test_traffic_termination.py`: kept as is but
+`test_a_charging_travel_after_the_mission_does_not_give_up`, which pins the refusal (restated).
+`tests/intralogistics/test_missions.py`: kept as is but the last assertion of
+`test_a_travel_with_a_pallet_on_board_may_not_give_up` (restated); one new test. `tests/intralogistics/test_random_worlds.py`:
+kept as is but the W63 world test, whose world no longer shows W63 (replaced); one new test.
+`tests/intralogistics/test_stock_slots.py`: kept as is; one new test (three cases). `tests/intralogistics/test_view.py`:
+the set of the view's queries gains `delayed`. No other test changed; the whole suite passes. The number literals of the
+five modules were diffed against `055f9374` after the edit: every literal that left an assertion is in a row below; the
+old values of 100381 stay quoted in the docstring of its replacement.
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_traffic_termination.py::test_a_charging_travel_after_the_mission_does_not_give_up` | the hook refuses (`asked` is `[("A", "FAR", False)]`); routes `travel`, `charging`, `rest` | renamed `test_a_charging_travel_after_the_mission_gives_up_to_the_bound_keeping_its_place`: `A` gives up three times (`[("A", "FAR", True)] * 3`, then `False`: the give-ups count on the charge against `max_give_ups` 3), in `CHARGING_WAIT` on `D` at 17.208, 18.208 and 19.208, with one `charging.reserved` and one `charging.started`; routes `travel`, four `charging`, `rest`; `A` ends idle on `END` as before | D2 |
+| `test_missions.py::test_a_travel_with_a_pallet_on_board_may_not_give_up` | the charge's travel, unloaded, may not give up: `(False, False)` | `(False, True)` | D2 (the loaded case is unchanged) |
+| `test_random_worlds.py::test_the_rest_moves_of_100381_give_up_to_the_bound_and_the_run_reaches_its_end` | 100381 congestion: `agv-f` gives up at 969.106, 997.239, 1029.389, 1032.997; `bot-y` steps aside at 1065.834; the run reaches its end | renamed `test_the_moves_of_a_vehicle_give_up_to_the_bound_and_the_run_reaches_its_end`, on 100540 congestion: `agv-a` gives up at 210.404, 246.910, 613.320, 617.376 and 621.432 (its make-way moves at the first two and the fourth, its mission at the others); `bot-y` steps aside at 625.488, where `agv-a`'s make-way move, at the bound, is offered no give-up; the run reaches its end | D2: in 100381 `agv-b`'s charge travel gives up at 393.248, where `agv-d` stepped aside before, and the run takes another course; it reaches its end (1369.762) also with the give-ups of moves not counted, so it no longer shows W63. 100540 is the one world of 100000 to 100599 (congestion) that reaches its end with W63 and fails without it (`deadlock` at 637.7); in five others the count changes the run without that contrast. No world of that range runs out of battery or fails to return without W63 any more |
+| `test_view.py::test_the_view_exposes_queries_only` | `QUERIES` without `delayed` | with `delayed` | the new query |
+
+Not moved, though the investigation listed it: `test_random_worlds.py::test_a_victim_staged_in_the_round_before_an_unresolved_one_does_not_move[100059-...]`;
+its world was replaced by 100014 in the commit of D1 (above), and 100014 is unchanged by D2.
+
+New tests: `test_random_worlds.py::test_a_charge_travel_of_100019_gives_up_keeping_its_place_and_the_run_reaches_its_end`
+(fails before the change with `deadlock` at 513.599; now `agv-f` gives up at 513.599, is made way to `c05`, is routed to
+the station at 519.161 without a new reservation or request, charges from 525.254, and the run ends at 834.898, as the
+investigation measured), `test_stock_slots.py::test_a_charge_travel_that_gives_up_keeps_its_place_and_goes_on_after_the_delay_or_a_move`
+(three cases: the travel goes on when the delay ends; made way during the delay, it goes on at the end of that move
+whether the delay ends after it or during it; one reservation, one charge; all three fail before the change) and
+`test_missions.py::test_a_charge_travel_gives_up_keeping_its_place_and_an_unasked_give_up_raises` (without a coordinator;
+a controller that ends a charge's travel with `GaveUp` without asking the hook raises).
+
+Docs: `docs/guides/pallets-and-missions.md` (give-ups) and `docs/guides/intralogistics.md` (the policy's `give_ups`,
+give-ups) said that a charge's travel never gives up; both now say what it does, as do the skill, `CLAUDE.md`, the
+changelog and the docstrings of `MissionExecutor`, `TrafficWait` and `View`. The decisions guide lists `View.delayed`.
+
+The safety script on the hundred worlds from 100000, after D1 and after D2: deadlock failures 74 and 73 (100019
+congestion now reaches its end), `battery_depleted` 18 and 18, no run raised, none without return, no violation; under
+`ReservationController` traffic waits 10,567 and 10,631, resolved deadlocks 3,059 and 3,098, stuck waits 470 and 479,
+runs reaching their end 217 and 218.
+
 ## Evidence
 
 ### Task 5
