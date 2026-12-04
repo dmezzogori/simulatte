@@ -394,13 +394,23 @@ class MissionExecutor:
         """The purpose of the last move of `agv` when that move ended at the current time without leaving its node
         (for example a travel given up at its first claim), where the vehicle still stands; else None. A move cut short
         by a mission or a charge answers None, and so does a vehicle sent another move since."""
+        ended = self._ended_now(agv)
+        return None if ended is None or ended.node != ended.origin else ended.purpose
+
+    def move_ended(self, agv: AGV) -> SendPurpose | None:
+        """The purpose of the last move of `agv` when that move ended at the current time, arrived or given up, where
+        the vehicle still stands; else None. A move cut short by a mission or a charge answers None, and so does a
+        vehicle sent another move since."""
+        ended = self._ended_now(agv)
+        return None if ended is None else ended.purpose
+
+    def _ended_now(self, agv: AGV) -> _Ended | None:
+        """How the last move of `agv` ended, when it ended at the current time on the node where the vehicle stands."""
         record = self._vehicles.get(agv)
         ended = None if record is None else record.ended
-        if ended is None:
+        if ended is None or ended.time != float(self.env.now) or agv.current_node != ended.node:
             return None
-        if ended.time != float(self.env.now) or ended.node != ended.origin or agv.current_node != ended.origin:
-            return None
-        return ended.purpose
+        return ended
 
     def reaches_next(self, agv: AGV, node: Node) -> bool:
         """Whether the fleet's router finds a route from `node` to where `agv` must go next, its work already decided:

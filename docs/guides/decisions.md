@@ -304,6 +304,7 @@ real control system could know. Vehicles are listed in id order; a Position give
 | `standard_target(agv, parking=True)` | the node of the standard search for a resting vehicle, or `None` |
 | `made_way_from(agv)` | the nodes it made way from in its current chain of make-way moves |
 | `move_returned(agv)` | the purpose of its last move when it ended at this instant where it started |
+| `move_ended(agv)` | the purpose of its last move when it ended at this instant, arrived or given up, where the vehicle stands |
 | `free_positions(holder)`, `first_free(destination, agv=None)`, `pallets(sku=None, holder=None, available=False)` | positions and pallets |
 | `route_cost(agv, origin, destination, *, load_weight=0.0, purpose="travel", loaded=False)`, `energy(...)` | the router's cost and the estimated energy; `inf` without a route |
 | `stations(fleet)`, `station_use(station)`, `parking(fleet)`, `parking_free(area)` | facilities and their occupancy |
@@ -356,7 +357,15 @@ as that area, so that the place is reserved. Staying anywhere else is the absenc
 `NearestParking` sends an idle vehicle to the parking area with a place available of least route cost (purpose `rest`),
 ties by the order of the fleet's areas. It leaves out the area on the vehicle's own node, an area on a node where it may
 not rest, and an area on a node it made way from in its current chain; when no area has a route, it falls back to
-`StayInPlace`'s rule.
+`StayInPlace`'s rule. A vehicle that became idle at this instant at the end of a make-way move (`view.move_ended` is
+`"make_way"`) and may stay where it stands is not sent to park: it stays, as 0.18.0 left a vehicle that made way.
+
+**A rest slot that parks a vehicle at every `VEHICLE_IDLE` can loop for ever.** `VEHICLE_IDLE` is raised at the end of a
+make-way move too. A slot that sends such a vehicle to park sends it back towards the vehicles it made way for; arriving, it
+asks the vehicles in the area, or beside it, to make way, and each of them, idle where it made way to, is sent back in turn.
+Nothing deadlocks and nothing fails, time advances, and the run never returns (random world 9930742 under
+`StandardTrafficPolicy` did so with `NearestParking` until it left such a vehicle where it stood). A rest slot of your own
+that parks idle vehicles should leave one whose `view.move_ended(agv)` is `"make_way"` where it is, unless it must move.
 
 **`retry_after`.** When a vehicle that must move has no target and some vehicle is busy and in neither `TRAFFIC_WAIT` nor
 `OPERATIONAL_WAIT` (so the network can still change by itself), the slot answers `Wait(now + retry_after)` and is asked again

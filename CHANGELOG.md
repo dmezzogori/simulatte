@@ -35,12 +35,13 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   applied. A vehicle a `Stay` was applied for is left out of `View.idle_vehicles` until the round's decisions end, so a
   slot that keeps no memory of its answers stops asking about it. A vehicle without a node is listed neither by
   `View.idle_vehicles` nor by `View.ready_vehicles`, and the stock rest slots leave it where it is, as 0.18.0's policies
-  skipped it. `View`, the read-only view the slots receive (26 queries, among them `route_cost`, `energy`,
-  `standard_target`, `made_way_from` and `move_returned`). Hooks of a layer above: `Coordinator.before_round`, `apply` and
+  skipped it. `View`, the read-only view the slots receive (27 queries, among them `route_cost`, `energy`,
+  `standard_target`, `made_way_from`, `move_returned` and `move_ended`). Hooks of a layer above: `Coordinator.before_round`, `apply` and
   `inputs`, `register_rules`, triggers that are members of any `StrEnum`. `InvalidDecision` carries the rule and the slot.
 - **Stock slots.** Dispatch: `NearestIdle`, `RoundRobin`. Rest: `StayInPlace`, `NearestParking` (both move a charged
   vehicle off its station under any traffic controller, and ask again after `retry_after=1.0` while a vehicle that must
-  move has no target). Charging: `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(reserve=0.0, until=1.0)`.
+  move has no target; `NearestParking` leaves where it stands a vehicle that may stay and has just ended a make-way move,
+  `View.move_ended`, since parking it again can loop for ever). Charging: `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(reserve=0.0, until=1.0)`.
 - **Typed failures.** `RunFailure` with a kind (`invalid_decision`, `deadlock`, `battery_depleted`, `stalled`) and a
   `Diagnosis` (the instant, vehicles, missions, positions, held and requested resources, and for an invalid decision the
   slot, the decision, the rule and the view's inputs); `fail`, `Environment.failure` and the event `run.failed`.

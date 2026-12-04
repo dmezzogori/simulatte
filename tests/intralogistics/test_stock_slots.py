@@ -737,13 +737,40 @@ def test_move_returned_answers_none_for_a_move_cut_short_and_after_another_move(
     assert (w.env.now, v1.current_node) == (0.0, w.nodes["N2"]) and fleet.move_returned(v1) is None
 
 
+def test_move_ended_answers_the_purpose_of_a_move_that_ended_now_only() -> None:
+    """Without a coordinator: a make-way move that arrives answers ``"make_way"`` at its arrival instant, where
+    ``move_returned`` answers None (it left its node), and None once time has passed; a move given up at once answers
+    its purpose too, and None once another move is sent."""
+    w = line_world(vehicles={"vehicle-0": "N1"}, agv_type=builder_type(length=0.0))
+    fleet, agv = w.fleet, w.agvs["vehicle-0"]
+    fleet.send(agv, w.nodes["N3"], "make_way")
+    while fleet.busy(agv):
+        w.env.step()
+    assert agv.current_node == w.nodes["N3"] and fleet.move_ended(agv) == "make_way"
+    assert fleet.move_returned(agv) is None
+    w.env.run(until=w.env.now + 1.0)
+    assert fleet.move_ended(agv) is None
+    w = line_world(
+        vehicles={"vehicle-0": "N1", "vehicle-1": "N2"}, agv_type=builder_type(length=0.0), controller=giving_up()
+    )
+    fleet, agv = w.fleet, w.agvs["vehicle-1"]
+    fleet.send(agv, w.nodes["N3"], "rest")
+    while fleet.busy(agv):
+        w.env.step()
+    assert (fleet.move_ended(agv), fleet.move_returned(agv)) == ("rest", "rest")
+    fleet.send(agv, w.nodes["N3"], "rest")
+    assert fleet.move_ended(agv) is None
+
+
 def test_a_rest_move_given_up_in_a_head_on_wait_is_not_sent_again_at_that_instant() -> None:
     """The regression on a real path, under ``ReservationController`` with ``StandardTrafficPolicy(max_resolutions=0)``:
     ``vehicle-0`` is idle on ``WH_B_IN``, ``vehicle-1`` picks up on ``N3`` for the sink, and the parking area ``PA``
     is beyond ``N3`` (on ``P``, beside ``N2``); a spur ``S2`` leaves ``WH_B_IN``. The rest move to ``PA`` waits on
     ``vehicle-1`` and gives up at 2.0, where it started. Before the fix ``NearestParking`` sent it again at 2.0, each
     move given up at once, until the run failed ``stalled`` at 2.0 with 1001 rest routes. Now it is skipped at 2.0,
-    the controller moves ``vehicle-0`` out of the way to ``S2``, and the rest move is made at 6.5; the run returns."""
+    the controller moves ``vehicle-0`` out of the way to ``S2``, where it stays: idle at the end of a make-way move and
+    off a service node, it is not sent to park (D1 of the investigation of the deadlock share; before, the rest move
+    was made at 6.5 and the run ended at 28.36). The run returns."""
     policy = StandardTrafficPolicy(max_resolutions=0)
 
     def assign(w: FleetWorld, c: Coordinator) -> None:
@@ -764,8 +791,9 @@ def test_a_rest_move_given_up_in_a_head_on_wait_is_not_sent_again_at_that_instan
         after=assign,
     )
     w.env.run()
-    assert [r[:2] for r in routed(w, "vehicle-0")] == [(0.0, "rest"), (2.0, "make_way"), (6.5, "rest")]
-    assert round(w.env.now, 2) == 28.36 and len(w.of(MissionConcluded)) == 1
+    assert [r[:2] for r in routed(w, "vehicle-0")] == [(0.0, "rest"), (2.0, "make_way")]
+    assert round(w.env.now, 2) == 19.76 and len(w.of(MissionConcluded)) == 1
+    assert w.agvs["vehicle-0"].current_node.id == "S2"
 
 
 def test_nearest_parking_moves_a_charged_vehicle_off_a_station_on_a_parking_node() -> None:
@@ -1511,6 +1539,60 @@ def test_nearest_parking_does_not_send_a_vehicle_back_to_park_where_it_made_way_
     routes = [(e.reason, e.destination) for e in replay.of(AgvRouted)]
     assert routes == [("make_way", "S"), ("rest", "N1")]
     assert areas[1].parked == (agv,) and coordinator.view.made_way_from(agv) == frozenset()
+
+
+def test_nearest_parking_does_not_park_again_a_vehicle_that_has_just_made_way() -> None:
+    """The livelock of random world 9930742 (D1 of the investigation of the deadlock share) in three arms ``A``, ``B``,
+    ``C`` of two blocks around ``P``, which holds the area ``PA`` of two places; the vehicles are longer than a block,
+    so one that came to rest beside ``P`` still holds it. ``a`` and ``b`` are parked; ``b`` makes way to ``A1``, and at
+    5.0 ``c`` is raised idle and sent to the free place. ``a`` leaves ``P`` for ``B1`` and ``b`` goes on to ``A2``.
+    Before the fix ``b``, idle where it made way to (its chain had left ``A1``, not ``P``), was sent back to park, where
+    ``c`` and ``a`` (beside ``P``) had to make way for it, and so on for ever, a vehicle every 8.5 s (106 routes by
+    300). Now a vehicle that became idle at the end of a make-way move and may stay is not sent to park
+    (``view.move_ended``), and the run returns."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    nodes = {"P": Node("P", 0.0, 0.0)}
+    arcs = []
+    for arm, (dx, dy) in zip("ABC", ((1.0, 0.0), (0.0, 1.0), (-1.0, 0.0))):
+        previous = "P"
+        for step in (1, 2):
+            name = f"{arm}{step}"
+            nodes[name] = Node(name, 4.5 * step * dx, 4.5 * step * dy)
+            arcs.append(Arc(nodes[previous], nodes[name], bidirectional=True))
+            previous = name
+    env.layout.set_network(Explicit(LayoutGraph(list(nodes.values()), arcs), block_length=4.5))
+    ref = env.layout.node
+    controller = ReservationController(env=env, graph=env.layout.graph())
+    area = ParkingArea(env=env, name="PA", node=ref("P"), capacity=2)
+    kind = builder_type(length=6.0, min_gap=0.5, battery_capacity=None)
+    agvs = {
+        name: AGV(env=env, agv_type=kind, agv_id=name, initial_node=ref(at))
+        for name, at in (("a", "P"), ("b", "P"), ("c", "C2"))
+    }
+    area.arrive(agvs["a"])
+    area.arrive(agvs["b"])
+    fleet = Fleet(
+        env=env,
+        graph=env.layout.graph(),
+        vehicles=list(agvs.values()),
+        parking_areas=[area],
+        traffic_controller=controller,
+    )
+    coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller(rest=NearestParking()))
+    env.activate()
+    assert coordinator.make_way(agvs["b"], nodes_of(env)["A1"])
+    env.timeout(5.0).callbacks.append(lambda _: coordinator.raise_trigger(Trigger.VEHICLE_IDLE, agvs["c"]))
+    env.run(until=300.0)
+    routes = [(float(e.t), e.agv, e.reason, e.origin, e.destination) for e in replay.of(AgvRouted)]
+    assert routes == [
+        (0.0, "b", "make_way", "P", "A1"),
+        (5.0, "c", "rest", "C2", "P"),
+        (9.25, "a", "make_way", "P", "B1"),
+        (9.25, "b", "make_way", "A1", "A2"),
+    ]
+    assert area.parked == (agvs["c"],) and [agvs[name].current_node.id for name in "ab"] == ["B1", "A2"]
+    assert all(agv.state is AGVState.IDLE for agv in agvs.values()) and float(replay.events[-1].t) < 300.0
 
 
 def nodes_of(env: Environment) -> dict[str, Node]:

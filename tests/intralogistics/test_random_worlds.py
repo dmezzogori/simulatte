@@ -26,6 +26,7 @@ from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.traffic import Disposition
 from simulatte.intralogistics.traffic_holdings import HoldingsLedger
+from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
 from tests.intralogistics import random_worlds
 from tests.intralogistics.traffic_support import TrafficInvariants, TravelWorld, claimed_again_twice
 from tests.intralogistics.random_worlds import (
@@ -56,7 +57,7 @@ EXERCISED = {
 }
 """Five worlds and some of what their run under ``ReservationController`` and the default router exercises."""
 FAILED = {
-    182: ("deadlock", 435.654),
+    182: ("deadlock", 316.938),
     272: ("deadlock", 180.452),
 }
 """How the runs of :data:`EXERCISED` that do not run to their end fail: kind and instant (design §5.7). Under the
@@ -64,7 +65,7 @@ battery mapping no battery runs out, and two runs meet a deadlock that no resolu
 FINGERPRINTS = {
     26: "8829dee5804f7ff9000443f6b00ff8bf6a3f0a08e5eca7a460e1a8b9e8a1a428",
     88: "df5d62d75ce207840f7cb0e22e610baea0838d9aa34b23e245e1c512d2de9c10",
-    182: "82d283e11732452eb8e7011349ded1674b651b074dcc0cb7cdf6f93b1c96253b",
+    182: "c2e68ad2a6f6ff9773e7b4fdeb1e69322e812a51d524a757f9ca2375f976a247",
     236: "2d4cd8d9d286f67711eb00dc32d2cffc11d296ebcfdd4ed77b52d496ca82dbd2",
     272: "539296f47db9573c3b17384673b6a3d325ce86476956f1022724269f872ce206",
 }
@@ -75,7 +76,8 @@ counters, the energy and failure rules, the eight vehicle states, the fleet laye
 fleets, buffers and transport requests with the battery mapping (plan 1c, Task 13): the worlds are built from the same
 draws, so the networks, vehicles and order times are those of 0.18.0, but every run is a run of the new layer. Pinned
 again when the vehicle's ``load`` and ``order`` and the fleet's ``pending`` left the state (plan 1c, Task 18): the
-events, compared payload by payload, are those of the previous pins."""
+events, compared payload by payload, are those of the previous pins. 182 pinned again when ``NearestParking`` left a
+vehicle that has just made way where it stands (D1 of the investigation of the deadlock share)."""
 SPEC_DRAWS = "d315166ed39e89e1ff6149ad9f71de3bdcc308a12069edabd27a2c1490cf5e68"
 """SHA-256 of ``repr(world_spec(seed))`` for seeds 0 to 199, each followed by a newline, taken before the worlds moved
 to the new layer (plan 1c, Task 13): the draws of `world_spec` are unchanged, so seeds stay comparable."""
@@ -802,7 +804,7 @@ def _instants(record, kind, agv, **fields):
 
 @pytest.mark.parametrize(
     ("seed", "router", "agv", "instants"),
-    [(2000040, "shortest", "agv-f", (396.493, 398.195)), (2000422, "fastest", "agv-d", (72.963, 74.838))],
+    [(100250, "shortest", "agv-e", (322.53,)), (2000422, "fastest", "agv-d", (72.963, 74.838))],
 )
 def test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel(seed, router, agv, instants):
     """W61: a vehicle in the retry delay of a mission's give-up is sent to park out of the way; the move gives up in a
@@ -810,7 +812,9 @@ def test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel(seed,
     to ``IDLE``. The travel has ended there: before the fix of Task 20 the monitor reported "parking slot given back
     during a travel to the area's node" at these instants. In 2000422 the third such give-up, at 76.713, is gone with
     W63: ``agv-d``'s make-way moves have given up three times since 29.969 (64.215, 72.963, 74.838) with no move
-    arriving and no mission concluded, so its move of 75.838 is offered no give-up and ``agv-c`` reroutes instead."""
+    arriving and no mission concluded, so its move of 75.838 is offered no give-up and ``agv-c`` reroutes instead.
+    100250 shortest replaced 2000040 shortest (``agv-f`` at 396.493 and 398.195) when ``NearestParking`` left a vehicle
+    that has just made way where it stands (D1): 2000040 shows the case no more."""
     record = run_world(world_spec(seed), controller="reservation", router=router)
     released = _instants(record, logistics_events.ParkingReleased, agv, reason="stopped")
     back = _instants(record, logistics_events.AgvStateChanged, agv, state="TRAFFIC_WAIT", previous="UNLOADED_TRAVEL")
@@ -1298,11 +1302,13 @@ def test_a_run_of_the_safety_check_returns_with_no_violation(seed, controller, r
 
 @pytest.mark.parametrize(
     ("seed", "router", "victim", "at"),
-    [(100059, "shortest", "agv-a", 516.902), (100076, "shortest", "agv-d", 606.453)],
+    [(100014, "shortest", "agv-g", 486.861), (100076, "shortest", "agv-d", 606.453)],
 )
 def test_a_victim_staged_in_the_round_before_an_unresolved_one_does_not_move(seed, router, victim, at):
     """At one instant the first round of a deadlock stages a step aside of `victim`, and the set left is unresolved:
-    the run fails there (design §5.7). The staged step aside never runs, and ``run.failed`` is the last event."""
+    the run fails there (design §5.7). The staged step aside never runs, and ``run.failed`` is the last event. 100014
+    replaced 100059 (``agv-a`` at 516.902) when ``NearestParking`` left a vehicle that has just made way where it stands
+    (D1): 100059 shortest now reaches its end."""
     record = run_world(world_spec(seed), controller="reservation", router=router)
     assert record.failure is not None and (record.failure[0], round(record.failure[1], 3)) == ("deadlock", at)
     assert not record.violations
@@ -1337,6 +1343,20 @@ def test_the_rest_moves_of_100381_give_up_to_the_bound_and_the_run_reaches_its_e
         1032.997,
     ]
     assert (1065.834, "bot-y", "step_aside") in reports
+
+
+def test_world_9930742_under_the_standard_policy_parks_no_vehicle_that_has_just_made_way_and_returns(monkeypatch):
+    """D1 of the investigation of the deadlock share: world 9930742 draws ``WaitOnly``; under ``StandardTrafficPolicy``
+    and the fastest router its run did not return. From 557 on, ``NearestParking`` sent each vehicle that made way back
+    to the area ``P1`` on ``g0_2`` it had been moved away from, where the vehicles beside it, longer than a block, had
+    to make way again: a rest move every 13.5 s, with no deadlock and no failure (10,925 events by 4000). A vehicle idle
+    at the end of a make-way move that may stay is no longer sent to park: the run returns at 663.093, with 1,952
+    events, as the investigation measured."""
+    monkeypatch.setattr(random_worlds, "traffic_policy", lambda seed: StandardTrafficPolicy())
+    record = run_world(world_spec(9930742), controller="reservation", router="fastest", until=1500.0)
+    assert record.failure is None and record.quiescent and not record.violations
+    assert len(record.events) == 1952
+    assert round(max(dict(fields)["t"] for _, fields in record.events), 3) == 663.093
 
 
 # --- the instant a failure cuts (design §5.7) ----------------------------------------------------------------------

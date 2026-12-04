@@ -274,6 +274,12 @@ class Fleet(Entity, kind="fleet"):
         move cut short by a mission or a charge, and once another move is sent."""
         return self.executor.move_returned(agv)
 
+    def move_ended(self, agv: AGV) -> SendPurpose | None:
+        """The purpose of the last move (:meth:`send`) of `agv` when it ended at the current time, arrived or given up,
+        where the vehicle still stands. None otherwise: for a move cut short by a mission or a charge, and once another
+        move is sent."""
+        return self.executor.move_ended(agv)
+
     # Commands
 
     def assign(self, pallet: Pallet, destination: Position, agv: AGV, after: Mission | None = None) -> Mission:

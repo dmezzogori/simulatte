@@ -128,6 +128,13 @@ class View:
         the same way."""
         return self._fleet(agv).move_returned(agv)
 
+    def move_ended(self, agv: AGV) -> SendPurpose | None:
+        """The purpose of the last move of `agv` when it ended at the current time, arrived or given up, where the
+        vehicle still stands (``Fleet.move_ended``); else None, also for a move cut short and once another move is sent.
+        ``"make_way"`` tells a vehicle that became idle now at the end of a make-way move, which ``NearestParking``
+        leaves where it stands when it may stay there."""
+        return self._fleet(agv).move_ended(agv)
+
     def queue(self, agv: AGV) -> tuple[Mission, ...]:
         """The confirmed missions of `agv` not started, in the order they will start."""
         return self._fleet(agv).queue(agv)

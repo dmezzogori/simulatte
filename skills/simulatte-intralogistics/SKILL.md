@@ -249,7 +249,11 @@ Rules to remember:
   node under occupancy control) to the standard-search node; when it has no
   target and some vehicle is busy outside a wait they answer `Wait(now +
   retry_after)` (default 1.0), else `None`. A vehicle queued at a full station
-  is moved only off a service node, never to park.
+  is moved only off a service node, never to park. `NearestParking` leaves
+  where it stands a vehicle that may stay and has just ended a make-way move
+  (`view.move_ended(agv) == "make_way"`): a rest slot that parks a vehicle at
+  every `VEHICLE_IDLE` sends it back to the vehicles it made way for, which
+  make way in turn, and the run can loop for ever without a deadlock.
 - **The service-node rule.** Under a traffic controller that controls occupancy,
   `Stay` on a service node from which the standard search finds a node is an
   invalid decision (`stay_on_service_node`), and so is leaving an idle vehicle

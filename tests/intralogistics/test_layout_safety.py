@@ -37,7 +37,7 @@ def test_clean_runs_exit_zero_and_are_counted(capsys):
     assert "runs that failed with a kind that is a defect of these worlds 0\n" in out
     assert "undersized worlds in the range 0: none\n" in out
     assert (
-        "  ReservationController runs 6: reached the end 6, arcs 1600, traffic waits 156, resolved deadlocks 19, "
+        "  ReservationController runs 6: reached the end 6, arcs 1574, traffic waits 152, resolved deadlocks 19, "
         "stuck waits 2, missions concluded 105, simulated time 4431;"
     ) in out
     assert "  runs of the undersized worlds 0: reached the end 0, arcs 0," in out

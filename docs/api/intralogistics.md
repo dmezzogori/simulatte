@@ -319,7 +319,7 @@ A `Fleet` owns vehicles of one type and the commands that change their missions;
 ::: simulatte.intralogistics.Fleet
     options:
       heading_level: 3
-      members: [assign, revoke, replace_pallet, send, charge, make_way, current, queue, busy, moving, charging, delayed, move_returned, start_node, service_nodes]
+      members: [assign, revoke, replace_pallet, send, charge, make_way, current, queue, busy, moving, charging, delayed, move_returned, move_ended, start_node, service_nodes]
 
 ::: simulatte.intralogistics.Mission
     options:

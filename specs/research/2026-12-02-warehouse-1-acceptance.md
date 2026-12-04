@@ -2365,6 +2365,59 @@ diffed against `a0677b52`: every literal that left belongs to a deleted test, a 
 
 New test: `test_charging.py::test_a_station_without_a_place_is_refused` (`n_slots=0`).
 
+### After the investigation of the deadlock share
+
+The defects D1 and D2 of `specs/research/2026-12-02-warehouse-deadlock-share.md` (section 4), and the two leftovers of
+W65 that Davide agreed on 2026-12-04 to remove now that fingerprints move anyway. One commit each. W66 is open: stage
+2's ruling 23 (the stock rest slots asked at every `VEHICLE_IDLE`, retrying a vehicle that must move) is unchanged.
+
+#### D1: `NearestParking` does not park again a vehicle that has just made way
+
+The change: in `NearestParking._move`, a vehicle that need not move and became idle at this instant at the end of a
+make-way move stays where it stands. The view gains the query `View.move_ended(agv)` (with `Fleet.move_ended` and
+`MissionExecutor.move_ended`): the purpose of the last move when it ended at this instant, arrived or given up, where the
+vehicle stands. `move_returned` is now that query restricted to a move that did not leave its node; its answers are
+unchanged. `StayInPlace` is unchanged: it sends no vehicle that may stay.
+
+Classification before the edit. `tests/intralogistics/test_stock_slots.py`: kept as is but
+`test_a_rest_move_given_up_in_a_head_on_wait_is_not_sent_again_at_that_instant` (mission-level; the rest move after
+the make-way move is gone); two new tests. `tests/intralogistics/test_random_worlds.py`: kept as is but the pinned run
+of world 182 and two parametrized cases whose world no longer shows the case, replaced by another world (below); one
+new test. `tests/intralogistics/test_layout_safety.py`: kept as is but the counts of
+`test_clean_runs_exit_zero_and_are_counted`. `tests/intralogistics/test_view.py`: the set of the view's queries gains
+`move_ended`. No other test changed: the whole suite passes. The number literals of the four modules were diffed against
+`a2fd90f5` after the edit: every literal that left an assertion is in a row below (the old values stay quoted in the
+docstrings that tell the change); the others are added by the new tests.
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `test_stock_slots.py::test_a_rest_move_given_up_in_a_head_on_wait_is_not_sent_again_at_that_instant` | routes of `vehicle-0`: rest at 0.0, make-way at 2.0, rest at 6.5; the run ends at 28.36 | rest at 0.0, make-way at 2.0; `vehicle-0` stays on `S2`; the run ends at 19.76 (one mission concluded, as before) | D1: `vehicle-0` is idle at 6.5 at the end of its make-way move, off a service node, so it is not sent to park |
+| `test_random_worlds.py::FAILED[182]`, `FINGERPRINTS[182]` (`test_a_world_reproduces_its_pinned_run[182]`) | `("deadlock", 435.654)`, `82d283e1…` | `("deadlock", 316.938)`, `c2e68ad2…`; the features of `EXERCISED[182]` still exercised, no violation | D1: world 182's first fleet parks (`parking_policy`); a vehicle that made way is left where it went, and the run takes another course |
+| `test_random_worlds.py::test_a_move_to_park_given_up_back_into_its_retry_delay_ends_the_travel[2000040-shortest-agv-f-instants0]` | 2000040 shortest, `agv-f` at 396.493 and 398.195 | replaced by 100250 shortest, `agv-e` at 322.53 | D1: 2000040 shortest runs another course and shows the W61 case no more (no vehicle of the run has a move to park given up back into its retry delay). 100250 is the first world under the shortest router that shows it, scanning 2000000 to 2000299 (none) and 100000 to 100299; under the congestion router 100020 shows it, and none of 2000000 to 2000299. The case of 2000422 fastest is unchanged |
+| `test_random_worlds.py::test_a_victim_staged_in_the_round_before_an_unresolved_one_does_not_move[100059-shortest-agv-a-516.902]` | 100059 shortest, `agv-a` staged at 516.902 | replaced by 100014 shortest, `agv-g` staged at 486.861 | D1: 100059 shortest reaches its end. 100014 is the first world from 100000 under the shortest router whose run fails with a deadlock whose first round stages a step aside that never runs (others: 100023, 100029, 100033, 100036, 100039, 100064, 100066, 100069, and 100076, the other case) |
+| `test_layout_safety.py::test_clean_runs_exit_zero_and_are_counted` | `ReservationController` runs of worlds 5 and 6: arcs 1600, traffic waits 156 | arcs 1574, traffic waits 152 (resolved deadlocks 19, stuck waits 2, missions 105, simulated time 4431, as before) | D1 |
+| `test_view.py::test_the_view_exposes_queries_only` | `QUERIES` without `move_ended` | with `move_ended` | the new query |
+
+Not moved, though the investigation listed it: `tests/intralogistics/test_invariance.py::test_digest_is_stable_across_hash_seeds_in_fresh_processes[reservation]`.
+It compares the digests of fresh processes with the digest of the same run in the test's process, and pins no value;
+the investigation's switch was made in memory, in its worker processes, and did not reach the fresh processes.
+
+New tests: `test_random_worlds.py::test_world_9930742_under_the_standard_policy_parks_no_vehicle_that_has_just_made_way_and_returns`
+(the world of D1 with `StandardTrafficPolicy` forced, under the fastest router and a horizon of 1500: before the change
+the run was still going at the horizon, 10,925 events by 4000; now it ends at 663.093 with 1,952 events, the count the
+investigation measured), `test_stock_slots.py::test_nearest_parking_does_not_park_again_a_vehicle_that_has_just_made_way`
+(the loop in three arms of two blocks around a parking area of two places, vehicles longer than a block: before the
+change 106 routes by 300, a vehicle sent back to park every 8.5 s; now four routes and the run returns) and
+`test_stock_slots.py::test_move_ended_answers_the_purpose_of_a_move_that_ended_now_only`. The first two fail before the
+change. The guide (`docs/guides/decisions.md`, rest slots) says that the same loop is open to any rest slot that parks
+a vehicle at every `VEHICLE_IDLE`.
+
+The safety script on the hundred worlds from 100000 (600 runs), before and after the change: deadlock failures 69 and
+74, `battery_depleted` 18 and 18, no run raised, none without return, no violation; under `ReservationController`
+traffic waits 10,797 and 10,567, resolved deadlocks 3,168 and 3,059, stuck waits 499 and 470, runs reaching their end
+222 and 217. The investigation measured 993 and 991 runs with an unresolved deadlock over the thousand worlds of this
+range, with about 50 runs changing outcome in each direction; 5 more in these 300 runs is within that.
+
 ## Evidence
 
 ### Task 5
