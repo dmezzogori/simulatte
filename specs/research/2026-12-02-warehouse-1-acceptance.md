@@ -3124,6 +3124,73 @@ limit of 12.5 %; against the released 0.12.0 it is 22.9 % or more faster. The he
 
 ## Benchmark
 
+### Task 20: `benchmarks/large_fleet.py`, the 8-hour target run
+
+The target run of the route-search acceptance (`specs/research/2026-11-27-route-search-reuse-acceptance.md`, "The
+target": defaults 50 x 50, 100 AGVs, rate 11, `cross_every` 1, seed 1; reservation control, the default router), with
+the same arguments, from the tree root of `2621453c` (the code of the branch's end, see Gates, Task 20), alone on
+bigboss (Apple M4 Pro, 12 cores, CPython 3.14.3; nothing else of this work running; one user process, a terminal hook,
+used most of one other core throughout):
+
+```
+.venv/bin/python -u benchmarks/large_fleet.py --until 28800 --slice 3600 --digest
+```
+
+The record was made on strangelove and has no figure for bigboss, so 0.18.0 (`v0.18.0`, a `git archive` of the tag in a
+private temp dir, `uv sync --frozen`, CPython 3.14.3) was run with the same command on bigboss right after, alone: it
+gives the record's run exactly (2,515,080 events, fingerprint `cf6f8d6e...`, the record's counts at every slice).
+
+| | Record (strangelove, `dfd4bfd`) | 0.18.0 on bigboss | Head on bigboss (`2621453c`) |
+|---|---|---|---|
+| wall time | 543.6 s (and 541.8 s) | **304.9 s** | **968.8 s** (3.18 times 0.18.0's) |
+| wall s per simulated hour, by hour | 67.8, 65.2, 69.7, 63.7, 72.1, 69.0, 66.6, 69.5 | 38.3, 36.3, 39.6, 35.6, 40.4, 38.7, 37.1, 38.9 | 116.7, 119.4, 111.0, 122.5, 131.3, 131.5, 111.7, 124.7 |
+| load before / after | 0.89 / 1.17 | 1.37 / 1.47 | 1.80 / 1.56 |
+| completed | yes, exit 0 | yes, exit 0 | yes, exit 0, `failures: none` |
+| events | 2,515,080 | 2,515,080 | 2,651,590 |
+| submitted, completed | 8,765, 8,718 | 8,765, 8,718 | 8,765, 8,715 (missions concluded) |
+| pending queue at the end of every slice | 0 | 0 | 0 |
+| traffic waits, stuck waits | 27,184, 18 | 27,184, 18 | 25,258, 12 |
+| deadlocks (per simulated minute), make-way moves | 154 (0.321), 1,585 | 154 (0.321), 1,585 | 68 (0.142), 1,620 |
+| unresolved deadlocks | 0 | 0 | 0 (a run failure would end the run) |
+| AGVs stranded | 0 | 0 | none possible (an empty battery fails the run, W8; none did) |
+| largest number of waits open at once | 22 | 22 | 21 |
+| fleet utilization | 0.730 | 0.730 | 0.748 |
+| peak resident memory (the runner's) | 141 MB (138) | 159 MB | 170 MB (`/usr/bin/time -l`: 178 MB, 167 MB for 0.18.0) |
+| fingerprint | `cf6f8d6e...` | `cf6f8d6e...` | `de6d0fc8406756b0ef81eeefda60bcd5b4a64e559c14b04bb3f0248695c64b3e` |
+
+The world stays valid over the whole run on the new layer: every request opened is served (8,715 concluded, 50 in the
+system at the end, the pending queue empty at every slice), no run failure, no unresolved deadlock, fewer deadlocks
+and waits than 0.18.0, and the largest number of open waits is the record's within one. The fingerprint differs from
+0.18.0's, as expected of the new layer (buffers, missions, the stock slots). **The run is slower: 968.8 s against
+304.9 s for 0.18.0 on the same machine (3.18 times), and above the 600 s of the design's target on the workstation,
+which 0.18.0 meets there.** The wall time per simulated hour shows no trend (111.0 to 131.5 s).
+
+**Profile** (the record's method: the first simulated hour, `--until 3600 --slice 3600 --profile FILE`, without
+`--digest`, alone, load 1.58 before): 439.8 s profiled for the hour (116.7 s unprofiled, the same 3.8 ratio as the
+record's), the same 301,612 events and counts as the unprofiled hour; total own time 429.8 s. Cumulative shares of it:
+
+| part | calls | cumulative s | share | the record's hour (0.18.0, strangelove) |
+|---|---|---|---|---|
+| the standard idle search, `travel.standard_target` | 3,005 | 398.6 | 92.7 % | 1,297 calls, 69.7 % |
+|    from `View.standard_target` (rest slot and the coordinator's stay check) | 2,654 | 371.7 | 86.5 % | |
+|       the stock rest slot `StayInPlace`, moving vehicles off service nodes (`_off_service_node`) | 2,508 | 343.7 | 80.0 % | |
+|       the coordinator's `_stays_on_service_node` | 146 | 28.6 | 6.7 % | |
+|    from the coordinator's `make_way` | 351 | 26.9 | 6.3 % | |
+|    pass 2's closure `passes` (candidates examined) | 3,893,322 | 259.1 | 60.3 % | 401,248, 21.2 % |
+|    travel executor `_check_route` (all callers) | 3,896,781 | 137.7 | 32.0 % | 404,727, 11.2 % |
+| `router.route`, all callers | 6,973,445 | 91.5 | 21.3 % | 2,991,440, 36.0 % |
+| **the stock dispatch slot `NearestIdle.decide`** | 8,215 | **2.0** | **0.5 %** | `NearestIdleStrategy.select`, 1,061 calls, 1.1 % |
+|    of which its route queries, `View.route_cost` | 65,608 | 1.8 | 0.4 % | |
+| the stock charging slot `ThresholdThenFull.decide` | 4,315 | 0.6 | 0.1 % | |
+
+The stock dispatch slots' route queries per open request and idle vehicle at every question (stage 2 result, "Left
+open") are 65,608 queries and 1.8 s, 0.4 % of the profiled hour: they do not explain the slower run. The idle search
+does: it runs 3,005 times in the hour against 1,297 (2.3 times), and examines 1,296 candidates per search on average
+against 309 (3,893,322 examined against 401,248, 9.7 times), most of it for the rest moves of `StayInPlace` that take a
+vehicle off a service node (2,508 searches, 80 % of the profile). Why a search examines more candidates on the new
+layer was not investigated further; no change is made in this plan (brief of Task 20). Logs and the profile:
+`/tmp/t20d/lf/` on bigboss (not kept).
+
 ## Design questions decided by plan 1
 
 The report of the plan's author is not in the repository; the questions are collected from the decisions of the
