@@ -188,7 +188,12 @@ def network() -> tuple[LayoutGraph, dict[str, dict[str, object]]]:
 class FleetDispatch:
     """The dispatch slot of one fleet: its nearest idle vehicle takes the first pallet it can move, as `pick` orders
     them, to the position `place` gives for that vehicle; ``Wait`` while it has work and every row it could use is
-    held (`waits`)."""
+    held (`waits`).
+
+    The state it reads comes from the view's queries and the area's ``reachable``. Outside the view, the functions this
+    example passes it also read ``dock.truck`` (the view has no query for the truck at a dock) and the staging area's
+    structure, which does not change during a run: ``address``, ``positions``, ``rows``, ``lane(row).nodes`` and the
+    ``drop_off`` and ``pick_up`` sides."""
 
     listens = LISTENS
 
@@ -253,7 +258,10 @@ class Rows:
         return held
 
     def drop_off(self, view: View) -> Position | None:
-        """The deepest free position, reachable from the drop-off side, of a row nobody holds; the lowest row first."""
+        """The deepest free position, reachable from the drop-off side, of a row nobody holds; the lowest row first.
+
+        This order is a heuristic of the example, which spreads the pallets over the rows; it is not a column sequence
+        of the plant."""
         area, held = self.area, self.held(view)
         best: tuple[int, int, Position] | None = None
         for position in view.free_positions(area):
@@ -303,6 +311,8 @@ class PerFleet(Controller):
         for name, slot in named:
             if slot is None:
                 continue
+            # the rule of the stock controller (``control._listening``): a slot is asked for a trigger it listens to,
+            # compared by identity, or for a TIMER whose subject is its name (its own Wait)
             if not any(
                 (trigger is Trigger.TIMER and subject == name) or any(trigger is member for member in slot.listens)
                 for trigger, subject in raised

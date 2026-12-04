@@ -56,7 +56,7 @@ SEEDS: dict[str, int] = {
 EXAMPLES = HERE.parents[2] / "examples"
 EXAMPLE_FIXTURES: dict[str, tuple[str, int]] = {
     "example_traffic": ("intralogistics_traffic", 200),
-    "example_components": ("intralogistics_components", 200),
+    "example_components": ("intralogistics_components", 2000),
 }
 """Generated fixtures recorded from a script of ``examples/``: the script and the events per chunk. The script runs to
 its own end, so these have no horizon."""

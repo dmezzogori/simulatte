@@ -132,11 +132,13 @@ class Digested(simulatte.environment.Environment):
 main = runpy.run_path(sys.argv[1], run_name="__headless__")["main"]
 main.__globals__["Environment"] = Digested
 main()
+bundle = made[0].layout.prepare().bundle
+print("LAYOUT", bundle.physical_hash, bundle.full_hash, bundle.layers_hash)
 print("DIGEST", made[0].fingerprint().digest)
 """
 
 
-def test_the_digest_is_the_same_in_fresh_processes_with_different_hash_seeds() -> None:
+def test_the_digest_and_the_layout_hashes_are_the_same_in_fresh_processes_with_different_hash_seeds() -> None:
     expected = run(lambda env: env.enable_digest()).env.fingerprint().digest
     for hash_seed in ("0", "1"):
         completed = subprocess.run(
@@ -148,7 +150,9 @@ def test_the_digest_is_the_same_in_fresh_processes_with_different_hash_seeds() -
             check=False,
         )
         assert completed.returncode == 0, completed.stderr
-        assert completed.stdout.splitlines()[-1] == f"DIGEST {expected}", hash_seed
+        *_, layout, digest = completed.stdout.splitlines()
+        assert digest == f"DIGEST {expected}", hash_seed
+        assert tuple(layout.split()[1:]) == PINNED_LAYOUT, hash_seed
 
 
 def test_the_layout_is_a_bundle_1_2_placed_by_layered_v3_with_pinned_hashes() -> None:
