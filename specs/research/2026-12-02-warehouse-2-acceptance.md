@@ -8,7 +8,10 @@ Each task of plan 2 that changes or deletes a test of plan 1, or runs a gate, ad
 In progress. Task 22 (layout kinds of 0.19.0: outlined placement, schema 1.2, `layered-v3`) is done; no pinned layout
 hash, digest or trace fixture moved. Task 26 (routes into and out of staging rows, `lane_route`) is done; no pinned
 time, fingerprint, digest or fixture moved, and `benchmarks/layout_safety.py --worlds 100 --first 100000` gives the
-base's figures exactly (Gates).
+base's figures exactly (Gates). Task 27 (lane evidence) is recorded below with two open results: the lane stress exits
+1, through ten waits on a junction that a step aside of the standard policy causes (a defect of plan 1's step aside,
+not fixed here), and the stress shows the corridors over the rows interfering with the lanes, the condition of Step
+3's fallback, which goes to the maintainer (ruling R1); no test of plan 1 changed.
 
 ## Changed expectations
 
@@ -24,6 +27,297 @@ number and a design or companion item).
 
 ## Lane evidence
 
+Task 27, on bigboss (macOS, arm64, 12 cores), on the tree of its commit (base `6feb1632`), with other sessions running
+on the machine (load averages between 3 and 10 during the runs). Tests: `tests/intralogistics/test_lanes.py` (Steps 1
+to 3), `tests/intralogistics/test_lane_worlds.py` (Step 4) and `tests/intralogistics/test_lane_benchmarks.py`; the
+random lane worlds and their monitor are in `tests/intralogistics/lane_worlds.py`. Times are simulated seconds; every
+vehicle of the scenario tests runs at a constant 1 m/s with load and unload times of 1 s (`LANE_TYPE`).
+
+### What the code does: the hold-back claim
+
+`TrafficNetwork._ahead` adds a held-back zone to the claim of leg `k` exactly when leg `k + 1` exists in the same route
+and enters the zone (its segment or its end node is a member) and no leg `0..k` of that route lies in the zone;
+`ReservationController` grants the claim all or nothing; `FreeFlowController` enforces nothing. So the zone is in the
+claim of the leg onto the node just before the zone's first member, only when the legs into the row belong to the same
+travel (Task 26 composes them into one), and a travel that starts on that node claims the zone with its first leg
+instead (D2). The traffic code is unchanged by this task.
+
+### D1, with Step 1 as evidence
+
+A row of buffers (`test_lanes.py`, no staging area, which refuses a zone over the positions only): the row A, P0, P1, B
+joins the bottom road X, J, Y at the junction J and the top road W, K, V at K; X-W and Y-V close the loop, so no node is
+a dead end. `first` starts on Y and takes the pallet on P1 (picked up in 10 s) back to Y; `second`, loaded on X at 5
+while `first` is in the row, takes a pallet to the empty buffer on P0.
+
+- `test_the_claim_onto_the_junction_includes_the_lane_zone`: with the zone over A, P0, P1, B the claims of legs X->J and
+  J->A of the route X, J, A, P0, P1 contain it; the route X, J alone (and X, J, Y) does not.
+- `test_a_zone_over_the_positions_only_is_claimed_one_leg_later`: with the zone over P0, P1 the claim of X->J does not
+  contain it, the claim of J->A does.
+- `test_a_zone_over_the_positions_only_deadlocks_a_wait_for_the_row`: zone over P0, P1 under `WaitOnly`: `second` is
+  granted X->J and waits on J from 7; `first`, leaving the row, waits on P1 for P0 at 15: `RunFailure("deadlock")` at 15
+  naming `first` and `second`, `second` holding J; the lane monitor reports the wait on the junction. With A and B in
+  the zone the same scenario completes under both policies: `second` waits on X from 6 (its claim onto J holds the
+  zone back), `first` concludes at 20 and `second` at 22, no monitor violation. Under the standard policy the
+  positions-only deadlock is resolved, but by `first` stepping aside into the row's far end (P1 to B), after which the
+  two vehicles meet on the row's nodes (the monitor reports it): only D1's zone keeps a row to one vehicle.
+- D2, `test_a_travel_that_starts_on_the_junction_waits_on_it`: `second` picks its pallet up from a buffer on J, so its
+  travel into the row starts on J; its first leg J->A carries the zone and it waits on J from 7, the row's way out;
+  `first` waits on A for J at 17: `RunFailure("deadlock")` at 17 under `WaitOnly`.
+
+### The cases of §9 (Step 2)
+
+`lane_world` of 3 rows by 4 columns; each case under `WaitOnly` and `StandardTrafficPolicy`, the `LaneMonitor` watching
+(no violation in any of the twelve runs). Where a policy matters it is because the standard policy asks an idle vehicle
+in a row to make way as soon as a wait for its row opens; under `WaitOnly` the test sends it out.
+
+| Case (aisles) | `WaitOnly` | `StandardTrafficPolicy` |
+|---|---|---|
+| `test_one_vehicle_per_lane` (loop): drop-off at P(0,0) from the start side, pick-up at P(0,3) from the end side, both at 0 | C-0 holds row 0 first; B-0 waits on SB, the node before SJ0, from 3 to 8 and enters at 11, after C-0 has left by EJ0 at 9 | the same run |
+| `test_the_way_out_is_held` (loop): B-0 idle in row 1, B-1 arrives for it | B-1 waits on SJ0 (before the junction SJ1) from 21 to 43; B-0, sent out at 40, leaves by SJ1 with no wait; B-1 enters by SJ1 at 45 | B-0 makes way at 21; B-1 waits from 21 to 24 and enters at 26 |
+| `test_two_vehicles_enter_one_area_in_different_rows` (loop) | rows 0 and 2 held at once from 17; no wait | the same run |
+| `test_a_drop_off_side_and_a_pick_up_side_at_once` (loop) | rows 0 and 1 at once (B-0 by SA0 at 6, C-0 by EA1 at 7); for row 2, C-1 waits on EJ1 from 11 until B-1 has left by the start side (sent at 30, wait ends at 31) | the same, B-1 making way at 15 (wait ends at 16) |
+| `test_through_traffic_passes_a_junction_while_a_vehicle_waits_for_its_row` (crossing) | W-0 waits on the feeder EF1 from 7 to 21; T-0 passes EJ1 at 9; T-0's arrivals (EB 5, EJ0 7, EJ1 9, EJ2 11, ET 13, ST 20, SRT 22) equal those of the world without B-0 and W-0 | W-0 waits from 7 to 11; T-0's arrivals equal, the same as without the two |
+| `test_through_traffic_toward_a_waiter_on_a_two_way_aisle_closes_a_cycle` (two_way) | `RunFailure("deadlock")` at 30 with B-0 (on SA1, for SJ1), T-0 (on SJ1, for SJ0) and W-0 (on SJ0, for the row) | the deadlock is resolved by T-0's reroute round the end aisle; B-0 concludes at 11, W-0 at 37 |
+
+A finding of the geometry, not of the rule (`test_a_drop_off_side_and_a_pick_up_side_at_once`): in the lane worlds the
+node before row r's junction is row r-1's junction, so a vehicle waiting for row r stands on row r-1's way out. C-0,
+leaving row 1 with its pallet, waits on EA1 for EJ1 for as long as C-1 waits there for row 2 (10 to 31 under
+`WaitOnly`). D1 keeps the junction of the row waited for free; it does not keep free a junction that is the node before
+another row's junction. A layout that puts a node between consecutive junctions avoids this (plan 3's geometry).
+
+### Corridors over the rows (Step 3)
+
+`test_corridors_over_rows_change_nothing` runs every case of Step 2 under both policies three ways: every corridor
+derived; every corridor but the three over the rows (each runs from junction to junction through its row; the test
+removes them from `TrafficNetwork`'s derivation, standing in for the fallback's `corridors: False`, and changes no
+schema); and no corridor derived (`derive_corridors=False`). Records compared: arrivals by vehicle and node, wait
+intervals, conclusion times and outcomes.
+
+- Every corridor against every corridor but those over the rows: equal records in all twelve pairs. With D1's zone the
+  corridor's claim from its port and the zone's held-back claim fall on the same leg, onto the junction.
+- Every corridor against none: equal in eleven pairs. The pair that differs is `two_way` under the standard policy, and
+  its difference comes from a corridor that is over no row: in two-way aisles ST and ET have two neighbours, so the road
+  SJ2, ST, ET, EJ2 is a corridor. At 26 T-0 holds it towards SJ2, so the make-way search for B-0 refuses ST and ET (a
+  corridor held the other way is no free rest), finds no other node (SB and EB are roots of dead ends, the rest service
+  nodes), and B-0 leaves row 1 at 27, when the test sends it, instead of making way at 26 as it does with no corridor
+  (its first arrival on P1_0 at 28 instead of 27; the deadlock and its resolution follow in both).
+
+Ruling R1: in Step 2's cases a pair of records differs with corridors derived and not, which is the literal trigger of
+Step 3's fallback, but the corridor that makes it is over no row and the fallback (lane zones excluded from corridor
+derivation, a layout-file field making files 1.2) would not change it; in those cases the rows' own corridors change
+nothing. The stress shows what the cases do not: the corridors over rows do interfere with the lanes ("Corridors over
+the rows in the stress", below). The fallback was not implemented; layout files keep 1.0 and 1.1 (D8). Both results go
+to the maintainer for a ruling.
+
+### The lane stress (Step 5)
+
+`uv run --all-extras python benchmarks/lane_safety.py --worlds 2000 --first 9940000 --jobs 6`, on the tree of this
+task's commit, 1,788 s of wall clock (10,700 s of CPU), load averages 7.4 to 13.6 from other sessions: **exit 1**. The
+output follows, without the four lists of seeds by outcome (1,232, 377, 768 and 1,623 seeds) and the exit line, which
+the command prints:
+
+```
+worlds 2000 (seeds 9940000..9941999), runs 4000, events 25836143, SimPy steps 10174931 (most in one run 11987)
+runs that raised 0, runs that did not return within the limit 0, runs that did not end within 1000000 steps 0, runs with monitor violations 10
+wall-clock limit 600 s per run, 1788 s, jobs 6
+outcomes: failed deadlock 1609; returned (horizon) 2391
+  wait_only: failed deadlock 1232, returned (horizon) 768
+  standard: failed deadlock 377, returned (horizon) 1623
+violations 10
+VIOLATION 'LANE waited for a row on its access node or junction': 10 runs
+  seed 9940111 standard: 616.191 LANE waited for a row on its access node or junction ['P-0', 'a1_EJ0']
+  seed 9940329 standard: 282.217 LANE waited for a row on its access node or junction ['P-2', 'a1_EJ0']
+  seed 9940423 standard: 879.394 LANE waited for a row on its access node or junction ['P-1', 'a0_EJ0']
+  seed 9940466 standard: 840.803 LANE waited for a row on its access node or junction ['P-0', 'a0_EJ0']
+  seed 9940810 standard: 482.499 LANE waited for a row on its access node or junction ['P-1', 'a0_EJ0']
+  seed 9941020 standard: 144.417 LANE waited for a row on its access node or junction ['P-0', 'a1_EJ0']
+  seed 9941021 standard: 523.488 LANE waited for a row on its access node or junction ['P-0', 'a0_EJ0']
+  seed 9941317 standard: 301.934 LANE waited for a row on its access node or junction ['P-0', 'a0_EJ0']
+  seed 9941594 standard: 719.083 LANE waited for a row on its access node or junction ['P-0', 'a0_EJ0']
+  seed 9941695 standard: 223.654 LANE waited for a row on its access node or junction ['P-2', 'a0_EJ0']
+waits for a row 34648 (all traffic waits 456584); missions concluded 168310
+deadlocks by aisle style: runs; reports resolved with a row / without, unresolved with a row / without; runs failed deadlock with a row / without
+  wait_only loop: runs 419; reports 0 / 0, 0 / 97; failed 0 / 97
+  wait_only loop+two_way: runs 223; reports 0 / 0, 7 / 208; failed 7 / 208
+  wait_only loop+crossing: runs 215; reports 0 / 0, 0 / 173; failed 0 / 173
+  wait_only two_way: runs 471; reports 0 / 0, 41 / 381; failed 41 / 381
+  wait_only two_way+crossing: runs 231; reports 0 / 0, 3 / 226; failed 3 / 226
+  wait_only crossing: runs 441; reports 0 / 0, 0 / 96; failed 0 / 96
+  standard loop: runs 419; reports 0 / 1310, 0 / 0; failed 0 / 0
+  standard loop+two_way: runs 223; reports 172 / 5223, 0 / 45; failed 0 / 45
+  standard loop+crossing: runs 215; reports 0 / 2317, 0 / 0; failed 0 / 0
+  standard two_way: runs 471; reports 684 / 7441, 17 / 253; failed 17 / 253
+  standard two_way+crossing: runs 231; reports 192 / 5823, 0 / 62; failed 0 / 62
+  standard crossing: runs 441; reports 0 / 1251, 0 / 0; failed 0 / 0
+  both policies loop: runs 838; reports 0 / 1310, 0 / 97; failed 0 / 97
+  both policies loop+two_way: runs 446; reports 172 / 5223, 7 / 253; failed 7 / 253
+  both policies loop+crossing: runs 430; reports 0 / 2317, 0 / 173; failed 0 / 173
+  both policies two_way: runs 942; reports 684 / 7441, 58 / 634; failed 58 / 634
+  both policies two_way+crossing: runs 462; reports 192 / 5823, 3 / 288; failed 3 / 288
+  both policies crossing: runs 882; reports 0 / 1251, 0 / 96; failed 0 / 96
+wait_only: moves that ended where they started 0 (runs 0), rest slot Wait answers 3649 (runs 95), rows held without a mission over 60 s 42 (in a retry delay 0), longest 868.3 s
+standard: moves that ended where they started 26 (runs 7), rest slot Wait answers 3731 (runs 279), rows held without a mission over 60 s 1 (in a retry delay 0), longest 125.1 s
+feature: worlds where a run exercised it, runs that exercised it (wait_only, standard)
+  a drop-off in a row: 1981, 3722 (1741, 1981)
+  a pick-up from a row: 1942, 3205 (1263, 1942)
+  a wait for a row: 1931, 3327 (1401, 1926)
+  two rows of one area held at once: 1369, 2214 (855, 1359)
+  a drop-off side and a pick-up side at once: 1296, 1918 (630, 1288)
+  a junction passed while a vehicle waits for its row: 1488, 2195 (726, 1469)
+  a row left while a vehicle waits for it: 1235, 1807 (599, 1208)
+  a rest move out of a row: 1495, 2355 (864, 1491)
+  a make-way move: 1487, 1487 (0, 1487)
+  a make-way move out of a row: 2, 2 (0, 2)
+  a step aside: 928, 928 (0, 928)
+  a give-up: 23, 23 (0, 23)
+  a stuck wait: 879, 1042 (697, 345)
+  a deadlock resolved: 1270, 1270 (0, 1270)
+  a deadlock with a row: 376, 420 (51, 369)
+  a deadlock unresolved: 1232, 1609 (1232, 377)
+  a move that ended where it started: 7, 7 (0, 7)
+  a Wait answer of the rest slot: 311, 374 (95, 279)
+  a row held without a mission beyond the bound: 40, 40 (39, 1)
+  two areas: 1005, 2010 (1005, 1005)
+HELD wait_only: 9940052 (557.3 s), 9940056 (861.5 s), 9940060 (823.9 s), 9940077 (286.6 s), 9940150 (549.8 s), 9940162 (829.3 s), 9940221 (787.5 s), 9940227 (665.8 s), 9940245 (684.7 s), 9940261 (833.4 s), 9940298 (763.6 s), 9940358 (109.1 s), 9940440 (868.3 s), 9940482 (810.6 s), 9940553 (863.2 s), 9940619 (779.4 s), 9940645 (663.0 s), 9940670 (843.7 s), 9940743 (708.1 s), 9940765 (496.5 s), 9940774 (419.6 s), 9940795 (769.2 s), 9940840 (343.6 s), 9941035 (688.2 s), 9941039 (618.4 s), 9941040 (867.1 s), 9941046 (682.5 s), 9941070 (701.7 s), 9941128 (602.8 s), 9941341 (759.8 s), 9941437 (759.5 s), 9941566 (73.2 s), 9941664 (747.7 s), 9941690 (842.5 s), 9941706 (847.3 s), 9941775 (832.6 s), 9941819 (831.6 s), 9941867 (617.2 s), 9941898 (829.2 s)
+HELD standard: 9941089 (125.1 s)
+RETURNED MOVES standard: 9940448 (2), 9940628 (1), 9940928 (7), 9941075 (4), 9941386 (4), 9941407 (1), 9941457 (7)
+```
+
+Every run ended: none raised, none reached the wall-clock limit (600 s), none reached the bound of 1,000,000 SimPy steps
+(the most any run took is 11,987). Every failure is `deadlock`: 1,232 of the 2,000 `WaitOnly` runs and 377 of the
+standard runs. The gate of Step 5 (exit 0) is not met, by ten violations of one check, and the counts of rows held
+without a mission show a second defect; neither is a defect of the evidence, and neither is fixed by this task:
+
+1. **A step aside onto a junction (the ten violations).** In ten runs under the standard policy, all in areas with
+   `two_way` aisles and all at the end junction EJ0 of row 0, a pick-up vehicle waiting on EB, the node before the
+   junction (as D1 means), is chosen as a deadlock's victim and steps aside onto EJ0 (in seed 9941695 from EJ1); its
+   travel then resumes from EJ0, whose first leg EJ0->EA0 carries the row's zone (D2), and it waits on the junction for
+   the row, held by a drop-off vehicle that waits on SA0 to leave by the other side. Seed 9941020 at 143.271:
+   `traffic.deadlock` (D-0, P-0, P-2, T-1) with victim P-0 and action `step_aside`, routed (a1_EB, a1_EJ0); at 144.417
+   P-0 is routed (a1_EJ0, a1_EA0, a1_P0_2) and waits on a1_EJ0 for `a1_lane:0`. The cause is in the step aside
+   (`travel._Trip._try_step_aside`): it asks `standard_target` with `idle` false, and only an idle search leaves the
+   service nodes out, so a junction, a service node by D2, can be a step-aside target. Every one of these waits ends
+   with the pick-up vehicle entering the row once the drop-off vehicle has left by the start side (three of the runs,
+   9941020, 9941317 and 9941695, fail later in a deadlock of their own on the two-way aisle); but while a wait lasts the
+   row's way out on that side is held, which D1 and D2 rule out. A fix belongs to the traffic code (a step-aside search
+   that leaves out junctions, or the nodes from which the resumed route's first claim carries a held-back zone), outside
+   this task.
+2. **A row held for the rest of the run (R4, `WaitOnly`).** 42 episodes in 39 `WaitOnly` runs, the longest 868.3 s,
+   none in a retry delay; one under the standard policy (125.1 s). Seed 9940056 (one area of 1 row by 5, `loop`): D-0
+   drops off at P0_0 at 38.48 and is idle there with nothing to do (the area is full). At that instant its way out,
+   P0_0->SA0, is blocked by `corridor:a0_EA0`, the corridor over row 0, which P-1 still holds the other way: P-1 left
+   the row by EA0 and waits on the junction EJ0, the corridor's port, for ET, held by the idle P-0. `StayInPlace`
+   finds no node and answers None rather than `Wait`, because no vehicle counts as progressing (P-0 has just been
+   given a mission that starts at the end of the round; P-1 is in a traffic wait). Nothing asks the rest slot again:
+   P-0 then waits on EB for row 0, P-1 behind it, and under `WaitOnly` no make-way move frees them, so D-0 holds row 0
+   with no mission until the horizon (861.5 s). The same world with the corridors over rows removed from derivation
+   (the test stand-in of Step 3) holds no row: see the comparison below. Two things combine: a corridor over a row
+   that a vehicle keeps while it stands on the row's junction blocks the way out by the other end; and the stock rest
+   slot's retry rule does not count a vehicle whose mission is about to start.
+
+Moves that ended where they started: none under `WaitOnly`, 26 in 7 runs under the standard policy. The rest slot's
+`Wait` answers: 3,649 in 95 `WaitOnly` runs, 3,731 in 279 standard runs. Deadlocks by aisle style, with a row involved
+(its zone held by a vehicle of the set, or held and needed by one) and without: under `WaitOnly` every failure in worlds
+with only `loop` or `crossing` aisles has no row involved (97, 173 and 96 runs), and 51 of the 1,232 have one, all in
+worlds with `two_way` aisles; under the standard policy 1,065 of the 24,790 deadlock reports have a row involved, and 17
+of the 377 failures, all in worlds with `two_way` aisles. The monitor reports no violation in any deadlocked run: under
+`WaitOnly` a deadlock is an outcome, not a breach of the lane rule.
+
+### Corridors over the rows in the stress
+
+The same 2,000 worlds under both policies, with the corridors over the rows left out of derivation by the test-only
+patch of Step 3 (`test_lanes.without_row_corridors`: `TrafficNetwork._derive_corridors` drops every corridor with an
+interior row node; the script of this comparison is not committed, the monitor's own corridor check was set aside for
+it), on the same tree and machine, 1,743 s:
+
+| | with the corridors over rows | without them |
+|---|---|---|
+| `WaitOnly`: failed `deadlock` | 1,232 | 1,236 |
+| `WaitOnly`: rows held without a mission over 60 s | 42 in 39 runs, longest 868.3 s | 21 in 21 runs, longest 868.3 s |
+| `WaitOnly`: rest slot `Wait` answers | 3,649 | 641 |
+| standard: failed `deadlock` | 377 | 382 |
+| standard: rows held without a mission over 60 s | 1 (125.1 s) | 0 |
+| standard: rest slot `Wait` answers | 3,731 | 2,327 |
+| standard: moves that ended where they started | 26 | 43 |
+| standard: monitor violations | 10 runs | 10, in 9 runs (the same step aside onto EJ0) |
+| waits for a row, both policies | 34,648 | 35,063 |
+| missions concluded, both policies | 168,310 | 171,875 |
+
+So the corridors over the rows do interfere with the lanes, though Step 2's cases do not show it: a vehicle that has
+left a row and waits on its junction keeps the row's corridor, oriented outwards, and a vehicle still in the row cannot
+leave by the other end meanwhile. With them the rest slot answers `Wait` 2.5 times as often and twice as many rows are
+held to the horizon under `WaitOnly`; deadlock failures are about the same. Rows are still held without them (seed
+9940143, held only without them: the vehicle leaving the row waits on its access node for its junction, where a
+through vehicle stands, stuck behind a vehicle that `StayInPlace` left idle on the top of the aisle, which `WaitOnly`
+never moves), and the ten violations remain.
+This is the case design §5.6 names ("if they do, a row is excluded from corridor derivation") and the condition of
+ruling R1: the fallback was not implemented and goes to the maintainer.
+
+### Termination and rows held without a mission
+
+Every run of this task is bounded and checked for ending: a scenario run of `test_lanes.py` and `test_lane_worlds.py` by
+100,000 SimPy steps (each takes under 1,000), a run of the stress by `lane_worlds.STEP_LIMIT` = 1,000,000 SimPy steps
+(the most any of its 4,000 runs took was 11,987), a run of `lane_throughput.py` by 1,000,000 steps per simulated
+hour (the busiest 8-hour run took 225,729). A run that reaches its bound is `"unended"` (`StepLimit`), fails its test,
+and makes both scripts exit non-zero; `test_a_run_past_its_bound_of_steps_is_reported_unended` checks the path.
+
+Ruling R4: `LaneMonitor` counts the episodes in which a vehicle with no mission in progress stands on a row's nodes for
+longer than `lane_worlds.HELD_BOUND` = 60 s (a vehicle leaves a row of at most 6 positions in at most 16 s at the lowest
+speed drawn, its rest move asked for at once; 60 s leaves room for the waits of its way out), and reports apart the
+episodes during which the vehicle stood out a retry delay (`Fleet.delayed`: a mission's `TRAFFIC_WAIT` or a charge's
+`CHARGING_WAIT`). `test_the_monitor_counts_a_row_held_without_a_mission` checks the count. The stress counted 42
+episodes in 39 `WaitOnly` runs (longest 868.3 s) and one under the standard policy (125.1 s), none in a retry delay; its
+output above lists their seeds (`HELD`), and two causes are described with it.
+
+### The cost of a closed row (Step 6)
+
+`uv run --all-extras python benchmarks/lane_throughput.py --hours 8 --jobs 4`, on the tree of this task's commit, every
+configuration for 8 simulated hours (the whole run takes about 20 s of wall clock, so nothing was shortened): exit 0.
+
+```
+one area of 3 by 11, loop aisles, 8 simulated hours per configuration, 22 s, jobs 4
+vehicles per fleet | controller | hours run | pallets per hour | mean drop-off s | mean pick-up s | missions | lane wait mean s | lane wait p95 s | rows closed (share of time) | last conclusion s | waiting at the end | failures | steps | wall s
+1 | wait_only | 8.000 | 76.6 | 40.5 | 44.1 | 1230 | 2.5 | 16.0 | 0.236, 0.224, 0.224 | 28785 | 0 | none | 71099 | 3
+1 | standard | 8.000 | 76.6 | 40.5 | 44.1 | 1230 | 2.5 | 16.0 | 0.236, 0.224, 0.224 | 28785 | 0 | none | 71099 | 3
+1 | free | 8.000 | 73.0 | 40.1 | 39.6 | 1175 | 0.0 | 0.0 | 0.226, 0.210, 0.151 | 28779 | 0 | none | 42170 | 1
+2 | wait_only | 8.000 | 152.6 | 40.8 | 44.0 | 2442 | 1.8 | 12.0 | 0.474, 0.471, 0.453 | 28797 | 0 | none | 141948 | 7
+2 | standard | 8.000 | 152.6 | 40.8 | 44.0 | 2442 | 1.8 | 12.0 | 0.474, 0.471, 0.453 | 28797 | 0 | none | 141948 | 7
+2 | free | 8.000 | 155.2 | 39.2 | 40.1 | 2486 | 0.0 | 0.0 | 0.412, 0.385, 0.385 | 28798 | 0 | none | 89810 | 2
+3 | wait_only | 8.000 | 213.0 | 46.9 | 41.1 | 3411 | 1.4 | 9.0 | 0.644, 0.637, 0.632 | 28797 | 2 | none | 217716 | 11
+3 | standard | 8.000 | 213.0 | 46.9 | 41.1 | 3411 | 1.4 | 9.0 | 0.644, 0.637, 0.632 | 28797 | 2 | none | 217716 | 11
+3 | free | 8.000 | 234.8 | 38.6 | 40.2 | 3756 | 0.0 | 0.0 | 0.579, 0.591, 0.599 | 28772 | 0 | none | 136849 | 3
+4 | wait_only | 8.000 | 216.6 | 46.6 | 44.3 | 3465 | 1.2 | 12.0 | 0.652, 0.646, 0.642 | 28776 | 0 | none | 225729 | 12
+4 | standard | 8.000 | 216.6 | 46.6 | 44.3 | 3465 | 1.2 | 12.0 | 0.652, 0.646, 0.642 | 28776 | 0 | none | 225729 | 12
+4 | free | 8.000 | 247.9 | 38.6 | 40.5 | 3966 | 0.0 | 0.0 | 0.592, 0.623, 0.649 | 28799 | 0 | none | 155841 | 4
+failures by kind: none
+```
+
+No configuration fails or ends jammed. `WaitOnly` and the standard policy give identical runs here: the controller and
+the parking spurs leave no deadlock and no wait behind an idle vehicle, so the policy never acts. A closed row costs
+throughput once the fleets are busy: with 3 and 4 vehicles per fleet the reservation controller moves 213.0 and 216.6
+pallets an hour against 234.8 and 247.9 under free flow (9 % and 13 % less), each drop-off taking about 8 s longer
+(46.9 against 38.6 s), and every row is closed about 64 % of the time (under free flow the column is the share of time
+a vehicle stands in the row). With 1 and 2 vehicles per fleet the difference
+is within the noise of a different sequence (76.6 against 73.0, 152.6 against 155.2). A mission waits for a row 1.2 to
+2.5 s on average, 9 to 16 s at the 95th percentile. Adding a fourth vehicle per fleet to three adds 3.6 pallets an hour
+under reservation, 13.1 under free flow: with three rows, the rows are the bottleneck.
+
+### What this evidence does not show
+
+- The worlds are those of `lane_support`'s geometry (rows of 1 m pitch between two aisles of junctions 2 m apart) with
+  constant speeds: no kinematic profile, battery, charging station or parking area in the stress, one stock rest slot
+  (`StayInPlace`) and one dispatch controller; plan 3's plant geometry, slots and two-lane backbones are not tested
+  here.
+- The lane checks are made after every domain event, on the monitor's body model; a configuration that breaks a rule
+  between two events and restores it before the next is not seen (as for plan 1's monitor).
+- `WaitOnly` resolves no deadlock, and most runs with two-way aisles end early in a head-on deadlock on an aisle; the
+  stress's coverage of rows under `WaitOnly` comes mostly from the worlds with `loop` and `crossing` aisles.
+- A deadlock counts as one with a row when a row's zone is held by a vehicle of the deadlocked set, or held and needed
+  by one; that says a row is part of the cycle, not that the lane rule caused it. No monitor check failed in any of
+  them.
+- The throughput benchmark measures one controller (the plant's sequence in miniature), one area and one seed; under
+  free flow vehicles overlap physically, so it bounds what closing a row costs, it is not a feasible alternative.
+
 ## Gates
 
 Task 26, on bigboss (macOS, arm64), on the tree of its commit (base `6396d5bc`), other sessions running on the machine:
@@ -37,6 +331,27 @@ Task 26, on bigboss (macOS, arm64), on the tree of its commit (base `6396d5bc`),
   `test_three_transfers_keep_the_018_times` (`test_builders.py`, `test_stock_slots.py`), the route oracle and the
   idle-search oracle pass unchanged; no pinned time, fingerprint, digest or fixture changed.
 - `uv run --all-extras ty check src` and `ruff check` / `ruff format --check` clean.
+
+Task 27, on bigboss (macOS, arm64, 12 cores), on the tree of its commit (base `6feb1632`), other sessions running on
+the machine (load averages 7 to 13):
+
+- `uv run --all-extras python benchmarks/lane_safety.py --worlds 2000 --first 9940000 --jobs 6`: **exit 1**, ten
+  monitor violations of one lane check (Lane evidence: a step aside onto a junction); no exception, no timeout, every
+  run ended. The gate of Step 5 is not met.
+- `uv run --all-extras python benchmarks/lane_throughput.py --hours 8 --jobs 4`: exit 0, every configuration run for 8
+  simulated hours (Lane evidence).
+- `uv run --all-extras python benchmarks/layout_safety.py --worlds 100 --first 100000 --jobs 6`: exit 0 with the base's
+  figures exactly after the monitor split: 600 runs, 0 raised, 0 violations; failed 91 (`deadlock` 73,
+  `battery_depleted` 18); `ReservationController` runs 300: traffic waits 10,631, resolved deadlocks 3,098, stuck waits
+  479.
+- `uv run --all-extras pytest -n auto -p no:cacheprovider`: 7,524 passed, 1 skipped; total coverage 99.37 %; 253.67 s
+  at a load near 10 (Task 26: 7,445 in 206 s on a quieter machine; the new tests add about 160 s of CPU, the 40 runs of
+  the lane stress most of it). A first run on an earlier tree failed `tests/execution/test_replay.py` (the known
+  load-sensitive test; 6 of 6 pass alone) and `test_large_fleet_benchmark.py::test_a_run_cut_by_its_budget_exits_two`,
+  because `lane_safety.py` left its `SIGALRM` handler installed in the worker; it now puts the previous one back, and
+  `test_lane_benchmarks.py` checks it.
+- `uv run --all-extras ty check src`, `ruff check src tests benchmarks` and `ruff format --check src tests benchmarks`:
+  clean. `test_random_worlds.py` passes unchanged (151).
 
 ## Decisions
 
@@ -89,3 +404,46 @@ Decisions of Task 26 that the plan left open:
   the retry (head and tail in one lane). This cannot occur under the built-in controllers: the claim of the leg onto
   the junction includes the lane zone (hold-back), so no in-row leg waits after it.
 
+Rulings of the coordinator for Task 27 (2026-12-04):
+
+- **R1, Step 3's fallback.** It applies only if a pair of records actually differs with corridors derived and not; if
+  triggered, it is not implemented and the differing pair goes to the maintainer (it is an exception to D8). Outcome:
+  of Step 2's twelve pairs one differs (`two_way` under the standard policy), through a corridor over no row, which the
+  fallback would not change; but the stress shows the corridors over rows interfering with the lanes (a row held to
+  the horizon under `WaitOnly`; Lane evidence, the comparison without them). The fallback was not implemented; layout
+  files keep 1.0 and 1.1. **Open for the maintainer.**
+- **R4, rows held by a vehicle with no mission.** Counted by `LaneMonitor` over `HELD_BOUND` = 60 s, the episodes in a
+  retry delay (`Fleet.delayed`) reported apart; printed by `LaneRunRecord` (`held`, `held_delayed`, `longest_hold`)
+  and `lane_safety.py`. Evidence only, no failure.
+- **Termination.** Every scenario run of the new tests is bounded by 100,000 SimPy steps, every stress run by
+  1,000,000, every throughput run by 1,000,000 per simulated hour (`lane_worlds.bounded`, `StepLimit`); a run that
+  reaches its bound fails its test and makes the scripts exit non-zero. The rest slot's `Wait` answers and the moves
+  that end where they started are counted.
+- **`WaitOnly`.** The lane cases under `WaitOnly` are the ones that prove the lane rule; each Step 2 case states the
+  outcome under each policy. A `RunFailure(deadlock)` of the stress is not a lane-rule violation unless the monitor
+  reports one; deadlocks are counted by aisle style, with and without a row involved.
+
+Decisions of Task 27 that the plan left open:
+
+- **The monitor split.** `tests/intralogistics/random_worlds.py` gains `TrafficMonitor`, plan 1's monitor without a
+  `WorldSpec`: its geometry is a `Reference` (graph, capacities, zones, corridors derived or not, parking areas and
+  their users, nodes no corridor is derived over) that a subclass gives, and `extents` and `plain` describe the
+  vehicles. `Monitor(TrafficMonitor)` builds the reference from the spec exactly as before; `LaneMonitor` extends
+  `TrafficMonitor`. No result of the random worlds changes: `test_random_worlds.py` passes unchanged and
+  `layout_safety.py --worlds 100 --first 100000` gives the base's figures (Gates). The brief's `FullReplay` and
+  `PalletInvariants` are the base's two replays (from the first event and from the initial state) and its pallet
+  check, recorded as violations rather than raised.
+- **A row involved in a deadlock**: a vehicle of the deadlocked set holds the row's zone, or needs it while another
+  holds it. A claim onto a junction needs the zone whether or not the row is free, so a zone that is needed and held by
+  nobody does not count.
+- **The random lane world** (`lane_worlds.py`): each area is `lane_graph`'s geometry with prefixed node ids, the areas
+  side by side joined by two two-way roads; the source and the sink hang below the first and last area, each with a
+  two-way yard chain where the drop-off and pick-up vehicles start; through vehicle `i` shuttles along one aisle (area
+  `i % areas`, start aisle or end aisle in turn); every type has a minimum gap of 0; the dispatch slot answers
+  `Wait(now + 1)` for a vehicle whose move ended at this instant where it started, as the stock rest slots skip it.
+- **Step 1's networks** are a two-ended row of buffers whose roads close a loop, so that neither the dead-end rule nor a
+  staging area (which refuses a zone over the positions only) decides the claims.
+- **The throughput world** adds a parking area on a spur off each return aisle, where the fleet's vehicles start
+  (`ParkingArea.arrive` before activation), with `NearestParking` as the rest slot: with `StayInPlace` and no node to
+  make way to, a vehicle idle on the top of an aisle closed the other fleet's way round and the 4-vehicle runs jammed
+  within minutes, which measures the miniature world, not a closed row.

@@ -1,0 +1,233 @@
+"""Randomized safety check of staging rows as lanes (plan 2, Task 27; design §5.6, §9).
+
+Run from the repository root:
+  uv run --all-extras python benchmarks/lane_safety.py --worlds 2000 --first 9940000
+
+Each world of ``tests/intralogistics/lane_worlds.py`` (seeds ``--first`` to ``--first + --worlds - 1``) is run under
+``ReservationController`` twice, with ``WaitOnly`` and with ``StandardTrafficPolicy``, to its horizon of 900 s, under
+the ``LaneMonitor``: plan 1's traffic monitor (the replay of the deltas, the pallet invariants, the body model and the
+admission, holding, ledger and wait checks) and the lane checks (at most one vehicle on a row's nodes; a position
+holding a pallet entered only to pick it up; no wait for a row on its access nodes or junctions; a row left by the
+access node it was entered by). A run that fails with a ``RunFailure`` is an outcome of the model, not an error: the
+monitor checked it up to the failure. ``WaitOnly`` resolves no deadlock, so a ``deadlock`` failure is a lane-rule
+violation only when the monitor reports one.
+
+The script prints the counts of worlds, runs, domain events and SimPy steps; the runs that raised, did not return
+within the wall-clock limit, or did not end within the bound of SimPy steps (``lane_worlds.STEP_LIMIT``); the outcomes
+by kind and by policy; the monitor's violations by kind with their runs; the waits for a row; the deadlock reports and
+the runs failed ``deadlock``, by aisle style, with a row involved and without; the rest and make-way moves that ended
+where they started; the rest slot's ``Wait`` answers; the rows held by a vehicle with no mission in progress for longer
+than ``lane_worlds.HELD_BOUND`` seconds, apart and in a retry delay (ruling R4); and, per feature of
+``lane_worlds.LANE_FEATURES``, the worlds and runs that exercised it. The seeds of each outcome come last, then the
+seeds of the runs with a row held over the bound (with the longest episode) and of the runs with moves that ended where
+they started (with their number).
+
+The exit status is 1 exactly when a run raised, did not return within the limit, did not end within the bound of
+steps, or shows a violation. The wall-clock limit uses ``SIGALRM``, so the script runs on POSIX only.
+"""
+
+from __future__ import annotations
+
+import argparse
+from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
+import os
+from pathlib import Path
+import re
+import signal
+import sys
+import time
+import traceback
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tests.intralogistics.lane_worlds import (  # noqa: E402
+    AISLES,
+    HELD_BOUND,
+    LANE_FEATURES,
+    STEP_LIMIT,
+    LaneRunRecord,
+    lane_world_spec,
+    run_lane_world,
+)
+
+POLICIES = ("wait_only", "standard")
+
+
+class _Timeout(Exception):
+    pass
+
+
+def _alarm(signum: int, frame: Any) -> None:
+    raise _Timeout
+
+
+def _run(spec: Any, policy: str, limit: float) -> LaneRunRecord | tuple[str, str]:
+    """The record of one run, or ``(kind, text)`` when it raised or did not return within `limit` seconds; the
+    previous ``SIGALRM`` handler is put back."""
+    previous = signal.signal(signal.SIGALRM, _alarm)
+    signal.setitimer(signal.ITIMER_REAL, limit)
+    try:
+        return run_lane_world(spec, policy=policy)  # type: ignore[arg-type]
+    except _Timeout:
+        return "did not return", f"no return within {limit:g} s"
+    except Exception as exc:
+        return "raised", "".join(traceback.format_exception_only(exc)).strip()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+def world(seed: int, limit: float) -> list[dict[str, Any]]:
+    """The two runs of world `seed`, one per policy."""
+    spec = lane_world_spec(seed)
+    rows = []
+    for policy in POLICIES:
+        found = _run(spec, policy, limit)
+        row: dict[str, Any] = {"seed": seed, "policy": policy, "aisles": spec.aisles}
+        if isinstance(found, tuple):
+            row["failed"] = found
+        else:
+            row["record"] = found
+        rows.append(row)
+    return rows
+
+
+def _limit(text: str) -> float:
+    value = float(text)
+    if not value > 0:
+        raise argparse.ArgumentTypeError("the wall-clock limit must be positive: 0 would remove the bound")
+    return value
+
+
+def _seeds(rows: list[dict[str, Any]]) -> str:
+    return ", ".join(str(row["seed"]) for row in rows) or "none"
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Run the check; the exit status is 1 on an exception, a run that did not return or end, or a violation."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--worlds", type=int, default=200)
+    parser.add_argument("--first", type=int, default=9_940_000, help="the first seed")
+    parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="worker processes")
+    parser.add_argument("--limit", type=_limit, default=600.0, help="wall-clock seconds allowed to each run (positive)")
+    args = parser.parse_args(argv)
+    seeds = range(args.first, args.first + args.worlds)
+    started = time.perf_counter()
+    rows: list[dict[str, Any]] = []
+    if args.jobs == 1:
+        for seed in seeds:
+            rows.extend(world(seed, args.limit))
+    else:
+        with ProcessPoolExecutor(max_workers=args.jobs) as pool:
+            for found in pool.map(world, seeds, [args.limit] * len(seeds), chunksize=2):
+                rows.extend(found)
+    elapsed = time.perf_counter() - started
+    done = [row for row in rows if "record" in row]
+    raised = [row for row in rows if row.get("failed", ("",))[0] == "raised"]
+    late = [row for row in rows if row.get("failed", ("",))[0] == "did not return"]
+    unended = [row for row in done if row["record"].outcome == "unended"]
+    violating = [row for row in done if row["record"].violations]
+    records: list[LaneRunRecord] = [row["record"] for row in done]
+    print(
+        f"worlds {len(seeds)} (seeds {seeds.start}..{seeds.stop - 1}), runs {len(rows)}, "
+        f"events {sum(r.events for r in records)}, SimPy steps {sum(r.steps for r in records)} "
+        f"(most in one run {max((r.steps for r in records), default=0)})"
+    )
+    print(
+        f"runs that raised {len(raised)}, runs that did not return within the limit {len(late)}, "
+        f"runs that did not end within {STEP_LIMIT} steps {len(unended)}, runs with monitor violations {len(violating)}"
+    )
+    print(f"wall-clock limit {args.limit:g} s per run, {elapsed:.0f} s, jobs {args.jobs}")
+    by_outcome: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in done:
+        record = row["record"]
+        kind = record.outcome if record.failure is None else f"failed {record.failure[0]}"
+        if record.outcome == "returned":
+            kind = (
+                "returned (horizon)" if record.now >= lane_world_spec(row["seed"]).horizon else "returned (quiescent)"
+            )
+        by_outcome[kind, row["policy"]].append(row)
+    kinds = sorted({kind for kind, _ in by_outcome})
+    print("outcomes: " + "; ".join(f"{kind} {sum(len(by_outcome[kind, p]) for p in POLICIES)}" for kind in kinds))
+    for policy in POLICIES:
+        print(f"  {policy}: " + ", ".join(f"{kind} {len(by_outcome[kind, policy])}" for kind in kinds))
+    violations: dict[str, list[tuple[dict[str, Any], str]]] = defaultdict(list)
+    for row in violating:
+        for text in row["record"].violations:
+            what = re.split(r" [\[('\"]", text.split(" ", 1)[1], maxsplit=1)[0]  # the kind, before its details
+            violations[what].append((row, text))
+    print(f"violations {sum(len(cases) for cases in violations.values())}")
+    for what in sorted(violations):
+        cases = violations[what]
+        print(f"VIOLATION {what!r}: {len({(row['seed'], row['policy']) for row, _ in cases})} runs")
+        for row, text in cases[:20]:
+            print(f"  seed {row['seed']} {row['policy']}: {text}")
+    for row in raised + late:
+        print(f"{row['failed'][0].upper()} seed {row['seed']} {row['policy']}: {row['failed'][1]}")
+    print(
+        f"waits for a row {sum(r.lane_waits for r in records)} (all traffic waits {sum(r.waits for r in records)}); "
+        f"missions concluded {sum(r.concluded for r in records)}"
+    )
+    print(
+        "deadlocks by aisle style: runs; reports resolved with a row / without, unresolved with a row / without; "
+        "runs failed deadlock with a row / without"
+    )
+    styles = sorted({row["aisles"] for row in done}, key=lambda s: ([AISLES.index(p) for p in s.split("+")], s))
+    for policy in (*POLICIES, None):
+        for style in styles:
+            chosen = [row for row in done if row["aisles"] == style and (policy is None or row["policy"] == policy)]
+            counts: Counter[str] = Counter()
+            for row in chosen:
+                record = row["record"]
+                for action, involved in record.deadlocks:
+                    side = "with" if involved else "without"
+                    counts[f"{'unresolved' if action == 'unresolved' else 'resolved'} {side}"] += 1
+                if record.failure is not None and record.failure[0] == "deadlock":
+                    unresolved = [involved for action, involved in record.deadlocks if action == "unresolved"]
+                    counts["failed with" if unresolved and unresolved[-1] else "failed without"] += 1
+            print(
+                f"  {policy or 'both policies'} {style}: runs {len(chosen)}; reports {counts['resolved with']} / "
+                f"{counts['resolved without']}, {counts['unresolved with']} / {counts['unresolved without']}; "
+                f"failed {counts['failed with']} / {counts['failed without']}"
+            )
+    for policy in POLICIES:
+        chosen = [row["record"] for row in done if row["policy"] == policy]
+        print(
+            f"{policy}: moves that ended where they started {sum(r.returned_moves for r in chosen)} "
+            f"(runs {sum(bool(r.returned_moves) for r in chosen)}), rest slot Wait answers "
+            f"{sum(r.rest_waits for r in chosen)} (runs {sum(bool(r.rest_waits) for r in chosen)}), "
+            f"rows held without a mission over {HELD_BOUND:g} s {sum(r.held for r in chosen)} "
+            f"(in a retry delay {sum(r.held_delayed for r in chosen)}), longest "
+            f"{max((r.longest_hold for r in chosen), default=0.0):.1f} s"
+        )
+    print("feature: worlds where a run exercised it, runs that exercised it (wait_only, standard)")
+    for feature in LANE_FEATURES:
+        runs = [row for row in done if feature in row["record"].features]
+        per = ", ".join(str(sum(row["policy"] == p for row in runs)) for p in POLICIES)
+        print(f"  {feature}: {len({row['seed'] for row in runs})}, {len(runs)} ({per})")
+    for kind in kinds:
+        for policy in POLICIES:
+            if by_outcome[kind, policy]:
+                print(f"SEEDS {kind} {policy}: {_seeds(by_outcome[kind, policy])}")
+    for policy in POLICIES:
+        held = [row for row in done if row["policy"] == policy and (row["record"].held or row["record"].held_delayed)]
+        returned_moves = [row for row in done if row["policy"] == policy and row["record"].returned_moves]
+        if held:
+            print(f"HELD {policy}: " + ", ".join(f"{row['seed']} ({row['record'].longest_hold:.1f} s)" for row in held))
+        if returned_moves:
+            print(
+                f"RETURNED MOVES {policy}: "
+                + ", ".join(f"{r['seed']} ({r['record'].returned_moves})" for r in returned_moves)
+            )
+    for row in unended:
+        print(f"UNENDED seed {row['seed']} {row['policy']}: {row['record'].steps} steps, at {row['record'].now:.3f}")
+    bad = raised or late or unended or violating
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

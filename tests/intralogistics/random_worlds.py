@@ -1389,10 +1389,30 @@ class OpenWait:
     """Whether a ``traffic.wait_stuck`` names it."""
 
 
-class Monitor:
-    """Checks a run of a built world after every domain event; see the module docstring. ``violations`` lists
-    ``(time, what, *details)``; ``events`` counts the domain events seen and ``checked`` those checked against the body
-    model.
+@dataclass(frozen=True)
+class Reference:
+    """What a :class:`TrafficMonitor` checks a run against, built from a description of the world and not from the
+    graph the layout resolved: the graph, every node's capacity by id, the zones in declaration order as ``(id, member
+    ids, capacity, hold_back)`` (a member id is a node id or a segment id ``seg_id(a, b)``), whether corridors are
+    derived, the parking areas ``(name, node id, capacity)`` and, for each vehicle that takes parking places, the nodes
+    it charges on. A derived corridor with an interior node in `no_corridor` is left out (a test that derives no
+    corridor over some nodes says so here; empty for the random worlds)."""
+
+    graph: LayoutGraph
+    capacities: Mapping[str, int]
+    zones: tuple[tuple[str, frozenset[str], int, bool], ...]
+    derive_corridors: bool
+    parking: tuple[tuple[str, str, int], ...] = ()
+    parkers: Mapping[str, set[str]] = field(default_factory=dict)
+    no_corridor: frozenset[str] = frozenset()
+
+
+class TrafficMonitor:
+    """Checks a run after every domain event; see the module docstring. It needs no ``WorldSpec``: its geometry is the
+    :class:`Reference` that :meth:`_reference` returns once the network is bound, and `extents` (vehicle id to length
+    plus minimum gap) and `plain` (the ids of the vehicles without kinematic limits) describe the vehicles.
+    :class:`Monitor` reads all of these from a random world's spec. ``violations`` lists ``(time, what, *details)``;
+    ``events`` counts the domain events seen and ``checked`` those checked against the body model.
 
     What the monitor decides from the traffic events alone: ``waits`` holds the open waits (a ``traffic.wait_started``
     and no ``traffic.wait_ended`` since), each with whether a ``traffic.wait_stuck`` reported it; ``standing`` holds the
@@ -1410,11 +1430,22 @@ class Monitor:
     violation: a failed run stops there. The instant it cut is closed by :meth:`at_failure`.
     """
 
-    def __init__(self, world: BuiltWorld, *, replay: bool = True) -> None:
-        self.world = world
-        self.env = world.env
-        self.controller = world.controller
-        self.reservation = isinstance(world.controller, ReservationController)
+    def __init__(
+        self,
+        env: Environment,
+        controller: Any,
+        fleets: Sequence[Fleet],
+        agvs: Mapping[str, AGV],
+        *,
+        extents: Mapping[str, float],
+        plain: Collection[str],
+        replay: bool = True,
+    ) -> None:
+        self.env = env
+        self.controller = controller
+        self.fleets = tuple(fleets)
+        self.agvs = agvs
+        self.reservation = isinstance(controller, ReservationController)
         self.replay = replay
         self.violations: list[tuple[Any, ...]] = []
         self.failed = False  # a run.failed was seen: nothing after it is checked
@@ -1443,10 +1474,9 @@ class Monitor:
         # (area, AGV) of the slots given back as pre-empted (W47) since the AGV's trip of this instant was routed
         self._preempted: set[tuple[str, str]] = set()
         self._waited_from: dict[str, str] = {}  # the travel state each AGV entered its last traffic wait from
-        fleet_of = {agv_id: fleet.vehicle for fleet in world.spec.fleets for agv_id, _ in fleet.agvs}
-        self.extents = {agv_id: vehicle.length + vehicle.min_gap for agv_id, vehicle in fleet_of.items()}
+        self.extents = dict(extents)
         # Vehicles without kinematic limits: their clear points inside an arc are released at the arrival (spec §6.6).
-        self.plain = {agv_id for agv_id, vehicle in fleet_of.items() if vehicle.profile[0] != "trapezoidal"}
+        self.plain = set(plain)
         self._sure: tuple[tuple[int, float], dict[str, dict[str, Any]]] = (
             (-1, 0.0),
             {},
@@ -1464,17 +1494,17 @@ class Monitor:
 
     # The model, made once the network is bound
 
+    def _reference(self) -> Reference:
+        """The geometry the run is checked against, asked once the network is bound."""
+        raise NotImplementedError
+
     def _setup(self) -> None:
-        world = self.world
-        graph = reference_graph(world.spec)
+        reference = self._reference()
+        graph = reference.graph
         self.graph = graph
-        self._compare_geometry(world.fleets[0].graph)
+        self._compare_geometry(self.fleets[0].graph)
         self.nodes = {node.id: node for node in graph.nodes}
-        facilities: dict[str, int] = {}  # every facility is the first fleet's, which uses them all
-        for _, node, capacity in (*world.spec.parking, *world.spec.chargers):
-            facilities[node] = facilities.get(node, 0) + capacity
-        declared = dict(world.spec.capacities)
-        self.cap = {n: declared.get(n, facilities.get(n, 1)) for n in self.nodes}
+        self.cap = dict(reference.capacities)
         self.around: dict[str, set[str]] = {n: set() for n in self.nodes}
         self.passing: dict[str, bool] = {}
         self.lengths: dict[str, float] = {}
@@ -1484,12 +1514,16 @@ class Monitor:
                 self.around[other.id].add(node.id)
                 self.passing[seg_id(node.id, other.id)] = graph.arc_between(node, other).passing
                 self.lengths.setdefault(seg_id(node.id, other.id), graph.length(node, other))
-        self.zone_members: dict[str, tuple[set[str], int]] = {}
-        for zone in world.spec.zones:
-            members = zone_members(world.spec, zone, graph)
-            ids = {m.id if isinstance(m, Node) else seg_id(m[0].id, m[1].id) for m in members}
-            self.zone_members[zone.id] = (ids, zone.capacity)
-        self.corridors = self._corridors() if world.spec.derive_corridors else []
+        self.zones = reference.zones
+        self.zone_members: dict[str, tuple[set[str], int]] = {
+            zone_id: (set(ids), capacity) for zone_id, ids, capacity, _ in reference.zones
+        }
+        self.derive_corridors = reference.derive_corridors
+        self.corridors = (
+            [found for found in self._corridors() if not set(found[0][1:-1]) & reference.no_corridor]
+            if reference.derive_corridors
+            else []
+        )
         self.corridor_steps: dict[str, dict[tuple[str, str], str]] = {}
         for chain, _ in self.corridors:
             # As the network orients a corridor: forward from the port with the smaller id, or, for a chain that
@@ -1499,15 +1533,9 @@ class Monitor:
             steps = self.corridor_steps[f"corridor:{min(chain[1:-1])}"] = {}
             for u, v in zip(forward, forward[1:]):
                 steps[u, v], steps[v, u] = "forward", "backward"
-        self.areas = {name: (node, capacity) for name, node, capacity in world.spec.parking}
-        chargers = {node for _, node, _ in world.spec.chargers}
+        self.areas = {name: (node, capacity) for name, node, capacity in reference.parking}
         # The AGVs that take parking slots (of a fleet that uses the parking areas), with the nodes they charge on.
-        self.parkers = {
-            agv_id: chargers if fleet.chargers else set()
-            for fleet in world.spec.fleets
-            if fleet.parking
-            for agv_id, _ in fleet.agvs
-        }
+        self.parkers = dict(reference.parkers)
         if self.reservation:
             self.segments = {segment.id: segment for segment in self.controller.network.segments}
             self._compare_traffic()
@@ -1550,10 +1578,7 @@ class Monitor:
                 "built node capacities differ from the spec",
                 [(k, self.cap.get(k), found_caps.get(k)) for k in keys[:4]],
             )
-        expected = {
-            zone.id: (frozenset(self.zone_members[zone.id][0]), zone.capacity, zone.hold_back)
-            for zone in self.world.spec.zones
-        }
+        expected = {zone_id: (ids, capacity, hold_back) for zone_id, ids, capacity, hold_back in self.zones}
         found = {
             zone.id: (
                 frozenset(m.id if isinstance(m, Node) else seg_id(m[0].id, m[1].id) for m in zone.members),
@@ -1610,7 +1635,7 @@ class Monitor:
         """Check the holdings exactly whenever a travel of any fleet returns or raises: each fleet's travel executor
         (``fleet.executor.travels``) is wrapped."""
         monitor = self
-        for fleet in self.world.fleets:
+        for fleet in self.fleets:
             travels = fleet.executor.travels
             original = travels.travel
 
@@ -1653,12 +1678,10 @@ class Monitor:
         if not self._ready:
             self._setup()
         if self.bodies is None:
-            if self.reservation and len(self.controller.ledger.placed()) < len(self.world.agvs):
+            if self.reservation and len(self.controller.ledger.placed()) < len(self.agvs):
                 return
-            self.bodies = {
-                agv.id: Body(agv, agv.agv_type.length + agv.agv_type.min_gap) for agv in self.world.agvs.values()
-            }
-            if self.reservation and self.world.spec.derive_corridors:
+            self.bodies = {agv.id: Body(agv, agv.agv_type.length + agv.agv_type.min_gap) for agv in self.agvs.values()}
+            if self.reservation and self.derive_corridors:
                 mine = sorted(sorted(members) for _, members in self.corridors)
                 ledger = self.controller.ledger
                 theirs = sorted(sorted(m.id for m in ledger.members(c)) for c in self.controller.network.corridors)
@@ -1707,7 +1730,7 @@ class Monitor:
     def _check_durations(self, t: float) -> None:
         """Each vehicle's state durations, the open interval of its current state included, sum to the time observed
         since the start of the run (within ``1e-9`` of it)."""
-        for agv in self.world.agvs.values():
+        for agv in self.agvs.values():
             total = math.fsum(agv._durations_now().values())
             if abs(total - t) > 1e-9 * max(1.0, t):
                 self.violation("state durations differ from the time observed", agv.id, total)
@@ -2262,7 +2285,7 @@ class Monitor:
                     directions[agv_id] = steps[arc[0], arc[1]]
             if len(set(directions.values())) > 1:
                 self.violation("PHYSICAL opposite directions in a corridor", chain, directions)
-        agvs = self.world.agvs
+        agvs = self.agvs
         ledger = self.controller.ledger
         against_record: set[tuple[str, str]] = set()
         for agv_id, (sure_n, _, sure_s, _) in occupancy.items():
@@ -2406,6 +2429,52 @@ class Monitor:
             explained.update(agv_id for ids in self.standing for agv_id in ids)
             if set(self.waits) - explained:
                 self.violation("open wait with no report", sorted(set(self.waits) - explained))
-        for agv in self.world.agvs.values():
+        for agv in self.agvs.values():
             if agv.motion is not None and not agv.motion.get("stalled"):
                 self.violation("motion left at quiescence", agv.id)
+
+
+class Monitor(TrafficMonitor):
+    """The :class:`TrafficMonitor` of a random world: its reference, its vehicles' extents and which of them have no
+    kinematic limits come from the world's spec (`reference_graph`, `zone_members`, the declared capacities, and the
+    parking areas' and chargers' capacities on their nodes)."""
+
+    def __init__(self, world: BuiltWorld, *, replay: bool = True) -> None:
+        self.world = world
+        fleet_of = {agv_id: fleet.vehicle for fleet in world.spec.fleets for agv_id, _ in fleet.agvs}
+        super().__init__(
+            world.env,
+            world.controller,
+            world.fleets,
+            world.agvs,
+            extents={agv_id: vehicle.length + vehicle.min_gap for agv_id, vehicle in fleet_of.items()},
+            plain={agv_id for agv_id, vehicle in fleet_of.items() if vehicle.profile[0] != "trapezoidal"},
+            replay=replay,
+        )
+
+    def _reference(self) -> Reference:
+        spec = self.world.spec
+        graph = reference_graph(spec)
+        facilities: dict[str, int] = {}  # every facility is the first fleet's, which uses them all
+        for _, node, capacity in (*spec.parking, *spec.chargers):
+            facilities[node] = facilities.get(node, 0) + capacity
+        declared = dict(spec.capacities)
+        zones = []
+        for zone in spec.zones:
+            members = zone_members(spec, zone, graph)
+            ids = frozenset(m.id if isinstance(m, Node) else seg_id(m[0].id, m[1].id) for m in members)
+            zones.append((zone.id, ids, zone.capacity, zone.hold_back))
+        chargers = {node for _, node, _ in spec.chargers}
+        return Reference(
+            graph=graph,
+            capacities={node.id: declared.get(node.id, facilities.get(node.id, 1)) for node in graph.nodes},
+            zones=tuple(zones),
+            derive_corridors=spec.derive_corridors,
+            parking=spec.parking,
+            parkers={
+                agv_id: chargers if fleet.chargers else set()
+                for fleet in spec.fleets
+                if fleet.parking
+                for agv_id, _ in fleet.agvs
+            },
+        )
