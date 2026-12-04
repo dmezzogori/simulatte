@@ -2246,6 +2246,17 @@ pinned router log (search and oracle each ask for `Z`) would change. (b) tests t
 under that controller and view only, after the check of the route (which `TestRouters` pins first), once per distinct
 claim of a search.
 
+Ruling of the controller on the review of this fix (`.superpowers/sdd/2026-12-02-warehouse-1c-migration/fix-i1-review.md`,
+Importants 1 and 2): both restrictions stand. The pinned router logs of `TestRouters` and `TestScenes` document the
+order "routes checked only when examined" and "asked once per candidate" that routers of the user's own may rely on,
+and widening gains nothing on the benchmark (no search of its first hour is not idle, and at most 47 of its 5,004 route
+checks are of a candidate whose first claim is blocked). What they leave as before, counted by the review on 100
+random worlds (seeds 100000 to 100099): 7,283 of the 9,807 route checks are of candidates whose first claim is
+blocked, and 146 searches that are not idle have every way out blocked (2,047 router calls, 2,020 route checks, all
+for an answer of None). Where the whole search would raise (a router that raises, or an invalid route of a router of
+the user's own), the idle search cut short answers None: documented in the docstring and the guide rather than made
+equal, which would mean asking the router; a new scene in `TestNoWayOut` shows it.
+
 M9 of the review (corrections of this record, no test changed): the two §17 scenarios of `test_traffic_scenarios.py`
 that run differently from 0.18.0 across instants are now rows of its table, with the review's measurements on both
 trees, and the sentence that said every scenario keeps its graph, vehicles, starts and times names them; the row of
