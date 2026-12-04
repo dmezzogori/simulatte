@@ -269,3 +269,81 @@ crash occurs on `90242def`, before this fix round (`test_route_oracle.py::TestWo
 `git archive` copy: `1 failed, 522 passed`, worker crashed on the same case). So it predates this work's fix round; CI
 runs 3.12 without coverage. Not chased, as assigned; the three intermittent `tests/execution` failures the assignment
 names did not occur on 3.12 apart from the `test_replay.py` one above.
+
+## After the investigation of the deadlock share
+
+The reviewer session investigated finding I5 on a detached copy of `90242def`
+(`specs/research/2026-12-02-warehouse-deadlock-share.md`, committed unchanged but for a first line). Its conclusion: the
+rise of runs with an unresolved deadlock comes from the worlds as the migration built them (batteries that no longer
+strand, one bay per order), not from a regression of the fleet layer; and two defects. On the coordinator's second
+follow-up assignment, by the same method (an implementer and a reviewer per fix, scoped re-reviews), with commits
+carrying no attribution trailer:
+
+| Commit | Subject |
+|---|---|
+| `64448a28` | docs(specs): the investigation of the share of runs with an unresolved deadlock |
+| `a2fd90f5` | docs(specs): W66, the rest decision of stage 2's ruling 23, open for Davide |
+| `055f9374` | fix(intralogistics): NearestParking does not park again a vehicle that has just made way (D1) |
+| `547d68df` | fix(intralogistics): a charge's travel may give up, keeping its place (D2) |
+| `8fbbe2bc` | refactor(intralogistics)!: drop the swap_pool field and the mode of the charging events (W65's leftovers) |
+| `806d1c85` | test(intralogistics): the safety evidence runs the WaitOnly worlds under the standard policy too |
+| `c28c8a2c` | test(intralogistics): the W61 world test asserts the give-up back into the delay itself (review of the fixes) |
+| `6327f1f6` | docs(specs): the evidence after the fixes of D1 and D2, paired with 0.18.0 |
+| `be01b207` | docs(specs): gates and benchmark after the fixes of D1 and D2 |
+
+**D1.** World 9930742 under the standard policy never returned (`NearestParking` sent back to a parking area each
+vehicle that had just made way out of it). Now a vehicle idle at this instant at the end of a make-way move that may stay
+where it stands is not sent to park (`View.move_ended`); the world's run ends, and a test runs it. The guide says the
+same loop is open to any rest slot that parks a vehicle at every `VEHICLE_IDLE`. Six pinned tests moved, each listed in
+the acceptance record; two replaced pinned worlds (2000040 → 100250, 100059 → 100014) were checked by the review of
+the fixes, which found that 100250 does not show its case: the W61 test now asserts the give-up back into the delay
+itself and keeps world 2000422 only.
+
+**D2.** A charge's travel may give up as 0.18.0 allowed: the vehicle keeps its reserved place, stands in
+`CHARGING_WAIT` where it stopped, may be made way, and goes on after the policy's delay or at the end of a move made
+meanwhile; its give-ups count against `max_give_ups` (`View.delayed`). Four pinned tests moved; the world that shows W63
+deciding an outcome is now 100540 (100381 no longer does). **For Davide's confirmation:** the stock rest slots leave a
+vehicle in a charge's retry delay alone (otherwise `StayInPlace` moved it off a service node and a lane world failed
+`battery_depleted`); W62 states the case of a queued vehicle, not of one in its delay.
+
+**W65's leftovers.** The always-null `swap_pool` field and the `mode` of the charging events are removed (Davide agreed
+on 2026-12-04); ten random-world fingerprints and two builder digests re-pinned, four trace fixtures and three map
+frames regenerated (the Studio harness shots are byte-identical, so no baseline changed).
+
+**Ruling 23** (the rest decision asked again while a vehicle must move) is unchanged and recorded as W66, an open point
+for Davide after plan 3's first profile, with the report's figure (98 deadlocked runs in 8,199).
+
+**Evidence.** The safety script now also runs the reservation runs of every `WaitOnly` world under the standard policy,
+reported apart; the existing lines keep their meaning (checked by the review). The three 1,000-world ranges on the final
+code: each exit 0, no raise, none not returned, no violation; `deadlock` 989, 972 and 1,400 runs (993, 975 and 1,404
+after W63), and 293 of the 801 forced standard runs; `battery_depleted` 18, all in the undersized worlds 100017, 100041
+and 100087. Task 13's floors are reached at N = 105 (11,189 waits, 3,269 resolved deadlocks; 104 gives 3,254). Paired
+with 0.18.0 run by run (a per-run baseline of `07fbc29a` re-made for this round, matching the report's 748, 735 and 761):
+runs with an unresolved deadlock under the standard policy over every world, 2,244 of 9,000 (24.9 %) on 0.18.0 and 2,954
+(32.8 %) on the head; under `WaitOnly` over its quarter, 231 of 801 (28.8 %) and 700 (87.4 %). The report's accounting
+(the worlds +727, the layer -68) is cited in the acceptance record, where I5 said the comparison was missing; its
+switches were not re-measured on the new head.
+
+**Gates.** Overhead gate on `6327f1f6`: against released 0.12.0 -24.6 % (u90), -22.4 % (u95); against the stripped copy
++8.8 %, +8.7 % (limit +12.5 %); load 2.79 before, 3.72 after. The 8-hour large-fleet run, alone but for two processes of
+another worktree and a backup (load 2.79 before, 3.58 after): **268.0 s** (252.4 s after the fix of I1, 304.9 s for
+0.18.0), 2,650,988 events, every count equal to the run after I1, `failures: none`, 176 MB peak; the fingerprint changed
+as expected (D1, D2, W65's fields): `9273089ee9f28aac31542ff4bba670e7102f89137a5ea43333f16494d4447e7d`.
+
+**Left.** Davide's confirmation of the D2 rest-slot rule; W66; the review of the fixes' Minors 5 and 6 (two cases without
+a test, recorded); the reviews' remaining minors, in the ledger.
+
+**Final run**, on the tree of this note's commit (the amend that writes this paragraph changes nothing else), bigboss,
+CPython 3.14.3, load 8.08 at the start (another worktree's processes running): `uv run --all-extras pytest -n auto -p
+no:cacheprovider`, then `ruff check src tests benchmarks examples`, `ruff format --check src tests benchmarks examples
+docs`, `ty check src`:
+
+```
+Required test coverage of 99% reached. Total coverage: 99.34%
+=========== 7224 passed, 1 skipped, 36 warnings in 199.93s (0:03:19) ===========
+All checks passed!
+489 files already formatted
+All checks passed!
+```
+
+The branch is pushed to `origin/feature/warehouse` after this commit, as Davide asked.
