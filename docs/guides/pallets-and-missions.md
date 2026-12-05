@@ -39,6 +39,8 @@ will take it must end first) and one with an open transport request (cancel it f
 `live_pallets(env)` lists the pallets created and not removed, in creation order. The environment holds them weakly: a
 holder must remove its pallets before it is dropped.
 
+A `Stand`, `Rack`, `StagingArea` or `Dock` is built before the environment's activation and raises `RuntimeError` after it, as `Coordinator` does; a `Truck` is the exception, since trucks arrive during a run.
+
 A `SKU` is a frozen record of an `id`, a `weight` and a `volume`. The weight is the load the vehicle carries (it enters
 the depletion function and the speed profile's load factor); nothing checks a capacity, because a vehicle carries one
 pallet.
@@ -307,7 +309,7 @@ inside the row when a mission is validated (`check_reachable`):
 - `lane_conflict`, for a drop-off only: the target lies on the in-row path of a mission that holds a reservation or an
   exit reservation on another position of the same row (it enters from its operation's side).
 
-Either refusal changes nothing. Whether the row's traffic is correct, with which zone over which nodes, is a property of
+Either refusal changes nothing. The check runs when a mission is confirmed: do not create pallets on a staging area's positions during a run, since a pallet created on the in-row path of a confirmed mission is not checked against it. Whether the row's traffic is correct, with which zone over which nodes, is a property of
 the network; [Lanes](intralogistics.md#lanes-the-rows-of-a-staging-area) in the intralogistics guide declares it, says
 where a waiting vehicle stands and what is checked at activation. The area keeps no order logic: which pallet goes to
 which row is the slot's decision.
