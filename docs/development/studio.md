@@ -243,8 +243,9 @@ browsers.
 
 The images were made in the Playwright container of the pinned version, on the native linux/arm64 image,
 because amd64 emulation crashes Chromium on Apple Silicon. CI runs on x86_64 and has not been verified against
-them, so the first CI run may need them refreshed. To regenerate the baselines, and for the container recipe,
-the files to commit and what to do when CI differs, see `studio/browser/README-baselines.md`.
+them, so the first CI run may find differences in antialiasing and need them refreshed (from the CI run's
+`playwright-report` artifact). To regenerate the baselines, and for the container recipe, the files to commit and
+what to do when CI differs, see `studio/browser/README-baselines.md`.
 
 ### The bench
 
@@ -268,10 +269,12 @@ lines. The design is in the amendment at the end of `specs/2026-11-25-studio-map
 `map/holders.ts` reads the recorded state of each kind into a shape on its facility item (`RackShape`,
 `StagingShape`, `DockShape`, `LineShape`; a truck is the dock's `shape.truck`, and the pallet on a line's stand the line's
 `shape.output`).
-A part is not an item of its own: the truck of a dock and the stand of a line are listed in `MapModel.parts`, so the
-scene and `pickMap` skip their plain glyphs and the selection resolves them to their owner (`ownerOf`). The layout-only
-part of a shape (the bands of a rack, the cells of a staging area, their constants) belongs to the `StaticMap`, built
-once per layout object; the recorded state of a frame never enters it. A rack whose state lacks `bay_width`, `depth` or
+A part is not an item of its own. `MapModel.parts` holds the stands of lines; the truck of a dock is the dock's
+`shape.truck`, and its plain glyph is skipped by `UNPLACEABLE` (`draw/pick.ts`). The scene and `pickMap` skip the glyphs
+of both, and the selection resolves them to their owner (`ownerOf`). The layout-only part of a shape (the aisle points
+of a rack and the cells of a staging area, with their constants) belongs to the `StaticMap`, built once per layout
+object; the recorded state of a frame never enters it. The bands of a rack are computed when it is drawn
+(`rackLocal` in `draw/holders.ts`). A rack whose state lacks `bay_width`, `depth` or
 `aisle_width` (P1) has no bands and is drawn as its outline.
 
 ### The fill cache
@@ -322,8 +325,8 @@ render with labels on.
 ### The `plant100` bench
 
 `plant100` in `studio/bench/glyphs.py` is a plant of four racks (2,000 slots), four staging areas, four docks, eight
-lines and 100 vehicles on a network declared by `Explicit` under `ReservationController`, recorded for 1,800 s. Its scene
-p95 on bigboss (Apple M4 Pro, ANGLE on Metal) is 5.8 to 5.9 ms against the budget of 16.7 ms, and `fleet100` 4.5 to 4.7
+stands (line outputs) and 100 vehicles on a network declared by `Explicit` under `ReservationController`, recorded
+for 1,800 s. Its scene p95 on bigboss (Apple M4 Pro, ANGLE on Metal) is 5.8 to 5.9 ms against the budget of 16.7 ms, and `fleet100` 4.5 to 4.7
 ms; the figures and the shot are in the acceptance record, and the commands in `studio/bench/README.md`.
 
 ## Model metadata and stopping (0.16)

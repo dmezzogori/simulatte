@@ -4,8 +4,8 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Status:** written on 2026-12-02 from the approved design, while plan 3 was being written, and brought in line with
-plan 3 afterwards: the recorded state of `production_line` drawn here is plan 3's (Task 40). No task is implemented
-yet. Amended on 2026-12-05 by stage 7 against the code at a8015033 (the audit's findings A1 to A13, B1 to B8 and C1 to C7, recorded in the stage 7 result note); Task 69 waits for plan 3.
+plan 3 afterwards: the recorded state of `production_line` drawn here is plan 3's (Task 40). Tasks 62 to 68 and 70 are implemented on `feature/warehouse-studio` (stage 7), Task 69 waits for plan 3, and Task 61
+was folded into plan 2. Amended on 2026-12-05 by stage 7 against the code at a8015033 (the audit's findings A1 to A13, B1 to B8 and C1 to C7, recorded in the stage 7 result note).
 
 **Goal:** Studio draws racks, staging areas, docks with their trucks, production lines, buffers and stands from the
 recorded state and the layout, with their fill; a loaded vehicle carries a pallet mark; the Overview panel and the
