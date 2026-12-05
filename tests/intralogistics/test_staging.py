@@ -152,6 +152,36 @@ def test_reachable_with_a_position_between_occupied_reserved_or_only_the_target(
         area.reachable(alone, "middle")  # type: ignore[arg-type]
 
 
+def test_lane_conflict_for_a_staging_area_that_drops_off_at_the_end() -> None:
+    """With ``drop_off="end"`` a drop-off enters the row from its end: a drop-off to a position nearer the end than a
+    reserved one lies on that mission's path (``lane_conflict``), and one beyond it is blocked (``lane_blocked``)."""
+    env = Environment()
+    ref = env.layout.node
+    chain = ["A", "P0", "P1", "P2", "B"]
+    nodes = {name: Node(name, float(x), 0.0) for x, name in enumerate(chain)}
+    arcs = [Arc(nodes[a], nodes[b], bidirectional=True) for a, b in zip(chain, chain[1:])]
+    members = [*chain, *zip(chain, chain[1:])]
+    env.layout.set_network(
+        Explicit(
+            LayoutGraph(list(nodes.values()), arcs),
+            zones={"lane": {"members": members, "capacity": 1, "hold_back": True}},
+        )
+    )
+    area = StagingArea(
+        env=env,
+        name="ROW",
+        rows=[[ref("P0"), ref("P1"), ref("P2")]],
+        access=[(ref("A"), ref("B"))],
+        drop_off="end",
+        pick_up="start",
+    )
+    env.layout.prepare()
+    agv = AGV(env=env, agv_type=LANE_TYPE, agv_id="v0", initial_node=ref("A"))
+    area.position(0, 1).reserve(FakeMission("mission-0"))  # a drop-off confirmed at column 1, entered from the end
+    assert area.check_reachable(area.position(0, 2), agv, "drop_off") == "lane_conflict"
+    assert area.check_reachable(area.position(0, 0), agv, "drop_off") == "lane_blocked"
+
+
 def test_check_reachable_names_lane_blocked_and_lane_conflict() -> None:
     world = prepared()
     area, agv = world.area, world.vehicles["B-0"]
@@ -267,6 +297,7 @@ def one_row(
         ({"zone": {"members": ["A", "P0", "P1", "B", ("J", "A")]}}, r"members outside the row: \(A, J\)"),
         ({"zone": {"members": ["X"]}}, "no zone covers the row's nodes A, P0, P1, B"),
         ({"zones": {"other": {"members": ["P1"], "capacity": 1}}}, r"2 zones cover the row \('lane', 'other'\)"),
+        ({"zones": {"other": {"members": [("J", "A")], "capacity": 1}}}, r"2 zones cover the row \('lane', 'other'\)"),
         ({"branch": True}, "access node A must have exactly two neighbours.*it has 3: J, P0, Y"),
         ({"one_way": True}, "P0 and P1 must be joined by arcs in both directions; there is no arc P1 -> P0"),
     ],
@@ -441,9 +472,9 @@ def test_an_area_built_after_preparation_is_checked_at_once() -> None:
     ref = good.layout.node
     late = StagingArea(env=good, name="LATE", rows=[[ref("P0_0"), ref("P0_1")]], access=[(ref("SA0"), ref("EA0"))])
     assert ids(late.lanes()[0].nodes) == ["SA0", "P0_0", "P0_1", "EA0"] and late.position(0, 1).node.id == "P0_1"
-    good.activate()
     with pytest.raises(LayoutError, match="node objects|handles"):
         StagingArea(env=good, name="BAD", rows=[[Node("P0_0", 2.0, 0.0)]], access=[(ref("SA0"), ref("EA0"))])  # type: ignore[list-item]
+    good.activate()
 
 
 def test_two_handles_of_one_node_are_refused() -> None:
@@ -689,3 +720,13 @@ def test_the_aisles_of_the_lane_worlds_run_as_their_style_says(aisles: str) -> N
                 assert feeder not in by_id
     for a, b in (("SB", "EB"), ("ST", "ET"), ("SRC", "SB"), ("SNK", "EB"), ("SA0", "P0_0"), ("P0_3", "EA0")):
         assert ways(a, b) == both, (a, b)
+
+
+def test_a_staging_area_is_built_before_activation() -> None:
+    env = Environment()
+    world = lane_world(env)
+    env.activate()
+    ref = env.layout.node
+    with pytest.raises(RuntimeError, match="StagingArea: a staging area is built before activation"):
+        StagingArea(env=env, name="late", rows=[[ref("P0_0")]], access=[(ref("SA0"), ref("EA0"))])
+    assert world.area.rows == 3

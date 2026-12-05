@@ -107,6 +107,8 @@ class StagingArea(Holder, Entity, kind="staging_area"):
         heading: float | None = None,
         label: str | None = None,
     ) -> None:
+        if env.activated:
+            raise RuntimeError("StagingArea: a staging area is built before activation")
         grid = tuple(tuple(row) for row in rows)
         if not grid:
             raise ValueError(f"StagingArea {name!r}: rows must have at least one row")

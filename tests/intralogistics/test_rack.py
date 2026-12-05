@@ -366,7 +366,10 @@ def test_slot_addresses() -> None:
         rack.address(w.source.positions[0])
     with pytest.raises(ValueError, match="vertical"):
         rack.aisle_node(4)
-    one_side = Rack(env=w.env, name="rack-Q", aisle=[w.env.layout.node("R")], levels=(0.0,), sides=("right",))
+    prepared = Environment()  # a rack is built before activation: here after the layout is prepared
+    prepared.layout.set_network(Explicit(LayoutGraph([Node("R", 0.0, 0.0)], [])))
+    prepared.layout.prepare()
+    one_side = Rack(env=prepared, name="rack-Q", aisle=[prepared.layout.node("R")], levels=(0.0,), sides=("right",))
     assert one_side.aisle_node(0).id == "R"  # made after preparation: bound at once
     with pytest.raises(ValueError, match="side"):
         one_side.slot(0, 0, "left", 0)
@@ -603,3 +606,12 @@ def test_the_vehicle_states_of_a_lifted_service_count_as_service() -> None:
     agv = w.agvs[0]
     assert w.of(MissionConcluded) and agv.state is AGVState.IDLE
     assert agv.state_durations[AGVState.SERVICE] == math.fsum(agv.state_durations.values()) == 1.0 + 12.0 + 2.0 + 6.0
+
+
+def test_a_rack_is_built_before_activation() -> None:
+    env = Environment()
+    env.layout.set_network(Explicit(LayoutGraph([Node("R", 0.0, 0.0)], [])))
+    node = env.layout.node("R")
+    env.activate()
+    with pytest.raises(RuntimeError, match="Rack: a rack is built before activation"):
+        Rack(env=env, name="late", aisle=[node], levels=LEVELS)

@@ -73,6 +73,8 @@ class Dock(Entity, kind="dock"):
         width: float = 2.4,
         label: str | None = None,
     ) -> None:
+        if env.activated:
+            raise RuntimeError("Dock: a dock is built before activation")
         for field, value in (("length", length), ("width", width)):
             if not (_real(value) and value > 0):
                 raise ValueError(f"Dock {name!r}: {field} must be finite and positive, got {value!r}")

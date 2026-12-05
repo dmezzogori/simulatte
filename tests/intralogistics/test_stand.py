@@ -173,3 +173,12 @@ def test_the_node_is_pending_until_the_layout_is_prepared_and_read_only() -> Non
         stand.node = Node("S", 0.0, 0.0)  # type: ignore[misc]
     with pytest.raises(LayoutError):
         Stand(env=env, name="X", node=Node("S", 0.0, 0.0))  # type: ignore[arg-type]
+
+
+def test_a_stand_is_built_before_activation() -> None:
+    env = Environment()
+    env.layout.set_network(Explicit(LayoutGraph([Node("S", 0.0, 0.0)], [])))
+    node = env.layout.node("S")
+    env.activate()
+    with pytest.raises(RuntimeError, match="Stand: a stand is built before activation"):
+        Stand(env=env, name="late", node=node)

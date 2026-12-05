@@ -35,6 +35,8 @@ class Stand(Holder, Entity, kind="stand"):
     )
 
     def __init__(self, *, env: Environment, name: str, node: NodeRef | PortRef, label: str | None = None) -> None:
+        if env.activated:
+            raise RuntimeError("Stand: a stand is built before activation")
         self.env = env
         self.name = name
         self._node, self._pending_node = node_input(env, node, component="Stand", parameter="node")

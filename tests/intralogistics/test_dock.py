@@ -622,3 +622,11 @@ def test_a_truck_needs_a_dock() -> None:
     for dock in (w.source, None, "dock-D"):
         with pytest.raises(ValueError, match="dock must be a Dock"):
             Truck(env=w.env, dock=dock, capacity=1)  # type: ignore[arg-type]
+
+
+def test_a_dock_is_built_before_activation_but_a_truck_may_arrive_later() -> None:
+    w = DockWorld()
+    assert w.env.activated
+    with pytest.raises(RuntimeError, match="Dock: a dock is built before activation"):
+        Dock(env=w.env, name="late", node=w.env.layout.node("N"))
+    assert w.truck(capacity=1).dock is w.dock  # a truck is built during the run

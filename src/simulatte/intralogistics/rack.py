@@ -120,6 +120,8 @@ class Rack(Holder, Entity, kind="rack"):
         heading: float | None = None,
         label: str | None = None,
     ) -> None:
+        if env.activated:
+            raise RuntimeError("Rack: a rack is built before activation")
         handles = tuple(aisle)
         if not handles:
             raise ValueError(f"Rack {name!r}: aisle must name at least one node")

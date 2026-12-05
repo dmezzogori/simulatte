@@ -103,7 +103,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   the run `battery_depleted`, and `depart()`, which removes the pallets and retires the truck, refusing (`ValueError`,
   nothing changed) while a mission has reserved a position, a vehicle is inside or a pallet has an open request. The
   events `truck.arrived` and `truck.departed`, the trigger `Trigger.TRUCK_ARRIVED`, and the rules `no_lift`,
-  `lane_blocked`, `lane_conflict` and `no_pick_up`. `RackSlot`, `RackSide`, `Lane` and `Side` describe addresses.
+  `lane_blocked`, `lane_conflict` and `no_pick_up`. `RackSlot`, `RackSide`, `Lane` and `Side` describe addresses. A
+  `Stand`, `Rack`, `StagingArea` or `Dock` built after the environment's activation raises `RuntimeError`, as `Coordinator`
+  does; a `Truck` may be built during a run.
 - **Lanes.** Each row of a staging area is a zone of capacity 1 with `hold_back` over its position nodes and its two
   access nodes, declared with the network; the area checks the declaration at activation and refuses any other, a row
   joined to another row, and a node of another staging area's row. A vehicle that finds the row held waits on the node
