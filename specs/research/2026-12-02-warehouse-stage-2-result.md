@@ -174,7 +174,7 @@ Rulings of the controller, in the order they were made, each with what it costs 
     slot does not move it") is corrected for a full station. W48 says the vehicle "may" be moved; a parking move spends
     energy no charging rule budgets (the reviewer's free-flow probe failed `battery_depleted` in eight of eight seeds
     before, in none after). Cost if wrong: a queued vehicle stays where it queued unless on a service node. For Davide to
-    confirm.
+    confirm (decided by him on 2026-12-03 as W62).
 27. Part review M2: `Fleet.send` to a bare node that is a parking area's node is a send to that area (reservation and
     `parking_full`), as F-16 asks. M3: annotations in final form (`Mission`, `TransportRequest`). M7: a test records a
     trace of the new layer and checks and verifies it.
@@ -232,7 +232,7 @@ Rulings of the controller, in the order they were made, each with what it costs 
   (the reviewer's probe bodies exist); nothing is raised when a vehicle returns to `TRAFFIC_WAIT` after its make-way
   move, so the traffic controller's check of waits with no review left waits for the delay's end (bounded by
   `retry_after`); and `View.moving_vehicles` may now hold a vehicle with a queued mission (plan 1c, Task 19).
-- **Ruling 26 (I4)** is for Davide to confirm.
+- **Ruling 26 (I4)** is for Davide to confirm (he confirmed it on 2026-12-03 as W62).
 - Recorded and not changed: the round's stay rule tests `view.idle_vehicles()`, which leaves out a charged vehicle on
   its station and a queued vehicle, so a custom rest slot that leaves them fails nothing (part review M1); no vehicle
   trigger is raised at activation, as the plan says, while companion E-04 says the charging slot is asked for every

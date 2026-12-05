@@ -141,7 +141,7 @@ the final tree have other causes (an idle vehicle that `StayInPlace` leaves on a
 examined one by one); the delayed-vehicle gap shows no episode (0 in a retry delay).
 
 Controller rulings, from the ledger in its order, each with what it costs if wrong. Those taken by the controller alone
-await Davide's confirmation (acceptance record, Decisions).
+awaited Davide's confirmation (acceptance record, Decisions); he confirmed them on 2026-12-05 (blanket confirmation).
 
 1. **R1 (pre-flight, Task 27 Step 3's fallback).** The fallback, a layout-file field that excludes rows from corridor
    derivation, applies only if a pair of records actually differs with corridors derived and not, and then it is an
@@ -176,7 +176,7 @@ await Davide's confirmation (acceptance record, Decisions).
     commit of the 2,000-world run is recorded. Cost if wrong: evidence scripts only.
 11. **R7' (narrowing of R7).** A step aside excludes the lane nodes and the two junctions of the row its travel's tail
     enters, nothing extra for a travel without a tail. Cost if wrong: a violation reappears in the 2,000-world stress,
-    which re-ran on the final tree with none. Davide's confirmation is open.
+    which re-ran on the final tree with none. Davide confirmed it on 2026-12-05 (blanket confirmation).
 12. **R8 (Task 28).** An emptied battery at a truck fails the run `battery_depleted`; `ValueError` only for a bad profile
     at a positive level. Cost if wrong: one branch.
 13. **R9 (Task 31).** The components fixture uses 2,000 events per chunk, not the brief's 200 (725 KB and 664 KB, about
@@ -240,11 +240,12 @@ vehicle is ready, as the stock slots now do (guide, "A row held by a vehicle wit
     pinned results. `WaitOnly` still ends 21 and 27 of 2,000 runs with a row held over 60 s without a mission; the
     stress shows no episode in a retry delay, so the gap is known from the code and the review.
   - The refinement of R11: derive a corridor over the part of a chain outside the row.
-  - D3 and D4 (W38): the plan's decision that a `Truck` has `capacity` positions all served from the dock's node is
-    unconfirmed; D3 (routers know nothing of rows) is too.
-  - The controller rulings awaiting his confirmation: 2 to 4, 6 to 8, 10 to 14 and 17 above (R2 to R4, R6 to R9, R7',
-    R10, R11), and the choices listed in the acceptance record.
-  - Confirmation, kept from stage 3, of the D2 rest-slot rule; unchanged by this stage.
+  - D3 and D4 (W38): the plan's decision that a `Truck` has `capacity` positions all served from the dock's node was
+    unconfirmed; D3 (routers know nothing of rows) too. Davide confirmed both on 2026-12-05 (blanket confirmation).
+  - The controller rulings that awaited his confirmation: 2 to 4, 6 to 8, 10 to 14 and 17 above (R2 to R4, R6 to R9, R7',
+    R10, R11), and the choices listed in the acceptance record. Confirmed by Davide on 2026-12-05 (blanket
+    confirmation); the refinement of R11 above stays his to decide.
+  - Confirmation, kept from stage 3, of the D2 rest-slot rule: given on 2026-12-05 (blanket confirmation).
 - **For plan 3:** the geometry check of R11 and the two-way cycle (3a Task 37); the departed-truck request at the
   coordinator (only if a layer uses `request` for trucks); the idle-search cost from inside a row, to be measured on the
   plant's layout before its slots are fixed; revoke's battery edge (a vehicle with a charge and a queue of two, level

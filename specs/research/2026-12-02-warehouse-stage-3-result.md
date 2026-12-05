@@ -53,7 +53,8 @@ give-ups of rest and make-way moves count against the traffic policy's bound; as
 showed a livelock at seed 100381).
 
 Controller rulings, each with what it costs if wrong. Those that amend a design rule are marked for Davide's
-confirmation; the acceptance record's decisions table lists them with their status.
+confirmation; the acceptance record's decisions table lists them with their status. On 2026-12-05 Davide confirmed, as a whole, every
+controller ruling and decision of this note that still awaited him (blanket confirmation).
 
 1. Plan amendment (B1): zero `battery_depleted` outside the undersized worlds kept as the gate; reached. (B2) the Python
    reader of 0.19.0 refuses a 0.18.0 bundle or trace with a `warehouse` target (`LayoutError`, `TraceCorrupted`), Studio
@@ -207,7 +208,8 @@ the station's `swap_pool` state field (always null) and the `mode` field of the 
 are kept, because dropping them changes the fingerprint of every run with a station, every random world included; their
 removal is a later, digest-changing step for the coordinator to schedule once the I5 comparison is closed. (c) His "All
 ok for me" confirms the controller rulings 1, 2, 3, 4 and 6 above; the acceptance record's decisions table marks them,
-W64 and W65, and decision 34 (settled by W65): 23 decided, 44 awaiting his confirmation, none open.
+W64 and W65, and decision 34 (settled by W65): 23 decided, 44 awaiting his confirmation, none open (the 44 were confirmed
+as a whole by Davide on 2026-12-05, blanket confirmation).
 
 **Plans amended** (`df9400d3`): every point of the review's section 7 for plan 2 in the task that owns it, and its
 points for plans 3a to 3c. Node and zone ids now use `:` where the plans had `/` (the entity registry refuses `/`); the
@@ -302,7 +304,7 @@ itself and keeps world 2000422 only.
 **D2.** A charge's travel may give up as 0.18.0 allowed: the vehicle keeps its reserved place, stands in
 `CHARGING_WAIT` where it stopped, may be made way, and goes on after the policy's delay or at the end of a move made
 meanwhile; its give-ups count against `max_give_ups` (`View.delayed`). Four pinned tests moved; the world that shows W63
-deciding an outcome is now 100540 (100381 no longer does). **For Davide's confirmation:** the stock rest slots leave a
+deciding an outcome is now 100540 (100381 no longer does). **For Davide's confirmation (confirmed on 2026-12-05, blanket confirmation):** the stock rest slots leave a
 vehicle in a charge's retry delay alone (otherwise `StayInPlace` moved it off a service node and a lane world failed
 `battery_depleted`); W62 states the case of a queued vehicle, not of one in its delay.
 
@@ -330,7 +332,7 @@ another worktree and a backup (load 2.79 before, 3.58 after): **268.0 s** (252.4
 0.18.0), 2,650,988 events, every count equal to the run after I1, `failures: none`, 176 MB peak; the fingerprint changed
 as expected (D1, D2, W65's fields): `9273089ee9f28aac31542ff4bba670e7102f89137a5ea43333f16494d4447e7d`.
 
-**Left.** Davide's confirmation of the D2 rest-slot rule; W66; the review of the fixes' Minors 5 and 6 (two cases without
+**Left.** Davide's confirmation of the D2 rest-slot rule (given on 2026-12-05, blanket confirmation); W66; the review of the fixes' Minors 5 and 6 (two cases without
 a test, recorded); the reviews' remaining minors, in the ledger.
 
 **Final run**, on the tree of this note's commit (the amend that writes this paragraph changes nothing else), bigboss,

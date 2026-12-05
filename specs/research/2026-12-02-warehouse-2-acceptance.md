@@ -43,8 +43,8 @@ What the evidence shows:
 
 Open for Davide:
 
-- **D4 (W38).** A `Truck` has `capacity` positions all served from the dock's node; it awaits his confirmation.
-- The rulings R2 to R9 below were taken by the coordinator and await his confirmation.
+- **D4 (W38).** A `Truck` has `capacity` positions all served from the dock's node; confirmed by Davide on 2026-12-05 (blanket confirmation).
+- The rulings R2 to R9 below were taken by the coordinator; Davide confirmed them on 2026-12-05 (blanket confirmation). W69, taken after that confirmation, awaits it.
 
 Limits and follow-ups, none of them a failure of a gate (the first two are the limits plan 3 must check its geometry
 against):
@@ -724,7 +724,7 @@ outputs are in `/tmp/sim-stage4/final/` and are not in the repository:
 
 The decisions of the plan (D1 to D8 of `plan-common.md`), the rulings of the coordinator during the work (R1 to R11),
 Davide's partial ruling on W66, and the decisions that Tasks 26 to 28 and 31 took where the plan left a choice open. The design's section 4 records each D
-under a W id; Davide confirmed W36, W37 and W46 to W48 on 2026-12-02, and the others await his confirmation.
+under a W id; Davide confirmed W36, W37 and W46 to W48 on 2026-12-02, and on 2026-12-05 he confirmed the others as a whole (blanket confirmation).
 
 Decisions of the plan:
 
@@ -732,8 +732,8 @@ Decisions of the plan:
 |---|---|---|---|---|
 | D1 | W37 | The lane zone covers the access nodes as well as the positions (capacity 1, `hold_back`); `StagingArea` refuses any other declaration. Amends companion G-34, A-22, F-13 | Tasks 25, 27 | confirmed 2026-12-02 |
 | D2 | W37 | The junction of each access node is a service node: no vehicle rests there | Tasks 25, 27 | confirmed 2026-12-02 |
-| D3 | none of its own (§5.6, W16: a route inside a row is the holder's path) | Routers know nothing of rows; every route of the fleet layer avoids lane nodes except a fixed head and tail, the plain route is kept when it already has that shape | Task 26 | awaiting |
-| D4 | W38 | `Truck` has `capacity` positions, all served from the dock's node, with no internal geometry; "no internal positions" is read as "no internal geometry" | Task 28 | awaiting |
+| D3 | none of its own (§5.6, W16: a route inside a row is the holder's path) | Routers know nothing of rows; every route of the fleet layer avoids lane nodes except a fixed head and tail, the plain route is kept when it already has that shape | Task 26 | confirmed 2026-12-05 (blanket confirmation) |
+| D4 | W38 | `Truck` has `capacity` positions, all served from the dock's node, with no internal geometry; "no internal positions" is read as "no internal geometry" | Task 28 | confirmed 2026-12-05 (blanket confirmation) |
 | D5 | W47 | `assign` and `charge` may name a vehicle on a rest or make-way move (the move is interrupted) | plan 1, Task 9 | confirmed 2026-12-02 |
 | D6 | W48 | A charge to a station with no available place joins its first-in first-out queue | plan 1, Task 9 | confirmed 2026-12-02 |
 | D7 | W46 | A holder's service is `Holder.service(...)`, which returns phases; `LEAVING` is a timed phase at the holder; `service_time` draws nothing | plan 1, Tasks 8, 9 | confirmed 2026-12-02 |
