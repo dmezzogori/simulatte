@@ -2,8 +2,9 @@ import type { PreparedFrame } from "@simulatte/playback";
 import { isKnownLayoutVersion, type State } from "@simulatte/trace";
 import { motionProgress } from "./motion";
 import { buildFacilities } from "./map/facilities";
+import { HolderFills } from "./map/fill";
 import { buildFloor } from "./map/floor";
-import type { MapModel, StaticMap } from "./map/model";
+import { setStaticGeneration, type MapModel, type StaticMap } from "./map/model";
 import { buildVehicles, buildWaitLines, openRequests, summarizeTraffic, type VehiclePlace } from "./map/vehicles";
 export interface Point {
   x: number;
@@ -60,6 +61,14 @@ export class Projector {
    * the object's identity: a layout must not be mutated in place, a changed layout is a new object.
    */
   #static: StaticMap | null = null;
+  /** The fill of every holder, reused while the maps it was computed from are the same objects (P3). */
+  readonly #fills = new HolderFills();
+  /** The builds of the static geometry so far (`StaticMap.generation`), across layout objects. */
+  #generation = 0;
+  /** Fills computed by this projector so far: a measure of what its cache saved, for tests. */
+  get computedFills(): number {
+    return this.#fills.computed;
+  }
   constructor(initial: State) {
     this.#vehicles = Object.keys(initial).filter((id) => initial[id]?.["$kind"] === "agv");
     Object.keys(initial)
@@ -257,7 +266,7 @@ export class Projector {
                     : "",
       });
     }
-    if (layout && this.#static?.layout !== layout) this.#static = { layout };
+    if (layout && this.#static?.layout !== layout) this.#static = { layout, generation: this.#generation };
     const cache = layout ? this.#static! : undefined;
     const map = layout
       ? buildFloor(
@@ -272,7 +281,12 @@ export class Projector {
         )
       : null;
     if (layout && map) {
-      map.facilities = buildFacilities({ layout, state: frame.state, positions: nodes }, cache);
+      const { items, parts } = buildFacilities(
+        { layout, state: frame.state, positions: nodes, fills: this.#fills },
+        cache,
+      );
+      map.facilities = items;
+      map.parts = parts;
       map.vehicles = buildVehicles({
         time: frame.time,
         layout,
@@ -284,7 +298,10 @@ export class Projector {
       map.waitLines = buildWaitLines(map.vehicles);
       map.traffic = summarizeTraffic(map.vehicles, frame.state);
       map.requests = openRequests(frame.state);
+      this.#generation = cache!.generation;
+      setStaticGeneration(map, cache!.generation);
     }
+    this.#fills.retain(new Set(Object.keys(frame.state)));
     return { glyphs, links, ports, fallback: !layout, map };
   }
 }

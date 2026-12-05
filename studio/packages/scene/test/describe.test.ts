@@ -363,3 +363,16 @@ describe("names, waits and positions as the map model gives them", () => {
     expect(texts(detail("corridor-wait", "West", { ...frame, state }))).toContain("Vehicles at it: none");
   });
 });
+
+describe("a vehicle on warehouse-sprites", () => {
+  it("names the holders of its mission as refs, those of the new kinds among them", () => {
+    const lines = detail("warehouse-sprites", "A10")!;
+    expect(lines[1]!.text).toBe("Pallet P-30 · mission m-1 (loaded_travel), R1/9 → SA1/4");
+    expect(lines[1]!.refs).toEqual(["R1", "SA1"]);
+  });
+  it("names the truck of a mission as a ref: a truck can be selected", () => {
+    const lines = detail("warehouse-sprites", "A9")!;
+    expect(lines[1]!.text).toContain("SA1/2 → T1/3");
+    expect(lines[1]!.refs).toEqual(["SA1", "T1"]);
+  });
+});

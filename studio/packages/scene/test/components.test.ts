@@ -7,9 +7,10 @@ import { loadFrame } from "./fixtures";
 
 /**
  * The frame of examples/intralogistics_components.py at 1340 s: a stand, a rack, a staging area and a dock with its
- * truck, three fleets under a reservation controller. The map does not draw the kinds of 0.19.0 yet (plan 5): a
- * stand, a rack, a staging area and a dock keep the plain glyph of a kind the map does not know, and a truck, which
- * is never placed, is not drawn.
+ * truck, three fleets under a reservation controller. The map model holds them (plan 5, Task 63): a stand, a rack, a
+ * staging area and a dock are items, and the truck is the shape of its dock. The map does not draw them yet: each
+ * keeps the plain glyph of a kind the map does not know until its drawing (Tasks 64 and 65), and a truck, which is
+ * never placed, is not drawn.
  */
 const NEW_KINDS = new Set(["stand", "rack", "staging_area", "dock", "truck"]);
 
@@ -47,30 +48,51 @@ describe("components", () => {
     expect(glyph("Rack")).toMatchObject({ kind: "rack", x: -4, y: 6.125, width: 5, depth: 5.4 });
     expect(glyph("truck-1").kind).toBe("truck");
     expect(onMap(glyph("truck-1"))).toBe(false);
-    expect(map!.facilities.some((f) => NEW_KINDS.has(f.kind))).toBe(false);
   });
 
-  it("builds every map item of another kind as the same frame without the entities of the new kinds", () => {
+  it("makes every placed entity of the new kinds a map item, the truck being the shape of its dock", () => {
+    const item = (id: string) => map!.facilities.find((f) => f.id === id)!;
+    expect(item("Line output")).toMatchObject({ kind: "stand", count: "", fill: { capacity: 1, occupied: 1 } });
+    expect(item("Rack")).toMatchObject({ kind: "rack", count: "23 / 24" });
+    expect(item("Staging")).toMatchObject({ kind: "staging_area", count: "1 / 12" });
+    expect(item("Dock")).toMatchObject({ kind: "dock", count: "4 / 6", fill: null });
+    expect(item("Dock").shape).toMatchObject({ kind: "dock", truck: { id: "truck-1", capacity: 6 } });
+    expect(map!.facilities.some((f) => f.kind === ("truck" as string))).toBe(false);
+    expect(map!.parts).toEqual([]);
+  });
+
+  it("builds everything else as the same frame without the entities of the new kinds", () => {
     const bare = project(withoutNewKinds(frame));
-    expect(bare.map).toEqual(map);
+    // the facilities of the other kinds, and the rest of the model: vehicles with their goals and labels, floor, traffic
+    expect(map!.facilities.filter((f) => !NEW_KINDS.has(f.kind))).toEqual(bare.map!.facilities);
+    expect({ ...map, facilities: [] }).toEqual({ ...bare.map, facilities: [] });
     const others = (p: Projection) => p.glyphs.filter((g) => !NEW_KINDS.has(g.kind));
     expect(others(bare)).toEqual(others(projection));
     expect(bare.links).toEqual(projection.links);
   });
 
-  it("builds the Overview panel: every fleet, the missions under way, no untaken request", () => {
+  it("builds the Overview panel: every fleet, the missions under way, no untaken request, every facility", () => {
     const panel = overview(map!, { filter: "", waitingOnly: false });
     expect(panel.vehicles.map((g) => g.fleet)).toEqual(["A", "B", "C"]);
     expect(panel.vehicles.flatMap((g) => g.lines.map((l) => l.id))).toEqual(["A-1", "A-2", "B-1", "B-2", "C-1", "C-2"]);
     expect(panel.goods.requests).toEqual([]);
     expect(Object.values(panel.goods.counts).reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
+    // the generic line, `<label> · <count> · <skus>`, until the lines of the new kinds (Task 66)
     expect(panel.facilities.map((l) => l.id)).toEqual([
       "Charger A",
       "Charger B",
       "Charger C",
+      "Dock",
+      "Line output",
       "Parking A",
       "Parking B",
       "Parking C",
+      "Rack",
+      "Staging",
     ]);
+    const line = (id: string) => panel.facilities.find((l) => l.id === id)!.text;
+    expect(line("Rack")).toBe("Rack · 23 / 24 · case 23");
+    expect(line("Dock")).toBe("Dock · 4 / 6");
+    expect(line("Line output")).toBe("Line output · case 1");
   });
 });

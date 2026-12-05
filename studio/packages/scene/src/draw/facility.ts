@@ -5,12 +5,20 @@ import {
   naturalCompare,
   type Detail,
   type FacilityItem,
+  type FacilityKind,
+  type Fill,
   type MapModel,
   type MapNode,
   type Shown,
 } from "../map/model";
 import { PALETTE } from "./palette";
 import { bolt } from "./vehicle";
+
+/**
+ * The kinds that have a sprite. Any other kind keeps the plain glyph of a kind the map does not know: the scene and
+ * `pickMap` draw and pick the items of those as glyphs, since `drawFacility` would draw them as a charging station.
+ */
+export const DRAWN: ReadonlySet<FacilityKind> = new Set<FacilityKind>(["buffer", "parking_area", "charging_station"]);
 
 /** Pixels of the white square drawn on the node a buffer is bound to. */
 export const BAY_PX = 10;
@@ -299,7 +307,7 @@ export function boxExtent(box: Rect): { top: number; bottom: number; corner: Poi
  * The bar of a buffer (design §7): the lower part of its box, filled to `occupied / capacity` from its lower edge;
  * null when it holds nothing or its fill is not known.
  */
-export function bufferBar(facility: FacilityItem, box: Rect): Rect | null {
+export function bufferBar(facility: { fill: Pick<Fill, "occupied" | "capacity"> | null }, box: Rect): Rect | null {
   const fill = facility.fill;
   if (fill === null || !(fill.capacity > 0) || !(fill.occupied > 0)) return null;
   const hh = box.hh * Math.min(1, fill.occupied / fill.capacity),
