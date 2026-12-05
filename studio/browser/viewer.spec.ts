@@ -325,3 +325,39 @@ test("a vehicle chosen in the entity list shows its readable detail, and the off
   expect(requests).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test("the rack of the components example reads the same after a seek back to the start and forward again", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto("/");
+  await page.locator("input[type=file]").setInputFiles(resolve("../tests/fixtures/traces/generated/example_components.simtrace"));
+  await expect(page.locator(".status")).toHaveText("paused");
+  const seek = async (t: number): Promise<void> => {
+    await page.locator("input[type=range]").fill(String(t));
+    await expect(page.locator("output")).toContainText(`t = ${t.toLocaleString("en-US")}`);
+  };
+  const overview = page.locator(".overview");
+  const rackLine = overview.locator('.ov-line[data-id="Rack"]');
+  const detailLine = page.locator(".detail .detail-line").nth(1);
+  // the rack is full at 1340 s: its line and its detail are read there
+  await seek(1340);
+  await page.locator(".entities").getByRole("button", { name: "Rack", exact: true }).click();
+  await expect(detailLine).toHaveText(/^Occupied /);
+  const detailThen = await detailLine.textContent();
+  await page.getByRole("tab", { name: "Overview", exact: true }).click();
+  // one line for each facility of the example: three chargers, three parking areas, the rack, the staging area, the dock and the line
+  const facilities = overview.locator(".ov-section").filter({ has: page.getByRole("heading", { name: "Facilities", exact: true }) });
+  await expect(facilities.locator(".ov-line")).toHaveCount(10);
+  await expect(rackLine).toContainText("Rack · 23 / 24 occupied");
+  const lineThen = await rackLine.textContent();
+  // at the start the rack is empty; after the seek forward again it reads as before
+  await seek(0);
+  await expect(rackLine).toContainText("Rack · 0 / 24 occupied");
+  await page.getByRole("tab", { name: "Inspector", exact: true }).click();
+  await expect(detailLine).toHaveText(/^Occupied 0 of 24/);
+  await seek(1340);
+  await expect(detailLine).toHaveText(detailThen!);
+  await page.getByRole("tab", { name: "Overview", exact: true }).click();
+  await expect(rackLine).toHaveText(lineThen!);
+  expect(errors).toEqual([]);
+});

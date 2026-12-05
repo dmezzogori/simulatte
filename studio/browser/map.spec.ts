@@ -1,8 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 import { existsSync } from "node:fs";
 
-// The map through the render harness (harness/, served on its own port by playwright.config.ts): seven canvases with
-// labels hidden (three of them pin the scene without a map and the sprites), a frame recorded by 0.18.0, then the
+// The map through the render harness (harness/, served on its own port by playwright.config.ts): eleven canvases with
+// labels hidden (three of them pin the scene without a map and the sprites, four draw racks, staging areas, docks and
+// trucks), a frame recorded by 0.18.0, then the
 // Overview panel and the click detail with hostile labels, and their updates in place. The harness sets
 // `document.title = "ready"` once the scene has drawn.
 const harness = "http://127.0.0.1:4174/";
@@ -17,6 +18,12 @@ const waiting = 0xd97706;
 // fallback grid are too small at the fitted scale for the 20-pixel check.
 const nodeGlyph = 0xdce1dc;
 const serverGlyph = 0xb7c9ad;
+// The warehouse kinds: a pallet (a holder's fill and a vehicle's load), a rack's bands (a production line's body is of a
+// colour within the tolerance of it, so a shot with lines counts both) and a staging area's cells (an idle vehicle's
+// colour is the same).
+const pallet = 0x92400e;
+const rackBand = 0xe3e8ee;
+const stagingCell = 0x94a3b8;
 
 interface Shot {
   name: string;
@@ -33,6 +40,12 @@ const SHOTS: Shot[] = [
   { name: "no-layout", query: "frame=no-layout", colours: { nodeGlyph } },
   { name: "production", query: "frame=production", colours: { serverGlyph } },
   { name: "sprites-symbol", query: "frame=sprites&scale=8", colours: { strip, moving, waiting } },
+  // the warehouse kinds (plan 5): the hand-built row of racks, a staging area, docks, stands, a buffer and lines
+  { name: "warehouse-symbol", query: "frame=warehouse-sprites&scale=8&x=29&y=-2", colours: { pallet, rackBand } },
+  { name: "warehouse-true-rack", query: "frame=warehouse-sprites&scale=30&x=4&y=0", colours: { pallet, rackBand } },
+  { name: "warehouse-select-vehicle", query: "frame=warehouse-sprites&scale=8&select=A10", colours: { pallet, rackBand } },
+  // the components example at 1340 s, whole
+  { name: "components-fit", query: "frame=components", colours: { pallet, rackBand, stagingCell } },
 ];
 
 async function open(page: Page, query: string): Promise<string[]> {
@@ -123,6 +136,37 @@ test("the Overview panel shows a hostile label as text and a click on a line mar
   await line.click();
   await expect(line).toHaveAttribute("aria-current", "true");
   await expect(page.locator('#overview .ov-line[aria-current="true"]')).toHaveCount(1);
+  expect(await page.locator("img").count()).toBe(0);
+  expect(problems).toEqual([]);
+});
+
+test("the Overview lists the warehouse kinds, shows a hostile rack label as text and a click on D2 selects it", async ({
+  page,
+}) => {
+  const problems = await open(page, "frame=warehouse-sprites&panel=1");
+  const overview = page.locator("#overview");
+  await expect(overview.locator('.ov-line[data-id="R1"]')).toContainText("R1 · 4 / 24 occupied · 1 reserved · 1 leaving");
+  await expect(overview.locator('.ov-line[data-id="D2"]')).toContainText("D2 · T1 4 / 6 loaded · A9 inside");
+  // R2's label is the hostile string of the fixture: text, and no element is made of it
+  await expect(overview.locator('.ov-line[data-id="R2"]')).toContainText(`${hostile} · 0 / 3 occupied`);
+  expect(await page.locator("img").count()).toBe(0);
+  const line = overview.locator('.ov-line[data-id="D2"]');
+  await expect(line).not.toHaveAttribute("aria-current", "true");
+  await line.click();
+  await expect(line).toHaveAttribute("aria-current", "true");
+  await expect(overview.locator('.ov-line[aria-current="true"]')).toHaveCount(1);
+  expect(await page.locator("img").count()).toBe(0);
+  expect(problems).toEqual([]);
+});
+
+test("the detail of a dock names its truck, and a click on the ref shows the truck's lines", async ({ page }) => {
+  const problems = await open(page, "frame=warehouse-sprites&detail=D2");
+  const detail = page.locator("#detail");
+  await expect(detail.locator(".detail-line").first()).toHaveText("D2 · dock");
+  await expect(detail.locator(".detail-line").filter({ hasText: /^Truck T1/ })).toHaveText("Truck T1: 4 of 6 loaded T1");
+  await detail.getByRole("button", { name: "T1", exact: true }).click();
+  await expect(detail.locator(".detail-line").first()).toHaveText("T1 · truck at D2 D2");
+  await expect(detail.locator(".detail-line").nth(1)).toHaveText("Loaded 4 of 6: A 3, B 1");
   expect(await page.locator("img").count()).toBe(0);
   expect(problems).toEqual([]);
 });
