@@ -662,7 +662,10 @@ the new work starts where the vehicle comes to rest. That node is the first node
 current arc on, whose distance covers the braking distance at the speed planned there (the end of the arc for a profile
 without limits). `Fleet.start_node(agv)` returns it, and the fleet's route checks start from it.
 `TravelExecutor.stop_node(agv)` answers the same question; read from a subscriber of an event emitted at a node the vehicle
-passes at speed, it gives that node.
+passes at speed, it gives that node. One exception: a mission whose first travel enters a staging row does not start on a
+junction of that row while the move's route has a later node; the move goes on to the first later node that is not such a
+junction, and `Fleet.start_node(agv, pick_up=position)` (or `View.node(agv, pick_up=position)`) returns that node (see
+[Lanes](intralogistics.md#lanes-the-rows-of-a-staging-area)).
 
 The parking place the move had reserved is released at once (`parking.released`, reason `preempted`). A move interrupted
 before its process ran does not travel at all. A mission given to a moving vehicle and revoked before the vehicle comes to

@@ -312,6 +312,16 @@ stand on the junction, and every wait for an occupied row would end in a deadloc
 service nodes**: a travel that starts on a junction claims the zone with its first leg and would wait where it blocks the
 way out, so no vehicle rests there.
 
+For the same reason a mission given to a vehicle on a rest or make-way move does not start on a junction of the row its
+first travel enters. The move would come to rest on that junction (it was on its way to it, or it stood on it, waiting
+in traffic or turning); it goes on to the next node of its route that is not such a junction instead, and the mission
+starts there. `Fleet.start_node(agv, pick_up=position)` and `View.node(agv, pick_up=position)` give that node, and
+`Fleet.assign` checks the mission's routes from it; without `pick_up` they give the node the move would stop on for any
+other work. Two cases keep the junction: a move whose goal is the junction (only a make-way move can have one, since a
+rest move may not end on a service node) ends there, and so does a move whose run cannot leave the junction (a stalled
+run). A charge stops the move where it always did, and so does a mission whose first travel enters no row or another
+row: its travel leaves the junction without waiting for that row.
+
 **No corridor through a row.** A row between two junctions is a chain of nodes with two neighbours each, which the
 `ReservationController` would otherwise derive as a corridor (a chain between two ports). It derives no corridor that
 has a node of a row (an access node or a position) among its nodes, so the row's zone alone governs the row: a corridor
@@ -368,10 +378,14 @@ ahead; the ninth left after 71 s. These are rest moves that wait in traffic, whi
   (`specs/research/2026-12-02-warehouse-2-acceptance.md`; two ranges of 2,000 worlds on `7dfd1933`), two-way aisles
   account for every deadlock that involves a row under `WaitOnly` (47 of 1,236 failed runs in one range and 53 of 1,222
   in the other).
-- *Waiting off the junction is not guaranteed by a rule.* The rule above keeps the waits for a row off the junctions in the
-  cases examined, and the stress checks it after every event, but no rule establishes it. A vehicle can also wait on a
-  junction for something else (in the stress, one that stepped aside along an aisle waits on a junction for the next
-  aisle node), and while it does it blocks that row's way out.
+- *Waiting off the junction is not guaranteed by a rule.* The rules above keep the waits for a row off the junctions in
+  the cases examined, and the stress checks it after every event, but together they do not establish it. One case was
+  found and is closed: before the rule on interrupted moves, a mission given to a vehicle whose rest move was about to
+  stop on the junction of the mission's row started there and waited for the row on it, and under `WaitOnly` that was a
+  deadlock with the vehicle leaving the row. Still open: a vehicle that a make-way move leaves idle on a junction and that
+  is given a mission into that row before a rest slot moves it. A vehicle can also wait on a junction for something else
+  (in the stress, one that stepped aside along an aisle waits on a junction for the next aisle node; a move that goes on
+  past a junction for a mission may wait there for its next node), and while it does it blocks that row's way out.
 - *Consecutive junctions.* When the node before row `r`'s junction is row `r - 1`'s junction, the vehicle waiting for row
   `r` stands on the other row's way out. A layout that puts a node between consecutive junctions avoids it.
 

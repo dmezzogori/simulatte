@@ -167,6 +167,20 @@ The examples' printed lines, the trace fixtures and the map frames do not move, 
 traffic waits, 31 make-way moves) to `6afd2649...4e6` (44,527 events, 323 traffic waits, 29 make-way moves); 125
 orders completed and no failure either way. The new tests are in `tests/intralogistics/test_rest_retry.py`.
 
+### W69: a mission that pre-empts a rest move does not start on the junction of its row (fix round of plan 2, Task B)
+
+I1 of the review of stage 4, fixed by its option (a) (W69). No expectation of an existing test moved: the whole suite
+passes unchanged on the fix's commit, and `test_lane_routes.py::test_a_command_given_during_a_move_out_of_a_row_starts_with_the_rest_of_the_head`
+still stops a move on `SJ0` (its mission picks up at the source and its charge enters no row, so the rule does not
+apply). The new tests are in `tests/intralogistics/test_lane_routes.py`:
+`test_a_mission_that_preempts_a_rest_move_does_not_start_on_the_junction_of_its_row` (the review's scenario under
+`WaitOnly` with `loop` and with `crossing` aisles, under the standard policy, and with two-lane aisles whose nodes have
+capacity 2; before the fix a deadlock at 10.0, a deadlock at 10.0, a mission started on `EJ1` at 9.5, and one started on
+`EJ1` at 9.6; the view's prediction with and without `pick_up`),
+`test_a_mission_given_at_rest_on_a_junction_of_its_row_starts_past_it` (waiting and turning on the junction),
+`test_a_move_that_goes_on_past_a_junction_is_not_rerouted_or_stepped_aside` (two-way aisles, where a way round
+exists) and `test_a_move_whose_run_stalls_on_the_junction_ends_there` (assigned while moving, and while stalled).
+
 ## Lane evidence
 
 Task 27, on bigboss (macOS, arm64, 12 cores), on the tree of its commit (base `6feb1632`), with other sessions running
@@ -402,7 +416,11 @@ What the stress found, and what it still shows:
 
    The rule removes the step aside that caused these ten waits; it does not by itself establish D2 for every wait. That
    the waits for a row stay off the junctions is what the stress's monitor checks, not what a rule guarantees; apart
-   from these ten, no run in evidence shows a vehicle waiting for a row on its junction. What the runs do show is a
+   from these ten, no run in evidence shows a vehicle waiting for a row on its junction. The review of stage 4 then
+   constructed one (its I1, outside the stress, whose dispatch never pre-empts a move): a mission given to a vehicle
+   whose rest move was about to stop on the junction of the mission's row started there and waited for the row on it,
+   a deadlock under `WaitOnly`. The rule now (W69): a mission that pre-empts a rest or make-way move does not start on a
+   junction of its own row while the move's route has a later node. What the runs do show is a
    vehicle waiting on a junction for something else. Seed 9940111 on the tree of `8dfcdbe8`, replayed in the final
    review: D-2 steps aside along a0_EB, a0_EJ0, a0_ET, ..., and from 410.43 waits on a0_EJ0 for a0_ET, held by T-1,
    until the deadlock at 414.03. It waits on row 0's end junction for an aisle node, not for a row, and while it waits
@@ -546,6 +564,10 @@ only bounds what reservation control costs in the area.
   here.
 - The lane checks are made after every domain event, on the monitor's body model; a configuration that breaks a rule
   between two events and restores it before the next is not seen (as for plan 1's monitor).
+- The stress's dispatch gives missions to idle vehicles only, so no mission pre-empts a move in it: the case of W69 (a
+  mission that pre-empts a rest move on the junction of its own row) is shown by the tests of W69 only, and the case it
+  leaves open (a vehicle that a make-way move leaves idle on a junction, given a mission into that row before a rest
+  slot moves it) by none.
 - `WaitOnly` resolves no deadlock, and most runs with two-way aisles end early in a head-on deadlock on an aisle; the
   stress's coverage of rows under `WaitOnly` comes mostly from the worlds with `loop` and `crossing` aisles.
 - A deadlock counts as one with a row when a row's zone is held by a vehicle of the deadlocked set, or held and needed

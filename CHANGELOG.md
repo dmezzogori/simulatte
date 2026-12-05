@@ -116,7 +116,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `check_reachable`, and `View.first_free` answers `None` for a holder that is no longer live (a departed truck), so
   they are usable with every holder. Known limits: through traffic toward a vehicle waiting for a row on a two-way aisle
   can close a cycle (a deadlock under `WaitOnly`); lanes are fixed at activation. A step aside by a vehicle whose travel
-  enters a row never stops on either junction of that row.
+  enters a row never stops on either junction of that row, and a mission that interrupts a rest or make-way move does
+  not start on a junction of the row its first travel enters while the move's route has a later node: the move goes on
+  to the first later node that is not one (`Fleet.start_node(agv, pick_up=)` and `View.node(agv, pick_up=)` give it).
 - **Layout kinds and schema 1.2.** The placement `"outlined"`: a rack, a staging area and a dock carry an `outline`
   (four corners the component computes from its nodes) and are placed at its centre, with the rectangle's rotation and
   footprint; a stand is placed beside its node. A bundle with a target of kind `stand`, `rack`, `staging_area`, `dock` or
