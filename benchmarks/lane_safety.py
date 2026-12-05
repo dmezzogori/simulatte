@@ -255,8 +255,10 @@ def main(argv: list[str] | None = None) -> int:
         chosen = [row["record"] for row in done if row["policy"] == policy]
         print(
             f"{policy}: missions given to a vehicle on a rest or make-way move {sum(r.preempted for r in chosen)} "
-            f"(runs {sum(bool(r.preempted) for r in chosen)}), trips to another fleet's parking node (M5, counted, "
-            f"not checked) {sum(r.foreign_parking_trips for r in chosen)} "
+            f"(runs {sum(bool(r.preempted) for r in chosen)}; W69 moved the start node past a junction of the row "
+            f"{sum(r.moved_stops for r in chosen)}, runs {sum(bool(r.moved_stops) for r in chosen)}), "
+            f"trips to another fleet's parking node (M5, counted, not checked) "
+            f"{sum(r.foreign_parking_trips for r in chosen)} "
             f"(runs {sum(bool(r.foreign_parking_trips) for r in chosen)})"
         )
     print("feature: worlds where a run exercised it, runs that exercised it (wait_only, standard)")

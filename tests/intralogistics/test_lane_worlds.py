@@ -86,7 +86,7 @@ def test_the_features_are_drawn_from_the_seed_alone_and_leave_the_other_draws_as
 
 @pytest.mark.parametrize(
     ("seed", "feature"),
-    [(9_940_117, "parking"), (9_940_056, "pre-emption"), (9_940_045, "kinematic"), (9_940_095, "long vehicles")],
+    [(9_940_117, "parking"), (9_940_056, "pre-emption"), (9_940_045, "kinematic"), (9_940_058, "long vehicles")],
 )
 def test_a_small_world_of_each_feature_runs_clean(seed: int, feature: str) -> None:
     """One world of each feature alone, under the standard policy: the monitor reports nothing, the run reaches its
@@ -97,11 +97,13 @@ def test_a_small_world_of_each_feature_runs_clean(seed: int, feature: str) -> No
     assert spec.drawn == (feature,)
     record = run_lane_world(spec, policy="standard")
     assert record.violations == () and record.outcome == "returned" and record.now == HORIZON and record.concluded > 0
+    assert record.held == 0 and record.held_delayed == 0  # a world that keeps working: no row held without a mission
     assert record.drawn == (feature,)
     if feature == "parking":
         assert "a rest move to a parking area" in record.features and record.foreign_parking_trips == 0
     if feature == "pre-emption":
         assert record.preempted > 0 and "a mission that pre-empted a rest or make-way move" in record.features
+        assert record.moved_stops > 0  # W69 moved the start node of a pre-empting mission past a junction of its row
     env = Environment(seed=seed, log_level="CRITICAL")
     with env:
         world = build_lane_world(env, spec, policy="standard")
@@ -336,3 +338,17 @@ def test_a_trip_to_another_fleets_parking_node_is_counted_and_not_a_trip_to_park
             assert "a trip to another fleet's parking node" in monitor.features
         else:
             assert found == [("trip to park without a slot", "PPARK", "D-0")] and monitor.foreign_parking_trips == 0
+
+
+def test_a_wait_for_a_row_standing_on_a_junction_shared_by_two_rows_is_reported_for_each_of_its_rows_only() -> None:
+    """A vehicle on ``SJ0``, the junction of rows 0 and 1, that waits for either row's zone is reported; one that waits
+    for row 2's zone is not (``SJ0`` is no gate of row 2); the wait is counted for the zone another vehicle holds."""
+    for zone, reported in (("lane:0", True), ("lane:1", True), ("lane:2", False)):
+        monitor = _shared_junction_monitor()
+        monitor.bodies = {"B-0": SimpleNamespace(at="SJ0")}  # type: ignore[assignment]
+        monitor.state[zone] = {"reserved_by": ["C-0"]}
+        monitor._wait(SimpleNamespace(agv="B-0", resources=(zone,)))  # type: ignore[arg-type]
+        assert [v[1:] for v in monitor.violations] == (
+            [("LANE waited for a row on its access node or junction", "B-0", "SJ0")] if reported else []
+        ), zone
+        assert monitor.lane_waits == 1 and monitor.row_waits == {"B-0": zone}

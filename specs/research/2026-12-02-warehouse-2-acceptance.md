@@ -488,7 +488,8 @@ pinned runs that must stay what they were use `without_features`: the R1 test (s
 97 missions) and the two worlds of `test_lane_safety_runs_briefly_and_prints_every_field`, which runs
 `benchmarks/lane_safety.py --no-features` (new: every world with its four features off, the stress as it was). A new test
 pins one small world of each feature alone, clean (9940117 parking, 9940056 pre-emption with 7 missions given to a vehicle
-on a move, 9940045 kinematic, 9940095 long).
+on a move and W69 moving the start node of 4 of them, 9940045 kinematic, 9940058 long: 41 missions, the last at 877.8 s,
+no row held; the first choice, 9940095, is a standstill, below).
 
 The monitor: it keeps every row a junction serves (M6, `access_of` is a list per junction; the test calls it for a junction
 shared by two rows). A make-way move that ends on the parking node of another fleet (M5) holds no place there, which
@@ -531,19 +532,31 @@ vehicle on a move, no trip to another fleet's parking node. Time: 40 worlds take
 
 What the runs show for plan 3. No monitor report of "waited for a row on its access node or junction" in any run that
 gave a mission to a vehicle on a move (621 missions in the first range, 520 in the second), so W69 holds in the stress as
-far as these worlds reach (a pre-empted rest move that passes the junctions of a row and a mission that enters that row
-first happens in the worlds that draw pre-emption without parking, whose pick-up vehicles' `StayInPlace` moves leave the
-sink; the stress does not count those cases apart). No trip to another fleet's parking node, so M5 is shown by its test
+far as these worlds reach. W69 is counted now (`LaneDispatch.moved_stops`: a mission given to a vehicle on a move whose
+start node, `view.node(agv, pick_up=origin)`, is not the node `view.node(agv)` where the move would have stopped): 3 times
+in 3 runs under `WaitOnly` and 8 times in 4 runs under the standard policy in the first range, none of them reported. No trip to another fleet's parking node, so M5 is shown by its test
 and not by a run. Rows held without a mission over 60 s: the first range has one episode under `WaitOnly` (9940082) and
 four under the standard policy (9940021, 9940039, 9940082, 9940095; 105 to 785 s), the second two under `WaitOnly`
 (9944148, 9944164); the earlier ranges (before the features) had none under the standard policy, and **all of these seeds
-draw long vehicles**. In 9940095 under the standard policy (one 1 x 5 area, `crossing`, long vehicles) `D-0`, with its
-mission concluded and on a rest move, holds row 0's zone from 115 s while waiting in `TRAFFIC_WAIT` on its junction
-`a0_SJ0`, and `D-2`, `T-0`, `T-1` and `P-0` wait too; the run reaches its horizon without a deadlock report (a standstill
-under W8, listed among the runs with no conclusion in their last 300 s). This is the family of the hold in the review's M3
-(a rest move waiting for its junction), now with vehicles longer than the pitch; I did not trace its cause and changed no
-library code. The rest slot's `Wait` answers are 0 in every run (W68 removed them), so the earlier ranges' counts of them
+draw long vehicles**. The review traced 9940095 under the standard policy (one 1 x 5 area, `crossing`, 3 + 1 + 2 vehicles,
+all 1.6 m, legs near a junction 1.0 m): at 88.2 s `D-1`, idle on `ST`, makes way for `T-0` and is sent `SRT`, `SR0`, `SF0`;
+it comes to rest on `SF0` with its body (1.6 m plus the gap on a 1.0 m leg) still over `SR0` and 0.6 m of the segment to
+`SRT`, the node `T-0` needs next. `T-0` waits for it, the make-way request finds no target for an idle vehicle that already
+stands on a one-way feeder, `D-2` waits for `T-0`, and at 116.6 s `D-0` on its rest move stands on `SJ0` waiting for `ST`
+with its tail over `SA0`, keeping lane:0. A chain that ends in an idle vehicle is a stuck wait, not a deadlock the
+controller breaks, so the five wait to the horizon (W8). The cause is a limit of plan 1's standard search
+(`standard_target` checks the target node against the waiter's route, and against pending claims only the segment of the
+last leg, `travel.py:291-302`): a body longer than its last leg rests with its tail on the node it was asked to clear. It is
+not a lane defect, and no lane check failed. It is now stated as a known limit in the guide (Idle vehicles) and in
+`CLAUDE.md`; the plant's reference scenarios have vehicle length and gap 0, and with a configured length it needs a target
+whose last leg is shorter than length plus gap behind a capacity-1 node (the short single-lane connectors of the plant's
+geometry), which plan 3a's Task 37 geometry check covers. No library code changed. The rest slot's `Wait` answers are 0 in every run (W68 removed them), so the earlier ranges' counts of them
 do not compare.
+
+Limits of the monitor that the review found and that stay: the through fleet's trips to `DPARK` and `PPARK` are neither
+checked nor counted (`parking_of` and `parkers` hold the drop-off and pick-up vehicles only); and the exclusion of a trip to
+another fleet's parking node looks at the goal, not at the reason of the route, so it would also drop a rest trip to a
+foreign node, which no slot of these worlds makes.
 
 ### Corridors over the rows in the stress
 

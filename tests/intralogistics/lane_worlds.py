@@ -384,7 +384,9 @@ class LaneDispatch:
     instant where it started (``view.move_returned``) is not given anything at this instant; the slot then answers
     ``Wait(now + 1)`` if it has nothing else to decide, so that it is asked about it again. With `preempt`, the
     vehicles of the drop-off and pick-up fleets on a rest or make-way move with nothing queued are asked for in id order
-    together with the idle ones; `preempted` counts the missions given to such a vehicle."""
+    together with the idle ones; `preempted` counts the missions given to such a vehicle, `moved_stops` those among them
+    whose start node is not the node where the move would have stopped but the next one that is not a junction of the
+    row the mission enters first (W69: ``view.node(agv)`` differs from ``view.node(agv, pick_up=origin)``)."""
 
     listens = frozenset(
         {
@@ -409,6 +411,7 @@ class LaneDispatch:
     ) -> None:
         self.preempt = preempt
         self.preempted = 0
+        self.moved_stops = 0
         self.rng = rng
         self.areas = tuple(areas)
         self.source = source
@@ -436,6 +439,9 @@ class LaneDispatch:
                 if decision is not None:
                     if isinstance(decision, Assign) and any(agv is other for other in moving):
                         self.preempted += 1
+                        origin = decision.pallet.holder
+                        if isinstance(origin, Position) and view.node(agv) != view.node(agv, pick_up=origin):
+                            self.moved_stops += 1
                     return decision
         return Wait(view.now + 1.0) if retry else None
 
@@ -948,7 +954,8 @@ class LaneRunRecord:
     such episode, 0 without one; `concluded` the missions concluded and `last_concluded` the time of the last, 0
     without one; `preempted` the missions given to a vehicle on a rest or make-way move, `foreign_parking_trips` the
     trips of a vehicle to the parking node of another fleet (M5, counted and not checked by `LaneMonitor`), `drawn`
-    the features of the world (`LaneWorldSpec.drawn`)."""
+    the features of the world (`LaneWorldSpec.drawn`), `moved_stops` the pre-empting missions whose start node W69
+    moved past a junction of their row."""
 
     outcome: str
     failure: tuple[str, float] | None
@@ -972,6 +979,7 @@ class LaneRunRecord:
     preempted: int = 0
     foreign_parking_trips: int = 0
     drawn: tuple[str, ...] = ()
+    moved_stops: int = 0
 
 
 class StepLimit(Exception):
@@ -1079,6 +1087,7 @@ def run_lane_world(
             preempted=world.dispatch.preempted,
             foreign_parking_trips=monitor.foreign_parking_trips,
             drawn=spec.drawn,
+            moved_stops=world.dispatch.moved_stops,
         )
 
 
