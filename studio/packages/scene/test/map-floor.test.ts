@@ -117,7 +117,7 @@ describe("a frame without a map", () => {
 });
 
 it("gives the vehicle, facility and strip symbol sizes", () => {
-  expect(SYMBOL_PX).toEqual({ vehicle: 22, facility: 36, buffer: 20, strip: 10 });
+  expect(SYMBOL_PX).toEqual({ vehicle: 22, facility: 36, buffer: 20, stand: 12, line: 36, strip: 10 });
 });
 
 describe("the static part of the map model", () => {

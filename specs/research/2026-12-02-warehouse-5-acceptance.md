@@ -8,7 +8,7 @@ design item).
 ## Result
 
 Not yet complete. Task 62 is in: the `warehouse-sprites` fixture, the components frame check and the six shots that
-Tasks 63 to 67 draw from. Task 63 is in: the map model of the new kinds and the fill cache (no drawing yet).
+Tasks 63 to 67 draw from. Task 63 is in: the map model of the new kinds and the fill cache (no drawing yet). Task 65 is in: stands and production lines are drawn as small footprints (the rack, staging area and dock drawing is Task 64).
 
 ## Recorded state
 
@@ -31,6 +31,10 @@ holder is empty in `initialState`.
 | `components.test.ts` header (lines 8 to 13) | 63 | The comment said the model does not hold the new kinds; it now says the model holds them and the map draws them as plain glyphs until Tasks 64 and 65. |
 | `map-items.test.ts`, `describe.test.ts` (existing cases), `pick.test.ts`, `overview.test.ts` | 63 | No existing assertion changed. A buffer of capacity 0 or of a capacity that is not an integer now has no fill (it had `{occupied: 0, capacity: 0}` for 0), as the brief fixes; no existing test pinned that. |
 | Stored images (`studio/browser/map.spec.ts-snapshots/`) | 63 | Unchanged: the seven shots compare equal in the Linux arm64 Playwright container (`14 passed`); the sprites fixture holds no new kind, and the new kinds still draw as plain glyphs. |
+| `map-floor.test.ts`, "gives the vehicle, facility and strip symbol sizes" (was `{ vehicle: 22, facility: 36, buffer: 20, strip: 10 }`) | 65 | `SYMBOL_PX` gains `stand: 12` and `line: 36` (the brief fixes both). |
+| `map-holders.test.ts`, "kinds without a sprite" (the `DRAWN` set and the stand's plain glyph) | 65 | `DRAWN` now also holds `stand` and `production_line`, so every kind of the map has its sprite; the stand `S1` is still picked at its position, now as its footprint rather than its glyph. The case is renamed "kinds of the map ... all have their sprites". |
+| `map-holders.test.ts`, "puts a staging position at its node ..." (a line's stand at the line's centre) and "skips the glyph of a part" (title and a comment only) | 65 (P11) | `positionPoint` of a line's stand is the centre of the output square, which is the line's first node (the line's centre only when the line has no node); `L2s/0` is `(52, 0)`, not `(52, -1.5)`. |
+| Stored images (`studio/browser/map.spec.ts-snapshots/`) | 65 | Unchanged: the seven shots compare equal in the Linux arm64 Playwright container (`14 passed`); no stored shot holds a stand or a line. |
 
 ## Bench
 
@@ -63,3 +67,15 @@ Task 63's own choices (the brief and the plan were silent):
   rack's centre; of the stand of a production line, the line's centre until Task 65 draws the output square.
 - `describe` and `selectableOf` hold the truck of a dock (a ref to `T1` in a mission line selects it) besides the ids of
   `MapModel.parts`.
+
+Task 65's own choices (the brief and the plan were silent):
+
+- A production line's output square is drawn on the line's first bound node, in place of a bay square, at 12 px at symbol
+  level and 1 m at true size (a stand's default footprint; the model holds no footprint for a part). The body is a small
+  kind placed beside the node like a buffer. `positionPoint` of the line's stand and the pick of the output square follow
+  from it (a pick on the square selects the line); the selection outline of the line's bays rings the square.
+- The small kinds of one node (buffers, stands, lines) share one row and one rule for their texts, with sizes of their
+  own, so that two stands of one node stand apart as two buffers do; a buffer's place is unchanged.
+- The body of a line is clear of the node's 10 px bay square by 4 px (the brief's figure), so it is 3 px clear of the
+  12 px output square.
+- A line's mark and three roller lines sit along its longer side, rollers at one end and the mark at the other.

@@ -2,7 +2,7 @@ import type { Graphics } from "pixi.js";
 import type { Point } from "../project";
 import { holderOf, type Detail, type FacilityItem, type MapModel, type MapNode, type VehicleItem } from "../map/model";
 import type { Overlay } from "../map/overlay";
-import { BAY_PX, boundNodes, hitsFacility, type FacilityBox } from "./facility";
+import { BAY_PX, boundNodes, hitsFacility, outputBox, type FacilityBox } from "./facility";
 import { PALETTE } from "./palette";
 import { drawWaitLine, reachPx } from "./traffic";
 import { vehicleFrame } from "./vehicle";
@@ -245,18 +245,24 @@ export function outlineFacility(g: Graphics, box: FacilityBox, scale: number): v
   ).stroke({ color: PALETTE.selected, width: OUTLINE_PX / scale, join: "round" });
 }
 
-/** The selection outline of a facility's bays (spec section 5.5): a square around each node it is bound to. */
+/**
+ * The selection outline of a facility's bays (spec section 5.5): a square around each node it is bound to; around the
+ * output square of a production line on its first node.
+ */
 export function outlineBays(
   g: Graphics,
   facility: FacilityItem,
   nodes: ReadonlyMap<string, MapNode>,
   scale: number,
+  detail: Detail = "symbol",
 ): void {
-  const half = (BAY_PX / 2 + OUTLINE_GAP_PX) / scale;
-  for (const bay of boundNodes(facility, nodes))
+  const output = outputBox(facility, nodes, scale, detail);
+  for (const [i, bay] of boundNodes(facility, nodes).entries()) {
+    const half = ((i === 0 && output ? output.hw * scale : BAY_PX / 2) + OUTLINE_GAP_PX) / scale;
     g.rect(bay.x - half, bay.y - half, 2 * half, 2 * half).stroke({
       color: PALETTE.selected,
       width: OUTLINE_PX / scale,
       join: "round",
     });
+  }
 }
