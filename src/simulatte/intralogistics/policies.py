@@ -35,7 +35,7 @@ class _RestSlot:
     def decide(self, view: View) -> Send | Wait | None:
         """The rest move of the first vehicle, in fleet order and then id order, that is at rest and either must move
         or was raised ``VEHICLE_IDLE`` this round, and for which :meth:`_move` names one; else a ``Wait`` when a vehicle
-        that must move has none and some vehicle is busy outside a wait (:func:`_progressing`); else None.
+        that must move has none and some vehicle is busy outside a wait or ready (:func:`_progressing`); else None.
 
         A vehicle whose rest move ended at the current time without leaving its node (``view.move_returned``, for
         example a travel given up at its first claim) is skipped at this instant, as one with no move: sent again now,
@@ -56,7 +56,7 @@ class _RestSlot:
             if send is not None:
                 return send
             stuck = stuck or must
-        if stuck and any(_progressing(view, agv) for agv in _in_fleet_order(view)):
+        if stuck and _progressing(view):
             return Wait(view.now + self.retry_after)
         return None
 
@@ -80,18 +80,21 @@ class StayInPlace(_RestSlot):
     Staying anywhere else is the absence of a decision.
 
     When a vehicle that must move has no target (the standard search finds no node) and some vehicle of the view is
-    busy, with a mission, a move or a charge in progress, and not in ``TRAFFIC_WAIT`` or ``OPERATIONAL_WAIT``, so that
-    the network can still change by itself, it answers ``Wait(until=now + retry_after)`` and is asked again then (the
-    coordinator keeps one pending retry per slot). Otherwise nothing can change by itself, since a wait may never end,
-    and it answers None, so that a run without a horizon ends: the vehicle stays where it is, a charged one on its
-    station, holding the place, until a later ``VEHICLE_IDLE`` or ``PLACE_FREED`` asks again. `retry_after`,
+    busy, with a mission, a move or a charge in progress, and not in ``TRAFFIC_WAIT`` or ``OPERATIONAL_WAIT``, or is
+    ready (``view.ready_vehicles``: its queued mission starts at the end of the round), so that the network can still
+    change by itself, it answers ``Wait(until=now + retry_after)`` and is asked again then (the coordinator keeps one
+    pending retry per slot; W66 in part). A vehicle in a retry delay (``view.delayed``) or whose charge request is
+    queued at a full station is not ready and does not count, nor does a wait, which may never end. Otherwise it
+    answers None, so that a run without a horizon ends: the vehicle stays where it is, a charged one on its station,
+    holding the place, until a later ``VEHICLE_IDLE`` or ``PLACE_FREED`` asks again, which may never come (on a service
+    node it may keep a vehicle waiting behind it for good, and with staging areas hold a row). `retry_after`,
     keyword-only, is finite and above 0 (``ValueError`` otherwise).
 
     A vehicle whose rest move ended at the current time without leaving its node (for example its first claim given
     up, ``view.move_returned``) is not sent again at that instant. When it must move it counts as one that has no
     target, so the ``Wait`` above brings it back one ``retry_after`` later while some vehicle is busy outside a wait
-    (and None otherwise: it stays until a later ``VEHICLE_IDLE`` or ``PLACE_FREED``); when it need not move it stays
-    where it is.
+    or ready (and None otherwise: it stays until a later ``VEHICLE_IDLE`` or ``PLACE_FREED``); when it need not move it
+    stays where it is.
     """
 
 
@@ -165,12 +168,19 @@ def _must_move(view: View, agv: AGV) -> bool:
 _WAITS = frozenset({AGVState.TRAFFIC_WAIT, AGVState.OPERATIONAL_WAIT})
 
 
-def _progressing(view: View, agv: AGV) -> bool:
-    """Whether `agv` will produce an event by itself: busy (``view.busy``) and in neither ``TRAFFIC_WAIT`` nor
-    ``OPERATIONAL_WAIT``. A wait may never end; a rest slot's retry counts only on such a vehicle, and a retry not made
-    is safe, since the slot examines every vehicle that must move again at each later ``VEHICLE_IDLE`` and
-    ``PLACE_FREED``."""
-    return view.busy(agv) and agv.state not in _WAITS
+def _progressing(view: View) -> bool:
+    """Whether some vehicle of the view's fleets will produce an event by itself: one busy (``view.busy``) and in
+    neither ``TRAFFIC_WAIT`` nor ``OPERATIONAL_WAIT``, or one ready (``view.ready_vehicles``: a queued mission that
+    starts at the end of the round, no charge request waiting for a place, no retry delay). A rest slot's retry counts
+    on no other vehicle: a wait may never end, nor may a charge request queued at a full station, and a vehicle in a
+    retry delay goes on when the delay ends without raising a trigger a rest slot listens to.
+
+    A retry not made is not always safe: the vehicle that must move stays where it stands until a later
+    ``VEHICLE_IDLE`` or ``PLACE_FREED``, which may never come, and on a service node it may keep a vehicle waiting
+    behind it for good (with staging areas, hold a row). The retry stops there so that a run without a horizon ends
+    (W66 in part, Davide, 2026-12-05)."""
+    ready = view.ready_vehicles()
+    return any((view.busy(agv) and agv.state not in _WAITS) or _contains(ready, agv) for agv in _in_fleet_order(view))
 
 
 def _in_fleet_order(view: View) -> list[AGV]:
@@ -313,9 +323,9 @@ class NearestParking(_RestSlot):
     a service node under a controller of occupancy, without the parking areas' nodes.
 
     A vehicle that must move and gets no move makes it answer ``Wait(until=now + retry_after)`` when some vehicle is
-    busy outside a wait, and None otherwise, as :class:`StayInPlace` does; `retry_after` is keyword-only, finite and
-    above 0. None when no vehicle needs a move. A vehicle whose rest move ended at once where it started is skipped at
-    that instant, as :class:`StayInPlace` does.
+    busy outside a wait or ready, and None otherwise, as :class:`StayInPlace` does; `retry_after` is keyword-only,
+    finite and above 0. None when no vehicle needs a move. A vehicle whose rest move ended at once where it started is
+    skipped at that instant, as :class:`StayInPlace` does.
     """
 
     def _move(self, view: View, agv: AGV, must: bool) -> Send | None:

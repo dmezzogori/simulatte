@@ -864,6 +864,98 @@ def test_no_retry_is_answered_behind_a_wait_that_never_ends(policy: type, end: f
     assert w.agvs["vehicle-1"].state is AGVState.TRAFFIC_WAIT and len(w.of(MissionConcluded)) == 1
 
 
+def ready_world(
+    slot: type,
+    policy: Any,
+    vehicles: dict[str, str] | None = None,
+    then: Callable[[FleetWorld], object] | None = None,
+    **world: Any,
+) -> tuple[FleetWorld, Spy]:
+    """W66 in part: ``vehicle-0`` stands on ``WH_B_IN``, the sink's node (a service node under the reservation
+    controller of `policy`), and must move; its only way out is ``N3``, where ``vehicle-1`` stands, and ``P`` is a free
+    side node of ``N3``. Before the run ``vehicle-1`` is given the source's first pallet for the sink, then `then`
+    runs: ready at the round of time 0 (unless `then` changes it), its mission starts at the end of that round."""
+    rest = Spy(slot())
+
+    def assign(w: FleetWorld, c: Coordinator) -> None:
+        w.fleet.assign(source_pallets(w)[0], w.sink.positions[0], w.agvs["vehicle-1"])
+        if then is not None:
+            then(w)
+
+    w, _ = coordinated(
+        Controller(rest=rest),
+        vehicles={"vehicle-0": "WH_B_IN", "vehicle-1": "N3", **(vehicles or {})},
+        agv_type=builder_type(length=0.0),
+        controller=reserving(policy),
+        idle=["vehicle-0"],
+        after=assign,
+        **{"sides": [("P", 15.0, 5.0, "N3")], **world},
+    )
+    return w, rest
+
+
+@pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
+def test_the_rest_slot_retries_while_the_only_other_vehicle_is_ready(slot: type) -> None:
+    """W66 in part (Davide, 2026-12-05), under ``WaitOnly``: at 0.0 ``vehicle-0`` must leave the sink's node and finds
+    no node (``vehicle-1`` stands on ``N3``), and ``vehicle-1`` is ready, its mission about to start at the end of the
+    round. A ready vehicle produces an event by itself, so the slot answers ``Wait`` one ``retry_after`` later; at 1.0
+    ``N3`` is free, ``vehicle-0`` goes to ``P`` and ``vehicle-1`` delivers its pallet to the sink. Before, a ready
+    vehicle did not count: the slot answered None, nothing asked it again, and ``vehicle-1`` waited for good behind
+    ``vehicle-0`` on the sink's node (its wait stuck at 19.23, no mission concluded)."""
+    w, rest = ready_world(slot, WaitOnly())
+    assert stepped(w.env)
+    assert rest.answers[0][:2] == (0.0, Wait(until=1.0))
+    assert routed(w, "vehicle-0") == [(1.0, "rest", "WH_B_IN", "P")]
+    assert [e.agv for e in w.of(MissionConcluded)] == ["vehicle-1"] and not w.of(TrafficWaitStuck)
+
+
+@pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
+def test_a_vehicle_in_its_retry_delay_does_not_count_for_the_retry(slot: type) -> None:
+    """The scene above with ``vehicle-2`` idle on ``N2`` and ``GiveUpOnce(retry_after=10.0)``: ``vehicle-1``, ready at
+    0.0 (the slot answers ``Wait``), gives up its first claim behind ``vehicle-2`` at once and stands out the delay on
+    ``N3``. Asked again at 1.0, the slot finds ``vehicle-0`` still without a node and no vehicle busy outside a wait or
+    ready (a vehicle in a retry delay is neither): it answers None and asks no more, and ``vehicle-0`` stays on the
+    sink's node."""
+    w, rest = ready_world(slot, GiveUpOnce(retry_after=10.0), vehicles={"vehicle-2": "N2"})
+    assert stepped(w.env)
+    assert [(time, answer) for time, answer, _ in rest.answers] == [(0.0, Wait(until=1.0)), (1.0, None)]
+    assert w.states("vehicle-1")[:3] == [
+        (0.0, "IDLE", "UNLOADED_TRAVEL"),
+        (0.0, "UNLOADED_TRAVEL", "TRAFFIC_WAIT"),
+        (10.0, "TRAFFIC_WAIT", "IDLE"),
+    ]
+    assert routed(w, "vehicle-0") == [] and w.agvs["vehicle-0"].current_node == w.nodes["WH_B_IN"]
+
+
+@pytest.mark.parametrize("slot", [StayInPlace, NearestParking])
+def test_a_vehicle_queued_at_a_full_station_does_not_count_for_the_retry(slot: type) -> None:
+    """The scene above with the station ``CS`` of one place on ``C``, a dead end beyond the sink's node:
+    ``vehicle-2`` charges there from 0.0 to 0.5, and ``vehicle-1``, given a charge after its mission, is queued at the
+    full station in ``CHARGING_WAIT``, its mission confirmed, so it is not ready. While ``vehicle-2`` charges the slot
+    answers ``Wait`` for ``vehicle-0``; at 0.5 ``vehicle-2`` has charged and must leave the station's node, which it
+    cannot either, and no vehicle is busy or ready: a request queued at a full station does not end by itself, so the
+    slot answers None at 0.5 and at its retry of 1.0, and the run without a horizon ends there."""
+
+    def charges(w: FleetWorld) -> None:
+        w.fleet.charge(w.agvs["vehicle-2"], w.stations["CS"])
+        w.fleet.charge(w.agvs["vehicle-1"], w.stations["CS"])
+
+    w, rest = ready_world(
+        slot,
+        WaitOnly(),
+        vehicles={"vehicle-2": "C"},
+        then=charges,
+        sides=[("P", 15.0, 5.0, "N3"), ("C", 25.0, 0.0, "WH_B_IN")],
+        stations={"CS": ("C", 1)},
+        levels={"vehicle-1": 50.0, "vehicle-2": 99.5},
+    )
+    assert w.agvs["vehicle-1"].state is AGVState.CHARGING_WAIT and len(w.fleet.queue(w.agvs["vehicle-1"])) == 1
+    assert stepped(w.env)
+    answers = [(time, answer) for time, answer, _ in rest.answers]
+    assert answers == [(0.0, Wait(until=1.0)), (0.5, None), (1.0, None)] and w.env.now == 1.0
+    assert w.states("vehicle-2") == [(0.0, "IDLE", "CHARGING"), (0.5, "CHARGING", "IDLE")]
+
+
 def test_off_grid_questions_add_no_retry_chain() -> None:
     """Round 2, N2 (the review's q5): ``vehicle-0`` must leave ``WH_B_IN`` and finds no node while ``vehicle-2``
     charges on ``N2`` for 90.0, so the rest slot answers ``Wait`` one ``retry_after`` later. Twenty ``PLACE_FREED``
