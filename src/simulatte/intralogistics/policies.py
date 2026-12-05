@@ -32,7 +32,8 @@ class _RestSlot:
         and for which :meth:`_move` names one; else None (W68).
 
         A vehicle is due a decision when it was raised ``VEHICLE_IDLE`` this round, unless it may stay and that ends a
-        rest or make-way move (``view.move_ended``): the rest decision is taken once, when a mission or a charge ends.
+        move of ``Fleet.send``, whatever its purpose (``view.move_ended``): the rest decision is taken once, when a
+        mission or a charge ends.
         A vehicle that must move is due one whenever it is at rest and not kept; one that got no move is kept until
         another vehicle releases what blocks it (``WAY_FREED`` with it as subject) or a ``PLACE_FREED`` is raised, and
         is due a decision again then.
@@ -46,21 +47,17 @@ class _RestSlot:
         place = any(trigger is Trigger.PLACE_FREED for trigger, _ in view.raised())
         for agv in _in_fleet_order(view):
             if not _at_rest(view, agv):
-                view._forget(agv)
                 continue
             must = _must_move(view, agv)
-            kept = view._kept(agv)
             if must:
-                due = _contains(idle, agv) or not kept or place or _contains(freed, agv)
+                due = _contains(idle, agv) or not view._kept(agv) or place or _contains(freed, agv)
             else:
-                view._forget(agv)  # it may stay where it stands: kept no longer
-                due =_contains(idle, agv) and view.move_ended(agv) is None
+                due = _contains(idle, agv) and view.move_ended(agv) is None
             if not due:
                 continue
             if view.move_returned(agv) != "rest":
                 send = self._move(view, agv, must)
                 if send is not None:
-                    view._forget(agv)
                     return send
             if must:
                 view._keep(agv)
@@ -84,7 +81,8 @@ class StayInPlace(_RestSlot):
     available sent as that area, so that the place is reserved. A vehicle whose charge request is queued is never sent
     to park: its search leaves the parking areas' nodes out. Staying anywhere else is the absence of a decision.
 
-    It takes the decision once, when the vehicle comes to rest, and answers no ``Wait`` (W68). When the standard search
+    It takes the decision once, at the first round in which it is asked once the vehicle is at rest, and answers no
+    ``Wait`` (W68). When the standard search
     finds no node, the vehicle is kept: the coordinator raises ``WAY_FREED`` for it when another vehicle releases what
     blocks it (the resources that block every way out of its node, when every way out is blocked; else any release of a
     traffic resource by another vehicle, ``Coordinator.released``), and the slot asks again then, and at any
@@ -290,9 +288,10 @@ class NearestParking(_RestSlot):
 
     Asked at ``VEHICLE_IDLE``, ``PLACE_FREED`` and ``WAY_FREED``, it takes the decisions of :class:`StayInPlace`'s
     rule, at the same times: for a vehicle at rest raised ``VEHICLE_IDLE`` at the end of a mission or a charge (not of
-    a rest or make-way move, after which a vehicle that may stay stays where the move left it), and for a vehicle that
-    must move (charged and still on the station's node, or on a service node under a controller of occupancy) when it
-    comes to rest and, kept without a move, when what blocks it is released or a place is freed. A vehicle that stands
+    a move of ``Fleet.send``, whatever its purpose, after which a vehicle that may stay stays where the move left it),
+    and for a vehicle that must move (charged and still on the station's node, or on a service node under a controller
+    of occupancy) at the first round it is asked in once the vehicle is at rest and, kept without a move, when what
+    blocks it is released or a place is freed. A vehicle that stands
     on the node of a parking area of its fleet and need not move stays. For the others: ``Send(agv, area, "rest")`` to
     the area with a place available (``view.parking_free``) of least ``view.route_cost`` (purpose ``rest``), whether or
     not its way is free now, ties by the fleet's order of its areas, leaving out an area on the vehicle's own node, an

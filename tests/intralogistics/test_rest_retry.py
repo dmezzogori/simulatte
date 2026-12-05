@@ -11,7 +11,7 @@ import pytest
 
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGVState
-from simulatte.intralogistics.control import Controller, Send, Trigger, Wait
+from simulatte.intralogistics.control import Assign, Controller, Send, Trigger, Wait
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.events import DecisionApplied, MissionConcluded, TrafficWaitStuck
 from simulatte.intralogistics.policies import NearestIdle, NearestParking, StayInPlace
@@ -195,6 +195,46 @@ def test_a_kept_vehicle_is_asked_again_at_a_release_of_what_blocks_it_or_at_a_fr
         assert freed == [moved]
     assert c._kept == {}
     assert not any(isinstance(answer, Wait) for _, answer, _ in rest.answers)
+
+
+@pytest.mark.parametrize("work", ["assign", "send", "make_way"])
+def test_a_kept_vehicle_that_takes_work_is_forgotten_and_not_asked_again(work: str) -> None:
+    """``vehicle-0`` must leave ``WH_B_IN`` and is kept at 0.0 behind ``vehicle-1``, idle on ``N3`` (``WaitOnly``). At
+    1.0 it takes work through the coordinator: an applied ``Assign`` (a pallet of the source to the sink), an applied
+    ``Send`` to ``P``, or a make-way move to ``P``; the coordinator forgets it. Its travel waits for ``N3``; at 5.0
+    ``vehicle-1`` leaves ``N3`` for ``S3``, a release that would have concerned the kept vehicle: no ``WAY_FREED`` is
+    raised for it, and its travel goes on."""
+    rest = Spy(StayInPlace())
+    w, c = coordinated(
+        Controller(rest=rest),
+        vehicles={"vehicle-0": "WH_B_IN", "vehicle-1": "N3"},
+        agv_type=builder_type(length=0.0),
+        controller=reserving(WaitOnly()),
+        sides=[("P", 15.0, 5.0, "N3"), ("S3", 15.0, -5.0, "N3")],
+        idle=["vehicle-0"],
+    )
+    v0, v1 = w.agvs["vehicle-0"], w.agvs["vehicle-1"]
+    w.env.run(until=1.0)
+    assert set(c._kept) == {v0}
+
+    def take() -> None:
+        if work == "assign":
+            c.apply(Assign(source_pallets(w)[0], w.sink.positions[1], v0))
+        elif work == "send":
+            c.apply(Send(v0, w.nodes["P"], "rest"))
+        else:
+            assert c.make_way(v0, w.nodes["P"], concerned=())
+        assert c._kept == {}
+
+    w.at(1.0, take)
+    w.at(5.0, lambda: w.fleet.send(v1, w.nodes["S3"], "rest"))
+    assert stepped(w.env)
+    assert rest.freed == [] and c._kept == {}
+    assert routed(w, "vehicle-0")[0][:2] == (1.0, "travel" if work == "assign" else work.replace("send", "rest"))
+    if work == "assign":
+        assert [e.agv for e in w.of(MissionConcluded)] == ["vehicle-0"]
+    else:
+        assert v0.current_node == w.nodes["P"]
 
 
 def test_released_raises_way_freed_only_for_a_kept_vehicle_it_concerns() -> None:

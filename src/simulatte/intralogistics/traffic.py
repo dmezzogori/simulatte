@@ -231,7 +231,13 @@ class TrafficPolicy(Protocol):
 
 @runtime_checkable
 class TrafficController(Protocol):
-    """Grants claims to AGVs (spec §7.1)."""
+    """Grants claims to AGVs (spec §7.1).
+
+    A controller that controls occupancy (``controls_occupancy``) owes the environment's coordinator a notice of every
+    resource it frees: ``Coordinator.of(env).released(agv, resources)``, as ``ReservationController`` gives at each
+    release and at the end of a both-directions state (W68). Without it, a vehicle the stock rest slots keep (one that
+    must move and found no way out) is asked again only at a ``PLACE_FREED`` or its own ``VEHICLE_IDLE``.
+    """
 
     controls_occupancy: bool
     view: TrafficView

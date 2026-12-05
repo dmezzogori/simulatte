@@ -320,7 +320,9 @@ class Coordinator(Entity, kind="coordinator"):
         A stock rest slot keeps a vehicle that must move and found no move, with the resources that block every way out
         of its node when they are known (``travel.blocked_ways``), else with none. For each kept vehicle other than
         `agv` whose resources meet `resources`, or that was kept with none, ``WAY_FREED`` is raised with that vehicle as
-        subject, and the rest slot asks again for it in that instant's round. With no vehicle kept it does nothing.
+        subject, and the rest slot asks again for it in that instant's round. A kept vehicle is forgotten when it takes
+        work through the coordinator (an applied ``Assign``, ``Send`` or ``Charge``, a make-way move); one commanded
+        directly through its fleet stays kept until the slot decides it again. With no vehicle kept it does nothing.
 
         ``ReservationController`` calls it when it frees resources (a release, a retain, the end of a travel) and when
         it ends a both-directions state. A traffic controller of your own that controls occupancy owes the same
@@ -345,7 +347,7 @@ class Coordinator(Entity, kind="coordinator"):
         self._kept[agv] = travel.blocked_ways(fleet.executor, agv)
 
     def _forget(self, agv: AGV) -> None:
-        """`agv` is no longer kept: it was moved, may stay, or is not at rest."""
+        """`agv` takes work (an applied ``Assign``, ``Send`` or ``Charge``, a make-way move): it is no longer kept."""
         self._kept.pop(agv, None)
 
     def _wake(self) -> None:
@@ -419,6 +421,7 @@ class Coordinator(Entity, kind="coordinator"):
                         f"{item.destination.id}",
                     )
             mission = fleet.assign(item.pallet, item.destination, agv, item.after)
+            self._forget(agv)
             if fleet.moving(agv):  # the mission starts where the move comes to rest: the chain of moves ends
                 self._end_chain(agv)
             subjects = (mission.id, agv.id, item.pallet.id, item.destination.id)
@@ -443,9 +446,11 @@ class Coordinator(Entity, kind="coordinator"):
             return (mission.id, item.pallet.id)
         if isinstance(item, Send):
             self._fleet_of(item.agv).send(item.agv, item.target, item.purpose)
+            self._forget(item.agv)
             return (item.agv.id, item.target.id)
         if isinstance(item, Charge):
             self._fleet_of(item.agv).charge(item.agv, item.station, item.until)
+            self._forget(item.agv)
             return (item.agv.id, item.station.id)
         if isinstance(item, Stay):
             agv = item.agv
@@ -744,6 +749,7 @@ class Coordinator(Entity, kind="coordinator"):
             fleet.send(agv, goal, "make_way")
         except InvalidDecision:  # the checks above leave one refusal: a target the router cannot reach
             return False
+        self._forget(agv)
         self._chains.setdefault(agv, set()).add(origin)
         self._making_way[agv] = origin
         return True
