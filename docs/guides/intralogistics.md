@@ -328,7 +328,10 @@ assigned until the move reaches its stop, the move refuses a reroute, a step asi
 junction for its next node it does not yield, and under the standard policy a deadlock in which it is the only vehicle
 that could give way (head-on with a loaded vehicle that has no way round) fails the run with `RunFailure(deadlock)`. A
 mission revoked before the vehicle comes to rest and replaced by another, or one whose pallet is replaced, keeps the
-junctions of the first mission.
+junctions of the first mission. And a wait on the junction that the traffic policy has already ended with a give-up, a
+reroute or a step aside, in the same instant and before the mission is assigned (only a `Fleet.assign` from a process of
+your own can come between; a decision round cannot), stops the move where it stands, on the junction, as
+`start_node` predicts.
 
 **No corridor through a row.** A row between two junctions is a chain of nodes with two neighbours each, which the
 `ReservationController` would otherwise derive as a corridor (a chain between two ports). It derives no corridor that

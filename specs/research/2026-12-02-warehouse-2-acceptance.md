@@ -190,7 +190,10 @@ The review of the task added two: `test_a_move_announced_to_go_on_past_a_junctio
 (`test_lane_routes.py`: a deadlock closed in the instant of the assignment, before the interrupt arrives, offers the
 moving vehicle a give-up, a reroute or a step aside; it refuses from the announcement) and
 `test_missions.py::test_the_start_node_read_at_each_arrival_of_a_move_is_the_node_arrived_at` (`start_node` read in
-a subscriber of `agv.move_ended`).
+a subscriber of `agv.move_ended`). Its second re-review added
+`test_a_reaction_accepted_before_the_announcement_stops_the_move_where_it_stands` (the reverse order: the reaction is
+accepted, then the mission is assigned in the same instant; the prediction and the stop are the node the vehicle stands
+on).
 
 ## Lane evidence
 
