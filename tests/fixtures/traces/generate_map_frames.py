@@ -14,12 +14,13 @@ is dropped.
 
 Everything the map reads (spec §6: the vehicle size, the facilities' ``node_ids`` and positions, ``wait``, ``route``,
 the capacities, the fleet counters, a buffer's ``pallets`` and a vehicle's ``pallet`` and ``mission``) is recorded;
-nothing is added by hand except in ``two-fleets`` (a second fleet) and ``sprites``, which is built by hand. The
-generator fails when an example no longer gives the measured facts the tests rely on (:func:`check_corridor`,
-:func:`check_advanced`, :func:`check_moving`, :func:`check_components`). ``bare-layout`` stands for a trace recorded
-before Stage 2: the corridor example is recorded for it once more with the facilities' ``node_ids`` withheld
-(:func:`without_node_ids`, which leaves them in the grid), and the vehicle size, ``wait``, ``route``, capacities and
-counters it records are deleted from it (:func:`unsized`, :func:`unrouted`, :func:`uncounted`).
+nothing is added by hand except in ``two-fleets`` (a second fleet), ``sprites`` and ``warehouse-sprites``, which are
+built by hand. The generator fails when an example no longer gives the measured facts the tests rely on
+(:func:`check_corridor`, :func:`check_advanced`, :func:`check_moving`, :func:`check_components`). ``bare-layout``
+stands for a trace recorded before Stage 2: the corridor example is recorded for it once more with the facilities'
+``node_ids`` withheld (:func:`without_node_ids`, which leaves them in the grid), and the vehicle size, ``wait``,
+``route``, capacities and counters it records are deleted from it (:func:`unsized`, :func:`unrouted`,
+:func:`uncounted`).
 
 A recording of 0.18.0, with ``warehouse`` and ``order`` entities, is not written here: its frame is frozen in
 ``studio/fixtures/frozen/corridor-wait-0.18.0.json`` (made once with simulatte 0.18.0, never regenerated).
@@ -44,7 +45,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import generate
 from simulatte import Trace, TraceRecorder
 from simulatte.environment import Environment
+from simulatte.layout.auto import outline_box
 from simulatte.layout.layout import Layout
+from simulatte.layout.types import Point
 from simulatte.trace import ChunkLimits
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -286,8 +289,8 @@ def check_advanced(frame: Plain) -> None:
 
 
 def check_components(frame: Plain) -> None:
-    """At 1340 s the second truck holds 4 pallets with C-1 inside it, the rack 23 and the staging area 1, and every
-    fleet has a vehicle at work."""
+    """At 1340 s the second truck holds 4 pallets with C-1 inside it, the rack 23 (in at least two of its verticals) and
+    the staging area 1, and every fleet has a vehicle at work."""
     state = frame["state"]
     kinds = {fields["$kind"] for fields in state.values()}
     assert {"stand", "rack", "staging_area", "dock", "truck"} <= kinds, kinds
@@ -295,6 +298,10 @@ def check_components(frame: Plain) -> None:
     truck = state["truck-1"]
     assert (len(truck["pallets"]), truck["inside"]) == (4, "C-1"), truck
     assert (len(state["Rack"]["pallets"]), len(state["Staging"]["pallets"])) == (23, 1)
+    rack = state["Rack"]
+    per_vertical = len(rack["sides"]) * len(rack["levels"])  # slot index = (vertical * sides + side) * levels + level
+    held = {int(position.rsplit("/", 1)[1]) // per_vertical for position in rack["pallets"]}
+    assert len(held) >= 2, held  # the fill of a vertical is told apart from the rack's only when two verticals hold one
     working = {fields["fleet"] for fields in state.values() if fields["$kind"] == "agv" and fields["state"] != "IDLE"}
     assert working == {"A", "B", "C"}, working
 
@@ -563,6 +570,363 @@ def sprites_frame() -> Plain:
 
 
 # ---------------------------------------------------------------------------------------------------------
+# The warehouse-sprites fixture: hand-built, no simulation
+# ---------------------------------------------------------------------------------------------------------
+
+
+def warehouse_sprites_frame() -> Plain:
+    """The racks, staging area, docks with a truck, stands, buffer and production lines of the warehouse kinds in one
+    frame (time 50), on a row of nodes along y = 0 joined by two-way strips (plan 5, "Facts the tests rely on").
+
+    The placements are written by hand: the layout's rule would place a facility above a node inside a straight row
+    (+y), and these sit where the drawings are easiest to read (the docks and the small kinds below the row, the racks
+    and the staging area on their nodes). The outlines of the rack, staging area and dock targets are computed with
+    ``outline_box``, the function the components' own outline rules end in, and the three that the plan states are
+    asserted against its numbers.
+    """
+    nodes: dict[str, tuple[float, float]] = {}
+
+    def node(name: str, x: float, y: float = 0.0) -> str:
+        nodes[name] = (x, y)
+        return name
+
+    r1_nodes = [node(f"R1a{i}", 1.25 * i) for i in range(4)]
+    r2_nodes = [node("R2a0", 8.0), node("R2a1", 8.0, 1.25), node("R2a2", 8.0, 2.5)]
+    sa_start = [node(f"SA1s{r}", 11.75, 0.75 * r) for r in range(2)]
+    sa_cells = [node(f"SA1p{r}{c}", 13.0 + 1.25 * c, 0.75 * r) for r in range(2) for c in range(3)]
+    sa_end = [node(f"SA1e{r}", 16.75, 0.75 * r) for r in range(2)]
+    for name, x in (("D1n", 22.0), ("D2n", 28.0), ("S1n", 34.0), ("S2n", 36.0), ("B1n", 40.0)):
+        node(name, x)
+    for i in range(4):
+        node(f"Q{i + 1}", 41.0 + 1.25 * i)
+    for name, x in (("L1n", 46.0), ("L2n", 52.0), ("L3n", 58.0)):
+        node(name, x)
+
+    # the row along y = 0 (the area's row 0 runs between its access nodes), the rack's second aisle, the area's row 1
+    row = [*r1_nodes, "R2a0", "SA1s0", *sa_cells[:3], "SA1e0"]
+    row += ["D1n", "D2n", "S1n", "S2n", "B1n", "Q1", "Q2", "Q3", "Q4", "L1n", "L2n", "L3n"]
+    side_strips = [
+        *zip(r2_nodes, r2_nodes[1:], strict=False),
+        ("SA1s1", "SA1p10"),
+        *zip(sa_cells[3:], sa_cells[4:], strict=False),
+        ("SA1p12", "SA1e1"),
+        ("SA1s0", "SA1s1"),
+        ("SA1e0", "SA1e1"),
+    ]
+
+    def strip(a: str, b: str) -> list[Plain]:
+        (ax, ay), (bx, by) = nodes[a], nodes[b]
+        length = math.hypot(bx - ax, by - ay)
+        return [
+            {"length": length, "passing": False, "source": s, "speed_limit": None, "target": t}
+            for s, t in ((a, b), (b, a))
+        ]
+
+    graph_arcs = [arc for a, b in [*zip(row, row[1:], strict=False), *side_strips] for arc in strip(a, b)]
+
+    def maps(
+        prefix: str, pallets: dict[int, tuple[str, str]], reserved: dict[int, str], exits: dict[int, str]
+    ) -> Plain:
+        """The four maps of a holder: pallets and SKUs by position index, reserving and exit-reserving missions."""
+        return {
+            "pallets": {f"{prefix}/{i}": pallet for i, (pallet, _) in pallets.items()},
+            "skus": {f"{prefix}/{i}": sku for i, (_, sku) in pallets.items()},
+            "reserved": {f"{prefix}/{i}": m for i, m in reserved.items()},
+            "exits": {f"{prefix}/{i}": m for i, m in exits.items()},
+        }
+
+    hostile = "</script><img src=x onerror=alert(1)>"
+    state: Plain = {
+        name: {"$kind": "node", "agvs": [], "label": name, "reserved_by": [], "x": x, "y": y}
+        for name, (x, y) in nodes.items()
+    }
+
+    def vehicle(
+        label: str,
+        node_id: str,
+        status: str,
+        *,
+        heading: float = 0.0,
+        battery: float = 80.0,
+        wait: Plain | None = None,
+        route: Plain | None = None,
+        motion: Plain | None = None,
+        pallet: str | None = None,
+        mission: Plain | None = None,
+    ) -> Plain:
+        return {
+            "$kind": "agv",
+            "battery": battery,
+            "battery_capacity": 100.0,
+            "fleet": "F",
+            "heading": heading,
+            "label": label,
+            "mission": mission,
+            "motion": motion,
+            "node": node_id,
+            "pallet": pallet,
+            "queue": [],
+            "route": route,
+            "state": status,
+            "wait": wait,
+        }
+
+    def mission(mid: str, pallet: str, origin: str, destination: str, status: str) -> Plain:
+        return {"destination": destination, "id": mid, "origin": origin, "pallet": pallet, "state": status}
+
+    vehicles: dict[str, Plain] = {
+        "A9": vehicle("A9", "D2n", "SERVICE", mission=mission("m-9", "P-40", "SA1/2", "T1/3", "leaving")),
+        "A10": vehicle(
+            "A10",
+            "D1n",
+            "LOADED_TRAVEL",
+            heading=math.pi,
+            pallet="P-30",
+            mission=mission("m-1", "P-30", "R1/9", "SA1/4", "loaded_travel"),
+            motion={"description": {"curve": "linear"}, "from": "D1n", "t_end": 55.0, "t_start": 45.0, "to": "SA1e0"},
+            route={"destination": "SA1p11", "nodes": ["D1n", "SA1e0", "SA1e1", "SA1p12", "SA1p11"], "reason": "travel"},
+        ),
+        "A11": vehicle(
+            "A11", "S1n", "UNLOADED_TRAVEL", mission=mission("m-2", "P-31", "R1/3", "SA1/5", "unloaded_travel")
+        ),
+        "A12": vehicle(
+            "A12",
+            "R1a2",
+            "SERVICE",
+            heading=math.pi / 2,
+            mission=mission("m-3", "P-32", "R1/12", "SA1/3", "picking_up"),
+        ),
+        # no mission and no route on the next four: no route of A13 to A16 ends on a node of R1, which would make the
+        # vehicle one of R1's related entities
+        "A13": vehicle("A13", "Q1", "CHARGING_WAIT", battery=12.0),
+        "A14": vehicle("A14", "Q2", "OPERATIONAL_WAIT"),
+        "A15": vehicle(
+            "A15",
+            "Q3",
+            "TRAFFIC_WAIT",
+            wait={"blockers": ["A14"], "node": "R1a1", "resources": ["R1a1"], "since": 47.0},
+        ),
+        "A16": vehicle("A16", "Q4", "IDLE"),
+    }
+    for vid, v in vehicles.items():
+        state[v["node"]]["agvs"].append(vid)
+    state.update(vehicles)
+    state["F"] = {"$kind": "fleet", "deadlocks": 0, "label": "F", "stuck_waits": 0, "waits": 1}
+
+    # holders: the pallets are P-<n>; the carried ones (P-30, the missions' P-31) are on no holder
+    state["R1"] = {
+        "$kind": "rack",
+        **maps(
+            "R1",
+            {0: ("P-1", "A"), 1: ("P-2", "A"), 5: ("P-3", "B"), 12: ("P-32", "A")},
+            {7: "m-6"},
+            {12: "m-3"},
+        ),
+        "aisle_width": 3.0,
+        "bay_width": 1.25,
+        "capacity": 24,
+        "depth": 1.0,
+        "label": "R1",
+        "levels": [0.0, 1.5, 3.0],
+        "places_per_span": 2,
+        "serving": {"R1/12": "A12"},
+        "sides": ["left", "right"],
+        "verticals": 4,
+    }
+    state["R2"] = {
+        "$kind": "rack",
+        **maps("R2", {}, {}, {}),
+        "aisle_width": 3.0,
+        "bay_width": 1.25,
+        "capacity": 3,
+        "depth": 1.0,
+        "label": hostile,
+        "levels": [0.0],
+        "places_per_span": 1,
+        "serving": {},
+        "sides": ["left"],
+        "verticals": 3,
+    }
+    state["SA1"] = {
+        "$kind": "staging_area",
+        **maps("SA1", {0: ("P-5", "A"), 1: ("P-6", "B")}, {4: "m-1"}, {}),
+        "capacity": 6,
+        "columns": 3,
+        "drop_off": "start",
+        "label": "SA1",
+        "pick_up": "end",
+        "rows": 2,
+    }
+    state["D1"] = {"$kind": "dock", "label": "D1", "length": 13.6, "truck": None, "width": 2.4}
+    state["D2"] = {"$kind": "dock", "label": "D2", "length": 13.6, "truck": "T1", "width": 2.4}
+    state["T1"] = {  # created during the run: not in the initial state
+        "$kind": "truck",
+        **maps("T1", {0: ("P-13", "A"), 1: ("P-14", "A"), 2: ("P-15", "A"), 3: ("P-40", "B")}, {}, {}),
+        "capacity": 6,
+        "dock": "D2",
+        "inside": "A9",
+        "label": "T1",
+    }
+    state["S1"] = {"$kind": "stand", **maps("S1", {0: ("P-7", "A")}, {}, {}), "capacity": 1, "label": "S1"}
+    state["S2"] = {"$kind": "stand", **maps("S2", {}, {0: "m-4"}, {}), "capacity": 1, "label": "S2"}
+    state["B1"] = {
+        "$kind": "buffer",
+        **maps("B1", {0: ("P-10", "A"), 1: ("P-11", "A"), 2: ("P-12", "B")}, {}, {}),
+        "capacity": 5,
+        "label": "B1",
+    }
+    lines = {
+        "L1": ("producing", {"id": "b-1", "order": "o-1", "sku": "A", "quantity": 3, "produced": 1}, 45.0, 55.0, {}),
+        "L2": (
+            "awaiting_pickup",
+            {"id": "b-2", "order": "o-1", "sku": "B", "quantity": 2, "produced": 1},
+            48.0,
+            None,
+            {0: ("P-20", "B")},
+        ),
+        "L3": ("free", None, 0.0, None, {}),
+    }
+    for index, (name, (status, batch, since, until, output)) in enumerate(lines.items(), start=1):
+        state[name] = {
+            "$kind": "production_line",
+            "batch": batch,
+            "index": index,
+            "label": name,
+            "since": since,
+            "stand": f"{name}s",
+            "state": status,
+            "until": until,
+        }
+        state[f"{name}s"] = {
+            "$kind": "stand",
+            **maps(f"{name}s", output, {}, {}),
+            "capacity": 1,
+            "label": f"{name}s",
+        }
+
+    initial: Plain = {k: json.loads(json.dumps(v)) for k, v in state.items() if k != "T1"}
+    for fields in initial.values():
+        kind = fields["$kind"]
+        if kind == "agv":
+            fields.update(heading=None, mission=None, motion=None, pallet=None, route=None, state="IDLE", wait=None)
+        elif kind == "node":
+            fields["reserved_by"] = []
+        elif kind == "fleet":
+            fields["waits"] = 0
+        elif kind == "dock":
+            fields["truck"] = None
+        elif kind == "production_line":
+            fields.update(batch=None, since=0.0, state="free", until=None)
+        elif kind in {"rack", "staging_area", "stand", "buffer"}:
+            for name in ("pallets", "skus", "reserved", "exits"):
+                fields[name] = {}
+            if kind == "rack":
+                fields["serving"] = {}
+
+    # layout
+    def placement(kind: str, position: tuple[float, float], width: float, depth: float, rotation: float = 0.0) -> Plain:
+        return {
+            "footprint": {"depth": depth, "height": 0.0, "width": width},
+            "kind": kind,
+            "obstacle": False,
+            "ports": {},
+            "position": [position[0], position[1], 0.0],
+            "rotation": rotation,
+            "visual": {},
+        }
+
+    def corners(
+        origin: tuple[float, float], heading: float, along: tuple[float, float], across: tuple[float, float]
+    ) -> list[list[float]]:
+        box = outline_box(Point(*origin), heading, along, across)
+        return [[p.x, p.y, 0.0] for p in box]
+
+    r1_outline = corners(nodes["R1a0"], 0.0, (-0.625, 4.375), (-2.5, 2.5))
+    r2_outline = corners(nodes["R2a0"], 90.0, (-0.625, 3.125), (-1.5, 2.5))
+    sa_outline = corners(nodes["SA1p00"], 0.0, (-0.875, 3.375), (-0.5, 1.25))
+    d_outlines = {name: corners(nodes[f"{name}n"], 270.0, (0.0, 13.6), (-1.2, 1.2)) for name in ("D1", "D2")}
+    assert r1_outline == [[-0.625, -2.5, 0.0], [4.375, -2.5, 0.0], [4.375, 2.5, 0.0], [-0.625, 2.5, 0.0]], r1_outline
+    assert r2_outline == [[9.5, -0.625, 0.0], [9.5, 3.125, 0.0], [5.5, 3.125, 0.0], [5.5, -0.625, 0.0]], r2_outline
+    assert sa_outline == [[12.125, -0.5, 0.0], [16.375, -0.5, 0.0], [16.375, 1.25, 0.0], [12.125, 1.25, 0.0]], (
+        sa_outline
+    )
+
+    placements: Plain = {n: placement("node", xy, 0.1, 0.1) for n, xy in nodes.items()}
+    targets: Plain = {
+        n: {"explicitly_named": True, "explicitly_placed": False, "graph_position": [*xy, 0.0], "kind": "node"}
+        for n, xy in nodes.items()
+    }
+    bindings: Plain = {}
+
+    def bind(key: str, node_id: str) -> None:
+        bindings[key] = {"address": {"id": node_id, "kind": "explicit"}, "endpoint": node_id}
+
+    def facility(
+        name: str, kind: str, node_ids: list[str], place: Plain, outline: list[list[float]] | None = None
+    ) -> None:
+        placements[name] = place
+        targets[name] = {"explicitly_named": True, "explicitly_placed": False, "kind": kind, "node_ids": node_ids}
+        if outline is not None:
+            targets[name]["outline"] = outline
+
+    for vid, v in vehicles.items():
+        placements[vid] = placement("agv", nodes[v["node"]], 1.2, 0.6)
+        targets[vid] = {
+            "explicitly_named": True, "explicitly_placed": False, "kind": "agv", "node_id": v["node"],
+            "size": [1.2, 0.6],
+        }  # fmt: skip
+
+    # the rack's aisle nodes, the area's position nodes and then its access nodes (start of row r at 2r, end at 2r + 1)
+    for i, n in enumerate(r1_nodes):
+        bind(f"R1:aisle/{i}", n)
+    for i, n in enumerate(r2_nodes):
+        bind(f"R2:aisle/{i}", n)
+    access = [n for r in range(2) for n in (sa_start[r], sa_end[r])]
+    for i, n in enumerate(sa_cells):
+        bind(f"SA1:positions/{i}", n)
+    for i, n in enumerate(access):
+        bind(f"SA1:access/{i}", n)
+    facility("R1", "rack", r1_nodes, placement("rack", (1.875, 0.0), 5.0, 5.0), r1_outline)
+    facility("R2", "rack", r2_nodes, placement("rack", (7.5, 1.25), 3.75, 4.0, 90.0), r2_outline)
+    facility(
+        "SA1", "staging_area", [*sa_cells, *access], placement("staging_area", (14.25, 0.375), 4.25, 1.75), sa_outline
+    )
+    for name in ("D1", "D2"):
+        x = nodes[f"{name}n"][0]
+        facility(name, "dock", [f"{name}n"], placement("dock", (x, -6.8), 13.6, 2.4, 270.0), d_outlines[name])
+        bind(f"{name}:node", f"{name}n")
+    for name, kind, x, size in (
+        ("S1", "stand", 34.0, (1.0, 1.0)),
+        ("S2", "stand", 36.0, (1.0, 1.0)),
+        ("B1", "buffer", 40.0, (1.0, 1.0)),
+        ("L1", "production_line", 46.0, (4.0, 1.5)),
+        ("L2", "production_line", 52.0, (4.0, 1.5)),
+        ("L3", "production_line", 58.0, (4.0, 1.5)),
+        # a line's stand shares its node and, as a real layout places it, the line's position
+        ("L1s", "stand", 46.0, (1.0, 1.0)),
+        ("L2s", "stand", 52.0, (1.0, 1.0)),
+        ("L3s", "stand", 58.0, (1.0, 1.0)),
+    ):
+        node_id = f"{name[:2]}n"
+        facility(name, kind, [node_id], placement(kind, (x, -1.5), *size))
+        bind(f"{name}:node", node_id)
+
+    layout = {
+        "bindings": bindings,
+        "network": {
+            "graph": {
+                "arcs": graph_arcs,
+                "nodes": [{"capacity": None, "id": n, "position": [*xy, 0.0]} for n, xy in nodes.items()],
+            }
+        },
+        "resolved": {"placements": placements, "schema_version": "1.0"},
+        "schema_version": "1.2",
+        "targets": targets,
+    }
+    return {"cursor": [50.0, 100], "initialState": initial, "layout": layout, "state": state, "time": 50.0}
+
+
+# ---------------------------------------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------------------------------------
 
@@ -664,6 +1028,7 @@ def main(argv: list[str] | None = None) -> int:
         frames["no-layout"] = no_layout
         frames["production"] = frame_of(p, 60.0)
         frames["sprites"] = sprites_frame()
+        frames["warehouse-sprites"] = warehouse_sprites_frame()
         # the second truck loading, its fourth pallet in, with every fleet at work (stage 4, Task 31)
         components_frame = frame_of(Recording(components), 1340.0)
         check_components(components_frame)
