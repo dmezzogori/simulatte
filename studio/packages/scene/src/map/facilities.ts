@@ -53,13 +53,12 @@ export function indexBindings(bindings: Fields): Map<string, FieldNodes> {
   return index;
 }
 
-/** The nodes of a binding index entry in the order of `FIELDS`, each by index, each once. */
-function nodesOf(fields: FieldNodes | undefined): string[] {
-  const nodes: string[] = [];
+/** The nodes of a facility's bindings in the order of `FIELDS`, each by index, each once. */
+function nodesOf(fields: FieldNodes): readonly string[] {
+  const nodes = new Set<string>();
   for (const field of FIELDS)
-    for (const [, node] of [...(fields?.get(field) ?? [])].sort(([a], [b]) => a - b))
-      if (!nodes.includes(node)) nodes.push(node);
-  return nodes;
+    for (const [, node] of [...(fields.get(field) ?? [])].sort(([a], [b]) => a - b)) nodes.add(node);
+  return [...nodes];
 }
 
 /** What is shown under the name: the occupancy `<used> / <capacity>`; "" when it is not recorded. */
@@ -103,10 +102,15 @@ export interface Facilities {
  */
 export function buildFacilities(input: FacilityInput, cache?: StaticMap): Facilities {
   const placements = object(object(input.layout["resolved"])["placements"]);
-  let bound = cache?.bindings;
-  if (!bound) {
+  let bound = cache?.bindings,
+    lists = cache?.nodeLists;
+  if (!bound || !lists) {
     bound = indexBindings(object(input.layout["bindings"]));
-    if (cache) cache.bindings = bound;
+    lists = new Map([...bound].map(([id, fields]) => [id, nodesOf(fields)]));
+    if (cache) {
+      cache.bindings = bound;
+      cache.nodeLists = lists;
+    }
   }
   const fills = input.fills ?? new HolderFills();
   const placed: { id: string; kind: FacilityKind; fields: Fields; at: Point }[] = [];
@@ -163,7 +167,7 @@ export function buildFacilities(input: FacilityInput, cache?: StaticMap): Facili
       width,
       depth,
       rotation: ((finite(place["rotation"]) ?? 0) * Math.PI) / 180,
-      nodes: nodesOf(bound.get(id)),
+      nodes: lists.get(id) ?? [],
       count: countOf(kind, fields, fill, shape),
       fill,
       shape,

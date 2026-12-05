@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PreparedFrame } from "@simulatte/playback";
 import { Projector } from "../src/project";
-import { OUTLINED, positionPoint, type FacilityItem, type MapModel } from "../src/map/model";
+import { OUTLINED, positionPoint, type FacilityItem, type MapModel, type RackShape, type StagingShape } from "../src/map/model";
 import { positionIndex } from "../src/map/fill";
 import { pickMap } from "../src/draw/pick";
 import { DRAWN } from "../src/draw/facility";
@@ -35,6 +35,7 @@ const without = (frame: PreparedFrame, id: string): PreparedFrame => {
 };
 
 const frame = loadFrame("warehouse-sprites");
+const initial = frame.initialState ?? frame.state;
 const map = mapOf(frame);
 
 describe("warehouse-sprites: the items", () => {
@@ -311,6 +312,20 @@ describe("recordings that are not as expected (Review Focus 2 to 4)", () => {
 });
 
 describe("the geometry kept per layout", () => {
+  it("is built again when the placed nodes change under one layout object", () => {
+    const projector = new Projector(initial);
+    const { R1a2: _a, SA1p11: _b, ...rest } = frame.state;
+    const partial = projector.project({ ...frame, state: rest }).map!;
+    expect((item(partial, "R1").shape as RackShape).aisle[2]).toBeNull();
+    expect((item(partial, "SA1").shape as StagingShape).cells[4]).toBeNull();
+    const again = projector.project(frame).map!;
+    const fresh = mapOf(frame);
+    expect(again.facilities).toEqual(fresh.facilities);
+    expect((item(again, "R1").shape as RackShape).aisle[2]).toEqual({ x: 2.5, y: 0 });
+    expect(positionPoint(again, "R1/12")).toEqual(positionPoint(fresh, "R1/12"));
+    expect(positionPoint(again, "SA1/4")).toEqual({ x: 14.25, y: 0.75 });
+  });
+
   it("builds the aisle points and the cells from the layout, not from a frame", () => {
     const later = mapOf({ ...frame, time: 60 });
     const shape = item(later, "R1").shape;

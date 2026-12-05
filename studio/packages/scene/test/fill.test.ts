@@ -72,6 +72,10 @@ describe("the fill cache of a Projector", () => {
     expect([...fills.rack("R1", rack, 0, 3, 2)]).toEqual([0, 0]);
     expect([...fills.rack("R1", { ...rack, capacity: 0 }, 2, 3, 2)]).toEqual([0, 0]);
     expect(fills.fill("R1", { ...rack, capacity: 2.5 })).toBeNull();
+    // a vertical of more than 65,535 slots would wrap a Uint16 count: not recorded, all zero
+    const big = { ...rack, capacity: 70000, pallets: { "R1/0": "P-1", "R1/1": "P-2" }, reserved: {}, exits: {} };
+    expect([...fills.rack("R1", big, 256, 256, 2)]).toEqual([0, 0]);
+    expect([...fills.rack("R1", big, 255, 257, 2)]).toEqual([2, 0]);
   });
 });
 
@@ -163,6 +167,8 @@ describe("the fill cache across a replay (Review Focus 1)", () => {
     const sequence = [...forward, forward[2]!, ...Array.from({ length: 6 }, (_, i) => 100 + 15 * i)];
     expect(inChunk.length).toBeGreaterThan(Math.max(...sequence));
     let previous: Cursor | null = null,
+      previousFill: Fill | null = null,
+      seeks = 0,
       previousIndex = -1,
       full = 0,
       untouched = 0,
@@ -178,6 +184,11 @@ describe("the fill cache across a replay (Review Focus 1)", () => {
         // the first frame, and a seek backward: the replay restarts from the chunk's snapshot, new objects everywhere
         expect(computed).toBeGreaterThanOrEqual(3);
         full = computed;
+        if (previousFill !== null) {
+          // the seek crosses a change of the rack: it shows the earlier fill, never the later one
+          expect(mine).not.toEqual(previousFill);
+          seeks++;
+        }
       } else {
         const touched = touchedBy(events, previous, cursor, kinds);
         if (touched.size === 0) {
@@ -188,9 +199,11 @@ describe("the fill cache across a replay (Review Focus 1)", () => {
         if (touched.has("Rack")) touchedRack++;
       }
       previous = cursor;
+      previousFill = mine;
       previousIndex = index;
     }
     // the sequence has steps that changed nothing and steps that changed the rack, and the seek recomputed them all
+    expect(seeks).toBe(1);
     expect(untouched).toBeGreaterThan(0);
     expect(touchedRack).toBeGreaterThan(0);
     expect(full).toBeGreaterThanOrEqual(3);
