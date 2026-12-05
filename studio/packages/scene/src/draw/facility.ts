@@ -1,6 +1,7 @@
 import type { Graphics } from "pixi.js";
 import type { Point } from "../project";
 import {
+  OUTLINED,
   SYMBOL_PX,
   naturalCompare,
   type Detail,
@@ -11,14 +12,30 @@ import {
   type MapNode,
   type Shown,
 } from "../map/model";
+import { dashedPolygon, footprintBox } from "./holders";
 import { PALETTE } from "./palette";
 import { bolt } from "./vehicle";
 
 /**
  * The kinds that have a sprite. Any other kind keeps the plain glyph of a kind the map does not know: the scene and
  * `pickMap` draw and pick the items of those as glyphs, since `drawFacility` would draw them as a charging station.
+ * The outlined kinds (`OUTLINED`) are drawn by `holders.ts`, not by `drawFacility`.
  */
-export const DRAWN: ReadonlySet<FacilityKind> = new Set<FacilityKind>(["buffer", "parking_area", "charging_station"]);
+export const DRAWN: ReadonlySet<FacilityKind> = new Set<FacilityKind>([
+  "buffer",
+  "parking_area",
+  "charging_station",
+  "rack",
+  "staging_area",
+  "dock",
+]);
+
+/**
+ * The nodes that a facility sprite covers: those of the small kinds (a buffer's bay square, the inside of a parking
+ * area or charging station). The nodes of an outlined kind stay drawn at true size.
+ */
+export const boundToSprite = (sprites: readonly FacilityItem[]): Set<string> =>
+  new Set(sprites.filter((f) => !OUTLINED.has(f.kind)).flatMap((f) => f.nodes));
 
 /** Pixels of the white square drawn on the node a buffer is bound to. */
 export const BAY_PX = 10;
@@ -148,7 +165,8 @@ function bufferCentre(
 }
 
 /**
- * The rectangle a facility is drawn in. True-size level: its footprint. Symbol level: a symbol of fixed pixel
+ * The rectangle a facility is drawn in. An outlined kind (rack, staging area, dock): its footprint at both levels, each
+ * side at least `OUTLINE_MIN_PX` pixels (P2). Otherwise, true-size level: its footprint. Symbol level: a symbol of fixed pixel
  * size at its position plus its fan-out offset; a buffer's is placed by `bufferCentre`; a parking area or charging
  * station that is not fanned out grows to hold the vehicles fanned out on its position, its mark in a row above them.
  */
@@ -159,6 +177,7 @@ export function facilityBox(
   scale: number,
   detail: Detail,
 ): FacilityBox {
+  if (OUTLINED.has(facility.kind)) return footprintBox(facility, scale);
   if (detail === "true") {
     const size = Math.min(facility.width, facility.depth) * 0.25,
       c = Math.cos(facility.rotation),
@@ -272,7 +291,7 @@ export function facilityLabels(
 }
 
 /** The point lies inside the drawn rectangle. */
-export function hitsFacility(box: FacilityBox, point: Point): boolean {
+export function hitsFacility(box: Rect, point: Point): boolean {
   const dx = point.x - box.x,
     dy = point.y - box.y,
     c = Math.cos(box.rotation),
@@ -403,34 +422,4 @@ function drawP(g: Graphics, at: Point, height: number, stroke: number): void {
     .arc(at.x + h * 0.05, at.y + h - bowl, bowl, Math.PI / 2, -Math.PI / 2, true)
     .lineTo(left, at.y)
     .stroke({ color: PALETTE.parking, width: stroke, cap: "butt", join: "round" });
-}
-
-/** Dashes along a closed polygon given as flat coordinates, `dash` long and `gap` apart; the caller strokes them. */
-function dashedPolygon(g: Graphics, flat: readonly number[], dash: number, gap: number): void {
-  const n = flat.length / 2,
-    period = dash + gap;
-  // where the walk is within the current dash and gap; dashes continue across corners
-  let phase = 0;
-  for (let i = 0; i < n; i++) {
-    const ax = flat[2 * i]!,
-      ay = flat[2 * i + 1]!,
-      bx = flat[(2 * i + 2) % flat.length]!,
-      by = flat[(2 * i + 3) % flat.length]!,
-      length = Math.hypot(bx - ax, by - ay);
-    if (!(length > 0) || !(period > 0)) continue;
-    let d = 0;
-    // at most two steps per period, plus one: a bound that rounding cannot break
-    for (let steps = Math.ceil((2 * length) / period) + 2; steps > 0 && d < length; steps--) {
-      const on = phase < dash,
-        run = Math.min((on ? dash : period) - phase, length - d);
-      if (on)
-        g.moveTo(ax + ((bx - ax) * d) / length, ay + ((by - ay) * d) / length).lineTo(
-          ax + ((bx - ax) * (d + run)) / length,
-          ay + ((by - ay) * (d + run)) / length,
-        );
-      d += run;
-      phase += run;
-      if (phase >= period - 1e-9 * period) phase = 0;
-    }
-  }
 }

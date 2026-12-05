@@ -10,12 +10,13 @@ import {
   type Projection,
   type Point,
 } from "./project";
-import { detailAt, type MapModel } from "./map/model";
+import { OUTLINED, detailAt, staticGeneration, type FacilityItem, type MapModel } from "./map/model";
 import { drawFloor, drawGrid } from "./draw/floor";
 import { drawNode, NODE_PX } from "./draw/node";
 import { PALETTE } from "./draw/palette";
 import { SCALE_BAR_TEXT, drawScaleBar } from "./draw/scale-bar";
-import { DRAWN, drawBayLines, drawFacility, facilityBox, facilityLabels } from "./draw/facility";
+import { DRAWN, boundToSprite, drawBayLines, drawFacility, facilityBox, facilityLabels, type FacilityBox } from "./draw/facility";
+import { drawOutlinedFill, drawOutlinedFrame, outlinedSignature, truckBox } from "./draw/holders";
 import { LABEL, clipLabel, drawVehicle, ringPx, vehicleFrame, vehicleText } from "./draw/vehicle";
 import { onMap, pickMap } from "./draw/pick";
 import { drawHeld, drawWaitLine } from "./draw/traffic";
@@ -588,7 +589,14 @@ export class Scene {
       width = this.app.screen.width,
       height = this.app.screen.height,
       detail = detailAt(map, scale);
-    // Static: the grid and the floor. `held` changes with the frame and is not part of it.
+    // The facilities drawn as sprites, and among them the outlined kinds (rack, staging area, dock).
+    const custom = (kind: string): boolean => this.#renderers.has(kind);
+    const spriteFacilities = map.facilities.filter((f) => !custom(f.kind) && DRAWN.has(f.kind)),
+      outlinedItems = spriteFacilities.filter((f) => OUTLINED.has(f.kind));
+    // Static: the grid, the floor and the frames of the outlined kinds. `held` changes with the frame and is not part
+    // of it. The frames enter the signature by the count of builds of the static geometry (`staticGeneration`), the
+    // ids of the outlined items and the sizes of their docks, which that count does not see, and the merge factor of each
+    // rack, never by their geometry (P9): it costs the same for 2,000 slots as for none.
     const signature = JSON.stringify([
       "map",
       this.#camera,
@@ -596,7 +604,10 @@ export class Scene {
       height,
       detail,
       map.strips.map((s) => [s.a.x, s.a.y, s.b.x, s.b.y, s.width, s.oneWay]),
+      staticGeneration(map),
+      outlinedSignature(outlinedItems, scale),
     ]);
+    const nodesById = new Map(map.nodes.map((n) => [n.id, n]));
     if (signature !== this.#staticSignature) {
       this.#staticSignature = signature;
       this.#background.clear();
@@ -607,6 +618,7 @@ export class Scene {
         top: y / scale,
       });
       drawFloor(this.#background, map.strips, scale, detail);
+      for (const item of outlinedItems) drawOutlinedFrame(this.#background, item, scale, detail, nodesById);
     }
     const onScreen = (p: { x: number; y: number }): boolean => {
       const sx = x + p.x * scale,
@@ -616,16 +628,13 @@ export class Scene {
     // Vehicles and facilities of the map model are drawn as sprites unless a renderer is registered for their kind;
     // the others (a vehicle without a position, in the unplaced row, a facility of a kind without a sprite) keep their
     // glyph. A part of another item (the stand of a production line) has no glyph of its own.
-    const custom = (kind: string): boolean => this.#renderers.has(kind);
     const spriteVehicles = custom("agv") ? [] : map.vehicles,
-      spriteFacilities = map.facilities.filter((f) => !custom(f.kind) && DRAWN.has(f.kind)),
       sprites = new Set([
         ...spriteVehicles.map((v) => v.id),
         ...spriteFacilities.map((f) => f.id),
         ...map.parts.map((part) => part.id),
       ]),
-      nodesById = new Map(map.nodes.map((n) => [n.id, n])),
-      boundToSprite = new Set(spriteFacilities.flatMap((f) => f.nodes));
+      covered = boundToSprite(spriteFacilities);
     const glyphs = projection.glyphs.filter((g) => this.#onMap(g) && !sprites.has(g.id) && onScreen(g));
     const facilities = glyphs.filter((g) => FACILITIES.has(g.kind)),
       vehicles = glyphs.filter((g) => g.kind === "agv"),
@@ -651,20 +660,40 @@ export class Scene {
           PALETTE.text,
         );
     };
+    const boxes = spriteFacilities.map((facility) => facilityBox(facility, map, nodesById, scale, detail));
+    // an outlined item is large: any part of its box on the canvas counts
+    const reaches = (box: FacilityBox): boolean => {
+      const r = Math.hypot(box.hw, box.hh) * scale + 200,
+        sx = x + box.x * scale,
+        sy = y - box.y * scale;
+      return sx >= -r && sy >= -r && sx <= width + r && sy <= height + r;
+    };
+    // Outlined kinds: fills, trucks and selection outlines (their frames are in the static layer), above the held
+    // tint and below the other facilities.
+    spriteFacilities.forEach((facility, i) => {
+      const box = boxes[i]!;
+      if (!OUTLINED.has(facility.kind) || !reaches(box)) return;
+      if (outlined.has(facility.id)) outlineFacility(dynamic, box, scale);
+      const truck = facility.shape?.kind === "dock" ? facility.shape.truck : null;
+      if (truck && outlined.has(truck.id))
+        outlineFacility(dynamic, { ...truckBox(facility), mark: { x: facility.x, y: facility.y }, markSize: 0, holds: false }, scale);
+      drawOutlinedFill(dynamic, facility, scale, detail, nodesById);
+    });
     for (const item of facilities) {
       this.glyph(dynamic, item, scale);
       label(item);
     }
-    const px = 1 / scale;
-    const boxes = spriteFacilities.map((facility) => facilityBox(facility, map, nodesById, scale, detail));
     // bay lines can be long (a buffer beside its node, spec M28): they are not culled
     spriteFacilities.forEach((facility, i) => drawBayLines(dynamic, facility, boxes[i]!, nodesById, scale));
     for (const [i, facility] of spriteFacilities.entries()) {
-      const box = boxes[i]!;
-      if (!onScreen(box)) continue;
-      if (outlined.has(facility.id)) outlineFacility(dynamic, box, scale);
-      drawFacility(dynamic, facility, box, nodesById, scale);
-      if (outlined.has(facility.id)) outlineBays(dynamic, facility, nodesById, scale);
+      const box = boxes[i]!,
+        large = OUTLINED.has(facility.kind);
+      if (large ? !reaches(box) : !onScreen(box)) continue;
+      if (!large) {
+        if (outlined.has(facility.id)) outlineFacility(dynamic, box, scale);
+        drawFacility(dynamic, facility, box, nodesById, scale);
+        if (outlined.has(facility.id)) outlineBays(dynamic, facility, nodesById, scale);
+      }
       const texts = facilityLabels(
         facility,
         outlined.has(facility.id) ? outlinedBox(box, scale) : box,
@@ -682,6 +711,7 @@ export class Scene {
           anchorY: texts.count.anchorY,
         });
     }
+    const px = 1 / scale;
     for (const port of projection.ports) dynamic.circle(port.x, port.y, 3 / scale).fill(PALETTE.port);
     if (this.#renderers.has("node"))
       for (const item of nodes) {
@@ -693,14 +723,22 @@ export class Scene {
         const selected = node.id === this.#selected;
         if ((detail !== "true" && !selected) || !onScreen(node)) continue;
         // a node bound to a facility is drawn as its bay or inside it (spec section 5.4); its id stays
-        if (selected || !boundToSprite.has(node.id)) drawNode(dynamic, node, scale, selected);
+        if (selected || !covered.has(node.id)) drawNode(dynamic, node, scale, selected);
         this.#text(visible, node.id, clipLabel(node.id), node.x, node.y - (NODE_PX + 2) / scale, PALETTE.nodeText);
       }
     const context: OverlayContext = {
       map,
       scale,
       detail,
-      boxes: new Map(spriteFacilities.map((facility, i) => [facility.id, boxes[i]!])),
+      boxes: new Map([
+        ...spriteFacilities.map((facility, i): [string, FacilityBox] => [facility.id, boxes[i]!]),
+        // a truck is drawn inside its dock: a flow to or from it is drawn to its box
+        ...spriteFacilities.flatMap((facility): [string, FacilityBox][] =>
+          facility.shape?.kind === "dock" && facility.shape.truck
+            ? [[facility.shape.truck.id, { ...truckBox(facility), mark: { x: facility.x, y: facility.y }, markSize: 0, holds: false }]]
+            : [],
+        ),
+      ]),
     };
     if (overlay) drawRouteAhead(dynamic, overlay, this.#selected!, context);
     for (const item of [...generic, ...vehicles]) {
