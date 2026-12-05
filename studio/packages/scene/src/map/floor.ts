@@ -103,6 +103,8 @@ export function buildFloor(input: FloorInput, cache?: StaticMap): MapModel | nul
     floor = staticFloor(input, graph, arcs);
     if (cache) {
       cache.floor = floor;
+      // the geometry of the holders reads the nodes' positions: it is built again with them
+      cache.holders?.clear();
       cache.generation++;
     }
   }
