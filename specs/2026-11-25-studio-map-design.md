@@ -804,7 +804,7 @@ await the maintainer's ruling; the others are plan 5's own decisions, listed in 
 | P11 | A line's stand is drawn as the line's output square and is not an item of its own; a stand that no line names is a stand. | built; awaiting the maintainer's ruling |
 
 **Bench (§8.4).** `plant100`, recorded for 1,800 s (four racks of 2,000 slots in all, four staging areas, four docks,
-eight lines, 100 vehicles on an `Explicit` network under `ReservationController`), on an Apple M4 Pro with ANGLE on
+eight stands (line outputs), 100 vehicles on an `Explicit` network under `ReservationController`), on an Apple M4 Pro with ANGLE on
 Metal: scene p95 5.8 to 5.9 ms in three runs, against the budget of 16.7 ms. `fleet100` in the same runs: 4.5 to 4.7 ms.
 The first seeks into `plant100` are slower than those of `fleet100` in decoding and reconstructing, not in drawing.
 

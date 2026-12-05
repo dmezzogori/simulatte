@@ -13,7 +13,7 @@ The floor is drawn to scale, in metres.
 - **Zoomed out**, vehicles and facilities are symbols of a fixed size in pixels, so a lane would be thinner than them. A strip is therefore never drawn thinner than 10 pixels while the map is at symbol level. Zoomed in, it has its metric width.
 - **The scale bar** at the bottom left shows a round length in metres (1, 2 or 5 times a power of ten, at most 150 pixels long) for the current zoom. It is part of the scene, so PNG and video exports include it.
 
-Nodes of the network are hidden while zoomed out, except the selected one, and are drawn as small circles with their ids when zoomed in. A node bound to a buffer is drawn as its bay.
+Nodes of the network are hidden while zoomed out, except the selected one, and are drawn as small circles with their ids when zoomed in. A node bound to a buffer, a stand or a production line is drawn as its bay.
 
 ## Sprites
 
@@ -49,7 +49,7 @@ The picture is a hand-built row too (the `warehouse-sprites` fixture of the repo
 
 The kinds of the warehouse are drawn at their footprint at both levels of detail, and a stand or a line as a small footprint:
 
-- **Rack.** A narrow rectangle in bands, one either side of each aisle that has slots, with cross bars at the boundaries between verticals (twice as thick at a boundary between spans). Its name is above and `<occupied> / <capacity>` below. Zoomed out, the cells of a vertical are merged so that none is narrower than 3 pixels, and each group is filled from its back edge toward the aisle in proportion to its occupied slots over all its levels and sides; a vertical's fill is that share. At true size each slot is drawn on its own, as a stripe of its vertical's cell with level 0 by the aisle, so the side and level of a pallet can be read: occupied and leaving slots are filled, reserved slots outlined.
+- **Rack.** A narrow rectangle in bands, one either side of each aisle that has slots, with cross bars at the boundaries between verticals (twice as thick at a boundary between spans). Its name is above and `<occupied> / <capacity>` below. Zoomed out, consecutive verticals are merged so that no cell is narrower than 3 pixels, and each group is filled from its back edge toward the aisle in proportion to its occupied slots over all its levels and sides; a vertical's fill is that share. At true size each slot is drawn on its own, as a stripe of its vertical's cell with level 0 by the aisle, so the side and level of a pallet can be read: occupied and leaving slots are filled, reserved slots outlined.
 - **Staging area.** A dotted outline with one cell on each position, filled, outlined or empty as the position is. Zoomed out, when its cells would be narrower than 3 pixels, the cells give way to a bar along the lower edge that fills with the occupied share.
 - **Dock.** A bracket of three sides on the edge of the building, open on the side toward its node. Its truck is drawn inside it as an outlined bed with a bar that rises from the closed end to the share loaded. The truck has no place of its own on the floor, so it is not drawn as a glyph.
 - **Stand.** A small square, 12 pixels zoomed out and its own footprint (1 m by 1 m unless declared) at true size: filled when it holds a pallet, outlined in brown when reserved, empty and outlined in slate when free.
@@ -107,7 +107,7 @@ With `ReservationController` the map shows what is held and who waits.
 
 ## Selection
 
-Selecting a vehicle tints the floor it holds in a stronger blue, draws its route from its position to its destination (the part already travelled is left out), makes its wait line thicker, and draws the line of its mission from the origin position to the destination position. The route and the stronger tint are drawn below the vehicles, so that a route never hides the vehicle ahead; the thicker wait line and the mission's line are drawn above them. The line of a mission is a curved arrow that runs between the boxes of the two buffers and ends on the destination buffer, so that it does not lie on the corridor it follows.
+Selecting a vehicle tints the floor it holds in a stronger blue, draws its route from its position to its destination (the part already travelled is left out), makes its wait line thicker, and draws the line of its mission from the origin position to the destination position. The route and the stronger tint are drawn below the vehicles, so that a route never hides the vehicle ahead; the thicker wait line and the mission's line are drawn above them. The line of a mission is a curved arrow that runs between the boxes of the two buffers (or stands, or lines) and ends on the destination's box, so that it does not lie on the corridor it follows. For a rack, a staging area, a dock or a truck it runs from the slot, the cell or the dock that the mission names, and ends there, since the arrow is drawn over the holder.
 
 Selecting a facility highlights its bays and the vehicles bound for it, and, for a facility that holds pallets, those whose mission starts or ends at one of its positions. Selecting a lane, a node or a corridor tints it.
 
@@ -165,11 +165,10 @@ Known limits of the rule:
 
 ## Known limits
 
-- The frame time of the warehouse workload `plant100` (100 vehicles, four racks of 500 slots, four staging areas, four docks, eight lines; 2,000 rack slots) is about 6 ms at the 95th percentile of the scene's own work (5.8 to 5.9 ms in three runs), against 4.5 to 4.7 ms for the 100-vehicle workload without holders, measured in Chromium with a GPU on an Apple M4 Pro. It is inside the budget of 16.7 ms; the first seeks into a recording of this size are slower (about 38 ms at the median, in decoding and reconstructing the state, not in drawing).
+- The frame time of the warehouse workload `plant100` (100 vehicles, four racks of 500 slots, four staging areas, four docks, eight stands that lines would refill; 2,000 rack slots) is about 6 ms at the 95th percentile of the scene's own work (5.8 to 5.9 ms in three runs), against 4.5 to 4.7 ms for the 100-vehicle workload `fleet100`, which has 24 buffers and none of the warehouse kinds, measured in Chromium with a GPU on an Apple M4 Pro. It is inside the budget of 16.7 ms; the first seeks into a recording of this size are slower (about 38 ms at the median, in decoding and reconstructing the state, not in drawing).
 - The SKU of a pallet a vehicle carries is not recorded: the vehicle's state holds the pallet's id and the pallet leaves its holder's SKU map when it is picked up. The Overview and the detail name the pallet by id, and the mark on the vehicle has no SKU.
 - A rack whose recorded state lacks its geometry (its constants `bay_width`, `depth` and `aisle_width` are missing) is drawn as its outline with the fill over the whole outline, not as bands to scale.
 - The names and counts of neighbouring outlined facilities overlap one another when the map is fitted to a large plant, because a name is placed by its facility and not laid out against the others. Zoom in, or read the Overview panel.
-- The stored images that guard the drawing were made on linux/arm64 and the continuous integration runs on x86_64; a first run there may find differences in antialiasing that need the images refreshed.
 - The frame time at 1,000 vehicles is above the budget of 16.7 ms: about 22 ms at the 95th percentile of the scene's own work, measured in Chromium with a GPU on an Apple M4 Pro. The 100-vehicle workload is inside it, at about 5 ms. The 1,000-vehicle figure is accepted as a limit of this release.
 - Lane width is nominal.
 - A vehicle moves on the straight line between two node positions, as before.
