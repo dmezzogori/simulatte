@@ -1514,9 +1514,13 @@ lane is made of the existing zone, hold-back and service-node mechanisms.
 - **A row held by a vehicle with no mission.** The round does not fail it: a vehicle for which the standard search finds
   no node at the instant it becomes idle may stay, and the stock rest slots retry while some vehicle is busy outside a
   wait or ready, its mission about to start (W66 in part). A vehicle in the retry delay of a mission or a charge holds its row as well, and the rest slots leave it. The
-  stress counts these episodes (`HELD_BOUND` = 60 s); it found 42 in 39 `WaitOnly` runs and one under the standard policy.
+  stress counts these episodes (`HELD_BOUND` = 60 s); on the final tree it found 21 in 21 `WaitOnly` runs of 2,000 worlds
+  and none under the standard policy (27 in 27 and one in a second range), against 42 in 39 and one before R1 and W66
+  in part, so `WaitOnly` still holds rows without a mission.
 - **Evidence.** The cases of §9 (one vehicle for each lane, the way out held, two rows of one area, both sides at once,
   through traffic passing a junction while a vehicle waits for its row, the two-way cycle) are tests under both policies;
-  a stress of 2,000 random worlds under both policies has no monitor violation (measured on `8dfcdbe8`, before the narrowing R7'; re-run on the final tree); the traffic evidence of the base is
-  unchanged (`layout_safety.py --worlds 100`, the base's figures exactly). Figures and their commit are in the
+  two stresses of 2,000 random worlds each under both policies have no monitor violation (measured on `7dfd1933`, seeds
+  9940000 and 9942000); the failure counts of the traffic
+  evidence of the base are unchanged (`layout_safety.py --worlds 100`: 73 `deadlock` and 18 `battery_depleted`; W66 in part
+  moves the traffic waits from 10,631 to 10,624 and the resolved deadlocks from 3,098 to 3,097). Figures and their commit are in the
   acceptance record.

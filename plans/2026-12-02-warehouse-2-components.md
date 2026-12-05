@@ -7,7 +7,9 @@
 rounds of plan 1: I1 to I4, W65's leftovers, D1 and D2 of the deadlock-share investigation; points marked "amended at
 stage 4"); amended on 2026-12-04 from the review of plan 1 (`90242def`), section 7 of
 [`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md);
-written on 2026-12-02 from the approved design. No task is implemented yet. Below, "D1" and "D2" without qualification
+written on 2026-12-02 from the approved design. Plan 2 is implemented on `feature/warehouse` in stage 4 (code at
+`7dfd1933`); its result note is [`specs/research/2026-12-02-warehouse-stage-4-result.md`](../specs/research/2026-12-02-warehouse-stage-4-result.md).
+Below, "D1" and "D2" without qualification
 are this plan's decisions (the lane zone, the junction); the fix round's D1 (`NearestParking`, `055f9374`) and D2 (a
 charge's travel may give up, `547d68df`) are named with their commits.
 

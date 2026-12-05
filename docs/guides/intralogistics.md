@@ -349,6 +349,9 @@ until it leaves. The round does not fail it: when the standard search finds no w
 stay, and the stock rest slots ask again (`Wait`) while some vehicle is busy outside a wait or ready, its mission about to
 start at the end of the round. A rest slot of your own must do the same, or the row stays held. A vehicle that stands out the retry delay of a mission or a charge in a row (`View.delayed`)
 holds it too, and the stock rest slots leave it where it is until its retry or a make-way move ends the delay.
+The rule does not remove every such row: in the lane stress, about one `WaitOnly` run in a hundred (21 and 27 of 2,000 in
+two ranges) still ends with a row held for more than 60 s by a vehicle with no mission, for instance behind an idle
+vehicle that `StayInPlace` left on the top of an aisle, which `WaitOnly` never moves.
 
 **Limits.**
 
@@ -358,8 +361,9 @@ holds it too, and the stock rest slots leave it where it is until its retry or a
   is a deadlock, and the standard policy resolves it by a reroute. A layout whose aisles are one-way, with the rows the
   only two-way pieces, has no such cycle (the [components example](../examples/intralogistics.md#components) is built so).
   In the random worlds of the lane stress, recorded in the repository's acceptance record
-  (`specs/research/2026-12-02-warehouse-2-acceptance.md`; measured on `8dfcdbe8`, re-run on the final tree), two-way
-  aisles account for every deadlock that involves a row under `WaitOnly`.
+  (`specs/research/2026-12-02-warehouse-2-acceptance.md`; two ranges of 2,000 worlds on `7dfd1933`), two-way aisles
+  account for every deadlock that involves a row under `WaitOnly` (47 of 1,236 failed runs in one range and 53 of 1,222
+  in the other).
 - *Waiting off the junction is not guaranteed by a rule.* The rule above keeps the waits for a row off the junctions in the
   cases examined, and the stress checks it after every event, but no rule establishes it. A vehicle can also wait on a
   junction for something else (in the stress, one that stepped aside along an aisle waits on a junction for the next
