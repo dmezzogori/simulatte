@@ -315,6 +315,8 @@ export interface StaticMap {
   };
   /** Facility id to its binding fields and their nodes. */
   bindings?: ReadonlyMap<string, FieldNodes>;
+  /** Facility id to the nodes it is bound to in `FacilityItem.nodes` order, built with `bindings`. */
+  nodeLists?: ReadonlyMap<string, readonly string[]>;
   /** Facility id to the geometry of its kind. */
   holders?: Map<string, StaticHolder>;
 }

@@ -16,6 +16,9 @@ export function positionIndex(holder: string, position: string, capacity: number
   return n < capacity ? n : null;
 }
 
+/** The most slots of a vertical that a `Uint16Array` count holds. */
+const MAX_PER_VERTICAL = 65535;
+
 /** What a fill was computed from: its maps are replaced, never edited, when a position changes (P3). */
 interface Entry {
   pallets: unknown;
@@ -86,15 +89,17 @@ export class HolderFills {
 
   /**
    * The occupied slots of each vertical of a rack (`verticals` of them, `sides` and `levels` per vertical, the slot
-   * index `(vertical * sides + side) * levels + level`), over all its levels and sides (P4). All zero without a fill.
+   * index `(vertical * sides + side) * levels + level`), over all its levels and sides (P4). All zero without a fill,
+   * and for a vertical of more than 65,535 slots.
    */
   rack(id: string, fields: Fields, sides: number, levels: number, verticals: number): Uint16Array {
     const entry = this.#entry(id, fields);
-    const counts = new Uint16Array(verticals);
-    if (!entry || sides < 1 || levels < 1) return counts;
+    const per = sides * levels;
+    // a vertical of more than 65,535 slots would wrap its count: such a shape is taken as not recorded
+    if (!entry || sides < 1 || levels < 1 || per > MAX_PER_VERTICAL) return new Uint16Array(verticals);
     const key = `${sides}|${levels}|${verticals}`;
     if (entry.rack?.key === key) return entry.rack.counts;
-    const per = sides * levels,
+    const counts = new Uint16Array(verticals),
       slots = entry.fill.slots;
     for (let i = 0; i < slots.length; i++) {
       const vertical = Math.floor(i / per);
