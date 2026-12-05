@@ -178,25 +178,27 @@ describe("warehouse-sprites: the items", () => {
     expect(item(orphan, "L2").shape).toMatchObject({ stand: null, output: null });
   });
 
-  it("skips the glyph of a part, and the plain glyph of an item stays while its kind has no sprite", () => {
+  it("skips the glyph of a part: the line is picked where its stand is", () => {
     const glyphs = projectFrame(frame).glyphs.map((g) => g.id);
     expect(glyphs).toContain("L1s");
     const camera = { x: 0, y: 0, scale: 8 };
-    // the stand L1s sits at (46, -1.5), under L1's box: nothing but the line is there, and it is a plain glyph
+    // the stand L1s sits at (46, -1.5), under L1's box: nothing but the line is there, and the stand has no glyph to pick
     expect(pickMap(map, projectFrame(frame).glyphs, camera, 46 * 8, 1.5 * 8)).toBe("L1");
   });
 });
 
-describe("kinds without a sprite", () => {
-  it("are drawn and picked as plain glyphs until their drawings exist; the outlined kinds have theirs", () => {
-    expect(DRAWN).toEqual(new Set(["buffer", "parking_area", "charging_station", "rack", "staging_area", "dock"]));
+describe("kinds of the map", () => {
+  it("all have their sprites: the plain glyph is left to the kinds the map does not know", () => {
+    expect(DRAWN).toEqual(
+      new Set(["buffer", "parking_area", "charging_station", "rack", "staging_area", "dock", "stand", "production_line"]),
+    );
     const glyphs = projectFrame(frame).glyphs;
     // the top of R1's 5 by 5 m footprint, away from every vehicle, and SA1's (both are sprites now)
     expect(pickMap(map, glyphs, { x: 0, y: 0, scale: 8 }, 1.875 * 8, -2.2 * 8)).toBe("R1");
     expect(pickMap(map, glyphs, { x: 0, y: 0, scale: 8 }, 14.25 * 8, -1.1 * 8)).toBe("SA1");
-    // a stand has none yet: its plain glyph is picked
+    // a stand has its drawing too: its footprint is picked
     const stand = item(map, "S1");
-    expect(DRAWN.has(stand.kind)).toBe(false);
+    expect(DRAWN.has(stand.kind)).toBe(true);
     expect(pickMap(map, glyphs, { x: 0, y: 0, scale: 30 }, stand.x * 30, -stand.y * 30)).toBe("S1");
   });
 });
@@ -220,8 +222,8 @@ describe("warehouse-sprites: positionPoint", () => {
     expect(positionPoint(map, "S1/0")).toEqual({ x: item(map, "S1").x, y: item(map, "S1").y });
     expect(positionPoint(map, "B1/4")).toEqual({ x: item(map, "B1").x, y: item(map, "B1").y });
     expect(positionPoint(map, "B1/5")).toBeNull();
-    // a line's stand is its line's until the output square is drawn
-    expect(positionPoint(map, "L2s/0")).toEqual({ x: item(map, "L2").x, y: item(map, "L2").y });
+    // a line's stand is its output square, on the line's node
+    expect(positionPoint(map, "L2s/0")).toEqual({ x: 52, y: 0 });
     expect(positionPoint(map, "L2s/1")).toBeNull();
   });
   it("knows no other id, nor an index that is not a decimal integer", () => {

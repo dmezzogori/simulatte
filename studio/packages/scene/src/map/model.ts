@@ -333,7 +333,7 @@ export const setStaticGeneration = (model: MapModel, generation: number): void =
 export const staticGeneration = (model: MapModel): number => generations.get(model) ?? 0;
 
 /** Pixel sizes of the symbols and the thinnest strip at symbol level. */
-export const SYMBOL_PX = { vehicle: 22, facility: 36, buffer: 20, strip: 10 } as const;
+export const SYMBOL_PX = { vehicle: 22, facility: 36, buffer: 20, stand: 12, line: 36, strip: 10 } as const;
 
 /** True size begins at the threshold, so a symbol never jumps in size at the switch. */
 export const detailAt = (model: MapModel, scale: number): Detail =>
@@ -394,7 +394,8 @@ function rackPoint(item: FacilityItem, shape: RackShape, n: number): Point {
  * from the aisle line (the line through the aisle nodes along the placement's rotation; left is the rotation turned by
  * +90 degrees): along the aisle node, across at `aisle_width / 2 + depth / 2` on the left, the negative of it on the
  * right (the item's centre when the rack does not record its geometry); a staging area, its node; a truck, its dock's
- * centre; a production line's stand, its line's centre. Null for any other id or index.
+ * centre; a production line's stand, the centre of its output square (the line's first node, else the line's centre).
+ * Null for any other id or index.
  */
 export function positionPoint(model: MapModel, position: string): Point | null {
   const holder = holderOf(position);
@@ -415,9 +416,11 @@ export function positionPoint(model: MapModel, position: string): Point | null {
   }
   const part = model.parts.find((p) => p.id === holder);
   const line = part && model.facilities.find((f) => f.id === part.of);
-  // the stand of a line is part of it: its centre, until the drawing of the output square places the position
+  // the stand of a line is part of it: its output square is drawn on the line's node
   const output = line?.shape?.kind === "production_line" ? line.shape.output : null;
-  return line && positionIndex(holder, position, output?.capacity ?? Infinity) !== null ? { x: line.x, y: line.y } : null;
+  if (!line || positionIndex(holder, position, output?.capacity ?? Infinity) === null) return null;
+  const node = line.nodes[0] === undefined ? undefined : model.nodes.find((n) => n.id === line.nodes[0]);
+  return node ? { x: node.x, y: node.y } : { x: line.x, y: line.y };
 }
 
 /**
