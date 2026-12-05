@@ -61,3 +61,16 @@ At the end of its stage a session writes `specs/research/2026-12-02-warehouse-st
 the tasks done with their commits; each gate with its command, its outcome and where the output is recorded; every
 expectation of an existing test that changed, with its cause; every decision taken that the plans did not fix;
 what is left open and for whom. The note states what was verified and what was not.
+
+## Processes and memory
+
+Added on 2026-12-05, after a trace of a world that never ends, left running by a session that had finished, grew to
+124 GB on bigboss. These rules bind every session of the release and every subagent it starts.
+
+- A session runs at most four worker processes in total (pytest-xdist workers, `--jobs` of a benchmark, probes), and
+  never two batches at once.
+- Every probe or stress run has a bound: an event or step cap, or a wall-clock timeout.
+- No batch is started detached from its session (no `nohup`, `disown`, `setsid` or background job that outlives it).
+- A session checks for its own leftover processes, and stops them, before and after each batch and at its end. It
+  reports processes it did not start, without stopping them.
+- A subagent is given the absolute path of the worktree it works in and works nowhere else.
