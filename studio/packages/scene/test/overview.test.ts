@@ -215,3 +215,35 @@ describe("transport requests nobody has taken (W64)", () => {
     expect(overview(mapOf("corridor-idle"), none).goods.requests).toEqual([]);
   });
 });
+
+describe("the holders of warehouse-sprites", () => {
+  const frame = loadFrame("warehouse-sprites");
+  const model = mapOf("warehouse-sprites", frame);
+  const text = (id: string, state = frame.state) => overview(model, none, state).facilities.find((l) => l.id === id)!.text;
+  it("writes a line for each new kind, in natural id order", () => {
+    expect(text("R1")).toBe("R1 · 4 / 24 occupied · 1 reserved · 1 leaving");
+    expect(text("SA1")).toBe("SA1 · 2 / 6 occupied · 1 reserved");
+    expect(text("D1")).toBe("D1 · no truck");
+    expect(text("D2")).toBe("D2 · T1 4 / 6 loaded · A9 inside");
+    expect(text("S1")).toBe("S1 · P-7 (A)");
+    expect(text("S2")).toBe("S2 · free · 1 reserved");
+    expect(text("L1")).toBe("L1 · producing A · batch b-1");
+    expect(text("L2")).toBe("L2 · awaiting pickup · P-20 (B)");
+    expect(text("L3")).toBe("L3 · free");
+    expect(text("B1")).toBe("B1 · 3 / 5 · A 2, B 1");
+    const ids = overview(model, none, frame.state).facilities.map((l) => l.id);
+    expect(ids).toEqual([...ids].sort((a, b) => a.localeCompare(b, "en", { numeric: true })));
+  });
+  it("leaves the hostile label of a rack as text, unchanged", () => {
+    expect(text("R2")).toBe("</script><img src=x onerror=alert(1)> · 0 / 3 occupied");
+  });
+  it("writes a stand from the fill alone when it gets no state", () => {
+    expect(overview(model, none).facilities.find((l) => l.id === "S1")!.text).toBe("S1 · occupied");
+    expect(overview(model, none).facilities.find((l) => l.id === "L2")!.text).toBe("L2 · awaiting pickup");
+  });
+  it("leaves a truck's loaded count out when its fill is not known", () => {
+    const state = { ...frame.state, T1: { ...frame.state["T1"]!, capacity: null } };
+    const changed = mapOf("warehouse-sprites", { ...frame, state });
+    expect(overview(changed, none, state).facilities.find((l) => l.id === "D2")!.text).toBe("D2 · T1 · A9 inside");
+  });
+});

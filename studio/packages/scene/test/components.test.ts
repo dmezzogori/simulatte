@@ -72,12 +72,11 @@ describe("components", () => {
   });
 
   it("builds the Overview panel: every fleet, the missions under way, no untaken request, every facility", () => {
-    const panel = overview(map!, { filter: "", waitingOnly: false });
+    const panel = overview(map!, { filter: "", waitingOnly: false }, frame.state);
     expect(panel.vehicles.map((g) => g.fleet)).toEqual(["A", "B", "C"]);
     expect(panel.vehicles.flatMap((g) => g.lines.map((l) => l.id))).toEqual(["A-1", "A-2", "B-1", "B-2", "C-1", "C-2"]);
     expect(panel.goods.requests).toEqual([]);
     expect(Object.values(panel.goods.counts).reduce((a, b) => a + b, 0)).toBeGreaterThan(0);
-    // the generic line, `<label> · <count> · <skus>`, until the lines of the new kinds (Task 66)
     expect(panel.facilities.map((l) => l.id)).toEqual([
       "Charger A",
       "Charger B",
@@ -91,8 +90,10 @@ describe("components", () => {
       "Staging",
     ]);
     const line = (id: string) => panel.facilities.find((l) => l.id === id)!.text;
-    expect(line("Rack")).toBe("Rack · 23 / 24 · case 23");
-    expect(line("Dock")).toBe("Dock · 4 / 6");
-    expect(line("Line output")).toBe("Line output · case 1");
+    // the lines of the new kinds (Task 66); this frame holds the state of the stand of a line, whose own entity is `Line output`
+    expect(line("Rack")).toBe("Rack · 23 / 24 occupied · 1 reserved · 1 leaving");
+    expect(line("Staging")).toBe("Staging · 1 / 12 occupied · 2 reserved · 1 leaving");
+    expect(line("Dock")).toBe("Dock · truck-1 4 / 6 loaded · C-1 inside");
+    expect(line("Line output")).toBe("Line output · pallet-36 (case)");
   });
 });

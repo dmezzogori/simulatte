@@ -79,3 +79,27 @@ Task 65's own choices (the brief and the plan were silent):
 - The body of a line is clear of the node's 10 px bay square by 4 px (the brief's figure), so it is 3 px clear of the
   12 px output square.
 - A line's mark and three roller lines sit along its longer side, rollers at one end and the mark at the other.
+
+Task 66's own choices (the brief and the plan were silent):
+
+- `overview(model, options, state?)` takes the frame's state as an optional third argument: the model keeps counts only,
+  and the lines of a stand (`P-7 (A)`) and of a line awaiting pickup name the pallet. The viewer's controller and the
+  render harness pass it. Without a state a stand reads `<label> · occupied` or `free`, and a line awaiting pickup names
+  no pallet.
+- A rack's detail says `Serving: nobody` when no vehicle holds a vertical's lock, as a dock says `Inside: nobody`.
+  `<V> verticals` and `<S> spans` keep their plural for a count of 1, as the brief writes them; spans are
+  `ceil(verticals / places per span)`.
+- A dock selected by the map relates the vehicles of its truck's positions too (the truck is part of the dock, P8), a
+  line those of its stand's; a truck or a line's stand selected as itself relates the vehicles bound for its dock's or
+  line's nodes. A truck or a stand selected on the map is outlined as its dock or line (`ownerOf`).
+- A mission that is over (`concluded`, `revoked`) is not counted for `related`.
+
+Changed assertions of existing tests (cause: the lines and the `related` rule of this task):
+
+- `components.test.ts`, the Overview panel: `Rack · 23 / 24 · case 23` is now `Rack · 23 / 24 occupied · 1 reserved · 1
+  leaving`, `Dock · 4 / 6` is `Dock · truck-1 4 / 6 loaded · C-1 inside`, `Line output · case 1` is `Line output ·
+  pallet-36 (case)`; a `Staging` line is added. The test already marked these as the generic lines "until Task 66".
+- `map-items.test.ts`, "relates a facility to the vehicles bound for it" (corridor-wait): `East` is now `[AGV-1,
+  AGV-2]` (was `[AGV-1]`) and `West` `[AGV-1, AGV-2, AGV-3]` (was `[AGV-2]`): the brief's rule adds the vehicles whose
+  mission starts or ends at a position of the buffer (AGV-2's mission starts at `East/0`; AGV-1's at `West/0` and
+  AGV-3's at `West/1`).

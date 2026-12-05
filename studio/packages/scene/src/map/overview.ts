@@ -1,4 +1,6 @@
-import { naturalCompare, underWay, type MapModel, type Shown, type VehicleItem } from "./model";
+import { palletText, standHolds, statusWords } from "./describe";
+import { nameOf, naturalCompare, underWay, type FacilityItem, type MapModel, type Shown, type VehicleItem } from "./model";
+import type { Fields } from "./read";
 
 /** One line of the panel: the id to select, the state mark of a vehicle (else null) and the text. */
 export interface OverviewLine {
@@ -75,8 +77,45 @@ function trafficText(model: MapModel): string {
   return parts.join(" · ");
 }
 
-/** The panel's content as data, built from the map model. Pure: nothing here touches the DOM. */
-export function overview(model: MapModel, options: OverviewOptions): Overview {
+/**
+ * The line of a facility. A rack and a staging area give their occupancy, a dock its truck, a stand its pallet and a
+ * production line what it does; a part that is 0 is left out. Any other kind gives its label, its count and its stock.
+ */
+function facilityText(model: MapModel, f: FacilityItem, state: Readonly<Record<string, Fields>>): string {
+  const fill = f.fill,
+    shape = f.shape;
+  if ((f.kind === "rack" || f.kind === "staging_area") && fill)
+    return [
+      f.label,
+      `${fill.occupied} / ${fill.capacity} occupied${fill.reserved ? ` · ${fill.reserved} reserved` : ""}${fill.leaving ? ` · ${fill.leaving} leaving` : ""}`,
+    ].join(" · ");
+  if (shape?.kind === "dock") {
+    const truck = shape.truck;
+    if (!truck) return `${f.label} · no truck`;
+    const loaded = truck.fill ? ` ${truck.fill.occupied} / ${truck.capacity} loaded` : "";
+    return `${f.label} · ${truck.label}${loaded}${truck.inside !== null ? ` · ${nameOf(model, truck.inside)} inside` : ""}`;
+  }
+  if (f.kind === "stand" && fill) {
+    const held = standHolds(state, f.id);
+    return `${f.label} · ${held ? palletText(held) : fill.occupied ? "occupied" : "free"}${fill.reserved ? ` · ${fill.reserved} reserved` : ""}`;
+  }
+  if (shape?.kind === "production_line") {
+    const words = statusWords(shape.state);
+    const lead = `${f.label}${words !== "" ? ` · ${words}` : ""}`;
+    if (shape.state === "producing") return shape.batch ? `${lead} ${shape.batch.sku} · batch ${shape.batch.id}` : lead;
+    const held = shape.state === "awaiting_pickup" && shape.stand !== null ? standHolds(state, shape.stand) : null;
+    return held ? `${lead} · ${palletText(held)}` : lead;
+  }
+  const stock = Object.entries(f.stock ?? {}).sort(([a], [b]) => naturalCompare(a, b));
+  const parts = [f.label, ...(f.count ? [f.count] : []), ...(stock.length ? [stock.map(([sku, n]) => `${sku} ${n}`).join(", ")] : [])];
+  return parts.join(" · ");
+}
+
+/**
+ * The panel's content as data, built from the map model. Pure: nothing here touches the DOM. The `state` of the frame
+ * gives what the model does not carry: the pallet on a stand.
+ */
+export function overview(model: MapModel, options: OverviewOptions, state: Readonly<Record<string, Fields>> = {}): Overview {
   const cap = options.cap ?? CAP;
   const filter = options.filter.toLowerCase();
   const fleets = new Map<string, VehicleItem[]>();
@@ -100,11 +139,7 @@ export function overview(model: MapModel, options: OverviewOptions): Overview {
   for (const v of model.vehicles) if (underWay(v.mission)) states[v.mission.state] = (states[v.mission.state] ?? 0) + 1;
   const facilities = [...model.facilities]
     .sort((a, b) => naturalCompare(a.id, b.id))
-    .map((f): OverviewLine => {
-      const stock = Object.entries(f.stock ?? {}).sort(([a], [b]) => naturalCompare(a, b));
-      const parts = [f.label, ...(f.count ? [f.count] : []), ...(stock.length ? [stock.map(([sku, n]) => `${sku} ${n}`).join(", ")] : [])];
-      return { id: f.id, shown: null, text: parts.join(" · ") };
-    });
+    .map((f): OverviewLine => ({ id: f.id, shown: null, text: facilityText(model, f, state) }));
   return {
     vehicles,
     goods: { counts: states, requests: model.requests.map((id): OverviewLine => ({ id, shown: null, text: `${id} · waiting for a vehicle` })) },
