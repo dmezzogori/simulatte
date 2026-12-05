@@ -98,7 +98,9 @@ Facts of the code that these tasks meet; each is repeated in the task it concern
   and the stop node of a vehicle depends on the mission it is given: `Fleet.start_node(agv, pick_up=)` and
   `View.node(agv, pick_up=)` give it. Still open in W69: a make-way move whose goal is the junction, and a vehicle left
   idle on a junction by a make-way move and then given a mission into that row; a test policy that queues for a held
-  row can still reach them.
+  row can still reach them. The W69 row states the rest: the move refuses every reaction while it waits on the junction
+  (a `deadlock` failure under the standard policy, when only it could give way); the first announcement holds through
+  revoke-and-reassign and `replace_pallet`; a stalled run or an already-decided wait keeps the junction.
 - A name of the form `<kind>-<n>` of a registered kind is refused by the registry: the trucks of Task 43 are named
   `truck-order-<sequence>`, not `truck-<sequence>` (Task 43), and a `ProductionLine` is given a name that is not
   `production_line-<n>` (Task 40). Node ids use `:`, not `/` (part A, Task 37).

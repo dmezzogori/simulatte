@@ -34,7 +34,7 @@ documentation run on the new layer, and the removal grep finds nothing (Task 18)
   waits, 3,269 resolved deadlocks). Paired with 0.18.0 by world and router, runs with an unresolved deadlock: under the
   standard policy in every world 2,244 (24.9 %) on 0.18.0 and 2,954 (32.8 %) on the head, of 9,000; under `WaitOnly`
   231 (28.8 %) and 700 (87.4 %) of 801. The rise is in the worlds as the migration built them, not in the layer (the
-  report's accounting). Stage 2's ruling 23 is unchanged (W66 open).
+  report's accounting). Stage 2's ruling 23 is unchanged (W66 open; superseded by W68 on 2026-12-05).
 - **Liveness claim of the new layer** (stage 1 review, point 6): a run returns with every open wait reported, or fails
   with a typed `RunFailure` whose deadlock the monitor confirmed. It holds for every one of the 18,000 runs on
   `0418a6a4`: 14,610 returned at their end with every open wait reported, 3,372 failed with `RunFailure(deadlock)` whose
@@ -3863,7 +3863,7 @@ asked for it in so many words); **open** where it waits for his ruling and nothi
 | 42 | Stage 2, ruling 19 | Private crossings of the coordinator | It writes `pallet._request` and imports `control._register_coordinator` | confirmed 2026-12-05 (blanket confirmation) |
 | 43 | Stage 2, ruling 20 | Coordinator details | Built before activation; `max_round_decisions` counts `Wait`; a make-way target on a parking node is sent as that area | confirmed 2026-12-05 (blanket confirmation) |
 | 44 | Stage 2, ruling 21 | The view's queries and the dispatch slots | The view gains `busy`, `charging`, `standard_target`, `on_service_node`; dispatch skips a request without a loaded route; `EnergyAware`'s nearest station by route cost | confirmed 2026-12-05 (blanket confirmation) |
-| 45 | Stage 2, ruling 23 | Who moves a charged vehicle off its station; rest slots without a target | The rest slots, under any controller; they examine every vehicle that must move, listen to `VEHICLE_IDLE` and `PLACE_FREED`, and answer `Wait(now + retry_after)` while a vehicle makes progress; a vehicle with no target stays (the "no target" exception) | confirmed 2026-12-05 (blanket confirmation) |
+| 45 | Stage 2, ruling 23 | Who moves a charged vehicle off its station; rest slots without a target | The rest slots, under any controller; they examine every vehicle that must move, listen to `VEHICLE_IDLE` and `PLACE_FREED`, and answer `Wait(now + retry_after)` while a vehicle makes progress; a vehicle with no target stays (the "no target" exception) | confirmed 2026-12-05 (blanket confirmation) (superseded by W68 on 2026-12-05) |
 | 46 | Stage 2, ruling 24 | A revoke of a ready vehicle's head mission | Raises `VEHICLE_IDLE` or `VEHICLE_READY` | confirmed 2026-12-05 (blanket confirmation) |
 | 47 | Stage 2, ruling 25 | Where service events are emitted | `Holder._begin_service` and `_end_service`, with `deltas=` | confirmed 2026-12-05 (blanket confirmation) |
 | 48 | Stage 2, ruling 27 | `send` to a bare node that is a parking node | A send to that area (reservation, `parking_full`) | confirmed 2026-12-05 (blanket confirmation) |

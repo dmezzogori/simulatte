@@ -39,8 +39,6 @@ will take it must end first) and one with an open transport request (cancel it f
 `live_pallets(env)` lists the pallets created and not removed, in creation order. The environment holds them weakly: a
 holder must remove its pallets before it is dropped.
 
-A `Stand`, `Rack`, `StagingArea` or `Dock` is built before the environment's activation and raises `RuntimeError` after it, as `Coordinator` does; a `Truck` is the exception, since trucks arrive during a run.
-
 A `SKU` is a frozen record of an `id`, a `weight` and a `volume`. The weight is the load the vehicle carries (it enters
 the depletion function and the speed profile's load factor); nothing checks a capacity, because a vehicle carries one
 pallet.
@@ -85,6 +83,8 @@ state. The defaults are those of a holder with no geometry and no time of its ow
 
 `operation` is `"pick_up"` or `"drop_off"`. A holder that records its services (a rack's `serving`, a truck's
 `inside`) overrides `_begin_service` and `_end_service`.
+
+A `Stand`, `Rack`, `StagingArea` or `Dock` is built before the environment's activation and raises `RuntimeError` after it, as `Coordinator` does; a `Truck` is the exception, since trucks arrive during a run.
 
 ### Services in phases
 

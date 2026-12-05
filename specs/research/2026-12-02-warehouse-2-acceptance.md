@@ -120,6 +120,14 @@ number and a design or companion item).
 | `tests/intralogistics/test_lane_benchmarks.py::test_lane_safety_runs_briefly_and_prints_every_field` | the lines `corridors over the rows: derived` and `..., waits for a free row whose corridor is held ...` | neither; `... waits for a row N (all traffic waits M); ...` (`--no-row-corridors` removed from `lane_safety.py`) | R1 (Davide, 2026-12-05) |
 | `tests/intralogistics/test_lane_benchmarks.py::test_lane_safety_runs_briefly_and_prints_every_field` (fix round, Task C) | runs worlds 9940001 and 9940010 as `lane_world_spec` draws them (two-way: both runs `deadlock`; crossing: both reach the horizon) | the same two worlds with `--no-features` (they now draw long vehicles, and parking with pre-emption); the output adds the line of the worlds that drew each feature, the missions given to a vehicle on a move and the trips to another fleet's parking node, and three features | I2: the stress draws four features; the pinned worlds keep what they test |
 | `tests/intralogistics/test_lane_worlds.py::test_with_no_corridor_through_a_row_no_row_is_held_under_wait_only` (fix round, Task C) | seed 9940056 as drawn: held 0, concluded 97 | `without_features(lane_world_spec(9940056))` (the seed now draws pre-emption): the same values | I2: the world of the seed before the features is kept by `without_features` |
+| `tests/intralogistics/test_staging.py::test_an_area_built_after_preparation_is_checked_at_once` (fix round, Task D) | the bad area (node objects instead of handles) is built after `good.activate()` and raises `LayoutError` | the bad area is built before `good.activate()` and still raises `LayoutError`; built after activation any area raises `RuntimeError` first | M2: a stand, rack, staging area or dock is built before activation |
+| `tests/intralogistics/test_rack.py::test_slot_addresses` (fix round, Task D) | the second rack (`rack-Q`, one side) is built on the activated environment of `RackWorld` | it is built on a separate environment whose layout is prepared and not activated; the assertions are as they were | M2 |
+
+The fix round's Task D adds five tests and changes no other expectation: `test_stand.py::test_a_stand_is_built_before_activation`,
+`test_rack.py::test_a_rack_is_built_before_activation`, `test_staging.py::test_a_staging_area_is_built_before_activation` and
+`test_dock.py::test_a_dock_is_built_before_activation_but_a_truck_may_arrive_later` (M2: `RuntimeError` after activation, a
+truck excepted), and `test_staging.py::test_lane_conflict_for_a_staging_area_that_drops_off_at_the_end` (M6), with one more
+case (a second zone touching the row by a segment member) in `test_activation_refuses_a_row_that_is_not_a_lane`.
 
 No other test of plan 1 changed an expected value: the digests, pinned fingerprints, layout hashes, fixtures and times of
 plan 1 are as they were (R1 moves none of them, and leaves the components example's printed output and its pinned layout

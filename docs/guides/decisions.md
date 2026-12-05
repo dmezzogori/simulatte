@@ -388,7 +388,7 @@ released the vehicle stays where it is: on a service node it may keep a vehicle 
 areas, hold a row), and a run without a horizon can end.
 
 **A traffic controller of your own.** One that controls occupancy owes the coordinator the same notice: call
-`Coordinator.of(env).released(agv, resources)` whenever it frees resources that `agv` held. Without it, a vehicle the stock
+`Coordinator.of(env).released(agv, resources)` (if the environment has a coordinator) whenever it frees resources that `agv` held. Without it, a vehicle the stock
 rest slots keep under that controller is asked again only at a `PLACE_FREED` or its own `VEHICLE_IDLE`. The notice does
 nothing when no vehicle is kept.
 

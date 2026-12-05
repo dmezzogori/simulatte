@@ -835,7 +835,10 @@ node two of whose roles conflict raises `AssertionError` naming it.
   `Fleet.start_node(agv, pick_up=)` predicts. W69 leaves two cases open, which this test does not cover and the guide
   states: a
   make-way move whose goal is the junction, and a vehicle left idle on a junction by a make-way move and then given a
-  mission into that row.
+  mission into that row. The W69 row and the guide state its other limits: the move refuses every reaction (a give-up, a
+  reroute, a step aside) while it waits on the junction, so a deadlock that only it could resolve is a `deadlock`
+  failure under the standard policy; the first mission's announcement holds through revoke-and-reassign and
+  `replace_pallet`; and a stalled run, or a wait the traffic policy has already decided, keeps the junction.
 - [ ] Geometry against the vehicle (amended 2026-12-05, review of stage 4, section 7, point 4, and the limit of plan
   1's standard search found in the fix round): `test_row_geometry_against_the_vehicle_length` computes, for SR-01 to
   SR-03A and for the worlds of `test_generated_networks_are_sound`, (a) the distance from each row's junction to the

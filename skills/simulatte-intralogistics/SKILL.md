@@ -273,8 +273,8 @@ Rules to remember:
   never `Wait`, and asks again only when another vehicle releases what blocks it
   (`Trigger.WAY_FREED`) or a place is freed (`PLACE_FREED`). There is no timer
   and no `retry_after`. A traffic controller of your own that controls
-  occupancy must call `Coordinator.of(env).released(agv, resources)` when it
-  frees resources, or its kept vehicles wait for a `PLACE_FREED`. A vehicle
+  occupancy must call `Coordinator.of(env).released(agv, resources)` (if there is
+  a coordinator) when it frees resources, or its kept vehicles wait for a `PLACE_FREED`. A vehicle
   queued at a full station is moved only off a service node, never to park. A
   rest slot of your own that parks a vehicle at every `VEHICLE_IDLE` sends one
   that made way back to the vehicles it made way for, which make way in turn,
@@ -315,7 +315,7 @@ and of the round: `stay_on_service_node`, `wait_not_later`, `request_closed`,
 
 `assign` and `charge` may name a vehicle on a rest or make-way move: the move is
 interrupted and the new work starts where the vehicle comes to rest
-(`fleet.start_node(agv)`). A mission whose unloaded travel gives up (traffic
+(`fleet.start_node(agv, pick_up=)`). A mission whose unloaded travel gives up (traffic
 policy `GiveUp(retry_after)`) returns to `confirmed` at the head of the queue;
 the vehicle stands out the delay in `TRAFFIC_WAIT` and may be moved out of the
 way meanwhile (the delay keeps running); a charge ends the delay. A loaded travel
@@ -342,7 +342,9 @@ board; a vehicle carries one pallet or none.
 All are holders on plan 1's interface; entity names are never `<kind>-<n>` (the
 registry refuses them), and a name is never the id of a node. Details and times
 are in `references/api-reference.md`; the guide is
-`docs/guides/pallets-and-missions.md`.
+`docs/guides/pallets-and-missions.md`. A `Stand`, `Rack`, `StagingArea` or `Dock`
+is built before activation and raises `RuntimeError` after it; a `Truck` is the
+exception, since trucks arrive during a run.
 
 - `Stand(env=, name=, node=)`: one position, base time only.
 - `Rack(env=, name=, aisle=[...], levels=(0.0, 1.5, ...), sides=("left", "right"),

@@ -654,7 +654,9 @@ class Fleet:
     def delayed(self, agv) -> bool: ...  # standing out the retry delay of a give-up (a mission's or a charge's travel)
     def move_returned(self, agv) -> SendPurpose | None: ...  # a move that ended at this instant where it started
     def move_ended(self, agv) -> SendPurpose | None: ...  # a move that ended at this instant, arrived or given up
-    def start_node(self, agv) -> Node: ...  # where its next travel starts (the stop node of a moving vehicle)
+    # where its next travel starts: the stop node of a moving vehicle; with pick_up, for a mission that picks up there
+    # (not on a junction of the row it enters first, W69)
+    def start_node(self, agv, *, pick_up=None) -> Node: ...
 
     service_nodes: frozenset[Node]  # property: stations' nodes and every holder's service nodes
 
@@ -820,7 +822,7 @@ slot, the decision (`repr`), the rule and the inputs.
 ### View
 
 Queries only (28): `now`, `raised()`, `fleets()`, `requests()`, `idle_vehicles(fleet=None)`, `ready_vehicles(fleet=None)`,
-`moving_vehicles(fleet=None)`, `busy(agv)`, `charging(agv)`, `move_returned(agv)`, `move_ended(agv)`, `delayed(agv)`, `queue(agv)`, `node(agv)`, `level(agv)`,
+`moving_vehicles(fleet=None)`, `busy(agv)`, `charging(agv)`, `move_returned(agv)`, `move_ended(agv)`, `delayed(agv)`, `queue(agv)`, `node(agv, *, pick_up=None)`, `level(agv)`,
 `capacity(agv)`, `on_service_node(agv, node=None)`, `standard_target(agv, *, parking=True)`, `made_way_from(agv)`,
 `free_positions(holder)`, `first_free(destination, agv=None)`, `pallets(sku=None, *, holder=None, available=False)`,
 `route_cost(agv, origin, destination, *, load_weight=0.0, purpose="travel", loaded=False)`,

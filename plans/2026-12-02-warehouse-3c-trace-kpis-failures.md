@@ -335,7 +335,7 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   geometry limits against the vehicle's length (Task 37: a row's junction and the legs behind a node of capacity 1 that
   are shorter than `length` plus `min_gap`, where a rest or make-way move can leave a vehicle with its tail on the node
   it was asked to clear), the stock rest slots' single decision and the duty of a user's traffic controller that
-  controls occupancy to call `Coordinator.released` (W68), the two cases W69 leaves open, `build_plant` and the
+  controls occupancy to call `Coordinator.released` (W68), the two cases W69 leaves open and its other limits (the W69 row: the move refuses every reaction while it waits on the junction, a `deadlock` failure under the standard policy; the first announcement holds through revoke-and-reassign and `replace_pallet`; a stalled run or an already-decided wait keeps the junction), `build_plant` and the
   preflight, the fixed rules written out (production, staging columns, the yard and admission, commitment, departure), the round and its order, every slot with its triggers, view queries, decisions and rules, the
   demand contract, the trace format and replay, the KPIs table, failures and their diagnoses, experiments with a plant
   (declared input, overrides by `__` names, failed replications). Every `{ .run }` block runs.
