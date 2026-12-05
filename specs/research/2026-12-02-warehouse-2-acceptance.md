@@ -166,6 +166,10 @@ The examples' printed lines, the trace fixtures and the map frames do not move, 
 `benchmarks/large_fleet.py --until 600 --slice 600 --digest` moves: fingerprint `2493a01a...302` (44,518 events, 316
 traffic waits, 31 make-way moves) to `6afd2649...4e6` (44,527 events, 323 traffic waits, 29 make-way moves); 125
 orders completed and no failure either way. The new tests are in `tests/intralogistics/test_rest_retry.py`.
+The fix round of the review of Task A (M2: the coordinator forgets a kept vehicle when it takes work) adds
+`test_rest_retry.py::test_a_kept_vehicle_that_takes_work_is_forgotten_and_not_asked_again` (3 ids) and changes no
+expected value: the pinned random worlds, the layout-safety counts and the large-fleet fingerprint (`6afd2649...4e6`,
+now 44,526 SimPy events, one wake-up of a stale `WAY_FREED` fewer) are as above.
 
 ### W69: a mission that pre-empts a rest move does not start on the junction of its row (fix round of plan 2, Task B)
 

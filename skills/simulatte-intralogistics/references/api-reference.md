@@ -756,7 +756,8 @@ class Trigger(StrEnum):
     VEHICLE_READY = "vehicle_ready"
     MISSION_RETURNED = "mission_returned"
     PLACE_FREED = "place_freed"
-    WAY_FREED = "way_freed"  # another vehicle released what blocks a vehicle a stock rest slot keeps; subject that vehicle
+    # WAY_FREED: another vehicle released what blocks a vehicle a stock rest slot keeps; subject that vehicle
+    WAY_FREED = "way_freed"
     TRUCK_ARRIVED = "truck_arrived"
     TIMER = "timer"
     # a layer above defines its own StrEnum; the coordinator accepts a member of any
@@ -836,8 +837,10 @@ NearestIdle()  # dispatch: the idle vehicle of least (route cost, id) takes the 
 RoundRobin()  # dispatch: candidates in turn
 StayInPlace()  # rest: moves a vehicle that must move (charged on its station, or on a service node) to the standard-search node
 NearestParking()  # rest: idle vehicles go to the parking area with a place of least route cost
-ThresholdThenFull(threshold=0.2, until=1.0)  # charging: level/capacity <= threshold; station of least cost among those the level covers
-EnergyAware(reserve=0.0, until=1.0)  # charging: before a mission the level does not cover (plus the way to a station and the reserve)
+# charging: level/capacity <= threshold; station of least cost among those the level covers
+ThresholdThenFull(threshold=0.2, until=1.0)
+# charging: before a mission the level does not cover (plus the way to a station and the reserve)
+EnergyAware(reserve=0.0, until=1.0)
 ```
 
 Dispatch slots listen to `REQUEST_OPENED`, `VEHICLE_IDLE`, `POSITION_FREED`, `PALLET_CREATED` and `TIMER`; rest slots to

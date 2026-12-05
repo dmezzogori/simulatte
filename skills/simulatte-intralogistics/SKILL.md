@@ -266,8 +266,8 @@ Rules to remember:
   the stock rest slots move it off, under any traffic controller. A model with
   charging and no rest slot keeps charged vehicles on their stations.
 - **Stock rest slots** decide rest once, when a vehicle ends a mission or a
-  charge: a vehicle that may stay and has just ended a rest or make-way move
-  (`view.move_ended(agv)` is not `None`) is not decided again. A vehicle that
+  charge: a vehicle that may stay and has just ended a move (rest, make-way
+  or charging; `view.move_ended(agv)` is not `None`) is not decided again. A vehicle that
   must move (charged, or on a service node under occupancy control) goes to the
   standard-search node; when it has none the slot keeps it and answers `None`,
   never `Wait`, and asks again only when another vehicle releases what blocks it

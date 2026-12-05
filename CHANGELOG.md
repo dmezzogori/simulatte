@@ -41,8 +41,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `InvalidDecision` carries the rule and the slot.
 - **Stock slots.** Dispatch: `NearestIdle`, `RoundRobin`. Rest: `StayInPlace`, `NearestParking` (both move a charged
   vehicle off its station under any traffic controller; both decide rest once, when a vehicle ends a mission or a
-  charge, not at the end of a rest or make-way move, `View.move_ended`). Charging: `ThresholdThenFull(threshold=0.2,
-  until=1.0)`, `EnergyAware(reserve=0.0, until=1.0)`.
+  charge, not at the end of a move of `Fleet.send`, whatever its purpose, `View.move_ended`). Charging:
+  `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(reserve=0.0, until=1.0)`.
 - **Asking again at a release.** A vehicle that must move and for which a stock rest slot finds no move is kept, and
   asked again only when another vehicle releases what blocks it, or a place is freed: `ReservationController` tells the
   coordinator of every release (`Coordinator.released(agv, resources)`), which raises `Trigger.WAY_FREED` for each kept

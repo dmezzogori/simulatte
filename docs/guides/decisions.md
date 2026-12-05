@@ -353,13 +353,14 @@ request whose destination is full stays open and is served at a later round.
 `StayInPlace()` and `NearestParking()` listen to `VEHICLE_IDLE`, `PLACE_FREED` and `WAY_FREED`.
 
 **One decision per mission or charge.** The rest decision is taken once, when a vehicle ends a mission or a charge (its
-`VEHICLE_IDLE`). A vehicle that may stay where it stands and becomes idle at the end of a rest or make-way move
-(`view.move_ended`) is not decided again: it stays where the move left it, as in 0.18.0.
+`VEHICLE_IDLE`). A vehicle that may stay where it stands and becomes idle at the end of a move (`Fleet.send`,
+whatever its purpose: rest, make-way or charging; `view.move_ended`) is not decided again: it stays where the move left
+it, as in 0.18.0.
 
 **A charged vehicle leaves its station under any controller.** A vehicle that has charged and still stands on its station's
 node holds the place and takes no mission until it leaves, so the rest slot moves it, whichever traffic controller the model
 uses, and a vehicle that stands on a service node under a controller that controls occupancy is moved too. A vehicle that
-must move is decided when it comes to rest, raised or not. For the first that has a node of the standard search they
+must move is decided at the first round in which the rest slot is asked once it is at rest, raised or not. For the first that has a node of the standard search they
 answer `Send(agv, target, "rest")`; a target that is the node of a parking area of the fleet with a place available is sent
 as that area, so that the place is reserved. Staying anywhere else is the absence of a decision.
 
