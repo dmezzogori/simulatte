@@ -5,7 +5,7 @@
 
 **Status:** written on 2026-12-02 from the approved design, while plan 3 was being written, and brought in line with
 plan 3 afterwards: the recorded state of `production_line` drawn here is plan 3's (Task 40). No task is implemented
-yet.
+yet. Amended on 2026-12-05 by stage 7 against the code at a8015033 (the audit's findings A1 to A13, B1 to B8 and C1 to C7, recorded in the stage 7 result note); Task 69 waits for plan 3.
 
 **Goal:** Studio draws racks, staging areas, docks with their trucks, production lines, buffers and stands from the
 recorded state and the layout, with their fill; a loaded vehicle carries a pallet mark; the Overview panel and the
@@ -21,7 +21,7 @@ production line) as symbols when zoomed out and footprints when zoomed in. The s
 joins the cached floor layer. Everything is under `studio/` and in the fixture generator: the rack's drawing geometry
 is recorded by plan 2, Task 24, and buffers and the eight vehicle states are drawn by plan 1, Task 17. Tasks 62 to 68
 need plans 1 and 2 and the recorded state of `production_line` that plan 3, Task 40 fixes (its schema, not its code);
-Task 69 needs plan 3.
+Task 69 needs plan 3 and is deferred until plan 3 is built (not done in stage 7).
 
 **Tech Stack:** TypeScript, PixiJS 8, React 19, dockview, Vitest and Playwright under `studio/` (pnpm); Python 3.12 to
 3.15 and PyPy 3.12, pytest with 99 % branch coverage, uv, ruff, ty; Zensical for the docs.
@@ -36,18 +36,19 @@ vehicle table, `MissionRef`, `holderOf`, `positionPoint` and `drawSmall`, which 
 repeat), [plan 2](2026-12-02-warehouse-2-components.md) Tasks 22 to 25, 28 and 31, and
 [plan 3](2026-12-02-warehouse-3b-rules-and-slots.md) Task 40 (`production_line`).
 
-**Follows:** plan 2, Task 32. Task 69 also follows plan 3, Task 49. **Followed by:** nothing in this release's plans.
+**Follows:** plan 2, Task 32. Task 69 also follows plan 3, Task 49, and is deferred until plan 3 is built. **Followed by:** nothing in this release's plans.
 
 ## Global Constraints
 
 - All constraints of plans 1 and 2 hold. Tasks are numbered 61 to 70. One conventional commit per task, with that
-  task's files only, signed with the host key and ending with the session trailer. Linear history; no merge, tag,
+  task's files only, signed with the host key; no attribution or session trailer. Linear history; no merge, tag,
   version change or push.
 - Task 62 creates `specs/research/2026-12-02-warehouse-5-acceptance.md` (headings: Result, Recorded state, Fixtures
   and baselines, Bench, Gates, Decisions). Every changed expectation, re-pinned digest, regenerated fixture and
   regenerated image is listed there with its cause (task number and design item).
 - The viewer never reduces events. Everything the map, the panel and the detail show is a function of `frame.state`,
-  `frame.layout`, `frame.time` and the constants of `frame.initialState` (Studio map design, goal 6). A frame reached
+  `frame.layout`, `frame.time` and the constants of an entity, read from `frame.state` (a truck is created during the
+  run and is not in `frame.initialState`; Studio map design, goal 6). A frame reached
   by a seek draws what the same frame reached by playing draws.
 - Pallets and missions are not entities (W14). Nothing in the map model has one item per pallet or per mission: a
   pallet is the fill of the position that holds it and the mark on the vehicle that carries it; a mission is a field
@@ -56,12 +57,15 @@ repeat), [plan 2](2026-12-02-warehouse-2-components.md) Tasks 22 to 25, 28 and 3
 - A missing or malformed field means "not known": the map draws what it can and the panel and the detail omit the
   rest. A recording with a field missing, and a recording of 0.18.0, draw without error.
 - The public API of `@simulatte/scene` stays (the list in the Studio map plan's constraints). Fields and exports are
-  added, none removed; `FacilityItem.kind` widens.
+  added and `FacilityItem.kind` widens; the reserved `PALETTE` entries `rack`, `staging` and `dock` are removed
+  (`PALETTE` is not in the pinned list); `pallet` exists since plan 1.
 - Offline player rules: one script, no `eval`, no remote asset or font, sprites drawn with PixiJS primitives. Trace
   labels reach the DOM only through `textContent`, and reach the canvas only as Pixi `Text` set from strings.
 - Every colour comes from `draw/palette.ts`, every pixel size from `map/model.ts` or `draw/`. A pallet is always drawn
   in `PALETTE.pallet`, which equals `PALETTE.load`; no other element uses that colour. State is never shown by colour
   alone (Studio map design §1.4): free, occupied and reserved differ by shape (empty, filled, outlined).
+- Figures of an item with a rotation other than 0 (R2, the docks) are compared to 1e-9; those of R1 (rotation 0,
+  dyadic numbers) are exact.
 - Build outputs go to `studio/.build/` or outside `studio/`; `git status` shows nothing untracked under `studio/`
   after a task. `vite` is run as `pnpm --filter @simulatte/scene exec vite <cmd> --config <absolute path>`.
 - TypeScript gates, from `studio/`: `pnpm typecheck`, `pnpm test`, `pnpm build`, `pnpm test:browser`. Python gates:
@@ -73,8 +77,9 @@ repeat), [plan 2](2026-12-02-warehouse-2-components.md) Tasks 22 to 25, 28 and 3
   `node studio/scripts/installed-smoke.mjs <venv>/bin/simulatte tests/fixtures/traces/generated/shop_small.simtrace`,
   as the `trace-ts` job of CI runs it. `dist/` and `src/simulatte/studio/static/` are ignored by git.
 - Stored images: a task that changes what a stored screenshot shows regenerates that image in the same task, by the
-  recipe of `studio/browser/README-baselines.md` (the native `linux/arm64` Playwright 1.64.0 container on this
-  machine), and lists it with its cause. An image whose shot the task does not mean to change must pass unchanged.
+  recipe of `studio/browser/README-baselines.md`, run with `--platform linux/arm64` in place of the
+  `linux/amd64` of its command block (the native Playwright 1.64.0 container on this machine; amd64 under qemu fails
+  on Apple Silicon), and lists it with its cause. An image whose shot the task does not mean to change must pass unchanged.
 - Any task that changes a pinned digest, a layout hash or a generated fixture re-pins it in that task and shows that
   the task is the only cause. The frozen fixtures under `tests/fixtures/traces/frozen/` are never regenerated.
 - Nothing about deadlines, venues or papers anywhere in the repository; plain prose in comments and documents.
@@ -96,7 +101,7 @@ what earlier plans build and were folded into them.
 
 - **P1 (built by plan 2, Task 24).** The rack's recorded state holds three constants, `bay_width`, `depth` and
   `aisle_width`, beside `levels`, `sides`, `verticals` and `places_per_span`. The layout gives the outline, which
-  spans `aisle_width / 2 + depth` per side present: the split between the aisle and the rack's depth cannot be derived
+  spans `aisle_width / 2` on each side and `depth` more on each side that has slots: the split between the aisle and the rack's depth cannot be derived
   from it, so without them the rack bands cannot be drawn to scale. Constants in the initial state cost nothing per
   event (as M9 of the Studio map design). A rack whose recorded state lacks them is drawn as its outline with cross
   bars and the fill spans the whole outline.
@@ -108,8 +113,9 @@ what earlier plans build and were folded into them.
   maps and cached by the `Projector`, keyed by the entity id and valid while the three map objects are the same
   objects. This is sound because the delta reader replaces a map on every change and never edits one in place
   (`trace/src/deltas.ts`), and the incremental replay keeps untouched values by reference (`Replay.advance` in
-  `trace/src/trace.ts`). A seek replays from a chunk snapshot and yields new objects, so the cache misses and
-  recomputes: nothing invalidates it explicitly. Equal content in a new object recomputes, which is correct and only
+  `trace/src/trace.ts`). A seek replays from a chunk snapshot and yields new objects, and so does a forward cursor that enters another chunk
+  (the replay restarts from that chunk's snapshot; chunks hold 2,000 events in the example fixture), so the cache
+  misses at each chunk boundary and recomputes: nothing invalidates it explicitly. Equal content in a new object recomputes, which is correct and only
   slower.
 - **P4.** Per-vertical fill is occupied slots over the slots of the vertical, over all its levels and sides (design
   §7). At true size each slot is drawn on its own, as a stripe of its vertical's cell, so a reader who zooms in sees
@@ -126,50 +132,72 @@ what earlier plans build and were folded into them.
   glyph is not drawn, like an order's (M24; plan 2, Task 22 puts it in `UNPLACEABLE`). The `coordinator` entity is not
   drawn either (plan 1, Task 17).
 - **P9.** The static layer gains the frames of the outlined kinds (rack bands and cross bars, staging outlines and
-  empty cells, dock brackets). Its signature gains a generation number of the per-layout cache instead of the
-  geometry, so the signature costs the same for 2,000 slots as for none.
+  empty cells, dock brackets). Its signature gains `staticGeneration(model)`, the count of builds of the static geometry of the `Projector` (a new
+  layout object, or constants that differ), instead of the geometry, so the signature costs the same for 2,000 slots
+  as for none. The generation reaches the scene outside the compared model (a `WeakMap` filled by `project`), so equal
+  frames from different `Projector`s stay equal.
 - **P10.** The new kinds get their own hand-built fixture, `warehouse-sprites`, so that the `sprites` fixture and its
   stored image stay as they are.
-- **P11.** A production line and its stand share a node (plan 3, Task 38 puts `stand-<i>` and line `<i>` on `L<i>`).
+- **P11.** A production line and its stand share a node (plan 3, Task 38 puts the stand `stand-L<i>` and the line of index `<i>` on node `L<i>`; the form `<kind>-<n>` is refused as an entity
+  name).
   The stand named by a line's `stand` constant is drawn as that line's output square, part of the line item, and is
   not an item of its own, as a truck is part of its dock; its pallet shows in the line's fill, Overview line and
-  detail. A stand that no line names is drawn as a stand.
+  detail. A stand that no line names is drawn as a stand. A line's stand is a real placed entity, so the model lists it in
+  `MapModel.parts` and the scene and `pickMap` skip its plain glyph, which would otherwise draw it a second time.
 
 ## Facts the tests rely on: the `warehouse-sprites` fixture
 
 Hand-built by `warehouse_sprites_frame()` in `tests/fixtures/traces/generate_map_frames.py` (Task 62), no simulation;
 time 50.0; a row along y = 0 joined by two-way strips. Coordinates in metres, placements given as position, rotation
-in degrees and footprint width by depth.
+in degrees and footprint width by depth. These placements are written by hand: for a node inside a straight row the
+layout's rule would place a facility above it (+y). The generator says so in a comment. A node is an entity of the
+frame's state under its id, so no facility id is a node id; a node or zone id with a separator uses `:` (as the zones
+`row:0` and `corridor:M1`), position ids keep `/`; the ids below have no separator. Bindings the generator writes:
+`R1:aisle/<i>`, `SA1:positions/<r * columns + c>`, `SA1:access/<2r>` (start access) and `SA1:access/<2r + 1>` (end
+access), and `<id>:node` for every other facility; each target's `node_ids` lists the nodes in that order, positions
+before access (`staging.py`, `layout/binding.py`). In `initialState` every map of a holder is empty, `D1.truck` and
+`D2.truck` are null and the lines are `free`; `T1` is in `state` only (a truck is created during the run).
 
 - **Rack `R1`:** aisle nodes `R1a0` to `R1a3` at x = 0, 1.25, 2.5, 3.75; 2 spans of 2 places, sides left and right,
   levels (0.0, 1.5, 3.0), `bay_width` 1.25, `depth` 1.0, `aisle_width` 3.0, capacity 24 (plan 2's index
-  `((vertical * 2) + side) * 3 + level`, side 0 left). Placement (1.875, 0.0), 0, 5.0 by 5.0; its target `outline`
-  is plan 2 Task 24's. `pallets` at `R1/0`, `R1/1`, `R1/5`, `R1/12` (SKUs A, A, B, A); `reserved` `R1/7`; `exits`
-  `R1/12`; `serving` `{R1/12: A12}`.
-- **Rack `R2`:** label `</script><img src=x onerror=alert(1)>`; aisle nodes at (8, 0), (8, 1.25), (8, 2.5); one place
-  per span, side left only, level (0.0,), `bay_width` 1.25, `depth` 1.0, `aisle_width` 3.0, capacity 3, empty;
-  placement rotation 90.
-- **Staging area `SA1`:** 2 rows by 3 columns; position nodes at x = 13.0, 14.25, 15.5 and y = 0.0 (row 0), 0.75
-  (row 1); access nodes at x = 11.75 and 16.75 of each row; drop-off `start`, pick-up `end`; capacity 6; placement
+  `(vertical * S + s) * L + level` with `S` sides, `L` levels and `s` the index of the side in the recorded `sides`;
+  for R1, `(vertical * 2 + side) * 3 + level` with side 0 left). Placement (1.875, 0.0), 0, 5.0 by 5.0; its target
+  `outline` is plan 2 Task 24's: (-0.625, -2.5), (4.375, -2.5), (4.375, 2.5), (-0.625, 2.5). `pallets` at `R1/0`,
+  `R1/1`, `R1/5`, `R1/12` (SKUs A, A, B, A); `reserved` `R1/7`; `exits` `R1/12`; `serving` `{R1/12: A12}`.
+- **Rack `R2`:** label `</script><img src=x onerror=alert(1)>`; aisle nodes `R2a0` to `R2a2` at (8, 0), (8, 1.25),
+  (8, 2.5); heading 90; one place per span, side left only, level (0.0,), `bay_width` 1.25, `depth` 1.0,
+  `aisle_width` 3.0, capacity 3, empty. Its outline is (9.5, -0.625), (9.5, 3.125), (5.5, 3.125), (5.5, -0.625) (a side
+  without slots still spans half the aisle), so the placement is (7.5, 1.25), 90, 3.75 by 4.0 and the aisle line is
+  `depth / 2` from the placement's centre, toward the side without slots.
+- **Staging area `SA1`:** 2 rows by 3 columns, `pitch` (1.25, 0.75), `margin` (0.25, 0.125) (the defaults, pitch (1.2,
+  0.8) and margin (0.2, 0.0), give 4.1 by 1.55); position nodes `SA1p<r><c>` at x = 13.0, 14.25, 15.5 and y = 0.0 (row
+  0), 0.75 (row 1); access nodes `SA1s<r>` (start) at x = 11.75 and `SA1e<r>` (end) at x = 16.75 of each row; drop-off
+  `start`, pick-up `end`; capacity 6; outline (12.125, -0.5), (16.375, -0.5), (16.375, 1.25), (12.125, 1.25); placement
   (14.25, 0.375), 0, 4.25 by 1.75 (plan 2 Task 25's outline case moved by 12 m). `pallets` at `SA1/0`, `SA1/1`;
   `reserved` `SA1/4`.
 - **Docks:** `D1` at node `D1n` (22, 0) and `D2` at `D2n` (28, 0), each `length` 13.6, `width` 2.4, placement 6.8 m
   below its node, rotation 270, 13.6 by 2.4. `D1.truck` null; `D2.truck` `T1`: capacity 6, `pallets` at `T1/0` to
   `T1/3` (SKUs A, A, A, B), `inside` `A9`.
-- **Stands:** `S1` at (34, 0) holding `P-7` (SKU A); `S2` at (36, 0), free, `reserved` `{S2/0: m-4}`; both placed 1.5
-  m below their node, 1.0 by 1.0.
-- **Buffer `B1`:** at (40, 0), capacity 5, `pallets` at `B1/0` to `B1/2` (SKUs A, A, B); drawn by plan 1's rules.
-- **Production lines:** `L1`, `L2`, `L3` (`index` 1 to 3) at nodes (46, 0), (52, 0), (58, 0), placed 1.5 m below, 4.0
-  by 1.5, with the stands `L1s`, `L2s`, `L3s` on the same nodes as their `stand`. `L1`: `state` `producing`, `batch`
-  `{id: b-1, order: o-1, sku: A, quantity: 3, produced: 1}`, `since` 45.0, `until` 55.0, `L1s` free. `L2`:
-  `awaiting_pickup`, `batch` `{id: b-2, order: o-1, sku: B, quantity: 2, produced: 1}`, `since` 48.0, `until` null,
-  `L2s` holding `P-20` (SKU B) at `L2s/0`. `L3`: `free`, `batch` null, `since` 0.0, `until` null, `L3s` free.
+- **Stands:** `S1` at node `S1n` (34, 0) holding `P-7` (SKU A); `S2` at `S2n` (36, 0), free, `reserved` `{S2/0: m-4}`;
+  both placed 1.5 m below their node, 1.0 by 1.0.
+- **Buffer `B1`:** at node `B1n` (40, 0), placement (40, -1.5), 1.0 by 1.0, capacity 5, `pallets` at `B1/0` to `B1/2`
+  (SKUs A, A, B); drawn by plan 1's rules.
+- **Production lines:** `L1`, `L2`, `L3` (`index` 1 to 3) at nodes `L1n`, `L2n`, `L3n` (46, 0), (52, 0), (58, 0)
+  (plan 3 names a line's node `L<i>`; the fixture's line has that id, so its node is `L<i>n`), placed 1.5 m below, 4.0
+  by 1.5, with the stands `L1s`, `L2s`, `L3s` on the same nodes as their `stand` (a real layout names them
+  `stand-L<i>`); `L1s` to `L3s` have placements of their own (stands, 1.0 by 1.0), as a real layout gives them. `L1`:
+  `state` `producing`, `batch` `{id: b-1, order: o-1, sku: A, quantity: 3, produced: 1}`, `since` 45.0, `until` 55.0,
+  `L1s` free. `L2`: `awaiting_pickup`, `batch` `{id: b-2, order: o-1, sku: B, quantity: 2, produced: 1}`, `since`
+  48.0, `until` null, `L2s` holding `P-20` (SKU B) at `L2s/0`. `L3`: `free`, `batch` null, `since` 0.0, `until` null,
+  `L3s` free.
+- **Row nodes between `B1n` and the lines:** `Q1` to `Q4` at x = 41.0, 42.25, 43.5, 44.75 on y = 0, joined to the row.
 - **Vehicles** (fleet `F`, length 1.2, width 0.6): `A9` at `D2n`, `SERVICE`, mission `{id: m-9, pallet: P-40, origin:
   SA1/2, destination: T1/3, state: leaving}`, no pallet; `A10` moving on an arc of the row, pallet `P-30`, mission
   `{m-1, P-30, R1/9, SA1/4, loaded_travel}`; `A11` at rest at a node of the row, `UNLOADED_TRAVEL`, mission `{m-2,
   P-31, R1/3, SA1/5, unloaded_travel}`; `A12` at `R1a2`, `SERVICE`, mission `{m-3, P-32, R1/12, SA1/3, picking_up}`;
-  `A13` `CHARGING_WAIT`; `A14` `OPERATIONAL_WAIT`; `A15` `TRAFFIC_WAIT` with `wait` `{since: 47.0, node: R1a1,
-  resources: [R1a1], blockers: [A14]}`; `A16` `IDLE`.
+  `A13` at `Q1`, `CHARGING_WAIT`; `A14` at `Q2`, `OPERATIONAL_WAIT`; `A15` at `Q3`, `TRAFFIC_WAIT` with `wait`
+  `{since: 47.0, node: R1a1, resources: [R1a1], blockers: [A14]}`, no mission and no route, so no route of A13 to A16
+  ends on a node of R1 (it would join R1's `related`); `A16` at `Q4`, `IDLE`.
 
 ## Review Focus
 
@@ -190,9 +218,9 @@ As in the Studio map plan: tests assert the model and the geometry as data and c
 hidden; every task marked **visual** ends with `node studio/harness/render.mjs <out-dir>` (out-dir outside `studio/`),
 whose PNGs the reviewer checks against the task's **must see** and **must not see** lists. Task 62 adds these shots to
 `render.mjs`: `warehouse-symbol` (warehouse-sprites, 8 px/m, centred at (29, -2)); `warehouse-true-rack` (30, at (4,
-0)); `warehouse-true-dock` (30, at (28, -5)); `warehouse-select-vehicle` (8, select `A10`); `components-fit`
-(components, fit); `components-true` (components, 30, centred on the rack's placement). Task 69 adds `plant-fit` and
-`plant-true`. The controller shows Davide the renders of Tasks 64, 65 and 69.
+0)); `warehouse-true-dock` (30, at (28, -6): y from -14.33 to 2.33 on the 500 px canvas, so D2 with D2n and A9 is whole); `warehouse-select-vehicle` (8, select `A10`); `components-fit`
+(components, fit); `components-true` (components, 30, centred on the rack's placement). Task 69, deferred until plan 3, adds `plant-fit` and
+`plant-true`. The controller shows Davide the renders of Tasks 64 and 65.
 
 ---
 
@@ -206,18 +234,19 @@ digest or fixture moves for them. The acceptance file is created by Task 62. Not
 
 **Create:** `specs/research/2026-12-02-warehouse-5-acceptance.md`, `studio/fixtures/map/warehouse-sprites.json`.
 **Modify:** `tests/fixtures/traces/generate_map_frames.py`, `studio/harness/render.mjs` (the shots above),
-`studio/packages/scene/test/fixtures.test.ts`; regenerate `studio/fixtures/map/components.json`.
+`studio/packages/scene/test/fixtures.test.ts`.
 
 The vehicles of 0.19.0 (the eight states, `pallet`, `mission`, `MissionRef`, `holderOf`, the Overview vehicle line and
 the detail's second line) and the glyph rule of the `coordinator` and the `truck` are plan 1, Task 17's and plan 2,
 Task 22's; this task builds the fixtures that the next tasks draw.
 
 The generator: `warehouse_sprites_frame()` builds the fixture of "Facts the tests rely on", with nodes, strips,
-bindings (`<id>:aisle/<i>`, `<id>:positions/<i>`, `<id>:access/<i>`, `<id>:node`), targets (with `node_ids` and, for
-outlined kinds, `outline`), placements and initial state, as `sprites_frame()` does; schema 1.2, `layered-v3`. The
-components frame is taken at the first whole second in 600..1800 at which a truck at the dock holds at least one
-pallet and fewer than its capacity, a vehicle is inside it, at least two rack verticals hold a pallet and the staging
-area holds one; the script prints the second and `check_components` asserts those four facts.
+bindings and targets in the order stated there (`node_ids`, and `outline` for outlined kinds), placements and initial
+state (a truck is in `state` only), as `sprites_frame()` does; `schema_version` `"1.2"` (a fixture's layout has no
+`algorithms`, so no placement name is written). The components frame stays the one plan 2, Task 31 built, at 1340 s
+(`check_components`); this task adds to `check_components` the fact that at least two rack verticals hold a pallet, and
+`components.json` is not regenerated unless that addition changes it (then the change is listed in the acceptance file
+with its cause).
 
 - [ ] Tests (`fixtures.test.ts`): both fixtures load; every vehicle of `warehouse-sprites` projects by plan 1's rules
   (`A10` loaded with `P-30`, `A13` `waiting to charge`), so that the facts above are the ones the next tasks read.
@@ -230,8 +259,10 @@ area holds one; the script prints the second and `check_components` asserts thos
 
 **Create:** `studio/packages/scene/src/map/{holders.ts,fill.ts}`,
 `studio/packages/scene/test/{fill,map-holders}.test.ts`.
-**Modify:** `studio/packages/scene/src/map/{model.ts,facilities.ts}`, `src/project.ts`, `src/index.ts` (exports),
-`studio/packages/scene/test/components.test.ts`, `test/map-items.test.ts`.
+**Modify:** `studio/packages/scene/src/map/{model.ts,facilities.ts}`, `src/project.ts`, `src/index.ts` (exports and
+the sprite rule below), `src/draw/{facility.ts,pick.ts}` (`DRAWN`), `studio/packages/scene/test/components.test.ts`
+(including its header comment, lines 8 to 13, which says the new kinds are not drawn), `test/map-items.test.ts`,
+`test/describe.test.ts`.
 
 **Interfaces (produces):**
 
@@ -261,10 +292,16 @@ export interface LineShape { kind: "production_line"; state: string; batch: Line
   since: number | null; until: number | null;   // plan 3's recorded state (Task 40)
   stand: string | null; output: Fill | null; }  // the line's stand (P11) and its fill
 export type Shape = RackShape | StagingShape | DockShape | LineShape;
-// FacilityItem: kind becomes FacilityKind; gains
+// FacilityItem: kind becomes FacilityKind; `fill` (plan 1's { occupied, capacity }) widens to
 fill: Fill | null;          // holders with positions; null for parking, charging and docks, and when not recorded
 shape: Shape | null;
-// StaticMap.bindings becomes facility id -> field -> node ids by index; StaticMap gains `generation: number`
+// `stock` stays, equal to `fill.skus` and null with it
+// MapModel gains the ids that are part of another item (the stand of a line, P11), with their owner:
+parts: readonly { id: string; of: string }[];
+// StaticMap.bindings becomes facility id -> field -> node ids by index. StaticMap gains `generation: number`,
+// which counts the builds of the static geometry of a Projector (a new layout object, or constants that differ).
+// It reaches the scene outside the compared model: backed by a WeakMap that `project` fills,
+export function staticGeneration(model: MapModel): number;
 // map/fill.ts
 export class HolderFills {
   fill(id: string, fields: Fields): Fill | null;
@@ -273,52 +310,74 @@ export class HolderFills {
   readonly computed: number;                // fills computed so far, for tests
 }
 export function positionIndex(holder: string, position: string, capacity: number): number | null;
+// plan 1's one-argument `positionIndex(text)` in map/model.ts is replaced by this one; its two callers (`positionPoint`
+// and `bufferFill`) use it
 // plan 1's positionPoint (map/model.ts, plan 1, Task 17) gains the kinds below
+// draw/facility.ts
+export const DRAWN: ReadonlySet<FacilityKind>;   // kinds with a sprite: buffer, parking_area, charging_station here
 ```
 
 Rules fixed here. `indexBindings` reads `<id>:<field>` and `<id>:<field>/<i>` for the fields `node`, `aisle`,
-`positions`, `access`, `input_bays`, `output_bays`; `FacilityItem.nodes` stays the flattening in binding order.
-`positionIndex` accepts exactly `"<holder>/<n>"` with `n` a decimal integer, `0 <= n < capacity`; anything else is
-null and the key is ignored. `Fill`: `occupied` counts valid `pallets` keys, `reserved` valid `reserved` keys not
-occupied, `leaving` valid `exits` keys that are occupied; `skus` from `skus` for occupied positions; null when
-`capacity` is not a positive integer. `HolderFills` is a field of `Projector` (`#fills`); an entry for an id is reused
+`positions`, `access`, `input_bays`, `output_bays`; `FacilityItem.nodes` is the fields in the order `node`, `aisle`,
+`positions`, `access`, `input_bays`, `output_bays`, each by index, every node once (the order of the target's
+`node_ids`). `positionIndex` accepts exactly `"<holder>/<n>"` with `n` a decimal integer (no sign, no leading zero),
+`0 <= n < capacity`; anything else is null and the key is ignored. `Fill`: `occupied` counts valid `pallets` keys,
+`reserved` valid `reserved` keys not occupied, `leaving` valid `exits` keys that are occupied; `skus` from `skus` for
+occupied positions; null when `capacity` is not a positive integer (a buffer of capacity 0 or of a capacity that is
+not an integer now has no fill). `HolderFills` is a field of `Projector` (`#fills`); an entry for an id is reused
 while `fields.pallets`, `fields.reserved`, `fields.exits` and `fields.capacity` are identical (`===`) to those it was
 computed from (P3); `project` calls `retain` with the ids of the frame at its end. Rack geometry (the aisle points by
 vertical and the bands) and staging cells depend on the layout and the constants of the initial state only: they are
-built once per layout object into `StaticMap`, with the constants they used, and rebuilt when those differ.
-`StaticMap.generation` counts the layout objects the `Projector` has seen. `count` (under the name on the map): rack,
-staging area, buffer `<occupied> / <capacity>`; dock `<loaded> / <capacity>` of its truck, `""` without one; stand and
-production line `""`. A dock's truck is `state[dock.truck]` when that entity has kind `truck`, else null. A line's
-shape reads plan 3's fields; its `stand` is `state[line.stand]` when that entity has kind `stand`, and its `output` is
-that stand's fill. Kinds that are items: those of `FacilityKind` with a position; a `truck` is part of its dock (P8)
-and a stand named by a line is part of that line (P11). `positionPoint`: a rack slot
-is the centre of its vertical's cell on its side (along the aisle node, across at `aisle_width / 2 + depth / 2` on the
-left, the negative of it on the right, in the placement's frame); a staging position its node; a stand position the
-item's centre, or the output square's centre for a line's stand (Task 65); a truck position its dock's centre; a
-buffer position as plan 1 has it; null otherwise.
+built once per layout object into `StaticMap`, with the constants they used, and rebuilt when those differ, which
+increments `StaticMap.generation`. `count` (under the name on the map): rack, staging area, buffer `<occupied> /
+<capacity>`; dock `<loaded> / <capacity>` of its truck, `""` without one; stand and production line `""`. A dock's
+truck is `state[dock.truck]` when that entity has kind `truck`, else null. A line's shape reads plan 3's fields; its
+`stand` is `state[line.stand]` when that entity has kind `stand`, and its `output` is that stand's fill. Kinds that
+are items: those of `FacilityKind` with a position; a `truck` is part of its dock (P8) and a stand named by a line is
+part of that line (P11): `MapModel.parts` lists it, the scene and `pickMap` skip its glyph, and `selectableOf` holds
+it, so that the line's `Stand <id>` is a ref whose detail is the stand's and whose focus is the line. Until its drawing
+exists a new kind keeps the plain glyph: the scene and `pickMap` treat as sprites only the items whose kind is in
+`DRAWN` (`draw/facility.ts`; `buffer`, `parking_area` and `charging_station` in this task), and the glyph of every other
+item is drawn and picked as before (otherwise `drawFacility` would draw it as a charging station). Task 64 adds `rack`,
+`staging_area` and `dock` to `DRAWN`, Task 65 `stand` and `production_line`. `positionPoint`: a rack slot is the centre
+of its vertical's cell on its side, measured from the aisle line (the line through the aisle nodes, along the
+placement's rotation; left is the rotation turned by +90 degrees): along the aisle node, across at `aisle_width / 2 +
+depth / 2` on the left, the negative of it on the right. The aisle line is the placement's centre line for a rack with
+both sides, and `depth / 2` from it toward the side without slots for a rack with one. A staging position is its node;
+a stand position the item's centre, or the output square's centre for a line's stand (Task 65); a truck position its
+dock's centre; a buffer position as plan 1 has it; null otherwise.
 
 - [ ] Tests (`map-holders.test.ts`, on `warehouse-sprites`): `R1` fill `{capacity 24, occupied 4, reserved 1, leaving
   1}`, `perVertical` `[3, 0, 1, 0]`, `skus` `{A: 3, B: 1}`, `serving` `[{vertical: 2, agv: A12}]`, `aisle` the four
   nodes, `count` `4 / 24`; `R2` one side, rotation pi/2, `count` `0 / 3`, label unchanged; `SA1` fill occupied 2,
-  reserved 1, `cells[4]` (14.25, 0.75), `cell` `{along: 1.0, across: 0.6}`, `count` `2 / 6`; `D1` truck null, `count`
-  `""`; `D2` truck `{id T1, capacity 6, inside A9}`, fill occupied 4, `count` `4 / 6`; `S1` occupied 1, `S2` reserved
-  1; `B1` `count` `3 / 5`; `L1` `state` `producing` with batch `b-1` of SKU A, `until` 55.0, output free; `L2`
-  `awaiting_pickup` with output occupied 1 (`P-20`, SKU B); `L3` `free`; `L1s` to `L3s` are no items of their own;
-  `positionPoint` of `R1/9` is (1.25, -2.0), of `SA1/4` (14.25, 0.75), of `T1/2` D2's centre, of `R1/99` null.
+  reserved 1, `cells[4]` (14.25, 0.75), `cell` along 1.0 and across 0.6 (to 1e-9), `count` `2 / 6`; `D1` truck null,
+  `count` `""`; `D2` truck `{id T1, capacity 6, inside A9}`, fill occupied 4, `count` `4 / 6`; `S1` occupied 1, `S2`
+  reserved 1; `B1` `count` `3 / 5`; `L1` `state` `producing` with batch `b-1` of SKU A, `until` 55.0, output free;
+  `L2` `awaiting_pickup` with output occupied 1 (`P-20`, SKU B); `L3` `free`; `L1s` to `L3s` are no items of their own
+  and are in `parts` with their line as owner; `positionPoint` of `R1/9` is (1.25, -2.0), of `R2/1` (6.0, 1.25) (to
+  1e-9), of `SA1/4` (14.25, 0.75), of `T1/2` D2's centre, of `R1/99` null.
 - [ ] Review Focus 2 and 3: with `T1` deleted from the state, `D2.truck` is null and nothing throws; with `D1.truck`
   set to `"ghost"`, null; `R1.pallets` with the keys `R1/x`, `R2/0`, `R1/24` and `__proto__` added gives the same
   fill.
-- [ ] Review Focus 4: `R1` without `bay_width`, `depth` and `aisle_width` has them null and keeps its fill; a 0.18.0
-  frame (`sprites`) projects as before.
+- [ ] Review Focus 4: `R1` without `bay_width`, `depth` and `aisle_width` has them null and keeps its fill; the frozen
+  0.18.0 frame (`loadFrozen()`) and `sprites` project as before.
 - [ ] Tests (`fill.test.ts`): projecting one frame twice computes each fill once (`computed`); a frame whose
   `R1.pallets` is replaced by an equal copy computes `R1` again and gives an equal fill; a frame without `T1` drops
-  its entry. Review Focus 1: on `tests/fixtures/traces/generated/example_components.simtrace` through
-  `Trace.replay()`, for twenty cursors forward, then back to the third, then forward again, the rack's fill from one
-  `Projector` equals that of a fresh `Projector` at each cursor, and the cursors that touched no rack position
-  computed nothing.
+  its entry; `staticGeneration` of the model of a fresh `Projector` and of one that projected another layout first
+  differ in no compared field (`toEqual` on the models holds), and it increments when the layout object changes.
+  Review Focus 1: on `tests/fixtures/traces/generated/example_components.simtrace` through
+  `trace.replay().prepare(cursor)` (the public call that `Session` uses), for twenty cursors inside one chunk (2,000
+  events per chunk in this fixture), then back to the third, then forward again, the rack's fill from one `Projector`
+  equals that of a fresh `Projector` at each cursor, and the cursors that touched no rack position computed nothing; a
+  cursor that crosses a chunk boundary recomputes every fill, since the replay restarts from the chunk's snapshot.
 - [ ] `components.test.ts` (plan 2's): every entity of the new kinds with a placement is an item, the truck at the
-  dock is its `truck`; the plan 2 assertion on the other kinds still holds.
-- [ ] `describe.test.ts`: `A10`'s second line now has the refs `R1` and `SA1`.
+  dock is its `truck`; the items of the other kinds, the glyphs and the links equal those of the frame without the new
+  kinds. Three assertions of the file change and are listed in the acceptance file: line 50 (no facility of a new kind),
+  lines 53 to 59 (the whole model equal to the frame without the new kinds, which also compares vehicles' goals and
+  labels) and lines 67 to 74 (the Overview lists chargers and parking only; it now lists Dock, Line output, Rack and
+  Staging too, in the generic form `<label> · <count> · <skus>` until Task 66).
+- [ ] `describe.test.ts` (new test, on `warehouse-sprites`; its existing cases have no `A10`): `A10`'s second line has
+  the refs `R1` and `SA1`.
 - [ ] Implement; `pnpm typecheck && pnpm test`; the wheel gate; the stored images unchanged.
 - [ ] Commit `feat(studio): racks, staging areas, docks, trucks, lines, stands and buffers in the map model`.
 
@@ -326,7 +385,8 @@ buffer position as plan 1 has it; null otherwise.
 
 **Create:** `studio/packages/scene/src/draw/holders.ts`, `studio/packages/scene/test/holders-draw.test.ts`.
 **Modify:** `studio/packages/scene/src/index.ts` (layers, static signature, labels), `src/draw/{palette.ts,
-facility.ts,pick.ts}`, `test/pick.test.ts`.
+facility.ts,pick.ts}` (`DRAWN` gains `rack`, `staging_area` and `dock`; the header comment of `pick.ts`, lines 8 to 11,
+says the new kinds are not drawn), `test/pick.test.ts`.
 
 **Interfaces (produces):**
 
@@ -336,43 +396,51 @@ export const CELL_MIN_PX = 3;
 export interface RackGroup { from: number; to: number; occupied: number; total: number; }   // verticals [from, to)
 export function rackGroups(shape: RackShape, scale: number): RackGroup[];
 export function rackBands(item: FacilityItem): { side: "left" | "right"; corners: readonly Point[] }[];
-export function truckBox(item: FacilityItem): FacilityBox;
+export function truckBox(item: FacilityItem): Rect;   // `Rect` of draw/facility.ts; a truck has no mark or holds
 export function drawOutlinedFrame(g: Graphics, item: FacilityItem, scale: number, detail: Detail): void; // static
 export function drawOutlinedFill(g: Graphics, item: FacilityItem, scale: number, detail: Detail): void;  // per frame
-// palette.ts: pallet (= load), rackBand, rackFrame, stagingOutline, stagingCell, dockBracket, truck, truckOutline;
-// the reserved entries rack, staging and dock are replaced by these
+// palette.ts: pallet (= load, exists since plan 1), rackBand, rackFrame, stagingOutline, stagingCell, dockBracket,
+// truck, truckOutline; the reserved entries rack, staging and dock are removed (PALETTE is not in the pinned list)
 ```
 
 Rules fixed here. `facilityBox` of an outlined item is its footprint at both levels, each side at least
 `OUTLINE_MIN_PX` pixels, centred, with no fan-out offset (P2). Rack: one band per side present, from `aisle_width / 2`
-to `aisle_width / 2 + depth` across the aisle (left positive, the placement's frame), along the outline; a cross bar
-at every vertical boundary (each cell `bay_width` long, centred on the projection of its aisle node), twice as thick
-at a span boundary. `rackGroups` merges consecutive verticals into groups of `k = ceil(CELL_MIN_PX / (bay_width *
-scale))` (1 when that is at most 1), the last group shorter; `total` is the group's verticals times sides times
-levels. At symbol level each group is filled in both bands to `occupied / total` of the band's depth, from the back
-edge toward the aisle. At true size each cell of each band is split across its depth into one stripe per level, level
-0 nearest the aisle: occupied filled with `PALETTE.pallet`, reserved outlined in it, free empty; a leaving slot is
-drawn as occupied. Without the constants of P1 the band is the whole outline on both sides and cells follow the aisle
-nodes. Staging area: a dotted outline of its footprint (2 px dashes, 3 px gaps); a cell of `cell` size centred on each
-position node, filled, outlined or empty as a rack stripe; at symbol level, when a cell would be smaller than
+to `aisle_width / 2 + depth` across, measured from the aisle line (the line through the aisle nodes, along the
+placement's rotation; left is the rotation turned by +90 degrees), along the outline. The aisle line is the
+placement's centre line for a rack with both sides, and `depth / 2` from it toward the side without slots for a rack
+with one. A cross bar at every vertical boundary (each cell `bay_width` long, centred on the projection of its aisle
+node), twice as thick at a span boundary. `rackGroups` merges consecutive verticals into groups of `k = ceil(CELL_MIN_PX
+/ (bay_width * scale))` (1 when that is at most 1), the last group shorter; `total` is the group's verticals times
+sides times levels. At symbol level each group is filled in both bands to `occupied / total` of the band's depth, from
+the back edge toward the aisle. At true size each cell of each band is split across its depth into one stripe per
+level, level 0 nearest the aisle: occupied filled with `PALETTE.pallet`, reserved outlined in it, free empty; a leaving
+slot is drawn as occupied. Without the constants of P1 the band is the whole outline on both sides and cells follow the
+aisle nodes. Staging area: a dotted outline of its footprint (2 px dashes, 3 px gaps); a cell of `cell` size centred on
+each position node, filled, outlined or empty as a rack stripe; at symbol level, when a cell would be smaller than
 `CELL_MIN_PX`, no cells and a bar along the footprint's lower edge filled to `occupied / capacity`. Dock: a bracket of
 three sides of its footprint, open on the side of its node, 3 px wide. Truck: `truckBox` is the dock's footprint inset
-by 10 % of its width on every side; outlined, with a load bar from its closed end filled to `loaded / capacity` of its
-length. Layers: the frames and the empty cells (`drawOutlinedFrame`) go into the cached static layer after the floor;
-the signature gains `StaticMap.generation` and the merge factor of each rack, not the geometry (P9). Fills, trucks and
-selection outlines are drawn per frame, after the held tint and before the other facilities. Texts: the name above and
-the count below, at both levels. Picking, in order: vehicles; trucks (`truckBox`); the small kinds; parking and
-charging; the outlined kinds by their box.
+by 10 % of the bed's width (`shape.width`, the footprint's `depth`) on every side; outlined, with a load bar from its
+closed end filled to `loaded / capacity` of its length. The nodes of an outlined kind stay drawn at true size: only
+the small kinds, whose bay square covers their node, and parking and charging hide it (`boundToSprite`). Layers: the
+frames and the empty cells (`drawOutlinedFrame`) go into the cached static layer after the floor; the signature gains
+`staticGeneration(model)` and the merge factor of each rack, beside the strips' geometry, which stays, and not the
+geometry of the frames (P9). Fills, trucks and selection outlines are drawn per frame, after the held tint and before
+the other facilities. Texts: the name above and the count below, at both levels. Picking, in order: vehicles; trucks
+(`truckBox`); the small kinds; parking and charging; the outlined kinds by their box.
 
 - [ ] Tests (`holders-draw.test.ts`): `rackBands(R1)` left corners (-0.625, 1.5), (4.375, 1.5), (4.375, 2.5), (-0.625,
-  2.5) and right (-0.625, -2.5), (4.375, -2.5), (4.375, -1.5), (-0.625, -1.5); `rackBands(R2)` has one band, turned by
-  90 degrees; `rackGroups(R1, 8)` four groups of one with occupied `[3, 0, 1, 0]` and total 6; `rackGroups(R1, 2)`
-  `[{from 0, to 2, occupied 3, total 12}, {from 2, to 4, occupied 1, total 12}]`; a rack of 50 verticals at scale 2
-  gives 25 groups, at scale 0.5 ten groups of 5; `truckBox(D2)` 13.12 by 1.92 at D2's centre; a dock bracket's open
-  side contains its node.
-- [ ] Tests (`pick.test.ts`) at scale 30 and 8: D2's centre hits `T1`; (29.1, -6.8) hits `D2`; a point of R1's left
-  band hits `R1`; a vehicle standing in R1's aisle is hit before `R1`; a point inside SA1's outline between cells hits
-  `SA1`; at scale 2 a point 3 px outside a rack's true outline but inside its minimum size hits the rack.
+  2.5) and right (-0.625, -2.5), (4.375, -2.5), (4.375, -1.5), (-0.625, -1.5) (exact); `rackBands(R2)` one band with
+  corners (6.5, -0.625), (6.5, 3.125), (5.5, 3.125), (5.5, -0.625), to 1e-9 (the rotation is pi / 2, not exact);
+  `rackGroups(R1, 8)` four groups of one with occupied `[3, 0, 1, 0]` and total 6; `rackGroups(R1, 2)` `[{from 0, to 2,
+  occupied 3, total 12}, {from 2, to 4, occupied 1, total 12}]`; a rack of 50 verticals at scale 2 gives 25 groups, at
+  scale 0.5 ten groups of 5; `truckBox(D2)` 13.12 by 1.92 at D2's centre (to 1e-9); a dock bracket's open side contains
+  its node; the nodes of R1, SA1 and D2 are drawn at true size (not in `boundToSprite`).
+- [ ] Tests (`pick.test.ts`) at scale 30 and 8: D2's centre hits `T1`; (29.1, -6.8) hits `D2` (outside the truck, x
+  27.04 to 28.96, inside the dock, 26.8 to 29.2); a point of R1's left band hits `R1`; a vehicle standing in R1's aisle
+  is hit before `R1`; a point inside SA1's outline between cells hits `SA1`; at scale 0.5 `facilityBox(R1)` is 8 by 8
+  px centred on R1's placement (its true size there is 2.5 px), and `hitsFacility` of that box accepts a point 2 px
+  outside the true outline and refuses one 5 px outside (through the box, not `pickMap`: at that scale a vehicle
+  symbol covers the rack).
 - [ ] `pnpm test`, `pnpm build`, `pnpm test:browser`; the wheel gate; the stored images unchanged (no shot has these
   kinds yet).
 - [ ] Renders. **Must see:** in `warehouse-symbol`, R1 as two narrow bands with cross bars either side of its aisle,
@@ -402,7 +470,7 @@ square, filled when occupied, outlined in `PALETTE.pallet` when reserved, empty 
 with three roller lines across it; its output is its stand (P11), drawn as a stand's square on its node from the
 line's `output` fill; `lineMark` reads its `state`: `producing` carries a play triangle in `lineProducing`,
 `awaiting_pickup` pause bars in `lineAwaiting`, `free` no mark, any other state none. The map text of these kinds is
-their name.
+their name. `DRAWN` gains `stand` and `production_line`.
 
 - [ ] Tests: `facilityBox` at scale 8 gives 12 by 12 px for `S1` and 36 by 18 for `L1`, each clear of its bay square
   by 4 px; at scale 30, their footprints; picks of `S1` and `L2` at both scales, and a pick on `L2`'s output square
@@ -449,7 +517,7 @@ The detail (`describe`), first line `<label> · <kind in words>`, then:
 Selection: a vehicle's flow arrow is plan 1's, from `positionPoint(origin)` to `positionPoint(destination)`, now with
 the points of the new kinds (Task 63); a selected holder or truck has as `related` the vehicles whose mission's
 origin or destination is one of its positions, with the vehicles bound for its nodes as before; `focus(<truck id>)`
-centres on its dock. Truck ids are selectable (`selectableOf`).
+centres on its dock. Truck ids are selectable (`selectableOf`), and so is the id of a line's stand (`MapModel.parts`; its focus is the line).
 
 - [ ] Tests (`overview.test.ts`, on `warehouse-sprites`): the lines `R1 · 4 / 24 occupied · 1 reserved · 1 leaving`,
   `SA1 · 2 / 6 occupied · 1 reserved`, `D1 · no truck`, `D2 · T1 4 / 6 loaded · A9 inside`, `S1 · P-7 (A)`,
@@ -459,18 +527,20 @@ centres on its dock. Truck ids are selectable (`selectableOf`).
   sides left, right · levels 0.0, 1.5, 3.0 m`, `By level: 0.0 m 2 of 8 · 1.5 m 1 of 8 · 3.0 m 1 of 8`, `Serving:
   vertical 2 by A12` with ref `A12`; SA1 has `Row 0: 2 occupied` and `Row 1: 1 reserved`; D2 has `Truck T1: 4 of 6
   loaded` with ref `T1`; T1 has `T1 · truck at D2` and `Loaded 4 of 6: A 3, B 1`; L2 has `Holds P-20 (B)`, `Status
-  awaiting pickup · SKU B · batch b-2` and `Stand L2s`; a rack of 50 verticals names six aisle nodes and ` and 44
+  awaiting pickup · SKU B · batch b-2` and `Stand L2s` as a ref whose detail is the stand's and whose focus is `L2`; a rack of 50 verticals names six aisle nodes and ` and 44
   more`.
 - [ ] Tests (`map-items.test.ts`, `overlayFor`): `A10`'s flow from (1.25, -2.0) to (14.25, 0.75); `R1`'s `related`
-  `[A10, A11, A12]`; `T1`'s `related` `[A9]`; `focusPoint(model, "T1")` is D2's position.
+  `[A10, A11, A12]` (no other vehicle of the fixture has a mission or a route ending on a node or a position of R1); `T1`'s `related` `[A9]`; `focusPoint(model, "T1")` is D2's position.
 - [ ] Harness: `?panel=1&frame=warehouse-sprites` and `?detail=R2` show the hostile label as text.
 - [ ] `pnpm typecheck && pnpm test`, `pnpm build`; the wheel gate; the stored images unchanged.
 - [ ] Commit `feat(studio): Overview lines and readable details for the new kinds`.
 
 ### Task 67 — Browser specs and stored images of the new kinds
 
-**Modify:** `studio/browser/map.spec.ts`, `studio/browser/viewer.spec.ts`, `studio/browser/README-baselines.md` (the
-list of images and the `git add` command), `CLAUDE.md` (the count of compared canvases).
+**Modify:** `studio/browser/map.spec.ts` (including its header, line 4, which gives the count), `studio/browser/viewer.spec.ts`,
+`studio/browser/README-baselines.md` (the list of images, the count and the `git add` command), `CLAUDE.md` (the count
+of compared canvases), `CONTRIBUTING.md` (line 63) and `docs/development/studio.md` (its screenshot section, lines 234
+and 243). The count of compared canvases becomes eleven: the seven of the Studio map plus the four of this task.
 **Create:** `studio/browser/map.spec.ts-snapshots/{warehouse-symbol,warehouse-true-rack,components-fit,
 warehouse-select-vehicle}-chromium-linux.png`.
 
@@ -484,8 +554,10 @@ warehouse-select-vehicle}-chromium-linux.png`.
   entity list shows a detail line starting with `Occupied`; the Overview has one line per facility of the example; a
   seek back to the start and forward again shows the same rack line as before the seek (Review Focus 1 in the
   browser).
-- [ ] Make the four images by the README's recipe and run the check step of the recipe: every shot compares, none
-  skips. State the residual risk of CI on x86_64 in the report.
+- [ ] Make the four images by the README's recipe, run with `--platform linux/arm64` in place of the `linux/amd64` of
+  its command block (the README's next paragraph says why: amd64 under qemu fails on Apple Silicon; Docker runs here
+  and `mcr.microsoft.com/playwright:v1.64.0-noble` is present), and run the check step of the recipe: every shot
+  compares, none skips. State the residual risk of CI on x86_64 in the report.
 - [ ] `pnpm test:browser` on the three browsers locally; the wheel gate.
 - [ ] Commit `test(studio): browser specs and stored images of racks, staging areas, docks and trucks`.
 
@@ -505,24 +577,38 @@ racks, racks to staging positions, staging positions to the truck at the dock) t
 holder's `check_reachable` accepts it, drawn with the stream `bench/dispatch`; horizon 1,800 s. The generator asserts
 2,000 rack slots and 100 vehicles, prints the outcome, and exits 1 naming the kind when the run ends with a
 `RunFailure`; the default seed is the first from 0 that runs to the horizon, written in the README. `fleet100` and
-`lanes1000` run on the new layer since plan 1, Task 17.
+`lanes1000` run on the new layer since plan 1, Task 17. The fleet layer imposes these rules, which the script keeps:
+a vehicle left idle on a service node fails the round (rule `stay_on_service_node`, `coordinator.py`), and every aisle
+node, position, access node, junction, stand node and dock node is a service node, so the controller needs a rest slot
+(`NearestParking`) and parking places for a whole fleet, beside the dispatch slot; the origin must be asked too, not the
+destination only (a pick-up above the floor needs `AGVType.lift`, a row in use answers `lane_blocked` or
+`lane_conflict`; the stock slots ask both); levels up to 4.8 m need `lift` on the types that serve racks, and
+`ReservationController` needs `length` and `min_gap`; staging rows are one zone per row with both access nodes as
+members, a junction with three or more neighbours (R11), no row joined to another and one area per node (stage 4
+result, "Interfaces of later plans"); `truck.depart()` raises while a vehicle is inside or a position is reserved, so
+the script departs a full truck after the last drop-off's service has ended. A workload is a function `(path, until,
+seed)` and an entry of `WORKLOADS` in `studio/bench/glyphs.py` (name to function, seconds, seed).
 
 - [ ] Generate `plant100`; build the bench page; run `run.mjs chromium` on bigboss with the Metal renderer (the README
   commands), `--shot`; check `softwareRendered` is false.
 - [ ] Record in the acceptance file, with the commit, the machine and `webglRenderer`: open time, seek p50 and p95,
-  scene p95, `projectP95` and `restOfRenderP95`, for `plant100`, and `fleet100` again beside its 0.18.0 figure.
+  `renderP95` (the scene p95), `projectP95` and `restOfRenderP95`, for `plant100`, and `fleet100` again beside its figure
+  of plan 1, Task 17 (the 0.18.0 figure is of another workload of that name; the result keys are `openMs`,
+  `coldSeekP50/P95`, `warmSeekP50/P95` and `renderP95`).
 - [ ] Gate: scene p95 of `plant100` below 16.7 ms. If not, stop and report with a profile; no change beyond the caches
   of P3 and P9 is made in this plan (the retained-sprite fallback of the Studio map design §3 goes to Davide).
 - [ ] By eye, on the shot: racks, staging areas and docks distinguishable, no text beyond names and counts.
 - [ ] Commit `test(studio): a bench workload of 100 vehicles and 2,000 rack slots`.
 
-### Task 69 — The plant frame (after plan 3; visual)
+### Task 69 — The plant frame (after plan 3; visual) (deferred until plan 3; not done in stage 7)
 
 **Modify:** `tests/fixtures/traces/generate_map_frames.py`, `studio/browser/map.spec.ts`, `studio/harness/render.mjs`.
 **Create:** `studio/fixtures/map/plant.json`, `studio/packages/scene/test/plant.test.ts`,
 `studio/browser/map.spec.ts-snapshots/plant-fit-chromium-linux.png`.
 
 The kinds of plan 3 are drawn by Tasks 63 to 66 from plan 3's recorded state; this task only records the plant.
+Production lines are drawn against the hand-built fixture only until plan 3 is built; plan 3b's recorded state equals
+the section "Recorded state of a production line" word for word, so nothing moves.
 
 - [ ] The generator gains `plant_frame()`, read from the trace of plan 3's example `plant_warehouse.py` (fixture
   `example_plant`, plan 3, Task 49: SR-01 of the companion with the policies written in the example), at the first
@@ -541,45 +627,52 @@ The kinds of plan 3 are drawn by Tasks 63 to 66 from plan 3's recorded state; th
 
 ### Task 70 — Documentation, the amendment and the acceptance record
 
-**Modify:** `docs/guides/studio-map.md`, `docs/development/studio.md`, `docs/guides/pallets-and-missions.md` (the
-rack's recorded state), `CLAUDE.md` (the Studio map paragraph), `CHANGELOG.md` (the unreleased 0.19.0 section, no date
-or version change), `specs/2026-11-25-studio-map-design.md`, `specs/2026-12-02-warehouse-design.md` (status line: plan
-5 implemented, with the head commit), the acceptance file. **Create:** `docs/assets/studio-map-warehouse.png` (the
-`warehouse-symbol` render, labels on).
+**Modify:** `docs/guides/studio-map.md`, `docs/development/studio.md`, `skills/simulatte-intralogistics/SKILL.md` (line
+359, which says the new kinds are not drawn), `CLAUDE.md` (the Studio map paragraph and the Layout and Studio bullet),
+`CHANGELOG.md` (the unreleased 0.19.0 section, no date or version change; line 136 says the new kinds are not drawn),
+`specs/2026-11-25-studio-map-design.md`, `specs/2026-12-02-warehouse-design.md` (status line: plan 5 implemented on
+`feature/warehouse-studio` at `<head>`, except Task 69 (the plant frame), which needs plan 3; plans 3 and 4 are not
+implemented), the acceptance file. **Create:** `docs/assets/studio-map-warehouse.png` (the `warehouse-symbol` render,
+labels on).
 
-- [ ] `studio-map.md`: the "Reserved shapes" paragraph replaced by the sprites of the new kinds with the new picture
-  and its description, the vehicle table (plan 1, Task 17), the pallet colour rule, the Overview lines and the detail
-  of Task 66, what is selectable and what is not (W14), a line's stand drawn as its output (P11), and in "Known
+- [ ] `studio-map.md`: the "Reserved shapes" paragraph (line 44) replaced by the sprites of the new kinds with the new
+  picture and its description, the vehicle table (plan 1, Task 17), the pallet colour rule, the Overview lines and the
+  detail of Task 66, what is selectable and what is not (W14), a line's stand drawn as its output (P11), and in "Known
   limits" the measured frame time of `plant100`, the SKU of a carried pallet (P6) and a rack drawn as its outline when
   its recorded state lacks its geometry.
-- [ ] `development/studio.md`: a section "The map (0.19)": `map/holders.ts`, the fill cache and why it is sound (P3),
-  the static layer of the outlined kinds and its signature (P9), the level of detail of outlined kinds (P2), the
-  fixtures `warehouse-sprites`, `components` and `plant`, the shots, and `plant100`.
-- [ ] Studio map design: a section at the end, `Amendment for 0.19.0: the new kinds (warehouse plan 5)`, which
-  replaces the paragraph "Reserved for 0.19.0" of §5.4 and the first non-goal of §1.3 (each gets a one-line pointer to
-  it) and states P1 to P11 (P1, P5 and P7 built by plans 1 and 2), the bench figures and the stored images added.
-- [ ] The acceptance file complete: Result (one line per point of design §7, with the task and commit), Recorded
-  state, Fixtures and baselines, Bench, Gates, Decisions (P1 to P11, with the maintainer's rulings where given).
+- [ ] `development/studio.md`: a section "The map (0.19)": `map/holders.ts`, the fill cache and why it is sound (P3,
+  including that a forward cursor that crosses a chunk boundary recomputes every fill), the static layer of the
+  outlined kinds and its signature (P9), the level of detail of outlined kinds (P2), the fixtures `warehouse-sprites`
+  and `components` (`plant` follows plan 3), the shots, and `plant100`.
+- [ ] Studio map design: a section at the end, `Warehouse Studio amendment (<date>)`, which replaces the paragraph
+  "Reserved for 0.19.0" of §5.4 and the first non-goal of §1.3 (each gets a one-line pointer to it), gives the same
+  one-line pointer in the two warehouse amendments of 2026-12-03 and 2026-12-05 (their sentences "Racks, staging areas
+  and docks stay reserved for plan 5", "relating them by mission is plan 5" and "What the map draws"), and states P1 to
+  P11 (P1, P5 and P7 built by plans 1 and 2), the bench figures and the stored images added.
+- [ ] The acceptance file complete: Result (one line per point of design §7, with the task and commit; §10 "Studio
+  shows the plant" and §11 row 5 stay open until Task 69), Recorded state, Fixtures and baselines, Bench, Gates,
+  Decisions (P1 to P11, with the maintainer's rulings where given).
 - [ ] Gates: every TypeScript and Python gate, `uv run --all-extras zensical build`, `tests/test_docs_links.py`, and
   the wheel gate with `studio/scripts/studio-smoke.mjs <venv>/bin/simulatte chromium required` as well.
 - [ ] Commit `docs: the Studio map draws the warehouse; acceptance of plan 5; amendment to the Studio map design`.
 
-**Acceptance (gate):** design §7 and §11 row 5 complete: the plant is legible in Studio, its fill states are drawn
-from recorded state, and the frame budget is measured and recorded.
+**Acceptance (gate):** design §7 complete on hand-built and recorded frames of the components: the fill states are
+drawn from recorded state, and the frame budget is measured and recorded; §10 "Studio shows the plant" and §11 row 5
+stay open until Task 69.
 
 ## Self-review
 
 - Spec coverage, design §7: rack with cross bars and per-vertical fill (Tasks 63, 64, on plan 2, Task 24's geometry);
   staging area with dotted outline and filled positions (63, 64); dock as a bracket with its truck and count loaded
-  (63, 64, 66); production line with the state of its output, from plan 3's recorded state (63, 65, 69); stand as a
+  (63, 64, 66); production line with the state of its output, from plan 3's recorded state (63, 65; the recorded plant frame is Task 69, deferred); stand as a
   small footprint (63, 65; the buffer is plan 1, Task 17's); pallets only as position fill and vehicle mark (64, 65,
   global constraints; the vehicle mark is plan 1's); one Overview line and a detail per new facility (66); no new
   panels (W10, constraints); frame budget for 100 vehicles and 2,000 slots measured and recorded (68, 70); W14
-  (constraints, 63, 66); §10 "Studio shows the plant with fill states" (69); fixtures, baselines and packaging (62 to
+  (constraints, 63, 66); §10 "Studio shows the plant with fill states" (69, deferred until plan 3; stays open); fixtures, baselines and packaging (62 to
   69, the wheel gate); documentation and the amendment (70). Task 61 was folded into plan 2, Task 24.
 - Types: `FacilityKind`, `Fill`, `RackShape`, `StagingShape`, `DockShape`, `TruckItem`, `LineBatch`, `LineShape`,
   `HolderFills`, `positionIndex`, `rackGroups`, `rackBands`, `truckBox`, `drawOutlinedFrame`, `drawOutlinedFill`,
-  `lineMark`, `OUTLINE_MIN_PX`, `CELL_MIN_PX` are defined once (Tasks 63 to 65) and used under these names after;
+  `lineMark`, `staticGeneration`, `DRAWN`, `OUTLINE_MIN_PX`, `CELL_MIN_PX` are defined once (Tasks 63 to 65) and used under these names after;
   `positionPoint`, `holderOf`, `MissionRef` and `drawSmall` are plan 1, Task 17's, extended here.
 - Review Focus: 1 (Tasks 63, 67), 2 and 3 (63), 4 (63, 64), 5 (64, 68).
 - Proportion: signatures, fixed rules, test names and assertions, commands; no bodies.
