@@ -54,7 +54,8 @@ size when zoomed out, true sizes when zoomed in.
 
 ### 1.3 Non-goals
 
-- Racks, staging areas and docks (0.19.0). Only their place in the vocabulary is reserved.
+- Racks, staging areas and docks (0.19.0). Only their place in the vocabulary is reserved. Replaced: 0.19.0 draws them, see
+  [the Warehouse Studio amendment](#warehouse-studio-amendment-2026-12-05).
 - A declared lane width in the layout (M5: later).
 - Curved motion: a vehicle still moves on the straight line between two node positions.
 - A panel in the offline player (M15).
@@ -274,9 +275,7 @@ they stand: those on the node are fanned out at symbol level (§5.2).
 **Node.** A small white circle at true-size level; a node bound to a facility is drawn as that facility's bay or
 access point instead.
 
-**Reserved for 0.19.0.** Rack: a narrow rectangle with cross bars. Staging area: a dotted outline with floor
-positions. Dock: a three-sided bracket on the building edge. They are named here so that the colours and shapes
-of 0.18.0 do not take them; nothing draws them yet.
+**Rack, staging area, dock.** Drawn by 0.19.0; see [the Warehouse Studio amendment](#warehouse-studio-amendment-2026-12-05).
 
 **Everything else** (servers, pre-shop pool, jobs, unknown kinds) is drawn as today.
 
@@ -702,14 +701,14 @@ in lower case.
   away from the node in natural id order, 2 px apart, with their texts beyond the end of the row. The warehouse's shelf
   pattern, its stock line and its badge of waiting orders are gone. A buffer is placed by the layout beside its node
   (the layout-only design's warehouse amendment). Racks, staging areas and docks stay reserved for plan 5; stands and
-  production lines are added there too.
+  production lines are added there too (done: see [the Warehouse Studio amendment](#warehouse-studio-amendment-2026-12-05)).
 - **§5.5, §5.7 and M12: missions in place of orders (W12, W14).** A mission is a field of its vehicle, not an entity, so
   the goods line belongs to a selected vehicle with a mission: a curved arrow from the buffer of the origin position to
   the buffer of the destination position, with both ends outside the drawn boxes by `FLOW_GAP_PX` and the tip on the
   destination's box (fix round 1 of Task 17). There is no order to select. The vehicle's detail gives its pallet or
   "Empty" and its mission (id, state, origin, destination, the two holders as links); a buffer's detail gives its
   pallets out of its capacity by SKU, its node, the vehicles at it and the missions from and to it. The order detail is
-  removed. A selected buffer still relates the vehicles bound for its node (relating them by mission is plan 5).
+  removed. A selected buffer still relates the vehicles bound for its node (relating them by mission is plan 5; done, see [the Warehouse Studio amendment](#warehouse-studio-amendment-2026-12-05)).
 - **§5.6, the Overview.** A vehicle line names what it carries (`loaded <pallet id>` or `empty`) and its goal, for
   example `AGV-1 · loaded pallet-0 → East-In · stopped`. **Goods** counts the missions under way by mission state and
   lists no line per mission (the vehicle's line names its pallet and goal); with none it says "No missions under way".
@@ -745,7 +744,7 @@ specification. Plan 2 changes no drawing: it makes the recorded state and the la
   targets, as the Python reader does. The saved file layer and code patches of a bundle still accept 1.0 and 1.1 only,
   because a layout file is never 1.2. `studio/packages/scene` lists `truck` among the kinds that are never picked
   (`UNPLACEABLE`).
-- **What the map draws (§5.4).** The reserved shapes of the map (a rack, a staging area, a dock) are not drawn yet, and
+- **What the map draws (§5.4).** Plan 5 draws them: see [the Warehouse Studio amendment](#warehouse-studio-amendment-2026-12-05). At the time of plan 2 the reserved shapes of the map (a rack, a staging area, a dock) were not drawn yet, and
   nor is a stand: a recording with one opens, and the element is drawn with the plain glyph of a kind the map does not
   know, at the place the layout gave it (`studio/packages/scene/src/index.ts`, where the sprites of the map model are
   separated from the other glyphs). A truck has no place on the floor and is not drawn. The Overview's untaken requests
@@ -762,3 +761,56 @@ specification. Plan 2 changes no drawing: it makes the recorded state and the la
   (`examples/intralogistics_components.py`) at 1,340 s, and `tests/fixtures/traces/generated/example_components.simtrace`
   its recording, in chunks of 2,000 events, with the expected values beside it; `studio/packages/scene/test/components.test.ts`
   pins that the map projects the frame, draws no sprite for a new kind and leaves the rest of the frame as it was without them.
+
+## Warehouse Studio amendment (2026-12-05)
+
+The [warehouse design](2026-12-02-warehouse-design.md) (§7) and its plan 5 ([plan](../plans/2026-12-02-warehouse-5-studio.md),
+[acceptance record](research/2026-12-02-warehouse-5-acceptance.md)) amend this specification: the map draws the
+warehouse kinds that §5.4 reserved, and the two warehouse amendments above, which left them for plan 5, give way to it.
+This section replaces the paragraph "Reserved for 0.19.0" of §5.4 and the first non-goal of §1.3. P1, P2, P5 and P11
+await the maintainer's ruling; the others are plan 5's own decisions, listed in the plan.
+
+**What the map draws.** A rack, a staging area and a dock are drawn at their footprint at both levels of detail
+(P2), a stand and a production line as small footprints, and a truck only inside its dock.
+
+- **Rack.** Bands on each side of its aisles that have slots, with cross bars at the boundaries of verticals (thicker at
+  a span boundary), its name above and `<occupied> / <capacity>` below. The fill is per vertical, over all its levels and
+  sides (P4). At true size each slot is a stripe of its vertical's cell, level 0 by the aisle.
+- **Staging area.** A dotted outline with one cell on each position; at symbol level, when a cell would be narrower
+  than 3 px, a bar along the lower edge.
+- **Dock.** A bracket of three sides open toward its node, with its truck drawn inside it as a bed with a load bar.
+- **Stand and production line.** A stand is a small square, filled for a pallet, outlined when reserved. A line is a
+  small rectangle with three roller lines and a mark (producing, awaiting pickup, free). A line's stand is drawn as the
+  line's output square on its first node (P11).
+- **Pallets** are drawn only as the fill of a position and the mark on a vehicle, in one colour that nothing else uses.
+- **The Overview and the detail.** One line for each facility kind and a readable description of a rack, staging area,
+  dock, truck, stand and line; a selection relates the vehicles whose mission starts or ends at one of a holder's
+  positions. A pallet and a mission are not entities and cannot be selected (W14); a truck and a line's stand can.
+
+**Decisions P1 to P11.**
+
+| Id | Decision | State |
+|----|----------|-------|
+| P1 | The rack's recorded state holds the constants `bay_width`, `depth` and `aisle_width`, so that its bands can be drawn to scale; a rack without them is drawn as its outline. Built by plan 2, Task 24. | built; awaiting the maintainer's ruling |
+| P2 | Outlined kinds are drawn at their true footprint at both levels, each side at least 8 px, inner cells merged to at least 3 px at symbol level; the small kinds keep M21. | built; awaiting the maintainer's ruling |
+| P3 | The fill of a holder is derived from its maps once per change and cached by entity id while the map objects are the same; sound because the delta reader never edits a map in place; a seek or a chunk boundary recomputes. | built |
+| P4 | Per-vertical fill is occupied slots over the slots of the vertical, over all its levels and sides; at true size each slot is drawn on its own. | built |
+| P5 | A buffer is drawn as a small footprint, not with the warehouse's symbol. Built by plan 1, Task 17. | built; awaiting the maintainer's ruling |
+| P6 | The SKU of a carried pallet is not recorded; the panel and the detail name the pallet id. Recording it is left to the maintainer. | built (a known limit) |
+| P7 | The eight vehicle states of W19 are shown by the table of the 2026-12-03 amendment. Built by plan 1, Task 17. | built |
+| P8 | A truck is selectable and drawn inside its dock; it has no placement of its own. | built |
+| P9 | The static layer holds the frames of the outlined kinds; its signature gains `staticGeneration`, so it costs the same for 2,000 slots as for none. | built |
+| P10 | The new kinds have their own hand-built fixture, `warehouse-sprites`; the `sprites` fixture and its image are unchanged. | built |
+| P11 | A line's stand is drawn as the line's output square and is not an item of its own; a stand that no line names is a stand. | built; awaiting the maintainer's ruling |
+
+**Bench (§8.4).** `plant100`, recorded for 1,800 s (four racks of 2,000 slots in all, four staging areas, four docks,
+eight lines, 100 vehicles on an `Explicit` network under `ReservationController`), on an Apple M4 Pro with ANGLE on
+Metal: scene p95 5.8 to 5.9 ms in three runs, against the budget of 16.7 ms. `fleet100` in the same runs: 4.5 to 4.7 ms.
+The first seeks into `plant100` are slower than those of `fleet100` in decoding and reconstructing, not in drawing.
+
+**Stored images (§8.2).** Four are added to the seven of the Studio map: `warehouse-symbol`, `warehouse-true-rack`,
+`warehouse-select-vehicle` and `components-fit`, so eleven canvases are compared on Linux Chromium. The seven earlier
+images are unchanged. All were made on linux/arm64 and the continuous integration runs on x86_64, which is unverified.
+
+**Left open.** The plant frame, which draws a recorded plant with fill states (design §10, "Studio shows the plant"),
+needs plan 3 and stays open.

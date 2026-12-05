@@ -12,8 +12,10 @@
   were run on that code. Plan 4 implemented on `feature/warehouse`: its code is that of `dd9ed5a2` (the head of stage
   6, Tasks 51 to 59 with the fix rounds of their reviews); the commit that follows holds the amendments to this
   document and to the companion and the completed acceptance record,
-  `specs/research/2026-12-02-warehouse-4-acceptance.md`, whose gates were run on that code. Plan 5 is not
-  implemented.
+  `specs/research/2026-12-02-warehouse-4-acceptance.md`, whose gates were run on that code. Plan 5 implemented on
+  `feature/warehouse-studio`, whose head when its documentation was written is `fdd41f4f`; its acceptance record is
+  `specs/research/2026-12-02-warehouse-5-acceptance.md`. All of its tasks are built except Task 69 (the plant frame), so
+  §10 "Studio shows the plant" and §11 row 5 stay open.
 - **Baseline:** `main` at `814bde89` (version 0.18.0 released, plus CI and dependency commits; the PyPy lanes
   run PyPy 3.12).
 - **Branch:** `feature/warehouse`, from `main`. This work is the 0.19.0 release.
@@ -28,7 +30,7 @@
 - **Plans:** nine files, listed in §11 with their task ranges: `plans/2026-12-02-warehouse-1a-groundwork.md`,
   `-1b-fleet-layer.md`, `-1c-migration.md`, `-2-components.md`, `-3a-configuration-and-builder.md`,
   `-3b-rules-and-slots.md`, `-3c-trace-kpis-failures.md`, `-4-demand-and-policies.md`, `-5-studio.md`. Plans 1 (its
-  three files), 2 and 3 (its three files) are implemented (see the status); plans 4 and 5 are not.
+  three files), 2, 3 (its three files), 4 and 5 (except its Task 69) are implemented (see the status).
 - **Decision ids:** `W1` to `W87` (W66 closed by W68; W70 and W71 are Davide's rulings of 2026-12-06 at the gate of plan 3a, Task 37; W72 to W78 are
   rulings of the evening of the same day, taken by the coordinator on Davide's delegation, §4; W79 to W87 are the coordinator's rulings of 2026-12-07 on the review of stage 5, on the same delegation, measured by the fact that 0.19.0 is a first version of a warehouse benchmark simulation environment), recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
   were taken while the plans were written. Of those, Davide confirmed W36, W37, W46 to W50, W54 and W55 and ruled on
