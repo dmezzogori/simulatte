@@ -287,6 +287,35 @@ describe("the flow of a mission", () => {
   });
 });
 
+describe("the flow of a mission on warehouse-sprites", () => {
+  const frame = loadFrame("warehouse-sprites");
+  const model = (edited: PreparedFrame = frame) => mapOf(new Projector(edited.initialState ?? edited.state).project(edited));
+  const pathOf = (map: MapModel, id: string, scale: number) => {
+    const nodes = new Map(map.nodes.map((n) => [n.id, n]));
+    const boxes = new Map(map.facilities.map((f) => [f.id, facilityBox(f, map, nodes, scale, "symbol")]));
+    const vehicle = map.vehicles.find((v) => v.id === id)!;
+    return flowPath(overlayFor(map, id)!, vehicle, { map, scale, detail: "symbol", boxes });
+  };
+  it.each([4, 8, 16])("starts at the slot and ends at the cell the flow names, at %d px per metre", (scale) => {
+    const path = pathOf(model(), "A10", scale)!;
+    expect(path.curve[0]!.x).toBeCloseTo(1.25, 9);
+    expect(path.curve[0]!.y).toBeCloseTo(-2.0, 9);
+    expect(path.tip.x).toBeCloseTo(14.25, 9);
+    expect(path.tip.y).toBeCloseTo(0.75, 9);
+  });
+  it("draws an arrow for a mission between two slots of one rack", () => {
+    const mission = { ...(frame.state["A10"]!["mission"] as object), origin: "R1/9", destination: "R1/3" };
+    const edited = { ...frame, state: { ...frame.state, A10: { ...frame.state["A10"]!, mission } } };
+    const map = model(edited);
+    const flow = overlayFor(map, "A10")!.flow!;
+    const path = pathOf(map, "A10", 8)!;
+    expect(path).not.toBeNull();
+    expect(path.curve[0]).toEqual(flow[0]);
+    expect(path.tip.x).toBeCloseTo(flow[1].x, 9);
+    expect(path.tip.y).toBeCloseTo(flow[1].y, 9);
+  });
+});
+
 describe("a row of buffers on one node", () => {
   const map = mapOf(projectionOf("corridor-wait"));
   const nodes = new Map(map.nodes.map((n) => [n.id, n]));

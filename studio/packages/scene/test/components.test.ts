@@ -8,9 +8,9 @@ import { loadFrame } from "./fixtures";
 /**
  * The frame of examples/intralogistics_components.py at 1340 s: a stand, a rack, a staging area and a dock with its
  * truck, three fleets under a reservation controller. The map model holds them (plan 5, Task 63): a stand, a rack, a
- * staging area and a dock are items, and the truck is the shape of its dock. The map does not draw them yet: each
- * keeps the plain glyph of a kind the map does not know until its drawing (Tasks 64 and 65), and a truck, which is
- * never placed, is not drawn.
+ * staging area and a dock are items, and the truck is the shape of its dock. The map draws them as sprites (Tasks 64
+ * and 65); the projection still lists a plain glyph for each, which the viewer uses only where no sprite is drawn
+ * (a registered renderer, a trace without a map), and a truck, which is never placed, has none on the map.
  */
 const NEW_KINDS = new Set(["stand", "rack", "staging_area", "dock", "truck"]);
 
@@ -39,7 +39,7 @@ describe("components", () => {
     for (const kind of NEW_KINDS) expect(kinds).toContain(kind);
   });
 
-  it("gives the new kinds plain glyphs, placed and on the map, and leaves the truck off it", () => {
+  it("lists a plain glyph, placed and on the map, for each new kind, and leaves the truck off it", () => {
     const glyph = (id: string) => projection.glyphs.find((g) => g.id === id)!;
     for (const id of ["Line output", "Rack", "Staging", "Dock"]) {
       expect(glyph(id).unplaced).toBe(false);
