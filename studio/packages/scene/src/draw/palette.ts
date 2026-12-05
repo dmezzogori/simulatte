@@ -61,8 +61,14 @@ export const PALETTE = {
   bay: 0xffffff,
   /** The light outline every sprite carries, and the marks on a vehicle's body. */
   outline: 0xffffff,
-  /** Reserved for the facilities of a later release; nothing draws them yet. */
-  rack: 0xcbd5e1,
-  staging: 0x475569,
-  dock: 0x475569,
+  /** A rack's bands and the frame and cross bars of its cells. */
+  rackBand: 0xe3e8ee,
+  rackFrame: 0x64748b,
+  /** A staging area's dotted outline and its cells. */
+  stagingOutline: 0x475569,
+  stagingCell: 0x94a3b8,
+  /** A dock's bracket, and the truck at it with its outline (its load is a pallet colour). */
+  dockBracket: 0x475569,
+  truck: 0xf8fafc,
+  truckOutline: 0x334155,
 } as const;

@@ -188,12 +188,16 @@ describe("warehouse-sprites: the items", () => {
 });
 
 describe("kinds without a sprite", () => {
-  it("are drawn and picked as plain glyphs until their drawings exist", () => {
-    expect(DRAWN).toEqual(new Set(["buffer", "parking_area", "charging_station"]));
+  it("are drawn and picked as plain glyphs until their drawings exist; the outlined kinds have theirs", () => {
+    expect(DRAWN).toEqual(new Set(["buffer", "parking_area", "charging_station", "rack", "staging_area", "dock"]));
     const glyphs = projectFrame(frame).glyphs;
-    // the top of R1's 5 by 5 m footprint, away from every vehicle
+    // the top of R1's 5 by 5 m footprint, away from every vehicle, and SA1's (both are sprites now)
     expect(pickMap(map, glyphs, { x: 0, y: 0, scale: 8 }, 1.875 * 8, -2.2 * 8)).toBe("R1");
     expect(pickMap(map, glyphs, { x: 0, y: 0, scale: 8 }, 14.25 * 8, -1.1 * 8)).toBe("SA1");
+    // a stand has none yet: its plain glyph is picked
+    const stand = item(map, "S1");
+    expect(DRAWN.has(stand.kind)).toBe(false);
+    expect(pickMap(map, glyphs, { x: 0, y: 0, scale: 30 }, stand.x * 30, -stand.y * 30)).toBe("S1");
   });
 });
 

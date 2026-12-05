@@ -336,3 +336,34 @@ describe("the pallet colour", () => {
     expect((PALETTE.fleets as readonly number[]).includes(PALETTE.pallet)).toBe(false);
   });
 });
+
+describe("the holders drawn to scale (pick order)", () => {
+  const projection = projectionOf("warehouse-sprites"),
+    map = mapOf(projection);
+  const at = (scale: number) => ({ x: 600 - 29 * scale, y: 250 + 3 * scale, scale });
+  const pickAt = (scale: number, p: { x: number; y: number }) => {
+    const camera = at(scale),
+      s = screen(camera, p);
+    return pickMap(map, projection.glyphs, camera, s.x, s.y);
+  };
+  for (const scale of [30, 8]) {
+    it(`hits the truck at its dock's centre, and the dock outside the truck, at ${scale} px per metre`, () => {
+      expect(pickAt(scale, { x: 28, y: -6.8 })).toBe("T1");
+      // outside the truck (x 27.04 to 28.96), inside the dock (26.8 to 29.2)
+      expect(pickAt(scale, { x: 29.1, y: -6.8 })).toBe("D2");
+      expect(pickAt(scale, { x: 31, y: -6.8 })).toBeNull();
+    });
+    it(`hits a rack on its band, and a vehicle standing in its aisle before it, at ${scale} px per metre`, () => {
+      expect(pickAt(scale, { x: 1.0, y: 2.0 })).toBe("R1");
+      const a12 = map.vehicles.find((v) => v.id === "A12")!;
+      expect(pickAt(scale, a12)).toBe("A12");
+      // the aisle between two vehicles is the rack's box
+      expect(pickAt(scale, { x: 0, y: 1.0 })).toBe("R1");
+    });
+  }
+  it("hits a staging area inside its outline between cells", () => {
+    expect(pickAt(30, { x: 14.25, y: 1.15 })).toBe("SA1");
+    expect(pickAt(30, { x: 14.25, y: 0.375 })).toBe("SA1");
+    expect(pickAt(30, { x: 14.25, y: 1.8 })).toBeNull();
+  });
+});
