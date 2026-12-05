@@ -15,7 +15,7 @@ import { drawFloor, drawGrid } from "./draw/floor";
 import { drawNode, NODE_PX } from "./draw/node";
 import { PALETTE } from "./draw/palette";
 import { SCALE_BAR_TEXT, drawScaleBar } from "./draw/scale-bar";
-import { drawBayLines, drawFacility, facilityBox, facilityLabels } from "./draw/facility";
+import { DRAWN, drawBayLines, drawFacility, facilityBox, facilityLabels } from "./draw/facility";
 import { LABEL, clipLabel, drawVehicle, ringPx, vehicleFrame, vehicleText } from "./draw/vehicle";
 import { onMap, pickMap } from "./draw/pick";
 import { drawHeld, drawWaitLine } from "./draw/traffic";
@@ -34,15 +34,26 @@ export { motionProgress, motionSpeed } from "./motion";
 export {
   detailAt,
   holderOf,
+  OUTLINED,
   positionPoint,
+  staticGeneration,
   SYMBOL_PX,
   type Detail,
+  type DockShape,
   type FacilityItem,
+  type FacilityKind,
+  type Fill,
+  type LineBatch,
+  type LineShape,
   type MapModel,
   type MissionRef,
+  type RackShape,
   type Route,
+  type Shape,
   type Shown,
+  type StagingShape,
   type TrafficSummary,
+  type TruckItem,
   type VehicleItem,
   type Wait,
   type WaitLine,
@@ -603,11 +614,16 @@ export class Scene {
       return sx >= -200 && sy >= -100 && sx <= width + 200 && sy <= height + 100;
     };
     // Vehicles and facilities of the map model are drawn as sprites unless a renderer is registered for their kind;
-    // the others (a vehicle without a position, in the unplaced row) keep their glyph.
+    // the others (a vehicle without a position, in the unplaced row, a facility of a kind without a sprite) keep their
+    // glyph. A part of another item (the stand of a production line) has no glyph of its own.
     const custom = (kind: string): boolean => this.#renderers.has(kind);
     const spriteVehicles = custom("agv") ? [] : map.vehicles,
-      spriteFacilities = map.facilities.filter((f) => !custom(f.kind)),
-      sprites = new Set([...spriteVehicles.map((v) => v.id), ...spriteFacilities.map((f) => f.id)]),
+      spriteFacilities = map.facilities.filter((f) => !custom(f.kind) && DRAWN.has(f.kind)),
+      sprites = new Set([
+        ...spriteVehicles.map((v) => v.id),
+        ...spriteFacilities.map((f) => f.id),
+        ...map.parts.map((part) => part.id),
+      ]),
       nodesById = new Map(map.nodes.map((n) => [n.id, n])),
       boundToSprite = new Set(spriteFacilities.flatMap((f) => f.nodes));
     const glyphs = projection.glyphs.filter((g) => this.#onMap(g) && !sprites.has(g.id) && onScreen(g));

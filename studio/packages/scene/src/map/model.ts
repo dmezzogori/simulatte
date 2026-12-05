@@ -1,4 +1,5 @@
 import type { Point } from "../project";
+import { positionIndex } from "./fill";
 
 /** How the scene draws vehicles and facilities: a symbol of fixed pixel size, or the true footprint. */
 export type Detail = "symbol" | "true";
@@ -112,28 +113,124 @@ export interface VehicleItem extends Point {
   /** The map label at true-size level. */
   line: string;
 }
+/** The kinds of the map's facilities (a 0.18.0 `warehouse` is not one: it is drawn as any other glyph). */
+export type FacilityKind =
+  | "buffer"
+  | "stand"
+  | "production_line"
+  | "rack"
+  | "staging_area"
+  | "dock"
+  | "parking_area"
+  | "charging_station";
+/** The kinds drawn at their true footprint at both levels of detail (P2): their outline is part of the layout. */
+export const OUTLINED: ReadonlySet<FacilityKind> = new Set<FacilityKind>(["rack", "staging_area", "dock"]);
+
+/** The positions of a holder, as its recorded `pallets`, `reserved` and `exits` maps say (`HolderFills`). */
+export interface Fill {
+  capacity: number;
+  /** Positions that hold a pallet. */
+  occupied: number;
+  /** Positions reserved and not occupied. */
+  reserved: number;
+  /** Occupied positions with an exit reservation. */
+  leaving: number;
+  /** By position index: 0 free, 1 occupied, 2 reserved, 3 leaving (occupied with an exit). */
+  slots: Uint8Array;
+  /** Pallets held per SKU, in a map without a prototype: an SKU may be named `__proto__`. */
+  skus: Readonly<Record<string, number>>;
+}
+export interface RackShape {
+  kind: "rack";
+  verticals: number;
+  placesPerSpan: number;
+  sides: readonly ("left" | "right")[];
+  levels: readonly number[];
+  /** Metres; null when the recording does not hold them (P1: the rack is then drawn as its outline). */
+  bayWidth: number | null;
+  depth: number | null;
+  aisleWidth: number | null;
+  /** The position of the aisle node of each vertical; null where it is not bound or not placed. */
+  aisle: readonly (Point | null)[];
+  /** Occupied slots per vertical, over its levels and sides (P4). */
+  perVertical: Uint16Array;
+  /** The vehicles serving a vertical (a `service_lock` is held), by vertical. */
+  serving: readonly { vertical: number; agv: string }[];
+}
+export interface StagingShape {
+  kind: "staging_area";
+  rows: number;
+  columns: number;
+  dropOff: string;
+  pickUp: string;
+  /** The position of the node of each position, by index. */
+  cells: readonly (Point | null)[];
+  /** Metres: 0.8 of the smallest spacing of the cells along the rows and across them. */
+  cell: { along: number; across: number };
+}
+export interface TruckItem {
+  id: string;
+  label: string;
+  capacity: number;
+  /** The vehicle inside the truck; null when none is. */
+  inside: string | null;
+  fill: Fill | null;
+}
+export interface DockShape {
+  kind: "dock";
+  /** Metres. */
+  length: number;
+  width: number;
+  /** The truck at the dock; null without one, or when the recorded one is not in the frame. */
+  truck: TruckItem | null;
+}
+/** The batch a production line works on (plan 3, Task 40). */
+export interface LineBatch {
+  id: string;
+  order: string;
+  sku: string;
+  quantity: number;
+  produced: number;
+}
+export interface LineShape {
+  kind: "production_line";
+  /** As recorded (`free`, `producing` or `awaiting_pickup`); "" when it is not recorded. */
+  state: string;
+  batch: LineBatch | null;
+  since: number | null;
+  until: number | null;
+  /** The id of the line's stand (P11), when that entity is a stand of the frame. */
+  stand: string | null;
+  /** The fill of that stand. */
+  output: Fill | null;
+}
+export type Shape = RackShape | StagingShape | DockShape | LineShape;
+
 export interface FacilityItem extends Point {
   id: string;
-  kind: "buffer" | "parking_area" | "charging_station";
+  kind: FacilityKind;
   label: string;
   /** Metres. */
   width: number;
   depth: number;
   /** Radians. */
   rotation: number;
-  /** The nodes it is bound to, in binding order, each once. */
+  /** The nodes it is bound to: its `node`, `aisle`, `positions`, `access`, `input_bays` and `output_bays`, each by index, each once. */
   nodes: readonly string[];
-  /** Occupancy as shown under the name, `<occupied> / <capacity>`; "" when not recorded. */
+  /**
+   * Occupancy as shown under the name: `<occupied> / <capacity>` for a rack, staging area and buffer, `<loaded> /
+   * <capacity>` of the truck for a dock, "" for the other kinds and when it is not recorded.
+   */
   count: string;
   /**
-   * A buffer's held positions and its capacity: the keys of its recorded `pallets` that are positions `"<id>/<n>"`
-   * with `n` a decimal integer below the capacity; null for the other kinds and without a recorded capacity.
+   * The positions of a buffer, stand, rack or staging area: the keys of its recorded `pallets`, `reserved` and `exits`
+   * that are positions `"<id>/<n>"` with `n` a decimal integer below the capacity; null for the other kinds, and
+   * without a recorded capacity that is a positive integer.
    */
-  fill: { occupied: number; capacity: number } | null;
-  /**
-   * The pallets of a buffer per SKU, over the positions `fill` counts (in a map without a prototype: an SKU may be
-   * named `__proto__`); null for the other kinds and for a buffer whose `fill` is null.
-   */
+  fill: Fill | null;
+  /** What the kind adds to the plain item; null for the kinds without a shape. */
+  shape: Shape | null;
+  /** The pallets per SKU, equal to `fill.skus`; null with `fill`. */
   stock: Readonly<Record<string, number>> | null;
   /** Pixels: the fan-out of facilities sharing a position, at symbol level. */
   offset: Point;
@@ -177,26 +274,61 @@ export interface MapModel {
    * A request a vehicle took is closed and no longer recorded. Empty without a coordinator (a 0.18.0 recording).
    */
   requests: readonly string[];
+  /** The ids that are part of another item, with their owner: the stand of a production line (P11). */
+  parts: readonly { id: string; of: string }[];
 }
 
 /** The strips of a floor without what a frame decides (`held`). */
 export type StaticStrip = Omit<Strip, "held">;
+/** The nodes a facility is bound to: its binding fields, each with its node ids by index. */
+export type FieldNodes = ReadonlyMap<string, ReadonlyMap<number, string>>;
+/**
+ * The geometry of a rack or staging area that the layout and the constants of its recorded state decide, built once
+ * and kept while the constants stay the same (`constants` is what it was built from).
+ */
+export interface StaticHolder {
+  constants: string;
+  /** A rack's aisle node of each vertical. */
+  aisle?: readonly (Point | null)[];
+  /** A staging area's cell nodes by position index, and the size of a cell. */
+  cells?: readonly (Point | null)[];
+  cell?: { along: number; across: number };
+}
 /**
  * What the map model takes from the layout alone, computed on first use and reused while the layout object stays
- * the same: the floor's geometry (strips, nodes, lane width, threshold) and the index of the bindings by facility.
- * A `Projector` keeps one for its current layout; a frame's state never enters it.
+ * the same: the floor's geometry (strips, nodes, lane width, threshold), the index of the bindings by facility and the
+ * geometry of the racks and staging areas. A `Projector` keeps one for its current layout; a frame's state never
+ * enters it.
  */
 export interface StaticMap {
   readonly layout: object;
+  /**
+   * The count of builds of the static geometry of the `Projector` this belongs to, this one included: a new layout
+   * object, or constants that differ. It reaches the scene through `staticGeneration`, outside the compared model.
+   */
+  generation: number;
   floor?: {
     laneWidth: number;
     threshold: number;
     strips: readonly StaticStrip[];
     nodes: readonly Omit<MapNode, "held">[];
   };
-  /** Facility id to the nodes it is bound to, in binding order, each once. */
-  bindings?: ReadonlyMap<string, readonly string[]>;
+  /** Facility id to its binding fields and their nodes. */
+  bindings?: ReadonlyMap<string, FieldNodes>;
+  /** Facility id to the geometry of its kind. */
+  holders?: Map<string, StaticHolder>;
 }
+
+/** The generation of the static geometry each model was built with; `project` fills it. */
+const generations = new WeakMap<MapModel, number>();
+/** Records the generation a model was built with (`Projector.project`). */
+export const setStaticGeneration = (model: MapModel, generation: number): void => void generations.set(model, generation);
+/**
+ * The count of builds of the static geometry of the `Projector` that made the model: it grows when the layout object
+ * changes or the constants of a rack or staging area differ, so that equal models of two projectors compare equal while
+ * the scene can still tell whether its static layer is out of date. 0 for a model that was not made by a projector.
+ */
+export const staticGeneration = (model: MapModel): number => generations.get(model) ?? 0;
 
 /** Pixel sizes of the symbols and the thinnest strip at symbol level. */
 export const SYMBOL_PX = { vehicle: 22, facility: 36, buffer: 20, strip: 10 } as const;
@@ -230,20 +362,60 @@ export function holderOf(position: string): string {
   return slash < 0 ? position : position.slice(0, slash);
 }
 
-/** A position index as recorded: a decimal integer, without a sign or a leading zero. */
-export const positionIndex = (text: string): number | null => (/^(?:0|[1-9]\d*)$/.test(text) ? Number(text) : null);
+/** The point at `along` metres along a direction and `across` to its left, from `origin`; `rotation` in radians. */
+const offsetFrom = (origin: Point, rotation: number, along: number, across: number): Point => ({
+  x: origin.x + along * Math.cos(rotation) - across * Math.sin(rotation),
+  y: origin.y + along * Math.sin(rotation) + across * Math.cos(rotation),
+});
+
+/** Where a slot of a rack is: the centre of its vertical's cell on its side (see `positionPoint`). */
+function rackPoint(item: FacilityItem, shape: RackShape, n: number): Point {
+  const here = { x: item.x, y: item.y };
+  const { depth, aisleWidth } = shape;
+  const per = shape.sides.length * shape.levels.length;
+  if (depth === null || aisleWidth === null || per === 0) return here;
+  const vertical = Math.floor(n / per),
+    side = shape.sides[Math.floor(n / shape.levels.length) % shape.sides.length]!,
+    aisle = shape.aisle[vertical];
+  if (!aisle) return here;
+  // The aisle line is the centre line of a rack with both sides, and `depth / 2` from it toward the side without
+  // slots for a rack with one. A vertical is at the aisle node's place along it.
+  const line = shape.sides.length === 1 ? (shape.sides[0] === "left" ? -depth / 2 : depth / 2) : 0;
+  const along = (aisle.x - item.x) * Math.cos(item.rotation) + (aisle.y - item.y) * Math.sin(item.rotation);
+  const across = (side === "left" ? 1 : -1) * (aisleWidth / 2 + depth / 2);
+  return offsetFrom(here, item.rotation, along, line + across);
+}
 
 /**
- * Where a position is on the map: for a position of a buffer of the model (`"<id>/<n>"`, `n` a decimal integer below
- * its capacity when that is recorded), the buffer's centre; null otherwise.
+ * Where a position is on the map. A position `"<id>/<n>"`, `n` a decimal integer below the capacity when that is
+ * recorded, of: a buffer or a stand, the item's centre; a rack, the centre of its vertical's cell on its side, measured
+ * from the aisle line (the line through the aisle nodes along the placement's rotation; left is the rotation turned by
+ * +90 degrees): along the aisle node, across at `aisle_width / 2 + depth / 2` on the left, the negative of it on the
+ * right (the item's centre when the rack does not record its geometry); a staging area, its node; a truck, its dock's
+ * centre; a production line's stand, its line's centre. Null for any other id or index.
  */
 export function positionPoint(model: MapModel, position: string): Point | null {
   const holder = holderOf(position);
   if (holder === position) return null;
-  const n = positionIndex(position.slice(holder.length + 1));
-  const facility = model.facilities.find((f) => f.id === holder && f.kind === "buffer");
-  if (!facility || n === null || (facility.fill !== null && n >= facility.fill.capacity)) return null;
-  return { x: facility.x, y: facility.y };
+  const facility = model.facilities.find((f) => f.id === holder);
+  if (facility) {
+    const shape = facility.shape;
+    const n = positionIndex(holder, position, facility.fill?.capacity ?? Infinity);
+    if (n === null) return null;
+    if (shape?.kind === "rack") return rackPoint(facility, shape, n);
+    if (shape?.kind === "staging_area") return shape.cells[n] ?? null;
+    return facility.kind === "buffer" || facility.kind === "stand" ? { x: facility.x, y: facility.y } : null;
+  }
+  const dock = model.facilities.find((f) => f.shape?.kind === "dock" && f.shape.truck?.id === holder);
+  if (dock) {
+    const truck = (dock.shape as DockShape).truck!;
+    return positionIndex(holder, position, truck.capacity) === null ? null : { x: dock.x, y: dock.y };
+  }
+  const part = model.parts.find((p) => p.id === holder);
+  const line = part && model.facilities.find((f) => f.id === part.of);
+  // the stand of a line is part of it: its centre, until the drawing of the output square places the position
+  const output = line?.shape?.kind === "production_line" ? line.shape.output : null;
+  return line && positionIndex(holder, position, output?.capacity ?? Infinity) !== null ? { x: line.x, y: line.y } : null;
 }
 
 /**
