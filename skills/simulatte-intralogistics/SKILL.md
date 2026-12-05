@@ -381,7 +381,9 @@ exception, since trucks arrive during a run.
   holder. `StagingArea.reachable(position, side)` answers the in-row question.
 - The layout places a rack, a staging area and a dock by their outline and a
   stand beside its node; the bundle is schema 1.2, `layered-v3`. The Studio map
-  draws these as plain glyphs and does not draw a truck yet.
+  draws a rack, a staging area and a dock to scale with their fill (a dock with
+  its truck inside it), and a stand as a small footprint; a truck has no place of
+  its own on the floor.
 
 See `examples/intralogistics_components.py`.
 

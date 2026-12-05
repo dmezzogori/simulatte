@@ -143,8 +143,13 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
 - **Studio.** The map draws buffers with their fill, a vehicle's pallet and its mission's arrow from origin to
   destination, the eight vehicle states, and in the Overview's Goods section counts of missions by state and the
   transport requests nobody has taken. Studio's reader
-  still opens recordings of 0.18.0 and skips their warehouses and orders. Stands, racks, staging areas and docks are
-  drawn with the plain glyph of a kind the map does not know, and a truck is not drawn, until the map draws them.
+  still opens recordings of 0.18.0 and skips their warehouses and orders. A rack, a staging area and a dock are drawn
+  to scale at their footprint with their fill (a rack per vertical and, at true size, per slot; a dock with the
+  truck inside it), a stand and a production line as small footprints (a line's stand as its output square), and a
+  truck is drawn only inside its dock. The Overview has a line and the click detail a description for each of them,
+  and a selection relates the vehicles whose mission starts or ends at one of a holder's positions. A frame budget for
+  100 vehicles and 2,000 rack slots is measured (about 6 ms at the 95th percentile of the scene's work, against 16.7 ms).
+  The plant itself, recorded, follows with the plant model.
 - **The plant warehouse model** (`simulatte.intralogistics.plant`; neither `import simulatte` nor `import simulatte.intralogistics`
   loads it). The finished-goods warehouse of a production plant, built from one configuration, run with the policies you
   write, and measured by one set of KPIs: production lines, a block of multi-level racks, staging areas whose rows are

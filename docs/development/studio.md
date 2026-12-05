@@ -257,6 +257,75 @@ figures are about ten times too high. On macOS `run.mjs` launches Chromium with 
 and every result reports `webglRenderer` and `softwareRendered`; do not report the seek or frame figures of a
 run with `softwareRendered` true. See `studio/bench/README.md` for the commands and the page options.
 
+## The map (0.19)
+
+0.19.0 draws the warehouse kinds on the map: racks, staging areas, docks (with their trucks), stands and production
+lines. The design is in the amendment at the end of `specs/2026-11-25-studio-map-design.md`, and the evidence in
+`specs/research/2026-12-02-warehouse-5-acceptance.md`. What a reader sees is in [the Studio map](../guides/studio-map.md).
+
+### Holders in the map model
+
+`map/holders.ts` reads the recorded state of each kind into a shape on its facility item (`RackShape`,
+`StagingShape`, `DockShape`, `LineShape`; a truck is the dock's `shape.truck`, and the pallet on a line's stand the line's
+`shape.output`).
+A part is not an item of its own: the truck of a dock and the stand of a line are listed in `MapModel.parts`, so the
+scene and `pickMap` skip their plain glyphs and the selection resolves them to their owner (`ownerOf`). The layout-only
+part of a shape (the bands of a rack, the cells of a staging area, their constants) belongs to the `StaticMap`, built
+once per layout object; the recorded state of a frame never enters it. A rack whose state lacks `bay_width`, `depth` or
+`aisle_width` (P1) has no bands and is drawn as its outline.
+
+### The fill cache
+
+The fill of a holder (`map/fill.ts`: occupied, reserved and leaving positions, by SKU, and for a rack by vertical)
+is computed from its `pallets`, `reserved`, `exits`, `skus` and `capacity` by `HolderFills`, which the `Projector`
+holds and which keeps one entry for each entity id (P3). An entry is valid while those maps are the same objects it
+was computed from. This is sound because the trace's delta reader (`trace/src/deltas.ts`) replaces a map on every
+change and never edits one in place, and the incremental replay (`Replay.advance`) keeps untouched entities by
+reference, so a holder that did not change keeps its objects and its fill. A seek replays from a chunk's snapshot and
+yields new objects. A forward cursor that crosses into another chunk does the same, because the replay restarts from
+that chunk's snapshot: every fill is recomputed once at each chunk boundary (chunks hold 2,000 events in the example
+fixture), and nothing invalidates an entry by hand. Equal content in a new object recomputes, which is correct and
+only slower. Entries of entities that a frame no longer holds are dropped.
+
+### The static layer and its signature
+
+The frames of the outlined kinds (rack bands and cross bars, staging outlines and empty cells, dock brackets) are
+drawn into the static layer with the floor (P9), and fills, trucks and selection outlines are drawn each frame. The
+layer is redrawn only when its signature changes: the camera, the canvas size, the level of detail, the strips,
+`staticGeneration(model)` and `outlinedSignature` (in `draw/holders.ts`: the ids of the outlined items, a dock's size and each rack's merge
+factor). `staticGeneration` counts the builds of the `Projector`'s static geometry (a new layout object, or constants
+that differ, or nodes that moved), so the signature costs the same for 2,000 slots as for none. The count reaches the
+scene through a `WeakMap` filled by `project`, outside the compared model, so equal frames of different `Projector`s
+stay equal. The camera is part of the signature, so the frames of a rack at true size are redrawn on each pan.
+
+### The level of detail of the outlined kinds
+
+The small kinds (buffer, stand, line) keep the rule of the 0.18 map: a symbol of fixed pixel size when zoomed out
+(`SYMBOL_PX`). The outlined kinds are drawn at their footprint at both levels (P2), each side at least `OUTLINE_MIN_PX`
+(8 px), and at symbol level their inner cells are merged so that none is narrower than `CELL_MIN_PX` (3 px)
+(`mergeFactor`). The reason is that a rack of 60 m is far larger than any symbol, so a symbol of fixed size would hide
+the floor plan it is part of. Drawing is in `draw/holders.ts` (`rackBands`, `drawOutlinedFrame`, `drawOutlinedFill`,
+`truckBox`) and `draw/facility.ts` for the small kinds (`lineMark`, `outputBox`); `DRAWN` lists the kinds that have a
+sprite, and a kind that is not in it keeps the plain glyph.
+
+### Fixtures and shots
+
+`warehouse-sprites` is a hand-built frame (`warehouse_sprites_frame()` in `tests/fixtures/traces/generate_map_frames.py`;
+no simulation): two racks, a staging area, two docks with one truck, two stands, a buffer, three lines with their
+stands and eight vehicles, with a hostile label on the second rack. `components` is the recorded frame of the components
+example at 1,340 s and holds one of each kind. A `plant` fixture, the recorded plant, follows plan 3 and is not built
+yet. The harness shots are `warehouse-symbol`, `warehouse-true-rack`, `warehouse-true-dock`,
+`warehouse-select-vehicle`, `components-fit` and `components-true`; the first, second, fourth and fifth are among the
+eleven compared canvases of `browser/map.spec.ts`, and `docs/assets/studio-map-warehouse.png` is the `warehouse-symbol`
+render with labels on.
+
+### The `plant100` bench
+
+`plant100` in `studio/bench/glyphs.py` is a plant of four racks (2,000 slots), four staging areas, four docks, eight
+lines and 100 vehicles on a network declared by `Explicit` under `ReservationController`, recorded for 1,800 s. Its scene
+p95 on bigboss (Apple M4 Pro, ANGLE on Metal) is 5.8 to 5.9 ms against the budget of 16.7 ms, and `fleet100` 4.5 to 4.7
+ms; the figures and the shot are in the acceptance record, and the commands in `studio/bench/README.md`.
+
 ## Model metadata and stopping (0.16)
 
 The optional `@simulatte.model` decorator describes a build function without

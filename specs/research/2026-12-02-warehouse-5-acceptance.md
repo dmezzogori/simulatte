@@ -7,8 +7,25 @@ design item).
 
 ## Result
 
-Not yet complete. Task 62 is in: the `warehouse-sprites` fixture, the components frame check and the six shots that
-Tasks 63 to 67 draw from. Task 63 is in: the map model of the new kinds and the fill cache (no drawing yet). Task 65 is in: stands and production lines are drawn as small footprints (the rack, staging area and dock drawing is Task 64). Task 68 is in: the bench workload `plant100` and its figures.
+Plan 5 is built except Task 69 (the plant frame), which needs plan 3 and is not done. The commits are `8fdef4c2` (the
+plan amended against the code) and `45c164a9` to `fdd41f4f` (Tasks 62 to 68), and the commit of Task 70 that completes
+this record. One line for each point of design §7 ([warehouse design](../2026-12-02-warehouse-design.md)):
+
+| Point of §7 | Result | Task and commit |
+|---|---|---|
+| A rack: a narrow rectangle with cross bars and a fill per vertical | Met on hand-built and recorded frames. Bands on each side of an aisle with slots, cross bars at vertical and span boundaries, fill per vertical over all its levels and sides, one stripe per slot at true size. The geometry rests on plan 2, Task 24 (P1). | 63 (`a896816c`, `69994f6b`), 64 (`729714a2`) |
+| A staging area: a dotted outline with its positions, filled where a pallet stands | Met: the dotted outline, one cell on each position, filled, outlined (reserved) or empty. | 63, 64 |
+| A dock: a three-sided bracket with its truck and the count loaded | Met: the bracket, its truck as a bed with a load bar, `<loaded> / <capacity>` below; the truck is selectable and drawn nowhere else (P8). | 63, 64, 66 (`1f4de531`) |
+| A production line with the state of its output | Met on the hand-built frame, from the state plan 3, Task 40 fixes (`state`, `batch`, `stand`, `index`); the line's stand is its output square (P11). A recorded plant is Task 69 and is open. | 63, 65 (`96f0bc4c`) |
+| A buffer and a stand as small footprints | Met: the buffer is plan 1, Task 17's; the stand is a small square, filled, outlined or empty. | plan 1 Task 17, 63, 65 |
+| Pallets only as the fill of a position and as a mark on a loaded vehicle | Met: no pallet is an object on the map; one colour is used for pallets and nothing else. The vehicle mark is plan 1, Task 17's. | 64, 65 |
+| The Overview panel and the click detail, one line per new facility | Met: a line and a readable description for a rack, staging area, dock, truck, stand and line; selection relates vehicles by mission and focuses a truck on its dock. | 66 |
+| The frame budget for 100 vehicles and 2,000 rack slots, measured and recorded | Met: `plant100` scene p95 5.8 to 5.9 ms against 16.7 ms (section "Bench"). | 68 (`fdd41f4f`), 70 |
+| Fixtures, stored images and packaging | Met: the `warehouse-sprites` fixture, four stored images (eleven compared canvases), the wheel gate. | 62 (`45c164a9`), 67 (`03913e24`) |
+| Documentation and the amendment | Done: the Studio map guide, the development guide, `CLAUDE.md`, the skill, the changelog, the amendment to the Studio map design and the status of the warehouse design. | 70 |
+
+Open, as the design says: §10 "Studio shows the plant with fill states" and §11 row 5 ("the plant is legible in
+Studio") stay open until Task 69 draws a recorded plant, which needs plan 3.
 
 ## Recorded state
 
@@ -40,6 +57,7 @@ holder is empty in `initialState`.
 | `warehouse-select-vehicle-chromium-linux.png` | 67 | New. The `warehouse-sprites` frame at symbol level with vehicle A10 selected (`scale=8&select=A10`): selection ring, route and mission arrow beside the holders. Cause: first stored image of a selection on a map with the new kinds. |
 | `components-fit-chromium-linux.png` | 67 | New. The components example at 1340 s, fitted (`frame=components`): the full rack, the staging area, the dock with its truck and the parking areas and chargers. Cause: first stored image of a recorded example with racks, a staging area and a dock. |
 | Stored images (`studio/browser/map.spec.ts-snapshots/`), the seven earlier ones | 67 | Unchanged: they were made again in the Linux arm64 container with the four new ones and `git status` shows no change to them; the eleven shot tests then compare (`20 passed`, none skipped). |
+| `docs/assets/studio-map-warehouse.png` | 70 | New, 2400 x 1000. The `warehouse-symbol` render of the harness (`node studio/harness/render.mjs`, labels on, device scale 2), the picture of the guide's Sprites section, as `studio-map-sprites.png` is the render of the `sprites` shot. Not a stored comparison image. |
 
 ## Bench
 
@@ -77,11 +95,57 @@ keeps off the racks, staging areas and docks by placing the parking areas of fle
 
 ## Gates
 
-Task 62: see the task report for the output of each gate.
+Run by Task 70 on bigboss (macOS, Apple M4 Pro), on `fdd41f4f` (the head before the documentation commit) with Task 70's
+documentation changes in the working tree; the documentation commit changes no code, and the two checks that read it
+(`ruff format --check`, the documentation tests and `zensical build`) were run again on the final tree (below). At most
+four worker processes at a time, one batch at a time; none of mine was left running.
+
+| Gate | Command | Outcome | Last lines |
+|---|---|---|---|
+| Python suite with coverage | `uv run --all-extras pytest -n 4` | pass | `Required test coverage of 99% reached. Total coverage: 99.37%` and `7615 passed, 1 skipped, 12 warnings in 397.32s (0:06:37)` |
+| Lint | `uv run --all-extras ruff check src tests` | pass | `All checks passed!` |
+| Format | `uv run --all-extras ruff format --check` | fails on pre-existing Markdown | `10 files would be reformatted, 605 files already formatted`: the Python code blocks of Markdown under `plans/` (eight files) and `skills/` (two), the blocks flagged are in parts that plan 5 did not change |
+| Format of the code | `uv run --all-extras ruff format --check src tests` | pass | `405 files already formatted` |
+| Types | `uv run --all-extras ty check src` | pass | `All checks passed!` |
+| TypeScript types | `pnpm typecheck` (in `studio/`) | pass | six packages `Done`, no error |
+| TypeScript tests | `pnpm test` | pass | trace 400, playback 24, scene 376 (16 files), export 15, viewer 86 (14 files), all passed |
+| Build | `pnpm build` | pass | `built in 3.77s` (the chunk-size warning that was there before) |
+| Browser specs | `pnpm test:browser --workers 4` | pass | `117 passed (43.2s)` on chromium, firefox and webkit; on macOS the stored-image comparison is skipped and the palette check runs |
+| Documentation site | `uv run --all-extras zensical build` | pass | `No issues found`, `Build finished in 2.26s` |
+| Documentation tests | `uv run --all-extras pytest tests/test_docs_links.py tests/test_docs_run_blocks.py --no-cov` | pass | `5 passed` |
+| Wheel gate | `pnpm --dir studio build`, `uv run python studio/scripts/package_assets.py`, `uv build --out-dir /tmp/s70-dist` (the sandbox refuses `rm`, so a fresh output directory and `uv venv --clear` stand for removing `dist/` and the old venv), `uv pip install "<wheel>[studio]"` into `/tmp/s7-wheel-venv` (Python 3.14) | pass | `Packaged 14 Studio assets`; `simulatte-0.18.0-py3-none-any.whl` |
+| Installed smoke | `node studio/scripts/installed-smoke.mjs /tmp/s7-wheel-venv/bin/simulatte tests/fixtures/traces/generated/shop_small.simtrace` | pass | `{"installedCLI":true,"bootstrap":true,"rangePlayback":true,"reload":true,"htmlExport":true,"offlinePlayback":true,"networkRequests":0,"errors":0}` |
+| Studio smoke | `node studio/scripts/studio-smoke.mjs /tmp/s7-wheel-venv/bin/simulatte chromium required` | pass | every field `true` from `studioCLI` to `compare`, `"errors":0` |
+| Stored images | the recipe of `studio/browser/README-baselines.md` with `--platform linux/arm64` and without `--update-snapshots` (`/tmp/t70-check.sh`, the snapshots kept in the copy), image `mcr.microsoft.com/playwright:v1.64.0-noble` | pass | `20 passed (15.5s)`: the eleven `map shot` tests compare, none skipped |
+
+`git status` shows nothing untracked under `studio/`. The wheel is of version 0.18.0 because plan 5 does not change
+the version. The stored images were made on linux/arm64 and CI runs on x86_64, which has not been verified (the
+residual risk in `studio/browser/README-baselines.md`).
+
+Gates of the earlier tasks are in their task reports (`.superpowers/sdd/2026-12-02-warehouse-5-studio/task-62-report.md`
+to `task-68-report.md`).
 
 ## Decisions
 
-Plan 5's decisions P1 to P11 are copied here by Task 70. Task 62's own choices:
+Plan 5's decisions P1 to P11 ([plan](../../plans/2026-12-02-warehouse-5-studio.md), "Decisions this plan takes"), with
+their status at Task 70. The maintainer has given no ruling on P1, P2, P5 and P11 yet; each is built as the plan states
+it and is marked awaiting his ruling. No ruling is recorded here that was not given.
+
+| Id | Decision | Status |
+|----|----------|--------|
+| P1 | The rack's recorded state holds `bay_width`, `depth` and `aisle_width`; a rack without them is drawn as its outline with cross bars and the fill over the whole outline. Built by plan 2, Task 24. | built; awaiting the maintainer's ruling |
+| P2 | Outlined kinds (rack, staging area, dock) are drawn at their true footprint at both levels, each side at least `OUTLINE_MIN_PX` (8 px), inner cells merged to at least `CELL_MIN_PX` (3 px) at symbol level; the small kinds keep M21. Task 64. | built; awaiting the maintainer's ruling |
+| P3 | The fill of a holder is derived from its maps once per change and cached by entity id while the three map objects are the same; a seek or a chunk boundary recomputes. Task 63. | built |
+| P4 | Per-vertical fill is occupied slots over the slots of the vertical, over all its levels and sides; at true size each slot is drawn on its own. Tasks 63 and 64. | built |
+| P5 | A buffer is drawn as a small footprint, not with the warehouse's symbol. Built by plan 1, Task 17; the corridor and advanced images were regenerated there. | built; awaiting the maintainer's ruling |
+| P6 | The SKU of a carried pallet is not recorded; the panel and the detail name the pallet id. Recording it on the vehicle is left to the maintainer. A known limit in the guide. | built; the recording left to the maintainer |
+| P7 | The eight vehicle states of W19 are shown by plan 1, Task 17's table. Built there. | built |
+| P8 | A truck is selectable and drawn inside its dock; it has no placement of its own and no glyph. Tasks 63, 64 and 66. | built |
+| P9 | The static layer gains the frames of the outlined kinds; its signature gains `staticGeneration(model)`, outside the compared model. Tasks 63 and 64. | built |
+| P10 | The new kinds have their own fixture, `warehouse-sprites`; the `sprites` fixture and image are unchanged. Task 62. | built |
+| P11 | A line's stand is drawn as the line's output square and is not an item of its own (listed in `MapModel.parts`); a stand that no line names is drawn as a stand. Tasks 63 and 65. | built; awaiting the maintainer's ruling |
+
+Task 62's own choices:
 
 - The outlines of the rack, staging area and dock targets in `warehouse_sprites_frame()` are computed with
   `outline_box`, the function the components' outline rules end in; the generator asserts the three that the plan
