@@ -541,8 +541,9 @@ reachable only from the revoked mission's drop-off. Both reservations are releas
 (`VEHICLE_IDLE`), or ready if a follower is now next (`VEHICLE_READY`). A transport request the mission served stays
 closed.
 
-`replace_pallet` makes the checks of `revoke`, then those of the new pallet in `assign` (position, exit, compatibility,
-`check_reachable`, `rules.check_replace`) and the routes from the mission's start node. The exit reservation moves from
+`replace_pallet` makes the first checks of `revoke` (a mission of the fleet, `unknown_mission`, still `confirmed`,
+`mission_started`), not `rules.check_revoke` or the routes of a follower, then those of the new pallet in `assign`
+(position, exit, compatibility, `check_reachable`, `rules.check_replace`) and the routes from the mission's start node. The exit reservation moves from
 the old pallet to the new one.
 
 ### send

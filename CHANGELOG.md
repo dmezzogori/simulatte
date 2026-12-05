@@ -103,17 +103,16 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
 - **Lanes.** Each row of a staging area is a zone of capacity 1 with `hold_back` over its position nodes and its two
   access nodes, declared with the network; the area checks the declaration at activation and refuses any other, a row
   joined to another row, and a node of another staging area's row. A vehicle that finds the row held waits on the node
-  before the row's junction, which is a service node, so the way out stays free. Routers know nothing of rows: every
-  router call of the fleet layer composes the router's route outside the rows with the row's path (`lanes.lane_route`),
-  keeps the plain route when it already has that shape, and a vehicle leaves a row by the end it entered; `Fleet.revoke`
-  checks the routes of a mission that follows the revoked one from the start it would get (`unreachable`). The stock
-  dispatch slots now also ask the origin's and the destination's `check_reachable`, and `View.first_free` answers `None`
-  for a holder that is no longer live (a departed truck), so they are usable with every holder. Known limits: through
-  traffic toward a vehicle waiting for a row on a two-way aisle can close a cycle (a deadlock under `WaitOnly`); the
-  corridors the controller derives over rows stay derived, and under `WaitOnly` some rows are held to the end of a run
-  (see the repository's acceptance record, `specs/research/2026-12-02-warehouse-2-acceptance.md`; a maintainer ruling on
-  leaving rows out of corridor derivation is pending); lanes are fixed at activation. A step aside by a vehicle whose
-  travel enters a row never stops on either junction of that row.
+  before the row's junction, which is a service node, so the way out stays free. The `ReservationController` derives no
+  corridor with a node of a row among its nodes, so the row's zone alone governs it (a model without a staging area
+  keeps its corridors). Routers know nothing of rows: every router call of the fleet layer composes the router's route
+  outside the rows with the row's path (`lanes.lane_route`), keeps the plain route when it already has that shape, and a
+  vehicle leaves a row by the end it entered; `Fleet.revoke` checks the routes of a mission that follows the revoked one
+  from the start it would get (`unreachable`). The stock dispatch slots now also ask the origin's and the destination's
+  `check_reachable`, and `View.first_free` answers `None` for a holder that is no longer live (a departed truck), so
+  they are usable with every holder. Known limits: through traffic toward a vehicle waiting for a row on a two-way aisle
+  can close a cycle (a deadlock under `WaitOnly`); lanes are fixed at activation. A step aside by a vehicle whose travel
+  enters a row never stops on either junction of that row.
 - **Layout kinds and schema 1.2.** The placement `"outlined"`: a rack, a staging area and a dock carry an `outline`
   (four corners the component computes from its nodes) and are placed at its centre, with the rectangle's rotation and
   footprint; a stand is placed beside its node. A bundle with a target of kind `stand`, `rack`, `staging_area`, `dock` or

@@ -340,9 +340,10 @@ are in `references/api-reference.md`; the guide is
   [every row node including both access nodes, optionally the segments between
   them]}`; any other declaration, or a row joined to another row, raises
   `LayoutError` at activation. A vehicle waiting for a row stands on the node before
-  the row's junction; junctions are service nodes. Lanes are fixed at activation.
-  Prefer one-way aisles: through traffic toward a waiter on a two-way aisle can
-  close a cycle (a deadlock under `WaitOnly`).
+  the row's junction; junctions are service nodes. `ReservationController`
+  derives no corridor through a row (its zone alone governs it). Lanes are fixed
+  at activation. Prefer one-way aisles: through traffic toward a waiter on a
+  two-way aisle can close a cycle (a deadlock under `WaitOnly`).
 - `Dock(env=, name=, node=, length=13.6, width=2.4)` and `Truck(env=, dock=,
   capacity=)`: a drop-off is `travel_in` (loaded), the base time, then the
   `leaving` phase `travel_out`; nothing is picked up (`no_pick_up`);

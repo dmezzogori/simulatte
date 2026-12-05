@@ -551,8 +551,8 @@ class ReservationController:
     ) -> None: ...
 ```
 
-Claims nodes, segments (`"<a>~<b>"`), zones and derived corridors (`"corridor:<node>"`) all or nothing. Node
-capacity: declared on the network, else the facilities on the node, else `node_capacity`. Fleets register before activation;
+Claims nodes, segments (`"<a>~<b>"`), zones and derived corridors (`"corridor:<node>"`; none through a staging row) all
+or nothing. Node capacity: declared on the network, else the facilities on the node, else `node_capacity`. Fleets register before activation;
 every vehicle type needs `length`. Placing more AGVs on a node than its capacity raises `RuntimeError` at
 activation. Emits `traffic.reserved`, `traffic.released`, `traffic.wait_started`, `traffic.wait_ended`,
 `traffic.wait_stuck` and `traffic.deadlock`.

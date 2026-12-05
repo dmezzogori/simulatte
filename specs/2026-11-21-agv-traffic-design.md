@@ -1498,13 +1498,16 @@ lane is made of the existing zone, hold-back and service-node mechanisms.
   standard policy resolves it by a reroute. Aisles of one-way loops, with the rows the only two-way pieces, close no such
   cycle. In the lane stress every deadlock that involves a row under `WaitOnly` is in a world with two-way aisles. The
   plant's layout (plan 3) is to be checked against this limit.
-- **Corridors over rows (§6.4).** Corridors are derived over a row as over any chain between two ports, junction to
-  junction. In the cases of §9 the corridor over a row changes nothing, because with D1's zone its claim from its port and
-  the zone's held-back claim fall on the same leg. In the stress, under `WaitOnly`, a corridor that a vehicle keeps while
-  it stands on a row's junction blocks the way out of a vehicle in the row by its other end, and some rows stay held to the
-  horizon (seed 9940056: 861.5 s with the corridors, none without). The design's §5.6 ("if they do, a row is excluded from
-  corridor derivation") names the remedy; it is not applied, because it would add a layout-file field (files would no
-  longer keep 1.0 and 1.1, against W36) and awaits a maintainer ruling (ruling R1 of the acceptance record).
+- **No corridor through a row (§6.4).** Without a rule, a corridor would be derived over a row as over any chain between
+  two ports, junction to junction. In the cases of §9 such a corridor changes nothing, because with D1's zone its claim
+  from its port and the zone's held-back claim fall on the same leg. In the stress, under `WaitOnly`, a corridor that a
+  vehicle keeps while it stands on a row's junction blocks the way out of a vehicle in the row by its other end, and some
+  rows stayed held to the horizon (seed 9940056: 861.5 s with the corridors, none without). Davide ruled on 2026-12-05
+  (warehouse design W67, ruling R1 of the acceptance record) for the remedy the design's §5.6 names: when it builds its
+  `TrafficNetwork` at activation, the `ReservationController` passes the nodes of every lane of the live holders
+  (`Holder.lanes()`) as `no_corridor`, and no corridor with one of them among its nodes, interior or port, is derived.
+  Corridors that touch no row are unchanged, so a model without a staging area keeps its results; no layout-file field
+  is added (files keep 1.0 and 1.1, W36) and bundles do not change.
 - **A row held by a vehicle with no mission.** The round does not fail it: a vehicle for which the standard search finds
   no node at the instant it becomes idle may stay, and the stock rest slots retry while some vehicle is busy outside a
   wait. A vehicle in the retry delay of a mission or a charge holds its row as well, and the rest slots leave it. The

@@ -3,11 +3,10 @@
 - **Status:** approved by Davide on 2026-12-02 (revision 3, with W17 confirmed); approval is not verification
   evidence. Plan 1 implemented on `feature/warehouse` at `2621453c` (its code is that of `0418a6a4`, W63); the
   commit that completes its acceptance record, `specs/research/2026-12-02-warehouse-1-acceptance.md`, follows.
-  Plan 2 implemented on `feature/warehouse`: its code is that of `83389e75` with the fix wave of its final review; the
-  commit that follows `83389e75` holds its
-  documentation, the amendments to five documents and its acceptance record,
-  `specs/research/2026-12-02-warehouse-2-acceptance.md`, whose long gates are run on the final tree. Plans 3 to 5 are
-  not implemented.
+  Plan 2 implemented on `feature/warehouse`: its code is that of the head of stage 4 (`83389e75` with the fix wave of
+  its final review and ruling R1, W67); the commits that follow `83389e75` hold its documentation, the amendments to
+  five documents and its acceptance record, `specs/research/2026-12-02-warehouse-2-acceptance.md`, whose long gates are
+  run on the final tree. Plans 3 to 5 are not implemented.
 - **Baseline:** `main` at `814bde89` (version 0.18.0 released, plus CI and dependency commits; the PyPy lanes
   run PyPy 3.12).
 - **Branch:** `feature/warehouse`, from `main`. This work is the 0.19.0 release.
@@ -23,12 +22,12 @@
   `-1b-fleet-layer.md`, `-1c-migration.md`, `-2-components.md`, `-3a-configuration-and-builder.md`,
   `-3b-rules-and-slots.md`, `-3c-trace-kpis-failures.md`, `-4-demand-and-policies.md`, `-5-studio.md`. Plans 1 (its
   three files) and 2 are implemented (see the status); plans 3 to 5 are not.
-- **Decision ids:** `W1` to `W66` (W66 an open point, not a decision), recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
+- **Decision ids:** `W1` to `W67` (W66 an open point, not a decision), recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
   were taken while the plans were written. Of those, Davide confirmed W36, W37, W46 to W50, W54 and W55 and ruled on
   W53 on 2026-12-02; the others await his confirmation. W60 and W61 are his rulings of 2026-12-03 on the two points the
   review of stage 1 left open; W62 is his confirmation of the same day of a ruling of stage 2, and W63 his ruling of
   the same day on finding 1 of the plan 1 evidence. W64 and W65 are his rulings of 2026-12-04 on an open point of the
-  stage 3 result and on one of the review of plan 1.
+  stage 3 result and on one of the review of plan 1. W67 is his ruling of 2026-12-05 on R1 of stage 4.
 - **Builder check:** a reviewer read revision 1 on 2026-12-02 as a builder would. Its seven questions, three
   corrections and four contradictions are answered in the text (W14, W16, W17, W25 to W30, §5.3 to §5.7) and
   listed in §15.
@@ -157,7 +156,7 @@ were written, each in the plan that names it in brackets, and are marked "planni
 W46 to W50, W54 and W55 on 2026-12-02 and ruled on W53 the same day, replacing its second half; with W39 he decided
 W59, which is his. On 2026-12-03 he ruled W60 and W61, the two points the review of stage 1 left open, confirmed W62, and ruled W63 on
 finding 1 of plan 1's evidence. On 2026-12-04 he ruled W64 and W65, an open point of the stage 3 result and one of
-the review of plan 1. The rows say so.
+the review of plan 1. On 2026-12-05 he ruled W67, R1 of stage 4. The rows say so.
 The others await his confirmation. Where one of them contradicts an earlier
 decision or a passage of §5 to §11, that passage has been corrected and the earlier decision carries a pointer to it.
 
@@ -229,6 +228,7 @@ decision or a passage of §5 to §11, that passage has been corrected and the ea
 | W64 | Decided by Davide on 2026-12-04 (open point of the stage 3 result). Transport requests that nobody has taken appear in Studio's Overview: its Goods section lists, beside the counts of missions by state, one line per open request of the coordinator's recorded `requests` (W40), in natural order of id. A trace without a coordinator, such as one recorded by 0.18.0, shows none. Adds to the Overview of §7, which named no request line. |
 | W65 | Decided by Davide on 2026-12-04 (review of plan 1). `ChargingStation.swap` is dropped, with the last use of the 0.18.0 slot protocol. With it gone, `charging.ended` means only the end of a charge at a place: a fleet's vehicle reached its level and keeps its place until it leaves the station's node (`charging.left`); no slot is released by it. The code follows in a later commit. |
 | W66 | **Open, for Davide; not decided.** Whether the rest decision is taken once per mission or charge, as in 0.18.0, or kept as stage 2's ruling 23 has it (the stock rest slots asked at every `VEHICLE_IDLE`, retrying a vehicle that must move). The investigation of the deadlock share (`specs/research/2026-12-02-warehouse-deadlock-share.md`, §2.2 and §4) measured its cost at 98 deadlocked runs in 8,199 reservation runs of the random worlds under the standard policy, and found it behind the review's I1 and the livelock D1. Until Davide rules, after plan 3's first profile, ruling 23 stands and nothing changes it. |
+| W67 | Decided by Davide on 2026-12-05 (R1 of stage 4). No traffic corridor is derived through a staging row: when it builds its network at activation, the `ReservationController` leaves out every corridor with a node of a lane (an access node or a position of a row of any live holder's `lanes()`) among its nodes. No layout-file field is added: files keep 1.0 and 1.1 (W36) and a bundle's records do not change; only models with a staging area change. This is the remedy §5.6 names, built without plan 2's `Zone(corridors=False)` fallback. The evidence (lane stress, 2,000 worlds from 9940000, on `62f68fb0`): with corridors over the rows, `WaitOnly` rows held over 60 s 42, rest-slot `Wait` answers 3,649, missions 47,135; without them 21, 641 and 50,355; no violation either way; deadlock failures 1,610 against 1,618. |
 
 ## 5. Design: the generic layer
 
@@ -408,7 +408,8 @@ deadlock (the evidence is plan 2, Task 27).
 The zone is declared with the network, by whoever builds it (the plant builder; by hand in a small model). A
 `StagingArea` checks when it is bound that each of its rows is covered by such a zone and raises otherwise.
 Whether the corridors derived over the same nodes interfere with the zone is verified in plan 2; if they do, a
-row is excluded from corridor derivation.
+row is excluded from corridor derivation. They do, and rows are left out of corridor derivation (W67): the
+reservation controller derives no corridor with a node of a row among its nodes, so the row's zone alone governs it.
 
 A position that holds a pallet is not an obstacle known to the traffic controller. The holder refuses, at
 validation, a mission whose path inside the row would cross an occupied position, and a route inside a row is
@@ -717,9 +718,10 @@ W37 and W46 to W48 on 2026-12-02; D4 (W38) is awaiting his confirmation.
   stock rest slots retry while some vehicle is busy outside a wait.
 - **§5.6, corridors.** "Whether the corridors derived over the same nodes interfere with the zone is verified in plan 2;
   if they do, a row is excluded from corridor derivation." They do, in the stress under `WaitOnly`: some rows stay held to
-  the horizon with the corridors derived over rows and not without them. The exclusion is not built, because it would add a
-  layout-file field and files would no longer keep 1.0 and 1.1 (W36); it is awaiting Davide's ruling (acceptance record,
-  ruling R1).
+  the horizon with the corridors derived over rows and not without them. Davide ruled on 2026-12-05 (W67, R1 of the
+  acceptance record): the reservation controller derives no corridor with a lane node among its nodes, found from the
+  live holders' lanes at activation. No layout-file field is added, files keep 1.0 and 1.1 (W36), and bundles do not
+  change; only models with a staging area change.
 - **§5.2.** `Rack` serves each vertical from its aisle node, with one lock for each vertical and a `lift` phase and a
   `descent` phase at the type's `LiftSpeeds` (W31); `Truck` is loaded from its dock's node (W38) and its bed times come
   from the speed profile (`limits` when it has them, else `travel_time`; an emptied battery fails the run

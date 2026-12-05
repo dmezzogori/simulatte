@@ -96,7 +96,7 @@ The controller derives its resources from the layout's network when the environm
 - **Nodes.** A node's capacity is the first of: the `capacity` of a network override of the node; the node's own capacity (`Explicit(capacities=)`, or the `capacity` of an explicit node in a layout file); the network's `capacity` (of `Explicit`, `Lattice` or `Lanes`); the sum of the capacities of the facilities on the node (a `ParkingArea`'s capacity, a `ChargingStation`'s slot count); `node_capacity`. A declared capacity smaller than the facility sum, the network's included, is logged as a warning at activation: `Explicit(graph, capacity=3)` gives capacity 3 to a node whose facilities sum to 5.
 - **Segments.** One per pair of adjacent nodes, shared by both directions, with the arc's length. Its id is the two node ids in sorted order joined by `~` (`"C1~J"`). A segment is held with a direction. On a single-lane segment every holder has the same direction, and the extents of the holders (see below) must fit in its length. A vehicle that claims a single-lane segment again in the other direction while its body still lies on it (it reverses) holds it in both directions: no other vehicle is admitted onto the segment, in either direction, until the body as it arrived has left it (the vehicle starts its own leg over the segment, it has travelled far enough for its tail to clear the segment, which for a speed profile without kinematic limits counts at the arrival that ends that arc, or it comes to rest on a node of capacity above 1) or the segment is released. A vehicle waiting for the segment then names the reversing one as its blocker. On a segment whose arc has `passing=True` the test counts only the holders in the same direction, so opposite traffic may be on it at once.
 - **Zones.** A zone, declared as `zones={id: {"capacity": 1, "hold_back": False, "members": [...]}}` with the network, is a set of nodes and node pairs (segments) of which at most `capacity` AGVs may hold any member. In `Explicit`, a member is a node id (`"J"`) or a pair of ids (`("X", "J")`), the segment between the two nodes; the controller's zones are `Zone(id, members, capacity, hold_back)` values over the resolved nodes, ordered by zone id, and the `zone` entity lists its members as nodes in id order, then segments. An AGV holds the zone while it holds any member. With `hold_back=True` the zone is claimed one leg before its first member, so that an AGV that cannot enter waits outside it.
-- **Corridors.** Derived when `derive_corridors` is true: a maximal chain of at least two two-way, non-passing segments whose interior nodes have exactly two neighbours and capacity 1, between two **ports**, nodes with three or more neighbours or capacity above 1. Its id is `"corridor:<smallest interior node id>"`. Vehicles in a corridor all travel in the same direction: an AGV going the other way waits at the port until it is empty of oncoming traffic. A cycle with no port is not a corridor; the controller logs it once at activation.
+- **Corridors.** Derived when `derive_corridors` is true: a maximal chain of at least two two-way, non-passing segments whose interior nodes have exactly two neighbours and capacity 1, between two **ports**, nodes with three or more neighbours or capacity above 1, and with no node of a staging row among its nodes (see [Lanes](#lanes-the-rows-of-a-staging-area)). Its id is `"corridor:<smallest interior node id>"`. Vehicles in a corridor all travel in the same direction: an AGV going the other way waits at the port until it is empty of oncoming traffic. A cycle with no port is not a corridor; the controller logs it once at activation.
 - **Dead-end branches.** From every leaf (a node with one neighbour), whatever its capacity, the controller walks through nodes with two neighbours and capacity 1 to the first node with three or more neighbours or capacity above 1, the **root**. The walked nodes form a branch. An AGV that enters a branch claims everything down to the end of its route in it before it leaves the root, so a vehicle that cannot get in waits where it does not block the way out. `hold_back_dead_ends=False` turns the rule off. A line whose two ends are both leaves of capacity 1 has no passing place and no branch.
 
 For example:
@@ -299,8 +299,8 @@ the layout is prepared, with a `LayoutError` that names the area, the row and th
 - no position is joined, in either direction, to a node of another row of the area or of another staging area, and no
   junction is a node of another area's row: **rows may not be joined to other rows**.
 
-Lanes are fixed at activation. The fleet computes its lane nodes, the lane of each, and its service nodes then, from the
-areas that exist: an area built afterwards checks its own rows, as above, but no fleet sees it, and a vehicle added to a
+Lanes are fixed at activation. The fleet computes its lane nodes, the lane of each, and its service nodes then, and the
+reservation controller leaves the lane nodes out of corridor derivation then, from the areas that exist: an area built afterwards checks its own rows, as above, but no fleet sees it, and a vehicle added to a
 fleet afterwards is not checked against the rows. A vehicle placed on a lane node at activation raises `ValueError`
 naming the vehicle and the lane.
 
@@ -311,6 +311,14 @@ nodes: over the positions only, the claim of the leg onto the access node would 
 stand on the junction, and every wait for an occupied row would end in a deadlock. For the same reason **junctions are
 service nodes**: a travel that starts on a junction claims the zone with its first leg and would wait where it blocks the
 way out, so no vehicle rests there.
+
+**No corridor through a row.** A row between two junctions is a chain of nodes with two neighbours each, which the
+`ReservationController` would otherwise derive as a corridor (a chain between two ports). It derives no corridor that
+has a node of a row (an access node or a position) among its nodes, so the row's zone alone governs the row: a corridor
+kept by a vehicle standing on one junction would block the way out of a vehicle in the row by the other end, and in the
+lane stress rows then stayed held to the end of a run under `WaitOnly`. Corridors that touch no row are derived as
+before, so a model without a staging area is unchanged; in a model with one, the corridors through its rows are absent,
+also from the recorded state (a corridor is recorded as a `zone` entity with the rule `same_direction`).
 
 **Routes.** Routers know nothing of rows. Every route of the fleet layer that starts or ends inside a row is composed: the
 router's route outside the rows, and the row's own path inside (`lanes.lane_route`). A vehicle that leaves a row follows a
@@ -347,13 +355,6 @@ holds it too, and the stock rest slots leave it where it is until its retry or a
   aisle node), and while it does it blocks that row's way out.
 - *Consecutive junctions.* When the node before row `r`'s junction is row `r - 1`'s junction, the vehicle waiting for row
   `r` stands on the other row's way out. A layout that puts a node between consecutive junctions avoids it.
-- *Corridors over rows.* A row between two junctions is a chain of nodes of two neighbours, so the controller derives a
-  corridor over it like any other (a chain between two ports), and it does so now. A corridor that a vehicle keeps while
-  it stands on a row's junction blocks the way out of a vehicle in the row by the other end. Under `WaitOnly` some rows
-  then stay held to the end of the run. Under the standard policy the stress shows a smaller effect: one row held
-  without a mission for 125 s with the corridors and none without them, and 3,731 `Wait` answers of the stock rest slots
-  with them against 2,327 without. Whether rows should be left out of the corridor derivation is not decided; a maintainer ruling
-  is pending, and this paragraph describes the behaviour of this release.
 
 ### Known limits
 

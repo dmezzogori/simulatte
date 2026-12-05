@@ -31,15 +31,14 @@ What the evidence shows:
   standard policy with an independent monitor (Lane evidence). The monitor reports no violation in the 2,000-world
   stress (measured on `8dfcdbe8`; re-run on the final tree). The lane stress, the large benchmarks and the other long gates are re-run on the final tree by the controller:
   their entries in Gates are placeholders until then, and the figures in Lane evidence marked as older are replaced then.
-- The decisions D1 to D8 and the rulings of the work are in Decisions.
+- The decisions D1 to D8 and the rulings of the work are in Decisions. R1 was decided by Davide on 2026-12-05 (design
+  W67): the reservation controller derives no corridor through a staging row. It changes only models with a staging
+  area (the components example's trace fixture and map frame lose the three corridors over its rows; Changed
+  expectations); `layout_safety.py --worlds 100 --first 100000` gives the base's figures exactly and the layout bundle
+  hashes of the components example are unchanged (Gates, R1).
 
 Open for Davide:
 
-- **R1, the corridors over rows.** The stress shows corridors derived over the rows interfering with the lanes under
-  `WaitOnly` (a row held to the horizon). The remedy of §5.6, leaving rows out of corridor derivation, needs a
-  layout-file field, which would make files 1.2 against W36; it is not built. Whether to build it, and so to make the
-  exception to D8, is his ruling. The sentences of the documents that describe the current behaviour depend on it
-  (Decisions, R1).
 - **D4 (W38).** A `Truck` has `capacity` positions all served from the dock's node; it awaits his confirmation.
 - The rulings R2 to R9 below were taken by the coordinator and await his confirmation.
 
@@ -57,11 +56,16 @@ against):
   `request` refuses a retired holder.
 - A follower re-pointed by `Fleet.revoke` was not checked from its new start, and with lanes the run ended in an uncaught
   `ValueError` blaming the router. Fixed in the final review's fix wave: `revoke` checks each follower's legs as
-  `assign` composes them and refuses with `unreachable`, changing nothing; `layout_safety.py --worlds 100 --first
-  100000` is unchanged.
+  `assign` composes them and refuses with `unreachable`, changing nothing. `layout_safety.py --worlds 100 --first
+  100000` is unchanged, but its random worlds never queue a follower, so the figure shows that the gate holds, not how
+  the check behaves without lanes.
+- `revoke` now reads battery state through `_reachable` (the follower check above): for a vehicle with a charge and a
+  queue of two, a battery level of exactly 0 on its station refuses the revoke `unreachable`, and idle power that
+  overdrew the battery fails the run `battery_depleted` at the revoke. Owner: plan 3, which decides whether a revoke
+  should read battery state at all.
 - The stock rest slots' retry rule (`policies.py`, `_progressing`): a ready vehicle whose mission starts at the end of
   the round does not count as progressing, so a vehicle left idle on a row is not asked again in that case (seed 9940056
-  above); this is part of the effect ruling R1 reports. It is ruling 23's ground and W66's question, so it is not changed
+  above, with corridors over the rows); this was part of the effect ruling R1 reported. It is ruling 23's ground and W66's question, so it is not changed
   here. Owner: Davide, with W66.
 - The idle-search cost from inside a row: one idle search asked the router 18 times in the 40-node lane world, 6 of them
   with `avoid`, which the kept searches do not serve, and 45 times at 214 nodes (final review). Owner: plan 3, which
@@ -94,9 +98,17 @@ number and a design or companion item).
 | `docs/guides/pallets-and-missions.md`, the first `{ .run }` block (not a test id) | the hand-written holder is a class `Truck(Buffer)` named `Truck` | the class is `LoadingBay` and the entity `Bay`, so that the name `Truck` is the library's; the printed output is the same | Task 32; D4 |
 | `studio/packages/scene/test/fixtures.test.ts` (`NAMES`) | lists the map fixtures of plan 1 | plus `components`, the frame of the components example | Task 31 |
 | `studio/packages/scene/src/draw/pick.ts` (`UNPLACEABLE`) and `studio/packages/scene/test/pick.test.ts` | the kinds never picked or drawn on the map: those of plan 1 | plus `truck`; a new test pins that a truck is neither drawn nor picked, and that a stand and a rack are | Task 22; D8 |
+| `tests/fixtures/traces/generated/example_components.simtrace` and `.expected.json` (checked by `tests/core/test_trace_fixtures.py`) | the zone entities `corridor:EA0`, `corridor:EA1` and `corridor:EA2` (the corridors through the staging area's three rows); 13,489 events, the chunk and check cursors after the setup at 163, 2,162, 2,163, ... | the three entities absent, every other entity state equal; 13,486 events, every cursor 3 lower (160, 2,159, 2,160, ...; three fewer entity records at activation) | R1 (Davide, 2026-12-05) |
+| `studio/fixtures/map/components.json` (checked by `tests/core/test_map_frame_fixtures.py`) | `state` and `initialState` hold `corridor:EA0` to `corridor:EA2`; `cursor` (…, 6184) | the three absent; `cursor` (…, 6181); everything else equal | R1 (Davide, 2026-12-05) |
+| `tests/intralogistics/test_lanes.py::test_corridors_over_rows_change_nothing_in_the_cases_of_step_2` (replaced by `test_no_corridor_is_derived_through_a_row` and `test_the_cases_of_step_2_with_no_corridor_through_a_row`) | every case equal with every corridor and with the corridors over rows left out by the test-only patch; three corridors over rows | no corridor has a row node (the three are not derived, `corridor:ET` still is in two-way aisles); every record equal to the run with no corridor except the `two_way` standard pair, whose pins (B-0 on P1_0 at 28.0 against 27.0) are unchanged | R1 (Davide, 2026-12-05) |
+| `tests/intralogistics/test_lane_worlds.py::test_a_corridor_over_a_row_keeps_a_row_held_under_wait_only` (replaced by `test_with_no_corridor_through_a_row_no_row_is_held_under_wait_only`) | seed 9940056 under `WaitOnly`: held 1, concluded 4, longest hold 861.5245098, last conclusion 38.4754902 (and 0 held, 97 concluded with the patch) | held 0 (0 in a retry delay), concluded 97, no violation, outcome `returned` | R1 (Davide, 2026-12-05) |
+| `tests/intralogistics/test_lane_worlds.py::test_a_wait_for_a_free_row_whose_corridor_is_held_is_counted_apart` (deleted; `test_the_monitor_finds_a_corridor_through_a_row` added) | seed 9940009 under `WaitOnly`: `lane_waits`, `corridor_waits` = 1, 2 | the count `corridor_waits` and the feature "a wait for a free row whose corridor is held" are removed (no corridor runs through a row); the new test shows the monitor's derivation check finds the corridors through rows when its reference is given no rows | R1 (Davide, 2026-12-05) |
+| `tests/intralogistics/test_lanes.py::test_one_vehicle_per_lane` and `::test_through_traffic_toward_a_waiter_on_a_two_way_aisle_closes_a_cycle` | `lane_waits == 1 and corridor_waits == 0` | `lane_waits == 1` (the count is removed) | R1 (Davide, 2026-12-05) |
+| `tests/intralogistics/test_lane_benchmarks.py::test_lane_safety_runs_briefly_and_prints_every_field` | the lines `corridors over the rows: derived` and `..., waits for a free row whose corridor is held ...` | neither; `... waits for a row N (all traffic waits M); ...` (`--no-row-corridors` removed from `lane_safety.py`) | R1 (Davide, 2026-12-05) |
 
 No other test of plan 1 changed an expected value: the digests, pinned fingerprints, layout hashes, fixtures and times of
-plan 1 are as they were, and `test_random_worlds.py` passes unchanged after the monitor split of Task 27 (a refactor of
+plan 1 are as they were (R1 moves none of them, and leaves the components example's printed output and its pinned layout
+hashes, `test_components_model.py::PINNED_LAYOUT`, as they were), and `test_random_worlds.py` passes unchanged after the monitor split of Task 27 (a refactor of
 `tests/intralogistics/random_worlds.py`, with the base's figures exactly).
 
 ## Lane evidence
@@ -161,11 +173,11 @@ another row's junction. A layout that puts a node between consecutive junctions 
 
 ### Corridors over the rows (Step 3)
 
-`test_corridors_over_rows_change_nothing_in_the_cases_of_step_2` runs every case of Step 2 (the cases of §9 only) under
-both policies three ways: every corridor derived; every corridor but the three over the rows (each runs from junction
-to junction through its row; `lane_worlds.corridors_left_out` removes them from `TrafficNetwork`'s derivation, standing
-in for the fallback's `corridors: False`, changes no schema, and the monitor is told); and no corridor derived (`derive_corridors=False`). Records compared: arrivals by vehicle and node, wait
-intervals, conclusion times and outcomes.
+Before R1, `test_corridors_over_rows_change_nothing_in_the_cases_of_step_2` ran every case of Step 2 (the cases of §9
+only) under both policies three ways: every corridor derived; every corridor but the three over the rows (each runs
+from junction to junction through its row; a test-only patch, `lane_worlds.corridors_left_out`, removed them from
+`TrafficNetwork`'s derivation); and no corridor derived (`derive_corridors=False`). Records compared: arrivals by vehicle
+and node, wait intervals, conclusion times and outcomes.
 
 - Every corridor against every corridor but those over the rows: equal records in all twelve pairs. With D1's zone the
   corridor's claim from its port and the zone's held-back claim fall on the same leg, onto the junction.
@@ -176,12 +188,28 @@ intervals, conclusion times and outcomes.
   nodes), and B-0 leaves row 1 at 27, when the test sends it, instead of making way at 26 as it does with no corridor
   (its first arrival on P1_0 at 28 instead of 27; the deadlock and its resolution follow in both).
 
-Ruling R1: in Step 2's cases a pair of records differs with corridors derived and not, which is the literal trigger of
-Step 3's fallback, but the corridor that makes it is over no row and the fallback (lane zones excluded from corridor
-derivation, a layout-file field making files 1.2) would not change it; in those cases the rows' own corridors change
-nothing. The stress shows what the cases do not: the corridors over rows do interfere with the lanes ("Corridors over
-the rows in the stress", below). The fallback was not implemented; layout files keep 1.0 and 1.1 (D8). Both results go
-to the maintainer for a ruling.
+The stress showed what the cases do not: the corridors over rows do interfere with the lanes ("Corridors over the rows
+in the stress", below). Davide ruled on 2026-12-05 (R1, design W67) that no corridor is derived through a staging row.
+The rule as built: `ReservationController._finalize` collects the nodes of every lane of the environment's live
+holders (`Holder.lanes()`, as `MissionExecutor` finds its lane nodes) and passes them to `TrafficNetwork` as
+`no_corridor`; `TrafficNetwork._derive_corridors` leaves out every corridor with one of them among its nodes, interior
+or port. No layout-file field and no public signature changes (`TrafficNetwork` is not exported), files keep 1.0 and
+1.1 (D8). The tests now:
+
+- `test_lanes.py::test_no_corridor_is_derived_through_a_row` (each aisle style): the three corridors through the rows
+  that a derivation without the rule finds are absent, and the corridors elsewhere are derived as before
+  (`corridor:ET` in two-way aisles, none in the other styles, whose aisles are one-way).
+- `test_lanes.py::test_the_cases_of_step_2_with_no_corridor_through_a_row`: no corridor of the network has a row node,
+  and the twelve records equal those with no corridor at all except the `two_way` standard pair, which keeps the pins
+  above. The Step 2 tests, whose pinned records were made with the corridors over the rows, pass unchanged.
+- `test_network.py::TestCorridors::test_no_corridor_with_a_left_out_node_among_its_nodes`: an interior node or a port
+  in `no_corridor` removes its corridor, a node of no corridor or of no graph changes nothing, and the ring warnings
+  are unchanged.
+- The monitor applies the rule apart from the controller's code: `lane_worlds.reference_of(rows=)` puts the rows' node
+  ids in its `Reference.no_corridor`, and `TrafficMonitor` leaves out a corridor with one of them among its nodes,
+  then checks that the controller derives exactly its corridors ("corridor derivation differs").
+  `test_lane_worlds.py::test_the_monitor_finds_a_corridor_through_a_row` shows the check finds a difference when the
+  reference is given no rows.
 
 ### The lane stress (Step 5)
 
@@ -327,13 +355,20 @@ of the 399 failures, all in worlds with `two_way` aisles. The monitor reports no
 
 ### Corridors over the rows in the stress
 
-The comparison is now committed: `uv run --all-extras python benchmarks/lane_safety.py --worlds 2000 --first 9940000
---jobs 6 --no-row-corridors` runs every world with no corridor derived over the rows (`lane_worlds.corridors_left_out`,
-the test-only stand-in for the fallback, with the monitor's reference told, so its corridor check stays on), and
-`test_lane_worlds.py::test_a_corridor_over_a_row_keeps_a_row_held_under_wait_only` pins the deciding case: seed 9940056
-under `WaitOnly` holds row 0 for 861.5 s with 4 missions concluded with the corridors over rows, and holds no row with 97
-missions concluded without them, with no monitor violation either way. **Both 2,000-world runs are to be re-run on the
-final tree** and recorded here with that commit. The table below is the earlier comparison, made by an uncommitted
+Before R1 the comparison was committed as `lane_safety.py --no-row-corridors` (with the test-only patch
+`lane_worlds.corridors_left_out` and the monitor's reference told), and
+`test_lane_worlds.py::test_a_corridor_over_a_row_keeps_a_row_held_under_wait_only` pinned the deciding case: seed
+9940056 under `WaitOnly` held row 0 for 861.5 s with 4 missions concluded with the corridors over rows, and held no row
+with 97 missions concluded without them, with no monitor violation either way. On `62f68fb0` the two 2,000-world runs
+from 9940000 gave, with and without the corridors over rows: `WaitOnly` rows held over 60 s 42 and 21, rest-slot `Wait`
+answers 3,649 and 641, missions 47,135 and 50,355, deadlock failures 1,610 and 1,618, no violation either way; Davide
+ruled on that evidence (R1). Since R1 the code does what the patch did: the patch, `--no-row-corridors` and
+`run_lane_world(row_corridors=)` are removed, and
+`test_lane_worlds.py::test_with_no_corridor_through_a_row_no_row_is_held_under_wait_only` pins seed 9940056 as the code
+now runs it: no row held, 97 missions concluded, no violation. The monitor's count of waits for a free row whose
+corridor another vehicle holds (`corridor_waits`) is removed with its feature: no corridor runs through a row, and the
+monitor's derivation check covers the rule. **The lane stress is re-run on the final tree** and recorded here with that
+commit. The table below is the earlier comparison, made by an uncommitted
 script with a regex that matched these worlds' prefixed ids, the monitor's own corridor check set aside, on Task 27's
 tree (`a8731835`, before the follow-up fix of the step aside, so the standard policy's counts with the corridors are
 those of that run: 377 failed), 1,743 s; it is superseded by the two committed runs:
@@ -358,8 +393,8 @@ held to the horizon under `WaitOnly`; deadlock failures are about the same. Rows
 9940143, held only without them: the vehicle leaving the row waits on its access node for its junction, where a
 through vehicle stands, stuck behind a vehicle that `StayInPlace` left idle on the top of the aisle, which `WaitOnly`
 never moves), and the ten violations remain.
-This is the case design §5.6 names ("if they do, a row is excluded from corridor derivation") and the condition of
-ruling R1: the fallback was not implemented and goes to the maintainer.
+This is the case design §5.6 names ("if they do, a row is excluded from corridor derivation"); Davide ruled for the
+exclusion on 2026-12-05 (R1, W67), built in the controller without a layout-file field.
 
 ### Termination and rows held without a mission
 
@@ -532,14 +567,14 @@ sessions running on the machine, load averages 18 to 21):
 - `uv run --all-extras pytest -n auto -p no:cacheprovider`: 7,588 passed, 1 skipped, 36 warnings in 215.74 s; total
   coverage 99.37 % (floor 99 %). `tests/execution/test_replay.py` did not fail in this run.
 
-Gates reserved for the controller, to be run on the final tree after the maintainer's ruling R1 and recorded here with
+Gates reserved for the controller, to be run on the final tree (after the maintainer's ruling R1) and recorded here with
 the commit and the machine:
 
 - `benchmarks/layout_safety.py --worlds 1000 --first 100000` (exit 0; the base's figures at the start of stage 4: 6,000
   runs, 989 failed `deadlock` and 18 `battery_depleted`, and for the reservation runs 107,879 waits, 32,289 resolved
   deadlocks and 4,986 stuck waits, no violation): run by the controller on the final tree.
-- `benchmarks/lane_safety.py --worlds 2000 --first 9942000` (exit 0), and with `--no-row-corridors`, and
-  `benchmarks/lane_throughput.py --hours 8 --jobs 4`: run by the controller on the final tree.
+- `benchmarks/lane_safety.py --worlds 2000 --first 9942000` (exit 0) and `benchmarks/lane_throughput.py --hours 8 --jobs
+  4`: run by the controller on the final tree (`--no-row-corridors` is gone with R1).
 - The PyPy lane, run locally as plan 1, Task 20 ran it: run by the controller on the final tree.
 - `benchmarks/large_fleet.py` at a span of 10 simulated minutes against plan 1's figures (report only): run by the
   controller on the final tree.
@@ -567,12 +602,14 @@ Decisions of the plan:
 
 Rulings of the coordinator, by id (the text of each is below, under the task it concerns, except where given here):
 
-- **R1** (Task 27, Step 3): the fallback of excluding rows from corridor derivation applies only if a pair of records
-  differs with corridors derived and not; it is not implemented; the stress shows the corridors over rows interfering
-  with the lanes under `WaitOnly`, so **the question is open for Davide**: build the exception to D8 (an option on the
-  lane zone that excludes it from corridor derivation, which is a layout-file field and would make files 1.2) or keep
-  the behaviour and its limit. The reason it is not applied: it changes the layout schema without his sight, against
-  W36.
+- **R1** (Task 27, Step 3): **decided by Davide on 2026-12-05, option 1** (design W67). The coordinator had left it
+  open: the fallback of excluding rows from corridor derivation applied only if a pair of records differed with
+  corridors derived and not, and as planned it was a layout-file field (files 1.2, an exception to D8). Davide chose
+  the option the controller recommended: the reservation controller derives no corridor through a staging row's nodes
+  when it starts the run, with no layout-file field; files keep 1.0 and 1.1, bundles do not change, and only models with
+  a staging area change. The evidence (lane stress, 2,000 worlds from 9940000, on `62f68fb0`): with row corridors,
+  `WaitOnly` rows held over 60 s 42, rest-slot `Wait` answers 3,649, missions 47,135; without them, 21, 641 and
+  50,355; no violation either way; deadlock failures 1,610 against 1,618.
 - **R2** (Task 26): the direction of a departure is kept in the executor's own record; the protocol
   `departed(agv, node)` is unchanged. The reason: plan 2 changes no signature of plan 1, and plan 3b reads it as it is.
 - **R3** (Task 26): the stock dispatch slots ask both reachability checks, so they are usable with every holder. The
@@ -683,9 +720,9 @@ Rulings of the coordinator for Task 27 (2026-12-04):
   triggered, it is not implemented and the differing pair goes to the maintainer (it is an exception to D8). Outcome:
   of Step 2's twelve pairs one differs (`two_way` under the standard policy), through a corridor over no row, which the
   fallback would not change; but the stress shows the corridors over rows interfering with the lanes (a row held to
-  the horizon under `WaitOnly`; Lane evidence, the comparison without them, now `lane_safety.py --no-row-corridors`
-  and `test_a_corridor_over_a_row_keeps_a_row_held_under_wait_only`). The fallback was not implemented; layout
-  files keep 1.0 and 1.1. **Open for the maintainer.**
+  the horizon under `WaitOnly`; Lane evidence, the comparison without them). The fallback was not implemented; layout
+  files keep 1.0 and 1.1. Decided by Davide on 2026-12-05 (R1 above, W67): rows are left out of corridor derivation
+  by the controller, with no layout-file field.
 - **R4, rows held by a vehicle with no mission.** Counted by `LaneMonitor` over `HELD_BOUND` = 60 s, the episodes in a
   retry delay (`Fleet.delayed`) reported apart; printed by `LaneRunRecord` (`held`, `held_delayed`, `longest_hold`)
   and `lane_safety.py`. Evidence only, no failure.
@@ -731,9 +768,9 @@ Decisions of the fix of the review of `a8731835`:
 
 - **A wait for a row** is a traffic wait whose claim needs a row's zone that another vehicle holds (the replayed zone's
   `reserved_by`): a wait's resources are every item of its claim not yet held, blocked or not, and the claim onto a
-  junction always carries the zone. A wait whose claim needs a free row's zone and the row's corridor, held by another
-  vehicle, is counted apart (`corridor_waits`, R1's phenomenon); both features that speak of a vehicle waiting for its
-  row use the first definition. `lane_throughput.py` splits each mission's waits the same way.
+  junction always carries the zone. A wait whose claim needed a free row's zone and the row's corridor, held by another
+  vehicle, was counted apart (`corridor_waits`, R1's phenomenon) until R1 removed the corridors through rows and the
+  count with them; both features that speak of a vehicle waiting for its row use the first definition. `lane_throughput.py` splits each mission's waits the same way.
 - **A lane wait off a node** (the waiting body on no node) is a monitor violation, not skipped.
 - **The stress exits 1 on any failure kind but `deadlock`**: these worlds have no battery, so `battery_depleted`, like
   `stalled` and `invalid_decision`, is a defect of the world or its controller. It also lists the runs with no mission
