@@ -98,84 +98,123 @@ position, every reservation owned by a live mission).
 # pallet.py
 Operation = Literal["pick_up", "drop_off"]
 
+
 class PositionState(Enum):
-    FREE = "free"; RESERVED = "reserved"; OCCUPIED = "occupied"
+    FREE = "free"
+    RESERVED = "reserved"
+    OCCUPIED = "occupied"
+
 
 class Pallet:
-    id: str; sku: SKU; created_at: float; tags: FrozenMap
+    id: str
+    sku: SKU
+    created_at: float
+    tags: FrozenMap
+
     @property
-    def holder(self) -> Position | AGV | None: ...          # None once removed
+    def holder(self) -> Position | AGV | None: ...  # None once removed
     @property
-    def request(self) -> TransportRequest | None: ...       # its open transport request (set by the coordinator)
+    def request(self) -> TransportRequest | None: ...  # its open transport request (set by the coordinator)
+
 
 class Position:
-    id: str; holder: Holder; index: int
+    id: str
+    holder: Holder
+    index: int
+
     @property
-    def node(self) -> Node: ...                             # the service node; LayoutNotReady until bound
+    def node(self) -> Node: ...  # the service node; LayoutNotReady until bound
     @property
     def state(self) -> PositionState: ...
     @property
     def pallet(self) -> Pallet | None: ...
     @property
-    def reserved_by(self) -> Mission | None: ...            # the mission bringing a pallet
+    def reserved_by(self) -> Mission | None: ...  # the mission bringing a pallet
     @property
-    def exit_reserved_by(self) -> Mission | None: ...       # the mission that will take the pallet
-    def reserve(self, mission: Mission) -> None: ...        # FREE -> RESERVED; else ValueError
-    def release(self, mission: Mission, reason: str) -> None: ...       # RESERVED -> FREE, owner only
-    def reserve_exit(self, mission: Mission) -> None: ...   # OCCUPIED without exit reservation; else ValueError
+    def exit_reserved_by(self) -> Mission | None: ...  # the mission that will take the pallet
+    def reserve(self, mission: Mission) -> None: ...  # FREE -> RESERVED; else ValueError
+    def release(self, mission: Mission, reason: str) -> None: ...  # RESERVED -> FREE, owner only
+    def reserve_exit(self, mission: Mission) -> None: ...  # OCCUPIED without exit reservation; else ValueError
     def release_exit(self, mission: Mission, reason: str) -> None: ...  # owner only
+
     # library use: _place(pallet) at the end of a drop-off (RESERVED -> OCCUPIED, the reservation ends with
     # reason "arrived"); _take() -> Pallet at the end of a pick-up (OCCUPIED -> FREE, the exit reservation ends
     # with reason "departed")
 
+
 @dataclass(frozen=True)
 class Phase:
-    name: str                  # "lift", "descent", "travel_in", "travel_out", or a holder's own
-    duration: float            # finite, >= 0
-    distance: float = 0.0      # metres travelled inside the holder during the phase, drained at its end
-    loaded: bool = False       # whether the pallet is on board during the phase (the load weight of the drain)
+    name: str  # "lift", "descent", "travel_in", "travel_out", or a holder's own
+    duration: float  # finite, >= 0
+    distance: float = 0.0  # metres travelled inside the holder during the phase, drained at its end
+    loaded: bool = False  # whether the pallet is on board during the phase (the load weight of the drain)
+
 
 @dataclass(frozen=True)
 class Service:
-    extra: float = 0.0         # the holder's time added to the vehicle's base time, in one timeout
-    before: Phase | None = None   # before the base time (lift, travel into a truck)
-    after: Phase | None = None    # after the physical event, same mission state (descent)
-    leave: Phase | None = None    # after the physical event, in LEAVING; a drop-off only
+    extra: float = 0.0  # the holder's time added to the vehicle's base time, in one timeout
+    before: Phase | None = None  # before the base time (lift, travel into a truck)
+    after: Phase | None = None  # after the physical event, same mission state (descent)
+    leave: Phase | None = None  # after the physical event, in LEAVING; a drop-off only
 
-class Holder:                                               # base of holder entities
+
+class Holder:  # base of holder entities
     positions: tuple[Position, ...]
+
     def service_nodes(self) -> frozenset[Node]: ...
-    def free_positions(self) -> tuple[Position, ...]: ...   # FREE, in index order
-    def pallets(self, sku: SKU | None = None) -> tuple[Pallet, ...]: ...   # held now, index order
+    def free_positions(self) -> tuple[Position, ...]: ...  # FREE, in index order
+    def pallets(self, sku: SKU | None = None) -> tuple[Pallet, ...]: ...  # held now, index order
     def check_reachable(self, position: Position, agv: AGV, operation: Operation) -> str | None: ...  # a rule name
-    def service(self, position: Position, pallet: Pallet, agv: AGV, operation: Operation) -> Service: ...
+    def service(self, position: Position, pallet: Pallet, agv: AGV, operation: Operation) -> Service:
+        ...
         # called once when the service starts; draws the holder's random times; default Service()
-    def service_time(self, agv_type: AGVType, position: Position, operation: Operation, *,
-                     load_weight: float = 0.0) -> float: ...
+
+    def service_time(
+        self, agv_type: AGVType, position: Position, operation: Operation, *, load_weight: float = 0.0
+    ) -> float:
+        ...
         # the holder's own time for that service at a full battery, without the vehicle's base time; draws nothing
-    def service_lock(self, position: Position) -> simpy.Resource | None: ...   # an exclusive service; default None
-    def approach(self, position: Position, operation: Operation) -> tuple[Node, ...]: ...
+
+    def service_lock(self, position: Position) -> simpy.Resource | None: ...  # an exclusive service; default None
+    def approach(self, position: Position, operation: Operation) -> tuple[Node, ...]:
+        ...
         # the fixed path from the node where the router hands over to position.node, both included; default ()
-    def lanes(self) -> tuple[Lane, ...]: ...                # the holder's lanes; default (); Lane is plan 2's
-    def picked_up(self, position: Position, pallet: Pallet) -> None: ...   # hook after the position changed
+
+    def lanes(self) -> tuple[Lane, ...]: ...  # the holder's lanes; default (); Lane is plan 2's
+    def picked_up(self, position: Position, pallet: Pallet) -> None: ...  # hook after the position changed
     def dropped_off(self, position: Position, pallet: Pallet) -> None: ...
+
     # library use: _begin_service(position, agv, mission, operation) and _end_service(...) keep the holder's
     # service state and emit the service events of Task 9
 
+
 def create_pallet(position: Position, sku: SKU, *, tags: Mapping[str, Any] | None = None) -> Pallet: ...
 def remove_pallet(pallet: Pallet) -> None: ...
-def live_pallets(env: Environment) -> tuple[Pallet, ...]: ...    # created and not removed, in creation order
+def live_pallets(env: Environment) -> tuple[Pallet, ...]: ...  # created and not removed, in creation order
+
 
 # buffer.py
 class Buffer(Holder, Entity, kind="buffer"):
-    def __init__(self, *, env: Environment, name: str, node: NodeRef | PortRef, capacity: int,
-                 source: Sequence[SKU] = (), sink: bool = False, initial: Mapping[SKU, int] | None = None,
-                 pick_time: SamplerDescription[float] | float | Callable[[Pallet], float] = 0.0,
-                 put_time: SamplerDescription[float] | float | Callable[[Pallet], float] = 0.0,
-                 label: str | None = None) -> None: ...
-    node: Node                    # property, pending until bound; readonly
+    def __init__(
+        self,
+        *,
+        env: Environment,
+        name: str,
+        node: NodeRef | PortRef,
+        capacity: int,
+        source: Sequence[SKU] = (),
+        sink: bool = False,
+        initial: Mapping[SKU, int] | None = None,
+        pick_time: SamplerDescription[float] | float | Callable[[Pallet], float] = 0.0,
+        put_time: SamplerDescription[float] | float | Callable[[Pallet], float] = 0.0,
+        label: str | None = None,
+    ) -> None: ...
+
+    node: Node  # property, pending until bound; readonly
     capacity: int
-    def available(self, sku: SKU) -> Pallet | None: ...
+
+    def available(self, sku: SKU) -> Pallet | None:
+        ...
         # the first pallet of `sku` in index order with no exit reservation and no open request
 ```
 
@@ -202,15 +241,43 @@ Events (all `@event_type` in `events.py`; `touches` as written):
 
 ```python
 @event_type("pallet.created", touches={"buffer": ("pallets", "skus")})
-class PalletCreated(DomainEvent): pallet: str; sku: str; holder: str; position: str; tags: FrozenMap
+class PalletCreated(DomainEvent):
+    pallet: str
+    sku: str
+    holder: str
+    position: str
+    tags: FrozenMap
+
+
 @event_type("pallet.moved", touches={"buffer": ("pallets", "skus"), "agv": ("pallet",)})
-class PalletMoved(DomainEvent): pallet: str; source: str; target: str   # a position id or a vehicle id each
+class PalletMoved(DomainEvent):
+    pallet: str
+    source: str
+    target: str  # a position id or a vehicle id each
+
+
 @event_type("pallet.removed", touches={"buffer": ("pallets", "skus")})
-class PalletRemoved(DomainEvent): pallet: str; holder: str; position: str
+class PalletRemoved(DomainEvent):
+    pallet: str
+    holder: str
+    position: str
+
+
 @event_type("position.reserved", touches={"buffer": ("reserved", "exits")})
-class PositionReserved(DomainEvent): holder: str; position: str; mission: str; exit: bool
+class PositionReserved(DomainEvent):
+    holder: str
+    position: str
+    mission: str
+    exit: bool
+
+
 @event_type("position.released", touches={"buffer": ("reserved", "exits")})
-class PositionReleased(DomainEvent): holder: str; position: str; mission: str; exit: bool; reason: str
+class PositionReleased(DomainEvent):
+    holder: str
+    position: str
+    mission: str
+    exit: bool
+    reason: str
     # reason: "arrived" | "departed" | "revoked" | "replaced"
 ```
 
@@ -262,125 +329,183 @@ fixtures whose recorded parking or charging state changes (`tests/fixtures/trace
 ```python
 # mission.py
 class MissionState(Enum):
-    CONFIRMED = "confirmed"; UNLOADED_TRAVEL = "unloaded_travel"; PICKING_UP = "picking_up"
-    LOADED_TRAVEL = "loaded_travel"; DROPPING_OFF = "dropping_off"; LEAVING = "leaving"
-    CONCLUDED = "concluded"; REVOKED = "revoked"
+    CONFIRMED = "confirmed"
+    UNLOADED_TRAVEL = "unloaded_travel"
+    PICKING_UP = "picking_up"
+    LOADED_TRAVEL = "loaded_travel"
+    DROPPING_OFF = "dropping_off"
+    LEAVING = "leaving"
+    CONCLUDED = "concluded"
+    REVOKED = "revoked"
+
 
 class Mission:
-    id: str; fleet: Fleet; agv: AGV; pallet: Pallet; destination: Position
-    origin: Position                       # the pallet's position at confirmation or at the last replacement
-    after: Mission | None                  # the mission it follows in the vehicle's queue
+    id: str
+    fleet: Fleet
+    agv: AGV
+    pallet: Pallet
+    destination: Position
+    origin: Position  # the pallet's position at confirmation or at the last replacement
+    after: Mission | None  # the mission it follows in the vehicle's queue
     request: TransportRequest | None
     state: MissionState
-    confirmed_at: float; started_at: float | None; picked_up_at: float | None
-    dropped_off_at: float | None; concluded_at: float | None
+    confirmed_at: float
+    started_at: float | None
+    picked_up_at: float | None
+    dropped_off_at: float | None
+    concluded_at: float | None
     give_ups: int
 
-class MissionExecutor:                     # the TravelHost of its fleet
+
+class MissionExecutor:  # the TravelHost of its fleet
     def __init__(self, fleet: Fleet) -> None: ...
+
     fleet: Fleet
     travels: TravelExecutor
+
     def start(self, mission: Mission) -> None: ...
     def move(self, agv: AGV, target: Node, purpose: SendPurpose) -> None: ...
     def charge(self, agv: AGV, station: ChargingStation, until: float) -> None: ...
+
     # TravelHost members: env, graph, router, traffic_controller, lookahead_margin, parking_areas,
     # service_nodes, lane_nodes, head, departed, may_give_up, give_ups
 
+
 # travel.py
 class TravelExecutor:
-    def stop_node(self, agv: AGV) -> Node: ...      # where an interrupt now would bring agv to rest (F-14)
+    def stop_node(self, agv: AGV) -> Node: ...  # where an interrupt now would bring agv to rest (F-14)
+
 
 # agv.py
 @dataclass(frozen=True)
 class LiftSpeeds:
-    up_loaded: float; up_unloaded: float; down_loaded: float; down_unloaded: float   # m/s, finite and > 0
+    up_loaded: float
+    up_unloaded: float
+    down_loaded: float
+    down_unloaded: float  # m/s, finite and > 0
 
-class AGVType:                             # gains, keyword-only
-    compatible: Callable[[Pallet | Position], bool]   # default: always
-    battery_capacity: float | None                    # None switches the battery off (W41)
-    lift: LiftSpeeds | None = None                    # None: the type cannot lift; read by plan 2's Rack (Task 24)
+
+class AGVType:  # gains, keyword-only
+    compatible: Callable[[Pallet | Position], bool]  # default: always
+    battery_capacity: float | None  # None switches the battery off (W41)
+    lift: LiftSpeeds | None = None  # None: the type cannot lift; read by plan 2's Rack (Task 24)
+
 
 # fleet.py
 SendPurpose = Literal["rest", "make_way", "charging"]
 
-class MissionRules:                        # the hook of a layer above (W49); every method a no-op by default
-    def check_assign(self, fleet: Fleet, pallet: Pallet, destination: Position, agv: AGV,
-                     after: Mission | None) -> str | None: ...
+
+class MissionRules:  # the hook of a layer above (W49); every method a no-op by default
+    def check_assign(
+        self, fleet: Fleet, pallet: Pallet, destination: Position, agv: AGV, after: Mission | None
+    ) -> str | None: ...
     def check_revoke(self, mission: Mission) -> str | None: ...
     def check_replace(self, mission: Mission, pallet: Pallet) -> str | None: ...
     def check_charge(self, agv: AGV, station: ChargingStation) -> str | None: ...
     def confirmed(self, mission: Mission) -> None: ...
     def revoked(self, mission: Mission) -> None: ...
     def replaced(self, mission: Mission, previous: Pallet) -> None: ...
-    def charging(self, agv: AGV) -> None: ...          # before the charge's own reservation or request
+    def charging(self, agv: AGV) -> None: ...  # before the charge's own reservation or request
     def concluded(self, mission: Mission) -> None: ...  # after mission.concluded
     def departed(self, agv: AGV, node: Node) -> None: ...  # after the fleet's own handling of TravelHost.departed
 
+
 class Fleet(Entity, kind="fleet"):
-    def __init__(self, *, env: Environment, graph: GraphRef, vehicles: Sequence[AGV],
-                 parking_areas: Sequence[ParkingArea] = (), charging_stations: Sequence[ChargingStation] = (),
-                 traffic_controller: TrafficController | None = None, router: Router | None = None,
-                 lookahead_margin: float = 0.0, rules: MissionRules | None = None, name: str | None = None,
-                 label: str | None = None) -> None: ...
-    vehicles: tuple[AGV, ...]; parking_areas: tuple[ParkingArea, ...]
-    charging_stations: tuple[ChargingStation, ...]; traffic_controller: TrafficController; router: Router
-    graph: LayoutGraph; lookahead_margin: float; executor: MissionExecutor; rules: MissionRules
-    coordinator: Coordinator | None        # set by Coordinator()
+    def __init__(
+        self,
+        *,
+        env: Environment,
+        graph: GraphRef,
+        vehicles: Sequence[AGV],
+        parking_areas: Sequence[ParkingArea] = (),
+        charging_stations: Sequence[ChargingStation] = (),
+        traffic_controller: TrafficController | None = None,
+        router: Router | None = None,
+        lookahead_margin: float = 0.0,
+        rules: MissionRules | None = None,
+        name: str | None = None,
+        label: str | None = None,
+    ) -> None: ...
+
+    vehicles: tuple[AGV, ...]
+    parking_areas: tuple[ParkingArea, ...]
+    charging_stations: tuple[ChargingStation, ...]
+    traffic_controller: TrafficController
+    router: Router
+    graph: LayoutGraph
+    lookahead_margin: float
+    executor: MissionExecutor
+    rules: MissionRules
+    coordinator: Coordinator | None  # set by Coordinator()
+
     def assign(self, pallet: Pallet, destination: Position, agv: AGV, after: Mission | None = None) -> Mission: ...
     def revoke(self, mission: Mission) -> None: ...
     def replace_pallet(self, mission: Mission, pallet: Pallet) -> None: ...
     def send(self, agv: AGV, target: Node | ParkingArea | ChargingStation, purpose: SendPurpose) -> None: ...
     def charge(self, agv: AGV, station: ChargingStation, until: float = 1.0) -> None: ...
-    def current(self, agv: AGV) -> Mission | None: ...      # the mission in progress
-    def queue(self, agv: AGV) -> tuple[Mission, ...]: ...   # confirmed, not started, in order
-    def busy(self, agv: AGV) -> bool: ...                   # a mission in progress, a send move, or a charge
-    def moving(self, agv: AGV) -> bool: ...                 # a rest or make-way move in progress
-    def start_node(self, agv: AGV) -> Node: ...             # executor.travels.stop_node when moving, else its node
-    def charging(self, agv: AGV) -> bool: ...               # from charge() until it departs the station's node
-    def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool: ...
+    def current(self, agv: AGV) -> Mission | None: ...  # the mission in progress
+    def queue(self, agv: AGV) -> tuple[Mission, ...]: ...  # confirmed, not started, in order
+    def busy(self, agv: AGV) -> bool: ...  # a mission in progress, a send move, or a charge
+    def moving(self, agv: AGV) -> bool: ...  # a rest or make-way move in progress
+    def start_node(self, agv: AGV) -> Node: ...  # executor.travels.stop_node when moving, else its node
+    def charging(self, agv: AGV) -> bool: ...  # from charge() until it departs the station's node
+    def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool:
+        ...
         # the reservation controller's call: coordinator.make_way(...) (Task 10); False without a coordinator
+
     @property
-    def service_nodes(self) -> frozenset[Node]: ...
+    def service_nodes(self) -> frozenset[Node]:
+        ...
         # its stations' nodes and the service_nodes() of every entity of the environment that defines it (holders;
         # plan 2's Dock, whose trucks arrive after activation), computed at activation
+
 
 # parking.py
 class ParkingArea(Entity, kind="parking_area"):
     capacity: int
+
     @property
-    def available(self) -> int: ...                 # capacity - len(parked) - len(reserved)
+    def available(self) -> int: ...  # capacity - len(parked) - len(reserved)
     @property
-    def parked(self) -> tuple[AGV, ...]: ...        # in order of arrival
+    def parked(self) -> tuple[AGV, ...]: ...  # in order of arrival
     @property
-    def reserved(self) -> tuple[AGV, ...]: ...      # in order of reservation
-    def reserve(self, agv: AGV) -> None: ...        # ValueError when none is available or agv holds one here
-    def arrive(self, agv: AGV) -> None: ...         # reserved -> parked; before activation, a vehicle on the node
-    def leave(self, agv: AGV) -> None: ...          # parked -> gone
-    def release(self, agv: AGV, reason: Literal["preempted", "stopped"]) -> None: ...   # reserved -> gone
+    def reserved(self) -> tuple[AGV, ...]: ...  # in order of reservation
+    def reserve(self, agv: AGV) -> None: ...  # ValueError when none is available or agv holds one here
+    def arrive(self, agv: AGV) -> None: ...  # reserved -> parked; before activation, a vehicle on the node
+    def leave(self, agv: AGV) -> None: ...  # parked -> gone
+    def release(self, agv: AGV, reason: Literal["preempted", "stopped"]) -> None: ...  # reserved -> gone
+
     # enter (a process) and available_capacity stay for FleetCoordinator until Task 18
+
 
 # charging.py
 class ChargingStation(Entity, kind="charging_station"):
-    n_slots: int                                     # the number of places
+    n_slots: int  # the number of places
+
     @property
-    def available(self) -> int: ...                  # n_slots - len(occupants) - len(reserved)
+    def available(self) -> int: ...  # n_slots - len(occupants) - len(reserved)
     @property
     def occupants(self) -> tuple[AGV, ...]: ...
     @property
     def reserved(self) -> tuple[AGV, ...]: ...
     @property
-    def queue(self) -> tuple[AGV, ...]: ...          # requests, oldest first
+    def queue(self) -> tuple[AGV, ...]: ...  # requests, oldest first
     def reserve(self, agv: AGV) -> None: ...
     def request(self, agv: AGV, until: float) -> None: ...
-    def arrive(self, agv: AGV) -> None: ...          # reserved -> occupant
-    def leave(self, agv: AGV) -> AGV | None: ...     # frees the place; the oldest request gets it; its vehicle
-    def recharge(self, agv: AGV, target_pct: float = 1.0) -> ProcessGenerator: ...
+    def arrive(self, agv: AGV) -> None: ...  # reserved -> occupant
+    def leave(self, agv: AGV) -> AGV | None: ...  # frees the place; the oldest request gets it; its vehicle
+    def recharge(self, agv: AGV, target_pct: float = 1.0) -> ProcessGenerator:
+        ...
         # the new layer calls it for an occupant only; FleetCoordinator keeps Task 7's recharge(on_granted=) and its
         # slot wait until Task 18
 
+
 @dataclass(frozen=True)
-class StationUse:                                    # View.station_use (Task 10)
-    occupied: int; reserved: int; queued: int; places: int
+class StationUse:  # View.station_use (Task 10)
+    occupied: int
+    reserved: int
+    queued: int
+    places: int
 ```
 
 `AGVType` gains `compatible`, `battery_capacity` and `lift`: `battery_capacity=None` switches the battery off
@@ -820,11 +945,25 @@ Recorded state of `coordinator`: `requests` (list of open request ids). Events:
 
 ```python
 @event_type("request.opened", touches={"coordinator": ("requests",)})
-class RequestOpened(DomainEvent): request: str; pallet: str; destination: str
+class RequestOpened(DomainEvent):
+    request: str
+    pallet: str
+    destination: str
+
+
 @event_type("request.closed", touches={"coordinator": ("requests",)})
-class RequestClosed(DomainEvent): request: str; mission: str | None; reason: str   # "assigned" | "cancelled"
+class RequestClosed(DomainEvent):
+    request: str
+    mission: str | None
+    reason: str  # "assigned" | "cancelled"
+
+
 @event_type("decision.applied")
-class DecisionApplied(DomainEvent): coordinator: str; slot: str; decision: str; subjects: tuple[str, ...]
+class DecisionApplied(DomainEvent):
+    coordinator: str
+    slot: str
+    decision: str
+    subjects: tuple[str, ...]
 ```
 
 - [ ] Tests (`test_decision_round.py`), with scripted slots that return a list of answers: a round only at an instant
@@ -875,19 +1014,29 @@ the existing `StayInPlace` gains `decide` and `listens` beside `reposition`), `_
 **Interfaces (produces):**
 
 ```python
-class NearestIdle:      # Dispatch; listens REQUEST_OPENED, VEHICLE_IDLE, POSITION_FREED, PALLET_CREATED, TIMER
+class NearestIdle:  # Dispatch; listens REQUEST_OPENED, VEHICLE_IDLE, POSITION_FREED, PALLET_CREATED, TIMER
     def decide(self, view: View) -> Assign | None: ...
-class RoundRobin:       # Dispatch; same triggers; a cursor over idle compatible vehicles, fleet then id order
+
+
+class RoundRobin:  # Dispatch; same triggers; a cursor over idle compatible vehicles, fleet then id order
     def __init__(self) -> None: ...
     def decide(self, view: View) -> Assign | None: ...
-class StayInPlace:      # Rest; listens VEHICLE_IDLE
+
+
+class StayInPlace:  # Rest; listens VEHICLE_IDLE
     def decide(self, view: View) -> Send | None: ...
-class NearestParking:   # Rest; listens VEHICLE_IDLE
+
+
+class NearestParking:  # Rest; listens VEHICLE_IDLE
     def decide(self, view: View) -> Send | None: ...
+
+
 class ThresholdThenFull:  # Charging; listens VEHICLE_IDLE, VEHICLE_READY
     def __init__(self, threshold: float = 0.2, until: float = 1.0) -> None: ...
     def decide(self, view: View) -> Charge | None: ...
-class EnergyAware:        # Charging; listens VEHICLE_IDLE, VEHICLE_READY
+
+
+class EnergyAware:  # Charging; listens VEHICLE_IDLE, VEHICLE_READY
     def __init__(self, reserve: float = 0.0, until: float = 1.0) -> None: ...
     def decide(self, view: View) -> Charge | None: ...
 ```

@@ -220,21 +220,27 @@ acceptance file is created by Task 22. Nothing is left here.
 # layout/binding.py: plan 1's Placement "outlined" and ComponentKind.outline (plan 1, Task 4) are implemented here
 
 # layout/kinds.py
-PLACEMENTS: Mapping[str, Placement]   # plan 1's, plus stand, production_line: beside; rack, staging_area, dock:
-                                      # outlined
-KINDS_1_2: frozenset[str]             # {"stand", "rack", "staging_area", "dock", "production_line"}
+PLACEMENTS: Mapping[str, Placement]  # plan 1's, plus stand, production_line: beside; rack, staging_area, dock:
+# outlined
+KINDS_1_2: frozenset[str]  # {"stand", "rack", "staging_area", "dock", "production_line"}
+
 
 # layout/auto.py
 @dataclass(frozen=True)
-class TargetMetadata:   # today's fields, plus
-    outline: Outline | None = None    # outlined kinds only, required for them; saved as four [x, y, 0.0] points
+class TargetMetadata:  # today's fields, plus
+    outline: Outline | None = None  # outlined kinds only, required for them; saved as four [x, y, 0.0] points
 
-def auto_algorithm(targets: Iterable[TargetMetadata]) -> str: ...
+
+def auto_algorithm(targets: Iterable[TargetMetadata]) -> str:
+    ...
     # "layered-v3" when a target's kind is in KINDS_1_2; else "layered-v2" or "layered-v1" as before
-def outline_box(origin: Point, heading: float, along: tuple[float, float],
-                across: tuple[float, float]) -> Outline: ...
+
+
+def outline_box(origin: Point, heading: float, along: tuple[float, float], across: tuple[float, float]) -> Outline:
+    ...
     # the rectangle along[0]..along[1] by across[0]..across[1] in the frame at `origin` turned by `heading` degrees,
     # across positive to the left; corners counter-clockwise from (along[0], across[0]); shared by the components
+
 
 # layout/identity.py
 AUTO_ALGORITHMS = ("layered-v1", "layered-v2", "layered-v3")
@@ -296,10 +302,14 @@ saved `outline` points (four `[x, y, 0.0]`) need the same normalization by their
 ```python
 class Stand(Holder, Entity, kind="stand"):
     def __init__(self, *, env: Environment, name: str, node: NodeRef | PortRef, label: str | None = None) -> None: ...
-    node: Node                 # property, pending until bound; readonly
-    position: Position         # its one position, "<id>/0"
+
+    node: Node  # property, pending until bound; readonly
+    position: Position  # its one position, "<id>/0"
+
     @property
     def pallet(self) -> Pallet | None: ...
+
+
 # registered: ComponentKind("stand", nodes=("node",), placement="beside")
 ```
 
@@ -326,24 +336,48 @@ registers `no_lift` with `register_rules` (plan 1, Task 10).
 **Interfaces (produces):**
 
 ```python
-RackSide = Literal["left", "right"]   # seen along the aisle, from its first vertical to its last
+RackSide = Literal["left", "right"]  # seen along the aisle, from its first vertical to its last
+
 
 @dataclass(frozen=True)
 class RackSlot:
-    span: int; place: int; side: RackSide; level: int
+    span: int
+    place: int
+    side: RackSide
+    level: int
+
 
 class Rack(Holder, Entity, kind="rack"):
-    def __init__(self, *, env: Environment, name: str, aisle: Sequence[NodeRef | PortRef], levels: Sequence[float],
-                 sides: Sequence[RackSide] = ("left", "right"), places_per_span: int = 1, bay_width: float = 1.0,
-                 depth: float = 1.2, aisle_width: float = 3.0, heading: float | None = None,
-                 label: str | None = None) -> None: ...
+    def __init__(
+        self,
+        *,
+        env: Environment,
+        name: str,
+        aisle: Sequence[NodeRef | PortRef],
+        levels: Sequence[float],
+        sides: Sequence[RackSide] = ("left", "right"),
+        places_per_span: int = 1,
+        bay_width: float = 1.0,
+        depth: float = 1.2,
+        aisle_width: float = 3.0,
+        heading: float | None = None,
+        label: str | None = None,
+    ) -> None:
+        ...
         # aisle: the aisle node of each vertical, in order along the aisle; levels: heights in metres
-    verticals: int; spans: int; levels: tuple[float, ...]; sides: tuple[RackSide, ...]
+
+    verticals: int
+    spans: int
+    levels: tuple[float, ...]
+    sides: tuple[RackSide, ...]
+
     def slot(self, span: int, place: int, side: RackSide, level: int) -> Position: ...
     def address(self, position: Position) -> RackSlot: ...
-    def vertical(self, position: Position) -> int: ...        # span * places_per_span + place
+    def vertical(self, position: Position) -> int: ...  # span * places_per_span + place
     def height(self, position: Position) -> float: ...
     def aisle_node(self, vertical: int) -> Node: ...
+
+
 # registered: ComponentKind("rack", nodes=("aisle",), placement="outlined", outline=<the rack's box>)
 ```
 
@@ -403,37 +437,59 @@ Task 10); `StagingArea` overrides plan 1's `Holder.lanes`, `approach` and `check
 
 ```python
 # lanes.py
-Side = Literal["start", "end"]   # the end of a row at column 0, and the end at the last column
+Side = Literal["start", "end"]  # the end of a row at column 0, and the end at the last column
+
 
 @dataclass(frozen=True, eq=False)
 class Lane:
-    area: StagingArea; row: int
-    nodes: tuple[Node, ...]          # start access node, the positions by column, end access node
-    junctions: tuple[Node, Node]     # the other neighbour of the start access node, and of the end access node
-    zone: Zone                       # the declared lane zone, as the network resolved it
+    area: StagingArea
+    row: int
+    nodes: tuple[Node, ...]  # start access node, the positions by column, end access node
+    junctions: tuple[Node, Node]  # the other neighbour of the start access node, and of the end access node
+    zone: Zone  # the declared lane zone, as the network resolved it
+
     def access(self, side: Side) -> Node: ...
-    def path(self, node: Node, side: Side) -> tuple[Node, ...]: ...   # the access node of `side` up to `node`
+    def path(self, node: Node, side: Side) -> tuple[Node, ...]: ...  # the access node of `side` up to `node`
+
 
 # staging.py
 class StagingArea(Holder, Entity, kind="staging_area"):
-    def __init__(self, *, env: Environment, name: str, rows: Sequence[Sequence[NodeRef | PortRef]],
-                 access: Sequence[tuple[NodeRef | PortRef, NodeRef | PortRef]], drop_off: Side = "start",
-                 pick_up: Side = "end", pitch: tuple[float, float] = (1.2, 0.8),
-                 margin: tuple[float, float] = (0.2, 0.0), heading: float | None = None,
-                 label: str | None = None) -> None: ...
+    def __init__(
+        self,
+        *,
+        env: Environment,
+        name: str,
+        rows: Sequence[Sequence[NodeRef | PortRef]],
+        access: Sequence[tuple[NodeRef | PortRef, NodeRef | PortRef]],
+        drop_off: Side = "start",
+        pick_up: Side = "end",
+        pitch: tuple[float, float] = (1.2, 0.8),
+        margin: tuple[float, float] = (0.2, 0.0),
+        heading: float | None = None,
+        label: str | None = None,
+    ) -> None:
+        ...
         # rows[r][c]: the node of the position at row r, column c; access[r]: (start, end) access nodes of row r;
         # pitch and margin (along the rows, across them) are drawing geometry only
-    rows: int; columns: int; drop_off: Side; pick_up: Side
+
+    rows: int
+    columns: int
+    drop_off: Side
+    pick_up: Side
+
     def position(self, row: int, column: int) -> Position: ...
     def address(self, position: Position) -> tuple[int, int]: ...
     def side(self, operation: Operation) -> Side: ...
-    def lane(self, row: int) -> Lane: ...                  # after activation
-    def lanes(self) -> tuple[Lane, ...]: ...               # plan 1's Holder.lanes, in row order
+    def lane(self, row: int) -> Lane: ...  # after activation
+    def lanes(self) -> tuple[Lane, ...]: ...  # plan 1's Holder.lanes, in row order
     def path(self, position: Position, side: Side) -> tuple[Node, ...]: ...
     def reachable(self, position: Position, side: Side) -> bool: ...
+
     # Holder: approach(position, op) == path(position, side(op)); check_reachable -> "lane_blocked" |
     # "lane_conflict" | None; service_nodes(): positions, access nodes and junctions; service: Service();
     # service_lock: None; service_time: 0.0
+
+
 # registered: ComponentKind("staging_area", nodes=("positions", "access"), placement="outlined", outline=<box>)
 # (constructor flattens rows row by row into _pending_positions and access into (start, end) pairs, row by row)
 ```
@@ -485,8 +541,17 @@ choice of point 6 below is taken, `policies.py`.
 
 ```python
 # lanes.py
-def lane_route(router: Router, view: TrafficView, request: RouteRequest, *, lane_nodes: frozenset[Node],
-               head: tuple[Node, ...] = (), tail: tuple[Node, ...] = ()) -> Route | None: ...
+def lane_route(
+    router: Router,
+    view: TrafficView,
+    request: RouteRequest,
+    *,
+    lane_nodes: frozenset[Node],
+    head: tuple[Node, ...] = (),
+    tail: tuple[Node, ...] = (),
+) -> Route | None: ...
+
+
 # consumed, with their plan 1 signatures: TravelHost.lane_nodes and head, TravelExecutor.travel(tail=) (plan 1,
 # Task 7); View.route_cost, energy and first_free with positions (plan 1, Task 10)
 ```
@@ -694,26 +759,53 @@ registers `no_pick_up` with `register_rules`; `Truck` raises plan 1's `TRUCK_ARR
 
 ```python
 class Dock(Entity, kind="dock"):
-    def __init__(self, *, env: Environment, name: str, node: NodeRef | PortRef, length: float = 13.6,
-                 width: float = 2.4, label: str | None = None) -> None: ...
-    node: Node; length: float; width: float
+    def __init__(
+        self,
+        *,
+        env: Environment,
+        name: str,
+        node: NodeRef | PortRef,
+        length: float = 13.6,
+        width: float = 2.4,
+        label: str | None = None,
+    ) -> None: ...
+
+    node: Node
+    length: float
+    width: float
+
     @property
     def truck(self) -> Truck | None: ...
-    def service_nodes(self) -> frozenset[Node]: ...   # {node}
+    def service_nodes(self) -> frozenset[Node]: ...  # {node}
+
+
 # registered: ComponentKind("dock", nodes=("node",), placement="outlined", outline=<the bed's box>)
 
+
 class Truck(Holder, Entity, kind="truck"):
-    def __init__(self, *, env: Environment, dock: Dock, capacity: int, name: str | None = None,
-                 label: str | None = None) -> None: ...   # the truck arrives at the dock
-    dock: Dock; capacity: int
+    def __init__(
+        self, *, env: Environment, dock: Dock, capacity: int, name: str | None = None, label: str | None = None
+    ) -> None: ...  # the truck arrives at the dock
+
+    dock: Dock
+    capacity: int
+
     @property
     def inside(self) -> AGV | None: ...
-    def depart(self) -> tuple[Pallet, ...]: ...   # the pallets it leaves with, in index order
+    def depart(self) -> tuple[Pallet, ...]: ...  # the pallets it leaves with, in index order
+
 
 @event_type("truck.arrived", touches={"dock": ("truck",)})
-class TruckArrived(DomainEvent): truck: str; dock: str
+class TruckArrived(DomainEvent):
+    truck: str
+    dock: str
+
+
 @event_type("truck.departed", touches={"dock": ("truck",)})
-class TruckDeparted(DomainEvent): truck: str; dock: str; pallets: tuple[str, ...]
+class TruckDeparted(DomainEvent):
+    truck: str
+    dock: str
+    pallets: tuple[str, ...]
 ```
 
 Rules fixed here. `Truck(...)` raises `ValueError` when the dock holds a truck; it emits `entity.created`, then

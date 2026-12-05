@@ -75,25 +75,28 @@ routine. Gates: after Task 47 the comparison with the chronology recorded; after
 ```python
 TRACE_SCHEMA = "simulatte.demand-trace"
 TRACE_VERSION = 1
-TRACE_FILE = "demand-trace.jsonl"          # the name under env.artifacts_dir
+TRACE_FILE = "demand-trace.jsonl"  # the name under env.artifacts_dir
+
 
 @dataclass(frozen=True)
 class DemandTrace:
-    skus: tuple[str, ...]                  # the master order of the configuration's SKUs
-    orders: tuple[Order, ...]              # by sequence, 1, 2, ... without gaps
+    skus: tuple[str, ...]  # the master order of the configuration's SKUs
+    orders: tuple[Order, ...]  # by sequence, 1, 2, ... without gaps
+
     @property
-    def sha256(self) -> str: ...           # "sha256:" + hexdigest of to_bytes()
+    def sha256(self) -> str: ...  # "sha256:" + hexdigest of to_bytes()
     def to_bytes(self) -> bytes: ...
     @classmethod
-    def from_bytes(cls, data: bytes) -> DemandTrace: ...   # ValueError for any non-canonical byte
+    def from_bytes(cls, data: bytes) -> DemandTrace: ...  # ValueError for any non-canonical byte
     @classmethod
     def read(cls, path: str | Path) -> DemandTrace: ...
     def write(self, path: str | Path) -> None: ...
-    def until(self, horizon: float) -> DemandTrace: ...    # the orders whose issue is before horizon
+    def until(self, horizon: float) -> DemandTrace: ...  # the orders whose issue is before horizon
+
 
 class Plant:
     @property
-    def demand_trace(self) -> DemandTrace: ...             # the orders issued so far
+    def demand_trace(self) -> DemandTrace: ...  # the orders issued so far
 ```
 
 The format, fixed: UTF-8, lines ended by `\n`, no other whitespace. Line 1 is the header
@@ -138,17 +141,19 @@ not plan 4's generator.
 **Interfaces (produces):**
 
 ```python
-class PlantKPIs(Collector):                # scope: plant.coordinator; keys "coordinator/<name>"
+class PlantKPIs(Collector):  # scope: plant.coordinator; keys "coordinator/<name>"
     def __init__(self, plant: Plant) -> None: ...
+
 
 @dataclass(frozen=True)
 class PlantCollectors:
     plant: PlantKPIs
-    fleets: Mapping[str, FleetKPIs]        # by fleet key of Plant.fleets
+    fleets: Mapping[str, FleetKPIs]  # by fleet key of Plant.fleets
     traffic: Mapping[str, TrafficKPIs]
 
+
 class Plant:
-    def attach_kpis(self) -> PlantCollectors: ...   # before activation; RuntimeError after, nothing attached
+    def attach_kpis(self) -> PlantCollectors: ...  # before activation; RuntimeError after, nothing attached
 ```
 
 The window is Simulatte's `observation_window(env)` (`simulatte/kpi.py`): `[t_0, t_1)` after `plant.run()`; `[t_0,

@@ -127,29 +127,36 @@ comment, the `execution-native` macOS lane), `CLAUDE.md` (CI line), `CONTRIBUTIN
 # simulatte/failures.py
 FailureKind = Literal["invalid_decision", "deadlock", "battery_depleted", "stalled"]
 
+
 @dataclass(frozen=True)
 class Diagnosis:
     time: float
     vehicles: tuple[str, ...] = ()
     missions: tuple[str, ...] = ()
     positions: tuple[str, ...] = ()
-    held: tuple[tuple[str, tuple[str, ...]], ...] = ()       # (vehicle id, resource ids), vehicles in id order
+    held: tuple[tuple[str, tuple[str, ...]], ...] = ()  # (vehicle id, resource ids), vehicles in id order
     requested: tuple[tuple[str, tuple[str, ...]], ...] = ()
-    slot: str | None = None                                   # invalid_decision only
-    inputs: FrozenMap | None = None                           # the view's inputs relevant to the decision
+    slot: str | None = None  # invalid_decision only
+    inputs: FrozenMap | None = None  # the view's inputs relevant to the decision
     decision: str | None = None
     rule: str | None = None
-    detail: FrozenMap | None = None                           # anything else the detector knows (levels, passes)
-    def to_dict(self) -> dict[str, Any]: ...                  # plain JSON-safe data, keys sorted
+    detail: FrozenMap | None = None  # anything else the detector knows (levels, passes)
+
+    def to_dict(self) -> dict[str, Any]: ...  # plain JSON-safe data, keys sorted
+
 
 class RunFailure(Exception):
     def __init__(self, kind: FailureKind, message: str, diagnosis: Diagnosis) -> None: ...
+
     kind: FailureKind
     message: str
-    diagnosis: Diagnosis                                      # args == (kind, message, diagnosis)
+    diagnosis: Diagnosis  # args == (kind, message, diagnosis)
 
-def fail(env: Environment, kind: FailureKind, message: str, diagnosis: Diagnosis) -> NoReturn: ...
+
+def fail(env: Environment, kind: FailureKind, message: str, diagnosis: Diagnosis) -> NoReturn:
+    ...
     # emits run.failed when wanted, then raises RunFailure
+
 
 # simulatte/events.py
 @event_type("run.failed")
@@ -158,11 +165,14 @@ class RunFailed(DomainEvent):
     message: str
     diagnosis: FrozenMap
 
+
 # simulatte/environment.py
 class Environment:
-    settle_limit: int   # default 1000; settable until activation, else RuntimeError
-    def at_settle(self, callback: Callable[[], object], *,
-                  describe: Callable[[], Mapping[str, Any]] | None = None) -> None: ...
+    settle_limit: int  # default 1000; settable until activation, else RuntimeError
+
+    def at_settle(
+        self, callback: Callable[[], object], *, describe: Callable[[], Mapping[str, Any]] | None = None
+    ) -> None: ...
 ```
 
 Semantics of `at_settle`, fixed here: callbacks run in registration order, once per pass. A pass runs after
@@ -213,15 +223,17 @@ view only if it lists the fields (`src/simulatte/studio/` and its test), `tests/
 # store.replications(run_id) items gain "failure_kind": str | None, "failure_kpis": dict | None and
 #   "stopped_at": float | None (from the details of the replication's attempt)
 
+
 @dataclass(frozen=True)
 class Missing:
     configuration: int
     index: int
     status: str
     attempt: str | None
-    failure_kind: str | None            # None unless the replication failed with a RunFailure
-    stopped_at: float | None            # the failure instant of a RunFailure
-    kpis: Mapping[str, float] | None    # the replication's KPIs over [t_0, stopped_at] (companion R-08)
+    failure_kind: str | None  # None unless the replication failed with a RunFailure
+    stopped_at: float | None  # the failure instant of a RunFailure
+    kpis: Mapping[str, float] | None  # the replication's KPIs over [t_0, stopped_at] (companion R-08)
+
 
 @dataclass(frozen=True)
 class PairedRow:
@@ -229,10 +241,12 @@ class PairedRow:
     label: str
     kpi: str
     paired: Paired
-    removed_by_failure: int             # indices where either side failed with a RunFailure
+    removed_by_failure: int  # indices where either side failed with a RunFailure
+
 
 class ExperimentReport:
-    def failures(self) -> dict[str, int]: ...   # kind -> count over failed replications, kinds sorted
+    def failures(self) -> dict[str, int]: ...  # kind -> count over failed replications, kinds sorted
+
     # to_dict adds "failures_by_kind", each missing replication's "stopped_at" and "kpis", and each paired row's
     # "removed_by_failure"
 ```
@@ -266,23 +280,26 @@ its KPIs (companion R-08, R-09).
 Placement = Literal["beside", "centred", "outlined"]
 Outline = tuple[Point, Point, Point, Point]
 
+
 @dataclass(frozen=True)
 class ComponentKind:
     kind: str
-    nodes: tuple[str, ...] = ()        # fields bound from node handles, in order: "_pending_<f>" -> "_<f>",
-                                       # one handle or a tuple of them
-    graph: bool = False                # "_pending_graph" -> "_graph", after the traffic controllers
-    placement: Placement | None = None # a facility placed at its first node (layered-v2); None: no facility
-    relocate: bool = False             # the AGV rule: bind through the "current_node" setter, which emits agv.placed
+    nodes: tuple[str, ...] = ()  # fields bound from node handles, in order: "_pending_<f>" -> "_<f>",
+    # one handle or a tuple of them
+    graph: bool = False  # "_pending_graph" -> "_graph", after the traffic controllers
+    placement: Placement | None = None  # a facility placed at its first node (layered-v2); None: no facility
+    relocate: bool = False  # the AGV rule: bind through the "current_node" setter, which emits agv.placed
     outline: Callable[[Any, Mapping[str, tuple[str, ...]], NetworkGeometry], Outline] | None = None
-        # required exactly when placement == "outlined": (entity, the node ids bound to each node field, the
-        # network) -> the four corners
+    # required exactly when placement == "outlined": (entity, the node ids bound to each node field, the
+    # network) -> the four corners
 
-def register_kind(spec: ComponentKind) -> None: ...   # equal spec again: no-op; a different one: ValueError
+
+def register_kind(spec: ComponentKind) -> None: ...  # equal spec again: no-op; a different one: ValueError
 def registered(kind: str) -> ComponentKind | None: ...
 
+
 # layout/kinds.py (new): the placement table of the automatic placement, the data of layered-v2
-PLACEMENTS: Mapping[str, Placement]   # warehouse: beside; parking_area, charging_station: centred
+PLACEMENTS: Mapping[str, Placement]  # warehouse: beside; parking_area, charging_station: centred
 ```
 
 The registry replaces the `isinstance` chain of `bind_components` and the hard-coded field names of
@@ -320,23 +337,47 @@ outcome, counted by kind).
 
 ```python
 class Battery:
-    def __init__(self, capacity: float, initial_level: float | None = None,
-                 depletion_fn: ... = None, recharge_fn: ... = None,
-                 low_threshold: float = 0.2, critical_threshold: float = 0.05) -> None: ...
+    def __init__(
+        self,
+        capacity: float,
+        initial_level: float | None = None,
+        depletion_fn: ... = None,
+        recharge_fn: ... = None,
+        low_threshold: float = 0.2,
+        critical_threshold: float = 0.05,
+    ) -> None:
+        ...
         # the thresholds stay for the old coordinator; Task 18 of part C removes them
-    def consume(self, amount: float) -> None: ...
+
+    def consume(self, amount: float) -> None:
+        ...
         # raises Depleted(level, amount) when level - amount < -1e-9 * capacity, level unchanged;
         # else level = max(0.0, level - amount)
-class Depleted(Exception): ...          # internal to the package; AGV turns it into RunFailure("battery_depleted")
+
+
+class Depleted(Exception): ...  # internal to the package; AGV turns it into RunFailure("battery_depleted")
+
 
 class AGV:
-    def _consume(self, amount: float, cause: str, *, purpose: str = "travel",
-                 arc: tuple[Node, Node] | None = None, distance: float = 0.0, route: Sequence[Node] = ()) -> None: ...
+    def _consume(
+        self,
+        amount: float,
+        cause: str,
+        *,
+        purpose: str = "travel",
+        arc: tuple[Node, Node] | None = None,
+        distance: float = 0.0,
+        route: Sequence[Node] = (),
+    ) -> None:
+        ...
         # Battery.consume or fail(...); cause "arc" | "idle" | "service" ("service": the drain of a holder's
         # service phase, from part B, Task 9)
 
+
 class TravelOutcome(Enum):
-    ARRIVED = auto(); NO_ROUTE = auto(); GAVE_UP = auto()       # NO_ROUTE goes in Task 18
+    ARRIVED = auto()
+    NO_ROUTE = auto()
+    GAVE_UP = auto()  # NO_ROUTE goes in Task 18
 ```
 
 Rules fixed here: the energy check at rest (`travel.py` line 562), `_affordable_end`, `_energy_stop`,
@@ -455,10 +496,18 @@ coordinator's hooks return its requeue count for `give_ups` and ignore the delay
 
 ```python
 class AGVState(Enum):
-    IDLE = auto(); UNLOADED_TRAVEL = auto(); LOADED_TRAVEL = auto(); SERVICE = auto()
-    TRAFFIC_WAIT = auto(); OPERATIONAL_WAIT = auto(); CHARGING_WAIT = auto(); CHARGING = auto()
+    IDLE = auto()
+    UNLOADED_TRAVEL = auto()
+    LOADED_TRAVEL = auto()
+    SERVICE = auto()
+    TRAFFIC_WAIT = auto()
+    OPERATIONAL_WAIT = auto()
+    CHARGING_WAIT = auto()
+    CHARGING = auto()
+
 
 BUSY_STATES = frozenset({UNLOADED_TRAVEL, LOADED_TRAVEL, SERVICE, TRAFFIC_WAIT, OPERATIONAL_WAIT})  # utilization
+
 
 # travel.py
 class TravelHost(Protocol):
@@ -477,20 +526,31 @@ class TravelHost(Protocol):
     @property
     def service_nodes(self) -> frozenset[Node]: ...
     @property
-    def lane_nodes(self) -> frozenset[Node]: ...                    # the nodes of every lane; empty in plan 1
-    def head(self, agv: AGV) -> tuple[Node, ...]: ...              # the in-row path out from agv's node, or ()
-    def departed(self, agv: AGV, node: Node) -> None: ...          # the vehicle leaves `node` for another
+    def lane_nodes(self) -> frozenset[Node]: ...  # the nodes of every lane; empty in plan 1
+    def head(self, agv: AGV) -> tuple[Node, ...]: ...  # the in-row path out from agv's node, or ()
+    def departed(self, agv: AGV, node: Node) -> None: ...  # the vehicle leaves `node` for another
     def may_give_up(self, agv: AGV, retry_after: float) -> bool: ...
     def give_ups(self, agv: AGV) -> int: ...
 
+
 class TravelExecutor:
     def __init__(self, host: TravelHost) -> None: ...
-    def travel(self, agv: AGV, goal: Node, *, loaded: bool, purpose: str = "travel",
-               tail: tuple[Node, ...] = ()) -> ProcessGenerator: ...   # tail: the fixed in-row end of the route
+    def travel(
+        self, agv: AGV, goal: Node, *, loaded: bool, purpose: str = "travel", tail: tuple[Node, ...] = ()
+    ) -> ProcessGenerator: ...  # tail: the fixed in-row end of the route
 
-def standard_target(host: TravelHost, agv: AGV, *, concerned: Sequence[AGV] = (), idle: bool = False,
-                    purpose: str = "step_aside", load_weight: float = 0.0, exclude: Collection[Node] = (),
-                    roomy: bool = False) -> Node | None: ...
+
+def standard_target(
+    host: TravelHost,
+    agv: AGV,
+    *,
+    concerned: Sequence[AGV] = (),
+    idle: bool = False,
+    purpose: str = "step_aside",
+    load_weight: float = 0.0,
+    exclude: Collection[Node] = (),
+    roomy: bool = False,
+) -> Node | None: ...
 ```
 
 Mapping from the seven old states: `IDLE` → `IDLE`; `TRAVELING_EMPTY` → `UNLOADED_TRAVEL`; `TRAVELING_LOADED` →

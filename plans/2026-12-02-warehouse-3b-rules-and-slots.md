@@ -116,41 +116,90 @@ against §6 of the design and §6 to §12 of the companion.
 BatchState = Literal["pending", "assigned", "completed"]
 LineState = Literal["free", "producing", "awaiting_pickup"]
 
+
 @dataclass(eq=False)
-class Batch:                                   # P-02: the pair (order, SKU)
-    id: str                                    # "<order id>/<sku id>"
-    order: ShippingOrder; sku: SKU; quantity: int
-    state: BatchState; line: ProductionLine | None; produced: int; picked: int
+class Batch:  # P-02: the pair (order, SKU)
+    id: str  # "<order id>/<sku id>"
+    order: ShippingOrder
+    sku: SKU
+    quantity: int
+    state: BatchState
+    line: ProductionLine | None
+    produced: int
+    picked: int
+
 
 class ProductionLine(Entity, kind="production_line"):
-    def __init__(self, *, env: Environment, name: str, node: NodeRef | PortRef, stand: Stand, index: int,
-                 label: str | None = None) -> None: ...
-    stand: Stand; index: int                   # index from 1, as L<i>
+    def __init__(
+        self,
+        *,
+        env: Environment,
+        name: str,
+        node: NodeRef | PortRef,
+        stand: Stand,
+        index: int,
+        label: str | None = None,
+    ) -> None: ...
+
+    stand: Stand
+    index: int  # index from 1, as L<i>
+
     @property
     def state(self) -> LineState: ...
     @property
     def batch(self) -> Batch | None: ...
+
+
 # registered: ComponentKind("production_line", nodes=("node",), placement="beside")
+
 
 # plant/events.py
 @event_type("order.released")
-class OrderReleased(DomainEvent): order: str; release: float
+class OrderReleased(DomainEvent):
+    order: str
+    release: float
+
+
 @event_type("batch.assigned", touches={"production_line": ("state", "batch", "since", "until")})
-class BatchAssigned(DomainEvent): line: str; batch: str; order: str; sku: str; quantity: int
+class BatchAssigned(DomainEvent):
+    line: str
+    batch: str
+    order: str
+    sku: str
+    quantity: int
+
+
 @event_type("production.started", touches={"production_line": ("state", "since", "until")})
-class ProductionStarted(DomainEvent): line: str; batch: str; index: int; until: float   # index from 0 in the batch
+class ProductionStarted(DomainEvent):
+    line: str
+    batch: str
+    index: int
+    until: float  # index from 0 in the batch
+
+
 @event_type("production.finished", touches={"production_line": ("state", "batch", "since", "until")})
-class ProductionFinished(DomainEvent): line: str; batch: str; pallet: str
+class ProductionFinished(DomainEvent):
+    line: str
+    batch: str
+    pallet: str
+
+
 @event_type("batch.completed", touches={"production_line": ("state", "batch", "since", "until")})
-class BatchCompleted(DomainEvent): line: str; batch: str
+class BatchCompleted(DomainEvent):
+    line: str
+    batch: str
+
 
 # plant/control.py
-class PlantTrigger(StrEnum):                   # this task's members
-    ORDER_RELEASED = "order_released"; LINE_FREED = "line_freed"; PALLET_READY = "pallet_ready"
+class PlantTrigger(StrEnum):  # this task's members
+    ORDER_RELEASED = "order_released"
+    LINE_FREED = "line_freed"
+    PALLET_READY = "pallet_ready"
+
 
 # plant/coordinator.py
 class PlantCoordinator(Coordinator):
-    def before_round(self) -> None: ...        # plan 1's hook: production assignment, then admission (Task 43)
+    def before_round(self) -> None: ...  # plan 1's hook: production assignment, then admission (Task 43)
 ```
 
 Recorded state of `production_line`, written once in the initial state and then changed only by the four events
@@ -204,91 +253,125 @@ At the end of the run timers stay open (P-08). The kind registers against the `p
 # (Task 10); MissionRules and Fleet(rules=) (Task 9)
 
 # plant/control.py
-class PlantTrigger(StrEnum):                   # this task adds
-    PALLET_STORED = "pallet_stored"; MISSION_REVOKED = "mission_revoked"
+class PlantTrigger(StrEnum):  # this task adds
+    PALLET_STORED = "pallet_stored"
+    MISSION_REVOKED = "mission_revoked"
 
-AREA_ASSIGNMENT_TRIGGERS: frozenset[StrEnum]   # F-24: ORDER_ISSUED, AREA_FREED, PALLET_STORED, TIMER
-MISSIONS_AB_TRIGGERS: frozenset[StrEnum]       # PALLET_READY, POSITION_FREED, PALLET_STORED, AREA_ASSIGNED,
-                                               # COLUMN_OPENED, VEHICLE_IDLE, MISSION_RETURNED, MISSION_REVOKED,
-                                               # PLACE_FREED, ROW_LEFT, TIMER
-MISSIONS_C_TRIGGERS: frozenset[StrEnum]        # TRUCK_ADMITTED, PALLET_STAGED, COLUMN_DONE, VEHICLE_IDLE,
-                                               # MISSION_RETURNED, MISSION_REVOKED, DEDICATION_ENDED, PLACE_FREED,
-                                               # ROW_LEFT, TIMER
+
+AREA_ASSIGNMENT_TRIGGERS: frozenset[StrEnum]  # F-24: ORDER_ISSUED, AREA_FREED, PALLET_STORED, TIMER
+MISSIONS_AB_TRIGGERS: frozenset[StrEnum]  # PALLET_READY, POSITION_FREED, PALLET_STORED, AREA_ASSIGNED,
+# COLUMN_OPENED, VEHICLE_IDLE, MISSION_RETURNED, MISSION_REVOKED,
+# PLACE_FREED, ROW_LEFT, TIMER
+MISSIONS_C_TRIGGERS: frozenset[StrEnum]  # TRUCK_ADMITTED, PALLET_STAGED, COLUMN_DONE, VEHICLE_IDLE,
+# MISSION_RETURNED, MISSION_REVOKED, DEDICATION_ENDED, PLACE_FREED,
+# ROW_LEFT, TIMER
 # ROW_LEFT (Task 42): a vehicle leaves a staging row, which may free it for the reference policies (W59, F-34).
 # PLACE_FREED (plan 1's Trigger): a vehicle that has charged becomes free only when it leaves its station (F-15),
 # which frees its place (W55, companion F-24); MISSION_REVOKED lets missions C reassign the work of a vehicle sent to
 # charge (E-08)
-REST_TRIGGERS: frozenset[StrEnum]              # VEHICLE_IDLE, PLACE_FREED, TIMER
-CHARGING_TRIGGERS: frozenset[StrEnum]          # VEHICLE_IDLE, VEHICLE_READY, TIMER
+REST_TRIGGERS: frozenset[StrEnum]  # VEHICLE_IDLE, PLACE_FREED, TIMER
+CHARGING_TRIGGERS: frozenset[StrEnum]  # VEHICLE_IDLE, VEHICLE_READY, TIMER
+
 
 @dataclass(frozen=True)
 class AssignArea:
-    order: ShippingOrder; area: StagingArea
+    order: ShippingOrder
+    area: StagingArea
+
+
 PlantDecision = Assign | Revoke | ReplacePallet | Send | Charge | Stay | AssignArea
+
 
 class AreaAssignment(Protocol):
     listens: frozenset[StrEnum]
+
     def decide(self, view: PlantView) -> AssignArea | Wait | None: ...
-class Storage(Protocol):                       # helper (F-24)
+
+
+class Storage(Protocol):  # helper (F-24)
     def choose(self, view: PlantView, pallet: Pallet) -> Sequence[Position]: ...
-class Retrieval(Protocol):                     # helper (F-24)
+
+
+class Retrieval(Protocol):  # helper (F-24)
     def choose(self, view: PlantView, order: ShippingOrder, sku: SKU) -> Sequence[Pallet]: ...
+
+
 class MissionsAB(Protocol):
     listens: frozenset[StrEnum]
+
     def decide(self, view: PlantView) -> Assign | Revoke | ReplacePallet | Wait | None: ...
+
+
 class MissionsC(Protocol):
     listens: frozenset[StrEnum]
+
     def decide(self, view: PlantView) -> Assign | Revoke | Wait | None: ...
+
+
 # A slot that draws defines `attach(self, rng: random.Random) -> None`; build_plant calls it once with
 # env.rng("policy.<slot name>") (R-02). Rest and charging are plan 1's protocols, asked with a PlantView.
 
-PERMITTED: Mapping[str, tuple[type, ...]]      # F-24: area_assignment (AssignArea,), charging (Charge,),
-                                               # missions_ab (Assign, Revoke, ReplacePallet), missions_c (Assign,
-                                               # Revoke), rest (Send, Stay); a joint controller ("controller") all
-PLANT_RULES: frozenset[str]                    # registered with register_rules at import
-PLANT_RULE_IDS: Mapping[str, str]              # every plant rule and every generic rule the plant can meet
+PERMITTED: Mapping[str, tuple[type, ...]]  # F-24: area_assignment (AssignArea,), charging (Charge,),
+# missions_ab (Assign, Revoke, ReplacePallet), missions_c (Assign,
+# Revoke), rest (Send, Stay); a joint controller ("controller") all
+PLANT_RULES: frozenset[str]  # registered with register_rules at import
+PLANT_RULE_IDS: Mapping[str, str]  # every plant rule and every generic rule the plant can meet
+
 
 class PlantController(Controller):
-    def decide(self, view: PlantView) -> Iterable[PlantDecision | Wait]: ...
+    def decide(self, view: PlantView) -> Iterable[PlantDecision | Wait]:
+        ...
         # F-21: area_assignment, charging, missions_ab, missions_c, rest; each slot that listens to a raised trigger
         # (or is the subject of a raised TIMER) is asked until it returns None or a Wait, each answer yielded before
         # the next question; `asking` is the slot's name, "controller" for a joint controller. A slot that lists TIMER
         # is asked at every slot's timer, not only at its own (plan 1's `control._listening`, review M2): every set
         # below lists TIMER, so a `Wait` of one slot asks the others again
 
+
 # plant/view.py
-class PlantView(View):                          # this task's queries; later tasks add theirs
+class PlantView(View):  # this task's queries; later tasks add theirs
     @property
     def k(self) -> float: ...
     @property
     def config(self) -> PlantConfig: ...
-    def orders(self) -> tuple[ShippingOrder, ...]: ...      # issued, not completed, by sequence
+    def orders(self) -> tuple[ShippingOrder, ...]: ...  # issued, not completed, by sequence
     def releasable(self) -> tuple[ShippingOrder, ...]: ...  # release <= now, by (appointment, sequence)
     def lines(self) -> tuple[ProductionLine, ...]: ...
-    def ready_pallets(self) -> tuple[Pallet, ...]: ...      # on stands, by (appointment of the producing order,
-                                                            # instant ready, line index)
+    def ready_pallets(self) -> tuple[Pallet, ...]:
+        ...  # on stands, by (appointment of the producing order,
+        # instant ready, line index)
+
     def ready_at(self, pallet: Pallet) -> float: ...
     def racks(self) -> tuple[Rack, ...]: ...
-    def free_slots(self) -> tuple[Position, ...]: ...       # free and unreserved rack slots, by rack, then index
+    def free_slots(self) -> tuple[Position, ...]: ...  # free and unreserved rack slots, by rack, then index
     def level_height(self, position: Position) -> float: ...
-    def entered_at(self, pallet: Pallet) -> float | None: ...   # C-01 warehouse entry, None before it
+    def entered_at(self, pallet: Pallet) -> float | None: ...  # C-01 warehouse entry, None before it
     def fleet_of(self, role: Literal["A", "B", "C"]) -> Fleet: ...
-    def free_vehicles(self, fleet: Fleet) -> tuple[AGV, ...]: ...
+    def free_vehicles(self, fleet: Fleet) -> tuple[AGV, ...]:
+        ...
         # §15: no mission in progress or queued, not destined to charge, idle or on a rest or make-way move; id order
-    def distance(self, origin: Node | Position, destination: Node | Position, *, loaded: bool = False) -> float: ...
+
+    def distance(self, origin: Node | Position, destination: Node | Position, *, loaded: bool = False) -> float:
+        ...
         # the shortest length over the plant's network, composed with in-row paths as plan 2 composes a leg,
         # ignoring vehicles; cached (the network never changes, W16); inf without a route
-    def route_length(self, agv: AGV, origin: Node | Position, destination: Node | Position, *,
-                     loaded: bool = False) -> float: ...
+
+    def route_length(
+        self, agv: AGV, origin: Node | Position, destination: Node | Position, *, loaded: bool = False
+    ) -> float:
+        ...
         # the length of the route the fleet's router gives that vehicle from where it starts; inf without a route
-    def start_node(self, agv: AGV) -> Node: ...     # plan 1's Fleet.start_node: where a vehicle on a move would stop
-    def ordinal(self, pallet: Pallet) -> int: ...   # creation order over the run, from 1
-    def storage(self, pallet: Pallet) -> tuple[Position, ...]: ...
+
+    def start_node(self, agv: AGV) -> Node: ...  # plan 1's Fleet.start_node: where a vehicle on a move would stop
+    def ordinal(self, pallet: Pallet) -> int: ...  # creation order over the run, from 1
+    def storage(self, pallet: Pallet) -> tuple[Position, ...]:
+        ...
         # asks the storage slot; every answer must be a free, unreserved rack slot, without repetition, else
         # InvalidDecision("not_a_free_slot", slot="storage"); reserves nothing (P3-D13)
 
+
 # plant/rules.py
-class PlantRules(MissionRules): ...            # one per plant; the fleets of build_plant get it
+class PlantRules(MissionRules): ...  # one per plant; the fleets of build_plant get it
 ```
 
 Rules fixed here. The mission type follows from the pallet's holder: a stand gives A, a rack B, a staging area C (C-03);
@@ -359,46 +442,73 @@ pallet's node, id)` and the first slot of `view.storage(pallet)`; one decision p
 
 ```python
 # plant/orders.py
-class ShippingOrder:                           # this task adds
-    area: StagingArea | None; dock: Dock | None
-    assignment: int | None                     # A-11's sequence number over the run, from 1
+class ShippingOrder:  # this task adds
+    area: StagingArea | None
+    dock: Dock | None
+    assignment: int | None  # A-11's sequence number over the run, from 1
     assigned_at: float | None
+
     def requested(self, sku: SKU) -> int: ...
     def committed(self, sku: SKU) -> int: ...  # C-04, never decremented by a delivery
     def residual(self, sku: SKU) -> int: ...
     @property
-    def expected(self) -> tuple[Position, ...]: ...   # A-30: the first q of (column 11 .. 1) x (row 3, 2, 1)
+    def expected(self) -> tuple[Position, ...]: ...  # A-30: the first q of (column 11 .. 1) x (row 3, 2, 1)
     @property
-    def open_column(self) -> int | None: ...   # A-31, by the order's history; None before the assignment
-    def dropped(self, position: Position) -> bool: ...   # its drop-off for this order happened
-    def used(self, position: Position) -> bool: ...      # dropped and then emptied (A-32)
+    def open_column(self) -> int | None: ...  # A-31, by the order's history; None before the assignment
+    def dropped(self, position: Position) -> bool: ...  # its drop-off for this order happened
+    def used(self, position: Position) -> bool: ...  # dropped and then emptied (A-32)
+
 
 # plant/control.py
-class PlantTrigger(StrEnum):                   # this task adds
-    AREA_ASSIGNED = "area_assigned"; COLUMN_OPENED = "column_opened"; PALLET_STAGED = "pallet_staged"
+class PlantTrigger(StrEnum):  # this task adds
+    AREA_ASSIGNED = "area_assigned"
+    COLUMN_OPENED = "column_opened"
+    PALLET_STAGED = "pallet_staged"
     ROW_LEFT = "row_left"
 
-# plant/view.py (PlantView adds)
-    def eligible(self) -> tuple[ShippingOrder, ...]: ...      # A-11: issued, not completed, never assigned
-    def areas(self) -> tuple[StagingArea, ...]: ...           # by (dock, area)
+    # plant/view.py (PlantView adds)
+    def eligible(self) -> tuple[ShippingOrder, ...]: ...  # A-11: issued, not completed, never assigned
+    def areas(self) -> tuple[StagingArea, ...]: ...  # by (dock, area)
     def free_areas(self) -> tuple[StagingArea, ...]: ...
     def order_of(self, area: StagingArea) -> ShippingOrder | None: ...
-    def stock(self, sku: SKU) -> tuple[Pallet, ...]: ...      # available in racks (C-03), by rack, then index
+    def stock(self, sku: SKU) -> tuple[Pallet, ...]: ...  # available in racks (C-03), by rack, then index
     def commitment(self, pallet: Pallet) -> ShippingOrder | None: ...
-    def drop_position(self, order: ShippingOrder) -> Position | None: ...   # A-31's next allowed position
-    def retrieval(self, order: ShippingOrder, sku: SKU) -> tuple[Pallet, ...]: ...
+    def drop_position(self, order: ShippingOrder) -> Position | None: ...  # A-31's next allowed position
+    def retrieval(self, order: ShippingOrder, sku: SKU) -> tuple[Pallet, ...]:
+        ...
         # asks the retrieval slot; each answer an available pallet of `sku`, without repetition, else
         # InvalidDecision("pallet_not_available" | "wrong_sku", slot="retrieval"); reserves nothing
 
+
 # plant/events.py
 @event_type("order.assigned")
-class OrderAssigned(DomainEvent): order: str; area: str; dock: str; sequence: int
+class OrderAssigned(DomainEvent):
+    order: str
+    area: str
+    dock: str
+    sequence: int
+
+
 @event_type("column.opened")
-class ColumnOpened(DomainEvent): order: str; area: str; column: int
+class ColumnOpened(DomainEvent):
+    order: str
+    area: str
+    column: int
+
+
 @event_type("commitment.made")
-class CommitmentMade(DomainEvent): order: str; pallet: str; mission: str
+class CommitmentMade(DomainEvent):
+    order: str
+    pallet: str
+    mission: str
+
+
 @event_type("commitment.released")
-class CommitmentReleased(DomainEvent): order: str; pallet: str; mission: str; reason: str   # "revoked" | "replaced"
+class CommitmentReleased(DomainEvent):
+    order: str
+    pallet: str
+    mission: str
+    reason: str  # "revoked" | "replaced"
 ```
 
 Rules fixed here. `AssignArea` (applied by `PlantCoordinator.apply`), refusals in order: an order or area not of this
@@ -477,39 +587,70 @@ pallet's node, id)`).
 
 ```python
 # plant/orders.py
-class ShippingOrder:                           # this task adds
-    truck: Truck | None                        # from the admission to the departure
-    entered_at: float | None; loading_end: float | None
+class ShippingOrder:  # this task adds
+    truck: Truck | None  # from the admission to the departure
+    entered_at: float | None
+    loading_end: float | None
+
     @property
-    def pick_column(self) -> int | None: ...   # A-33
+    def pick_column(self) -> int | None: ...  # A-33
     def picked(self, position: Position) -> bool: ...
     @property
     def completed(self) -> bool: ...
 
-# plant/control.py
-class PlantTrigger(StrEnum):                   # this task adds
-    COLUMN_DONE = "column_done"; AREA_FREED = "area_freed"; TRUCK_IN_YARD = "truck_in_yard"
-    TRUCK_ADMITTED = "truck_admitted"; DOCK_FREED = "dock_freed"; ORDER_COMPLETED = "order_completed"
 
-# plant/view.py (PlantView adds)
+# plant/control.py
+class PlantTrigger(StrEnum):  # this task adds
+    COLUMN_DONE = "column_done"
+    AREA_FREED = "area_freed"
+    TRUCK_IN_YARD = "truck_in_yard"
+    TRUCK_ADMITTED = "truck_admitted"
+    DOCK_FREED = "dock_freed"
+    ORDER_COMPLETED = "order_completed"
+
+    # plant/view.py (PlantView adds)
     def docks(self) -> tuple[Dock, ...]: ...
-    def dock_queue(self, dock: Dock) -> tuple[ShippingOrder, ...]: ...   # T-02, not yet entered, in sequence order
-    def yard(self) -> tuple[ShippingOrder, ...]: ...    # trucks arrived and not entered, by arrival then sequence
-    def pick_pallets(self, order: ShippingOrder) -> tuple[Pallet, ...]: ...
+    def dock_queue(self, dock: Dock) -> tuple[ShippingOrder, ...]: ...  # T-02, not yet entered, in sequence order
+    def yard(self) -> tuple[ShippingOrder, ...]: ...  # trucks arrived and not entered, by arrival then sequence
+    def pick_pallets(self, order: ShippingOrder) -> tuple[Pallet, ...]:
+        ...
         # A-33: in the order's pick column, without an exit reservation, by decreasing row
+
     def truck_position(self, order: ShippingOrder) -> Position | None: ...  # first free position of its truck
+
 
 # plant/events.py
 @event_type("truck.yard_arrived")
-class TruckYardArrived(DomainEvent): order: str; dock: str | None   # the dock is None while unassigned
+class TruckYardArrived(DomainEvent):
+    order: str
+    dock: str | None  # the dock is None while unassigned
+
+
 @event_type("truck.admitted")
-class TruckAdmitted(DomainEvent): order: str; dock: str; truck: str
+class TruckAdmitted(DomainEvent):
+    order: str
+    dock: str
+    truck: str
+
+
 @event_type("column.done")
-class ColumnDone(DomainEvent): order: str; area: str; column: int
+class ColumnDone(DomainEvent):
+    order: str
+    area: str
+    column: int
+
+
 @event_type("area.freed")
-class AreaFreed(DomainEvent): area: str; order: str
+class AreaFreed(DomainEvent):
+    area: str
+    order: str
+
+
 @event_type("order.completed")
-class OrderCompleted(DomainEvent): order: str; loading_end: float; truck: str
+class OrderCompleted(DomainEvent):
+    order: str
+    loading_end: float
+    truck: str
 ```
 
 Rules fixed here. At an issue the coordinator schedules the truck's arrival at `actual_arrival` when it is before the
@@ -589,18 +730,26 @@ id)`; the destination `truck_position(order)`; one decision per answer, no queue
 
 ```python
 # plant/control.py
-class PlantTrigger(StrEnum):                   # this task adds
+class PlantTrigger(StrEnum):  # this task adds
     DEDICATION_ENDED = "dedication_ended"
 
-# plant/view.py (PlantView adds)
+    # plant/view.py (PlantView adds)
     def dedication(self, agv: AGV) -> Truck | None: ...
     def dedicated_to(self, truck: Truck) -> AGV | None: ...
 
+
 # plant/events.py
 @event_type("dedication.started")
-class DedicationStarted(DomainEvent): agv: str; truck: str
+class DedicationStarted(DomainEvent):
+    agv: str
+    truck: str
+
+
 @event_type("dedication.ended")
-class DedicationEnded(DomainEvent): agv: str; truck: str; reason: str   # "departed" | "charging"
+class DedicationEnded(DomainEvent):
+    agv: str
+    truck: str
+    reason: str  # "departed" | "charging"
 ```
 
 Rules fixed here. Shared management (F-02, W29): one fleet `fleet-AB` of one type, every vehicle a candidate for A and

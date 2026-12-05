@@ -191,16 +191,23 @@ class Buffer(Holder):
         name: str,
         node: NodeRef | PortRef,
         capacity: int,  # positions, an int >= 1
-        source: Sequence[SKU] = (),  # every position holds a pallet, refilled at each pick-up; position k: source[k % len]
+        source: Sequence[
+            SKU
+        ] = (),  # every position holds a pallet, refilled at each pick-up; position k: source[k % len]
         sink: bool = False,  # each drop-off removes the pallet
         initial: Mapping[SKU, int] | None = None,  # from position 0; not with a source
         pick_time: SamplerDescription | float | Callable[[Pallet], float] = 0.0,  # streams "<id>/pick", "<id>/put"
-        put_time: SamplerDescription | float | Callable[[Pallet], float] = 0.0,  # number/description: managed; callable: opaque
+        put_time: SamplerDescription
+        | float
+        | Callable[[Pallet], float] = 0.0,  # number/description: managed; callable: opaque
         label: str | None = None,
     ) -> None: ...
 
     node: Node  # after preparation, read-only; a service node
-    def available(self, sku: SKU) -> Pallet | None: ...  # first pallet of the SKU with no exit reservation and no open request
+
+    def available(
+        self, sku: SKU
+    ) -> Pallet | None: ...  # first pallet of the SKU with no exit reservation and no open request
 ```
 
 A source cannot also be a sink or have `initial`. A buffer cannot be both a source and a sink: use two buffers on one node.
@@ -211,6 +218,7 @@ Recorded state: `pallets`, `skus`, `reserved`, `exits` (position id to pallet, S
 ```python
 class Stand(Holder):  # one position "<id>/0" at one node; base time only
     def __init__(self, *, env, name: str, node: NodeRef | PortRef, label=None) -> None: ...
+
     position: Position
     pallet: Pallet | None
 
@@ -225,7 +233,9 @@ class Rack(Holder):
         levels: Sequence[float],  # metres, from 0 up, strictly increasing
         sides: Sequence[RackSide] = ("left", "right"),  # RackSide = Literal["left", "right"]
         places_per_span: int = 1,  # len(aisle) is a multiple of it
-        bay_width: float = 1.0, depth: float = 1.2, aisle_width: float = 3.0,  # outline only
+        bay_width: float = 1.0,
+        depth: float = 1.2,
+        aisle_width: float = 3.0,  # outline only
         heading: float | None = None,  # degrees; required for one vertical
         label=None,
     ) -> None: ...
@@ -235,6 +245,7 @@ class Rack(Holder):
     def vertical(self, position) -> int: ...
     def height(self, position) -> float: ...
     def aisle_node(self, vertical: int) -> Node: ...
+
     serving: Mapping[str, str]  # position id -> vehicle id, a copy
 ```
 
@@ -253,8 +264,10 @@ class StagingArea(Holder):
         name: str,
         rows: Sequence[Sequence[NodeRef | PortRef]],  # rows[r][c]: node of row r, column c; equal lengths
         access: Sequence[tuple[NodeRef | PortRef, NodeRef | PortRef]],  # (start, end) of each row
-        drop_off: Side = "start", pick_up: Side = "end",  # Side = Literal["start", "end"]; different
-        pitch: tuple[float, float] = (1.2, 0.8), margin: tuple[float, float] = (0.2, 0.0),  # outline only
+        drop_off: Side = "start",
+        pick_up: Side = "end",  # Side = Literal["start", "end"]; different
+        pitch: tuple[float, float] = (1.2, 0.8),
+        margin: tuple[float, float] = (0.2, 0.0),  # outline only
         heading: float | None = None,  # required for one column
         label=None,
     ) -> None: ...
@@ -266,6 +279,7 @@ class StagingArea(Holder):
     def lanes(self) -> tuple[Lane, ...]: ...
     def path(self, position, side: Side) -> tuple[Node, ...]: ...  # access node of `side` up to the position
     def reachable(self, position, side: Side) -> bool: ...  # no other position on the path occupied or reserved
+
     # check_reachable: "lane_blocked", or for a drop-off "lane_conflict", else None; approach(...) = path(...)
 
 
@@ -276,6 +290,7 @@ class Lane:
     nodes: tuple[Node, ...]  # start access node, the positions' nodes, end access node
     junctions: tuple[Node, Node]  # outside the area; service nodes
     zone: Zone  # the declared zone: capacity 1, hold_back, exactly the row's nodes
+
     def access(self, side: Side) -> Node: ...
     def path(self, node: Node, side: Side) -> tuple[Node, ...]: ...
 ```
@@ -290,15 +305,25 @@ with a row's path (internal to the fleet layer; every router call goes through i
 
 ```python
 class Dock(Entity):  # kind "dock"; one truck at a time
-    def __init__(self, *, env, name: str, node: NodeRef | PortRef, length: float = 13.6, width: float = 2.4, label=None) -> None: ...
+    def __init__(
+        self, *, env, name: str, node: NodeRef | PortRef, length: float = 13.6, width: float = 2.4, label=None
+    ) -> None: ...
+
     node: Node  # a service node
     truck: Truck | None
 
 
 class Truck(Holder):  # kind "truck"; not a layout target
-    def __init__(self, *, env, dock: Dock, capacity: int, name: str | None = None, label=None) -> None: ...  # raises Trigger.TRUCK_ARRIVED
+    def __init__(
+        self, *, env, dock: Dock, capacity: int, name: str | None = None, label=None
+    ) -> None: ...  # raises Trigger.TRUCK_ARRIVED
+
     inside: AGV | None  # set from the start of a service to its end
-    def depart(self) -> tuple[Pallet, ...]: ...  # ValueError, nothing changed: left already, a position reserved or exit-reserved
+
+    def depart(
+        self,
+    ) -> tuple[Pallet, ...]: ...  # ValueError, nothing changed: left already, a position reserved or exit-reserved
+
     # (naming the mission), a vehicle inside, a pallet with an open request; else pallet.removed per pallet, truck.departed, entity.retired
 ```
 
@@ -316,13 +341,14 @@ constants `capacity` and `dock`; a dock records `truck`, `length` and `width`. E
 ```python
 class AGVState(Enum):  # exclusive; the durations sum to the observed time
     IDLE = auto()
-    UNLOADED_TRAVEL = auto()   # any travel without a load (mission, parking, charging, making way)
+    UNLOADED_TRAVEL = auto()  # any travel without a load (mission, parking, charging, making way)
     LOADED_TRAVEL = auto()
-    SERVICE = auto()           # pick-up or drop-off
-    TRAFFIC_WAIT = auto()      # a traffic claim leaves the vehicle waiting
+    SERVICE = auto()  # pick-up or drop-off
+    TRAFFIC_WAIT = auto()  # a traffic claim leaves the vehicle waiting
     OPERATIONAL_WAIT = auto()  # a started mission waits for something that is not traffic
-    CHARGING_WAIT = auto()     # waiting for a place at a charging station
+    CHARGING_WAIT = auto()  # waiting for a place at a charging station
     CHARGING = auto()
+
 
 BUSY_STATES  # UNLOADED_TRAVEL, LOADED_TRAVEL, SERVICE, TRAFFIC_WAIT, OPERATIONAL_WAIT: what utilization() counts
 ```
@@ -334,10 +360,14 @@ BUSY_STATES  # UNLOADED_TRAVEL, LOADED_TRAVEL, SERVICE, TRAFFIC_WAIT, OPERATIONA
 class AGVType:
     name: str
     speed_profile: SpeedProfile
-    battery_capacity: float | None  # None switches the battery off: nothing drains, agv.battery is None, charge is refused
+    battery_capacity: (
+        float | None
+    )  # None switches the battery off: nothing drains, agv.battery is None, charge is refused
     depletion_fn: Callable[[float, float, float], float] | None = None  # (distance, load_weight, speed) -> energy
     recharge_fn: Callable[[float, float], float] | None = None  # (current_level, target_level) -> time
-    load_time: SamplerDescription | float | Callable[[], float] = 0.0  # a pick-up's base time; bound per AGV: "<agv id>/load"
+    load_time: SamplerDescription | float | Callable[[], float] = (
+        0.0  # a pick-up's base time; bound per AGV: "<agv id>/load"
+    )
     unload_time: SamplerDescription | float | Callable[[], float] = 0.0  # a drop-off's base time: "<agv id>/unload"
     length: float | None = None  # required by ReservationController
     min_gap: float = 0.0  # extent = length + min_gap
@@ -463,7 +493,9 @@ class ChargingStation:
     def request(self, agv) -> None: ...  # charging.requested: queue the request, reserve nothing
     def arrive(self, agv) -> None: ...  # charging.started: the vehicle takes its reserved place
     def leave(self, agv) -> AGV | None: ...  # charging.left; the oldest request gets the place (returned)
-    def recharge(self, agv, target_pct=1.0) -> ProcessGenerator: ...  # an occupant only; charging.ended; ValueError otherwise
+    def recharge(
+        self, agv, target_pct=1.0
+    ) -> ProcessGenerator: ...  # an occupant only; charging.ended; ValueError otherwise
 ```
 
 `charging.ended` is only the end of a charge at a place: no delta, no place freed (an interrupted charge emits none).
@@ -623,9 +655,11 @@ class Fleet:
     def move_returned(self, agv) -> SendPurpose | None: ...  # a move that ended at this instant where it started
     def move_ended(self, agv) -> SendPurpose | None: ...  # a move that ended at this instant, arrived or given up
     def start_node(self, agv) -> Node: ...  # where its next travel starts (the stop node of a moving vehicle)
+
     service_nodes: frozenset[Node]  # property: stations' nodes and every holder's service nodes
 
     def make_way(self, agv, target=None, *, concerned=()) -> bool: ...  # asks the coordinator; False without one
+
     executor: MissionExecutor  # also the TravelHost of the fleet's travels
 
 
@@ -675,6 +709,7 @@ class Coordinator:
 
     @staticmethod
     def of(env) -> Coordinator | None: ...
+
     controller: Controller
     fleets: tuple[Fleet, ...]  # property
     requests: tuple[TransportRequest, ...]  # open requests, in opening order
@@ -712,26 +747,42 @@ vehicles go to their traffic controller. A request closed by an `Assign` stays c
 
 ```python
 class Trigger(StrEnum):
-    REQUEST_OPENED = "request_opened"; PALLET_CREATED = "pallet_created"; POSITION_FREED = "position_freed"
-    POSITION_FILLED = "position_filled"; VEHICLE_IDLE = "vehicle_idle"; VEHICLE_READY = "vehicle_ready"
-    MISSION_RETURNED = "mission_returned"; PLACE_FREED = "place_freed"; TRUCK_ARRIVED = "truck_arrived"; TIMER = "timer"
+    REQUEST_OPENED = "request_opened"
+    PALLET_CREATED = "pallet_created"
+    POSITION_FREED = "position_freed"
+    POSITION_FILLED = "position_filled"
+    VEHICLE_IDLE = "vehicle_idle"
+    VEHICLE_READY = "vehicle_ready"
+    MISSION_RETURNED = "mission_returned"
+    PLACE_FREED = "place_freed"
+    TRUCK_ARRIVED = "truck_arrived"
+    TIMER = "timer"
     # a layer above defines its own StrEnum; the coordinator accepts a member of any
 
 
 class Controller:
-    def __init__(self, *, charging: Charging | None = None, dispatch: Dispatch | None = None, rest: Rest | None = None) -> None: ...
+    def __init__(
+        self, *, charging: Charging | None = None, dispatch: Dispatch | None = None, rest: Rest | None = None
+    ) -> None: ...
 
     asking: str  # the slot being asked: "charging", "dispatch", "rest"; a joint controller sets its own
     decides_rest: bool  # property: True when the rest slot is set
+
     def listens(self) -> frozenset[StrEnum]: ...
-    def decide(self, view: View) -> Iterator[Decision | Wait]: ...  # charging, dispatch, rest; override to decide jointly
+    def decide(
+        self, view: View
+    ) -> Iterator[Decision | Wait]: ...  # charging, dispatch, rest; override to decide jointly
 
 
 # Slots: a `listens: frozenset[StrEnum]` attribute and `decide(view)`
 class Dispatch(Protocol):
     def decide(self, view: View) -> Assign | Wait | None: ...
+
+
 class Rest(Protocol):
     def decide(self, view: View) -> Send | Stay | Wait | None: ...
+
+
 class Charging(Protocol):
     def decide(self, view: View) -> Charge | Wait | None: ...
 
@@ -742,12 +793,15 @@ Revoke(mission)
 ReplacePallet(mission, pallet)
 Send(agv, target, purpose="rest")
 Charge(agv, station, until=1.0)
-Stay(agv)  # illegal on a service node the standard search can leave (stay_on_service_node), for a vehicle not idle (not_idle)
+Stay(
+    agv
+)  # illegal on a service node the standard search can leave (stay_on_service_node), for a vehicle not idle (not_idle)
 Wait(until)  # later than now (wait_not_later); one pending retry per slot; math.inf schedules nothing
 
 
 class InvalidDecision(Exception):
     def __init__(self, rule: str, message: str, *, slot: str | None = None) -> None: ...
+
     rule: str
     message: str
     slot: str | None
@@ -861,7 +915,9 @@ class SimpleSystem:
     parking_area: ParkingArea  # "PA-N1" at N1, with the vehicles parked
     graph: GraphRef
 
-    def transfer(self, sku: SKU | None = None) -> TransportRequest: ...  # ValueError naming the SKU when no pallet is available
+    def transfer(
+        self, sku: SKU | None = None
+    ) -> TransportRequest: ...  # ValueError naming the SKU when no pallet is available
 ```
 
 Builds on `env.layout`. With no declared network it declares a 5-node linear graph (WH_A_OUT, N1, N2, N3, WH_B_IN); with

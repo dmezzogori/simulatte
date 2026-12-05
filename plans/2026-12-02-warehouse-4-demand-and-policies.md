@@ -223,7 +223,7 @@ policies only) and the survey recorded; after Task 58 SR-04 measured; after Task
 ```python
 # plant/draws.py
 def index(rng: random.Random, n: int) -> int: ...  # floor(rng.random() * n), one draw also when n == 1; n >= 1
-def sampler(dist: Dist, rng: random.Random) -> Callable[[], float]: ...   # P4-D2, for every form of X-20
+def sampler(dist: Dist, rng: random.Random) -> Callable[[], float]: ...  # P4-D2, for every form of X-20
 ```
 
 Rules fixed here. `sampler` maps each form of X-20 to the method of `random.Random` that P4-D2 names, with the
@@ -266,39 +266,55 @@ to 54.
 
 # plant/profiles.py
 @dataclass(frozen=True)
-class Profile:                             # D-20 in floats
-    index: int                             # z, from 1
-    id: str; skus: tuple[str, ...]; p: tuple[float, ...]; w: float; alpha: float
-    @classmethod
-    def from_spec(cls, spec: ProfileSpec, index: int) -> Profile: ...   # p_zi = weight / fsum(weights)
+class Profile:  # D-20 in floats
+    index: int  # z, from 1
+    id: str
+    skus: tuple[str, ...]
+    p: tuple[float, ...]
+    w: float
+    alpha: float
 
-class ProfileComposer:                     # D-21, D-22
+    @classmethod
+    def from_spec(cls, spec: ProfileSpec, index: int) -> Profile: ...  # p_zi = weight / fsum(weights)
+
+
+class ProfileComposer:  # D-21, D-22
     def __init__(self, profiles: Sequence[Profile], Q: int) -> None: ...
-    def compose(self, rng: random.Random) -> tuple[int, tuple[tuple[str, int], ...]]: ...   # (z, composition)
+    def compose(self, rng: random.Random) -> tuple[int, tuple[tuple[str, int], ...]]: ...  # (z, composition)
+
 
 @dataclass(frozen=True)
 class SkuSummary:
-    sku: str; sku_class: str | None
-    share: float; presence: float; mean_when_present: float | None    # None: undefined (D-32)
-    count: int | None                      # observed: orders containing the SKU; None for expected values
+    sku: str
+    sku_class: str | None
+    share: float
+    presence: float
+    mean_when_present: float | None  # None: undefined (D-32)
+    count: int | None  # observed: orders containing the SKU; None for expected values
+
 
 @dataclass(frozen=True)
-class Summary:                             # D-31, expected or observed
-    skus: tuple[SkuSummary, ...]           # in master order
+class Summary:  # D-31, expected or observed
+    skus: tuple[SkuSummary, ...]  # in master order
     mono_share: float
-    class_shares: Mapping[str, float]      # "A", "B", "C" for the classes present
-    orders: int | None                     # observed: the number of orders summarised
-    notices: tuple[Problem, ...]           # D-32
+    class_shares: Mapping[str, float]  # "A", "B", "C" for the classes present
+    orders: int | None  # observed: the number of orders summarised
+    notices: tuple[Problem, ...]  # D-32
 
-def expected_summary(profiles: Sequence[Profile], Q: int, skus: Sequence[SkuRecord],
-                     classes: Mapping[str, str] | None = None) -> Summary: ...          # D-30, D-32
-def observed_summary(orders: Iterable[Order], skus: Sequence[SkuRecord],
-                     classes: Mapping[str, str] | None = None) -> Summary: ...          # D-31, D-32
-def exact_shares(specs: Sequence[ProfileSpec]) -> dict[str, Fraction]: ...             # D-33, from decimal text
-def mono_probability(profiles: Sequence[Profile], Q: int) -> float: ...                # D-30
-def bases(profiles: Sequence[Profile], shares: Mapping[str, float], *, base_alpha_min: float,
-          base_alpha_max: float) -> tuple[float, ...]: ...                              # D-51
-def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> CalibrationRecord: ...
+
+def expected_summary(
+    profiles: Sequence[Profile], Q: int, skus: Sequence[SkuRecord], classes: Mapping[str, str] | None = None
+) -> Summary: ...  # D-30, D-32
+def observed_summary(
+    orders: Iterable[Order], skus: Sequence[SkuRecord], classes: Mapping[str, str] | None = None
+) -> Summary: ...  # D-31, D-32
+def exact_shares(specs: Sequence[ProfileSpec]) -> dict[str, Fraction]: ...  # D-33, from decimal text
+def mono_probability(profiles: Sequence[Profile], Q: int) -> float: ...  # D-30
+def bases(
+    profiles: Sequence[Profile], shares: Mapping[str, float], *, base_alpha_min: float, base_alpha_max: float
+) -> tuple[float, ...]: ...  # D-51
+def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> CalibrationRecord:
+    ...
     # D-50 to D-54; ConfigError with one Problem (rule D-52, D-53 or D-54) when the target is not reachable or the
     # search does not converge; advanced mode records the expected share and no search
 ```
@@ -358,18 +374,22 @@ and mono 1 exactly, without the product. Calibration follows D-51, D-52 and P4-D
 # consumed: ConstructionRecord and Profiles.construction (plan 3, Task 33); this task computes the record
 
 # plant/construction.py
-def class_counts(sku_count: int, code_shares: Mapping[str, Exact]) -> dict[str, int]: ...            # D-40
-def target_shares(skus: Sequence[str], counts: Mapping[str, int], pallet_shares: Mapping[str, Exact],
-                  class_share_ratio: Exact) -> dict[str, Fraction]: ...                               # D-42, D-43
+def class_counts(sku_count: int, code_shares: Mapping[str, Exact]) -> dict[str, int]: ...  # D-40
+def target_shares(
+    skus: Sequence[str], counts: Mapping[str, int], pallet_shares: Mapping[str, Exact], class_share_ratio: Exact
+) -> dict[str, Fraction]: ...  # D-42, D-43
+
 
 @dataclass(frozen=True)
 class Construction:
-    profiles: tuple[ProfileSpec, ...]      # "P1" … "PZ", supports in master order, alpha None
+    profiles: tuple[ProfileSpec, ...]  # "P1" … "PZ", supports in master order, alpha None
     record: ConstructionRecord
-    ranking: tuple[tuple[str, str, Fraction], ...]   # (SKU, class, target share) by decreasing share (D-47)
-    notices: tuple[Problem, ...]           # D-47 overlaps and D-32 inactive SKUs; never errors
+    ranking: tuple[tuple[str, str, Fraction], ...]  # (SKU, class, target share) by decreasing share (D-47)
+    notices: tuple[Problem, ...]  # D-47 overlaps and D-32 inactive SKUs; never errors
 
-def construct_profiles(config: PlantConfig) -> Construction: ...
+
+def construct_profiles(config: PlantConfig) -> Construction:
+    ...
     # D-40 to D-46; ConfigError with every problem it can list before any draw (D-41, D-43, D-44's precondition),
     # or with the one failure of a draw (D-44 attempts, D-45 numerical zero)
 ```
@@ -415,48 +435,75 @@ Rules implemented: D-01 to D-04, D-10 to D-13, D-31 to D-33, D-48, D-49, D-60, D
 
 ```python
 # plant/generator.py
-class Composer(Protocol):                  # D-60
+class Composer(Protocol):  # D-60
     identity: str
     version: str
-    def compose(self, *, skus: tuple[str, ...], Q: int, sequence: int, issue: float,
-                parameters: Mapping[str, Any], rng: random.Random
-                ) -> Sequence[tuple[str, int]] | Mapping[str, int]: ...
+
+    def compose(
+        self,
+        *,
+        skus: tuple[str, ...],
+        Q: int,
+        sequence: int,
+        issue: float,
+        parameters: Mapping[str, Any],
+        rng: random.Random,
+    ) -> Sequence[tuple[str, int]] | Mapping[str, int]: ...
+
     # optional: pallet_shares: Mapping[str, str]   decimal text by SKU, for the sizer (S-04)
 
-@dataclass(frozen=True)
-class ShareDeviation:                      # D-48
-    key: str                               # a SKU id or "class:A"
-    target: Fraction; current: Fraction; deviation: Fraction
-    lost: bool                             # target > 0 and current == 0: a warning
 
 @dataclass(frozen=True)
-class DemandReport:                        # D-31, D-47, D-48, D-54
+class ShareDeviation:  # D-48
+    key: str  # a SKU id or "class:A"
+    target: Fraction
+    current: Fraction
+    deviation: Fraction
+    lost: bool  # target > 0 and current == 0: a warning
+
+
+@dataclass(frozen=True)
+class DemandReport:  # D-31, D-47, D-48, D-54
     expected: Summary
-    ranking: tuple[tuple[str, str | None, float], ...]   # (SKU, class, expected share), decreasing
-    notices: tuple[Problem, ...]; warnings: tuple[Problem, ...]
-    deviations: tuple[ShareDeviation, ...]               # empty without a construction record
-    construction: ConstructionRecord | None; calibration: CalibrationRecord | None
-    def versus(self, observed: Summary) -> tuple[dict[str, Any], ...]: ...
+    ranking: tuple[tuple[str, str | None, float], ...]  # (SKU, class, expected share), decreasing
+    notices: tuple[Problem, ...]
+    warnings: tuple[Problem, ...]
+    deviations: tuple[ShareDeviation, ...]  # empty without a construction record
+    construction: ConstructionRecord | None
+    calibration: CalibrationRecord | None
+
+    def versus(self, observed: Summary) -> tuple[dict[str, Any], ...]:
+        ...
         # one row per SKU, per class and for the mono share: expected and observed side by side
+
     def to_dict(self) -> dict[str, Any]: ...
+
 
 @dataclass(frozen=True)
 class PreparedDemand:
-    config: PlantConfig; report: DemandReport
+    config: PlantConfig
+    report: DemandReport
+
 
 def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> PreparedDemand: ...
 def demand_shares(config: PlantConfig, *, composer: Composer | None = None) -> dict[str, Fraction] | None: ...
 
-class BuiltinGenerator:                    # a DemandGenerator (plan 3 Task 38)
-    name: str                              # "profiles" or "custom:<identity>@<version>"
-    quantity: int                          # Q: plan 3's optional member, read by its intake (P4-D5)
-    def next_order(self) -> Order: ...     # never None: the intake stops at the horizon
 
-class BuiltinDemand:                       # a DemandFactory
+class BuiltinGenerator:  # a DemandGenerator (plan 3 Task 38)
+    name: str  # "profiles" or "custom:<identity>@<version>"
+    quantity: int  # Q: plan 3's optional member, read by its intake (P4-D5)
+
+    def next_order(self) -> Order: ...  # never None: the intake stops at the horizon
+
+
+class BuiltinDemand:  # a DemandFactory
     def __init__(self, *, composer: Composer | None = None) -> None: ...
-    def check(self, config: PlantConfig) -> None: ...          # plan 3's optional member; ConfigError listing
-                                                               # every problem
+    def check(self, config: PlantConfig) -> None:
+        ...  # plan 3's optional member; ConfigError listing
+        # every problem
+
     def __call__(self, context: DemandContext) -> BuiltinGenerator: ...
+
 
 def builtin_demand(*, composer: Composer | None = None) -> BuiltinDemand: ...
 ```
@@ -602,26 +649,46 @@ P4-D13, P4-D16.
 
 ```python
 # plant/reference.py
-class ByAppointmentNearestVehicle:         # missions A and B; listens MISSIONS_AB_TRIGGERS (with PLACE_FREED,
-                                           #   MISSION_REVOKED, VEHICLE_IDLE and ROW_LEFT)
+class ByAppointmentNearestVehicle:  # missions A and B; listens MISSIONS_AB_TRIGGERS (with PLACE_FREED,
+    #   MISSION_REVOKED, VEHICLE_IDLE and ROW_LEFT)
     def decide(self, view: PlantView) -> Assign | None: ...
-class ByAssignmentNearestVehicle:          # missions C; listens MISSIONS_C_TRIGGERS (with PLACE_FREED,
-                                           #   MISSION_REVOKED, VEHICLE_IDLE and ROW_LEFT)
+
+
+class ByAssignmentNearestVehicle:  # missions C; listens MISSIONS_C_TRIGGERS (with PLACE_FREED,
+    #   MISSION_REVOKED, VEHICLE_IDLE and ROW_LEFT)
     def decide(self, view: PlantView) -> Assign | None: ...
-def row_held(view: PlantView, position: Position, agv: AGV) -> bool: ...
+
+
+def row_held(view: PlantView, position: Position, agv: AGV) -> bool:
+    ...
     # F-34: position's staging row is held for agv: another mission, confirmed and not concluded, has its
     # staging-side position in the row, or a vehicle other than agv is on one of the row's lane nodes; False for a
     # position that is not a staging position. Computed from the view (missions, queues, vehicle nodes, the area's
     # lanes); plans 1 to 3 gain no interface for it
 
-REFERENCE_POLICIES: Mapping[str, Mapping[str, type]]   # slot name -> policy name -> class; read-only
-def policy(slot: str, name: str, /, **params: Any) -> object: ...
+
+REFERENCE_POLICIES: Mapping[str, Mapping[str, type]]  # slot name -> policy name -> class; read-only
+
+
+def policy(slot: str, name: str, /, **params: Any) -> object:
+    ...
     # KeyError listing the slot's names; a name of another slot is named with its slot
-def plant_controller(*, area_assignment: str | object | None = None, storage: str | object | None = None,
-                     retrieval: str | object | None = None, missions_ab: str | object | None = None,
-                     missions_c: str | object | None = None, rest: str | object | None = None,
-                     charging: str | object | None = None, traffic: str | object | None = None,
-                     routing: str | object | None = None, uses_helpers: bool = True) -> PlantController: ...
+
+
+def plant_controller(
+    *,
+    area_assignment: str | object | None = None,
+    storage: str | object | None = None,
+    retrieval: str | object | None = None,
+    missions_ab: str | object | None = None,
+    missions_c: str | object | None = None,
+    rest: str | object | None = None,
+    charging: str | object | None = None,
+    traffic: str | object | None = None,
+    routing: str | object | None = None,
+    uses_helpers: bool = True,
+) -> PlantController:
+    ...
     # a name is looked up for its slot and instantiated without parameters; an object is used as given (a user
     # policy, or a reference policy built with policy(...) and parameters); a reference class given for another slot
     # raises TypeError naming its slot; a reference missions slot with uses_helpers=False raises ValueError;

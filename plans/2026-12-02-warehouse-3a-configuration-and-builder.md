@@ -193,130 +193,188 @@ before any task of part B starts.
 ```python
 # plant/exact.py
 Exact = int | float | Decimal | str | Fraction
-def exact(value: Exact) -> Fraction: ...
+
+
+def exact(value: Exact) -> Fraction:
+    ...
     # S-02: int, Fraction as they are; Decimal and decimal text exactly; float through repr(value);
     # bool, NaN, infinities and malformed text raise ValueError naming the value
-def ceil(x: Fraction) -> int: ...          # (a + b - 1) // b over the reduced fraction; exact for every sign
+
+
+def ceil(x: Fraction) -> int: ...  # (a + b - 1) // b over the reduced fraction; exact for every sign
 def floor(x: Fraction) -> int: ...
-def sqrt_floor(x: Fraction) -> int: ...    # the q >= 0 with q*q*b <= a < (q+1)*(q+1)*b; ValueError when x < 0
-def sqrt_ceil(x: Fraction) -> int: ...     # q when q*q*b == a, else q + 1
-def decimal_text(x: Fraction | Decimal | int) -> str: ...   # exact decimal text when it terminates, else "p/q"
+def sqrt_floor(x: Fraction) -> int: ...  # the q >= 0 with q*q*b <= a < (q+1)*(q+1)*b; ValueError when x < 0
+def sqrt_ceil(x: Fraction) -> int: ...  # q when q*q*b == a, else q + 1
+def decimal_text(x: Fraction | Decimal | int) -> str: ...  # exact decimal text when it terminates, else "p/q"
+
 
 # plant/config.py
 Origin = Literal["given", "default", "computed"]
-Real = Decimal                              # stored form of every non-count number
+Real = Decimal  # stored form of every non-count number
 DistForm = Literal["constant", "exponential", "uniform", "gamma", "triangular"]
 
+
 @dataclass(frozen=True)
-class Dist:                                 # X-20: form and parameters only
+class Dist:  # X-20: form and parameters only
     form: DistForm
-    params: Mapping[str, Real]              # constant: value; exponential: mean; uniform: min, max;
-                                            # gamma: shape, scale; triangular: min, mode, max
+    params: Mapping[str, Real]  # constant: value; exponential: mean; uniform: min, max;
+
+    # gamma: shape, scale; triangular: min, mode, max
     @classmethod
-    def constant(cls, value: Exact) -> Dist: ...    # and exponential(mean), uniform(min, max), gamma(shape, scale),
-                                                    # triangular(min, mode, max); no check here (Task 34 validates)
+    def constant(cls, value: Exact) -> Dist:
+        ...  # and exponential(mean), uniform(min, max), gamma(shape, scale),
+        # triangular(min, mode, max); no check here (Task 34 validates)
+
     @property
     def lower(self) -> Fraction | None: ...  # X-23; None for exponential and gamma
     @property
-    def mean(self) -> Fraction: ...           # D-13 and X-20
+    def mean(self) -> Fraction: ...  # D-13 and X-20
+
 
 @dataclass(frozen=True)
 class SkuRecord:
     id: str
-    sku_class: Literal["A", "B", "C"] | None = None     # the companion's "class"
+    sku_class: Literal["A", "B", "C"] | None = None  # the companion's "class"
     pallet_production_time: Real | None = None
 
+
 @dataclass(frozen=True)
-class ProfileSpec:                         # D-20: a manual profile, or a saved one (D-49)
+class ProfileSpec:  # D-20: a manual profile, or a saved one (D-49)
     id: str
-    skus: tuple[str, ...]                  # the ordered support S_z (D-46)
-    weights: tuple[Real, ...]              # one per SKU, > 0; normalised in the profile to p_zi
-    probability: Real                      # w_z
-    alpha: Real | None = None              # alpha_z: given in advanced mode, computed in simplified mode
+    skus: tuple[str, ...]  # the ordered support S_z (D-46)
+    weights: tuple[Real, ...]  # one per SKU, > 0; normalised in the profile to p_zi
+    probability: Real  # w_z
+    alpha: Real | None = None  # alpha_z: given in advanced mode, computed in simplified mode
+
 
 @dataclass(frozen=True)
-class CalibrationRecord:                   # D-54
+class CalibrationRecord:  # D-54
     mode: Literal["simplified", "advanced"]
-    target: Real | None                    # mono_sku_percentage / 100
-    bases: tuple[Real, ...]                # b_z by profile index (D-51)
-    interval: tuple[Real, Real]            # scale_alpha_min, scale_alpha_max
-    ends: tuple[Real, Real]                # P(mono) at the two ends
-    iterations: tuple[tuple[Real, Real], ...]   # (sigma, P(mono)) per bisection step
-    sigma: Real | None; error: Real | None
+    target: Real | None  # mono_sku_percentage / 100
+    bases: tuple[Real, ...]  # b_z by profile index (D-51)
+    interval: tuple[Real, Real]  # scale_alpha_min, scale_alpha_max
+    ends: tuple[Real, Real]  # P(mono) at the two ends
+    iterations: tuple[tuple[Real, Real], ...]  # (sigma, P(mono)) per bisection step
+    sigma: Real | None
+    error: Real | None
     expected_mono: Real
-    fingerprint: str                       # "sha256:" over Q and each profile's skus, weights and probability
+    fingerprint: str  # "sha256:" over Q and each profile's skus, weights and probability
+
 
 @dataclass(frozen=True)
-class ConstructionRecord:                  # D-49
-    classes: Mapping[str, str]             # SKU id -> "A" | "B" | "C", every SKU of the master order
-    ranks: Mapping[str, int]               # rank within its class, from 1 (D-43)
-    targets: Mapping[str, str]             # initial target share p_i, exact decimal text or "p/q" (D-42)
-    requested_code_shares: Mapping[str, str]; effective_code_shares: Mapping[str, str]   # D-41
-    degrees: Mapping[str, int]             # profiles per active SKU
-    attempts: int                          # attempts made, the successful one included (D-44)
-    seed: int                              # profile_seed
+class ConstructionRecord:  # D-49
+    classes: Mapping[str, str]  # SKU id -> "A" | "B" | "C", every SKU of the master order
+    ranks: Mapping[str, int]  # rank within its class, from 1 (D-43)
+    targets: Mapping[str, str]  # initial target share p_i, exact decimal text or "p/q" (D-42)
+    requested_code_shares: Mapping[str, str]
+    effective_code_shares: Mapping[str, str]  # D-41
+    degrees: Mapping[str, int]  # profiles per active SKU
+    attempts: int  # attempts made, the successful one included (D-44)
+    seed: int  # profile_seed
+
 
 @dataclass(frozen=True)
-class Profiles:             # every field of §2.2 for `profiles` and of the technical table, same names, None = absent
-    profiles: tuple[ProfileSpec, ...] | None = None      # manual profiles, or those saved by a construction
-    calibration: CalibrationRecord | None = None         # D-54, the record of the mono-SKU calibration
-    construction: ConstructionRecord | None = None       # D-49, the record of an automatic construction
+class Profiles:  # every field of §2.2 for `profiles` and of the technical table, same names, None = absent
+    profiles: tuple[ProfileSpec, ...] | None = None  # manual profiles, or those saved by a construction
+    calibration: CalibrationRecord | None = None  # D-54, the record of the mono-SKU calibration
+    construction: ConstructionRecord | None = None  # D-49, the record of an automatic construction
+
+
 @dataclass(frozen=True)
 class CustomComposer:
-    identity: str; version: str; parameters: Mapping[str, Any]
+    identity: str
+    version: str
+    parameters: Mapping[str, Any]
+
 
 @dataclass(frozen=True)
-class DemandConfig:         # §2.2: skus, sku_count, Q, composition (Profiles | CustomComposer | None),
-    ...                     # order_interarrival_time, order_lead_time, arrival_deviation, loading_time_allowance
+class DemandConfig:  # §2.2: skus, sku_count, Q, composition (Profiles | CustomComposer | None),
+    ...  # order_interarrival_time, order_lead_time, arrival_deviation, loading_time_allowance
+
+
 @dataclass(frozen=True)
-class ProductionConfig: ... # §2.3: pallet_production_time, N_lines, line_utilization, k, safety_factor_k,
-                            # k_initial, max_iterations_k
+class ProductionConfig:
+    ...  # §2.3: pallet_production_time, N_lines, line_utilization, k, safety_factor_k,
+    # k_initial, max_iterations_k
+
+
 @dataclass(frozen=True)
-class DockConfig: ...       # §2.4: N_docks, staging_areas_by_dock, g_s, g_d, dock_utilization
+class DockConfig: ...  # §2.4: N_docks, staging_areas_by_dock, g_s, g_d, dock_utilization
+
+
 @dataclass(frozen=True)
-class WarehouseConfig: ...  # §2.5: warehouse_layout, rack_span_positions, n_levels, pallet_side_1, pallet_side_2,
-                            # pallet_height, pallet_front, upright_thickness, beam_height, inter_pallet_clearance,
-                            # side_clearance, top_clearance, rear_clearance, aisle_clear_width, n_cross_aisles,
-                            # l_cross_aisles, N_x, N_y, aspect_ratio, target_occupancy, search_radius
+class WarehouseConfig:
+    ...  # §2.5: warehouse_layout, rack_span_positions, n_levels, pallet_side_1, pallet_side_2,
+    # pallet_height, pallet_front, upright_thickness, beam_height, inter_pallet_clearance,
+    # side_clearance, top_clearance, rear_clearance, aisle_clear_width, n_cross_aisles,
+    # l_cross_aisles, N_x, N_y, aspect_ratio, target_occupancy, search_radius
+
+
 @dataclass(frozen=True)
-class NetworkConfig: ...    # §2.6: d_1, d_2, d_3, interface_movements, node_capacity, cross_aisle_capacity,
-                            # congestion, parking_capacity: Mapping[Literal["A", "B", "C"], int | None]
+class NetworkConfig:
+    ...  # §2.6: d_1, d_2, d_3, interface_movements, node_capacity, cross_aisle_capacity,
+    # congestion, parking_capacity: Mapping[Literal["A", "B", "C"], int | None]
+
+
 @dataclass(frozen=True)
-class VehicleConfig: ...    # §2.7 per fleet: v_loaded, v_unloaded, acceleration, deceleration, t_pickup_base,
-                            # t_dropoff_base, v_lift_loaded, v_lift_unloaded, v_descent_loaded, v_descent_unloaded,
-                            # vehicle_length, min_gap
+class VehicleConfig:
+    ...  # §2.7 per fleet: v_loaded, v_unloaded, acceleration, deceleration, t_pickup_base,
+    # t_dropoff_base, v_lift_loaded, v_lift_unloaded, v_descent_loaded, v_descent_unloaded,
+    # vehicle_length, min_gap
+
+
 @dataclass(frozen=True)
-class FleetsConfig:         # §2.7
-    A: VehicleConfig; B: VehicleConfig; C: VehicleConfig
-    N_A: int | None = None; N_B: int | None = None; N_C: int | None = None
-    fleet_utilization: Mapping[str, Real | None] = ...; fleet_availability: Mapping[str, Real | None] = ...
+class FleetsConfig:  # §2.7
+    A: VehicleConfig
+    B: VehicleConfig
+    C: VehicleConfig
+    N_A: int | None = None
+    N_B: int | None = None
+    N_C: int | None = None
+    fleet_utilization: Mapping[str, Real | None] = ...
+    fleet_availability: Mapping[str, Real | None] = ...
     management_AB: Literal["separate", "shared"] | None = None
     management_C: Literal["shared", "dedicated"] | None = None
+
+
 @dataclass(frozen=True)
-class EnergyConfig: ...     # §2.8: battery, E_max, consumption_by_meter, charging_rate, initial_charge
+class EnergyConfig: ...  # §2.8: battery, E_max, consumption_by_meter, charging_rate, initial_charge
+
+
 @dataclass(frozen=True)
-class RunConfig: ...        # §2.9: warm_up, observation_duration, replication_count, seed
+class RunConfig: ...  # §2.9: warm_up, observation_duration, replication_count, seed
+
 
 @dataclass(frozen=True)
 class PlantConfig:
-    demand: DemandConfig; production: ProductionConfig; docks: DockConfig; warehouse: WarehouseConfig
-    network: NetworkConfig; fleets: FleetsConfig; energy: EnergyConfig; run: RunConfig
-    origins: Mapping[str, Origin] = ...      # dotted path -> origin; a path absent here is "given"
-    def with_defaults(self) -> PlantConfig: ...               # fills §2's defaults, origin "default" (X-10)
+    demand: DemandConfig
+    production: ProductionConfig
+    docks: DockConfig
+    warehouse: WarehouseConfig
+    network: NetworkConfig
+    fleets: FleetsConfig
+    energy: EnergyConfig
+    run: RunConfig
+    origins: Mapping[str, Origin] = ...  # dotted path -> origin; a path absent here is "given"
+
+    def with_defaults(self) -> PlantConfig: ...  # fills §2's defaults, origin "default" (X-10)
     def origin(self, path: str) -> Origin: ...
-    def get(self, path: str) -> Any: ...                      # "fleets.A.v_loaded", "network.parking_capacity.B"
+    def get(self, path: str) -> Any: ...  # "fleets.A.v_loaded", "network.parking_capacity.B"
     def replace(self, path: str, value: Any, *, origin: Origin = "given") -> PlantConfig: ...
-    def with_overrides(self, values: Mapping[str, Any]) -> PlantConfig: ...
+    def with_overrides(self, values: Mapping[str, Any]) -> PlantConfig:
+        ...
         # W20: keys are dotted paths or the same with "__" for "." (a model parameter name); unknown path: KeyError
+
     def to_dict(self) -> dict[str, Any]: ...  # numbers as Decimal; to_json writes their text as JSON number tokens
-    def to_json(self) -> str: ...             # keys sorted, two-space indent, trailing newline
+    def to_json(self) -> str: ...  # keys sorted, two-space indent, trailing newline
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> PlantConfig: ...
     @classmethod
-    def from_json(cls, text: str) -> PlantConfig: ...    # json.loads(parse_float=Decimal); unknown keys: ValueError
+    def from_json(cls, text: str) -> PlantConfig: ...  # json.loads(parse_float=Decimal); unknown keys: ValueError
     @classmethod
     def read(cls, path: str | Path) -> PlantConfig: ...
     def write(self, path: str | Path) -> None: ...
+
 
 # module constants (§2.4): L_STAGING = TRUCK_BED_LENGTH = Decimal("13.6"); STAGING_WIDTH = TRUCK_BED_WIDTH =
 # Decimal("2.4"); TRUCK_CAPACITY = 33; STAGING_ROWS = 3; STAGING_COLUMNS = 11; BACKBONE_CAPACITY = 2 (P3-D1)
@@ -372,19 +430,24 @@ every count `None` and `k` 1200 given, the nominal parameters of the "Nominal pa
 ```python
 Severity = Literal["error", "warning", "notice"]
 
+
 @dataclass(frozen=True)
 class Problem:
-    path: str          # dotted path of the parameter, or of the first of several
-    value: str         # the value as given (decimal text, a Dist as "uniform(5, 5)")
-    constraint: str    # the violated constraint in words, naming every parameter involved
-    rule: str          # the companion id: "X-21", "D-12", "G-10", ...
+    path: str  # dotted path of the parameter, or of the first of several
+    value: str  # the value as given (decimal text, a Dist as "uniform(5, 5)")
+    constraint: str  # the violated constraint in words, naming every parameter involved
+    rule: str  # the companion id: "X-21", "D-12", "G-10", ...
     severity: Severity
+
 
 class ConfigError(ValueError):
     def __init__(self, problems: Sequence[Problem]) -> None: ...
-    problems: tuple[Problem, ...]     # str() lists them one per line
 
-def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]: ...
+    problems: tuple[Problem, ...]  # str() lists them one per line
+
+
+def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]:
+    ...
     # sorted by (severity order error, warning, notice; path); `complete=False` is the sizer's input, where
     # P/C counts and k may be None
 ```
@@ -428,44 +491,65 @@ sizer, not here.
 
 ```python
 @dataclass(frozen=True)
-class DemandSummary:                        # S-04
-    Q: int; T: Fraction; L_min: Fraction; deviation_min: Fraction
-    t_prod: Fraction                        # sum of p_s x pallet_production_time[s]
+class DemandSummary:  # S-04
+    Q: int
+    T: Fraction
+    L_min: Fraction
+    deviation_min: Fraction
+    t_prod: Fraction  # sum of p_s x pallet_production_time[s]
+
     @classmethod
-    def from_config(cls, config: PlantConfig, *,
-                    pallet_shares: Mapping[str, Exact] | None = None) -> DemandSummary: ...
+    def from_config(cls, config: PlantConfig, *, pallet_shares: Mapping[str, Exact] | None = None) -> DemandSummary:
+        ...
         # shares are needed only when the active SKUs' times differ; they are normalised exactly (S-04);
         # ConfigError (rule S-04) when needed and absent, or naming an unknown SKU
 
+
 @dataclass(frozen=True)
-class Targets:                              # the target utilisations and availabilities of §2.3 to §2.7
-    line_utilization: Fraction; dock_utilization: Fraction; target_occupancy: Fraction
-    fleet_utilization: Mapping[str, Fraction]; fleet_availability: Mapping[str, Fraction]   # keys "A", "B", "C"
+class Targets:  # the target utilisations and availabilities of §2.3 to §2.7
+    line_utilization: Fraction
+    dock_utilization: Fraction
+    target_occupancy: Fraction
+    fleet_utilization: Mapping[str, Fraction]
+    fleet_availability: Mapping[str, Fraction]  # keys "A", "B", "C"
+
     @classmethod
     def from_config(cls, config: PlantConfig) -> Targets: ...
 
-@dataclass(frozen=True)
-class Candidate:                            # S-21
-    N_x: int; N_y: int; capacity: int; admissible: bool
 
 @dataclass(frozen=True)
-class Iteration:                            # S-32
-    k_current: Fraction; counts: Mapping[str, int]; X_warehouse: Fraction; Y_warehouse: Fraction; new_k: int
+class Candidate:  # S-21
+    N_x: int
+    N_y: int
+    capacity: int
+    admissible: bool
+
 
 @dataclass(frozen=True)
-class SizingReport:                         # S-40, S-41
-    config: PlantConfig | None              # None when an error leaves no configuration
-    inputs: Mapping[str, str]               # every input as decimal text, by dotted path
-    values: Mapping[str, Fraction]          # every intermediate value, by the companion's name (below)
+class Iteration:  # S-32
+    k_current: Fraction
+    counts: Mapping[str, int]
+    X_warehouse: Fraction
+    Y_warehouse: Fraction
+    new_k: int
+
+
+@dataclass(frozen=True)
+class SizingReport:  # S-40, S-41
+    config: PlantConfig | None  # None when an error leaves no configuration
+    inputs: Mapping[str, str]  # every input as decimal text, by dotted path
+    values: Mapping[str, Fraction]  # every intermediate value, by the companion's name (below)
     candidates: tuple[Candidate, ...]
     iterations: tuple[Iteration, ...]
     k_mode: Literal["given", "estimated_once", "iterated"]
-    utilizations: Mapping[str, Fraction]    # "lines", "A", "B", "C", "docks", "staging"
+    utilizations: Mapping[str, Fraction]  # "lines", "A", "B", "C", "docks", "staging"
     warnings: tuple[Problem, ...]
     errors: tuple[Problem, ...]
+
     @property
     def ok(self) -> bool: ...
-    def to_dict(self) -> dict[str, Any]: ...   # fractions through decimal_text
+    def to_dict(self) -> dict[str, Any]: ...  # fractions through decimal_text
+
 
 def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingReport: ...
 ```
@@ -527,42 +611,67 @@ iteration and an empty S-21 search are errors with the iterations or the interva
 ```python
 Point2 = tuple[Fraction, Fraction]
 
+
 @dataclass(frozen=True)
 class Box:
-    x0: Fraction; y0: Fraction; x1: Fraction; y1: Fraction
+    x0: Fraction
+    y0: Fraction
+    x1: Fraction
+    y1: Fraction
+
 
 @dataclass(frozen=True)
-class AisleGeometry:                 # a service aisle (G-25, G-33); index from the bottom (longitudinal) or the left
+class AisleGeometry:  # a service aisle (G-25, G-33); index from the bottom (longitudinal) or the left
     index: int
-    axis: Fraction                   # y of a longitudinal aisle, x of a transverse one
+    axis: Fraction  # y of a longitudinal aisle, x of a transverse one
     verticals: tuple[Fraction, ...]  # the slot coordinate along the aisle of each vertical, in increasing order
-    spans: tuple[tuple[int, int], ...]   # (module index along the span direction, block) of each span, in order
-    ends: tuple[Point2, Point2]      # longitudinal: the two warehouse accesses; transverse: the end-aisle crossings
+    spans: tuple[tuple[int, int], ...]  # (module index along the span direction, block) of each span, in order
+    ends: tuple[Point2, Point2]  # longitudinal: the two warehouse accesses; transverse: the end-aisle crossings
+
 
 @dataclass(frozen=True)
-class AreaGeometry:                  # G-11, G-27
-    dock: int; index: int; box: Box
-    rows: tuple[Fraction, Fraction, Fraction]        # y of rows 1, 2, 3
-    columns: tuple[Fraction, ...]                    # x of columns 1 to 11
-    access: tuple[Fraction, Fraction]                # x of the left and right access nodes
+class AreaGeometry:  # G-11, G-27
+    dock: int
+    index: int
+    box: Box
+    rows: tuple[Fraction, Fraction, Fraction]  # y of rows 1, 2, 3
+    columns: tuple[Fraction, ...]  # x of columns 1 to 11
+    access: tuple[Fraction, Fraction]  # x of the left and right access nodes
+
 
 @dataclass(frozen=True)
 class PlantGeometry:
-    pallet_longitudinal_side: Fraction; pallet_transverse_side: Fraction; pallet_depth: Fraction
-    margin_x: Fraction; margin_y: Fraction
-    l_x: Fraction; l_y: Fraction; blocks: tuple[int, ...]
-    X_warehouse: Fraction; Y_warehouse: Fraction; Y_docks: Fraction; Y_layout: Fraction
-    y_offset_warehouse: Fraction; y_offset_docks: Fraction
-    warehouse: Box; capacity: int; level_heights: tuple[Fraction, ...]
+    pallet_longitudinal_side: Fraction
+    pallet_transverse_side: Fraction
+    pallet_depth: Fraction
+    margin_x: Fraction
+    margin_y: Fraction
+    l_x: Fraction
+    l_y: Fraction
+    blocks: tuple[int, ...]
+    X_warehouse: Fraction
+    Y_warehouse: Fraction
+    Y_docks: Fraction
+    Y_layout: Fraction
+    y_offset_warehouse: Fraction
+    y_offset_docks: Fraction
+    warehouse: Box
+    capacity: int
+    level_heights: tuple[Fraction, ...]
     aisles: tuple[AisleGeometry, ...]
-    cross_aisles: tuple[Fraction, ...]     # centres of the internal cross aisles, along the span direction
-    end_aisles: tuple[Fraction, ...]       # transverse only: the centres of the lower and upper end aisles
+    cross_aisles: tuple[Fraction, ...]  # centres of the internal cross aisles, along the span direction
+    end_aisles: tuple[Fraction, ...]  # transverse only: the centres of the lower and upper end aisles
     lines: tuple[Point2, ...]
-    areas: tuple[AreaGeometry, ...]        # by dock, then area
+    areas: tuple[AreaGeometry, ...]  # by dock, then area
     docks: tuple[Point2, ...]
-    x_A: Fraction; x_B: Fraction; x_C: Fraction; area_start: Fraction
+    x_A: Fraction
+    x_B: Fraction
+    x_C: Fraction
+    area_start: Fraction
 
-def plant_geometry(config: PlantConfig) -> PlantGeometry: ...
+
+def plant_geometry(config: PlantConfig) -> PlantGeometry:
+    ...
     # a complete configuration; ConfigError with Task 34's problems when it is not valid
 ```
 
@@ -611,20 +720,37 @@ docks G-27; margins G-11; level heights S-22.
 **Interfaces (produces):**
 
 ```python
-NodeRole = Literal["line", "backbone", "base", "parking_path", "parking", "station_path", "station", "slot",
-                   "warehouse_access", "cross", "row_access", "position", "dock"]
+NodeRole = Literal[
+    "line",
+    "backbone",
+    "base",
+    "parking_path",
+    "parking",
+    "station_path",
+    "station",
+    "slot",
+    "warehouse_access",
+    "cross",
+    "row_access",
+    "position",
+    "dock",
+]
+
 
 @dataclass(frozen=True)
 class PlantNetwork:
-    graph: LayoutGraph                         # two arcs per connection, Euclidean lengths, passing where P3-D1 says
-    capacities: Mapping[str, int]              # node id -> capacity, every node
-    zones: Mapping[str, Mapping[str, Any]]     # the lane zones in Explicit's form, by zone id
+    graph: LayoutGraph  # two arcs per connection, Euclidean lengths, passing where P3-D1 says
+    capacities: Mapping[str, int]  # node id -> capacity, every node
+    zones: Mapping[str, Mapping[str, Any]]  # the lane zones in Explicit's form, by zone id
     roles: Mapping[str, NodeRole]
-    service_nodes: frozenset[str]              # G-36's service nodes, the row access nodes and their junctions
-    def explicit(self) -> Explicit: ...        # Explicit(graph, capacities=capacities, zones=zones)
+    service_nodes: frozenset[str]  # G-36's service nodes, the row access nodes and their junctions
 
-def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lanes: Literal[1, 2] = 2) -> PlantNetwork:
-    ...   # backbone_lanes=1 exists only for the evidence of P3-D1 and is not a configuration field
+    def explicit(self) -> Explicit: ...  # Explicit(graph, capacities=capacities, zones=zones)
+
+
+def plant_network(
+    geometry: PlantGeometry, config: PlantConfig, *, backbone_lanes: Literal[1, 2] = 2
+) -> PlantNetwork: ...  # backbone_lanes=1 exists only for the evidence of P3-D1 and is not a configuration field
 ```
 
 Node ids, fixed (plan 5 and users read them). Amended 2026-12-04 (review of plan 1, section 7, plans 3a to 3c): the
@@ -714,97 +840,170 @@ node two of whose roles conflict raises `AssertionError` naming it.
 ```python
 # plant/demand.py
 @dataclass(frozen=True)
-class Order:                                 # D-01, the demand record a generator yields and a trace stores
-    sequence: int; issue: float; composition: tuple[tuple[str, int], ...]; appointment: float
-    deviation: float; deadline: float; profile: int | None = None
+class Order:  # D-01, the demand record a generator yields and a trace stores
+    sequence: int
+    issue: float
+    composition: tuple[tuple[str, int], ...]
+    appointment: float
+    deviation: float
+    deadline: float
+    profile: int | None = None
+
     @property
-    def id(self) -> str: ...                 # "order-<sequence>"
+    def id(self) -> str: ...  # "order-<sequence>"
     @property
     def quantity(self) -> int: ...
     @property
-    def actual_arrival(self) -> float: ...   # appointment + deviation
+    def actual_arrival(self) -> float: ...  # appointment + deviation
+
 
 class DemandGenerator(Protocol):
-    name: str                                # named in demand errors
-    def next_order(self) -> Order | None: ...   # None: no further order
+    name: str  # named in demand errors
+
+    def next_order(self) -> Order | None: ...  # None: no further order
+
     # optional: quantity: int                the size every order must have; the intake checks q = quantity (D-02)
 
+
 @dataclass(frozen=True)
-class DemandContext:                         # D-03: what a generator receives, nothing of the simulation's state
-    skus: tuple[str, ...]; Q: int; config: DemandConfig; k: float
-    def stream(self, name: str) -> random.Random: ...   # env.rng("demand." + name)
+class DemandContext:  # D-03: what a generator receives, nothing of the simulation's state
+    skus: tuple[str, ...]
+    Q: int
+    config: DemandConfig
+    k: float
+
+    def stream(self, name: str) -> random.Random: ...  # env.rng("demand." + name)
+
 
 DemandFactory = Callable[[DemandContext], DemandGenerator]
-    # optional: check(config: PlantConfig) -> None, raising ConfigError; build_plant calls it before building
+# optional: check(config: PlantConfig) -> None, raising ConfigError; build_plant calls it before building
 
-class DemandError(ValueError):               # D-02, R-07: not a RunFailure
+
+class DemandError(ValueError):  # D-02, R-07: not a RunFailure
     def __init__(self, generator: str, order: int | None, output: str, constraint: str) -> None: ...
-    generator: str; order: int | None; output: str; constraint: str
 
-def check_order(order: Order, *, previous: Order | None, skus: Collection[str], k: float,
-                Q: int | None) -> str | None:
-    ...   # the violated constraint of D-02 in words, or None; Q only for the built-in generator
+    generator: str
+    order: int | None
+    output: str
+    constraint: str
+
+
+def check_order(
+    order: Order, *, previous: Order | None, skus: Collection[str], k: float, Q: int | None
+) -> str | None: ...  # the violated constraint of D-02 in words, or None; Q only for the built-in generator
+
 
 # plant/orders.py
-class ShippingOrder:                         # what slots see of an order (P3-D7); no deviation
-    id: str; sequence: int; issue: float; appointment: float; deadline: float; release: float
-    composition: tuple[tuple[SKU, int], ...]; quantity: int
+class ShippingOrder:  # what slots see of an order (P3-D7); no deviation
+    id: str
+    sequence: int
+    issue: float
+    appointment: float
+    deadline: float
+    release: float
+    composition: tuple[tuple[SKU, int], ...]
+    quantity: int
+
     @property
-    def actual_arrival(self) -> float | None: ...   # None until the truck has arrived (D-72)
+    def actual_arrival(self) -> float | None: ...  # None until the truck has arrived (D-72)
+
     # area, dock, assignment, columns, commitment and loading are added by part B (Tasks 42, 43)
+
 
 # plant/control.py (part B completes it)
 class PlantTrigger(StrEnum):
-    ORDER_ISSUED = "order_issued"            # the members of later tasks are listed there
+    ORDER_ISSUED = "order_issued"  # the members of later tasks are listed there
+
 
 class PlantController(Controller):
-    def __init__(self, *, area_assignment: AreaAssignment | None = None, storage: Storage | None = None,
-                 retrieval: Retrieval | None = None, missions_ab: MissionsAB | None = None,
-                 missions_c: MissionsC | None = None, rest: Rest | None = None, charging: Charging | None = None,
-                 traffic: TrafficPolicy | None = None, routing: Router | None = None,
-                 uses_helpers: bool = True) -> None: ...
+    def __init__(
+        self,
+        *,
+        area_assignment: AreaAssignment | None = None,
+        storage: Storage | None = None,
+        retrieval: Retrieval | None = None,
+        missions_ab: MissionsAB | None = None,
+        missions_c: MissionsC | None = None,
+        rest: Rest | None = None,
+        charging: Charging | None = None,
+        traffic: TrafficPolicy | None = None,
+        routing: Router | None = None,
+        uses_helpers: bool = True,
+    ) -> None: ...
     @property
-    def joint(self) -> bool: ...             # type(self).decide is not PlantController.decide
+    def joint(self) -> bool: ...  # type(self).decide is not PlantController.decide
+
 
 # plant/builder.py
-SLOT_NAMES = ("area_assignment", "storage", "retrieval", "missions_ab", "missions_c", "rest", "charging",
-              "traffic", "routing")
+SLOT_NAMES = (
+    "area_assignment",
+    "storage",
+    "retrieval",
+    "missions_ab",
+    "missions_c",
+    "rest",
+    "charging",
+    "traffic",
+    "routing",
+)
+
 
 @dataclass(frozen=True)
-class Preflight:                             # F-20
-    required: tuple[str, ...]                # in SLOT_NAMES order
+class Preflight:  # F-20
+    required: tuple[str, ...]  # in SLOT_NAMES order
     missing: tuple[str, ...]
+
     @property
     def ok(self) -> bool: ...
+
 
 class PreflightError(ValueError):
     preflight: Preflight
 
+
 def preflight(config: PlantConfig, controller: PlantController) -> Preflight: ...
-def plant_environment(config: PlantConfig, **kwargs: Any) -> Environment: ...   # P3-D14
+def plant_environment(config: PlantConfig, **kwargs: Any) -> Environment: ...  # P3-D14
+
 
 @dataclass(frozen=True, eq=False)
 class Plant:
-    env: Environment; config: PlantConfig; geometry: PlantGeometry; network: PlantNetwork
+    env: Environment
+    config: PlantConfig
+    geometry: PlantGeometry
+    network: PlantNetwork
     coordinator: PlantCoordinator
-    stands: tuple[Stand, ...]; racks: tuple[Rack, ...]; areas: tuple[StagingArea, ...]; docks: tuple[Dock, ...]
-    fleets: Mapping[str, Fleet]              # "A", "B", "C" under separate; "AB", "C" under shared
-    parking: Mapping[str, ParkingArea]; stations: Mapping[str, ChargingStation]   # keys "A", "B", "C"
-    traffic_controller: TrafficController; router: Router
-    horizon: float                           # t_1 = warm_up + observation_duration (R-03)
-    def fleet_of(self, role: Literal["A", "B", "C"]) -> Fleet: ...   # the AB fleet for A and B under shared
-    def orders(self) -> tuple[ShippingOrder, ...]: ...                # issued, by sequence
-    def run(self) -> None: ...               # env.run(until=horizon)
+    stands: tuple[Stand, ...]
+    racks: tuple[Rack, ...]
+    areas: tuple[StagingArea, ...]
+    docks: tuple[Dock, ...]
+    fleets: Mapping[str, Fleet]  # "A", "B", "C" under separate; "AB", "C" under shared
+    parking: Mapping[str, ParkingArea]
+    stations: Mapping[str, ChargingStation]  # keys "A", "B", "C"
+    traffic_controller: TrafficController
+    router: Router
+    horizon: float  # t_1 = warm_up + observation_duration (R-03)
+
+    def fleet_of(self, role: Literal["A", "B", "C"]) -> Fleet: ...  # the AB fleet for A and B under shared
+    def orders(self) -> tuple[ShippingOrder, ...]: ...  # issued, by sequence
+    def run(self) -> None: ...  # env.run(until=horizon)
+
     # part B adds `lines`; part C adds `demand_trace` and `attach_kpis`
 
-def build_plant(env: Environment, config: PlantConfig, *, controller: PlantController,
-                demand: DemandFactory | DemandTrace) -> Plant: ...
+
+def build_plant(
+    env: Environment, config: PlantConfig, *, controller: PlantController, demand: DemandFactory | DemandTrace
+) -> Plant: ...
+
 
 # plant/events.py
 @event_type("order.issued")
 class OrderIssued(DomainEvent):
-    order: str; sequence: int; issue: float; composition: tuple[tuple[str, int], ...]; appointment: float
-    deadline: float                          # no deviation (D-72)
+    order: str
+    sequence: int
+    issue: float
+    composition: tuple[tuple[str, int], ...]
+    appointment: float
+    deadline: float  # no deviation (D-72)
 ```
 
 Rules fixed here. `build_plant`, in this order, raising before it declares or creates anything: `validate(config)`

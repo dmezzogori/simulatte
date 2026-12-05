@@ -93,22 +93,36 @@ class SimpleSystem:
     coordinator: Coordinator
     fleet: Fleet
     agvs: tuple[AGV, ...]
-    source: Buffer              # "<prefix>WH-A" at WH_A_OUT
-    sink: Buffer                # "<prefix>WH-B" at WH_B_IN
-    charging_station: ChargingStation   # "<prefix>CS-CENTER" at N2
-    parking_area: ParkingArea           # "<prefix>PA-N1" at N1
+    source: Buffer  # "<prefix>WH-A" at WH_A_OUT
+    sink: Buffer  # "<prefix>WH-B" at WH_B_IN
+    charging_station: ChargingStation  # "<prefix>CS-CENTER" at N2
+    parking_area: ParkingArea  # "<prefix>PA-N1" at N1
     graph: GraphRef
-    def transfer(self, sku: SKU | None = None) -> TransportRequest: ...
+
+    def transfer(self, sku: SKU | None = None) -> TransportRequest:
+        ...
         # coordinator.request(source.available(sku), sink); sku defaults to the first product;
         # ValueError naming the SKU and the source when no pallet of it is available
 
+
 def build_simple_system(
-    env: Environment, *, n_agvs: int = 2, agv_max_speed: float = 2.0, agv_acceleration: float = 1.0,
-    agv_battery_capacity: float | None = 100.0, products: Sequence[SKU] | None = None,
-    source_capacity: int = 100, sink_capacity: int | None = None, prefix: str = "",
-    layout: Layout | None = None, nodes: Mapping[str, NodeRef | PortRef] | None = None,
-    traffic_controller: TrafficController | None = None, router: Router | None = None,
-    agv_length: float | None = None, agv_width: float | None = None, controller: Controller | None = None,
+    env: Environment,
+    *,
+    n_agvs: int = 2,
+    agv_max_speed: float = 2.0,
+    agv_acceleration: float = 1.0,
+    agv_battery_capacity: float | None = 100.0,
+    products: Sequence[SKU] | None = None,
+    source_capacity: int = 100,
+    sink_capacity: int | None = None,
+    prefix: str = "",
+    layout: Layout | None = None,
+    nodes: Mapping[str, NodeRef | PortRef] | None = None,
+    traffic_controller: TrafficController | None = None,
+    router: Router | None = None,
+    agv_length: float | None = None,
+    agv_width: float | None = None,
+    controller: Controller | None = None,
 ) -> SimpleSystem: ...
 ```
 
@@ -343,8 +357,9 @@ file.
 **Interfaces (produces):**
 
 ```python
-class FleetKPIs(Collector):          # scope: a Fleet; keys "<fleet id>/<name>"
+class FleetKPIs(Collector):  # scope: a Fleet; keys "<fleet id>/<name>"
     def __init__(self, fleet: Fleet) -> None: ...
+
     # time_idle, time_unloaded_travel, time_loaded_travel, time_service, time_traffic_wait,
     # time_operational_wait, time_charging_wait, time_charging: time-weighted share of the fleet's vehicles in the
     #   state over the window (they sum to 1 over a non-empty window)
@@ -360,17 +375,20 @@ class FleetKPIs(Collector):          # scope: a Fleet; keys "<fleet id>/<name>"
     # energy_consumed, energy_charged: sums of the falls and rises of the vehicles' levels in the window
     # charges: count of charging.started of the fleet's vehicles in the window
 
-class TrafficKPIs(Collector):        # scope: a Fleet; as today, with give_ups in place of requeued_orders
+
+class TrafficKPIs(Collector):  # scope: a Fleet; as today, with give_ups in place of requeued_orders
     # give_ups: `mission.state_changed` with reason `gave_up` (`events.py:572-575`); the give-up of a rest or make-way
     #   move emits no event and is not counted
     def __init__(self, fleet: Fleet) -> None: ...
 
-class FleetTimeSeries(Collector):    # scope: a Fleet
+
+class FleetTimeSeries(Collector):  # scope: a Fleet
     def __init__(self, fleet: Fleet) -> None: ...
+
     fleet_utilization_ts: list[tuple[float, float]]
-    open_requests_ts: list[tuple[float, int]]      # the coordinator's count of open requests; empty for a fleet without one
-    throughput_ts: list[tuple[float, int]]         # missions concluded so far
-    buffer_fill_ts: dict[str, list[tuple[float, int]]]   # pallets held, per live entity of kind `buffer` of the
+    open_requests_ts: list[tuple[float, int]]  # the coordinator's count of open requests; empty for a fleet without one
+    throughput_ts: list[tuple[float, int]]  # missions concluded so far
+    buffer_fill_ts: dict[str, list[tuple[float, int]]]  # pallets held, per live entity of kind `buffer` of the
     #   environment, by id (`pallet.created`, `pallet.moved`, `pallet.removed`)
     # plot_fleet_utilization(), plot_open_requests(), plot_throughput(), plot_buffer_fill()
 ```

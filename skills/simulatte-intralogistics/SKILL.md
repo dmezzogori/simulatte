@@ -115,8 +115,20 @@ a concrete one raises `LayoutError`.
 ```python
 from simulatte.environment import Environment
 from simulatte.intralogistics import (
-    AGV, AGVType, Arc, Buffer, Controller, Coordinator, Fleet, LayoutGraph,
-    NearestIdle, NearestParking, Node, ParkingArea, SKU, TrapezoidalProfile,
+    AGV,
+    AGVType,
+    Arc,
+    Buffer,
+    Controller,
+    Coordinator,
+    Fleet,
+    LayoutGraph,
+    NearestIdle,
+    NearestParking,
+    Node,
+    ParkingArea,
+    SKU,
+    TrapezoidalProfile,
 )
 from simulatte.layout import Explicit
 
@@ -136,7 +148,9 @@ with Environment(seed=1) as env:
     for agv in agvs:
         park.arrive(agv)
     fleet = Fleet(env=env, graph=env.layout.graph(), vehicles=agvs, parking_areas=[park])
-    coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle(), rest=NearestParking()))
+    coordinator = Coordinator(
+        env=env, fleets=[fleet], controller=Controller(dispatch=NearestIdle(), rest=NearestParking())
+    )
     requests = [coordinator.request(store.available(box), dock) for _ in range(3)]
     env.run()
     print([request.mission.concluded_at for request in requests])
@@ -223,6 +237,7 @@ changes nothing, and its queries must be pure functions of the model's state.
 
 ```python
 from simulatte.intralogistics import Assign, Trigger
+
 
 class OldestFirst:
     listens = frozenset({Trigger.REQUEST_OPENED, Trigger.VEHICLE_IDLE})
