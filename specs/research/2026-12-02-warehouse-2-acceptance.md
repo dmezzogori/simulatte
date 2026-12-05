@@ -553,8 +553,9 @@ it comes to rest on `SF0` with its body (1.6 m plus the gap on a 1.0 m leg) stil
 stands on a one-way feeder, `D-2` waits for `T-0`, and at 116.6 s `D-0` on its rest move stands on `SJ0` waiting for `ST`
 with its tail over `SA0`, keeping lane:0. A chain that ends in an idle vehicle is a stuck wait, not a deadlock the
 controller breaks, so the five wait to the horizon (W8). The cause is a limit of plan 1's standard search
-(`standard_target` checks the target node against the waiter's route, and against pending claims only the segment of the
-last leg, `travel.py:291-302`): a body longer than its last leg rests with its tail on the node it was asked to clear. It is
+(`standard_target` checks the target node against the waiter's route, and against pending claims only the segment, zone or
+corridor of the last leg, `travel.py:291-302`): a body longer than its last leg rests with its tail on a node or segment
+the waiter needs. It is
 not a lane defect, and no lane check failed. It is now stated as a known limit in the guide (Idle vehicles) and in
 `CLAUDE.md`; the plant's reference scenarios have vehicle length and gap 0, and with a configured length it needs a target
 whose last leg is shorter than length plus gap behind a capacity-1 node (the short single-lane connectors of the plant's

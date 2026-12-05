@@ -846,8 +846,8 @@ node two of whose roles conflict raises `AssertionError` naming it.
   the junction, and the backbone segment behind it, for the whole service at the first column; (b) every rest or
   make-way target whose last leg is shorter than `length` plus `min_gap` and lies behind a node of capacity 1 (the
   short single-lane connectors: rack accesses, row entries, docks, parking). `standard_target` checks the target node
-  against the waiter's route and only the last leg's segment against pending claims, so a vehicle whose body is longer
-  than that leg rests with its tail on the node it was asked to clear, and a chain ending in that idle vehicle is a
+  against the waiter's route and only the last leg's segment, zone or corridor against pending claims, so a vehicle whose
+  body is longer than that leg rests with its tail on a node or segment the waiter needs, and a chain ending in that idle vehicle is a
   stuck wait that stands to the horizon (lane stress, world 9940095: vehicles of 1.6 m on legs of 1.0 m). It needs a
   configured vehicle length. Open choice for the implementer: either a validation of the configuration (Task 34) that
   lists the
