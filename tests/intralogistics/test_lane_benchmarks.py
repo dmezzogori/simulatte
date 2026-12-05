@@ -28,11 +28,11 @@ def load(name: str) -> ModuleType:
 @pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="the runner bounds a run with SIGALRM")
 def test_lane_safety_runs_briefly_and_prints_every_field(capsys: pytest.CaptureFixture[str]) -> None:
     """World 9940001 (two-way aisles: both runs end early with ``deadlock``) and 9940010 (crossing aisles: both reach
-    the horizon)."""
+    the horizon), with their features off (`--no-features`: the worlds of the stress before the fix round)."""
     lane_safety = load("lane_safety")
     before = signal.getsignal(signal.SIGALRM)
-    assert lane_safety.main(["--worlds", "1", "--first", "9940001", "--jobs", "1"]) == 0
-    assert lane_safety.main(["--worlds", "1", "--first", "9940010", "--jobs", "1"]) == 0
+    assert lane_safety.main(["--worlds", "1", "--first", "9940001", "--jobs", "1", "--no-features"]) == 0
+    assert lane_safety.main(["--worlds", "1", "--first", "9940010", "--jobs", "1", "--no-features"]) == 0
     assert signal.getsignal(signal.SIGALRM) is before  # the runner puts the handler back
     out = capsys.readouterr().out
     for field in (
@@ -51,6 +51,9 @@ def test_lane_safety_runs_briefly_and_prints_every_field(capsys: pytest.CaptureF
         "deadlocks by aisle style: ",
         "  wait_only two_way: runs 1; reports 0 / 0, 0 / 1; failed 0 / 1\n",
         "  both policies crossing: runs 2; reports 0 / 0, 0 / 0; failed 0 / 0\n",
+        "worlds that drew each feature: parking 0, pre-emption 0, kinematic 0, long vehicles 0; none 1, all 0 (of 1)\n",
+        "wait_only: missions given to a vehicle on a rest or make-way move ",
+        "trips to another fleet's parking node (M5, counted, not checked) ",
         "wait_only: moves that ended where they started ",
         "rest slot Wait answers ",
         "rows held without a mission over 60 s ",
@@ -60,6 +63,19 @@ def test_lane_safety_runs_briefly_and_prints_every_field(capsys: pytest.CaptureF
         assert field in out, field
     for feature in LANE_FEATURES:
         assert f"  {feature}: " in out, feature
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGALRM"), reason="the runner bounds a run with SIGALRM")
+def test_lane_safety_reports_the_features_its_worlds_drew(capsys: pytest.CaptureFixture[str]) -> None:
+    """World 9940117 draws a parking area per fleet alone."""
+    lane_safety = load("lane_safety")
+    assert lane_safety.main(["--worlds", "1", "--first", "9940117", "--jobs", "1"]) == 0
+    out = capsys.readouterr().out
+    assert (
+        "worlds that drew each feature: parking 1, pre-emption 0, kinematic 0, long vehicles 0; none 0, all 0 (of 1)\n"
+        in out
+    )
+    assert "  a rest move to a parking area: 1, 2 (1, 1)\n" in out
 
 
 def test_lane_throughput_runs_briefly_and_prints_every_field(capsys: pytest.CaptureFixture[str]) -> None:

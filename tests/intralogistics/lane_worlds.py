@@ -5,7 +5,11 @@ reservation controller with an independent monitor of the lanes (plan 2, Task 27
 rows (1 to 3), then its columns (2 to 6), then its aisles (``"loop"``, ``"two_way"`` or ``"crossing"``, the styles of
 `tests.intralogistics.lane_support`); the vehicles of the drop-off fleet ``D`` (1 to 4), of the pick-up fleet ``P``
 (1 to 3) and of the through fleet ``T`` (0 to 2); a length for each fleet's type (0, or 0.5 to 1.0 m); a speed for
-each (0.5 to 2.0 m/s). Every run has a horizon of 900 s.
+each (0.5 to 2.0 m/s). Every run has a horizon of 900 s. Four features follow, each drawn from its own generator,
+``random.Random(f"lane-features/{seed}")``, so that the draws above are those of a world with no feature and a world
+with every feature off is the world drawn before them: a parking area per fleet (`PARKING_SHARE`), a dispatch that
+pre-empts (`PREEMPT_SHARE`), a kinematic profile with a minimum gap (`KINEMATIC_SHARE`) and vehicles longer than the
+pitch (`LONG_SHARE`), in that order.
 
 The world (`world_graph`): area ``k`` is the geometry of `lane_graph` for its rows, columns and aisles, its node ids
 prefixed ``a{k}_`` and shifted along x so that the areas stand side by side, ``columns + 9`` m apart from start aisle
@@ -25,6 +29,16 @@ pick-up vehicle a pallet drawn among those of the areas whose pick-up check pass
 position; each idle through vehicle a rest move to the other end of its aisle. The rest slot is plan 1's
 `StayInPlace`, counted (`CountingRest`).
 
+With the feature *parking*, the graph has the nodes ``DPARK`` (2 m to the left of ``SRC``, joined to it both ways) and
+``PPARK`` (2 m to the right of ``SNK``, joined to it both ways), a `ParkingArea` ``dpark`` of one place per drop-off
+vehicle on the first and ``ppark`` of one place per pick-up vehicle on the second, each the parking area of its own
+fleet, and the rest slot is `NearestParking` (`CountingParkingRest`; the through fleet has no area and gets
+``StayInPlace``'s rule). With *pre-emption*, `LaneDispatch` also gives a mission to a drop-off or pick-up vehicle that
+is on a rest or make-way move with nothing queued (as plan 3b's ``free_vehicles`` allows), in vehicle id order with
+the idle ones, from where an interrupt would stop it (``view.node(agv, pick_up=...)``). With *kinematic*, every type
+has a trapezoidal profile of its fleet's top speed, 0.5 m/s² both ways, and a minimum gap of `MIN_GAP`; with *long*,
+every type is `LONG_LENGTH` long, longer than the 1 m pitch.
+
 `run_lane_world` builds and runs a world under ``ReservationController`` with ``WaitOnly`` or
 ``StandardTrafficPolicy`` and the `LaneMonitor`, counts what the brief asks (the rest and make-way moves that ended
 where they started, the rest slot's ``Wait`` answers, the rows held by a vehicle with no mission longer than
@@ -38,7 +52,7 @@ import math
 import random
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Literal
 
 from simulatte.environment import Environment
@@ -54,6 +68,7 @@ from simulatte.intralogistics.events import (
     AgvRouted,
     MissionConcluded,
     PalletMoved,
+    ParkingEntered,
     TrafficDeadlock,
     TrafficWaitEnded,
     TrafficWaitStarted,
@@ -62,8 +77,10 @@ from simulatte.intralogistics.events import (
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.pallet import Pallet, Position, PositionState
-from simulatte.intralogistics.policies import StayInPlace
+from simulatte.intralogistics.parking import ParkingArea
+from simulatte.intralogistics.policies import NearestParking, StayInPlace
 from simulatte.intralogistics.reservation import ReservationController
+from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.staging import StagingArea
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from simulatte.intralogistics.view import View
@@ -87,6 +104,22 @@ vehicle leaves a row of at most 6 positions in at most 16 s at the lowest speed 
 for at once; 60 s leaves room for the waits of its way out."""
 STREAM = "lanes/dispatch"
 """The random stream of the dispatch slot."""
+PARKING_SHARE = 0.35
+"""The share of worlds that draw a parking area per fleet, with `NearestParking` as the rest slot."""
+PREEMPT_SHARE = 0.35
+"""The share of worlds whose dispatch gives missions to vehicles on a rest or make-way move."""
+KINEMATIC_SHARE = 0.25
+"""The share of worlds whose types have a trapezoidal profile and a minimum gap."""
+LONG_SHARE = 0.25
+"""The share of worlds whose vehicles are longer than the pitch."""
+ACCELERATION = 0.5
+"""The acceleration and the deceleration of the kinematic profile, in m/s²."""
+MIN_GAP = 0.2
+"""The minimum gap of the types of a world that draws the kinematic profile, in m."""
+LONG_LENGTH = 1.6
+"""The length of the types of a world that draws long vehicles, in m (the pitch of a row is 1 m)."""
+FEATURES = ("parking", "pre-emption", "kinematic", "long vehicles")
+"""The features a world may draw, in the order of `LaneWorldSpec.drawn`."""
 Policy = Literal["wait_only", "standard"]
 
 
@@ -111,13 +144,33 @@ class LaneWorldSpec:
     lengths: tuple[float, float, float]
     """The length of each fleet's type, in fleet order."""
     speeds: tuple[float, float, float]
-    """The constant speed of each fleet's type, in fleet order."""
+    """The constant speed (the top speed with `kinematic`) of each fleet's type, in fleet order."""
     horizon: float = HORIZON
+    parking: bool = False
+    """A parking area per fleet of drop-off and pick-up vehicles, and `NearestParking`."""
+    preempt: bool = False
+    """The dispatch also gives missions to vehicles on a rest or make-way move."""
+    kinematic: bool = False
+    """A trapezoidal profile (`ACCELERATION`) and a minimum gap (`MIN_GAP`) for every type."""
+    long: bool = False
+    """Every type is `LONG_LENGTH` long, whatever `lengths` says."""
 
     @property
     def aisles(self) -> str:
         """The aisle styles of the areas, distinct and in `AISLES` order, joined by ``+``."""
         return "+".join(style for style in AISLES if any(area.aisles == style for area in self.areas))
+
+    @property
+    def drawn(self) -> tuple[str, ...]:
+        """The features this world draws, a subset of `FEATURES` in its order."""
+        flags = (self.parking, self.preempt, self.kinematic, self.long)
+        return tuple(name for name, flag in zip(FEATURES, flags, strict=True) if flag)
+
+
+def without_features(spec: LaneWorldSpec) -> LaneWorldSpec:
+    """`spec` with the four features off: the world that `lane_world_spec` drew for its seed before they existed (the
+    tests that pin a seed's run use it)."""
+    return replace(spec, parking=False, preempt=False, kinematic=False, long=False)
 
 
 def lane_world_spec(seed: int) -> LaneWorldSpec:
@@ -130,12 +183,20 @@ def lane_world_spec(seed: int) -> LaneWorldSpec:
     vehicles = (rnd.randint(1, 4), rnd.randint(1, 3), rnd.randint(0, 2))
     lengths = tuple(0.0 if rnd.random() < 0.5 else round(rnd.uniform(0.5, 1.0), 3) for _ in FLEETS)
     speeds = tuple(round(rnd.uniform(0.5, 2.0), 3) for _ in FLEETS)
+    features = random.Random(f"lane-features/{seed}")
+    parking, preempt, kinematic, long = (
+        features.random() < share for share in (PARKING_SHARE, PREEMPT_SHARE, KINEMATIC_SHARE, LONG_SHARE)
+    )
     return LaneWorldSpec(
         seed,
         tuple(AreaSpec(r, c, a) for r, c, a in zip(rows, columns, aisles, strict=True)),
         vehicles,
         (lengths[0], lengths[1], lengths[2]),
         (speeds[0], speeds[1], speeds[2]),
+        parking=parking,
+        preempt=preempt,
+        kinematic=kinematic,
+        long=long,
     )
 
 
@@ -196,6 +257,15 @@ def world_graph(spec: LaneWorldSpec) -> LayoutGraph:
         nodes.update((node.id, node) for node in chain)
         for a, b in zip([above, *chain], chain):
             arcs.extend((Arc(a, b, bidirectional=False), Arc(b, a, bidirectional=False)))
+    if spec.parking:
+        for name, beside, dx, base in (("DPARK", nodes["SRC"], -2.0, "SRC"), ("PPARK", nodes["SNK"], 2.0, "SNK")):
+            nodes[name] = Node(name, beside.x + dx, beside.y)
+            arcs.extend(
+                (
+                    Arc(nodes[base], nodes[name], bidirectional=False),
+                    Arc(nodes[name], nodes[base], bidirectional=False),
+                )
+            )
     return LayoutGraph(nodes.values(), arcs)
 
 
@@ -237,20 +307,28 @@ def reference_of(
     *,
     derive_corridors: bool,
     rows: Iterable[LaneRef] = (),
+    parking: tuple[tuple[str, str, int], ...] = (),
+    parkers: Mapping[str, set[str]] | None = None,
 ) -> Reference:
     """The `Reference` of a lane world: `graph`, every node of capacity 1, the zones as ``Explicit`` takes them (node
     ids and pairs of node ids as members), in their order, and no parking area. `rows` are the rows of the world's
     staging areas: no corridor with one of their nodes among its nodes is derived (ruling R1), a rule applied here from
-    the rows' node ids, apart from the controller's code."""
+    the rows' node ids, apart from the controller's code. `parking` are the parking areas ``(name, node id, places)``,
+    whose places are the capacity of their node, and `parkers` the vehicles that take their places."""
     found = []
     for zone_id, zone in zones.items():
         ids = frozenset(m if isinstance(m, str) else seg_id(m[0], m[1]) for m in zone["members"])
         found.append((zone_id, ids, int(zone["capacity"]), bool(zone["hold_back"])))
+    capacities = {node.id: 1 for node in graph.nodes}
+    for _, node_id, places in parking:
+        capacities[node_id] = places
     return Reference(
         graph=graph,
-        capacities={node.id: 1 for node in graph.nodes},
+        capacities=capacities,
         zones=tuple(found),
         derive_corridors=derive_corridors,
+        parking=parking,
+        parkers=dict(parkers or {}),
         no_corridor=frozenset(node for row in rows for node in row.nodes),
     )
 
@@ -287,10 +365,26 @@ class CountingRest(StayInPlace):
         return answer
 
 
+class CountingParkingRest(NearestParking):
+    """`NearestParking`, with the counter of ``Wait`` answers that `CountingRest` has (the slot answers none: W68)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.waits = 0
+
+    def decide(self, view: View) -> Any:
+        answer = super().decide(view)
+        if isinstance(answer, Wait):
+            self.waits += 1
+        return answer
+
+
 class LaneDispatch:
     """The dispatch slot of the random lane worlds (see the module docstring). A vehicle whose move ended at this
     instant where it started (``view.move_returned``) is not given anything at this instant; the slot then answers
-    ``Wait(now + 1)`` if it has nothing else to decide, so that it is asked about it again."""
+    ``Wait(now + 1)`` if it has nothing else to decide, so that it is asked about it again. With `preempt`, the
+    vehicles of the drop-off and pick-up fleets on a rest or make-way move with nothing queued are asked for in id order
+    together with the idle ones; `preempted` counts the missions given to such a vehicle."""
 
     listens = frozenset(
         {
@@ -311,7 +405,10 @@ class LaneDispatch:
         sink: Buffer,
         fleets: Mapping[str, Fleet],
         ends: Mapping[str, tuple[Node, Node]],
+        preempt: bool = False,
     ) -> None:
+        self.preempt = preempt
+        self.preempted = 0
         self.rng = rng
         self.areas = tuple(areas)
         self.source = source
@@ -326,12 +423,19 @@ class LaneDispatch:
             fleet = self.fleets.get(name)
             if fleet is None:
                 continue
-            for agv in view.idle_vehicles(fleet):
+            vehicles = view.idle_vehicles(fleet)
+            moving: tuple[AGV, ...] = ()
+            if self.preempt and name != "T":
+                moving = tuple(agv for agv in view.moving_vehicles(fleet) if not view.queue(agv))
+                vehicles = tuple(sorted((*vehicles, *moving), key=lambda agv: agv.id))
+            for agv in vehicles:
                 if view.move_returned(agv) is not None:
                     retry = True
                     continue
                 decision = {"D": self._drop_off, "P": self._pick_up, "T": self._through}[name](view, agv)
                 if decision is not None:
+                    if isinstance(decision, Assign) and any(agv is other for other in moving):
+                        self.preempted += 1
                     return decision
         return Wait(view.now + 1.0) if retry else None
 
@@ -343,7 +447,7 @@ class LaneDispatch:
             return None
         origin = pallet.holder
         assert isinstance(origin, Position)
-        if not math.isfinite(view.route_cost(agv, view.node(agv), origin, loaded=False)):
+        if not math.isfinite(view.route_cost(agv, view.node(agv, pick_up=origin), origin, loaded=False)):
             return None
         weight = float(pallet.sku.weight)
         free = [
@@ -360,7 +464,6 @@ class LaneDispatch:
         destination = view.first_free(self.sink, agv)
         if destination is None:
             return None
-        here = view.node(agv)
         found: list[Pallet] = []
         for area in self.areas:
             for position in area.positions:
@@ -369,7 +472,7 @@ class LaneDispatch:
                     pallet is None
                     or position.exit_reserved_by is not None
                     or area.check_reachable(position, agv, "pick_up") is not None
-                    or not math.isfinite(view.route_cost(agv, here, position, loaded=False))
+                    or not math.isfinite(view.route_cost(agv, view.node(agv, pick_up=position), position, loaded=False))
                 ):
                     continue
                 weight = float(pallet.sku.weight)
@@ -397,7 +500,7 @@ class BuiltLaneWorld:
     sink: Buffer
     coordinator: Coordinator
     dispatch: LaneDispatch
-    rest: CountingRest
+    rest: CountingRest | CountingParkingRest
     graph: LayoutGraph
     """The graph as `world_graph` builds it, which the layout resolves and the monitor checks against."""
 
@@ -450,16 +553,25 @@ def build_lane_world(
         aisle_ends[f"T-{i}"] = (bottom, top)
     fleets: dict[str, Fleet] = {}
     agvs: dict[str, AGV] = {}
+    parking: dict[str, ParkingArea] = {}
+    if spec.parking:
+        for name, node, count in (("D", "DPARK", drop_offs), ("P", "PPARK", pick_ups)):
+            parking[name] = ParkingArea(env=env, name=node.lower(), node=ref(node), capacity=count)
     for index, name in enumerate(FLEETS):
         if not starts[name]:
             continue
         kind = AGVType(
             name=name,
-            speed_profile=Steady(spec.speeds[index]),
+            speed_profile=(
+                TrapezoidalProfile(max_speed=spec.speeds[index], acceleration=ACCELERATION, deceleration=ACCELERATION)
+                if spec.kinematic
+                else Steady(spec.speeds[index])
+            ),
             battery_capacity=None,
             load_time=1.0,
             unload_time=1.0,
-            length=spec.lengths[index],
+            length=LONG_LENGTH if spec.long else spec.lengths[index],
+            min_gap=MIN_GAP if spec.kinematic else 0.0,
         )
         members = [
             AGV(env=env, agv_type=kind, agv_id=f"{name}-{i}", initial_node=ref(node))
@@ -467,15 +579,22 @@ def build_lane_world(
         ]
         agvs.update((agv.id, agv) for agv in members)
         fleets[name] = Fleet(
-            env=env, graph=env.layout.graph(), vehicles=members, traffic_controller=controller, name=name
+            env=env,
+            graph=env.layout.graph(),
+            vehicles=members,
+            parking_areas=[parking[name]] if name in parking else [],
+            traffic_controller=controller,
+            name=name,
         )
     network = env.layout.prepare().network
     ends = {
         agv_id: (network.node(ref(bottom).address), network.node(ref(top).address))
         for agv_id, (bottom, top) in aisle_ends.items()
     }
-    rest = CountingRest()
-    dispatch = LaneDispatch(env.rng(STREAM), areas=areas, source=source, sink=sink, fleets=fleets, ends=ends)
+    rest = CountingParkingRest() if spec.parking else CountingRest()
+    dispatch = LaneDispatch(
+        env.rng(STREAM), areas=areas, source=source, sink=sink, fleets=fleets, ends=ends, preempt=spec.preempt
+    )
     coordinator = Coordinator(
         env=env, fleets=list(fleets.values()), controller=Controller(dispatch=dispatch, rest=rest), name="coordinator"
     )
@@ -505,6 +624,9 @@ LANE_FEATURES = (
     "a Wait answer of the rest slot",
     "a row held without a mission beyond the bound",
     "two areas",
+    "a rest move to a parking area",
+    "a mission that pre-empted a rest or make-way move",
+    "a trip to another fleet's parking node",
 )
 """What a run of a lane world can exercise; `LaneMonitor.features` holds those a run did."""
 
@@ -547,21 +669,26 @@ class LaneMonitor(TrafficMonitor):
         plain: Collection[str],
         bound: float = HELD_BOUND,
         replay: bool = True,
+        parking_of: Mapping[str, str] | None = None,
     ) -> None:
         self._given = reference
+        self.parking_of = dict(parking_of or {})
+        self.foreign_parking_trips = 0
         self.lanes = tuple(lanes)
         self.bound = bound
         self.lane_of: dict[str, int] = {}
         self.position_at: dict[str, str] = {}  # position node id -> position id
         self.gates: dict[str, set[int]] = {}  # access node or junction id -> the rows it belongs to
-        self.access_of: dict[str, tuple[int, str]] = {}  # junction id -> (row, its access node)
+        self.access_of: dict[
+            str, list[tuple[int, str]]
+        ] = {}  # junction id -> (row, its access node) of each row it serves
         for index, lane in enumerate(self.lanes):
             self.lane_of.update((node, index) for node in lane.nodes)
             self.position_at.update(zip(lane.nodes[1:-1], lane.positions, strict=True))
             for node in (lane.nodes[0], lane.nodes[-1], *lane.junctions):
                 self.gates.setdefault(node, set()).add(index)
-            self.access_of[lane.junctions[0]] = (index, lane.nodes[0])
-            self.access_of[lane.junctions[1]] = (index, lane.nodes[-1])
+            self.access_of.setdefault(lane.junctions[0], []).append((index, lane.nodes[0]))
+            self.access_of.setdefault(lane.junctions[1], []).append((index, lane.nodes[-1]))
         self.zone_lane = {lane.zone: index for index, lane in enumerate(self.lanes)}
         self.lane_waits = 0
         self.row_waits: dict[str, str] = {}  # vehicle -> the zone its open wait for a row needs
@@ -608,6 +735,8 @@ class LaneMonitor(TrafficMonitor):
                 self.features.add(
                     "a rest move out of a row" if event.reason == "rest" else "a make-way move out of a row"
                 )
+        elif isinstance(event, ParkingEntered):
+            self.features.add("a rest move to a parking area")
         elif isinstance(event, PalletMoved):
             if event.target in self.position_at.values():
                 self.features.add("a drop-off in a row")
@@ -617,6 +746,25 @@ class LaneMonitor(TrafficMonitor):
             self._occupancy(t)
 
     # The checks
+
+    def _check_trips(self) -> None:
+        """Plan 1's check that a trip to park holds a slot, but for a trip of a vehicle to the parking node of another
+        fleet (M5 of the review of stage 4): a make-way move may end there, a known limit of plan 1's make-way search
+        (the vehicle takes room on the node that the other fleet's reservations count on and holds no place of its own),
+        which is no lane rule. Such a trip is counted (`foreign_parking_trips`) and not checked; a trip to the vehicle's
+        own area's node is."""
+        assert self.bodies is not None
+        nodes = {node for node, _ in self.areas.values()}
+        for agv_id, goal in list(self._trips.items()):
+            own = self.parking_of.get(agv_id)
+            if own is None or goal == own or goal not in nodes:
+                continue
+            del self._trips[agv_id]
+            if self.bodies[agv_id].at != goal and self._travel_state(agv_id) == "UNLOADED_TRAVEL":
+                if not self._on_mission(agv_id):
+                    self.foreign_parking_trips += 1
+                    self.features.add("a trip to another fleet's parking node")
+        super()._check_trips()
 
     def _entering(self, event: AgvMoveStarted) -> None:
         position = self.position_at.get(event.to_node)
@@ -638,15 +786,14 @@ class LaneMonitor(TrafficMonitor):
         if target in self.lane_of and source not in self.lane_of:  # into a row from its junction
             self._entered[event.agv] = (self.lane_of[target], target)
         elif target in self.access_of and source in self.lane_of:  # out of a row onto a junction
-            row, access = self.access_of[target]
-            if source == access:
-                if self._entered.pop(event.agv, None) != (row, access):
-                    self.violation("LANE left a row by the other access node", event.agv, access)
-                if self._waited_for(row, event.agv):
-                    self.features.add("a row left while a vehicle waits for it")
+            for row, access in self.access_of[target]:  # a junction may serve several rows: the one whose access it is
+                if source == access:
+                    if self._entered.pop(event.agv, None) != (row, access):
+                        self.violation("LANE left a row by the other access node", event.agv, access)
+                    if self._waited_for(row, event.agv):
+                        self.features.add("a row left while a vehicle waits for it")
         if target in self.access_of and source not in self.lane_of:  # onto a junction from outside the row
-            row, _ = self.access_of[target]
-            if self._waited_for(row, event.agv):
+            if any(self._waited_for(row, event.agv) for row, _ in self.access_of[target]):
                 self.features.add("a junction passed while a vehicle waits for its row")
 
     def _needs(self, agv: str) -> set[str]:
@@ -752,9 +899,20 @@ class LaneMonitor(TrafficMonitor):
 def lane_monitor(world: BuiltLaneWorld, *, derive_corridors: bool = True) -> LaneMonitor:
     """The `LaneMonitor` of a built random lane world, its reference built from the spec (`world_graph`,
     `world_zones`, `world_lanes`)."""
-    lanes = world_lanes(world.spec)
+    spec = world.spec
+    lanes = world_lanes(spec)
+    areas = (
+        {"D": ("dpark", "DPARK", spec.vehicles[0]), "P": ("ppark", "PPARK", spec.vehicles[1])} if spec.parking else {}
+    )
     reference = reference_of(
-        world_graph(world.spec), world_zones(world.spec), derive_corridors=derive_corridors, rows=lanes
+        world_graph(spec),
+        world_zones(spec),
+        derive_corridors=derive_corridors,
+        rows=lanes,
+        parking=tuple(areas.values()),
+        parkers={
+            agv_id: set() for agv_id, agv in world.agvs.items() if agv.fleet is not None and agv.fleet.id in areas
+        },
     )
     return LaneMonitor(
         world.env,
@@ -764,7 +922,12 @@ def lane_monitor(world: BuiltLaneWorld, *, derive_corridors: bool = True) -> Lan
         reference=reference,
         lanes=lanes,
         extents={agv.id: agv.agv_type.length + agv.agv_type.min_gap for agv in world.agvs.values()},
-        plain=set(world.agvs),
+        plain=set() if spec.kinematic else set(world.agvs),
+        parking_of={
+            agv_id: areas[agv.fleet.id][1]
+            for agv_id, agv in world.agvs.items()
+            if agv.fleet is not None and agv.fleet.id in areas
+        },
     )
 
 
@@ -783,7 +946,9 @@ class LaneRunRecord:
     moves that ended where they started, `rest_waits` the rest slot's ``Wait`` answers; `held` and `held_delayed` the
     rows held without a mission longer than `HELD_BOUND`, apart and in a retry delay (R4), `longest_hold` the longest
     such episode, 0 without one; `concluded` the missions concluded and `last_concluded` the time of the last, 0
-    without one."""
+    without one; `preempted` the missions given to a vehicle on a rest or make-way move, `foreign_parking_trips` the
+    trips of a vehicle to the parking node of another fleet (M5, counted and not checked by `LaneMonitor`), `drawn`
+    the features of the world (`LaneWorldSpec.drawn`)."""
 
     outcome: str
     failure: tuple[str, float] | None
@@ -804,6 +969,9 @@ class LaneRunRecord:
     concluded: int = 0
     aisles: str = ""
     last_concluded: float = 0.0
+    preempted: int = 0
+    foreign_parking_trips: int = 0
+    drawn: tuple[str, ...] = ()
 
 
 class StepLimit(Exception):
@@ -884,6 +1052,8 @@ def run_lane_world(
             monitor.features.add("a move that ended where it started")
         if world.rest.waits:
             monitor.features.add("a Wait answer of the rest slot")
+        if world.dispatch.preempted:
+            monitor.features.add("a mission that pre-empted a rest or make-way move")
         held = [episode for episode in monitor.held if not episode[4]]
         snapshot = env.entities.snapshot()
         return LaneRunRecord(
@@ -906,11 +1076,15 @@ def run_lane_world(
             concluded=int(concluded[0]),
             aisles=spec.aisles,
             last_concluded=float(concluded[1]),
+            preempted=world.dispatch.preempted,
+            foreign_parking_trips=monitor.foreign_parking_trips,
+            drawn=spec.drawn,
         )
 
 
 __all__ = [
     "AISLES",
+    "FEATURES",
     "HELD_BOUND",
     "HORIZON",
     "LANE_FEATURES",
@@ -918,6 +1092,7 @@ __all__ = [
     "STREAM",
     "AreaSpec",
     "BuiltLaneWorld",
+    "CountingParkingRest",
     "LaneDispatch",
     "LaneMonitor",
     "LaneRef",
@@ -932,4 +1107,5 @@ __all__ = [
     "world_graph",
     "world_lanes",
     "world_zones",
+    "without_features",
 ]

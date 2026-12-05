@@ -13,22 +13,30 @@ monitor checked it up to the failure. ``WaitOnly`` resolves no deadlock, so a ``
 violation only when the monitor reports one. The controller derives no corridor through a row (ruling R1), and the
 monitor checks that from its own reference.
 
-The script prints the counts of worlds, runs, domain events and SimPy steps; the runs that raised, did not return
-within the wall-clock limit, or did not end within the bound of SimPy steps (``lane_worlds.STEP_LIMIT``); the outcomes
-by kind and by policy; the simulated time by policy and the runs with no mission concluded in their last 300 s (the
-time run less the time of the last conclusion, 0 without one), with their seeds; the monitor's violations by kind with
-their runs; the waits for a row (whose zone another vehicle holds, `LaneMonitor`); the deadlock reports and the runs
-failed ``deadlock``, by aisle style, with a row involved and without; the rest and make-way moves that ended where
-they started; the rest slot's ``Wait`` answers; the rows held by a vehicle with no mission in progress for longer
-than ``lane_worlds.HELD_BOUND`` seconds, apart and in a retry delay (ruling R4); and, per feature of
-``lane_worlds.LANE_FEATURES``, the worlds and runs that exercised it. The seeds of each outcome come last, then the
-seeds of the runs with a row held over the bound (with the longest episode) and of the runs with moves that ended where
-they started (with their number).
+A part of the worlds draws, each from the seed alone, a parking area per drop-off and pick-up fleet with
+``NearestParking`` as the rest slot, a dispatch that pre-empts (a mission given to a vehicle on a rest or make-way
+move), a trapezoidal profile with a minimum gap, and vehicles longer than the pitch (``lane_worlds.FEATURES``). A
+make-way move may end on the parking node of another fleet (M5 of the review of stage 4, a limit of plan 1's make-way
+search); the monitor counts those trips apart and does not check them as trips to park.
+
+The script prints the counts of worlds, runs, domain events and SimPy steps; the worlds that drew each feature; the runs
+that raised, did not return within the wall-clock limit, or did not end within the bound of SimPy steps
+(``lane_worlds.STEP_LIMIT``); the outcomes by kind and by policy; the simulated time by policy and the runs with no
+mission concluded in their last 300 s (the time run less the time of the last conclusion, 0 without one), with their
+seeds; the monitor's violations by kind with their runs; the waits for a row (whose zone another vehicle holds,
+`LaneMonitor`); the deadlock reports and the runs failed ``deadlock``, by aisle style, with a row involved and without;
+the rest and make-way moves that ended where they started; the rest slot's ``Wait`` answers; the rows held by a vehicle
+with no mission in progress for longer than ``lane_worlds.HELD_BOUND`` seconds, apart and in a retry delay (ruling R4);
+and, per feature of ``lane_worlds.LANE_FEATURES``, the worlds and runs that exercised it. The seeds of each outcome come
+last, then the seeds of the runs with a row held over the bound (with the longest episode) and of the runs with moves
+that ended where they started (with their number). After the outcomes it prints, per policy, the missions given to a
+vehicle on a move and the trips to another fleet's parking node (M5), with the runs and the seeds of the latter.
 
 The exit status is 1 exactly when a run raised, did not return within the limit, did not end within the bound of
 steps, shows a violation, or failed with a kind other than ``deadlock`` (these worlds have no battery, so a
 ``battery_depleted``, like a ``stalled`` or an ``invalid_decision``, is a defect of the world or its controller).
-The wall-clock limit uses ``SIGALRM``, so the script runs on POSIX only.
+``--no-features`` runs every world with the four features off, as the stress ran before they were drawn. The wall-clock
+limit uses ``SIGALRM``, so the script runs on POSIX only.
 """
 
 from __future__ import annotations
@@ -51,12 +59,14 @@ if str(ROOT) not in sys.path:
 
 from tests.intralogistics.lane_worlds import (  # noqa: E402
     AISLES,
+    FEATURES,
     HELD_BOUND,
     LANE_FEATURES,
     STEP_LIMIT,
     LaneRunRecord,
     lane_world_spec,
     run_lane_world,
+    without_features,
 )
 
 POLICIES = ("wait_only", "standard")
@@ -92,13 +102,13 @@ def _run(spec: Any, policy: str, limit: float) -> LaneRunRecord | tuple[str, str
         signal.signal(signal.SIGALRM, previous)
 
 
-def world(seed: int, limit: float) -> list[dict[str, Any]]:
-    """The two runs of world `seed`, one per policy."""
-    spec = lane_world_spec(seed)
+def world(seed: int, limit: float, features: bool = True) -> list[dict[str, Any]]:
+    """The two runs of world `seed`, one per policy; with `features` off, the world with its features off."""
+    spec = lane_world_spec(seed) if features else without_features(lane_world_spec(seed))
     rows = []
     for policy in POLICIES:
         found = _run(spec, policy, limit)
-        row: dict[str, Any] = {"seed": seed, "policy": policy, "aisles": spec.aisles}
+        row: dict[str, Any] = {"seed": seed, "policy": policy, "aisles": spec.aisles, "drawn": spec.drawn}
         if isinstance(found, tuple):
             row["failed"] = found
         else:
@@ -125,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--worlds", type=int, default=200)
     parser.add_argument("--first", type=int, default=9_940_000, help="the first seed")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="worker processes")
+    parser.add_argument("--no-features", action="store_true", help="draw none of the four features of the worlds")
     parser.add_argument("--limit", type=_limit, default=600.0, help="wall-clock seconds allowed to each run (positive)")
     args = parser.parse_args(argv)
     seeds = range(args.first, args.first + args.worlds)
@@ -132,11 +143,11 @@ def main(argv: list[str] | None = None) -> int:
     rows: list[dict[str, Any]] = []
     if args.jobs == 1:
         for seed in seeds:
-            rows.extend(world(seed, args.limit))
+            rows.extend(world(seed, args.limit, not args.no_features))
     else:
         with ProcessPoolExecutor(max_workers=args.jobs) as pool:
             n = len(seeds)
-            for found in pool.map(world, seeds, [args.limit] * n, chunksize=2):
+            for found in pool.map(world, seeds, [args.limit] * n, [not args.no_features] * n, chunksize=2):
                 rows.extend(found)
     elapsed = time.perf_counter() - started
     done = [row for row in rows if "record" in row]
@@ -157,6 +168,13 @@ def main(argv: list[str] | None = None) -> int:
         f"runs with monitor violations {len(violating)}, runs that failed with a kind other than deadlock {len(wrong)}"
     )
     print(f"wall-clock limit {args.limit:g} s per run, {elapsed:.0f} s, jobs {args.jobs}")
+    drawn = {seed: next(row["drawn"] for row in rows if row["seed"] == seed) for seed in seeds}
+    print(
+        "worlds that drew each feature: "
+        + ", ".join(f"{feature} {sum(feature in found for found in drawn.values())}" for feature in FEATURES)
+        + f"; none {sum(not found for found in drawn.values())}, "
+        + f"all {sum(len(found) == len(FEATURES) for found in drawn.values())} (of {len(seeds)})"
+    )
     by_outcome: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for row in done:
         record = row["record"]
@@ -233,6 +251,14 @@ def main(argv: list[str] | None = None) -> int:
             f"(in a retry delay {sum(r.held_delayed for r in chosen)}), longest "
             f"{max((r.longest_hold for r in chosen), default=0.0):.1f} s"
         )
+    for policy in POLICIES:
+        chosen = [row["record"] for row in done if row["policy"] == policy]
+        print(
+            f"{policy}: missions given to a vehicle on a rest or make-way move {sum(r.preempted for r in chosen)} "
+            f"(runs {sum(bool(r.preempted) for r in chosen)}), trips to another fleet's parking node (M5, counted, "
+            f"not checked) {sum(r.foreign_parking_trips for r in chosen)} "
+            f"(runs {sum(bool(r.foreign_parking_trips) for r in chosen)})"
+        )
     print("feature: worlds where a run exercised it, runs that exercised it (wait_only, standard)")
     for feature in LANE_FEATURES:
         runs = [row for row in done if feature in row["record"].features]
@@ -245,8 +271,14 @@ def main(argv: list[str] | None = None) -> int:
     for policy in POLICIES:
         held = [row for row in done if row["policy"] == policy and (row["record"].held or row["record"].held_delayed)]
         returned_moves = [row for row in done if row["policy"] == policy and row["record"].returned_moves]
+        foreign = [row for row in done if row["policy"] == policy and row["record"].foreign_parking_trips]
         if held:
             print(f"HELD {policy}: " + ", ".join(f"{row['seed']} ({row['record'].longest_hold:.1f} s)" for row in held))
+        if foreign:
+            print(
+                f"FOREIGN PARKING TRIPS {policy}: "
+                + ", ".join(f"{r['seed']} ({r['record'].foreign_parking_trips})" for r in foreign)
+            )
         if returned_moves:
             print(
                 f"RETURNED MOVES {policy}: "
