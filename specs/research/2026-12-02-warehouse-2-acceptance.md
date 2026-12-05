@@ -118,6 +118,8 @@ number and a design or companion item).
 | `tests/intralogistics/test_lane_worlds.py::test_a_wait_for_a_free_row_whose_corridor_is_held_is_counted_apart` (deleted; `test_the_monitor_finds_a_corridor_through_a_row` added) | seed 9940009 under `WaitOnly`: `lane_waits`, `corridor_waits` = 1, 2 | the count `corridor_waits` and the feature "a wait for a free row whose corridor is held" are removed (no corridor runs through a row); the new test shows the monitor's derivation check finds the corridors through rows when its reference is given no rows | R1 (Davide, 2026-12-05) |
 | `tests/intralogistics/test_lanes.py::test_one_vehicle_per_lane` and `::test_through_traffic_toward_a_waiter_on_a_two_way_aisle_closes_a_cycle` | `lane_waits == 1 and corridor_waits == 0` | `lane_waits == 1` (the count is removed) | R1 (Davide, 2026-12-05) |
 | `tests/intralogistics/test_lane_benchmarks.py::test_lane_safety_runs_briefly_and_prints_every_field` | the lines `corridors over the rows: derived` and `..., waits for a free row whose corridor is held ...` | neither; `... waits for a row N (all traffic waits M); ...` (`--no-row-corridors` removed from `lane_safety.py`) | R1 (Davide, 2026-12-05) |
+| `tests/intralogistics/test_lane_benchmarks.py::test_lane_safety_runs_briefly_and_prints_every_field` (fix round, Task C) | runs worlds 9940001 and 9940010 as `lane_world_spec` draws them (two-way: both runs `deadlock`; crossing: both reach the horizon) | the same two worlds with `--no-features` (they now draw long vehicles, and parking with pre-emption); the output adds the line of the worlds that drew each feature, the missions given to a vehicle on a move and the trips to another fleet's parking node, and three features | I2: the stress draws four features; the pinned worlds keep what they test |
+| `tests/intralogistics/test_lane_worlds.py::test_with_no_corridor_through_a_row_no_row_is_held_under_wait_only` (fix round, Task C) | seed 9940056 as drawn: held 0, concluded 97 | `without_features(lane_world_spec(9940056))` (the seed now draws pre-emption): the same values | I2: the world of the seed before the features is kept by `without_features` |
 
 No other test of plan 1 changed an expected value: the digests, pinned fingerprints, layout hashes, fixtures and times of
 plan 1 are as they were (R1 moves none of them, and leaves the components example's printed output and its pinned layout
@@ -456,6 +458,85 @@ Moves that ended where they started: none under `WaitOnly`, 43 in 10 runs of the
 (511 in 46 and 2,633 in 146 in the second). The standard policy fails the first range 382 times, of which 9 with a row
 involved; `WaitOnly` 1,236, of which 47.
 
+### The lane stress with parking, pre-emption, a kinematic profile and long vehicles (fix round of plan 2, Task C)
+
+I2 of the review of stage 4. `tests/intralogistics/lane_worlds.py` now draws four features, each from its own generator
+(`random.Random(f"lane-features/{seed}")`, after the old draws, which are therefore those of the world before them):
+
+| Feature | Share drawn | What it does |
+|---|---|---|
+| parking | 0.35 | a parking area per drop-off and per pick-up fleet (`dpark` on `DPARK`, 2 m beside the source node, `ppark` on `PPARK`, 2 m beside the sink node, each of one place per vehicle), and `NearestParking` as the rest slot (the through fleet has no area and gets `StayInPlace`'s rule) |
+| pre-emption | 0.35 | the dispatch also gives a mission to a drop-off or pick-up vehicle on a rest or make-way move with nothing queued, in id order with the idle ones, from where an interrupt would stop it (`view.node(agv, pick_up=...)`), as plan 3b's `free_vehicles` allows |
+| kinematic | 0.25 | every type has a `TrapezoidalProfile` of its fleet's top speed with 0.5 m/s² both ways and a minimum gap of 0.2 m |
+| long | 0.25 | every type is 1.6 m long, on the 1 m pitch of the rows |
+
+Worlds 9940000 to 9940199 draw parking 62, pre-emption 76, kinematic 52, long vehicles 50 times; 46 draw none and one draws
+all four. The reviewer's variants had every vehicle of a variant on one feature; here they combine, as the plant's would.
+
+Existing worlds are the same: `without_features(spec)` is the world a seed drew before, and the 40 first worlds under both
+policies, run on the tree of `df36de12` and with the features off, give the same outcome, failure time, events, SimPy
+steps, end time, missions, traffic waits and waits for a row, run for run. Because most seeds now draw a feature, the
+pinned runs that must stay what they were use `without_features`: the R1 test (seed 9940056 under `WaitOnly`: no row held,
+97 missions) and the two worlds of `test_lane_safety_runs_briefly_and_prints_every_field`, which runs
+`benchmarks/lane_safety.py --no-features` (new: every world with its four features off, the stress as it was). A new test
+pins one small world of each feature alone, clean (9940117 parking, 9940056 pre-emption with 7 missions given to a vehicle
+on a move, 9940045 kinematic, 9940095 long).
+
+The monitor: it keeps every row a junction serves (M6, `access_of` is a list per junction; the test calls it for a junction
+shared by two rows). A make-way move that ends on the parking node of another fleet (M5) holds no place there, which
+plan 1's check reports as "trip to park without a slot"; `LaneMonitor` counts such a trip apart (`foreign_parking_trips`,
+the feature "a trip to another fleet's parking node") and leaves it out of that check, and still checks a trip to the
+vehicle's own area's node. A test sends `D-0` to the other fleet's node and shows both the count and the report that the
+exclusion removes. No world of the 400 below drew one, so the exclusion is shown by that test and not by a run.
+
+`uv run --all-extras python benchmarks/lane_safety.py --worlds 200 --first 9940000 --jobs 4` on the tree of the commit
+`acb529c6`, bigboss (macOS, arm64), 254 s, **exit 0**: 400 runs, none raised, none past the wall-clock limit or the bound
+of steps (the most any run took is 10,909), none failed with a kind other than `deadlock`, no monitor violation.
+
+```
+worlds 200 (seeds 9940000..9940199), runs 400, events 2503093, SimPy steps 1109463 (most in one run 10909)
+runs that raised 0, runs that did not return within the limit 0, runs that did not end within 1000000 steps 0, runs with monitor violations 0, runs that failed with a kind other than deadlock 0
+worlds that drew each feature: parking 62, pre-emption 76, kinematic 52, long vehicles 50; none 46, all 1 (of 200)
+outcomes: failed deadlock 171; returned (horizon) 229
+  wait_only: failed deadlock 137, returned (horizon) 63
+  standard: failed deadlock 34, returned (horizon) 166
+  wait_only: simulated time 67830 s, runs with no conclusion in their last 300 s 13
+  standard: simulated time 158040 s, runs with no conclusion in their last 300 s 4
+violations 0
+wait_only: waits for a row 923 (all traffic waits 10225); missions concluded 4689
+standard: waits for a row 1589 (all traffic waits 35809); missions concluded 11857
+wait_only: moves that ended where they started 0 (runs 0), rest slot Wait answers 0 (runs 0), rows held without a mission over 60 s 1 (in a retry delay 0), longest 711.9 s
+standard: moves that ended where they started 13 (runs 3), rest slot Wait answers 0 (runs 0), rows held without a mission over 60 s 4 (in a retry delay 0), longest 784.6 s
+wait_only: missions given to a vehicle on a rest or make-way move 141 (runs 23), trips to another fleet's parking node (M5, counted, not checked) 0 (runs 0)
+standard: missions given to a vehicle on a rest or make-way move 480 (runs 55), trips to another fleet's parking node (M5, counted, not checked) 0 (runs 0)
+  a rest move to a parking area: 61, 79 (18, 61)
+  a mission that pre-empted a rest or make-way move: 56, 78 (23, 55)
+  a trip to another fleet's parking node: 0, 0 (0, 0)
+HELD wait_only: 9940082 (711.9 s)
+HELD standard: 9940021 (105.2 s), 9940039 (196.2 s), 9940082 (318.3 s), 9940095 (784.6 s)
+```
+
+The other lines are the features and deadlock counts of the earlier ranges' format. The same command from 9944000, a second
+range with other draws, also exits 0: 400 runs, no violation, none unended, 175 failed `deadlock`, 520 missions given to a
+vehicle on a move, no trip to another fleet's parking node. Time: 40 worlds take 55 s with the features and 59 s without
+(four workers), so the features cost no wall clock.
+
+What the runs show for plan 3. No monitor report of "waited for a row on its access node or junction" in any run that
+gave a mission to a vehicle on a move (621 missions in the first range, 520 in the second), so W69 holds in the stress as
+far as these worlds reach (a pre-empted rest move that passes the junctions of a row and a mission that enters that row
+first happens in the worlds that draw pre-emption without parking, whose pick-up vehicles' `StayInPlace` moves leave the
+sink; the stress does not count those cases apart). No trip to another fleet's parking node, so M5 is shown by its test
+and not by a run. Rows held without a mission over 60 s: the first range has one episode under `WaitOnly` (9940082) and
+four under the standard policy (9940021, 9940039, 9940082, 9940095; 105 to 785 s), the second two under `WaitOnly`
+(9944148, 9944164); the earlier ranges (before the features) had none under the standard policy, and **all of these seeds
+draw long vehicles**. In 9940095 under the standard policy (one 1 x 5 area, `crossing`, long vehicles) `D-0`, with its
+mission concluded and on a rest move, holds row 0's zone from 115 s while waiting in `TRAFFIC_WAIT` on its junction
+`a0_SJ0`, and `D-2`, `T-0`, `T-1` and `P-0` wait too; the run reaches its horizon without a deadlock report (a standstill
+under W8, listed among the runs with no conclusion in their last 300 s). This is the family of the hold in the review's M3
+(a rest move waiting for its junction), now with vehicles longer than the pitch; I did not trace its cause and changed no
+library code. The rest slot's `Wait` answers are 0 in every run (W68 removed them), so the earlier ranges' counts of them
+do not compare.
+
 ### Corridors over the rows in the stress
 
 Before R1 the comparison was committed as `lane_safety.py --no-row-corridors` (with the test-only patch
@@ -562,16 +643,22 @@ and a larger part at three, and the comparison with free flow, which is not a fe
 only bounds what reservation control costs in the area.
 ### What this evidence does not show
 
-- The worlds are those of `lane_support`'s geometry (rows of 1 m pitch between two aisles of junctions 2 m apart) with
-  constant speeds: no kinematic profile, battery, charging station or parking area in the stress, one stock rest slot
-  (`StayInPlace`) and one dispatch controller; plan 3's plant geometry, slots and two-lane backbones are not tested
-  here.
+- The worlds are those of `lane_support`'s geometry (rows of 1 m pitch between two aisles of junctions 2 m apart). Since
+  the fix round of plan 2 (Task C) a part of them has a parking area per fleet with `NearestParking`, a trapezoidal
+  profile with a minimum gap, and vehicles of 1.6 m. Still absent: a battery and a charging station, node capacities
+  above 1 (but the parking nodes'), a router other than the shortest-distance one, a second dispatch controller;
+  plan 3's plant geometry, slots and two-lane backbones are not tested here. The parking areas are two nodes beside the
+  source and the sink, one place per vehicle, away from the rows and the aisles, not the plant's arrangement of parking
+  along the backbones; the through fleet never parks.
 - The lane checks are made after every domain event, on the monitor's body model; a configuration that breaks a rule
   between two events and restores it before the next is not seen (as for plan 1's monitor).
-- The stress's dispatch gives missions to idle vehicles only, so no mission pre-empts a move in it: the case of W69 (a
-  mission that pre-empts a rest move on the junction of its own row) is shown by the tests of W69 only, and the case it
-  leaves open (a vehicle that a make-way move leaves idle on a junction, given a mission into that row before a rest
-  slot moves it) by none.
+- In the worlds that draw pre-emption the dispatch gives missions to vehicles of the drop-off and pick-up fleets on a rest
+  or make-way move (not to the through fleet's); the missions of the drop-off fleet start at the source and enter no row
+  first, so a rest move that passes the junctions of a row and is pre-empted by a mission that enters that row is a case of
+  the pick-up fleet only, and of its worlds without a parking area (with one, its rest moves end beside the sink); the
+  stress does not count it apart. The case of W69 (a mission that pre-empts a rest move on the junction of its own row) is
+  shown by the tests of W69; the stress shows only that no pre-empting world broke the lane checks. The case W69 leaves open (a vehicle that a make-way move leaves idle on a junction, given a mission into
+  that row before a rest slot moves it) is shown by none.
 - `WaitOnly` resolves no deadlock, and most runs with two-way aisles end early in a head-on deadlock on an aisle; the
   stress's coverage of rows under `WaitOnly` comes mostly from the worlds with `loop` and `crossing` aisles.
 - A deadlock counts as one with a row when a row's zone is held by a vehicle of the deadlocked set, or held and needed

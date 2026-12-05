@@ -25,8 +25,9 @@ from tests.intralogistics.lane_worlds import (
     LONG_LENGTH,
     MIN_GAP,
     LaneMonitor,
-    build_lane_world,
     bounded,
+    build_lane_world,
+    lane_monitor,
     lane_world_spec,
     reference_of,
     run_lane_world,
@@ -307,3 +308,31 @@ def test_a_row_left_onto_a_shared_junction_is_checked_for_the_right_row() -> Non
         monitor.row_waits["C-0"] = zone
         _arrive(monitor, "B-0", "SB", "SJ0")
         assert "a junction passed while a vehicle waits for its row" in monitor.features, zone
+
+
+# --- a make-way move to another fleet's parking node (M5) -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("own", [True, False])
+def test_a_trip_to_another_fleets_parking_node_is_counted_and_not_a_trip_to_park_without_a_place(own: bool) -> None:
+    """M5 of the review of stage 4: plan 1's make-way search may send a vehicle to the parking node of another fleet,
+    where it holds no place. In world 9940117 (a parking area per fleet) ``D-0`` is sent there at 0: the monitor counts
+    the trip and reports nothing. Without the monitor's knowledge of each vehicle's own area (`parking_of`), plan 1's
+    check reports it as a trip to park without a place."""
+    spec = lane_world_spec(9_940_117)
+    env = Environment(seed=spec.seed, log_level="CRITICAL")
+    with env:
+        world = build_lane_world(env, spec, policy="standard")
+        monitor = lane_monitor(world)
+        if not own:
+            monitor.parking_of = {}
+        env.activate()
+        bounded(env, SCENARIO_STEPS)
+        world.fleets["D"].send(world.agvs["D-0"], world.fleets["P"].parking_areas[0].node, "make_way")
+        env.run(until=60.0)
+        found = [violation[1:] for violation in monitor.violations]
+        if own:
+            assert found == [] and monitor.foreign_parking_trips == 1
+            assert "a trip to another fleet's parking node" in monitor.features
+        else:
+            assert found == [("trip to park without a slot", "PPARK", "D-0")] and monitor.foreign_parking_trips == 0
