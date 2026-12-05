@@ -538,6 +538,11 @@ class TravelExecutor:
         its end at the speed planned for it. Either way the AGV is at rest at a node and ``agv.move_interrupted`` is
         emitted before the interrupt is raised again. A turn wait is a wait at rest, so an interrupt received during it
         takes effect at once.
+
+        An interrupt announced with nodes to pass (:meth:`stop_beyond`, W69) does not bring the AGV to rest on one of
+        them while the route has a later node and the run is not stalled: received while moving, or while waiting or
+        turning on such a node, it takes effect at the first later node that is not one, which the travel claims on to;
+        until then it refuses a reroute, a step aside and a give-up.
         """
         host = self.host
         if agv.current_node == goal:
@@ -1043,18 +1048,36 @@ class _Trip:
 
     def stop_position(self, passing: frozenset[Node] = frozenset()) -> int:
         """The position of the node at which an interrupt received now would bring the AGV to rest: the one a stop
-        request already chose; on the arc being traversed, the one :meth:`_stop` would choose; at rest, its own
-        position, or past it when it is a node of `passing` and the run is not stalled (:meth:`_stop_at_rest`). The
-        nodes an announced interrupt gave (:attr:`passing`) replace `passing` (see :meth:`TravelExecutor.stop_node`)."""
+        request already chose; on the arc being traversed, the one :meth:`_stop` would choose; otherwise the position of
+        the AGV's node, or past it when it is a node of `passing` and the run is not stalled (:meth:`_stop_at_rest`).
+        The nodes an announced interrupt gave (:attr:`passing`) replace `passing` (:meth:`TravelExecutor.stop_node`).
+
+        The AGV's node is its current node: ``agv.move_ended`` is emitted at the end of an arc before the index moves
+        on, so a subscriber of that event finds the AGV on the next node of the route (the one it is passing, or at
+        rest on)."""
         if self.stop_at is not None:
             return self.stop_at
         if self.passing is not None:
             passing = self.passing
         if self.moving:
             return self._stop_from(self.index + 1, self.arrival_speed, passing)
+        here = self._here()
         if self.stuck:
-            return self.index
-        return self._stop_from(self.index, 0.0, passing)
+            return here
+        return self._stop_from(here, 0.0, passing)
+
+    def _here(self) -> int:
+        """The position of the AGV's node when it is not on an arc: the index, or the next position between
+        ``agv.move_ended`` and the index moving on."""
+        return self.index if self.route[self.index] == self.agv.current_node else self.index + 1
+
+    def _going_on(self) -> bool:
+        """Whether the travel goes on to a stop past the node it stands on (W69): a stop request does, or an interrupt
+        announced by :meth:`TravelExecutor.stop_beyond` and not received yet will (at this instant). Its route is then
+        fixed until it gets there, and the travel refuses a reroute, a step aside and a give-up."""
+        if self.interrupt is not None:  # received: the travel runs only while it goes on past a node of `passing`
+            return True
+        return bool(self.passing) and not self.moving and self.stop_position() != self._here()
 
     def _stop_at_rest(self, interrupt: simpy.Interrupt) -> bool:
         """An interrupt received at rest, waiting or turning: when the AGV stands on a node of :attr:`passing` that the
@@ -1501,7 +1524,7 @@ class _Trip:
         return controller.view.admissible(self.agv, controller.next_claim(self.agv, route.nodes, 0))
 
     def _try_reroute(self, avoid: frozenset[Resource], max_cost_ratio: float | None) -> bool:
-        if self.interrupt is not None:  # going on to the stop a stop request chose: the route is fixed
+        if self._going_on():  # the route is fixed up to the stop
             return False
         here = self.route[self.index]
         # Standing on the goal in the middle of a step aside means having arrived: nothing to claim (spec §7.9).
@@ -1522,7 +1545,7 @@ class _Trip:
 
     def _try_step_aside(self, target: Node | None) -> bool:
         here = self.route[self.index]
-        if self.interrupt is not None or self._in_row(here):
+        if self._going_on() or self._in_row(here):
             return False
         if target is None:
             view = self.controller.view
@@ -1560,4 +1583,4 @@ class _Trip:
         return self.host.give_ups(self.agv)
 
     def _give_up(self, retry_after: float) -> bool:
-        return self.interrupt is None and self.host.may_give_up(self.agv, retry_after)
+        return not self._going_on() and self.host.may_give_up(self.agv, retry_after)

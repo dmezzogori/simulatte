@@ -17,7 +17,7 @@ from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.control import Controller, InvalidDecision, Stay, Trigger, Wait
-from simulatte.intralogistics.events import AgvRouted, MissionConcluded
+from simulatte.intralogistics.events import AgvMoveInterrupted, AgvRouted, MissionConcluded, TrafficDeadlock
 from simulatte.intralogistics.fleet import Fleet, MissionRules
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.lanes import lane_route, _row_junctions
@@ -939,6 +939,59 @@ def test_a_move_that_goes_on_past_a_junction_is_not_rerouted_or_stepped_aside(ki
     assert on_junction and all(offer == (22.0, "SJ1") for offer in on_junction)
     leg = next(leg for leg in routed(replay, "B-0") if leg[2] == "travel" and leg[0] > 20.0)
     assert leg[0] == 33.0 and leg[1][0] == "SJ2" and env.failure is None
+
+
+class VictimFirst(StandardTrafficPolicy):
+    """The standard policy, except that no idle vehicle is asked to make way and that a deadlock with ``B-0`` offers
+    ``B-0`` a give-up, a reroute or a step aside (`kind`) before the standard attempts."""
+
+    def __init__(self, kind: str) -> None:
+        super().__init__()
+        self.kind = kind
+
+    def on_deadlock(self, waits: Any, view: TrafficView) -> Any:
+        first = []
+        for wait in waits:
+            if wait.agv.id == "B-0":
+                around = frozenset(resource for blocker in wait.blockers for resource in blocker.resources)
+                reaction = {"give_up": GiveUp(1.0), "reroute": Reroute(around), "step_aside": StepAside()}[self.kind]
+                first.append((wait.agv, reaction))
+        return [*first, *super().on_deadlock(waits, view)]
+
+    def make_way_target(self, blocker: AGV, wait: TrafficWait, view: TrafficView) -> StayIdle:
+        return StayIdle()
+
+
+@pytest.mark.parametrize("kind", ["give_up", "reroute", "step_aside"])
+def test_a_move_announced_to_go_on_past_a_junction_refuses_a_reaction_before_the_interrupt_arrives(kind: str) -> None:
+    """Review of task B, I-2. Two-way aisles; ``B-0`` drops a pallet off at ``P(1,0)`` and is sent at 20 to rest on
+    ``ST``; from 22 it waits on ``SJ1``, a junction of row 1, for ``SJ2``, where ``D-0`` stands idle. At 25, in one
+    instant, ``D-0`` is sent down to ``SB`` and ``B-0`` is assigned the pallet of ``P(1,3)``: ``D-0``'s travel
+    starts before ``B-0``'s interrupt arrives, and its first wait, for ``SJ1``, closes a deadlock with ``B-0``, which
+    the policy offers ``B-0`` first. ``B-0``'s move is already announced to go on to ``SJ2``, so it refuses; ``D-0`` is
+    rerouted, and ``B-0``'s mission starts on ``SJ2``, as validated. (Before the fix a give-up ended the move on
+    ``SJ1``, and a reroute or a step aside stopped it on ``SJ0``, the stop's index read on the new route.)"""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    w = lane_world(env, aisles="two_way", policy=VictimFirst(kind), fleets={"B": ("SRC",), "D": ("SJ2",)})
+    create_pallet(w.area.position(1, 3), SKU_A)
+    env.activate()
+    b, fleet = w.vehicles["B-0"], w.fleets["B"]
+    fleet.assign(pallet_of(w.source), w.area.position(1, 0), b)
+    env.run(until=20.0)
+    fleet.send(b, w.node("ST"), "rest")
+    env.run(until=25.0)
+    assert b.current_node == w.node("SJ1") and b.state is AGVState.TRAFFIC_WAIT
+    w.fleets["D"].send(w.vehicles["D-0"], w.node("SB"), "rest")
+    assert fleet.start_node(b, pick_up=w.area.position(1, 3)) == w.node("SJ2")
+    mission = fleet.assign(position_pallet(w, 1, 3), w.sink.positions[0], b)
+    env.run(until=60.0)
+    (deadlock,) = replay.of(TrafficDeadlock)
+    assert float(deadlock.t) == 25.0 and deadlock.victim == "D-0"
+    (interrupted,) = [event for event in replay.of(AgvMoveInterrupted) if event.agv == "B-0"]
+    assert (float(interrupted.t), interrupted.node) == (27.0, "SJ2")
+    leg = next(leg for leg in routed(replay, "B-0") if leg[2] == "travel" and leg[0] > 20.0)
+    assert leg[0] == 27.0 and leg[1][0] == "SJ2" and mission.concluded_at is not None and env.failure is None
 
 
 @pytest.mark.parametrize("when", [9.2, 12.0])

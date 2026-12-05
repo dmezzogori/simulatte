@@ -755,6 +755,26 @@ def test_a_mission_given_from_inside_the_move_it_interrupts_stops_it_at_the_next
     assert interrupted.node not in ("N2", "F")
 
 
+def test_the_start_node_read_at_each_arrival_of_a_move_is_the_node_arrived_at() -> None:
+    """Review of task B, I-1: ``agv.move_ended`` is emitted before the travel's index moves on. Read from a subscriber
+    of each ``agv.move_ended`` of a rest move from ``N1`` to ``F`` (nodes passed at speed and the goal), ``start_node``
+    is the node of the event, not the node just left; with a pick-up outside any row it is the same."""
+    w = line_world(sides=[("F", 25.0, 0.0, "WH_B_IN")])
+    agv = w.agvs["vehicle-0"]
+    read: list[tuple[str, str, str]] = []
+
+    def on(event: Any) -> None:
+        if isinstance(event, AgvMoveEnded) and event.agv == agv.id and w.fleet.moving(agv):
+            pick_up = w.source.positions[0]
+            read.append((event.node, w.fleet.start_node(agv).id, w.fleet.start_node(agv, pick_up=pick_up).id))
+
+    w.env.bus.subscribe(on, "*")
+    w.fleet.send(agv, w.nodes["F"], "rest")
+    w.env.run()
+    assert [node for node, _, _ in read] == ["N2", "N3", "WH_B_IN", "F"]
+    assert all(node == start == with_pick_up for node, start, with_pick_up in read)
+
+
 def test_a_mission_given_as_the_move_starts_starts_where_the_vehicle_stands() -> None:
     w = line_world(sides=[("F", 25.0, 0.0, "WH_B_IN")])
     agv = w.agvs["vehicle-0"]
