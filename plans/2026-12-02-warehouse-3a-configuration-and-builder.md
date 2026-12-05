@@ -4,8 +4,11 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Status:** amended on 2026-12-04 from the review of plan 1 (`90242def`), section 7 of
-[`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md);
-written on 2026-12-02 from the approved design and the companion. No task is implemented yet.
+[`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md), and
+on 2026-12-05 from the review of stage 4 (`a8015033`), section 7 of
+[`specs/research/2026-12-02-warehouse-stage-4-review.md`](../specs/research/2026-12-02-warehouse-stage-4-review.md),
+with the rulings of the fix round of plan 2 (W68, W69, I2); written on 2026-12-02 from the approved design and the
+companion. No task is implemented yet.
 
 **Goal:** The static half of the plant layer: `PlantConfig` with its JSON form and a validation that lists every
 problem, the exact sizer with its report, the plant's geometry and generated network (with two-lane interface
@@ -175,8 +178,8 @@ tables the plans carried while they were written.
 Tasks run in order. Tasks 35 and 37 are the difficult ones and should go to the most capable implementer; Task 33 is
 routine; Task 39 must be done by someone who has not read the plant code of Tasks 40 to 44 (it is written before
 them). Gates: after Task 37, the evidence of P3-D1 recorded in the acceptance file; after Task 38, SR-01 builds and
-runs to its horizon with slots that decide nothing, issuing its five orders; after Task 39, the chronology committed
-before any task of part B starts.
+runs to its horizon with slots that decide nothing, issuing its five orders, with `PlantInvariants` and its lane
+checks; after Task 39, the chronology committed before any task of part B starts.
 
 ---
 
@@ -761,8 +764,9 @@ by its id (`traffic_entities.py:82`); a name may not be empty and may contain ne
 form `<kind>-<n>` of a registered kind. The separator is `:`, which the registry accepts (a graph with `A:0`, `A:base-`,
 `SA0.0:3.in`, `W0:out`, `X0:1` and `H1:in` prepares), and it is used for every id below, in AC-49's reference list, in
 Task 39's chronology and in the tests of parts B and C. The `.` inside `SA<g>.<a>` and `<r>.<c>` is unchanged. Plan 4
-(Task 55, whose storage tests name `W0/0` and `W0/1`) and plan 5 (decision P11, which names `stand-<i>`; see Task 38)
-read these ids and are affected; they are not edited here. Position ids of plan 1 and 2's holders (`<holder
+(Task 55, whose storage tests named `W0/0` and `W0/1`; corrected on 2026-12-05) and plan 5 (decision P11, which names
+`stand-<i>`; see Task 38) read these ids and are affected; plan 5 is not edited here. Position ids of plan 1 and 2's
+holders (`<holder
 id>/<index>`) are not entity names and keep their `/`. Line i `L<i>` (from 1); backbone of interface `f` in `A`, `B`,
 `C`: `<f>:<j>` with `j` from 0 at y = 0 upwards; the base ends `<f>:base-` (x_f − 1, 0) and `<f>:base+` (x_f + 1, 0);
 the parking path node `<f>:park` (x_f − 1, −2) and the parking node `P<f>` (x_f, −2); the station path node `<f>:charge`
@@ -803,7 +807,11 @@ node two of whose roles conflict raises `AssertionError` naming it.
   in 1 to 5, `n` in 0 to 2 with `N > n`, `N_docks` 1 to 4, `p` 1 or 2, `N_lines` 1 to 4, a pallet among 0.8 × 1.2, 0.7
   × 1.0, 1.0 × 1.2, `d_f` in {2.5, 5, 7.5}; the network is strongly connected, has no crossing outside a node and no
   duplicated arc, every capacity follows the rules above, and plan 2's `StagingArea` lane checks pass on every area
-  (built through `Explicit` on a fresh environment with plan 2's components bound by id).
+  (built through `Explicit` on a fresh environment with plan 2's components bound by id); every row's junction has
+  capacity 2 or at least three neighbours (amended 2026-12-05, review of stage 4, section 7, point 3: R11's check of
+  plan 2, "three or more neighbours", is not what the plant needs. A junction on a backbone has capacity 2 and is
+  therefore a port, and the chain through its row ends there whatever its number of neighbours (W67); a junction of
+  capacity 1 with two neighbours drops its stretch outside the row, which gets neither corridor nor zone).
 - [ ] Tests (`test_backbones.py`), the evidence of P3-D1, each under `ReservationController` with `WaitOnly`, on the
   SR-01 network declared through `explicit()` and plan 1 and 2 components bound by id (a `StagingArea` on area `SA0.0`
   with drop-offs from the left, a source buffer on `W0:0`, a sink buffer on `PB`'s path, three or four vehicles of one
@@ -818,7 +826,30 @@ node two of whose roles conflict raises `AssertionError` naming it.
   (the residual of P3-D1: the scripted commands act as a user policy that sends a second vehicle to an occupied row,
   which the reference policies never do (W59, companion F-34); waiters for `SA0.0` row 3 and `SA0.1` row 1 both on
   `B:4`, whose occupants both leave towards `W0:out`: `RunFailure("deadlock")` with the four vehicles), recorded as
-  the known limit of such a policy.
+  the known limit of such a policy. Amended 2026-12-05 (review of stage 4, I1 and section 7, point 5; W69):
+  `test_a_pre_empted_rest_move_does_not_stop_on_the_junction_of_its_row` is the case of I1 on the generated network: a
+  vehicle on a rest move along backbone C is given a pick-up in the row whose junction it would stop on, while the row
+  is held by a vehicle that leaves by that junction. The move does not come to rest on the junction (W69: it goes on to
+  the next node of its route that is not a junction of that row), the waiter stands on the node before the junction,
+  and both missions conclude, with the two lanes and with `backbone_lanes=1`; the stop node is the one
+  `Fleet.start_node(agv, pick_up=)` predicts. W69 leaves two cases open, which this test does not cover and the guide
+  states: a
+  make-way move whose goal is the junction, and a vehicle left idle on a junction by a make-way move and then given a
+  mission into that row.
+- [ ] Geometry against the vehicle (amended 2026-12-05, review of stage 4, section 7, point 4, and the limit of plan
+  1's standard search found in the fix round): `test_row_geometry_against_the_vehicle_length` computes, for SR-01 to
+  SR-03A and for the worlds of `test_generated_networks_are_sound`, (a) the distance from each row's junction to the
+  first position of its row (2.5 + 0.8 m in SR-01) against the vehicle's `length` plus `min_gap`: a longer vehicle holds
+  the junction, and the backbone segment behind it, for the whole service at the first column; (b) every rest or
+  make-way target whose last leg is shorter than `length` plus `min_gap` and lies behind a node of capacity 1 (the
+  short single-lane connectors: rack accesses, row entries, docks, parking). `standard_target` checks the target node
+  against the waiter's route and only the last leg's segment against pending claims, so a vehicle whose body is longer
+  than that leg rests with its tail on the node it was asked to clear, and a chain ending in that idle vehicle is a
+  stuck wait that stands to the horizon (lane stress, world 9940095: vehicles of 1.6 m on legs of 1.0 m). It needs a
+  configured vehicle length. Open choice for the implementer: either a validation of the configuration (Task 34) that
+  lists the
+  rows and legs concerned, or a sentence of the guide (part C, Task 49) that states both distances; the choice is
+  recorded in the acceptance file's Decisions, with the distances of SR-01 to SR-04.
 - [ ] Record in the acceptance file, under "Two-lane backbones": the reading of the traffic code of P3-D1 with the
   functions it relies on, the four results above, and the vehicle counts per backbone for SR-01 to SR-04.
 - [ ] Implement.
@@ -1007,8 +1038,9 @@ class OrderIssued(DomainEvent):
 ```
 
 Rules fixed here. `build_plant`, in this order, raising before it declares or creates anything: `validate(config)`
-(errors: `ConfigError`), `preflight` (missing: `PreflightError`), a coordinator already present (`ValueError`), a
-network already declared (`ValueError`, design §6.1), a warm-up mismatch (P3-D14), a trace whose SKU list differs from
+(errors: `ConfigError`), `preflight` (missing: `PreflightError`), a coordinator already present (`ValueError`), an
+environment already activated (`RuntimeError`, the refusal of `Coordinator` itself), a network already declared
+(`ValueError`, design §6.1), a warm-up mismatch (P3-D14), a trace whose SKU list differs from
 the configuration's (`ValueError`), and a factory that defines `check(config)` and raises from it (`ConfigError`). Then:
 geometry and network (`env.layout.set_network(network.explicit())`); `ReservationController(env=env,
 graph=env.layout.graph(), node_capacity=..., policy=controller.traffic)` (all its parameters are keyword-only) when
@@ -1032,9 +1064,17 @@ E_max` (R-01), which no constructor takes: the builder sets `agv.battery.level` 
 before activation, as `benchmarks/large_fleet.py:305` does, and records them with `ParkingArea.arrive` before
 activation; fleets `fleet-A`, `fleet-B`, `fleet-C` (or `fleet-AB`) with G-35's parking areas and stations, the
 controller's router; the `PlantCoordinator` named `coordinator`; explicit layout placements for racks and areas (their
-G-23 and G-11 boxes) and the outlines of plan 2 for docks. With `controller.traffic` given and `congestion` false, the
-policy is unused and no error is raised. The intake (D-03): at activation one process asks the generator for its first
-order (a factory is called once with a `DemandContext`), and asks again after each issue; an order whose issue is at or
+G-23 and G-11 boxes) and the outlines of plan 2 for docks. Amended 2026-12-05 (review of stage 4, section 7, points 1
+and 2, M2): the builder always passes `heading=` to a rack and to a staging area, from the geometry it knows. A rack of
+one vertical and a
+staging area of one column need it, else the layout raises `LayoutError` at preparation, and an explicit placement does
+not avoid it, since the outline is computed for every outlined target; part B's K-06 test builds a rack with `N_x` =
+`N_y` = 1 and `R` 1, which is one vertical. Every component is built before activation: a stand, rack, staging area or
+dock built after it is accepted and is wrong (its nodes are not in `Fleet.service_nodes`; a staging area's rows are
+unknown to the fleets' executors and to the reservation controller). With `controller.traffic` given and `congestion`
+false, the policy is unused and no error is raised. The intake (D-03): at activation one process asks the generator
+for its first order (a factory is called once with a `DemandContext`), and asks again after each issue; an order whose
+issue is at or
 after `horizon` is dropped unchecked and stops the intake (D-70); otherwise the process waits until its issue, checks it
 with `check_order`, with `Q=getattr(generator, "quantity", None)` (the issue-time checks before the wait, the rest at
 the issue) and raises `DemandError` naming the generator's `name`, the sequence, `repr(order)` and the constraint; at
@@ -1050,7 +1090,15 @@ slot filled with one that decides nothing, overridable), and `PlantInvariants(pl
 checks after each one plan 1's `PalletInvariants`, the vehicles' state durations summing to the observed time, C-07
 per SKU (created = on stands + in racks + on vehicles + in staging + in trucks at docks + removed with departed
 trucks), at most one vehicle on the nodes of each row under `congestion`, and at most one truck per dock; part B adds
-C-04, A-11 and T-04.
+C-04, A-11 and T-04. Amended 2026-12-05 (review of stage 4, I2 and section 7, points 6 and 11): the row checks are
+made under `congestion` only, since under `FreeFlowController` a staging area's rows are not enforced; and
+`PlantInvariants` carries the checks of plan 2's `LaneMonitor` under `congestion` (a vehicle enters a position holding a
+pallet only to pick it up; no `traffic.wait_started` on an access node or junction whose needed resources include that
+lane's zone; a vehicle leaves a row by the access node it entered by), either by using the monitor itself or by the same
+checks, so that every scenario test of parts B and C and of plan 4 that runs SR-01 to SR-03A runs them. The lane stress
+of plan 2 draws a parking area with `NearestParking`, a dispatch that pre-empts rest moves and a kinematic profile in
+part of its worlds, but the scenarios are where the junctions have capacity 2, the profile is kinematic and the vehicles
+park.
 
 - [ ] Tests (`test_builder.py`): Review Focus 5 and the preflight part of F-20: `test_a_missing_slot_builds_nothing`
   (each required slot left out in turn: `PreflightError` whose `missing` names it, no network declared, no entity
@@ -1063,7 +1111,10 @@ C-04, A-11 and T-04.
   `parking-A` and `parking-B` in its parking areas, two racks of 24 slots); the `AGVType` values (a loaded `v_max` of
   1.0 and an unloaded of 1.0 in SR-01, `lift` None for C, `battery_capacity` None); `congestion` false selects
   `FreeFlowController`; a second `build_plant` on the environment raises; a declared network raises; a warm-up mismatch
-  raises; `plant_environment(sr01_config())` has seed 20261129 and warm-up 0.
+  raises; `plant_environment(sr01_config())` has seed 20261129 and warm-up 0; a configuration with a rack of one
+  vertical and an area of one column builds and prepares (heading passed); `build_plant` on an activated environment
+  raises
+  `RuntimeError` and creates nothing.
 - [ ] Tests (`test_intake.py`): SR-01's five orders as a fixed list: `order.issued` at 600, 1200, 1800, 2400 and 3000,
   none at 3600, with the composition, appointment and deadline of §16.1 and no deviation field; the generator asked
   six times (the sixth order's issue 3600 is at the horizon: dropped, not issued); each D-02 violation (duplicate SKU,

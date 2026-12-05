@@ -623,9 +623,9 @@ that no draw is spent on a request it cannot serve.
   areas held and assigns it at the `AREA_FREED` of `area-0.0`; with `k` 600 it answers `Wait(until=1200)` at 600 and
   assigns at 1200;
   Review Focus 3 (`test_a_release_one_ulp_after_the_issue_is_waited_for`, release `math.nextafter(issue, inf)`).
-  `RandomNearestSlot` on SR-01's rack: the first answer is one of the two level-0 slots of `W0/0`, chosen by the
+  `RandomNearestSlot` on SR-01's rack: the first answer is one of the two level-0 slots of `W0:0`, chosen by the
   first `index` draw of `env.rng("policy.storage")` computed in the test; the next is the other one; then the two of
-  `W0/1` (0.9 s farther, while level 1 of `W0/0` is 3.4 s); one candidate still costs one draw; `RandomFreeSlot`
+  `W0:1` (0.9 s farther, while level 1 of `W0:0` is 3.4 s); one candidate still costs one draw; `RandomFreeSlot`
   uniform over 24 slots from its stream. `FifoPallet` by entry time, two pallets entered at one instant by ordinal;
   `NearestPallet` and `FarthestPallet` on SR-03A's two racks (distances computed in the test from the network's
   lengths), None destination gives (); `RandomPallet` from `policy.retrieval`; a drawing policy not attached or
@@ -698,11 +698,13 @@ def plant_controller(
 The registry, by slot (names are class names, P4-D13): `area_assignment`: `AssignAtRelease`; `storage`:
 `RandomFreeSlot`, `RandomNearestSlot`; `retrieval`: `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet`;
 `missions_ab`: `ByAppointmentNearestVehicle`; `missions_c`: `ByAssignmentNearestVehicle`; `rest`: `NearestParking`,
-`StayInPlace`; `charging`: `ThresholdThenFull`, `EnergyAware`; `traffic`: `WaitOnly`, `StandardTrafficPolicy`;
+`StayInPlace` (with a warning, below); `charging`: `ThresholdThenFull`, `EnergyAware`; `traffic`: `WaitOnly`,
+`StandardTrafficPolicy`;
 `routing`: `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`.
 
 Rules fixed here. A free vehicle is one of `view.free_vehicles(fleet)` (§15); its distance to a pallet is
-`route_length(agv, view.start_node(agv), pallet position, loaded=False)`; the nearest is the least (distance, vehicle
+`route_length(agv, view.start_node(agv, pick_up=pallet position), pallet position, loaded=False)` (the node where a
+vehicle on a rest move would start the mission, W69); the nearest is the least (distance, vehicle
 index), ties within 1e-9 m (P4-D11, P4-D12); a vehicle at infinite distance is not a candidate.
 
 - `ByAppointmentNearestVehicle`: requests in this order: the A requests, `view.ready_pallets()` without an exit
@@ -735,7 +737,16 @@ truck are picked), and respects dedication (F-03); no B or C answer names a posi
 (A-11) and waits only to a later instant; `NearestParking` sends a vehicle to an area with an available place counting
 reservations (F-16), and in a valid plant never falls back, because each fleet's parking capacity is at least its
 number of vehicles (G-35, X-12); the charging guards above (E-05); `WaitOnly` and the routers take no barrier
-decision. Re-asking: every way in which a request becomes servable raises a trigger the slot listens to: a pallet
+decision. `StayInPlace` is plan 1's stock rest slot and stays in the registry, but it is not a rest policy for the plant
+(review of stage 4, the line for plan 4): in a plant almost every node near the work is a service
+node, so `StayInPlace` rests vehicles on the nearest backbone or access node, which `WaitOnly` never clears, and the
+lane stress shows what follows (rows held for long by vehicles at rest, review of stage 4, M3). The registry's table and
+the guide's "Reference policies" carry this warning on its row; no example of this plan uses it, and the legality test
+and the benchmark of this task count its failures by rest policy. Whether to leave it out of the plant's registry is a
+change of design, Davide's to rule. W68 moves no result here: the stock rest slots decide once, when a vehicle ends a
+mission or a charge, and keep a vehicle that must move and has no way out only until another vehicle releases what
+blocks it or a place is freed, with no timer; `NearestParking` in a valid plant never keeps one (see above).
+Re-asking: every way in which a request becomes servable raises a trigger the slot listens to: a pallet
 ready (`PALLET_READY`), a slot freed (`POSITION_FREED`), a pallet stored (`PALLET_STORED`), an area assigned or a
 column opened (`AREA_ASSIGNED`, `COLUMN_OPENED`), a vehicle idle, returned or revoked (`VEHICLE_IDLE`,
 `MISSION_RETURNED`, `MISSION_REVOKED`), a charged vehicle leaving its station (`PLACE_FREED`, P4-D8), a truck
@@ -781,7 +792,7 @@ sets (F-34, P4-D16).
   registry name per slot drawn uniformly; run 4 simulated hours with `PlantInvariants`: no `RunFailure` of kind
   `invalid_decision` or `stalled`, and no `traffic.wait_started` whose needed resources include a lane zone (F-34);
   `deadlock` (a limit of the network outside the rows) and `battery_depleted` (a threshold does not guarantee a
-  station is reached, E-09) are allowed and counted by traffic and charging policy; each failure's seed and diagnosis
+  station is reached, E-09) are allowed and counted by traffic, charging and rest policy; each failure's seed and diagnosis
   printed by the test on failure.
 - [ ] `benchmarks/plant_policy_safety.py --worlds N --first SEED` runs the same worlds (and exits 1 on an
   `invalid_decision` or `stalled`), printing failures by kind; a smoke test with two worlds.
@@ -802,7 +813,8 @@ Also: the AC-48 re-run, R-05, P4-D15, P4-D16.
 **Modify:** `specs/research/2026-12-02-warehouse-4-acceptance.md` (Scenario runs, SR-03A under WaitOnly).
 
 Every run here uses `plant_controller` with names only (`SR01_POLICIES`, plus `charging="ThresholdThenFull"` for
-SR-02) and `builtin_demand(composer=FixedComposer())`, with `PlantInvariants` after every event.
+SR-02) and `builtin_demand(composer=FixedComposer())`, with `PlantInvariants` and the lane checks of plan 3 (part A,
+Task 38) after every event.
 
 - [ ] AC-55: `test_ac55_sr01_order_1_with_named_policies`: SR-01 to 3600 compared with Task 39's fixture by Task 47's
   comparison, with rack positions compared by (rack, vertical, level) (P4-D15) and every other field, time and order

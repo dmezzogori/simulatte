@@ -4,7 +4,10 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Status:** amended on 2026-12-04 from the review of plan 1 (`90242def`), section 7 of
-[`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md);
+[`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md), and
+on 2026-12-05 from the review of stage 4 (`a8015033`), section 7 of
+[`specs/research/2026-12-02-warehouse-stage-4-review.md`](../specs/research/2026-12-02-warehouse-stage-4-review.md),
+with the rulings of the fix round of plan 2 (W68, W69, I2);
 written on 2026-12-02 from the approved design and the companion. No task is implemented yet.
 
 **Goal:** The recorded, replayable demand trace; the plant's KPI collector and how it attaches; SR-01 compared with
@@ -254,6 +257,13 @@ true) with the `position.reserved` of the same mission, or reads plant part B's 
   recorder and every collector: the same digest, `demand_trace.sha256`, KPIs and draw counts of every stream). The
   digest of SR-01 equal in two fresh processes with different `PYTHONHASHSEED`, and pinned; the same for SR-03A with a
   fixed demand.
+- [ ] Lane checks on the scenarios (amended 2026-12-05, review of stage 4, I2 and section 7, point 11):
+  `test_the_lane_checks_hold_on_the_reference_scenarios` runs SR-01, SR-02 and SR-03A with `test_controller` and their
+  fixed demands under `PlantInvariants` with the lane checks of part A (Task 38: the checks of plan 2's `LaneMonitor`,
+  or the same checks): no violation, and the number of waits for a row, of rows held without a mission and of rest and
+  make-way moves that end where they started is recorded in the acceptance file. These are the scenarios where the
+  junctions have capacity 2, the profile is kinematic and the vehicles park, which plan 2's lane stress draws only in
+  part of its worlds.
 - [ ] Focused run, full suite.
 - [ ] Commit `test(plant): SR-01 against the chronology of its first order, and determinism`.
 
@@ -321,9 +331,12 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   mission times by type, the trace hash and failures. The example with named reference policies and the plant
   tutorial are plan 4's.
 - [ ] `docs/guides/plant.md`: the configuration and its JSON form (P3-D5), validation, the sizer and its report, the
-  geometry and the node ids (the separator is `:`, part A, Task 37), the two-lane backbones and their limit (P3-D1),
-  `build_plant` and the preflight, the fixed rules written out (production, staging columns, the yard and admission,
-  commitment, departure), the round and its order, every slot with its triggers, view queries, decisions and rules, the
+  geometry and the node ids (the separator is `:`, part A, Task 37), the two-lane backbones and their limit (P3-D1), the
+  geometry limits against the vehicle's length (Task 37: a row's junction and the legs behind a node of capacity 1 that
+  are shorter than `length` plus `min_gap`, where a rest or make-way move can leave a vehicle with its tail on the node
+  it was asked to clear), the stock rest slots' single decision and the duty of a user's traffic controller that
+  controls occupancy to call `Coordinator.released` (W68), the two cases W69 leaves open, `build_plant` and the
+  preflight, the fixed rules written out (production, staging columns, the yard and admission, commitment, departure), the round and its order, every slot with its triggers, view queries, decisions and rules, the
   demand contract, the trace format and replay, the KPIs table, failures and their diagnoses, experiments with a plant
   (declared input, overrides by `__` names, failed replications). Every `{ .run }` block runs.
 - [ ] `CHANGELOG.md`, unreleased 0.19.0: the plant layer (the generic names it uses are plan 1's and plan 2's
@@ -350,7 +363,11 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   (`attach_kpis`); the status line "plan 3 implemented" with the head commit.
 - [ ] Gates, recorded in the acceptance file: full suite with coverage, ruff check and format, ty, zensical, `pnpm
   typecheck && pnpm test`, the overhead gate on CPython 3.14 against both baselines, `benchmarks/layout_safety.py
-  --worlds 200 --first 100000` and `benchmarks/lane_safety.py --worlds 500 --first 9942000` with plan 2's counts, the
+  --worlds 200 --first 100000` and `benchmarks/lane_safety.py --worlds 500 --first 9942000`, each compared with the
+  counts that `specs/research/2026-12-02-warehouse-plan-2-fixes-result.md` records on the final commit of the fix round
+  of plan 2 (amended 2026-12-05, review of stage 4, section 7, point 12: the counts of the review at `a8015033` moved
+  with W68 and with the new draws of the lane stress, so this plan carries no numbers of its own), the lane checks on
+  SR-01, SR-02 and SR-03A (Task 47), the
   PyPy lane run locally as plan 1 Task 20 ran it (with `tests/intralogistics/plant`), and the wall time, events and
   peak memory of SR-01 and of SR-03A with a fixed demand of 100 orders on one quiet core (report only; SR-04's
   measurement is plan 4's, AC-54).

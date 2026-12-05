@@ -4,7 +4,10 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Status:** amended on 2026-12-04 from the review of plan 1 (`90242def`), section 7 of
-[`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md);
+[`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md), and
+on 2026-12-05 from the review of stage 4 (`a8015033`), section 7 of
+[`specs/research/2026-12-02-warehouse-stage-4-review.md`](../specs/research/2026-12-02-warehouse-stage-4-review.md),
+with the rulings of the fix round of plan 2 (W68, W69, I2, M4);
 written on 2026-12-02 from the approved design and the companion. No task is implemented yet.
 
 **Goal:** The plant runs: production by batches, the plant's decision round with its view, controller and slots,
@@ -40,7 +43,10 @@ All constraints of part A hold. In addition:
 - Every plant decision that is refused raises `InvalidDecision` with a rule name of `PLANT_RULES` or of plan 1's and
   plan 2's `RULES`; `PLANT_RULE_IDS` maps every name the plant can meet to its companion id, and each diagnosis of an
   invalid plant decision carries it as `inputs["rule_id"]`.
-- Scenario tests run `PlantInvariants` (part A, Task 38, extended here) after every event.
+- Scenario tests run `PlantInvariants` (part A, Task 38, extended here) after every event, with the lane checks that
+  part A gives it (amended 2026-12-05, review of stage 4, I2): SR-01, SR-02 and SR-03A are where the junctions have
+  capacity 2, the profile is kinematic and the vehicles park, which the lane stress of plan 2 reaches only in part of
+  its worlds.
 - Test policies live in `tests/intralogistics/plant/policies.py`; they are test code and are not exported. Their
   choices for SR-01 equal those of the companion's reference policies (P3-D11), with ties broken by the smaller index.
 - The test mission policies (`AppointmentNearest`, `AssignmentNearest`) do not apply the reference policies' row rule
@@ -61,17 +67,38 @@ Facts of the code that these tasks meet; each is repeated in the task it concern
   nothing was raised), so production assignment and admission, which Tasks 40 and 43 put there, run only at such
   instants.
 - A slot that lists `TIMER` is asked at every slot's timer, not only at its own: `control.py:262-278` matches a listed
-  trigger by member whatever the subject (review of plan 1, M2). Every trigger set of Task 41 lists `TIMER`.
+  trigger by member whatever the subject (review of plan 1, M2). Amended 2026-12-05 (review of stage 4, section 7,
+  point 9): `PlantController` asks each slot by the slot's own `listens` (plan 1's `control._listening`), never by a
+  plant-wide set; the sets of Task 41 are the `listens` of the plant's own and test slots. The sets of the area,
+  missions and charging slots list `TIMER`; `REST_TRIGGERS` does not, because the stock rest slots (`NearestParking`,
+  `StayInPlace`) listen to `VEHICLE_IDLE`, `PLACE_FREED` and `WAY_FREED` and answer no `Wait` (W68), so they are not
+  asked at another slot's timer. A rest slot of a user that answers `Wait` adds `TIMER` to its own `listens`.
 - `check_assign` runs after the type's `compatible` (`fleet.py:308-326`), so a vehicle that the type's `compatible`
   refuses gets `incompatible` and never the plant's `wrong_fleet`.
 - `replace_pallet` checks its routes from the node where the mission's turn begins: `_start(agv)`, which during a charge
   travel is the node the vehicle left (E-08 recomputes the origins after a charge), or the previous mission's destination
   when the mission is queued behind one (`fleet.py:400-405`).
-- Findings I2 and I3 of the review of plan 1 apply to the plant's slots as to any slot until plan 1's code is fixed. I2:
-  a slot that answers `Stay` is asked again at once (a `Stay` leaves no mark the view shows) and a slot without memory
-  of its own fails the round as `stalled`; a test slot of this part that answers `Stay` answers it once and keeps that
-  memory itself. I3: a vehicle without a node makes the stock slots raise `RuntimeError` out of `env.run()`;
-  `build_plant` places every vehicle on its parking node, so the plant's own models do not meet it.
+- Findings I2 and I3 of the review of plan 1 are fixed in plan 1's code (`0a82d927`, `183352da`; amended 2026-12-05,
+  review of stage 4, section 7, point 7). I2: a slot that answers `Stay` needs no memory of its own, since the vehicle
+  is left out of `view.idle_vehicles()` until the round's decisions end; the test slots of this part keep none. I3: a
+  vehicle without a node is left out of `idle_vehicles` and `ready_vehicles`, and the stock slots no longer raise for
+  it; `build_plant` still places every vehicle on its parking node.
+- The retry of the stock rest slots is gone (W68, ruled 2026-12-05; amended the same day): the rest decision is taken
+  once, when a vehicle ends a mission or a charge, and a vehicle that must move and has no way out is kept and asked
+  again only when another vehicle releases what blocks it (`Coordinator.released` raises `Trigger.WAY_FREED`) or at a
+  `PLACE_FREED`. There is no timer, no `retry_after` and no `Wait` answer of a stock rest slot. In a valid plant the
+  stock rest slot never keeps a vehicle: `NearestParking` always has a place to send it to (each fleet has as many
+  places as vehicles, G-35, X-12), so W68 moves no result of SR-01 to SR-04 run with the reference policies, and plan
+  3's first profile shows nothing about it (review of stage 4, section 7, point 10). A traffic controller of a user that
+  controls occupancy must call `Coordinator.released(agv, resources)` at every release; the plant's own models use
+  plan 1's `ReservationController`, which does.
+- A rest or make-way move interrupted for a mission does not come to rest on a junction of the row that the mission's
+  first travel enters, when the move's route has a later node (W69, awaiting Davide's confirmation; amended
+  2026-12-05, review of stage 4, I1). `free_vehicles` includes vehicles on a rest move, so the mission slots pre-empt,
+  and the stop node of a vehicle depends on the mission it is given: `Fleet.start_node(agv, pick_up=)` and
+  `View.node(agv, pick_up=)` give it. Still open in W69: a make-way move whose goal is the junction, and a vehicle left
+  idle on a junction by a make-way move and then given a mission into that row; a test policy that queues for a held
+  row can still reach them.
 - A name of the form `<kind>-<n>` of a registered kind is refused by the registry: the trucks of Task 43 are named
   `truck-order-<sequence>`, not `truck-<sequence>` (Task 43), and a `ProductionLine` is given a name that is not
   `production_line-<n>` (Task 40). Node ids use `:`, not `/` (part A, Task 37).
@@ -269,7 +296,7 @@ MISSIONS_C_TRIGGERS: frozenset[StrEnum]  # TRUCK_ADMITTED, PALLET_STAGED, COLUMN
 # PLACE_FREED (plan 1's Trigger): a vehicle that has charged becomes free only when it leaves its station (F-15),
 # which frees its place (W55, companion F-24); MISSION_REVOKED lets missions C reassign the work of a vehicle sent to
 # charge (E-08)
-REST_TRIGGERS: frozenset[StrEnum]  # VEHICLE_IDLE, PLACE_FREED, TIMER
+REST_TRIGGERS: frozenset[StrEnum]  # VEHICLE_IDLE, PLACE_FREED, WAY_FREED (no TIMER, W68)
 CHARGING_TRIGGERS: frozenset[StrEnum]  # VEHICLE_IDLE, VEHICLE_READY, TIMER
 
 
@@ -323,9 +350,10 @@ class PlantController(Controller):
         ...
         # F-21: area_assignment, charging, missions_ab, missions_c, rest; each slot that listens to a raised trigger
         # (or is the subject of a raised TIMER) is asked until it returns None or a Wait, each answer yielded before
-        # the next question; `asking` is the slot's name, "controller" for a joint controller. A slot that lists TIMER
-        # is asked at every slot's timer, not only at its own (plan 1's `control._listening`, review M2): every set
-        # below lists TIMER, so a `Wait` of one slot asks the others again
+        # the next question; `asking` is the slot's name, "controller" for a joint controller. Each slot is asked by
+        # its own `listens` (plan 1's `control._listening`), not by a set of the plant. A slot that lists TIMER is asked
+        # at every slot's timer, not only at its own (review of plan 1, M2): the area, missions and charging sets list
+        # TIMER, so a `Wait` of one of them asks the others again; the rest slots do not (W68)
 
 
 # plant/view.py
@@ -362,7 +390,12 @@ class PlantView(View):  # this task's queries; later tasks add theirs
         ...
         # the length of the route the fleet's router gives that vehicle from where it starts; inf without a route
 
-    def start_node(self, agv: AGV) -> Node: ...  # plan 1's Fleet.start_node: where a vehicle on a move would stop
+    def start_node(self, agv: AGV, *, pick_up: Position | None = None) -> Node:
+        ...
+        # plan 1's Fleet.start_node: where a vehicle on a move would stop, and where a mission picking up at `pick_up`
+        # would start (W69: not on a junction of the row that mission's first travel enters, but past it on the
+        # move's route)
+
     def ordinal(self, pallet: Pallet) -> int: ...  # creation order over the run, from 1
     def storage(self, pallet: Pallet) -> tuple[Position, ...]:
         ...
@@ -408,9 +441,11 @@ pallet's node, id)` and the first slot of `view.storage(pallet)`; one decision p
   pallet's position, the destination's state, the vehicle's node, state and queue, and the raised triggers; no
   `mission.confirmed`, no reservation, `FullReplay` equal before and after). The order of F-21 with five recording slots
   that each answer once (a `decision.applied` sequence area, charging, A/B, C, rest, then the pass repeated); a slot
-  asked only for the triggers it listens to (`TIMER` is one of them for every slot, so a slot's `Wait` also asks the
-  others at its instant, and this test counts no such ask as a fault); `not_permitted` for a rest slot that answers
-  `Assign` and for an area slot that answers `Charge`; `attach` receives a stream equal to `env.rng("policy.storage")`.
+  asked only for the triggers it listens to (`TIMER` is one of them for the area, missions and charging slots, so a
+  slot's `Wait` also asks the others at its instant, and this test counts no such ask as a fault; the stock rest slot
+  listens to `VEHICLE_IDLE`, `PLACE_FREED` and `WAY_FREED` and is asked at no timer); `not_permitted` for a rest slot
+  that answers `Assign` and for an area slot that answers `Charge`; `attach` receives a stream equal to
+  `env.rng("policy.storage")`.
 - [ ] Tests (`test_missions_a.py`): with `NearestSlotFirst` and `AppointmentNearest` on SR-01: every pallet of order 1
   reaches a rack slot; each slot is `RESERVED` from the confirmation, `OCCUPIED` and its pallet's `entered_at` set at
   the end of the base drop-off (K-05, C-01); the line's next production starts at each pick-up end; K-06: a rack of
@@ -423,7 +458,8 @@ pallet's node, id)` and the first slot of `view.storage(pallet)`; one decision p
 - [ ] Tests (`test_round.py`), the view's lengths: `distance` equals the length of plan 2's composed leg for a rack
   slot to a staging position (entering from the left) and for a staging position to a dock (leaving to the right), and
   is cached (a second call asks no router); `route_length` of a vehicle in a row includes its head; `start_node` of a
-  vehicle on a rest move is `TravelExecutor.stop_node`; `ordinal` is creation order across removals; the trigger sets
+  vehicle on a rest move is `TravelExecutor.stop_node`, and with `pick_up` in a row it is the node past the row's
+  junction (W69); `ordinal` is creation order across removals; the trigger sets
   hold `PLACE_FREED` and `ROW_LEFT`, and `MISSIONS_C_TRIGGERS` `MISSION_REVOKED`.
 - [ ] Implement.
 - [ ] Focused run of `tests/intralogistics/plant`, full suite.
@@ -691,7 +727,10 @@ id)`; the destination `truck_position(order)`; one decision per answer, no queue
   mission to (3, 11) is confirmed; its vehicle waits off the junction until the C vehicle has left row 3; O1 stays in
   its dock's queue until its truck leaves; O2's truck queues behind it). AC-07: `test_ac07_lanes_of_a_generated_area` on
   SR-01's network under `WaitOnly`: (a) a B and a C vehicle for row 2: one at a time, the other waits on the node before
-  the junction; (b) B drops off in row 1 while C picks up in row 3 and a second B enters row 2: three vehicles in the
+  the junction (amended 2026-12-05, review of stage 4, section 7, point 8: this holds for a vehicle that arrives by a
+  composed route, and, since W69, for one whose rest or make-way move was pre-empted for the mission, which does not
+  come to rest on the junction; the cases W69 leaves open are not asserted); (b) B drops off in row 1 while C picks up
+  in row 3 and a second B enters row 2: three vehicles in the
   area, no `traffic.wait_started`; (c) a B vehicle in row 3 finishes while two vehicles pass on backbone B: it leaves by
   the left access and nothing enters row 3 meanwhile; (d) a mission whose in-row path crosses an occupied position:
   `invalid_decision` with `lane_blocked` (A-21). AC-08: `test_ac08_columns_open_by_history` (`Q` 4, drop-offs at (3,
@@ -704,10 +743,10 @@ id)`; the destination `truck_position(order)`; one decision per answer, no queue
   AC-36: `test_ac36_replacing_and_revoking_without_losing_commitments` (a B mission not started given another pallet of
   the same SKU: one commitment kept; a C mission not started revoked: its pallet stays committed to its order in staging
   and `pick_pallets` of no other order lists it; the batches and lines are unchanged; a B replacement with another SKU
-  fails `wrong_sku`). Review Focus 5: a rest slot answering `Stay` once for a B vehicle on the junction `B:2` after it
-  left row 2 fails with `stay_on_service_node` (the slot keeps its own memory of having answered: a `Stay` leaves no
-  mark the view shows and a slot without memory is asked again at once and fails the round as `stalled`, finding I2 of
-  the review of plan 1; and the round checks the stay rule only when the vehicle is raised idle in that round and the
+  fails `wrong_sku`). Review Focus 5: a rest slot answering `Stay` for a B vehicle on the junction `B:2` after it
+  left row 2 fails with `stay_on_service_node` (the slot has no memory of having answered: plan 1 leaves the vehicle
+  out of `view.idle_vehicles()` until the round's decisions end, review of stage 4, section 7, point 7; and the round
+  checks the stay rule only when the vehicle is raised idle in that round and the
   search finds a node at that instant, review M3: the test is set up so that both hold).
 - [ ] Test (`test_sr01.py`): `test_sr01_runs_to_its_horizon_with_test_policies`: SR-01 with `test_controller` and the
   fixed demand of §16.1, `PlantInvariants` after every event: no failure; orders 1 and 2 complete (their trucks leave
@@ -760,8 +799,13 @@ truck dedicates it (`dedication.started`); the dedication ends when the truck le
 (`dedication.ended`, `DEDICATION_ENDED` with the truck as subject). E-08, in `PlantRules.charging` of a C vehicle
 (both management modes): every C mission of its queue is revoked through the fleet (each `mission.revoked`; the
 pallets stay committed in staging; `MISSION_REVOKED`), and its dedication ends with `charging`; an A or B vehicle
-keeps its queue (plan 1 recomputes the expected origins). Nothing else of charging is plant code: the decision points
-(E-04), the queue at a full station (E-07, W48), the place held until departure (E-05, E-06), no mission before
+keeps its queue (plan 1 recomputes the expected origins). Amended 2026-12-05 (review of stage 4, M4 and section 7):
+`Fleet.revoke` checks the followers' legs and reads battery state through `_reachable`, so a revoke inside a charging
+notification can fail the run `battery_depleted` (`_fail_if_emptied`), and a vehicle at a level of exactly 0 on a
+station has its revoke refused `unreachable`. Both are plan 1's behaviour, tested there; the plant's E-08 test (AC-11)
+keeps the level above 0 so that its revocations are not refused, and does not assert them. Nothing else of charging is
+plant code: the decision points (E-04), the queue at a full station (E-07, W48), the place held until departure (E-05,
+E-06), no mission before
 leaving the station (F-15) and the pre-emption of a rest move (F-14, W47) are the generic layer's (plan 1, Task 9).
 
 - [ ] Tests (`test_management.py`): AC-23: `test_ac23_a_shared_pool_has_no_partition` (`N_A` = `N_B` = 1 shared:
@@ -769,7 +813,8 @@ leaving the station (F-15) and the pre-emption of a rest move (F-14, W47) are th
   only B requests: both serve B). AC-10: `test_ac10_a_vehicle_leaving_an_area_is_pre_empted` (shared AB: a vehicle
   ends a B drop-off with no mission; `NearestParking` sends it out of the area (a `Stay` there would be invalid); an A
   pallet becomes ready during its move; the missions slot assigns it: the move ends at the stop node predicted by
-  `TravelExecutor.stop_node`, `parking.released` with `preempted`, the distance, time and energy of the move counted,
+  `TravelExecutor.stop_node` (`Fleet.start_node(agv, pick_up=)`, W69), `parking.released` with `preempted`, the
+  distance, time and energy of the move counted,
   the unloaded leg starts there). Dedicated C: a vehicle's first C mission for truck X dedicates it; a mission for
   truck Y fails `dedicated_elsewhere`; another vehicle's mission for X fails `truck_dedicated`; X's departure ends the
   dedication with `departed`.
