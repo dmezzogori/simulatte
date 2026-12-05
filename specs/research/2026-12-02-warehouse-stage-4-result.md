@@ -97,7 +97,48 @@ Davide's decisions in this stage, both of 2026-12-05:
   3,649 and 641, missions 47,135 and 50,355, deadlock failures 1,610 and 1,618.
 - **W66 in part.** Stage 2's ruling 23 stays (the stock rest slots are asked at every `VEHICLE_IDLE` and `PLACE_FREED`
   and retry a vehicle that must move); its retry gap is fixed now (`_progressing` counts a ready vehicle); whether the
-  rest decision is taken once per mission or charge, as in 0.18.0, stays open until plan 3's first profile.
+  rest decision is taken once per mission or charge, as in 0.18.0, stays open until plan 3's first profile. The
+  coordinator relayed on 2026-12-05 Davide's answer, given in its session, that the retry rule is not to be changed and
+  is to be analysed as a whole by the independent reviewer of this stage, who proposes one rule (open under W66); the
+  change had already been made on his instruction in this session ("Do it now"), and asked again, he chose to keep it.
+  The reviewer's analysis stays open under W66, with the case below as its evidence.
+
+### The retry case (W66), as found
+
+The case: a vehicle that must leave a service node (in a staging row: a position, an access node; it holds the row's
+lane zone) and whose way out is blocked at the instant it becomes idle is not asked again by the stock rest slots
+(`StayInPlace`, `NearestParking`) when the only other vehicle that could free the way is ready, its mission starting at
+the end of the round: before `043c92dc`, `_progressing` (`policies.py`) counted only a vehicle busy outside a traffic or
+operational wait, so the slot answered None instead of `Wait(now + retry_after)`, and no later `VEHICLE_IDLE` or
+`PLACE_FREED` came. The vehicle then holds its row until the horizon.
+
+Reproduction:
+
+- Built world: `tests/intralogistics/test_stock_slots.py::test_the_rest_slot_retries_while_the_only_other_vehicle_is_ready`
+  (both stock slots, `WaitOnly`): `vehicle-0` must leave the sink's node, its only way out is blocked by `vehicle-1`,
+  which is ready. With the old rule (`043c92dc^`) the slot answers None and `vehicle-1`'s wait is reported stuck at
+  19.23 with no mission concluded; with the new rule the slot answers `Wait` at 0.0, `vehicle-0` moves at 1.0 and the
+  mission concludes.
+- Lane stress, seed 9940056, `WaitOnly`, with corridors derived over rows (before W67, the tree of `62f68fb0`): one row
+  held 861.5 s by a vehicle with no mission, 4 missions concluded; the same tree with the new rule (the patch of
+  `043c92dc` to `policies.py` applied to a copy): no row held, 97 missions. Reproduced on `git archive` copies with
+  `run_lane_world(lane_world_spec(9940056), policy="wait_only")` from `tests/intralogistics/lane_worlds.py`: `held` 1,
+  `concluded` 4 on the first; `held` 0, `concluded` 97 on the second; no violation on either.
+
+Share of the "rows held over 60 s" figures (lane stress, 2,000 worlds, `WaitOnly`; old rule against new rule on the same
+tree, the other runs unchanged; outputs in `/tmp/sim-stage4/` on bigboss: `lane_safety_9940000_62f68fb0.txt`,
+`fix_prer1_9940000.txt`, `oldrule_final_9940000.txt`, `oldrule_final_9942000.txt`, `final/lane_safety_99400*.txt`):
+
+| Tree | Range | Rows held, old rule | Rows held, new rule | Attributed to the retry case |
+|---|---|---|---|---|
+| `62f68fb0` (corridors over rows) | 9940000 | 42 in 39 runs | 31 in 28 runs | 11 of 42 (26 %): seeds 9940056, 9940060, 9940162, 9940553, 9940670, 9940795, 9941070, 9941341, 9941437, 9941664, 9941690 |
+| `7dfd1933` (W67) | 9940000 | 21 | 21, the same seeds | 0 of 21 |
+| `7dfd1933` (W67) | 9942000 | 27 | 27, the same seeds | 0 of 27 |
+
+So with W67 no held row of the final tree's stress is the retry case: its effect in the stress came with the corridors
+over rows, which kept the way out of a row blocked at the instant its vehicle became idle. The 21 and 27 rows held on
+the final tree have other causes (an idle vehicle that `StayInPlace` leaves on an aisle top, seed 9940143, and causes not
+examined one by one); the delayed-vehicle gap shows no episode (0 in a retry delay).
 
 Controller rulings, from the ledger in its order, each with what it costs if wrong. Those taken by the controller alone
 await Davide's confirmation (acceptance record, Decisions).
@@ -189,6 +230,9 @@ vehicle is ready, as the stock slots now do (guide, "A row held by a vehicle wit
 ## Left open
 
 - **For Davide:**
+  - The retry rule of the stock rest slots, analysed as a whole by the independent reviewer of this stage, who proposes
+    one rule (Davide's request relayed by the coordinator; the case and its share are in "The retry case (W66), as
+    found" above; the change of `043c92dc` stays, by Davide's choice in this session).
   - W66's remaining question: whether the rest decision is asked once per mission or charge as in 0.18.0, or at every
     `VEHICLE_IDLE` and `PLACE_FREED`; with it the delayed-vehicle gap (a vehicle in a retry delay is not counted as
     progressing, and the end of its delay raises only `VEHICLE_READY`, which the stock rest slots do not listen to); the
@@ -282,5 +326,14 @@ Required test coverage of 99% reached. Total coverage: 99.37%
 The PyPy lane on `7dfd1933` (the code of this commit), in an environment of its own (`uv sync --dev --python pypy-3.12
 --frozen`, PyPy 3.12.15), `pytest tests/core tests/execution tests/intralogistics tests/layout`: 7,482 passed, 24 skipped,
 8 warnings in 1,435 s, exit 0.
+
+After the section on the retry case was added (a commit that changes this note only, amended to write this
+paragraph), the whole suite was run again on its tree, `uv run --all-extras pytest -n 6 -p no:cacheprovider`, load 9.0
+at the start and 9.3 at the end:
+
+```
+Required test coverage of 99% reached. Total coverage: 99.37%
+=========== 7615 passed, 1 skipped, 18 warnings in 361.76s (0:06:01) ===========
+```
 
 The branch is pushed to `origin/feature/warehouse` after this commit.
