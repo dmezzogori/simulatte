@@ -34,6 +34,9 @@ function selectableOf(model: MapModel): ReadonlySet<string> {
     ids = new Set<string>([
       ...model.vehicles.map((v) => v.id),
       ...model.facilities.map((f) => f.id),
+      // a truck is part of its dock (P8), and the stand of a production line part of the line (P11)
+      ...model.facilities.flatMap((f) => (f.shape?.kind === "dock" && f.shape.truck ? [f.shape.truck.id] : [])),
+      ...model.parts.map((part) => part.id),
       ...model.nodes.map((n) => n.id),
       ...model.strips.map((s) => s.id),
       ...Object.keys(model.zones),
