@@ -289,6 +289,7 @@ env.layout.set_network(Explicit(graph, zones=zones))
 `StagingArea` refuses any other declaration when the layout is prepared, at activation, or at once when it is made after
 the layout is prepared, with a `LayoutError` that names the area, the row and the fault:
 
+- no node of a row (position or access node) is a node of another staging area's row: a node belongs to one area;
 - consecutive row nodes must be joined by arcs in both directions;
 - each access node has exactly two neighbours, ignoring direction: its row end and a junction that is not a node of the
   area;
@@ -341,15 +342,17 @@ holds it too, and the stock rest slots leave it where it is until its retry or a
   (`specs/research/2026-12-02-warehouse-2-acceptance.md`; measured on `8dfcdbe8`, re-run on the final tree), two-way
   aisles account for every deadlock that involves a row under `WaitOnly`.
 - *Waiting off the junction is not guaranteed by a rule.* The rule above keeps the waits for a row off the junctions in the
-  cases examined, and the stress checks it after every event, but a vehicle can still come to wait on a junction in
-  other ways, for example in the middle of a move or after a give-up there.
+  cases examined, and the stress checks it after every event, but no rule establishes it. A vehicle can also wait on a
+  junction for something else (in the stress, one that stepped aside along an aisle waits on a junction for the next
+  aisle node), and while it does it blocks that row's way out.
 - *Consecutive junctions.* When the node before row `r`'s junction is row `r - 1`'s junction, the vehicle waiting for row
   `r` stands on the other row's way out. A layout that puts a node between consecutive junctions avoids it.
 - *Corridors over rows.* A row between two junctions is a chain of nodes of two neighbours, so the controller derives a
-  corridor over it like any other (a chain between two ports), and it does so now. In the cases the stress examines the
-  corridor changes nothing under a policy that resolves deadlocks, but under `WaitOnly` a corridor that a vehicle keeps
-  while it stands on a row's junction blocks the way out of a vehicle in the row by the other end, and some rows stay held
-  to the end of the run. Whether rows should be left out of the corridor derivation is not decided; a maintainer ruling
+  corridor over it like any other (a chain between two ports), and it does so now. A corridor that a vehicle keeps while
+  it stands on a row's junction blocks the way out of a vehicle in the row by the other end. Under `WaitOnly` some rows
+  then stay held to the end of the run. Under the standard policy the stress shows a smaller effect: one row held
+  without a mission for 125 s with the corridors and none without them, and 3,731 `Wait` answers of the stock rest slots
+  with them against 2,327 without. Whether rows should be left out of the corridor derivation is not decided; a maintainer ruling
   is pending, and this paragraph describes the behaviour of this release.
 
 ### Known limits

@@ -850,8 +850,9 @@ P(mono)              = Σ_z w_z × P(mono | z)
 - **A-22.** No vehicle waits on a row's access node or on its junction for that row (hold-back over the zone of
   G-34). A loaded B vehicle that cannot enter its row waits on the node before the row's junction, with its pallet on
   board and its mission started, in state `traffic_wait`. There are no dedicated buffers and no removal from the
-  network. (Checked by plan 2's stress after every event, not guaranteed by a rule: a vehicle can still wait on a
-  junction in the middle of a move or after a give-up there. When two junctions are consecutive on an aisle, the node
+  network. (Checked by plan 2's stress after every event, not guaranteed by a rule. A vehicle can wait on a junction
+  for something else, for example for the next aisle node after a step aside along the aisle, and while it does it
+  blocks that row's way out. When two junctions are consecutive on an aisle, the node
   before one is the other, and a vehicle waiting for row `r` stands on the way out of row `r - 1`: a geometry with a node
   between consecutive junctions avoids it. Through traffic toward a waiter on a two-way aisle can close a cycle, a
   deadlock under `WaitOnly`. Plan 3 checks the plant's geometry against both; plan 2's stress used one-way and

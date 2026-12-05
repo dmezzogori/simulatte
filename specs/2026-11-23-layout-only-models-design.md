@@ -509,9 +509,12 @@ holds the evidence.
   from its node along the direction away from the network (the rule of §6.3 of the Studio map design) for the bed's
   `length`, across `width`, centred on that line. A rack of one vertical or an area of one column has no direction and
   needs `heading`; handles that resolve to one node, or an aisle whose nodes coincide, raise `LayoutError` naming the
-  component. A rotation that is not a multiple of 90 degrees is computed with `atan2`, which libm may round differently
-  across platforms: corners, centre and footprint are exact, but such a rotation, and the hash that holds it, are not
-  pinned across platforms.
+  component. An outline whose heading is not a multiple of 90 degrees depends on libm, which may round differently
+  across platforms: a heading derived from the nodes comes from `atan2`, the corners from `cos` and `sin` of the heading
+  (the arithmetic after them is exact and rounded once) and the rotation from `atan2` of the corners, so its corners,
+  centre, footprint and rotation, and the hashes that hold them, are not pinned across platforms. A heading that is a
+  multiple of 90 degrees uses exact unit vectors, and a heading that rounds to 360 modulo 360 (a tiny negative one) is
+  taken as 0.
 - **Schema 1.2 and `layered-v3` (W24, W36).** A bundle is 1.2 exactly when a target is of a kind in `KINDS_1_2`, and
   then its placement algorithm is `layered-v3`; otherwise the rules of the earlier amendment hold (`layered-v2` for a
   `size` or `node_ids`, else `layered-v1`), and every such bundle keeps its version, name and hashes. A bundle that is 1.2

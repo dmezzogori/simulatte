@@ -49,18 +49,31 @@ against):
 - Through traffic toward a vehicle waiting for a row on a two-way aisle closes a cycle (Task 27, Step 2): a deadlock
   under `WaitOnly`.
 - A vehicle waiting for row `r` stands on row `r - 1`'s junction when junctions are consecutive.
-- A transport request destined to a truck that departs stays open; `Fleet.assign` refuses its positions
-  (`holder_retired`), `View.first_free` does not skip a retired holder, and a round that applies the request fails
-  `invalid_decision`. Plan 3's truck admission closes such requests before a truck departs.
-- A follower whose predecessor was revoked and whose origin is the predecessor's destination raises `ValueError` (a gap of
-  plan 1 reachable with lanes): a note for plan 3's slots.
-- From inside a row one idle search asked the router 18 times in the 40-node lane world, 6 of them with `avoid`, which the
-  kept searches do not serve: to be measured before plan 3.
+- A transport request destined to a truck that departs: `Fleet.assign` refuses its positions (`holder_retired`), and
+  since the final review's fix wave `View.first_free` answers None for a retired holder, so the stock dispatch slots
+  leave the request open instead of proposing it. At the coordinator level `coordinator.request` still accepts a
+  retired holder as a destination (and a request opened before the truck departs stays open), so such a request is
+  never served. Owner: plan 3, whose truck admission closes such requests before a truck departs and decides whether
+  `request` refuses a retired holder.
+- A follower re-pointed by `Fleet.revoke` was not checked from its new start, and with lanes the run ended in an uncaught
+  `ValueError` blaming the router. Fixed in the final review's fix wave: `revoke` checks each follower's legs as
+  `assign` composes them and refuses with `unreachable`, changing nothing; `layout_safety.py --worlds 100 --first
+  100000` is unchanged.
+- The stock rest slots' retry rule (`policies.py`, `_progressing`): a ready vehicle whose mission starts at the end of
+  the round does not count as progressing, so a vehicle left idle on a row is not asked again in that case (seed 9940056
+  above); this is part of the effect ruling R1 reports. It is ruling 23's ground and W66's question, so it is not changed
+  here. Owner: Davide, with W66.
+- The idle-search cost from inside a row: one idle search asked the router 18 times in the 40-node lane world, 6 of them
+  with `avoid`, which the kept searches do not serve, and 45 times at 214 nodes (final review). Owner: plan 3, which
+  measures it on the plant's layout before its slots are fixed.
 - A stand, rack, staging area or dock built after activation is not in `Fleet.service_nodes`, and the lanes are fixed at
   activation.
-- A non-axis-aligned outline's rotation, computed with `atan2`, is not pinned across platforms (M22-1); the outline check
-  looks at two sides only and does not prove a rectangle (M22-3), and outlined targets give no placement-overlap warning
-  (M22-4); a heading of `-1e-20` raises `KeyError` in the exact unit vector.
+- An outline whose heading is not a multiple of 90 degrees is not pinned across platforms (M22-1): its corners come from
+  libm `cos` and `sin` of the heading (`layout/auto.py`, `unit_vector`), a heading derived from the nodes and the
+  placement's rotation from `atan2`, so its corners, centre, footprint, rotation and hash may differ in the last bit; the
+  outline check looks at two sides only and does not prove a rectangle (M22-3), and outlined targets give no
+  placement-overlap warning (M22-4). A heading that rounds to 360 modulo 360 (`-1e-20`, or `atan2` of a tiny negative
+  angle) raised `KeyError` in the exact unit vector; the final review's fix wave takes it as 0 in one shared helper.
 - `benchmarks/layout_safety.py` leaves its `SIGALRM` handler installed in the worker (`lane_safety.py` puts it back).
 - `tests/execution/test_replay.py` fails intermittently when the machine is loaded (it passes alone, 6 of 6); it does not
   touch plan 2.
@@ -272,7 +285,7 @@ Every run ended: none raised, none reached the wall-clock limit (600 s), none re
 
    The rule now (R7'): a travel with a tail does not step aside onto either junction of the row its tail enters
    (`Lane.junctions`, found from the tail's access node, the host's lane nodes and its graph by
-   `lanes.row_junctions`); a travel without a tail searches as before `8dfcdbe8` (lane nodes are never candidates of
+   `lanes._row_junctions`); a travel without a tail searches as before `8dfcdbe8` (lane nodes are never candidates of
    the search, `lane_route`). With no lanes nothing changes, so `layout_safety.py` keeps the base's figures. Quick
    checks on the R7' tree (the 2,000-world run waits for the final tree): the ten seeds under the standard policy show
    no violation and 3 runs failed `deadlock`, 9941020 at 292.0, 9941317 at 830.8 and 9941695 at 226.3 (Task 27's tree:
@@ -283,10 +296,14 @@ Every run ended: none raised, none reached the wall-clock limit (600 s), none re
    pins the step aside of a vehicle on EB with a tail (to SNK, the junction EJ0 refused) and without one (to EJ0), and
    `test_lanes.py::test_a_step_aside_does_not_stop_a_vehicle_on_a_junction` runs seeds 9941020 and 9941695.
 
-   The rule removes the step aside that caused these ten waits; it does not by itself establish D2 for every wait. A
-   vehicle can still come to wait on a junction for a row in other ways, for example mid-move (seed 9940111 on the tree
-   of `8dfcdbe8`, from 408.77 to 414.03) or after a give-up there; that the waits for a row stay off the junctions is
-   what the stress's monitor checks, not what the rule guarantees.
+   The rule removes the step aside that caused these ten waits; it does not by itself establish D2 for every wait. That
+   the waits for a row stay off the junctions is what the stress's monitor checks, not what a rule guarantees; apart
+   from these ten, no run in evidence shows a vehicle waiting for a row on its junction. What the runs do show is a
+   vehicle waiting on a junction for something else. Seed 9940111 on the tree of `8dfcdbe8`, replayed in the final
+   review: D-2 steps aside along a0_EB, a0_EJ0, a0_ET, ..., and from 410.43 waits on a0_EJ0 for a0_ET, held by T-1,
+   until the deadlock at 414.03. It waits on row 0's end junction for an aisle node, not for a row, and while it waits
+   there it blocks that row's way out by the end side. (An earlier version of this record cited this seed as a wait
+   for a row on a junction mid-move; the replay does not show that.)
 2. **A row held for the rest of the run (R4, `WaitOnly`).** 42 episodes in 39 `WaitOnly` runs, the longest 868.3 s,
    none in a retry delay; one under the standard policy (125.1 s). Seed 9940056 (one area of 1 row by 5, `loop`): D-0
    drops off at P0_0 at 38.48 and is idle there with nothing to do (the area is full). At that instant its way out,

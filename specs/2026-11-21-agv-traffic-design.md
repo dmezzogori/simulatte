@@ -1478,7 +1478,8 @@ lane is made of the existing zone, hold-back and service-node mechanisms.
   rows). A travel that starts on the junction claims the zone with its first leg and would wait where it blocks the way
   out, so a junction is a service node (D2) and no vehicle rests there. The rule keeps the waits for a row off the
   junctions in every case examined and in the stress, which checks it after every event; it does not establish it for
-  every wait: a vehicle can still come to wait on a junction in the middle of a move or after a give-up there.
+  every wait. A vehicle can wait on a junction for something else (in the stress, one that stepped aside along an aisle
+  waits on a junction for the next aisle node), and while it does it blocks that row's way out.
 - **Where a vehicle waits when junctions are consecutive.** The node before row `r`'s junction may be row `r - 1`'s
   junction: a vehicle waiting for row `r` then stands on the other row's way out. D1 keeps free the junction of the row
   waited for, not one that is the node before another row's junction; a layout with a node between consecutive junctions

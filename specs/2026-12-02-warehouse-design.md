@@ -3,7 +3,8 @@
 - **Status:** approved by Davide on 2026-12-02 (revision 3, with W17 confirmed); approval is not verification
   evidence. Plan 1 implemented on `feature/warehouse` at `2621453c` (its code is that of `0418a6a4`, W63); the
   commit that completes its acceptance record, `specs/research/2026-12-02-warehouse-1-acceptance.md`, follows.
-  Plan 2 implemented on `feature/warehouse`: its code is that of `83389e75`; the commit that follows holds its
+  Plan 2 implemented on `feature/warehouse`: its code is that of `83389e75` with the fix wave of its final review; the
+  commit that follows `83389e75` holds its
   documentation, the amendments to five documents and its acceptance record,
   `specs/research/2026-12-02-warehouse-2-acceptance.md`, whose long gates are run on the final tree. Plans 3 to 5 are
   not implemented.
@@ -20,8 +21,8 @@
   formulas.
 - **Plans:** nine files, listed in §11 with their task ranges: `plans/2026-12-02-warehouse-1a-groundwork.md`,
   `-1b-fleet-layer.md`, `-1c-migration.md`, `-2-components.md`, `-3a-configuration-and-builder.md`,
-  `-3b-rules-and-slots.md`, `-3c-trace-kpis-failures.md`, `-4-demand-and-policies.md`, `-5-studio.md`. None is
-  implemented.
+  `-3b-rules-and-slots.md`, `-3c-trace-kpis-failures.md`, `-4-demand-and-policies.md`, `-5-studio.md`. Plans 1 (its
+  three files) and 2 are implemented (see the status); plans 3 to 5 are not.
 - **Decision ids:** `W1` to `W66` (W66 an open point, not a decision), recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
   were taken while the plans were written. Of those, Davide confirmed W36, W37, W46 to W50, W54 and W55 and ruled on
   W53 on 2026-12-02; the others await his confirmation. W60 and W61 are his rulings of 2026-12-03 on the two points the
@@ -709,8 +710,9 @@ W37 and W46 to W48 on 2026-12-02; D4 (W38) is awaiting his confirmation.
   service node (D2). A vehicle waiting for row `r` stands on the node before its junction, which in a layout of
   consecutive junctions is row `r - 1`'s junction: W37 keeps free the junction of the row waited for, not another row's.
 - **§5.6, what is not guaranteed.** That no vehicle waits for a row on a junction or an access node is checked by the
-  stress after every event and holds in it, but no rule establishes it: a vehicle can come to wait on a junction mid-move
-  or after a give-up there. Through traffic toward a waiter on a two-way aisle closes a cycle, a deadlock under `WaitOnly`;
+  stress after every event and holds in it, but no rule establishes it. A vehicle can wait on a junction for something
+  else (in the stress, one that stepped aside along an aisle waits on a junction for the next aisle node), and while it
+  does it blocks that row's way out. Through traffic toward a waiter on a two-way aisle closes a cycle, a deadlock under `WaitOnly`;
   plan 3's layout is to be checked against it. A row held by a vehicle with no mission is not failed by the round: the
   stock rest slots retry while some vehicle is busy outside a wait.
 - **§5.6, corridors.** "Whether the corridors derived over the same nodes interfere with the zone is verified in plan 2;
@@ -725,8 +727,9 @@ W37 and W46 to W48 on 2026-12-02; D4 (W38) is awaiting his confirmation.
 - **§5.4.** The stock dispatch slots ask the origin's and the destination's `check_reachable` as well as the routes, so
   they are usable with every holder (ruling R3).
 - **§5.9.** The kinds `stand`, `rack`, `staging_area` and `dock` register with the layout; schema 1.2 and `layered-v3`
-  apply to bundles with a target of these kinds or of `production_line`, files keep 1.0 and 1.1 (W36), and a rotation that
-  is not a multiple of 90 degrees comes from `atan2` and is not pinned across platforms. The events `truck.arrived` and
+  apply to bundles with a target of these kinds or of `production_line`, files keep 1.0 and 1.1 (W36), and an outline
+  whose heading is not a multiple of 90 degrees (its corners from libm `cos` and `sin`, a derived heading and the
+  rotation from `atan2`) is not pinned across platforms. The events `truck.arrived` and
   `truck.departed` are added; the state touches of the pallet and position events cover the new holder kinds.
 - **§7.** Studio reads schema 1.2 and draws the new kinds as plain glyphs until plan 5; a truck is not drawn.
 

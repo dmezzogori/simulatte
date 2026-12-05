@@ -497,10 +497,12 @@ A rack and a staging area need a direction to draw the rectangle in: from the fi
 position (0, 0) to position (0, last column). A rack of one vertical, or an area of one column, must give `heading=`,
 and the layout raises `LayoutError` naming the component otherwise. Handles that the layout resolves to one node (two
 lane vertices at one intersection) are refused with a `LayoutError` too: the nodes of a rack's aisle, and those of an
-area's positions and access, must be distinct. A rotation that is neither a multiple of 90 degrees nor a heading along an axis is computed
-with `atan2`, which the platform's math library may round differently: the corners, the centre and the footprint are
-exact, but such a rotation is not pinned across platforms, and neither is the hash that contains it. Axis-aligned
-outlines, the usual case, are exact.
+area's positions and access, must be distinct. An outline whose heading is not a multiple of 90 degrees depends on the
+platform's math library, which may round differently: a heading derived from the nodes comes from `atan2`, the corners
+from `cos` and `sin` of the heading (the arithmetic after them is exact and rounded once), and the placement's rotation
+from `atan2` of the corners. Its corners, centre, footprint and rotation, and every hash that contains them, are
+therefore not pinned across platforms. An outline whose heading is a multiple of 90 degrees, the usual case, uses exact
+unit vectors and is exact everywhere.
 The kinds `warehouse` and `order` of 0.18.0 are not registered: the Python reader refuses a bundle that carries a
 `warehouse` target with `node_ids` (`LayoutError` naming the kind), and Studio's TypeScript reader still opens it, skipping
 the warehouse, which the map neither draws nor picks.
