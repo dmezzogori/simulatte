@@ -43,6 +43,14 @@ const SHOTS = [
   // the sprite row is about 80 m long, 2400 px at true size: two shots of 40 m each
   { name: "sprites-true-west", frame: "sprites", scale: 30, x: 18.5 },
   { name: "sprites-true-east", frame: "sprites", scale: 30, x: 60 },
+  // the warehouse kinds (plan 5): the hand-built row of racks, a staging area, docks, stands, a buffer and lines
+  { name: "warehouse-symbol", frame: "warehouse-sprites", scale: 8, x: 29, y: -2 },
+  { name: "warehouse-true-rack", frame: "warehouse-sprites", scale: 30, x: 4, y: 0 },
+  { name: "warehouse-true-dock", frame: "warehouse-sprites", scale: 30, x: 28, y: -6 },
+  { name: "warehouse-select-vehicle", frame: "warehouse-sprites", scale: 8, select: "A10" },
+  // the components example at 1340 s, whole and at the rack (the rack's placement is (-4, 6.125))
+  { name: "components-fit", frame: "components" },
+  { name: "components-true", frame: "components", scale: 30, x: -4, y: 6.125 },
   { name: "production", frame: "production" },
   { name: "no-layout", frame: "no-layout" },
   // a frame recorded by 0.18.0: its warehouses and orders are not drawn
