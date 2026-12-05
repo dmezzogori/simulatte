@@ -186,6 +186,11 @@ capacity 2; before the fix a deadlock at 10.0, a deadlock at 10.0, a mission sta
 `test_a_mission_given_at_rest_on_a_junction_of_its_row_starts_past_it` (waiting and turning on the junction),
 `test_a_move_that_goes_on_past_a_junction_is_not_rerouted_or_stepped_aside` (two-way aisles, where a way round
 exists) and `test_a_move_whose_run_stalls_on_the_junction_ends_there` (assigned while moving, and while stalled).
+The review of the task added two: `test_a_move_announced_to_go_on_past_a_junction_refuses_a_reaction_before_the_interrupt_arrives`
+(`test_lane_routes.py`: a deadlock closed in the instant of the assignment, before the interrupt arrives, offers the
+moving vehicle a give-up, a reroute or a step aside; it refuses from the announcement) and
+`test_missions.py::test_the_start_node_read_at_each_arrival_of_a_move_is_the_node_arrived_at` (`start_node` read in
+a subscriber of `agv.move_ended`).
 
 ## Lane evidence
 

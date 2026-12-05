@@ -322,6 +322,14 @@ rest move may not end on a service node) ends there, and so does a move whose ru
 run). A charge stops the move where it always did, and so does a mission whose first travel enters no row or another
 row: its travel leaves the junction without waiting for that row.
 
+The rule does not look at whether the row is held, so its cost is paid also when the row is free: the mission goes back
+to the junction, once round the loop on one-way aisles, one node back on two-way aisles. From the instant the mission is
+assigned until the move reaches its stop, the move refuses a reroute, a step aside and a give-up: while it waits on the
+junction for its next node it does not yield, and under the standard policy a deadlock in which it is the only vehicle
+that could give way (head-on with a loaded vehicle that has no way round) fails the run with `RunFailure(deadlock)`. A
+mission revoked before the vehicle comes to rest and replaced by another, or one whose pallet is replaced, keeps the
+junctions of the first mission.
+
 **No corridor through a row.** A row between two junctions is a chain of nodes with two neighbours each, which the
 `ReservationController` would otherwise derive as a corridor (a chain between two ports). It derives no corridor that
 has a node of a row (an access node or a position) among its nodes, so the row's zone alone governs the row: a corridor
