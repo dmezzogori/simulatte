@@ -176,8 +176,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   that round fails the run; a vehicle with no way off at that instant stays, and a later instant does not check it again.
   A vehicle whose last rest move ended at this instant where it started (`Fleet.move_returned`) may stay for that instant;
   the stock rest slots do not send the same move again at it, and ask again after `retry_after` while some vehicle is
-  busy outside a traffic or operational wait. Moving a vehicle off a service node, which `clear_service_nodes` did, is the
-  rest slot's decision.
+  busy outside a traffic or operational wait or is ready, its mission about to start (not one in a retry delay or queued
+  at a full station). Moving a vehicle off a service node, which `clear_service_nodes` did, is the rest slot's decision.
 - **Make-way goes through the coordinator.** `Coordinator.make_way` serves the traffic controller. A vehicle with decided
   work, its charge queued or a mission's retry delay, is not moved to a node from which the router finds no route to that
   work. A chain of make-way moves ends when the vehicle starts a mission or is idle where it blocks no wait and may stay,

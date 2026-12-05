@@ -372,10 +372,12 @@ Nothing deadlocks and nothing fails, time advances, and the run never returns (r
 that parks idle vehicles should leave one whose `view.move_ended(agv)` is `"make_way"` where it is, unless it must move.
 
 **`retry_after`.** When a vehicle that must move has no target and some vehicle is busy and in neither `TRAFFIC_WAIT` nor
-`OPERATIONAL_WAIT` (so the network can still change by itself), the slot answers `Wait(now + retry_after)` and is asked again
-then. Otherwise it answers `None`: nothing can change by itself, since a wait may never end, and the run must be able to
-end. The vehicle stays where it is until a later `VEHICLE_IDLE` or `PLACE_FREED` asks again. `retry_after` is keyword-only,
-finite and above 0.
+`OPERATIONAL_WAIT`, or is ready (in `view.ready_vehicles()`: its queued mission starts at the end of the round), so that the
+network can still change by itself, the slot answers `Wait(now + retry_after)` and is asked again then. A vehicle in a retry
+delay (`view.delayed`) or whose charge request is queued at a full station is not ready and does not count, nor does a wait,
+which may never end. Otherwise the slot answers `None`, so that a run without a horizon can end. The vehicle stays where it
+is until a later `VEHICLE_IDLE` or `PLACE_FREED` asks again, which may never come: on a service node it may keep a vehicle
+waiting behind it for good (with staging areas, hold a row). `retry_after` is keyword-only, finite and above 0.
 
 **A vehicle queued at a full station.** One whose charge request is queued (`CHARGING_WAIT`) is only moved off a service
 node by the rest slot and is never sent to park (a parking move spends energy no charging rule budgets): its search leaves
@@ -384,12 +386,12 @@ charge's travel, is left where it is: it goes on by itself when the delay ends, 
 meanwhile.
 
 **A move that gave up at once.** A vehicle whose rest move ended at the current instant without leaving its node
-(`view.move_returned` is `"rest"`) is not sent again at that instant. When it must move, it counts as one without a target,
-so the `Wait` above brings it back one `retry_after` later while some vehicle is busy outside a wait. The give-ups of a
-vehicle's rest and make-way moves count against the traffic policy's bound (`StandardTrafficPolicy(max_give_ups=3)`) until
-one of its moves arrives or one of its missions concludes. A rest slot that keeps sending a vehicle into the same deadlock
-does not repeat it for ever: past the bound the vehicle's move is offered no give-up, so another member is moved, or the
-deadlock stands and the run fails with `deadlock`.
+(`view.move_returned` is `"rest"`) is not sent again at that instant. When it must move, it counts as one without a
+target, so the `Wait` above brings it back one `retry_after` later while some vehicle is busy outside a wait or ready.
+The give-ups of a vehicle's rest and make-way moves count against the traffic policy's bound
+(`StandardTrafficPolicy(max_give_ups=3)`) until one of its moves arrives or one of its missions concludes. A rest slot
+that keeps sending a vehicle into the same deadlock does not repeat it for ever: past the bound the vehicle's move is
+offered no give-up, so another member is moved, or the deadlock stands and the run fails with `deadlock`.
 
 ### Charging
 
@@ -438,9 +440,10 @@ The rule yields in these cases:
   (a `Stay` it answers is still checked).
 
 The stock rest slots ask again, `retry_after` later, for every vehicle that must move and has no target, as long as some
-vehicle is busy outside a traffic or operational wait (otherwise at the next `VEHICLE_IDLE` or `PLACE_FREED`), so they move
-it once a way off opens. A rest slot of your own need not; a vehicle it leaves on a service node after the instant it
-became idle is not failed, so a slot that should keep service nodes clear retries as the stock slots do.
+vehicle is busy outside a traffic or operational wait or is ready, its mission about to start (otherwise at the next
+`VEHICLE_IDLE` or `PLACE_FREED`), so they move it once a way off opens. A rest slot of your own need not; a vehicle it
+leaves on a service node after the instant it became idle is not failed, so a slot that should keep service nodes clear
+retries as the stock slots do.
 
 ## Invalid decisions and run failures
 

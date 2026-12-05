@@ -335,8 +335,8 @@ or its tail, and a step aside by a vehicle whose travel enters a row never lands
 
 **A row held by a vehicle with no mission.** A vehicle that has dropped off in a row and has nothing to do holds its zone
 until it leaves. The round does not fail it: when the standard search finds no way out at that instant the vehicle may
-stay, and the stock rest slots ask again (`Wait`) while some vehicle is busy outside a wait. A rest slot of your own must do
-the same, or the row stays held. A vehicle that stands out the retry delay of a mission or a charge in a row (`View.delayed`)
+stay, and the stock rest slots ask again (`Wait`) while some vehicle is busy outside a wait or ready, its mission about to
+start at the end of the round. A rest slot of your own must do the same, or the row stays held. A vehicle that stands out the retry delay of a mission or a charge in a row (`View.delayed`)
 holds it too, and the stock rest slots leave it where it is until its retry or a make-way move ends the delay.
 
 **Limits.**

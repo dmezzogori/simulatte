@@ -63,10 +63,6 @@ against):
   queue of two, a battery level of exactly 0 on its station refuses the revoke `unreachable`, and idle power that
   overdrew the battery fails the run `battery_depleted` at the revoke. Owner: plan 3, which decides whether a revoke
   should read battery state at all.
-- The stock rest slots' retry rule (`policies.py`, `_progressing`): a ready vehicle whose mission starts at the end of
-  the round does not count as progressing, so a vehicle left idle on a row is not asked again in that case (seed 9940056
-  above, with corridors over the rows); this was part of the effect ruling R1 reported. It is ruling 23's ground and W66's question, so it is not changed
-  here. Owner: Davide, with W66.
 - The idle-search cost from inside a row: one idle search asked the router 18 times in the 40-node lane world, 6 of them
   with `avoid`, which the kept searches do not serve, and 45 times at 214 nodes (final review). Owner: plan 3, which
   measures it on the plant's layout before its slots are fixed.
@@ -109,7 +105,15 @@ number and a design or companion item).
 No other test of plan 1 changed an expected value: the digests, pinned fingerprints, layout hashes, fixtures and times of
 plan 1 are as they were (R1 moves none of them, and leaves the components example's printed output and its pinned layout
 hashes, `test_components_model.py::PINNED_LAYOUT`, as they were), and `test_random_worlds.py` passes unchanged after the monitor split of Task 27 (a refactor of
-`tests/intralogistics/random_worlds.py`, with the base's figures exactly).
+`tests/intralogistics/random_worlds.py`, with the base's figures exactly). W66 in part (Davide, 2026-12-05) moves no
+pinned value either: the random-world fingerprints, the pinned runs (seed 9940056 under `WaitOnly` still holds no row,
+97 missions), the digests, the examples' printed lines, the trace fixtures and the map frames are as they were, and
+`benchmarks/large_fleet.py --until 600 --slice 600 --digest` keeps its fingerprint (`2493a01a...`). It changes the
+measures of `layout_safety.py` slightly and none of its failure counts: with `--worlds 100 --first 100000`, events
+802,221 to 802,174, traffic waits 10,631 to 10,624, resolved deadlocks 3,098 to 3,097, stuck waits 479 (unchanged);
+with `--worlds 1000`, events 7,672,890 to 7,672,853, traffic waits 107,879 to 107,877, resolved deadlocks 32,289 to
+32,286, stuck waits 4,986 to 4,989, missions concluded 100,225 to 100,223; failures 73 and 18, and 989 and 18, as
+before, no violation, every run returned. The new tests are listed under Decisions.
 
 ## Lane evidence
 
@@ -343,7 +347,8 @@ Every run ended: none raised, none reached the wall-clock limit (600 s), none re
    with no mission until the horizon (861.5 s). The same world with the corridors over rows removed from derivation
    (the test stand-in of Step 3) holds no row: see the comparison below. Two things combine: a corridor over a row
    that a vehicle keeps while it stands on the row's junction blocks the way out by the other end; and the stock rest
-   slot's retry rule does not count a vehicle whose mission is about to start.
+   slot's retry rule does not count a vehicle whose mission is about to start. Davide ruled on both on 2026-12-05: R1
+   (W67) for the first, W66 in part for the second (see Decisions).
 
 Moves that ended where they started: none under `WaitOnly`, 37 in 9 runs under the standard policy. The rest slot's
 `Wait` answers: 3,649 in 95 `WaitOnly` runs, 3,472 in 263 standard runs. Deadlocks by aisle style, with a row involved
@@ -583,8 +588,8 @@ the commit and the machine:
 
 ## Decisions
 
-The decisions of the plan (D1 to D8 of `plan-common.md`), the rulings of the coordinator during the work (R1 to R9), and
-the decisions that Tasks 26 to 28 and 31 took where the plan left a choice open. The design's section 4 records each D
+The decisions of the plan (D1 to D8 of `plan-common.md`), the rulings of the coordinator during the work (R1 to R9),
+Davide's partial ruling on W66, and the decisions that Tasks 26 to 28 and 31 took where the plan left a choice open. The design's section 4 records each D
 under a W id; Davide confirmed W36, W37 and W46 to W48 on 2026-12-02, and the others await his confirmation.
 
 Decisions of the plan:
@@ -610,6 +615,19 @@ Rulings of the coordinator, by id (the text of each is below, under the task it 
   a staging area change. The evidence (lane stress, 2,000 worlds from 9940000, on `62f68fb0`): with row corridors,
   `WaitOnly` rows held over 60 s 42, rest-slot `Wait` answers 3,649, missions 47,135; without them, 21, 641 and
   50,355; no violation either way; deadlock failures 1,610 against 1,618.
+- **W66 in part** (decided by Davide on 2026-12-05; it was a follow-up of the final review, I2, and of Task 27's
+  finding c): stage 2's ruling 23 stays (the stock rest slots are asked at every `VEHICLE_IDLE` and `PLACE_FREED` and
+  retry a vehicle that must move), and its retry gap is fixed in stage 4. `_progressing` (`policies.py`) counted only a
+  vehicle busy outside a traffic or operational wait, so a ready vehicle whose mission starts at the end of the round
+  did not count, and when it was the only other vehicle the slot answered None instead of `Wait` and nothing asked
+  again: a vehicle left on a service node (in a row, holding it) stayed to the horizon (seed 9940056 before R1). Now a
+  vehicle in `View.ready_vehicles()` counts too; a vehicle in a retry delay (`View.delayed`) or whose charge request is
+  queued at a full station is not ready and still does not count, and no query is added. Tested by
+  `test_stock_slots.py::test_the_rest_slot_retries_while_the_only_other_vehicle_is_ready` (a built world: before, the
+  sink's node held and the other vehicle's wait stuck, no mission concluded; now `Wait` at 0.0, the move at 1.0, the
+  mission concluded), `::test_a_vehicle_in_its_retry_delay_does_not_count_for_the_retry` and
+  `::test_a_vehicle_queued_at_a_full_station_does_not_count_for_the_retry`. Whether the rest decision is taken once per
+  mission or charge, as in 0.18.0, stays open until plan 3's first profile (design W66).
 - **R2** (Task 26): the direction of a departure is kept in the executor's own record; the protocol
   `departed(agv, node)` is unchanged. The reason: plan 2 changes no signature of plan 1, and plan 3b reads it as it is.
 - **R3** (Task 26): the stock dispatch slots ask both reachability checks, so they are usable with every holder. The
@@ -653,7 +671,7 @@ Rulings of the coordinator on the open choices of Task 26 (2026-12-04):
   `test_a_stock_dispatch_slot_never_proposes_what_the_holders_refuse` for `NearestIdle` and `RoundRobin`.
 - **R4, a row held by a vehicle with no mission.** The round does not fail it: a vehicle for which the standard search
   finds no node at the instant it becomes idle may stay, and the stock rest slots retry (`Wait`) while another vehicle
-  is busy outside a wait. Tested by `test_a_row_held_by_a_vehicle_with_no_mission_is_not_failed_by_the_round`. The
+  is busy outside a wait or ready (W66 in part, below). Tested by `test_a_row_held_by_a_vehicle_with_no_mission_is_not_failed_by_the_round`. The
   count of rows held without a mission (vehicles in a retry delay reported apart) belongs to Task 27's lane monitor.
 
 Rulings of the coordinator for Task 28 (2026-12-04):

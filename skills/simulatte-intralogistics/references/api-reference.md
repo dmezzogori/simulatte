@@ -785,10 +785,11 @@ EnergyAware(reserve=0.0, until=1.0)  # charging: before a mission the level does
 ```
 
 Dispatch slots listen to `REQUEST_OPENED`, `VEHICLE_IDLE`, `POSITION_FREED`, `PALLET_CREATED` and `TIMER`; rest slots to
-`VEHICLE_IDLE` and `PLACE_FREED`; charging slots to `VEHICLE_IDLE` and `VEHICLE_READY`. The rest slots answer
-`Wait(now + retry_after)` when a vehicle that must move has no target and some vehicle is busy outside a wait, else `None`;
-they never send a vehicle queued at a full station to a parking area. A model with charging and no rest slot keeps charged
-vehicles on their stations.
+`VEHICLE_IDLE` and `PLACE_FREED`; charging slots to `VEHICLE_IDLE` and `VEHICLE_READY`. The rest slots answer `Wait(now
++ retry_after)` when a vehicle that must move has no target and some vehicle is busy outside a wait or ready (its
+mission about to start; not one in a retry delay or queued at a full station), else `None`; they never send a vehicle
+queued at a full station to a parking area. A model with charging and no rest slot keeps charged vehicles on their
+stations.
 
 ## Metrics
 

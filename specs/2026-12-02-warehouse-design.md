@@ -22,12 +22,13 @@
   `-1b-fleet-layer.md`, `-1c-migration.md`, `-2-components.md`, `-3a-configuration-and-builder.md`,
   `-3b-rules-and-slots.md`, `-3c-trace-kpis-failures.md`, `-4-demand-and-policies.md`, `-5-studio.md`. Plans 1 (its
   three files) and 2 are implemented (see the status); plans 3 to 5 are not.
-- **Decision ids:** `W1` to `W67` (W66 an open point, not a decision), recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
+- **Decision ids:** `W1` to `W67` (W66 decided in part, its main question open), recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
   were taken while the plans were written. Of those, Davide confirmed W36, W37, W46 to W50, W54 and W55 and ruled on
   W53 on 2026-12-02; the others await his confirmation. W60 and W61 are his rulings of 2026-12-03 on the two points the
   review of stage 1 left open; W62 is his confirmation of the same day of a ruling of stage 2, and W63 his ruling of
   the same day on finding 1 of the plan 1 evidence. W64 and W65 are his rulings of 2026-12-04 on an open point of the
-  stage 3 result and on one of the review of plan 1. W67 is his ruling of 2026-12-05 on R1 of stage 4.
+  stage 3 result and on one of the review of plan 1. W67 is his ruling of 2026-12-05 on R1 of stage 4, and W66 in part
+  his ruling of the same day on the retry gap of the stock rest slots.
 - **Builder check:** a reviewer read revision 1 on 2026-12-02 as a builder would. Its seven questions, three
   corrections and four contradictions are answered in the text (W14, W16, W17, W25 to W30, §5.3 to §5.7) and
   listed in §15.
@@ -156,7 +157,7 @@ were written, each in the plan that names it in brackets, and are marked "planni
 W46 to W50, W54 and W55 on 2026-12-02 and ruled on W53 the same day, replacing its second half; with W39 he decided
 W59, which is his. On 2026-12-03 he ruled W60 and W61, the two points the review of stage 1 left open, confirmed W62, and ruled W63 on
 finding 1 of plan 1's evidence. On 2026-12-04 he ruled W64 and W65, an open point of the stage 3 result and one of
-the review of plan 1. On 2026-12-05 he ruled W67, R1 of stage 4. The rows say so.
+the review of plan 1. On 2026-12-05 he ruled W67, R1 of stage 4, and W66 in part. The rows say so.
 The others await his confirmation. Where one of them contradicts an earlier
 decision or a passage of §5 to §11, that passage has been corrected and the earlier decision carries a pointer to it.
 
@@ -227,7 +228,7 @@ decision or a passage of §5 to §11, that passage has been corrected and the ea
 | W63 | Decided by Davide on 2026-12-03 (finding 1 of the plan 1 evidence, seed 100381: a vehicle queued at a full station was sent by the rest slot on 94 rest moves, each given up at once in the same deadlock, until its battery ran out). The give-ups of a vehicle's rest and make-way moves count against the traffic policy's `max_give_ups`, per vehicle; the count is reset when a move or a mission of that vehicle completes (arrives). Past the bound the policy offers the move no give-up: the deadlock stands unless another reaction resolves it, and the run fails with `RunFailure(deadlock)`. A mission's give-ups are counted on the mission, as before (W28). The bound stays in the traffic policy (W43). Extends W43. |
 | W64 | Decided by Davide on 2026-12-04 (open point of the stage 3 result). Transport requests that nobody has taken appear in Studio's Overview: its Goods section lists, beside the counts of missions by state, one line per open request of the coordinator's recorded `requests` (W40), in natural order of id. A trace without a coordinator, such as one recorded by 0.18.0, shows none. Adds to the Overview of §7, which named no request line. |
 | W65 | Decided by Davide on 2026-12-04 (review of plan 1). `ChargingStation.swap` is dropped, with the last use of the 0.18.0 slot protocol. With it gone, `charging.ended` means only the end of a charge at a place: a fleet's vehicle reached its level and keeps its place until it leaves the station's node (`charging.left`); no slot is released by it. The code follows in a later commit. |
-| W66 | **Open, for Davide; not decided.** Whether the rest decision is taken once per mission or charge, as in 0.18.0, or kept as stage 2's ruling 23 has it (the stock rest slots asked at every `VEHICLE_IDLE`, retrying a vehicle that must move). The investigation of the deadlock share (`specs/research/2026-12-02-warehouse-deadlock-share.md`, §2.2 and §4) measured its cost at 98 deadlocked runs in 8,199 reservation runs of the random worlds under the standard policy, and found it behind the review's I1 and the livelock D1. Until Davide rules, after plan 3's first profile, ruling 23 stands and nothing changes it. |
+| W66 | Decided in part by Davide on 2026-12-05 (review of stage 4); the main question stays open. Stage 2's ruling 23 stays: the stock rest slots are asked at every `VEHICLE_IDLE` and `PLACE_FREED` and retry a vehicle that must move. Its retry gap is fixed now: a vehicle that must move and has no target gets `Wait(now + retry_after)` while some vehicle is busy outside a traffic or operational wait or is ready (`View.ready_vehicles`: its queued mission starts at the end of the round); a vehicle in a retry delay or whose charge request is queued at a full station does not count. Before, a ready vehicle did not count, so when it was the only other vehicle the slot answered None and nothing asked again, and a vehicle left on a service node (in a staging row, holding it) stayed to the horizon. **Open, for Davide:** whether the rest decision is taken once per mission or charge, as in 0.18.0. The investigation of the deadlock share (`specs/research/2026-12-02-warehouse-deadlock-share.md`, §2.2 and §4) measured the cost of ruling 23 at 98 deadlocked runs in 8,199 reservation runs of the random worlds under the standard policy, and found it behind the review's I1 and the livelock D1. He rules on it after plan 3's first profile; until then ruling 23 stands, with the retry above. |
 | W67 | Decided by Davide on 2026-12-05 (R1 of stage 4). No traffic corridor is derived through a staging row: when it builds its network at activation, the `ReservationController` leaves out every corridor with a node of a lane (an access node or a position of a row of any live holder's `lanes()`) among its nodes. No layout-file field is added: files keep 1.0 and 1.1 (W36) and a bundle's records do not change; only models with a staging area change. This is the remedy §5.6 names, built without plan 2's `Zone(corridors=False)` fallback. The evidence (lane stress, 2,000 worlds from 9940000, on `62f68fb0`): with corridors over the rows, `WaitOnly` rows held over 60 s 42, rest-slot `Wait` answers 3,649, missions 47,135; without them 21, 641 and 50,355; no violation either way; deadlock failures 1,610 against 1,618. |
 
 ## 5. Design: the generic layer
@@ -366,7 +367,7 @@ on its station and a vehicle queued at a full station are not idle and are not c
 move them (stage 2 ruling 23); nothing is checked under free flow, and the end of a round checks nothing for a
 controller that does not decide rest.
 The stock rest slots ask again, after `retry_after`, for a vehicle that must move and has no target, while some
-vehicle is busy outside a traffic or operational wait; a custom rest
+vehicle is busy outside a traffic or operational wait or is ready, its mission about to start (W66 in part); a custom rest
 slot need not, and a vehicle it leaves on a service node after the instant it became idle is not failed (rewritten
 after the review of plan 1, M3).
 
@@ -715,7 +716,7 @@ W37 and W46 to W48 on 2026-12-02; D4 (W38) is awaiting his confirmation.
   else (in the stress, one that stepped aside along an aisle waits on a junction for the next aisle node), and while it
   does it blocks that row's way out. Through traffic toward a waiter on a two-way aisle closes a cycle, a deadlock under `WaitOnly`;
   plan 3's layout is to be checked against it. A row held by a vehicle with no mission is not failed by the round: the
-  stock rest slots retry while some vehicle is busy outside a wait.
+  stock rest slots retry while some vehicle is busy outside a wait or ready (W66 in part).
 - **§5.6, corridors.** "Whether the corridors derived over the same nodes interfere with the zone is verified in plan 2;
   if they do, a row is excluded from corridor derivation." They do, in the stress under `WaitOnly`: some rows stay held to
   the horizon with the corridors derived over rows and not without them. Davide ruled on 2026-12-05 (W67, R1 of the

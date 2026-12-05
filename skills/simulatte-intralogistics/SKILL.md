@@ -252,8 +252,8 @@ Rules to remember:
   charging and no rest slot keeps charged vehicles on their stations.
 - **Stock rest slots** move a vehicle that must move (charged, or on a service
   node under occupancy control) to the standard-search node; when it has no
-  target and some vehicle is busy outside a wait they answer `Wait(now +
-  retry_after)` (default 1.0), else `None`. A vehicle queued at a full station
+  target and some vehicle is busy outside a wait or ready (its mission about
+  to start) they answer `Wait(now + retry_after)` (default 1.0), else `None`. A vehicle queued at a full station
   is moved only off a service node, never to park. `NearestParking` leaves
   where it stands a vehicle that may stay and has just ended a make-way move
   (`view.move_ended(agv) == "make_way"`): a rest slot that parks a vehicle at
