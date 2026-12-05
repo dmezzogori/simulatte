@@ -53,9 +53,8 @@ class _RestSlot:
             if must:
                 due = _contains(idle, agv) or not kept or place or _contains(freed, agv)
             else:
-                if kept:
-                    view._forget(agv)
-                due = _contains(idle, agv) and view.move_ended(agv) is None
+                view._forget(agv)  # it may stay where it stands: kept no longer
+                due =_contains(idle, agv) and view.move_ended(agv) is None
             if not due:
                 continue
             if view.move_returned(agv) != "rest":
