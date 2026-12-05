@@ -231,16 +231,17 @@ The page also takes query parameters (`frame`, `scale`, `x`, `y`, `select`, `lab
 
 ### The screenshot comparison
 
-`studio/browser/map.spec.ts` opens the harness for seven shots with labels hidden (the corridor at symbol level
-and at true size, a selection, the advanced example, a recording without a layout, a production model and the
-sprite row). Every browser checks that the canvas holds at least 20 pixels of each palette colour the shot
+`studio/browser/map.spec.ts` opens the harness for eleven shots with labels hidden (the corridor at symbol level
+and at true size, a selection, the advanced example, a recording without a layout, a production model, the
+sprite row, and for the warehouse kinds the hand-built row at symbol level, a rack at true size, a selected
+vehicle and the components example). Every browser checks that the canvas holds at least 20 pixels of each palette colour the shot
 must show. On Chromium on Linux the canvas is also compared with a stored image in
 `studio/browser/map.spec.ts-snapshots/`, with `maxDiffPixels: 300`, which is fewer than one vehicle symbol, so a
 missing sprite fails and antialiasing does not. When the stored image is absent the comparison is skipped with a
 message. Firefox and WebKit assert the palette check and no page error only, because pixels are not promised across
 browsers.
 
-The seven images were made in the Playwright container of the pinned version, on the native linux/arm64 image,
+The images were made in the Playwright container of the pinned version, on the native linux/arm64 image,
 because amd64 emulation crashes Chromium on Apple Silicon. CI runs on x86_64 and has not been verified against
 them, so the first CI run may need them refreshed. To regenerate the baselines, and for the container recipe,
 the files to commit and what to do when CI differs, see `studio/browser/README-baselines.md`.
