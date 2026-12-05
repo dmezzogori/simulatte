@@ -643,9 +643,18 @@ class MissionExecutor:
         else:
             coordinator.raise_trigger(Trigger.VEHICLE_IDLE, agv)
 
+    def passing(self, origin: Position) -> frozenset[Node]:
+        """The nodes on which a move interrupted for a mission that picks up at `origin` does not come to rest while its
+        route has a later node (W69): the junctions of the row that the mission's first travel enters by its
+        tail, none for an origin outside a row. Its travel would claim the row from there and wait for it on the row's
+        way out."""
+        return self.travels.tail_junctions(origin.holder.approach(origin, "pick_up"))
+
     def _preempt(self, agv: AGV, record: _Vehicle, mission: Mission | None) -> None:
         """Interrupt the rest or make-way move of `agv` for a mission (`mission`) or a charge (its record): the parking
-        reservation of the move is released at once (``preempted``); the work starts where the vehicle comes to rest."""
+        reservation of the move is released at once (``preempted``); the work starts where the vehicle comes to rest,
+        which for a mission is past the nodes of :meth:`passing` while the move's route has a later node
+        (``TravelExecutor.stop_beyond``)."""
         if mission is not None:
             record.pending = mission
         area = record.area
@@ -660,6 +669,7 @@ class MissionExecutor:
         if not record.travelling:  # its process has not run yet: the move ends where the vehicle stands, untravelled
             return
         assert process is not None
+        self.travels.stop_beyond(agv, frozenset() if mission is None else self.passing(mission.origin))
         if self.env.active_process is process:  # asked from inside the move itself: interrupt once it yields
             self.env.timeout(0).callbacks.append(lambda _: process.interrupt("preempted"))
         else:

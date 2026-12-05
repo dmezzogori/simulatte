@@ -515,7 +515,7 @@ class TravelExecutor:
         self._trails: dict[AGV, _Trail] = {}
         self._resolutions: dict[tuple[AGV, Node], int] = {}
         self._trips: dict[AGV, _Trip] = {}  # the travel in progress of each AGV, which :meth:`stop_node` reads
-        # the host's lane nodes and graph, and the junctions of the rows :meth:`_tail_junctions` found for them, by the
+        # the host's lane nodes and graph, and the junctions of the rows :meth:`tail_junctions` found for them, by the
         # first node of a tail
         self._junctions_of: tuple[frozenset[Node], LayoutGraph, dict[Node, frozenset[Node]]] | None = None
 
@@ -557,17 +557,29 @@ class TravelExecutor:
             if host.env.failure is None:
                 agv._end_route()
 
-    def stop_node(self, agv: AGV) -> Node:
+    def stop_node(self, agv: AGV, passing: frozenset[Node] = frozenset()) -> Node:
         """The node at which an interrupt received now would bring `agv` to rest (spec §8.3, companion F-14): its node
         when it has no travel or is at rest (waiting, turning, stalled); on an arc, the first node of the plan from the
         arc's end on whose distance from that end covers the braking distance at the speed planned there (the arc's end
-        for a profile without limits), or the node a stop request already chose. Pure: it changes nothing."""
-        trip = self._trips.get(agv)
-        if trip is None or not trip.moving:
-            return _node_of(agv)
-        return trip.route[trip.stop_position()]
+        for a profile without limits), or the node a stop request already chose. Pure: it changes nothing.
 
-    def _tail_junctions(self, tail: tuple[Node, ...]) -> frozenset[Node]:
+        `passing` are nodes the AGV does not come to rest on while its route has a later node (W69: the
+        junctions of the row that the work which interrupts it enters first): such a node gives way to the first later
+        node of the route that is not one of them, also for an AGV waiting or turning on it at rest (not for a stalled
+        one). Once :meth:`stop_beyond` announced the interrupt, the nodes it gave are used instead of `passing`."""
+        trip = self._trips.get(agv)
+        if trip is None:
+            return _node_of(agv)
+        return trip.route[trip.stop_position(passing)]
+
+    def stop_beyond(self, agv: AGV, passing: frozenset[Node]) -> None:
+        """Announce the interrupt about to be sent to the travel of `agv` (if it has one): it brings the AGV to rest as
+        :meth:`stop_node` with `passing` says. The first announcement of a travel holds."""
+        trip = self._trips.get(agv)
+        if trip is not None and trip.passing is None:
+            trip.passing = passing
+
+    def tail_junctions(self, tail: tuple[Node, ...]) -> frozenset[Node]:
         """The two junctions of the row that `tail` enters (:attr:`~simulatte.intralogistics.lanes.Lane.junctions`,
         :func:`~simulatte.intralogistics.lanes._row_junctions`), or none for an empty tail or one that does not start
         on a lane node. Kept by the tail's access node; what is kept assumes that the host's lane nodes and graph are
@@ -729,6 +741,7 @@ class _Trip:
         self.kinematic = isinstance(agv.agv_type.speed_profile, KinematicProfile)
         self.kin: Kinematics | None = None  # the limits sampled when the run started from rest
         self.stalled = False  # the sampled limits cannot move the AGV
+        self.stuck = False  # the run that starts at rest on the AGV's node cannot move it (either kind of profile)
         self.lookahead = 0.0  # the distance claimed beyond the end of the next arc
         self.speed = 0.0  # the planned speed at the AGV's node: 0 at rest
         self.moving = False  # on an arc, between its departure and its arrival
@@ -736,6 +749,9 @@ class _Trip:
         self.plan_from = 0  # position of the node the profiles start from
         self.profiles: tuple[ArcProfile, ...] = ()
         self.stop_at: int | None = None  # the first node where the AGV can be at rest after a stop request while moving
+        # The nodes a stop request does not bring the AGV to rest on while the route has a later node, from the
+        # announcement of the interrupt (``TravelExecutor.stop_beyond``); None until one is announced.
+        self.passing: frozenset[Node] | None = None
         self.arrival_speed = 0.0  # the planned speed at the end of the arc being traversed
         self.load_weight = 0.0  # the load weight of the run, read when it starts from rest
         # Per route and run: the arc caps ``min(v_max, speed_limit)`` under the run's limits, filled when first asked
@@ -780,10 +796,10 @@ class _Trip:
                 kin: Kinematics | None = None
                 if self.kinematic:
                     kin = self._limits()
-                    stalled = cannot_move(kin)
+                    stalled = self.stuck = cannot_move(kin)
                 else:
                     plan = self._rest_plan(current, next_node)
-                    stalled = not math.isfinite(plan.duration)
+                    stalled = self.stuck = not math.isfinite(plan.duration)
                 if stalled:  # as the vehicle comes to rest, before a turn and before any claim ahead
                     self._check_stall_energy(current, next_node)
                 if self.turned != self.index:  # spec §8.1 step 5
@@ -797,12 +813,12 @@ class _Trip:
                         if agv.agv_type.idle_power:  # the only change of the turn: its idle power lowers the level
                             if self.kinematic:
                                 kin = self._limits()
-                                stalled = cannot_move(kin)
+                                stalled = self.stuck = cannot_move(kin)
                             if stalled:
                                 self._check_stall_energy(current, next_node)
                 self._start_run(kin)
 
-            if self.request is not None or (self.stop_at is None and self.horizon < len(self.route) - 1):
+            if self.request is not None or self.horizon < self._claim_end():
                 self._claim_ahead()  # otherwise there is nothing to take and nothing to ask for
             if self.horizon == self.index:  # at rest at the horizon with a pending request (spec §8.1 step 3)
                 outcome = yield from self._wait()
@@ -815,7 +831,7 @@ class _Trip:
             yield from self._traverse(current, next_node, plan)
             if self.speed > 0.0:  # passed at speed: a stop request takes effect where the run ends at rest
                 continue
-            if self.interrupt is not None:
+            if self.interrupt is not None and not self._passes():
                 self._settle()
                 self.executor._interrupted(agv, self.interrupt.cause)
                 raise self.interrupt
@@ -897,15 +913,22 @@ class _Trip:
         direction, so the AGV turns again towards it, measured from the heading it still has (a wait does not change
         it), even if it had turned already towards the first arc of the route it left.
 
-        The idle power drained during the wait is accounted after it, before the limits of the run are sampled.
+        The idle power drained during the wait is accounted after it, before the limits of the run are sampled. An
+        interrupt received on a node of :attr:`passing` that the route goes on from becomes a stop request beyond it
+        (:meth:`_stop_at_rest`) and the turn goes on.
         """
         agv = self.agv
-        try:
-            yield self.env.timeout(wait)
-        except simpy.Interrupt as interrupt:
-            self._settle()
-            self.executor._interrupted(agv, interrupt.cause)
-            raise
+        timer = self.env.timeout(wait)
+        while True:
+            try:
+                yield timer
+                return
+            except simpy.Interrupt as interrupt:
+                if self._stop_at_rest(interrupt):
+                    continue
+                self._settle()
+                self.executor._interrupted(agv, interrupt.cause)
+                raise
 
     # Runs (spec §9.2, §9.3)
 
@@ -945,7 +968,8 @@ class _Trip:
         """
         self.end = self.plan_from = self.index
         self.profiles = ()
-        self.stop_at = None
+        if self.interrupt is None:  # a stop request that goes on past a node of `passing` is kept
+            self.stop_at = None
         if not self.kinematic:
             return
         kin = self.kin = self._limits() if kin is None else kin
@@ -971,7 +995,9 @@ class _Trip:
             profile = agv.agv_type.speed_profile
             description = describe_motion(profile, length, load_weight, _level_pct(agv), speed_limit)
             return _ArcPlan(length, load_weight, math.inf, description, lambda covered: math.inf)
-        end = self.stop_at if self.stop_at is not None else max(self.end, self.horizon)
+        end = max(self.end, self.horizon)
+        if self.stop_at is not None:  # a stop beyond the horizon is planned to as the claims come
+            end = min(self.stop_at, end)
         if end != self.end or not self.profiles:
             caps = self._arc_caps()[index:end]
             node_caps = [self.speed, *self._interior_caps(index + 1, caps), 0.0]
@@ -995,13 +1021,14 @@ class _Trip:
         No further claim is requested. The plan is cut at the first node from `node` on, within the plan in force, whose
         distance from `node` is at least the braking distance ``speed ** 2 / (2 * decel)``, or at `node` for an AGV
         that arrives at rest. The next node event replans to it; the profile of the arc being traversed is not changed.
-        Only the first interrupt of a travel makes a request (:meth:`_sleep`).
+        Only the first interrupt of a travel makes a request (:meth:`_sleep`). A node of :attr:`passing` gives way to
+        the first later node of the route that is not one: the travel claims on to it (:meth:`_claim_end`).
         """
-        self.stop_at = self._stop_from(node, speed)
+        self.stop_at = self._stop_from(node, speed, self.passing or frozenset())
 
-    def _stop_from(self, node: int, speed: float) -> int:
+    def _stop_from(self, node: int, speed: float, passing: frozenset[Node]) -> int:
         """The position at which a stop request at position `node`, passed at the planned speed `speed`, brings the
-        AGV to rest (:meth:`_stop`); pure."""
+        AGV to rest (:meth:`_stop`), past the nodes of `passing` while the route has a later node; pure."""
         stop = node
         if speed > 0.0:
             kin = self.kin
@@ -1009,15 +1036,49 @@ class _Trip:
             braking = speed**2 / (2 * kin.decel) * (1 - _STOP_SLACK)
             while stop < self.end and self.offsets[stop] - self.offsets[node] < braking:
                 stop += 1
+        last = len(self.route) - 1
+        while stop < last and self.route[stop] in passing:
+            stop += 1
         return stop
 
-    def stop_position(self) -> int:
-        """The position of the node at which an interrupt received now, on the arc being traversed, would bring the AGV
-        to rest: the one a stop request already chose, else the one :meth:`_stop` would choose (see
-        :meth:`TravelExecutor.stop_node`)."""
+    def stop_position(self, passing: frozenset[Node] = frozenset()) -> int:
+        """The position of the node at which an interrupt received now would bring the AGV to rest: the one a stop
+        request already chose; on the arc being traversed, the one :meth:`_stop` would choose; at rest, its own
+        position, or past it when it is a node of `passing` and the run is not stalled (:meth:`_stop_at_rest`). The
+        nodes an announced interrupt gave (:attr:`passing`) replace `passing` (see :meth:`TravelExecutor.stop_node`)."""
         if self.stop_at is not None:
             return self.stop_at
-        return self._stop_from(self.index + 1, self.arrival_speed)
+        if self.passing is not None:
+            passing = self.passing
+        if self.moving:
+            return self._stop_from(self.index + 1, self.arrival_speed, passing)
+        if self.stuck:
+            return self.index
+        return self._stop_from(self.index, 0.0, passing)
+
+    def _stop_at_rest(self, interrupt: simpy.Interrupt) -> bool:
+        """An interrupt received at rest, waiting or turning: when the AGV stands on a node of :attr:`passing` that the
+        route goes on from and its run is not stalled, it becomes the travel's stop request, to the first later node
+        that is not one, and true is returned (the AGV waits or turns on, then travels to it); otherwise false, and it
+        takes effect at once."""
+        if self.interrupt is not None or self.stuck:
+            return False
+        stop = self._stop_from(self.index, 0.0, self.passing or frozenset())
+        if stop == self.index:
+            return False
+        self.interrupt, self.stop_at = interrupt, stop
+        return True
+
+    def _passes(self) -> bool:
+        """Whether the AGV, at rest after a stop request, stands on a node of :attr:`passing` before the node at which
+        the request brings it to rest: it travels on (:meth:`_stop`)."""
+        stop = self.stop_at
+        passing = self.passing
+        return stop is not None and passing is not None and self.index < stop and self.route[self.index] in passing
+
+    def _claim_end(self) -> int:
+        """The last position of the route that the travel claims up to: the stop a stop request chose, else the goal."""
+        return len(self.route) - 1 if self.stop_at is None else self.stop_at
 
     # Routes
 
@@ -1148,10 +1209,10 @@ class _Trip:
     def _wants_claim(self) -> bool:
         """Whether the route has legs beyond the horizon and the horizon still shapes the speed at the end of the next
         arc, the one entered at the next node event (spec §9.3): the horizon lies less than the look-ahead beyond that
-        arc's end, or the backward pass from it does not yet give a cap there (:meth:`_capped`). Not after a stop
-        request."""
+        arc's end, or the backward pass from it does not yet give a cap there (:meth:`_capped`). After a stop request,
+        only up to the node it chose (:meth:`_claim_end`)."""
         horizon = self.horizon
-        if self.stop_at is not None or horizon >= len(self.route) - 1:
+        if horizon >= self._claim_end():
             return False
         node = self.index + 1 if self.moving else self.index  # where the next arc starts
         if horizon > node:
@@ -1194,13 +1255,17 @@ class _Trip:
             controller.stopped(request)
         if not event.triggered:  # the claim leaves the AGV waiting (design §5.7)
             agv._enter_traffic_wait()
-            try:
-                yield event
-            except simpy.Interrupt as interrupt:
-                self._settle()  # a controller that announced the wait ends it here, and the state with it
-                agv._leave_traffic_wait()
-                self.executor._interrupted(agv, interrupt.cause)
-                raise
+            while True:
+                try:
+                    yield event
+                    break
+                except simpy.Interrupt as interrupt:
+                    if self._stop_at_rest(interrupt):  # on a node of `passing`: it waits on, then travels to the stop
+                        continue
+                    self._settle()  # a controller that announced the wait ends it here, and the state with it
+                    agv._leave_traffic_wait()
+                    self.executor._interrupted(agv, interrupt.cause)
+                    raise
             agv._leave_traffic_wait()  # nothing left to do when the controller ended the wait it announced
         value = event.value
         if isinstance(value, Granted):
@@ -1284,6 +1349,11 @@ class _Trip:
         request, self.request = self.request, None
         if request is not None:
             self.controller.withdraw(request)
+        if self.interrupt is not None:  # a stop request that was to go on past this node: the run cannot, it ends here
+            executor._end_segment(agv, current, moved=False)
+            self._retain()
+            executor._interrupted(agv, self.interrupt.cause)
+            raise self.interrupt
         self.controller.idle(agv)
         try:
             yield self.env.event()  # never triggered
@@ -1431,6 +1501,8 @@ class _Trip:
         return controller.view.admissible(self.agv, controller.next_claim(self.agv, route.nodes, 0))
 
     def _try_reroute(self, avoid: frozenset[Resource], max_cost_ratio: float | None) -> bool:
+        if self.interrupt is not None:  # going on to the stop a stop request chose: the route is fixed
+            return False
         here = self.route[self.index]
         # Standing on the goal in the middle of a step aside means having arrived: nothing to claim (spec §7.9).
         if here == self.goal:
@@ -1450,7 +1522,7 @@ class _Trip:
 
     def _try_step_aside(self, target: Node | None) -> bool:
         here = self.route[self.index]
-        if self._in_row(here):
+        if self.interrupt is not None or self._in_row(here):
             return False
         if target is None:
             view = self.controller.view
@@ -1463,7 +1535,7 @@ class _Trip:
             # made again: the travel would end there (a one-way network). A travel with a tail does not step aside onto
             # either junction of the row its tail enters (D2): its resumed route would wait there for the row, on the
             # row's way out. Lane nodes are never candidates (``lane_route``).
-            excluded: set[Node] = set(self.executor._tail_junctions(self.tail))
+            excluded: set[Node] = set(self.executor.tail_junctions(self.tail))
             while True:
                 target = standard_target(
                     self.host,
@@ -1488,4 +1560,4 @@ class _Trip:
         return self.host.give_ups(self.agv)
 
     def _give_up(self, retry_after: float) -> bool:
-        return self.host.may_give_up(self.agv, retry_after)
+        return self.interrupt is None and self.host.may_give_up(self.agv, retry_after)

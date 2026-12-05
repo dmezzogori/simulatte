@@ -249,12 +249,17 @@ class Fleet(Entity, kind="fleet"):
         """Whether `agv` is on a rest or make-way move, which :meth:`assign` and :meth:`charge` interrupt (W47)."""
         return self.executor.moving(agv)
 
-    def start_node(self, agv: AGV) -> Node:
+    def start_node(self, agv: AGV, *, pick_up: Position | None = None) -> Node:
         """Where the next travel of `agv` starts: on a rest or make-way move, the node at which an interrupt now would
         bring it to rest (``executor.travels.stop_node``); otherwise its node. ``RuntimeError`` for a vehicle without a
-        node."""
+        node.
+
+        With `pick_up`, where a mission that picks up there would start (:meth:`assign` validates from it): a move does
+        not come to rest on a junction of the row that the mission's first travel enters while its route has a later
+        node, but on the first later node that is not one (W69, ``executor.passing``)."""
         if self.moving(agv):
-            return self.executor.travels.stop_node(agv)
+            passing = frozenset() if pick_up is None else self.executor.passing(pick_up)
+            return self.executor.travels.stop_node(agv, passing)
         node = agv.current_node
         if node is None:
             raise RuntimeError(f"{agv.id} has no current node")
@@ -295,13 +300,13 @@ class Fleet(Entity, kind="fleet"):
         vehicle without a charge (``vehicle_charging``); without `after`, an empty queue and a vehicle that is not busy
         unless it is moving (``vehicle_busy``), else `after` the last mission of the queue, or the mission in progress
         with an empty queue, neither concluded nor revoked (``queue_order``); the holders' ``check_reachable``;
-        ``rules.check_assign``; a route from :meth:`start_node` (or from `after`'s destination) to the pallet's node and
-        from there to the destination's node (``unreachable``), each composed as the executor will travel it
-        (:func:`~simulatte.intralogistics.lanes.lane_route`): the first starts with the vehicle's way out of its row
-        from the start node (the part of ``executor.head`` from there, or, after `after`, the reversal of the approach
-        by which `after` drops off) and ends with the pick-up approach; the second starts with the reversal of the
-        pick-up approach, or with the first's head when the vehicle already stands on the pallet's node (a leg on its
-        goal is not travelled), and ends with the drop-off approach.
+        ``rules.check_assign``; a route from :meth:`start_node` with the pallet's position as `pick_up` (or from
+        `after`'s destination) to the pallet's node and from there to the destination's node (``unreachable``), each
+        composed as the executor will travel it (:func:`~simulatte.intralogistics.lanes.lane_route`): the first starts
+        with the vehicle's way out of its row from the start node (the part of ``executor.head`` from there, or, after
+        `after`, the reversal of the approach by which `after` drops off) and ends with the pick-up approach; the
+        second starts with the reversal of the pick-up approach, or with the first's head when the vehicle already
+        stands on the pallet's node (a leg on its goal is not travelled), and ends with the drop-off approach.
 
         Applying: the pallet's exit and the destination are reserved, the mission joins the queue
         (``mission.confirmed``) and ``rules.confirmed`` is called. A mission given to an idle vehicle starts at once
@@ -338,7 +343,7 @@ class Fleet(Entity, kind="fleet"):
         )
         self._check_rule(self.rules.check_assign(self, pallet, destination, agv, after), "the fleet's rules refuse it")
         if after is None:
-            start, head = self._start_head(agv)
+            start, head = self._start_head(agv, origin)
         else:
             start, head = after.destination.node, _out(after.destination, "drop_off")
         self._check_routes(agv, start, head, origin, destination, pallet)
@@ -574,17 +579,17 @@ class Fleet(Entity, kind="fleet"):
                 raise ValueError(f"the rule {rule!r} is not registered: register it with register_rules")
             raise InvalidDecision(rule, message)
 
-    def _start(self, agv: AGV) -> Node | None:
+    def _start(self, agv: AGV, pick_up: Position | None = None) -> Node | None:
         """:meth:`start_node`, or None for a vehicle without a node."""
         if agv.current_node is None:
             return None
-        return self.start_node(agv)
+        return self.start_node(agv, pick_up=pick_up)
 
-    def _start_head(self, agv: AGV) -> tuple[Node | None, tuple[Node, ...]]:
-        """:meth:`start_node` (None for a vehicle without a node) and the way out of its row that a travel from there
-        starts with: the part of ``executor.head`` from that node on (a moving vehicle stops on a node of its head or
-        beyond its row)."""
-        start = self._start(agv)
+    def _start_head(self, agv: AGV, pick_up: Position | None = None) -> tuple[Node | None, tuple[Node, ...]]:
+        """:meth:`start_node` (with `pick_up`; None for a vehicle without a node) and the way out of its row that a
+        travel from there starts with: the part of ``executor.head`` from that node on (a moving vehicle stops on a node
+        of its head or beyond its row)."""
+        start = self._start(agv, pick_up)
         head = self.executor.head(agv)
         return start, (head[head.index(start) :] if start in head else ())
 

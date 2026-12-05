@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 
@@ -36,7 +36,8 @@ from simulatte.intralogistics.traffic import (
 )
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from simulatte.layout import Explicit
-from tests.intralogistics.lane_support import LANE_TYPE, LaneWorld, lane_graph, lane_world, lane_zones
+from tests.intralogistics import lane_support
+from tests.intralogistics.lane_support import LANE_TYPE, LaneWorld, Steady, lane_graph, lane_world, lane_zones
 from tests.intralogistics.lane_worlds import LaneMonitor, bounded, reference_of, support_lanes
 from tests.intralogistics.pallet_support import SKU_A, PalletInvariants
 from tests.intralogistics.traffic_support import FullReplay
@@ -766,23 +767,23 @@ def two_lane_graph(rows: int, columns: int) -> LayoutGraph:
     return LayoutGraph(graph.nodes, arcs)
 
 
-def preempted_world(aisles: str, policy: Any) -> tuple[LaneWorld, FullReplay, LaneMonitor | None]:
+def preempted_world(
+    aisles: Literal["loop", "crossing", "two_lane"], policy: Any
+) -> tuple[LaneWorld, FullReplay, LaneMonitor | None]:
     """The reviewer's world of I1 (stage 4 review): fleet ``C`` with ``C-0`` on ``SNK`` and ``C-1`` on ``ERB`` (on
     ``ET`` for ``two_lane``: two-way aisles whose aisle nodes have capacity 2 and whose arcs along the aisles are
     passing), pallets on ``P(1,3)`` and ``P(1,2)``, a sink ``drain`` on ``ST``, a lane monitor except for ``two_lane``
     (its reference has every node of capacity 1). Activated."""
     env = Environment(debug=True)
     replay = FullReplay(env)
-    two_lane = aisles == "two_lane"
-    start = "ET" if two_lane else "ERB"
     w = lane_world(
         env,
-        aisles="two_way" if two_lane else aisles,
+        aisles="two_way" if aisles == "two_lane" else aisles,
         policy=policy,
-        fleets={"C": ("SNK", start)},  # type: ignore[arg-type]
+        fleets={"C": ("SNK", "ET" if aisles == "two_lane" else "ERB")},
     )
     monitor = None
-    if two_lane:
+    if aisles == "two_lane":
         capacities = {f"{side}{name}": 2 for side in "SE" for name in ("B", "T", "J0", "J1", "J2")}
         env.layout.set_network(Explicit(two_lane_graph(3, 4), zones=lane_zones(3, 4, "lane"), capacities=capacities))
     else:
@@ -792,7 +793,7 @@ def preempted_world(aisles: str, policy: Any) -> tuple[LaneWorld, FullReplay, La
             list(w.fleets.values()),
             w.vehicles,
             reference=reference_of(
-                lane_graph(3, 4, aisles),  # type: ignore[arg-type]
+                lane_graph(3, 4, aisles),
                 lane_zones(3, 4, "lane"),
                 derive_corridors=True,
                 rows=support_lanes(3, 4),
@@ -808,20 +809,24 @@ def preempted_world(aisles: str, policy: Any) -> tuple[LaneWorld, FullReplay, La
     return w, replay, monitor
 
 
-def run_preempted(w: LaneWorld, two_lane: bool) -> tuple[Any, Any]:
+def run_preempted(w: LaneWorld, two_lane: bool) -> tuple[Any, Any, list[str]]:
     """The script of I1: ``C-0`` assigned the pallet of ``P(1,3)`` at 0, to the drain on ``ST`` (where it stays idle,
     off the way of ``C-1``), ``C-1`` sent to rest at 3.5 (5.6 with two lanes) and assigned the pallet of ``P(1,2)`` at
-    9.2, to the sink; runs to 300 within a bound of steps. Returns both missions."""
-    env, fleet = w.env, w.fleets["C"]
+    9.2, to the sink; runs to 300 within a bound of steps. Returns both missions and what the view predicted at 9.2:
+    ``view.node`` of ``C-1``, with ``pick_up`` the position of ``P(1,2)`` and with ``pick_up`` a source position."""
+    env, fleet, view = w.env, w.fleets["C"], w.coordinator.view
     c1 = w.vehicles["C-1"]
     first = fleet.assign(position_pallet(w, 1, 3), holder(w, "drain").positions[0], w.vehicles["C-0"])
     env.run(until=5.6 if two_lane else 3.5)
     fleet.send(c1, w.node("EB" if two_lane else "ET"), "rest")
     env.run(until=9.2)
+    origin = w.area.position(1, 2)
+    predicted = [view.node(c1).id, view.node(c1, pick_up=origin).id, view.node(c1, pick_up=w.source.positions[0]).id]
+    assert fleet.start_node(c1, pick_up=origin).id == predicted[1]
     second = fleet.assign(position_pallet(w, 1, 2), w.sink.positions[0], c1)
     bounded(env, 100_000)
     env.run(until=300.0)
-    return first, second
+    return first, second, predicted
 
 
 def position_pallet(w: LaneWorld, row: int, column: int) -> Any:
@@ -835,19 +840,20 @@ def position_pallet(w: LaneWorld, row: int, column: int) -> Any:
     [("loop", "wait_only"), ("crossing", "wait_only"), ("loop", "standard"), ("two_lane", "wait_only")],
 )
 def test_a_mission_that_preempts_a_rest_move_does_not_start_on_the_junction_of_its_row(
-    aisles: str, policy: str
+    aisles: Literal["loop", "crossing", "two_lane"], policy: str
 ) -> None:
     """I1 of the stage 4 review. ``C-0`` is assigned the pallet of ``P(1,3)`` at 0 and picks it up from 8 to 9; ``C-1``
     is sent to rest at 3.5 (to ``ET`` up the one-way aisle, passing ``EJ0`` at 7.5; with two lanes from ``ET`` down to
     ``EB``, passing ``EJ2`` at 7.6) and is assigned the pallet of ``P(1,2)`` at 9.2, on its way to ``EJ1``, the
     junction of row 1. Its move does not come to rest there but one node further on its route (``EJ2``; ``EJ0`` with
-    two lanes), where its mission starts: no deadlock, both missions conclude, and no vehicle waits for a row on its
-    access node or junction."""
+    two lanes), where its mission starts, as ``view.node`` with ``pick_up`` predicts: no deadlock, both missions
+    conclude, and no vehicle waits for a row on its access node or junction."""
     w, replay, monitor = preempted_world(aisles, WaitOnly() if policy == "wait_only" else StandardTrafficPolicy())
     env = w.env
     two_lane = aisles == "two_lane"
-    first, second = run_preempted(w, two_lane)
+    first, second, predicted = run_preempted(w, two_lane)
     beyond = "EJ0" if two_lane else "EJ2"
+    assert predicted == ["EJ1", beyond, "EJ1"]  # a pick-up outside the row stops the move on EJ1, as before
     assert env.failure is None
     assert first.concluded_at is not None and second.concluded_at is not None
     leg = next(leg for leg in routed(replay, "C-1") if leg[2] == "travel")  # the first travel of its mission
@@ -855,6 +861,117 @@ def test_a_mission_that_preempts_a_rest_move_does_not_start_on_the_junction_of_i
     assert leg[1][-3:] == ["EA1", "P1_3", "P1_2"]
     if monitor is not None:
         assert monitor.violations == []
+
+
+class StallsOn(Steady):
+    """The lane worlds' constant 1 m/s, except on an arc whose speed limit is 0.5, which no vehicle can travel."""
+
+    def travel_time(
+        self, distance: float, load_weight: float = 0.0, battery_level: float = 1.0, speed_limit: float | None = None
+    ) -> float:
+        return math.inf if speed_limit == 0.5 else super().travel_time(distance, load_weight, battery_level)
+
+
+@pytest.mark.parametrize("at_rest", ["waiting", "turning"])
+def test_a_mission_given_at_rest_on_a_junction_of_its_row_starts_past_it(
+    at_rest: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``B-0`` drops a pallet off at ``P(1,0)``, by ``SJ1`` and ``SA1``, and is sent at 20 to rest on ``ST``: back
+    through ``SA1``, ``SJ1``, ``SJ2``. At 25 it stands at rest on ``SJ1``, a junction of row 1: waiting from 22 for
+    ``SJ2``, where ``D-0`` stands idle until it is sent off at 30; or turning there from 24 to 26 (a type that turns
+    for 2 s). It is assigned the pallet of ``P(1,3)``, in row 1: it waits or turns on, travels to ``SJ2`` and its
+    mission starts there, as ``view.node`` with ``pick_up`` predicted."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    if at_rest == "turning":
+        monkeypatch.setattr(
+            lane_support, "LANE_TYPE", replace(LANE_TYPE, turn_time=lambda angle: 2.0 if abs(angle) > 1e-9 else 0.0)
+        )
+    waiting = at_rest == "waiting"
+    w = lane_world(env, policy=WaitOnly(), fleets={"B": ("SRC",), "D": ("SJ2",)} if waiting else {"B": ("SRC",)})
+    create_pallet(w.area.position(1, 3), SKU_A)
+    env.activate()
+    b, fleet, view = w.vehicles["B-0"], w.fleets["B"], w.coordinator.view
+    fleet.assign(pallet_of(w.source), w.area.position(1, 0), b)
+    env.run(until=20.0)
+    fleet.send(b, w.node("ST"), "rest")
+    env.run(until=25.0)
+    expected = AGVState.TRAFFIC_WAIT if waiting else AGVState.UNLOADED_TRAVEL
+    assert b.current_node == w.node("SJ1") and b.state is expected
+    origin = w.area.position(1, 3)
+    assert view.node(b) == w.node("SJ1") and view.node(b, pick_up=origin) == w.node("SJ2")
+    fleet.assign(position_pallet(w, 1, 3), w.sink.positions[0], b)
+    if waiting:
+        env.run(until=30.0)
+        w.fleets["D"].send(w.vehicles["D-0"], w.node("ET"), "rest")
+    env.run(until=40.0)
+    rested = 32.0 if waiting else 28.0  # 2 s up from SJ1 once D-0 has left SJ2, or once the turn ended
+    leg = next(leg for leg in routed(replay, "B-0") if leg[2] == "travel" and leg[0] > 20.0)
+    assert leg[0] == rested and leg[1][0] == "SJ2" and leg[1][-3:] == ["EJ1", "EA1", "P1_3"]
+    assert env.failure is None
+
+
+@pytest.mark.parametrize("kind", ["reroute", "step_aside"])
+def test_a_move_that_goes_on_past_a_junction_is_not_rerouted_or_stepped_aside(kind: str) -> None:
+    """Two-way aisles. ``D-0`` picks a pallet up on ``SJ2`` until 31 (a buffer whose pick-up takes 30 s more) for a
+    drain on ``ET``. ``B-0`` drops a pallet off at ``P(1,0)`` and is sent at 20 to rest on ``ST``; at 21.5, on its way
+    to ``SJ1``, it is assigned the pallet of ``P(1,3)``. Its move goes on past ``SJ1``, a junction of row 1, and waits
+    there from 22 for ``SJ2``; the wait is offered a reroute (there is a way round ``SJ2``) or a step aside at each
+    review and refuses it, and the mission starts on ``SJ2`` once ``D-0`` has left it."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    policy = Offers("B-0", kind)
+    w = lane_world(env, aisles="two_way", policy=policy, fleets={"B": ("SRC",), "D": ("SJ2",)})
+    Buffer(env=env, name="j2", node=w.ref("SJ2"), capacity=1, initial={SKU_A: 1}, pick_time=30.0)
+    Buffer(env=env, name="drain", node=w.ref("ET"), capacity=1, sink=True)
+    create_pallet(w.area.position(1, 3), SKU_A)
+    env.activate()
+    b, fleet = w.vehicles["B-0"], w.fleets["B"]
+    w.fleets["D"].assign(pallet_of(holder(w, "j2")), holder(w, "drain").positions[0], w.vehicles["D-0"])
+    fleet.assign(pallet_of(w.source), w.area.position(1, 0), b)
+    env.run(until=20.0)
+    fleet.send(b, w.node("ST"), "rest")
+    env.run(until=21.5)
+    assert fleet.start_node(b, pick_up=w.area.position(1, 3)) == w.node("SJ2")
+    fleet.assign(position_pallet(w, 1, 3), w.sink.positions[0], b)
+    env.run(until=40.0)
+    on_junction = [offer for offer in policy.offered if offer[0] < 33.0]  # later ones are the mission's own waits
+    assert on_junction and all(offer == (22.0, "SJ1") for offer in on_junction)
+    leg = next(leg for leg in routed(replay, "B-0") if leg[2] == "travel" and leg[0] > 20.0)
+    assert leg[0] == 33.0 and leg[1][0] == "SJ2" and env.failure is None
+
+
+@pytest.mark.parametrize("when", [9.2, 12.0])
+def test_a_move_whose_run_stalls_on_the_junction_ends_there(when: float, monkeypatch: pytest.MonkeyPatch) -> None:
+    """I1's world with the arc from ``EJ1`` to ``EJ2`` one that no vehicle can travel (its travel time is infinite), and
+    ``C-0`` on a rest move up the east aisle, which stalls on ``EJ1`` from 9.5. Assigned the pallet of ``P(1,2)`` at
+    9.2, as it moves to ``EJ1``, it was to go on to ``EJ2`` (the prediction cannot know that the run will stall); its
+    run from ``EJ1`` stalls, and the move ends on ``EJ1`` at 9.5. Assigned at 12, stalled on ``EJ1``, it is predicted
+    and stopped there at once. Either way the mission starts on ``EJ1``."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    monkeypatch.setattr(lane_support, "LANE_TYPE", replace(LANE_TYPE, speed_profile=StallsOn()))
+    w = lane_world(env, policy=WaitOnly(), fleets={"C": ("ERB",)})
+    graph = lane_graph(3, 4, "loop")
+    arcs = [
+        Arc(source, target, bidirectional=False, speed_limit=0.5 if (source.id, target.id) == ("EJ1", "EJ2") else None)
+        for source in graph.nodes
+        for target, _ in graph.outgoing(source)
+    ]
+    env.layout.set_network(Explicit(LayoutGraph(graph.nodes, arcs), zones=lane_zones(3, 4, "lane")))
+    agv = w.vehicles["C-0"]
+    create_pallet(w.area.position(1, 2), SKU_A)
+    env.activate()
+    fleet = w.fleets["C"]
+    env.run(until=3.5)
+    fleet.send(agv, w.node("ET"), "rest")
+    env.run(until=when)
+    predicted = "EJ2" if when < 9.5 else "EJ1"
+    assert fleet.start_node(agv, pick_up=w.area.position(1, 2)) == w.node(predicted)
+    fleet.assign(position_pallet(w, 1, 2), w.sink.positions[0], agv)
+    env.run(until=15.0)
+    leg = next(leg for leg in routed(replay, "C-0") if leg[2] == "travel")
+    assert leg[0] == max(when, 9.5) and leg[1][:2] == ["EJ1", "EA1"] and env.failure is None
 
 
 # --- Review Focus 2: drop-offs and pick-ups into one row -------------------------------------------------------------

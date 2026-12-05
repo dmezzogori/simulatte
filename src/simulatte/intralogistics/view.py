@@ -151,10 +151,12 @@ class View:
         """The confirmed missions of `agv` not started, in the order they will start."""
         return self._fleet(agv).queue(agv)
 
-    def node(self, agv: AGV) -> Node:
+    def node(self, agv: AGV, *, pick_up: Position | None = None) -> Node:
         """Where the next travel of `agv` starts: for a moving vehicle the node where it would come to rest if
-        interrupted now, otherwise its node (``Fleet.start_node``)."""
-        return self._fleet(agv).start_node(agv)
+        interrupted now, otherwise its node (``Fleet.start_node``). With `pick_up`, where a mission that picks up there
+        would start: a move interrupted for it does not come to rest on a junction of the row it enters first while
+        the move's route has a later node."""
+        return self._fleet(agv).start_node(agv, pick_up=pick_up)
 
     def level(self, agv: AGV) -> float | None:
         """The battery level of `agv` now, idle power included; None without a battery."""
