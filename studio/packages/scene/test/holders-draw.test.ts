@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import type { Graphics } from "pixi.js";
 import type { PreparedFrame } from "@simulatte/playback";
 import { Projector, type Point } from "../src/project";
-import type { FacilityItem, MapModel, RackShape } from "../src/map/model";
-import { boundToSprite, facilityBox, hitsFacility } from "../src/draw/facility";
+import { BAY_PX } from "../src/draw/facility";
+import type { FacilityItem, LineShape, MapModel, RackShape } from "../src/map/model";
+import { boundToSprite, drawBayLines, drawSmall, facilityBox, hitsFacility, lineMark, outputBox } from "../src/draw/facility";
 import {
   CELL_MIN_PX,
   OUTLINE_MIN_PX,
@@ -44,6 +45,10 @@ class Recorder {
   #line: number[] | null = null;
   poly(points: number[]): this {
     this.#polys.push(points);
+    return this;
+  }
+  rect(x: number, y: number, w: number, h: number): this {
+    this.#polys.push([x, y, x + w, y, x + w, y + h, x, y + h]);
     return this;
   }
   moveTo(x: number, y: number): this {
@@ -395,5 +400,126 @@ describe("the fill, drawn each frame", () => {
     const r = new Recorder();
     drawOutlinedFill(graphics(r), { ...R1, fill: null }, 8, "symbol");
     expect(r.painted).toEqual([]);
+  });
+});
+
+describe("stands and production lines as small footprints (design §7)", () => {
+  const nodes = new Map(map.nodes.map((n) => [n.id, n]));
+  const S1 = item(map, "S1"),
+    S2 = item(map, "S2"),
+    L1 = item(map, "L1"),
+    L2 = item(map, "L2"),
+    L3 = item(map, "L3");
+  const drawn = (f: FacilityItem, scale: number, detail: "symbol" | "true") => {
+    const r = new Recorder();
+    drawSmall(graphics(r), f, facilityBox(f, map, nodes, scale, detail), nodes, scale, detail);
+    return r;
+  };
+
+  it("sizes a stand 12 by 12 px and a line 36 by 18 px at 8 px per metre, 4 px clear of the bay square of their nodes", () => {
+    for (const [f, hw, hh] of [
+      [S1, 6, 6],
+      [L1, 18, 9],
+    ] as const) {
+      const box = facilityBox(f, map, nodes, 8, "symbol"),
+        bay = nodes.get(f.nodes[0]!)!;
+      expect(box.hw * 8).toBeCloseTo(hw, 9);
+      expect(box.hh * 8).toBeCloseTo(hh, 9);
+      expect(box.x).toBe(bay.x);
+      // placed 1.5 m (12 px) below its node, moved down until its upper edge is 4 px below the bay square
+      expect((bay.y - (box.y + box.hh)) * 8 - BAY_PX / 2).toBeCloseTo(4, 9);
+    }
+  });
+  it("is the footprint at 30 px per metre", () => {
+    expect(facilityBox(S1, map, nodes, 30, "true")).toMatchObject({ x: 34, y: -1.5, hw: 0.5, hh: 0.5, rotation: 0 });
+    expect(facilityBox(L1, map, nodes, 30, "true")).toMatchObject({ x: 46, y: -1.5, hw: 2, hh: 0.75, rotation: 0 });
+  });
+  it("puts two stands of one node in a row away from it, 2 px apart", () => {
+    const twin = { ...S1, id: "S1b", label: "S1b" };
+    const both = { ...map, facilities: [...map.facilities, twin] };
+    const a = facilityBox(S1, both, nodes, 8, "symbol"),
+      b = facilityBox(twin, both, nodes, 8, "symbol");
+    expect(Math.hypot(a.x - b.x, a.y - b.y) * 8).toBeGreaterThanOrEqual(14 - 1e-6);
+    const alone = facilityBox(S1, map, nodes, 8, "symbol");
+    expect(a).toMatchObject({ x: alone.x, y: alone.y });
+  });
+
+  it("draws S1 filled, S2 outlined in the pallet colour, and a free stand with neither", () => {
+    for (const [scale, detail] of [[8, "symbol"], [30, "true"]] as const) {
+      const full = drawn(S1, scale, detail),
+        reserved = drawn(S2, scale, detail),
+        free = drawn({ ...S1, fill: { ...S1.fill!, occupied: 0 } }, scale, detail);
+      expect(full.filled(PALETTE.pallet)).toHaveLength(1);
+      expect(reserved.filled(PALETTE.pallet)).toHaveLength(0);
+      expect(reserved.outlined(PALETTE.pallet)).toHaveLength(1);
+      expect(free.filled(PALETTE.pallet)).toHaveLength(0);
+      expect(free.outlined(PALETTE.pallet)).toHaveLength(0);
+      expect(free.outlined(PALETTE.stand)).toHaveLength(1);
+      // the bay square on the node
+      expect(full.filled(PALETTE.bay)).toHaveLength(1);
+    }
+  });
+
+  it("reads the mark of a line from its state, as data", () => {
+    expect([L1, L2, L3].map(lineMark)).toEqual(["play", "pause", null]);
+    const shape = L1.shape as LineShape;
+    expect(lineMark({ ...L1, shape: { ...shape, state: "broken" } })).toBeNull();
+    expect(lineMark({ ...L1, shape: { ...shape, state: "free" } })).toBeNull();
+    expect(lineMark({ ...L1, shape: null })).toBeNull();
+    expect(lineMark(S1)).toBeNull();
+  });
+
+  it("draws L1 with a play mark, L2 with pause bars, L3 with none, each with three roller lines", () => {
+    for (const [scale, detail] of [[8, "symbol"], [30, "true"]] as const) {
+      const l1 = drawn(L1, scale, detail),
+        l2 = drawn(L2, scale, detail),
+        l3 = drawn(L3, scale, detail);
+      expect(l1.filled(PALETTE.lineProducing).map((p) => p.length)).toEqual([3]);
+      expect(l1.filled(PALETTE.lineAwaiting)).toHaveLength(0);
+      expect(l2.filled(PALETTE.lineAwaiting).map((p) => p.length)).toEqual([4, 4]);
+      expect(l2.filled(PALETTE.lineProducing)).toHaveLength(0);
+      expect(l3.filled(PALETTE.lineProducing)).toHaveLength(0);
+      expect(l3.filled(PALETTE.lineAwaiting)).toHaveLength(0);
+      for (const r of [l1, l2, l3]) {
+        const rollers = r.painted.find((p) => p.kind === "stroke" && p.style.color === PALETTE.lineOutline && p.lines.length > 0);
+        expect(rollers!.lines).toHaveLength(3);
+        // each roller line crosses the body: it is as long as the body is wide
+        const box = facilityBox(r === l1 ? L1 : r === l2 ? L2 : L3, map, nodes, scale, detail);
+        for (const [x0, y0, x1, y1] of rollers!.lines) expect(Math.hypot(x1! - x0!, y1! - y0!)).toBeCloseTo(2 * box.hh, 9);
+      }
+    }
+  });
+
+  it("draws a line's output square once, on its node: L2's filled, L1's and L3's empty", () => {
+    for (const [scale, detail] of [[8, "symbol"], [30, "true"]] as const) {
+      const l2 = drawn(L2, scale, detail),
+        side = detail === "true" ? 1 : 12 / scale;
+      const [filled] = l2.filled(PALETTE.pallet).map(bounds);
+      expect(l2.filled(PALETTE.pallet)).toHaveLength(1);
+      expect(filled!.x1 - filled!.x0).toBeCloseTo(side, 9);
+      expect((filled!.x0 + filled!.x1) / 2).toBeCloseTo(52, 9);
+      expect((filled!.y0 + filled!.y1) / 2).toBeCloseTo(0, 9);
+      // no bay square besides: the output square is on the node, and an empty one is the colour of a bay
+      expect(l2.filled(PALETTE.bay)).toHaveLength(0);
+      for (const l of [L1, L3]) {
+        const r = drawn(l, scale, detail);
+        expect(r.filled(PALETTE.pallet)).toHaveLength(0);
+        expect(r.filled(PALETTE.bay)).toHaveLength(1);
+      }
+    }
+    expect(outputBox(S1, nodes, 8, "symbol")).toBeNull();
+  });
+
+  it("draws a bay line from the node of each to its centre", () => {
+    for (const f of [S1, L1]) {
+      const r = new Recorder();
+      drawBayLines(graphics(r), f, facilityBox(f, map, nodes, 8, "symbol"), nodes, 8);
+      expect(r.painted).toHaveLength(1);
+      expect(r.painted[0]!.lines).toHaveLength(1);
+    }
+  });
+
+  it("covers the node of each: it is not drawn as a node", () => {
+    expect([...boundToSprite([S1, S2, L1, L2, L3])].sort()).toEqual(["L1n", "L2n", "L3n", "S1n", "S2n"]);
   });
 });

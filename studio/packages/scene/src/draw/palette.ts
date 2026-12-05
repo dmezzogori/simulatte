@@ -57,6 +57,12 @@ export const PALETTE = {
   parking: 0x15803d,
   chargingStation: 0xdcfce7,
   chargingOutline: 0x15803d,
+  /** A stand's outline (its body is the colour of a bay), and a production line's body, outline and marks (design §7). */
+  stand: 0x475569,
+  line: 0xe2e8f0,
+  lineOutline: 0x475569,
+  lineProducing: 0x2563eb,
+  lineAwaiting: 0xd97706,
   /** The inside of a parking area at true-size level, and of a buffer's bay square. */
   bay: 0xffffff,
   /** The light outline every sprite carries, and the marks on a vehicle's body. */

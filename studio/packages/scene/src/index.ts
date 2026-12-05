@@ -15,7 +15,7 @@ import { drawFloor, drawGrid } from "./draw/floor";
 import { drawNode, NODE_PX } from "./draw/node";
 import { PALETTE } from "./draw/palette";
 import { SCALE_BAR_TEXT, drawScaleBar } from "./draw/scale-bar";
-import { DRAWN, boundToSprite, drawBayLines, drawFacility, facilityBox, facilityLabels, type FacilityBox } from "./draw/facility";
+import { DRAWN, boundToSprite, drawBayLines, drawFacility, facilityBox, facilityLabels, lineMark, type FacilityBox } from "./draw/facility";
 import { drawOutlinedFill, drawOutlinedFrame, outlinedSignature, truckBox } from "./draw/holders";
 import { LABEL, clipLabel, drawVehicle, ringPx, vehicleFrame, vehicleText } from "./draw/vehicle";
 import { onMap, pickMap } from "./draw/pick";
@@ -71,6 +71,7 @@ export { describe, type DetailLine } from "./map/describe";
 export { renderDetail } from "./map/detail-view";
 export { scaleBar } from "./draw/scale-bar";
 export { PALETTE } from "./draw/palette";
+export { lineMark };
 export interface Camera {
   x: number;
   y: number;
@@ -691,8 +692,8 @@ export class Scene {
       if (large ? !reaches(box) : !onScreen(box)) continue;
       if (!large) {
         if (outlined.has(facility.id)) outlineFacility(dynamic, box, scale);
-        drawFacility(dynamic, facility, box, nodesById, scale);
-        if (outlined.has(facility.id)) outlineBays(dynamic, facility, nodesById, scale);
+        drawFacility(dynamic, facility, box, nodesById, scale, detail);
+        if (outlined.has(facility.id)) outlineBays(dynamic, facility, nodesById, scale, detail);
       }
       const texts = facilityLabels(
         facility,

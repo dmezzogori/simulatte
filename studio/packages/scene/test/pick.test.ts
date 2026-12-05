@@ -367,3 +367,38 @@ describe("the holders drawn to scale (pick order)", () => {
     expect(pickAt(30, { x: 14.25, y: 1.8 })).toBeNull();
   });
 });
+
+describe("stands and production lines (pick)", () => {
+  const projection = projectionOf("warehouse-sprites"),
+    map = mapOf(projection),
+    nodes = new Map(map.nodes.map((n) => [n.id, n]));
+  const pickAt = (scale: number, p: { x: number; y: number }) => {
+    const c = cameraAt(scale),
+      s = screen(c, p);
+    return pickMap(map, projection.glyphs, c, s.x, s.y);
+  };
+  const centre = (id: string, scale: number, detail: "symbol" | "true") => {
+    const box = facilityBox(map.facilities.find((f) => f.id === id)!, map, nodes, scale, detail);
+    return { x: box.x, y: box.y };
+  };
+  for (const [scale, detail] of [[8, "symbol"], [30, "true"]] as const) {
+    it(`picks S1 and L2 on their boxes, at ${scale} px per metre`, () => {
+      expect(pickAt(scale, centre("S1", scale, detail))).toBe("S1");
+      expect(pickAt(scale, centre("L2", scale, detail))).toBe("L2");
+      expect(pickAt(scale, centre("S2", scale, detail))).toBe("S2");
+      // beside S1, outside its box and clear of every other
+      expect(pickAt(scale, { x: 34, y: -3.5 })).toBeNull();
+    });
+    it(`selects L2 from a point of its output square, at ${scale} px per metre`, () => {
+      // the output square is on the node of L2 (52, 0), away from the body of the line
+      const body = centre("L2", scale, detail);
+      expect(Math.abs(body.y)).toBeGreaterThan(0.3);
+      expect(pickAt(scale, { x: 52, y: 0 })).toBe("L2");
+      expect(pickAt(scale, { x: 52.2, y: 0.2 })).toBe("L2");
+    });
+  }
+  it("does not pick the stand of a line separately: its glyph is skipped", () => {
+    expect(map.parts.map((p) => p.id)).toEqual(["L1s", "L2s", "L3s"]);
+    expect(pickAt(30, { x: 46, y: -1.5 })).toBe("L1");
+  });
+});
