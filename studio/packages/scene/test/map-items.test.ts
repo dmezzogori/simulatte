@@ -391,8 +391,9 @@ describe("overlayFor on corridor-wait", () => {
     expect(flow).toEqual([{ x: at("West").x, y: at("West").y }, { x: at("Siding").x, y: at("Siding").y }]);
   });
   it("relates a facility to the vehicles bound for it", () => {
-    expect(overlayFor(map, "East")!.related).toEqual(["AGV-1"]);
-    expect(overlayFor(map, "West")!.related).toEqual(["AGV-2"]);
+    // the vehicles bound for its node, and those whose mission starts or ends at one of its positions (Task 66)
+    expect(overlayFor(map, "East")!.related).toEqual(["AGV-1", "AGV-2"]);
+    expect(overlayFor(map, "West")!.related).toEqual(["AGV-1", "AGV-2", "AGV-3"]);
     expect(overlayFor(map, "Siding")!.related).toEqual([]);
   });
   it("selects nothing for null, an unknown id or a server", () => {
@@ -723,5 +724,48 @@ describe("a frame recorded by 0.18.0 (Review Focus 3)", () => {
     expect(overlayFor(map, "AGV-1")!.flow).toBeNull();
     expect(overlayFor(map, "order-0")).toBeNull();
     expect(focusPoint(map, "order-0")).toBeNull();
+  });
+});
+
+describe("the selection on warehouse-sprites", () => {
+  const map = mapOf("warehouse-sprites");
+  const frame = loadFrame("warehouse-sprites");
+  it("draws the flow of a mission between the points of the new kinds", () => {
+    expect(overlayFor(map, "A10")!.flow).toEqual([
+      { x: 1.25, y: -2.0 },
+      { x: 14.25, y: 0.75 },
+    ]);
+    // a mission to a truck ends on the centre of its dock
+    const dock = facility(map, "D2");
+    expect(overlayFor(map, "A9")!.flow![1]).toEqual({ x: dock.x, y: dock.y });
+  });
+  it("relates a holder to the vehicles with a mission from or to one of its positions", () => {
+    expect(overlayFor(map, "R1")!.related).toEqual(["A10", "A11", "A12"]);
+    expect(overlayFor(map, "SA1")!.related).toEqual(["A9", "A10", "A11", "A12"]);
+    expect(overlayFor(map, "R2")!.related).toEqual([]);
+  });
+  it("relates a truck, and a dock with it, to the vehicles bound for its positions", () => {
+    expect(overlayFor(map, "T1")!.related).toEqual(["A9"]);
+    expect(overlayFor(map, "D2")!.related).toEqual(["A9"]);
+    expect(overlayFor(map, "T1")).toMatchObject({ holds: [], route: [], waitLine: null, flow: null });
+  });
+  it("leaves out a mission that is over", () => {
+    const over = edit(frame, "A12", { mission: { ...(frame.state["A12"]!["mission"] as object), state: "concluded" } });
+    expect(overlayFor(mapOf("warehouse-sprites", over), "R1")!.related).toEqual(["A10", "A11"]);
+  });
+  it("relates the stand of a line as its line, with the vehicles bound for its node", () => {
+    const route = { destination: "L2n", nodes: ["Q4", "L2n"], reason: "travel" };
+    const bound = mapOf("warehouse-sprites", edit(frame, "A16", { route }));
+    expect(overlayFor(bound, "L2")!.related).toEqual(["A16"]);
+    expect(overlayFor(bound, "L2s")!.related).toEqual(["A16"]);
+    const taken = edit(frame, "A16", { mission: { id: "m-8", pallet: "P-20", origin: "L2s/0", destination: "B1/4", state: "picking_up" } });
+    expect(overlayFor(mapOf("warehouse-sprites", taken), "L2")!.related).toEqual(["A16"]);
+  });
+  it("centres a truck on its dock and the stand of a line on its line", () => {
+    const dock = facility(map, "D2");
+    expect(focusPoint(map, "T1")).toEqual({ x: dock.x, y: dock.y });
+    expect(focusPoint(map, "T1", 8)).toEqual(focusPoint(map, "D2", 8));
+    const line = facility(map, "L2");
+    expect(focusPoint(map, "L2s")).toEqual({ x: line.x, y: line.y });
   });
 });

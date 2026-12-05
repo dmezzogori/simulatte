@@ -376,3 +376,93 @@ describe("a vehicle on warehouse-sprites", () => {
     expect(lines[1]!.refs).toEqual(["SA1", "T1"]);
   });
 });
+
+describe("the holders of warehouse-sprites", () => {
+  const frame = loadFrame("warehouse-sprites");
+  it("describes a rack: occupancy, geometry, levels, who serves it, its aisle nodes and the vehicles at them", () => {
+    const lines = detail("warehouse-sprites", "R1")!;
+    expect(texts(lines)).toEqual([
+      "R1 · rack",
+      "Occupied 4 of 24 · reserved 1 · leaving 1",
+      "4 verticals · 2 spans of 2 · sides left, right · levels 0.0, 1.5, 3.0 m",
+      "By level: 0.0 m 2 of 8 · 1.5 m 1 of 8 · 3.0 m 1 of 8",
+      "Serving: vertical 2 by A12",
+      "Aisle nodes R1a0, R1a1, R1a2, R1a3",
+      "Vehicles at it: A12",
+    ]);
+    expect(line(lines, "Serving").refs).toEqual(["A12"]);
+    expect(line(lines, "Aisle nodes").refs).toEqual(["R1a0", "R1a1", "R1a2", "R1a3"]);
+    expect(line(lines, "Vehicles at it").refs).toEqual(["A12"]);
+  });
+  it("names the first six aisle nodes of a rack and counts the others", () => {
+    const aisle = Object.fromEntries(
+      Array.from({ length: 50 }, (_, i) => [`R1:aisle/${i}`, { address: { id: `R1a${i}`, kind: "explicit" }, endpoint: `R1a${i}` }]),
+    );
+    const layout = { ...frame.layout, bindings: { ...(frame.layout as unknown as { bindings: object }).bindings, ...aisle } };
+    const state = { ...frame.state, R1: { ...frame.state["R1"]!, verticals: 50 } };
+    const lines = detail("warehouse-sprites", "R1", { ...frame, layout, state } as PreparedFrame)!;
+    expect(line(lines, "Aisle nodes").text).toBe("Aisle nodes R1a0, R1a1, R1a2, R1a3, R1a4, R1a5 and 44 more");
+    // only the nodes that the layout's network holds can be selected: the four of the fixture
+    expect(line(lines, "Aisle nodes").refs).toEqual(["R1a0", "R1a1", "R1a2", "R1a3"]);
+  });
+  it("says that nobody serves a rack that is not served, and writes a hostile label as text", () => {
+    const lines = detail("warehouse-sprites", "R2")!;
+    expect(lines[0]!.text).toBe("</script><img src=x onerror=alert(1)> · rack");
+    expect(texts(lines)).toContain("Occupied 0 of 3 · reserved 0 · leaving 0");
+    expect(texts(lines)).toContain("Serving: nobody");
+  });
+  it("describes a staging area by its rows", () => {
+    const lines = detail("warehouse-sprites", "SA1")!;
+    expect(texts(lines).slice(0, 5)).toEqual([
+      "SA1 · staging area",
+      "Occupied 2 of 6 · reserved 1 · leaving 0",
+      "2 rows × 3 columns · drop-off from start · pick-up from end",
+      "Row 0: 2 occupied",
+      "Row 1: 1 reserved",
+    ]);
+    const empty = { ...frame.state["SA1"]!, pallets: {}, reserved: {} };
+    expect(texts(detail("warehouse-sprites", "SA1", { ...frame, state: { ...frame.state, SA1: empty } }))).toContain("Row 0: empty");
+  });
+  it("describes a dock and its truck, and a dock without one", () => {
+    const dock = detail("warehouse-sprites", "D2")!;
+    expect(texts(dock).slice(0, 5)).toEqual([
+      "D2 · dock",
+      "Bed 13.6 × 2.4 m",
+      "Truck T1: 4 of 6 loaded",
+      "Inside: A9",
+      "Node D2n",
+    ]);
+    expect(line(dock, "Truck").refs).toEqual(["T1"]);
+    expect(line(dock, "Inside").refs).toEqual(["A9"]);
+    expect(line(dock, "Node").refs).toEqual(["D2n"]);
+    expect(texts(detail("warehouse-sprites", "D1")).slice(1, 4)).toEqual(["Bed 13.6 × 2.4 m", "No truck", "Inside: nobody"]);
+  });
+  it("describes a truck at its dock", () => {
+    const lines = detail("warehouse-sprites", "T1")!;
+    expect(lines[0]).toEqual({ text: "T1 · truck at D2", refs: ["D2"] });
+    expect(texts(lines)).toEqual(["T1 · truck at D2", "Loaded 4 of 6: A 3, B 1", "Inside: A9", "Reserved 0"]);
+    expect(line(lines, "Inside").refs).toEqual(["A9"]);
+  });
+  it("describes a stand, free or holding a pallet, and the mission that reserves it", () => {
+    expect(texts(detail("warehouse-sprites", "S1"))).toEqual(["S1 · stand", "Holds P-7 (A)"]);
+    expect(texts(detail("warehouse-sprites", "S2"))).toEqual(["S2 · stand", "Free", "Reserved by mission m-4"]);
+  });
+  it("describes a production line from its stand, and the stand of a line as a stand", () => {
+    const lines = detail("warehouse-sprites", "L2")!;
+    expect(texts(lines)).toEqual(["L2 · production line", "Holds P-20 (B)", "Status awaiting pickup · SKU B · batch b-2", "Stand L2s"]);
+    expect(line(lines, "Stand").refs).toEqual(["L2s"]);
+    expect(texts(detail("warehouse-sprites", "L2s"))).toEqual(["L2s · stand", "Holds P-20 (B)"]);
+    expect(texts(detail("warehouse-sprites", "L1"))).toEqual([
+      "L1 · production line",
+      "Free",
+      "Status producing · SKU A · batch b-1",
+      "Stand L1s",
+    ]);
+    expect(texts(detail("warehouse-sprites", "L3"))).toEqual(["L3 · production line", "Free", "Status free", "Stand L3s"]);
+  });
+  it("prints a state of a line that it does not know as recorded, and leaves out what is missing", () => {
+    const state = { ...frame.state, L3: { ...frame.state["L3"]!, state: "cleaning" }, L2: { ...frame.state["L2"]!, state: "", batch: null } };
+    expect(texts(detail("warehouse-sprites", "L3", { ...frame, state }))).toContain("Status cleaning");
+    expect(texts(detail("warehouse-sprites", "L2", { ...frame, state }))).toEqual(["L2 · production line", "Holds P-20 (B)", "Stand L2s"]);
+  });
+});
