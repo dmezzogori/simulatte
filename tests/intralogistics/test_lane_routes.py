@@ -16,7 +16,7 @@ from simulatte.intralogistics.agv import AGV, AGVState
 from simulatte.intralogistics.buffer import Buffer
 from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.coordinator import Coordinator
-from simulatte.intralogistics.control import Controller, InvalidDecision, Stay, Wait
+from simulatte.intralogistics.control import Controller, InvalidDecision, Stay, Trigger, Wait
 from simulatte.intralogistics.events import AgvRouted, MissionConcluded
 from simulatte.intralogistics.fleet import Fleet, MissionRules
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
@@ -126,13 +126,15 @@ class Staying(StayInPlace):
 
 
 class Logged(StayInPlace):
-    """``StayInPlace`` with a record of its answers."""
+    """``StayInPlace`` with a record of its answers and of the vehicles raised ``WAY_FREED`` when it is asked."""
 
     def __init__(self) -> None:
         super().__init__()
         self.answers: list[tuple[float, Any]] = []
+        self.freed: set[tuple[float, str]] = set()
 
     def decide(self, view: Any) -> Any:
+        self.freed.update((view.now, subject.id) for trigger, subject in view.raised() if trigger is Trigger.WAY_FREED)
         answer = super().decide(view)
         self.answers.append((view.now, answer))
         return answer
@@ -504,9 +506,9 @@ def test_a_vehicle_left_in_a_row_is_sent_out() -> None:
 def test_a_row_held_by_a_vehicle_with_no_mission_is_not_failed_by_the_round() -> None:
     """``B-0`` leaves row 0 after its drop-off and stops on ``SA0`` while ``C-0`` picks up on the junction ``SJ0`` for
     11 s; its rest move gives up there (a policy that gives up at once). At that instant the standard search finds no
-    node: a ``Stay`` is not refused, and ``StayInPlace`` answers ``Wait`` while ``C-0`` is busy outside a wait, then
-    moves ``B-0`` out by its head once the junction is free; after a ``Stay``, the next ``VEHICLE_IDLE`` (``C-0``'s, at
-    the end of its mission) moves it out. The row is not held for ever."""
+    node: a ``Stay`` is not refused, and ``StayInPlace`` keeps ``B-0`` (no ``Wait``, W68) and moves it out by its head
+    when ``C-0`` leaves the junction at 23.0, a release that asks again (``WAY_FREED``); after a ``Stay``, the next
+    ``VEHICLE_IDLE`` (``C-0``'s, at the end of its mission) moves it out. The row is not held for ever."""
     for rest in (Staying(at=(13.0,)), Logged()):
         w, replay = world(junction=True, policy=GivesUp("B-0"))
         w.coordinator.controller = Controller(rest=rest)
@@ -527,8 +529,8 @@ def test_a_row_held_by_a_vehicle_with_no_mission_is_not_failed_by_the_round() ->
             assert out[0][0] == routed(replay, "C-0")[-1][0] == 51.0  # C-0's rest move: it was raised idle then
         else:
             answers = [(when, answer) for when, answer in rest.answers if 13.0 <= when < 23.0]
-            assert len(answers) == 10 and all(answer == Wait(when + 1.0) for when, answer in answers)
-            assert out[0][0] == 23.0
+            assert answers == [(13.0, None)] and not any(isinstance(answer, Wait) for _, answer in rest.answers)
+            assert out[0][0] == 23.0 and (23.0, "B-0") in rest.freed
         assert out[0][1][:2] == ["SA0", "SJ0"]
         assert b.current_node not in w.fleets["B"].executor.lane_nodes and not w.fleets["B"].executor.head(b)
 
