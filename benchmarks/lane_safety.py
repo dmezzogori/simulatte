@@ -2,7 +2,6 @@
 
 Run from the repository root:
   uv run --all-extras python benchmarks/lane_safety.py --worlds 2000 --first 9940000
-  uv run --all-extras python benchmarks/lane_safety.py --worlds 2000 --first 9940000 --no-row-corridors
 
 Each world of ``tests/intralogistics/lane_worlds.py`` (seeds ``--first`` to ``--first + --worlds - 1``) is run under
 ``ReservationController`` twice, with ``WaitOnly`` and with ``StandardTrafficPolicy``, to its horizon of 900 s, under
@@ -11,19 +10,16 @@ admission, holding, ledger and wait checks) and the lane checks (at most one veh
 holding a pallet entered only to pick it up; no wait for a row on its access nodes or junctions; a row left by the
 access node it was entered by). A run that fails with a ``RunFailure`` is an outcome of the model, not an error: the
 monitor checked it up to the failure. ``WaitOnly`` resolves no deadlock, so a ``deadlock`` failure is a lane-rule
-violation only when the monitor reports one.
+violation only when the monitor reports one. The controller derives no corridor through a row (ruling R1), and the
+monitor checks that from its own reference.
 
-With ``--no-row-corridors`` no corridor is derived over the rows (``lane_worlds.corridors_left_out``, the test-only
-stand-in for Step 3's fallback; the monitor is told, so its own corridor check stays on).
-
-The script prints whether corridors are derived over the rows; the counts of worlds, runs, domain events and SimPy
-steps; the runs that raised, did not return within the wall-clock limit, or did not end within the bound of SimPy
-steps (``lane_worlds.STEP_LIMIT``); the outcomes by kind and by policy; the simulated time by policy and the runs with
-no mission concluded in their last 300 s (the time run less the time of the last conclusion, 0 without one), with their
-seeds; the monitor's violations by kind with their runs; the waits for a row (whose zone another vehicle holds) and the
-waits for a free row whose corridor another holds (`LaneMonitor`); the deadlock reports and
-the runs failed ``deadlock``, by aisle style, with a row involved and without; the rest and make-way moves that ended
-where they started; the rest slot's ``Wait`` answers; the rows held by a vehicle with no mission in progress for longer
+The script prints the counts of worlds, runs, domain events and SimPy steps; the runs that raised, did not return
+within the wall-clock limit, or did not end within the bound of SimPy steps (``lane_worlds.STEP_LIMIT``); the outcomes
+by kind and by policy; the simulated time by policy and the runs with no mission concluded in their last 300 s (the
+time run less the time of the last conclusion, 0 without one), with their seeds; the monitor's violations by kind with
+their runs; the waits for a row (whose zone another vehicle holds, `LaneMonitor`); the deadlock reports and the runs
+failed ``deadlock``, by aisle style, with a row involved and without; the rest and make-way moves that ended where
+they started; the rest slot's ``Wait`` answers; the rows held by a vehicle with no mission in progress for longer
 than ``lane_worlds.HELD_BOUND`` seconds, apart and in a retry delay (ruling R4); and, per feature of
 ``lane_worlds.LANE_FEATURES``, the worlds and runs that exercised it. The seeds of each outcome come last, then the
 seeds of the runs with a row held over the bound (with the longest episode) and of the runs with moves that ended where
@@ -80,13 +76,13 @@ IDLE = 300.0
 """A run with no mission concluded in its last this many seconds is listed."""
 
 
-def _run(spec: Any, policy: str, limit: float, row_corridors: bool = True) -> LaneRunRecord | tuple[str, str]:
+def _run(spec: Any, policy: str, limit: float) -> LaneRunRecord | tuple[str, str]:
     """The record of one run, or ``(kind, text)`` when it raised or did not return within `limit` seconds; the
     previous ``SIGALRM`` handler is put back."""
     previous = signal.signal(signal.SIGALRM, _alarm)
     signal.setitimer(signal.ITIMER_REAL, limit)
     try:
-        return run_lane_world(spec, policy=policy, row_corridors=row_corridors)  # type: ignore[arg-type]
+        return run_lane_world(spec, policy=policy)  # type: ignore[arg-type]
     except _Timeout:
         return "did not return", f"no return within {limit:g} s"
     except Exception as exc:
@@ -96,12 +92,12 @@ def _run(spec: Any, policy: str, limit: float, row_corridors: bool = True) -> La
         signal.signal(signal.SIGALRM, previous)
 
 
-def world(seed: int, limit: float, row_corridors: bool = True) -> list[dict[str, Any]]:
+def world(seed: int, limit: float) -> list[dict[str, Any]]:
     """The two runs of world `seed`, one per policy."""
     spec = lane_world_spec(seed)
     rows = []
     for policy in POLICIES:
-        found = _run(spec, policy, limit, row_corridors)
+        found = _run(spec, policy, limit)
         row: dict[str, Any] = {"seed": seed, "policy": policy, "aisles": spec.aisles}
         if isinstance(found, tuple):
             row["failed"] = found
@@ -130,21 +126,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--first", type=int, default=9_940_000, help="the first seed")
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2), help="worker processes")
     parser.add_argument("--limit", type=_limit, default=600.0, help="wall-clock seconds allowed to each run (positive)")
-    parser.add_argument(
-        "--no-row-corridors", action="store_true", help="derive no corridor over the rows (the fallback's stand-in)"
-    )
     args = parser.parse_args(argv)
-    row_corridors = not args.no_row_corridors
     seeds = range(args.first, args.first + args.worlds)
     started = time.perf_counter()
     rows: list[dict[str, Any]] = []
     if args.jobs == 1:
         for seed in seeds:
-            rows.extend(world(seed, args.limit, row_corridors))
+            rows.extend(world(seed, args.limit))
     else:
         with ProcessPoolExecutor(max_workers=args.jobs) as pool:
             n = len(seeds)
-            for found in pool.map(world, seeds, [args.limit] * n, [row_corridors] * n, chunksize=2):
+            for found in pool.map(world, seeds, [args.limit] * n, chunksize=2):
                 rows.extend(found)
     elapsed = time.perf_counter() - started
     done = [row for row in rows if "record" in row]
@@ -154,7 +146,6 @@ def main(argv: list[str] | None = None) -> int:
     violating = [row for row in done if row["record"].violations]
     records: list[LaneRunRecord] = [row["record"] for row in done]
     wrong = [row for row in done if row["record"].failure is not None and row["record"].failure[0] not in EXPECTED]
-    print(f"corridors over the rows: {'derived' if row_corridors else 'not derived (--no-row-corridors)'}")
     print(
         f"worlds {len(seeds)} (seeds {seeds.start}..{seeds.stop - 1}), runs {len(rows)}, "
         f"events {sum(r.events for r in records)}, SimPy steps {sum(r.steps for r in records)} "
@@ -206,8 +197,8 @@ def main(argv: list[str] | None = None) -> int:
     for policy in POLICIES:
         chosen = [row["record"] for row in done if row["policy"] == policy]
         print(
-            f"{policy}: waits for a row {sum(r.lane_waits for r in chosen)}, waits for a free row whose corridor is "
-            f"held {sum(r.corridor_waits for r in chosen)} (all traffic waits {sum(r.waits for r in chosen)}); "
+            f"{policy}: waits for a row {sum(r.lane_waits for r in chosen)} (all traffic waits "
+            f"{sum(r.waits for r in chosen)}); "
             f"missions concluded {sum(r.concluded for r in chosen)}"
         )
     print(

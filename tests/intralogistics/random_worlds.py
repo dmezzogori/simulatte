@@ -1395,8 +1395,8 @@ class Reference:
     graph the layout resolved: the graph, every node's capacity by id, the zones in declaration order as ``(id, member
     ids, capacity, hold_back)`` (a member id is a node id or a segment id ``seg_id(a, b)``), whether corridors are
     derived, the parking areas ``(name, node id, capacity)`` and, for each vehicle that takes parking places, the nodes
-    it charges on. A derived corridor with an interior node in `no_corridor` is left out (a test that derives no
-    corridor over some nodes says so here; empty for the random worlds)."""
+    it charges on. A corridor with a node of `no_corridor` among its nodes, its ports included, is not derived (the
+    nodes of the staging rows, ruling R1; empty for the random worlds, which have none)."""
 
     graph: LayoutGraph
     capacities: Mapping[str, int]
@@ -1520,7 +1520,7 @@ class TrafficMonitor:
         }
         self.derive_corridors = reference.derive_corridors
         self.corridors = (
-            [found for found in self._corridors() if not set(found[0][1:-1]) & reference.no_corridor]
+            [found for found in self._corridors() if not set(found[0]) & reference.no_corridor]
             if reference.derive_corridors
             else []
         )

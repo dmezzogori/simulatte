@@ -37,9 +37,8 @@ from __future__ import annotations
 import math
 import random
 from collections import Counter
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import contextmanager
-from dataclasses import dataclass, replace
+from collections.abc import Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from simulatte.environment import Environment
@@ -62,7 +61,6 @@ from simulatte.intralogistics.events import (
 )
 from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
-from simulatte.intralogistics.network import Corridor, TrafficNetwork
 from simulatte.intralogistics.pallet import Pallet, Position, PositionState
 from simulatte.intralogistics.policies import StayInPlace
 from simulatte.intralogistics.reservation import ReservationController
@@ -233,9 +231,17 @@ def world_zones(spec: LaneWorldSpec) -> dict[str, Any]:
     return zones
 
 
-def reference_of(graph: LayoutGraph, zones: Mapping[str, Mapping[str, Any]], *, derive_corridors: bool) -> Reference:
+def reference_of(
+    graph: LayoutGraph,
+    zones: Mapping[str, Mapping[str, Any]],
+    *,
+    derive_corridors: bool,
+    rows: Iterable[LaneRef] = (),
+) -> Reference:
     """The `Reference` of a lane world: `graph`, every node of capacity 1, the zones as ``Explicit`` takes them (node
-    ids and pairs of node ids as members), in their order, and no parking area."""
+    ids and pairs of node ids as members), in their order, and no parking area. `rows` are the rows of the world's
+    staging areas: no corridor with one of their nodes among its nodes is derived (ruling R1), a rule applied here from
+    the rows' node ids, apart from the controller's code."""
     found = []
     for zone_id, zone in zones.items():
         ids = frozenset(m if isinstance(m, str) else seg_id(m[0], m[1]) for m in zone["members"])
@@ -245,6 +251,7 @@ def reference_of(graph: LayoutGraph, zones: Mapping[str, Mapping[str, Any]], *, 
         capacities={node.id: 1 for node in graph.nodes},
         zones=tuple(found),
         derive_corridors=derive_corridors,
+        no_corridor=frozenset(node for row in rows for node in row.nodes),
     )
 
 
@@ -481,7 +488,6 @@ LANE_FEATURES = (
     "a drop-off in a row",
     "a pick-up from a row",
     "a wait for a row",
-    "a wait for a free row whose corridor is held",
     "two rows of one area held at once",
     "a drop-off side and a pick-up side at once",
     "a junction passed while a vehicle waits for its row",
@@ -518,14 +524,15 @@ class LaneMonitor(TrafficMonitor):
 
     A wait's resources are every item of its claim not yet held, blocked or not, and the claim onto a junction always
     carries the row's zone, so a wait counts as a wait for a row (`lane_waits`) only when another vehicle holds the zone
-    it needs (the replayed zone's ``reserved_by``), and as a wait for a free row whose corridor is held
-    (`corridor_waits`) when no other vehicle holds the zone but another holds a corridor over the row that the claim
-    needs. It counts the ``traffic.deadlock`` reports (each with its action and whether a row is involved: a vehicle of
-    the set holds a row's zone, or needs one that another holds), and the episodes in which a vehicle with no mission in
-    progress stood on a row's nodes for longer than `bound` seconds (ruling R4): `held` lists them as ``(vehicle, zone,
-    since, duration, delayed)``, `delayed` true when the vehicle stood out a retry delay of a give-up during the episode
-    (``Fleet.delayed``: a mission's ``TRAFFIC_WAIT`` or a charge's ``CHARGING_WAIT``). An episode still open when the
-    run ends is closed by :meth:`close`. ``features`` holds the `LANE_FEATURES` the run exercised."""
+    it needs (the replayed zone's ``reserved_by``). With the rows of a staging area in the reference's `no_corridor`
+    (`reference_of`), the monitor's check that the controller derives exactly the reference's corridors covers ruling
+    R1. It counts the ``traffic.deadlock`` reports
+    (each with its action and whether a row is involved: a vehicle of the set holds a row's zone, or needs one that
+    another holds), and the episodes in which a vehicle with no mission in progress stood on a row's nodes for longer
+    than `bound` seconds (ruling R4): `held` lists them as ``(vehicle, zone, since, duration, delayed)``, `delayed` true
+    when the vehicle stood out a retry delay of a give-up during the episode (``Fleet.delayed``: a mission's
+    ``TRAFFIC_WAIT`` or a charge's ``CHARGING_WAIT``). An episode still open when the run ends is closed by
+    :meth:`close`. ``features`` holds the `LANE_FEATURES` the run exercised."""
 
     def __init__(
         self,
@@ -557,9 +564,7 @@ class LaneMonitor(TrafficMonitor):
             self.access_of[lane.junctions[1]] = (index, lane.nodes[-1])
         self.zone_lane = {lane.zone: index for index, lane in enumerate(self.lanes)}
         self.lane_waits = 0
-        self.corridor_waits = 0
         self.row_waits: dict[str, str] = {}  # vehicle -> the zone its open wait for a row needs
-        self.row_corridors: dict[int, set[str]] | None = None  # row -> ids of the corridors over it, at the setup
         self.deadlocks: list[tuple[str, bool]] = []
         self.held: list[tuple[str, str, float, float, bool]] = []
         self.features: set[str] = set()
@@ -572,13 +577,6 @@ class LaneMonitor(TrafficMonitor):
 
     def _reference(self) -> Reference:
         return self._given
-
-    def _setup(self) -> None:
-        super()._setup()
-        self.row_corridors = {
-            index: {f"corridor:{min(chain[1:-1])}" for chain, _ in self.corridors if set(chain[1:-1]) & set(lane.nodes)}
-            for index, lane in enumerate(self.lanes)
-        }
 
     def on(self, event: Any) -> None:
         failed = self.failed
@@ -667,7 +665,7 @@ class LaneMonitor(TrafficMonitor):
         needed = [resource for resource in event.resources if resource in self.zone_lane]
         if not needed:
             return
-        assert self.bodies is not None and self.row_corridors is not None
+        assert self.bodies is not None
         at = self.bodies[event.agv].at
         for zone in needed:
             if at is None:
@@ -679,13 +677,6 @@ class LaneMonitor(TrafficMonitor):
             self.lane_waits += 1
             self.row_waits[event.agv] = held[0]
             self.features.add("a wait for a row")
-        elif any(
-            corridor in event.resources and self._held_by_another(corridor, event.agv)
-            for zone in needed
-            for corridor in self.row_corridors[self.zone_lane[zone]]
-        ):
-            self.corridor_waits += 1
-            self.features.add("a wait for a free row whose corridor is held")
 
     def _deadlock(self, event: TrafficDeadlock) -> None:
         """A row is involved when its zone is held (the replayed zone's ``reserved_by``) by a vehicle of the set, or
@@ -758,43 +749,20 @@ class LaneMonitor(TrafficMonitor):
             self._end(agv_id, t)
 
 
-def row_nodes(spec: LaneWorldSpec) -> frozenset[str]:
-    """The ids of the nodes of every row of `spec` (access nodes and positions)."""
-    return frozenset(node for lane in world_lanes(spec) for node in lane.nodes)
-
-
-@contextmanager
-def corridors_left_out(nodes: Collection[str]) -> Iterator[None]:
-    """While it is entered, every ``TrafficNetwork`` built derives no corridor with an interior node in `nodes`: a
-    test-only stand-in for Step 3's fallback (a lane zone declared with ``corridors: False``), which changes no
-    schema."""
-    original = TrafficNetwork._derive_corridors
-    left_out = frozenset(nodes)
-
-    def derive(self: TrafficNetwork, seen: set[Node]) -> list[Corridor]:
-        return [c for c in original(self, seen) if not any(node.id in left_out for node in c.nodes[1:-1])]
-
-    TrafficNetwork._derive_corridors = derive  # type: ignore[method-assign]
-    try:
-        yield
-    finally:
-        TrafficNetwork._derive_corridors = original  # type: ignore[method-assign]
-
-
-def lane_monitor(world: BuiltLaneWorld, *, derive_corridors: bool = True, row_corridors: bool = True) -> LaneMonitor:
+def lane_monitor(world: BuiltLaneWorld, *, derive_corridors: bool = True) -> LaneMonitor:
     """The `LaneMonitor` of a built random lane world, its reference built from the spec (`world_graph`,
-    `world_zones`); without `row_corridors` the reference derives no corridor over the rows (`corridors_left_out`), so
-    that the monitor's corridor check stays on."""
-    reference = reference_of(world_graph(world.spec), world_zones(world.spec), derive_corridors=derive_corridors)
-    if not row_corridors:
-        reference = replace(reference, no_corridor=row_nodes(world.spec))
+    `world_zones`, `world_lanes`)."""
+    lanes = world_lanes(world.spec)
+    reference = reference_of(
+        world_graph(world.spec), world_zones(world.spec), derive_corridors=derive_corridors, rows=lanes
+    )
     return LaneMonitor(
         world.env,
         world.controller,
         list(world.fleets.values()),
         world.agvs,
         reference=reference,
-        lanes=world_lanes(world.spec),
+        lanes=lanes,
         extents={agv.id: agv.agv_type.length + agv.agv_type.min_gap for agv in world.agvs.values()},
         plain=set(world.agvs),
     )
@@ -810,13 +778,12 @@ class LaneRunRecord:
     `outcome` is ``"returned"`` (the run reached its horizon or ran out of events), ``"failed"`` (a ``RunFailure``,
     `failure` its kind and time) or ``"unended"`` (stopped after `STEP_LIMIT` SimPy steps). `events` counts the domain
     events, `steps` the SimPy steps; `violations` are the monitor's, as text. `lane_waits` counts the waits for a row
-    whose zone another vehicle holds, `corridor_waits` those for a free row whose corridor another holds (both as
-    `LaneMonitor` reads them), `lane_deadlocks` the deadlock reports with a row involved, `deadlocks` every report as
-    ``(action, row involved)``. `returned_moves` counts the rest and make-way moves that ended where they started,
-    `rest_waits` the rest slot's ``Wait`` answers; `held` and `held_delayed` the rows held without a mission longer than
-    `HELD_BOUND`, apart and in a retry delay (R4), `longest_hold` the longest such episode, 0 without one; `concluded`
-    the missions concluded and `last_concluded` the time of the last, 0 without one; `row_corridors` whether corridors
-    were derived over the rows."""
+    whose zone another vehicle holds (as `LaneMonitor` reads them), `lane_deadlocks` the deadlock reports with a row
+    involved, `deadlocks` every report as ``(action, row involved)``. `returned_moves` counts the rest and make-way
+    moves that ended where they started, `rest_waits` the rest slot's ``Wait`` answers; `held` and `held_delayed` the
+    rows held without a mission longer than `HELD_BOUND`, apart and in a retry delay (R4), `longest_hold` the longest
+    such episode, 0 without one; `concluded` the missions concluded and `last_concluded` the time of the last, 0
+    without one."""
 
     outcome: str
     failure: tuple[str, float] | None
@@ -836,9 +803,7 @@ class LaneRunRecord:
     longest_hold: float = 0.0
     concluded: int = 0
     aisles: str = ""
-    corridor_waits: int = 0
     last_concluded: float = 0.0
-    row_corridors: bool = True
 
 
 class StepLimit(Exception):
@@ -883,24 +848,13 @@ def run_lane_world(
     policy: Policy,
     derive_corridors: bool = True,
     step_limit: int = STEP_LIMIT,
-    row_corridors: bool = True,
 ) -> LaneRunRecord:
     """Build and run `spec` under ``ReservationController`` with `policy`, the `LaneMonitor` watching, to its horizon
-    or its failure, within `step_limit` SimPy steps; without `row_corridors`, no corridor is derived over the rows
-    (`corridors_left_out`, the monitor told so)."""
-    if not row_corridors:
-        with corridors_left_out(row_nodes(spec)):
-            return _run(spec, policy, derive_corridors, step_limit, row_corridors=False)
-    return _run(spec, policy, derive_corridors, step_limit, row_corridors=True)
-
-
-def _run(
-    spec: LaneWorldSpec, policy: Policy, derive_corridors: bool, step_limit: int, *, row_corridors: bool
-) -> LaneRunRecord:
+    or its failure, within `step_limit` SimPy steps."""
     env = Environment(seed=spec.seed, log_level="CRITICAL")
     with env:
         world = build_lane_world(env, spec, policy=policy, derive_corridors=derive_corridors)
-        monitor = lane_monitor(world, derive_corridors=derive_corridors, row_corridors=row_corridors)
+        monitor = lane_monitor(world, derive_corridors=derive_corridors)
         returned: Counter[str] = Counter()
         for fleet in world.fleets.values():
             _count_returns(fleet, returned)
@@ -951,9 +905,7 @@ def _run(
             longest_hold=max((episode[3] for episode in monitor.held), default=0.0),
             concluded=int(concluded[0]),
             aisles=spec.aisles,
-            corridor_waits=monitor.corridor_waits,
             last_concluded=float(concluded[1]),
-            row_corridors=row_corridors,
         )
 
 
@@ -972,11 +924,9 @@ __all__ = [
     "LaneRunRecord",
     "LaneWorldSpec",
     "build_lane_world",
-    "corridors_left_out",
     "lane_monitor",
     "lane_world_spec",
     "reference_of",
-    "row_nodes",
     "run_lane_world",
     "support_lanes",
     "world_graph",

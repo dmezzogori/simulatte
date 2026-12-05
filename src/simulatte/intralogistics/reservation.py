@@ -32,6 +32,7 @@ from simulatte.intralogistics.events import (
 )
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.network import Claim, ClaimItem, Corridor, Segment, TrafficNetwork, Zone
+from simulatte.intralogistics.pallet import Holder
 from simulatte.intralogistics.traffic import (
     Blocker,
     ClaimRequest,
@@ -64,6 +65,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import LayoutGraph
+    from simulatte.intralogistics.lanes import Lane
     from simulatte.intralogistics.network import Resource
     from simulatte.intralogistics.traffic import Reaction, TrafficPolicy, WaitHooks
 
@@ -105,8 +107,10 @@ class ReservationController:
     prepared, which hands it the resolved network. The :class:`TrafficNetwork` is built by an activation initializer
     registered here, from the graph, the capacities (those declared on the network, then the parking areas and
     charging stations of the registered fleets, then ``node_capacity``), the zones declared on the network and the
-    derivation flags; its warnings are logged once. The same initializer attaches one
-    ``segment`` entity per segment and one ``zone`` entity per zone and corridor, each group in id order. Fleets must
+    derivation flags; no corridor is derived with a node of a staging row among its nodes (the nodes of the lanes of
+    the environment's live holders, ``Holder.lanes``; ruling R1), so that a row's lane zone alone governs it. Its
+    warnings are logged once. The same initializer attaches one ``segment`` entity per segment and one ``zone`` entity
+    per zone and corridor, each group in id order. Fleets must
     register before activation and their vehicle types must have a ``length``. ``policy`` defaults to
     :class:`~simulatte.intralogistics.traffic_policy.StandardTrafficPolicy`. ``ledger`` (a
     :class:`~simulatte.intralogistics.traffic_holdings.HoldingsLedger`) holds who holds what. It is the read API of
@@ -189,12 +193,22 @@ class ReservationController:
             zones=self._zones,
             derive_corridors=self._derive_corridors,
             hold_back_dead_ends=self._hold_back_dead_ends,
+            no_corridor=self._lane_nodes() if self._derive_corridors else (),
         )
         env = self._env
         for warning in network.warnings:
             env.warning(warning, component="ReservationController")
         self.ledger.build(network)
         self._network = network
+
+    def _lane_nodes(self) -> frozenset[Node]:
+        """The nodes of every lane (access nodes and positions) of the environment's live holders (R1)."""
+        found: set[Node] = set()
+        for entity in self._env.entities.live():
+            if isinstance(entity, Holder):
+                for lane in cast("tuple[Lane, ...]", entity.lanes()):
+                    found.update(lane.nodes)
+        return frozenset(found)
 
     # Protocol
 

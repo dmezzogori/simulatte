@@ -37,7 +37,6 @@ def test_lane_safety_runs_briefly_and_prints_every_field(capsys: pytest.CaptureF
     out = capsys.readouterr().out
     for field in (
         "worlds 1 (seeds 9940001..9940001), runs 2, events ",
-        "corridors over the rows: derived\n",
         "runs that raised 0, runs that did not return within the limit 0, "
         "runs that did not end within 1000000 steps 0, runs with monitor violations 0, "
         "runs that failed with a kind other than deadlock 0\n",
@@ -48,7 +47,7 @@ def test_lane_safety_runs_briefly_and_prints_every_field(capsys: pytest.CaptureF
         ", runs with no conclusion in their last 300 s 0\n",
         "violations 0\n",
         "wait_only: waits for a row ",
-        ", waits for a free row whose corridor is held ",
+        " (all traffic waits ",
         "deadlocks by aisle style: ",
         "  wait_only two_way: runs 1; reports 0 / 0, 0 / 1; failed 0 / 1\n",
         "  both policies crossing: runs 2; reports 0 / 0, 0 / 0; failed 0 / 0\n",

@@ -82,7 +82,9 @@ def test_the_monitor_reports_two_vehicles_on_a_row() -> None:
         w.fleets["B"].traffic_controller,
         list(w.fleets.values()),
         w.vehicles,
-        reference=reference_of(lane_graph(3, 4, "loop"), lane_zones(3, 4, "lane"), derive_corridors=True),
+        reference=reference_of(
+            lane_graph(3, 4, "loop"), lane_zones(3, 4, "lane"), derive_corridors=True, rows=support_lanes(3, 4)
+        ),
         lanes=support_lanes(3, 4),
         extents=dict.fromkeys(w.vehicles, 0.0),
         plain=set(w.vehicles),
@@ -134,7 +136,9 @@ def test_the_monitor_counts_a_row_held_without_a_mission() -> None:
             w.traffic,
             list(w.fleets.values()),
             w.vehicles,
-            reference=reference_of(lane_graph(3, 4, "loop"), lane_zones(3, 4, "lane"), derive_corridors=True),
+            reference=reference_of(
+                lane_graph(3, 4, "loop"), lane_zones(3, 4, "lane"), derive_corridors=True, rows=support_lanes(3, 4)
+            ),
             lanes=support_lanes(3, 4),
             extents=dict.fromkeys(w.vehicles, 0.0),
             plain=set(w.vehicles),
@@ -148,27 +152,41 @@ def test_the_monitor_counts_a_row_held_without_a_mission() -> None:
         assert monitor.held == held and not monitor.violations
 
 
-def test_a_corridor_over_a_row_keeps_a_row_held_under_wait_only() -> None:
-    """R1's deciding case (seed 9940056, one area of 1 row by 5, ``loop``, ``WaitOnly``). D-0 drops off at P0_0 at 38.48
-    with nothing left to do; its way out, P0_0 to SA0, is blocked by the corridor over row 0, which P-1 still holds the
-    other way while it waits on the junction EJ0 after leaving the row; ``StayInPlace`` finds no node and, no vehicle
-    progressing, answers None, and nothing asks again: D-0 holds the row to the horizon and 4 missions conclude. With no
-    corridor derived over the rows (`corridors_left_out`, the monitor told) no row is held and 97 missions conclude.
-    The monitor's corridor check stays on in both runs."""
-    spec = lane_world_spec(9_940_056)
-    with_corridors = run_lane_world(spec, policy="wait_only")
-    without = run_lane_world(spec, policy="wait_only", row_corridors=False)
-    assert with_corridors.violations == without.violations == ()
-    assert (with_corridors.held, with_corridors.concluded) == (1, 4)
-    assert with_corridors.longest_hold == pytest.approx(861.5245098)
-    assert with_corridors.last_concluded == pytest.approx(38.4754902)
-    assert (without.held, without.concluded, without.row_corridors) == (0, 97, False)
-    assert with_corridors.outcome == without.outcome == "returned"
+def test_with_no_corridor_through_a_row_no_row_is_held_under_wait_only() -> None:
+    """R1's deciding case (seed 9940056, one area of 1 row by 5, ``loop``, ``WaitOnly``). With a corridor derived over
+    row 0 (before R1), D-0 dropped off at P0_0 at 38.48 with nothing left to do and its way out, P0_0 to SA0, was
+    blocked by that corridor, which P-1 still held the other way while it waited on the junction EJ0; it held the row to
+    the horizon and 4 missions concluded. With no corridor through a row no row is held and 97 missions conclude, as the
+    run with the test-only patch that stood for the rule gave."""
+    record = run_lane_world(lane_world_spec(9_940_056), policy="wait_only")
+    assert record.violations == ()
+    assert (record.held, record.held_delayed, record.concluded) == (0, 0, 97)
+    assert record.outcome == "returned"
 
 
-def test_a_wait_for_a_free_row_whose_corridor_is_held_is_counted_apart() -> None:
-    """Seed 9940009 under ``WaitOnly``: one wait for a row whose zone another vehicle holds, and two waits whose claim
-    needs a row's zone that nobody else holds and the row's corridor, which another vehicle holds."""
-    record = run_lane_world(lane_world_spec(9_940_009), policy="wait_only")
-    assert (record.lane_waits, record.corridor_waits) == (1, 2)
-    assert "a wait for a free row whose corridor is held" in record.features
+def test_the_monitor_finds_a_corridor_through_a_row() -> None:
+    """The monitor's reference applies R1 apart from the controller: given no rows, it derives the three corridors
+    through the rows of the 3 by 4 world, which the controller does not, and reports the difference."""
+    env = Environment(debug=True)
+    w = lane_world(env, fleets={"B": ("SRC",)})
+    monitor = LaneMonitor(
+        env,
+        w.traffic,
+        list(w.fleets.values()),
+        w.vehicles,
+        reference=reference_of(lane_graph(3, 4, "loop"), lane_zones(3, 4, "lane"), derive_corridors=True),
+        lanes=support_lanes(3, 4),
+        extents=dict.fromkeys(w.vehicles, 0.0),
+        plain=set(w.vehicles),
+    )
+    env.activate()
+    bounded(env, SCENARIO_STEPS)
+    assign("source", (0, 1), "B-0")(w)
+    env.run(until=1.0)
+    (found,) = [v for v in monitor.violations if v[1] == "corridor derivation differs"]
+    assert [sorted(n for n in members if "~" not in n) for members in found[2]] == [
+        ["EA0", "P0_0", "P0_1", "P0_2", "P0_3", "SA0"],
+        ["EA1", "P1_0", "P1_1", "P1_2", "P1_3", "SA1"],
+        ["EA2", "P2_0", "P2_1", "P2_2", "P2_3", "SA2"],
+    ]
+    assert found[3] == []

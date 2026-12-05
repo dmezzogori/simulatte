@@ -1,6 +1,6 @@
 """Lane evidence (plan 2, Task 27; design §5.6, §9, D1, D2): the claim that carries a row's lane zone, why the zone
 covers the access nodes (D1), the junction as a service node (D2), the cases of §9 under ``WaitOnly`` and
-``StandardTrafficPolicy``, and that the corridors derived over the rows change nothing.
+``StandardTrafficPolicy``, and that no corridor is derived through a row (ruling R1).
 
 What the code does (``TrafficNetwork._ahead``, ``ReservationController``): a held-back zone is added to the claim of
 leg ``k`` of a route exactly when leg ``k + 1`` exists in the same route and enters the zone (its segment or its end
@@ -13,7 +13,7 @@ claims the zone with its first leg instead (D2).
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
@@ -43,7 +43,6 @@ from simulatte.layout import Explicit
 from tests.intralogistics.lane_support import LANE_TYPE, Aisles, LaneWorld, lane_graph, lane_world, lane_zones
 from tests.intralogistics.lane_worlds import (
     LaneMonitor,
-    corridors_left_out,
     LaneRef,
     bounded,
     lane_world_spec,
@@ -313,11 +312,10 @@ def run_case(
     *,
     derive_corridors: bool = True,
     without: tuple[str, ...] = (),
-    no_corridor: frozenset[str] = frozenset(),
 ) -> CaseRun:
     """Run `case` on a lane world of 3 rows of 4 columns under ``ReservationController`` with `policy`, without the
-    fleets named in `without`, with the `LaneMonitor` watching; the actions of a removed fleet's vehicles are skipped.
-    `no_corridor` tells the monitor which nodes the network derives no corridor over (`without_row_corridors`)."""
+    fleets named in `without`, with the `LaneMonitor` watching; the actions of a removed fleet's vehicles are
+    skipped."""
     env = Environment(debug=True)
     fleets = {name: nodes for name, nodes in case.fleets.items() if name not in without}
     w = lane_world(env, aisles=case.aisles, policy=policy_of(policy), derive_corridors=derive_corridors, fleets=fleets)
@@ -326,9 +324,11 @@ def run_case(
         w.traffic,
         list(w.fleets.values()),
         w.vehicles,
-        reference=replace(
-            reference_of(lane_graph(3, 4, case.aisles), lane_zones(3, 4, "lane"), derive_corridors=derive_corridors),
-            no_corridor=no_corridor,
+        reference=reference_of(
+            lane_graph(3, 4, case.aisles),
+            lane_zones(3, 4, "lane"),
+            derive_corridors=derive_corridors,
+            rows=support_lanes(3, 4),
         ),
         lanes=support_lanes(3, 4),
         extents=dict.fromkeys(w.vehicles, 0.0),
@@ -537,7 +537,7 @@ def test_one_vehicle_per_lane(policy: str) -> None:
     clean(run)
     assert record.outcome is None
     assert record.waits == (("B-0", "SB", "SJ0", 3.0, 8.0),)
-    assert run.monitor.lane_waits == 1 and run.monitor.corridor_waits == 0  # C-0 holds the zone B-0 waits for
+    assert run.monitor.lane_waits == 1  # C-0 holds the zone B-0 waits for
     assert at(record, "C-0", "EA0") == 5.0 and at(record, "C-0", "EJ0", after=5.0) == 9.0
     assert at(record, "B-0", "SA0") == 11.0
     assert record.concluded == (("B-0", 13.0), ("C-0", 30.0))
@@ -637,7 +637,7 @@ def test_through_traffic_toward_a_waiter_on_a_two_way_aisle_closes_a_cycle(polic
     record = run.record
     clean(run)
     # W-0 waits for the row B-0 holds; B-0's own wait needs the zone it holds, T-0's none: one wait for a row
-    assert run.monitor.lane_waits == 1 and run.monitor.corridor_waits == 0
+    assert run.monitor.lane_waits == 1
     open_ = policy == "wait_only"
     assert record.waits[:3] == (
         ("W-0", "SJ0", "SJ1", 26.0, None if open_ else 32.0),
@@ -652,49 +652,63 @@ def test_through_traffic_toward_a_waiter_on_a_two_way_aisle_closes_a_cycle(polic
         assert record.concluded == (("B-0", 11.0), ("W-0", 37.0))
 
 
-# --- Step 3: corridors over the rows --------------------------------------------------------------------------------
+# --- Step 3: no corridor through a row (ruling R1) -------------------------------------------------------------------
 
 ROW_NODES = frozenset(node for lane in support_lanes(3, 4) for node in lane.nodes)
 """The nodes of the rows of the 3 by 4 lane world (access nodes and positions)."""
 
 
-def corridors(run: CaseRun) -> dict[str, frozenset[str]]:
-    assert isinstance(run.world.traffic, ReservationController)
-    return {c.id: frozenset(n.id for n in c.nodes) for c in run.world.traffic.network.corridors}
+def corridors(network: TrafficNetwork) -> dict[str, frozenset[str]]:
+    return {c.id: frozenset(n.id for n in c.nodes) for c in network.corridors}
+
+
+@pytest.mark.parametrize("aisles", ["loop", "two_way", "crossing"])
+def test_no_corridor_is_derived_through_a_row(aisles: Aisles) -> None:
+    """R1 (Davide, 2026-12-05): the reservation controller derives no corridor with a node of a staging row among its
+    nodes. Without the rule each row would be a corridor from junction to junction (``corridor:EA0`` over EJ0, EA0,
+    P0_3 ... P0_0, SA0, SJ0, and so for rows 1 and 2), in every aisle style; with it those three are absent and the
+    corridors over no row are derived as before: in two-way aisles the road SJ2, ST, ET, EJ2 (``corridor:ET``), in the
+    other styles none (their aisles are one-way)."""
+    env = Environment(debug=True)
+    w = lane_world(env, aisles=aisles)
+    env.activate()
+    assert isinstance(w.traffic, ReservationController)
+    network = w.traffic.network
+    graph = network.graph
+    every = corridors(
+        TrafficNetwork(graph, capacities={n: network.capacity(n) for n in graph.nodes}, zones=network.zones)
+    )
+    through_rows = {cid for cid, nodes in every.items() if nodes & ROW_NODES}
+    assert through_rows == {"corridor:EA0", "corridor:EA1", "corridor:EA2"}
+    assert every["corridor:EA1"] == {"EJ1", "EA1", "P1_3", "P1_2", "P1_1", "P1_0", "SA1", "SJ1"}
+    assert corridors(network) == {cid: nodes for cid, nodes in every.items() if cid not in through_rows}
+    assert corridors(network) == ({"corridor:ET": frozenset({"SJ2", "ST", "ET", "EJ2"})} if aisles == "two_way" else {})
 
 
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("name", sorted(CASES))
-def test_corridors_over_rows_change_nothing_in_the_cases_of_step_2(name: str, policy: str) -> None:
-    """The cases of §9 only (Step 2): the stress shows the corridors over rows interfering with the lanes
-    (`test_lane_worlds.test_a_corridor_over_a_row_keeps_a_row_held_under_wait_only`). Every case of Step 2, under either
-    policy, gives equal records (arrivals by vehicle and node, wait intervals,
-    conclusions and outcome) with every corridor derived and with every corridor but those over the rows, which run
-    from junction to junction through each row: with D1's zone the corridor's claim from its port and the zone's
-    held-back claim fall on the same leg, onto the junction.
-
-    With no corridor derived at all the records are equal too, except in ``two_way`` under the standard policy, where
-    the difference comes from a corridor that is over no row: in two-way aisles ST and ET have two neighbours, so the
+def test_the_cases_of_step_2_with_no_corridor_through_a_row(name: str, policy: str) -> None:
+    """The cases of §9 (Step 2), whose pinned records above are those they had with corridors derived over the rows
+    (before R1, they were equal with and without those corridors: with D1's zone the corridor's claim from its port and
+    the zone's held-back claim fall on the same leg, onto the junction). No corridor of the network has a row node, and
+    every record equals the record with no corridor derived at all, except in ``two_way`` under the standard policy,
+    where the difference comes from a corridor over no row: in two-way aisles ST and ET have two neighbours, so the
     road SJ2, ST, ET, EJ2 is a corridor. At 26 T-0 holds it towards SJ2, so the make-way search for B-0 refuses ST and
     ET ("a corridor held the other way is no free rest"; SB and EB are roots of dead ends, the rest service nodes) and
     finds no node: B-0 leaves row 1 at 27, when the test sends it, instead of making way at 26 as it does with no
-    corridor. Excluding the rows from corridor derivation (the fallback) would not change this pair, and was not
-    applied (ruling R1)."""
+    corridor."""
     case = CASES[name]
-    every = run_case(case, policy)
+    run = run_case(case, policy)
     none = run_case(case, policy, derive_corridors=False)
-    with corridors_left_out(ROW_NODES):  # the test-only stand-in of the fallback, the monitor told
-        rows = run_case(case, policy, no_corridor=ROW_NODES)
-    for run in (every, none, rows):
-        clean(run)
-    over_rows = {cid for cid, nodes in corridors(every).items() if nodes & ROW_NODES}
-    assert len(over_rows) == 3 and corridors(rows).keys() == corridors(every).keys() - over_rows
-    assert rows.record == every.record
+    for each in (run, none):
+        clean(each)
+    assert isinstance(run.world.traffic, ReservationController)
+    assert not any(nodes & ROW_NODES for nodes in corridors(run.world.traffic.network).values())
     if (name, policy) != ("two_way", "standard"):
-        assert none.record == every.record
+        assert run.record == none.record
         return
-    assert corridors(every)["corridor:ET"] == {"SJ2", "ST", "ET", "EJ2"}
-    assert [(n, t) for n, t in arrivals_of(every.record, "B-0") if t > 11.0][:1] == [("P1_0", 28.0)]
+    assert corridors(run.world.traffic.network) == {"corridor:ET": frozenset({"SJ2", "ST", "ET", "EJ2"})}
+    assert [(n, t) for n, t in arrivals_of(run.record, "B-0") if t > 11.0][:1] == [("P1_0", 28.0)]
     assert [(n, t) for n, t in arrivals_of(none.record, "B-0") if t > 11.0][:1] == [("P1_0", 27.0)]
 
 
