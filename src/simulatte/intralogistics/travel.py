@@ -542,7 +542,8 @@ class TravelExecutor:
         An interrupt announced with nodes to pass (:meth:`stop_beyond`, W69) does not bring the AGV to rest on one of
         them while the route has a later node and the run is not stalled: received while moving, or while waiting or
         turning on such a node, it takes effect at the first later node that is not one, which the travel claims on to;
-        until then it refuses a reroute, a step aside and a give-up.
+        until then it refuses a reroute, a step aside and a give-up. A wait that has already ended with one of these,
+        not carried out yet, decides the way on: the interrupt takes effect where the AGV stands.
         """
         host = self.host
         if agv.current_node == goal:
@@ -568,10 +569,11 @@ class TravelExecutor:
         arc's end on whose distance from that end covers the braking distance at the speed planned there (the arc's end
         for a profile without limits), or the node a stop request already chose. Pure: it changes nothing.
 
-        `passing` are nodes the AGV does not come to rest on while its route has a later node (W69: the
-        junctions of the row that the work which interrupts it enters first): such a node gives way to the first later
-        node of the route that is not one of them, also for an AGV waiting or turning on it at rest (not for a stalled
-        one). Once :meth:`stop_beyond` announced the interrupt, the nodes it gave are used instead of `passing`."""
+        `passing` are nodes the AGV does not come to rest on while its route has a later node (W69: the junctions of
+        the row that the work which interrupts it enters first): such a node gives way to the first later node of the
+        route that is not one of them, also for an AGV waiting or turning on it at rest (not for a stalled one, nor for
+        one whose wait has ended with a give-up, a reroute or a step aside not carried out yet). Once
+        :meth:`stop_beyond` announced the interrupt, the nodes it gave are used instead of `passing`."""
         trip = self._trips.get(agv)
         if trip is None:
             return _node_of(agv)
@@ -1062,9 +1064,16 @@ class _Trip:
         if self.moving:
             return self._stop_from(self.index + 1, self.arrival_speed, passing)
         here = self._here()
-        if self.stuck:
+        if self.stuck or self._decided():
             return here
         return self._stop_from(here, 0.0, passing)
+
+    def _decided(self) -> bool:
+        """Whether the pending request has ended with a directive (a give-up, a reroute or a step aside) that the travel
+        has not carried out yet: its way on is decided, so an interrupt received now takes effect where the AGV stands,
+        whatever nodes it was to pass, and the directive is not carried out."""
+        request = self.request
+        return request is not None and request.event.triggered and not request.granted
 
     def _here(self) -> int:
         """The position of the AGV's node when it is not on an arc: the index, or the next position between
@@ -1081,10 +1090,10 @@ class _Trip:
 
     def _stop_at_rest(self, interrupt: simpy.Interrupt) -> bool:
         """An interrupt received at rest, waiting or turning: when the AGV stands on a node of :attr:`passing` that the
-        route goes on from and its run is not stalled, it becomes the travel's stop request, to the first later node
-        that is not one, and true is returned (the AGV waits or turns on, then travels to it); otherwise false, and it
-        takes effect at once."""
-        if self.interrupt is not None or self.stuck:
+        route goes on from, its run is not stalled and its way on is not decided already (:meth:`_decided`), it becomes
+        the travel's stop request, to the first later node that is not one, and true is returned (the AGV waits or turns
+        on, then travels to it); otherwise false, and it takes effect at once."""
+        if self.interrupt is not None or self.stuck or self._decided():
             return False
         stop = self._stop_from(self.index, 0.0, self.passing or frozenset())
         if stop == self.index:
