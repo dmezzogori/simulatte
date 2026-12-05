@@ -34,9 +34,10 @@ from simulatte.intralogistics.traffic import (
     TrafficView,
     TrafficWait,
 )
-from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy
+from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from simulatte.layout import Explicit
 from tests.intralogistics.lane_support import LANE_TYPE, LaneWorld, lane_graph, lane_world, lane_zones
+from tests.intralogistics.lane_worlds import LaneMonitor, bounded, reference_of, support_lanes
 from tests.intralogistics.pallet_support import SKU_A, PalletInvariants
 from tests.intralogistics.traffic_support import FullReplay
 
@@ -748,6 +749,112 @@ def test_a_charge_given_up_on_the_access_node_keeps_its_place_and_retries_by_its
     assert all(leg[1] == ["SA0", "SJ0", "SJ1", "SJ2", "ST"] for leg in retries) and env.failure is None
     left = retries[-1][0]  # the travel that reached the station: until then the rest slot never moved K-0
     assert not any(getattr(answer, "agv", None) is agv for when, answer in rest.answers if when <= left)
+
+
+# --- I1 of the stage 4 review: a mission that pre-empts a rest move does not start on the junction of its own row -----
+
+
+def two_lane_graph(rows: int, columns: int) -> LayoutGraph:
+    """The two-way lane graph with passing arcs along both aisles (the plant's two-lane backbones, W39)."""
+    graph = lane_graph(rows, columns, "two_way")
+    aisle = {f"{side}{name}" for side in "SE" for name in ("B", "T", *(f"J{row}" for row in range(rows)))}
+    arcs = [
+        Arc(source, target, bidirectional=False, passing=source.id in aisle and target.id in aisle)
+        for source in graph.nodes
+        for target, _ in graph.outgoing(source)
+    ]
+    return LayoutGraph(graph.nodes, arcs)
+
+
+def preempted_world(aisles: str, policy: Any) -> tuple[LaneWorld, FullReplay, LaneMonitor | None]:
+    """The reviewer's world of I1 (stage 4 review): fleet ``C`` with ``C-0`` on ``SNK`` and ``C-1`` on ``ERB`` (on
+    ``ET`` for ``two_lane``: two-way aisles whose aisle nodes have capacity 2 and whose arcs along the aisles are
+    passing), pallets on ``P(1,3)`` and ``P(1,2)``, a sink ``drain`` on ``ST``, a lane monitor except for ``two_lane``
+    (its reference has every node of capacity 1). Activated."""
+    env = Environment(debug=True)
+    replay = FullReplay(env)
+    two_lane = aisles == "two_lane"
+    start = "ET" if two_lane else "ERB"
+    w = lane_world(
+        env,
+        aisles="two_way" if two_lane else aisles,
+        policy=policy,
+        fleets={"C": ("SNK", start)},  # type: ignore[arg-type]
+    )
+    monitor = None
+    if two_lane:
+        capacities = {f"{side}{name}": 2 for side in "SE" for name in ("B", "T", "J0", "J1", "J2")}
+        env.layout.set_network(Explicit(two_lane_graph(3, 4), zones=lane_zones(3, 4, "lane"), capacities=capacities))
+    else:
+        monitor = LaneMonitor(
+            env,
+            w.traffic,
+            list(w.fleets.values()),
+            w.vehicles,
+            reference=reference_of(
+                lane_graph(3, 4, aisles),  # type: ignore[arg-type]
+                lane_zones(3, 4, "lane"),
+                derive_corridors=True,
+                rows=support_lanes(3, 4),
+            ),
+            lanes=support_lanes(3, 4),
+            extents=dict.fromkeys(w.vehicles, 0.0),
+            plain=set(w.vehicles),
+        )
+    Buffer(env=env, name="drain", node=w.ref("ST"), capacity=1, sink=True)
+    create_pallet(w.area.position(1, 3), SKU_A)
+    create_pallet(w.area.position(1, 2), SKU_A)
+    env.activate()
+    return w, replay, monitor
+
+
+def run_preempted(w: LaneWorld, two_lane: bool) -> tuple[Any, Any]:
+    """The script of I1: ``C-0`` assigned the pallet of ``P(1,3)`` at 0, to the drain on ``ST`` (where it stays idle,
+    off the way of ``C-1``), ``C-1`` sent to rest at 3.5 (5.6 with two lanes) and assigned the pallet of ``P(1,2)`` at
+    9.2, to the sink; runs to 300 within a bound of steps. Returns both missions."""
+    env, fleet = w.env, w.fleets["C"]
+    c1 = w.vehicles["C-1"]
+    first = fleet.assign(position_pallet(w, 1, 3), holder(w, "drain").positions[0], w.vehicles["C-0"])
+    env.run(until=5.6 if two_lane else 3.5)
+    fleet.send(c1, w.node("EB" if two_lane else "ET"), "rest")
+    env.run(until=9.2)
+    second = fleet.assign(position_pallet(w, 1, 2), w.sink.positions[0], c1)
+    bounded(env, 100_000)
+    env.run(until=300.0)
+    return first, second
+
+
+def position_pallet(w: LaneWorld, row: int, column: int) -> Any:
+    pallet = w.area.position(row, column).pallet
+    assert pallet is not None
+    return pallet
+
+
+@pytest.mark.parametrize(
+    ("aisles", "policy"),
+    [("loop", "wait_only"), ("crossing", "wait_only"), ("loop", "standard"), ("two_lane", "wait_only")],
+)
+def test_a_mission_that_preempts_a_rest_move_does_not_start_on_the_junction_of_its_row(
+    aisles: str, policy: str
+) -> None:
+    """I1 of the stage 4 review. ``C-0`` is assigned the pallet of ``P(1,3)`` at 0 and picks it up from 8 to 9; ``C-1``
+    is sent to rest at 3.5 (to ``ET`` up the one-way aisle, passing ``EJ0`` at 7.5; with two lanes from ``ET`` down to
+    ``EB``, passing ``EJ2`` at 7.6) and is assigned the pallet of ``P(1,2)`` at 9.2, on its way to ``EJ1``, the
+    junction of row 1. Its move does not come to rest there but one node further on its route (``EJ2``; ``EJ0`` with
+    two lanes), where its mission starts: no deadlock, both missions conclude, and no vehicle waits for a row on its
+    access node or junction."""
+    w, replay, monitor = preempted_world(aisles, WaitOnly() if policy == "wait_only" else StandardTrafficPolicy())
+    env = w.env
+    two_lane = aisles == "two_lane"
+    first, second = run_preempted(w, two_lane)
+    beyond = "EJ0" if two_lane else "EJ2"
+    assert env.failure is None
+    assert first.concluded_at is not None and second.concluded_at is not None
+    leg = next(leg for leg in routed(replay, "C-1") if leg[2] == "travel")  # the first travel of its mission
+    assert leg[0] == (11.6 if two_lane else 11.5) and leg[1][0] == beyond
+    assert leg[1][-3:] == ["EA1", "P1_3", "P1_2"]
+    if monitor is not None:
+        assert monitor.violations == []
 
 
 # --- Review Focus 2: drop-offs and pick-ups into one row -------------------------------------------------------------
