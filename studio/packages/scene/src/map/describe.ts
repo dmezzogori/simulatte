@@ -194,12 +194,15 @@ function rackLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[] {
     shape = f.shape?.kind === "rack" ? f.shape : null;
   if (fill) lines.push(make(occupancy(fill)));
   if (shape) {
+    // a fact that the entity does not record (a count of 0, an empty list) is left out of the line
     const spans = shape.placesPerSpan > 0 ? Math.ceil(shape.verticals / shape.placesPerSpan) : 0;
-    lines.push(
-      make(
-        `${shape.verticals} verticals · ${spans} spans of ${shape.placesPerSpan} · sides ${shape.sides.join(", ")} · levels ${shape.levels.map(one).join(", ")} m`,
-      ),
-    );
+    const facts = [
+      ...(shape.verticals > 0 ? [`${shape.verticals} verticals`] : []),
+      ...(spans > 0 ? [`${spans} spans of ${shape.placesPerSpan}`] : []),
+      ...(shape.sides.length > 0 ? [`sides ${shape.sides.join(", ")}`] : []),
+      ...(shape.levels.length > 0 ? [`levels ${shape.levels.map(one).join(", ")} m`] : []),
+    ];
+    if (facts.length > 0) lines.push(make(facts.join(" · ")));
     if (fill && shape.levels.length > 0) {
       // the slot of a vertical, a side and a level is `(vertical * sides + side) * levels + level`
       const per = shape.verticals * shape.sides.length;
@@ -225,7 +228,12 @@ function stagingLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[
     shape = f.shape?.kind === "staging_area" ? f.shape : null;
   if (fill) lines.push(make(occupancy(fill)));
   if (shape) {
-    lines.push(make(`${shape.rows} rows × ${shape.columns} columns · drop-off from ${shape.dropOff} · pick-up from ${shape.pickUp}`));
+    const facts = [
+      ...(shape.rows > 0 && shape.columns > 0 ? [`${shape.rows} rows × ${shape.columns} columns`] : []),
+      ...(shape.dropOff ? [`drop-off from ${shape.dropOff}`] : []),
+      ...(shape.pickUp ? [`pick-up from ${shape.pickUp}`] : []),
+    ];
+    if (facts.length > 0) lines.push(make(facts.join(" · ")));
     if (fill && shape.columns > 0)
       for (let row = 0; row < shape.rows; row++) {
         let occupied = 0,

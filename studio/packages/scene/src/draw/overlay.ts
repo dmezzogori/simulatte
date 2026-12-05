@@ -1,6 +1,6 @@
 import type { Graphics } from "pixi.js";
 import type { Point } from "../project";
-import { holderOf, type Detail, type FacilityItem, type MapModel, type MapNode, type VehicleItem } from "../map/model";
+import { OUTLINED, holderOf, type Detail, type FacilityItem, type MapModel, type MapNode, type VehicleItem } from "../map/model";
 import type { Overlay } from "../map/overlay";
 import { BAY_PX, boundNodes, hitsFacility, outputBox, type FacilityBox } from "./facility";
 import { PALETTE } from "./palette";
@@ -114,7 +114,9 @@ const EDGE_STEPS = 40;
  * drawn box of the holder of its destination (their centres as `facilityBox` places them, so that the buffers of one
  * node in a row each get their own end), `FLOW_GAP_PX` outside each; the tip on the destination's box itself when the
  * gap would put it on another facility. Each end is found by bisection on the curve, so the tip lies at the box
- * whatever the sampling. Null without a flow or when nothing of the curve is outside the boxes.
+ * whatever the sampling. A holder of an outlined kind (rack, staging area, dock) and a truck have no such box rule:
+ * the curve starts or ends at the point of the slot, the cell or the dock that the flow names, and is not clipped
+ * on that holder, since it is drawn inside it. Null without a flow or when nothing of the curve is outside the boxes.
  */
 export function flowPath(overlay: Overlay, vehicle: VehicleItem | null, context: OverlayContext): FlowPath | null {
   const flow = overlay.flow;
@@ -123,8 +125,11 @@ export function flowPath(overlay: Overlay, vehicle: VehicleItem | null, context:
   const mission = vehicle?.mission ?? null;
   const originId = mission ? holderOf(mission.origin) : null,
     destinationId = mission ? holderOf(mission.destination) : null;
-  const origin = originId === null ? undefined : boxes.get(originId),
-    destination = destinationId === null ? undefined : boxes.get(destinationId);
+  const pointed = (id: string | null): boolean =>
+    id !== null &&
+    context.map.facilities.some((f) => (f.id === id && OUTLINED.has(f.kind)) || (f.shape?.kind === "dock" && f.shape.truck?.id === id));
+  const origin = originId === null || pointed(originId) ? undefined : boxes.get(originId),
+    destination = destinationId === null || pointed(destinationId) ? undefined : boxes.get(destinationId);
   const others = [...boxes].filter(([id]) => id !== originId && id !== destinationId).map(([, box]) => box);
   const px = 1 / scale,
     gap = FLOW_GAP_PX * px;

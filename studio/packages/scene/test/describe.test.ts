@@ -423,6 +423,25 @@ describe("the holders of warehouse-sprites", () => {
     const empty = { ...frame.state["SA1"]!, pallets: {}, reserved: {} };
     expect(texts(detail("warehouse-sprites", "SA1", { ...frame, state: { ...frame.state, SA1: empty } }))).toContain("Row 0: empty");
   });
+  it("leaves out the facts of a rack that its entity does not record", () => {
+    const bare = { ...frame.state["R1"]!, verticals: 0, sides: [], levels: [] };
+    const none = texts(detail("warehouse-sprites", "R1", { ...frame, state: { ...frame.state, R1: bare } }));
+    expect(none.some((t) => /verticals|spans|sides|levels/.test(t) && !t.startsWith("By level"))).toBe(false);
+    expect(none[1]).toMatch(/^Occupied /);
+    const part = { ...frame.state["R1"]!, sides: [] };
+    expect(texts(detail("warehouse-sprites", "R1", { ...frame, state: { ...frame.state, R1: part } }))).toContain(
+      "4 verticals · 2 spans of 2 · levels 0.0, 1.5, 3.0 m",
+    );
+  });
+  it("leaves out the facts of a staging area that its entity does not record", () => {
+    const bare = { ...frame.state["SA1"]!, rows: 0, columns: 0, drop_off: "", pick_up: "" };
+    const none = texts(detail("warehouse-sprites", "SA1", { ...frame, state: { ...frame.state, SA1: bare } }));
+    expect(none.some((t) => /rows|columns|drop-off|pick-up/.test(t) && !t.startsWith("Row "))).toBe(false);
+    const part = { ...frame.state["SA1"]!, drop_off: "" };
+    expect(texts(detail("warehouse-sprites", "SA1", { ...frame, state: { ...frame.state, SA1: part } }))).toContain(
+      "2 rows × 3 columns · pick-up from end",
+    );
+  });
   it("describes a dock and its truck, and a dock without one", () => {
     const dock = detail("warehouse-sprites", "D2")!;
     expect(texts(dock).slice(0, 5)).toEqual([
