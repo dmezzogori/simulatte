@@ -20,7 +20,7 @@ from simulatte.intralogistics.control import Controller, InvalidDecision, Stay, 
 from simulatte.intralogistics.events import AgvRouted, MissionConcluded
 from simulatte.intralogistics.fleet import Fleet, MissionRules
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
-from simulatte.intralogistics.lanes import lane_route, row_junctions
+from simulatte.intralogistics.lanes import lane_route, _row_junctions
 from simulatte.intralogistics.pallet import create_pallet
 from simulatte.intralogistics.policies import NearestIdle, RoundRobin, StayInPlace, ThresholdThenFull
 from simulatte.intralogistics.routing import Route, RouteRequest, ShortestDistanceRouter
@@ -606,9 +606,9 @@ def test_a_step_aside_avoids_only_the_junctions_of_the_row_its_travel_enters(tai
 
 
 def test_the_junctions_of_a_row_are_its_lanes_junctions() -> None:
-    """``row_junctions`` from either access node of each row gives the row's ``Lane.junctions``, in a two-way lane world
-    with a node ``X`` joined both ways to the position ``P1_1``, which the lane resolution accepts and which is no
-    junction; for a node that is not a lane node it gives none."""
+    """``_row_junctions`` from either access node of each row gives the row's ``Lane.junctions``, in a two-way lane
+    world with a node ``X`` joined both ways to the position ``P1_1``, which the lane resolution accepts and which is
+    no junction; for a node that is not a lane node it gives none."""
     env = Environment()
     w = lane_world(env, aisles="two_way")
     graph = lane_graph(3, 4, "two_way")
@@ -625,8 +625,8 @@ def test_the_junctions_of_a_row_are_its_lanes_junctions() -> None:
     assert len(lanes) == 3 and w.node("X") in resolved.neighbors(w.node("P1_1"))
     for lane in lanes:
         for access in (lane.nodes[0], lane.nodes[-1]):
-            assert row_junctions(resolved, lane_nodes, access) == frozenset(lane.junctions)
-    assert row_junctions(resolved, lane_nodes, w.node("SB")) == frozenset()
+            assert _row_junctions(resolved, lane_nodes, access) == frozenset(lane.junctions)
+    assert _row_junctions(resolved, lane_nodes, w.node("SB")) == frozenset()
 
 
 def test_a_mission_given_up_on_the_access_node_stands_out_its_delay_there_and_retries_by_its_head() -> None:
@@ -786,6 +786,52 @@ def test_a_pick_up_past_a_reserved_position_is_refused() -> None:
         w.fleets["C"].assign(pallet, w.sink.positions[0], w.vehicles["C-0"])
     assert refused.value.rule == "lane_blocked"
     assert snapshot(w) == before and len(replay.events) == events
+
+
+# --- revoke and the mission that follows ------------------------------------------------------------------------
+
+
+def revoke_world(follower_from_row: bool) -> tuple[LaneWorld, FullReplay, Any, Any]:
+    """B-0 idle on ``P(0,2)`` after a drop-off there from the start side, given M1 (the source to ``P(1,2)``) and M2
+    after M1 (the pallet on ``P(0,3)`` to the sink when `follower_from_row`, else one of the source's)."""
+    w, replay = world(rows=2, columns=4, fleets={"B": ("SRC",)})
+    far = create_pallet(w.area.position(0, 3), SKU_A)
+    w.env.activate()
+    fleet, agv = w.fleets["B"], w.vehicles["B-0"]
+    fleet.assign(pallet_of(w.source), w.area.position(0, 2), agv)
+    w.env.run()
+    assert agv.current_node == w.area.position(0, 2).node
+    first = fleet.assign(pallet_of(w.source, 1), w.area.position(1, 2), agv)
+    pallet = far if follower_from_row else pallet_of(w.source, 2)
+    second = fleet.assign(pallet, w.sink.positions[0], agv, after=first)
+    return w, replay, first, second
+
+
+def test_a_revoke_whose_follower_would_leave_and_enter_one_row_again_is_refused() -> None:
+    """Without M1, M2 would start on ``P(0,2)`` and leave row 0 by the start side to pick up on ``P(0,3)`` from the end
+    side: no route has that shape, so the revoke is refused and nothing changes."""
+    w, replay, first, second = revoke_world(follower_from_row=True)
+    fleet = w.fleets["B"]
+    before = (snapshot(w), first.state, second.after, w.sink.positions[0].reserved_by)
+    events = len(replay.events)
+    with pytest.raises(InvalidDecision) as refused:
+        fleet.revoke(first)
+    assert refused.value.rule == "unreachable"
+    assert second.id in str(refused.value) and "AREA/3" in str(refused.value)
+    assert (snapshot(w), first.state, second.after, w.sink.positions[0].reserved_by) == before
+    assert len(replay.events) == events
+    w.env.run()  # the run goes on as confirmed: M1, then M2 from row 1
+    assert first.concluded_at is not None and second.concluded_at is not None
+
+
+def test_a_revoke_whose_follower_stays_reachable_is_applied() -> None:
+    w, replay, first, second = revoke_world(follower_from_row=False)
+    w.fleets["B"].revoke(first)
+    assert first.state.value == "revoked" and second.after is None
+    assert w.vehicles["B-0"].queue == (second,)
+    w.env.run()
+    assert second.concluded_at is not None
+    assert routed(replay, "B-0")[-2][1][:4] == ["P0_2", "P0_1", "P0_0", "SA0"]  # out of row 0 by its head
 
 
 # --- the view ------------------------------------------------------------------------------------------------------

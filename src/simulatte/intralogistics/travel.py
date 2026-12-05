@@ -31,7 +31,7 @@ from simulatte.intralogistics.battery import Depleted
 from simulatte.intralogistics.events import AgvMoveEnded, AgvMoveInterrupted, AgvMoveStarted, AgvRouted
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.kinematics import backward_pass, plan_run
-from simulatte.intralogistics.lanes import lane_route, row_junctions
+from simulatte.intralogistics.lanes import lane_route, _row_junctions
 from simulatte.intralogistics.network import Segment
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import (
@@ -544,7 +544,7 @@ class TravelExecutor:
 
     def _tail_junctions(self, tail: tuple[Node, ...]) -> frozenset[Node]:
         """The two junctions of the row that `tail` enters (:attr:`~simulatte.intralogistics.lanes.Lane.junctions`,
-        :func:`~simulatte.intralogistics.lanes.row_junctions`), or none for an empty tail or one that does not start
+        :func:`~simulatte.intralogistics.lanes._row_junctions`), or none for an empty tail or one that does not start
         on a lane node. Kept by the tail's access node; what is kept assumes that the host's lane nodes and graph are
         fixed after activation, and is dropped when either is another object than the last time."""
         if not tail:
@@ -556,7 +556,7 @@ class TravelExecutor:
             known = self._junctions_of = (lane_nodes, graph, {})
         junctions = known[2].get(tail[0])
         if junctions is None:
-            junctions = known[2][tail[0]] = row_junctions(graph, lane_nodes, tail[0])
+            junctions = known[2][tail[0]] = _row_junctions(graph, lane_nodes, tail[0])
         return junctions
 
     def _trail(self, agv: AGV) -> _Trail:

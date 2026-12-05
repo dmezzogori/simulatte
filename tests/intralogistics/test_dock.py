@@ -37,6 +37,7 @@ from simulatte.intralogistics.metrics import FleetKPIs
 from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.speed import TrapezoidalProfile
 from simulatte.intralogistics.pallet import Phase, PositionState, Service
+from simulatte.intralogistics.policies import NearestIdle
 from simulatte.layout import Explicit, LayoutBundle, LayoutNotReady
 from tests.intralogistics.pallet_support import SKU_A, FakeMission, PalletInvariants, builder_type
 from tests.intralogistics.traffic_support import FullReplay
@@ -455,6 +456,24 @@ def test_a_mission_into_a_departed_trucks_position_is_refused() -> None:
         w.drop(1, truck.positions[1])
     assert refused.value.rule == "holder_retired"
     assert w.env.entities.snapshot() == before and len(w.replay.events) == events
+
+
+def test_a_stock_dispatch_slot_proposes_nothing_into_a_departed_truck() -> None:
+    """A request whose destination is a truck that has departed: ``first_free`` answers None for the retired holder,
+    so ``NearestIdle`` leaves the request open instead of proposing a mission the fleet refuses (``holder_retired``)."""
+    w = DockWorld(controller=Controller(dispatch=NearestIdle()))
+    assert w.coordinator is not None
+    truck = w.truck()
+    w.drop(0, truck.positions[0])
+    w.env.run()
+    truck.depart()
+    view = w.coordinator.view
+    assert view.first_free(truck) is None and view.first_free(truck.positions[1], w.agvs[0]) is None
+    pallet = w.source.positions[0].pallet
+    assert pallet is not None
+    request = w.coordinator.request(pallet, truck)
+    w.env.run()
+    assert request.open and request.mission is None and w.agvs[0].queue == ()
 
 
 # --- the dock ----------------------------------------------------------------------------------------------------

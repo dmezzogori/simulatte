@@ -370,7 +370,8 @@ class Fleet(Entity, kind="fleet"):
 
     def revoke(self, mission: Mission) -> None:
         """Revoke the confirmed `mission`: a mission of the fleet (``unknown_mission``) not started
-        (``mission_started``), then ``rules.check_revoke``.
+        (``mission_started``), then ``rules.check_revoke``, then, for a mission that follows it, the routes of its two
+        legs from the start it would get, as :meth:`assign` composes them (``unreachable``, naming the follower).
 
         Applying: both reservations are released (``revoked``), a mission that followed it follows its predecessor, it
         leaves the queue (``mission.revoked``) and ``rules.revoked`` is called. A vehicle standing out the retry delay
@@ -382,6 +383,15 @@ class Fleet(Entity, kind="fleet"):
         self._check_mission(mission)
         self._check_rule(self.rules.check_revoke(mission), f"the fleet's rules refuse to revoke {mission.id}")
         agv = mission.agv
+        for follower in agv.queue:
+            if follower.after is mission:
+                start, head = self._start_head_after(agv, mission.after)
+                try:
+                    self._check_routes(agv, start, head, follower.origin, follower.destination, follower.pallet)
+                except InvalidDecision as refused:
+                    raise InvalidDecision(
+                        "unreachable", f"{follower.id}, which follows {mission.id}: {refused.args[1]}"
+                    ) from None
         head = bool(agv.queue) and agv.queue[0] is mission
         mission.origin.release_exit(mission, "revoked")
         mission.destination.release(mission, "revoked")
@@ -415,11 +425,7 @@ class Fleet(Entity, kind="fleet"):
             raise InvalidDecision("incompatible", f"{agv.id} cannot carry {pallet.id}")
         self._check_rule(origin.holder.check_reachable(origin, agv, "pick_up"), f"{agv.id} cannot reach {origin.id}")
         self._check_rule(self.rules.check_replace(mission, pallet), f"the fleet's rules refuse {pallet.id}")
-        after = mission.after
-        if after is not None and after.state not in _OVER:
-            start, head = after.destination.node, _out(after.destination, "drop_off")
-        else:
-            start, head = self._start_head(agv)
+        start, head = self._start_head_after(agv, mission.after)
         self._check_routes(agv, start, head, origin, destination, pallet)
         previous = mission.pallet
         mission.origin.release_exit(mission, "replaced")
@@ -579,6 +585,13 @@ class Fleet(Entity, kind="fleet"):
         start = self._start(agv)
         head = self.executor.head(agv)
         return start, (head[head.index(start) :] if start in head else ())
+
+    def _start_head_after(self, agv: AGV, after: Mission | None) -> tuple[Node | None, tuple[Node, ...]]:
+        """Where a mission of `agv` that follows `after` starts, and its way out of a row: the drop-off node of `after`
+        and the reversal of its approach while `after` is neither concluded nor revoked, else :meth:`_start_head`."""
+        if after is not None and after.state not in _OVER:
+            return after.destination.node, _out(after.destination, "drop_off")
+        return self._start_head(agv)
 
     @property
     def _router_name(self) -> str:

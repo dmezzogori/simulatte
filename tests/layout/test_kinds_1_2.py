@@ -106,6 +106,13 @@ def test_outline_box_at_heading_0_and_90_has_exact_corners():
     assert outline_box(origin, -90, (0.0, 4.0), (-1.0, 1.0))[1] == Point(0.0, -2.0)
 
 
+def test_outline_box_at_a_tiny_negative_heading_is_the_box_at_heading_0():
+    heading = math.degrees(math.atan2(-1.1e-16, 1.0))  # % 360 rounds to 360.0
+    assert heading < 0 and heading % 360 == 360
+    origin = Point(1.0, 2.0)
+    assert outline_box(origin, heading, (0.0, 4.0), (-1.0, 1.0)) == outline_box(origin, 0, (0.0, 4.0), (-1.0, 1.0))
+
+
 def test_outline_box_at_another_heading_keeps_the_side_lengths():
     corners = outline_box(Point(0.0, 0.0), 30, (0.0, 4.0), (0.0, 2.0))
     sides = [math.dist((a.x, a.y), (b.x, b.y)) for a, b in zip(corners, corners[1:] + corners[:1])]

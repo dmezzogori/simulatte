@@ -190,6 +190,19 @@ def auto_algorithm(targets: Iterable[TargetMetadata]) -> str:
     return AUTO_ALGORITHMS[level]
 
 
+def unit_vector(heading: float) -> tuple[Fraction, Fraction]:
+    """The cosine and the sine of `heading` degrees, exact for a multiple of 90 degrees. `heading` is taken modulo 360,
+    and a heading that rounds to 360 there (a tiny negative one, such as ``-1e-16``) is 0. Shared by
+    :func:`outline_box` and the outlines of the components that project their nodes on their heading."""
+    heading %= 360
+    if heading == 360:  # -1e-16 % 360 is 360.0
+        heading = 0.0
+    if heading % 90 == 0:
+        cosine, sine = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}[int(heading)]
+        return Fraction(cosine), Fraction(sine)
+    return Fraction(math.cos(math.radians(heading))), Fraction(math.sin(math.radians(heading)))
+
+
 def outline_box(origin: Point, heading: float, along: tuple[float, float], across: tuple[float, float]) -> Outline:
     """The four corners of the rectangle ``along[0]..along[1]`` by ``across[0]..across[1]`` in the frame at `origin`
     turned by `heading` degrees, `across` positive to the left; counter-clockwise from ``(along[0], across[0])``.
@@ -197,12 +210,7 @@ def outline_box(origin: Point, heading: float, along: tuple[float, float], acros
     The corners are computed exactly and rounded once, and a heading that is a multiple of 90 degrees uses exact unit
     vectors, so a box with dyadic numbers has exact corners. Shared by the components that declare an outline.
     """
-    heading = normalize_rotation(heading)
-    if heading % 90 == 0:
-        cosine, sine = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}[int(heading)]
-        cosine, sine = Fraction(cosine), Fraction(sine)
-    else:
-        cosine, sine = Fraction(math.cos(math.radians(heading))), Fraction(math.sin(math.radians(heading)))
+    cosine, sine = unit_vector(normalize_rotation(heading))
     a0, a1 = (Fraction(number(value, "along")) for value in along)
     c0, c1 = (Fraction(number(value, "across")) for value in across)
     if not (a0 < a1 and c0 < c1):

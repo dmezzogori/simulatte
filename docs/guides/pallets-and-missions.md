@@ -534,7 +534,9 @@ removes it at the drop-off then raises `ValueError`. The coordinator's round ref
 ### revoke and replace_pallet
 
 `revoke` requires a mission of the fleet (`unknown_mission`) that is still `confirmed` (`mission_started`), then
-`rules.check_revoke`. Both reservations are released, a follower now follows the revoked mission's predecessor, and
+`rules.check_revoke`, then, for a mission that follows it, the routes of the follower's two legs from the start it would
+get, composed as `assign` composes them (`unreachable`, naming the follower): in a staging row a follower may have been
+reachable only from the revoked mission's drop-off. Both reservations are released, a follower now follows the revoked mission's predecessor, and
 `mission.revoked` is emitted. A vehicle whose next mission it was and that has nothing in progress becomes idle
 (`VEHICLE_IDLE`), or ready if a follower is now next (`VEHICLE_READY`). A transport request the mission served stays
 closed.

@@ -548,6 +548,14 @@ def test_a_rack_of_one_vertical_needs_a_heading() -> None:
     assert dict(placement["footprint"]) == {"width": 1.25, "depth": 5.0, "height": 0.0}
 
 
+def test_a_tiny_negative_heading_gives_the_outline_of_heading_0() -> None:
+    heading = math.degrees(math.atan2(-1.1e-16, 1.0))  # % 360 rounds to 360.0
+    tiny = aisle_layout({"R": (0.0, 0.0)}, heading=heading)[0].layout.prepare().bundle
+    zero = aisle_layout({"R": (0.0, 0.0)}, heading=0.0)[0].layout.prepare().bundle
+    assert corners(tiny) == corners(zero)
+    assert tiny["resolved"]["placements"]["rack-R"]["rotation"] == 0.0
+
+
 def test_two_aisle_handles_of_one_node_are_refused() -> None:
     """Two lanes that meet: the last vertex of ``L`` and the first of ``M`` are distinct handles of one intersection
     node. A rack on both would have two verticals, two locks and one node: preparation refuses it, and so does a rack

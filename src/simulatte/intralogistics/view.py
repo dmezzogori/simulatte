@@ -9,7 +9,7 @@ costs; nothing of future demand.
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from simulatte.intralogistics.charging import StationUse
 from simulatte.intralogistics.lanes import lane_route
@@ -210,7 +210,11 @@ class View:
 
     def first_free(self, destination: Position | Holder, agv: AGV | None = None) -> Position | None:
         """The first free position of `destination` (the position itself, or a holder's positions in index order);
-        with `agv`, the first whose holder lets `agv` drop off there (``check_reachable``). None when there is none."""
+        with `agv`, the first whose holder lets `agv` drop off there (``check_reachable``). None when there is none,
+        and for a holder that is no longer live (a departed truck: the fleet refuses it, ``holder_retired``)."""
+        holder = destination.holder if isinstance(destination, Position) else destination
+        if not self._coordinator.env.entities.is_live(cast("Any", holder)):
+            return None
         positions = (destination,) if isinstance(destination, Position) else destination.positions
         for position in positions:
             if position.state is PositionState.FREE and (

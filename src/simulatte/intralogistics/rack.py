@@ -23,7 +23,7 @@ from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.events import Deltas
 from simulatte.intralogistics.control import register_rules
 from simulatte.intralogistics.pallet import Holder, Operation, Phase, Position, Service
-from simulatte.layout.auto import outline_box
+from simulatte.layout.auto import outline_box, unit_vector
 from simulatte.layout.binding import ComponentKind, node_input, pending, readonly, register_kind
 from simulatte.layout.errors import LayoutError
 from simulatte.layout.types import Point
@@ -341,15 +341,6 @@ class Rack(Holder, Entity, kind="rack"):
 # The outline
 
 
-def _unit(heading: float) -> tuple[Fraction, Fraction]:
-    """The cosine and the sine of `heading` degrees, exact for a multiple of 90 degrees (as ``outline_box``)."""
-    heading %= 360
-    if heading % 90 == 0:
-        cosine, sine = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}[int(heading)]
-        return Fraction(cosine), Fraction(sine)
-    return Fraction(math.cos(math.radians(heading))), Fraction(math.sin(math.radians(heading)))
-
-
 def _heading(rack: Rack, first: Point, last: Point) -> float:
     """The heading in degrees from the first aisle node to the last; ``LayoutError`` naming the rack when they are at
     one point (a rack of one vertical gives its ``heading``)."""
@@ -374,7 +365,7 @@ def _outline(rack: Rack, nodes: Mapping[str, tuple[str, ...]], geometry: Network
     points = [geometry.positions[node_id] for node_id in ids]
     origin = points[0]
     heading = rack.heading if rack.heading is not None else _heading(rack, origin, points[-1])
-    cosine, sine = _unit(heading)
+    cosine, sine = unit_vector(heading)
     x0, y0 = Fraction(origin.x), Fraction(origin.y)
     projections = [(Fraction(point.x) - x0) * cosine + (Fraction(point.y) - y0) * sine for point in points]
     half_bay = Fraction(rack.bay_width) / 2

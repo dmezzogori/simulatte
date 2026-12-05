@@ -20,7 +20,7 @@ from simulatte.entities import Entity, FieldSpec, StateSchema
 from simulatte.intralogistics.control import register_rules
 from simulatte.intralogistics.lanes import SIDES, Lane, Side, resolve_lanes
 from simulatte.intralogistics.pallet import Holder, Operation, Position, PositionState
-from simulatte.layout.auto import outline_box
+from simulatte.layout.auto import outline_box, unit_vector
 from simulatte.layout.binding import ComponentKind, node_input, pending, register_kind
 from simulatte.layout.errors import LayoutError
 
@@ -326,15 +326,6 @@ class StagingArea(Holder, Entity, kind="staging_area"):
 # The outline
 
 
-def _unit(heading: float) -> tuple[Fraction, Fraction]:
-    """The cosine and the sine of `heading` degrees, exact for a multiple of 90 degrees (as ``outline_box``)."""
-    heading %= 360
-    if heading % 90 == 0:
-        cosine, sine = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}[int(heading)]
-        return Fraction(cosine), Fraction(sine)
-    return Fraction(math.cos(math.radians(heading))), Fraction(math.sin(math.radians(heading)))
-
-
 def _heading(area: StagingArea, first: Point, last: Point) -> float:
     """The heading in degrees from position (0, 0) to position (0, columns - 1); ``LayoutError`` naming the area when
     they are at one point (an area of one column gives its ``heading``)."""
@@ -360,7 +351,7 @@ def _outline(area: StagingArea, nodes: Mapping[str, tuple[str, ...]], geometry: 
     points = [geometry.positions[node_id] for node_id in positions]
     origin = points[0]
     heading = area.heading if area.heading is not None else _heading(area, origin, points[area.columns - 1])
-    cosine, sine = _unit(heading)
+    cosine, sine = unit_vector(heading)
     x0, y0 = Fraction(origin.x), Fraction(origin.y)
     offsets = [(Fraction(point.x) - x0, Fraction(point.y) - y0) for point in points]
     along = [dx * cosine + dy * sine for dx, dy in offsets]

@@ -93,23 +93,44 @@ def test_paths_and_approaches_from_both_sides_of_a_3_by_4_area() -> None:
         area.lane(3)
 
 
-def test_the_sides_can_be_swapped() -> None:
-    env = Environment()
-    world = lane_world(env, rows=1, columns=2)
+def swapped_area(env: Environment, name: str = "SWAPPED") -> StagingArea:
+    """An area over the row of a 1 by 2 lane world that drops off from the end side and picks up from the start."""
     ref = env.layout.node
-    swapped = StagingArea(
+    return StagingArea(
         env=env,
-        name="SWAPPED",
+        name=name,
         rows=[[ref("P0_0"), ref("P0_1")]],
         access=[(ref("SA0"), ref("EA0"))],
         drop_off="end",
         pick_up="start",
         heading=0.0,
     )
+
+
+def test_the_sides_can_be_swapped() -> None:
+    env = Environment()
+    env.layout.set_network(Explicit(lane_graph(1, 2, "loop"), zones=lane_zones(1, 2, "lane")))
+    swapped = swapped_area(env)
     env.activate()
-    assert world.area.lanes()[0].zone is swapped.lanes()[0].zone
+    assert swapped.lanes()[0].zone.id == "lane:0"
     assert ids(swapped.approach(swapped.position(0, 0), "drop_off")) == ["EA0", "P0_1", "P0_0"]
     assert ids(swapped.approach(swapped.position(0, 0), "pick_up")) == ["SA0", "P0_0"]
+
+
+def test_two_areas_over_the_same_nodes_are_refused_at_activation() -> None:
+    env = Environment()
+    lane_world(env, rows=1, columns=2)
+    swapped_area(env)
+    with pytest.raises(LayoutError, match=r"'AREA', row 0: node SA0 is a node of StagingArea 'SWAPPED', row 0 too"):
+        env.activate()
+
+
+def test_an_area_over_another_areas_node_made_once_the_layout_is_prepared_is_refused() -> None:
+    env = Environment()
+    lane_world(env, rows=1, columns=2)
+    env.layout.prepare()
+    with pytest.raises(LayoutError, match=r"'LATE', row 0: node SA0 is a node of StagingArea 'AREA', row 0 too"):
+        swapped_area(env, "LATE")
 
 
 def test_reachable_with_a_position_between_occupied_reserved_or_only_the_target() -> None:
@@ -405,22 +426,24 @@ def test_the_lanes_are_pending_until_the_layout_is_prepared() -> None:
 
 
 def test_an_area_built_after_preparation_is_checked_at_once() -> None:
-    env = Environment()
-    one_row(env, zone={"capacity": 2})
+    env = Environment()  # no other area over the row: a node belongs to one staging area
+    zones = lane_zones(1, 2, "lane")
+    zones["lane:0"]["capacity"] = 2
+    env.layout.set_network(Explicit(lane_graph(1, 2, "loop"), zones=zones))
     env.layout.prepare()
     ref = env.layout.node
-    with pytest.raises(LayoutError, match="StagingArea 'LATE', row 0: zone 'lane' has capacity 2"):
-        StagingArea(env=env, name="LATE", rows=[[ref("P0"), ref("P1")]], access=[(ref("A"), ref("B"))])
-    assert [entity.id for entity in env.entities.live() if entity.kind == "staging_area"] == ["ROW"]
+    with pytest.raises(LayoutError, match="StagingArea 'LATE', row 0: zone 'lane:0' has capacity 2"):
+        StagingArea(env=env, name="LATE", rows=[[ref("P0_0"), ref("P0_1")]], access=[(ref("SA0"), ref("EA0"))])
+    assert [entity.id for entity in env.entities.live() if entity.kind == "staging_area"] == []
     good = Environment()
-    one_row(good)
+    good.layout.set_network(Explicit(lane_graph(1, 2, "loop"), zones=lane_zones(1, 2, "lane")))
     good.layout.prepare()
     ref = good.layout.node
-    late = StagingArea(env=good, name="LATE", rows=[[ref("P0"), ref("P1")]], access=[(ref("A"), ref("B"))])
-    assert ids(late.lanes()[0].nodes) == ["A", "P0", "P1", "B"] and late.position(0, 1).node.id == "P1"
+    late = StagingArea(env=good, name="LATE", rows=[[ref("P0_0"), ref("P0_1")]], access=[(ref("SA0"), ref("EA0"))])
+    assert ids(late.lanes()[0].nodes) == ["SA0", "P0_0", "P0_1", "EA0"] and late.position(0, 1).node.id == "P0_1"
     good.activate()
     with pytest.raises(LayoutError, match="node objects|handles"):
-        StagingArea(env=good, name="BAD", rows=[[Node("P0", 2.0, 0.0)]], access=[(ref("A"), ref("B"))])  # type: ignore[list-item]
+        StagingArea(env=good, name="BAD", rows=[[Node("P0_0", 2.0, 0.0)]], access=[(ref("SA0"), ref("EA0"))])  # type: ignore[list-item]
 
 
 def test_two_handles_of_one_node_are_refused() -> None:
@@ -562,6 +585,15 @@ def test_an_area_of_one_column_needs_a_heading() -> None:
     with pytest.raises(LayoutError, match="'AREA'.*one column.*heading"):
         grid_layout([[(0.0, 0.0)], [(0.0, 1.0)]]).layout.prepare()
     assert placement(grid_layout([[(0.0, 0.0)], [(0.0, 1.0)]], heading=0.0))["rotation"] == 0.0
+
+
+def test_a_tiny_negative_heading_gives_the_outline_of_heading_0() -> None:
+    heading = math.degrees(math.atan2(-1.1e-16, 1.0))  # % 360 rounds to 360.0
+    grid = [[(0.0, 0.0)], [(0.0, 1.0)]]
+    tiny = grid_layout(grid, heading=heading).layout.prepare().bundle
+    zero = grid_layout(grid, heading=0.0).layout.prepare().bundle
+    assert tiny["targets"]["AREA"]["outline"] == zero["targets"]["AREA"]["outline"]
+    assert tiny["resolved"]["placements"]["AREA"]["rotation"] == 0.0
 
 
 def test_an_area_whose_row_0_ends_coincide_needs_a_heading() -> None:

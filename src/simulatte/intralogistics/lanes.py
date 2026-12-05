@@ -102,7 +102,8 @@ def resolve_lanes(
     and zones; ``LayoutError`` naming the area, the row and the fault when a row is not a lane.
 
     A row is a lane when consecutive row nodes are joined by arcs in both directions; each access node has exactly two
-    neighbours, ignoring direction, its row end and a junction that is not a node of the area; no position node is
+    neighbours, ignoring direction, its row end and a junction that is not a node of the area; no row node (position or
+    access node) is a node of `others` (a node belongs to one staging area); no position node is
     joined, in either direction, to a node of another row of the area or to a node of `others`; no junction is a node
     of `others`; and exactly one zone has a member on the row, of capacity 1, with hold-back, whose node members are
     exactly the row's nodes and whose node-pair members join consecutive row nodes. `others` maps the nodes of the
@@ -120,6 +121,11 @@ def resolve_lanes(
     for index, (positions, (start, end)) in enumerate(zip(rows, access, strict=True)):
         where = f"StagingArea {area.name!r}, row {index}"
         nodes = (start, *positions, end)
+        for node in nodes:
+            if node in other_rows:
+                raise LayoutError(
+                    f"{where}: node {node.id} is a node of {other_rows[node]} too; a node belongs to one staging area"
+                )
         for a, b in pairwise(nodes):
             missing = [f"{u.id} -> {v.id}" for u, v in ((a, b), (b, a)) if graph.arc_between(u, v) is None]
             if missing:
@@ -146,7 +152,7 @@ def resolve_lanes(
         for position in positions:
             for neighbour in sorted(neighbours[position], key=lambda other: other.id):
                 row = row_of.get(neighbour)
-                # a node of its own row (another area may be declared over the same nodes), or of no row
+                # a node of its own row, or of no row
                 if row == index or (row is None and neighbour not in other_rows):
                     continue
                 owner = f"row {row} of the area" if row is not None else other_rows[neighbour]
@@ -260,7 +266,7 @@ def _shaped(
     return not any(node in lane_nodes for node in nodes[first:last])
 
 
-def row_junctions(graph: LayoutGraph, lane_nodes: frozenset[Node], access: Node) -> frozenset[Node]:
+def _row_junctions(graph: LayoutGraph, lane_nodes: frozenset[Node], access: Node) -> frozenset[Node]:
     """The two junctions of the row whose access node is `access` (:attr:`Lane.junctions`), from the graph and the
     lane nodes alone; empty when `access` is not a lane node.
 
