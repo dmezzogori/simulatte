@@ -143,8 +143,8 @@ class View:
     def move_ended(self, agv: AGV) -> SendPurpose | None:
         """The purpose of the last move of `agv` when it ended at the current time, arrived or given up, where the
         vehicle still stands (``Fleet.move_ended``); else None, also for a move cut short and once another move is sent.
-        ``"make_way"`` tells a vehicle that became idle now at the end of a make-way move, which ``NearestParking``
-        leaves where it stands when it may stay there."""
+        A vehicle that may stay where it stands and became idle now at the end of a move is not decided again by the
+        stock rest slots (W68)."""
         return self._fleet(agv).move_ended(agv)
 
     def queue(self, agv: AGV) -> tuple[Mission, ...]:
@@ -201,6 +201,18 @@ class View:
         without one. The chain lasts until the vehicle starts a mission or is idle where it blocks no wait and may stay;
         meanwhile those nodes are no rest target (:meth:`standard_target`, ``NearestParking``)."""
         return frozenset(self._coordinator._chains.get(agv, ()))
+
+    # The kept vehicles of the stock rest slots (W68): not queries, so kept out of the interface
+
+    def _kept(self, agv: AGV) -> bool:
+        """Whether a stock rest slot keeps `agv` until a release concerns it."""
+        return agv in self._coordinator._kept
+
+    def _keep(self, agv: AGV) -> None:
+        self._coordinator._keep(agv)
+
+    def _forget(self, agv: AGV) -> None:
+        self._coordinator._forget(agv)
 
     # Positions and pallets
 

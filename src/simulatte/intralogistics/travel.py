@@ -452,6 +452,31 @@ def standard_target(
     return best
 
 
+def blocked_ways(host: TravelHost, agv: AGV) -> frozenset[Resource] | None:
+    """The resources that block every way out of the node of `agv`, or None when they do not explain an idle search
+    that finds nothing (W68).
+
+    Under the built-in controller and its own view on the host's graph (the condition of :func:`standard_target`'s
+    shortcut), when every arc leaving the node has a blocked item now (``view.blockers``), the blocked resources of all
+    those arcs: no candidate of an idle search can pass until another vehicle releases one of them. None otherwise
+    (some arc has no blocked item, the node has no arc, or another controller or view): then nothing names what keeps
+    the search from a node."""
+    controller = host.traffic_controller
+    view = controller.view
+    built_in = type(controller) is ReservationController and type(view) is ReservationView and view.graph is host.graph
+    if not built_in:
+        return None
+    origin = _node_of(agv)
+    found: set[Resource] = set()
+    arcs = host.graph.outgoing(origin)
+    for target, _ in arcs:
+        leg = view.blockers(agv, origin, target)
+        if not leg:
+            return None
+        found.update(resource for resource, _ in leg)
+    return frozenset(found) if arcs else None
+
+
 class _Trail:
     """The odometer of an AGV and the clear points of the nodes and segments behind it (spec §6.6).
 

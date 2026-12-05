@@ -52,8 +52,10 @@ class Trigger(StrEnum):
     """What makes the coordinator run a decision round at an instant (W27).
 
     ``POSITION_FILLED``: a position becomes occupied, subject the position. ``PLACE_FREED``: a parking or station place
-    is freed or released, subject the area or the station. ``TRUCK_ARRIVED``: raised by a truck, subject the truck. A
-    layer above defines its own ``StrEnum`` of triggers; the coordinator accepts a member of any.
+    is freed or released, subject the area or the station. ``WAY_FREED``: another vehicle released what blocks a vehicle
+    that a stock rest slot keeps (it must move and found no move; ``Coordinator.released``, W68), subject the kept
+    vehicle; only the stock rest slots listen to it. ``TRUCK_ARRIVED``: raised by a truck, subject the truck. A layer
+    above defines its own ``StrEnum`` of triggers; the coordinator accepts a member of any.
     """
 
     REQUEST_OPENED = "request_opened"
@@ -64,6 +66,7 @@ class Trigger(StrEnum):
     VEHICLE_READY = "vehicle_ready"
     MISSION_RETURNED = "mission_returned"
     PLACE_FREED = "place_freed"
+    WAY_FREED = "way_freed"
     TRUCK_ARRIVED = "truck_arrived"
     TIMER = "timer"
 

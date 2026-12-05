@@ -57,15 +57,15 @@ EXERCISED = {
 }
 """Five worlds and some of what their run under ``ReservationController`` and the default router exercises."""
 FAILED = {
-    182: ("deadlock", 316.938),
+    182: ("deadlock", 340.981),
     272: ("deadlock", 180.452),
 }
 """How the runs of :data:`EXERCISED` that do not run to their end fail: kind and instant (design §5.7). Under the
 battery mapping no battery runs out, and two runs meet a deadlock that no resolution breaks."""
 FINGERPRINTS = {
     26: "c65e54da58fda395a19f0ab4c6a77ec7420643eb0cfb856843c389f49ae5e14b",
-    88: "f8b435229c527d6a197897003c8f4af064f9b8ed960387be5683069018b49623",
-    182: "573a3895a12e1476056534f5c513fa4e795b8a58acb3fa1a70708f7caeb03d37",
+    88: "16fd64e20b1c33a14e9c6c1bdc3d7670c161829c7f89d4d4b55e2d30bbd790cc",
+    182: "48b487f1f8990d16504cab437663ad25bde5b05e47b5f267bd2ad3621df04058",
     236: "96b865df7edefe8e1bd23c08dc4d27a59d841bbe7c1d8d4032412b4d08c0c10d",
     272: "2b4352e624e51060d6566759cc2777870dc89ff68b711fc1079bbdc561667a15",
 }
@@ -79,7 +79,9 @@ again when the vehicle's ``load`` and ``order`` and the fleet's ``pending`` left
 events, compared payload by payload, are those of the previous pins. 182 pinned again when ``NearestParking`` left a
 vehicle that has just made way where it stands (D1 of the investigation of the deadlock share). All pinned again when
 the charging station's ``swap_pool`` and the ``mode`` of ``charging.started`` and ``charging.ended`` left the
-projection (W65): the events, initial and final states and ends are those of the previous pins but for those fields."""
+projection (W65): the events, initial and final states and ends are those of the previous pins but for those fields.
+88 and 182 pinned again when the stock rest slots took the retry rule of W68 (one decision per mission or charge, a
+vehicle that must move asked again at a release): 182 now meets its unbroken deadlock at 340.981 instead of 316.938."""
 SPEC_DRAWS = "d315166ed39e89e1ff6149ad9f71de3bdcc308a12069edabd27a2c1490cf5e68"
 """SHA-256 of ``repr(world_spec(seed))`` for seeds 0 to 199, each followed by a newline, taken before the worlds moved
 to the new layer (plan 1c, Task 13): the draws of `world_spec` are unchanged, so seeds stay comparable."""
@@ -1137,7 +1139,7 @@ REPLACED = {
     (500064, "congestion"): (9933187, "congestion"),
     (4310551, "congestion"): (9933031, "congestion"),
     (4312795, "shortest"): (9933041, "shortest"),
-    (4315085, "fastest"): (9933293, "fastest"),
+    (4315085, "fastest"): (9933475, "fastest"),
     (4316274, "shortest"): (9933087, "shortest"),
     (4410006, "shortest"): (9933142, "shortest"),
     (4410659, "fastest"): (9933041, "fastest"),
@@ -1168,7 +1170,10 @@ rest and make-way moves count against the policy's bound) makes 500198 fastest f
 between, so its make-way move of 180.558 is offered no give-up and the run takes another course. It is replaced by
 9933368 fastest, the first run under the fastest router from 9933000 on whose seed no other replacement uses that
 needs the fixes (a world of ``WaitOnly``, which reports with the check alone undone); no run under
-``StandardTrafficPolicy`` and the fastest router of seeds 9933000 to 9933699 does."""
+``StandardTrafficPolicy`` and the fastest router of seeds 9933000 to 9933699 does. W68 (the retry rule of the stock rest
+slots) changes 9933293 fastest, which reaches its end but no longer reports an open wait with the fixes undone; 4315085
+fastest is replaced by 9933475 fastest, the first run under the fastest router from 9933000 on that needs the fixes and
+whose seed no other replacement uses (a world of ``WaitOnly``)."""
 
 
 def _hole(run):
@@ -1373,13 +1378,15 @@ def test_world_9930742_under_the_standard_policy_parks_no_vehicle_that_has_just_
     and the fastest router its run did not return. From 557 on, ``NearestParking`` sent each vehicle that made way back
     to the area ``P1`` on ``g0_2`` it had been moved away from, where the vehicles beside it, longer than a block, had
     to make way again: a rest move every 13.5 s, with no deadlock and no failure (10,925 events by 4000). A vehicle idle
-    at the end of a make-way move that may stay is no longer sent to park: the run returns at 663.093, with 1,952
-    events, as the investigation measured."""
+    at the end of a make-way move that may stay is no longer sent to park: the run returned at 663.093, with 1,952
+    events, as the investigation measured. Under W68 a vehicle that may stay is not decided again at the end of any
+    rest or make-way move, which removes the loop without ``NearestParking``'s own guard: the run returns at 733.755,
+    with 2,035 events, as the retry-rule report forecast."""
     monkeypatch.setattr(random_worlds, "traffic_policy", lambda seed: StandardTrafficPolicy())
     record = run_world(world_spec(9930742), controller="reservation", router="fastest", until=1500.0)
     assert record.failure is None and record.quiescent and not record.violations
-    assert len(record.events) == 1952
-    assert round(max(dict(fields)["t"] for _, fields in record.events), 3) == 663.093
+    assert len(record.events) == 2035
+    assert round(max(dict(fields)["t"] for _, fields in record.events), 3) == 733.755
 
 
 def test_a_charge_travel_of_100019_gives_up_keeping_its_place_and_the_run_reaches_its_end():

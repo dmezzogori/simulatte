@@ -404,7 +404,7 @@ def test_the_error_keeps_its_rule_and_slot_through_a_copy() -> None:
     assert "test_refused" in control.RULES
     with pytest.raises(ValueError, match="non-empty string"):
         register_rules([""])
-    assert len(Trigger) == 10
+    assert len(Trigger) == 11  # WAY_FREED added by W68
 
 
 def test_assign_then_revoke_in_one_instant_gives_both_reservations_back() -> None:

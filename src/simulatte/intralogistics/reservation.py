@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, NoReturn, cast
 from simulatte._wire import FrozenMap, freeze
 from simulatte.events import Deltas
 from simulatte.failures import Diagnosis, fail
+from simulatte.intralogistics.control import coordinator_of
 from simulatte.layout.binding import graph_input, pending
 from simulatte.intralogistics.events import (
     TrafficDeadlock,
@@ -63,6 +64,7 @@ if TYPE_CHECKING:
     from simulatte.layout.network import ResolvedNetwork
     from simulatte.layout.refs import GraphRef
     from simulatte.intralogistics.agv import AGV
+    from simulatte.intralogistics.coordinator import Coordinator
     from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import LayoutGraph
     from simulatte.intralogistics.network import Resource
@@ -150,6 +152,7 @@ class ReservationController:
         self._changes = 0  # grants, releases and ends of a state that blocked a claim: a review is due after one (T23)
         self._revision = 0  # changes of the queue and of the holdings: the view's count of pending claims lives by it
         self.view = ReservationView(self)
+        self._coordinator: Coordinator | None = None  # told of each release (W68); found at activation
         env.on_activate(self._finalize)
 
     # Layout and finalization
@@ -199,6 +202,7 @@ class ReservationController:
             env.warning(warning, component="ReservationController")
         self.ledger.build(network)
         self._network = network
+        self._coordinator = coordinator_of(env)  # built before activation, if at all
 
     # Protocol
 
@@ -376,7 +380,9 @@ class ReservationController:
 
         Resources the AGV does not hold are ignored, and so is a zone or corridor of which the AGV keeps a member. Three
         containers stay (spec §7.5): one held ahead of entry (no member held), one named by the AGV's pending claim,
-        and a corridor left onto a port the AGV still holds, which then goes with that port.
+        and a corridor left onto a port the AGV still holds, which then goes with that port. Each release is told to
+        the environment's coordinator (``Coordinator.released``, W68), as is every release of a retain and the end of a
+        both-directions state (:meth:`cleared`).
         """
         self._drop(agv, self.ledger.releasing(agv, resources, self._named(agv)))
 
@@ -405,6 +411,8 @@ class ReservationController:
             if item.resource in ending and agv in ledger.blockers(waiting.agv, item)
         ]
         ledger.end_both_directions(agv, ending)
+        if self._coordinator is not None:
+            self._coordinator.released(agv, ending)
         if any(agv not in ledger.blockers(claimant, item) for claimant, item in blocked):
             self._changes += 1
             self._scan()
@@ -900,4 +908,6 @@ class ReservationController:
         self._changes += 1
         self._revision += 1
         self.ledger.drop(agv, gone)
+        if self._coordinator is not None:
+            self._coordinator.released(agv, gone)
         self._scan()

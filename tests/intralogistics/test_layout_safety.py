@@ -34,13 +34,13 @@ def test_clean_runs_exit_zero_and_are_counted(capsys):
     assert "worlds 2 (seeds 5..6), runs 12," in out
     assert "runs that raised 0, runs that did not return within the limit 0" in out
     assert "runs with monitor violations 0\n" in out and "known limit" not in out
-    # worlds 5 and 6 have mapped batteries: no run fails (design §5.7, plan 1c Task 13)
+    # worlds 5 and 6 have mapped batteries: no run fails (design §5.7, plan 1c Task 13); counts of the rest rule of W68
     assert "runs that failed 0: invalid_decision 0, deadlock 0, battery_depleted 0, stalled 0\n" in out
     assert "runs that failed with a kind that is a defect of these worlds 0\n" in out
     assert "undersized worlds in the range 0: none\n" in out
     assert (
-        "  ReservationController runs 6: reached the end 6, arcs 1574, traffic waits 152, resolved deadlocks 19, "
-        "stuck waits 2, missions concluded 105, simulated time 4431;"
+        "  ReservationController runs 6: reached the end 6, arcs 1576, traffic waits 157, resolved deadlocks 17, "
+        "stuck waits 2, missions concluded 105, simulated time 4437;"
     ) in out
     assert "  runs of the undersized worlds 0: reached the end 0, arcs 0," in out
     assert "worlds that draw WaitOnly 0, their ReservationController runs also run under StandardTrafficPolicy" in out
@@ -58,8 +58,8 @@ def test_the_worlds_that_draw_wait_only_are_also_run_under_the_standard_policy_a
     ) in out
     assert "ended with the queue not empty 0, with monitor violations 0, failed 0 (" in out
     standard = (
-        "6: reached the end 6, arcs 1574, traffic waits 152, resolved deadlocks 19, stuck waits 2, missions concluded "
-        "105, simulated time 4431;"
+        "6: reached the end 6, arcs 1576, traffic waits 157, resolved deadlocks 17, stuck waits 2, missions concluded "
+        "105, simulated time 4437;"
     )
     assert f"  ReservationController runs under StandardTrafficPolicy, forced {standard}" in out
     assert f"  ReservationController runs under StandardTrafficPolicy, every world (drawn and forced) {standard}" in out

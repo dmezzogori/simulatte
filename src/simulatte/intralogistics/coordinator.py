@@ -45,7 +45,7 @@ from simulatte.intralogistics.pallet import Holder, Pallet, Position, live_palle
 from simulatte.intralogistics.view import View, _idle
 
 if TYPE_CHECKING:
-    from collections.abc import Hashable, Sequence
+    from collections.abc import Collection, Hashable, Sequence
 
     import simpy
 
@@ -148,7 +148,9 @@ class Coordinator(Entity, kind="coordinator"):
     :meth:`inputs`. A ``Wait`` not later than now is ``invalid_decision`` with rule ``wait_not_later``. More than
     `max_round_decisions` items in one round fail the run as ``stalled``, whether or not they changed anything (W35).
 
-    **Hooks** of a layer above (W49): :meth:`before_round`, :meth:`apply` and :meth:`inputs`.
+    **Hooks** of a layer above (W49): :meth:`before_round`, :meth:`apply` and :meth:`inputs`. **Notice** of a traffic
+    controller that controls occupancy (W68): :meth:`released`, which asks the stock rest slots again for the vehicles
+    they keep.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema({"requests": FieldSpec("str", collection="list")})
@@ -186,6 +188,7 @@ class Coordinator(Entity, kind="coordinator"):
         self._returned: dict[AGV, tuple[float, Node]] = {}  # make-way moves that ended where they started: time, node
         self._retries: dict[str, float] = {}  # the pending retry of each slot that answered a Wait: its time
         self._stayed: dict[AGV, None] = {}  # the vehicles a Stay was applied for in this round, until its decisions end
+        self._kept: dict[AGV, frozenset[object] | None] = {}  # kept by a stock rest slot: what blocks it, None for any
         self._view = View(self, self._raised_pairs)
         fleets = tuple(fleets)
         for index, fleet in enumerate(fleets):  # checked before anything changes
@@ -310,6 +313,40 @@ class Coordinator(Entity, kind="coordinator"):
 
     def _raised_pairs(self) -> tuple[tuple[StrEnum, object | None], ...]:
         return tuple(self._raised.values())
+
+    def released(self, agv: AGV, resources: Collection[object]) -> None:
+        """Notice from a traffic controller that controls occupancy: it freed `resources` that `agv` held (W68).
+
+        A stock rest slot keeps a vehicle that must move and found no move, with the resources that block every way out
+        of its node when they are known (``travel.blocked_ways``), else with none. For each kept vehicle other than
+        `agv` whose resources meet `resources`, or that was kept with none, ``WAY_FREED`` is raised with that vehicle as
+        subject, and the rest slot asks again for it in that instant's round. With no vehicle kept it does nothing.
+
+        ``ReservationController`` calls it when it frees resources (a release, a retain, the end of a travel) and when
+        it ends a both-directions state. A traffic controller of your own that controls occupancy owes the same
+        notice: without it, a vehicle kept is asked again only at a ``PLACE_FREED`` or its own ``VEHICLE_IDLE``."""
+        kept = self._kept
+        if not kept:
+            return
+        gone: frozenset[object] | None = None
+        for other, wanted in tuple(kept.items()):
+            if other is agv:
+                continue
+            if wanted is not None:
+                if gone is None:
+                    gone = frozenset(resources)
+                if wanted.isdisjoint(gone):
+                    continue
+            self.raise_trigger(Trigger.WAY_FREED, other)
+
+    def _keep(self, agv: AGV) -> None:
+        """Keep `agv`, which must move and got no move from the rest slot, until a release concerns it (W68)."""
+        fleet = self._fleet_of(agv)
+        self._kept[agv] = travel.blocked_ways(fleet.executor, agv)
+
+    def _forget(self, agv: AGV) -> None:
+        """`agv` is no longer kept: it was moved, may stay, or is not at rest."""
+        self._kept.pop(agv, None)
 
     def _wake(self) -> None:
         if self._wakeup is not None or self._in_round or not self.env.activated:

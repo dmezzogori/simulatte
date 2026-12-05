@@ -15,49 +15,56 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.view import View
 
 from simulatte.intralogistics.agv import AGV, AGVState
-from simulatte.intralogistics.control import Assign, Charge, Send, Trigger, Wait
+from simulatte.intralogistics.control import Assign, Charge, Send, Trigger
 from simulatte.intralogistics.pallet import Position
 
 # ── Rest slots of the decision round (design §5.4, W55, W56) ──────────
 
 
 class _RestSlot:
-    """What the stock rest slots share: their triggers, their retry delay and the vehicles they examine (design §5.4,
-    W55, W56, companion F-13)."""
+    """What the stock rest slots share: their triggers and the vehicles they examine (design §5.4, W55, W56, W68,
+    companion F-13)."""
 
-    listens: frozenset[StrEnum] = frozenset({Trigger.VEHICLE_IDLE, Trigger.PLACE_FREED})
+    listens: frozenset[StrEnum] = frozenset({Trigger.VEHICLE_IDLE, Trigger.PLACE_FREED, Trigger.WAY_FREED})
 
-    def __init__(self, *, retry_after: float = 1.0) -> None:
-        if not (math.isfinite(retry_after) and retry_after > 0):
-            raise ValueError(f"retry_after must be finite and > 0, got {retry_after!r}")
-        self.retry_after = retry_after
+    def decide(self, view: View) -> Send | None:
+        """The rest move of the first vehicle, in fleet order and then id order, that is at rest and is due a decision,
+        and for which :meth:`_move` names one; else None (W68).
 
-    def decide(self, view: View) -> Send | Wait | None:
-        """The rest move of the first vehicle, in fleet order and then id order, that is at rest and either must move
-        or was raised ``VEHICLE_IDLE`` this round, and for which :meth:`_move` names one; else a ``Wait`` when a vehicle
-        that must move has none and some vehicle is busy outside a wait or ready (:func:`_progressing`); else None.
+        A vehicle is due a decision when it was raised ``VEHICLE_IDLE`` this round, unless it may stay and that ends a
+        rest or make-way move (``view.move_ended``): the rest decision is taken once, when a mission or a charge ends.
+        A vehicle that must move is due one whenever it is at rest and not kept; one that got no move is kept until
+        another vehicle releases what blocks it (``WAY_FREED`` with it as subject) or a ``PLACE_FREED`` is raised, and
+        is due a decision again then.
 
         A vehicle whose rest move ended at the current time without leaving its node (``view.move_returned``, for
         example a travel given up at its first claim) is skipped at this instant, as one with no move: sent again now,
         the move would end the same way, at the same instant, without end (the guard ``Coordinator.make_way`` has for
         make-way moves)."""
-        raised = _raised(view, Trigger.VEHICLE_IDLE)
-        stuck = False
+        idle = tuple(_raised(view, Trigger.VEHICLE_IDLE))
+        freed = tuple(_raised(view, Trigger.WAY_FREED))
+        place = any(trigger is Trigger.PLACE_FREED for trigger, _ in view.raised())
         for agv in _in_fleet_order(view):
             if not _at_rest(view, agv):
+                view._forget(agv)
                 continue
             must = _must_move(view, agv)
-            if not must and not _contains(tuple(raised), agv):
+            kept = view._kept(agv)
+            if must:
+                due = _contains(idle, agv) or not kept or place or _contains(freed, agv)
+            else:
+                if kept:
+                    view._forget(agv)
+                due = _contains(idle, agv) and view.move_ended(agv) is None
+            if not due:
                 continue
-            if view.move_returned(agv) == "rest":
-                stuck = stuck or must
-                continue
-            send = self._move(view, agv, must)
-            if send is not None:
-                return send
-            stuck = stuck or must
-        if stuck and _progressing(view):
-            return Wait(view.now + self.retry_after)
+            if view.move_returned(agv) != "rest":
+                send = self._move(view, agv, must)
+                if send is not None:
+                    view._forget(agv)
+                    return send
+            if must:
+                view._keep(agv)
         return None
 
     def _move(self, view: View, agv: AGV, must: bool) -> Send | None:
@@ -66,35 +73,30 @@ class _RestSlot:
 
 
 class StayInPlace(_RestSlot):
-    """The idle vehicle stays where it is, unless it may not rest there (design §5.4, W55, W56, companion F-13).
+    """The idle vehicle stays where it is, unless it may not rest there (design §5.4, W55, W56, W68, companion F-13).
 
-    As a rest slot of the decision round (:meth:`decide`, asked at ``VEHICLE_IDLE`` and ``PLACE_FREED``) it examines,
-    in fleet order and then id order, every vehicle that must move, not only those raised this round: a vehicle at rest
-    (nothing in progress and no queued mission, read as not ``view.busy`` with an empty ``view.queue``) that has charged
-    and still stands on its station's node, under any traffic controller, since it holds the place and takes no mission
-    until it leaves (W48, W55); and a vehicle at rest on a service node (``view.on_service_node``, never under free
-    flow), which includes a vehicle queued at a full station in ``CHARGING_WAIT``. For the first that has a node of the
-    standard search (``view.standard_target``) it answers ``Send(agv, target, "rest")``; a target that is the node of a
-    parking area of the vehicle's fleet with a place available is sent as that area, so that the place is reserved. A
-    vehicle whose charge request is queued is never sent to park: its search leaves the parking areas' nodes out.
-    Staying anywhere else is the absence of a decision.
+    A rest slot of the decision round (:meth:`decide`), asked at ``VEHICLE_IDLE``, ``PLACE_FREED`` and ``WAY_FREED``.
+    A vehicle must move when it is at rest (nothing in progress and no queued mission, read as not ``view.busy`` with an
+    empty ``view.queue``; not in a retry delay) and has charged and still stands on its station's node, under any
+    traffic controller, since it holds the place and takes no mission until it leaves (W48, W55), or stands on a service
+    node (``view.on_service_node``, never under free flow), which includes a vehicle queued at a full station in
+    ``CHARGING_WAIT``. Such a vehicle gets the node of the standard search (``view.standard_target``):
+    ``Send(agv, target, "rest")``, a target that is the node of a parking area of the vehicle's fleet with a place
+    available sent as that area, so that the place is reserved. A vehicle whose charge request is queued is never sent
+    to park: its search leaves the parking areas' nodes out. Staying anywhere else is the absence of a decision.
 
-    When a vehicle that must move has no target (the standard search finds no node) and some vehicle of the view is
-    busy, with a mission, a move or a charge in progress, and not in ``TRAFFIC_WAIT`` or ``OPERATIONAL_WAIT``, or is
-    ready (``view.ready_vehicles``: its queued mission starts at the end of the round), so that the network can still
-    change by itself, it answers ``Wait(until=now + retry_after)`` and is asked again then (the coordinator keeps one
-    pending retry per slot; W66 in part). A vehicle in a retry delay (``view.delayed``) or whose charge request is
-    queued at a full station is not ready and does not count, nor does a wait, which may never end. Otherwise it
-    answers None, so that a run without a horizon ends: the vehicle stays where it is, a charged one on its station,
-    holding the place, until a later ``VEHICLE_IDLE`` or ``PLACE_FREED`` asks again, which may never come (on a service
-    node it may keep a vehicle waiting behind it for good, and with staging areas hold a row). `retry_after`,
-    keyword-only, is finite and above 0 (``ValueError`` otherwise).
+    It takes the decision once, when the vehicle comes to rest, and answers no ``Wait`` (W68). When the standard search
+    finds no node, the vehicle is kept: the coordinator raises ``WAY_FREED`` for it when another vehicle releases what
+    blocks it (the resources that block every way out of its node, when every way out is blocked; else any release of a
+    traffic resource by another vehicle, ``Coordinator.released``), and the slot asks again then, and at any
+    ``PLACE_FREED``. Nothing else asks again: under a traffic controller of your own that does not notice the
+    coordinator of its releases, a kept vehicle waits for a ``PLACE_FREED``; and when nothing is ever released it stays
+    where it is, a charged one on its station, holding the place (on a service node it may keep a vehicle waiting
+    behind it for good, and with staging areas hold a row).
 
     A vehicle whose rest move ended at the current time without leaving its node (for example its first claim given
-    up, ``view.move_returned``) is not sent again at that instant. When it must move it counts as one that has no
-    target, so the ``Wait`` above brings it back one ``retry_after`` later while some vehicle is busy outside a wait
-    or ready (and None otherwise: it stays until a later ``VEHICLE_IDLE`` or ``PLACE_FREED``); when it need not move it
-    stays where it is.
+    up, ``view.move_returned``) is not sent again at that instant: when it must move it is kept, as one without a
+    target; when it need not move it stays where it is.
     """
 
 
@@ -163,24 +165,6 @@ def _must_move(view: View, agv: AGV) -> bool:
     """Whether `agv`, at rest, may not stay where it stands: it has charged and stands on its station's node, or it
     stands on a service node under a traffic controller that controls occupancy (W55, W56, companion F-13)."""
     return _charged_on_station(view, agv) or view.on_service_node(agv)
-
-
-_WAITS = frozenset({AGVState.TRAFFIC_WAIT, AGVState.OPERATIONAL_WAIT})
-
-
-def _progressing(view: View) -> bool:
-    """Whether some vehicle of the view's fleets will produce an event by itself: one busy (``view.busy``) and in
-    neither ``TRAFFIC_WAIT`` nor ``OPERATIONAL_WAIT``, or one ready (``view.ready_vehicles``: a queued mission that
-    starts at the end of the round, no charge request waiting for a place, no retry delay). A rest slot's retry counts
-    on no other vehicle: a wait may never end, nor may a charge request queued at a full station, and a vehicle in a
-    retry delay goes on when the delay ends without raising a trigger a rest slot listens to.
-
-    A retry not made is not always safe: the vehicle that must move stays where it stands until a later
-    ``VEHICLE_IDLE`` or ``PLACE_FREED``, which may never come, and on a service node it may keep a vehicle waiting
-    behind it for good (with staging areas, hold a row). The retry stops there so that a run without a horizon ends
-    (W66 in part, Davide, 2026-12-05)."""
-    ready = view.ready_vehicles()
-    return any((view.busy(agv) and agv.state not in _WAITS) or _contains(ready, agv) for agv in _in_fleet_order(view))
 
 
 def _in_fleet_order(view: View) -> list[AGV]:
@@ -303,36 +287,32 @@ class RoundRobin:
 
 
 class NearestParking(_RestSlot):
-    """Rest slot: an idle vehicle goes to the nearest parking area with a place (design §5.4).
+    """Rest slot: an idle vehicle goes to the nearest parking area with a place (design §5.4, W68).
 
-    Asked at ``VEHICLE_IDLE`` and ``PLACE_FREED``. It examines, in fleet order and then id order, the vehicles at rest
-    (nothing in progress and no queued mission, as :class:`StayInPlace` reads it) that were raised ``VEHICLE_IDLE`` this
-    round or must move (those of :class:`StayInPlace`: charged and still on the station's node, or on a service node
-    under a controller of occupancy), whether raised or not. A vehicle that stands on the node of a parking area of its
-    fleet and need not move stays, and so does one that need not move and became idle at this instant at the end of a
-    make-way move (``view.move_ended`` is ``"make_way"``): sent to park, it would go back towards the vehicles it made
-    way for and ask them to make way in turn, each sent back to park as it became idle, for ever. For the others:
-    ``Send(agv, area, "rest")`` to the area with a place available (``view.parking_free``) of least ``view.route_cost``
-    (purpose ``rest``), ties by the fleet's order of its areas, leaving out an area on the vehicle's own node, an area
-    on a node where it may not rest (a service node under a controller of occupancy, ``view.on_service_node``), from
-    which it would have to move again, and an area on a node the vehicle made way from in its current chain of make-way
-    moves (``view.made_way_from``), where it would be asked to make way again. When no area with a place has a route, it
-    falls back to :class:`StayInPlace`'s rule for that vehicle (which moves it off a service node, and off its station
-    once charged, when the standard search finds a node). A vehicle whose charge request is queued is never sent to a
-    parking area, whose distance its level was not budgeted for: it gets :class:`StayInPlace`'s rule only, the move off
-    a service node under a controller of occupancy, without the parking areas' nodes.
+    Asked at ``VEHICLE_IDLE``, ``PLACE_FREED`` and ``WAY_FREED``, it takes the decisions of :class:`StayInPlace`'s
+    rule, at the same times: for a vehicle at rest raised ``VEHICLE_IDLE`` at the end of a mission or a charge (not of
+    a rest or make-way move, after which a vehicle that may stay stays where the move left it), and for a vehicle that
+    must move (charged and still on the station's node, or on a service node under a controller of occupancy) when it
+    comes to rest and, kept without a move, when what blocks it is released or a place is freed. A vehicle that stands
+    on the node of a parking area of its fleet and need not move stays. For the others: ``Send(agv, area, "rest")`` to
+    the area with a place available (``view.parking_free``) of least ``view.route_cost`` (purpose ``rest``), whether or
+    not its way is free now, ties by the fleet's order of its areas, leaving out an area on the vehicle's own node, an
+    area on a node where it may not rest (a service node under a controller of occupancy, ``view.on_service_node``),
+    from which it would have to move again, and an area on a node the vehicle made way from in its current chain of
+    make-way moves (``view.made_way_from``), where it would be asked to make way again. When no area with a place has a
+    route, it falls back to :class:`StayInPlace`'s rule for that vehicle (which moves it off a service node, and off
+    its station once charged, when the standard search finds a node). A vehicle whose charge request is queued is never
+    sent to a parking area, whose distance its level was not budgeted for: it gets :class:`StayInPlace`'s rule only, the
+    move off a service node under a controller of occupancy, without the parking areas' nodes.
 
-    A vehicle that must move and gets no move makes it answer ``Wait(until=now + retry_after)`` when some vehicle is
-    busy outside a wait or ready, and None otherwise, as :class:`StayInPlace` does; `retry_after` is keyword-only,
-    finite and above 0. None when no vehicle needs a move. A vehicle whose rest move ended at once where it started is
-    skipped at that instant, as :class:`StayInPlace` does.
+    It answers no ``Wait``; a vehicle that must move and gets no move is kept as :class:`StayInPlace` keeps it, and a
+    vehicle whose rest move ended at once where it started is skipped at that instant. None when no vehicle needs a
+    move.
     """
 
     def _move(self, view: View, agv: AGV, must: bool) -> Send | None:
         if _queued(view, agv):
             return _off_service_node(view, agv) if must else None
-        if not must and view.move_ended(agv) == "make_way":
-            return None  # idle where it made way to and may stay: sent to park, it would displace another, for ever
         node = view.node(agv)
         areas = view.parking(_fleet(view, agv))
         if not must and any(area.node == node for area in areas):
