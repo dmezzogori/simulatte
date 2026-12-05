@@ -559,7 +559,7 @@ export class Controller {
       map = scene?.map ?? null;
     renderOverview(
       this.#overview.body,
-      scene && map ? overview(map, this.#overview.options()) : null,
+      scene && map ? overview(map, this.#overview.options(), this.#frame?.state) : null,
       (id) => {
         this.select(id);
         scene?.focus(id);

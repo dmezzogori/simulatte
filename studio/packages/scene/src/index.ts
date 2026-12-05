@@ -29,7 +29,7 @@ import {
   outlinedBox,
   type OverlayContext,
 } from "./draw/overlay";
-import { focusPoint, overlayFor, strongHolds } from "./map/overlay";
+import { focusPoint, overlayFor, ownerOf, strongHolds } from "./map/overlay";
 export { Projector, equipment, type Projection, type Glyph } from "./project";
 export { motionProgress, motionSpeed } from "./motion";
 export {
@@ -648,7 +648,8 @@ export class Scene {
     const overlay = overlayFor(map, this.#selected);
     drawHeld(dynamic, map, scale, detail, strongHolds(map, this.#selected, overlay));
     // the selected element and the related ones carry a selection outline, their labels outside it
-    const outlined = new Set(overlay ? [this.#selected!, ...overlay.related] : []);
+    // (a truck or a line's stand is outlined as its dock or line, which are what the map draws)
+    const outlined = new Set(overlay ? [this.#selected!, ownerOf(map, this.#selected!)?.id ?? "", ...overlay.related] : []);
     const visible = new Set<string>();
     const label = (item: Glyph): void => {
       if (scale > 20 && item.kind !== "job" && (item.kind !== "node" || item.id === this.#selected))

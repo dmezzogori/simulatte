@@ -59,7 +59,7 @@ async function main(): Promise<void> {
   }
   const select = params.get("select");
   if (select) scene.select(select);
-  if (params.get("panel") === "1") await mountPanel(scene);
+  if (params.get("panel") === "1") await mountPanel(scene, frame);
   const detail = params.get("detail");
   if (detail) await mountDetail(scene, frame, detail);
   const then = params.get("then");
@@ -75,15 +75,17 @@ async function main(): Promise<void> {
 }
 
 /** The Overview panel beside the canvas, as the viewer wires it: a click selects the id in the scene and centres on it. */
-async function mountPanel(scene: Scene): Promise<void> {
+async function mountPanel(scene: Scene, first: PreparedFrame): Promise<void> {
   await import("../apps/viewer/src/style.css");
   const panel = createOverviewPanel(() => refresh());
   panel.element.id = "overview";
   panel.element.style.cssText = `position:absolute;left:${WIDTH + 10}px;top:0;width:420px;height:${HEIGHT}px;background:#fff`;
   document.body.append(panel.element);
-  const refresh = (): void => {
+  let frame = first;
+  const refresh = (next?: PreparedFrame): void => {
+    if (next) frame = next;
     const map = scene.map;
-    renderOverview(panel.body, map ? overview(map, panel.options()) : null, (id) => {
+    renderOverview(panel.body, map ? overview(map, panel.options(), frame.state) : null, (id) => {
       scene.select(id);
       scene.focus(id);
     });

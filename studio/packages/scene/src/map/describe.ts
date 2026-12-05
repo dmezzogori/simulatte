@@ -4,11 +4,15 @@ import {
   naturalCompare,
   routeIndex,
   underWay,
+  type DockShape,
   type FacilityItem,
+  type Fill,
+  type LineShape,
   type MapModel,
+  type TruckItem,
   type VehicleItem,
 } from "./model";
-import { finite, strings, type Fields } from "./read";
+import { finite, named, object, strings, type Fields } from "./read";
 
 /** One line of the click detail; `refs` are the ids named in it that can be selected, in order of appearance. */
 export interface DetailLine {
@@ -63,7 +67,11 @@ export function describe(model: MapModel, state: Readonly<Record<string, Fields>
   const vehicle = model.vehicles.find((v) => v.id === id);
   if (vehicle && kind === "agv") return vehicleLines(model, vehicle, make);
   const facility = model.facilities.find((f) => f.id === id);
-  if (facility && fields) return facilityLines(model, facility, fields, make);
+  if (facility && fields) return facilityLines(model, state, facility, fields, make);
+  const dock = model.facilities.find((f) => f.shape?.kind === "dock" && f.shape.truck?.id === id);
+  if (dock && fields) return truckLines(model, dock, (dock.shape as DockShape).truck!, make);
+  // the stand of a production line is part of it (P11), and its detail is the stand's own
+  if (fields && kind === "stand" && model.parts.some((part) => part.id === id)) return standLines(state, id, fields, make);
   if (fields && kind === "node" && model.nodes.some((n) => n.id === id)) return nodeLines(model, id, fields, make);
   if (fields && kind === "segment" && model.strips.some((s) => s.id === id)) return segmentLines(model, id, fields, make);
   if (fields && kind === "zone" && Object.hasOwn(model.zones, id)) return zoneLines(model, id, fields, make);
@@ -142,7 +150,173 @@ function nextNode(length: number, v: VehicleItem): number {
   return i >= 0 && i + 1 < length ? i + 1 : -1;
 }
 
-function facilityLines(model: MapModel, f: FacilityItem, fields: Fields, make: Make): DetailLine[] {
+/** What a one-position holder (a stand) holds, from its recorded maps: the pallet and its SKU (null when not recorded). */
+export function standHolds(state: Readonly<Record<string, Fields>>, id: string): { pallet: string; sku: string | null } | null {
+  const fields = Object.hasOwn(state, id) ? state[id]! : null;
+  if (!fields) return null;
+  const at = `${id}/0`;
+  const pallets = object(fields["pallets"]),
+    skus = object(fields["skus"]);
+  const pallet = Object.hasOwn(pallets, at) ? named(pallets[at]) : null;
+  return pallet === null ? null : { pallet, sku: Object.hasOwn(skus, at) ? named(skus[at]) : null };
+}
+/** `<pallet> (<sku>)`, or the pallet alone without an SKU. */
+export const palletText = (held: { pallet: string; sku: string | null }): string =>
+  held.sku !== null ? `${held.pallet} (${held.sku})` : held.pallet;
+/** The missions that reserve a position of a holder (a reservation on an occupied position is not one), in position order. */
+function reservations(state: Readonly<Record<string, Fields>>, id: string): string[] {
+  const fields = Object.hasOwn(state, id) ? state[id]! : null;
+  if (!fields) return [];
+  const pallets = object(fields["pallets"]),
+    reserved = object(fields["reserved"]);
+  const found: string[] = [];
+  for (const [position, mission] of Object.entries(reserved)) {
+    const mine = named(mission);
+    if (mine !== null && !Object.hasOwn(pallets, position) && !found.includes(mine)) found.push(mine);
+  }
+  return found;
+}
+
+/** `Occupied <o> of <c> · reserved <r> · leaving <e>`: the line of a rack and of a staging area. */
+const occupancy = (fill: Fill): string =>
+  `Occupied ${fill.occupied} of ${fill.capacity} · reserved ${fill.reserved} · leaving ${fill.leaving}`;
+/** The vehicles standing at a node of the facility, not under way (a vehicle under way keeps the node it left). */
+const vehiclesAt = (model: MapModel, nodes: readonly string[], make: Make): DetailLine => {
+  const here = model.vehicles.filter((v) => v.arc === null && v.node !== null && nodes.includes(v.node)).map((v) => v.id);
+  return make(`Vehicles at it: ${joined(namesOf(model, here), "none")}`, here);
+};
+/** The most aisle nodes a rack's detail names. */
+const NODES_SHOWN = 6;
+
+function rackLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[] {
+  const lines: DetailLine[] = [];
+  const fill = f.fill,
+    shape = f.shape?.kind === "rack" ? f.shape : null;
+  if (fill) lines.push(make(occupancy(fill)));
+  if (shape) {
+    const spans = shape.placesPerSpan > 0 ? Math.ceil(shape.verticals / shape.placesPerSpan) : 0;
+    lines.push(
+      make(
+        `${shape.verticals} verticals · ${spans} spans of ${shape.placesPerSpan} · sides ${shape.sides.join(", ")} · levels ${shape.levels.map(one).join(", ")} m`,
+      ),
+    );
+    if (fill && shape.levels.length > 0) {
+      // the slot of a vertical, a side and a level is `(vertical * sides + side) * levels + level`
+      const per = shape.verticals * shape.sides.length;
+      const occupied = shape.levels.map(() => 0);
+      for (let i = 0; i < fill.slots.length; i++) if (fill.slots[i] === 1 || fill.slots[i] === 3) occupied[i % shape.levels.length]!++;
+      lines.push(make(`By level: ${shape.levels.map((h, i) => `${one(h)} m ${occupied[i]} of ${per}`).join(" · ")}`));
+    }
+    const serving = shape.serving.map(({ vertical, agv }) => `vertical ${vertical} by ${nameOf(model, agv)}`);
+    lines.push(make(`Serving: ${joined(serving, "nobody")}`, shape.serving.map((s) => s.agv)));
+  }
+  if (f.nodes.length) {
+    const shown = f.nodes.slice(0, NODES_SHOWN),
+      more = f.nodes.length - shown.length;
+    lines.push(make(`Aisle nodes ${shown.join(", ")}${more > 0 ? ` and ${more} more` : ""}`, shown));
+    lines.push(vehiclesAt(model, f.nodes, make));
+  }
+  return lines;
+}
+
+function stagingLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[] {
+  const lines: DetailLine[] = [];
+  const fill = f.fill,
+    shape = f.shape?.kind === "staging_area" ? f.shape : null;
+  if (fill) lines.push(make(occupancy(fill)));
+  if (shape) {
+    lines.push(make(`${shape.rows} rows × ${shape.columns} columns · drop-off from ${shape.dropOff} · pick-up from ${shape.pickUp}`));
+    if (fill && shape.columns > 0)
+      for (let row = 0; row < shape.rows; row++) {
+        let occupied = 0,
+          reserved = 0;
+        for (let i = row * shape.columns; i < Math.min((row + 1) * shape.columns, fill.slots.length); i++) {
+          if (fill.slots[i] === 1 || fill.slots[i] === 3) occupied++;
+          else if (fill.slots[i] === 2) reserved++;
+        }
+        const parts = [...(occupied ? [`${occupied} occupied`] : []), ...(reserved ? [`${reserved} reserved`] : [])];
+        lines.push(make(`Row ${row}: ${parts.length ? parts.join(", ") : "empty"}`));
+      }
+  }
+  if (f.nodes.length) lines.push(vehiclesAt(model, f.nodes, make));
+  return lines;
+}
+
+function dockLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[] {
+  const shape = f.shape?.kind === "dock" ? f.shape : null;
+  const lines: DetailLine[] = [];
+  if (shape) {
+    lines.push(make(`Bed ${one(shape.length)} × ${one(shape.width)} m`));
+    const truck = shape.truck;
+    lines.push(
+      truck
+        ? make(`Truck ${truck.label}: ${truck.fill?.occupied ?? 0} of ${truck.capacity} loaded`, [truck.id])
+        : make("No truck"),
+    );
+    lines.push(
+      truck?.inside ? make(`Inside: ${nameOf(model, truck.inside)}`, [truck.inside]) : make("Inside: nobody"),
+    );
+  }
+  if (f.nodes.length) {
+    lines.push(make(`${f.nodes.length > 1 ? "Nodes" : "Node"} ${f.nodes.join(", ")}`, f.nodes));
+    lines.push(vehiclesAt(model, f.nodes, make));
+  }
+  return lines;
+}
+
+function truckLines(model: MapModel, dock: FacilityItem, truck: TruckItem, make: Make): DetailLine[] {
+  const lines = [make(`${truck.label} · truck at ${dock.label}`, [dock.id])];
+  const fill = truck.fill;
+  const loaded = Object.entries(fill?.skus ?? {}).sort(([a], [b]) => naturalCompare(a, b));
+  lines.push(make(`Loaded ${fill?.occupied ?? 0} of ${truck.capacity}: ${joined(loaded.map(([sku, n]) => `${sku} ${n}`), "none")}`));
+  lines.push(truck.inside ? make(`Inside: ${nameOf(model, truck.inside)}`, [truck.inside]) : make("Inside: nobody"));
+  lines.push(make(`Reserved ${fill?.reserved ?? 0}`));
+  return lines;
+}
+
+/** `Holds <pallet> (<sku>)` or `Free`, and `Reserved by mission <id>` when a mission reserves the position. */
+function standHoldLines(state: Readonly<Record<string, Fields>>, stand: string, make: Make): DetailLine[] {
+  const held = standHolds(state, stand);
+  const lines = [make(held ? `Holds ${palletText(held)}` : "Free")];
+  const by = reservations(state, stand);
+  if (by.length) lines.push(make(`Reserved by mission ${by.join(", ")}`));
+  return lines;
+}
+
+/** A stand that is part of a production line: the same lines as any stand. */
+function standLines(state: Readonly<Record<string, Fields>>, id: string, fields: Fields, make: Make): DetailLine[] {
+  const label = named(fields["label"]) ?? id;
+  return [make(`${label} · stand`), ...standHoldLines(state, id, make)];
+}
+
+const WORDS: Readonly<Record<string, string>> = { free: "free", producing: "producing", awaiting_pickup: "awaiting pickup" };
+/** A production line's recorded state in words; a state that is not one of the three is printed as recorded. */
+export const statusWords = (state: string): string => (Object.hasOwn(WORDS, state) ? WORDS[state]! : state);
+
+function lineLines(state: Readonly<Record<string, Fields>>, f: FacilityItem, shape: LineShape, make: Make): DetailLine[] {
+  const lines = [make(`${f.label} · production line`)];
+  if (shape.stand !== null) lines.push(...standHoldLines(state, shape.stand, make));
+  const status = [
+    ...(shape.state !== "" ? [`Status ${statusWords(shape.state)}`] : []),
+    ...(shape.batch ? [`SKU ${shape.batch.sku}`, `batch ${shape.batch.id}`] : []),
+  ];
+  if (status.length) lines.push(make(status.join(" · ")));
+  if (shape.stand !== null) lines.push(make(`Stand ${shape.stand}`, [shape.stand]));
+  return lines;
+}
+
+function facilityLines(
+  model: MapModel,
+  state: Readonly<Record<string, Fields>>,
+  f: FacilityItem,
+  fields: Fields,
+  make: Make,
+): DetailLine[] {
+  if (f.kind === "rack") return [make(`${f.label} · rack`), ...rackLines(model, f, make)];
+  if (f.kind === "staging_area") return [make(`${f.label} · staging area`), ...stagingLines(model, f, make)];
+  if (f.kind === "dock") return [make(`${f.label} · dock`), ...dockLines(model, f, make)];
+  if (f.kind === "stand") return [make(`${f.label} · stand`), ...standHoldLines(state, f.id, make)];
+  if (f.shape?.kind === "production_line") return lineLines(state, f, f.shape, make);
   const lines = [make(`${f.label} · ${f.kind.replace("_", " ")}`)];
   const slots = finite(fields["slots_in_use"]);
   if (f.kind === "buffer") {
