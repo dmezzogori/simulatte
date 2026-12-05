@@ -233,7 +233,7 @@ slot reads the `View` (`idle_vehicles`, `ready_vehicles`, `requests`, `pallets`,
 changes nothing, and its queries must be pure functions of the model's state.
 `Trigger` has `REQUEST_OPENED`, `PALLET_CREATED`, `POSITION_FREED`,
 `POSITION_FILLED`, `VEHICLE_IDLE`, `VEHICLE_READY`, `MISSION_RETURNED`,
-`PLACE_FREED`, `TRUCK_ARRIVED` and `TIMER`.
+`PLACE_FREED`, `WAY_FREED`, `TRUCK_ARRIVED` and `TIMER`.
 
 ```python
 from simulatte.intralogistics import Assign, Trigger
@@ -265,15 +265,20 @@ Rules to remember:
   node**, and takes no mission until then. Leaving is the rest slot's decision:
   the stock rest slots move it off, under any traffic controller. A model with
   charging and no rest slot keeps charged vehicles on their stations.
-- **Stock rest slots** move a vehicle that must move (charged, or on a service
-  node under occupancy control) to the standard-search node; when it has no
-  target and some vehicle is busy outside a wait or ready (its mission about
-  to start) they answer `Wait(now + retry_after)` (default 1.0), else `None`. A vehicle queued at a full station
-  is moved only off a service node, never to park. `NearestParking` leaves
-  where it stands a vehicle that may stay and has just ended a make-way move
-  (`view.move_ended(agv) == "make_way"`): a rest slot that parks a vehicle at
-  every `VEHICLE_IDLE` sends it back to the vehicles it made way for, which
-  make way in turn, and the run can loop for ever without a deadlock.
+- **Stock rest slots** decide rest once, when a vehicle ends a mission or a
+  charge: a vehicle that may stay and has just ended a rest or make-way move
+  (`view.move_ended(agv)` is not `None`) is not decided again. A vehicle that
+  must move (charged, or on a service node under occupancy control) goes to the
+  standard-search node; when it has none the slot keeps it and answers `None`,
+  never `Wait`, and asks again only when another vehicle releases what blocks it
+  (`Trigger.WAY_FREED`) or a place is freed (`PLACE_FREED`). There is no timer
+  and no `retry_after`. A traffic controller of your own that controls
+  occupancy must call `Coordinator.of(env).released(agv, resources)` when it
+  frees resources, or its kept vehicles wait for a `PLACE_FREED`. A vehicle
+  queued at a full station is moved only off a service node, never to park. A
+  rest slot of your own that parks a vehicle at every `VEHICLE_IDLE` sends one
+  that made way back to the vehicles it made way for, which make way in turn,
+  and the run can loop for ever without a deadlock.
 - **The service-node rule.** Under a traffic controller that controls occupancy,
   `Stay` on a service node from which the standard search finds a node is an
   invalid decision (`stay_on_service_node`), and so is leaving an idle vehicle

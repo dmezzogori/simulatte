@@ -389,7 +389,7 @@ The coordinator runs the decision round; the controller bundles the slots it ask
 ::: simulatte.intralogistics.Coordinator
     options:
       heading_level: 3
-      members: [request, cancel, add, make_way, before_round, apply, inputs, raise_trigger, of, view, fleets, requests]
+      members: [request, cancel, add, make_way, released, before_round, apply, inputs, raise_trigger, of, view, fleets, requests]
 
 ::: simulatte.intralogistics.TransportRequest
     options:

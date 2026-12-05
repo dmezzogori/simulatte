@@ -40,10 +40,14 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `Coordinator.before_round`, `apply` and `inputs`, `register_rules`, triggers that are members of any `StrEnum`.
   `InvalidDecision` carries the rule and the slot.
 - **Stock slots.** Dispatch: `NearestIdle`, `RoundRobin`. Rest: `StayInPlace`, `NearestParking` (both move a charged
-  vehicle off its station under any traffic controller, and ask again after `retry_after=1.0` while a vehicle that must
-  move has no target; `NearestParking` leaves where it stands a vehicle that may stay and has just ended a make-way
-  move, `View.move_ended`, since parking it again can loop for ever). Charging: `ThresholdThenFull(threshold=0.2,
+  vehicle off its station under any traffic controller; both decide rest once, when a vehicle ends a mission or a
+  charge, not at the end of a rest or make-way move, `View.move_ended`). Charging: `ThresholdThenFull(threshold=0.2,
   until=1.0)`, `EnergyAware(reserve=0.0, until=1.0)`.
+- **Asking again at a release.** A vehicle that must move and for which a stock rest slot finds no move is kept, and
+  asked again only when another vehicle releases what blocks it, or a place is freed: `ReservationController` tells the
+  coordinator of every release (`Coordinator.released(agv, resources)`), which raises `Trigger.WAY_FREED` for each kept
+  vehicle the release concerns; only the stock rest slots listen to it. A traffic controller of your own that controls
+  occupancy owes the same notice, or its kept vehicles are asked again only at a `PLACE_FREED`.
 - **Typed failures.** `RunFailure` with a kind (`invalid_decision`, `deadlock`, `battery_depleted`, `stalled`) and a
   `Diagnosis` (the instant, vehicles, missions, positions, held and requested resources, and for an invalid decision the
   slot, the decision, the rule and the view's inputs); `fail`, `Environment.failure` and the event `run.failed`.
@@ -175,9 +179,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   (`stay_on_service_node`), and a controller that decides rest and leaves idle there a vehicle raised `VEHICLE_IDLE` in
   that round fails the run; a vehicle with no way off at that instant stays, and a later instant does not check it again.
   A vehicle whose last rest move ended at this instant where it started (`Fleet.move_returned`) may stay for that instant;
-  the stock rest slots do not send the same move again at it, and ask again after `retry_after` while some vehicle is
-  busy outside a traffic or operational wait or is ready, its mission about to start (not one in a retry delay or queued
-  at a full station). Moving a vehicle off a service node, which `clear_service_nodes` did, is the rest slot's decision.
+  the stock rest slots do not send the same move again at it, and keep a vehicle with no way off until another vehicle
+  releases what blocks it or a place is freed (no timer: the stock rest slots answer no `Wait`, and the `retry_after`
+  of their development versions is gone). Moving a vehicle off a service node, which `clear_service_nodes` did, is the rest slot's decision.
 - **Make-way goes through the coordinator.** `Coordinator.make_way` serves the traffic controller. A vehicle with decided
   work, its charge queued or a mission's retry delay, is not moved to a node from which the router finds no route to that
   work. A chain of make-way moves ends when the vehicle starts a mission or is idle where it blocks no wait and may stay,

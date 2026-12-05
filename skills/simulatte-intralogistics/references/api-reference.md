@@ -720,6 +720,7 @@ class Coordinator:
     def cancel(self, request) -> None: ...  # ValueError for a request that is not open
     def raise_trigger(self, trigger: StrEnum, subject=None) -> None: ...
     def make_way(self, agv, target=None, *, concerned=()) -> bool: ...  # for the traffic controller
+    def released(self, agv, resources) -> None: ...  # a controller of occupancy frees resources of agv: WAY_FREED (W68)
 
     # hooks of a layer above
     def before_round(self) -> None: ...
@@ -755,6 +756,7 @@ class Trigger(StrEnum):
     VEHICLE_READY = "vehicle_ready"
     MISSION_RETURNED = "mission_returned"
     PLACE_FREED = "place_freed"
+    WAY_FREED = "way_freed"  # another vehicle released what blocks a vehicle a stock rest slot keeps; subject that vehicle
     TRUCK_ARRIVED = "truck_arrived"
     TIMER = "timer"
     # a layer above defines its own StrEnum; the coordinator accepts a member of any
@@ -832,17 +834,19 @@ node. `route_cost` and `energy` give `inf` without a route and fail the run for 
 ```python
 NearestIdle()  # dispatch: the idle vehicle of least (route cost, id) takes the oldest request it can serve
 RoundRobin()  # dispatch: candidates in turn
-StayInPlace(*, retry_after=1.0)  # rest: moves a vehicle that must move (charged on its station, or on a service node) to the standard-search node
-NearestParking(*, retry_after=1.0)  # rest: idle vehicles go to the parking area with a place of least route cost
+StayInPlace()  # rest: moves a vehicle that must move (charged on its station, or on a service node) to the standard-search node
+NearestParking()  # rest: idle vehicles go to the parking area with a place of least route cost
 ThresholdThenFull(threshold=0.2, until=1.0)  # charging: level/capacity <= threshold; station of least cost among those the level covers
 EnergyAware(reserve=0.0, until=1.0)  # charging: before a mission the level does not cover (plus the way to a station and the reserve)
 ```
 
 Dispatch slots listen to `REQUEST_OPENED`, `VEHICLE_IDLE`, `POSITION_FREED`, `PALLET_CREATED` and `TIMER`; rest slots to
-`VEHICLE_IDLE` and `PLACE_FREED`; charging slots to `VEHICLE_IDLE` and `VEHICLE_READY`. The rest slots answer `Wait(now
-+ retry_after)` when a vehicle that must move has no target and some vehicle is busy outside a wait or ready (its
-mission about to start; not one in a retry delay or queued at a full station), else `None`; they never send a vehicle
-queued at a full station to a parking area. A model with charging and no rest slot keeps charged vehicles on their
+`VEHICLE_IDLE`, `PLACE_FREED` and `WAY_FREED`; charging slots to `VEHICLE_IDLE` and `VEHICLE_READY`. The rest slots
+decide rest once, when a vehicle ends a mission or a charge (none for a vehicle that may stay and has just ended a rest or
+make-way move). A vehicle that must move and has no target is kept, with no `Wait`: it is asked again only when another
+vehicle releases what blocks it (`WAY_FREED`, raised by `Coordinator.released(agv, resources)`, which
+`ReservationController` calls at every release; a traffic controller of your own that controls occupancy must call it
+too) or at a `PLACE_FREED`. They never send a vehicle queued at a full station to a parking area. A model with charging and no rest slot keeps charged vehicles on their
 stations.
 
 ## Metrics

@@ -575,8 +575,8 @@ the [intralogistics guide](intralogistics.md#deadlocks-and-stuck-waits)). A rest
 is recorded: `fleet.move_returned(agv)` returns the move's purpose until the instant ends, and `None` otherwise. The stock
 rest slots do not send the same move again at that instant (it would end the same way, without end), and the round does not
 fail such a vehicle for standing on a service node for that instant. `fleet.move_ended(agv)` returns the purpose of a move
-that ended at this instant, arrived or given up, wherever it ended; `NearestParking` reads it to leave where it stands a
-vehicle that may stay and has just made way.
+that ended at this instant, arrived or given up, wherever it ended; the stock rest slots read it to take no decision for a
+vehicle that may stay and has just ended a move, since they decide rest once per mission or charge (W68).
 
 ### charge
 

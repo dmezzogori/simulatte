@@ -88,6 +88,7 @@ triggers. Components raise triggers as things happen.
 | `VEHICLE_READY` | a vehicle has nothing in progress and a queued mission | the vehicle |
 | `MISSION_RETURNED` | a mission gave up its unloaded travel and is confirmed again | the mission |
 | `PLACE_FREED` | a parking place or a station place is freed | the area or the station |
+| `WAY_FREED` | another vehicle released what blocks a vehicle that a stock rest slot keeps (`Coordinator.released`); only the stock rest slots listen to it | the kept vehicle |
 | `TRUCK_ARRIVED` | a truck arrives at its dock (a `Truck` raises it itself when it is made) | the truck |
 | `TIMER` | a slot's own `Wait` fires | the slot's name |
 
@@ -349,35 +350,46 @@ request whose destination is full stays open and is served at a later round.
 
 ### Rest
 
-`StayInPlace(retry_after=1.0)` and `NearestParking(retry_after=1.0)` listen to `VEHICLE_IDLE` and `PLACE_FREED`.
+`StayInPlace()` and `NearestParking()` listen to `VEHICLE_IDLE`, `PLACE_FREED` and `WAY_FREED`.
+
+**One decision per mission or charge.** The rest decision is taken once, when a vehicle ends a mission or a charge (its
+`VEHICLE_IDLE`). A vehicle that may stay where it stands and becomes idle at the end of a rest or make-way move
+(`view.move_ended`) is not decided again: it stays where the move left it, as in 0.18.0.
 
 **A charged vehicle leaves its station under any controller.** A vehicle that has charged and still stands on its station's
 node holds the place and takes no mission until it leaves, so the rest slot moves it, whichever traffic controller the model
-uses, and a vehicle that stands on a service node under a controller that controls occupancy is moved too. They examine
-every vehicle that must move, not only those raised in the round. For the first that has a node of the standard search they
+uses, and a vehicle that stands on a service node under a controller that controls occupancy is moved too. A vehicle that
+must move is decided when it comes to rest, raised or not. For the first that has a node of the standard search they
 answer `Send(agv, target, "rest")`; a target that is the node of a parking area of the fleet with a place available is sent
 as that area, so that the place is reserved. Staying anywhere else is the absence of a decision.
 
 `NearestParking` sends an idle vehicle to the parking area with a place available of least route cost (purpose `rest`),
 ties by the order of the fleet's areas. It leaves out the area on the vehicle's own node, an area on a node where it may
 not rest, and an area on a node it made way from in its current chain; when no area has a route, it falls back to
-`StayInPlace`'s rule. A vehicle that became idle at this instant at the end of a make-way move (`view.move_ended` is
-`"make_way"`) and may stay where it stands is not sent to park: it stays, as 0.18.0 left a vehicle that made way.
+`StayInPlace`'s rule. It sends a vehicle whether or not its way is free now: the vehicle waits in traffic like any travel.
 
 **A rest slot that parks a vehicle at every `VEHICLE_IDLE` can loop for ever.** `VEHICLE_IDLE` is raised at the end of a
 make-way move too. A slot that sends such a vehicle to park sends it back towards the vehicles it made way for; arriving, it
 asks the vehicles in the area, or beside it, to make way, and each of them, idle where it made way to, is sent back in turn.
 Nothing deadlocks and nothing fails, time advances, and the run never returns (random world 9930742 under
 `StandardTrafficPolicy` did so with `NearestParking` until it left such a vehicle where it stood). A rest slot of your own
-that parks idle vehicles should leave one whose `view.move_ended(agv)` is `"make_way"` where it is, unless it must move.
+that parks idle vehicles should leave one whose `view.move_ended(agv)` is not `None` where it is, unless it must move; the
+stock slots take no decision for it at all.
 
-**`retry_after`.** When a vehicle that must move has no target and some vehicle is busy and in neither `TRAFFIC_WAIT` nor
-`OPERATIONAL_WAIT`, or is ready (in `view.ready_vehicles()`: its queued mission starts at the end of the round), so that the
-network can still change by itself, the slot answers `Wait(now + retry_after)` and is asked again then. A vehicle in a retry
-delay (`view.delayed`) or whose charge request is queued at a full station is not ready and does not count, nor does a wait,
-which may never end. Otherwise the slot answers `None`, so that a run without a horizon can end. The vehicle stays where it
-is until a later `VEHICLE_IDLE` or `PLACE_FREED` asks again, which may never come: on a service node it may keep a vehicle
-waiting behind it for good (with staging areas, hold a row). `retry_after` is keyword-only, finite and above 0.
+**Kept until a release.** When a vehicle that must move has no target, the slot keeps it and answers no `Wait`: there is
+no timer and no test of progress. It is kept with the resources that block every way out of its node, when every arc
+leaving the node has a blocked item (under `ReservationController` and its own view), or with none. When another vehicle
+releases one of those resources, or any traffic resource for a vehicle kept with none, the reservation controller tells the
+coordinator (`Coordinator.released(agv, resources)`), which raises `WAY_FREED` for the kept vehicle; the slot asks again
+for it then, and at any `PLACE_FREED`, and at no other time. So a vehicle in a retry delay that frees the way when its delay
+ends asks the kept vehicle again as it moves off, and so does a ready vehicle whose mission starts. When nothing is ever
+released the vehicle stays where it is: on a service node it may keep a vehicle waiting behind it for good (with staging
+areas, hold a row), and a run without a horizon can end.
+
+**A traffic controller of your own.** One that controls occupancy owes the coordinator the same notice: call
+`Coordinator.of(env).released(agv, resources)` whenever it frees resources that `agv` held. Without it, a vehicle the stock
+rest slots keep under that controller is asked again only at a `PLACE_FREED` or its own `VEHICLE_IDLE`. The notice does
+nothing when no vehicle is kept.
 
 **A vehicle queued at a full station.** One whose charge request is queued (`CHARGING_WAIT`) is only moved off a service
 node by the rest slot and is never sent to park (a parking move spends energy no charging rule budgets): its search leaves
@@ -386,8 +398,8 @@ charge's travel, is left where it is: it goes on by itself when the delay ends, 
 meanwhile.
 
 **A move that gave up at once.** A vehicle whose rest move ended at the current instant without leaving its node
-(`view.move_returned` is `"rest"`) is not sent again at that instant. When it must move, it counts as one without a
-target, so the `Wait` above brings it back one `retry_after` later while some vehicle is busy outside a wait or ready.
+(`view.move_returned` is `"rest"`) is not sent again at that instant. When it must move, it is kept as one without a
+target, and asked again at a release by another vehicle.
 The give-ups of a vehicle's rest and make-way moves count against the traffic policy's bound
 (`StandardTrafficPolicy(max_give_ups=3)`) until one of its moves arrives or one of its missions concludes. A rest slot
 that keeps sending a vehicle into the same deadlock does not repeat it for ever: past the bound the vehicle's move is
@@ -439,11 +451,11 @@ The rule yields in these cases:
 - Nothing is checked under free flow, and the end of the round checks nothing for a controller that does not decide rest
   (a `Stay` it answers is still checked).
 
-The stock rest slots ask again, `retry_after` later, for every vehicle that must move and has no target, as long as some
-vehicle is busy outside a traffic or operational wait or is ready, its mission about to start (otherwise at the next
-`VEHICLE_IDLE` or `PLACE_FREED`), so they move it once a way off opens. A rest slot of your own need not; a vehicle it
-leaves on a service node after the instant it became idle is not failed, so a slot that should keep service nodes clear
-retries as the stock slots do.
+The stock rest slots keep every vehicle that must move and has no target, and ask again for it when another vehicle
+releases what blocks it or a place is freed (`WAY_FREED`, `PLACE_FREED`), so they move it once a way off opens. A rest slot
+of your own need not; a vehicle it leaves on a service node after the instant it became idle is not failed, so a slot that
+should keep service nodes clear asks again as the stock slots do (it may listen to `PLACE_FREED`; `WAY_FREED` is raised
+only for the vehicles the stock slots keep).
 
 ## Invalid decisions and run failures
 

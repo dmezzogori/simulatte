@@ -346,12 +346,16 @@ or its tail, and a step aside by a vehicle whose travel enters a row never lands
 
 **A row held by a vehicle with no mission.** A vehicle that has dropped off in a row and has nothing to do holds its zone
 until it leaves. The round does not fail it: when the standard search finds no way out at that instant the vehicle may
-stay, and the stock rest slots ask again (`Wait`) while some vehicle is busy outside a wait or ready, its mission about to
-start at the end of the round. A rest slot of your own must do the same, or the row stays held. A vehicle that stands out the retry delay of a mission or a charge in a row (`View.delayed`)
-holds it too, and the stock rest slots leave it where it is until its retry or a make-way move ends the delay.
-The rule does not remove every such row: in the lane stress, about one `WaitOnly` run in a hundred (21 and 27 of 2,000 in
-two ranges) still ends with a row held for more than 60 s by a vehicle with no mission, for instance behind an idle
-vehicle that `StayInPlace` left on the top of an aisle, which `WaitOnly` never moves.
+stay, and the stock rest slots keep it and ask again when another vehicle releases what blocks it (`WAY_FREED`) or a place
+is freed, so it leaves as soon as its way out opens, whoever opens it (W68). A rest slot of your own must ask again too, or
+the row stays held. A vehicle that stands out the retry delay of a mission or a charge in a row (`View.delayed`) holds it
+too, and the stock rest slots leave it where it is until its retry or a make-way move ends the delay.
+
+Rows are still held without a mission for a while in some runs, and that is not the rest slots' doing: in the lane stress
+under `WaitOnly`, nine runs of 600 hold a row for more than 60 s, the same nine under every retry rule tried, and in none
+is a vehicle left idle in a row with a way out free. In eight of them the holder is a vehicle on its rest move, in
+`TRAFFIC_WAIT` on its access node, waiting for its junction, on which a through vehicle waits on its own move for the aisle
+ahead; the ninth left after 71 s. These are rest moves that wait in traffic, which no rule of asking again changes.
 
 **Limits.**
 

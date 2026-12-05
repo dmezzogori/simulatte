@@ -132,6 +132,41 @@ with `--worlds 1000`, events 7,672,890 to 7,672,853, traffic waits 107,879 to 10
 32,286, stuck waits 4,986 to 4,989, missions concluded 100,225 to 100,223; failures 73 and 18, and 989 and 18, as
 before, no violation, every run returned. The new tests are listed under Decisions.
 
+
+### W68: the retry rule of the stock rest slots (fix round of plan 2, Task A)
+
+Davide ruled on 2026-12-05 (W68; R3 of `2026-12-02-warehouse-retry-rule.md`): the stock rest slots decide rest
+once per mission or charge and ask again for a vehicle that must move only at a release of what blocks it or at a freed
+place. Every test whose expectation changed, with its cause. The report forecast 19 tests; 27 test ids moved: its 19
+less one (the hash-seed digest of `tests/intralogistics/test_invariance.py` does not move: the report's switch was made
+in the test process only, so a fresh subprocess ran the old rule; with the rule in the code both sides agree), plus the
+eight ids of the `retry_after` parameter check (the report's switch kept `retry_after`; the ruling removes it) and the
+count of `Trigger` members (the report's switch used a trigger of its own).
+
+| Test id | Old | New | Cause |
+|---|---|---|---|
+| `test_stock_slots.py::test_the_slots_listen_to_their_triggers` | rest slots listen to `VEHICLE_IDLE`, `PLACE_FREED` | plus `WAY_FREED` | W68: the release asks again |
+| `test_stock_slots.py::test_the_rest_slots_refuse_a_retry_delay_that_is_not_finite_and_positive` (8 ids; replaced by `test_the_rest_slots_take_no_retry_delay`, 2) | `retry_after` checked, default 1.0 | `retry_after` refused (`TypeError`), no attribute | W68: no timer |
+| `test_stock_slots.py::test_the_rest_slot_asks_again_while_a_vehicle_that_must_move_has_no_way_off` | `Wait` one `retry_after` after 106.91, at least 10 retries before the move to `S4` | no `Wait`; kept at 106.91, moved to `S4` at 117.07 in a round with `WAY_FREED` for it | W68 |
+| `test_stock_slots.py::test_a_vehicle_on_a_service_node_whose_rest_move_gives_up_at_once_is_moved_later` (2 ids) | `Wait` at 0.0, sent again at 1.0 | no `Wait`; kept with no resource named, sent again at 2.0 when `vehicle-1` leaves `WH_A_OUT` | W68: the "any release" fallback |
+| `test_stock_slots.py::test_the_rest_slot_retries_while_the_only_other_vehicle_is_ready` (2 ids; renamed `..._asks_again_when_the_only_other_vehicle_starts_its_mission`) | `Wait` at 0.0, `vehicle-0` sent at 1.0 | `None` at 0.0, sent at 0.0 when `vehicle-1` leaves `N3` (`WAY_FREED`) | W68 closes W66: resolved by the release |
+| `test_stock_slots.py::test_a_vehicle_in_its_retry_delay_does_not_count_for_the_retry` (2 ids; renamed `test_a_vehicle_kept_behind_a_vehicle_that_never_leaves_is_not_asked_again`) | answers `Wait` at 0.0, `None` at 1.0 | `None` at 0.0 only; nothing released, `vehicle-0` stays | W68: no timer |
+| `test_stock_slots.py::test_a_vehicle_queued_at_a_full_station_does_not_count_for_the_retry` (2 ids; renamed `..._releases_nothing_for_the_kept_vehicle`) | `Wait`, `None`, `None` at 0.0, 0.5, 1.0; run ends at 1.0 | `None` at 0.0 and 0.5; run ends at 0.5 | W68: no timer |
+| `test_stock_slots.py::test_off_grid_questions_add_no_retry_chain` (renamed `test_a_kept_vehicle_is_asked_again_at_each_freed_place_and_at_no_other_time`) | one `Wait` per `retry_after` to 90.0, 28 between 10 and 18 | asked at 0.0, at each of the 20 `PLACE_FREED` and at 90.0, all `None` | W68: asked again at a freed place, no timer |
+| `test_lane_routes.py::test_a_row_held_by_a_vehicle_with_no_mission_is_not_failed_by_the_round` | ten `Wait` answers from 13.0, `B-0` out at 23.0 | one `None` at 13.0, `B-0` out at 23.0 in a round with `WAY_FREED` for it (`C-0` leaves the junction) | W68 |
+| `test_fleet_commands.py::test_the_error_keeps_its_rule_and_slot_through_a_copy` | `len(Trigger) == 10` | 11 | W68: `Trigger.WAY_FREED` |
+| `test_random_worlds.py::test_a_world_reproduces_its_pinned_run[88]` | fingerprint `f8b43522...` | `16fd64e2...` | W68 |
+| `test_random_worlds.py::test_a_world_reproduces_its_pinned_run[182]` | `deadlock` at 316.938, fingerprint `573a3895...` | `deadlock` at 340.981, fingerprint `48b487f1...` | W68 |
+| `test_random_worlds.py::test_a_replacement_hole_run_needs_the_fix_of_its_hole[replaced11-run11]` | 4315085 fastest replaced by 9933293 fastest | 9933293 fastest reaches its end but reports no open wait with the fixes undone; replaced by 9933475 fastest (`WaitOnly`), the first run under the fastest router from 9933000 on that needs the fixes and whose seed no other replacement uses | W68 |
+| `test_random_worlds.py::test_world_9930742_under_the_standard_policy_parks_no_vehicle_that_has_just_made_way_and_returns` | returns at 663.093 with 1,952 events | returns at 733.755 with 2,035 events, no failure, no violation (the report forecast 2,035) | W68: the single decision replaces `NearestParking`'s guard |
+| `test_layout_safety.py::test_clean_runs_exit_zero_and_are_counted` | `ReservationController` runs: arcs 1574, traffic waits 152, resolved deadlocks 19, simulated time 4431 | arcs 1576, traffic waits 157, resolved deadlocks 17, simulated time 4437 (stuck waits 2 and missions 105 unchanged) | W68 |
+| `test_layout_safety.py::test_the_worlds_that_draw_wait_only_are_also_run_under_the_standard_policy_and_counted_apart` | the same line, forced runs | the same new line | W68 |
+
+The examples' printed lines, the trace fixtures and the map frames do not move, as the report forecast.
+`benchmarks/large_fleet.py --until 600 --slice 600 --digest` moves: fingerprint `2493a01a...302` (44,518 events, 316
+traffic waits, 31 make-way moves) to `6afd2649...4e6` (44,527 events, 323 traffic waits, 29 make-way moves); 125
+orders completed and no failure either way. The new tests are in `tests/intralogistics/test_rest_retry.py`.
+
 ## Lane evidence
 
 Task 27, on bigboss (macOS, arm64, 12 cores), on the tree of its commit (base `6feb1632`), with other sessions running
