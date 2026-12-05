@@ -6,7 +6,10 @@
   Plan 2 implemented on `feature/warehouse`: its code is that of the head of stage 4 (`83389e75` with the fix wave of
   its final review and ruling R1, W67); the commits that follow `83389e75` hold its documentation, the amendments to
   five documents and its acceptance record, `specs/research/2026-12-02-warehouse-2-acceptance.md`, whose long gates are
-  run on the final tree. Plans 3 to 5 are not implemented.
+  run on the final tree. Plan 5 implemented on `feature/warehouse-studio`, whose head when its
+  documentation was written is `fdd41f4f`; its acceptance record is `specs/research/2026-12-02-warehouse-5-acceptance.md`.
+  All of its tasks are built except Task 69 (the plant frame), which needs plan 3, so §10 "Studio shows the plant" and
+  §11 row 5 stay open. Plans 3 and 4 are not implemented.
 - **Baseline:** `main` at `814bde89` (version 0.18.0 released, plus CI and dependency commits; the PyPy lanes
   run PyPy 3.12).
 - **Branch:** `feature/warehouse`, from `main`. This work is the 0.19.0 release.
@@ -21,7 +24,7 @@
 - **Plans:** nine files, listed in §11 with their task ranges: `plans/2026-12-02-warehouse-1a-groundwork.md`,
   `-1b-fleet-layer.md`, `-1c-migration.md`, `-2-components.md`, `-3a-configuration-and-builder.md`,
   `-3b-rules-and-slots.md`, `-3c-trace-kpis-failures.md`, `-4-demand-and-policies.md`, `-5-studio.md`. Plans 1 (its
-  three files) and 2 are implemented (see the status); plans 3 to 5 are not.
+  three files), 2 and 5 (except its Task 69) are implemented (see the status); plans 3 and 4 are not.
 - **Decision ids:** `W1` to `W67` (W66 decided in part, its main question open), recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
   were taken while the plans were written. Of those, Davide confirmed W36, W37, W46 to W50, W54 and W55 and ruled on
   W53 on 2026-12-02; the others await his confirmation. W60 and W61 are his rulings of 2026-12-03 on the two points the
