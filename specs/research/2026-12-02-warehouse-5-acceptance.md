@@ -66,8 +66,8 @@ holder is empty in `initialState`.
 
 ## Bench
 
-The figures are taken at the bench's fitted zoom, which is symbol level (`scene.fit()` in `studio/bench/main.ts`, lines
-288 to 290). Drawing at true size, where each rack slot is a stripe of its own, and panning are not measured; the final
+The figures are taken at the bench's fitted zoom, which is symbol level (the scene fits the view on its first render,
+`studio/packages/scene/src/index.ts`, line 331, and the timing loops of `studio/bench/main.ts` never move the camera). Drawing at true size, where each rack slot is a stripe of its own, and panning are not measured; the final
 review's estimate of the JavaScript side alone is 0.10 ms per frame for a rack of 500 slots at true size and 0.8 ms for
 5,000, not a measurement of the whole frame.
 
@@ -115,6 +115,7 @@ file). At most four worker processes at a time, one batch at a time; none of min
 | Python suite with coverage | `uv run --all-extras pytest -n 4` | pass | `Required test coverage of 99% reached. Total coverage: 99.37%` and `7615 passed, 1 skipped, 12 warnings in 391.11s (0:06:31)` |
 | Lint | `uv run --all-extras ruff check src tests` | pass | `All checks passed!` |
 | Format of the code | `uv run --all-extras ruff format --check src tests` | pass | `405 files already formatted` |
+| Python types | `uv run --all-extras ty check src` (run by the controller on `dbddf0c4`, whose Python is that of `514fb9a9`) | pass | `All checks passed!` |
 | TypeScript types | `pnpm typecheck` (in `studio/`) | pass | six packages `Done`, no error |
 | TypeScript tests | `pnpm test` | pass | trace 400, playback 24, scene 382 (16 files), export 15, viewer 86 (14 files), all passed |
 | Build | `pnpm build` | pass | `built in 3.75s` (the chunk-size warning that was there before) |
