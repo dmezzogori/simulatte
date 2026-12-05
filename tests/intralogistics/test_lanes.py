@@ -38,6 +38,7 @@ from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.network import TrafficNetwork, Zone
 from simulatte.intralogistics.pallet import PositionState, create_pallet
 from simulatte.intralogistics.reservation import ReservationController
+from simulatte.intralogistics.staging import StagingArea
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from simulatte.layout import Explicit
 from tests.intralogistics.lane_support import LANE_TYPE, Aisles, LaneWorld, lane_graph, lane_world, lane_zones
@@ -710,6 +711,150 @@ def test_the_cases_of_step_2_with_no_corridor_through_a_row(name: str, policy: s
     assert corridors(run.world.traffic.network) == {"corridor:ET": frozenset({"SJ2", "ST", "ET", "EJ2"})}
     assert [(n, t) for n, t in arrivals_of(run.record, "B-0") if t > 11.0][:1] == [("P1_0", 28.0)]
     assert [(n, t) for n, t in arrivals_of(none.record, "B-0") if t > 11.0][:1] == [("P1_0", 27.0)]
+
+
+STUB_CHAIN = ("QS", "XS", "JS", "SA", "P0_0", "P0_1", "P0_2", "EA", "JE", "XE", "QE")
+STUB_ROW = ("SA", "P0_0", "P0_1", "P0_2", "EA")
+
+
+def stub_world(
+    policy: Any,
+    *,
+    spur: bool = False,
+    capacities: dict[str, int] | None = None,
+    controller_first: bool = False,
+) -> LaneWorld:
+    """One row of three positions whose junctions JS and JE have two neighbours each: the chain QS, XS, JS, SA, P0_0 to
+    P0_2, EA, JE, XE, QE joins the two ports QS and QE (capacity 2), and two loops close the world above (QS, a, c, QE)
+    and below (QS, b, e, f, d, QE); the source hangs below QS, the sink below QE. With `spur`, P0_1 is joined to ``a``
+    by Y1 and Y2, so P0_1 is a port. Fleet B: B-0 on the source, B-1 on ``b``. With `controller_first` the reservation
+    controller is built before the staging area."""
+    xs = {name: float(x) for x, name in enumerate(STUB_CHAIN)}
+    points = {
+        **{name: (x, 0.0) for name, x in xs.items()},
+        **{"SRC": (0.0, -1.0), "SNK": (10.0, -1.0), "a": (0.0, 1.0), "c": (10.0, 1.0)},
+        **{"b": (-1.0, 0.0), "d": (11.0, 0.0), "e": (-1.0, 2.0), "f": (11.0, 2.0)},
+    }
+    pairs = [
+        *zip(STUB_CHAIN, STUB_CHAIN[1:]),
+        *[("SRC", "QS"), ("SNK", "QE"), ("QS", "a"), ("a", "c"), ("c", "QE")],
+        *[("QS", "b"), ("b", "e"), ("e", "f"), ("f", "d"), ("d", "QE")],
+    ]
+    if spur:
+        points.update(Y1=(5.0, 1.0), Y2=(3.0, 1.0))
+        pairs += [("P0_1", "Y1"), ("Y1", "Y2"), ("Y2", "a")]
+    nodes = {name: Node(name, x, y) for name, (x, y) in points.items()}
+    graph = LayoutGraph(nodes.values(), [Arc(nodes[u], nodes[v]) for u, v in pairs])
+    env = Environment(debug=True)
+    lane = {"members": [*STUB_ROW, *zip(STUB_ROW, STUB_ROW[1:])], "capacity": 1, "hold_back": True}
+    env.layout.set_network(Explicit(graph, capacities={"QS": 2, "QE": 2, **(capacities or {})}, zones={"lane:0": lane}))
+    ref = env.layout.node
+
+    def controller() -> ReservationController:
+        return ReservationController(env=env, graph=env.layout.graph(), policy=policy)
+
+    traffic = controller() if controller_first else None
+    area = StagingArea(
+        env=env,
+        name="AREA",
+        rows=[[ref("P0_0"), ref("P0_1"), ref("P0_2")]],
+        access=[(ref("SA"), ref("EA"))],
+        pitch=(1.0, 1.0),
+        margin=(0.25, 0.25),
+        heading=0.0,
+    )
+    source = Buffer(env=env, name="source", node=ref("SRC"), capacity=3, source=[SKU_A])
+    sink = Buffer(env=env, name="sink", node=ref("SNK"), capacity=3, sink=True)
+    traffic = traffic or controller()
+    vehicles = {
+        name: AGV(env=env, agv_type=LANE_TYPE, agv_id=name, initial_node=ref(node))
+        for name, node in (("B-0", "SRC"), ("B-1", "b"))
+    }
+    fleet = Fleet(
+        env=env, graph=env.layout.graph(), vehicles=list(vehicles.values()), traffic_controller=traffic, name="B"
+    )
+    coordinator = Coordinator(env=env, fleets=[fleet], controller=Controller())
+    return LaneWorld(env, area, source, sink, {"B": fleet}, vehicles, coordinator, traffic)
+
+
+def without_the_rule(traffic: ReservationController) -> dict[str, frozenset[str]]:
+    """The corridors that the controller's network would have with no node left out."""
+    network = traffic.network
+    graph = network.graph
+    return corridors(
+        TrafficNetwork(graph, capacities={n: network.capacity(n) for n in graph.nodes}, zones=network.zones)
+    )
+
+
+@pytest.mark.parametrize("policy", POLICIES)
+def test_a_chain_through_a_row_is_dropped_whole(policy: str) -> None:
+    """A known limit of R1 (controller ruling R11): when a row's junctions have two neighbours, the corridor through the
+    row runs on to the ports QS and QE, and it is dropped whole, so the stretches QS, XS, JS and JE, XE, QE outside the
+    row get neither a corridor nor a zone. B-0 drops off at P(0,2) and is sent out to ``a`` at 12; B-1, sent to P(0,1)
+    at 10.5, meets it head-on on that stretch: under ``WaitOnly`` the run fails ``deadlock`` at 16 with B-0 on JS and
+    B-1 waiting on XS; the standard policy resolves it and both pallets arrive. (With the corridor derived, before R1,
+    the run under ``WaitOnly`` completed.) A refinement of the rule shows as a change here."""
+    w = stub_world(policy_of(policy))
+    env = w.env
+    env.activate()
+    assert isinstance(w.traffic, ReservationController)
+    assert corridors(w.traffic.network).keys() == {"corridor:a", "corridor:b"}
+    assert set(without_the_rule(w.traffic)["corridor:EA"]) == set(STUB_CHAIN)
+    bounded(env, SCENARIO_STEPS)
+    failure = None
+    try:
+        for t, act in ((0.0, assign("source", (0, 2), "B-0")), (10.5, assign("source", (0, 1), "B-1", index=1))):
+            env.run(until=t) if t > env.now else None
+            act(w)
+        env.run(until=12.0)
+        leave("B-0", "a")(w)
+        env.run(until=120.0)
+    except RunFailure as error:
+        failure = (error.kind, float(env.now))
+    where = {name: (agv.current_node.id, agv.state.name) for name, agv in w.vehicles.items()}
+    occupied = [position.id for position in w.area.positions if position.pallet is not None]
+    if policy == "wait_only":
+        assert failure == ("deadlock", 16.0)
+        assert where == {"B-0": ("JS", "UNLOADED_TRAVEL"), "B-1": ("XS", "TRAFFIC_WAIT")}
+        assert occupied == ["AREA/2"]
+    else:
+        assert failure is None
+        assert where == {"B-0": ("a", "IDLE"), "B-1": ("P0_1", "IDLE")}
+        assert occupied == ["AREA/1", "AREA/2"]
+
+
+@pytest.mark.parametrize(
+    ("spur", "capacities", "port_corridor", "nodes"),
+    [
+        (True, None, "corridor:Y1", {"P0_1", "Y1", "Y2", "a"}),
+        (False, {"SA": 2}, "corridor:JS", {"QS", "XS", "JS", "SA"}),
+    ],
+    ids=["a position joined outside the rows", "an access node of capacity 2"],
+)
+def test_a_corridor_that_touches_a_row_at_a_port_is_not_derived(
+    spur: bool, capacities: dict[str, int] | None, port_corridor: str, nodes: set[str]
+) -> None:
+    """R1 counts the ports: a corridor whose only row node is its port (P0_1 joined to ``a`` by a spur, or the access
+    node SA given capacity 2) is not derived, unlike under the test-only patch that preceded the rule, which looked at
+    the interior nodes only. Every other corridor without a row node is."""
+    w = stub_world(WaitOnly(), spur=spur, capacities=capacities)
+    w.env.activate()
+    assert isinstance(w.traffic, ReservationController)
+    every = without_the_rule(w.traffic)
+    assert every[port_corridor] == nodes
+    assert len(nodes & set(STUB_ROW)) == 1
+    assert corridors(w.traffic.network) == {cid: ns for cid, ns in every.items() if not ns & set(STUB_ROW)}
+    assert port_corridor not in corridors(w.traffic.network)
+
+
+@pytest.mark.parametrize("controller_first", [False, True])
+def test_the_rule_does_not_depend_on_the_order_of_construction(controller_first: bool) -> None:
+    """The controller reads the lanes when it builds its network at activation, so a staging area built after the
+    controller is left out of corridor derivation as one built before it."""
+    w = stub_world(WaitOnly(), controller_first=controller_first)
+    w.env.activate()
+    assert isinstance(w.traffic, ReservationController)
+    assert corridors(w.traffic.network).keys() == {"corridor:a", "corridor:b"}
 
 
 @pytest.mark.parametrize("seed", [9_941_020, 9_941_695])

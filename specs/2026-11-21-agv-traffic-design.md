@@ -1507,10 +1507,13 @@ lane is made of the existing zone, hold-back and service-node mechanisms.
   `TrafficNetwork` at activation, the `ReservationController` passes the nodes of every lane of the live holders
   (`Holder.lanes()`) as `no_corridor`, and no corridor with one of them among its nodes, interior or port, is derived.
   Corridors that touch no row are unchanged, so a model without a staging area keeps its results; no layout-file field
-  is added (files keep 1.0 and 1.1, W36) and bundles do not change.
+  is added (files keep 1.0 and 1.1, W36) and bundles do not change. Because ports count, a corridor that touches a row only at a port is not derived
+  either, and a chain through a row is dropped whole: when a row's junction has only two neighbours, the chain's
+  stretch outside the row gets neither a corridor nor a zone, and two vehicles may meet head-on there (a known limit,
+  ruling R11 of the acceptance record).
 - **A row held by a vehicle with no mission.** The round does not fail it: a vehicle for which the standard search finds
   no node at the instant it becomes idle may stay, and the stock rest slots retry while some vehicle is busy outside a
-  wait. A vehicle in the retry delay of a mission or a charge holds its row as well, and the rest slots leave it. The
+  wait or ready, its mission about to start (W66 in part). A vehicle in the retry delay of a mission or a charge holds its row as well, and the rest slots leave it. The
   stress counts these episodes (`HELD_BOUND` = 60 s); it found 42 in 39 `WaitOnly` runs and one under the standard policy.
 - **Evidence.** The cases of §9 (one vehicle for each lane, the way out held, two rows of one area, both sides at once,
   through traffic passing a junction while a vehicle waits for its row, the two-way cycle) are tests under both policies;

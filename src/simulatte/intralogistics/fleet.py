@@ -411,9 +411,11 @@ class Fleet(Entity, kind="fleet"):
         self.executor.revoked(mission, head=head)
 
     def replace_pallet(self, mission: Mission, pallet: Pallet) -> None:
-        """Give the confirmed `mission` another pallet: the checks of :meth:`revoke`, then those of the pallet in
-        :meth:`assign` (its position, its exit, the destination, ``compatible``, the ``check_reachable`` of its
-        holder), ``rules.check_replace`` and the routes from the mission's start node (``unreachable``).
+        """Give the confirmed `mission` another pallet: the checks of :meth:`revoke` except ``rules.check_revoke`` and
+        the routes of a follower (a mission of the fleet, ``unknown_mission``, not started, ``mission_started``), then
+        those of the pallet in :meth:`assign` (its position, its exit, the destination, ``compatible``, the
+        ``check_reachable`` of its holder), ``rules.check_replace`` and the routes from the mission's start node
+        (``unreachable``).
 
         Applying: the exit reservation moves from the previous pallet to `pallet` (``replaced``) and
         ``rules.replaced`` is called.

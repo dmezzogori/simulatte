@@ -15,13 +15,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from itertools import pairwise
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
+from simulatte.intralogistics.pallet import Holder
 from simulatte.layout.errors import LayoutError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from simulatte.environment import Environment
     from simulatte.intralogistics.graph import LayoutGraph, Node
     from simulatte.intralogistics.network import Zone
     from simulatte.intralogistics.routing import Route, Router, RouteRequest
@@ -71,6 +73,19 @@ class Lane:
 
     def __repr__(self) -> str:
         return f"Lane(area={self.area.name!r}, row={self.row})"
+
+
+def live_lanes(env: Environment) -> dict[Node, Lane]:
+    """The lane of each node of a lane (access nodes and positions) of a live holder of `env` (``Holder.lanes``); the
+    fleet's executor reads it for its lane nodes and the reservation controller for the nodes it derives no corridor
+    over (ruling R1)."""
+    found: dict[Node, Lane] = {}
+    for entity in env.entities.live():
+        if isinstance(entity, Holder):
+            for lane in cast("tuple[Lane, ...]", entity.lanes()):
+                for node in lane.nodes:
+                    found[node] = lane
+    return found
 
 
 def _ids(nodes: Sequence[Node]) -> str:

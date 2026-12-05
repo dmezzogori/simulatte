@@ -300,9 +300,9 @@ the layout is prepared, with a `LayoutError` that names the area, the row and th
   junction is a node of another area's row: **rows may not be joined to other rows**.
 
 Lanes are fixed at activation. The fleet computes its lane nodes, the lane of each, and its service nodes then, and the
-reservation controller leaves the lane nodes out of corridor derivation then, from the areas that exist: an area built afterwards checks its own rows, as above, but no fleet sees it, and a vehicle added to a
-fleet afterwards is not checked against the rows. A vehicle placed on a lane node at activation raises `ValueError`
-naming the vehicle and the lane.
+reservation controller leaves the lane nodes out of corridor derivation then, from the areas that exist: an area built
+afterwards checks its own rows, as above, but no fleet sees it, and a vehicle added to a fleet afterwards is not checked
+against the rows. A vehicle placed on a lane node at activation raises `ValueError` naming the vehicle and the lane.
 
 **Where a vehicle waits.** With `hold_back`, the zone is part of the claim of the leg onto the row's junction, granted
 all or nothing together with the rest of the claim. A vehicle that finds the row held therefore waits on the node before
@@ -319,6 +319,17 @@ kept by a vehicle standing on one junction would block the way out of a vehicle 
 lane stress rows then stayed held to the end of a run under `WaitOnly`. Corridors that touch no row are derived as
 before, so a model without a staging area is unchanged; in a model with one, the corridors through its rows are absent,
 also from the recorded state (a corridor is recorded as a `zone` entity with the rule `same_direction`).
+
+Two consequences follow from counting every node of a corridor, its ports included:
+
+- A corridor that touches a row only at a port is not derived either: a chain from a position joined to a node outside
+  the rows, or from an access node given capacity 2. Fleet routes enter and leave a row only by its access nodes, so
+  such a chain carries no route into the row.
+- A chain through a row is dropped whole. When a row's junction has only two neighbours, the chain runs on past the
+  junction to the next port, and its stretch outside the row gets neither a corridor nor a zone: two vehicles can meet
+  head-on there, which under `WaitOnly` is a deadlock that a corridor would have prevented. Give each row's junction
+  three or more neighbours (a junction on an aisle that runs on in both directions does), as the examples and the
+  stress worlds do.
 
 **Routes.** Routers know nothing of rows. Every route of the fleet layer that starts or ends inside a row is composed: the
 router's route outside the rows, and the row's own path inside (`lanes.lane_route`). A vehicle that leaves a row follows a

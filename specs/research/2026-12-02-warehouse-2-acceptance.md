@@ -5,8 +5,9 @@ Each task of plan 2 that changes or deletes a test of plan 1, or runs a gate, ad
 
 ## Result
 
-Plan 2 (Tasks 21 to 32) is implemented on `feature/warehouse`. Its code is that of `83389e75`; the commit of Task 32
-adds the documentation, the amendments to five documents and this record. Tasks 21, 29 and 30 were built by plan 1.
+Plan 2 (Tasks 21 to 32) is implemented on `feature/warehouse`. Its code is that of the head of stage 4: `83389e75`
+with the fix wave of the final review, ruling R1 (W67) and W66 in part; the commit of Task 32 and those after it add the
+documentation, the amendments to five documents and this record. Tasks 21, 29 and 30 were built by plan 1.
 The work is to be read against §5.2, §5.6, §5.9, W5, W16, W24, W31 and W36 to W38 of the design.
 
 | Task | Commits | Built |
@@ -48,6 +49,13 @@ against):
 - Through traffic toward a vehicle waiting for a row on a two-way aisle closes a cycle (Task 27, Step 2): a deadlock
   under `WaitOnly`.
 - A vehicle waiting for row `r` stands on row `r - 1`'s junction when junctions are consecutive.
+- A corridor chain through a row is dropped whole (R1, W67; controller ruling R11). When a row's junction has only two
+  neighbours, the chain runs on past it to the next port, and the stretch outside the row (in the review's case QS, XS,
+  JS before SA, P0_0 to P0_2, EA, then JE, XE, QE) gets neither a corridor nor a zone. The review's case completed with
+  the corridor and deadlocks under `WaitOnly` without it (B-0 on JS, B-1 waiting on XS at 16.0); the standard policy
+  completes it (`test_lanes.py::test_a_chain_through_a_row_is_dropped_whole` pins both). The plant's geometry
+  (junctions on backbones, three or more neighbours) and every evidence world do not have it. Owner: plan 3 (geometry
+  check: a row's junction has three or more neighbours); refinement for Davide.
 - A transport request destined to a truck that departs: `Fleet.assign` refuses its positions (`holder_retired`), and
   since the final review's fix wave `View.first_free` answers None for a retired holder, so the stock dispatch slots
   leave the request open instead of proposing it. At the coordinator level `coordinator.request` still accepts a
@@ -63,6 +71,11 @@ against):
   queue of two, a battery level of exactly 0 on its station refuses the revoke `unreachable`, and idle power that
   overdrew the battery fails the run `battery_depleted` at the revoke. Owner: plan 3, which decides whether a revoke
   should read battery state at all.
+- W66's retry does not count a vehicle in a retry delay, and the end of its delay raises only `VEHICLE_READY`, to which
+  the stock rest slots do not listen. So a vehicle left on a service node whose way out only that delayed vehicle could
+  clear stays there until a later `VEHICLE_IDLE` or `PLACE_FREED`. Options for the later ruling: the rest slots listen
+  to `VEHICLE_READY`, or a delayed vehicle counts as progressing (bounded by the delay and `max_give_ups`); either moves
+  pinned results. Owner: Davide, with W66's open question.
 - The idle-search cost from inside a row: one idle search asked the router 18 times in the 40-node lane world, 6 of them
   with `avoid`, which the kept searches do not serve, and 45 times at 214 nodes (final review). Owner: plan 3, which
   measures it on the plant's layout before its slots are fixed.
@@ -588,7 +601,7 @@ the commit and the machine:
 
 ## Decisions
 
-The decisions of the plan (D1 to D8 of `plan-common.md`), the rulings of the coordinator during the work (R1 to R9),
+The decisions of the plan (D1 to D8 of `plan-common.md`), the rulings of the coordinator during the work (R1 to R9, and R11 of the review of R1),
 Davide's partial ruling on W66, and the decisions that Tasks 26 to 28 and 31 took where the plan left a choice open. The design's section 4 records each D
 under a W id; Davide confirmed W36, W37 and W46 to W48 on 2026-12-02, and the others await his confirmation.
 
@@ -614,7 +627,11 @@ Rulings of the coordinator, by id (the text of each is below, under the task it 
   when it starts the run, with no layout-file field; files keep 1.0 and 1.1, bundles do not change, and only models with
   a staging area change. The evidence (lane stress, 2,000 worlds from 9940000, on `62f68fb0`): with row corridors,
   `WaitOnly` rows held over 60 s 42, rest-slot `Wait` answers 3,649, missions 47,135; without them, 21, 641 and
-  50,355; no violation either way; deadlock failures 1,610 against 1,618.
+  50,355; no violation either way; deadlock failures 1,610 against 1,618. The rule counts every node of a corridor,
+  its ports included, so a corridor that touches a row only at a port (a position joined to a node outside the rows,
+  an access node of capacity 2) is not derived either, unlike the test-only patch that preceded it, which looked at
+  the interior nodes only (`test_lanes.py::test_a_corridor_that_touches_a_row_at_a_port_is_not_derived`); and a chain
+  through a row is dropped whole (Result, limits; R11).
 - **W66 in part** (decided by Davide on 2026-12-05; it was a follow-up of the final review, I2, and of Task 27's
   finding c): stage 2's ruling 23 stays (the stock rest slots are asked at every `VEHICLE_IDLE` and `PLACE_FREED` and
   retry a vehicle that must move), and its retry gap is fixed in stage 4. `_progressing` (`policies.py`) counted only a
@@ -626,7 +643,9 @@ Rulings of the coordinator, by id (the text of each is below, under the task it 
   `test_stock_slots.py::test_the_rest_slot_retries_while_the_only_other_vehicle_is_ready` (a built world: before, the
   sink's node held and the other vehicle's wait stuck, no mission concluded; now `Wait` at 0.0, the move at 1.0, the
   mission concluded), `::test_a_vehicle_in_its_retry_delay_does_not_count_for_the_retry` and
-  `::test_a_vehicle_queued_at_a_full_station_does_not_count_for_the_retry`. Whether the rest decision is taken once per
+  `::test_a_vehicle_queued_at_a_full_station_does_not_count_for_the_retry`. The three extra stuck waits over 1,000
+  worlds of `layout_safety.py` come with no new failure kind: the failure counts are unchanged. A vehicle in a retry
+  delay is still not counted (Result, limits). Whether the rest decision is taken once per
   mission or charge, as in 0.18.0, stays open until plan 3's first profile (design W66).
 - **R2** (Task 26): the direction of a departure is kept in the executor's own record; the protocol
   `departed(agv, node)` is unchanged. The reason: plan 2 changes no signature of plan 1, and plan 3b reads it as it is.
@@ -651,6 +670,10 @@ Rulings of the coordinator, by id (the text of each is below, under the task it 
 - **R9** (Task 31): the components trace fixture uses chunks of 2,000 events. The reason: the brief's 200 was written for
   the short traffic example; about seven chunks still exercise a seek across chunks, and the expected values are ten
   times smaller (725 KB and 664 KB).
+- **R11** (review of R1, 2026-12-05): a corridor chain through a row is dropped whole, its stretch outside the row
+  included, and this is recorded as a known limit (Result, limits) rather than refined now. The reason: the plant's
+  geometry and every evidence world give each junction three or more neighbours, where the chain ends at the junction;
+  refining the rule (deriving the outside stretch as a corridor of its own) is for Davide to decide.
 
 
 Rulings of the coordinator on the open choices of Task 26 (2026-12-04):

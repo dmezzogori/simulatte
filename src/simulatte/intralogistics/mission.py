@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import weakref
 from enum import Enum
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple
 
 import simpy
 
@@ -30,8 +30,7 @@ from simulatte.intralogistics.events import (
     MissionStateChanged,
     ServicePhase,
 )
-from simulatte.intralogistics.lanes import lane_route
-from simulatte.intralogistics.pallet import Holder
+from simulatte.intralogistics.lanes import lane_route, live_lanes
 from simulatte.intralogistics.routing import RouteRequest
 from simulatte.intralogistics.travel import TravelExecutor, TravelOutcome
 
@@ -331,13 +330,7 @@ class MissionExecutor:
 
     def _find_lanes(self) -> dict[Node, Lane]:
         """The lane of each node of a lane of a live holder of the environment."""
-        found: dict[Node, Lane] = {}
-        for entity in self.env.entities.live():
-            if isinstance(entity, Holder):
-                for lane in cast("tuple[Lane, ...]", entity.lanes()):
-                    for node in lane.nodes:
-                        found[node] = lane
-        return found
+        return live_lanes(self.env)
 
     # TravelHost
 
