@@ -66,7 +66,8 @@ NodeRole = Literal[
 """What a node of the plant's network is (G-26 to G-35)."""
 
 _SERVICE_ROLES: frozenset[NodeRole] = frozenset({"line", "slot", "position", "row_access", "dock", "station"})
-"""The roles whose nodes are service nodes (G-36, F-13); the junctions of the rows are added to them."""
+"""The roles whose nodes are service nodes (G-36, F-13); the junctions of the rows and the nodes of the aisle zones
+(W72 with W56: in a longitudinal warehouse the accesses ``W<k>:in`` and ``W<k>:out``) are added to them."""
 
 _INTERFACES = ("A", "B", "C")
 
@@ -80,8 +81,9 @@ class PlantNetwork:
     nodes.
     ``capacities`` maps every node id to its capacity, ``zones`` the lane zones of the rows and then the aisle zones
     (W72, G-38), one per service aisle, by id in the form ``Explicit`` takes, ``roles`` every node id to its role, and
-    ``service_nodes`` holds the ids of G-36's service nodes: the lines, the rack service nodes, the staging positions,
-    the row access nodes and their junctions, the docks and the stations.
+    ``service_nodes`` holds the ids of G-36's service nodes: the lines, the nodes of the aisle zones (the rack service
+    nodes and, in a longitudinal warehouse, each aisle's two accesses; W72), the staging positions, the row access
+    nodes and their junctions, the docks and the stations.
     """
 
     graph: LayoutGraph
@@ -372,6 +374,13 @@ def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lane
         arcs.append(Arc(nodes[v], nodes[u], bidirectional=False, length=length, passing=passing))
 
     service = {node_id for node_id, node_role in build.roles.items() if node_role in _SERVICE_ROLES} | junctions
+    service |= {  # W72 with W56: no vehicle rests on a node of an aisle's zone, and so holds the aisle
+        member
+        for zone_id, zone in zones.items()
+        if zone_id.startswith(AISLE_ZONE_PREFIX)
+        for member in zone["members"]
+        if isinstance(member, str)
+    }
     return PlantNetwork(
         graph=LayoutGraph(nodes.values(), arcs),
         capacities=MappingProxyType({node_id: capacities[node_id] for node_id in nodes}),

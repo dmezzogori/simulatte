@@ -9,7 +9,6 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from fractions import Fraction
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -275,14 +274,13 @@ def test_ac49_sr01_network() -> None:
     }
     assert list(net.zones)[-1] == "aisle:W0" and net.aisle_zones == ("aisle:W0",)
 
-    # 101 service nodes (G-36): the line, the 6 rack service nodes, 66 positions, 12 row access nodes, their 12
-    # junctions, the dock and the 3 stations.
+    # 103 service nodes (G-36): the line, the aisle zone's 8 nodes (the 6 rack service nodes and, W72 with W56, the
+    # accesses W0:in and W0:out; 101 before W72's fix), 66 positions, 12 row access nodes, their 12 junctions, the
+    # dock and the 3 stations.
     junctions = {f"B:{j}" for j in (1, 2, 3, 5, 6, 7)} | {f"C:{j}" for j in (1, 2, 3, 5, 6, 7)}
     rows = {n for area, row in ROWS for n in row_ids(area, row)}
-    assert net.service_nodes == frozenset(
-        {"L1", "D0", "SA", "SB", "SC", *(f"W0:{v}" for v in range(6)), *rows, *junctions}
-    )
-    assert len(net.service_nodes) == 101
+    assert net.service_nodes == frozenset({"L1", "D0", "SA", "SB", "SC", *aisle, *rows, *junctions})
+    assert len(net.service_nodes) == 103
 
     # Every service node is reachable both ways from every parking node in an empty plant.
     graph = net.graph
@@ -575,7 +573,8 @@ def lane_checks(net: PlantNetwork, g: PlantGeometry) -> None:
 def aisle_checks(net: PlantNetwork, g: PlantGeometry) -> None:
     """W72, G-38: one zone ``aisle:W<k>`` per service aisle, capacity 1 with hold-back, after the lane zones; its member
     nodes are every node on the aisle's axis between its ends that is not a crossing (a slot, or longitudinal a
-    warehouse access), its pairs the consecutive member nodes on the axis with no crossing between them."""
+    warehouse access), its pairs the consecutive member nodes on the axis with no crossing between them. Every member
+    node is a service node (W72 with W56), and no crossing is."""
     longitudinal = g.end_aisles == ()
     nodes = nodes_by_id(net)
     assert net.aisle_zones == tuple(f"aisle:W{aisle.index}" for aisle in g.aisles)
@@ -596,6 +595,7 @@ def aisle_checks(net: PlantNetwork, g: PlantGeometry) -> None:
         assert {m for m in zone["members"] if isinstance(m, str)} == set(members)
         assert {frozenset(m) for m in zone["members"] if not isinstance(m, str)} == {frozenset(p) for p in pairs}
         assert len(zone["members"]) == len(members) + len(pairs)
+        assert set(members) <= net.service_nodes and not any(net.roles[n] == "cross" for n in net.service_nodes)
 
 
 def junction_ports(net: PlantNetwork) -> list[str]:
@@ -713,38 +713,35 @@ def short_last_legs(net: PlantNetwork, extent: float) -> list[tuple[str, str, fl
     return sorted(found, key=lambda leg: (leg[2], leg[0], leg[1]))
 
 
+BASE_LEGS = [
+    leg
+    for f in "ABC"
+    for leg in ((f"{f}:base+", f"{f}:0", 1.0), (f"{f}:base-", f"{f}:0", 1.0), (f"{f}:park", f"P{f}", 1.0))
+]
+"""Legs of 1 m into a node that is not a service node from a node of capacity 1 in every reference scenario: the base
+pieces and the parking paths' last metre. In SR-01 and SR-02, whose parking areas and stations have one place, the legs
+out of them are six more. Before W72's fix the aisles' accesses (``W<k>:in``, ``W<k>:out``) were not service nodes,
+and the legs of 0.6 m into them from the aisles' end verticals were the shortest in SR-01, SR-02 and SR-04."""
+
+
 @pytest.mark.parametrize(
-    ("name", "config", "first", "shortest"),
+    ("name", "config", "first"),
     [
-        ("SR-01", sr01_config(), 3.3, [("W0:0", "W0:in", 0.6), ("W0:5", "W0:out", 0.6)]),
-        ("SR-02", sr02_config(), 3.3, [("W0:0", "W0:in", 0.6), ("W0:5", "W0:out", 0.6)]),
-        # SR-03A's stations and parking areas have 2 places: the shortest legs are the base pieces and the parking
-        # paths' last metre, 1 m each.
-        (
-            "SR-03A",
-            sr03a_config(),
-            3.3,
-            [
-                leg
-                for f in "ABC"
-                for leg in ((f"{f}:base+", f"{f}:0", 1.0), (f"{f}:base-", f"{f}:0", 1.0), (f"{f}:park", f"P{f}", 1.0))
-            ],
-        ),
-        (
-            "SR-04",
-            sr04_config(),
-            3.3,
-            [leg for k in range(4) for leg in ((f"W{k}:0", f"W{k}:in", 0.6), (f"W{k}:29", f"W{k}:out", 0.6))],
-        ),
+        ("SR-01", sr01_config(), 3.3),
+        ("SR-02", sr02_config(), 3.3),
+        ("SR-03A", sr03a_config(), 3.3),
+        ("SR-04", sr04_config(), 3.3),
     ],
 )
-def test_row_geometry_against_the_vehicle_length(name: str, config: PlantConfig, first: float, shortest: Any) -> None:
+def test_row_geometry_against_the_vehicle_length(name: str, config: PlantConfig, first: float) -> None:
     """(a) The distance from a row's junction to the first position of its row, on either side (2.5 + 0.8 m in the
     reference scenarios): a vehicle longer than it (``length + min_gap``) holds the junction, and the backbone segment
     behind it, through the whole service at the first column. (b) The rest and make-way targets whose last leg from a
     node of capacity 1 is shorter than the vehicle: the standard search checks the target node and only the last leg's
     segment, so such a vehicle rests with its tail where a waiter may need it. The reference vehicles have length and
-    gap 0, which reach neither; a 1.6 m vehicle (the lane stress's world 9940095) reaches (b) at the legs listed."""
+    gap 0, which reach neither; a 1.6 m vehicle (the lane stress's world 9940095) reaches (b) at legs of 1 m, those of
+    ``BASE_LEGS`` and, in SR-01 and SR-02, six more (17 legs in SR-01, SR-02 and SR-04 before W72's fix made the
+    aisles' accesses service nodes, the shortest of 0.6 m into them)."""
     g, net = build(config)
     distances = junction_to_first_position(net)
     assert len(distances) == 6 * len(g.areas)
@@ -752,9 +749,8 @@ def test_row_geometry_against_the_vehicle_length(name: str, config: PlantConfig,
     reference = float(config.get("fleets.B.vehicle_length") + config.get("fleets.B.min_gap"))
     assert reference == 0 and short_last_legs(net, reference) == []
     legs = short_last_legs(net, 1.6)
-    assert len(legs) == {"SR-01": 17, "SR-02": 17, "SR-03A": 9, "SR-04": 17}[name]
-    assert {round(leg[2], 9) for leg in legs} == ({1.0} if name == "SR-03A" else {0.6, 1.0})
-    assert [leg for leg in legs if leg[2] == legs[0][2]] == sorted(shortest, key=lambda leg: (leg[2], leg[0], leg[1]))
+    assert len(legs) == {"SR-01": 15, "SR-02": 15, "SR-03A": 9, "SR-04": 9}[name]
+    assert {leg[2] for leg in legs} == {1.0} and set(BASE_LEGS) <= set(legs)
 
 
 @pytest.mark.parametrize("seed", SEEDS)

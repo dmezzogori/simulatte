@@ -7,11 +7,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
+from simulatte.intralogistics.plant.network import AISLE_ZONE_PREFIX
 from simulatte.intralogistics.rack import Rack
 from simulatte.intralogistics.staging import StagingArea
 from simulatte.intralogistics.stand import Stand
 
 if TYPE_CHECKING:
+    from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.pallet import Pallet, Position
 
 __all__ = ["DropOffListener", "LineStand", "PickUpListener", "ShippingArea", "StagingListener", "WarehouseRack"]
@@ -45,13 +47,26 @@ class WarehouseRack(Rack):
     """A rack of the plant's warehouse: the generic :class:`~simulatte.intralogistics.rack.Rack`, whose ``dropped_off``
     hook (the end of the base drop-off, companion K-05) is forwarded to the plant's coordinator, which sets the
     pallet's warehouse entry time there (C-01) and raises ``PALLET_STORED``. Until a coordinator listens
-    (``listener``), it does nothing."""
+    (``listener``), it does nothing. Its service nodes are every node of its aisle's zone (W72 with W56, companion
+    G-36): the verticals and, in a longitudinal warehouse, the aisle's accesses ``W<k>:in`` and ``W<k>:out``, so that
+    no vehicle rests in the aisle and holds it."""
 
     listener: DropOffListener | None = None
 
     def dropped_off(self, position: Position, pallet: Pallet) -> None:
         if self.listener is not None:
             self.listener.stored(position, pallet)
+
+    def service_nodes(self) -> frozenset[Node]:
+        """The aisle nodes and the nodes of every aisle zone (``aisle:W<k>``) of the prepared network that has one of
+        them among its members."""
+        aisle = super().service_nodes()
+        nodes = set(aisle)
+        for zone in self.env.layout.prepare().network.zones:
+            members = [member for member in zone.members if not isinstance(member, tuple)]
+            if zone.id.startswith(AISLE_ZONE_PREFIX) and not aisle.isdisjoint(members):
+                nodes.update(members)
+        return frozenset(nodes)
 
 
 class StagingListener(Protocol):

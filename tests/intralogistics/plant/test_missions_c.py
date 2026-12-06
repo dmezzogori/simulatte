@@ -264,8 +264,9 @@ def test_ac07_three_vehicles_in_one_area() -> None:
 
 def test_ac07_a_b_vehicle_leaves_its_row_while_others_pass() -> None:
     """AC-07 (c), A-20, A-22 (three B vehicles): B-1 finishes its drop-off at (3, 11) while B-2 and B-3 are sent up
-    backbone B past the junction ``B:3`` of row 3: B-1 leaves the row by its left access node, the one it entered by,
-    and nothing enters row 3 from the end of its drop-off until it has left the row."""
+    backbone B past the junction ``B:3`` of row 3, both to rest on ``B:4`` (two places; before W72's fix B-3 rested
+    on ``W0:out``, now an aisle's node and a service node): B-1 leaves the row by its left access node, the one it
+    entered by, and nothing enters row 3 from the end of its drop-off until it has left the row."""
     plant = lanes_plant(SEED + 3, **{"fleets.N_B": 3, "network.parking_capacity.B": 3})
     env, area, rack = plant.env, plant.areas[0], plant.racks[0]
     invariants = PlantInvariants(plant)
@@ -283,7 +284,7 @@ def test_ac07_a_b_vehicle_leaves_its_row_while_others_pass() -> None:
         found["dropped"] = float(env.now)
         yield env.timeout(5.0)
         plant.fleets["B"].send(b2, node("B:4"), "rest")
-        plant.fleets["B"].send(b3, node("W0:out"), "rest")
+        plant.fleets["B"].send(b3, node("B:4"), "rest")  # W0:out before W72's fix: an aisle's node, a service node
 
     env.process(script())
     checked_run(plant, steps=STEPS, until=300.0)()
@@ -295,7 +296,7 @@ def test_ac07_a_b_vehicle_leaves_its_row_while_others_pass() -> None:
     passing = sorted(e.t for e in started if e.agv in ("B-2", "B-3") and e.from_node == "B:3")
     assert len(passing) == 2 and dropped < passing[0] and passing[-1] - out.t < 5.0
     assert not [e for e in started if e.agv != "B-1" and e.to_node in row and dropped <= e.t <= out.t]
-    assert [b2.current_node.id, b3.current_node.id] == ["B:4", "W0:out"]
+    assert [b2.current_node.id, b3.current_node.id] == ["B:4", "B:4"]  # its two places
 
 
 def test_ac07_a_path_through_an_occupied_position_is_refused() -> None:

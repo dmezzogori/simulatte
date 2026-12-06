@@ -15,6 +15,7 @@ from typing import Any
 import pytest
 
 from simulatte.events import DomainEvent, RunFailed
+from simulatte.intralogistics.control import InvalidDecision
 from simulatte.intralogistics.events import MissionConcluded, MissionConfirmed, TrafficWaitStarted
 from simulatte.intralogistics.plant import Plant, build_plant, plant_environment
 from simulatte.intralogistics.plant.config import PlantConfig
@@ -141,3 +142,23 @@ def test_the_aisle_check_finds_two_vehicles_in_one_aisle() -> None:
     move(invariants, "B-1", ("B:3", "B:4"))  # waits on the junction
     move(invariants, "A-1", ("W0:0", "W0:in", "A:1"))
     move(invariants, "B-1", ("B:4", "W0:out", "W0:5"))
+
+
+def test_no_vehicle_rests_on_a_node_of_an_aisle() -> None:
+    """W72 with W56 (G-36 as amended): every node of an aisle's zone is a service node, the accesses ``W0:in`` and
+    ``W0:out`` of SR-01's longitudinal aisle included (the rack's service nodes are its zone's nodes), so that no
+    vehicle rests in the aisle and holds it to the horizon: a rest move to ``W0:out`` is refused
+    ``target_is_service_node``. The fleets' service nodes, with the stations of all three, are the network's."""
+    config = sr01_config()
+    env = plant_environment(config)
+    plant = build_plant(env, config, controller=test_controller(config), demand=fixed_demand([]))
+    env.activate()
+    aisle = {member for member in plant.network.zones["aisle:W0"]["members"] if isinstance(member, str)}
+    assert {"W0:in", "W0:out"} < aisle <= plant.network.service_nodes
+    assert {node.id for node in plant.racks[0].service_nodes()} == aisle
+    found = {node.id for fleet in plant.fleets.values() for node in fleet.service_nodes}
+    assert found == plant.network.service_nodes
+    fleet = plant.fleets["B"]
+    (target,) = [node for node in fleet.graph.nodes if node.id == "W0:out"]
+    with pytest.raises(InvalidDecision, match="target_is_service_node"):
+        fleet.send(fleet.vehicles[0], target, "rest")

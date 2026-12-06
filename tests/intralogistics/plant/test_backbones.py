@@ -9,7 +9,9 @@ G-38), so that no two vehicles start in the aisle; with plan 1 and 2 components 
 buffer of four pallets on ``W0:0``, a sink on ``PB``, and the vehicles of one fleet, at a constant 1 m/s with load and
 unload times of 4 s and length 0. A coordinator without slots decides nothing: the test process calls the fleet's
 commands. Every run is bounded by a cap of SimPy steps (``StepLimit`` fails the test) and by a horizon, and a run that
-does not fail must end quiescent: every mission concluded and no vehicle busy.
+does not fail must end quiescent: every mission concluded and no vehicle busy. The world has no rack, so the aisle's
+nodes are not service nodes here as they are in the plant (W72 with W56): a rest move may target ``W0:in`` or
+``W0:out``, and the cases that send one say where the plant differs.
 """
 
 from __future__ import annotations
@@ -38,14 +40,16 @@ from simulatte.intralogistics.fleet import Fleet
 from simulatte.intralogistics.graph import Node
 from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import create_pallet
-from simulatte.intralogistics.plant import plant_geometry, plant_network
+from simulatte.intralogistics.network import TrafficNetwork
+from simulatte.intralogistics.plant import PlantNetwork, plant_geometry, plant_network
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.staging import StagingArea
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from tests.intralogistics.lane_support import Steady
 from tests.intralogistics.lane_worlds import bounded
 from tests.intralogistics.pallet_support import SKU_A
-from tests.intralogistics.plant.support import sr01_config
+from tests.intralogistics.plant.support import sr01_config, sr03a_config, sr04_config
+from tests.intralogistics.plant.test_network import SEEDS, random_config
 
 STEPS = 100_000
 """The cap of SimPy steps of every run: each takes under 500."""
@@ -415,7 +419,8 @@ def full_junction(lanes: int) -> World:
     """Through a row. O1, on ``W0:0``, drops a pallet off at ``SA0.0`` row 3, column 2, and stays; W1, on ``A:1``, is
     given column 1 of that row and waits for it on ``B:4`` from 36.0. At 60 O1 is sent to rest on ``W0:out``, at 60.4
     Y, on ``B:7``, to rest on ``B:0``, and at 60.7 X, on ``B:0``, to rest on ``B:4``. (Before W72 W1 started on
-    ``W0:in``, in the aisle with O1, and waited from 33.5.)"""
+    ``W0:in``, in the aisle with O1, and waited from 33.5. In the plant O1 could not rest on ``W0:out``, a service node
+    since W72's fix; the cycle closes before O1 gets past ``B:3``.)"""
     w = world(lanes, {"O1": "W0:0", "W1": "A:1", "X": "B:0", "Y": "B:7"})
     area = w.areas["SA0.0"]
 
@@ -461,7 +466,8 @@ def test_a_waiter_whose_junction_is_full_closes_a_cycle_through_a_row() -> None:
 def three_on_one_node(lanes: int) -> World:
     """No row involved. V stands idle on ``W0:out``. At 10 P, on ``B:0``, and Q, on ``B:7``, are sent to rest on
     ``W0:in``: both routes go through ``B:4`` and ``W0:out``. At 20 V is sent to rest on ``B:0``, through ``B:4``. The
-    run need not end quiescent: both rest on one node."""
+    run need not end quiescent: both rest on one node. (In the plant no vehicle stands idle on ``W0:out`` or rests on
+    ``W0:in``, nodes of the aisle's zone and service nodes since W72's fix; this module's world has no rack.)"""
     w = world(lanes, {"V": "W0:out", "P": "B:0", "Q": "B:7"})
 
     def script(w: World) -> Generator[Any, Any, None]:
@@ -474,37 +480,67 @@ def three_on_one_node(lanes: int) -> World:
     return run(w, script, quiescent=False)
 
 
-def test_three_vehicles_no_longer_close_a_cycle_beside_the_aisle() -> None:
-    """The residual of P3-D1 with three vehicles (found by the re-review of Task 37), which W72 removes on this network.
-    Before W72, P and Q filled the two places of ``B:4`` waiting for ``W0:out``, held by V, idle there, and V, sent to
-    rest on ``B:0`` at 20, waited for ``B:4``: ``deadlock`` at 20.0 naming P, Q and V, with one lane or two. Now
-    ``W0:out`` is in the aisle's zone with hold-back, so P and Q wait for it before ``B:4``, on ``B:3`` (from 12.0) and
-    ``B:5`` (from 11.6), and ``B:4`` stays free. Two lanes: V passes ``B:4`` at 22.5 and reaches ``B:0`` at 25.3, Q
-    enters the aisle and rests on ``W0:in`` at 30.9, and P's wait for the aisle stays open to the horizon behind Q, idle
-    in the zone (a stuck wait, not a deadlock: both rest moves target one node). One lane: V on ``B:4`` waits for
-    ``B:3``, which P holds while it waits for ``B:4``: ``deadlock`` at 22.5 naming P, Q and V. The shape needs a
-    single-place neighbour of a two-place backbone node that is neither in a hold-back zone nor in a dead-end branch;
-    with W72 the plant's networks have none (every such neighbour is a row's access node, an aisle's node, a line, a
-    dock or a parking or station path)."""
-    two = three_on_one_node(2)
-    assert two.failure is None and two.env.now == HORIZON
-    waits = [(wait.agv, wait.at, wait.node, wait.blockers, wait.since, wait.until) for wait in two.waits]
-    assert waits == [
-        ("Q", "B:5", "B:4", ("V",), pytest.approx(11.6, abs=1e-9), pytest.approx(20.0, abs=1e-9)),
-        ("P", "B:3", "B:4", ("V",), pytest.approx(12.0, abs=1e-9), None),
-        ("Q", "B:4", "W0:out", ("V",), pytest.approx(20.8, abs=1e-9), pytest.approx(22.5, abs=1e-9)),
+def single_place_neighbours(net: PlantNetwork) -> list[tuple[str, str]]:
+    """Every pair (backbone node of two places or more, neighbour of one place) whose neighbour is neither a member
+    node of a hold-back zone (a row's or an aisle's) nor a node of a dead-end branch of the network's
+    :class:`TrafficNetwork`: the shape the third residual of P3-D1 needs."""
+    graph = net.graph
+    held_back = {
+        member
+        for zone in net.zones.values()
+        if zone["hold_back"]
+        for member in zone["members"]
+        if isinstance(member, str)
+    }
+    capacities = {node: net.capacities[node.id] for node in graph.nodes}
+    branches = {node.id for branch in TrafficNetwork(graph, capacities=capacities).branches for node in branch.nodes}
+    return [
+        (node.id, neighbour.id)
+        for node in graph.nodes
+        if net.roles[node.id] == "backbone" and net.capacities[node.id] >= 2
+        for neighbour in graph.neighbors(node)
+        if net.capacities[neighbour.id] == 1 and neighbour.id not in held_back | branches
     ]
-    assert all("aisle:W0" in wait.resources for wait in two.waits[:2])  # held off B:4 by the zone's hold-back
-    assert (two.at("V", "B:4"), two.at("V", "B:0"), two.at("Q", "W0:in")) == (
-        pytest.approx(22.5, abs=1e-9),
-        pytest.approx(25.3, abs=1e-9),
-        pytest.approx(30.9, abs=1e-9),
-    )
-    assert two.vehicles["Q"].current_node.id == "W0:in" and two.fleet.busy(two.vehicles["P"])
+
+
+def test_the_third_residual_does_not_form_on_the_plant_networks() -> None:
+    """The residual of P3-D1 with three vehicles (found by the re-review of Task 37; W71's third example): before W72,
+    on this network, P and Q filled the two places of ``B:4`` waiting for ``W0:out``, held by V, idle there, and V,
+    sent to rest on ``B:0``, waited for ``B:4``: ``deadlock`` at 20.0 naming P, Q and V, with one lane or two. The shape
+    needs a two-place backbone node with a single-place neighbour on which a vehicle may stand idle or that a vehicle
+    may hold while it waits for the backbone node: a neighbour in no hold-back zone (whose waiters stand before the
+    zone) and in no dead-end branch (which a vehicle enters only when it can leave). With two-lane backbones the
+    plant's networks have no such neighbour since W72: every single-place neighbour of a backbone node is a row's
+    access node or, in a longitudinal warehouse, an aisle's access (both in a hold-back zone; without the aisle zones
+    SR-01 has two, ``A:1``-``W0:in`` and ``B:4``-``W0:out``), or a line, a dock or a base node (each in a dead-end
+    branch, the base nodes in a parking or station branch); a transverse warehouse's end-aisle accesses have
+    ``cross_aisle_capacity`` places, 2 in these plants. So the residual does not form in the plant; a vehicle may not
+    stand idle in the aisle either, whose nodes are service nodes (W72 with W56). Checked on SR-01, SR-03A, SR-04 and
+    the 200 random plants of ``test_network``."""
+    configs = [sr01_config(), sr03a_config(), sr04_config(), *(random_config(seed) for seed in SEEDS)]
+    for config in configs:
+        net = plant_network(plant_geometry(config), config)
+        assert single_place_neighbours(net) == [], config.get("run.seed")
+
+
+def test_three_vehicles_beside_the_aisle_meet_head_on_on_a_single_lane_backbone() -> None:
+    """The scenario of the third residual with single-lane backbones, on which W72 leaves a plain head-on: ``W0:out``
+    is in the aisle's zone with hold-back, so P and Q wait for it before ``B:4``, on ``B:3`` (from 12.0) and ``B:5``
+    (from 11.6), and ``B:4`` stays free until V, sent to rest on ``B:0`` at 20, enters it; V on ``B:4`` then waits for
+    ``B:3``, which P holds while it waits for ``B:4``: ``deadlock`` at 22.5 naming P, Q and V, a head-on of V and P
+    across ``B:3`` and ``B:4`` with Q behind V. Single-lane backbones admit a head-on with no third residual (as the
+    waiter cycle shows)."""
     one = three_on_one_node(1)
     assert deadlock(one) == ("deadlock", ("P", "Q", "V"), pytest.approx(22.5, abs=1e-9))
     assert one.failure is not None
     assert dict(one.failure.diagnosis.held) == {"P": ("B:3",), "Q": ("B:5",), "V": ("B:4",)}
+    waiting = {(wait.agv, wait.at, wait.node) for wait in one.waits if wait.until is None}
+    assert waiting == {("P", "B:3", "B:4"), ("Q", "B:5", "B:4"), ("V", "B:4", "B:3")}
+    first = {wait.agv: (wait.at, wait.since, "aisle:W0" in wait.resources) for wait in one.waits[:2]}
+    assert first == {
+        "Q": ("B:5", pytest.approx(11.6, abs=1e-9), True),
+        "P": ("B:3", pytest.approx(12.0, abs=1e-9), True),
+    }
 
 
 # ---------------------------------------------------------------------------------------------------------------------
