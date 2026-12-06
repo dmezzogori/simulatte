@@ -514,7 +514,8 @@ def test_ac04_revoking_a_queued_b_mission() -> None:
 def test_ac05_a_started_b_mission_keeps_its_pallet(decision: str) -> None:
     """AC-05 (F-10, F-11): a B mission confirmed at 600 is in ``unloaded_travel`` at 605; the missions slot's
     ``Revoke`` of it fails ``mission_started`` (``rule_id`` F-11) and, in a second run, its ``ReplacePallet`` fails the
-    same way. Nothing is applied: the pallet is in its slot with the mission's exit reservation, still committed."""
+    same way. Nothing is applied: the pallet is in its slot with the mission's exit reservation, still committed. The
+    inputs name the order the pallet is committed to, its residual and its area (F-25)."""
     config = sr01_config().replace("run.seed", SEED + 6)
 
     class Late:
@@ -549,6 +550,8 @@ def test_ac05_a_started_b_mission_keeps_its_pallet(decision: str) -> None:
     assert (diagnosis.slot, diagnosis.rule, diagnosis.time) == ("missions_ab", "mission_started", approx(605.0))
     inputs = dict(diagnosis.inputs or {})
     assert (inputs["rule_id"], inputs["type"]) == ("F-11", "B") and invariants.checked > 0
+    # F-25: the order its pallet is committed to, as the view shows it (Task 48)
+    assert (inputs["order"], dict(inputs["residual"]), inputs["area"]) == ("order-1", {"S1": 3, "S2": 2}, "area-0.0")
     mission = plant.fleets["B"].vehicles[0].mission
     assert mission is not None and mission.state is MissionState.UNLOADED_TRAVEL
     slot = plant.racks[0].positions[0]

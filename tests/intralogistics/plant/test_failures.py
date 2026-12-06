@@ -61,6 +61,7 @@ from tests.intralogistics.plant.support import (
     sr02_config,
     timed_order,
 )
+from tests.intralogistics.lane_worlds import bounded
 from tests.intralogistics.traffic_support import line, world
 
 STEPS = 100_000
@@ -210,10 +211,12 @@ def test_ac17_deadlock_and_a_long_yard_wait() -> None:
     arrival. The run continues to its horizon with no failure, and ``yard_wait_mean`` holds the wait: the mean of 0 and
     2,000 s over two waits."""
     w = world(lambda env: line(env, 4), {"A": "N0", "B": "N3"}, policy=WaitOnly())
+    steps = bounded(w.env, STEPS)  # a step cap besides the time bound (the world is activated)
     w.go("A", "N3")
     w.go("B", "N0")
     with pytest.raises(RunFailure) as caught:
         w.env.run(until=1000.0)
+    assert 0 < steps[0] < STEPS
     failure = caught.value
     diagnosis = failure.diagnosis
     assert (failure.kind, diagnosis.time, w.env.now) == (
@@ -343,9 +346,13 @@ def test_ac45_instants_and_settling() -> None:
     checked_run(plant, steps=STEPS, until=700.0)()
     assert plant.env.failure is None and invariants.checked > 0
     answers = [answer for _, answer in slot.answers]
-    assert {t for t, _ in slot.answers} == {605.0}  # one round: a later pass asks again and gets None
+    instants = {t for t, _ in slot.answers}
+    assert len(instants) == 1 and instants.pop() == approx(605.0)  # one round: a later pass asks again, gets None
     assert answers[:3] == ["assign", "revoke", "none"] and set(answers[3:]) <= {"none"}
-    assert [(type(e).__name__, e.t) for e in missions] == [("MissionConfirmed", 605.0), ("MissionRevoked", 605.0)]
+    assert [(type(e).__name__, e.t) for e in missions] == [
+        ("MissionConfirmed", approx(605.0)),
+        ("MissionRevoked", approx(605.0)),
+    ]
     (stand,) = plant.stands
     pallet = stand.positions[0].pallet
     assert pallet is not None and stand.positions[0].exit_reserved_by is None
@@ -356,7 +363,7 @@ def test_ac45_instants_and_settling() -> None:
     failure = fails(plant, until=700.0)
     diagnosis = failure.diagnosis
     limit = plant.coordinator.max_round_decisions
-    assert (failure.kind, diagnosis.time, diagnosis.slot) == ("stalled", 605.0, "missions_ab")
+    assert (failure.kind, diagnosis.time, diagnosis.slot) == ("stalled", approx(605.0), "missions_ab")
     assert dict(diagnosis.detail or {}) == {
         "coordinator": "coordinator",
         "decisions": limit + 1,
@@ -364,7 +371,8 @@ def test_ac45_instants_and_settling() -> None:
     }
     # the answer past the limit fails the round and is not applied: A-1's last confirmed mission was revoked
     assert [answer for _, answer in slot.answers] == ["assign", "revoke"] * (limit // 2) + ["assign"]
-    assert {t for t, _ in slot.answers} == {605.0} and plant.fleet_of("A").vehicles[0].queue == ()
+    instants = {t for t, _ in slot.answers}
+    assert len(instants) == 1 and instants.pop() == approx(605.0) and plant.fleet_of("A").vehicles[0].queue == ()
 
 
 # --- F-25: the plant's inputs of an invalid decision -----------------------------------------------------------------
@@ -493,22 +501,29 @@ def plant_project(root: Path) -> Path:
 
 
 def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
-    """R-06 to R-09, W58, design §5.7, Review Focus 3. ``plant_model.py`` run locally on two slots, two replications of
-    three configurations: SR-01; SR-01 with an undersized battery (0.0008 kWh, full at the start: A-1 fails on its way
-    to its first pallet at 616.3, after the warm-up of 300 s); and SR-01 whose demand raises a ``DemandError`` at its
-    first issue.
+    """R-06 to R-09, W58, design §5.7, Review Focus 3, AC-34. ``plant_model.py`` run locally on one slot (one child
+    process at a time), two replications of four configurations: SR-01; SR-01 with an undersized battery (0.0008 kWh,
+    full at the start: A-1 fails on its way to its first pallet at 616.3, after the warm-up of 300 s); SR-01 whose
+    demand raises a ``DemandError`` at its first issue; and SR-02's start (initial charge 0.2) with 0.004 kWh, where A-1
+    fails on its way to its station at 11.0, before the warm-up.
 
-    The report counts two failures, both ``battery_depleted``; each failed replication is missing with its kind, its
-    instant and its KPIs over the window up to it: ``observed_duration`` the instant less the warm-up, 316.3 s,
-    ``planned_duration`` 3300 s. The table's means are those of the completed replications only (the undersized
-    battery's have none); the paired comparison against SR-01 says that failures removed two pairs. The demand error is
-    a replication in error with its message, of no kind (R-07), and removes no pair."""
+    The report counts four failures, all ``battery_depleted``; each failed replication is missing with its kind, its
+    instant and its KPIs over the window up to it. After the warm-up: ``observed_duration`` the instant less the
+    warm-up, 316.3 s, ``planned_duration`` 3300 s. Before it the effective window is empty and no nominal duration is
+    used: the plant's KPIs are exactly its counts, all 0, and the planned duration; no ``observed_duration``, mean,
+    rate or share. The table's means are those of the completed replications only (the other configurations have
+    none); the paired comparison against SR-01 says that failures removed two pairs of each battery configuration. The
+    demand error is a replication in error with its message, of no kind (R-07), and removes no pair."""
     from simulatte.execution.slots import SlotConfig
     from simulatte.execution.store import RunStore, _read
     from simulatte.experiments import run
     from simulatte.experiments.results import ExperimentReport
 
+    counts = sorted(
+        kpi.name for kpi in plant_with(sr01_config()).attach_kpis().plant.kpis if kpi.aggregation == "count"
+    )
     root = plant_project(tmp_path / "project")
+    early = {"energy__battery": "active", "energy__E_max": 0.004, "energy__initial_charge": 0.2}
     experiment = {
         "schema": 1,
         "name": "plant-failures",
@@ -519,95 +534,66 @@ def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
                 {"label": "sr01", "parameters": {}},
                 {"label": "undersized", "parameters": {"energy__battery": "active", "energy__E_max": 0.0008}},
                 {"label": "demand-error", "parameters": {"demand": "broken"}},
+                {"label": "early", "parameters": early},
             ]
         },
     }
     path = root / "plant-failures.experiment.json"
     path.write_text(json.dumps(experiment))
-    summary = run(path, project=root, slots=SlotConfig(local=2), timeout=240)
+    summary = run(path, project=root, slots=SlotConfig(local=1), timeout=240)
     assert summary["status"] == "completed"
-    counts = {item["label"]: item["counts"] for item in summary["configurations"]}
-    assert [(counts[label]["succeeded"], counts[label]["failed"]) for label in counts] == [(2, 0), (0, 2), (0, 2)]
+    by_label = {item["label"]: item["counts"] for item in summary["configurations"]}
+    assert [(by_label[label]["succeeded"], by_label[label]["failed"]) for label in by_label] == [
+        (2, 0),
+        (0, 2),
+        (0, 2),
+        (0, 2),
+    ]
     with RunStore.open(root / ".simulatte") as store:
         report = ExperimentReport(store, summary["run_id"])
-        assert report.failures() == {"battery_depleted": 2}
+        assert report.failures() == {"battery_depleted": 4}
         missing = report.missing()
-        assert [(item.configuration, item.index) for item in missing] == [(1, 0), (2, 0), (1, 1), (2, 1)]
-        for item in missing[0::2]:  # the undersized battery
+        assert [(item.configuration, item.index) for item in missing] == [
+            (configuration, index) for index in (0, 1) for configuration in (1, 2, 3)
+        ]
+        undersized, errors, before = missing[0::3], missing[1::3], missing[2::3]
+        for item in undersized:
             assert (item.status, item.failure_kind, item.stopped_at) == ("failed", "battery_depleted", approx(616.3))
             kpis = dict(item.kpis or {})
             assert kpis["coordinator/observed_duration"] == approx(item.stopped_at - WARM_UP) == approx(316.3)
             assert kpis["coordinator/planned_duration"] == 3600.0 - WARM_UP
-        for item in missing[1::2]:  # the demand error
+        for item in before:  # Review Focus 3: a failure before the warm-up
+            assert (item.status, item.failure_kind, item.stopped_at) == ("failed", "battery_depleted", approx(11.0))
+            kpis = {name: value for name, value in (item.kpis or {}).items() if name.startswith("coordinator/")}
+            assert kpis == {f"coordinator/{name}": 0.0 for name in counts} | {
+                "coordinator/planned_duration": 3600.0 - WARM_UP
+            }
+        for item in errors:
             assert (item.status, item.failure_kind, item.stopped_at, item.kpis) == ("failed", None, None, None)
         with store._transaction() as db:  # the error's context is kept with its attempt (R-07)
-            errors = [
+            details = [
                 _read(row["details"])
                 for row in db.execute(
-                    "SELECT details FROM attempts WHERE id IN (?, ?)", (missing[1].attempt, missing[3].attempt)
+                    "SELECT details FROM attempts WHERE id IN (?, ?)", tuple(item.attempt for item in errors)
                 )
             ]
-        assert len(errors) == 2
-        for error in errors:
-            assert error["code"] == "child_error" and "SKUs are known ('S9' is not a SKU" in error["message"]
+        assert len(details) == 2
+        for detail in details:
+            assert detail["code"] == "child_error" and "SKUs are known ('S9' is not a SKU" in detail["message"]
 
         rows = {(row.label, row.kpi): row for row in report.table(0.95)}
-        sr01, undersized = (
-            rows["sr01/base", "coordinator/observed_duration"],
-            rows["undersized/base", "coordinator/observed_duration"],
-        )
+        sr01 = rows["sr01/base", "coordinator/observed_duration"]
         assert (sr01.n_succeeded, sr01.estimate.n, sr01.estimate.mean) == (2, 2, 3600.0 - WARM_UP)
-        assert (undersized.n_succeeded, undersized.estimate.n, undersized.estimate.mean) == (0, 0, None)
         completed = rows["sr01/base", "coordinator/orders_completed"]
         assert (completed.estimate.n, completed.estimate.mean) == (2, 2.0)  # O_W = orders 1 and 2
         stays = rows["sr01/base", "coordinator/dock_stay_mean"].estimate
         assert stays.mean == approx((252.3 + 253.9 + 252.3) / 3)  # the trucks of orders 1 to 3, §16.1's run
-        assert all(row.estimate.n == 0 for (label, _), row in rows.items() if label != "sr01/base")
+        others = [row for (label, _), row in rows.items() if label != "sr01/base"]
+        assert others and all(
+            row.n_succeeded == 0 and row.estimate.n == 0 and row.estimate.mean is None for row in others
+        )
 
         paired = {(row.label, row.kpi): row for row in report.paired("sr01/base", 0.95)}
-        assert paired["undersized/base", "coordinator/observed_duration"].removed_by_failure == 2
-        assert paired["demand-error/base", "coordinator/observed_duration"].removed_by_failure == 0
+        removed = {label: paired[label, "coordinator/observed_duration"].removed_by_failure for label, _ in paired}
+        assert removed == {"undersized/base": 2, "demand-error/base": 0, "early/base": 2}
         assert paired["undersized/base", "coordinator/observed_duration"].paired.n == 0
-
-
-def test_r08_a_replication_failing_before_the_warm_up(tmp_path: Path) -> None:
-    """R-08, Review Focus 3, AC-34. ``plant_model.py`` with SR-02's start (initial charge 0.2) and 0.004 kWh: every
-    vehicle is sent to its station at 0 and A-1 fails on its way, at 11.0, before the warm-up of 300 s. Both
-    replications are counted apart by kind, at their instant, and their KPIs use no nominal duration: the effective
-    window is empty, so ``observed_duration`` and every mean and rate are absent, every count is 0, and the planned
-    duration is kept."""
-    from simulatte.execution.slots import SlotConfig
-    from simulatte.execution.store import RunStore
-    from simulatte.experiments import run
-    from simulatte.experiments.results import ExperimentReport
-
-    root = plant_project(tmp_path / "project")
-    early = {"energy__battery": "active", "energy__E_max": 0.004, "energy__initial_charge": 0.2}
-    experiment = {
-        "schema": 1,
-        "name": "plant-early-failure",
-        "model": "plant_model.py:build",
-        "replications": {"count": 2},
-        "configurations": {"explicit": [{"label": "early", "parameters": early}]},
-    }
-    path = root / "plant-early-failure.experiment.json"
-    path.write_text(json.dumps(experiment))
-    summary = run(path, project=root, slots=SlotConfig(local=2), timeout=240)
-    assert summary["status"] == "failed"  # no replication succeeded
-    assert summary["counts"]["failed"] == 2
-    with RunStore.open(root / ".simulatte") as store:
-        report = ExperimentReport(store, summary["run_id"])
-        assert report.failures() == {"battery_depleted": 2}
-        missing = report.missing()
-        assert [(item.index, item.failure_kind, item.stopped_at) for item in missing] == [
-            (0, "battery_depleted", approx(11.0)),
-            (1, "battery_depleted", approx(11.0)),
-        ]
-        for item in missing:
-            kpis = {name: value for name, value in (item.kpis or {}).items() if name.startswith("coordinator/")}
-            assert "coordinator/observed_duration" not in kpis
-            assert kpis["coordinator/planned_duration"] == 3600.0 - WARM_UP
-            counts = ("orders_due", "orders_completed", "yard_wait_count", "dock_stay_count", "a_missions")
-            assert [kpis[f"coordinator/{name}"] for name in counts] == [0.0] * len(counts)
-            assert not [name for name in kpis if name.endswith(("_mean", "_throughput", "_share"))]
-        assert all(row.estimate.n == 0 and row.n_succeeded == 0 for row in report.table(0.95))

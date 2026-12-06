@@ -314,6 +314,7 @@ def test_revoking_a_started_mission_names_its_type() -> None:
     inputs = dict(diagnosis.inputs or {})
     assert (diagnosis.slot, diagnosis.rule, diagnosis.time) == ("missions_ab", "mission_started", approx(625.3))
     assert (inputs["rule_id"], inputs["type"], inputs["mission"]) == ("F-11", "A", "mission-0")
+    assert "order" not in inputs and "residual" not in inputs  # an A mission's pallet is committed to no order
 
 
 def test_permitted_decisions_by_slot() -> None:

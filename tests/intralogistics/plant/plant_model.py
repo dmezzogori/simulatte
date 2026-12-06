@@ -51,7 +51,14 @@ ORDERS = tuple(
 @dataclass(frozen=True)
 class Params:
     """The scalar parameters of an experiment's configuration: the battery of every fleet (§2.8, read only when it is
-    active) and the demand, ``fixed`` (SR-01's) or ``broken``."""
+    active) and the demand, ``fixed`` (SR-01's) or ``broken``.
+
+    Every field whose name holds ``__`` is applied to the configuration in every run, its default included: a model
+    parameter is a scalar and cannot default to None (the parameter schema refuses it), so there is no "leave
+    ``plant.json`` as it is". A field's default is therefore the value the model runs with, whatever ``plant.json``
+    holds at that path, and a path meant to keep its value from ``plant.json`` must not be a field. Here the energy
+    defaults are an inactive battery, as SR-01's ``plant.json`` has it (the only energy path it sets), and SR-02's
+    capacity and rates with a full battery, which an inactive battery does not read."""
 
     energy__battery: Literal["active", "inactive"] = "inactive"
     energy__E_max: float = 1.0

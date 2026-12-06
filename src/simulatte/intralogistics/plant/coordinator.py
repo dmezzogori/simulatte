@@ -617,9 +617,10 @@ class PlantCoordinator(Coordinator):
         """The generic inputs of `item`, and the plant's (F-25): ``rule_id``, the companion id of the rule of the
         invalid decision being diagnosed (:data:`~simulatte.intralogistics.plant.control.PLANT_RULE_IDS`); ``type``,
         the type of a mission decided (A, B or C, from its pallet's holder, C-03); ``order``, the id of the order the
-        decision bears on, None for none: the order an area assignment names, the order held by the destination's area
-        of a B mission, the order the pallet of a C mission is committed to, and for a revocation or a replacement the
-        order its mission's pallet is committed to (C-04); ``area`` of an area assignment; ``helpers``, each helper
+        decision bears on: the order an area assignment names and the order held by the destination's area of a B
+        mission (None for none), and, only when there is one, the order the pallet of a C mission is committed to and
+        for a revocation or a replacement the order its mission's pallet is committed to (C-04), so that a decision
+        about an A mission carries no ``order``; ``area`` of an area assignment; ``helpers``, each helper
         slot asked in the round with the subject it was asked about and its answers; and ``dedication``, the id of the
         truck the decision's vehicle of the plant is dedicated to (F-03), None for none.
 
@@ -649,11 +650,10 @@ class PlantCoordinator(Coordinator):
             found["order"] = None if order is None else order.id
         elif isinstance(item, Assign) and kind == "C" and isinstance(item.pallet, Pallet):
             order = self._commitments.get(item.pallet)
-            found["order"] = None if order is None else order.id
         elif kind is not None and isinstance(mission, Mission):
             order = self._commitments.get(mission.pallet)
-            found["order"] = None if order is None else order.id
         if order is not None:
+            found["order"] = order.id
             found |= self._order_inputs(order)
         if isinstance(item, AssignArea):  # by id, also for an ill-typed answer the round refuses
             found["order"] = getattr(item.order, "id", None)
