@@ -94,13 +94,15 @@ into plan 1, which builds it.
   the network deadlock-free: the cycle returns when the waiter's node is filled to capacity by vehicles that all wait,
   directly or through others, for vehicles that must pass through that node, for example two waiters for two rows (or
   for a row and a rack aisle) on one backbone node whose occupants both leave through it (amended 2026-12-06: that example does not close a cycle,
-  W71; others do, with three or four vehicles on one backbone). That needs four vehicles on
-  one backbone: impossible in SR-01 (one vehicle per fleet) and SR-04 (two per fleet, and fleets A, B and C each keep
+  W71; others do, with three or four vehicles on one backbone). Amended 2026-12-06: the residual needs three or four
+  vehicles on one backbone, not four as first written; either is impossible in SR-01 (one vehicle per fleet) and SR-04 (two per fleet, and fleets A, B and C each keep
   to their own backbones), possible in SR-03A (four AB vehicles on backbones A and B). Task 37 pins both facts with
   tests. The alternative that removes the residual, one-way loops, needs a second backbone per interface, which the
   companion's geometry (G-31) does not have; it is listed as a later version, not planned. Davide confirmed this
   decision on 2026-12-02 and decided with it that the reference mission policies never send a vehicle to a row that
-  another vehicle holds (W59, companion F-34), so that the residual is unreachable from them; a user policy that does
+  another vehicle holds (W59, companion F-34), so that the residual is unreachable from them (amended 2026-12-06, W71:
+  only the residuals through a held row; those that need no row, vehicles meeting head-on on a backbone, are not
+  excluded by W59); a user policy that does
   can still reach it, which the residual test of Task 37 shows. Amended 2026-12-06 (Davide's rulings W70 and W71 at
   Task 37's gate): the residual example does not close a cycle with two lanes (W71), while the general residual
   stands with other examples (two consecutive backbone nodes each filled by two vehicles waiting for the other, with or
