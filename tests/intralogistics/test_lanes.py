@@ -686,6 +686,29 @@ def test_no_corridor_is_derived_through_a_row(aisles: Aisles) -> None:
     assert corridors(network) == ({"corridor:ET": frozenset({"SJ2", "ST", "ET", "EJ2"})} if aisles == "two_way" else {})
 
 
+def test_no_corridor_leaves_out_the_nodes_it_names() -> None:
+    """``ReservationController(no_corridor=)`` (W72; the plant passes the nodes of its aisle zones): no corridor is
+    derived with a node of those ids among its nodes, beside the rows' (R1). In two-way aisles the only corridor is
+    ``corridor:ET`` (SJ2, ST, ET, EJ2): naming ST or its port EJ2 leaves it out, naming a node of no corridor (SRC)
+    changes nothing, and with ``derive_corridors`` false the keyword has nothing to leave out. An id that is not a node
+    of the graph raises ``ValueError`` at activation."""
+    road = {"corridor:ET": frozenset({"SJ2", "ST", "ET", "EJ2"})}
+    for no_corridor, expected in (((), road), (("ST",), {}), (("EJ2",), {}), (("SRC",), road)):
+        env = Environment(debug=True)
+        w = lane_world(env, aisles="two_way", no_corridor=no_corridor)
+        env.activate()
+        assert isinstance(w.traffic, ReservationController)
+        assert corridors(w.traffic.network) == expected, no_corridor
+    env = Environment(debug=True)
+    w = lane_world(env, aisles="two_way", derive_corridors=False, no_corridor=("ST",))
+    env.activate()
+    assert isinstance(w.traffic, ReservationController) and corridors(w.traffic.network) == {}
+    env = Environment(debug=True)
+    lane_world(env, aisles="two_way", no_corridor=("ST", "nowhere"))
+    with pytest.raises(ValueError, match="no_corridor: 'nowhere' not a node of the graph"):
+        env.activate()
+
+
 @pytest.mark.parametrize("policy", POLICIES)
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_the_cases_of_step_2_with_no_corridor_through_a_row(name: str, policy: str) -> None:

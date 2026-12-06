@@ -201,6 +201,7 @@ def lane_world(
     policy: TrafficPolicy | None = None,
     derive_corridors: bool = True,
     fleets: Mapping[str, Sequence[str]] | None = None,
+    no_corridor: Sequence[str] = (),
 ) -> LaneWorld:
     """A lane world declared on `env`'s layout (see the module's docstring); nothing is activated."""
     if controller not in ("reservation", "free"):
@@ -221,7 +222,7 @@ def lane_world(
     traffic: TrafficController | None = None
     if controller == "reservation":
         traffic = ReservationController(
-            env=env, graph=env.layout.graph(), policy=policy, derive_corridors=derive_corridors
+            env=env, graph=env.layout.graph(), policy=policy, derive_corridors=derive_corridors, no_corridor=no_corridor
         )
     starts = {"B": ("SRC",), "C": ("SNK",)} if fleets is None else fleets
     built: dict[str, Fleet] = {}

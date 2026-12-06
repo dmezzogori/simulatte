@@ -106,13 +106,16 @@ class ReservationController:
 
     ``graph`` is ``layout.graph()`` of the environment's layout; the controller is constructed before the layout is
     prepared, which hands it the resolved network. The :class:`TrafficNetwork` is built by an activation initializer
-    registered here, from the graph, the capacities (those declared on the network, then the parking areas and
-    charging stations of the registered fleets, then ``node_capacity``), the zones declared on the network and the
-    derivation flags; no corridor is derived with a node of a staging row among its nodes (the nodes of the lanes of
-    the environment's live holders, ``lanes.live_lanes``; ruling R1), so that a row's lane zone alone governs it. Its
-    warnings are logged once. The same initializer attaches one ``segment`` entity per segment and one ``zone`` entity
-    per zone and corridor, each group in id order. Fleets must register before activation and their vehicle types must
-    have a ``length``. ``policy`` defaults to :class:`~simulatte.intralogistics.traffic_policy.StandardTrafficPolicy`.
+    registered here, from the graph, the capacities (those declared on the network, then the parking areas and charging
+    stations of the registered fleets, then ``node_capacity``), the zones declared on the network and the derivation
+    flags; no corridor is derived with a node of a staging row among its nodes (the nodes of the lanes of the
+    environment's live holders, ``lanes.live_lanes``; ruling R1), so that a row's lane zone alone governs it, nor with a
+    node whose id is in ``no_corridor`` (node ids a model leaves out of corridor derivation, empty by default; the plant
+    passes the nodes of its aisle zones, W72). An id of ``no_corridor`` that is not a node of the graph raises
+    ``ValueError`` at activation. Its warnings are logged once. The same initializer attaches one ``segment`` entity per
+    segment and one ``zone`` entity per zone and corridor, each group in id order. Fleets must register before
+    activation and their vehicle types must have a ``length``. ``policy`` defaults to
+    :class:`~simulatte.intralogistics.traffic_policy.StandardTrafficPolicy`.
     ``ledger`` (a :class:`~simulatte.intralogistics.traffic_holdings.HoldingsLedger`) holds who holds what. It is the
     read API of the holdings for views and test helpers; only the controller changes it, and nothing outside the
     controller may.
@@ -132,8 +135,10 @@ class ReservationController:
         hold_back_dead_ends: bool = True,
         policy: TrafficPolicy | None = None,
         priority_fn: Callable[[AGV], float] | None = None,
+        no_corridor: Iterable[str] = (),
     ) -> None:
         self._env = env
+        self._no_corridor: frozenset[str] = frozenset(no_corridor)
         self._graph, self._pending_graph = graph_input(env, graph, component="ReservationController")
         env.layout._register_manager(self)
         self._node_capacity = node_capacity
@@ -195,7 +200,7 @@ class ReservationController:
             zones=self._zones,
             derive_corridors=self._derive_corridors,
             hold_back_dead_ends=self._hold_back_dead_ends,
-            no_corridor=frozenset(live_lanes(self._env)) if self._derive_corridors else (),
+            no_corridor=self._left_out() if self._derive_corridors else (),
         )
         env = self._env
         for warning in network.warnings:
@@ -203,6 +208,14 @@ class ReservationController:
         self.ledger.build(network)
         self._network = network
         self._coordinator = coordinator_of(env)  # built before activation, if at all
+
+    def _left_out(self) -> frozenset[Node]:
+        """The nodes no corridor is derived over: those of the live lanes (ruling R1) and those of ``no_corridor``."""
+        by_id = {node.id: node for node in self.graph.nodes}
+        unknown = sorted(self._no_corridor - by_id.keys())
+        if unknown:
+            raise ValueError(f"no_corridor: {', '.join(map(repr, unknown))} not a node of the graph")
+        return frozenset(live_lanes(self._env)) | {by_id[node_id] for node_id in self._no_corridor}
 
     # Protocol
 
