@@ -4,8 +4,9 @@
 ``build_plant(env, config, controller=, demand=)`` checks everything before it declares or creates anything, then
 declares the plant's network on the environment's layout and builds the plant's components, vehicles, fleets and
 coordinator on the node ids of :mod:`simulatte.intralogistics.plant.network`. Entity names are never of the form
-``<kind>-<n>`` with an integer ``n`` and never a node's id: ``stand-L<i>``, ``rack-W<k>``, ``area-<g>.<a>``,
-``dock-D<g>``, ``parking-<f>``, ``station-<f>``, ``fleet-<f>``, the vehicles ``<f>-<i>`` and ``coordinator``.
+``<kind>-<n>`` with an integer ``n`` and never a node's id: ``stand-L<i>``, ``line-L<i>``, ``rack-W<k>``,
+``area-<g>.<a>``, ``dock-D<g>``, ``parking-<f>``, ``station-<f>``, ``fleet-<f>``, the vehicles ``<f>-<i>`` and
+``coordinator``.
 """
 
 from __future__ import annotations
@@ -36,7 +37,9 @@ from simulatte.intralogistics.plant.coordinator import PlantCoordinator
 from simulatte.intralogistics.plant.demand import DemandContext
 from simulatte.intralogistics.plant.exact import exact
 from simulatte.intralogistics.plant.geometry import Box, PlantGeometry, WarehouseDimensions, plant_geometry
+from simulatte.intralogistics.plant.holders import LineStand
 from simulatte.intralogistics.plant.network import PlantNetwork, plant_network
+from simulatte.intralogistics.plant.production import ProductionLine
 from simulatte.intralogistics.plant.validation import ConfigError, validate
 from simulatte.intralogistics.rack import Rack
 from simulatte.intralogistics.reservation import ReservationController
@@ -149,16 +152,17 @@ def plant_environment(config: PlantConfig, **kwargs: Any) -> Environment:
 @dataclass(frozen=True, eq=False)
 class Plant:
     """What :func:`build_plant` built (design §6.1): the environment and the configuration, the geometry and the
-    network, the coordinator, the stands by line, the racks by service aisle, the staging areas by dock then area, the
-    docks, the fleets (``"A"``, ``"B"``, ``"C"`` under separate management, ``"AB"``, ``"C"`` under shared), the
-    parking areas and the stations by interface, the traffic controller, the router, and the end of the run
-    ``horizon``, ``t_1 = warm_up + observation_duration`` (R-03)."""
+    network, the coordinator, the production lines and their stands by line, the racks by service aisle, the staging
+    areas by dock then area, the docks, the fleets (``"A"``, ``"B"``, ``"C"`` under separate management, ``"AB"``,
+    ``"C"`` under shared), the parking areas and the stations by interface, the traffic controller, the router, and
+    the end of the run ``horizon``, ``t_1 = warm_up + observation_duration`` (R-03)."""
 
     env: Environment
     config: PlantConfig
     geometry: PlantGeometry
     network: PlantNetwork
     coordinator: PlantCoordinator
+    lines: tuple[ProductionLine, ...]
     stands: tuple[Stand, ...]
     racks: tuple[Rack, ...]
     areas: tuple[StagingArea, ...]
@@ -221,11 +225,12 @@ def build_plant(env: Environment, config: PlantConfig, *, controller: PlantContr
     - traffic: a ``ReservationController`` with the configuration's ``node_capacity`` and ``controller.traffic`` as
       its policy under ``congestion``, else a ``FreeFlowController`` (F-33), shared by every fleet; routing:
       ``controller.routing``, the router of every fleet;
-    - a stand ``stand-L<i>`` on each line ``L<i>``; a rack ``rack-W<k>`` per service aisle (both sides, the level
-      heights, ``R`` places per span); a staging area ``area-<g>.<a>`` per area (drop-offs from the warehouse side,
-      pick-ups from the dock side, F-04); a dock ``dock-D<g>`` per dock, with the truck bed's length and width; a
-      parking area ``parking-<f>`` on ``P<f>`` with ``parking_capacity[f]`` places and a station ``station-<f>`` on
-      ``S<f>`` with ``N_f`` places per interface (G-35);
+    - a production line ``line-L<i>`` and its stand ``stand-L<i>`` (a :class:`LineStand`, which forwards its
+      pick-ups to the production) on each line ``L<i>`` (P-02); a rack ``rack-W<k>`` per service aisle (both sides,
+      the level heights, ``R`` places per span); a staging area ``area-<g>.<a>`` per area (drop-offs from the
+      warehouse side, pick-ups from the dock side, F-04); a dock ``dock-D<g>`` per dock, with the truck bed's length and
+      width; a parking area ``parking-<f>`` on ``P<f>`` with ``parking_capacity[f]`` places and a station
+      ``station-<f>`` on ``S<f>`` with ``N_f`` places per interface (G-35);
     - one vehicle type per fleet (G-37, E-02, F-04, :func:`_vehicle_type`), the vehicles ``<f>-<i>`` started on their
       interface's parking node, parked there, with ``initial_charge x E_max`` when the battery is active (F-05, R-01);
     - the fleets ``fleet-A``, ``fleet-B``, ``fleet-C`` (separate management) or ``fleet-AB``, ``fleet-C`` (shared,
@@ -309,7 +314,11 @@ class _Builder:
         router = cast("Router", controller.routing)
 
         stands = tuple(
-            Stand(env=env, name=f"stand-L{i}", node=node(f"L{i}")) for i in range(1, len(geometry.lines) + 1)
+            LineStand(env=env, name=f"stand-L{i}", node=node(f"L{i}")) for i in range(1, len(geometry.lines) + 1)
+        )
+        lines = tuple(
+            ProductionLine(env=env, name=f"line-L{i}", node=node(f"L{i}"), stand=stand, index=i)
+            for i, stand in enumerate(stands, start=1)
         )
         racks = tuple(self.rack(aisle) for aisle in geometry.aisles)
         areas = tuple(self.area(index) for index in range(len(geometry.areas)))
@@ -367,6 +376,8 @@ class _Builder:
             demand=self.demand,
             context=context,
             skus=skus,
+            lines=lines,
+            config=c,
             horizon=horizon,
             name="coordinator",
         )
@@ -376,6 +387,7 @@ class _Builder:
             geometry=geometry,
             network=self.network,
             coordinator=coordinator,
+            lines=lines,
             stands=stands,
             racks=racks,
             areas=areas,
@@ -408,6 +420,7 @@ class _Builder:
         one of its derived corridors can take (``corridor:<node id>``, a superset of those it derives)."""
         geometry = self.geometry
         names = [f"stand-L{i}" for i in range(1, len(geometry.lines) + 1)]
+        names += [f"line-L{i}" for i in range(1, len(geometry.lines) + 1)]
         names += [f"rack-W{aisle.index}" for aisle in geometry.aisles]
         names += [f"area-{area.dock}.{area.index}" for area in geometry.areas]
         names += [f"dock-D{g}" for g in range(len(geometry.docks))]

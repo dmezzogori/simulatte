@@ -33,7 +33,14 @@ from simulatte.intralogistics.plant.demand import (
     Order,
     check_order,
 )
-from simulatte.intralogistics.plant.events import OrderIssued
+from simulatte.intralogistics.plant.events import (
+    BatchAssigned,
+    BatchCompleted,
+    OrderIssued,
+    OrderReleased,
+    ProductionFinished,
+    ProductionStarted,
+)
 from simulatte.intralogistics.plant.geometry import (
     AisleGeometry,
     AreaGeometry,
@@ -43,6 +50,7 @@ from simulatte.intralogistics.plant.geometry import (
 )
 from simulatte.intralogistics.plant.network import NodeRole, PlantNetwork, plant_network
 from simulatte.intralogistics.plant.orders import ShippingOrder
+from simulatte.intralogistics.plant.production import Batch, BatchState, LineState, ProductionLine
 from simulatte.intralogistics.plant.sizing import (
     Candidate,
     DemandSummary,
@@ -58,6 +66,10 @@ __all__ = [
     "AisleGeometry",
     "AreaAssignment",
     "AreaGeometry",
+    "Batch",
+    "BatchAssigned",
+    "BatchCompleted",
+    "BatchState",
     "Box",
     "Candidate",
     "ConfigError",
@@ -67,11 +79,13 @@ __all__ = [
     "DemandGenerator",
     "DemandSummary",
     "Iteration",
+    "LineState",
     "MissionsAB",
     "MissionsC",
     "NodeRole",
     "Order",
     "OrderIssued",
+    "OrderReleased",
     "Plant",
     "PlantController",
     "PlantCoordinator",
@@ -81,6 +95,9 @@ __all__ = [
     "Preflight",
     "PreflightError",
     "Problem",
+    "ProductionFinished",
+    "ProductionLine",
+    "ProductionStarted",
     "Retrieval",
     "Severity",
     "ShippingOrder",

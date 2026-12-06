@@ -36,9 +36,15 @@ __all__ = [
 
 class PlantTrigger(StrEnum):
     """What makes the plant's round run at an instant, besides the generic triggers (F-24). ``ORDER_ISSUED``: an order
-    was issued, subject its :class:`~simulatte.intralogistics.plant.orders.ShippingOrder`."""
+    was issued, and ``ORDER_RELEASED``: it became releasable (P-01), each with the order's
+    :class:`~simulatte.intralogistics.plant.orders.ShippingOrder` as subject. ``LINE_FREED``: a production line
+    completed its batch and is free (P-05), subject the line. ``PALLET_READY``: a pallet was created on a line's stand
+    and awaits its pick-up (P-05), subject the pallet."""
 
     ORDER_ISSUED = "order_issued"
+    ORDER_RELEASED = "order_released"
+    LINE_FREED = "line_freed"
+    PALLET_READY = "pallet_ready"
 
 
 class AreaAssignment(Protocol):

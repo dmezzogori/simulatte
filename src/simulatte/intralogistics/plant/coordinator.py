@@ -1,6 +1,7 @@
 """The plant's coordinator: the generic coordinator with the demand intake (companion D-02, D-03, D-70, D-72, R-07).
 
-The fixed rules and the plant's round are added to it by the tasks that build them; here it issues the orders.
+It issues the orders, releases them (P-01) and, in the plant's round, applies the fixed rules (production, P-03; the
+other rules are added by the tasks that build them).
 """
 
 from __future__ import annotations
@@ -14,8 +15,9 @@ from simulatte.events import Deltas
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.plant.control import PlantTrigger
 from simulatte.intralogistics.plant.demand import DemandError, Order, check_order, issue_problem
-from simulatte.intralogistics.plant.events import OrderIssued
+from simulatte.intralogistics.plant.events import OrderIssued, OrderReleased
 from simulatte.intralogistics.plant.orders import ShippingOrder
+from simulatte.intralogistics.plant.production import Batch, Production, ProductionLine, production_times
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping, Sequence
@@ -24,6 +26,7 @@ if TYPE_CHECKING:
 
     from simulatte.environment import Environment
     from simulatte.intralogistics.fleet import Fleet
+    from simulatte.intralogistics.plant.config import PlantConfig
     from simulatte.intralogistics.plant.control import PlantController
     from simulatte.intralogistics.plant.demand import DemandContext, DemandFactory, DemandGenerator
     from simulatte.intralogistics.sku import SKU
@@ -44,6 +47,14 @@ class PlantCoordinator(Coordinator):
     output and the constraint; it is not a ``RunFailure`` (R-07). At the issue the order becomes a
     :class:`~simulatte.intralogistics.plant.orders.ShippingOrder` (:meth:`orders`), ``order.issued`` is emitted and
     ``ORDER_ISSUED`` is raised with the shipping order as subject.
+
+    **Release and production** (P-01 to P-05). At the issue the order's release is ``appointment - k``; at that instant
+    (at once when it is not later than the issue) ``order.released`` is emitted and ``ORDER_RELEASED`` raised with the
+    shipping order as subject. The plant's round (:meth:`before_round`) runs the fixed rules before the slots are asked:
+    production assignment (:class:`~simulatte.intralogistics.plant.production.Production`; admission follows it). A
+    production line's events raise ``PALLET_READY`` (subject the pallet) and ``LINE_FREED`` (subject the line); the
+    round runs only at an instant at which a trigger was raised, so each change that can enable an assignment raises
+    one at its own instant.
     """
 
     def __init__(
@@ -55,6 +66,8 @@ class PlantCoordinator(Coordinator):
         demand: DemandFactory,
         context: DemandContext,
         skus: Sequence[SKU],
+        lines: Sequence[ProductionLine],
+        config: PlantConfig,
         horizon: float,
         max_round_decisions: int = 10_000,
         name: str | None = None,
@@ -66,6 +79,8 @@ class PlantCoordinator(Coordinator):
         self.horizon = horizon
         """The end of the run, ``t_1`` (R-03): no order is issued at or after it."""
         self._orders: list[ShippingOrder] = []
+        self._lines = tuple(sorted(lines, key=lambda line: line.index))
+        self._production_times = production_times(config)
         super().__init__(
             env=env,
             fleets=fleets,
@@ -74,6 +89,7 @@ class PlantCoordinator(Coordinator):
             name=name,
             label=label,
         )
+        self._production = Production(self, self._lines, self._production_times)
         self._start_intake()
 
     @property
@@ -81,9 +97,24 @@ class PlantCoordinator(Coordinator):
         """The plant's SKUs by id, in master order."""
         return self._skus
 
+    @property
+    def lines(self) -> tuple[ProductionLine, ...]:
+        """The production lines, by index."""
+        return self._lines
+
     def orders(self) -> tuple[ShippingOrder, ...]:
         """The orders issued so far, by sequence."""
         return tuple(self._orders)
+
+    def batches(self) -> tuple[Batch, ...]:
+        """The batches of the released orders, in release order and then by composition (P-02)."""
+        return self._production.batches()
+
+    def before_round(self) -> None:
+        """The plant's round, before the slots are asked (F-21, W50): production assignment (P-03, P-04); admission
+        follows it."""
+        super().before_round()
+        self._production.assign()
 
     # The intake (D-03)
 
@@ -158,3 +189,20 @@ class PlantCoordinator(Coordinator):
                 )
             )
         self.raise_trigger(PlantTrigger.ORDER_ISSUED, shipping)
+        if shipping.release <= float(env.now):
+            self._release(shipping)
+        else:
+            env.process(self._release_at(shipping))
+
+    def _release_at(self, order: ShippingOrder) -> Generator[simpy.Event, Any, None]:
+        yield from self._until(order.release)
+        self._release(order)
+
+    def _release(self, order: ShippingOrder) -> None:
+        """P-01: `order` is releasable now: ``order.released``, its batches are pending and ``ORDER_RELEASED`` is
+        raised."""
+        env = self.env
+        if env.wants(OrderReleased):
+            env.emit(OrderReleased(order=order.id, release=order.release, deltas=Deltas.EMPTY))
+        self._production.release(order)
+        self.raise_trigger(PlantTrigger.ORDER_RELEASED, order)
