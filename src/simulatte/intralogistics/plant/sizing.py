@@ -3,11 +3,11 @@
 ``size(demand, targets, base)`` is a pure function: it fills the counts that ``base`` does not give and ``k`` when it is
 omitted, and reports every input, every intermediate value, the warehouse candidates, the iterations of ``k``, the
 nominal utilisations, the warnings and the errors (S-40, S-41). Every decimal is read through ``exact`` (S-02), looked
-up in this module at each call; every ceiling, floor and square root is taken on a ``Fraction``. No float decides a
-count, a comparison or a search bound.
+up at each call in this module and, for the warehouse dimensions, in ``geometry``; every ceiling, floor and square root
+is taken on a ``Fraction``. No float decides a count, a comparison or a search bound.
 
-``WarehouseDimensions`` and ``docks_height`` hold the companion's formulas that the geometry shares with the sizer
-(G-20 to G-23, S-11, S-22), so that both read one definition.
+The formulas the sizer shares with the geometry (G-20 to G-23, S-11, S-22) are ``geometry.WarehouseDimensions`` and
+``geometry.docks_height``, so that both read one definition.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ from simulatte.intralogistics.plant.config import (
     PlantConfig,
 )
 from simulatte.intralogistics.plant.exact import Exact, ceil, decimal_text, exact, sqrt_ceil, sqrt_floor
+from simulatte.intralogistics.plant.geometry import WarehouseDimensions, docks_height
 from simulatte.intralogistics.plant.validation import ConfigError, Problem, validate
 
 KMode = Literal["given", "estimated_once", "iterated"]
@@ -96,135 +97,6 @@ def _text(value: Any) -> str:
     if isinstance(value, Fraction):
         return decimal_text(value)
     return str(value)
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Formulas shared with the geometry (G-20 to G-23, S-11, S-22)
-
-
-@dataclass(frozen=True)
-class WarehouseDimensions:
-    """The rack and aisle dimensions of a validated configuration, read exactly (G-20 to G-23, S-20, S-22)."""
-
-    layout: Literal["longitudinal", "transverse"]
-    R: int
-    n_levels: int
-    pallet_front: Fraction
-    pallet_depth: Fraction
-    pallet_height: Fraction
-    upright_thickness: Fraction
-    beam_height: Fraction
-    inter_pallet_clearance: Fraction
-    side_clearance: Fraction
-    top_clearance: Fraction
-    rear_clearance: Fraction
-    aisle_clear_width: Fraction
-    n_cross_aisles: int
-    l_cross_aisles: Fraction
-
-    PATHS = (
-        "warehouse.warehouse_layout",
-        "warehouse.rack_span_positions",
-        "warehouse.n_levels",
-        "warehouse.pallet_side_1",
-        "warehouse.pallet_side_2",
-        "warehouse.pallet_height",
-        "warehouse.pallet_front",
-        "warehouse.upright_thickness",
-        "warehouse.beam_height",
-        "warehouse.inter_pallet_clearance",
-        "warehouse.side_clearance",
-        "warehouse.top_clearance",
-        "warehouse.rear_clearance",
-        "warehouse.aisle_clear_width",
-        "warehouse.n_cross_aisles",
-        "warehouse.l_cross_aisles",
-    )
-    """The configuration paths read by ``from_config``."""
-
-    @classmethod
-    def from_config(cls, config: PlantConfig) -> WarehouseDimensions:
-        """Read the warehouse of ``config`` with its defaults filled; the configuration must validate (§2.5).
-        ``pallet_depth`` is the horizontal side that is not ``pallet_front``."""
-        w = config.with_defaults().warehouse
-        side_1, side_2, front = exact(w.pallet_side_1), exact(w.pallet_side_2), exact(w.pallet_front)  # ty: ignore[invalid-argument-type]
-        return cls(
-            layout=w.warehouse_layout,  # ty: ignore[invalid-argument-type]
-            R=w.rack_span_positions,  # ty: ignore[invalid-argument-type]
-            n_levels=w.n_levels,  # ty: ignore[invalid-argument-type]
-            pallet_front=front,
-            pallet_depth=side_2 if front == side_1 else side_1,
-            pallet_height=exact(w.pallet_height),  # ty: ignore[invalid-argument-type]
-            upright_thickness=exact(w.upright_thickness),  # ty: ignore[invalid-argument-type]
-            beam_height=exact(w.beam_height),  # ty: ignore[invalid-argument-type]
-            inter_pallet_clearance=exact(w.inter_pallet_clearance),  # ty: ignore[invalid-argument-type]
-            side_clearance=exact(w.side_clearance),  # ty: ignore[invalid-argument-type]
-            top_clearance=exact(w.top_clearance),  # ty: ignore[invalid-argument-type]
-            rear_clearance=exact(w.rear_clearance),  # ty: ignore[invalid-argument-type]
-            aisle_clear_width=exact(w.aisle_clear_width),  # ty: ignore[invalid-argument-type]
-            n_cross_aisles=w.n_cross_aisles,  # ty: ignore[invalid-argument-type]
-            l_cross_aisles=exact(w.l_cross_aisles),  # ty: ignore[invalid-argument-type]
-        )
-
-    @property
-    def span_width(self) -> Fraction:
-        """G-20: ``b = R x pallet_front + (R - 1) x inter_pallet_clearance + 2 x side_clearance + s``."""
-        return (
-            self.R * self.pallet_front
-            + (self.R - 1) * self.inter_pallet_clearance
-            + 2 * self.side_clearance
-            + self.upright_thickness
-        )
-
-    @property
-    def module_depth(self) -> Fraction:
-        """G-20: ``c = 2 x (pallet_depth + rear_clearance) + aisle_clear_width``."""
-        return 2 * (self.pallet_depth + self.rear_clearance) + self.aisle_clear_width
-
-    @property
-    def l_x(self) -> Fraction:
-        """G-20: the module step along x, ``b`` longitudinal and ``c`` transverse."""
-        return self.span_width if self.layout == "longitudinal" else self.module_depth
-
-    @property
-    def l_y(self) -> Fraction:
-        """G-20: the module step along y, ``c`` longitudinal and ``b`` transverse."""
-        return self.module_depth if self.layout == "longitudinal" else self.span_width
-
-    @property
-    def unit_module_capacity(self) -> int:
-        """S-20: ``2 x R x n_levels``."""
-        return 2 * self.R * self.n_levels
-
-    def span_count(self, N_x: int, N_y: int) -> int:
-        """G-21: the number of modules along the span direction, ``N_x`` longitudinal and ``N_y`` transverse."""
-        return N_x if self.layout == "longitudinal" else N_y
-
-    def footprint(self, N_x: int, N_y: int) -> tuple[Fraction, Fraction]:
-        """G-23: ``(X_warehouse, Y_warehouse)``; a transverse warehouse adds its two end aisles."""
-        n, s, l_cross = self.n_cross_aisles, self.upright_thickness, self.l_cross_aisles
-        if self.layout == "longitudinal":
-            return N_x * self.l_x + n * l_cross + (n + 1) * s, N_y * self.l_y
-        return N_x * self.l_x, N_y * self.l_y + (n + 2) * l_cross + (n + 1) * s
-
-    @property
-    def level_step(self) -> Fraction:
-        """S-22: ``pallet_height + top_clearance + beam_height``."""
-        return self.pallet_height + self.top_clearance + self.beam_height
-
-    def level_heights(self) -> tuple[Fraction, ...]:
-        """S-22: ``level_height(j) = j x level_step`` for ``j = 0 ... n_levels - 1``."""
-        return tuple(j * self.level_step for j in range(self.n_levels))
-
-    @property
-    def mean_height(self) -> Fraction:
-        """S-22: ``h = level_step x (n_levels - 1) / 2``."""
-        return self.level_step * (self.n_levels - 1) / 2
-
-
-def docks_height(N_docks: int, p: int, g_s: Fraction, g_d: Fraction) -> Fraction:
-    """S-11: ``Y_docks = N_docks x (p x staging_width + (p - 1) x g_s) + (N_docks - 1) x g_d``."""
-    return N_docks * (p * exact(STAGING_WIDTH) + (p - 1) * g_s) + (N_docks - 1) * g_d
 
 
 # ---------------------------------------------------------------------------------------------------------------------

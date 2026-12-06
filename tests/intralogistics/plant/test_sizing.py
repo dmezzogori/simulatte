@@ -11,16 +11,15 @@ from typing import Any
 
 import pytest
 
-from simulatte.intralogistics.plant import sizing
+from simulatte.intralogistics.plant import geometry, sizing
 from simulatte.intralogistics.plant.config import Dist, PlantConfig, SkuRecord
+from simulatte.intralogistics.plant.geometry import WarehouseDimensions, docks_height
 from simulatte.intralogistics.plant.sizing import (
     Candidate,
     DemandSummary,
     Iteration,
     SizingReport,
     Targets,
-    WarehouseDimensions,
-    docks_height,
     size,
 )
 from simulatte.intralogistics.plant.validation import ConfigError
@@ -154,8 +153,10 @@ def test_ac50_sr01_from_decimal_text_and_the_float_control(monkeypatch: pytest.M
     assert repr(k_float) == "484.00000000000006"
     assert math.ceil(k_float) == 485
 
-    # The same sizer reading every decimal as its binary float: the test would catch a float sizer.
+    # The same sizer reading every decimal as its binary float, the warehouse dimensions it reads from the geometry
+    # included: the test would catch a float sizer.
     monkeypatch.setattr(sizing, "exact", lambda v: Fraction(float(v)))
+    monkeypatch.setattr(geometry, "exact", lambda v: Fraction(float(v)))
     report = run(from_text)
     assert report.values["k_estimated"] == 485
 

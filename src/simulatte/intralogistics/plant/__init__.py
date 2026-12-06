@@ -5,6 +5,13 @@ Nothing outside this package imports it: ``import simulatte`` and ``import simul
 
 from __future__ import annotations
 
+from simulatte.intralogistics.plant.geometry import (
+    AisleGeometry,
+    AreaGeometry,
+    Box,
+    PlantGeometry,
+    plant_geometry,
+)
 from simulatte.intralogistics.plant.sizing import (
     Candidate,
     DemandSummary,
@@ -16,14 +23,19 @@ from simulatte.intralogistics.plant.sizing import (
 from simulatte.intralogistics.plant.validation import ConfigError, Problem, Severity, validate
 
 __all__ = [
+    "AisleGeometry",
+    "AreaGeometry",
+    "Box",
     "Candidate",
     "ConfigError",
     "DemandSummary",
     "Iteration",
+    "PlantGeometry",
     "Problem",
     "Severity",
     "SizingReport",
     "Targets",
+    "plant_geometry",
     "size",
     "validate",
 ]
