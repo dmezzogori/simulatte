@@ -8,6 +8,310 @@
 
 ## SR-01 order 1 chronology
 
+Task 39 (AC-55, P3-D11), derived on 2026-12-06 before any plant code was read, written or run. It is the reference
+that Task 47 compares the run of SR-01 with: Task 47 may add an explanation of a difference here, never change a
+value. The table as data is `tests/intralogistics/plant/fixtures/sr01_order1_chronology.json` (171 events in the
+derived order, the tolerance `1e-9` and the rule for simultaneous events beside them, the area assignment, the
+batches, the eighteen missions with vehicle, pallet, origin and destination, and the counts).
+
+### Method
+
+The inputs are SR-01's values, geometry and network (companion §16.1) with Task 37's node ids; the rules of §3 and §5
+to §15; and the generic mechanics of plans 1 and 2, read in the generic code (not in `plant/`) where the companion
+leaves the mechanism to them. The run was followed event by event for the three vehicles `A-1`, `B-1` and `C-1` and the
+line: every route by node ids with lengths from the coordinates, every travel time from the trapezoidal profile, every
+service from K-04 and T-06, every decision from the order of F-21 and the policies, and every claim of the
+reservation controller where two vehicles meet, to find the waits. Python served only as a calculator (exact
+fractions). Every time is a sum of tenths and terminates; no route of order 1 is shorter than 2 m, so the case
+`2 sqrt(L / a)` never occurs, and no service of order 1 is above level 0, so K-04's vertical times are all zero.
+
+Generic code read, and for what: `kinematics.py` (`plan_run`, `arc_profile`, `backward_pass`: the trapezoid);
+`travel.py` (`_Trip.run`, `_start_run`, `_wants_claim`, `_capped`, `_claim_ahead`, `_wait`, `_move`: when claims are
+asked for, where a refused claim stops the vehicle, when nodes and segments are released); `network.py`
+(`_derive_branches`, `_derive_corridors`, `claim`, `_ahead`, `_reaches_dead_end`: what a claim holds);
+`reservation.py` and `traffic_holdings.py` (`request`, `_scan`, `_gating`, `blockers`, `needed`, the release of a
+corridor through its exit port, the stuck rule); `mission.py` (`_mission`, `_service`, `_conclude`, `head`, `_travel`);
+`rack.py` (`service`, the slot index), `dock.py` (`Truck.service`, `_bed_time`), `staging.py` (the position index);
+`coordinator.py` (`_settle`, `_decide`, `_end_round`), `view.py` (vehicle order), `policies.py` (`NearestParking`) and
+`fleet.py` (the default `lookahead_margin`).
+
+### Assumptions, each with its rule
+
+1. Motion (G-37, design §5.7; `plan_run`): `v = 1`, `a = d = 0.5`; a travel of length `L >= v² / a = 2` with no stop
+   takes `L / v + v / a = L + 2` s. A run is planned to the claim horizon and a vehicle asks for claims at every node
+   event until the horizon lies at least the look-ahead `v² / 2d + lookahead_margin = 1` m beyond the end of the next
+   arc (`_start_run`, `_wants_claim`); the builder of Task 38 passes no margin and `Fleet`'s default is 0. So a vehicle
+   whose claims are all granted at once never brakes before the end of its travel, and a vehicle whose first claim
+   is refused at rest waits where it stands. Nodes are released at departure and segments at arrival (vehicle length
+   and gap 0, `_move`).
+2. What a claim holds (`network.py`): a leg's segment and end node; the whole rest of the route when it enters a
+   dead-end branch (`L1`, `D0`, the parking and station paths); the row's lane zone with the leg onto its junction
+   (hold-back, G-34); and a corridor with the leg that enters it. SR-01's network has exactly one corridor,
+   `corridor:W0:0`, the aisle chain `A:1`, `W0:in`, `W0:0` ... `W0:5`, `W0:out`, `B:4` (interior nodes of capacity 1
+   and degree 2, non-passing two-way arcs, no node of a row: `_derive_corridors`, ruling R1 and W67). A vehicle holds
+   it in its direction from the leg that enters it until it passes the port it leaves by; a claim in the other
+   direction is refused while another vehicle holds it (`HoldingsLedger.blockers`); vehicles in one direction share
+   it. G-36 does not mention corridors: they are the generic traffic controller's, which the plant uses with its
+   defaults (`ReservationController(env, graph, node_capacity, policy)`, plan 3a Task 38).
+3. The round (F-21, `Coordinator._settle`): physical updates first; then production assignment (P-03, P-04) and
+   admission (T-03); then the slots in the order area assignment, missions A and B, missions C, rest, one decision
+   per answer, the pass repeated while a slot decided; then the ready vehicles start, in the coordinator's fleet order
+   (A, B, C: the builder adds the fleets in that order; `View._vehicles`).
+4. A vehicle on its own parking node is not moved by `NearestParking` ("A vehicle that stands on the node of a parking
+   area of its fleet and need not move stays", `policies.py`): `A-1`, `B-1` and `C-1` wait on `PA`, `PB` and `PC` from
+   0 (F-05, R-01). A vehicle that ends a mission on a service node with no work is sent to its parking area (F-13).
+5. Production (P-01 to P-05, plan 3b Task 40): order 1 is released at its issue, 600 = 1800 − 1200; its batch S1 is
+   assigned to `stand-L1` in the settle pass of 600 (one draw of `plant.line_choice`, one free line, so `L1`); a pallet
+   is created 5 s after its production starts; the next pallet starts at the end of the A base pick-up; after the
+   last pick-up of S1 (698.9) the line is free and S2 is assigned and started in the same instant's settle pass.
+6. Area assignment (A-10 to A-12): at 600 order 1 is the only eligible order and both areas are free; `AssignAtRelease`
+   and the test policy give it `area-0.0` (the first by (dock, area)) of `dock-D0`, sequence 1. Column 11 is open from
+   the assignment; column 10 opens at the third drop-off of column 11 (A-31).
+7. Services: a pick-up at the line, a rack service at level 0 and a staging service are the base time, 4 s (K-04;
+   `Rack.service` gives no phase at height 0); an A mission concludes at the end of its base drop-off (no descent at
+   level 0), a B mission at the end of its drop-off. The truck service of a C mission (T-06; `Truck.service`): travel
+   in `(13.6 / 2) / v_max = 6.8` s, base drop-off 4 s (the pallet is in the truck at its end), travel out 6.8 s, after
+   which the mission concludes.
+8. Lanes (A-20, G-34): a vehicle enters a row from its fleet's side and leaves by the side it entered (`head`); a B
+   drop-off route ends `SA0.0:r.in`, `SA0.0:r.1` ... `SA0.0:r.c`, a C pick-up route `SA0.0:r.out`, `SA0.0:r.11` ...
+   `SA0.0:r.c`. A row is only ever claimed while its zone is free (below), so no lane wait arises.
+9. The truck of order 1 arrives at `actual_arrival = appointment + deviation = 1800` (T-01) and enters `dock-D0` at
+   once: the dock is free and order 1 is first in its queue (T-02, T-03).
+10. Ids: pallets `pallet-1` to `pallet-6` in creation order; rack slots `rack-W0/<index>` with index
+    `((vertical × 2) + side) × 2 + level` (`Rack`, sides left then right); staging positions `area-0.0/<(r − 1) × 11 +
+    c − 1>`; truck positions `truck-order-1/<k>`, the first free position (plan 3b's `truck_position`). The A and B
+    missions are the run's first twelve, `mission-1` to `mission-12` in confirmation order (A1 1, A2 2, B1 3, A3 4, B2
+    5, A4 6, A5 7, B3 8, A6 9, B4 10, B5 11, B6 12).
+11. Nothing after order 1's B phase touches its C phase. Order 2 (issued 1200) is assigned `area-0.1` and served by
+    `A-1` and `B-1` on the aisle, backbone B and `area-0.1`'s rows; order 3 (issued 1800) waits for an area and its
+    production uses `A-1`, `L1` and the aisle only; order 2's truck arrives at 2400, after order 1's has left. From
+    1800 `C-1` alone uses backbone C, `area-0.0`'s rows from the right and `D0`. Order 3 gets `area-0.0` at 2023.3 and
+    its first B mission goes to row 3 by backbone B, while `C-1` leaves row 1 to the right.
+
+### The brief's first lines, checked
+
+Every line holds: issue 600; release 600; `area-0.0` of `dock-D0` at 600 with sequence 1; batch (order-1, S1) of 4 on
+`stand-L1` at 600, then (order-1, S2) of 2 after it, at 698.9 (added here); pallet 1 created at 605; A mission 1
+confirmed and started at 605 by `A-1` from `PA` along `PA`, `A:park`, `A:base-`, `A:0`, `A:1`, `L1` (1 + 2 + 1 + 2.8 +
+2.5 = 9.3 m, 11.3 s), at `L1` at 616.3, pallet on board at 620.3 (pallet 2 started then, ready at 625.3); loaded along
+`L1`, `A:1`, `W0:in`, `W0:0` (2.5 + 2.5 + 0.6 = 5.6 m, 7.6 s) at 627.9; level 0 drop-off into `rack-W0/0`, pallet in
+the slot and mission concluded at 631.9. No correction was needed.
+
+### The test policies choose as the reference policies
+
+For every decision that touches order 1, the test policies of plan 3b choose what the reference policies of §15 do:
+
+- Area assignment, `AssignAtRelease` and `ReleaseFirstFree`: one decision, at 600 (assumption 6); both take the
+  eligible orders by (appointment, sequence) and the first free area by (dock, area).
+- Storage, `RandomNearestSlot` and `NearestSlotFirst`: the nominal time from `L1` is the route distance divided by
+  `v_loaded_A` plus the level's lift time: `W0:0` level 0 5.6 s, `W0:1` level 0 6.5 s, `W0:2` level 0 7.4 s, `W0:3`
+  level 0 8.5 s, `W0:0` level 1 9.0 s, ... At each of the six decisions the free slots of least nominal time are the
+  free sides of one node and level (`W0:0` level 0 at 605, 631.9, 664.1 and 724.8; `W0:1` level 0 at 687.3 and
+  748.9): the reference draws a side, the test policy takes the smaller index. The side changes no route, no service
+  and no later choice, since the count of free slots per node and level is the same either way and retrieval chooses
+  by entry time, not by slot. Node, level and every time agree; only the slot index may differ (open point 3).
+- Retrieval, `FifoPallet` and `OldestPallet`: the available pallet of the SKU with the earliest warehouse entry; the
+  entries of order 1's pallets are distinct, so there is no tie.
+- Missions A and B, `ByAppointmentNearestVehicle` and `AppointmentNearest`: one vehicle per fleet, so "nearest" chooses
+  nothing; both serve A requests before B requests, one mission per answer and no queue; at 631.9 both answer A2 and
+  then B1. At most one pallet of order 1 waits on the line at a time, and the B requests are taken by appointment and
+  composition order with positive residual; every decision listed below is the only one available at its instant.
+- Missions C, `ByAssignmentNearestVehicle` and `AssignmentNearest`: one truck at the dock, the pallets of the current
+  column by decreasing row, one C vehicle (management `shared`: no dedication).
+- The row rule of the reference mission policies (F-34, W59), which the test policies do not apply, never binds for
+  order 1. A row is held for `v` while another live mission has its staging-side position in it or another vehicle
+  stands in it. During the B phase (631.9 to 979.8) the six B missions are confirmed one after another, each at the
+  conclusion of the previous, and no other vehicle enters `area-0.0` (`C-1` stays on `PC` until 1800, order 2 uses
+  `area-0.1`); `B-1` standing in the row it has just served does not hold it for itself. During the C phase (1800 to
+  2052.3) the six C missions are again consecutive, `B-1` has left `area-0.0` at 979.8, and order 3 is assigned
+  `area-0.0` only at 2023.3, after C6 was confirmed (2007.9). So every row a reference policy names for order 1 is free
+  of other missions and vehicles.
+- Rest (`NearestParking`), traffic (`WaitOnly`) and routing (`ShortestDistanceRouter`) are the same objects in both
+  controllers. Every route of order 1 is the only shortest one.
+
+### Routes of order 1's missions
+
+Lengths in metres, times in seconds from rest to rest (`L + 2`). Backbone steps on B and C are 0.4 (`:0` to `:1`) and
+0.8; the aisle from `W0:0` to `W0:out` is 0.9, 0.9, 1.1, 0.9, 0.9, 0.6 (5.3 m; 4.4 m from `W0:1`); positions are
+1.2 m apart and 0.8 m from their access nodes.
+
+| Travel | Nodes | Length | Time |
+|---|---|---|---|
+| A1 unloaded | `PA`, `A:park`, `A:base-`, `A:0`, `A:1`, `L1` | 9.3 | 11.3 |
+| A loaded to `W0:0` (A1, A2, A3, A5) | `L1`, `A:1`, `W0:in`, `W0:0` | 5.6 | 7.6 |
+| A loaded to `W0:1` (A4, A6) | `L1`, `A:1`, `W0:in`, `W0:0`, `W0:1` | 6.5 | 8.5 |
+| A unloaded from `W0:0` (A2, A3, A4, A6) | `W0:0`, `W0:in`, `A:1`, `L1` | 5.6 | 7.6 |
+| A unloaded from `W0:1` (A5) | `W0:1`, `W0:0`, `W0:in`, `A:1`, `L1` | 6.5 | 8.5 |
+| B1 unloaded | `PB`, `B:park`, `B:base-`, `B:0`, `B:1`, `B:2`, `B:3`, `B:4`, `W0:out`, `W0:5`, `W0:4`, `W0:3`, `W0:2`, `W0:1`, `W0:0` | 14.6 | 16.6 |
+| B1 loaded | `W0:0` ... `W0:out`, `B:4`, `B:3`, `SA0.0:3.in`, `SA0.0:3.1` ... `SA0.0:3.11` | 23.9 | 25.9 |
+| B2 unloaded | `SA0.0:3.11` ... `SA0.0:3.1`, `SA0.0:3.in`, `B:3`, `B:4`, `W0:out` ... `W0:0` | 23.9 | 25.9 |
+| B2 loaded | `W0:0` ... `W0:out`, `B:4`, `B:3`, `B:2`, `SA0.0:2.in`, `SA0.0:2.1` ... `SA0.0:2.11` | 24.7 | 26.7 |
+| B3 unloaded | `SA0.0:2.11` ... `SA0.0:2.in`, `B:2`, `B:3`, `B:4`, `W0:out` ... `W0:0` | 24.7 | 26.7 |
+| B3 loaded | `W0:0` ... `W0:out`, `B:4`, `B:3`, `B:2`, `B:1`, `SA0.0:1.in`, `SA0.0:1.1` ... `SA0.0:1.11` | 25.5 | 27.5 |
+| B4 unloaded | `SA0.0:1.11` ... `SA0.0:1.in`, `B:1`, `B:2`, `B:3`, `B:4`, `W0:out` ... `W0:1` | 24.6 | 26.6 |
+| B4 loaded | `W0:1` ... `W0:out`, `B:4`, `B:3`, `SA0.0:3.in`, `SA0.0:3.1` ... `SA0.0:3.10` | 21.8 | 23.8 |
+| B5 unloaded | `SA0.0:3.10` ... `SA0.0:3.in`, `B:3`, `B:4`, `W0:out` ... `W0:0` | 22.7 | 24.7 |
+| B5 loaded | `W0:0` ... `W0:out`, `B:4`, `B:3`, `B:2`, `SA0.0:2.in`, `SA0.0:2.1` ... `SA0.0:2.10` | 23.5 | 25.5 |
+| B6 unloaded | `SA0.0:2.10` ... `SA0.0:2.in`, `B:2`, `B:3`, `B:4`, `W0:out` ... `W0:1` | 22.6 | 24.6 |
+| B6 loaded | `W0:1` ... `W0:out`, `B:4`, `B:3`, `B:2`, `B:1`, `SA0.0:1.in`, `SA0.0:1.1` ... `SA0.0:1.10` | 23.4 | 25.4 |
+| C1 unloaded | `PC`, `C:park`, `C:base-`, `C:0`, `C:1`, `C:2`, `C:3`, `SA0.0:3.out`, `SA0.0:3.11` | 9.3 | 11.3 |
+| C1 loaded | `SA0.0:3.11`, `SA0.0:3.out`, `C:3`, `C:4`, `D0` | 6.6 | 8.6 |
+| C2 unloaded and loaded | `D0`, `C:4`, `C:3`, `C:2`, `SA0.0:2.out`, `SA0.0:2.11` and back | 7.4 | 9.4 |
+| C3 unloaded and loaded | `D0`, `C:4`, `C:3`, `C:2`, `C:1`, `SA0.0:1.out`, `SA0.0:1.11` and back | 8.2 | 10.2 |
+| C4 unloaded and loaded | `D0`, `C:4`, `C:3`, `SA0.0:3.out`, `SA0.0:3.11`, `SA0.0:3.10` and back | 7.8 | 9.8 |
+| C5 unloaded and loaded | `D0`, `C:4`, `C:3`, `C:2`, `SA0.0:2.out`, `SA0.0:2.11`, `SA0.0:2.10` and back | 8.6 | 10.6 |
+| C6 unloaded and loaded | `D0`, `C:4`, `C:3`, `C:2`, `C:1`, `SA0.0:1.out`, `SA0.0:1.11`, `SA0.0:1.10` and back | 9.4 | 11.4 |
+| Each C truck service | inside `truck-order-1`: 6.8 m in, base drop-off, 6.8 m out (13.6 m of bed, E-02) | 13.6 | 17.6 |
+| `A-1` to rest after A6 (not a mission) | `W0:1`, `W0:0`, `W0:in`, `A:1`, `A:0`, `A:base-`, `A:park`, `PA` | 10.8 | 12.8 |
+| `B-1` to rest after B6 (not a mission) | `SA0.0:1.10` ... `SA0.0:1.in`, `B:1`, `B:0`, `B:base-`, `B:park`, `PB` | 18.5 | 20.5 |
+
+### Derived table
+
+Order, production, area and truck:
+
+| Time | Event |
+|---|---|
+| 600 | `order-1` issued and released; batch (order-1, S1) of 4 assigned to `stand-L1`, pallet 1 started; `order-1` assigned to `area-0.0` of `dock-D0`, sequence 1 |
+| 605, 625.3, 648.5, 680.7, 703.9, 742.3 | the six ends of production: `pallet-1` to `pallet-6` created on `stand-L1` (started at 600, 620.3, 643.5, 675.7, 698.9, 737.3) |
+| 698.9 | batch S1 completed at the pick-up of `pallet-4`; batch (order-1, S2) of 2 assigned to `stand-L1`, `pallet-5` started |
+| 760.5 | batch S2 completed at the pick-up of `pallet-6` |
+| 805.2 | column 10 of `area-0.0` opened (third drop-off of column 11) |
+| 1800 | `truck-order-1` arrives and enters `dock-D0` (no yard wait) |
+| 1896.1 | column 11 done (pick-up of C3) |
+| 2023.3 | last C pick-up (C6): column 10 done, `area-0.0` freed (A-13) |
+| 2045.5 | last drop-off into the truck (C6) |
+| 2052.3 | `C-1` exits the truck (C6 concluded); the truck departs; `order-1` complete, `loading_end` 2052.3, 347.7 s before its deadline 2400 |
+
+Missions (confirmation and start are the same instant for all eighteen; "at origin" and "at destination" are the
+arrivals at the service nodes, where the service starts at once: no lock is ever taken; for C "at destination" is the
+arrival at `D0` and the start of the travel in, which ends 6.8 s later):
+
+| Mission | Pallet | Vehicle | From, to | Confirmed, started | At origin | On board | At destination | Placed | Concluded |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 | `pallet-1` S1 | `A-1` | `stand-L1/0`, `rack-W0/0` (`W0:0`, level 0) | 605 | 616.3 | 620.3 | 627.9 | 631.9 | 631.9 |
+| A2 | `pallet-2` S1 | `A-1` | `stand-L1/0`, `rack-W0/2` (`W0:0`, level 0) | 631.9 | 639.5 | 643.5 | 660.1 | 664.1 | 664.1 |
+| A3 | `pallet-3` S1 | `A-1` | `stand-L1/0`, `rack-W0/0` (`W0:0`, level 0) | 664.1 | 671.7 | 675.7 | 683.3 | 687.3 | 687.3 |
+| A4 | `pallet-4` S1 | `A-1` | `stand-L1/0`, `rack-W0/4` (`W0:1`, level 0) | 687.3 | 694.9 | 698.9 | 720.8 | 724.8 | 724.8 |
+| A5 | `pallet-5` S2 | `A-1` | `stand-L1/0`, `rack-W0/2` (`W0:0`, level 0) | 724.8 | 733.3 | 737.3 | 744.9 | 748.9 | 748.9 |
+| A6 | `pallet-6` S2 | `A-1` | `stand-L1/0`, `rack-W0/6` (`W0:1`, level 0) | 748.9 | 756.5 | 760.5 | 782.2 | 786.2 | 786.2 |
+| B1 | `pallet-1` | `B-1` | `rack-W0/0`, `area-0.0/32` (`SA0.0:3.11`) | 631.9 | 648.5 | 652.5 | 678.4 | 682.4 | 682.4 |
+| B2 | `pallet-2` | `B-1` | `rack-W0/2`, `area-0.0/21` (`SA0.0:2.11`) | 682.4 | 708.3 | 712.3 | 739.0 | 743.0 | 743.0 |
+| B3 | `pallet-3` | `B-1` | `rack-W0/0`, `area-0.0/10` (`SA0.0:1.11`) | 743.0 | 769.7 | 773.7 | 801.2 | 805.2 | 805.2 |
+| B4 | `pallet-4` | `B-1` | `rack-W0/4`, `area-0.0/31` (`SA0.0:3.10`) | 805.2 | 831.8 | 835.8 | 859.6 | 863.6 | 863.6 |
+| B5 | `pallet-5` | `B-1` | `rack-W0/2`, `area-0.0/20` (`SA0.0:2.10`) | 863.6 | 888.3 | 892.3 | 917.8 | 921.8 | 921.8 |
+| B6 | `pallet-6` | `B-1` | `rack-W0/6`, `area-0.0/9` (`SA0.0:1.10`) | 921.8 | 946.4 | 950.4 | 975.8 | 979.8 | 979.8 |
+| C1 | `pallet-1` | `C-1` | `area-0.0/32`, `truck-order-1/0` | 1800 | 1811.3 | 1815.3 | 1823.9 | 1834.7 | 1841.5 |
+| C2 | `pallet-2` | `C-1` | `area-0.0/21`, `truck-order-1/1` | 1841.5 | 1850.9 | 1854.9 | 1864.3 | 1875.1 | 1881.9 |
+| C3 | `pallet-3` | `C-1` | `area-0.0/10`, `truck-order-1/2` | 1881.9 | 1892.1 | 1896.1 | 1906.3 | 1917.1 | 1923.9 |
+| C4 | `pallet-4` | `C-1` | `area-0.0/31`, `truck-order-1/3` | 1923.9 | 1933.7 | 1937.7 | 1947.5 | 1958.3 | 1965.1 |
+| C5 | `pallet-5` | `C-1` | `area-0.0/20`, `truck-order-1/4` | 1965.1 | 1975.7 | 1979.7 | 1990.3 | 2001.1 | 2007.9 |
+| C6 | `pallet-6` | `C-1` | `area-0.0/9`, `truck-order-1/5` | 2007.9 | 2019.3 | 2023.3 | 2034.7 | 2045.5 | 2052.3 |
+
+Each mission is confirmed at the instant its vehicle becomes free with a request it can serve: `A-1` always finds the
+next pallet already on the line (ready 625.3, 648.5, 680.7, 703.9, 742.3 before the conclusions at 631.9, 664.1,
+687.3, 724.8, 748.9), and `B-1` always finds the next pallet of the order already in the rack (entered 664.1, 687.3,
+724.8, 748.9, 786.2 before the conclusions at 682.4, 743.0, 805.2, 863.6, 921.8). No vehicle of order 1 is on a rest
+move when it is given a mission, so no move is pre-empted (F-14, W47, W69). `A-1` goes to rest after A6 (786.2 to
+`PA` at 799.0) and `B-1` after B6 (979.8 to `PB` at 1000.3); neither is part of order 1's table.
+
+### Waits
+
+Three traffic waits, all of `A-1` at rest on `L1` after a pick-up, each for `corridor:W0:0`: its first loaded claim
+(`L1` to `A:1`, with the corridor eastbound that the next leg enters) is refused while `B-1` holds the corridor
+westbound, from the claim of its unloaded travel's leg `B:3` to `B:4` until it claims the corridor eastbound at the end
+of its pick-up in the aisle; that claim is granted, and in the same scan `A-1`'s (same direction).
+
+The node column is where `A-1` stands; the generic `traffic.wait_started` records `node = A:1`, the next node of the
+route (`reservation.py`, `_stop`), and names the vehicle, where the fixture's subject is the mission.
+
+| Wait | Vehicle, node | From | To | Length | Blocker and cause |
+|---|---|---|---|---|---|
+| A2 | `A-1`, `L1` | 643.5 | 652.5 | 9.0 | `B-1` (B1) holds the corridor westbound from 637.3 (claimed at `B:1`) through its pick-up at `W0:0`, 648.5 to 652.5 |
+| A4 | `A-1`, `L1` | 698.9 | 712.3 | 13.4 | `B-1` (B2) from 696.2 (claimed at `SA0.0:3.in`) through its pick-up at `W0:0`, 708.3 to 712.3 |
+| A6 | `A-1`, `L1` | 760.5 | 773.7 | 13.2 | `B-1` (B3) from 756.8 (claimed at `SA0.0:2.in`) through its pick-up at `W0:0`, 769.7 to 773.7 |
+
+No other claim is refused. The near cases, with their margins: `B-1`'s westbound corridor claims (637.3, 696.2,
+756.8) come after `A-1`, westbound too, has passed `A:1` and released the corridor (636.0, 691.4, 753.0), and would be
+compatible earlier (same direction); `A-1`'s westbound claims at its conclusions (664.1, 724.8, 786.2) come after
+`B-1`, eastbound, has passed `B:4` (661.3, 721.1, 782.5). When `A-1` follows `B-1` eastbound after a grant it claims
+`W0:0` and `W0:1` from `A:1` (656.0, 715.8, 777.2), after `B-1` has left them (652.5; `W0:1` at 714.197 and
+775.597), so no node or segment is ever held by both. None of the three waits is stuck (`B-1` moves or serves
+throughout), so no `traffic.wait_stuck`. No operational wait: no rack vertical is served by two vehicles at once and
+`C-1` is alone at the truck. No lane wait: each row's zone is free when it is claimed, and `B-1` and `C-1` are never
+in `area-0.0` at the same time (B phase ends 979.8, C phase starts 1800). The truck waits 0 s in the yard and stays
+252.3 s at the dock. Waits of pallets for a vehicle (not traffic): on the line from ready to the start of the A
+pick-up 11.3, 14.2, 23.2, 14.2, 29.4, 14.2 s; in the rack from entry to the B mission's confirmation 0, 18.3, 55.7,
+80.4, 114.7, 135.6 s.
+
+### Counts and simultaneous events
+
+Counts: 1 area assignment, 2 batches, 6 pallets (4 S1, 2 S2), 6 A, 6 B and 6 C missions (each confirmed, started and
+concluded once), 3 traffic waits (35.6 s, all `A-1`), 0 stuck waits, 0 operational waits, 0 lane waits, 1 truck with 6
+pallets, 1 departure.
+
+Order within an instant, by the rules: the physical update and what its process does next (a pick-up end, then the
+travel that starts from it, with a wait that opens or ends in it), then the settle pass's fixed rules (production
+assignment, then admission), then the round's decisions in slot order, then the starts of ready vehicles. So at 631.9:
+`pallet-1` placed, A1 concluded, A2 confirmed, B1 confirmed, A2 started, B1 started (the starts in fleet order, by
+the code); at 643.5, 698.9 and 760.5: the pick-up end, batch completed (698.9, 760.5), the wait started, then
+(698.9) batch S2 assigned and `pallet-5` started; at 652.5, 712.3 and 773.7: `B-1`'s pick-up end, then `A-1`'s wait
+ended (granted by `B-1`'s claim); at 805.2: B3 placed, column 10 opened, B3 concluded, B4 confirmed and started; at
+1800: truck arrived, admitted, C1 confirmed and started; at 1896.1: C3 on board, column 11 done; at 2023.3: C6 on
+board, column 10 done, `area-0.0` freed; at each C drop-off: pallet placed, then leaving; at 2052.3: C6 concluded, the
+truck departed, the order completed.
+
+Two kinds of order are in that list. The orders fixed by F-21 and W50 (physical updates before the settle pass,
+production assignment before admission, decisions in slot order, starts after the decisions) and by causality (a grant
+after the claim that frees it, a conclusion after its drop-off) are compared exactly. Six groups are ordered only on
+the assumption that the plant does that work in the holders' `picked_up` and `dropped_off` hooks, at the end of the
+base pick-up and drop-off (`mission.py`, `_service`), rather than at settle; no rule fixes them, and the fixture lists
+them under `assumed_order`:
+
+| Time | Order assumed from the plant's hook placement |
+|---|---|
+| 643.5 | `production.started` (`pallet-3`) before `traffic.wait_started` (A2) |
+| 698.9 | `batch.completed` (S1) before `traffic.wait_started` (A4) |
+| 760.5 | `batch.completed` (S2) before `traffic.wait_started` (A6) |
+| 805.2 | `column.opened` (10) between B3's `mission.placed` and `mission.concluded` |
+| 1896.1 | `column.done` (11) after C3's `mission.picked_up` |
+| 2023.3 | `column.done` (10) and `area.freed` after C6's `mission.picked_up` |
+
+One coincidence is not ordered by the rules: at 648.5 `pallet-3` is created
+(production started at 643.5) and `B-1` arrives at `W0:0` (B1), two chains with no causal link; the fixture lists them
+as an unordered pair.
+
+### Open points
+
+1. The look-ahead margin (closed). The derivation takes `lookahead_margin = 0` (`Fleet`'s default; Task 38's builder
+   passes none). A larger look-ahead only makes claims earlier, and an earlier claim never slows a vehicle, so no time
+   of the table changes, with one bound: above a margin of 4 m, `B-1`'s first claims from `PB` at 631.9 reach the leg
+   `B:3` to `B:4`, which names the corridor westbound, at the instant `A-1` turns west at `W0:0`, and the outcome then
+   depends on the order in which the two start in that round. Up to 4 m it does not.
+2. The corridor is the generic controller's mechanism, not a companion rule (G-36 names nodes and connections only).
+   Without it `A-1` would advance to `W0:in` and wait there for `W0:0`. What depends on the derived corridor: A2, A4
+   and A6 from their wait's end on; the confirmations (and starts) of A3, A5 and A6; the production of pallets 3 to 6;
+   batch S1 completed and S2 assigned at 698.9, S2 completed at 760.5; the rack entries of pallets 2 to 6; and the
+   choice of `W0:1` for A4 and A6. All B and C times and everything from 805.2 on do not depend on it. If Task 47
+   finds the plant built without corridor derivation, that is a difference to explain, not a value to change.
+3. Slot ids. The fixture's rack slots are the test policy's (smaller index among equal nominal times). A run with the
+   reference `RandomNearestSlot` (plan 4's regression) may name the other side of the same node and level in each of
+   the six decisions; nodes, levels and times are unchanged.
+4. Truck positions. The companion gives a truck no internal positions (W38); the fixture's `truck-order-1/0` to `/5`
+   assume plan 3b's `truck_position`, the first free position. No time depends on it.
+5. The start order of two vehicles in one round (A-1 before B-1 at 631.9) and the ids `mission-1` to `mission-12` come
+   from the code (fleet order, the environment's mission counter), not from a rule; the generic ids of C1 to C6 depend
+   on how order 3's A missions interleave with them and are not derived. The independent review derives them as
+   `mission-25`, `-28`, `-31`, `-33`, `-35`, `-36`, assuming order 2 makes exactly 12 missions before 1800; this is not
+   binding, and the fixture keeps their ids null.
+6. The pair at 648.5 (see "Counts and simultaneous events") is unordered; float sums may also separate its two times
+   by less than the tolerance.
+7. The fixture's event names are labels for the derived facts (for example `mission.picked_up` for "pallet on board",
+   `mission.placed` for the end of the base drop-off, `truck.travel_in_ended`); Task 47 maps them to the events the
+   plant records. The subject of `traffic.wait_started` and `traffic.wait_ended` in the fixture is the mission whose
+   travel waits; the generic events name the vehicle (and `wait_started` the node `A:1`). `mission.picking_up` and
+   `mission.dropping_off` mean the arrival at the service node; they equal the start of the service only because no
+   lock is contended in order 1.
+
 ## Evidence
 
 ## Gates
