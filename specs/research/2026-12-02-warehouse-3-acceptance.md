@@ -4,6 +4,16 @@
 
 ## Changed expectations
 
+Task 47 (SR-01 against its chronology; determinism). No plan 1 or plan 2 test changed, and no expectation moved.
+
+- `tests/intralogistics/plant/test_sr01.py::test_sr01_order_1_matches_the_chronology` is moved, not changed: it is
+  now `tests/intralogistics/plant/test_chronology.py::test_ac55_sr01_order_1_matches_its_chronology`, with the same
+  fixture, mapping and assertions, plus the order within an instant and the KPIs ("After Task 47" under Gates).
+  `run_sr01` stays in `test_sr01.py` and gains `kpis`, `digest` and `config`; `SR03A_ROWS` moves from `test_aisles.py`
+  to `support.py`, unchanged.
+- The digests of SR-01 and SR-03A are pinned for the first time, after W72's aisle zones and with W77's rule on, so no
+  pinned expectation of this task was moved by the zones. The lane counts of SR-01, SR-02 and SR-03A are new as well.
+
 W72's second half, W77 (the test policies keep at most one active mission per rack aisle; "W72's second half (W77)"
 under Decisions). Every expectation below moved with that rule alone; no plan 1 or plan 2 expectation moved, and the
 trigger `AISLE_LEFT` with the rule switched off moves nothing (SR-01's AB decisions and its 171 events are those of the
@@ -677,6 +687,14 @@ this rule.
 - **Open point 2** read "if Task 47 finds the plant built without corridor derivation, that is a difference to
   explain": W72 is that case for the aisle, with a zone in its place, and this section is the explanation.
 
+### The comparison (Task 47)
+
+AC-55's test compares the run with this chronology: the 171 events at their instants, their order within each
+instant, the missions, the counts and order 1's KPIs. There is no difference, so nothing is explained here and the
+fixture is unchanged. The `unordered` pair at 648.5 comes in the other order (B1's arrival first, at
+648.4999999999999), which the fixture allows; the six `assumed_order` groups are as assumed. The results are under
+Gates, "After Task 47".
+
 ## Evidence
 
 ## Gates
@@ -869,7 +887,100 @@ expectations, W77). Command:
     (`WaitOnly` 335, standard 80); missions 10,553 and 28,237; waits for a row 2,170 and 4,046; rows held over 60 s
     without a mission 10 and 2. Equal to the note's values.
 
+### After Task 47
+
+The gate after Task 47 (AC-55, AC-47, R-05; design §9, §10). Command:
+`uv run --all-extras pytest tests/intralogistics/plant/test_chronology.py tests/intralogistics/plant/test_determinism.py -p no:cacheprovider --no-cov`.
+Every run reaches 3600 (2400.5 for the KPI run) within a cap of 100,000 SimPy steps, with no failure and no
+`run.failed`, and every run but the digest-only ones has `PlantInvariants` checked after every event.
+
+**The comparison with the chronology: no difference.**
+`test_ac55_sr01_order_1_matches_its_chronology` runs SR-01 with `test_controller(config, aisle_rule=False)` (W77: the
+derivation has no aisle rule), the fixed demand of §16.1 and `attach_kpis`, to 3600: 4,387 steps, 11,200 events. The
+fixture is the one of Task 39 as amended by "W72: the aisle's zone in order 1"; nothing in it was changed by this task.
+
+- Events. Each of the 171 events happens once, at its derived instant; the largest difference is 3.6e-12 s, against
+  the tolerance of 1e-9. No other event of order 1 under the fixture's labels happens. The missions have the derived
+  vehicles, pallets, positions, nodes and (A, B) ids; the C ids are `mission-24`, `-27`, `-30`, `-32`, `-34`, `-35`.
+  The counts agree (6, 6 and 6 missions; 3 traffic waits, none for a row; no operational and no stuck wait; yard wait
+  0; 6 pallets in the truck). The comparison reads the pallet on board and the pallet placed from the
+  `pallet.moved` events (origin to vehicle, vehicle to destination) instead of the missions' attributes; the test
+  checks that the two agree for all eighteen missions.
+- Instant order. The run's sequence of the 171 events equals the fixture's. The six `assumed_order` groups (643.5,
+  705.2, 766.8, 805.2, 1896.1, 2023.3), checked each apart first, are in the assumed order: the plant does that work in
+  the holders' `picked_up` and `dropped_off` hooks, as the derivation assumed. The `unordered` pair at 648.5 comes in
+  the other order from the fixture's: B1's arrival at `W0:0` at 648.4999999999999, then `pallet-3` created at 648.5.
+  The fixture allows either order for this pair (two independent chains; float sums separate them by less than the
+  tolerance), so it is no difference.
+- KPIs from the events of the run to 3600, against the chronology's values: order 1's lateness `max(0, 2052.3 − 2400)
+  = 0`, yard wait `1800 − 1800 = 0`, dock stay `2052.3 − 1800 = 252.3`, the six C missions' mean confirmation to
+  conclusion `252.3 / 6 = 42.05` (each C mission is confirmed at the previous one's conclusion). `O_W` of that run is
+  orders 1 and 2 (`orders_due` 2), both complete (`orders_completed` 2).
+- KPIs of the second run, the same set-up to 2400.5 s (2,453 steps), in which `O_W` is order 1 alone: `orders_due` 1,
+  `orders_completed` 1, `lateness_mean` 0.0, `dock_stay_count` 1, `dock_stay_mean` 252.29999999999836, `c_missions` 6,
+  `c_mission_time_mean` 42.04999999999973, `yard_wait_count` 2 (orders 1 and 2, admitted at 1800 and 2400) and
+  `yard_wait_mean` 0.0, each equal within 1e-9 to the value from the chronology or, for order 2's wait, from the run's
+  events.
+
+**Determinism (AC-47, R-05).** `test_ac47_a_subscriber_changes_nothing` runs SR-01 with `test_controller` (W77's
+rule on) three times: with a full trace recorder and `attach_kpis`; with `attach_kpis` and the digest; and with the
+digest as its only subscriber (no collector, no `PlantInvariants`). The three give the same digest, the same demand
+trace hash (`sha256:8f699a661d4af5e02f35504029f7be1f82d29e7a683255b4384097122193046c`) and the same state of every
+named stream (`plant.line_choice` is the only one: the fixed demand and the test policies draw nothing). The first two
+apply the same 96 decisions and give the same KPIs, which the trace records with the digest.
+`test_the_digest_is_pinned_and_equal_across_hash_seeds` runs SR-01 and SR-03A (with `SR03A_ROWS`), each with the
+digest only, in two fresh processes with `PYTHONHASHSEED` 0 and 1. The pinned digests, taken on CPython 3.14.3:
+
+| Scenario | Digest |
+|---|---|
+| SR-01 | `c91b7eb3f01b64755605cb2c05824eaf66ec94e751d26ce7c85686b681577e68` |
+| SR-03A | `7c85d7a6eb1c3fce52f2e19d8bb0543e0a65af409a52f7d88793a5d779011168` |
+
+Both are also found by CPython 3.15.2 and by PyPy 3.12 (8.0.1) on the same machine, run by hand in scratch
+environments. They are new pins, taken after W72's aisle zones and with W77's rule: no expectation of this task was
+moved by the zones.
+
+**Lane checks on the reference scenarios.** `test_the_lane_checks_hold_on_the_reference_scenarios` runs SR-01, SR-02
+and SR-03A with `test_controller` (`WaitOnly`, W77's rule on) and their fixed demands under `PlantInvariants` with the
+lane checks of plan 2's `LaneMonitor` and W72's aisle check: no violation in any. The counts are taken from events
+(`PlantInvariants` keeps no counters). A wait for a row is a `traffic.wait_started` whose resources hold a row's zone
+held by another vehicle. A row held without a mission is an episode of a vehicle with no mission in progress on a
+row's nodes, counted all and over 60 s (plan 2's bound, ruling R4). A move that ended where it started is a rest or
+make-way move that ended, the vehicle idle, without leaving its first node, as `View.move_returned` names it. A wait
+for an aisle zone is counted as the aisle gates count it: its resources hold an aisle zone.
+
+| Scenario | Steps | Events | Traffic waits | Waits for a row | Rows held without a mission (all; over 60 s; longest) | Rest and make-way moves ended where they started | Waits for an aisle zone | Orders completed by 3600 |
+|---|---|---|---|---|---|---|---|---|
+| SR-01 | 4,387 | 11,176 | 0 | 0 | 30; 0; 12.6 s | 0 | 0 | 3 (2052.3, 2653.9, 3252.3) |
+| SR-02 | 4,461 | 11,406 | 0 | 0 | 30; 0; 12.6 s | 0 | 0 | 3 (2052.3, 2653.9, 3252.3) |
+| SR-03A | 9,301 | 23,391 | 50 | 0 | 53; 0; 13.8 s | 0 | 3 (all with the zone held by another) | 7 (1686.1 to 3486.1) |
+
+Every row held without a mission is a B vehicle (an AB vehicle in SR-03A) that ends its drop-off in a row and leaves
+it by its rest move or its next mission, 12.6 to 13.8 s; no rest or make-way move was cut short at its start either.
+SR-03A's other 47 waits are on the backbones' nodes (42 on backbone C, 4 on A, 1 on B), none of them stuck. With the
+invariants and the counts subscribed, SR-01's and SR-03A's digests are the pinned ones. The counter finds the wait for
+a row of `test_the_plant_invariants_hold_through_lane_traffic` (C-1 on `C:0` for `lane:SA0.0:1`), and the 5 and 52
+aisle waits that the aisle gates pin for SR-01 shared and SR-03A without the rule (both checked by hand, not
+committed).
+
 ## Decisions
+
+### Task 47
+
+- **The comparison reads events.** The order within an instant needs the events in their order of emission, so the
+  pallet on board and the pallet placed are the `pallet.moved` from the mission's origin onto its vehicle and from the
+  vehicle to its destination, and confirmation, start and conclusion are `mission.confirmed`, `mission.started` and
+  `mission.concluded`. The missions' recorded instants are checked against them.
+- **`unordered` and `assumed_order`.** The unordered pair must be adjacent among order 1's events and may come in
+  either order. Each assumed group is checked apart before the whole sequence, so that a difference there is named as
+  an assumed order, which the fixture says is to be explained rather than counted.
+- **The KPI run.** The run to 2400.5 s is SR-01 with `run.observation_duration` 2400.5 (the plant's horizon), so
+  the window is `[0, 2400.5)` and order 2's deadline (3000) is outside it. Its yard waits are compared with the
+  run's own events for order 2, which the chronology does not derive.
+- **Where the lane test lives.** `test_the_lane_checks_hold_on_the_reference_scenarios` is in `test_determinism.py`,
+  one case per scenario; it also checks the pinned digests with subscribers attached. The counter is a test class
+  there (`LaneCounts`); its counts are pinned in the test.
+- **The digest-only runs** subscribe nothing but the semantic digest, and are what the fresh processes run.
 
 ### Task 46
 

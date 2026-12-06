@@ -291,6 +291,12 @@ SR01_ROWS = tuple((600.0 * n, (("S1", 4), ("S2", 2))) for n in range(1, 7))
 end of the run and is not issued."""
 
 
+SR03A_ROWS = tuple((300.0 * n, (("S1", 4), ("S2", 2))) for n in range(1, 11))
+"""SR-03A's fixed demand (Task 44's probe, the acceptance record's "After Task 44"): ten orders issued every 300 s from
+300 to 3000 s, each SR-01's composition, with SR-01's lead of 1200 s, allowance of 600 s and deviation 0 (with SR-01's
+spacing of 600 s only five orders would be issued before the horizon of 3600)."""
+
+
 @dataclass
 class FixedGenerator:
     """A generator that yields `orders` in turn, then None; `asks` counts its calls. It declares ``quantity`` only

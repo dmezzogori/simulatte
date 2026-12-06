@@ -36,6 +36,7 @@ from simulatte.intralogistics.traffic_policy import WaitOnly
 from tests.intralogistics.plant.policies import AppointmentNearest, test_controller
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
+    SR03A_ROWS,
     PlantInvariants,
     approx,
     checked_run,
@@ -48,10 +49,6 @@ from tests.intralogistics.plant.test_intake import invariants_of, move
 
 STEPS = 100_000
 """The cap of SimPy steps of each run: SR-03A takes about 9,800, the SR-01 variants about 4,900."""
-
-SR03A_ROWS = tuple((300.0 * n, (("S1", 4), ("S2", 2))) for n in range(1, 11))
-"""SR-03A's demand of the gate (Task 44's probe, the acceptance record's "After Task 44"): ten orders issued every
-300 s from 300 to 3000 s, each SR-01's composition, with SR-01's lead of 1200 s, allowance of 600 s and deviation 0."""
 
 
 @dataclass
