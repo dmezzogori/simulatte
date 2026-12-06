@@ -4,7 +4,9 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Status:** written on 2026-12-02 from the approved design, the companion and plans 1 to 3. No task is implemented
-yet.
+yet. Amended on 2026-12-06 from the rulings W72 to W76 of the coordinator on Davide's delegation (design §4), noted at the
+places they touch: the rack-aisle zones and the suspended second half of W72 (P4-D16, Tasks 56 to 58), `StayInPlace` out of
+the plant's named rest policies (W75, Task 56), and what a slot may read of the configuration (W76, Task 55).
 
 **Goal:** The plant's built-in demand generator (orders composed from weighted SKU profiles with a concentration per
 profile, profiles optionally constructed from the shares of three SKU classes, the share of mono-SKU orders
@@ -169,6 +171,16 @@ plans build and were folded into them.
   policy (plan 3, Task 37 keeps the test). Task 57's survey of SR-03A under `WaitOnly` stays as evidence and is
   expected to record no `RunFailure("deadlock")`; one found is a defect of the rule and goes to the maintainer, not
   an accepted limit. Neither the network nor `WaitOnly` is changed, and no other traffic policy stands in for AC-53.
+  Amended 2026-12-06 (W72, W75). The plant's rack aisles are zones of capacity 1 with hold-back and the end aisles of a
+  transverse warehouse are two-lane (companion G-38, G-36), built in plan 3b's closing work, so a vehicle of these policies
+  does not wait on a node of a rack aisle and the first, second and third mechanisms of the aisle deadlocks of SR-03A,
+  SR-01 and SR-04 are in the network and not in the policies. W72's second half, that these policies keep at most one active
+  mission per rack aisle (a mission whose pick-up or drop-off is a slot of that aisle), is **suspended**: this plan does
+  not build it. It is added, as a rule of the policies beside the row rule and not a check of the plant, only if the
+  investigator's counts over 50 runs show deadlocks of waiters on backbone nodes with the zones in place; the coordinator
+  says, and then Task 56 and its tests are extended. A deadlock of SR-03A-D or SR-04 under `WaitOnly` with the named
+  policies is a defect of F-34's row rule or of W72's zones, not a limit to record, and W72's fallback applies: the gate is
+  not weakened, no further rule is stacked, and work stops with the trace.
 - **P4-D17 (no index in reference policies).** Policies scan the view's queries linearly; SR-04 measures the cost
   (§16.4). An index, if one is wanted later, must pass the comparison against the linear version that §16.4 requires.
 
@@ -573,6 +585,11 @@ declared shares normalised exactly, or None. Plan 3's intake passes `getattr(gen
 
 Decisions applied: P4-D11, P4-D12, P4-D14.
 
+Amended 2026-12-06 (W76): a slot, `AssignAtRelease` included, may read the demand's laws from the configuration (`view.config`),
+the deviation law of truck arrivals among them, and never a realisation before its event: no drawn deviation before the
+truck's arrival, no future order, no trace, no random stream of the demand (companion D-72, F-22). No policy of this plan
+needs the deviation law; the rule says what a policy of a user may do.
+
 **Create:** `src/simulatte/intralogistics/plant/reference.py`,
 `tests/intralogistics/plant/test_reference_helpers.py`.
 **Modify:** `plant/__init__.py`.
@@ -697,8 +714,8 @@ def plant_controller(
 
 The registry, by slot (names are class names, P4-D13): `area_assignment`: `AssignAtRelease`; `storage`:
 `RandomFreeSlot`, `RandomNearestSlot`; `retrieval`: `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet`;
-`missions_ab`: `ByAppointmentNearestVehicle`; `missions_c`: `ByAssignmentNearestVehicle`; `rest`: `NearestParking`,
-`StayInPlace` (with a warning, below); `charging`: `ThresholdThenFull`, `EnergyAware`; `traffic`: `WaitOnly`,
+`missions_ab`: `ByAppointmentNearestVehicle`; `missions_c`: `ByAssignmentNearestVehicle`; `rest`: `NearestParking`
+(amended 2026-12-06, W75: `StayInPlace` is not among the plant's named rest policies, below); `charging`: `ThresholdThenFull`, `EnergyAware`; `traffic`: `WaitOnly`,
 `StandardTrafficPolicy`;
 `routing`: `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`.
 
@@ -737,13 +754,14 @@ truck are picked), and respects dedication (F-03); no B or C answer names a posi
 (A-11) and waits only to a later instant; `NearestParking` sends a vehicle to an area with an available place counting
 reservations (F-16), and in a valid plant never falls back, because each fleet's parking capacity is at least its
 number of vehicles (G-35, X-12); the charging guards above (E-05); `WaitOnly` and the routers take no barrier
-decision. `StayInPlace` is plan 1's stock rest slot and stays in the registry, but it is not a rest policy for the plant
-(review of stage 4, the line for plan 4): in a plant almost every node near the work is a service
+decision. `StayInPlace` is plan 1's stock rest slot. Amended 2026-12-06 (W75): it is not in the plant's registry and is not
+among its named rest policies in 0.19.0, so that a benchmark's list of reference policies does not carry one that fails by
+construction; the generic slot stays in the library and a user may pass it as an object. The reason, as the review of stage 4 gave it for the warning
+this plan first put on its row: in a plant almost every node near the work is a service
 node, so `StayInPlace` rests vehicles on the nearest backbone or access node, which `WaitOnly` never clears, and the
-lane stress shows what follows (rows held for long by vehicles at rest, review of stage 4, M3). The registry's table and
-the guide's "Reference policies" carry this warning on its row; no example of this plan uses it, and the legality test
-and the benchmark of this task count its failures by rest policy. Whether to leave it out of the plant's registry is a
-change of design, Davide's to rule. W68 moves no result here: the stock rest slots decide once, when a vehicle ends a
+lane stress shows what follows (rows held for long by vehicles at rest, review of stage 4, M3). The registry's table has no row for it and
+the guide's "Reference policies" says why a user's `StayInPlace` fails in a plant; no example of this plan uses it, the
+legality test and the benchmark of this task draw rest policies from the registry only and count failures by rest policy. W68 moves no result here: the stock rest slots decide once, when a vehicle ends a
 mission or a charge, and keep a vehicle that must move and has no way out only until another vehicle releases what
 blocks it or a place is freed, with no timer; `NearestParking` in a valid plant never keeps one (see above).
 Re-asking: every way in which a request becomes servable raises a trigger the slot listens to: a pallet
@@ -823,16 +841,18 @@ Task 38) after every event.
 - [ ] `test_sr02_runs_to_its_horizon_with_named_policies`: no failure; AC-48's facts again (each vehicle sent to the
   station of its interface at 0, 11 m, 0.1989 kWh, 801.1 s, no mission before `charging.left`); Review Focus 4: the
   A mission of order 1's first pallet confirmed at A-1's `charging.left` (814.1 s).
-- [ ] AC-53: `test_ac53_sr03a_d_with_named_policies` (seed 20261129, `WaitOnly`): no failure; each of `AB-1` to
+- [ ] AC-53 (amended 2026-12-06, W72: SR-03A runs under `WaitOnly` with the aisle zones of G-38 and its two-lane end aisles;
+  `PlantInvariants` also checks that no two vehicles are inside one aisle zone): `test_ac53_sr03a_d_with_named_policies` (seed 20261129, `WaitOnly`): no failure; each of `AB-1` to
   `AB-4` concludes at least one A and one B mission; at most one vehicle in each row at every event; no
   `traffic.wait_started` whose needed resources include a lane zone (F-34). If the run fails, AC-53 has failed: the
-  task stops and reports to the maintainer, a deadlock as a defect of F-34 (P4-D16); nothing in the scenario, the
-  network or a policy is changed to pass it, and no other traffic policy stands in.
+  task stops and reports to the maintainer, a deadlock as a defect of F-34's row rule or of W72's aisle zones (P4-D16); nothing in the scenario, the
+  network or a policy is changed to pass it, no further rule is stacked (W72's fallback), and no other traffic policy stands in.
 - [ ] `benchmarks/plant_deadlock_survey.py --seeds 20261129 9960200:9960400`: SR-03A with the named policies under
   `WaitOnly` for each seed (201 runs); prints, per seed, the outcome and for each `RunFailure("deadlock")` its
   instant, vehicles, nodes and held and requested resources, and whether two waiters share one backbone node (the
   residual of P3-D1); a smoke test with two seeds. Record under "SR-03A under WaitOnly": the seeds and the count of
-  deadlocks, expected to be zero with the reference policies (F-34, P4-D16). A deadlock found is not accepted as a
+  deadlocks, expected to be zero with the reference policies (F-34, P4-D16; the aisle zones of W72 are in the network, the
+  one-mission-per-aisle rule is suspended and not run). A deadlock found is not accepted as a
   limit: its seed and diagnosis go to the maintainer as a defect of the rule, and the task stops. The demand of
   SR-03A is constant, so the seeds vary only line choices and storage draws; the record says so.
 - [ ] Determinism (R-05): the digests of the three runs (whose demand is fixed) pinned, equal with and without a trace
@@ -865,7 +885,10 @@ the survey records no deadlock (P4-D16).
   core (bigboss or `strangelove` from a `git archive` copy); record every measurement under SR-04 measurements with
   the machine and its load; cite `test_sr04_nominal_values` for the sizing half. No budget is set (§16.4); a run that
   fails or does not finish is recorded with its failure, and nothing is enlarged to make it pass. Whether the linear
-  scans of the policies dominate is stated from the profile; any index is a follow-up (P4-D17).
+  scans of the policies dominate is stated from the profile; any index is a follow-up (P4-D17). Amended 2026-12-06 (W72):
+  SR-04 runs with the aisle zones and the suspended one-mission-per-aisle rule not built; the investigation found SR-04 (seed
+  20261129) deadlocked under `WaitOnly` through a rack aisle before the zones. A run that still deadlocks is not recorded as a
+  measurement and not worked around: W72's fallback stops the work with the trace for the coordinator.
 - [ ] Full suite.
 - [ ] Commit `test(plant): SR-04 under load with named policies, measured`.
 
@@ -900,9 +923,11 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   their summaries, the draws and what they reproduce, automatic construction and its diagnostics, the
   mono-SKU calibration and its failures, `prepare_demand`, custom composers, `demand_shares` for the sizer) and
   "Reference policies" (the registry table with, per policy, its rule, ties, stream and triggers; `plant_controller`;
-  the legality argument in brief; the row rule of F-34 and why it is the policies' and not the plant's; the SR-03A
-  record under `WaitOnly` and the limit of P3-D1, which a user policy that queues vehicles for a row can still reach,
-  written from the survey).
+  the legality argument in brief; the row rule of F-34 and why it is the policies' and not the plant's; the aisle zones of
+  W72, which are the plant's, and the suspended one-mission-per-aisle rule; why `StayInPlace` is not a named rest policy
+  (W75); what a slot may read of the configuration (W76); the SR-03A
+  record under `WaitOnly` and the limit of P3-D1, which a user policy that queues vehicles for a row or an aisle can still
+  reach, written from the survey).
   The demand section says, in two or three sentences (W53): the generator draws with the methods of `random.Random`
   from its named streams, so its demand for a seed is reproducible on one interpreter version and platform and not
   guaranteed equal between interpreter versions or platforms; to give two runs identical demand across interpreters
@@ -937,9 +962,11 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   (P4-D4, P4-D5); §15 (distances and the tie tolerance, P4-D11; indices, P4-D12). F-24 (P4-D8, P4-D16), §15's
   charging row (P4-D10) and routing name (P4-D13), F-34 (P4-D16, W59), and D-04 and R-05's statement of what
   generated demand reproduces (P4-D1, W53) were amended while the plans were written: check them against what was
-  built.
+  built. Amended 2026-12-06: G-38, G-36's end aisles, F-34's note on the suspended second half of W72, the `StayInPlace`
+  note of §15 (W75), and D-72 and F-22 (W76) are already in the companion with their Appendix A lines; check them too, and
+  if the second half of W72 has been added by then, F-34 states it as the policies' rule.
 - [ ] Design amendments: W53 to W55, W57 and W59 (recorded while the plans were written) checked against what was
-  built;
+  built, and W72 to W76 (recorded on 2026-12-06);
   §6.4 (the registry and `plant_controller`); §6.5 (`builtin_demand`, `prepare_demand`, what generated demand
   reproduces); the status
   line "plan 4 implemented" with the head commit.

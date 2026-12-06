@@ -7,7 +7,9 @@
 [`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md), and
 on 2026-12-05 from the review of stage 4 (`a8015033`), section 7 of
 [`specs/research/2026-12-02-warehouse-stage-4-review.md`](../specs/research/2026-12-02-warehouse-stage-4-review.md),
-with the rulings of the fix round of plan 2 (W68, W69, I2);
+with the rulings of the fix round of plan 2 (W68, W69, I2), and on 2026-12-06 from the rulings W72 to W76 of the coordinator
+on Davide's delegation (rack aisles as zones, W69 confirmed, `StayInPlace`, what a slot may read of the configuration), noted
+at the tasks they touch;
 written on 2026-12-02 from the approved design and the companion. No task is implemented yet.
 
 **Goal:** The recorded, replayable demand trace; the plant's KPI collector and how it attaches; SR-01 compared with
@@ -127,6 +129,10 @@ not plan 4's generator.
   2 only and counts one call each), line choices or trajectories allowed to differ; a probing slot in each run
   records, at every round, each order's `actual_arrival` (None before its arrival) and finds no `deviation`
   attribute). Review Focus 1 and 2 (`test_a_shorter_horizon_cuts_the_trace`, `test_a_non_canonical_trace_is_refused`).
+  Amended 2026-12-06 (W76): a slot may read the demand's laws from `view.config`, the deviation law of truck arrivals
+  included (companion D-72 and F-22 as reworded); what it never sees is a realisation before its event. The probing slot's
+  check above is about the realisation, an order's drawn deviation, and is unchanged; a read of the configuration is not a
+  failure of it, and the test does not count one.
   The bytes of SR-01's trace are pinned (a fixture file) and equal in two fresh processes with different
   `PYTHONHASHSEED`; `to_bytes` and `from_bytes` round-trip; with `artifacts_dir` set the file equals `to_bytes()` at
   the end of the run and, after a run stopped by a `DemandError` on its fourth order, holds the three issued orders; a
@@ -264,10 +270,19 @@ true) with the `position.reserved` of the same mission, or reads plant part B's 
   make-way moves that end where they started is recorded in the acceptance file. These are the scenarios where the
   junctions have capacity 2, the profile is kinematic and the vehicles park, which plan 2's lane stress draws only in
   part of its worlds.
+  Amended 2026-12-06 (W72): the rack aisles are zones of capacity 1 with hold-back and the end aisles of a transverse
+  warehouse are two-lane (companion G-38, G-36), built in plan 3b's closing work. SR-03A therefore runs to its horizon under
+  `WaitOnly` with `test_controller`, and `PlantInvariants` checks that no two vehicles are inside one aisle zone. A
+  deadlock of SR-03A here is not recorded as a known limit: by W72's fallback the work stops with the trace. The numbers
+  of orders SR-03A completes by 3600 and of waits for an aisle zone are recorded in the acceptance file with the others.
+  The one-active-mission-per-aisle rule of the reference policies is suspended (W72) and `test_controller` does not carry
+  it. The pinned digest of SR-03A is taken after the zones, and the acceptance file lists the expectations they moved.
 - [ ] Focused run, full suite.
 - [ ] Commit `test(plant): SR-01 against the chronology of its first order, and determinism`.
 
 **Acceptance (gate):** AC-55 passes against the fixture committed by Task 39, or each difference is recorded as above.
+Amended 2026-12-06 (W72): SR-01 as specified still matches the 171-event chronology with the aisle zones built; if a zone
+moves a time of the chronology, the rule that moves it is shown before the fixture is touched, under the rule above.
 
 ### Task 48 — Failures of plant runs and their reporting (F-25, E-03, R-06 to R-09, design §5.7, §10)
 
@@ -331,8 +346,8 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   mission times by type, the trace hash and failures. The example with named reference policies and the plant
   tutorial are plan 4's.
 - [ ] `docs/guides/plant.md`: the configuration and its JSON form (P3-D5), validation, the sizer and its report, the
-  geometry and the node ids (the separator is `:`, part A, Task 37), the two-lane backbones and their limit (P3-D1), the
-  geometry limits against the vehicle's length (Task 37: a row's junction and the legs behind a node of capacity 1 that
+  geometry and the node ids (the separator is `:`, part A, Task 37), the two-lane backbones and their limit (P3-D1; W71 and W73), the aisle zones of rack aisles, the two-lane end aisles and the known
+  limit of derived corridors that no longer occurs in the plant (W72), the geometry limits against the vehicle's length (Task 37: a row's junction and the legs behind a node of capacity 1 that
   are shorter than `length` plus `min_gap`, where a rest or make-way move can leave a vehicle with its tail on the node
   it was asked to clear), the stock rest slots' single decision and the duty of a user's traffic controller that
   controls occupancy to call `Coordinator.released` (W68), the two cases W69 leaves open and its other limits (the W69 row: the move refuses every reaction while it waits on the junction, a `deadlock` failure under the standard policy; the first announcement holds through revoke-and-reassign and `replace_pallet`; a stalled run or an already-decided wait keeps the junction), `build_plant` and the
@@ -357,9 +372,13 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   §15 and their lines in Appendix A, marked as taken during planning) are checked against what was built, and each
   that building contradicted is corrected with its reason. One section "Amendments from plan 3" adds, with a line in
   Appendix A for each: D-70 (the trace format of Task 45); F-14 and E-07 (rules of the generic layer, plan 1, Task 9,
-  unchanged in content); G-36's residual case with the vehicle counts per scenario measured in Task 37.
+  unchanged in content); G-36's residual case with the vehicle counts per scenario measured in Task 37. Amended 2026-12-06:
+  the companion already carries G-38 (aisle zones), G-36's two-lane end aisles, F-34's note that the second half of W72 is
+  suspended, the `StayInPlace` note of §15 (W75), D-72 and F-22 as W76 words them, and their Appendix A lines (W72, W75,
+  W76), written with the rulings; this task checks them against what was built and corrects any the building contradicted.
 - [ ] Design: W39, W44, W45 and W49 to W52 (recorded while the plans were written) are checked against what was
-  built; one amendment section adds §6.5 (how a run is given a trace, the format and its hash) and §6.6
+  built; W72 to W76 (recorded on 2026-12-06 with their rows in §4) likewise, W72 against the acceptance record's zone nodes,
+  its counts and its list of moved expectations; one amendment section adds §6.5 (how a run is given a trace, the format and its hash) and §6.6
   (`attach_kpis`); the status line "plan 3 implemented" with the head commit.
 - [ ] Gates, recorded in the acceptance file: full suite with coverage, ruff check and format, ty, zensical, `pnpm
   typecheck && pnpm test`, the overhead gate on CPython 3.14 against both baselines, `benchmarks/layout_safety.py

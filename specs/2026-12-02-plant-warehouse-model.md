@@ -19,7 +19,9 @@
   confirmation. D-04 and R-05 state what Davide ruled on W53 the same day: the built-in generator draws with the
   methods of `random.Random`, and the demand it generates is reproducible on one interpreter version and platform.
   F-34 states his decision W59 of the same day: the reference mission policies never send a vehicle to a staging row
-  that another vehicle holds.
+  that another vehicle holds. W72 to W76 are rulings of the evening of 2026-12-06 that the coordinator took on Davide's
+  delegation (design §4): they amend G-36, add G-38, suspend the second half of W72 in F-34's neighbourhood, and word
+  D-72, F-22 and the note on `StayInPlace` in §15.
 
 ## 1. Conventions
 
@@ -379,7 +381,9 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   at a time, shared between its two directions; the arcs along an internal cross aisle admit `cross_aisle_capacity`
   vehicles and allow passing, and the arcs between consecutive backbone nodes allow passing. The base segment's two
   end nodes, the parking and station paths and the horizontal connectors keep the rules above. The end aisles of a
-  transverse warehouse are not internal cross aisles. Line nodes, rack service nodes, staging positions, the row
+  transverse warehouse are two-lane like the internal cross aisles (W72): their nodes and arcs follow what is said above of
+  those of an internal cross aisle, so that a vehicle held out of an aisle block (G-38) waits on one of them or on a
+  backbone. Line nodes, rack service nodes, staging positions, the row
   access nodes and their junctions (G-34), dock nodes and station nodes are service nodes (F-13); parking nodes are
   not. Capacities and occupancy rules are the same for every compared policy (R-04). Two-lane backbones break the
   cycle of a vehicle waiting for a row, the vehicle leaving it and through traffic. The example first given as their
@@ -392,10 +396,22 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   that waits for that node. These need three or four
   vehicles on one backbone (possible in SR-03A, not in SR-01 or SR-04), and rest moves alone can reach it under
   `WaitOnly`. A user policy that sends a vehicle to a row another vehicle holds answers for what follows; the reference
-  policies never do (F-34, W59).
+  policies never do (F-34, W59). Waiters for a rack aisle's block (G-38) stand on backbone or cross-aisle nodes, where this
+  limit applies; the SR-03A counts are in the acceptance record of plan 3.
 - **G-37.** Vehicles move only on the network, with the acceleration and deceleration of their fleet, without
   turning, reversing or manoeuvring time, and are not slowed as their battery drains (W52). Horizontal and vertical
   motion never overlap (K-04).
+- **G-38.** Aisle zones (W72). Each block of a service aisle (the stretch between two cross or end aisles, or the whole
+  aisle when there is none, G-21, G-33) is one zone of capacity 1 with hold-back over the block's nodes, declared by the
+  network as the lane of a staging row is (G-34, W37), and no corridor is derived over it (W67 extended, so that the
+  reservation controller's corridors never cover a node of an aisle zone). One vehicle is in a block at a time: a vehicle
+  that finds the block held waits outside it, on the two-lane backbone or on a cross or end aisle (G-36), never on a
+  capacity-1 node of the aisle. The zone's member nodes, in particular how it covers the links that join the block to the
+  cross aisles, backbones or warehouse accesses, are those of the builder that passes SR-03A, SR-01 with `N_B = 2` and
+  SR-01 with shared management under `WaitOnly`; the acceptance record of plan 3 states them. This is infrastructure,
+  not a rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock two vehicles inside an
+  aisle, and `PlantInvariants` checks that no two vehicles are inside one aisle zone. `WaitOnly` stays the reference
+  traffic policy (§15).
 
 ## 4. Sizing
 
@@ -748,8 +764,11 @@ P(mono)              = Σ_z w_z × P(mono | z)
 - **D-71.** A run given a demand trace issues exactly its orders at their times and calls no generator; compared
   runs use the same trace hash.
 - **D-72.** Slots see an order from its issue time: composition, appointment and deadline; they see the truck's
-  actual arrival only when the truck arrives. They never see the deviation before the arrival, future orders, the
-  trace, or the random streams of the demand (design §6.5).
+  actual arrival only when the truck arrives. They never see the realisation of the deviation before the arrival,
+  future orders, the trace, or the random streams of the demand (design §6.5). A slot may read the demand's laws
+  from the configuration (`view.config`), including the deviation law of truck arrivals, and never a realisation
+  before its event (W76): knowing how punctual trucks are is what a real planner knows, and with a constant deviation
+  the scenario is deterministic and knowing the arrival is the scenario's nature.
 
 ## 6. Production
 
@@ -1020,8 +1039,8 @@ P(mono)              = Σ_z w_z × P(mono | z)
   energy, mission in progress, queue with expected origins, dedication and charging request; parking areas and
   stations with capacity, occupants, reservations and requests; the network with lengths, capacities and
   occupancies; the route cost between two nodes for a vehicle; and the answers of the storage and retrieval
-  slots. It holds no future order, no deviation before the arrival, no demand trace and no random stream of another
-  component (D-72). An alternative shown in the view is not a reservation.
+  slots, and the configuration with its demand laws (D-72, W76). It holds no future order, no realisation of a deviation
+  before the arrival, no demand trace and no random stream of another component (D-72). An alternative shown in the view is not a reservation.
 - **F-23.** A slot returns a decision, `None` (nothing now) or `Wait(until=t)` with t later than now (W27). After
   `None` or `Wait` it stays subscribed to its triggers.
 - **F-24.** What each slot decides and what is validated:
@@ -1212,10 +1231,17 @@ F-14.
   revoked (`MISSION_REVOKED`), a mission concluded, which leaves its vehicle idle (`VEHICLE_IDLE`), and a vehicle
   leaving a row by one of its access nodes (`ROW_LEFT`). F-34 is a rule of the reference policies, not a fixed rule
   of the plant: the plant does not check it, a user policy may send several vehicles to one row, and a deadlock that
-  follows (G-36) is a result about that policy.
+  follows (G-36) is a result about that policy. W72 adds a second rule of the same kind for rack aisles, that the
+  reference policies keep at most one active mission per rack aisle (a mission whose pick-up or drop-off is a slot of
+  that aisle); it is suspended in 0.19.0: the aisle zones of G-38 are built first, and the rule is added only if counts
+  over 50 runs show deadlocks of waiters on backbone nodes with the zones in place. If it is added it is, like F-34,
+  a rule of the reference policies and not a check of the plant.
 
 The stock rest policy `StayInPlace` of the design is invalid in the plant whenever a vehicle is on a service
-node (F-13). `StandardTrafficPolicy` and `EnergyAware` (design §5.4) may be chosen too.
+node (F-13). It is not among the plant's named rest policies in 0.19.0 (W75): a vehicle left where its mission ended
+stands on a service node of a rack, a row or a dock, which the plant refuses, and a list of reference policies does
+not carry one that fails by construction. The generic slot stays in the library and a user may pass it.
+`StandardTrafficPolicy` and `EnergyAware` (design §5.4) may be chosen too.
 
 ## 16. Reference scenarios
 
@@ -1324,8 +1350,10 @@ A, two in that of B, two C vehicles in that of C. Everything else is SR-01's, al
 - In y: lower end aisle [0, 6], lower block [6, 9], internal cross aisle [9, 15], upper block [15, 18], upper end
   aisle [18, 24]. Each block holds one 2.9 m span and its 0.1 m end upright.
 - Service aisle axes x = 7.8 and 13.4; slot nodes at y = 6.6, 7.5, 8.4 and 15.6, 16.5, 17.4; horizontal aisle axes
-  y = 3, 12 (the internal cross aisle, nodes of capacity 2) and 21, with a node at every crossing. Levels share the
-  ground nodes.
+  y = 3, 12 (the internal cross aisle, nodes of capacity 2) and 21, with a node at every crossing; the end aisles at y = 3
+  and 21 are two-lane like the internal cross aisle (G-36, W72). Levels share the ground nodes. Where the end aisles
+  being two-lane or the aisle zones (G-38) move a value of this section, the acceptance record of plan 3 lists it and
+  the value is corrected from it.
 - Interfaces x_A = 2.5, x_B = 18.7, x_C = 37.3; parking areas at y = −2 and stations at y = −5 with the accesses of
   G-35. Backbones connect the heights of lines, aisles and rows actually produced.
 
@@ -1563,6 +1591,11 @@ there, and await Davide's confirmation unless the row says he confirmed it.
 | G-34, A-22 | The zone and the wait as amended by W37 | Built as G-34 says: `StagingArea` accepts exactly one zone for each row, of capacity 1 with hold-back, over the row's nodes, access nodes included, with the segments between consecutive nodes optional as members, and refuses any other declaration and any row joined to another row. Plan 2's evidence adds to A-22: the rule is checked by a stress, not established; consecutive junctions put a waiting vehicle on another row's way out; two-way aisles can close a cycle | Plan 2, Tasks 25 and 27 (acceptance record, Lane evidence) |
 | G-36 | This document as first written: backbone nodes admit `node_capacity` | Backbone nodes admit 2 and backbone arcs allow passing; the residual cycle is stated (its first example withdrawn and others given by W71) | Planning, W39 (plan 3 P3-D1, evidence in plan 3, Task 37); confirmed by Davide on 2026-12-02 |
 | F-34, F-24, §15 | This document as first written: the reference mission policies send a vehicle to any position the column rules allow, also into a row another vehicle holds | They never assign a mission into a row another vehicle holds and are asked again when a row is freed (`ROW_LEFT` added to the mission slots' triggers); no vehicle of theirs waits for a row; as amended by W71, the residual cycles of G-36 that need no row (vehicles meeting head-on on a backbone, rest moves under `WaitOnly`) are not excluded by them | W59, decided by Davide on 2026-12-02 with his confirmation of W39 (plan 4, Tasks 56 and 57) |
+| G-36 | This document as first written: the end aisles of a transverse warehouse are not internal cross aisles (single-lane) | They are two-lane like the internal cross aisles | W72, the coordinator on Davide's delegation, 2026-12-06 (A2 of the aisle investigation); built in plan 3b's closing work |
+| G-38 | This document as first written: a rack aisle is a chain of nodes with corridors derived by the controller | Each block of a service aisle is a zone of capacity 1 with hold-back, no corridor over it | W72, the coordinator on Davide's delegation, 2026-12-06; extends W67 |
+| F-34, §15 | W72 as first ruled: the reference policies keep at most one active mission per rack aisle | Suspended: added only if counts over 50 runs show deadlocks of waiters on backbone nodes with the aisle zones in place | W72 as amended at 18:35 on 2026-12-06 |
+| F-13, §15 | `StayInPlace` listed as invalid on a service node | Not among the plant's named rest policies in 0.19.0; the generic slot stays and a user may pass it | W75, the coordinator on Davide's delegation, 2026-12-06 (plan 4) |
+| D-72, F-22 | This document as first written: slots never see the deviation before the arrival | A slot may read the demand's laws from the configuration, including the deviation law, and never a realisation before its event | W76, the coordinator on Davide's delegation, 2026-12-06 |
 | G-37 | This document as first written: silent on speed and battery | Vehicles are not slowed as their battery drains | Planning, W52 (plan 3, Task 38); awaiting Davide's confirmation |
 | F-21 | This document as first written: fixed rules applied "with the physical updates", in no stated order | Production assignment, then admission, once per settle pass, before the slots | Planning, W50 (plan 3 P3-D2); confirmed by Davide on 2026-12-02 |
 | F-24 | This document as first written: mission slots triggered by a vehicle "free (idle, charged, …)" | A charged vehicle becomes free when it leaves its station, which frees its place; missions C are also asked after a revoked mission | Planning, W55 (plan 4 P4-D8); confirmed by Davide on 2026-12-02 |
