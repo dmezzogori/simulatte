@@ -31,6 +31,7 @@ from tests.intralogistics.plant.support import (
     SR01_ROWS,
     FixedDemand,
     IdleSlot,
+    LaneCounts,
     PlantInvariants,
     checked_run,
     fixed_demand,
@@ -342,7 +343,8 @@ def test_the_plant_invariants_hold_through_lane_traffic() -> None:
     """SR-01 with its slots idle but for ``NearestParking``, and missions given through the fleets: B-1 drops a pallet
     at row 1, column 11 of ``area-0.0`` and parks; C-1 then loads it into a truck while A-1 drops another at column 10.
     C-1 waits for the row on ``C:0``, the node before its junction, while B-1 leaves the row; the truck departs with
-    its pallet. The invariants and their lane checks hold after every event."""
+    its pallet. The invariants and their lane checks hold after every event, and ``LaneCounts`` counts that wait as
+    the one wait for a row."""
     from simulatte.intralogistics.dock import Truck
     from simulatte.intralogistics.pallet import create_pallet
     from simulatte.intralogistics.policies import NearestParking
@@ -358,6 +360,7 @@ def test_the_plant_invariants_hold_through_lane_traffic() -> None:
     first_pallet = create_pallet(rack.slot(0, 0, "left", 0), s1)
     second_pallet = create_pallet(rack.slot(1, 2, "right", 1), s1)
     invariants = PlantInvariants(plant)
+    counts = LaneCounts.of(plant)
     a, b, c = (plant.fleets[f].vehicles[0] for f in "ABC")
     waits: list[tuple[str, str, tuple[str, ...], tuple[str, ...]]] = []
 
@@ -387,6 +390,8 @@ def test_the_plant_invariants_hold_through_lane_traffic() -> None:
     run()
     assert done and env.now == 600.0 and env.failure is None
     assert ("C-1", "C:0", ("lane:SA0.0:1", "C:0~C:1", "C:1"), ("B-1",)) in waits
+    # the counts of the lane test of Task 47 find that wait for a row, B-1 holding its zone
+    assert (counts.waits, counts.row_waits) == (len(waits), 1)
     assert [(agv.id, agv.current_node.id) for agv in (a, b, c)] == [("A-1", "PA"), ("B-1", "PB"), ("C-1", "PC")]
     assert invariants.departed == {"S1": 1} and invariants.created == {"S1": 2}
     assert area.position(0, 9).pallet is second_pallet

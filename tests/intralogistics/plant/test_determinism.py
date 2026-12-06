@@ -17,9 +17,7 @@ import json
 import os
 import subprocess
 import sys
-from collections import Counter
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -27,28 +25,15 @@ import pytest
 
 from simulatte.environment import Environment
 from simulatte.events import DomainEvent, RunFailed
-from simulatte.intralogistics.events import (
-    AgvMoveEnded,
-    AgvMoveStarted,
-    AgvRouted,
-    AgvStateChanged,
-    DecisionApplied,
-    MissionConcluded,
-    MissionRevoked,
-    MissionStarted,
-    MissionStateChanged,
-    TrafficReleased,
-    TrafficReserved,
-    TrafficWaitStarted,
-)
+from simulatte.intralogistics.events import AgvRouted, DecisionApplied, TrafficWaitStarted
 from simulatte.intralogistics.plant import Plant, build_plant, plant_environment
 from simulatte.intralogistics.plant.config import PlantConfig
 from simulatte.trace import Trace
-from tests.intralogistics.lane_worlds import HELD_BOUND
 from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
     SR03A_ROWS,
+    LaneCounts,
     PlantInvariants,
     checked_run,
     fixed_demand,
@@ -57,11 +42,13 @@ from tests.intralogistics.plant.support import (
     sr02_config,
     sr03a_config,
 )
+from tests.intralogistics.pallet_support import builder_type, line_world
 from tests.intralogistics.plant.test_sr01 import Recorded, run_sr01
+from tests.intralogistics.test_stock_slots import giving_up, reserving, source_pallets
 
 ROOT = Path(__file__).resolve().parents[3]
 STEPS = 100_000
-"""The cap of SimPy steps of every run: SR-01 and SR-02 take about 4,400, SR-03A about 9,800."""
+"""The cap of SimPy steps of every run: SR-01 and SR-02 take about 4,400, SR-03A about 9,300."""
 
 SCENARIOS: dict[str, tuple[Callable[[], PlantConfig], Sequence[Any]]] = {
     "SR-01": (sr01_config, SR01_ROWS),
@@ -176,7 +163,7 @@ def test_the_digest_is_pinned_and_equal_across_hash_seeds(name: str) -> None:
             capture_output=True,
             text=True,
             check=False,
-            timeout=300,
+            timeout=50,  # under the suite's 60 s per test
         )
         assert completed.returncode == 0, completed.stderr
         assert json.loads(completed.stdout.splitlines()[-1]) == {name: DIGESTS[name]}, hash_seed
@@ -185,137 +172,16 @@ def test_the_digest_is_pinned_and_equal_across_hash_seeds(name: str) -> None:
 # --- the lane checks on the reference scenarios ----------------------------------------------------------------------
 
 
-@dataclass
-class LaneCounts:
-    """Counts, from the run's events, of what the lane and aisle rules govern (plan 2's ``LaneMonitor`` measures, read
-    the same way):
-
-    - `row_waits`: ``traffic.wait_started`` whose resources include a row's zone that another vehicle holds (a claim
-      onto a junction always carries the row's zone, so a wait counts only when the zone is held); holdings from
-      ``traffic.reserved`` and ``traffic.released``;
-    - `held`: episodes in which a vehicle with no mission in progress (from ``mission.started`` to its conclusion,
-      revocation or give-up) is on a row's nodes (standing on one, or moving onto one, as ``PlantInvariants`` locates
-      it), as ``(vehicle, zone, since, duration)``; plan 2 counts those longer than ``HELD_BOUND`` (ruling R4);
-    - `returned`: by purpose, the rest and make-way moves (from their ``agv.routed``) that ended (the vehicle idle)
-      without leaving the node they started from, as ``View.move_returned`` names them; `cut_short`: those that a
-      mission or another move ended before the vehicle left that node;
-    - `aisle_waits`: ``traffic.wait_started`` whose resources include an aisle zone, as the aisle gates count them, and
-      `aisle_waits_held`: those whose aisle zone another vehicle holds.
-    """
-
-    plant: Plant
-    lanes: dict[str, str] = field(default_factory=dict)  # row node id -> the row's zone id
-    holders: dict[str, set[str]] = field(default_factory=dict)
-    node: dict[str, str] = field(default_factory=dict)
-    mission: dict[str, str | None] = field(default_factory=dict)
-    moves: dict[str, tuple[str, str]] = field(default_factory=dict)  # vehicle -> purpose, origin node
-    left: set[str] = field(default_factory=set)
-    episodes: dict[str, tuple[str, float]] = field(default_factory=dict)
-    held: list[tuple[str, str, float, float]] = field(default_factory=list)
-    returned: Counter[str] = field(default_factory=Counter)
-    cut_short: Counter[str] = field(default_factory=Counter)
-    waits: int = 0
-    row_waits: int = 0
-    aisle_waits: int = 0
-    aisle_waits_held: int = 0
-
-    def __post_init__(self) -> None:
-        self.vehicles = sorted(agv.id for fleet in self.plant.fleets.values() for agv in fleet.vehicles)
-        self.aisles = set(self.plant.network.aisle_zones)
-        self.plant.env.bus.subscribe(self, "*")
-
-    def _held_by_another(self, resource: str, agv: str) -> bool:
-        return bool(self.holders.get(resource, set()) - {agv})
-
-    def _end_move(self, agv: str, *, ended: bool) -> None:
-        move = self.moves.pop(agv, None)
-        if move is not None and agv not in self.left:
-            (self.returned if ended else self.cut_short)[move[0]] += 1
-        self.left.discard(agv)
-
-    def __call__(self, event: DomainEvent) -> None:
-        if not self.lanes and self.plant.env.activated:
-            self.lanes = {
-                node.id: lane.zone.id for area in self.plant.areas for lane in area.lanes() for node in lane.nodes
-            }
-        if isinstance(event, TrafficReserved):
-            for resource in event.resources:
-                self.holders.setdefault(resource, set()).add(event.agv)
-        elif isinstance(event, TrafficReleased):
-            for resource in event.resources:
-                self.holders.get(resource, set()).discard(event.agv)
-        elif isinstance(event, TrafficWaitStarted):
-            self.waits += 1
-            zones = set(self.lanes.values())
-            if any(r in zones and self._held_by_another(r, event.agv) for r in event.resources):
-                self.row_waits += 1
-            aisles = [r for r in event.resources if r in self.aisles]
-            self.aisle_waits += bool(aisles)
-            self.aisle_waits_held += any(self._held_by_another(r, event.agv) for r in aisles)
-        elif isinstance(event, AgvMoveStarted):
-            self.node[event.agv] = event.to_node
-        elif isinstance(event, AgvMoveEnded):
-            self.node[event.agv] = event.node
-            move = self.moves.get(event.agv)
-            if move is not None and event.node != move[1]:
-                self.left.add(event.agv)
-        elif isinstance(event, MissionStarted):
-            self.mission[event.agv] = event.mission
-            self._end_move(event.agv, ended=False)
-        elif isinstance(event, MissionConcluded | MissionRevoked) or (
-            isinstance(event, MissionStateChanged) and event.reason == "gave_up"
-        ):
-            if self.mission.get(event.agv) == event.mission:  # a revoked mission may be one still queued
-                self.mission[event.agv] = None
-        elif isinstance(event, AgvRouted) and event.reason in ("rest", "make_way", "charging"):
-            self._end_move(event.agv, ended=False)
-            if event.reason != "charging":
-                self.moves[event.agv] = (event.reason, event.origin)
-        elif isinstance(event, AgvStateChanged) and event.state == "IDLE" and event.agv in self.moves:
-            self._end_move(event.agv, ended=True)
-        self._episodes(float(event.t))
-
-    def _episodes(self, t: float) -> None:
-        for agv in self.vehicles:
-            node = self.node.get(agv)
-            zone = None if node is None or self.mission.get(agv) is not None else self.lanes.get(node)
-            episode = self.episodes.get(agv)
-            if episode is not None and episode[0] != zone:
-                del self.episodes[agv]
-                self.held.append((agv, episode[0], episode[1], t - episode[1]))
-                episode = None
-            if zone is not None and episode is None:
-                self.episodes[agv] = (zone, t)
-
-    def close(self, t: float) -> None:
-        """End the open episodes at `t`, the end of the run."""
-        for agv, (zone, since) in sorted(self.episodes.items()):
-            self.held.append((agv, zone, since, t - since))
-        self.episodes.clear()
-
-    def summary(self) -> dict[str, Any]:
-        """The counts the acceptance record lists."""
-        return {
-            "row_waits": self.row_waits,
-            "held": len(self.held),
-            "held_over_bound": sum(1 for *_, duration in self.held if duration > HELD_BOUND),
-            "longest_hold": round(max((duration for *_, duration in self.held), default=0.0), 6),
-            "returned": dict(self.returned),
-            "cut_short": dict(self.cut_short),
-            "aisle_waits": self.aisle_waits,
-            "aisle_waits_held": self.aisle_waits_held,
-            "waits": self.waits,
-        }
-
-
 LANE_COUNTS: dict[str, dict[str, Any]] = {
     "SR-01": {
         "row_waits": 0,
-        "held": 30,
+        "held": 5,
         "held_over_bound": 0,
         "longest_hold": 12.6,
         "returned": {},
         "cut_short": {},
+        "open": {},
+        "open_at_start": {},
         "aisle_waits": 0,
         "aisle_waits_held": 0,
         "waits": 0,
@@ -323,11 +189,13 @@ LANE_COUNTS: dict[str, dict[str, Any]] = {
     },
     "SR-02": {
         "row_waits": 0,
-        "held": 30,
+        "held": 5,
         "held_over_bound": 0,
         "longest_hold": 12.6,
         "returned": {},
         "cut_short": {},
+        "open": {},
+        "open_at_start": {},
         "aisle_waits": 0,
         "aisle_waits_held": 0,
         "waits": 0,
@@ -335,18 +203,22 @@ LANE_COUNTS: dict[str, dict[str, Any]] = {
     },
     "SR-03A": {
         "row_waits": 0,
-        "held": 53,
+        "held": 52,
         "held_over_bound": 0,
         "longest_hold": 13.8,
         "returned": {},
         "cut_short": {},
+        "open": {"rest": 2},
+        "open_at_start": {"rest": 2},
         "aisle_waits": 3,
         "aisle_waits_held": 3,
         "waits": 50,
         "completed": 7,
     },
 }
-"""What :class:`LaneCounts` finds on each scenario, and the orders complete by 3600 (`completed`)."""
+"""What :class:`LaneCounts` finds on each scenario, and the orders complete by 3600 (`completed`). SR-03A's two open
+rest moves are AB-1's and AB-2's, sent at 3599.7 from the rows where their B missions concluded and still on their first
+arc at the horizon."""
 
 
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
@@ -363,7 +235,7 @@ def test_the_lane_checks_hold_on_the_reference_scenarios(name: str) -> None:
     env.enable_digest()
     invariants = PlantInvariants(plant)
     assert invariants.lanes
-    counts = LaneCounts(plant)
+    counts = LaneCounts.of(plant)
     events: list[DomainEvent] = []
     env.bus.subscribe(events.append, "*")
     steps = checked_run(plant, steps=STEPS)()
@@ -374,3 +246,65 @@ def test_the_lane_checks_hold_on_the_reference_scenarios(name: str) -> None:
     assert found == LANE_COUNTS[name]
     if name in DIGESTS:
         assert env.fingerprint().digest == DIGESTS[name]
+
+
+def test_the_lane_counts_find_moves_that_ended_where_they_started() -> None:
+    """:class:`LaneCounts` on the scripted line of ``View.move_returned``'s test (``test_stock_slots.py``), whose
+    traffic controller gives up every claim at time 0: ``vehicle-1``'s rest move, given up at once, ended where it
+    started and is the one returned move. ``vehicle-0``'s rest move and ``vehicle-1``'s make-way move, each cut short
+    by a mission before it travels, take no route (no ``agv.routed``) and are not counted, as ``View.move_returned``
+    answers None for them. Under a ``ReservationController``, with ``vehicle-1`` standing on ``N2``, ``vehicle-0``'s
+    rest move to ``N3`` waits on ``N1``: closed then, it is open at its start; given a mission instead, it is cut short
+    at its start. Its row waits are counted in
+    ``test_intake.py::test_the_plant_invariants_hold_through_lane_traffic``."""
+    w = line_world(
+        vehicles={"vehicle-0": "N1", "vehicle-1": "N2"},
+        agv_type=builder_type(length=0.0),
+        controller=giving_up(),
+    )
+    counts = LaneCounts(w.env, w.agvs)
+    routed: list[AgvRouted] = []
+    w.env.bus.subscribe(routed.append, (AgvRouted,))
+    fleet, first, second = w.fleet, *source_pallets(w)
+    v0, v1 = w.agvs["vehicle-0"], w.agvs["vehicle-1"]
+    fleet.send(v0, w.nodes["N3"], "rest")
+    fleet.assign(first, w.sink.positions[0], v0)  # cuts the move short before it travels
+    while fleet.current(v0) is None:
+        w.env.step()
+    fleet.send(v1, w.nodes["N3"], "rest")
+    while fleet.busy(v1):
+        w.env.step()
+    assert fleet.move_returned(v1) == "rest"
+    fleet.send(v1, w.nodes["N3"], "make_way")
+    fleet.assign(second, w.sink.positions[1], v1)  # and cut short
+    while fleet.current(v1) is None:
+        w.env.step()
+    counts.close(float(w.env.now))
+    found = counts.summary()
+    moves = [(e.agv, e.reason) for e in routed if e.reason in ("rest", "make_way")]
+    assert moves == [("vehicle-1", "rest")]
+    assert (found["returned"], found["cut_short"]) == ({"rest": 1}, {})
+    assert (found["open"], found["open_at_start"], found["held"], found["row_waits"]) == ({}, {}, 0, 0)
+
+    for assigned in (False, True):
+        w = line_world(
+            vehicles={"vehicle-0": "N1", "vehicle-1": "N2"},
+            agv_type=builder_type(length=0.0),
+            controller=reserving(),
+        )
+        counts = LaneCounts(w.env, w.agvs)
+        waits: list[TrafficWaitStarted] = []
+        w.env.bus.subscribe(waits.append, (TrafficWaitStarted,))
+        agv = w.agvs["vehicle-0"]
+        w.fleet.send(agv, w.nodes["N3"], "rest")
+        while not waits:
+            w.env.step()
+        assert (w.env.now, agv.current_node) == (0.0, w.nodes["N1"])
+        if assigned:
+            w.fleet.assign(source_pallets(w)[0], w.sink.positions[0], agv)
+            w.env.run(until=1.0)
+        counts.close(float(w.env.now))
+        found = counts.summary()
+        assert (found["returned"], found["cut_short"], found["open"], found["open_at_start"]) == (
+            ({}, {"rest": 1}, {}, {}) if assigned else ({}, {}, {"rest": 1}, {"rest": 1})
+        )

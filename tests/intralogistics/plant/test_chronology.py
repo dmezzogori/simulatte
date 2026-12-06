@@ -340,8 +340,8 @@ def test_ac55_sr01_order_1_matches_its_chronology() -> None:
 
 def by_order(found: Recorded) -> dict[str, dict[str, float]]:
     """The instants of each order's truck and completion, from the run's events: ``arrived`` (``truck.yard_arrived``),
-    ``admitted`` (``truck.admitted``), ``departed`` (``truck.departed`` of its truck) and ``completed``
-    (``order.completed``)."""
+    ``admitted`` (``truck.admitted``), ``departed`` (``truck.departed`` of its truck) and ``completed`` (the
+    ``loading_end`` of ``order.completed``)."""
     found_at: dict[str, dict[str, float]] = {}
     truck_of: dict[str, str] = {}
     for e in found.events:
@@ -353,5 +353,5 @@ def by_order(found: Recorded) -> dict[str, dict[str, float]]:
         elif isinstance(e, TruckDeparted):
             found_at[truck_of[e.truck]]["departed"] = float(e.t)
         elif isinstance(e, OrderCompleted):
-            found_at[e.order]["completed"] = float(e.t)
+            found_at[e.order]["completed"] = float(e.loading_end)
     return found_at

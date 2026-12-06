@@ -921,6 +921,10 @@ fixture is the one of Task 39 as amended by "W72: the aisle's zone in order 1"; 
   `c_mission_time_mean` 42.04999999999973, `yard_wait_count` 2 (orders 1 and 2, admitted at 1800 and 2400) and
   `yard_wait_mean` 0.0, each equal within 1e-9 to the value from the chronology or, for order 2's wait, from the run's
   events.
+- What these KPIs can tell apart. Order 1's lateness and yard wait are 0 by construction of SR-01 (order 1 completes
+  347.7 s before its deadline; its truck arrives at its appointment at a free dock), so they would also be 0 for a run
+  that differed from the chronology by less than that; the plan asks for them as they are. The dock stay and the C
+  missions' mean time do discriminate, and the 171 events already fix every instant they are made of.
 
 **Determinism (AC-47, R-05).** `test_ac47_a_subscriber_changes_nothing` runs SR-01 with `test_controller` (W77's
 rule on) three times: with a full trace recorder and `attach_kpis`; with `attach_kpis` and the digest; and with the
@@ -945,23 +949,34 @@ and SR-03A with `test_controller` (`WaitOnly`, W77's rule on) and their fixed de
 lane checks of plan 2's `LaneMonitor` and W72's aisle check: no violation in any. The counts are taken from events
 (`PlantInvariants` keeps no counters). A wait for a row is a `traffic.wait_started` whose resources hold a row's zone
 held by another vehicle. A row held without a mission is an episode of a vehicle with no mission in progress on a
-row's nodes, counted all and over 60 s (plan 2's bound, ruling R4). A move that ended where it started is a rest or
-make-way move that ended, the vehicle idle, without leaving its first node, as `View.move_returned` names it. A wait
-for an aisle zone is counted as the aisle gates count it: its resources hold an aisle zone.
+row's nodes while time advances (an episode that begins and ends at one instant, a mission concluded in a row and the
+next started at once, is none), counted all and over 60 s (plan 2's bound, ruling R4). A move that ended where it
+started is a rest or make-way move that ended, the vehicle idle, without leaving its first node, as
+`View.move_returned` names it; the moves that a mission or another move cut short before the vehicle left that node,
+and the moves still under way at the horizon, are counted apart. A wait for an aisle zone is counted as the aisle gates
+count it: its resources hold an aisle zone.
 
 | Scenario | Steps | Events | Traffic waits | Waits for a row | Rows held without a mission (all; over 60 s; longest) | Rest and make-way moves ended where they started | Waits for an aisle zone | Orders completed by 3600 |
 |---|---|---|---|---|---|---|---|---|
-| SR-01 | 4,387 | 11,176 | 0 | 0 | 30; 0; 12.6 s | 0 | 0 | 3 (2052.3, 2653.9, 3252.3) |
-| SR-02 | 4,461 | 11,406 | 0 | 0 | 30; 0; 12.6 s | 0 | 0 | 3 (2052.3, 2653.9, 3252.3) |
-| SR-03A | 9,301 | 23,391 | 50 | 0 | 53; 0; 13.8 s | 0 | 3 (all with the zone held by another) | 7 (1686.1 to 3486.1) |
+| SR-01 | 4,387 | 11,176 | 0 | 0 | 5; 0; 12.6 s | 0 | 0 | 3 (2052.3, 2653.9, 3252.3) |
+| SR-02 | 4,461 | 11,406 | 0 | 0 | 5; 0; 12.6 s | 0 | 0 | 3 (2052.3, 2653.9, 3252.3) |
+| SR-03A | 9,301 | 23,391 | 50 | 0 | 52; 0; 13.8 s | 0 (2 rest moves under way at the horizon) | 3 (all with the zone held by another) | 7 (1686.1 to 3486.1) |
 
-Every row held without a mission is a B vehicle (an AB vehicle in SR-03A) that ends its drop-off in a row and leaves
-it by its rest move or its next mission, 12.6 to 13.8 s; no rest or make-way move was cut short at its start either.
-SR-03A's other 47 waits are on the backbones' nodes (42 on backbone C, 4 on A, 1 on B), none of them stuck. With the
-invariants and the counts subscribed, SR-01's and SR-03A's digests are the pinned ones. The counter finds the wait for
-a row of `test_the_plant_invariants_hold_through_lane_traffic` (C-1 on `C:0` for `lane:SA0.0:1`), and the 5 and 52
-aisle waits that the aisle gates pin for SR-01 shared and SR-03A without the rule (both checked by hand, not
-committed).
+Every row held without a mission is a B vehicle (an AB vehicle in SR-03A) after a drop-off in the row. In SR-01 and
+SR-02, 25 of the 30 B drop-offs are followed at the same instant by the vehicle's next mission and hold no row without
+a mission; the other 5 are followed by a rest move out of the row, 12.6 s each. In SR-03A the 52 episodes are 43 moves
+out of the row with no mission (17 of 12.6 s, 1 of 12.8 s, 25 of 13.8 s), 7 rest moves ended by a mission given to the vehicle
+while still on the row's nodes (4.4 to 10.4 s: 4.4 twice, 5.6, 8.0 twice, 9.2, 10.4), and AB-1's and AB-2's rest moves,
+sent at 3599.7 from rows 3 and 2 of `area-0.0` and on their first arc at the horizon (0.3 s each; these are the 2 moves
+under way). No rest or make-way move was cut short at its start. SR-03A's other 47 waits are on the backbones' nodes (42 on backbone C, 4 on A, 1 on B), none of them stuck. With the
+invariants and the counts subscribed, SR-01's and SR-03A's digests are the pinned ones. The zeros are not those of
+an unexercised counter: `test_the_plant_invariants_hold_through_lane_traffic` (`test_intake.py`) attaches it and
+asserts its one wait for a row (C-1 on `C:0` for `lane:SA0.0:1`, B-1 holding the zone), and
+`test_the_lane_counts_find_moves_that_ended_where_they_started` (`test_determinism.py`) asserts a rest move given up
+at once as returned, a rest move waiting on its first node then given a mission as cut short, the same move closed
+while waiting as under way at its start, and moves cut short before their route as not counted. By hand, not
+committed, the counter also finds the 5 and 52 aisle waits that the aisle gates pin for SR-01 shared and SR-03A
+without the rule.
 
 ## Decisions
 
@@ -978,8 +993,11 @@ committed).
   the window is `[0, 2400.5)` and order 2's deadline (3000) is outside it. Its yard waits are compared with the
   run's own events for order 2, which the chronology does not derive.
 - **Where the lane test lives.** `test_the_lane_checks_hold_on_the_reference_scenarios` is in `test_determinism.py`,
-  one case per scenario; it also checks the pinned digests with subscribers attached. The counter is a test class
-  there (`LaneCounts`); its counts are pinned in the test.
+  one case per scenario; it also checks the pinned digests with subscribers attached. The counter, `LaneCounts`, is
+  in `support.py`, so that the scripted lane test of `test_intake.py` uses it; its counts are pinned in the test.
+- **A row held without a mission needs time.** The counter is updated after every event, so a vehicle that concludes
+  a mission in a row and starts the next at the same instant opens and closes an episode at one instant; such an
+  episode is not counted (first fix round: it was, and SR-01 showed 30 episodes, 25 of them of 0 s).
 - **The digest-only runs** subscribe nothing but the semantic digest, and are what the fresh processes run.
 
 ### Task 46

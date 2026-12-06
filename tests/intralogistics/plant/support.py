@@ -22,9 +22,16 @@ from simulatte.events import DomainEvent
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
     AgvMoveStarted,
+    AgvRouted,
     AgvStateChanged,
+    MissionConcluded,
+    MissionRevoked,
+    MissionStarted,
+    MissionStateChanged,
     PalletCreated,
     PalletRemoved,
+    TrafficReleased,
+    TrafficReserved,
     TrafficWaitStarted,
 )
 from simulatte.intralogistics.agv import AGV
@@ -65,6 +72,7 @@ if TYPE_CHECKING:
 
     import simpy
 
+    from simulatte.environment import Environment
     from simulatte.intralogistics.mission import Mission
     from simulatte.intralogistics.pallet import Pallet
     from simulatte.intralogistics.plant.orders import ShippingOrder
@@ -793,6 +801,160 @@ class PlantInvariants:
             assert len(who) <= 1, ("LANE two vehicles on a row's nodes", self.rows[row].zone, sorted(who))
         for aisle, who in in_aisle.items():
             assert len(who) <= 1, ("W72 two vehicles in an aisle zone", aisle, sorted(who))
+
+
+class LaneCounts:
+    """Counts, from a run's events, of what the lane and aisle rules govern (plan 2's ``LaneMonitor`` measures, read
+    the same way), for the vehicles `vehicles` of `env`; `rows` gives, once the environment is activated, the zone id
+    of every row node by node id, and `aisles` the ids of the aisle zones (:meth:`of` fills the three from a plant):
+
+    - `row_waits`: ``traffic.wait_started`` whose resources include a row's zone that another vehicle holds (a claim
+      onto a junction always carries the row's zone, so a wait counts only when the zone is held); holdings from
+      ``traffic.reserved`` and ``traffic.released``;
+    - `held`: episodes in which a vehicle with no mission in progress (from ``mission.started`` to its conclusion,
+      revocation or give-up) is on a row's nodes (standing on one, or moving onto one, as ``PlantInvariants`` locates
+      it) while time advances, as ``(vehicle, zone, since, duration)``: an episode that ends at the instant it began
+      (a mission concluded in a row and the next one started at that instant) is not one; plan 2 counts those longer
+      than ``HELD_BOUND`` (ruling R4);
+    - `returned`: by purpose, the rest and make-way moves (from their ``agv.routed``) that ended (the vehicle idle)
+      without leaving the node they started from, as ``View.move_returned`` names them; `cut_short`: those that a
+      mission or another move ended before the vehicle left that node; :meth:`close` reports the moves still under way
+      at the end of the run, by purpose, in `open` and, those whose vehicle has not left its first node, in
+      `open_at_start`;
+    - `aisle_waits`: ``traffic.wait_started`` whose resources include an aisle zone, as the aisle gates count them, and
+      `aisle_waits_held`: those whose aisle zone another vehicle holds.
+    """
+
+    def __init__(
+        self,
+        env: Environment,
+        vehicles: Iterable[str],
+        rows: Callable[[], dict[str, str]] = dict,
+        aisles: Iterable[str] = (),
+    ) -> None:
+        self.env = env
+        self.vehicles = sorted(vehicles)
+        self.rows = rows
+        self.aisles = frozenset(aisles)
+        self.lanes: dict[str, str] | None = None  # row node id -> the row's zone id, after activation
+        self.holders: dict[str, set[str]] = {}
+        self.node: dict[str, str] = {}
+        self.mission: dict[str, str | None] = {}
+        self.moves: dict[str, tuple[str, str]] = {}  # vehicle -> purpose, first node
+        self.left: set[str] = set()
+        self.episodes: dict[str, tuple[str, float]] = {}
+        self.held: list[tuple[str, str, float, float]] = []
+        self.returned: Counter[str] = Counter()
+        self.cut_short: Counter[str] = Counter()
+        self.open: Counter[str] = Counter()
+        self.open_at_start: Counter[str] = Counter()
+        self.waits = self.row_waits = self.aisle_waits = self.aisle_waits_held = 0
+        env.bus.subscribe(self, "*")
+
+    @classmethod
+    def of(cls, plant: Plant) -> LaneCounts:
+        """The counts of `plant`: its vehicles, the rows of its staging areas and its aisle zones."""
+
+        def rows() -> dict[str, str]:
+            return {node.id: lane.zone.id for area in plant.areas for lane in area.lanes() for node in lane.nodes}
+
+        vehicles = [agv.id for fleet in plant.fleets.values() for agv in fleet.vehicles]
+        return cls(plant.env, vehicles, rows, plant.network.aisle_zones)
+
+    def _held_by_another(self, resource: str, agv: str) -> bool:
+        return bool(self.holders.get(resource, set()) - {agv})
+
+    def _end_move(self, agv: str, *, ended: bool) -> None:
+        move = self.moves.pop(agv, None)
+        if move is not None and agv not in self.left:
+            (self.returned if ended else self.cut_short)[move[0]] += 1
+        self.left.discard(agv)
+
+    def __call__(self, event: DomainEvent) -> None:
+        if self.lanes is None and self.env.activated:
+            self.lanes = self.rows()
+        if isinstance(event, TrafficReserved):
+            for resource in event.resources:
+                self.holders.setdefault(resource, set()).add(event.agv)
+        elif isinstance(event, TrafficReleased):
+            for resource in event.resources:
+                self.holders.get(resource, set()).discard(event.agv)
+        elif isinstance(event, TrafficWaitStarted):
+            self.waits += 1
+            zones = set((self.lanes or {}).values())
+            if any(r in zones and self._held_by_another(r, event.agv) for r in event.resources):
+                self.row_waits += 1
+            aisles = [r for r in event.resources if r in self.aisles]
+            self.aisle_waits += bool(aisles)
+            self.aisle_waits_held += any(self._held_by_another(r, event.agv) for r in aisles)
+        elif isinstance(event, AgvMoveStarted):
+            self.node[event.agv] = event.to_node
+        elif isinstance(event, AgvMoveEnded):
+            self.node[event.agv] = event.node
+            move = self.moves.get(event.agv)
+            if move is not None and event.node != move[1]:
+                self.left.add(event.agv)
+        elif isinstance(event, MissionStarted):
+            self.mission[event.agv] = event.mission
+            self._end_move(event.agv, ended=False)
+        elif isinstance(event, MissionConcluded | MissionRevoked) or (
+            isinstance(event, MissionStateChanged) and event.reason == "gave_up"
+        ):
+            if self.mission.get(event.agv) == event.mission:  # a revoked mission may be one still queued
+                self.mission[event.agv] = None
+        elif isinstance(event, AgvRouted) and event.reason in ("rest", "make_way", "charging"):
+            self._end_move(event.agv, ended=False)
+            if event.reason != "charging":
+                self.moves[event.agv] = (event.reason, event.origin)
+        elif isinstance(event, AgvStateChanged) and event.state == "IDLE" and event.agv in self.moves:
+            self._end_move(event.agv, ended=True)
+        if self.lanes is not None:
+            self._episodes(float(event.t))
+
+    def _end_episode(self, agv: str, t: float) -> None:
+        zone, since = self.episodes.pop(agv)
+        if t > since:  # time advanced while the vehicle held the row without a mission
+            self.held.append((agv, zone, since, t - since))
+
+    def _episodes(self, t: float) -> None:
+        assert self.lanes is not None
+        for agv in self.vehicles:
+            node = self.node.get(agv)
+            zone = None if node is None or self.mission.get(agv) is not None else self.lanes.get(node)
+            episode = self.episodes.get(agv)
+            if episode is not None and episode[0] != zone:
+                self._end_episode(agv, t)
+                episode = None
+            if zone is not None and episode is None:
+                self.episodes[agv] = (zone, t)
+
+    def close(self, t: float) -> None:
+        """End the run at `t`: close the open episodes, and report the moves still under way (`open`,
+        `open_at_start`)."""
+        for agv in sorted(self.episodes):
+            self._end_episode(agv, t)
+        for agv, (purpose, _) in sorted(self.moves.items()):
+            self.open[purpose] += 1
+            if agv not in self.left:
+                self.open_at_start[purpose] += 1
+
+    def summary(self) -> dict[str, Any]:
+        """The counts the acceptance record lists (after :meth:`close`)."""
+        from tests.intralogistics.lane_worlds import HELD_BOUND
+
+        return {
+            "row_waits": self.row_waits,
+            "held": len(self.held),
+            "held_over_bound": sum(1 for *_, duration in self.held if duration > HELD_BOUND),
+            "longest_hold": round(max((duration for *_, duration in self.held), default=0.0), 6),
+            "returned": dict(self.returned),
+            "cut_short": dict(self.cut_short),
+            "open": dict(self.open),
+            "open_at_start": dict(self.open_at_start),
+            "aisle_waits": self.aisle_waits,
+            "aisle_waits_held": self.aisle_waits_held,
+            "waits": self.waits,
+        }
 
 
 def _close(value: float, expected: float) -> bool:
