@@ -156,7 +156,17 @@ def test_a_real_that_is_not_a_finite_number_is_reported() -> None:
         assert (problem.path, problem.rule) == ("production.pallet_production_time", "X-02")
     assert single(sr01_config().replace("run.seed", True)).rule == "X-02"
     assert single(sr01_config().replace("run.seed", None)).rule == "X-04"
-    assert validate(sr01_config().replace("run.seed", -5)) == ()
+    assert validate(sr01_config().replace("run.seed", 0)) == ()
+    assert validate(sr01_config().replace("run.seed", 2**63 - 1)) == ()
+
+
+def test_a_seed_the_environment_refuses_is_reported() -> None:
+    """X-12 (final review): ``run.seed`` must be in ``[0, 2**63)``, the range ``Environment(seed=)`` accepts; before,
+    ``plant_environment`` raised the environment's bare ``ValueError`` for it."""
+    for bad in (-5, 2**63):
+        problem = single(sr01_config().replace("run.seed", bad))
+        assert (problem.path, problem.value, problem.rule) == ("run.seed", str(bad), "X-12")
+        assert "at least 0" in problem.constraint and str(2**63 - 1) in problem.constraint
 
 
 # --- ranges and choices of §2.2 to §2.9 -----------------------------------------------------------------------------
@@ -543,10 +553,33 @@ def test_the_sku_records() -> None:
     assert validate(config.replace("demand.skus", skus)) == ()
     assert paths(validate(config.replace("demand.skus", (SkuRecord("S1"), SkuRecord("S1"))))) == ["demand.skus.1.id"]
     assert paths(validate(config.replace("demand.skus", (SkuRecord(""), SkuRecord("S2"))))) == ["demand.skus.0.id"]
-    assert paths(validate(config.replace("demand.skus", (SkuRecord("S1", sku_class="D"),)))) == ["demand.skus.0.class"]  # type: ignore[arg-type]
+    alone = config.replace("demand.sku_count", None)
+    assert paths(validate(alone.replace("demand.skus", (SkuRecord("S1", sku_class="D"),)))) == [  # type: ignore[arg-type]
+        "demand.skus.0.sku_class"
+    ]
     bad_time = SkuRecord("S1", pallet_production_time=0)
-    assert paths(validate(config.replace("demand.skus", (bad_time,)))) == ["demand.skus.0.pallet_production_time"]
-    assert paths(validate(config.replace("demand.skus", ("S1",)))) == ["demand.skus.0"]
+    assert paths(validate(alone.replace("demand.skus", (bad_time,)))) == ["demand.skus.0.pallet_production_time"]
+    assert paths(validate(alone.replace("demand.skus", ("S1",)))) == ["demand.skus.0"]
+
+
+def test_an_empty_sku_list_is_reported() -> None:
+    """X-12 (final review): ``skus = []`` is a problem; with it every order would name an unknown SKU."""
+    for config in (sr01_config(), sr01_config().replace("demand.sku_count", None)):
+        problems = validate(config.replace("demand.skus", ()))
+        assert [(p.path, p.value, p.rule) for p in problems] == [("demand.skus", "[]", "X-12")]
+    assert single(sr01_config().replace("demand.skus", None).replace("demand.sku_count", 0)).path == "demand.sku_count"
+
+
+def test_sku_count_must_match_the_sku_list() -> None:
+    """X-12 with §2.2's rows of ``skus`` and ``sku_count`` (final review): when both are given, ``sku_count`` is the
+    number of SKU records."""
+    config = sr01_config()
+    problem = single(config.replace("demand.sku_count", 3))
+    assert (problem.path, problem.value, problem.rule) == ("demand.sku_count", "3", "X-12")
+    assert "skus (2)" in problem.constraint
+    problem = single(config.replace("demand.skus", (SkuRecord("S1"),)))
+    assert (problem.path, problem.value) == ("demand.sku_count", "2")
+    assert validate(config.replace("demand.sku_count", None)) == ()
 
 
 def test_the_default_skus_are_numbered_from_one() -> None:
@@ -643,8 +676,8 @@ def test_automatic_profiles() -> None:
     def faults(**changes: Any) -> list[str]:
         return paths(validate(config.replace("demand.composition", automatic_profiles(**changes))))
 
-    assert faults(code_shares=None) == [f"demand.composition.code_shares.{f}" for f in "ABC"]
-    assert faults(pallet_shares={"A": 0.5, "B": 0.5}) == ["demand.composition.pallet_shares.C"]
+    assert faults(code_shares=None) == ["demand.composition.code_shares"]
+    assert faults(pallet_shares={"A": 0.5, "B": 0.5}) == ["demand.composition.pallet_shares"]
     assert faults(code_shares=[1]) == ["demand.composition.code_shares"]
     assert faults(code_shares={"A": "0.2", "B": "0.3", "C": "0.4"}) == ["demand.composition.code_shares"]
     assert faults(pallet_shares={"A": 1.5, "B": 0, "C": -0.5}) == [
@@ -721,6 +754,64 @@ def test_every_problem_is_listed() -> None:
     assert config.to_json() == snapshot.to_json()
     # A fault in a mode that is not selected is not one of them.
     assert len(validate(config.replace("energy.battery", "inactive"))) == 9
+
+
+def test_every_problem_path_is_readable_by_get() -> None:
+    """Final review: a problem's path is a path of the configuration, so ``config.get(problem.path)`` reads it (a SKU's
+    class is ``sku_class``, not the JSON name ``class``; a missing table of shares is named by its own path)."""
+    skus = (SkuRecord("S1", sku_class="D"), SkuRecord(""), SkuRecord("S3", pallet_production_time=0), "S4")  # type: ignore[arg-type]
+    faults = {
+        "demand.skus": skus,
+        "demand.sku_count": 5,
+        "demand.Q": 34,
+        "demand.order_interarrival_time": Dist.uniform(5, 5),
+        "demand.order_lead_time": Dist("constant", {"value": True}),
+        "production.line_utilization": 0,
+        "production.N_lines": Decimal("1.5"),
+        "docks.staging_areas_by_dock": 3,
+        "warehouse.n_levels": True,
+        "warehouse.pallet_side_1": 1.5,
+        "warehouse.pallet_front": 2,
+        "network.d_1": 2,
+        "network.congestion": "yes",
+        "network.parking_capacity.B": 0,
+        "fleets.A.v_loaded": -1,
+        "fleets.B.v_lift_loaded": None,
+        "fleets.fleet_availability": 1,
+        "fleets.management_AB": "shared",
+        "fleets.management_C": "other",
+        "energy.battery": "active",
+        "energy.E_max": 0,
+        "run.replication_count": 0,
+        "run.seed": -1,
+    }
+    manual = manual_profiles(
+        profile_count=0,
+        profiles=(
+            ProfileSpec("p1", ("S1", "S9", 3), (2,), "0.5"),  # type: ignore[arg-type]
+            ProfileSpec("p1", (), (), "1.5"),
+            "p3",
+        ),
+    )
+    automatic = automatic_profiles(
+        code_shares=None, pallet_shares={"A": "0.5", "B": "0.5"}, profiles_per_sku_min=5, mono_sku_percentage=101
+    )
+    configs = [
+        sr02_config().with_overrides(faults),
+        sr01_config().with_overrides({**faults, "demand.composition": manual}),
+        sr01_config().with_overrides({**faults, "demand.composition": automatic, "demand.skus": ()}),
+        sr01_config().replace("demand.composition", CustomComposer("", "", 5)),  # type: ignore[arg-type]
+        sr01_sizing_base().with_overrides({"network.parking_capacity": [1], "fleets.fleet_utilization": None}),
+    ]
+    seen = set()
+    for config in configs:
+        problems = validate(config)
+        assert len(problems) >= 3
+        for problem in problems:
+            config.get(problem.path)  # raises KeyError for a path that names nothing
+            seen.add(problem.path)
+    assert {"demand.skus.0.sku_class", "demand.composition.code_shares", "demand.composition.pallet_shares"} <= seen
+    assert len(seen) > 40
 
 
 def test_problems_are_sorted_by_severity_then_path() -> None:

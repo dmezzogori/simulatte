@@ -579,6 +579,9 @@ configuration is a function of it answering ``_SKIP`` when it does not apply. Co
 (``N_lines``, ``N_docks``, ``N_x``, ``N_y``, ``N_A``, ``N_B``, ``N_C``) and ``k`` have no default (X-04, S-30); the
 parking capacity of a fleet takes its vehicle count when that is known."""
 
+_DEPENDENT: tuple[str, ...] = tuple(path for path, default in _DEFAULTS if callable(default))
+"""The paths whose default depends on another value: recomputed while their origin is ``default`` (X-14)."""
+
 
 # ---------------------------------------------------------------------------------------------------------------------
 # Paths
@@ -807,7 +810,16 @@ class PlantConfig(_Node):
 
     def replace(self, path: str, value: Any, *, origin: Origin = "given") -> PlantConfig:
         """A copy with ``value`` at ``path``, converted like a constructor argument. The origin of the path becomes
-        ``origin`` and those of the paths below it are forgotten. ``KeyError`` for a path that names nothing."""
+        ``origin`` and those of the paths below it are forgotten. ``KeyError`` for a path that names nothing.
+
+        A default that depends on another value (``skus`` on ``sku_count``, ``sku_count`` on ``skus``, a parking
+        capacity on its fleet's count, ``aspect_ratio`` on ``warehouse_layout``, ``mono_sku_percentage`` on the
+        concentration mode) and still has origin ``default`` is recomputed from the copy, or removed when it no longer
+        applies (X-14): no stale default is left behind. A value given by hand or computed is never touched."""
+        return self._set(path, value, origin)._refresh()
+
+    def _set(self, path: str, value: Any, origin: Origin) -> PlantConfig:
+        """``replace`` without recomputing the dependent defaults."""
         segments = path.split(".")
         if segments[0] == "origins":
             raise KeyError(path)
@@ -818,9 +830,25 @@ class PlantConfig(_Node):
             origins[path] = origin
         return dataclasses.replace(changed, origins=origins)
 
+    def _clear_dependent(self) -> tuple[PlantConfig, list[str]]:
+        """A copy in which every dependent default with origin ``default`` is absent, and the paths cleared."""
+        config: PlantConfig = self
+        cleared = []
+        for path in _DEPENDENT:
+            if self.origins.get(path) == "default":
+                config = config._set(path, None, "given")
+                cleared.append(path)
+        return config, cleared
+
+    def _refresh(self) -> PlantConfig:
+        """Recompute every dependent default with origin ``default`` from the rest of the configuration (X-14)."""
+        config, cleared = self._clear_dependent()
+        return config._fill(frozenset(cleared)) if cleared else self
+
     def with_overrides(self, values: Mapping[str, Any]) -> PlantConfig:
         """Set several paths as ``given`` (W20). A key is a dotted path or the same with ``__`` for ``.``, the form
-        of a model parameter name; an unknown path raises ``KeyError``. No other value is touched (X-14)."""
+        of a model parameter name; an unknown path raises ``KeyError``. No other value given by hand or computed is
+        touched; a dependent default follows its source, as in ``replace`` (X-14)."""
         config = self
         for key, value in values.items():
             config = config.replace(key.replace("__", "."), value)
@@ -828,9 +856,17 @@ class PlantConfig(_Node):
 
     def with_defaults(self) -> PlantConfig:
         """A copy in which every absent field that has a default holds it, with origin ``default`` (X-10). A field
-        that was given, even equal to its default, stays ``given``."""
+        that was given, even equal to its default, stays ``given``. A default that depends on another value and has
+        origin ``default`` is treated as absent and computed again, so it follows that value (X-14)."""
+        return self._clear_dependent()[0]._fill(None)
+
+    def _fill(self, only: frozenset[str] | None) -> PlantConfig:
+        """Fill the absent fields that have a default, in the order of ``_DEFAULTS``; only those of ``only`` when it
+        is given."""
         config = self
         for path, default in _DEFAULTS:
+            if only is not None and path not in only:
+                continue
             try:
                 current = config.get(path)
             except KeyError:
@@ -839,7 +875,7 @@ class PlantConfig(_Node):
                 continue
             value = default(config) if callable(default) else default
             if value is not _SKIP:
-                config = config.replace(path, value, origin="default")
+                config = config._set(path, value, "default")
         return config
 
     def to_dict(self) -> dict[str, Any]:

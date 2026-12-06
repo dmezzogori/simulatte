@@ -441,6 +441,26 @@ def test_targets_and_demand_out_of_range_are_errors() -> None:
     assert sorted(p.path for p in report.errors) == ["demand.Q", "demand.T"]
 
 
+def test_a_demand_whose_q_differs_from_the_configuration_is_an_error() -> None:
+    """S-04 (final review): the sizer's ``Q`` is the configuration's; SR-01's base has ``Q`` 6, so a demand of 12
+    returns no configuration, and a base that leaves ``Q`` to its default (33) is compared with that."""
+    base = sr01_sizing_base()
+    targets = Targets.from_config(base)
+    demand = DemandSummary.from_config(base)
+    twelve = DemandSummary(
+        Q=12, T=demand.T, L_min=demand.L_min, deviation_min=demand.deviation_min, t_prod=demand.t_prod
+    )
+    report = size(twelve, targets, base)
+    assert report.config is None
+    assert [(p.path, p.value, p.rule) for p in report.errors] == [("demand.Q", "12", "S-04")]
+    assert "Q (12)" in report.errors[0].constraint and "demand.Q (6, given by hand)" in report.errors[0].constraint
+    defaulted = base.replace("demand.Q", None)
+    report = size(twelve, targets, defaulted)
+    assert [(p.path, p.rule) for p in report.errors] == [("demand.Q", "S-04")]
+    assert "demand.Q (33, a default)" in report.errors[0].constraint
+    assert size(demand, targets, base).config is not None
+
+
 def test_targets_keep_their_origin_unless_they_differ() -> None:
     """X-10: a target the base omitted and that equals its default stays a default; one given stays given."""
     base = sr01_sizing_base().with_overrides(
@@ -674,7 +694,7 @@ def test_demand_summary_and_targets_refuse_an_unusable_configuration() -> None:
     assert [p.path for p in caught.value.problems] == ["demand.order_lead_time"]
     with pytest.raises(ConfigError) as caught:
         DemandSummary.from_config(sr01_config().replace("demand.skus", ()))
-    assert [p.rule for p in caught.value.problems] == ["S-04"]
+    assert [(p.path, p.value, p.rule) for p in caught.value.problems] == [("demand.skus", "[]", "X-12")]
     with pytest.raises(ConfigError) as caught:
         Targets.from_config(sr01_config().replace("fleets.fleet_availability.C", 2))
     assert [p.path for p in caught.value.problems] == ["fleets.fleet_availability.C"]

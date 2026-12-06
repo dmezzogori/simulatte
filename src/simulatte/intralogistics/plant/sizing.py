@@ -26,6 +26,7 @@ from simulatte.intralogistics.plant.config import (
     TRUCK_BED_LENGTH,
     Dist,
     PlantConfig,
+    _is_count,
 )
 from simulatte.intralogistics.plant.exact import Exact, ceil, decimal_text, exact, sqrt_ceil, sqrt_floor
 from simulatte.intralogistics.plant.geometry import WarehouseDimensions, docks_height
@@ -152,14 +153,11 @@ def _share_problem(sku: str, value: Any, constraint: str) -> Problem:
 
 
 def _production_time(config: PlantConfig, shares: Mapping[str, Exact] | None) -> Fraction:
-    """S-04: the mean production time per pallet."""
+    """S-04: the mean production time per pallet. The SKU list is not empty: validation refuses an empty one (X-12)
+    before this is called."""
     default = exact(config.production.pallet_production_time)  # ty: ignore[invalid-argument-type]
     skus = config.demand.skus or ()
     times = {s.id: default if s.pallet_production_time is None else exact(s.pallet_production_time) for s in skus}
-    if not times:
-        raise ConfigError(
-            [Problem("demand.skus", "[]", "the demand needs at least one SKU to compute t_prod", "S-04", "error")]
-        )
     if shares is None:
         distinct = set(times.values())
         if len(distinct) == 1:
@@ -623,6 +621,21 @@ def _input_errors(demand: DemandSummary, targets: Targets) -> list[Problem]:
     return problems
 
 
+def _q_mismatch(demand: DemandSummary, base: PlantConfig) -> list[Problem]:
+    """S-04: the sizer's ``Q`` is the configuration's (``demand.Q``, or its default); a configuration sized for another
+    ``Q`` than the one it runs would be sized for a demand it never sees. A ``Q`` that is not a valid count is reported
+    by validation and by ``_input_errors``, not here."""
+    config = base.with_defaults()
+    q = config.demand.Q
+    if not _is_count(demand.Q) or demand.Q < 1 or not _is_count(q) or demand.Q == q:
+        return []
+    constraint = (
+        f"the demand's Q ({demand.Q}) must equal the configuration's demand.Q ({q}, "
+        f"{_ORIGIN_TEXT[config.origin('demand.Q')]}): the sizing and the run read the same Q"
+    )
+    return [_problem("demand.Q", demand.Q, constraint, "S-04")]
+
+
 def _log(iterations: list[Iteration]) -> str:
     return "; ".join(
         f"{decimal_text(it.k_current)} -> {it.new_k} (N_x {it.counts['N_x']}, N_y {it.counts['N_y']})"
@@ -642,20 +655,22 @@ def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingRe
     """Size ``base`` for ``demand`` against ``targets`` (S-01 to S-41).
 
     ``base`` is validated with the counts and ``k`` allowed absent; its errors are returned without sizing, and so
-    is a missing ``search_radius`` when the warehouse is computed (X-04, S-21). Each count of S-01 present in ``base``
-    is kept, whatever its origin (P3-D5), and warned when below its nominal estimate (S-40); an absent one is
-    computed (``N_x`` and ``N_y`` together). ``k`` (S-30, S-31, S-32) is used as present; omitted with the warehouse
-    given, it is estimated once; omitted with the warehouse computed, it is iterated to a fixed point from
-    ``k_initial`` and a failure reports the iterations and no ``k``. ``L_min >= k`` is checked after (S-33). The
-    returned configuration has every count and ``k`` filled, the computed ones with origin ``computed``, the targets
-    that differ from the configuration written back as given, and its defaults filled (X-10, X-14; a parking capacity
-    takes its computed vehicle count, §2.6); it is None after any error.
+    are a missing ``search_radius`` when the warehouse is computed (X-04, S-21) and a ``demand.Q`` that differs from
+    ``base``'s (S-04). Each count of S-01 present in ``base`` is kept, whatever its origin (P3-D5), and warned when
+    below its nominal estimate (S-40); an absent one is computed (``N_x`` and ``N_y`` together). ``k`` (S-30, S-31,
+    S-32) is used as present; omitted with the warehouse given, it is estimated once; omitted with the warehouse
+    computed, it is iterated to a fixed point from ``k_initial`` and a failure reports the iterations and no ``k``.
+    ``L_min >= k`` is checked after (S-33). The returned configuration has every count and ``k`` filled, the computed
+    ones with origin ``computed``, the targets that differ from the configuration written back as given, and its
+    defaults filled (X-10, X-14; a parking capacity takes its computed vehicle count, §2.6); it is None after any
+    error.
     """
     mode = _k_mode(base)
     problems = validate(base, complete=False)
     errors = [p for p in problems if p.severity == "error"]
     notes = [p for p in problems if p.severity != "error"]
     errors += _input_errors(demand, targets)
+    errors += _q_mismatch(demand, base)
     if (base.warehouse.N_x is None) != (base.warehouse.N_y is None):
         missing = "warehouse.N_x" if base.warehouse.N_x is None else "warehouse.N_y"
         errors.append(_problem(missing, None, "N_x and N_y are given by hand or computed together", "S-01"))

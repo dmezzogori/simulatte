@@ -16,6 +16,7 @@ from decimal import Decimal
 from fractions import Fraction
 from typing import Any, Literal
 
+from simulatte.environment import SEED_LIMIT
 from simulatte.intralogistics.plant.config import (
     _DIST_PARAMS,
     STAGING_COLUMNS,
@@ -189,10 +190,18 @@ class _Checker:
 
     def shares(self, path: str, value: Any) -> None:
         """Three shares or probabilities, each in [0, 1], that sum to 1 (X-06)."""
-        if value is not None and not isinstance(value, Mapping):
+        if value is None:
+            self.add(path, None, f"{path} is required and has no default", "X-04")
+            return
+        if not isinstance(value, Mapping):
             self.add(path, value, f"{path} must give the shares of A, B and C", "X-12")
             return
-        items = value if value is not None else {}
+        missing = [f for f in _FLEETS if value.get(f) is None]
+        if missing:
+            shown = ", ".join(f"{f}={_show(value.get(f))}" for f in _FLEETS)
+            self.add(path, None, f"{path} is missing the share of {', '.join(missing)}", "X-04", text=shown)
+            return
+        items = value
         parts = [self.num(f"{path}.{f}", items.get(f), "real", ge=0, le=1, required=True) for f in _FLEETS]
         valid = [x for x in parts if x is not None]
         if len(valid) == len(_FLEETS):
@@ -284,10 +293,17 @@ class _Validator(_Checker):
     def demand(self) -> None:
         """§2.2: ``sku_count``, ``Q``, the loading allowance, the SKU records and the composition (X-12, P3-D6)."""
         d = self.config.demand
-        self.num("demand.sku_count", d.sku_count, "count", gt=0)
+        count = self.num("demand.sku_count", d.sku_count, "count", gt=0)
         self.num("demand.Q", d.Q, "count", ge=1, le=33)
         self.num("demand.loading_time_allowance", d.loading_time_allowance, "real", ge=0)
         known = self.sku_records(d.skus)
+        if count is not None and isinstance(d.skus, tuple) and d.skus and len(d.skus) != count:
+            self.add(
+                "demand.sku_count",
+                d.sku_count,
+                f"sku_count ({count}) must equal the number of SKU records in skus ({len(d.skus)})",
+                "X-12",
+            )
         composition = d.composition
         if composition is None:
             return
@@ -299,11 +315,15 @@ class _Validator(_Checker):
             self.add("demand.composition", composition, "composition must be profiles or custom", "X-12")
 
     def sku_records(self, skus: Any) -> set[str] | None:
-        """Check the SKU records (unique ids, optional class and production time); the ids when all are usable."""
+        """Check the SKU records (at least one, unique ids, optional class and production time); the ids when all are
+        usable. An empty list is a problem: every order would name an unknown SKU (X-12, ``sku_count > 0``)."""
         if skus is None:
             return None
         if not isinstance(skus, tuple):
             self.add("demand.skus", skus, "skus must be an ordered list of SKU records", "X-12")
+            return None
+        if not skus:
+            self.add("demand.skus", None, "skus must hold at least one SKU record", "X-12", text="[]")
             return None
         ids: list[str] = []
         usable = True
@@ -322,7 +342,7 @@ class _Validator(_Checker):
             else:
                 ids.append(sku.id)
             if sku.sku_class is not None and sku.sku_class not in _FLEETS:
-                self.add(f"{path}.class", sku.sku_class, "a SKU class must be 'A', 'B' or 'C'", "X-12")
+                self.add(f"{path}.sku_class", sku.sku_class, "a SKU class must be 'A', 'B' or 'C'", "X-12")
             self.num(f"{path}.pallet_production_time", sku.pallet_production_time, "real", gt=0)
         return set(ids) if usable else None
 
@@ -675,12 +695,13 @@ class _Validator(_Checker):
         self.num("energy.initial_charge", e.initial_charge, "real", ge=0, le=1)
 
     def run_parameters(self) -> None:
-        """§2.9, X-04, X-12: warm-up, observation duration, replications and the required seed."""
+        """§2.9, X-04, X-12: warm-up, observation duration, replications and the required seed, which the environment
+        accepts in ``[0, 2**63)``."""
         r = self.config.run
         self.num("run.warm_up", r.warm_up, "real", ge=0)
         self.num("run.observation_duration", r.observation_duration, "real", gt=0)
         self.num("run.replication_count", r.replication_count, "count", gt=0)
-        self.num("run.seed", r.seed, "count", required=True)
+        self.num("run.seed", r.seed, "count", ge=0, le=SEED_LIMIT - 1, required=True)
 
 
 def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]:

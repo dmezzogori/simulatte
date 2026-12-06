@@ -31,6 +31,8 @@ from simulatte.intralogistics.plant.config import (
     VehicleConfig,
     WarehouseConfig,
 )
+from simulatte.intralogistics.plant.sizing import DemandSummary, Targets, size
+from simulatte.intralogistics.plant.validation import validate
 from tests.intralogistics.plant.support import (
     fixed_composer,
     sr01_config,
@@ -441,6 +443,90 @@ def test_defaults_that_depend_on_other_fields() -> None:
         sr01_config().replace("demand.skus", None).replace("demand.sku_count", True).with_defaults().get("demand.skus")
         is None
     )
+
+
+def round_trip(config: PlantConfig) -> PlantConfig:
+    read = PlantConfig.from_json(config.to_json())
+    assert read == config
+    return read
+
+
+def test_a_dependent_default_follows_a_changed_sku_count() -> None:
+    """X-14 (final review): ``skus`` defaulted from ``sku_count`` follows a new count, after a JSON round trip; a list
+    given by hand is never touched, and a count defaulted beside a given list is dropped."""
+    defaulted = round_trip(sr01_config().replace("demand.skus", None).replace("demand.sku_count", 4).with_defaults())
+    assert [s.id for s in defaulted.get("demand.skus")] == ["1", "2", "3", "4"]
+    changed = defaulted.with_overrides({"demand__sku_count": 2})
+    assert changed.get("demand.skus") == (SkuRecord("1"), SkuRecord("2"))
+    assert (changed.origin("demand.skus"), changed.origin("demand.sku_count")) == ("default", "given")
+    assert changed.with_defaults() == changed
+    assert validate(changed) == ()
+
+    both = round_trip(sr01_config().replace("demand.skus", None).replace("demand.sku_count", None).with_defaults())
+    assert (both.get("demand.sku_count"), len(both.get("demand.skus"))) == (100, 100)
+    listed = both.with_overrides({"demand__skus": (SkuRecord("S1"), SkuRecord("S2"), SkuRecord("S3"))})
+    assert listed.get("demand.sku_count") is None and "demand.sku_count" not in listed.origins
+    assert listed.with_defaults().get("demand.sku_count") is None
+    assert validate(listed) == ()
+
+    given = sr01_config().with_defaults().with_overrides({"demand__sku_count": 3})
+    assert [s.id for s in given.get("demand.skus")] == ["S1", "S2"]  # given by hand: kept, and validation says so
+    assert [p.path for p in validate(given)] == ["demand.sku_count"]
+
+
+def test_a_dependent_default_follows_a_changed_vehicle_count() -> None:
+    """X-14 (final review): a parking capacity defaulted from ``N_f`` follows a new count, also on the sizer's output
+    read back from JSON; a capacity given by hand is kept, and G-35 then names it."""
+    base = sr01_sizing_base()
+    sized = size(DemandSummary.from_config(base), Targets.from_config(base), base)
+    assert sized.config is not None
+    read = round_trip(sized.config)
+    assert (read.get("network.parking_capacity.A"), read.origin("network.parking_capacity.A")) == (1, "default")
+    changed = read.with_overrides({"fleets__N_A": 2})
+    assert (changed.get("network.parking_capacity.A"), changed.origin("network.parking_capacity.A")) == (2, "default")
+    assert changed.get("network.parking_capacity.B") == 1
+    assert validate(changed) == ()
+    cleared = read.replace("fleets.N_A", None)
+    assert cleared.get("network.parking_capacity.A") is None
+    assert "network.parking_capacity.A" not in cleared.origins
+
+    by_hand = read.with_overrides({"network__parking_capacity__A": 1, "fleets__N_A": 2})
+    assert by_hand.get("network.parking_capacity.A") == 1
+    assert [(p.path, p.rule) for p in validate(by_hand)] == [("network.parking_capacity.A", "G-35")]
+
+
+def test_a_dependent_default_follows_a_changed_layout() -> None:
+    """X-14 (final review): ``aspect_ratio`` defaulted from ``warehouse_layout`` follows a new layout, after a JSON
+    round trip; ``mono_sku_percentage`` follows the concentration mode; a value given by hand is kept."""
+    defaulted = round_trip(sr01_config().replace("warehouse.aspect_ratio", None).with_defaults())
+    assert defaulted.get("warehouse.aspect_ratio") == Decimal("1.5")
+    turned = defaulted.with_overrides({"warehouse__warehouse_layout": "transverse"})
+    assert (turned.get("warehouse.aspect_ratio"), turned.origin("warehouse.aspect_ratio")) == (1, "default")
+    unset = defaulted.replace("warehouse.warehouse_layout", None)
+    assert unset.get("warehouse.aspect_ratio") is None and "warehouse.aspect_ratio" not in unset.origins
+    kept = sr01_config().with_overrides({"warehouse__warehouse_layout": "transverse"})
+    assert kept.get("warehouse.aspect_ratio") == sr01_config().get("warehouse.aspect_ratio")
+
+    simplified = sr01_config().replace("demand.composition", Profiles(concentration_mode="simplified")).with_defaults()
+    advanced = simplified.replace("demand.composition.concentration_mode", "advanced")
+    assert advanced.get("demand.composition.mono_sku_percentage") is None
+    back = advanced.replace("demand.composition.concentration_mode", "simplified")
+    assert back.get("demand.composition.mono_sku_percentage") is None  # replace fills nothing that was absent
+    assert back.with_defaults().get("demand.composition.mono_sku_percentage") == Decimal(45)
+
+
+def test_with_defaults_recomputes_a_stale_dependent_default_read_from_json() -> None:
+    """X-14: a file edited by hand may hold a dependent default that no longer follows its source; ``with_defaults``
+    treats it as absent and computes it again, and leaves a given value alone."""
+    data = json.loads(
+        sr01_config().replace("demand.skus", None).replace("demand.sku_count", 4).with_defaults().to_json()
+    )
+    data["demand"]["sku_count"] = 2
+    stale = PlantConfig.from_dict(data)
+    assert len(stale.get("demand.skus")) == 4
+    fresh = stale.with_defaults()
+    assert [s.id for s in fresh.get("demand.skus")] == ["1", "2"]
+    assert fresh.origin("demand.skus") == "default"
 
 
 def test_defaults_of_the_composition_by_profiles() -> None:
