@@ -136,7 +136,7 @@ def test_an_assignment_gives_the_area_its_dock_and_a_sequence() -> None:
     assert stock.holder is plant.racks[0].positions[0] and plant.racks[0].positions[0].exit_reserved_by is None
     assert view.commitment(stock) is None
     assert all(not agv.queue and agv.mission is None for fleet in plant.fleets.values() for agv in fleet.vehicles)
-    raised = {pair for t, pairs in spy.asked if t == 601.0 for pair in pairs}
+    raised = {pair for t, pairs in spy.asked if t == approx(601.0) for pair in pairs}
     for order in (first, second):
         assert (PlantTrigger.AREA_ASSIGNED, order) in raised and (PlantTrigger.COLUMN_OPENED, order) in raised
 
@@ -188,13 +188,16 @@ def test_eligible_orders_and_the_release_wait() -> None:
         ("held", "area_not_free", "A-01"),
         ("unknown_order", "unknown_order", "A-11"),
         ("unknown_area", "unknown_area", "A-01"),
+        ("no_order", "unknown_order", "A-11"),
+        ("no_area", "unknown_area", "A-01"),
     ],
 )
 def test_area_assignment_refusals(case: str, rule: str, rule_id: str) -> None:
     """A-11, A-01, F-25: an area assignment of an order assigned before (to the other, free area) fails
     ``order_assigned_once``; one to an area that holds an order fails ``area_not_free``; an order or an area that is
-    not the plant's fails ``unknown_order`` or ``unknown_area``. Each fails the run with slot ``area_assignment``, the
-    rule's companion id, the order and the area in the inputs, and changes nothing."""
+    not the plant's, None included (an ill-typed answer), fails ``unknown_order`` or ``unknown_area``. Each fails the
+    run with slot ``area_assignment``, the rule's companion id, the order and the area in the inputs (their ids, None
+    for an answer without one), and changes nothing."""
     config = sr01_config().replace("run.seed", SEED + 2)
     other = plant_of(config)
     stranger = ShippingOrder(
@@ -216,6 +219,8 @@ def test_area_assignment_refusals(case: str, rule: str, rule_id: str) -> None:
             "held": AssignArea(later, plant.areas[0]),
             "unknown_order": AssignArea(stranger, plant.areas[1]),
             "unknown_area": AssignArea(later, other.areas[1]),
+            "no_order": AssignArea(None, plant.areas[1]),  # type: ignore[arg-type]
+            "no_area": AssignArea(later, None),  # type: ignore[arg-type]
         }[case]
 
     def first(view: PlantView) -> AssignArea:
@@ -247,6 +252,11 @@ def test_area_assignment_refusals(case: str, rule: str, rule_id: str) -> None:
     )
     inputs = dict(diagnosis.inputs or {})
     assert inputs["rule_id"] == rule_id and "order" in inputs and "area" in inputs
+    if case == "no_order":
+        assert (inputs["order"], inputs["area"]) == (None, "area-0.1")
+        assert diagnosis.decision == "AssignArea(order=None, area='area-0.1')"
+    if case == "no_area":
+        assert (inputs["order"], inputs["area"]) == ("order-2", None)
     order_1, order_2 = plant.orders()
     assert [(e.order, e.area, e.sequence) for e in assigned] == [("order-1", "area-0.0", 1)]
     assert (order_1.area, order_1.assignment, order_2.assignment) == (plant.areas[0], 1, None)

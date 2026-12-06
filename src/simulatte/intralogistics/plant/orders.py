@@ -42,7 +42,7 @@ class ShippingOrder:
     _assignment: int | None = field(default=None, init=False, repr=False)
     _assigned_at: float | None = field(default=None, init=False, repr=False)
     _committed: dict[str, int] = field(default_factory=dict, init=False, repr=False)
-    _dropped: dict[Position, Pallet] = field(default_factory=dict, init=False, repr=False)
+    _dropped: dict[str, str] = field(default_factory=dict, init=False, repr=False)  # position id -> pallet id
 
     @property
     def actual_arrival(self) -> float | None:
@@ -73,10 +73,10 @@ class ShippingOrder:
         return self._assigned_at
 
     def _assign(self, area: StagingArea, dock: Dock, sequence: int, at: float) -> None:
-        """The coordinator's: the order gets `area`, its `dock`, the assignment `sequence` and its instant `at`. The
-        order's history of drop-offs starts empty, which is the reset of the area's position memory (A-32)."""
+        """The coordinator's: the order gets `area`, its `dock`, the assignment `sequence` and its instant `at`. An
+        order is assigned once (A-11), so its history of drop-offs is empty here: the area's position memory starts
+        empty for it, which is the reset of A-32."""
         self._area, self._dock, self._assignment, self._assigned_at = area, dock, sequence, at
-        self._dropped.clear()
 
     # Commitment (C-04)
 
@@ -132,20 +132,21 @@ class ShippingOrder:
         if not expected:
             return None
         for position in expected:
-            if position not in self._dropped:
+            if position.id not in self._dropped:
                 return self.column(position)
         return self.column(expected[-1])
 
     def dropped(self, position: Position) -> bool:
         """Whether the drop-off of a pallet of the order at `position` has happened (A-30), whatever happened to the
         pallet since."""
-        return position in self._dropped
+        return position.id in self._dropped
 
     def used(self, position: Position) -> bool:
         """Whether `position` was used by a drop-off of the order and then emptied (A-32): it stays unavailable for the
         order's drop-offs and may be crossed again."""
-        pallet = self._dropped.get(position)
-        return pallet is not None and position.pallet is not pallet
+        dropped = self._dropped.get(position.id)
+        held = position.pallet
+        return dropped is not None and (held is None or held.id != dropped)
 
     def _drop(self, position: Position, pallet: Pallet) -> None:
-        self._dropped[position] = pallet
+        self._dropped[position.id] = pallet.id

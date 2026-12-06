@@ -379,10 +379,10 @@ class PlantInvariants:
     - At most one truck at each dock (T-04: a dock holds one truck).
     - C-04, from the ``commitment.*`` events: a pallet is committed to one order at a time; for every order and SKU of
       its composition the pallets committed to it are ``order.committed(sku)``, and ``residual`` is
-      ``requested - committed``, never negative; a pallet is committed by its B mission, whose exit reservation it
-      carries at the ``commitment.made``; each committed pallet is in exactly one of its states: in a rack slot, on a
-      vehicle, in staging, in a truck, or delivered (removed with its truck, which C-07 checks), and the coordinator
-      names its order.
+      ``requested - committed``, never negative; every committed pallet's SKU is in its order's composition; a pallet
+      is committed by its B mission, whose exit reservation it carries at the ``commitment.made``; each committed
+      pallet is in exactly one of its states: in a rack slot, on a vehicle, in staging, in a truck, or delivered
+      (removed with its truck, which C-07 checks), and the coordinator names its order.
     - A-11, from the ``order.assigned`` events: an order is assigned at most once, and an area holds at most one order.
     - Under ``congestion`` (`lanes`, by default the configuration's), the lane checks of plan 2's ``LaneMonitor``, by
       the same checks: at most one vehicle on the nodes of each row (standing on one, or moving onto one); a vehicle
@@ -516,7 +516,10 @@ class PlantInvariants:
                 mine = [p for p, o in self.committed.items() if o == order.id and self.sku_of[p] == sku.id]
                 assert len(mine) == order.committed(sku), ("C-04: committed", order.id, sku.id, mine)
                 assert order.residual(sku) == requested - len(mine) >= 0, ("C-04: residual", order.id, sku.id)
+        orders = {order.id: order for order in coordinator.orders()}
         for pallet_id, order_id in self.committed.items():
+            requested = {sku.id for sku, _ in orders[order_id].composition}
+            assert self.sku_of[pallet_id] in requested, ("C-04: a pallet of a SKU its order does not hold", pallet_id)
             pallet = live.get(pallet_id)
             if pallet is None:
                 continue  # delivered: removed with its truck (C-07 allows no other removal)

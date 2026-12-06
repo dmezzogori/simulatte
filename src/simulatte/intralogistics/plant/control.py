@@ -164,7 +164,7 @@ class AssignArea:
     area: StagingArea
 
     def __repr__(self) -> str:
-        return f"AssignArea(order={self.order.id!r}, area={self.area.id!r})"
+        return f"AssignArea(order={_shown(self.order)}, area={_shown(self.area)})"
 
 
 PlantDecision = Assign | Revoke | ReplacePallet | Send | Charge | Stay | AssignArea
@@ -243,7 +243,7 @@ PLANT_RULE_IDS: Mapping[str, str] = MappingProxyType(
         "not_b_mission": "F-10",
         "wrong_sku": "C-05",
         "pallet_committed": "C-03",
-        "pallet_not_available": "C-03",
+        "pallet_not_available": "C-05",
         # the fleet's commands (plan 1)
         "unknown_vehicle": "F-02",
         "pallet_not_at_position": "F-08",
@@ -280,13 +280,18 @@ PLANT_RULE_IDS: Mapping[str, str] = MappingProxyType(
 )
 """The companion id of every rule name the plant can meet: its own (:data:`PLANT_RULES`) and the generic layer's, of the
 fleet's commands, the decision round and the holders. The diagnosis of an invalid plant decision carries it as
-``inputs["rule_id"]``. The area assignment's rules are A-11 (an order, its eligibility) and A-01 (an area, one order at
-a time); a B mission's ``not_a_staging_position`` and ``no_order`` F-08, ``no_residual`` C-04, ``wrong_position`` A-31;
-a replacement's ``not_b_mission`` F-10 and ``wrong_sku`` C-05; ``pallet_committed`` and ``pallet_not_available`` C-03 (a
-pallet is committed once, and fleet B takes pallets from racks). ``pallet_taken`` and ``no_pick_up`` are C-03 (a pallet
-feeds one fleet, once); ``unreachable`` and the destination's and pallet's checks F-08 (confirmation); ``incompatible``
-and ``no_lift`` F-04; the queue F-09; the rest slot's refusals F-13 and F-16; the charging slot's E-01, E-05 and E-09;
-``holder_retired`` T-07 (a departed truck); the rows' A-21."""
+``inputs["rule_id"]``.
+
+The plant's rules: the area assignment's A-11 (an order, its eligibility) and A-01 (an area, one order at a time); a B
+mission's ``not_a_staging_position`` and ``no_order`` F-08, ``no_residual`` C-04 and ``wrong_position`` A-31; another
+pallet's ``not_b_mission`` F-10, ``wrong_sku`` and ``pallet_not_available`` C-05 (an available pallet of the same SKU,
+in a rack; the retrieval slot's answers are held to the same) and ``pallet_committed`` C-03 (a pallet is committed
+once).
+
+The generic rules: ``pallet_taken`` and ``no_pick_up`` C-03 (a pallet feeds one fleet, once); ``unreachable`` and the
+destination's and pallet's checks F-08 (confirmation); ``incompatible`` and ``no_lift`` F-04; the queue F-09; the rest
+slot's refusals F-13 and F-16; the charging slot's E-01, E-05 and E-09; ``holder_retired`` T-07 (a departed truck); the
+rows' A-21."""
 
 
 class AreaAssignment(Protocol):
@@ -404,3 +409,9 @@ class PlantController(Controller):
                 yield answer
                 if isinstance(answer, Wait):
                     break
+
+
+def _shown(value: object) -> str:
+    """A field of a decision by its id, or its ``repr`` when it has none (an ill-typed answer)."""
+    ident = getattr(value, "id", None)
+    return repr(ident if isinstance(ident, str) else value)

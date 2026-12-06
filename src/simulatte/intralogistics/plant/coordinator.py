@@ -244,13 +244,12 @@ class PlantCoordinator(Coordinator):
         to the order its area holds, the drop-off is marked in the order's history; ``PALLET_STAGED`` is raised with the
         pallet as subject; and when the drop-off completed the order's open column, the next column of its sequence
         opens: ``column.opened`` and ``COLUMN_OPENED`` with the order as subject."""
+        self.raise_trigger(PlantTrigger.PALLET_STAGED, pallet)
         order = self._commitments.get(pallet)
         if order is None or self._holding.get(cast("StagingArea", position.holder)) is not order:
-            self.raise_trigger(PlantTrigger.PALLET_STAGED, pallet)
-            return
+            return  # a pallet of no order this area holds (a mission under other rules): no history
         before = order.open_column
         order._drop(position, pallet)
-        self.raise_trigger(PlantTrigger.PALLET_STAGED, pallet)
         column = order.open_column
         if column is not None and column != before:
             env = self.env
@@ -389,12 +388,12 @@ class PlantCoordinator(Coordinator):
         kind = None if origin is None else mission_type(origin)
         if kind is not None:
             found["type"] = kind
-        if kind == "B" and isinstance(item, Assign):
+        if kind == "B" and isinstance(item, Assign) and isinstance(item.destination, Position):
             order = self._holding.get(cast("StagingArea", item.destination.holder))
             found["order"] = None if order is None else order.id
-        if isinstance(item, AssignArea):
-            found["order"] = item.order.id
-            found["area"] = item.area.id
+        if isinstance(item, AssignArea):  # by id, also for an ill-typed answer the round refuses
+            found["order"] = getattr(item.order, "id", None)
+            found["area"] = getattr(item.area, "id", None)
         if self._helpers:
             found["helpers"] = [dict(asked) for asked in self._helpers]
         return found

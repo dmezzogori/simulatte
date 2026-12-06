@@ -470,6 +470,47 @@ feed a violation to a fresh set of invariants and see each check raise; a wait o
 
 ## Decisions
 
+### Task 42
+
+- **`pallet_not_available` is a refusal of `check_replace` too.** After `not_b_mission`, `wrong_sku` and
+  `pallet_committed`, a replacement pallet that is not in a rack is refused `pallet_not_available`. C-05 asks for "an
+  available pallet of the same SKU", and C-03 forbids a transport from a line to staging. Without the rule, a B
+  mission could be given a pallet waiting on a line stand, since the B type's `compatible` accepts it. The rule has
+  one companion id, C-05, also for the retrieval slot's answers. `pallet_committed` (C-03) stays reachable: a
+  committed pallet already in staging has no exit reservation. A committed pallet in a rack is refused `pallet_taken`
+  first, as the amendment says.
+- **`order_completed` is registered (A-11) but checked from Task 43.** `ShippingOrder` has no completion until Task 43
+  gives it `completed` and `loading_end`. An order can complete only after it was assigned, so until then such an
+  order would be refused `order_assigned_once`. The check goes before `order_assigned_once`, as `_assign_area`'s
+  docstring says, and AC-38 tests it.
+- **Rule ids.** `unknown_order`, `order_completed` and `order_assigned_once` are A-11. `unknown_area` and
+  `area_not_free` are A-01 (one dock, one order at a time). `not_a_staging_position` and `no_order` are F-08,
+  `no_residual` C-04 and `wrong_position` A-31. `not_b_mission` is F-10. `wrong_sku` and `pallet_not_available` are
+  C-05, and `pallet_committed` C-03.
+- **Subjects and events.** `AREA_ASSIGNED` and `COLUMN_OPENED` have the order as subject, `PALLET_STAGED` the pallet
+  and `ROW_LEFT` the area. `column.opened` is emitted when a column opens after drop-offs; column 11, open from the
+  assignment, has the trigger but no event, as in the chronology fixture. `open_column` stays on the last expected
+  column once every drop-off has happened.
+- **The order's history.** The drop-offs made for an order are kept on the order, by position and pallet ids, and
+  start empty at its single assignment: this is the reset of the area's position memory (A-32). A drop-off of a pallet
+  that is committed to no order, or to an order its area does not hold (a mission under other rules), raises
+  `PALLET_STAGED` and records nothing.
+- **The C-04 invariant reads the exit reservation at `commitment.made`, not after every event.** The generic commands
+  release a reservation a few events before the plant's notification: in `revoke`, `replace_pallet` and at a
+  pick-up's end (`_take`). A per-event check would fire inside those transactions.
+- **AC-32's wait is for the aisle's corridor.** B-1 waits on `B:3` for `corridor:W0:0` (with `B:3~B:4` and `B:4`),
+  blocked by A-1. A-1 holds the corridor eastbound while it serves at `W0:3`, and the wait ends when A-1 leaves
+  `W0:3`. B-1's route passes `W0:3` and is not routed again. The corridor is the generic controller's, as in the waits
+  of the chronology (open point 2).
+- **Changed expectations in plan 3 tests** (no plan 1 or plan 2 test changed):
+  - `test_round.py::test_the_rule_ids_cover_every_rule_the_plant_can_meet`: `PLANT_RULES` grows from Task 41's four
+    rules to 17.
+  - `test_round.py::test_releasable_orders_and_the_controllers_triggers`: the controllers' triggers gain
+    `AREA_ASSIGNMENT_TRIGGERS`, because `test_controller` fills area assignment with `ReleaseFirstFree`.
+  - `test_round.py::test_an_answer_outside_its_slot_is_not_permitted` and
+    `test_missions_a.py::test_k06_a_pallet_waits_on_its_line_for_a_free_slot` now leave the missions slot or the area
+    slot empty, so that no B mission runs before what they test. Only their setup changed; their expectations did not.
+
 ### Task 41
 
 - **The plant's view replaces the generic one by its private field.** Plan 1's `Coordinator` builds its `View` in its

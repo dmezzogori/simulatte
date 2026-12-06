@@ -209,12 +209,12 @@ def test_order_1_of_sr01_goes_to_staging() -> None:
 
 
 def test_ac03_a_pallet_is_committed_once() -> None:
-    """AC-03 (C-03, C-04, F-08, F-25). (a) A joint controller assigns O1 and O2 to the two areas and yields the B
-    missions (P, O1) and (P, O2): the first is applied, the second fails with slot ``controller``, rule
-    ``pallet_taken`` and ``rule_id`` C-03, the diagnosis naming P; one mission and one ``commitment.made``. (b) A
-    missions slot answers (P, O1) and, asked again in the round, sees ``commitment(P)`` O1 and P out of ``stock(S1)``;
-    no failure."""
-    config = sr01_config().replace("run.seed", SEED + 1)
+    """AC-03 (C-03, C-04, F-08, F-25). (a) With two free B vehicles, a joint controller assigns O1 and O2 to the two
+    areas and yields the B missions (P, O1) by B-1 and (P, O2) by B-2: the first is applied, the second fails with slot
+    ``controller``, rule ``pallet_taken`` and ``rule_id`` C-03, the diagnosis naming P; one mission and one
+    ``commitment.made``. (b) A missions slot answers (P, O1) and, asked again in the same round (the same instant),
+    sees ``commitment(P)`` O1 and P out of ``stock(S1)``; no failure."""
+    config = sr01_config().with_overrides({"fleets.N_B": 2, "network.parking_capacity.B": 2, "run.seed": SEED + 1})
     rows = ((600.0, (("S1", 1),)), (601.0, (("S1", 1),)))
 
     class Joint(PlantController):
@@ -229,9 +229,9 @@ def test_ac03_a_pallet_is_committed_once() -> None:
             first, second = view.orders()
             yield AssignArea(first, view.areas()[0])
             yield AssignArea(second, view.areas()[1])
-            b = view.fleet_of("B").vehicles[0]
-            yield Assign(pallet, view.drop_position(first), b)
-            yield Assign(pallet, view.drop_position(second), b)
+            b1, b2 = view.fleet_of("B").vehicles
+            yield Assign(pallet, view.drop_position(first), b1)
+            yield Assign(pallet, view.drop_position(second), b2)
 
     env = plant_environment(config)
     plant = build_plant(env, config, controller=Joint(), demand=fixed_demand(orders_of(config, *rows)))
@@ -251,29 +251,30 @@ def test_ac03_a_pallet_is_committed_once() -> None:
     )
     inputs = dict(diagnosis.inputs or {})
     assert (inputs["rule_id"], inputs["pallet"], inputs["type"], inputs["order"]) == ("C-03", pallet.id, "B", "order-2")
+    assert inputs["vehicle"] == "B-2"
     assert pallet.id in (diagnosis.decision or "") and invariants.checked > 0
     assert [(e.pallet, e.destination) for e in confirmed] == [(pallet.id, "area-0.0/32")]
     assert made == [("made", "order-1", pallet.id, confirmed[0].mission)]
 
     # (b) asked again in the same round, the slot sees its own commitment
     config = sr01_config().replace("run.seed", SEED + 2)
-    seen: list[tuple[ShippingOrder | None, tuple[Pallet, ...]]] = []
+    seen: list[tuple[float, float, ShippingOrder | None, tuple[Pallet, ...]]] = []
 
     class Again:
         listens = MISSIONS_AB_TRIGGERS
 
         def __init__(self) -> None:
-            self.answered = False
+            self.answered: float | None = None  # the instant of its answer
 
         def decide(self, view: PlantView) -> Assign | None:
             orders = view.orders()
             if not orders or orders[0].area is None:
                 return None
-            if not self.answered:
-                self.answered = True
+            if self.answered is None:
+                self.answered = view.now
                 return Assign(stock, view.drop_position(orders[0]), view.fleet_of("B").vehicles[0])
             if not seen:
-                seen.append((view.commitment(stock), view.stock(stock.sku)))
+                seen.append((self.answered, view.now, view.commitment(stock), view.stock(stock.sku)))
             return None
 
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=Again())
@@ -282,7 +283,7 @@ def test_ac03_a_pallet_is_committed_once() -> None:
     checked_run(plant, steps=STEPS, until=610.0)()
     assert plant.env.failure is None and invariants.checked > 0
     (order,) = plant.orders()
-    assert seen == [(order, ())]
+    assert seen == [(approx(600.0), approx(600.0), order, ())]
 
 
 def test_ac40_retrieval_answers_reserve_nothing() -> None:
@@ -365,7 +366,7 @@ def test_retrieval_answers_are_checked() -> None:
         with pytest.raises(InvalidDecision, match=words) as caught:
             plant.coordinator.view.retrieval(order, plant.coordinator.skus["S1"])
         assert (caught.value.rule, caught.value.slot) == (rule, "retrieval")
-        assert PLANT_RULE_IDS[rule] == "C-03" if rule == "pallet_not_available" else PLANT_RULE_IDS[rule] == "C-05"
+        assert PLANT_RULE_IDS[rule] == "C-05"
 
     plant = plant_of(config, retrieval=None, storage=None, uses_helpers=False, missions_ab=IdleSlot())
     s1 = plant.coordinator.skus["S1"]
@@ -380,6 +381,71 @@ def test_retrieval_answers_are_checked() -> None:
     assert OldestPallet().choose(view, order, s1) == (older, newer)
     plant.coordinator._entries[older] = 50.0  # entered later than the other's creation
     assert OldestPallet().choose(view, order, s1) == (newer, older)
+
+
+def test_an_invalid_retrieval_answer_fails_the_round_as_the_retrieval_slots() -> None:
+    """F-24, F-25: in SR-01's round at 600, ``AppointmentNearest`` asks the retrieval slot for order 1's S1 and the slot
+    answers an S2 pallet: the run fails with slot ``retrieval``, rule ``wrong_sku`` and ``rule_id`` C-05, before any
+    decision of the missions slot (the decision is None), with the helper's answer in the inputs; nothing is
+    confirmed."""
+    config = sr01_config().replace("run.seed", SEED + 14)
+
+    class Wrong:
+        def choose(self, view: PlantView, order: ShippingOrder, sku: Any) -> tuple[Pallet, ...]:
+            return (other,)
+
+    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), retrieval=Wrong())
+    _, other = stocked(plant, "S1", "S2")
+    confirmed: list[MissionConfirmed] = []
+    plant.env.bus.subscribe(confirmed.append, (MissionConfirmed,))
+    with pytest.raises(RunFailure) as failed:
+        checked_run(plant, steps=STEPS, until=700.0)()
+    diagnosis = failed.value.diagnosis
+    assert (failed.value.kind, diagnosis.slot, diagnosis.rule, diagnosis.time) == (
+        "invalid_decision",
+        "retrieval",
+        "wrong_sku",
+        approx(600.0),
+    )
+    assert diagnosis.decision is None
+    inputs = dict(diagnosis.inputs or {})
+    assert inputs["rule_id"] == "C-05"
+    assert [dict(asked) for asked in inputs["helpers"]] == [
+        {"slot": "retrieval", "subject": "order-1/S1", "answers": (other.id,)}
+    ]
+    assert confirmed == []
+
+
+def test_an_ill_typed_assign_reaches_the_fleets_refusal() -> None:
+    """F-25: a missions slot that answers a B mission of a pallet already taken, with no destination (None), fails
+    with the fleet's own refusal, ``pallet_taken`` (C-03), and a diagnosis: the plant's inputs read no destination."""
+    config = sr01_config().replace("run.seed", SEED + 15)
+
+    class Taken:
+        listens = MISSIONS_AB_TRIGGERS
+
+        def __init__(self) -> None:
+            self.answers = 0
+
+        def decide(self, view: PlantView) -> Assign | None:
+            orders = view.orders()
+            if not orders or orders[0].area is None:
+                return None
+            self.answers += 1
+            b = view.fleet_of("B").vehicles[0]
+            if self.answers == 1:
+                return Assign(pallet, view.drop_position(orders[0]), b)
+            return Assign(pallet, None, b)  # type: ignore[arg-type]
+
+    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=Taken())
+    (pallet,) = stocked(plant, "S1")
+    with pytest.raises(RunFailure) as failed:
+        checked_run(plant, steps=STEPS, until=700.0)()
+    diagnosis = failed.value.diagnosis
+    assert (diagnosis.slot, diagnosis.rule, diagnosis.time) == ("missions_ab", "pallet_taken", approx(600.0))
+    inputs = dict(diagnosis.inputs or {})
+    assert (inputs["rule_id"], inputs["type"], inputs["pallet"]) == ("C-03", "B", pallet.id)
+    assert "destination" not in inputs and "order" not in inputs
 
 
 # --- AC-04, AC-05 --------------------------------------------------------------------------------------------------
@@ -496,10 +562,10 @@ def test_ac05_a_started_b_mission_keeps_its_pallet(decision: str) -> None:
 
 def test_ac32_a_held_node_is_waited_for_on_the_same_route() -> None:
     """AC-32 (F-30, W28; under ``WaitOnly``): A-1 drops a pallet off at ``W0:3``, level 1, from 630.8 to 641.6; B-1's
-    unloaded travel from ``PB`` to a pallet at ``W0:0``, confirmed at 625, passes ``W0:3``. B-1 waits in
-    ``traffic_wait`` from 633.0, on ``B:3``, for the aisle that A-1 holds while it serves there, until A-1 leaves
-    ``W0:3`` at the end of its service; it then resumes the same route, with no new ``agv.routed`` before its pick-up.
-    No failure."""
+    unloaded travel from ``PB`` to a pallet at ``W0:0``, confirmed at 625, is routed through ``W0:3``. B-1 waits in
+    ``traffic_wait`` from 633.0, on ``B:3``, blocked by A-1: the wait is for the aisle's corridor (``corridor:W0:0``),
+    which A-1 holds eastbound while it serves at ``W0:3``, and it ends when A-1 leaves ``W0:3`` at the end of its
+    service. B-1 then resumes the same route, with no new ``agv.routed`` before its pick-up. No failure."""
     config = sr01_config().replace("run.seed", SEED + 7)
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot())
     env = plant.env
@@ -536,7 +602,9 @@ def test_ac32_a_held_node_is_waited_for_on_the_same_route() -> None:
     (ended,) = [e for e in events if isinstance(e, TrafficWaitEnded) and e.agv == "B-1"]
     assert (service.t, served.t, wait.t, ended.t) == (approx(630.8), approx(641.6), approx(633.0), approx(641.6))
     assert service.t < wait.t < served.t and left[0] == approx(ended.t)
-    assert "corridor:W0:0" in wait.resources
+    assert "corridor:W0:0" in wait.resources and wait.blockers == ("A-1",)
+    (route,) = [e for e in events if isinstance(e, AgvRouted) and e.agv == "B-1" and e.t == approx(625.0)]
+    assert "W0:3" in route.nodes and route.nodes[-1] == "W0:0"
     states = [(e.t, e.state) for e in events if isinstance(e, AgvStateChanged) and e.agv == "B-1"]
     assert (approx(633.0), AGVState.TRAFFIC_WAIT.name) in states
     assert (approx(641.6), AGVState.UNLOADED_TRAVEL.name) in states
