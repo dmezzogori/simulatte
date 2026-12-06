@@ -128,7 +128,7 @@ None of the three reproductions was run under `StandardTrafficPolicy`.
 
 ### Vehicles per backbone
 
-| Scenario | A | B | C | Four vehicles on one backbone |
+| Scenario | A | B | C | Three or more vehicles on one backbone |
 |---|---|---|---|---|
 | SR-01, SR-02 | 1 (fleet A) | 1 (fleet B) | 1 (fleet C) | no: the residual cannot form |
 | SR-03A | 4 AB vehicles, shared over A and B | the same 4 | 2 (fleet C) | possible on A or B: the residual can form |
