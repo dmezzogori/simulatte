@@ -66,6 +66,43 @@ expectation moved (one generic test was added, below); no geometry or sizer expe
   (40 seeds); `test_aisles.py` (the gate and the invariants' aisle check); `PlantInvariants`' aisle check; the generic
   `tests/intralogistics/test_lanes.py::test_no_corridor_leaves_out_the_nodes_it_names` with `lane_world(no_corridor=)`.
 
+The review of W72 (fix wave; Decisions, "W72: the review's fixes"). Causes: W72 with W56 (every node of an aisle zone
+is a service node) and the review's restoration of a lost case. No plan 1 or plan 2 expectation moved, and no
+expectation of SR-01, SR-02 or the W72 gate moved.
+
+- `tests/intralogistics/plant/test_network.py::test_ac49_sr01_network`: 103 service nodes (were 101): `W0:in` and
+  `W0:out`, the aisle zone's accesses, are service nodes. Cause: W72 with W56.
+- `tests/intralogistics/plant/test_network.py::test_row_geometry_against_the_vehicle_length`: the legs shorter than a
+  1.6 m vehicle into a node that is not a service node are 15 in SR-01 and SR-02 (were 17) and 9 in SR-04 (were 17),
+  all of 1 m; the legs of 0.6 m into `W<k>:in` and `W<k>:out` from the aisles' end verticals, the shortest before, are
+  gone, since those nodes are service nodes. SR-03A (9) is unchanged. Cause: W72 with W56.
+- `tests/intralogistics/plant/test_missions_c.py::test_ac07_a_b_vehicle_leaves_its_row_while_others_pass`: B-3 is sent
+  to rest on `B:4` (was `W0:out`, now refused `target_is_service_node`); B-2 and B-3 both rest on `B:4`, which has two
+  places. What AC-07 (c) asserts is unchanged. Cause: W72 with W56.
+- `tests/intralogistics/plant/test_backbones.py::test_two_lane_backbones_break_the_waiter_cycle`: R is sent to rest at
+  56.0 (was 42.0) in the case with through traffic, which W72's first change had lost (T, held on `A:0` by the aisle's
+  zone until 34.4, reached `B:3` after W had left it, so the one-lane deadlock named R and W only). One lane:
+  `deadlock` at 60.5 naming R, T and W (was 46.5 naming R and W; before W72 46.5 naming R, T and W), T waiting on `B:4`
+  for `B:3`, blocker W, from 52.1. Two lanes: no failure; T's only wait is the aisle's (26.0 to 34.4) and none is on
+  the backbone (restored); T on `B:3` at 52.9 while W waits there (37.7 to 58.0; restored); R never waits (was: for
+  the aisle on `B:3` and `B:4`); T concluded 62.9, W 67.8; W70 on `B:2` from 58.8 to 60.5 (was 44.8 to 46.5). The
+  head-on case without T keeps R at 42.0 and is unchanged. Cause: the review (finding I1).
+- `tests/intralogistics/plant/test_backbones.py::test_three_vehicles_no_longer_close_a_cycle_beside_the_aisle` (W71's
+  third residual) is split in three: `test_the_third_residual_does_not_form_on_the_plant_networks` (no two-place
+  backbone node has a single-place neighbour outside a hold-back zone or a dead-end branch, on SR-01, SR-03A, SR-04 and
+  the 200 random plants of `test_network`; without the aisle zones SR-01 has two, `A:1`-`W0:in` and `B:4`-`W0:out`),
+  `test_the_third_residuals_example_is_a_standstill_with_two_lanes` (the two-lane run's values unchanged: no failure,
+  P's wait for the aisle open to the horizon behind Q resting on `W0:in`, a standstill of a hand-built case; added:
+  with the plant's rack in the harness's world the rest move to `W0:in` is refused `target_is_service_node`) and
+  `test_three_vehicles_beside_the_aisle_meet_head_on_on_a_single_lane_backbone` (the one-lane `deadlock` at 22.5
+  naming P, Q and V, unchanged, now named a head-on: V on `B:4` waits for `B:3`, P on `B:3` for `B:4`, Q behind V on
+  `B:5`). Cause: W72 with W56 (the coordinator's rulings on item 2).
+- Added, not changed: `test_aisles.py::test_no_vehicle_rests_on_a_node_of_an_aisle` (SR-01's built plant: the rack's
+  service nodes are its zone's nodes, the fleets' service nodes are the network's, a rest to `W0:out` is refused);
+  `aisle_checks` asserts that every aisle zone node is a service node and no crossing is; `world(rack=True)` in
+  `test_backbones.py`; the generic `test_lanes.py::test_no_corridor_leaves_out_the_nodes_it_names` also checks an
+  unknown id with `derive_corridors` false and a single string (`TypeError`).
+
 The gate review of parts A and B (fix wave). No plan 1 or plan 2 test changed, and no expectation of SR-01 moved.
 
 - `tests/intralogistics/plant/test_round.py::test_revoking_a_started_mission_names_its_type` had the missions C slot
@@ -768,7 +805,8 @@ checked after every event, and with at least one wait for an aisle zone. Command
 - **The W71 residuals**: the first (four head-on) and the second (a waiter whose junction is full) still deadlock as
   pinned, at 12.4 and 64.5 with the same vehicles (the second's scenario starts W1 outside the aisle; its waiter's wait
   starts at 36.0 instead of 33.5); the third no longer can on the plant's network (Decisions, W72) and its test pins
-  the new outcome; its single-lane form deadlocks at 22.5.
+  the new outcome; its single-lane form deadlocks at 22.5. After the review's fixes, see "W72: the review's fixes"
+  (Decisions): the waiter cycle has its through traffic again, and the third's two-lane run is pinned as a standstill.
 - **SR-02** still runs to 3600 with its charging values (`test_sr02_runs_to_its_horizon_with_test_policies` and
   `test_ac48_sr02_charges_before_any_mission` unchanged).
 - **Generic evidence** for the keyword `ReservationController(no_corridor=)`, with 4 jobs, against the plan 2 fix
@@ -837,10 +875,12 @@ corridor) is not changed in the generic controller.
   vehicles have length 0, so a node is a vehicle's whole extent. `test_the_aisle_check_finds_two_vehicles_in_one_aisle`
   feeds it a violation and a legitimate sequence (a vehicle waiting on the junction until the other has left).
 - **`test_backbones.py` mirrors the plant**: its controller takes `no_corridor=net.aisle_nodes()`; the four scenarios
-  that started two vehicles in the aisle start them outside it (Changed expectations). Each backbone case they pin
-  holds: the waiter cycle still deadlocks with one lane and not with two; W71's example still does not deadlock and
-  its single-lane form still does; W71's second residual (a waiter whose junction is full) deadlocks at the same
-  instant with the same four vehicles and holdings; the first (four head-on) is unchanged.
+  that started two vehicles in the aisle start them outside it (Changed expectations). Not every backbone case they
+  pin held as first rebuilt: the waiter cycle still deadlocked with one lane and not with two, but it had lost its
+  through traffic (T, held back by the aisle's zone, reached `B:3` after W had left it, and the one-lane cycle named
+  R and W only); the review restored it by sending R to rest later ("W72: the review's fixes"). W71's example still
+  does not deadlock and its single-lane form still does; W71's second residual (a waiter whose junction is full)
+  deadlocks at the same instant with the same four vehicles and holdings; the first (four head-on) is unchanged.
 - **W71's third residual no longer arises in the plant.** It needs a two-place backbone node filled by two vehicles
   waiting for a single-place neighbour held by a third that leaves through that node. With W72 the neighbour `W0:out`
   is in a hold-back zone, so the two waiters wait for it on the nodes before `B:4` (`B:3` and `B:5`) and `B:4` stays
@@ -849,7 +889,9 @@ corridor) is not changed in the generic controller.
   aisles' accesses have two places), and a dead-end branch keeps its waiters off the root the same way (checked: with
   V on `PC` and P and Q sent to `PC`, they wait on `C:1` for `C:0` and the branch, and V passes). The shape is still
   possible in a generic model; the test keeps the scenario and pins its new outcome, and its single-lane form still
-  deadlocks (at 22.5). For the companion's G-36 text: its third example no longer occurs on the plant's network.
+  deadlocks (at 22.5). For the companion's G-36 text: its third example no longer occurs on the plant's network. The
+  review's fixes made this exact (next section): the two-lane run is a standstill of a hand-built case, the plant
+  refuses its rest moves, and the single-lane deadlock is a head-on.
 - **Known remainder** (the investigator's counts, 50 runs per family, `WaitOnly`, test policies, with this build's
   zones): SR-01 with `N_B = 2` 0/50 fixed spacings and 0/50 random demands; SR-04 0/50 seeds over its first five days;
   SR-01 shared 0/50 fixed and 3/50 random demands, one shape (AB-1 on `L1` with its pallet waits for `aisle:W0`, held
@@ -872,6 +914,46 @@ corridor) is not changed in the generic controller.
   at a rack vertical no longer occurs in the plant; it still occurs under free flow (F-33 enforces no zone). AC-21's
   test is plan 2's generic rack test, which has no aisle zone and is unchanged. Nothing else in §3, §4, §8 or §11
   relies on concurrent use of an aisle.
+
+### W72: the review's fixes
+
+The review of the W72 build and the coordinator's rulings on it (2026-12-06). Every change is listed in Changed
+expectations ("The review of W72").
+
+- **Every node of an aisle zone is a service node** (W56 lists a rack's aisle nodes; the rows' access nodes and
+  junctions are service nodes, W37, F-13). In a longitudinal warehouse this adds `W<k>:in` and `W<k>:out`, which were
+  members of the zone and not service nodes: a vehicle could rest there and hold the aisle to the horizon with no
+  failure. Now `PlantNetwork.service_nodes` holds every node of an aisle zone, and `WarehouseRack.service_nodes()`
+  returns the nodes of the aisle zone that covers its verticals, so that a rest move there is refused
+  `target_is_service_node` and `stay_on_service_node` applies. In a transverse warehouse the zone's nodes are the
+  verticals, already service nodes. No plant run moved: no vehicle of the reference or gate scenarios rested on an
+  aisle access.
+- **W71's third residual, as it is now** (the coordinator's ruling of 19:50). W72 removed its example as a deadlock.
+  With two-lane backbones its shape does not exist in the plant's networks: no two-place backbone node has a
+  single-place neighbour outside a hold-back zone or a dead-end branch (checked over SR-01, SR-03A, SR-04 and 200 random
+  plants, as a committed test; the review checked the same). The example's two-lane run in `test_backbones.py`, whose
+  world has no rack, runs to its horizon: P's wait for the aisle stays open behind Q, idle on `W0:in`, a stuck wait. It
+  is a standstill of a hand-built case, not a deadlock and not a failure of a reference scenario, and in the plant it
+  cannot be scripted, since the rest moves to `W0:in` are refused (pinned with the plant's rack in the world). With
+  one lane the run deadlocks at 22.5 as a head-on: V on `B:4` waits for `B:3`, P on `B:3` waits for `B:4`, Q behind V
+  on `B:5`; single-lane backbones admit head-ons whatever the aisle. The first two residuals stay pinned as deadlocks.
+- **The waiter cycle's through traffic** is restored by sending R to rest at 56.0 instead of 42.0 (the review's
+  probe): T, held on `A:0` by the aisle's zone until 34.4, reaches `B:4` at 52.1, while W still waits on `B:3`.
+- **Where a held-back waiter stands** (companion G-38 corrected). A vehicle that finds the aisle held waits on the node
+  before the aisle's junction, the node joined to the end of the aisle it enters by, not on the junction: the zone is
+  claimed with the leg onto the junction, as a row's is. Known limits, recorded and not changed: in SR-01 the aisle
+  waits of the A vehicle stand on the line node `L1`, of capacity 1 and a service node (the known remainder of SR-01
+  with shared management under random demand, 3 of 50 in the investigator's counts, is this shape); where a row's
+  junction is also an aisle's junction, a vehicle leaving the row may wait for the aisle on the row's access node and
+  so hold the row (reasoned from the claim rules, not run; the same shape existed under the corridor; SR-03A and SR-04
+  have no such node).
+- **`cross_aisle_capacity` 1** under `congestion` reopens the SR-03A deadlock under `WaitOnly` (the review's probe:
+  `deadlock` at 445.5 naming AB-3 and AB-4, the waiters on `H0:in` of capacity 1). Recorded in companion G-36; no
+  validation is added.
+- **`no_corridor` is validated whatever the corridors**: an unknown id raises `ValueError` at activation also with
+  `derive_corridors=False`, as the docstring said, and a single string raises `TypeError` at construction. Valid input
+  behaves as before (the live lanes are read only when corridors are derived), so the generic benchmarks were not
+  re-run. The keyword is documented in the intralogistics guide and the changelog.
 
 ### The gate review of parts A and B (fix wave)
 

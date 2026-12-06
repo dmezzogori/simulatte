@@ -383,9 +383,12 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   end nodes, the parking and station paths and the horizontal connectors keep the rules above. The end aisles of a
   transverse warehouse are two-lane like the internal cross aisles (W72): their nodes and arcs follow what is said above of
   those of an internal cross aisle, so that a vehicle held out of a rack aisle (G-38) waits on one of them or on a
-  backbone. Line nodes, rack service nodes, staging positions, the row
-  access nodes and their junctions (G-34), dock nodes and station nodes are service nodes (F-13); parking nodes are
-  not. Capacities and occupancy rules are the same for every compared policy (R-04). Two-lane backbones break the
+  backbone. That needs `cross_aisle_capacity` 2: with 1 under `congestion` the SR-03A deadlock of W72 reopens under
+  `WaitOnly` (a run of the review: `deadlock` at 445.5 naming AB-3 and AB-4, waiters on `H0:in` of capacity 1); the
+  configuration is not refused. Line nodes, the nodes of the aisle zones (G-38: the rack service nodes and, in a
+  longitudinal warehouse, each aisle's accesses `W<k>:in` and `W<k>:out`; W72 with W56, so that no vehicle rests in an
+  aisle and holds it), staging positions, the row access nodes and their junctions (G-34), dock nodes and station
+  nodes are service nodes (F-13); parking nodes are not. Capacities and occupancy rules are the same for every compared policy (R-04). Two-lane backbones break the
   cycle of a vehicle waiting for a row, the vehicle leaving it and through traffic. The example first given as their
   residual, two vehicles waiting on one backbone node whose occupants both leave through it, does not close a cycle
   (W71): each occupant frees its row's zone as it leaves the access node, and each waiter moves onto its own junction
@@ -396,9 +399,13 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   that waits for that node. These need three or four
   vehicles on one backbone (possible in SR-03A, not in SR-01 or SR-04), and rest moves alone can reach it under
   `WaitOnly`. A user policy that sends a vehicle to a row another vehicle holds answers for what follows; the reference
-  policies never do (F-34, W59). Waiters for a rack aisle (G-38) stand on backbone or cross-aisle nodes, where the first two cases apply; the
-  third no longer forms in the plant (the waiters stand off the backbone node, W72), and its single-lane form still
-  deadlocks. The counts are in the acceptance record of plan 3.
+  policies never do (F-34, W59). Waiters for a rack aisle (G-38) stand on the node before the aisle's junction, mostly a
+  backbone or cross-aisle node, where the first two cases apply. W72 removed the third as a deadlock: its shape needs a
+  single-place neighbour of a two-place backbone node outside a hold-back zone and a dead-end branch, which the plant's
+  networks no longer have (the aisles' accesses are in their zones); its example, a hand-built case with two rest
+  moves into the aisle, runs on two-lane backbones to a standstill (a stuck wait to the horizon, not a failure), and
+  the plant refuses those rest moves, the aisle's nodes being service nodes; on single-lane backbones it deadlocks as
+  a head-on. The first two stay pinned as deadlocks. The counts and runs are in the acceptance record of plan 3.
 - **G-37.** Vehicles move only on the network, with the acceleration and deceleration of their fleet, without
   turning, reversing or manoeuvring time, and are not slowed as their battery drains (W52). Horizontal and vertical
   motion never overlap (K-04).
@@ -410,7 +417,15 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   holds its zone and asks for the next block's across an internal cross aisle, while another does the reverse, closes a
   cycle. No corridor is derived over it: the plant builder gives the aisle zones' nodes to the reservation controller's
   `no_corridor` keyword (W67 extended). One vehicle is in an aisle at a time: a vehicle that finds the aisle held waits
-  outside it, on the two-lane backbone or on a cross or end aisle (G-36), never on a capacity-1 node of the aisle. This is
+  outside it, as a waiter for a row does (G-34), on the node before the aisle's junction (the node joined to the
+  aisle's end it enters by: a backbone node, or a node of a cross or end aisle, G-36), not on the junction and never on
+  a node of the aisle; the zone is claimed with the leg onto the junction. Every node of the zone is a service node
+  (G-36, W56), so no vehicle rests in an aisle. Known limits: the node before the junction need not be a two-place
+  node. In SR-01 a vehicle of fleet A coming from the line waits for the aisle on the line node `L1` (capacity 1, a
+  service node); the known remainder of SR-01 with shared management under random demand (3 of 50 runs that still
+  deadlock in the investigation's counts) has this shape. Where a row's junction is also an aisle's junction, a vehicle leaving the row may wait for
+  the aisle on the row's access node and so hold the row (reasoned from the claim rules, not run; the same shape
+  existed under the corridor; SR-03A and SR-04 have no such node). This is
   infrastructure, not a rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock two
   vehicles inside an aisle, and `PlantInvariants` checks that no two vehicles are on the nodes of one aisle zone.
   `WaitOnly` stays the reference traffic policy (§15).

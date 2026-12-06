@@ -111,7 +111,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   joined to another row, and a node of another staging area's row. A vehicle that finds the row held waits on the node
   before the row's junction, which is a service node, so the way out stays free. The `ReservationController` derives no
   corridor with a node of a row among its nodes, so the row's zone alone governs it (a model without a staging area
-  keeps its corridors). Routers know nothing of rows: every router call of the fleet layer composes the router's route
+  keeps its corridors), nor with a node named in its new keyword `no_corridor` (node ids, empty by default; the
+  warehouse plant passes the nodes of its rack aisles, each a zone of capacity 1 with `hold_back`). An unknown id raises
+  `ValueError` at activation, whether or not corridors are derived, and a single string raises `TypeError`. Routers know nothing of rows: every router call of the fleet layer composes the router's route
   outside the rows with the row's path (`lanes.lane_route`), keeps the plain route when it already has that shape, and a
   vehicle leaves a row by the end it entered; `Fleet.revoke` checks the routes of a mission that follows the revoked one
   from the start it would get (`unreachable`). The stock dispatch slots now also ask the origin's and the destination's
