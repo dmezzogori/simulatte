@@ -16,10 +16,21 @@ from simulatte.intralogistics.plant.builder import (
     preflight,
 )
 from simulatte.intralogistics.plant.control import (
+    AREA_ASSIGNMENT_TRIGGERS,
+    BARRIER_SLOTS,
+    CHARGING_TRIGGERS,
+    MISSIONS_AB_TRIGGERS,
+    MISSIONS_C_TRIGGERS,
+    PERMITTED,
+    PLANT_RULE_IDS,
+    PLANT_RULES,
+    REST_TRIGGERS,
     AreaAssignment,
+    AssignArea,
     MissionsAB,
     MissionsC,
     PlantController,
+    PlantDecision,
     PlantTrigger,
     Retrieval,
     Storage,
@@ -51,6 +62,7 @@ from simulatte.intralogistics.plant.geometry import (
 from simulatte.intralogistics.plant.network import NodeRole, PlantNetwork, plant_network
 from simulatte.intralogistics.plant.orders import ShippingOrder
 from simulatte.intralogistics.plant.production import Batch, BatchState, LineState, ProductionLine
+from simulatte.intralogistics.plant.rules import MissionType, PlantRules, mission_type
 from simulatte.intralogistics.plant.sizing import (
     Candidate,
     DemandSummary,
@@ -60,12 +72,23 @@ from simulatte.intralogistics.plant.sizing import (
     size,
 )
 from simulatte.intralogistics.plant.validation import ConfigError, Problem, Severity, validate
+from simulatte.intralogistics.plant.view import PlantView
 
 __all__ = [
+    "AREA_ASSIGNMENT_TRIGGERS",
+    "BARRIER_SLOTS",
+    "CHARGING_TRIGGERS",
+    "MISSIONS_AB_TRIGGERS",
+    "MISSIONS_C_TRIGGERS",
+    "PERMITTED",
+    "PLANT_RULES",
+    "PLANT_RULE_IDS",
+    "REST_TRIGGERS",
     "SLOT_NAMES",
     "AisleGeometry",
     "AreaAssignment",
     "AreaGeometry",
+    "AssignArea",
     "Batch",
     "BatchAssigned",
     "BatchCompleted",
@@ -80,6 +103,7 @@ __all__ = [
     "DemandSummary",
     "Iteration",
     "LineState",
+    "MissionType",
     "MissionsAB",
     "MissionsC",
     "NodeRole",
@@ -89,9 +113,12 @@ __all__ = [
     "Plant",
     "PlantController",
     "PlantCoordinator",
+    "PlantDecision",
     "PlantGeometry",
     "PlantNetwork",
+    "PlantRules",
     "PlantTrigger",
+    "PlantView",
     "Preflight",
     "PreflightError",
     "Problem",
@@ -106,6 +133,7 @@ __all__ = [
     "Targets",
     "build_plant",
     "check_order",
+    "mission_type",
     "plant_environment",
     "plant_geometry",
     "plant_network",

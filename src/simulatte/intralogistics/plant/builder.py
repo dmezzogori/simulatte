@@ -37,9 +37,10 @@ from simulatte.intralogistics.plant.coordinator import PlantCoordinator
 from simulatte.intralogistics.plant.demand import DemandContext
 from simulatte.intralogistics.plant.exact import exact
 from simulatte.intralogistics.plant.geometry import Box, PlantGeometry, WarehouseDimensions, plant_geometry
-from simulatte.intralogistics.plant.holders import LineStand
+from simulatte.intralogistics.plant.holders import LineStand, WarehouseRack
 from simulatte.intralogistics.plant.network import PlantNetwork, plant_network
 from simulatte.intralogistics.plant.production import ProductionLine
+from simulatte.intralogistics.plant.rules import PlantRules
 from simulatte.intralogistics.plant.validation import ConfigError, validate
 from simulatte.intralogistics.rack import Rack
 from simulatte.intralogistics.reservation import ReservationController
@@ -226,17 +227,22 @@ def build_plant(env: Environment, config: PlantConfig, *, controller: PlantContr
       its policy under ``congestion``, else a ``FreeFlowController`` (F-33), shared by every fleet; routing:
       ``controller.routing``, the router of every fleet;
     - a production line ``line-L<i>`` and its stand ``stand-L<i>`` (a :class:`LineStand`, which forwards its
-      pick-ups to the production) on each line ``L<i>`` (P-02); a rack ``rack-W<k>`` per service aisle (both sides,
-      the level heights, ``R`` places per span); a staging area ``area-<g>.<a>`` per area (drop-offs from the
+      pick-ups to the production) on each line ``L<i>`` (P-02); a rack ``rack-W<k>`` per service aisle (a
+      :class:`WarehouseRack`, which forwards its drop-offs to the coordinator; both sides, the level heights, ``R``
+      places per span); a staging area ``area-<g>.<a>`` per area (drop-offs from the
       warehouse side, pick-ups from the dock side, F-04); a dock ``dock-D<g>`` per dock, with the truck bed's length and
       width; a parking area ``parking-<f>`` on ``P<f>`` with ``parking_capacity[f]`` places and a station
       ``station-<f>`` on ``S<f>`` with ``N_f`` places per interface (G-35);
     - one vehicle type per fleet (G-37, E-02, F-04, :func:`_vehicle_type`), the vehicles ``<f>-<i>`` started on their
       interface's parking node, parked there, with ``initial_charge x E_max`` when the battery is active (F-05, R-01);
+    - one :class:`~simulatte.intralogistics.plant.rules.PlantRules`, made before the fleets and given to each of them
+      (``rules=``), and bound to the coordinator once that exists;
     - the fleets ``fleet-A``, ``fleet-B``, ``fleet-C`` (separate management) or ``fleet-AB``, ``fleet-C`` (shared,
       F-02), each with the parking areas and stations of G-35; the SKUs ``SKU(id, 1.0, 1.0)`` in master order;
-    - the :class:`~simulatte.intralogistics.plant.coordinator.PlantCoordinator` ``coordinator``, whose intake starts
-      at activation;
+    - the :class:`~simulatte.intralogistics.plant.coordinator.PlantCoordinator` ``coordinator`` with the controller,
+      the racks and the fleet of each role, whose intake starts at activation;
+    - each slot of the controller that defines ``attach`` gets, once, the stream ``policy.<slot name>`` of the
+      environment (R-02), in the order of :data:`SLOT_NAMES`;
     - explicit layout placements of the racks and the staging areas at their boxes (:func:`_rack_box`, G-11); the
       docks are placed by their outlines.
     """
@@ -344,6 +350,7 @@ class _Builder:
             for f in _INTERFACES
         }
 
+        rules = PlantRules()
         fleets: dict[str, Fleet] = {}
         for key, vehicle, starts in self.fleet_plan():
             kind = self.vehicle_type(key, vehicle, lifts=key != "C")
@@ -357,6 +364,7 @@ class _Builder:
                 charging_stations=[stations["C"]] if key == "C" else [stations["A"], stations["B"]],
                 traffic_controller=traffic,
                 router=router,
+                rules=rules,
                 name=f"fleet-{key}",
             )
 
@@ -377,10 +385,17 @@ class _Builder:
             context=context,
             skus=skus,
             lines=lines,
+            racks=racks,
+            roles={role: fleets.get(role) or fleets["AB"] for role in ("A", "B")} | {"C": fleets["C"]},
             config=c,
             horizon=horizon,
             name="coordinator",
         )
+        rules.bind(coordinator)
+        for name in SLOT_NAMES:  # R-02: a slot that draws has its own stream
+            attach = getattr(getattr(controller, name), "attach", None)
+            if callable(attach):
+                attach(env.rng("policy." + name))
         return Plant(
             env=env,
             config=self.config,
@@ -446,7 +461,7 @@ class _Builder:
         dimensions = WarehouseDimensions.from_config(self.c)
         bay, depth, aisle_width, heading = _rack_frame(dimensions)
         k = aisle.index
-        rack = Rack(
+        rack = WarehouseRack(
             env=env,
             name=f"rack-W{k}",
             aisle=[env.layout.node(f"W{k}:{v}") for v in range(len(aisle.verticals))],

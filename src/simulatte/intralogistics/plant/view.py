@@ -1,0 +1,261 @@
+"""The plant's view: the generic view of the decision round with the queries of the plant (companion F-22; design §6.4).
+
+Like the generic :class:`~simulatte.intralogistics.view.View`, it is read-only: it offers queries and no command, no
+random stream of another component and nothing of future demand (D-72). An alternative shown in the view is not a
+reservation (F-22): the answers of the storage slot, asked through :meth:`PlantView.storage`, reserve nothing.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import TYPE_CHECKING, Literal, cast
+
+from simulatte.intralogistics.control import InvalidDecision
+from simulatte.intralogistics.lanes import lane_route
+from simulatte.intralogistics.pallet import Position, PositionState
+from simulatte.intralogistics.routing import RouteRequest, ShortestDistanceRouter
+from simulatte.intralogistics.view import View
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from enum import StrEnum
+
+    from simulatte.intralogistics.agv import AGV
+    from simulatte.intralogistics.fleet import Fleet
+    from simulatte.intralogistics.graph import Node
+    from simulatte.intralogistics.pallet import Pallet
+    from simulatte.intralogistics.plant.config import PlantConfig
+    from simulatte.intralogistics.plant.coordinator import PlantCoordinator
+    from simulatte.intralogistics.plant.orders import ShippingOrder
+    from simulatte.intralogistics.plant.production import ProductionLine
+    from simulatte.intralogistics.rack import Rack
+
+__all__ = ["PlantView"]
+
+
+class PlantView(View):
+    """The plant coordinator's read-only view of the live state, passed to every slot of the plant (F-22).
+
+    It holds every query of the generic view and the plant's: the orders and the production lines, the pallets ready
+    on the lines, the racks and their free slots, the warehouse entry of a pallet, the fleets by role and their free
+    vehicles, lengths over the plant's network, and the storage slot's answers. Lists are tuples in a fixed order.
+    """
+
+    __slots__ = ("_distance_router", "_distances")
+
+    def __init__(
+        self, coordinator: PlantCoordinator, raised: Callable[[], tuple[tuple[StrEnum, object | None], ...]]
+    ) -> None:
+        super().__init__(coordinator, raised)
+        self._distance_router = ShortestDistanceRouter()
+        self._distances: dict[tuple[object, object, bool], float] = {}
+
+    @property
+    def _plant(self) -> PlantCoordinator:
+        return cast("PlantCoordinator", self._coordinator)
+
+    # The configuration
+
+    @property
+    def k(self) -> float:
+        """The production lead ``k`` in seconds (P-01): an order is releasable from ``appointment - k``."""
+        return self._plant.k
+
+    @property
+    def config(self) -> PlantConfig:
+        """The plant's configuration with its defaults (``config.with_defaults()``); values are ``Decimal``s, read
+        with :func:`~simulatte.intralogistics.plant.exact.exact`."""
+        return self._plant.config
+
+    # Orders and production
+
+    def orders(self) -> tuple[ShippingOrder, ...]:
+        """The issued orders that are not completed, by sequence (D-72): no order completes before its truck leaves
+        (T-07)."""
+        return self._plant.orders()
+
+    def releasable(self) -> tuple[ShippingOrder, ...]:
+        """The orders of :meth:`orders` whose release, ``appointment - k``, is not later than now (P-01), by
+        (appointment, sequence)."""
+        now = self.now
+        found = [order for order in self.orders() if order.release <= now]
+        found.sort(key=lambda order: (order.appointment, order.sequence))
+        return tuple(found)
+
+    def lines(self) -> tuple[ProductionLine, ...]:
+        """The production lines, by index."""
+        return self._plant.lines
+
+    def ready_pallets(self) -> tuple[Pallet, ...]:
+        """The pallets that the lines have finished and that wait on their stands for their pick-up (P-05), by the
+        appointment of the order of their batch, then the instant each was ready (:meth:`ready_at`), then the line's
+        index. A pallet whose A mission is confirmed waits there until its pick-up too; its position carries the
+        mission's exit reservation (``pallet.holder.exit_reserved_by``)."""
+        found: list[tuple[float, float, int, Pallet]] = []
+        for line in self._plant.lines:
+            pallet, batch = line.pallet, line.batch
+            if pallet is None or batch is None:  # a line holds its batch while a pallet of it awaits its pick-up
+                continue
+            found.append((batch.order.appointment, self.ready_at(pallet), line.index, pallet))
+        found.sort(key=lambda entry: entry[:3])
+        return tuple(entry[3] for entry in found)
+
+    def ready_at(self, pallet: Pallet) -> float:
+        """The instant `pallet` was ready: its line created it on its stand at the end of its production (P-05,
+        P3-D9), so its creation time."""
+        return float(pallet.created_at)
+
+    # Racks and pallets
+
+    def racks(self) -> tuple[Rack, ...]:
+        """The racks of the warehouse, by service aisle."""
+        return self._plant.racks
+
+    def free_slots(self) -> tuple[Position, ...]:
+        """The rack slots that are free and not reserved (K-05), by rack, then index."""
+        return tuple(position for rack in self._plant.racks for position in rack.free_positions())
+
+    def level_height(self, position: Position) -> float:
+        """The height in metres of the level of the rack slot `position` (K-02); ``ValueError`` for a position that
+        is not a slot of the plant's racks."""
+        return self._rack_of(position).height(position)
+
+    def entered_at(self, pallet: Pallet) -> float | None:
+        """The warehouse entry time of `pallet`, the end of its base drop-off into a rack slot (C-01, K-05); None before
+        it."""
+        return self._plant.entered_at(pallet)
+
+    def ordinal(self, pallet: Pallet) -> int:
+        """The creation order of `pallet` over the run, from 1, removed pallets counted: its id is ``pallet-<n>`` with
+        ``n`` counted from 0 per environment."""
+        return int(pallet.id.rpartition("-")[2]) + 1
+
+    # Vehicles
+
+    def fleet_of(self, role: Literal["A", "B", "C"]) -> Fleet:
+        """The fleet that serves `role` (F-02): the AB fleet for A and B under shared management."""
+        return self._plant.fleet_of(role)
+
+    def free_vehicles(self, fleet: Fleet) -> tuple[AGV, ...]:
+        """The free vehicles of `fleet` (§15): no mission in progress and none queued, not destined to charge (a
+        charge from its decision until the vehicle leaves the station, F-15), and idle or on a rest or make-way move
+        (F-14); in id order. A vehicle without a node is left out, as from ``idle_vehicles``."""
+        found = [
+            agv
+            for agv in fleet.vehicles
+            if not agv.queue
+            and not fleet.charging(agv)
+            and (fleet.moving(agv) or not fleet.busy(agv))
+            and agv._has_node()
+        ]
+        found.sort(key=lambda agv: agv.id)
+        return tuple(found)
+
+    def start_node(self, agv: AGV, *, pick_up: Position | None = None) -> Node:
+        """Where the next travel of `agv` starts (``View.node``): for a vehicle on a rest or make-way move, the node at
+        which an interrupt now would bring it to rest, otherwise its node. With `pick_up`, where a mission that picks
+        up there would start: a move does not come to rest on a junction of the row that the mission's first travel
+        enters while its route has a later node (W69)."""
+        return self.node(agv, pick_up=pick_up)
+
+    # Lengths
+
+    def distance(self, origin: Node | Position, destination: Node | Position, *, loaded: bool = False) -> float:
+        """The length of the shortest route from `origin` to `destination` over the plant's network, ignoring vehicles;
+        ``inf`` without one, 0 from a node to itself.
+
+        Positions stand for their nodes and the route is composed with the rows' paths as a travel composes a leg
+        (:func:`~simulatte.intralogistics.lanes.lane_route`), with the view's conventions for `loaded`: an origin
+        position is left after a drop-off when `loaded` is false and after a pick-up when it is true, and a
+        destination position is reached to pick up when `loaded` is false and to drop off when it is true. A node of a
+        row reached or left otherwise has no route. The network never changes (W16), so each answer is kept: a second
+        call with the same arguments asks no router."""
+        key = (origin, destination, loaded)
+        known = self._distances.get(key)
+        if known is not None:
+            return known
+        found = self._distance(origin, destination, loaded)
+        self._distances[key] = found
+        return found
+
+    def _distance(self, origin: Node | Position, destination: Node | Position, loaded: bool) -> float:
+        start = origin.node if isinstance(origin, Position) else origin
+        goal = destination.node if isinstance(destination, Position) else destination
+        if start == goal:
+            return 0.0
+        fleet = self._plant.fleets[0]
+        head = (
+            origin.holder.approach(origin, "pick_up" if loaded else "drop_off")[::-1]
+            if isinstance(origin, Position)
+            else ()
+        )
+        tail = (
+            destination.holder.approach(destination, "drop_off" if loaded else "pick_up")
+            if isinstance(destination, Position)
+            else ()
+        )
+        request = RouteRequest(None, start, goal, 0.0)
+        route = lane_route(
+            self._distance_router,
+            fleet.traffic_controller.view,
+            request,
+            lane_nodes=fleet.executor.lane_nodes,
+            head=head,
+            tail=tail,
+        )
+        return math.inf if route is None else fleet.graph.path_length(route.nodes)
+
+    def route_length(
+        self, agv: AGV, origin: Node | Position, destination: Node | Position, *, loaded: bool = False
+    ) -> float:
+        """The length of the route the fleet's router gives `agv` from `origin` to `destination`, composed as
+        :meth:`~simulatte.intralogistics.view.View.route_cost` composes it (from the vehicle's own node in a row, the
+        way out it entered by), asked with no load weight; ``inf`` without a route. A vehicle whose battery is empty
+        fails the run here, as with ``route_cost``."""
+        route = self._route(agv, origin, destination, 0.0, "travel", loaded)
+        if route is None:
+            return math.inf
+        return self._fleet(agv).graph.path_length(route.nodes)
+
+    # Helpers
+
+    def storage(self, pallet: Pallet) -> tuple[Position, ...]:
+        """The rack slots the storage slot proposes for `pallet`, best first (F-24); empty without a storage slot.
+
+        Every answer must be a free, unreserved slot of the plant's racks, given once; otherwise the slot's answer is
+        an invalid decision: ``InvalidDecision("not_a_free_slot", slot="storage")``, which fails the run in a round.
+        The answer reserves nothing (P3-D13), and the coordinator records it for the diagnosis of the round."""
+        plant = self._plant
+        slot = getattr(plant.controller, "storage", None)
+        if slot is None:
+            return ()
+        answers = tuple(slot.choose(self, pallet))
+        plant._helper_asked("storage", pallet.id, answers)
+        racks = plant.racks
+        seen: set[int] = set()
+        for answer in answers:
+            if not isinstance(answer, Position) or not any(answer.holder is rack for rack in racks):
+                raise InvalidDecision(
+                    "not_a_free_slot", f"the storage slot answered {_shown(answer)}, not a rack slot", slot="storage"
+                )
+            if answer.state is not PositionState.FREE:
+                raise InvalidDecision(
+                    "not_a_free_slot",
+                    f"the storage slot answered {answer.id}, which is {answer.state.value}",
+                    slot="storage",
+                )
+            if id(answer) in seen:
+                raise InvalidDecision("not_a_free_slot", f"the storage slot answered {answer.id} twice", slot="storage")
+            seen.add(id(answer))
+        return answers
+
+    def _rack_of(self, position: Position) -> Rack:
+        for rack in self._plant.racks:
+            if position.holder is rack:
+                return rack
+        raise ValueError(f"{position.id} is not a slot of the plant's racks")
+
+
+def _shown(value: object) -> str:
+    ident = getattr(value, "id", None)
+    return repr(ident if isinstance(ident, str) else value)

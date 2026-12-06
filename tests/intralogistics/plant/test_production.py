@@ -642,8 +642,7 @@ def test_the_streams_are_drawn_in_three_modules_only() -> None:
     found = rng_calls()
     assert found.get("production.py") == ["'plant.line_choice'"]
     assert found.get("demand.py") == ["'demand.' + name"]
-    # Task 41 gives builder.py its calls, each ``"policy." + ...`` (R-02); today it has none
-    assert all(argument.startswith("'policy.' + ") for argument in found.get("builder.py", []))
+    assert found.get("builder.py") == ["'policy.' + name"]  # each slot's own stream (R-02)
     others = {module: arguments for module, arguments in found.items() if module not in RNG_MODULES}
     assert others == {}  # every other module of the package calls none
     sources = [path for path in PLANT_DIR.glob("*.py") if '"plant.line_choice"' in path.read_text()]

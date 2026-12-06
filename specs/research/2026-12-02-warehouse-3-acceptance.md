@@ -470,6 +470,55 @@ feed a violation to a fresh set of invariants and see each check raise; a wait o
 
 ## Decisions
 
+### Task 41
+
+- **The plant's view replaces the generic one by its private field.** Plan 1's `Coordinator` builds its `View` in its
+  constructor and takes no other. The plan left two ways open: a hook in plan 1's class, or assigning the private
+  field. `PlantCoordinator.__init__` assigns `self._view = PlantView(self, self._raised_pairs)` after
+  `super().__init__`, before anything reads it; every read of the generic coordinator is `self._view` at call time.
+  No generic code changed. Follow-up for the generic layer: a view factory that a subclass overrides.
+- **`rule_id` through `_invalid`.** Plan 1's `Coordinator.inputs(item)` never receives the error. Every invalid
+  decision goes through `Coordinator._invalid(item, error)`: a slot's answer, a helper's refusal (item None) and the end
+  of round's `stay_on_service_node`. `PlantCoordinator` overrides `_invalid` to keep the error while the parent's
+  method runs, and its `inputs(item)` adds `rule_id = PLANT_RULE_IDS[error.rule]`. Follow-up: an
+  `inputs(item, error)` hook.
+- **`PlantController` imports `control._listening`.** It asks each barrier slot by the slot's own `listens`, exactly
+  as the generic controller does (a listed trigger matched by member whatever its subject; the slot's own `TIMER`).
+  The private helper is imported rather than copied, so that both controllers keep one rule. Follow-up: make it
+  public.
+- **The companion ids of the generic rules.** `PLANT_RULE_IDS` maps the plant's four rules and every generic rule of
+  plans 1 and 2: `wrong_fleet` F-02; `not_a_rack_slot` F-08; `not_permitted` and `not_a_free_slot` F-24;
+  `pallet_taken` and `no_pick_up` C-03 (a pallet feeds one fleet, once); `pallet_not_at_position`,
+  `destination_not_free` and `unreachable` F-08 (the checks of confirmation); `same_position` F-06; `incompatible`
+  and `no_lift` F-04; `vehicle_busy` and `queue_order` F-09; `unknown_vehicle` F-02; `unknown_mission` F-10;
+  `mission_started` F-11; `vehicle_charging` F-15; `same_node`, `target_is_service_node`, `stay_on_service_node` and
+  `not_idle` F-13; `parking_full` F-16; `no_battery` E-01; `invalid_level` and `level_reached` E-05; `unknown_station`
+  E-09; `holder_retired` T-07 (a departed truck); `wait_not_later` F-23; `request_closed` and `request_mismatch`
+  F-24 (the plant opens no transport request); `lane_blocked` and `lane_conflict` A-21.
+- **`not_permitted` comes first.** `PlantCoordinator.apply` checks `PERMITTED` for `controller.asking` before
+  anything else, so an item that is not a decision at all is also `not_permitted`. A joint controller that sets its
+  own name in `asking` (not `"controller"`) is not checked.
+- **`AssignArea` is applied without effect in this task.** It names the order and the area in `decision.applied`
+  and changes nothing; Task 42 gives it its rules (A-10 to A-13). It exists now so that the round's order (F-21) and
+  `not_permitted` can be tested with the area slot.
+- **The type in the diagnosis.** For an `Assign` it is read from the pallet's holder; for a `Revoke` or a
+  `ReplacePallet` from the mission's origin position, which still says it once the pallet is on board.
+- **The warehouse entry.** `PlantCoordinator.stored`, called by the `WarehouseRack`'s `dropped_off` hook, sets the
+  pallet's entry at every drop-off end into a rack slot (only A missions drop into racks under the plant's rules), in a
+  table held weakly by pallet, and raises `PALLET_STORED` with the pallet as subject. No event records it.
+- **The view's choices.** `ready_pallets()` lists every pallet awaiting its pick-up on a line, also one whose A
+  mission is confirmed (its position carries the exit reservation); `AppointmentNearest` skips those. `ordinal` is read
+  from the pallet's id, `pallet-<n>` with `n` counted from 0 per environment. `distance` asks a `ShortestDistanceRouter`
+  of its own through `lane_route`, with the fleets' lane nodes and the traffic controller's view, and gives the
+  route's `path_length`; `route_length` is the length of the fleet router's route asked with no load weight.
+  `storage(pallet)` answers `()` for a controller without a storage slot. The helpers asked in a round are kept, with
+  their answers, for that round's diagnosis (`inputs["helpers"]`).
+- **The test policies.** `NearestSlotFirst` gives every free slot with a route, by nominal time and then by the order
+  of `free_slots()` (rack, then index). `AppointmentNearest` skips a vehicle without a route to the pallet and a pallet
+  for which storage proposes nothing (K-06: the pallet waits). In SR-01 they choose `rack-W0/0`, `/2`, `/4`, `/6`,
+  `/8`, `/10` for order 1's pallets when nothing takes them out, and A1 keeps the chronology's times (605, 620.3,
+  631.9).
+
 ### The final review of plan 3a (fix wave)
 
 - **A default that depends on another value follows it (X-14).** `with_defaults()` stored `skus` (from `sku_count`),

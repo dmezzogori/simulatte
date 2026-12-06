@@ -7,12 +7,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
+from simulatte.intralogistics.rack import Rack
 from simulatte.intralogistics.stand import Stand
 
 if TYPE_CHECKING:
     from simulatte.intralogistics.pallet import Pallet, Position
 
-__all__ = ["LineStand", "PickUpListener"]
+__all__ = ["DropOffListener", "LineStand", "PickUpListener", "WarehouseRack"]
 
 
 class PickUpListener(Protocol):
@@ -31,3 +32,22 @@ class LineStand(Stand):
     def picked_up(self, position: Position, pallet: Pallet) -> None:
         if self.listener is not None:
             self.listener.picked_up(position, pallet)
+
+
+class DropOffListener(Protocol):
+    """What a :class:`WarehouseRack` forwards its drop-offs to: the plant's coordinator."""
+
+    def stored(self, position: Position, pallet: Pallet) -> None: ...
+
+
+class WarehouseRack(Rack):
+    """A rack of the plant's warehouse: the generic :class:`~simulatte.intralogistics.rack.Rack`, whose ``dropped_off``
+    hook (the end of the base drop-off, companion K-05) is forwarded to the plant's coordinator, which sets the
+    pallet's warehouse entry time there (C-01) and raises ``PALLET_STORED``. Until a coordinator listens
+    (``listener``), it does nothing."""
+
+    listener: DropOffListener | None = None
+
+    def dropped_off(self, position: Position, pallet: Pallet) -> None:
+        if self.listener is not None:
+            self.listener.stored(position, pallet)

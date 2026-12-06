@@ -346,7 +346,11 @@ def test_the_plant_invariants_hold_through_lane_traffic() -> None:
     from simulatte.intralogistics.pallet import create_pallet
     from simulatte.intralogistics.policies import NearestParking
 
+    from simulatte.intralogistics.fleet import MissionRules
+
     plant = plant_of(fixed_demand([]), rest=NearestParking())
+    for fleet in plant.fleets.values():  # the missions scripted here test the invariants, not the plant's rules
+        fleet.rules = MissionRules()
     env = plant.env
     rack, area = plant.racks[0], plant.areas[0]
     s1 = plant.coordinator.skus["S1"]
