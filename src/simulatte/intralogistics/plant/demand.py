@@ -145,7 +145,8 @@ def check_order(order: Order, *, previous: Order | None, skus: Collection[str], 
     if problem is not None:
         return problem
     expected = 1 if previous is None else previous.sequence + 1
-    if order.sequence != expected or isinstance(order.sequence, bool):
+    sequence = order.sequence
+    if not isinstance(sequence, int) or isinstance(sequence, bool) or sequence != expected:
         return f"the sequence numbers are 1, 2, 3, ... (expected {expected}, got {order.sequence!r})"
     for name in ("appointment", "deviation", "deadline"):
         if not _time(getattr(order, name)):

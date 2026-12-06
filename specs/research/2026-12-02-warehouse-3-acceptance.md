@@ -453,10 +453,12 @@ attaches `PlantInvariants` with their lane checks, and runs within a cap of 10,0
 - The invariants are checked after each of 270 domain events, with the lanes of the six rows resolved.
 
 The vehicles stay parked in that run, so the lane checks are also exercised by
-`test_the_plant_invariants_hold_through_lane_traffic`, which gives missions through the fleets. C-1 waits on `C:0` for `lane:SA0.0:1`, which B-1 holds while it
-leaves the row. A truck departs with its pallet. The invariants hold after each of more than 500 events.
-`test_the_plant_invariants_find_what_they_look_for` shows that each lane check, C-07 and the state durations raise on a
-violation fed to them, and that a wait on a junction for the connector alone (W70) passes.
+`test_the_plant_invariants_hold_through_lane_traffic`, which gives missions through the fleets. C-1 waits on `C:0`
+for `lane:SA0.0:1`, which B-1 holds while it leaves the row. A truck departs with its pallet. The invariants hold
+after each of more than 500 events. `test_the_lane_checks_find_what_they_look_for`,
+`test_conservation_finds_a_pallet_that_left_the_plant` and `test_the_state_durations_find_a_change_from_another_state`
+feed a violation to a fresh set of invariants and see each check raise; a wait on a junction for the connector alone
+(W70) passes.
 
 ## Decisions
 

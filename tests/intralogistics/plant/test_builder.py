@@ -34,7 +34,7 @@ from simulatte.intralogistics.stand import Stand
 from simulatte.intralogistics.staging import StagingArea
 from simulatte.intralogistics.traffic import FreeFlowController
 from simulatte.intralogistics.traffic_policy import WaitOnly
-from simulatte.layout import Explicit, LayoutError
+from simulatte.layout import Explicit, Layout, LayoutError, LayoutLimits
 from simulatte.server import Server
 from tests.intralogistics.plant.support import (
     fixed_demand,
@@ -156,7 +156,7 @@ def test_the_controller_must_be_a_plant_controller() -> None:
 
 def test_an_invalid_configuration_builds_nothing() -> None:
     config = sr01_config().replace("warehouse.N_x", None)
-    env = Environment(seed=1)
+    env = Environment(seed=9950000)
     with pytest.raises(ConfigError) as caught:
         build(config, env, routing=None)  # validation comes before the preflight
     assert [problem.path for problem in caught.value.problems] == ["warehouse.N_x"]
@@ -185,9 +185,10 @@ def test_a_declared_network_raises() -> None:
 
 def test_a_warm_up_mismatch_raises() -> None:
     config = sr01_config().replace("run.warm_up", 10)
-    env = Environment(seed=1)  # warm-up 0.0
+    env = Environment(seed=9950001)  # warm-up 0.0
     with pytest.raises(ValueError, match="warm-up"):
         build(config, env)
+    assert env._layout is None  # the refused build did not create the layout
     assert live_ids(env) == [] and declarations(env) == ([], frozenset())
     env.configure_kpis(warmup=10.0)
     assert build(config, env).horizon == 3610.0
@@ -209,10 +210,64 @@ def sr01_network_graph() -> Any:
     return plant_network(plant_geometry(sr01_config()), sr01_config()).graph
 
 
+@pytest.mark.parametrize(
+    ("name", "congestion"),
+    [
+        ("parking-A", True),
+        ("coordinator", True),
+        ("A-1", True),
+        ("fleet-C", True),
+        ("rack-W0", False),
+        ("PA", True),  # a node: its binding is an entity
+        ("lane:SA0.0:1", True),  # a zone of the reservation controller
+        ("B:1~B:2", True),  # a segment of the reservation controller
+        ("corridor:W0:0", True),  # a corridor it derives
+    ],
+)
+def test_a_name_clash_builds_nothing(name: str, congestion: bool) -> None:
+    """The plant's components, nodes and, under congestion, zones and segments share the entities' namespace: an
+    entity already named as one of them is refused before anything is declared or created."""
+    config = sr01_config().replace("network.congestion", congestion)
+    env = plant_environment(config)
+    Server(env=env, capacity=1, name=name)
+    before, declared = live_ids(env), declarations(env)
+    with pytest.raises(ValueError, match=f"already holds entities named {name!r}"):
+        build(config, env)
+    assert live_ids(env) == before and declarations(env) == declared and Coordinator.of(env) is None
+
+
+@pytest.mark.parametrize("config", [sr01_config(), sr03a_config()], ids=["SR-01", "SR-03A"])
+def test_the_names_refused_cover_every_entity_the_plant_makes(config: Any) -> None:
+    """Every id the clash check refuses but the corridor candidates is an entity once the plant is activated, and every
+    entity of the activated plant is one of them."""
+    from simulatte.intralogistics.plant.builder import _Builder
+
+    env = plant_environment(config)
+    names = _Builder(env, config, config.with_defaults(), idle_controller(), fixed_demand([])).names()
+    build(config, env)
+    env.activate()
+    live = set(live_ids(env))
+    assert live <= set(names)
+    assert {name for name in names if not name.startswith("corridor:")} <= live
+    assert any(name.startswith("corridor:") for name in live)
+
+
+def test_zones_and_segments_are_entities_only_under_congestion() -> None:
+    config = sr01_config().replace("network.congestion", False)
+    env = plant_environment(config)
+    Server(env=env, capacity=1, name="lane:SA0.0:1")
+    Server(env=env, capacity=1, name="B:1~B:2")
+    build(config, env)
+    env.activate()  # the free-flow plant makes neither entity
+    assert env.entities.kind_of("lane:SA0.0:1") == "server" and env.entities.kind_of("B:1~B:2") == "server"
+
+
 def test_a_demand_trace_is_not_accepted_yet() -> None:
     env = plant_environment(sr01_config())
     with pytest.raises(TypeError, match="DemandContext"):
         build_plant(env, sr01_config(), controller=idle_controller(), demand=object())  # type: ignore[arg-type]
+    assert env._layout is None  # the refused build did not create the layout
+    Layout(env, limits=LayoutLimits())  # so a layout can still be given its file or limits
     assert live_ids(env) == [] and declarations(env) == ([], frozenset())
 
 
@@ -390,7 +445,12 @@ def test_sr01_placements() -> None:
         assert placement["rotation"] == 0.0
         assert (placement["footprint"]["width"], placement["footprint"]["depth"]) == pytest.approx(size, abs=1e-9)
         assert box(key) == pytest.approx(corners, abs=1e-9), key
-    assert "position" not in bundle.to_dict().get("code", {}).get("placements", {}).get("dock-D0", {})
+    assert {key: targets[key]["explicitly_placed"] for key in ("rack-W0", "area-0.0", "area-0.1", "dock-D0")} == {
+        "rack-W0": True,
+        "area-0.0": True,
+        "area-0.1": True,
+        "dock-D0": False,
+    }
     assert box("dock-D0") == pytest.approx((34.5, 1.6, 48.1, 4.0), abs=1e-9)
 
 

@@ -445,7 +445,12 @@ class PlantInvariants:
             self.departed[self.sku_of[event.pallet]] += 1
         elif isinstance(event, AgvStateChanged) and event.agv in self.vehicles:
             state, since = self.states[event.agv]
-            assert event.previous == state, (event, state)
+            assert event.previous == state, (
+                "state durations: the previous state differs",
+                event.agv,
+                event.previous,
+                state,
+            )
             self.durations[event.agv][state] += now - since
             self.states[event.agv] = (event.state, now)
         if self.lanes and env.activated:
@@ -460,12 +465,12 @@ class PlantInvariants:
     def _durations(self, now: float) -> None:
         for agv_id, agv in self.vehicles.items():
             durations = agv._durations_now()
-            assert math.fsum(durations.values()) == _approx(now), (agv_id, durations, now)
+            assert math.fsum(durations.values()) == _approx(now), ("state durations: the sum", agv_id, durations, now)
             state, since = self.states[agv_id]
             own = Counter(self.durations[agv_id])
             own[state] += now - since
             for kind, value in durations.items():
-                assert value == _approx(own[kind.name]), (agv_id, kind.name, value, own[kind.name])
+                assert value == _approx(own[kind.name]), ("state durations", agv_id, kind.name, value, own[kind.name])
 
     def _conservation(self) -> None:
         held: Counter[str] = Counter()

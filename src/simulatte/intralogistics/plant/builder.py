@@ -195,7 +195,10 @@ class Plant:
 def _network_declared(env: Environment) -> bool:
     """Whether the layout of `env` holds a network declaration, read as ``build_simple_system`` reads it: from the
     declarations, without freezing or generating the network."""
-    coordinator = env.layout._coordinator
+    layout = env._layout
+    if layout is None:  # no layout yet, so no declaration: reading env.layout would create one
+        return False
+    coordinator = layout._coordinator
     return any("network" in patch for _, patch in coordinator._code) or (
         coordinator.values.at(("network", "type"), explicit=True).state == "present"
     )
@@ -208,8 +211,10 @@ def build_plant(env: Environment, config: PlantConfig, *, controller: PlantContr
     ``validate(config)``; :class:`PreflightError` for a controller that leaves required slots empty (F-20, W7);
     ``ValueError`` when `env` has a coordinator; ``RuntimeError`` when `env` is activated; ``LayoutError`` (a
     ``ValueError``) when a network is declared on its layout; ``ValueError`` when ``env.warmup`` differs from
-    ``run.warm_up`` (P3-D14); ``TypeError`` when `demand` is not callable; and what the factory's own ``check(config)``
-    raises, when it defines one. The environment's seed is used, never ``run.seed`` (W51).
+    ``run.warm_up`` (P3-D14); ``TypeError`` when `demand` is not callable; what the factory's own ``check(config)``
+    raises, when it defines one; and ``ValueError`` naming every entity of `env` whose name is one the plant gives to a
+    component, a node, or under ``congestion`` a zone, a segment or a corridor (they share one namespace). The
+    environment's seed is used, never ``run.seed`` (W51).
 
     Then it declares the network (``plant_network(...).explicit()``) and builds, every component before activation:
 
@@ -255,7 +260,14 @@ def build_plant(env: Environment, config: PlantConfig, *, controller: PlantContr
     check = getattr(demand, "check", None)
     if callable(check):
         check(config)
-    return _Builder(env, config, c, controller, demand).build()
+    builder = _Builder(env, config, c, controller, demand)
+    taken = sorted(name for name in builder.names() if env.entities.is_named(name))
+    if taken:
+        raise ValueError(
+            f"build_plant: the environment already holds entities named {', '.join(map(repr, taken))}, names the "
+            "plant gives to its components, nodes, zones or segments; nothing was built"
+        )
+    return builder.build()
 
 
 class _Builder:
@@ -323,26 +335,17 @@ class _Builder:
             for f in _INTERFACES
         }
 
-        lifting = (stations["A"], stations["B"])  # G-35: stations A and B admit fleets A and B, or AB
-        groups: list[tuple[str, VehicleConfig, list[str], list[ParkingArea], tuple[ChargingStation, ...]]]
-        if c.fleets.management_AB == "shared":  # F-02, F-05: one fleet, its first N_A vehicles at PA
-            groups = [
-                ("AB", c.fleets.A, ["A"] * vehicles["A"] + ["B"] * vehicles["B"], [parking["A"], parking["B"]], lifting)
-            ]
-        else:
-            groups = [(f, getattr(c.fleets, f), [f] * vehicles[f], [parking[f]], lifting) for f in ("A", "B")]
-        groups.append(("C", c.fleets.C, ["C"] * vehicles["C"], [parking["C"]], (stations["C"],)))
-
         fleets: dict[str, Fleet] = {}
-        for key, vehicle, starts, areas_of, stations_of in groups:
+        for key, vehicle, starts in self.fleet_plan():
             kind = self.vehicle_type(key, vehicle, lifts=key != "C")
             members = [self.vehicle(kind, f"{key}-{i}", f, parking[f]) for i, f in enumerate(starts, start=1)]
             fleets[key] = Fleet(
                 env=env,
                 graph=graph,
                 vehicles=members,
-                parking_areas=areas_of,
-                charging_stations=stations_of,
+                parking_areas=[parking["A"], parking["B"]] if key == "AB" else [parking[key]],
+                # G-35: stations A and B admit fleets A and B, or AB; station C admits fleet C
+                charging_stations=[stations["C"]] if key == "C" else [stations["A"], stations["B"]],
                 traffic_controller=traffic,
                 router=router,
                 name=f"fleet-{key}",
@@ -384,6 +387,41 @@ class _Builder:
             router=router,
             horizon=horizon,
         )
+
+    def fleet_plan(self) -> list[tuple[str, VehicleConfig, list[str]]]:
+        """Each fleet's key, vehicle parameters and the interface whose parking node each of its vehicles starts on,
+        in vehicle order (F-02, F-05): ``A``, ``B``, ``C`` under separate management; ``AB`` (the parameters of A, its
+        first ``N_A`` vehicles at A and the others at B) and ``C`` under shared management."""
+        c = self.c
+        vehicles = {f: self.count(f"fleets.N_{f}") for f in _INTERFACES}
+        plan: list[tuple[str, VehicleConfig, list[str]]]
+        if c.fleets.management_AB == "shared":
+            plan = [("AB", c.fleets.A, ["A"] * vehicles["A"] + ["B"] * vehicles["B"])]
+        else:
+            plan = [(f, getattr(c.fleets, f), [f] * vehicles[f]) for f in ("A", "B")]
+        plan.append(("C", c.fleets.C, ["C"] * vehicles["C"]))
+        return plan
+
+    def names(self) -> list[str]:
+        """Every entity name the build gives: the components, the fleets, the vehicles and the coordinator; the bindings
+        of the network's nodes; and, under ``congestion``, the reservation controller's zones and segments, and every id
+        one of its derived corridors can take (``corridor:<node id>``, a superset of those it derives)."""
+        geometry = self.geometry
+        names = [f"stand-L{i}" for i in range(1, len(geometry.lines) + 1)]
+        names += [f"rack-W{aisle.index}" for aisle in geometry.aisles]
+        names += [f"area-{area.dock}.{area.index}" for area in geometry.areas]
+        names += [f"dock-D{g}" for g in range(len(geometry.docks))]
+        names += [f"{kind}-{f}" for kind in ("parking", "station") for f in _INTERFACES]
+        for key, _, starts in self.fleet_plan():
+            names += [f"fleet-{key}", *(f"{key}-{i}" for i in range(1, len(starts) + 1))]
+        names.append("coordinator")
+        graph = self.network.graph
+        names += [node.id for node in graph.nodes]
+        if self.c.network.congestion:
+            names += list(self.network.zones)
+            names += sorted({f"{min(a.id, b.id)}~{max(a.id, b.id)}" for a in graph.nodes for b in graph.neighbors(a)})
+            names += [f"corridor:{node.id}" for node in graph.nodes]  # every id a derived corridor can take
+        return names
 
     # Components
 

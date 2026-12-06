@@ -34,15 +34,16 @@ __all__ = ["PlantCoordinator"]
 class PlantCoordinator(Coordinator):
     """The coordinator of a plant: the generic coordinator of `fleets` and `controller`, and the demand intake.
 
-    **The intake** (D-03). When the environment activates, after the coordinator's own activation, one process calls
-    `demand` once with `context` and asks the generator for its first order, then for the next one each time it
-    issues an order. An order whose issue is at or after `horizon` is dropped unchecked and ends the intake (D-70), and
-    so does None. Otherwise the issue is checked at once (``issue_problem``), the process waits until the issue, and
-    there checks the whole order (``check_order``, with ``Q`` the generator's ``quantity`` when it declares one, D-02).
-    A violation raises :class:`~simulatte.intralogistics.plant.demand.DemandError` out of the run, naming the
-    generator, the order, the output and the constraint; it is not a ``RunFailure`` (R-07). At the issue the order
-    becomes a :class:`~simulatte.intralogistics.plant.orders.ShippingOrder` (:meth:`orders`), ``order.issued`` is
-    emitted and ``ORDER_ISSUED`` is raised with the shipping order as subject.
+    **The intake** (D-03). When the environment activates, after the coordinator's own activation, `demand` is called
+    once with `context` (what it raises comes out of the activation unchanged), and one process asks the generator for
+    its first order, then for the next one each time it issues an order. An order whose issue is at or after `horizon`
+    is dropped unchecked and ends the intake (D-70), and so does None. Otherwise the issue is checked at once
+    (``issue_problem``), the process waits until the issue, and there checks the whole order (``check_order``, with
+    ``Q`` the generator's ``quantity`` when it declares one, D-02). A violation raises
+    :class:`~simulatte.intralogistics.plant.demand.DemandError` out of the run, naming the generator, the order, the
+    output and the constraint; it is not a ``RunFailure`` (R-07). At the issue the order becomes a
+    :class:`~simulatte.intralogistics.plant.orders.ShippingOrder` (:meth:`orders`), ``order.issued`` is emitted and
+    ``ORDER_ISSUED`` is raised with the shipping order as subject.
     """
 
     def __init__(
@@ -88,12 +89,13 @@ class PlantCoordinator(Coordinator):
 
     @deferrable
     def _start_intake(self) -> None:
-        """At activation, after the coordinator's own activation: start the intake process."""
-        self.env.process(self._intake())
+        """At activation, after the coordinator's own activation: call the factory, outside any process so that what
+        it raises leaves the activation as it was raised, and start the intake process."""
+        generator: DemandGenerator = self._demand(self._context)
+        self.env.process(self._intake(generator))
 
-    def _intake(self) -> Generator[simpy.Event, Any, None]:
+    def _intake(self, generator: DemandGenerator) -> Generator[simpy.Event, Any, None]:
         context = self._context
-        generator: DemandGenerator = self._demand(context)
         name = str(getattr(generator, "name", type(generator).__name__))
         quantity = getattr(generator, "quantity", None)
         previous: Order | None = None

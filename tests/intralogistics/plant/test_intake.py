@@ -162,6 +162,7 @@ def test_an_order_at_or_after_the_horizon_is_dropped_unchecked() -> None:
     ],
 )
 def test_an_order_is_issued_at_its_exact_time(issues: tuple[float, float]) -> None:
+    # compared exactly, not within 1e-9: the intake promises the issue time itself, to the last bit
     demand = fixed_demand(orders_of(SR01, *((issue, COMPOSITION) for issue in issues)))
     plant = plant_of(demand)
     events = issued(plant)
@@ -196,6 +197,7 @@ VIOLATIONS = {
     "deadline < appointment": (first(deadline=1799.0), 1, "deadline >= appointment", 600.0),
     "sequence": (second(sequence=3), 2, "the sequence numbers are 1, 2, 3, ...", 1200.0),
     "issue not a number": (first(issue=float("nan")), 1, "the times are finite numbers", 0.0),
+    "sequence not an int": (first(sequence=1.0), 1, "the sequence numbers are 1, 2, 3, ...", 600.0),
 }
 
 
@@ -240,6 +242,32 @@ def test_an_output_that_is_not_an_order() -> None:
         checked_run(plant, steps=STEPS)()
     assert (caught.value.order, caught.value.output) == (None, repr("an order"))
     assert plant.env.now == 0.0
+
+
+class Odd(Exception):
+    """An exception whose constructor does not take its own ``args``: SimPy's copy of it would fail."""
+
+    def __init__(self, first: str, second: str) -> None:
+        super().__init__(f"{first} and {second}")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [ConfigError([Problem("demand.composition", "missing", "a composition", "D-60", "error")]), Odd("one", "two")],
+    ids=["ConfigError", "odd"],
+)
+def test_what_a_factory_raises_comes_out_unchanged(error: Exception) -> None:
+    """The factory is called at activation outside any process: its exception leaves ``env.run()`` as raised, not as
+    SimPy's copy (a ``ConfigError``'s message split into characters, a ``TypeError`` for a constructor that does not
+    take its ``args``)."""
+
+    def factory(context: DemandContext) -> Any:
+        raise error
+
+    plant = build_plant(plant_environment(SR01), SR01, controller=idle_controller(), demand=factory)
+    with pytest.raises(type(error)) as caught:
+        checked_run(plant, steps=STEPS)()
+    assert caught.value is error and str(caught.value) == str(error)
 
 
 def test_a_demand_error_survives_simpy_copying_it() -> None:
@@ -395,8 +423,8 @@ def wait(invariants: PlantInvariants, agv: str, node: str, resources: tuple[str,
 ROW_1 = ("SA0.0:1.in", *(f"SA0.0:1.{column}" for column in range(1, 12)), "SA0.0:1.out")
 
 
-def test_the_plant_invariants_find_what_they_look_for() -> None:
-    """Each lane check, C-07 and the state durations raise on a violation fed to them."""
+def test_the_lane_checks_find_what_they_look_for() -> None:
+    """Each lane check raises on a violation fed to a fresh set of invariants; the legitimate cases pass."""
     _, invariants = invariants_of()
     move(invariants, "B-1", ("B:1", "SA0.0:1.in"))
     with pytest.raises(AssertionError, match="two vehicles on a row"):
@@ -422,14 +450,22 @@ def test_the_plant_invariants_find_what_they_look_for() -> None:
     with pytest.raises(AssertionError, match="entered a position holding a pallet"):
         move(invariants, "C-1", ("C:1", "SA0.0:1.in", "SA0.0:1.1"))
 
-    from simulatte.intralogistics.events import AgvStateChanged
+
+def test_conservation_finds_a_pallet_that_left_the_plant() -> None:
     from simulatte.intralogistics.pallet import create_pallet, remove_pallet
 
     plant = plant_of(fixed_demand([]))
     pallet = create_pallet(plant.stands[0].position, plant.coordinator.skus["S2"])
-    invariants = PlantInvariants(plant)
+    PlantInvariants(plant)
     plant.env.activate()
     with pytest.raises(AssertionError, match="C-07"):
         remove_pallet(pallet)
-    with pytest.raises(AssertionError):
+
+
+def test_the_state_durations_find_a_change_from_another_state() -> None:
+    from simulatte.intralogistics.events import AgvStateChanged
+
+    _, invariants = invariants_of()
+    invariants(AgvStateChanged(agv="A-1", state="IDLE", previous="IDLE"))  # from the state it is in: accepted
+    with pytest.raises(AssertionError, match="state durations: the previous state differs"):
         invariants(AgvStateChanged(agv="A-1", state="SERVICE", previous="LOADED_TRAVEL"))
