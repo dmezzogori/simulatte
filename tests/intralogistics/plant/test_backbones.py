@@ -26,7 +26,7 @@ from simulatte.environment import Environment
 from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGV, AGVType
 from simulatte.intralogistics.buffer import Buffer
-from simulatte.intralogistics.control import Controller
+from simulatte.intralogistics.control import Controller, InvalidDecision
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.dock import Dock, Truck
 from simulatte.intralogistics.events import (
@@ -42,6 +42,7 @@ from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import create_pallet
 from simulatte.intralogistics.network import TrafficNetwork
 from simulatte.intralogistics.plant import PlantNetwork, plant_geometry, plant_network
+from simulatte.intralogistics.plant.holders import WarehouseRack
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.staging import StagingArea
 from simulatte.intralogistics.traffic_policy import WaitOnly
@@ -103,9 +104,11 @@ class World:
         return next(t for vehicle, n, t in self.arrivals if vehicle == agv and n == node and t > after)
 
 
-def world(lanes: int, starts: Mapping[str, str]) -> World:
+def world(lanes: int, starts: Mapping[str, str], *, rack: bool = False) -> World:
     """SR-01's network with `lanes` lanes on its backbones, the components of the module's docstring and one vehicle
-    per entry of `starts` (vehicle id -> start node). Not activated."""
+    per entry of `starts` (vehicle id -> start node). With `rack`, also the plant's rack on the aisle's verticals
+    (``WarehouseRack``), whose service nodes are the aisle zone's nodes, as in the plant (W72 with W56). Not
+    activated."""
     env = Environment(debug=True)
     config = sr01_config()
     net = plant_network(plant_geometry(config), config, backbone_lanes=lanes)  # type: ignore[arg-type]
@@ -122,6 +125,8 @@ def world(lanes: int, starts: Mapping[str, str]) -> World:
         )
     source = Buffer(env=env, name="source", node=ref("W0:0"), capacity=4, initial={SKU_A: 4})
     sink = Buffer(env=env, name="sink", node=ref("PB"), capacity=4, sink=True)
+    if rack:
+        WarehouseRack(env=env, name="rack-W0", aisle=[ref(f"W0:{v}") for v in range(6)], levels=[0.0])
     traffic = ReservationController(env=env, graph=env.layout.graph(), policy=WaitOnly(), no_corridor=net.aisle_nodes())
     vehicles = {agv: AGV(env=env, agv_type=TYPE, agv_id=agv, initial_node=ref(node)) for agv, node in starts.items()}
     fleet = Fleet(env=env, graph=env.layout.graph(), vehicles=list(vehicles.values()), traffic_controller=traffic)
@@ -529,6 +534,37 @@ def test_the_third_residual_does_not_form_on_the_plant_networks() -> None:
     for config in configs:
         net = plant_network(plant_geometry(config), config)
         assert single_place_neighbours(net) == [], config.get("run.seed")
+
+
+def test_the_third_residuals_example_is_a_standstill_with_two_lanes() -> None:
+    """W71's third example on two-lane backbones, which W72 removed as a deadlock (before W72: ``deadlock`` at 20.0
+    naming P, Q and V). ``W0:out`` is in the aisle's zone with hold-back, so P and Q wait for it before ``B:4``, on
+    ``B:3`` (from 12.0) and ``B:5`` (from 11.6), and ``B:4`` stays free: V passes ``B:4`` at 22.5 and reaches ``B:0``
+    at 25.3, Q enters the aisle and rests on ``W0:in`` at 30.9, and P's wait for the aisle stays open to the horizon
+    behind Q, idle in the zone. The run does not fail: it is a standstill of this hand-built case (both rest moves
+    target one node of the aisle), a stuck wait, not a deadlock and not a failure of a reference scenario. In the
+    plant it cannot be scripted so: the aisle's nodes are service nodes (W72 with W56), and with the plant's rack in
+    this world the rest move to ``W0:in`` is refused ``target_is_service_node``."""
+    two = three_on_one_node(2)
+    assert two.failure is None and two.env.now == HORIZON
+    waits = [(wait.agv, wait.at, wait.node, wait.blockers, wait.since, wait.until) for wait in two.waits]
+    assert waits == [
+        ("Q", "B:5", "B:4", ("V",), pytest.approx(11.6, abs=1e-9), pytest.approx(20.0, abs=1e-9)),
+        ("P", "B:3", "B:4", ("V",), pytest.approx(12.0, abs=1e-9), None),
+        ("Q", "B:4", "W0:out", ("V",), pytest.approx(20.8, abs=1e-9), pytest.approx(22.5, abs=1e-9)),
+    ]
+    assert all("aisle:W0" in wait.resources for wait in two.waits[:2])  # held off B:4 by the zone's hold-back
+    assert (two.at("V", "B:4"), two.at("V", "B:0"), two.at("Q", "W0:in")) == (
+        pytest.approx(22.5, abs=1e-9),
+        pytest.approx(25.3, abs=1e-9),
+        pytest.approx(30.9, abs=1e-9),
+    )
+    assert two.vehicles["Q"].current_node.id == "W0:in" and two.fleet.busy(two.vehicles["P"])
+
+    plant = world(2, {"V": "W0:out", "P": "B:0", "Q": "B:7"}, rack=True)
+    plant.env.activate()
+    with pytest.raises(InvalidDecision, match="target_is_service_node: W0:in is a service node"):
+        plant.fleet.send(plant.vehicles["P"], plant.node("W0:in"), "rest")
 
 
 def test_three_vehicles_beside_the_aisle_meet_head_on_on_a_single_lane_backbone() -> None:
