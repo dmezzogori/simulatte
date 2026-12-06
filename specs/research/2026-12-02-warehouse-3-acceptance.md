@@ -12,10 +12,12 @@ The gate review of parts A and B (fix wave). No plan 1 or plan 2 test changed, a
   next pallet ready: same instant (625.3), rule, `rule_id` and type, with slot `missions_ab`. Cause: F-24, a missions
   slot decides only its own missions' types (M1).
 - `tests/intralogistics/plant/test_round.py::test_the_round_asks_the_five_slots_in_the_order_of_f21` had the missions C
-  slot revoke the B mission that the missions A and B slot had just given. That is now `not_permitted`, and no C
-  mission can be decided at 600. The missions C slot now answers None: four decisions are applied, in the order area
-  assignment, charging, missions A and B, rest, and missions C is asked once in the first pass instead of twice. The
-  order of the questions is asserted as before. Cause: F-24 (M1).
+  slot revoke the B mission that the missions A and B slot had just given, which is now `not_permitted`. The test now
+  runs at 900, the issue of a second order. Before that instant the slots are the test policies', with no C mission
+  and no charge, so order 1 (one S1 pallet) has its area, its stocked pallet staged at (2, 10) and its truck docked
+  since 640. At 900 the five slots each answer once: order 2 to `area-0.1`, a charge of B-2 (SR-02 with two B
+  vehicles), a B mission of order 2, the C mission of order 1's staged pallet into its truck, a stay of A-1. The
+  `decision.applied` sequence and the order of the questions are asserted as before. Cause: F-24 (M1).
 
 Task 44 (management, dedication and charging in the plant). No plan 1 or plan 2 test changed, and no expectation of
 SR-01 moved: the 171-event chronology, the SR-01 gate and the A, B and C phase tests pass unchanged with the trigger of

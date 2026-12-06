@@ -44,7 +44,7 @@ from simulatte.intralogistics.plant.config import PlantConfig
 from simulatte.intralogistics.plant.demand import Order
 from simulatte.intralogistics.policies import NearestParking, ThresholdThenFull
 from simulatte.rng import derive_seed
-from tests.intralogistics.plant.policies import AppointmentNearest, test_controller
+from tests.intralogistics.plant.policies import AppointmentNearest, ReleaseFirstFree, test_controller
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
     IdleSlot,
@@ -55,6 +55,7 @@ from tests.intralogistics.plant.support import (
     sr01_config,
     sr02_config,
     sr03a_config,
+    timed_order,
 )
 from tests.intralogistics.traffic_support import FullReplay
 
@@ -146,55 +147,85 @@ def test_ac26_preflight_and_an_incompatible_destination() -> None:
 
 
 def test_the_round_asks_the_five_slots_in_the_order_of_f21() -> None:
-    """F-21: five slots listening to ``ORDER_ISSUED`` are asked at 600; four answer one decision each and missions C,
-    which has no C mission to decide then (F-24: it may not revoke the B mission), answers None. Each is asked until
-    it answers None, ``decision.applied`` follows area assignment, charging, missions A and B, rest, and the pass is
-    repeated, asking each again in that order, until a pass applies nothing."""
-    config = sr02_config().replace("run.seed", SEED + 1)
+    """F-21: five slots listening to ``ORDER_ISSUED`` each answer one decision at 900, the issue of order 2; each is
+    asked until it answers None, ``decision.applied`` follows area assignment, charging, missions A and B, missions C,
+    rest, and the pass is repeated, asking each again in that order, until a pass applies nothing.
+
+    Before 900 the slots are the test policies', with no C mission and no charge: order 1, of one S1 pallet, gets
+    ``area-0.0`` at 600 and a stocked pallet by a B vehicle, dropped at (2, 10); its truck arrives at 640 and is
+    admitted. At 900 the answers are: order 2 to ``area-0.1``, a charge of B-2, a B mission of order 2 by B-1, the C
+    mission of order 1's staged pallet into its truck by C-1 (F-24: the missions C slot's own type), a stay of A-1."""
+    config = sr02_config().with_overrides({"fleets.N_B": 2, "network.parking_capacity.B": 2, "run.seed": SEED + 1})
     issued = frozenset({PlantTrigger.ORDER_ISSUED})
+    at = 900.0
     order: list[str] = []
 
-    def recorded(name: str, *answers: Callable[[PlantView], Any]) -> Scripted:
-        slot = Scripted(issued, *answers)
-        original = slot.decide
+    class Phased:
+        """`before` (or nothing) until `at`; in the round of order 2's issue, records each ask and answers `answer`
+        once, then None; after it, None."""
 
-        def decide(view: PlantView) -> Any:
-            order.append(name)
-            return original(view)
+        def __init__(self, name: str, answer: Callable[[PlantView], Any], before: Any = None) -> None:
+            self.name, self.answer, self.before = name, answer, before
+            self.listens = issued | (before.listens if before is not None else frozenset())
+            self.answered = False
 
-        slot.decide = decide  # type: ignore[method-assign]
-        return slot
+        def decide(self, view: PlantView) -> Any:
+            if view.now < at:
+                return None if self.before is None else self.before.decide(view)
+            if not any(trigger is PlantTrigger.ORDER_ISSUED for trigger, _ in view.raised()):
+                return None  # a later round (the vehicles leaving their parking places)
+            order.append(self.name)
+            if self.answered:
+                return None
+            self.answered = True
+            return self.answer(view)
+
+    def mission_c(view: PlantView) -> Assign:
+        first = view.orders()[0]
+        (staged,) = view.pick_pallets(first)
+        return Assign(staged, cast("Any", view.truck_position(first)), view.fleet_of("C").vehicles[0])
 
     plant: Plant
     slots = {
-        "area_assignment": recorded("area_assignment", lambda view: AssignArea(view.orders()[0], plant.areas[0])),
-        "charging": recorded("charging", lambda view: Charge(view.fleet_of("C").vehicles[0], plant.stations["C"], 1.0)),
-        "missions_ab": recorded(
-            "missions_ab",
-            lambda view: Assign(stored, plant.areas[0].position(2, 10), view.fleet_of("B").vehicles[0]),
+        "area_assignment": Phased(
+            "area_assignment", lambda view: AssignArea(view.orders()[1], plant.areas[1]), ReleaseFirstFree()
         ),
-        "missions_c": recorded("missions_c"),
-        "rest": recorded("rest", lambda view: Stay(view.fleet_of("A").vehicles[0])),
+        "charging": Phased("charging", lambda view: Charge(view.fleet_of("B").vehicles[1], plant.stations["B"], 1.0)),
+        "missions_ab": Phased(
+            "missions_ab",
+            lambda view: Assign(
+                view.stock(stored.sku)[0], view.drop_position(view.orders()[1]), view.fleet_of("B").vehicles[0]
+            ),
+            AppointmentNearest(),
+        ),
+        "missions_c": Phased("missions_c", mission_c),
+        "rest": Phased("rest", lambda view: Stay(view.fleet_of("A").vehicles[0]), NearestParking()),
     }
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), **slots)
+    rows = [timed_order(1, 600.0, (("S1", 1),), arrival=640.0), timed_order(2, at, (("S1", 1),))]
+    plant = plant_of(config, rows, **slots)
     stored = create_pallet(plant.racks[0].slot(0, 0, "left", 0), plant.coordinator.skus["S1"])
+    create_pallet(plant.racks[0].slot(0, 0, "right", 0), plant.coordinator.skus["S1"])
     invariants = PlantInvariants(plant)
     applied: list[DecisionApplied] = []
     plant.env.bus.subscribe(applied.append, (DecisionApplied,))
-    checked_run(plant, steps=STEPS, until=601.0)()
+    checked_run(plant, steps=STEPS, until=at + 1.0)()
     assert invariants.checked > 0
     assert plant.env.failure is None
-    assert [(event.t, event.slot, event.decision) for event in applied] == [
-        (approx(600.0), "area_assignment", "assign_area"),
-        (approx(600.0), "charging", "charge"),
-        (approx(600.0), "missions_ab", "assign"),
-        (approx(600.0), "rest", "stay"),
+    assert [(event.t, event.slot, event.decision) for event in applied if event.t >= at] == [
+        (approx(at), "area_assignment", "assign_area"),
+        (approx(at), "charging", "charge"),
+        (approx(at), "missions_ab", "assign"),
+        (approx(at), "missions_c", "assign"),
+        (approx(at), "rest", "stay"),
     ]
-    assert applied[0].subjects == ("order-1", "area-0.0")
-    # each slot asked until it answers None (missions C at once), in the order of F-21; then the pass again, which
-    # applies nothing
-    first = [name for name in BARRIER_SLOTS for _ in range(1 if name == "missions_c" else 2)]
-    assert order == first + list(BARRIER_SLOTS)
+    assert all(event.slot in ("area_assignment", "missions_ab", "rest") for event in applied if event.t < at)
+    assert next(event for event in applied if event.t >= at).subjects == ("order-2", "area-0.1")
+    first = plant.orders()[0]
+    mission = plant.fleets["C"].vehicles[0].mission
+    assert first.entered_at == approx(640.0) and mission is not None
+    assert (mission.origin, mission.destination.holder) == (plant.areas[0].position(2, 10), first.truck)
+    # each slot asked until it answers None, in the order of F-21; then the pass again, which applies nothing
+    assert order == [name for name in BARRIER_SLOTS for _ in range(2)] + list(BARRIER_SLOTS)
     assert list(BARRIER_SLOTS) == ["area_assignment", "charging", "missions_ab", "missions_c", "rest"]
 
 
