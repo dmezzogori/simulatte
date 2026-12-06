@@ -9,6 +9,7 @@ are not part of a configuration.
 from __future__ import annotations
 
 import math
+import random
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
@@ -46,6 +47,7 @@ from simulatte.intralogistics.plant.config import (
 )
 from simulatte.intralogistics.plant.control import AREA_ASSIGNMENT_TRIGGERS, AssignArea, PlantController
 from simulatte.intralogistics.plant.demand import DemandContext, Order
+from simulatte.intralogistics.plant.exact import exact
 from simulatte.intralogistics.plant.events import (
     AreaFreed,
     CommitmentMade,
@@ -328,6 +330,68 @@ def fixed_demand(orders: Iterable[Order], name: str = "fixed", *, quantity: int 
     """A demand factory whose generator, named `name`, yields `orders` in turn, then None (D-03); with `quantity` the
     generator declares the size of every order (D-02)."""
     return FixedDemand(list(orders), name, quantity)
+
+
+def _drawn(law: Dist, stream: random.Random) -> float:
+    """A value of `law`: its value when constant, with no draw; an exponential by ``expovariate`` from `stream`."""
+    if law.form == "constant":
+        return float(law.mean)
+    assert law.form == "exponential", f"DrawnDemand draws constant and exponential laws only, not {law.form}"
+    return stream.expovariate(1 / float(law.mean))
+
+
+@dataclass
+class DrawnGenerator:
+    """The generator of :class:`DrawnDemand`: each order is issued an interarrival after the previous one (from 0),
+    drawn from ``demand.interarrival``; its appointment is a lead time later (``demand.lead_time``; the float sum raised
+    to the next float until the difference is the whole lead time), its deviation is drawn from ``demand.deviation``
+    and its deadline is ``loading_time_allowance`` after the appointment; its composition is ``randint(0, Q)`` pallets
+    of the first SKU drawn from ``demand.composition`` and the rest of ``Q`` of the second, a SKU with no pallet left
+    out. A constant law draws nothing. It declares ``quantity = Q`` (D-02)."""
+
+    name: str
+    context: DemandContext
+    issue: float = 0.0
+    sequence: int = 0
+
+    @property
+    def quantity(self) -> int:
+        return self.context.Q
+
+    def next_order(self) -> Order:
+        context, demand = self.context, self.context.config
+        assert demand.order_interarrival_time is not None and demand.order_lead_time is not None
+        assert demand.arrival_deviation is not None and demand.loading_time_allowance is not None
+        self.issue += _drawn(demand.order_interarrival_time, context.stream("interarrival"))
+        lead = _drawn(demand.order_lead_time, context.stream("lead_time"))
+        appointment = self.issue + lead
+        while appointment - self.issue < lead:  # the float sum may fall short of the lead time; D-02 asks for it whole
+            appointment = math.nextafter(appointment, math.inf)
+        deviation = _drawn(demand.arrival_deviation, context.stream("deviation"))
+        first = context.stream("composition").randint(0, context.Q)
+        pairs = ((context.skus[0], first), (context.skus[1], context.Q - first))
+        self.sequence += 1
+        return Order(
+            sequence=self.sequence,
+            issue=self.issue,
+            composition=tuple(pair for pair in pairs if pair[1] > 0),
+            appointment=appointment,
+            deviation=deviation,
+            deadline=appointment + float(exact(demand.loading_time_allowance)),
+        )
+
+
+@dataclass
+class DrawnDemand:
+    """A small drawn demand for tests (companion D-03, R-02), not plan 4's generator: a factory whose generators draw
+    from the context's ``demand.*`` streams only (:class:`DrawnGenerator`); `calls` counts the factory's calls."""
+
+    name: str = "drawn"
+    calls: int = 0
+
+    def __call__(self, context: DemandContext) -> DrawnGenerator:
+        self.calls += 1
+        return DrawnGenerator(self.name, context)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

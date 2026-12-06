@@ -1,18 +1,22 @@
-"""The demand of a plant: the order record, the generator contract and the checks of each order (companion §5.1, D-01 to
-D-03, D-70, R-07; design §6.5).
+"""The demand of a plant: the order record, the generator contract, the checks of each order and the demand trace
+(companion §5.1, D-01 to D-03, §5.8, D-70, D-71, R-07; design §6.5).
 
 A :data:`DemandFactory` is called once per run with a :class:`DemandContext` and returns a :class:`DemandGenerator`,
 which the plant asks for its first order at the start and for the next one each time it issues an order. The plant
 checks every order with :func:`check_order` and stops the run with a :class:`DemandError`, never a ``RunFailure``,
-at the first violation (R-07).
+at the first violation (R-07). The orders a run issued form its :class:`DemandTrace` (D-70), a canonical file whose
+SHA-256 is its identity, which another run can be given in place of a factory (D-71).
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
 
 from simulatte.intralogistics.plant.config import TRUCK_CAPACITY
 
@@ -27,7 +31,11 @@ __all__ = [
     "DemandError",
     "DemandFactory",
     "DemandGenerator",
+    "DemandTrace",
     "Order",
+    "TRACE_FILE",
+    "TRACE_SCHEMA",
+    "TRACE_VERSION",
     "check_order",
 ]
 
@@ -120,6 +128,10 @@ def _time(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+def _count(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def issue_problem(order: Order, previous: Order | None) -> str | None:
     """The violated constraint of D-02 on the issue time, or None: a finite issue, ``issue_1 > 0``, and each issue
     strictly later than the previous one (D-10). The plant checks it before it waits for the issue."""
@@ -165,6 +177,8 @@ def check_order(order: Order, *, previous: Order | None, skus: Collection[str], 
         seen.add(sku)
         if not (isinstance(quantity, int) and not isinstance(quantity, bool) and quantity > 0):
             return f"quantities are positive integers ({quantity!r} of {sku!r})"
+    if order.profile is not None and not _count(order.profile):
+        return f"the profile is None or an integer index (got {order.profile!r})"
     q = order.quantity
     if not 1 <= q <= TRUCK_CAPACITY:
         return f"1 <= q <= {TRUCK_CAPACITY} (q is {q})"
@@ -177,3 +191,217 @@ def check_order(order: Order, *, previous: Order | None, skus: Collection[str], 
     if not order.deadline >= order.appointment:
         return f"deadline >= appointment ({order.deadline!r} < {order.appointment!r})"
     return None
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The demand trace (D-70, D-71)
+
+
+TRACE_SCHEMA = "simulatte.demand-trace"
+"""The ``schema`` of a demand trace's header line."""
+TRACE_VERSION = 1
+"""The ``version`` of a demand trace's header line."""
+TRACE_FILE = "demand-trace.jsonl"
+"""The name of the trace a plant writes under ``env.artifacts_dir`` (D-70)."""
+
+_HEADER_KEYS = ("schema", "skus", "version")
+_ORDER_KEYS = ("appointment", "composition", "deadline", "deviation", "issue", "profile", "sequence")
+
+
+def _line(record: dict[str, Any]) -> bytes:
+    """One canonical line: keys sorted, separators ``,`` and ``:``, no other whitespace, UTF-8, ended by ``\\n``."""
+    text = json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+    return (text + "\n").encode("utf-8")
+
+
+def trace_header(skus: tuple[str, ...]) -> bytes:
+    """The header line of a trace of `skus` (D-70)."""
+    return _line({"schema": TRACE_SCHEMA, "skus": list(skus), "version": TRACE_VERSION})
+
+
+def trace_line(order: Order) -> bytes:
+    """The line of `order`, canonical (:func:`canonical_order` first, so equal orders give equal bytes) (D-70)."""
+    order = canonical_order(order)
+    return _line(
+        {
+            "appointment": order.appointment,
+            "composition": [[sku, quantity] for sku, quantity in order.composition],
+            "deadline": order.deadline,
+            "deviation": order.deviation,
+            "issue": order.issue,
+            "profile": order.profile,
+            "sequence": order.sequence,
+        }
+    )
+
+
+def _real(value: object, name: str) -> float:
+    if not _time(value):
+        raise ValueError(f"DemandTrace: {name} is a finite number, got {value!r}")
+    # a float, so that 600 and 600.0 give the same bytes; + 0.0 makes -0.0 the 0.0 it equals
+    return float(value) + 0.0  # ty: ignore[invalid-argument-type]
+
+
+def canonical_order(order: Order) -> Order:
+    """`order` with every time a float (``-0.0`` as ``0.0``), every count an ``int`` and its composition a tuple of
+    ``(str, int)`` pairs in its order (D-01): equal orders become identical records, whose lines are equal. A value of
+    another type is a ``ValueError``. The order's constraints (D-02) are not checked here: the plant checks them at each
+    issue."""
+    if not isinstance(order, Order):
+        raise ValueError(f"DemandTrace: an order is an Order, got {order!r}")
+    if not _count(order.sequence):
+        raise ValueError(f"DemandTrace: the sequence is an integer, got {order.sequence!r}")
+    composition = order.composition
+    if not isinstance(composition, (tuple, list)) or not all(
+        isinstance(pair, (tuple, list)) and len(pair) == 2 and isinstance(pair[0], str) and _count(pair[1])
+        for pair in composition
+    ):
+        raise ValueError(f"DemandTrace: the composition holds (SKU, integer quantity) pairs, got {composition!r}")
+    if order.profile is not None and not _count(order.profile):
+        raise ValueError(f"DemandTrace: the profile is None or an integer, got {order.profile!r}")
+    return Order(
+        sequence=int(order.sequence),
+        issue=_real(order.issue, "issue"),
+        composition=tuple((str(sku), int(quantity)) for sku, quantity in composition),
+        appointment=_real(order.appointment, "appointment"),
+        deviation=_real(order.deviation, "deviation"),
+        deadline=_real(order.deadline, "deadline"),
+        profile=None if order.profile is None else int(order.profile),
+    )
+
+
+@dataclass(frozen=True)
+class DemandTrace:
+    """The orders of a run, by sequence, with the master order of the configuration's SKUs (D-70, design §6.5).
+
+    Its file (:meth:`to_bytes`) is canonical: UTF-8, lines ended by ``\\n``, no other whitespace. Line 1 is the header
+    ``{"schema":"simulatte.demand-trace","skus":[...],"version":1}``; each following line is one order, with the keys
+    ``appointment``, ``composition`` (``[[SKU, quantity], ...]`` in the order's order, D-01), ``deadline``,
+    ``deviation``, ``issue``, ``profile`` (null when there is none) and ``sequence``, sorted, separators ``,`` and
+    ``:``, times as JSON numbers in the shortest ``repr`` of the float that round-trips, counts as integers. Nothing
+    else is written: no generator, seed or policy, so that a run given a trace (D-71) writes the trace it was given.
+    The bytes are a function of the orders alone, the same on every interpreter and under every ``PYTHONHASHSEED``, and
+    :attr:`sha256`, their SHA-256, is the trace's identity.
+
+    The orders are made canonical when the trace is made (:func:`canonical_order`); their sequence numbers must be 1,
+    2, ... without gaps and the SKUs distinct strings (``ValueError``). Whether the orders satisfy D-02 is checked by
+    the plant that issues them."""
+
+    skus: tuple[str, ...]
+    orders: tuple[Order, ...]
+
+    def __post_init__(self) -> None:
+        skus = tuple(self.skus)
+        if not all(isinstance(sku, str) for sku in skus) or len(set(skus)) != len(skus):
+            raise ValueError(f"DemandTrace: the SKUs are distinct strings, got {skus!r}")
+        orders = tuple(canonical_order(order) for order in self.orders)
+        for expected, order in enumerate(orders, start=1):
+            if order.sequence != expected:
+                raise ValueError(
+                    f"DemandTrace: the orders are numbered 1, 2, ... without gaps (expected {expected}, got "
+                    f"{order.sequence})"
+                )
+        object.__setattr__(self, "skus", skus)
+        object.__setattr__(self, "orders", orders)
+
+    @property
+    def sha256(self) -> str:
+        """``"sha256:"`` and the hexadecimal SHA-256 of :meth:`to_bytes` (D-70)."""
+        return "sha256:" + hashlib.sha256(self.to_bytes()).hexdigest()
+
+    def to_bytes(self) -> bytes:
+        """The trace's canonical file: the header line, then one line per order."""
+        return trace_header(self.skus) + b"".join(trace_line(order) for order in self.orders)
+
+    @classmethod
+    def from_bytes(cls, data: bytes) -> DemandTrace:
+        """The trace whose canonical file is `data`. A byte that is not canonical (whitespace, the order of keys, a
+        number's spelling, a missing or extra key or line ending, a sequence out of order) is a ``ValueError`` naming
+        the first line it is on, so that a file read is always the file of its trace and its hash the trace's."""
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise ValueError(f"DemandTrace: the file is not UTF-8 ({error})") from None
+        if not text.endswith("\n"):
+            raise ValueError("DemandTrace: the file is empty or its last line is not ended by \\n")
+        lines = text[:-1].split("\n")
+        header = _parsed(lines[0], 1)
+        skus = header.get("skus")
+        if (
+            sorted(header) != list(_HEADER_KEYS)
+            or header["schema"] != TRACE_SCHEMA
+            or type(header["version"]) is not int
+            or header["version"] != TRACE_VERSION
+            or not isinstance(skus, list)
+            or not all(isinstance(sku, str) for sku in skus)
+            or len(set(skus)) != len(skus)
+        ):
+            raise ValueError(
+                f"DemandTrace: line 1 is not the header of a {TRACE_SCHEMA} version {TRACE_VERSION} trace with "
+                f"distinct SKUs: {lines[0]!r}"
+            )
+        if trace_header(tuple(skus)) != _encoded(lines[0]):
+            raise ValueError(f"DemandTrace: line 1 is not canonical: {lines[0]!r}")
+        orders: list[Order] = []
+        for number, line in enumerate(lines[1:], start=2):
+            record = _parsed(line, number)
+            if sorted(record) != list(_ORDER_KEYS):
+                keys = ", ".join(_ORDER_KEYS)
+                raise ValueError(f"DemandTrace: line {number} does not hold the keys {keys}: {line!r}")
+            composition = record["composition"]
+            if isinstance(composition, list):
+                composition = tuple(tuple(pair) if isinstance(pair, list) else pair for pair in composition)
+            try:
+                order = canonical_order(
+                    Order(
+                        sequence=record["sequence"],
+                        issue=record["issue"],
+                        composition=composition,
+                        appointment=record["appointment"],
+                        deviation=record["deviation"],
+                        deadline=record["deadline"],
+                        profile=record["profile"],
+                    )
+                )
+            except ValueError as error:
+                raise ValueError(f"DemandTrace: line {number} is not an order ({error}): {line!r}") from None
+            if order.sequence != number - 1:
+                raise ValueError(f"DemandTrace: line {number} holds order {order.sequence}, not {number - 1}: {line!r}")
+            if trace_line(order) != _encoded(line):
+                raise ValueError(f"DemandTrace: line {number} is not canonical: {line!r}")
+            orders.append(order)
+        return cls(tuple(skus), tuple(orders))
+
+    @classmethod
+    def read(cls, path: str | Path) -> DemandTrace:
+        """The trace in the file `path` (:meth:`from_bytes`)."""
+        return cls.from_bytes(Path(path).read_bytes())
+
+    def write(self, path: str | Path) -> None:
+        """Write the trace's canonical file to `path`, replacing it."""
+        Path(path).write_bytes(self.to_bytes())
+
+    def until(self, horizon: float) -> DemandTrace:
+        """The trace of the orders issued before `horizon`: those before the first whose issue is at or after it, as a
+        run to `horizon` given this trace issues them (D-70)."""
+        kept: list[Order] = []
+        for order in self.orders:
+            if not order.issue < horizon:
+                break
+            kept.append(order)
+        return DemandTrace(self.skus, tuple(kept))
+
+
+def _encoded(line: str) -> bytes:
+    return (line + "\n").encode("utf-8")
+
+
+def _parsed(line: str, number: int) -> dict[str, Any]:
+    """The JSON object of line `number`, or a ``ValueError`` naming the line."""
+    try:
+        record = json.loads(line)
+    except ValueError as error:
+        raise ValueError(f"DemandTrace: line {number} is not JSON ({error}): {line!r}") from None
+    if not isinstance(record, dict):
+        raise ValueError(f"DemandTrace: line {number} is not a JSON object: {line!r}")
+    return record

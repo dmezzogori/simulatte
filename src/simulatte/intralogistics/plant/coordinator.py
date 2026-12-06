@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import math
 import weakref
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
 
@@ -24,7 +25,17 @@ from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import Pallet, Position
 from simulatte.intralogistics.plant.config import TRUCK_CAPACITY
 from simulatte.intralogistics.plant.control import PERMITTED, PLANT_RULE_IDS, AssignArea, PlantTrigger
-from simulatte.intralogistics.plant.demand import DemandError, Order, check_order, issue_problem
+from simulatte.intralogistics.plant.demand import (
+    TRACE_FILE,
+    DemandError,
+    DemandTrace,
+    Order,
+    canonical_order,
+    check_order,
+    issue_problem,
+    trace_header,
+    trace_line,
+)
 from simulatte.intralogistics.plant.events import (
     AreaFreed,
     ColumnDone,
@@ -47,7 +58,8 @@ from simulatte.intralogistics.plant.rules import mission_type
 from simulatte.intralogistics.plant.view import PlantView
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping, Sequence
+    from collections.abc import Generator, Iterator, Mapping, Sequence
+    from pathlib import Path
 
     import simpy
 
@@ -87,6 +99,15 @@ class PlantCoordinator(Coordinator):
     output and the constraint; it is not a ``RunFailure`` (R-07). At the issue the order becomes a
     :class:`~simulatte.intralogistics.plant.orders.ShippingOrder` (:meth:`orders`), ``order.issued`` is emitted and
     ``ORDER_ISSUED`` is raised with the shipping order as subject.
+
+    **The demand trace** (D-70, D-71). Every issued order is recorded, before anything else happens at its issue:
+    :attr:`demand_trace` holds the orders issued so far. When ``env.artifacts_dir`` is set, the directory is made at
+    activation and the trace's file :data:`~simulatte.intralogistics.plant.demand.TRACE_FILE` written there with its
+    header; each issued order's line is then appended at its issue, the file opened, written and closed each time, so
+    that a run stopped by an error leaves the orders it issued. When `demand` is a
+    :class:`~simulatte.intralogistics.plant.demand.DemandTrace`, no factory or generator is called: the intake takes
+    the trace's orders in turn, with the same checks (D-02) and the same end at the horizon, ``Q`` unchecked, and the
+    generator named in a demand error is ``demand-trace <sha256>``.
 
     **Release and production** (P-01 to P-05). At the issue the order's release is ``appointment - k``; at that instant
     (at once when it is not later than the issue) ``order.released`` is emitted and ``ORDER_RELEASED`` raised with the
@@ -156,7 +177,7 @@ class PlantCoordinator(Coordinator):
         env: Environment,
         fleets: Sequence[Fleet],
         controller: PlantController,
-        demand: DemandFactory,
+        demand: DemandFactory | DemandTrace,
         context: DemandContext,
         skus: Sequence[SKU],
         lines: Sequence[ProductionLine],
@@ -176,6 +197,8 @@ class PlantCoordinator(Coordinator):
         self.horizon = horizon
         """The end of the run, ``t_1`` (R-03): no order is issued at or after it."""
         self._orders: list[ShippingOrder] = []
+        self._issued: list[Order] = []  # every issued order, canonical, by sequence (D-70)
+        self._trace_file: Path | None = None  # the trace's file under env.artifacts_dir, when it is set
         self._lines = tuple(sorted(lines, key=lambda line: line.index))
         self._racks = tuple(racks)
         for rack in self._racks:
@@ -230,6 +253,11 @@ class PlantCoordinator(Coordinator):
         self._production = Production(self, self._lines, self._production_times)
         self._start_intake()
         self._start_vehicles()
+
+    @property
+    def demand_trace(self) -> DemandTrace:
+        """The demand trace of the orders issued so far (D-70)."""
+        return DemandTrace(self._context.skus, tuple(self._issued))
 
     @property
     def skus(self) -> Mapping[str, SKU]:
@@ -639,9 +667,20 @@ class PlantCoordinator(Coordinator):
 
     @deferrable
     def _start_intake(self) -> None:
-        """At activation, after the coordinator's own activation: call the factory, outside any process so that what
-        it raises leaves the activation as it was raised, and start the intake process."""
-        generator: DemandGenerator = self._demand(self._context)
+        """At activation, after the coordinator's own activation: write the trace's header when ``env.artifacts_dir``
+        is set (D-70), call the factory, outside any process so that what it raises leaves the activation as it was
+        raised, or take the given trace's orders (D-71), and start the intake process."""
+        directory = self.env.artifacts_dir
+        if directory is not None:
+            directory.mkdir(parents=True, exist_ok=True)
+            self._trace_file = directory / TRACE_FILE
+            self._trace_file.write_bytes(trace_header(self._context.skus))
+        demand = self._demand
+        generator: DemandGenerator
+        if isinstance(demand, DemandTrace):
+            generator = _Replay("demand-trace " + demand.sha256, iter(demand.orders))
+        else:
+            generator = demand(self._context)
         self.env.process(self._intake(generator))
 
     @deferrable
@@ -689,7 +728,13 @@ class PlantCoordinator(Coordinator):
             yield env.timeout(until - env.now)
 
     def _issue(self, order: Order) -> None:
-        """Issue `order` now (D-72): its shipping order, ``order.issued`` and ``ORDER_ISSUED``."""
+        """Issue `order` now (D-72): record it in the demand trace and append its line to the trace's file when there
+        is one (D-70), then its shipping order, ``order.issued`` and ``ORDER_ISSUED``."""
+        recorded = canonical_order(order)
+        self._issued.append(recorded)
+        if self._trace_file is not None:
+            with self._trace_file.open("ab") as file:
+                file.write(trace_line(recorded))
         appointment = float(order.appointment)
         shipping = ShippingOrder(
             id=order.id,
@@ -760,3 +805,14 @@ class PlantCoordinator(Coordinator):
 def _shown(value: object) -> str:
     ident = getattr(value, "id", None)
     return repr(ident if isinstance(ident, str) else value)
+
+
+@dataclass
+class _Replay:
+    """The intake's source of a given trace (D-71): its orders in turn, then None; no generator is called."""
+
+    name: str
+    orders: Iterator[Order] = field(repr=False)
+
+    def next_order(self) -> Order | None:
+        return next(self.orders, None)

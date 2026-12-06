@@ -34,7 +34,7 @@ from simulatte.intralogistics.plant.config import (
 )
 from simulatte.intralogistics.plant.control import PlantController
 from simulatte.intralogistics.plant.coordinator import TRUCK_PREFIX, PlantCoordinator
-from simulatte.intralogistics.plant.demand import DemandContext
+from simulatte.intralogistics.plant.demand import DemandContext, DemandTrace
 from simulatte.intralogistics.plant.exact import exact
 from simulatte.intralogistics.plant.geometry import Box, PlantGeometry, WarehouseDimensions, plant_geometry
 from simulatte.intralogistics.plant.holders import LineStand, ShippingArea, WarehouseRack
@@ -188,6 +188,12 @@ class Plant:
         """The orders issued so far, by sequence."""
         return self.coordinator.orders()
 
+    @property
+    def demand_trace(self) -> DemandTrace:
+        """The demand trace of the orders issued so far (D-70): a run given a trace has, at its end, that trace's
+        ``until(horizon)`` (D-71)."""
+        return self.coordinator.demand_trace
+
     def run(self) -> None:
         """Run the environment to the horizon: events at the horizon are not processed (R-03)."""
         self.env.run(until=self.horizon)
@@ -209,15 +215,19 @@ def _network_declared(env: Environment) -> bool:
     )
 
 
-def build_plant(env: Environment, config: PlantConfig, *, controller: PlantController, demand: DemandFactory) -> Plant:
-    """Build the plant of `config` on `env` with `controller` and the demand of `demand` (design §6.1).
+def build_plant(
+    env: Environment, config: PlantConfig, *, controller: PlantController, demand: DemandFactory | DemandTrace
+) -> Plant:
+    """Build the plant of `config` on `env` with `controller` and the demand of `demand`, a factory or a
+    :class:`~simulatte.intralogistics.plant.demand.DemandTrace` (design §6.1, D-71).
 
     Before it declares or creates anything it raises, in this order: ``ConfigError`` with the error problems of
     ``validate(config)``; :class:`PreflightError` for a controller that leaves required slots empty (F-20, W7);
     ``ValueError`` when `env` has a coordinator; ``RuntimeError`` when `env` is activated; ``LayoutError`` (a
     ``ValueError``) when a network is declared on its layout; ``ValueError`` when ``env.warmup`` differs from
-    ``run.warm_up`` (P3-D14); ``TypeError`` when `demand` is not callable; what the factory's own ``check(config)``
-    raises, when it defines one; and ``ValueError`` naming every entity of `env` whose name is one the plant gives to a
+    ``run.warm_up`` (P3-D14); for a trace, ``ValueError`` when its SKUs are not the configuration's in master order
+    (D-71); else ``TypeError`` when `demand` is not callable and what the factory's own ``check(config)`` raises, when
+    it defines one; and ``ValueError`` naming every entity of `env` whose name is one the plant gives to a
     component, a node, or under ``congestion`` a zone or a segment (they share one namespace), or starts
     with ``truck-order-``, the prefix of the trucks the plant admits during the run (T-03). The environment's seed is
     used, never ``run.seed`` (W51).
@@ -244,7 +254,8 @@ def build_plant(env: Environment, config: PlantConfig, *, controller: PlantContr
       F-02), each with the parking areas and stations of G-35; the SKUs ``SKU(id, 1.0, 1.0)`` in master order;
     - the :class:`~simulatte.intralogistics.plant.coordinator.PlantCoordinator` ``coordinator`` with the controller,
       the racks, the staging areas with their docks, the member nodes of each aisle zone (W72) and the fleet of each
-      role, whose intake starts at activation;
+      role, whose intake starts at activation: it calls the factory then, or issues a trace's orders at their times
+      and calls no generator (D-71), and records the demand trace of the run (D-70, :attr:`Plant.demand_trace`);
     - each slot of the controller that defines ``attach`` gets, once, the stream ``policy.<slot name>`` of the
       environment (R-02), in the order of :data:`SLOT_NAMES`;
     - explicit layout placements of the racks and the staging areas at their boxes (:func:`_rack_box`, G-11); the
@@ -270,11 +281,21 @@ def build_plant(env: Environment, config: PlantConfig, *, controller: PlantContr
             f"build_plant: the environment's warm-up is {env.warmup!r} and run.warm_up is {warm_up!r}; build the "
             "environment with plant_environment(config) or env.configure_kpis(warmup=...)"
         )
-    if not callable(demand):
-        raise TypeError(f"build_plant: demand is a factory called with a DemandContext, got {type(demand).__name__}")
-    check = getattr(demand, "check", None)
-    if callable(check):
-        check(config)
+    if isinstance(demand, DemandTrace):  # D-71: the trace's SKUs are the configuration's, in master order
+        skus = tuple(record.id for record in c.demand.skus or ())
+        if demand.skus != skus:
+            raise ValueError(
+                f"build_plant: the demand trace's SKUs {list(demand.skus)!r} are not the configuration's in master "
+                f"order, {list(skus)!r}; nothing was built"
+            )
+    else:
+        if not callable(demand):
+            raise TypeError(
+                f"build_plant: demand is a factory called with a DemandContext, got {type(demand).__name__}"
+            )
+        check = getattr(demand, "check", None)
+        if callable(check):
+            check(config)
     builder = _Builder(env, config, c, controller, demand)
     taken = sorted(name for name in builder.names() if env.entities.is_named(name))
     # the trucks' names are given during the run; a name explicitly given before, live or retired, would collide
@@ -292,7 +313,12 @@ class _Builder:
     """One build: the configuration with its defaults (`c`), its geometry and network, and the components made."""
 
     def __init__(
-        self, env: Environment, config: PlantConfig, c: PlantConfig, controller: PlantController, demand: DemandFactory
+        self,
+        env: Environment,
+        config: PlantConfig,
+        c: PlantConfig,
+        controller: PlantController,
+        demand: DemandFactory | DemandTrace,
     ) -> None:
         self.env = env
         self.config = config

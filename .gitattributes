@@ -1,2 +1,4 @@
 # Committed run store fixtures are byte-exact; never convert line endings.
 tests/fixtures/stores/v1/** -text
+# The pinned demand traces are byte-exact too: their hash is their identity.
+tests/intralogistics/plant/fixtures/*.jsonl -text

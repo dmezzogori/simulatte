@@ -37,10 +37,14 @@ from simulatte.intralogistics.plant.control import (
 )
 from simulatte.intralogistics.plant.coordinator import PlantCoordinator
 from simulatte.intralogistics.plant.demand import (
+    TRACE_FILE,
+    TRACE_SCHEMA,
+    TRACE_VERSION,
     DemandContext,
     DemandError,
     DemandFactory,
     DemandGenerator,
+    DemandTrace,
     Order,
     check_order,
 )
@@ -97,6 +101,9 @@ __all__ = [
     "PLANT_RULE_IDS",
     "REST_TRIGGERS",
     "SLOT_NAMES",
+    "TRACE_FILE",
+    "TRACE_SCHEMA",
+    "TRACE_VERSION",
     "AisleGeometry",
     "AreaAssignment",
     "AreaFreed",
@@ -121,6 +128,7 @@ __all__ = [
     "DemandFactory",
     "DemandGenerator",
     "DemandSummary",
+    "DemandTrace",
     "Iteration",
     "LineState",
     "MissionType",
