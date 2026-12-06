@@ -56,15 +56,10 @@ _FLEETS: tuple[str, ...] = ("A", "B", "C")
 
 
 def _to_count(value: Any) -> Any:
-    """A count is an ``int``; an integral ``Decimal``, ``Fraction`` or float becomes one, anything else is kept."""
-    if isinstance(value, bool | int):
-        return value
-    if isinstance(value, Decimal):
-        return int(value) if value.is_finite() and value == value.to_integral_value() else value
-    if isinstance(value, Fraction):
-        return value.numerator if value.denominator == 1 else value
-    if isinstance(value, float):
-        return int(value) if value.is_integer() else value
+    """A count is an ``int`` and nothing else: a ``bool``, a ``Decimal``, a ``Fraction``, a float or text, even an
+    integral one, is kept as given so that validation reports it (X-02: a decimal is never rounded into a count).
+    A kept ``Decimal`` or float is written and read back as its decimal text; a kept ``Fraction`` cannot be written
+    as JSON."""
     return value
 
 

@@ -220,13 +220,10 @@ def test_the_sizing_base_has_no_count_and_keeps_k() -> None:
 
 
 def test_numbers_are_converted_at_construction() -> None:
-    config = WarehouseConfig(
-        n_levels=4, rack_span_positions=Decimal("3"), N_x=2.0, N_y=Fraction(4, 2), pallet_side_1=0.1
-    )
+    config = WarehouseConfig(n_levels=4, pallet_side_1=0.1)
     assert config.pallet_side_1 == Decimal("0.1")
     assert str(config.pallet_side_1) == "0.1"
-    assert (config.n_levels, config.rack_span_positions, config.N_x, config.N_y) == (4, 3, 2, 2)
-    assert all(type(v) is int for v in (config.rack_span_positions, config.N_x, config.N_y))
+    assert type(config.n_levels) is int
 
     reals = WarehouseConfig(
         pallet_side_1=3,
@@ -260,6 +257,25 @@ def test_values_that_conversion_cannot_correct_are_kept_for_validation() -> None
     assert real.pallet_height == Decimal("Infinity")
     assert WarehouseConfig(N_x=Decimal("NaN")).N_x.is_nan()  # ty: ignore[unresolved-attribute]
     assert WarehouseConfig(N_x=float("nan")).N_x != WarehouseConfig(N_x=float("nan")).N_x
+
+
+def test_a_count_that_is_not_an_int_is_kept_even_when_integral() -> None:
+    config = WarehouseConfig(rack_span_positions=Decimal("3.0"), N_x=3.0, N_y=Fraction(4, 2), n_levels=Decimal(3))
+    assert type(config.rack_span_positions) is Decimal and str(config.rack_span_positions) == "3.0"
+    assert type(config.N_x) is float
+    assert type(config.N_y) is Fraction
+    assert type(config.n_levels) is Decimal
+
+    kept = sr01_config().replace("production.N_lines", Decimal("3.0")).replace("warehouse.N_x", 3.0)
+    back = PlantConfig.from_json(kept.to_json())
+    assert back == kept
+    assert type(back.get("production.N_lines")) is Decimal and str(back.get("production.N_lines")) == "3.0"
+    assert '"N_lines": 3.0' in kept.to_json()
+    with pytest.raises(TypeError, match="Fraction"):
+        sr01_config().replace("production.N_lines", Fraction(4, 2)).to_json()
+    from_json = PlantConfig.from_json(sr01_config().to_json().replace('"N_lines": 1', '"N_lines": 3.0'))
+    assert type(from_json.get("production.N_lines")) is Decimal
+    assert type(PlantConfig.from_json(sr01_config().to_json()).get("production.N_lines")) is int
 
 
 def test_conversion_refuses_what_it_cannot_represent() -> None:
