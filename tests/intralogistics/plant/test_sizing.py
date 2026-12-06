@@ -359,18 +359,46 @@ def test_a_wider_search_examines_every_pair_and_takes_the_smallest() -> None:
 
 
 def test_a_transverse_warehouse_checks_n_y_against_the_cross_aisles() -> None:
-    base = sr01_sizing_base().with_overrides({"warehouse.warehouse_layout": "transverse", "warehouse.aspect_ratio": 1})
+    base = sr01_sizing_base().with_overrides(
+        {"warehouse.warehouse_layout": "transverse", "warehouse.aspect_ratio": 1, "warehouse.n_cross_aisles": 1}
+    )
     report = run(base)
     assert report.ok, report.errors
     w = WarehouseDimensions.from_config(base)
     assert (w.l_x, w.l_y) == (F(28, 5), F(29, 10))
-    assert report.values["Y_warehouse"] == report.config.warehouse.N_y * w.l_y + 2 * 6 + F(1, 10)  # type: ignore[union-attr]
+    # module_count 2: estimate_N_x^2 = 2 x (29/10) / (28/5) = 29/28 and estimate_N_y^2 = 112/29, so both in {1, 2}.
+    # (2, 1) has the capacity but N_y = 1 is not above one cross aisle: the span direction of a transverse warehouse.
+    assert report.candidates == (
+        Candidate(1, 1, 12, False),
+        Candidate(1, 2, 24, True),
+        Candidate(2, 1, 24, False),
+        Candidate(2, 2, 48, True),
+    )
+    assert report.config is not None
+    assert (report.config.warehouse.N_x, report.config.warehouse.N_y) == (1, 2)
+    # G-23 transverse: X = N_x x l_x; Y = N_y x l_y + (n + 2) x l_cross_aisles + (n + 1) x s.
+    assert report.values["X_warehouse"] == F(28, 5)
+    assert report.values["Y_warehouse"] == 2 * F(29, 10) + 3 * 6 + 2 * F(1, 10) == 24
 
 
 def test_the_warehouse_search_needs_a_radius() -> None:
-    report = run(sr01_sizing_base().replace("warehouse.search_radius", None))
-    [error] = report.errors
-    assert (error.path, error.rule) == ("warehouse.search_radius", "X-04")
+    for base in (sr01_sizing_base(), sr01_cycling_base()):
+        report = run(base.replace("warehouse.search_radius", None))
+        [error] = report.errors
+        assert (error.path, error.rule) == ("warehouse.search_radius", "X-04")
+        assert report.iterations == ()
+        assert report.values == {}
+    # A given warehouse needs no radius.
+    assert run(sr01_config().replace("warehouse.search_radius", None)).ok
+
+
+def test_an_iteration_from_k_initial_zero_names_s20() -> None:
+    report = run(sr01_cycling_base().replace("production.k_initial", 0))
+    assert report.iterations == ()
+    assert [p.rule for p in report.errors] == ["S-20", "S-32"]
+    assert "stopped at k = 0: the required capacity is 0" in report.errors[1].constraint
+    assert "(S-20)" in report.errors[1].constraint
+    assert "no admissible warehouse" not in report.errors[1].constraint
 
 
 def test_n_x_and_n_y_are_given_or_computed_together() -> None:
@@ -412,6 +440,29 @@ def test_targets_and_demand_out_of_range_are_errors() -> None:
     assert sorted(p.path for p in report.errors) == ["demand.Q", "demand.T"]
 
 
+def test_targets_keep_their_origin_unless_they_differ() -> None:
+    """X-10: a target the base omitted and that equals its default stays a default; one given stays given."""
+    base = sr01_sizing_base().with_overrides(
+        {
+            "warehouse.target_occupancy": None,
+            "docks.dock_utilization": None,
+            "fleets.fleet_availability": {"A": 1},
+        }
+    )
+    report = run(base)
+    assert report.config is not None
+    for path in (
+        "warehouse.target_occupancy",
+        "docks.dock_utilization",
+        "fleets.fleet_availability.B",
+        "fleets.fleet_availability.C",
+    ):
+        assert report.config.origin(path) == "default", path
+    assert report.config.warehouse.target_occupancy == F(4, 5)
+    assert report.config.origin("fleets.fleet_availability.A") == "given"
+    assert report.config.origin("production.line_utilization") == "given"
+
+
 def test_targets_differing_from_the_configuration_are_written_back_as_given() -> None:
     base = sr01_sizing_base().replace("fleets.fleet_utilization.B", None)
     targets = Targets.from_config(base)
@@ -427,8 +478,152 @@ def test_targets_differing_from_the_configuration_are_written_back_as_given() ->
     assert str(report.config.production.line_utilization) == "0.5"
     assert report.config.origin("production.line_utilization") == "given"
     assert report.config.fleets.fleet_utilization["B"] == 1
-    assert report.config.origin("fleets.fleet_utilization.B") == "given"
+    assert report.config.origin("fleets.fleet_utilization.B") == "default"
     assert report.inputs["production.line_utilization"] == "0.5"
+
+
+def test_a_sized_configuration_sized_again_names_the_origin_of_what_it_keeps() -> None:
+    """P3-D5: a count or ``k`` present in the configuration is kept whatever its origin; the S-40 warnings say it was
+    computed, not given by hand."""
+    first = run(sr01_sizing_base().replace("production.k", None))
+    assert first.config is not None
+    again = first.config.with_overrides(
+        {"demand.order_interarrival_time": Dist.constant(60), "fleets.A.v_loaded": "0.5"}
+    )
+    report = run(again)
+    assert report.k_mode == "given"
+    warned = {p.path: p.constraint for p in report.warnings}
+    assert {"production.k", "warehouse.N_x", "docks.N_docks", "fleets.N_A"} <= set(warned)
+    for path, text in warned.items():
+        assert "computed by an earlier sizing" in text, path
+        assert "given by hand" not in text, path
+    assert report.config is not None
+    assert report.config.production.k == first.config.production.k
+    assert report.config.origin("production.k") == "computed"
+    assert report.config.origin("fleets.N_A") == "computed"
+
+
+def test_distinct_parameters_per_fleet_with_mixed_counts() -> None:
+    """S-10 to S-30 by hand with every fleet parameter distinct, one area per dock (p = 1), ``safety_factor_k`` 1.5,
+    and ``N_docks``, ``N_A``, ``N_C`` computed beside ``N_x``, ``N_y``, ``N_lines``, ``N_B`` given."""
+    config = sr01_config().with_overrides(
+        {
+            "fleets.A.v_loaded": 2,
+            "fleets.A.v_unloaded": 1,
+            "fleets.A.t_pickup_base": 3,
+            "fleets.A.t_dropoff_base": 5,
+            "fleets.A.v_lift_loaded": "0.5",
+            "fleets.A.v_lift_unloaded": "0.25",
+            "fleets.A.v_descent_loaded": "0.2",
+            "fleets.A.v_descent_unloaded": "0.4",
+            "fleets.B.v_loaded": "1.6",
+            "fleets.B.v_unloaded": "0.8",
+            "fleets.B.t_pickup_base": 6,
+            "fleets.B.t_dropoff_base": 2,
+            "fleets.B.v_lift_loaded": "0.1",
+            "fleets.B.v_lift_unloaded": "0.85",
+            "fleets.B.v_descent_loaded": "0.34",
+            "fleets.B.v_descent_unloaded": "0.17",
+            "fleets.C.v_loaded": "0.5",
+            "fleets.C.v_unloaded": "2.5",
+            "fleets.C.t_pickup_base": 7,
+            "fleets.C.t_dropoff_base": 1,
+            "docks.staging_areas_by_dock": 1,
+            "production.safety_factor_k": "1.5",
+            "demand.order_interarrival_time": Dist.constant(120),
+            "docks.N_docks": None,
+            "fleets.N_A": None,
+            "fleets.N_C": None,
+        }
+    )
+    report = run(config)
+    assert report.ok, report.errors
+
+    # The companion's formulas, by hand.
+    Q, T, t_prod, k = 6, F(120), F(5), F(1200)
+    lambda_p = Q / T
+    h = (F("1.5") + F("0.1") + F("0.1")) * (2 - 1) / 2  # S-22, n_levels 2
+    d_transverse = F("2.4") / 2  # S-10, p = 1: no g_s
+    d_C = F("13.6") / 2 + 5 + d_transverse + F("13.6") / 2
+    t_cycle_C = 7 + d_C / F("0.5") + 1 + d_C / F("2.5")  # pick-up C, loaded C, drop-off C, unloaded C
+    t_dock_nominal = Q * t_cycle_C
+    N_docks = math.ceil(t_dock_nominal / T)
+    Y_docks = N_docks * F("2.4") + (N_docks - 1) * F("0.8")  # S-11, p = 1
+    X_warehouse, Y_warehouse = 2 * F("2.9") + F("0.1"), 1 * F("5.6")  # G-23, given pair (2, 1)
+    Y_layout = max(Y_warehouse, Y_docks)  # G-24
+    d_A = 5 + Y_warehouse / 3 + X_warehouse / 2
+    t_line_occupancy = t_prod + d_A / 1 + 3  # unloaded A, pick-up A
+    # loaded A, unloaded A, pick-up A, lift loaded A, descent unloaded A, drop-off A
+    t_mission_A = d_A / 2 + d_A / 1 + 3 + h / F("0.5") + h / F("0.4") + 5
+    d_B = F("13.6") / 2 + 5 + Y_layout / 3 + X_warehouse / 2
+    # unloaded B, loaded B, pick-up B, lift unloaded B, descent loaded B, drop-off B
+    t_mission_B = d_B / F("0.8") + d_B / F("1.6") + 6 + h / F("0.85") + h / F("0.34") + 2
+    t_mission_C = t_cycle_C + (Y_layout / 3) / F("2.5")
+    N_A, N_B_auto, N_C = (math.ceil(lambda_p * t) for t in (t_mission_A, t_mission_B, t_mission_C))
+    N_lines, N_B = 1, 1
+    M = min(N_lines, N_A)
+    T_production_A = math.ceil(F(Q, M)) * (t_prod + t_mission_A)
+    T_B_preliminary = math.ceil(F(Q, N_B)) * t_mission_B
+    T_B = (math.ceil(F(3, N_B)) + math.ceil(F(3, N_B))) * t_mission_B
+    k_reference = T_production_A + T_B
+    expected = {
+        "d_transverse": d_transverse,
+        "t_cycle_C": t_cycle_C,
+        "N_docks_auto": N_docks,
+        "Y_docks": Y_docks,
+        "Y_layout": Y_layout,
+        "d_A": d_A,
+        "t_line_occupancy": t_line_occupancy,
+        "t_mission_A": t_mission_A,
+        "d_B": d_B,
+        "t_mission_B": t_mission_B,
+        "t_mission_C": t_mission_C,
+        "N_A_auto": N_A,
+        "N_B_auto": N_B_auto,
+        "N_C_auto": N_C,
+        "M": M,
+        "T_production_A": T_production_A,
+        "T_B_preliminary": T_B_preliminary,
+        "T_B": T_B,
+        "k_reference": k_reference,
+        "k_estimated": math.ceil(F(3, 2) * k_reference),
+    }
+    assert {name: report.values[name] for name in expected} == {n: F(v) for n, v in expected.items()}
+    # Anchors, so that the hand computation cannot drift with the code: the docks set Y_layout here.
+    assert (N_docks, N_A, N_B_auto, N_C, Y_layout) == (3, 2, 3, 3, F(44, 5))
+    assert (t_mission_B, report.values["k_estimated"]) == (F(1429, 32), 686)
+    assert dict(report.utilizations) == {
+        "lines": lambda_p * t_line_occupancy / N_lines,
+        "A": lambda_p * t_mission_A / N_A,
+        "B": lambda_p * t_mission_B / N_B,
+        "C": lambda_p * t_mission_C / N_C,
+        "docks": t_dock_nominal / (T * N_docks),
+        "staging": (k + Q * t_cycle_C) / (T * 1 * N_docks),
+    }
+    assert report.config is not None
+    counts = {name: report.config.get(path) for name, path in COUNT_PATHS.items()}
+    assert counts == {"N_docks": 3, "N_x": 2, "N_y": 1, "N_lines": 1, "N_A": 2, "N_B": 1, "N_C": 3}
+    origins = {name: report.config.origin(path) for name, path in COUNT_PATHS.items()}
+    assert {n for n, o in origins.items() if o == "computed"} == {"N_docks", "N_A", "N_C"}
+    assert {p.path for p in report.warnings} == {"fleets.N_B", "warehouse.N_x"}
+
+
+def test_targets_and_demand_read_floats_through_exact() -> None:
+    base = sr01_sizing_base()
+    targets = Targets(
+        line_utilization=1.0,  # type: ignore[arg-type]
+        dock_utilization=1,  # type: ignore[arg-type]
+        target_occupancy=0.8,  # type: ignore[arg-type]
+        fleet_utilization={"A": 1.0, "B": "1", "C": 1},  # type: ignore[dict-item]
+        fleet_availability={"A": 1, "B": 1, "C": 1.0},  # type: ignore[dict-item]
+    )
+    assert targets == Targets.from_config(base)
+    assert type(targets.target_occupancy) is Fraction
+    demand = DemandSummary(Q=6, T=600.0, L_min=1200, deviation_min=0.0, t_prod="5")  # type: ignore[arg-type]
+    assert demand == DemandSummary.from_config(base)
+    assert size(demand, targets, base).values["k_reference"] == 484
+    with pytest.raises(TypeError):
+        Targets(F(1), F(1), F(1), {"A": None}, {})  # type: ignore[dict-item]
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -522,11 +717,12 @@ def test_report_to_dict_is_json() -> None:
     assert data["config"]["warehouse"]["N_x"] == 2
     cycling = run(sr01_cycling_base()).to_dict()
     assert cycling["config"] is None
+    # The first step: X = 18 x 2.9 + 0.1 and Y = 5 x 5.6 (G-23); the vehicle counts of S-23 at lambda_p = 1/50.
     assert cycling["iterations"][0] == {
         "k_current": "86400",
-        "counts": cycling["iterations"][0]["counts"],
-        "X_warehouse": cycling["iterations"][0]["X_warehouse"],
-        "Y_warehouse": cycling["iterations"][0]["Y_warehouse"],
+        "counts": {"N_docks": 1, "N_x": 18, "N_y": 5, "N_lines": 1, "N_A": 2, "N_B": 3, "N_C": 2},
+        "X_warehouse": "52.3",
+        "Y_warehouse": "28",
         "new_k": 1702,
     }
     assert cycling["errors"][0]["rule"] == "S-32"
