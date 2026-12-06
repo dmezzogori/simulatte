@@ -9,16 +9,20 @@ reservation (F-22): the answers of the storage and retrieval slots, asked throug
 from __future__ import annotations
 
 import math
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, cast
 
 from simulatte.intralogistics.control import InvalidDecision
 from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.pallet import Pallet, Position, PositionState
+from simulatte.intralogistics.plant.rules import mission_type
+from simulatte.intralogistics.rack import Rack
 from simulatte.intralogistics.routing import RouteRequest, ShortestDistanceRouter
+from simulatte.intralogistics.staging import StagingArea
 from simulatte.intralogistics.view import View
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from enum import StrEnum
 
     from simulatte.intralogistics.agv import AGV
@@ -28,20 +32,26 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.plant.config import PlantConfig
     from simulatte.intralogistics.plant.coordinator import PlantCoordinator
     from simulatte.intralogistics.plant.orders import ShippingOrder
-    from simulatte.intralogistics.plant.production import ProductionLine
-    from simulatte.intralogistics.rack import Rack
+    from simulatte.intralogistics.plant.production import Batch, ProductionLine
     from simulatte.intralogistics.sku import SKU
-    from simulatte.intralogistics.staging import StagingArea
 
-__all__ = ["PlantView"]
+__all__ = ["COMMITMENT_STATES", "CommitmentState", "PlantView"]
+
+CommitmentState = Literal["in_rack", "to_staging", "in_staging", "to_truck", "delivered"]
+"""The state of a committed pallet (C-04): in the rack awaiting its pick-up, on board towards staging, in staging, on
+board towards the truck, delivered (in its truck, or gone with it)."""
+
+COMMITMENT_STATES: tuple[CommitmentState, ...] = ("in_rack", "to_staging", "in_staging", "to_truck", "delivered")
+"""The five states of C-04, in the order a committed pallet passes through them."""
 
 
 class PlantView(View):
     """The plant coordinator's read-only view of the live state, passed to every slot of the plant (F-22).
 
-    It holds every query of the generic view and the plant's: the orders and the production lines, the pallets ready
-    on the lines, the racks and their free slots, the warehouse entry of a pallet, the staging areas and the orders
-    they hold, the stock and the commitment of pallets, the position each order's next drop-off may take, the pallets
+    It holds every query of the generic view and the plant's: the orders, the production lines and the batches, the
+    pallets ready on the lines, the racks and their free slots, the warehouse entry of a pallet, the staging areas and
+    the orders they hold, the stock and the commitment of pallets with each order's committed pallets by state, the
+    position each order's next drop-off may take, the pallets
     its C missions may pick and the truck position they may fill, the docks with their queues and the yard, the fleets
     by role and their free vehicles, the dedication of C vehicles to trucks, lengths over the plant's network, and the
     storage and retrieval slots' answers.
@@ -71,7 +81,12 @@ class PlantView(View):
     @property
     def config(self) -> PlantConfig:
         """The plant's configuration with its defaults (``config.with_defaults()``); values are ``Decimal``s, read
-        with :func:`~simulatte.intralogistics.plant.exact.exact`."""
+        with :func:`~simulatte.intralogistics.plant.exact.exact`.
+
+        The whole configuration is known to policies, the demand's parameters included: the arrival law, its deviation
+        (``demand.arrival_deviation``) and the composition parameters. D-72 hides each order's own deviation until its
+        truck arrives, not the law it is drawn from, so under a constant deviation a policy can infer an arrival before
+        it happens."""
         return self._plant.config
 
     # Orders and production
@@ -96,6 +111,16 @@ class PlantView(View):
     def lines(self) -> tuple[ProductionLine, ...]:
         """The production lines, by index."""
         return self._plant.lines
+
+    def batches(self) -> tuple[Batch, ...]:
+        """Every batch made so far (P-01, P-02): one for each (order, SKU) pair of the composition of each released
+        order, completed ones included; by the order's sequence, then composition order. Each carries its ``state``
+        (``pending``, ``assigned``, ``completed``), its ``line`` (None while pending) and its counts ``produced`` and
+        ``picked``. An order not yet released has no batch."""
+        rank = {id(order): index for index, order in enumerate(self._plant.orders())}
+        found = list(self._plant.batches())
+        found.sort(key=lambda batch: rank[id(batch.order)])  # stable: composition order within an order
+        return tuple(found)
 
     def ready_pallets(self) -> tuple[Pallet, ...]:
         """The pallets that the lines have finished and that wait on their stands for their pick-up (P-05), by the
@@ -149,6 +174,34 @@ class PlantView(View):
     def commitment(self, pallet: Pallet) -> ShippingOrder | None:
         """The order `pallet` is committed to (C-04), or None; a pallet stays committed through its delivery."""
         return self._plant.commitment(pallet)
+
+    def commitment_states(self, order: ShippingOrder, sku: SKU | None = None) -> Mapping[CommitmentState, int]:
+        """The pallets committed to `order`, of `sku` or of every SKU, counted by state (C-04), with the five keys of
+        :data:`COMMITMENT_STATES` in that order: ``in_rack``, in a rack slot awaiting the pick-up of its B mission;
+        ``to_staging``, on board a vehicle towards staging; ``in_staging``, in a staging position; ``to_truck``, on
+        board towards the truck (its C mission picked it up); ``delivered``, in the truck or gone with it (T-07). A
+        pallet leaves a position at the end of its base pick-up and reaches one at the end of its base drop-off (C-02).
+        The counts sum to the order's committed count (``order.committed``); a change of state does not count again and
+        delivery does not decrement."""
+        counts: dict[CommitmentState, int] = dict.fromkeys(COMMITMENT_STATES, 0)
+        for pallet in self._plant._committed_to(order):
+            if sku is not None and pallet.sku != sku:
+                continue
+            holder = pallet.holder
+            if isinstance(holder, Position):
+                owner = holder.holder
+                if isinstance(owner, Rack):
+                    counts["in_rack"] += 1
+                elif isinstance(owner, StagingArea):
+                    counts["in_staging"] += 1
+            else:  # on board: its mission is B towards staging, or C towards the truck
+                mission = getattr(holder, "mission", None)
+                kind = None if mission is None else mission_type(mission.origin)
+                counts["to_truck" if kind == "C" else "to_staging"] += 1
+        skus = (sku,) if sku is not None else tuple({item.id: item for item, _ in order.composition}.values())
+        committed = sum(order.committed(item) for item in skus)
+        counts["delivered"] = committed - sum(counts.values())  # in a truck, or removed with it
+        return MappingProxyType(counts)
 
     def _available(self, pallet: Pallet) -> bool:
         holder = pallet.holder

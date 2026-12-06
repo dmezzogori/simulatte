@@ -4,6 +4,19 @@
 
 ## Changed expectations
 
+The gate review of parts A and B (fix wave). No plan 1 or plan 2 test changed, and no expectation of SR-01 moved.
+
+- `tests/intralogistics/plant/test_round.py::test_revoking_a_started_mission_names_its_type` had the missions C slot
+  revoke A-1's A mission in progress. That revocation now fails `not_permitted` before `mission_started`. The revoking
+  slot is now the missions A and B slot, which decides as the test policy (`AppointmentNearest`) and revokes at the
+  next pallet ready: same instant (625.3), rule, `rule_id` and type, with slot `missions_ab`. Cause: F-24, a missions
+  slot decides only its own missions' types (M1).
+- `tests/intralogistics/plant/test_round.py::test_the_round_asks_the_five_slots_in_the_order_of_f21` had the missions C
+  slot revoke the B mission that the missions A and B slot had just given. That is now `not_permitted`, and no C
+  mission can be decided at 600. The missions C slot now answers None: four decisions are applied, in the order area
+  assignment, charging, missions A and B, rest, and missions C is asked once in the first pass instead of twice. The
+  order of the questions is asserted as before. Cause: F-24 (M1).
+
 Task 44 (management, dedication and charging in the plant). No plan 1 or plan 2 test changed, and no expectation of
 SR-01 moved: the 171-event chronology, the SR-01 gate and the A, B and C phase tests pass unchanged with the trigger of
 E-04 at activation.
@@ -614,6 +627,57 @@ The ruling is Davide's. Nothing in the plant prevents this case: the test polici
 and plan 1's `ReservationController` grants the follower the aisle's corridor.
 
 ## Decisions
+
+### The gate review of parts A and B (fix wave)
+
+- **A joint controller decides rest (I1).** F-20 gives a joint `PlantController` the rest slot's decisions, but the
+  generic `Controller.decides_rest` is `rest is not None`, so a joint controller with no `rest` turned F-13's check at
+  the end of the round off. A probe left A-1 idle on the rack service node `W0:1` to the horizon, with B-1 stuck behind
+  it, and no failure. `PlantController.decides_rest` is now `joint or rest is not None`. The generic check names the
+  slot `rest`. Under a joint controller, `PlantCoordinator._invalid` reports `controller` instead, since a joint
+  controller has no separate rest slot. The rule stays `stay_on_service_node`, F-13. Test:
+  `test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails` (`test_round`): the same joint controller
+  fails at 786.2 on A-1 at `W0:1`. No existing test relied on the old value: AC-03's joint controller leaves no vehicle
+  idle on a service node before its expected failure at 601, and `test_builder`'s joint controller is built, not
+  run.
+- **A missions slot decides only its own types (M1).** F-24 gives A and B missions to `missions_ab` and C missions to
+  `missions_c`. Until now `apply` checked only the decision's class. In the round, an `Assign` answered by one of the
+  two slots is now refused `not_permitted` when its pallet's holder gives the other slot's type. The same holds for a
+  `Revoke` or `ReplacePallet`, whose type comes from its mission's origin (C-03). A joint controller (`controller`) is
+  not checked. A decision whose type is none, or whose vehicle (the mission's, for a revocation or a replacement) is
+  not of the plant's fleets, is left to the commands' rules. AC-41's revocation of another plant's mission thus still
+  fails `unknown_mission`. Tests: `test_a_missions_slot_may_not_decide_the_other_slots_missions`, in both directions
+  (`missions_ab` assigning a staged pallet, `missions_c` a racked one).
+- **Slot checks only in the round (M2).** `apply` read `controller.asking` also outside a round. A script's
+  `coordinator.apply(AssignArea(...))` was then refused or applied depending on the last slot asked. `apply` now makes
+  the `PERMITTED` and type checks only while the coordinator's round runs (the generic `_in_round`, read only).
+  Outside the round a decision is any code's command (W25) and is validated by its own rules. Test:
+  `test_apply_outside_the_round_checks_no_slot`. It applies an `AssignArea` at 610 with `asking` left at
+  `missions_c`, and the second call is refused `order_assigned_once`. The refusal in the round stays covered by
+  `test_an_answer_outside_its_slot_is_not_permitted`.
+- **The view's batches and commitment states (M3, F-22).** `PlantView.batches()` lists every batch made so far, which
+  means one per (order, SKU) pair of each released order, completed ones included. They are sorted by the order's
+  sequence, then by composition order, and each carries its state, line, `produced` and `picked`. The coordinator's
+  own `batches()` stays in release order. `PlantView.commitment_states(order, sku=None)` counts the order's committed
+  pallets in C-04's five states, `COMMITMENT_STATES`: `in_rack`, `to_staging`, `in_staging`, `to_truck`, `delivered`.
+  A pallet on board is `to_truck` when its mission is C and `to_staging` otherwise. `delivered` is the committed count
+  minus the other four. That count covers the pallets in the truck and those removed with it at the departure, whose
+  entries the coordinator's weak table may have lost. The counts sum to `order.committed`. Tests:
+  `test_the_view_shows_every_batch_by_order_sequence`, where order 2 is released before order 1, and
+  `test_the_view_counts_each_orders_committed_pallets_by_state`, which follows SR-01's first order pallet by pallet to
+  six delivered after the departure at 2052.3. The occupancy of rows and nodes (F-22's "network with ... occupancies")
+  is left to plan 4's own query.
+- **A replaced pallet raises no trigger (M4).** `PlantRules.replaced` makes the previous pallet available again
+  without a trigger. Inside the round the pass that applied the replacement is repeated, so the slots asked for the
+  instant's triggers see it. A direct `fleet.replace_pallet` outside the round asks no slot, and a slot sees the pallet
+  at its next trigger. Ruling: no trigger is added. This is stated in the `replaced` docstring.
+- **The configuration, demand included, is known to policies (M7).** `PlantView.config` shows the demand's parameters,
+  including the deviation law `demand.arrival_deviation`. Under a constant deviation a policy can therefore infer an
+  order's arrival before it happens. D-72 hides each order's own deviation until its truck arrives, not the law it is
+  drawn from. Ruling: no change, stated in the `PlantView.config` docstring. **A point for Davide:** whether D-72's
+  letter ("no deviation before the arrival") should also hide the law, or the policies may know it as a real control
+  system knows its own planning parameters.
+- **Seeds.** The new tests of `test_round` use 9950034 to 9950038, inside the module's range (9950015 to 9950039).
 
 ### Task 44
 

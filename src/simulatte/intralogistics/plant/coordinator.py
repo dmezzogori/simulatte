@@ -68,6 +68,11 @@ __all__ = ["TRUCK_PREFIX", "PlantCoordinator"]
 TRUCK_PREFIX = "truck-order-"
 """The prefix of the names of the trucks the coordinator admits, ``truck-order-<sequence>`` (T-03)."""
 
+_SLOT_TYPES: Mapping[str, frozenset[str]] = MappingProxyType(
+    {"missions_ab": frozenset({"A", "B"}), "missions_c": frozenset({"C"})}
+)
+"""The mission types each missions slot decides (F-24)."""
+
 
 class PlantCoordinator(Coordinator):
     """The coordinator of a plant: the generic coordinator of `fleets` and `controller`, and the demand intake.
@@ -132,11 +137,11 @@ class PlantCoordinator(Coordinator):
     and the charging slot is asked for every vehicle at the start.
 
     **The plant's round** (F-21 to F-25). The slots receive a
-    :class:`~simulatte.intralogistics.plant.view.PlantView` (:attr:`view`). :meth:`apply` refuses an answer outside its
-    slot's decisions (``not_permitted``, F-24) before it applies it; :meth:`inputs` adds to the diagnosis of an invalid
-    decision the companion id of the rule (``rule_id``), the mission's type, the order of an area assignment and the
-    answers of the helper slots asked in the round. `roles` maps ``"A"``, ``"B"`` and ``"C"`` to the fleet that serves
-    each (:meth:`fleet_of`); `config` is the configuration with its defaults.
+    :class:`~simulatte.intralogistics.plant.view.PlantView` (:attr:`view`). In the round, :meth:`apply` refuses an
+    answer outside its slot's decisions (``not_permitted``, F-24) before it applies it; :meth:`inputs` adds to the
+    diagnosis of an invalid decision the companion id of the rule (``rule_id``), the mission's type, the order of an
+    area assignment and the answers of the helper slots asked in the round. `roles` maps ``"A"``, ``"B"`` and ``"C"``
+    to the fleet that serves each (:meth:`fleet_of`); `config` is the configuration with its defaults.
     """
 
     def __init__(
@@ -261,6 +266,14 @@ class PlantCoordinator(Coordinator):
     def commitment(self, pallet: Pallet) -> ShippingOrder | None:
         """The order `pallet` is committed to (C-04), or None; a commitment holds through delivery."""
         return self._commitments.get(pallet)
+
+    def _committed_to(self, order: ShippingOrder) -> tuple[Pallet, ...]:
+        """The pallets committed to `order` that are still in the model (C-04), by creation order; a pallet that left
+        with its truck is not among them (T-07)."""
+        found = [
+            pallet for pallet, held in list(self._commitments.items()) if held is order and pallet.holder is not None
+        ]
+        return tuple(sorted(found, key=lambda pallet: int(pallet.id.rpartition("-")[2])))
 
     @property
     def dedicated_c(self) -> bool:
@@ -451,20 +464,48 @@ class PlantCoordinator(Coordinator):
     # The plant's decisions (F-24, F-25)
 
     def apply(self, item: object) -> tuple[str, ...]:
-        """Validate and apply `item`, a decision of the slot ``controller.asking``: ``not_permitted`` (F-24) for a
-        decision that the slot may not answer (:data:`~simulatte.intralogistics.plant.control.PERMITTED`; a slot name
-        it does not list, of a joint controller that sets its own, is not checked); an
-        :class:`~simulatte.intralogistics.plant.control.AssignArea` is the plant's and names the order and the area;
-        every other decision is the generic coordinator's, through the fleets' commands and the plant's mission
-        rules."""
-        asking = self.controller.asking
-        permitted = PERMITTED.get(asking)
-        if permitted is not None and not isinstance(item, permitted):
-            raise InvalidDecision("not_permitted", f"the slot {asking} may not answer {type(item).__name__}")
+        """Validate and apply `item`. In the round it is a decision of the slot ``controller.asking``, refused
+        ``not_permitted`` (F-24) when the slot may not answer its class
+        (:data:`~simulatte.intralogistics.plant.control.PERMITTED`; a slot name it does not list, of a joint controller
+        that sets its own, is not checked), or when ``missions_ab`` decides a C mission or ``missions_c`` an A or B
+        mission (the type of an ``Assign`` from its pallet's holder, of a ``Revoke`` or ``ReplacePallet`` from its
+        mission's origin, C-03). A decision whose type is none, or whose vehicle (the mission's, for a ``Revoke`` or
+        ``ReplacePallet``) is not of the plant's fleets, is left to the commands' rules (``unknown_vehicle``,
+        ``unknown_mission``). Outside the round no slot is asked, so neither check is made: the call is a command of
+        any code (W25), validated by its own rules. An :class:`~simulatte.intralogistics.plant.control.AssignArea` is
+        the plant's and names the order and the area; every other decision is the generic coordinator's, through the
+        fleets' commands and the plant's mission rules."""
+        if self._in_round:
+            self._check_permitted(item)
         if isinstance(item, AssignArea):
             self._assign_area(item.order, item.area)
             return (item.order.id, item.area.id)
         return super().apply(item)
+
+    def _check_permitted(self, item: object) -> None:
+        """F-24: refuse ``not_permitted`` a decision of the slot asked that its class, or its mission's type, puts
+        outside the slot's decisions."""
+        asking = self.controller.asking
+        permitted = PERMITTED.get(asking)
+        if permitted is not None and not isinstance(item, permitted):
+            raise InvalidDecision("not_permitted", f"the slot {asking} may not answer {type(item).__name__}")
+        allowed = _SLOT_TYPES.get(asking)
+        if allowed is None:
+            return
+        origin: Pallet | Position | None = None
+        if isinstance(item, Assign) and isinstance(item.pallet, Pallet) and self._ours(item.agv):
+            origin = item.pallet
+        elif isinstance(item, (Revoke, ReplacePallet)) and isinstance(item.mission, Mission):
+            if self._ours(item.mission.agv):
+                origin = item.mission.origin
+        kind = None if origin is None else mission_type(origin)
+        if kind is not None and kind not in allowed:
+            raise InvalidDecision("not_permitted", f"the slot {asking} may not decide a {kind} mission")
+
+    def _ours(self, agv: object) -> bool:
+        """Whether `agv` is a vehicle of one of the plant's fleets."""
+        fleet = getattr(agv, "fleet", None)
+        return any(fleet is own for own in self.fleets)
 
     def _assign_area(self, order: ShippingOrder, area: StagingArea) -> None:
         """A-10 to A-13: validate the assignment of `order` to `area` completely, then apply it.
@@ -565,7 +606,15 @@ class PlantCoordinator(Coordinator):
         self._helpers.append({"slot": slot, "subject": subject, "answers": shown})
 
     def _invalid(self, item: object, error: InvalidDecision) -> NoReturn:
-        """The generic failure of an invalid decision, with the error kept while :meth:`inputs` reads it."""
+        """The generic failure of an invalid decision, with the error kept while :meth:`inputs` reads it. The round's
+        end check of F-13 names the slot ``rest``; under a joint controller, which decides rest itself (F-20), the
+        diagnosis names ``controller`` instead."""
+        if (
+            error.slot == "rest"
+            and error.rule == "stay_on_service_node"
+            and cast("PlantController", self.controller).joint
+        ):
+            error = InvalidDecision(error.rule, error.message, slot="controller")
         self._error = error
         try:
             super()._invalid(item, error)

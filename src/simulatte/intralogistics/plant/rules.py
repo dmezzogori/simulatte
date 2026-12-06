@@ -197,6 +197,13 @@ class PlantRules(MissionRules):
             coordinator.raise_trigger(PlantTrigger.MISSION_REVOKED, mission)
 
     def replaced(self, mission: Mission, previous: Pallet) -> None:
+        """C-05: the B mission `mission` took another pallet; the commitment moves from `previous` to it in one step
+        (``commitment.released``, ``replaced``, then ``commitment.made``; the order's count does not change).
+
+        `previous` is available again in its rack (no exit reservation, no commitment), and no trigger is raised for
+        it. Inside the round, a pass that applied a decision is repeated (F-21), so the slots asked for the instant's
+        triggers see the pallet at the same instant. A ``fleet.replace_pallet`` called outside the round asks no slot:
+        a slot sees the pallet the next time it is asked, for a trigger of its own."""
         coordinator = self._coordinator
         if coordinator is None:
             return

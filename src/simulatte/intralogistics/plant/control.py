@@ -185,7 +185,11 @@ PERMITTED: Mapping[str, tuple[type, ...]] = MappingProxyType(
     }
 )
 """The decisions each slot may answer (F-24), by the name the round reports (``controller.asking``); a joint
-controller (``"controller"``) may answer all of them. An answer outside its slot's is refused ``not_permitted``."""
+controller (``"controller"``) may answer all of them. An answer outside its slot's is refused ``not_permitted``, and so
+is a mission decision of the other missions slot's type: ``missions_ab`` decides A and B missions only and
+``missions_c`` C missions only (an ``Assign`` by its pallet's holder, a ``Revoke`` or ``ReplacePallet`` by its
+mission's origin). The coordinator checks this table only in its round: outside it a decision is any code's command
+(W25), validated by its own rules."""
 
 PLANT_RULES: frozenset[str] = frozenset(
     {
@@ -215,7 +219,8 @@ PLANT_RULES: frozenset[str] = frozenset(
 )
 """The rules of the plant's own refusals: ``wrong_fleet``, a mission given to a vehicle whose fleet does not serve its
 type (F-02, F-04); ``not_a_rack_slot``, an A mission whose destination is not a rack slot (F-08, K-06);
-``not_permitted``, a decision outside its slot's (F-24); ``not_a_free_slot``, an answer of the storage slot that is not
+``not_permitted``, a decision outside its slot's, or a mission of the other missions slot's type (F-24);
+``not_a_free_slot``, an answer of the storage slot that is not
 a free, unreserved rack slot, or repeats one (F-24).
 
 An area assignment (A-10 to A-13): ``unknown_order`` and ``unknown_area``, an order or an area that is not the plant's;
@@ -368,7 +373,8 @@ class PlantController(Controller):
 
     A joint controller subclasses it and overrides :meth:`decide`: it then decides for the five barrier slots (area
     assignment, charging, missions A and B, missions C, rest) itself and still names `traffic` and `routing`; its
-    :attr:`asking` stays ``"controller"`` unless it sets another name.
+    :attr:`asking` stays ``"controller"`` unless it sets another name. It decides rest (:attr:`decides_rest`), so the
+    round's end holds it to F-13 as it holds a rest slot.
     """
 
     def __init__(
@@ -399,6 +405,14 @@ class PlantController(Controller):
     def joint(self) -> bool:
         """Whether the controller decides jointly: its class overrides :meth:`decide`."""
         return type(self).decide is not PlantController.decide
+
+    @property
+    def decides_rest(self) -> bool:
+        """Whether the controller decides where idle vehicles rest, so that the round's end checks F-13 (rule
+        ``stay_on_service_node``; design §5.4, W56): when the rest slot is set, and always for a joint controller,
+        which decides for the rest slot itself (F-20), whether or not it fills `rest`. A joint controller that leaves a
+        vehicle idle on a service node it can leave fails the round, the diagnosis naming the slot ``controller``."""
+        return self.joint or self.rest is not None
 
     def listens(self) -> frozenset[StrEnum]:
         """The triggers some barrier slot listens to."""

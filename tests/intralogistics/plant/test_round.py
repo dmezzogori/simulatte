@@ -24,6 +24,7 @@ from simulatte.intralogistics.plant import (
     AREA_ASSIGNMENT_TRIGGERS,
     BARRIER_SLOTS,
     CHARGING_TRIGGERS,
+    COMMITMENT_STATES,
     MISSIONS_AB_TRIGGERS,
     MISSIONS_C_TRIGGERS,
     PERMITTED,
@@ -32,6 +33,7 @@ from simulatte.intralogistics.plant import (
     REST_TRIGGERS,
     AssignArea,
     Plant,
+    PlantController,
     PlantTrigger,
     PlantView,
     PreflightError,
@@ -39,9 +41,10 @@ from simulatte.intralogistics.plant import (
     plant_environment,
 )
 from simulatte.intralogistics.plant.config import PlantConfig
+from simulatte.intralogistics.plant.demand import Order
 from simulatte.intralogistics.policies import NearestParking, ThresholdThenFull
 from simulatte.rng import derive_seed
-from tests.intralogistics.plant.policies import test_controller
+from tests.intralogistics.plant.policies import AppointmentNearest, test_controller
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
     IdleSlot,
@@ -57,7 +60,7 @@ from tests.intralogistics.traffic_support import FullReplay
 
 STEPS = 100_000
 SEED = 9950015
-"""The first seed of this module's runs (test_production holds 9950000 to 9950014)."""
+"""The first seed of this module's runs, to 9950039 (test_production holds 9950000 to 9950014)."""
 
 
 def approx(value: float) -> Any:
@@ -143,8 +146,9 @@ def test_ac26_preflight_and_an_incompatible_destination() -> None:
 
 
 def test_the_round_asks_the_five_slots_in_the_order_of_f21() -> None:
-    """F-21: five slots listening to ``ORDER_ISSUED`` each answer one decision at 600; each is asked until it answers
-    None, ``decision.applied`` follows area assignment, charging, missions A and B, missions C, rest, and the pass is
+    """F-21: five slots listening to ``ORDER_ISSUED`` are asked at 600; four answer one decision each and missions C,
+    which has no C mission to decide then (F-24: it may not revoke the B mission), answers None. Each is asked until
+    it answers None, ``decision.applied`` follows area assignment, charging, missions A and B, rest, and the pass is
     repeated, asking each again in that order, until a pass applies nothing."""
     config = sr02_config().replace("run.seed", SEED + 1)
     issued = frozenset({PlantTrigger.ORDER_ISSUED})
@@ -169,7 +173,7 @@ def test_the_round_asks_the_five_slots_in_the_order_of_f21() -> None:
             "missions_ab",
             lambda view: Assign(stored, plant.areas[0].position(2, 10), view.fleet_of("B").vehicles[0]),
         ),
-        "missions_c": recorded("missions_c", lambda view: Revoke(view.queue(view.fleet_of("B").vehicles[0])[0])),
+        "missions_c": recorded("missions_c"),
         "rest": recorded("rest", lambda view: Stay(view.fleet_of("A").vehicles[0])),
     }
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]), **slots)
@@ -184,12 +188,13 @@ def test_the_round_asks_the_five_slots_in_the_order_of_f21() -> None:
         (approx(600.0), "area_assignment", "assign_area"),
         (approx(600.0), "charging", "charge"),
         (approx(600.0), "missions_ab", "assign"),
-        (approx(600.0), "missions_c", "revoke"),
         (approx(600.0), "rest", "stay"),
     ]
     assert applied[0].subjects == ("order-1", "area-0.0")
-    # each slot asked until it answers None, in the order of F-21; then the pass again, which applies nothing
-    assert order == [name for name in BARRIER_SLOTS for _ in range(2)] + list(BARRIER_SLOTS)
+    # each slot asked until it answers None (missions C at once), in the order of F-21; then the pass again, which
+    # applies nothing
+    first = [name for name in BARRIER_SLOTS for _ in range(1 if name == "missions_c" else 2)]
+    assert order == first + list(BARRIER_SLOTS)
     assert list(BARRIER_SLOTS) == ["area_assignment", "charging", "missions_ab", "missions_c", "rest"]
 
 
@@ -260,23 +265,23 @@ def test_an_answer_outside_its_slot_is_not_permitted(slot: str, answer: Callable
 
 
 def test_revoking_a_started_mission_names_its_type() -> None:
-    """F-11, F-25: a missions slot that revokes the A mission in progress fails ``mission_started``; the diagnosis
-    carries ``rule_id`` F-11 and the mission's type."""
+    """F-11, F-25: a missions A and B slot that revokes the A mission in progress fails ``mission_started``; the
+    diagnosis carries ``rule_id`` F-11 and the mission's type. The slot decides as the test policy and, at a pallet
+    ready while A-1's mission is in progress, revokes it."""
     config = sr01_config().replace("run.seed", SEED + 12)
 
-    class Late:
-        listens = frozenset({PlantTrigger.PALLET_READY})
-
-        def decide(self, view: PlantView) -> Revoke | None:
+    class Late(AppointmentNearest):
+        def decide(self, view: PlantView) -> Assign | Revoke | None:
             mission = view.fleet_of("A").vehicles[0].mission  # in progress: the second pallet is ready at 625.3
-            return None if mission is None else Revoke(mission)
+            ready = any(trigger is PlantTrigger.PALLET_READY for trigger, _ in view.raised())
+            return Revoke(mission) if ready and mission is not None else super().decide(view)
 
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_c=Late())
+    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=Late())
     with pytest.raises(RunFailure) as failed:
         checked_run(plant, steps=STEPS, until=700.0)()
     diagnosis = failed.value.diagnosis
     inputs = dict(diagnosis.inputs or {})
-    assert (diagnosis.slot, diagnosis.rule, diagnosis.time) == ("missions_c", "mission_started", approx(625.3))
+    assert (diagnosis.slot, diagnosis.rule, diagnosis.time) == ("missions_ab", "mission_started", approx(625.3))
     assert (inputs["rule_id"], inputs["type"], inputs["mission"]) == ("F-11", "A", "mission-0")
 
 
@@ -720,3 +725,179 @@ def test_the_rules_bind_once_and_check_nothing_unbound(monkeypatch: pytest.Monke
     monkeypatch.setattr(builder_module, "WarehouseRack", Rack)
     with pytest.raises(TypeError, match="WarehouseRack"):
         plant_of(config)
+
+
+# --- the gate review of parts A and B: rest under a joint controller, slot types, the view ------------------------
+
+
+class JointWithoutRest(PlantController):
+    """A joint controller that decides as the test slots it is given and never decides rest (F-20)."""
+
+    def decide(self, view: PlantView) -> Iterator[Any]:
+        yield from PlantController.decide(self, view)
+
+
+def test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails() -> None:
+    """F-13, F-20 (design §5.4, W56; Review Focus 5 for a joint controller): a joint controller decides rest whether or
+    not it fills `rest`, so the round's end checks F-13 for it. SR-01's first order under a joint controller that
+    decides as the test policies and never moves an idle vehicle: A-1 is left idle on the rack service node ``W0:1``
+    after an A drop-off, and the run fails ``invalid_decision`` with slot ``controller``, rule
+    ``stay_on_service_node`` and ``rule_id`` F-13. Before, ``decides_rest`` was false for it and A-1 stood there to the
+    horizon with no failure."""
+    config = sr01_config().replace("run.seed", SEED + 19)
+    slots = vars(test_controller(config))
+    names = ("area_assignment", "storage", "retrieval", "missions_ab", "missions_c", "traffic", "routing")
+    controller = JointWithoutRest(**{name: slots[name] for name in names})
+    assert controller.joint and controller.rest is None and controller.decides_rest
+    assert not PlantController().decides_rest and PlantController(rest=NearestParking()).decides_rest
+    env = plant_environment(config)
+    plant = build_plant(env, config, controller=controller, demand=fixed_demand(orders_of(config, SR01_ROWS[0])))
+    invariants = PlantInvariants(plant)
+    with pytest.raises(RunFailure) as failed:
+        checked_run(plant, steps=STEPS, until=1500.0)()
+    diagnosis = failed.value.diagnosis
+    assert (failed.value.kind, diagnosis.slot, diagnosis.rule) == (
+        "invalid_decision",
+        "controller",
+        "stay_on_service_node",
+    )
+    assert dict(diagnosis.inputs or {})["rule_id"] == "F-13" and diagnosis.vehicles == ("A-1",)
+    assert diagnosis.time == approx(786.2) and invariants.checked > 0
+    (a1,) = plant.fleets["A"].vehicles
+    assert a1.current_node.id == "W0:1" and a1.mission is None and not a1.queue
+
+
+@pytest.mark.parametrize("slot", ["missions_ab", "missions_c"])
+def test_a_missions_slot_may_not_decide_the_other_slots_missions(slot: str) -> None:
+    """F-24: missions A and B decides A and B missions, missions C decides C missions. A ``missions_ab`` answer that
+    assigns a pallet in staging (a C mission), and a ``missions_c`` answer that assigns a pallet in a rack (a B
+    mission), fail the run with their slot, rule ``not_permitted`` and ``rule_id`` F-24, before anything is applied;
+    the inputs name the mission's type."""
+    config = sr01_config().replace("run.seed", SEED + 20)
+
+    def answer(view: PlantView) -> Assign:
+        if slot == "missions_ab":
+            return Assign(staged, plant.areas[0].position(2, 9), plant.fleets["C"].vehicles[0])
+        return Assign(stored, plant.areas[0].position(2, 10), plant.fleets["B"].vehicles[0])
+
+    scripted = Scripted(frozenset({PlantTrigger.ORDER_ISSUED}), answer)
+    slots = {"missions_ab": IdleSlot(), "missions_c": IdleSlot(), slot: scripted}
+    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), **slots)
+    stored = create_pallet(plant.racks[0].slot(0, 0, "left", 0), plant.coordinator.skus["S1"])
+    staged = create_pallet(plant.areas[0].position(2, 10), plant.coordinator.skus["S1"])
+    confirmed: list[MissionConfirmed] = []
+    plant.env.bus.subscribe(confirmed.append, (MissionConfirmed,))
+    with pytest.raises(RunFailure) as failed:
+        checked_run(plant, steps=STEPS, until=700.0)()
+    diagnosis = failed.value.diagnosis
+    assert (failed.value.kind, diagnosis.slot, diagnosis.rule) == ("invalid_decision", slot, "not_permitted")
+    assert diagnosis.time == approx(600.0)
+    inputs = dict(diagnosis.inputs or {})
+    assert (inputs["rule_id"], inputs["type"]) == ("F-24", "C" if slot == "missions_ab" else "B")
+    assert confirmed == []
+
+
+def test_apply_outside_the_round_checks_no_slot() -> None:
+    """F-24, W25: the coordinator checks the slots' decisions only in its round. A script that calls
+    ``coordinator.apply(AssignArea(order-1, area-0.0))`` at 610, while ``controller.asking`` still names a slot that
+    may not answer it (``missions_c``, the last asked; in the round the same answer is refused ``not_permitted``, see
+    ``test_an_answer_outside_its_slot_is_not_permitted``), has it applied; a second call is refused by the assignment's
+    own rule, ``order_assigned_once``, raised to the caller with nothing changed."""
+    config = sr01_config().replace("run.seed", SEED + 21)
+    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot())
+    env, coordinator = plant.env, plant.coordinator
+    found: dict[str, Any] = {}
+
+    def script() -> Iterator[simpy.Event]:
+        yield env.timeout(610.0)
+        (order,) = plant.orders()
+        coordinator.controller.asking = "missions_c"
+        found["subjects"] = coordinator.apply(AssignArea(order, plant.areas[0]))
+        found["area"], found["assignment"] = order.area, order.assignment
+        try:
+            coordinator.apply(AssignArea(order, plant.areas[1]))
+        except control.InvalidDecision as error:
+            found["second"] = (error.rule, order.area, order.assignment)
+
+    env.process(script())
+    checked_run(plant, steps=STEPS, until=620.0)()
+    assert env.failure is None
+    assert found["subjects"] == ("order-1", "area-0.0")
+    assert (found["area"], found["assignment"]) == (plant.areas[0], 1)
+    assert found["second"] == ("order_assigned_once", plant.areas[0], 1)
+
+
+def test_the_view_shows_every_batch_by_order_sequence() -> None:
+    """F-22, P-01, P-02: ``batches()`` lists every batch made so far, by the order's sequence and then composition
+    order, with its state and line; the coordinator's own list is in release order. Order 2 is issued after order 1
+    with an earlier appointment, so it is released first (601 against 1200) and its first batch takes the only line;
+    no mission is decided, so the line keeps it."""
+    config = sr01_config().replace("run.seed", SEED + 22)
+    orders = [
+        Order(
+            sequence=1,
+            issue=600.0,
+            composition=(("S1", 2), ("S2", 1)),
+            appointment=2400.0,
+            deviation=0.0,
+            deadline=3000.0,
+        ),
+        Order(sequence=2, issue=601.0, composition=(("S2", 1),), appointment=1801.0, deviation=0.0, deadline=2401.0),
+    ]
+    plant = plant_of(config, orders, area_assignment=IdleSlot(), missions_ab=IdleSlot(), missions_c=IdleSlot())
+    view = plant.coordinator.view
+    found: dict[float, Any] = {}
+
+    def script() -> Iterator[simpy.Event]:
+        for t in (600.5, 700.0, 1210.0):
+            yield env.timeout(t - env.now)
+            found[t] = [(batch.id, batch.state, batch.line) for batch in view.batches()]
+
+    env = plant.env
+    env.process(script())
+    checked_run(plant, steps=STEPS, until=1220.0)()
+    (line,) = plant.lines
+    assert found[600.5] == []  # order 1 is issued, not released
+    assert found[700.0] == [("order-2/S2", "assigned", line)]
+    assert found[1210.0] == [
+        ("order-1/S1", "pending", None),
+        ("order-1/S2", "pending", None),
+        ("order-2/S2", "assigned", line),
+    ]
+    assert [batch.id for batch in plant.coordinator.batches()] == ["order-2/S2", "order-1/S1", "order-1/S2"]
+
+
+def test_the_view_counts_each_orders_committed_pallets_by_state() -> None:
+    """F-22, C-04: ``commitment_states(order)`` counts the order's committed pallets in the five states, which sum to
+    its committed count. Over SR-01's first order under the test policies, sampled every 0.5 s, its six pallets pass
+    one at a time from the rack to staging (one B vehicle: in the rack, then on board), then one at a time to the truck,
+    and stay delivered after the truck has left with them (2052.3); by SKU, four of S1 and two of S2."""
+    config = sr01_config().replace("run.seed", SEED + 23)
+    plant = plant_of(config, orders_of(config, SR01_ROWS[0]))
+    env, view = plant.env, plant.coordinator.view
+    assert COMMITMENT_STATES == ("in_rack", "to_staging", "in_staging", "to_truck", "delivered")
+    seen: list[tuple[int, ...]] = []
+    sums: set[bool] = set()
+
+    def watch() -> Iterator[simpy.Event]:
+        while True:
+            yield env.timeout(0.5)
+            for order in plant.orders():
+                states = view.commitment_states(order)
+                assert tuple(states) == COMMITMENT_STATES
+                counts = tuple(states.values())
+                sums.add(sum(counts) == sum(order.committed(sku) for sku, _ in order.composition))
+                if any(counts) and (not seen or seen[-1] != counts):
+                    seen.append(counts)
+
+    env.process(watch())
+    checked_run(plant, steps=STEPS, until=2100.0)()
+    assert plant.env.failure is None and sums == {True}
+    staging = [step for i in range(6) for step in ((1, 0, i, 0, 0), (0, 1, i, 0, 0))]
+    loading = [step for j in range(6) for step in ((0, 0, 5 - j, 1, j), (0, 0, 5 - j, 0, j + 1))]
+    assert seen == [*staging, (0, 0, 6, 0, 0), *loading]
+    (order,) = plant.orders()
+    assert order.loading_end == approx(2052.3) and plant.coordinator._committed_to(order) == ()
+    s1, s2 = (sku for sku, _ in order.composition)
+    assert dict(view.commitment_states(order, s1)) == {**dict.fromkeys(COMMITMENT_STATES, 0), "delivered": 4}
+    assert dict(view.commitment_states(order, s2))["delivered"] == 2
