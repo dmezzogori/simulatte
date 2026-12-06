@@ -22,6 +22,7 @@ nav = [
     { "Intralogistics" = "guides/intralogistics.md" },
     { "Pallets, Positions & Missions" = "guides/pallets-and-missions.md" },
     { "Decision Slots & the Coordinator" = "guides/decisions.md" },
+    { "The Plant Warehouse Model" = "guides/plant.md" },
     { "Events, Traces & KPIs" = "guides/events-and-traces.md" },
     { "Layouts & Networks" = "guides/layout.md" },
     { "The Studio map" = "guides/studio-map.md" },

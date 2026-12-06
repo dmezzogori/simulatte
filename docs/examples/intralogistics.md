@@ -2,7 +2,7 @@
 
 For generated lattices, lanes, ports and handles, see the [layout guide](../guides/layout.md).
 
-Five runnable scripts in [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) form a progressive learning path --- from a minimal setup to a full-shift distribution hub, then traffic control, then a model with the warehouse holders. The first three run under the default `FreeFlowController`, in which vehicles never wait for one another; the fourth and the fifth use `ReservationController`. In all five a `Coordinator` with a `Controller` of slots decides which vehicle takes which transport request and where idle vehicles rest; see [Decision slots](../guides/decisions.md).
+Six runnable scripts in [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) form a progressive learning path --- from a minimal setup to a full-shift distribution hub, then traffic control, then a model with the warehouse holders, then the plant warehouse model. The first three run under the default `FreeFlowController`, in which vehicles never wait for one another; the others use `ReservationController`. In all five a `Coordinator` with a `Controller` of slots decides which vehicle takes which transport request and where idle vehicles rest; see [Decision slots](../guides/decisions.md).
 
 See also: [Intralogistics API](../api/intralogistics.md)
 
@@ -13,6 +13,7 @@ See also: [Intralogistics API](../api/intralogistics.md)
 | [Advanced](#advanced) | 16 nodes (manual) | 5 | 5 | 4 buffers, battery lifecycle, charging slot, replenishment process, `FleetKPIs`, plots |
 | [Traffic](#traffic) | 13 nodes (manual) | 3 | 1 | `ReservationController`, `FastestRouter`, a passing place, `TrafficKPIs` |
 | [Components](#components) | 54 nodes (manual) | 6 | 1 | `Stand`, `Rack` with levels, `StagingArea` rows as lanes, `Dock` and `Truck`, three fleets, `WaitOnly` |
+| [Plant warehouse](#plant-warehouse) | 124 nodes (generated) | 3 | 2 | `PlantConfig`, `size`, a policy for every plant slot, `DemandTrace`, `attach_kpis()`, `WaitOnly` |
 
 ---
 
@@ -1736,23 +1737,396 @@ if __name__ == "__main__":
 
 ---
 
+## Plant warehouse
+
+**File:** [`examples/plant_warehouse.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/plant_warehouse.py)
+
+The plant model of `simulatte.intralogistics.plant`, in its first reference scenario (SR-01): one production line, a longitudinal rack block of 24 slots, a dock with two staging areas, one vehicle in each of the three fleets, and five orders of six pallets, one every 600 s, in a run of one hour. The library builds the network and fixes the physical rules; the script writes the policy of every slot that is left to the user. See the [plant guide](../guides/plant.md).
+
+**What it demonstrates:**
+
+- **The configuration as a file** --- `PlantConfig` written to a temporary JSON file and read back, as an experiment declares it
+- **The sizer** --- `size` computes the counts that the configuration gives by hand from the demand, with exact arithmetic, and reports `k_reference` and the nominal utilisations
+- **A policy of your own for every slot** --- area assignment, storage, retrieval and the missions of fleets A and B and of fleet C are written in the script; rest and charging are the fleet layer's stock slots, traffic is `WaitOnly` and routing `ShortestDistanceRouter`
+- **A demand trace** --- the five orders are a `DemandTrace`, so the run calls no generator and its orders are identified by a SHA-256 hash that the run writes back unchanged
+- **The plant's KPIs** --- `attach_kpis()` before the run, then the window means of the missions by type, read from `coordinator/<name>`
+
+**Output:**
+
+```
+SR-01 plant warehouse
+Sizer: the counts it computes equal the given ones: True; k_reference 484 s
+Nominal utilisation: lines 0.19, A 0.31, B 0.45, C 0.51, docks 0.49, staging 1.25
+Horizon 3600 s; orders issued 5, completed 3
+Order 1: loading end 2052.3 s, deadline 2400.0 s
+Lateness of order 1: 0.0 s
+A missions: 30 concluded, mean 27.7 s from confirmation
+B missions: 30 concluded, mean 61.5 s from confirmation
+C missions: 18 concluded, mean 42.1 s from confirmation
+Demand trace: 5 orders, sha256:8f699a661d4af5e02f35504029f7be1f82d29e7a683255b4384097122193046c
+Failures: none
+```
+
+Three of the five orders are complete at 3600 s. The nominal staging utilisation of 1.25 is SR-01's design: its two staging areas are saturated, so orders 3 to 5 wait for an area, and the scenario is accepted on its first order. Order 1 leaves at 2052.3 s, 347.7 s before its deadline. The 30 A and 30 B missions are the 30 pallets of the five orders, all of them produced and stored by the end; the 18 C missions are the pallets of the three trucks that were loaded.
+
+**Run it:**
+
+```bash
+uv run python examples/plant_warehouse.py
+```
+
+### Run it in the browser
+
+```python { .run }
+r"""The plant warehouse model: a configuration, the sizer, a policy of your own for every slot, a demand trace.
+
+The plant is the finished-goods warehouse of a production plant: production lines, a block of multi-level racks,
+staging areas of three rows, docks with trucks and three fleets of vehicles (A from the lines into the racks, B from the
+racks into the staging areas, C from the staging areas into the trucks). The library fixes the physical rules and the
+network; every decision they leave open belongs to a slot that you fill. This script is the first reference scenario,
+SR-01: one line, one dock with two staging areas, one vehicle in each fleet and five orders of six pallets.
+
+1. The configuration is written to a JSON file and read back, as an experiment declares it as an input file.
+2. The sizer computes the counts that the configuration gives by hand, from the demand, as a check on SR-01's.
+3. The controller fills every slot: area assignment, storage, retrieval and the missions of fleets A and B and of fleet
+   C are written here; rest and charging are the stock slots of the fleet layer; traffic is ``WaitOnly`` and routing
+   ``ShortestDistanceRouter``. Charging is asked for only when the configuration has an active battery.
+4. The five orders are a ``DemandTrace``, so the run calls no generator and its orders are identified by a hash.
+5. The plant's KPIs are attached before the run, which stops at 3600 s.
+
+The policies are written for this scenario, not reference policies. Each fleet has one vehicle, so the rule of the
+reference policies that keeps one active mission in a staging row never binds here and is left out; the rule that keeps
+one active mission in a rack aisle is kept, since the aisle is shared by fleets A and B.
+"""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from simulatte.environment import Environment
+from simulatte.failures import RunFailure
+from simulatte.intralogistics import Assign, NearestParking, ShortestDistanceRouter, ThresholdThenFull, Wait, WaitOnly
+from simulatte.intralogistics.plant import (
+    AREA_ASSIGNMENT_TRIGGERS,
+    MISSIONS_AB_TRIGGERS,
+    MISSIONS_C_TRIGGERS,
+    AssignArea,
+    CustomComposer,
+    DemandConfig,
+    DemandSummary,
+    DemandTrace,
+    Dist,
+    DockConfig,
+    EnergyConfig,
+    FleetsConfig,
+    NetworkConfig,
+    Order,
+    PlantConfig,
+    PlantController,
+    ProductionConfig,
+    RunConfig,
+    SkuRecord,
+    Targets,
+    VehicleConfig,
+    WarehouseConfig,
+    build_plant,
+    size,
+)
+
+if TYPE_CHECKING:
+    from enum import StrEnum
+
+    from simulatte.intralogistics import AGV, Pallet, Position
+    from simulatte.intralogistics.plant import PlantView, ShippingOrder
+    from simulatte.intralogistics.sku import SKU
+
+HORIZON = 3600.0
+"""Seconds simulated: ``run.warm_up`` plus ``run.observation_duration``."""
+
+
+# --- The configuration ----------------------------------------------------------------------------------------------
+
+
+def vehicle(*, lifts: bool) -> VehicleConfig:
+    """A vehicle of 1 m/s with the service times of SR-01; fleets A and B lift at 0.5 m/s, fleet C does not."""
+    lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
+    return VehicleConfig(
+        v_loaded=1,
+        v_unloaded=1,
+        acceleration=0.5,
+        deceleration=0.5,
+        t_pickup_base=4,
+        t_dropoff_base=4,
+        vehicle_length=0,
+        min_gap=0,
+        **(lift if lifts else {}),
+    )
+
+
+def sr01() -> PlantConfig:
+    """SR-01 (companion section 16.1): a longitudinal warehouse of 2 x 1 modules, every count given by hand."""
+    return PlantConfig(
+        demand=DemandConfig(
+            skus=(SkuRecord("S1"), SkuRecord("S2")),
+            sku_count=2,
+            Q=6,
+            composition=CustomComposer(
+                identity="fixed", version="1", parameters={"composition": [["S1", 4], ["S2", 2]]}
+            ),
+            order_interarrival_time=Dist.constant(600),
+            order_lead_time=Dist.constant(1200),
+            arrival_deviation=Dist.constant(0),
+            loading_time_allowance=600,
+        ),
+        production=ProductionConfig(pallet_production_time=5, N_lines=1, line_utilization=1, k=1200, safety_factor_k=1),
+        docks=DockConfig(N_docks=1, staging_areas_by_dock=2, g_s=0.8, g_d=0.8, dock_utilization=1),
+        warehouse=WarehouseConfig(
+            warehouse_layout="longitudinal",
+            rack_span_positions=3,
+            n_levels=2,
+            n_cross_aisles=0,
+            N_x=2,
+            N_y=1,
+            aspect_ratio=0.5,
+            target_occupancy=0.8,
+            search_radius=0,
+            aisle_clear_width=3,
+        ),
+        network=NetworkConfig(d_1=5, d_2=5, d_3=5, node_capacity=1, congestion=True),
+        fleets=FleetsConfig(
+            A=vehicle(lifts=True),
+            B=vehicle(lifts=True),
+            C=vehicle(lifts=False),
+            N_A=1,
+            N_B=1,
+            N_C=1,
+            fleet_utilization={"A": 1, "B": 1, "C": 1},
+            fleet_availability={"A": 1, "B": 1, "C": 1},
+            management_AB="separate",
+            management_C="shared",
+        ),
+        energy=EnergyConfig(battery="inactive"),
+        run=RunConfig(warm_up=0, observation_duration=3600, replication_count=1, seed=20261129),
+    )
+
+
+def five_orders() -> DemandTrace:
+    """SR-01's orders: one every 600 s from 600 s, each of 4 pallets of S1 and 2 of S2, the truck due 1200 s after the
+    issue and the loading deadline 600 s after that."""
+    return DemandTrace(
+        ("S1", "S2"),
+        tuple(
+            Order(
+                sequence=n,
+                issue=600.0 * n,
+                composition=(("S1", 4), ("S2", 2)),
+                appointment=600.0 * n + 1200.0,
+                deviation=0.0,
+                deadline=600.0 * n + 1800.0,
+            )
+            for n in range(1, 6)
+        ),
+    )
+
+
+# --- The slots -------------------------------------------------------------------------------------------------------
+
+
+class AssignWhenReleasable:
+    """Area assignment: orders by appointment; the first that is releasable (appointment less ``k``) gets the first
+    free area. With no free area it answers None and is asked again when an area is freed; with none releasable it asks
+    again at the next release."""
+
+    listens: frozenset[StrEnum] = AREA_ASSIGNMENT_TRIGGERS
+
+    def decide(self, view: PlantView) -> AssignArea | Wait | None:
+        free = view.free_areas()
+        if not free:
+            return None
+        later = []
+        for order in sorted(view.eligible(), key=lambda order: (order.appointment, order.sequence)):
+            if order.release <= view.now:
+                return AssignArea(order, free[0])
+            later.append(order.release)
+        return Wait(until=min(later)) if later else None
+
+
+class NearestSlots:
+    """Storage: the free rack slots by route distance from the pallet's line, nearest first. A helper slot proposes and
+    reserves nothing: the missions slot chooses among its answers."""
+
+    def choose(self, view: PlantView, pallet: Pallet) -> list[Position]:
+        origin = pallet.holder
+        assert origin is not None
+        ranked = [(view.distance(origin, slot, loaded=True), n, slot) for n, slot in enumerate(view.free_slots())]
+        return [slot for distance, _, slot in sorted(ranked, key=lambda entry: entry[:2]) if distance < float("inf")]
+
+
+class OldestPallets:
+    """Retrieval: the available pallets of a SKU, the one that entered the warehouse first first."""
+
+    def choose(self, view: PlantView, order: ShippingOrder, sku: SKU) -> list[Pallet]:
+        return sorted(view.stock(sku), key=lambda pallet: (view.entered_at(pallet) or 0.0, view.ordinal(pallet)))
+
+
+def nearest(view: PlantView, vehicles: tuple[AGV, ...], pallet: Pallet) -> AGV | None:
+    """The vehicle with the cheapest route to the pallet from where its next travel would start, or None."""
+    origin = pallet.holder
+    assert origin is not None
+    costs = [
+        (view.route_cost(agv, view.start_node(agv, pick_up=origin), origin), n, agv) for n, agv in enumerate(vehicles)
+    ]
+    costs = [entry for entry in costs if entry[0] < float("inf")]
+    return min(costs, key=lambda entry: entry[:2])[2] if costs else None
+
+
+class StoreThenRetrieve:
+    """Missions of fleets A and B, one mission per answer and none queued. A pallet ready on a line goes, with the
+    nearest free A vehicle, to the first slot the storage slot proposes; else, for the assigned orders by appointment,
+    the first pallet the retrieval slot proposes for a SKU with a positive residual goes to the order's next drop-off
+    position with the nearest free B vehicle. A request whose rack slot lies in an aisle held for the vehicle is passed
+    over: the reference policies keep one active mission per rack aisle (a rule of the policies, not of the plant)."""
+
+    listens: frozenset[StrEnum] = MISSIONS_AB_TRIGGERS
+
+    def decide(self, view: PlantView) -> Assign | None:
+        for pallet in view.ready_pallets():
+            agv = nearest(view, view.free_vehicles(view.fleet_of("A")), pallet)
+            if agv is None:
+                continue
+            held = view.held_aisles(agv)
+            slot = next((slot for slot in view.storage(pallet) if view.aisle_of(slot) not in held), None)
+            if slot is not None:
+                return Assign(pallet, slot, agv)
+        vehicles = view.free_vehicles(view.fleet_of("B"))
+        if not vehicles:
+            return None
+        for order in sorted((order for order in view.orders() if order.area is not None), key=lambda o: o.appointment):
+            destination = view.drop_position(order)
+            if destination is None:
+                continue
+            for sku, _ in order.composition:
+                if order.residual(sku) <= 0:
+                    continue
+                for pallet in view.retrieval(order, sku):
+                    agv = nearest(view, vehicles, pallet)
+                    if agv is not None and view.aisle_of(pallet.holder) not in view.held_aisles(agv):
+                        return Assign(pallet, destination, agv)
+        return None
+
+
+class LoadNextPallet:
+    """Missions of fleet C: for the first order whose truck is at its dock, the first pallet of its current column goes
+    to the truck's first free position with the nearest free C vehicle that the dedication allows."""
+
+    listens: frozenset[StrEnum] = MISSIONS_C_TRIGGERS
+
+    def decide(self, view: PlantView) -> Assign | None:
+        vehicles = view.free_vehicles(view.fleet_of("C"))
+        for order in sorted((order for order in view.orders() if order.truck is not None), key=lambda o: o.assignment):
+            destination, truck = view.truck_position(order), order.truck
+            if destination is None or truck is None:
+                continue
+            dedicated = view.dedicated_to(truck)
+            allowed = tuple(
+                agv for agv in vehicles if dedicated in (None, agv) and view.dedication(agv) in (None, truck)
+            )
+            for pallet in view.pick_pallets(order)[:1]:
+                agv = nearest(view, allowed, pallet)
+                if agv is not None:
+                    return Assign(pallet, destination, agv)
+        return None
+
+
+def controller(config: PlantConfig) -> PlantController:
+    """Every slot filled: the five above, the stock rest slot and, with an active battery, the stock charging slot,
+    ``WaitOnly`` for traffic and the shortest route."""
+    battery = config.with_defaults().energy.battery == "active"
+    return PlantController(
+        area_assignment=AssignWhenReleasable(),
+        storage=NearestSlots(),
+        retrieval=OldestPallets(),
+        missions_ab=StoreThenRetrieve(),
+        missions_c=LoadNextPallet(),
+        rest=NearestParking(),
+        charging=ThresholdThenFull(threshold=0.2) if battery else None,
+        traffic=WaitOnly(),
+        routing=ShortestDistanceRouter(),
+    )
+
+
+# --- The run ---------------------------------------------------------------------------------------------------------
+
+
+def main() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "plant.json"
+        sr01().write(path)
+        config = PlantConfig.read(path)  # an experiment declares this file as an input
+
+        # The sizer computes, from the demand, the counts that SR-01 gives by hand (here the same ones).
+        counts = ("production.N_lines", "docks.N_docks", "warehouse.N_x", "warehouse.N_y", "fleets.N_A", "fleets.N_B")
+        base = config.with_overrides(dict.fromkeys((*counts, "fleets.N_C"), None))
+        report = size(DemandSummary.from_config(base), Targets.from_config(base), base)
+        assert report.ok and report.config is not None
+        same = all(report.config.get(path) == config.get(path) for path in (*counts, "fleets.N_C"))
+        utilization = ", ".join(f"{key} {float(value):.2f}" for key, value in report.utilizations.items())
+        print("SR-01 plant warehouse")
+        print(
+            f"Sizer: the counts it computes equal the given ones: {same}; k_reference {report.values['k_reference']} s"
+        )
+        print(f"Nominal utilisation: {utilization}")
+
+        with Environment() as env:
+            plant = build_plant(env, config, controller=controller(config), demand=five_orders())
+            collectors = plant.attach_kpis()
+            try:
+                plant.run()
+                failure = "none"
+            except RunFailure as error:
+                failure = f"{error.kind} at t = {error.diagnosis.time:.1f} s"
+            kpis = collectors.plant.scalars()
+
+            first = plant.orders()[0]
+            done = [order for order in plant.orders() if order.completed]
+            print(f"Horizon {plant.horizon:.0f} s; orders issued {len(plant.orders())}, completed {len(done)}")
+            print(f"Order 1: loading end {first.loading_end:.1f} s, deadline {first.deadline:.1f} s")
+            lateness = max(0.0, (first.loading_end or plant.horizon) - first.deadline)
+            print(f"Lateness of order 1: {lateness:.1f} s")
+            for kind in "abc":
+                count, mean = kpis[f"coordinator/{kind}_missions"], kpis[f"coordinator/{kind}_mission_time_mean"]
+                print(f"{kind.upper()} missions: {count:.0f} concluded, mean {mean:.1f} s from confirmation")
+            written = Path(directory) / "demand-trace.jsonl"
+            plant.demand_trace.write(written)
+            print(f"Demand trace: {len(plant.demand_trace.orders)} orders, {DemandTrace.read(written).sha256}")
+            print(f"Failures: {failure}")
+
+
+if __name__ == "__main__":
+    main()
+```
+
+---
+
 ## Feature progression
 
-| Concept | Simple | Intermediate | Advanced | Traffic | Components |
-|---------|--------|--------------|---------|---------|------------|
-| Graph construction | `build_simple_system()` | Manual `Node`/`Arc`/`LayoutGraph` | Manual, 16 nodes | Manual, 13 nodes, one-way loops and a siding | Manual, 54 nodes, one-way roads, lay-bys and two-way rows |
-| Buffers | 2 (a source and a sink) | 2 | 4 | 4 (a source and a sink per store) | None: a stand, a rack, a staging area and a truck take their place |
-| SKUs | 1 | 3 (varied weight/volume) | 5 | 1 | 1 |
-| Fleet size | 2 | 3 | 5 | 3 | 3 fleets of 2 |
-| Dispatch slot | `NearestIdle` (default of the builder) | `NearestIdle` | `RoundRobin` | `NearestIdle` | One slot of its own for each fleet |
-| Rest slot | `StayInPlace` (default of the builder) | `NearestParking` | `NearestParking` | `NearestParking`, in the siding | `NearestParking`, in a lay-by |
-| Charging slot | `ThresholdThenFull(0.6)` (default of the builder) | None | `ThresholdThenFull(0.2)` | None | `ThresholdThenFull(0.3)` |
-| Battery | 100 units, a charging station | Not a concern | Realistic drain + `ChargingStation` | Not a concern | 1000 units, a charging station for each fleet |
-| Speed profile | Default | Basic `TrapezoidalProfile` | With battery/load degradation | `TrapezoidalProfile` without battery degradation | `TrapezoidalProfile` without battery degradation |
-| Replenishment | None | None | A process of the example that opens requests | None | A process of the example puts a pallet on the stand |
-| KPIs | None | None | `FleetKPIs` | `TrafficKPIs` | None: counts of concluded missions |
-| Time-series | None | 2 plots | 4 plots | None | None |
-| Order flow | All at once | Staggered batches | Continuous random arrivals | Every 30 s, alternating directions | A pallet every 30 s while the stand is free |
-| Due dates | None | None | Random due dates | None | None |
-| Simulation duration | 2 min | 2 hours | 8 hours (full shift) | Until the last order is delivered (~15 min) | 1 hour |
-| Traffic control | Free flow | Free flow | Free flow | `ReservationController` + `FastestRouter` | `ReservationController` + `WaitOnly` |
+| Concept | Simple | Intermediate | Advanced | Traffic | Components | Plant |
+|---------|--------|--------------|---------|---------|------------|-------|
+| Graph construction | `build_simple_system()` | Manual `Node`/`Arc`/`LayoutGraph` | Manual, 16 nodes | Manual, 13 nodes, one-way loops and a siding | Manual, 54 nodes, one-way roads, lay-bys and two-way rows | Generated from the configuration, 124 nodes, two-lane backbones |
+| Buffers | 2 (a source and a sink) | 2 | 4 | 4 (a source and a sink per store) | None: a stand, a rack, a staging area and a truck take their place | None: lines with stands, a rack, two staging areas, a dock |
+| SKUs | 1 | 3 (varied weight/volume) | 5 | 1 | 1 | 2 |
+| Fleet size | 2 | 3 | 5 | 3 | 3 fleets of 2 | 3 fleets of 1 |
+| Dispatch slot | `NearestIdle` (default of the builder) | `NearestIdle` | `RoundRobin` | `NearestIdle` | One slot of its own for each fleet | None: slots of the plant (area assignment, storage, retrieval, missions A and B, missions C) |
+| Rest slot | `StayInPlace` (default of the builder) | `NearestParking` | `NearestParking` | `NearestParking`, in the siding | `NearestParking`, in a lay-by | `NearestParking` |
+| Charging slot | `ThresholdThenFull(0.6)` (default of the builder) | None | `ThresholdThenFull(0.2)` | None | `ThresholdThenFull(0.3)` | `ThresholdThenFull` only with an active battery (inactive here) |
+| Battery | 100 units, a charging station | Not a concern | Realistic drain + `ChargingStation` | Not a concern | 1000 units, a charging station for each fleet | Inactive |
+| Speed profile | Default | Basic `TrapezoidalProfile` | With battery/load degradation | `TrapezoidalProfile` without battery degradation | `TrapezoidalProfile` without battery degradation | Trapezoidal: 1 m/s, 0.5 m/s² (lift 0.5 m/s) |
+| Replenishment | None | None | A process of the example that opens requests | None | A process of the example puts a pallet on the stand | Production lines, one batch for each order and SKU |
+| KPIs | None | None | `FleetKPIs` | `TrafficKPIs` | None: counts of concluded missions | `PlantKPIs` (and `FleetKPIs`, `TrafficKPIs`) |
+| Time-series | None | 2 plots | 4 plots | None | None | None |
+| Order flow | All at once | Staggered batches | Continuous random arrivals | Every 30 s, alternating directions | A pallet every 30 s while the stand is free | Five orders, one every 600 s, as a demand trace |
+| Due dates | None | None | Random due dates | None | None | Appointment and deadline of each order |
+| Simulation duration | 2 min | 2 hours | 8 hours (full shift) | Until the last order is delivered (~15 min) | 1 hour | 1 hour |
+| Traffic control | Free flow | Free flow | Free flow | `ReservationController` + `FastestRouter` | `ReservationController` + `WaitOnly` | `ReservationController` + `WaitOnly` |

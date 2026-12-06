@@ -145,11 +145,46 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   transport requests nobody has taken. Studio's reader
   still opens recordings of 0.18.0 and skips their warehouses and orders. Stands, racks, staging areas and docks are
   drawn with the plain glyph of a kind the map does not know, and a truck is not drawn, until the map draws them.
+- **The plant warehouse model** (`simulatte.intralogistics.plant`; neither `import simulatte` nor `import simulatte.intralogistics`
+  loads it). The finished-goods warehouse of a production plant, built from one configuration, run with the policies you
+  write, and measured by one set of KPIs: production lines, a block of multi-level racks, staging areas whose rows are
+  lanes, docks with trucks, and three fleets (A from the lines into the racks, B from the racks into staging, C from
+  staging into the trucks), a first version of a warehouse benchmark environment. `PlantConfig` is a frozen tree
+  (`demand`, `production`, `docks`, `warehouse`, `network`, `fleets`, `energy`, `run`) with the origin of each value
+  (given, default or computed), read from and written to JSON (schema `simulatte.plant-config`, numbers as decimal
+  text; a hand-edited dependent default, `skus`, `parking_capacity` or `aspect_ratio`, is recomputed unless its entry of
+  `origins` is removed); `validate` lists every problem with its rule id; `size(demand, targets, base)` computes the
+  counts and `k` the configuration leaves out in exact fractions and reports every intermediate value; `plant_geometry`
+  and `plant_network` give the geometry and the network by one procedure for both orientations (node ids with `:`,
+  two-lane backbones, each staging row a lane zone and each rack aisle one capacity-1 hold-back zone with no corridor
+  over it, every aisle node a service node). `build_plant(env, config, controller=, demand=)` runs a preflight that
+  lists every required slot the controller leaves empty (`PreflightError`), builds the components, the fleets and the
+  plant coordinator, and returns a `Plant`; it uses the environment's seed, and `plant_environment(config)` makes an
+  environment with the configuration's seed and warm-up. The plant applies the fixed rules (production of each batch on a
+  free line chosen at random, the columns of a staging area, the yard and the dock's admission in the order of
+  assignment, commitment at the confirmation of a B mission, departure) and leaves every other decision to a slot:
+  `PlantController` holds area assignment, storage and retrieval (helpers), missions A and B, missions C, rest, charging,
+  traffic and routing; the round asks them in that order, each slot sees `PlantView`, may read the demand's laws from
+  `view.config` and never a realisation before its event, and an invalid decision fails the run with the plant's inputs in
+  its diagnosis. Demand is a factory (`DemandGenerator`, `DemandContext`, `check_order`; a violation is a `DemandError`,
+  which is not a `RunFailure`) or a `DemandTrace`, a canonical JSON Lines file whose SHA-256 identifies it, which a run
+  writes as it issues orders (under `env.artifacts_dir`) and another run replays with no generator. `Plant.attach_kpis()`
+  attaches `PlantKPIs` (orders and lateness, yard waits and dock stays, throughput, utilisation of docks, racks and
+  staging areas, missions by type, occupancy of the fleets) with `FleetKPIs` and `TrafficKPIs` of each fleet; a run that
+  fails reports its KPIs over the window up to the failure, and an experiment counts it apart by kind and keeps it out of
+  every mean. Events: `order.*`, `batch.*`, `production.*`, `column.*`, `area.freed`, `commitment.*`, `truck.yard_arrived`,
+  `truck.admitted`, `dedication.*`; `production_line` is a layout kind (schema 1.2). Known limits, written out in the
+  guide: three or four vehicles on one backbone can deadlock under `WaitOnly` (two examples are pinned) and a policy that
+  queues vehicles for one rack aisle or staging row meets that limit; `StayInPlace` is not a plant rest policy; the
+  length of a vehicle against the rows' junctions and last legs is not checked.
 - **Documentation.** Two guides, [Pallets, positions and missions](docs/guides/pallets-and-missions.md) and
   [Decision slots, the coordinator and the controller](docs/guides/decisions.md), the intralogistics guide and API
   revised, the four examples, the building tutorial and both agent skills rewritten for the new layer; the guides
-  describe the new holders and lanes, the layout guide the kinds and schema 1.2, and a fifth example,
-  `examples/intralogistics_components.py`, runs a model with a stand, a rack, a staging area and a dock.
+  describe the new holders and lanes, the layout guide the kinds and schema 1.2, a fifth example,
+  `examples/intralogistics_components.py`, runs a model with a stand, a rack, a staging area and a dock, and a sixth,
+  `examples/plant_warehouse.py`, runs the plant model with a policy of your own for every slot. A third guide,
+  [The plant warehouse model](docs/guides/plant.md), writes out the plant's configuration, sizer, geometry, fixed rules,
+  slots, demand and trace, KPIs, failures, experiments and known limits; the API page has a plant section.
 
 ### Changed
 

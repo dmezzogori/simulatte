@@ -935,3 +935,160 @@ one, `nodes` maps these role names to handles. With no `controller` it makes the
 environment is joined instead. AGVs are named `vehicle-<i>` (`<prefix>agv-<i>` with a prefix). A threshold of 0.6 leaves the
 default 100-unit battery enough for the worst case between two decisions; `ThresholdThenFull()` (0.2) fails the run with
 `battery_depleted` after four deliveries.
+
+## Plant warehouse model
+
+`simulatte.intralogistics.plant` (nothing outside it imports it; `import simulatte.intralogistics` does not load it). Guide:
+`docs/guides/plant.md`; every rule is cited by its id in the companion, `specs/2026-12-02-plant-warehouse-model.md`.
+
+### Configuration
+
+```python
+@dataclass(frozen=True)
+class PlantConfig:  # demand, production, docks, warehouse, network, fleets, energy, run, origins
+    demand: DemandConfig  # skus, sku_count, Q, composition, order_interarrival_time, order_lead_time, arrival_deviation, loading_time_allowance
+    production: ProductionConfig  # pallet_production_time, N_lines, line_utilization, k, safety_factor_k, k_initial, max_iterations_k
+    docks: DockConfig  # N_docks, staging_areas_by_dock, g_s, g_d, dock_utilization
+    warehouse: WarehouseConfig  # warehouse_layout, rack_span_positions, n_levels, pallet_*, clearances, aisle_clear_width, n_cross_aisles, l_cross_aisles, N_x, N_y, aspect_ratio, target_occupancy, search_radius
+    network: NetworkConfig  # d_1, d_2, d_3, interface_movements, node_capacity, cross_aisle_capacity, congestion, parking_capacity
+    fleets: FleetsConfig  # A, B, C (VehicleConfig), N_A, N_B, N_C, fleet_utilization, fleet_availability, management_AB, management_C
+    energy: EnergyConfig  # battery, E_max, consumption_by_meter, charging_rate, initial_charge
+    run: RunConfig  # warm_up, observation_duration, replication_count, seed
+    origins: Mapping[str, Literal["default", "computed"]] = {}  # a path that is absent is given
+
+    def origin(self, path: str) -> Literal["given", "default", "computed"]: ...
+    def get(self, path: str) -> Any: ...  # KeyError for a path that names nothing
+    def replace(self, path: str, value: Any, *, origin: str = "given") -> PlantConfig: ...  # dependent defaults follow (X-14)
+    def with_overrides(self, values: Mapping[str, Any]) -> PlantConfig: ...  # keys: dotted paths, or "__" for "."
+    def with_defaults(self) -> PlantConfig: ...  # a dependent default with origin "default" is recomputed
+    def to_dict(self) -> dict: ...
+    def to_json(self) -> str: ...  # schema "simulatte.plant-config", version 1, sorted keys, numbers as their own text
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> PlantConfig: ...  # ValueError for an unknown key
+    @classmethod
+    def from_json(cls, text: str) -> PlantConfig: ...
+    @classmethod
+    def read(cls, path) -> PlantConfig: ...
+    def write(self, path) -> None: ...
+```
+
+A count is an `int` (a bool or a decimal is kept as given and reported by `validate`); any other number is a `Decimal`, a float
+through its `repr`. The part classes, `Dist` (`constant`, `exponential`, `uniform`, `gamma`, `triangular`), `SkuRecord`,
+`CustomComposer` and `Profiles` are importable from the package.
+
+```python
+def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]: ...  # error, warning, notice; never corrects
+@dataclass(frozen=True)
+class Problem: path: str; value: str; constraint: str; rule: str; severity: Literal["error", "warning", "notice"]
+class ConfigError(ValueError): problems: tuple[Problem, ...]
+
+def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingReport: ...
+DemandSummary.from_config(config, *, pallet_shares=None); Targets.from_config(config)
+class SizingReport:  # config (None after an error), inputs, values, candidates, iterations, k_mode, utilizations, warnings, errors; ok, to_dict()
+
+def plant_geometry(config: PlantConfig) -> PlantGeometry: ...  # exact fractions; ConfigError for an invalid configuration
+def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lanes: Literal[1, 2] = 2) -> PlantNetwork: ...
+class PlantNetwork: graph, capacities, zones, roles, service_nodes; aisle_zones, aisle_nodes()
+```
+
+### Builder and the plant
+
+```python
+def plant_environment(config: PlantConfig, **kwargs) -> Environment: ...  # Environment(seed=run.seed, ...) with configure_kpis(warmup=run.warm_up)
+def preflight(config: PlantConfig, controller: PlantController) -> Preflight: ...  # required, missing, ok
+def build_plant(env: Environment, config: PlantConfig, *, controller: PlantController, demand: DemandFactory | DemandTrace) -> Plant: ...
+# ConfigError, PreflightError, ValueError (a coordinator already exists, env.warmup != run.warm_up, a name clash, a trace whose SKUs
+# are not the configuration's), RuntimeError (activated), LayoutError (a network is declared). Uses the environment's seed, never run.seed.
+
+class Plant:  # env, config, geometry, network, coordinator, lines, stands, racks, areas, docks, fleets, parking, stations, traffic_controller, router, horizon
+    def fleet_of(self, role: Literal["A", "B", "C"]) -> Fleet: ...
+    def orders(self) -> tuple[ShippingOrder, ...]: ...
+    demand_trace: DemandTrace  # the orders issued so far
+    def run(self) -> None: ...  # env.run(until=horizon)
+    def attach_kpis(self) -> PlantCollectors: ...  # before activation; RuntimeError after, nothing attached
+```
+
+Ids: `line-L<i>`, `stand-L<i>`, `rack-W<k>`, `area-<g>.<a>`, `dock-D<g>`, `parking-<f>`, `station-<f>`, `fleet-A`, `fleet-B`,
+`fleet-C` (`fleet-AB` under shared management), `coordinator`, vehicles `<key>-<i>`, trucks `truck-order-<n>`; nodes use `:`.
+
+### Slots, view and decisions
+
+```python
+class PlantController(Controller):
+    def __init__(self, *, area_assignment=None, storage=None, retrieval=None, missions_ab=None, missions_c=None,
+                 rest=None, charging=None, traffic=None, routing=None, uses_helpers: bool = True) -> None: ...
+# A joint controller overrides decide(view) and is required only traffic and routing.
+
+class AreaAssignment(Protocol):  listens: frozenset[StrEnum]; def decide(self, view: PlantView) -> AssignArea | Wait | None
+class Storage(Protocol):         def choose(self, view, pallet) -> Sequence[Position]      # free, unreserved rack slots, best first
+class Retrieval(Protocol):       def choose(self, view, order, sku) -> Sequence[Pallet]    # available pallets of the SKU, best first
+class MissionsAB(Protocol):      listens; def decide(self, view) -> Assign | Revoke | ReplacePallet | Wait | None
+class MissionsC(Protocol):       listens; def decide(self, view) -> Assign | Revoke | Wait | None
+@dataclass(frozen=True) class AssignArea: order: ShippingOrder; area: StagingArea
+```
+
+The round's order: area assignment, charging, missions A and B, missions C, rest. `PERMITTED` maps a slot to the decisions it may
+answer; a missions slot answers its own mission types only (`not_permitted`). Trigger sets: `AREA_ASSIGNMENT_TRIGGERS`,
+`MISSIONS_AB_TRIGGERS`, `MISSIONS_C_TRIGGERS`, `REST_TRIGGERS`, `CHARGING_TRIGGERS`; `PlantTrigger` members: `ORDER_ISSUED`,
+`ORDER_RELEASED`, `LINE_FREED`, `PALLET_READY`, `PALLET_STORED`, `MISSION_REVOKED`, `AREA_ASSIGNED`, `COLUMN_OPENED`,
+`PALLET_STAGED`, `ROW_LEFT`, `AISLE_LEFT`, `COLUMN_DONE`, `AREA_FREED`, `TRUCK_IN_YARD`, `TRUCK_ADMITTED`, `DOCK_FREED`,
+`ORDER_COMPLETED`, `DEDICATION_ENDED` (`ROW_LEFT` and `AISLE_LEFT` come from `PlantRules.departed`). `PLANT_RULES` holds the plant's
+rule names, `PLANT_RULE_IDS` the companion id of every rule name it can meet (the diagnosis' `inputs["rule_id"]`).
+
+`PlantView` (the generic `View` and): `k`, `config`, `orders()`, `releasable()`, `eligible()`, `lines()`, `batches()`,
+`ready_pallets()`, `ready_at(pallet)`, `racks()`, `free_slots()`, `level_height(slot)`, `entered_at(pallet)`, `aisle_of(slot)`,
+`vehicle_aisle(agv)`, `held_aisles(agv)`, `stock(sku)`, `commitment(pallet)`, `commitment_states(order, sku=None)`,
+`ordinal(pallet)`, `areas()`, `free_areas()`, `order_of(area)`, `drop_position(order)`, `pick_pallets(order)`, `docks()`,
+`dock_queue(dock)`, `yard()`, `truck_position(order)`, `fleet_of(role)`, `free_vehicles(fleet)`, `dedication(agv)`,
+`dedicated_to(truck)`, `start_node(agv, pick_up=)`, `distance(origin, destination, loaded=)`, `route_length(...)`, `storage(pallet)`,
+`retrieval(order, sku)`. A `ShippingOrder` has `id`, `sequence`, `issue`, `appointment`, `deadline`, `release`, `composition`,
+`quantity`, `residual(sku)`, `committed(sku)`, `area`, `dock`, `assignment`, `assigned_at`, `actual_arrival` (None until the
+truck arrives), `truck`, `entered_at`, `loading_end`, `completed`, `open_column`, `pick_column`.
+
+### Demand and the demand trace
+
+```python
+@dataclass(frozen=True)
+class Order: sequence: int; issue: float; composition: tuple[tuple[str, int], ...]; appointment: float; deviation: float; deadline: float; profile: int | None = None
+class DemandGenerator(Protocol): name: str; def next_order(self) -> Order | None   # may declare quantity: int
+DemandFactory = Callable[[DemandContext], DemandGenerator]   # may define check(config); DemandContext: skus, Q, config, k, stream(name)
+class DemandError(ValueError): generator, order, output, constraint   # not a RunFailure
+
+@dataclass(frozen=True)
+class DemandTrace:
+    skus: tuple[str, ...]; orders: tuple[Order, ...]
+    sha256: str  # "sha256:" + hex of to_bytes()
+    def to_bytes(self) -> bytes: ...  # canonical JSON Lines: header, then one order per line
+    @classmethod
+    def from_bytes(cls, data: bytes) -> DemandTrace: ...  # ValueError naming the first non-canonical line
+    @classmethod
+    def read(cls, path) -> DemandTrace: ...
+    def write(self, path) -> None: ...
+    def until(self, horizon: float) -> DemandTrace: ...  # the orders issued before the horizon
+```
+
+With `env.artifacts_dir` set the plant writes the trace to `TRACE_FILE` (`demand-trace.jsonl`) as orders are issued. `check_order`
+checks one order (D-02).
+
+### KPIs
+
+`PlantKPIs(plant)` is a `Collector` scoped to the coordinator: keys `coordinator/<name>`. `PlantCollectors(plant, fleets, traffic)`
+is what `Plant.attach_kpis()` returns. Names: `planned_duration`, `observed_duration`, `orders_due`, `orders_completed`,
+`orders_incomplete`, `incomplete_share`, `lateness_mean`, `lateness_max`, `late_share`, `overdue_count`, `overdue_delay_mean`,
+`overdue_delay_max`, `backlog_past_deadline`, `backlog_not_past_deadline`, `yard_wait_*` and `dock_stay_*` (`count`, `mean`,
+`open_count`, `open_mean`), `truck_throughput`, `pallet_throughput`, `dock_utilization`, `rack_occupancy_mean`, `rack_occupancy_max`,
+`rack_occupancy_relative`, `rack_free_mean`, `rack_reserved_mean`, `staging_pallets_mean`, `staging_assigned_share`,
+`staging_assigned_empty_share`, `<area id>:pallets_mean`, `:assigned_share`, `:assigned_empty_share`, for `t` in `a`, `b`, `c`
+`<t>_missions`, `<t>_mission_time_mean`, `<t>_active_time_mean`, `<t>_loaded_distance_mean`, `<t>_unloaded_distance_mean`,
+`<t>_service_time_mean` (without the travel inside a truck), `<t>_open_missions`, `<t>_open_partial_mean`,
+`operational_occupancy`, `productive_activity` and per fleet key `<key>:operational_occupancy`, `<key>:productive_activity`. A
+mean over no observation is absent and its count is 0; after a failure the window is `[t_0, t_stop]`, and before the warm-up
+ends every duration-based KPI is absent.
+
+### Events
+
+`order.issued`, `order.released`, `order.assigned`, `order.completed`, `batch.assigned`, `production.started`,
+`production.finished`, `batch.completed`, `column.opened`, `column.done`, `area.freed`, `commitment.made`,
+`commitment.released`, `truck.yard_arrived`, `truck.admitted`, `dedication.started`, `dedication.ended` (classes in
+`simulatte.intralogistics.plant.events`, exported by the package). The four production events change the state of the
+`production_line` entity (`state`, `batch`, `since`, `until`).

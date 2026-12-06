@@ -541,6 +541,449 @@ Built-in fleet collectors on the event bus. Each is bound to its fleet and attac
       heading_level: 3
       members: false
 
+## Plant warehouse
+
+The plant model of the [plant guide](../guides/plant.md): the finished-goods warehouse of a production plant, built from one configuration. Everything here is imported from `simulatte.intralogistics.plant`, which neither `import simulatte` nor `import simulatte.intralogistics` loads. The rules are cited by the ids of the companion specification (`specs/2026-12-02-plant-warehouse-model.md`).
+
+### Configuration and validation
+
+A `PlantConfig` is a frozen tree of the dataclasses below, read from and written to JSON (`read`, `write`, `from_json`, `to_json`, `from_dict`, `to_dict`), with `get`, `replace`, `with_overrides` and `with_defaults` and the `origins` of the values that are not given. Its field names are the companion's parameter names.
+
+::: simulatte.intralogistics.plant.PlantConfig
+    options:
+      heading_level: 3
+      members: null
+      filters: ["!^_"]
+
+::: simulatte.intralogistics.plant.DemandConfig
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.ProductionConfig
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.DockConfig
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.WarehouseConfig
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.NetworkConfig
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.FleetsConfig
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.VehicleConfig
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.EnergyConfig
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.RunConfig
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Dist
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.SkuRecord
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.CustomComposer
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Profiles
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.ProfileSpec
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.CalibrationRecord
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.ConstructionRecord
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.validate
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Problem
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.ConfigError
+    options:
+      heading_level: 3
+      members: false
+
+### Sizer
+
+`size(demand, targets, base)` computes the counts a configuration leaves out and an estimate of `k` in exact fractions (S-01 to S-41); `SizingReport` holds the configuration it completes and every intermediate value.
+
+::: simulatte.intralogistics.plant.size
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.DemandSummary
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Targets
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.SizingReport
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Candidate
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Iteration
+    options:
+      heading_level: 3
+      members: false
+
+### Geometry and network
+
+::: simulatte.intralogistics.plant.plant_geometry
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.PlantGeometry
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.AreaGeometry
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.AisleGeometry
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Box
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.plant_network
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.PlantNetwork
+    options:
+      heading_level: 3
+      members: false
+
+`NodeRole` is the literal type of `PlantNetwork.roles`: `line`, `backbone`, `base`, `parking_path`, `parking`, `station_path`, `station`, `slot`, `warehouse_access`, `cross`, `row_access`, `position` and `dock`.
+
+### Builder and the plant
+
+`build_plant(env, config, controller=, demand=)` checks the configuration and the controller (`preflight`), then declares the network on `env.layout` and builds every component. `plant_environment(config)` makes an environment with the configuration's seed and warm-up.
+
+::: simulatte.intralogistics.plant.build_plant
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.plant_environment
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.preflight
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Preflight
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.PreflightError
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Plant
+    options:
+      heading_level: 3
+      members: null
+      filters: ["!^_"]
+
+::: simulatte.intralogistics.plant.PlantCoordinator
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.PlantRules
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.ProductionLine
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Batch
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.ShippingOrder
+    options:
+      heading_level: 3
+      members: false
+
+`SLOT_NAMES` lists the plant's slots in the order the preflight reports them.
+
+### Demand and the demand trace
+
+`DemandFactory`, `Callable[[DemandContext], DemandGenerator]`, is what a plant is given as `demand=` besides a `DemandTrace`. `TRACE_FILE` (`demand-trace.jsonl`), `TRACE_SCHEMA` and `TRACE_VERSION` name the trace file and its header.
+
+::: simulatte.intralogistics.plant.Order
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.DemandContext
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.DemandGenerator
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.DemandError
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.check_order
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.DemandTrace
+    options:
+      heading_level: 3
+      members: null
+      filters: ["!^_"]
+
+### Controller, slots and the view
+
+The plant's slots are area assignment, storage, retrieval, missions A and B, missions C, rest, charging, traffic and routing; the first five are the protocols below, rest and charging are the [fleet layer's](#slots), traffic a `TrafficPolicy` and routing a `Router`. `PERMITTED` gives the decisions each slot may answer, `PLANT_RULES` the names of the plant's own refusals and `PLANT_RULE_IDS` the companion id of every rule name the plant can meet. The trigger sets of the slots are `AREA_ASSIGNMENT_TRIGGERS`, `MISSIONS_AB_TRIGGERS`, `MISSIONS_C_TRIGGERS`, `REST_TRIGGERS` and `CHARGING_TRIGGERS`, and `BARRIER_SLOTS` the order in which the round asks them.
+
+::: simulatte.intralogistics.plant.PlantController
+    options:
+      heading_level: 3
+      members: null
+      filters: ["!^_"]
+
+::: simulatte.intralogistics.plant.PlantView
+    options:
+      heading_level: 3
+      members: null
+      filters: ["!^_"]
+
+::: simulatte.intralogistics.plant.AreaAssignment
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Storage
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Retrieval
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.MissionsAB
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.MissionsC
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.AssignArea
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.PlantDecision
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.PlantTrigger
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.CommitmentState
+    options:
+      heading_level: 3
+      members: false
+
+### KPIs
+
+`Plant.attach_kpis()` attaches `PlantKPIs` to the coordinator, and `FleetKPIs` and `TrafficKPIs` to each fleet, and returns them as `PlantCollectors`. The KPIs are listed in [the plant guide](../guides/plant.md#the-kpis).
+
+::: simulatte.intralogistics.plant.PlantKPIs
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.PlantCollectors
+    options:
+      heading_level: 3
+      members: false
+
+### Events
+
+The plant adds the events `order.issued`, `order.released`, `order.assigned`, `order.completed`, `batch.assigned`, `production.started`, `production.finished`, `batch.completed`, `column.opened`, `column.done`, `area.freed`, `commitment.made`, `commitment.released`, `truck.yard_arrived`, `truck.admitted`, `dedication.started` and `dedication.ended`, with the classes below; see [the plant's events](../guides/events-and-traces.md#the-plants-events).
+
+::: simulatte.intralogistics.plant.OrderIssued
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.OrderReleased
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.OrderAssigned
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.OrderCompleted
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.BatchAssigned
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.ProductionStarted
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.ProductionFinished
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.BatchCompleted
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.ColumnOpened
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.ColumnDone
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.AreaFreed
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.CommitmentMade
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.CommitmentReleased
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.TruckYardArrived
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.TruckAdmitted
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.DedicationStarted
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.DedicationEnded
+    options:
+      heading_level: 3
+      members: false
+
 ## Interrupted moves and charges
 
 A rest or make-way move is interrupted by a mission or a charge given to its vehicle, and the new work starts at the node where the vehicle comes to rest (`Fleet.start_node`). A vehicle waiting for a claim is interrupted at once, where it waits, unless the move was announced to go on past a junction of the row the new mission enters (W69): then it waits on for its next node and stops there. One that moves is interrupted at the first node where it can come to rest. A parking place reserved for the move is released at once (`parking.released`). A charge queued at a full station keeps its place in the station's queue until a place is freed.

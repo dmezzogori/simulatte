@@ -474,11 +474,14 @@ The kinds in this release (the coordinator and the truck are listed for their en
 | `staging_area` | `StagingArea` | its position nodes (`positions`) and access nodes (`access`) | by its outline: the positions' bounding rectangle in the frame of the first row, widened by `pitch / 2 + margin` on each axis |
 | `dock` | `Dock` | the node a vehicle enters a truck from | by its outline: from its node away from the network by the bed's `length`, `width` across, centred on that line |
 | `truck` | `Truck` | nothing: it registers no node field, and its positions are served from its dock's node | no place on the floor, as a coordinator, and it does not make a bundle 1.2 |
+| `production_line` | `ProductionLine` of the plant model (`simulatte.intralogistics.plant`, registered when the package is imported) | its node (`node`) | beside its node, away from the network, as a stand |
 | `parking_area` | `ParkingArea` | its node | centred on it, 3 m by 3 m |
 | `charging_station` | `ChargingStation` | its node | centred on it, 3 m by 3 m |
 | `agv` | `AGV` | its initial node, set through `current_node` | footprint from its type's `size` |
 | `fleet` | `Fleet` | the network's graph | no place on the floor; Studio does not draw it |
 | `coordinator` | `Coordinator` | nothing: it registers no node field | no place on the floor; Studio does not draw it. Its recorded state is the open transport requests |
+
+The plant model of [the plant guide](plant.md) declares its own network on `env.layout` (`Explicit` with the zones of its staging rows and rack aisles), places its racks and staging areas at their boxes and its docks by their outlines, and gives each production line the kind `production_line`, whose presence makes a bundle schema 1.2; it needs no layout file.
 
 A `buffer` saves the `node_ids` it is bound to in the bundle's targets, as a warehouse did, so a bundle with a buffer is
 named `layered-v2` (the table of hashes is in [Auto layout and saved presentation](#auto-layout-and-saved-presentation)).

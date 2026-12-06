@@ -5,7 +5,9 @@ description: >
   simulations with Simulatte. Trigger whenever code imports from
   `simulatte.intralogistics`, references intralogistics classes
   (Fleet, Coordinator, Controller, AGV, Buffer, Stand, Rack, StagingArea, Dock,
-  Truck, Pallet, Mission, LayoutGraph, ChargingStation, ParkingArea), or the user asks about pallet transport,
+  Truck, Pallet, Mission, LayoutGraph, ChargingStation, ParkingArea), or code imports from
+  `simulatte.intralogistics.plant` (PlantConfig, build_plant, size, PlantController, DemandTrace, PlantKPIs), or the
+  user asks about pallet transport,
   AGV fleet management, material transport, or layout design in a Python
   project. Also trigger when the user mentions decision slots (dispatch, rest,
   charging), transport requests, missions, AGV battery management, traffic
@@ -58,6 +60,7 @@ use the `simulatte:dev` skill instead.
 | Design a custom layout                       | Manual composition (layout first)       |
 | Choose or write a dispatch, rest or charging rule | Decision slots section             |
 | Add battery management and charging          | Fleet section + charging slot           |
+| Model a whole production-plant warehouse (lines, racks, staging, docks) | Plant warehouse model section |
 | Analyze fleet performance                    | Metrics section                         |
 | Model congestion, blocking and deadlocks     | Traffic control section                 |
 | Model a rack, a staging area or a truck      | Warehouse holders section               |
@@ -508,6 +511,61 @@ missions; `EnergyAware(reserve=...)` budgets the next mission and the way to a
 station, and `reserve * capacity` must cover the moves that follow a decision (a
 rest or make-way move away from the station).
 
+## Plant warehouse model
+
+`simulatte.intralogistics.plant` builds the finished-goods warehouse of a production plant from one `PlantConfig`: production
+lines, a rack block, staging areas of three lane rows, docks with trucks, three fleets (A from the lines into the racks,
+B from the racks into staging, C from staging into the trucks), parking areas and stations below. `import simulatte` and
+`import simulatte.intralogistics` do not load it. The library fixes the physical rules and the network; every decision they
+leave open is a slot you fill. Guide: `docs/guides/plant.md`; reference: `specs/2026-12-02-plant-warehouse-model.md`; example:
+`examples/plant_warehouse.py` (SR-01 with a policy of your own for every slot).
+
+```python
+from simulatte.intralogistics.plant import (
+    PlantConfig, validate, size, DemandSummary, Targets,        # configuration, validation, sizer
+    build_plant, plant_environment, preflight,                  # builder
+    PlantController, AssignArea, PlantTrigger, PlantView,       # slots
+    DemandTrace, Order, DemandError,                            # demand
+)
+config = PlantConfig.read("plant.json")             # frozen tree; origins given / default / computed; JSON with decimal text
+problems = validate(config)                         # every problem, with path, value, constraint, rule id, severity
+env = plant_environment(config)                     # Environment(seed=run.seed) with the KPI warm-up run.warm_up
+plant = build_plant(env, config, controller=controller, demand=trace)   # PreflightError lists the empty required slots
+collectors = plant.attach_kpis()                    # before the run: PlantKPIs, FleetKPIs and TrafficKPIs per fleet
+plant.run()                                         # to plant.horizon = warm_up + observation_duration
+kpis = collectors.plant.scalars()                   # "coordinator/<name>"; fleets "fleet-<key>/<name>"
+```
+
+- **Configuration.** Fields carry the companion's parameter names (`N_docks`, `v_loaded`, `d_1`); a count is an `int`, every
+  other number a `Decimal` (a float through its `repr`). `config.get("fleets.A.v_loaded")`, `replace`, `with_overrides`
+  (a key may write `__` for `.`), `with_defaults`, `origin(path)`. A dependent default (`skus`, `parking_capacity`,
+  `aspect_ratio`) with origin `default` is recomputed: a hand edit of it needs its entry removed from `origins`.
+- **Sizer.** `size(DemandSummary.from_config(base), Targets.from_config(base), base)` computes the counts the base leaves out
+  and `k` in exact fractions; a count given is left alone. `report.ok`, `report.config`, `report.values`, `report.candidates`.
+- **Network ids** use `:`: `L<i>`, backbones `A:<j>`, `B:<j>`, `C:<j>`, `P<f>`, `S<f>`, aisles `W<k>:<v>`, `W<k>:in`, rows
+  `SA<g>.<a>:<r>.<c>` with `.in` and `.out`, docks `D<g>`. Backbone nodes hold 2 vehicles (two lanes); each row is the zone
+  `lane:SA<g>.<a>:<r>` and each rack aisle the zone `aisle:W<k>`, capacity 1 with hold-back; every aisle node is a service node.
+- **Slots.** `PlantController(area_assignment=, storage=, retrieval=, missions_ab=, missions_c=, rest=, charging=,
+  traffic=, routing=)`; the round asks area assignment, charging, missions A and B, missions C, rest. A slot has `listens`
+  (`AREA_ASSIGNMENT_TRIGGERS`, `MISSIONS_AB_TRIGGERS`, `MISSIONS_C_TRIGGERS`, `REST_TRIGGERS`, `CHARGING_TRIGGERS`) and
+  `decide(view: PlantView)`; storage and retrieval are helpers with `choose`. A missions slot answers its own types only.
+  A slot may read the demand's laws from `view.config`, never a realisation before its event. Rest must not `Stay` on a
+  service node; `StayInPlace` is not a plant rest policy.
+- **Demand.** A factory `(DemandContext) -> generator with next_order()` or a `DemandTrace`; an order that breaks D-02 raises
+  `DemandError`, which is not a `RunFailure`. The trace is canonical (`sha256`, `until(horizon)`, `TRACE_FILE` under
+  `env.artifacts_dir`); a trace replayed gives the same orders and calls no generator.
+- **Failures.** `RunFailure` with the kinds above, diagnosis `inputs` with `rule_id`, `type`, `order`, `area`, `dedication` and
+  the order's `residual`, columns, `drop_position`, `truck`, `dock`. KPIs of a failed run cover the window up to the failure
+  (`observed_duration` absent before the warm-up); experiments keep it out of means (`failures()`, `missing()`,
+  `removed_by_failure`). An exception in a slot has no kind.
+
+Pitfalls: three or four vehicles on one backbone can deadlock under `WaitOnly`, and a policy that sends several vehicles to one
+rack aisle or staging row meets it (the reference policies keep one active mission per aisle and per row); positive
+`vehicle_length` is not checked against the rows' junctions and last legs; `cross_aisle_capacity` 1 in a transverse warehouse
+reopens a deadlock; `build_plant` refuses an environment whose warm-up is not `run.warm_up`; the plant uses the environment's
+seed, not `run.seed`; a model for experiments declares the warm-up on `@simulatte.model(warmup=...)` and calls no
+`configure_kpis`.
+
 ## Metrics and plots
 
 Collectors are bound to a fleet and attached with `collector.attach(env)` before
@@ -613,10 +671,11 @@ it.
 
 ## Examples
 
-Five progressive examples in `examples/`:
+Six progressive examples in `examples/`:
 
 - `intralogistics_simple.py`: `build_simple_system`, 2 AGVs, four transfers, text output
 - `intralogistics_intermediate.py`: 10-node custom layout, 3 AGVs, 3 SKUs, staggered batches, `FleetTimeSeries`
 - `intralogistics_advanced.py`: 16-node hub, 5 AGVs, 5 SKUs, four buffers, battery, charging slot, replenishment process, `FleetKPIs`
 - `intralogistics_traffic.py`: two-way corridor with a siding, 3 AGVs, `ReservationController`, `FastestRouter`, `TrafficKPIs`
 - `intralogistics_components.py`: a stand, a rack, a staging area whose rows are lanes and a dock with trucks, three fleets, one dispatch slot for each, `WaitOnly`
+- `plant_warehouse.py`: the plant model, SR-01: `PlantConfig` through a JSON file, `size`, a policy of your own for every plant slot, five orders as a `DemandTrace`, `attach_kpis()`, `WaitOnly`

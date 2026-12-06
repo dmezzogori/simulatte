@@ -126,6 +126,23 @@ def test_intralogistics_components_example_runs(capsys) -> None:
     assert "Dock:    empty" in output
 
 
+def test_plant_warehouse_example_runs(capsys) -> None:
+    example = Path(__file__).resolve().parents[2] / "examples" / "plant_warehouse.py"
+    runpy.run_path(str(example), run_name="__main__")
+    output = capsys.readouterr().out
+    assert "SR-01 plant warehouse" in output
+    assert "Sizer: the counts it computes equal the given ones: True; k_reference 484 s" in output
+    assert "Nominal utilisation: lines 0.19, A 0.31, B 0.45, C 0.51, docks 0.49, staging 1.25" in output
+    assert "Horizon 3600 s; orders issued 5, completed 3" in output
+    assert "Order 1: loading end 2052.3 s, deadline 2400.0 s" in output
+    assert "Lateness of order 1: 0.0 s" in output
+    assert "A missions: 30 concluded, mean 27.7 s from confirmation" in output
+    assert "B missions: 30 concluded, mean 61.5 s from confirmation" in output
+    assert "C missions: 18 concluded, mean 42.1 s from confirmation" in output
+    assert "Demand trace: 5 orders, sha256:8f699a661d4af5e02f35504029f7be1f82d29e7a683255b4384097122193046c" in output
+    assert "Failures: none" in output
+
+
 def test_layout_intralogistics_example_runs(capsys) -> None:
     example = Path(__file__).resolve().parents[2] / "examples" / "layout_intralogistics.py"
     runpy.run_path(str(example), run_name="__main__")
@@ -157,6 +174,7 @@ def test_layout_stages_example_runs(capsys) -> None:
         "intralogistics_advanced",
         "intralogistics_traffic",
         "intralogistics_components",
+        "plant_warehouse",
         "building_an_agv_system",
     ],
 )

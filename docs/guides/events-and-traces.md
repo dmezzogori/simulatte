@@ -88,6 +88,7 @@ Every `@event_type` is registered in a global catalog with its payload fields, t
 | Trucks | `truck.arrived`, `truck.departed` | `simulatte.intralogistics.events` |
 | Coordinator | `request.opened`, `request.closed`, `decision.applied` | `simulatte.intralogistics.events` |
 | Traffic | `traffic.reserved`, `traffic.released`, `traffic.wait_started`, `traffic.wait_ended`, `traffic.wait_stuck`, `traffic.deadlock` | `simulatte.intralogistics.events` |
+| Plant orders and production | `order.issued`, `order.released`, `order.assigned`, `order.completed`, `batch.assigned`, `production.started`, `production.finished`, `batch.completed`, `column.opened`, `column.done`, `area.freed`, `commitment.made`, `commitment.released`, `truck.yard_arrived`, `truck.admitted`, `dedication.started`, `dedication.ended` | `simulatte.intralogistics.plant.events` |
 | Charging and parking | `charging.reserved`, `charging.requested`, `charging.started`, `charging.ended`, `charging.left`, `parking.reserved`, `parking.entered`, `parking.left`, `parking.released` | `simulatte.intralogistics.events` |
 | Observer events | `log`, `kpi.sample` | `simulatte.events` |
 
@@ -105,6 +106,17 @@ The [Logging tutorial](../tutorials/logging.md#3-built-in-events-and-component-l
 - A lane (a row of a staging area) has no events of its own: its zone is an ordinary `zone` entity of the traffic controller, so a wait for a row is a `traffic.wait_started` whose `resources` name the row's zone.
 - `charging.ended` carries no delta: a vehicle that reached its level keeps its place until it leaves the station's node (`charging.left`).
 - Missions, pallets and positions are plain objects: the recorded state of a vehicle carries its current mission and queue, and the state of a holder maps each position to its pallet and SKU. Their payloads are listed in the [Logging tutorial](../tutorials/logging.md#the-fleet-layer-and-agvs) and the guide to [pallets, positions and missions](pallets-and-missions.md).
+
+### The plant's events
+
+A model built with `build_plant` (see [the plant guide](plant.md)) adds the events of `simulatte.intralogistics.plant.events` to those above; they are registered when the plant package is imported. Orders, batches, pallets' commitments and trucks in the yard are plain objects, not entities, so their events record what happened and touch no entity state, with one exception: the four production events (`batch.assigned`, `production.started`, `production.finished`, `batch.completed`) change the recorded state of the `production_line` entity of a line.
+
+- A `production_line` (id `line-L<i>`, a schema 1.2 kind placed beside its node) records `state` (`free`, `producing` or `awaiting_pickup`), `batch` (`null` or the map `id`, `order`, `sku`, `quantity`, `produced`), `since` (the instant the state began), `until` (the end of the pallet in production, or `null`) and the constants `stand` and `index`.
+- `order.issued` (`order`, `sequence`, `issue`, `composition`, `appointment`, `deadline`) is emitted at the order's issue and carries no deviation: a slot sees the truck's actual arrival only when `truck.yard_arrived` happens at it. `truck.admitted` (`order`, `dock`, `truck`) follows the dock's admission and comes just after the `entity.created` and `truck.arrived` of the truck `truck-order-<n>`; the generic `truck.departed` is followed by `order.completed` (`order`, `loading_end`, `truck`) at the same instant.
+- `order.assigned` (`order`, `area`, `dock`, `sequence`) and `area.freed` (`area`, `order`) bracket the time an area belongs to an order; `column.opened` and `column.done` follow the columns of the area.
+- A mission's type follows from the holder its pallet starts from: a stand is an A mission, a rack a B mission, a staging area a C mission. Pallet and position ids are `<holder id>/<index>`.
+- **A mission's pallet after a replacement.** `Fleet.replace_pallet` emits no event that names the mission's new pallet. A reader learns a queued mission's pallet from `mission.confirmed`, and after a replacement either pairs the `position.released` (`reason` `replaced`, `exit` true) with the `position.reserved` of the same mission, or reads the plant's `commitment.released` (`reason` `replaced`) followed by `commitment.made`, which name the order, the pallet and the mission. Only B missions are replaced.
+- The orders' composition and deviation are not all in the events; the run's demand is the demand trace, a separate canonical file whose hash identifies it (see [the demand trace](plant.md#the-demand-trace)).
 
 A trace recorded by 0.18.0 with a warehouse carries `warehouse` and `order` entities, and the Python reader of 0.19.0 does not read it: `Trace.open` raises `TraceCorrupted` naming the kind, and the layout bundle of such a trace raises `LayoutError`. Studio still opens these traces and draws their map without the warehouses and orders.
 

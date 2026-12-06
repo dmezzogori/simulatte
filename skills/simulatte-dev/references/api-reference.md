@@ -96,7 +96,7 @@ trace.verify()     # True / False / "not_verifiable"
 `operation.started/completed`, `shopfloor.wip_updated`, `job.finished`, `job.queued/granted/queue_left/released`,
 `server.queue_reordered`, `server.work_credited`, `policy.decision`, `run.failed`, and the intralogistics events): classes live in
 `simulatte.shopfloor`, `simulatte.server`, `simulatte.psp`, `simulatte.policies`,
-`simulatte.intralogistics.events`. Observer events: `log`, `kpi.sample`.
+`simulatte.intralogistics.events`, and the plant warehouse model's in `simulatte.intralogistics.plant.events`. Observer events: `log`, `kpi.sample`.
 
 **Collector** (`simulatte.kpi`): subclass with class attributes `kpis: tuple[KPI, ...]`,
 `subscribes`, `scope_field`; implement `on_event(event)`; call `self.observe(kpi, value)` for

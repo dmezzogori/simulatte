@@ -27,7 +27,10 @@ exact constructor signatures, parameter types, or configuration structures.
 > **Intralogistics** (`simulatte.intralogistics`) — pallets and buffers, AGV
 > fleets, missions, and material transport — is covered by the
 > `simulatte-intralogistics` skill. Use that skill for layouts, fleets, the
-> coordinator's decision slots, and traffic control.
+> coordinator's decision slots, and traffic control. The plant warehouse model
+> (`simulatte.intralogistics.plant`: a configuration, the sizer, a warehouse of
+> lines, racks, staging areas and docks, a demand trace and the plant's KPIs) is
+> covered there too.
 
 ## Understanding the request
 

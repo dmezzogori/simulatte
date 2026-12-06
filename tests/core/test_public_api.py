@@ -370,3 +370,62 @@ def test_the_exports_of_0_19_0() -> None:
     assert len(intralogistics.__all__) == len(EXPORTS)
     assert set(intralogistics.__all__) == EXPORTS
     assert set(intralogistics._MODULES) == EXPORTS
+
+
+PLANT_CONFIGURATION = {
+    "PlantConfig",
+    "DemandConfig",
+    "ProductionConfig",
+    "DockConfig",
+    "WarehouseConfig",
+    "NetworkConfig",
+    "FleetsConfig",
+    "VehicleConfig",
+    "EnergyConfig",
+    "RunConfig",
+    "Dist",
+    "SkuRecord",
+    "CustomComposer",
+    "Profiles",
+    "ProfileSpec",
+    "CalibrationRecord",
+    "ConstructionRecord",
+}
+"""The parts of a plant configuration (companion section 2): what the example and the guide build it from."""
+
+
+def test_the_plant_package_exports_its_configuration_and_its_entry_points() -> None:
+    """``simulatte.intralogistics.plant`` exports the configuration tree, ``size``, ``validate`` and
+    ``plant_environment`` that the guide and the example use, next to the builder, the slots, the demand and the KPIs;
+    every name in ``__all__`` resolves, and none is listed twice."""
+    import simulatte.intralogistics.plant as plant
+
+    assert len(plant.__all__) == len(set(plant.__all__))
+    for name in plant.__all__:
+        assert hasattr(plant, name), name
+    expected = PLANT_CONFIGURATION | {
+        "size",
+        "validate",
+        "plant_environment",
+        "build_plant",
+        "preflight",
+        "Plant",
+        "PlantController",
+        "PlantView",
+        "PlantKPIs",
+        "PlantCollectors",
+        "DemandTrace",
+        "Order",
+        "DemandError",
+        "AssignArea",
+        "PlantTrigger",
+    }
+    assert expected <= set(plant.__all__)
+    assert plant.PlantConfig.__module__ == "simulatte.intralogistics.plant.config"
+
+
+def test_importing_simulatte_does_not_load_the_plant_package() -> None:
+    """Neither ``import simulatte`` nor ``import simulatte.intralogistics`` imports the plant package."""
+    code = "import sys, simulatte, simulatte.intralogistics; print('simulatte.intralogistics.plant' in sys.modules)"
+    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert result.stdout.strip() == "False"

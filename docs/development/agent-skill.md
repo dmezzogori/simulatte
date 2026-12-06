@@ -59,6 +59,7 @@ Covers the `simulatte.intralogistics` subpackage:
 - **Traffic control and routing** — `FreeFlowController` versus `ReservationController`, vehicle length, zones, deadlocks, stuck waits and give-ups with retry delays, `WaitOnly` versus `StandardTrafficPolicy`, `TrafficKPIs`; `ShortestDistanceRouter`, `FastestRouter` and `CongestionAwareRouter`
 - **Fleet configuration** — AGV types, trapezoidal speed profiles, battery lifecycle, managed time parameters (numbers and distributions) versus opaque callables
 - **Battery and failures** — no energy planning in travels, `RunFailure` kinds (`invalid_decision`, `deadlock`, `battery_depleted`, `stalled`), sizing a battery against the slots' thresholds
+- **Plant warehouse model** — `simulatte.intralogistics.plant`: `PlantConfig` and its JSON, `size`, `build_plant` and the preflight, the plant's slots and view, the demand and its trace, `PlantKPIs`, failures and the known limits of its traffic
 - **Metrics and plots** — `FleetKPIs`, `TrafficKPIs` and `FleetTimeSeries` collectors on the event bus
 - **Tracking and debugging** — missions and requests of a run, diagnosing a failed run from its diagnosis
 - **Common pitfalls** — specific failure modes discovered during development, with fixes

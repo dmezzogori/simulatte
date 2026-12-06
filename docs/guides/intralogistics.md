@@ -1,6 +1,6 @@
 # Intralogistics
 
-For generated lattices, lanes, ports and handles, see the [layout guide](../guides/layout.md). Pallets, positions, holders, missions and the fleet's commands are in [Pallets, positions and missions](pallets-and-missions.md); the slots that decide what the vehicles do are in [Decision slots, the coordinator and the controller](decisions.md). This guide covers the layout's network, the vehicles, traffic control, motion, routing and the fleet's KPIs.
+For generated lattices, lanes, ports and handles, see the [layout guide](../guides/layout.md). Pallets, positions, holders, missions and the fleet's commands are in [Pallets, positions and missions](pallets-and-missions.md); the slots that decide what the vehicles do are in [Decision slots, the coordinator and the controller](decisions.md). This guide covers the layout's network, the vehicles, traffic control, motion, routing and the fleet's KPIs. A whole warehouse built from one configuration, with its production lines, racks, staging areas, docks and three fleets, is the [plant warehouse model](plant.md).
 
 Simulatte's intralogistics subpackage models the transport of individual pallets between holders (buffers, stands, racks, staging areas and docks with trucks) by AGV (Automated Guided Vehicle) fleets. It provides a complete toolkit for building, running, and analyzing intralogistics simulations.
 
@@ -421,6 +421,7 @@ ahead; the ninth left after 71 s. These are rest moves that wait in traffic, whi
 - **Late grants.** See [Look-ahead](#look-ahead).
 - **Lanes.** Two-way aisles next to a staging area can close a cycle through traffic and a vehicle waiting for a row, and
   consecutive junctions put a waiting vehicle on another row's way out; see [Lanes](#lanes-the-rows-of-a-staging-area).
+- **Two-lane backbones** (the plant's interfaces). A backbone node that admits two vehicles, with passing arcs between consecutive nodes, breaks the cycle of a vehicle waiting for a row, the vehicle leaving it and through traffic; it does not make a network free of deadlock. Three or four vehicles on one backbone can still close a cycle under `WaitOnly`, with or without a row (four vehicles head-on across two consecutive nodes, each filled by two vehicles that wait for the other node, is the simplest). The limits and the two pinned examples are in [the plant guide](plant.md#known-limits-of-traffic).
 
 ## Motion
 
@@ -701,14 +702,15 @@ Two limits of the route: a give-up and a one-node route clear it at the next `ag
 
 ## Examples
 
-Five runnable examples in the [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) folder provide a progressive learning path:
+Six runnable examples in the [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) folder provide a progressive learning path:
 
-- [Examples walkthrough](../examples/intralogistics.md): layout diagrams, feature progression, and annotated output for all five examples, including traffic control on a two-way corridor and a model with a stand, a rack, a staging area and a dock.
+- [Examples walkthrough](../examples/intralogistics.md): layout diagrams, feature progression, and annotated output for all six examples, including traffic control on a two-way corridor, a model with a stand, a rack, a staging area and a dock, and the plant warehouse model with a policy of your own for every slot.
 
 ## Next
 
 - [Pallets, positions and missions](pallets-and-missions.md)
 - [Decision slots, the coordinator and the controller](decisions.md)
+- [The plant warehouse model](plant.md)
 - [Examples walkthrough](../examples/intralogistics.md)
 - [Basic Usage](../introduction/basic-usage.md) (production planning quick start)
 - [Tutorials](../tutorials/index.md) (job-shop tutorials)
