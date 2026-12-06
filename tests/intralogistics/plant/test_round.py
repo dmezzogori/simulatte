@@ -313,6 +313,10 @@ def test_the_rule_ids_cover_every_rule_the_plant_can_meet() -> None:
         "wrong_sku",
         "pallet_committed",
         "pallet_not_available",
+        # Task 43: C missions
+        "truck_absent",
+        "wrong_truck",
+        "column_not_current",
     }
     assert PLANT_RULES <= control.RULES
     # from the generic layer's own sets, not from the global RULES, which other test modules extend
@@ -427,9 +431,11 @@ def test_releasable_orders_and_the_controllers_triggers() -> None:
         (1250.0, ["order-1", "order-2"], ["order-1"]),
         (1850.0, ["order-1", "order-2"], ["order-1", "order-2"]),
     ]
-    # the idle slots listen to nothing; the area assignment slot (Task 42) to its own set
-    assert plant.coordinator.controller.listens() == AREA_ASSIGNMENT_TRIGGERS | REST_TRIGGERS
-    assert test_controller(config).listens() == AREA_ASSIGNMENT_TRIGGERS | MISSIONS_AB_TRIGGERS | REST_TRIGGERS
+    # the idle slot listens to nothing; the area assignment slot (Task 42) and missions C (Task 43) to their own sets
+    assert plant.coordinator.controller.listens() == AREA_ASSIGNMENT_TRIGGERS | MISSIONS_C_TRIGGERS | REST_TRIGGERS
+    assert test_controller(config).listens() == (
+        AREA_ASSIGNMENT_TRIGGERS | MISSIONS_AB_TRIGGERS | MISSIONS_C_TRIGGERS | REST_TRIGGERS
+    )
 
 
 def test_distance_is_the_composed_legs_length_and_is_kept() -> None:

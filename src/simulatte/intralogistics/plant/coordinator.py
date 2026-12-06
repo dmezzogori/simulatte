@@ -1,10 +1,10 @@
 """The plant's coordinator: the generic coordinator with the demand intake (companion D-02, D-03, D-70, D-72, R-07)
 and the plant's round (F-21 to F-25).
 
-It issues the orders, releases them (P-01), applies the fixed rules in the plant's round (production, P-03; the other
-rules are added by the tasks that build them), holds the plant's view and validates each answer against its slot
-(F-24). It applies the area assignments (A-10 to A-13), keeps the commitment of pallets to orders (C-04, C-05) and the
-orders' staging history (A-30 to A-32).
+It issues the orders, releases them (P-01), applies the fixed rules in the plant's round (production, P-03; admission,
+T-03), holds the plant's view and validates each answer against its slot (F-24). It applies the area assignments (A-10
+to A-13), keeps the commitment of pallets to orders (C-04, C-05) and the orders' staging history (A-30 to A-33), brings
+each order's truck to the yard (T-01), admits it to its dock (T-02, T-03) and lets it leave once loaded (T-07).
 """
 
 from __future__ import annotations
@@ -18,17 +18,24 @@ from simulatte.environment import deferrable
 from simulatte.events import Deltas
 from simulatte.intralogistics.control import Assign, InvalidDecision, ReplacePallet, Revoke
 from simulatte.intralogistics.coordinator import Coordinator
+from simulatte.intralogistics.dock import Truck
 from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import Pallet, Position
+from simulatte.intralogistics.plant.config import TRUCK_CAPACITY
 from simulatte.intralogistics.plant.control import PERMITTED, PLANT_RULE_IDS, AssignArea, PlantTrigger
 from simulatte.intralogistics.plant.demand import DemandError, Order, check_order, issue_problem
 from simulatte.intralogistics.plant.events import (
+    AreaFreed,
+    ColumnDone,
     ColumnOpened,
     CommitmentMade,
     CommitmentReleased,
     OrderAssigned,
+    OrderCompleted,
     OrderIssued,
     OrderReleased,
+    TruckAdmitted,
+    TruckYardArrived,
 )
 from simulatte.intralogistics.plant.holders import ShippingArea, WarehouseRack
 from simulatte.intralogistics.plant.orders import ShippingOrder
@@ -52,7 +59,10 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.sku import SKU
     from simulatte.intralogistics.staging import StagingArea
 
-__all__ = ["PlantCoordinator"]
+__all__ = ["TRUCK_PREFIX", "PlantCoordinator"]
+
+TRUCK_PREFIX = "truck-order-"
+"""The prefix of the names of the trucks the coordinator admits, ``truck-order-<sequence>`` (T-03)."""
 
 
 class PlantCoordinator(Coordinator):
@@ -84,12 +94,27 @@ class PlantCoordinator(Coordinator):
 
     **Areas and commitment** (A-10 to A-13, A-30 to A-32, C-04, C-05). `areas` maps each staging area, by (dock, area),
     to its dock; each must be a :class:`~simulatte.intralogistics.plant.holders.ShippingArea` (``TypeError`` otherwise),
-    whose drop-off end comes here (:meth:`staged`). An :class:`~simulatte.intralogistics.plant.control.AssignArea` is
-    applied here (:meth:`apply`): the order gets the area, its dock and the next assignment sequence number, joins its
-    dock's queue (T-02, :meth:`dock_queue`), ``order.assigned`` is emitted, ``COLUMN_OPENED`` and ``AREA_ASSIGNED`` are
-    raised with the order as subject, and admission is checked at once (:meth:`admit`). The plant's mission rules commit
-    a pallet to its order at the confirmation of its B mission, release it at the mission's revocation and swap it at a
-    replacement (:meth:`commitment`).
+    whose drop-off and pick-up ends come here (:meth:`staged`, :meth:`unstaged`). An
+    :class:`~simulatte.intralogistics.plant.control.AssignArea` is applied here (:meth:`apply`): the order gets the
+    area, its dock and the next assignment sequence number, joins its dock's queue (T-02, :meth:`dock_queue`),
+    ``order.assigned`` is emitted, ``COLUMN_OPENED`` and ``AREA_ASSIGNED`` are raised with the order as subject, and
+    admission is checked at once (:meth:`admit`). The plant's mission rules commit a pallet to its order at the
+    confirmation of its B mission, release it at the mission's revocation and swap it at a replacement
+    (:meth:`commitment`). At a C pick-up the order's pick column completes (``column.done``, ``COLUMN_DONE``, A-33) and,
+    after its last pick-up, the area is freed (``area.freed``, ``AREA_FREED`` with the area as subject, A-13).
+
+    **The yard, admission and departure** (T-01 to T-03, T-07). At an issue whose truck's actual arrival is before the
+    horizon, the arrival is scheduled (the demand's :class:`~simulatte.intralogistics.plant.demand.Order` is kept here,
+    never shown to the slots): at that instant the order's ``actual_arrival`` is set, its truck joins the yard (a queue
+    outside the network, :meth:`yard`), ``truck.yard_arrived`` is emitted and ``TRUCK_IN_YARD`` raised with the order
+    as subject. Admission (:meth:`admit`) runs in the plant's round after production and at once after an area
+    assignment: for each dock that holds no truck, only the first order of its queue whose truck has not entered is
+    considered, and its truck enters when it is in the yard, as the
+    :class:`~simulatte.intralogistics.dock.Truck` ``truck-order-<sequence>`` (``truck.arrived``), then
+    ``truck.admitted`` and ``TRUCK_ADMITTED`` with the order as subject. When a C mission concludes, the vehicle out of
+    the truck, and the truck holds the order's ``q`` pallets (:meth:`loaded`), the truck departs, the order is completed
+    (``order.completed``, ``loading_end`` now), leaves its dock's queue, and ``DOCK_FREED`` (subject the dock) and
+    ``ORDER_COMPLETED`` (subject the order) are raised; the round that follows admits the next truck.
 
     **The plant's round** (F-21 to F-25). The slots receive a
     :class:`~simulatte.intralogistics.plant.view.PlantView` (:attr:`view`). :meth:`apply` refuses an answer outside its
@@ -140,7 +165,11 @@ class PlantCoordinator(Coordinator):
                     f"is a {type(area).__name__}"
                 )
         self._holding: dict[StagingArea, ShippingOrder | None] = dict.fromkeys(self._areas)
+        self._docks: tuple[Dock, ...] = tuple(dict.fromkeys(self._areas.values()))
         self._queues: dict[Dock, list[ShippingOrder]] = {}
+        self._sources: dict[ShippingOrder, Order] = {}  # the demand's order of each issued order, never shown (D-72)
+        self._yard: list[ShippingOrder] = []  # the orders whose truck is in the yard, in arrival order (T-01)
+        self._trucks: dict[Truck, ShippingOrder] = {}  # each truck at a dock and its order (T-03, T-04)
         self._assignments = 0  # the sequence number of the last area assignment (A-11)
         self._commitments: weakref.WeakKeyDictionary[Pallet, ShippingOrder] = weakref.WeakKeyDictionary()
         self._access: dict[Node, StagingArea] | None = None  # each row's access nodes, resolved on first use
@@ -188,6 +217,11 @@ class PlantCoordinator(Coordinator):
         """The staging areas, by (dock, area)."""
         return tuple(self._areas)
 
+    @property
+    def docks(self) -> tuple[Dock, ...]:
+        """The docks of the staging areas, by index."""
+        return self._docks
+
     def dock_of(self, area: StagingArea) -> Dock:
         """The dock `area` belongs to (A-01)."""
         return self._areas[area]
@@ -198,8 +232,12 @@ class PlantCoordinator(Coordinator):
 
     def dock_queue(self, dock: Dock) -> tuple[ShippingOrder, ...]:
         """The orders assigned to the areas of `dock`, in assignment order (T-02): each once, whatever area it was
-        given."""
+        given, until its truck leaves (T-07)."""
         return tuple(self._queues.get(dock, ()))
+
+    def yard(self) -> tuple[ShippingOrder, ...]:
+        """The orders whose truck is in the yard (arrived, not entered), by arrival, then sequence (T-01)."""
+        return tuple(sorted(self._yard, key=lambda order: (order.actual_arrival, order.sequence)))
 
     def commitment(self, pallet: Pallet) -> ShippingOrder | None:
         """The order `pallet` is committed to (C-04), or None; a commitment holds through delivery."""
@@ -258,6 +296,30 @@ class PlantCoordinator(Coordinator):
                 env.emit(ColumnOpened(order=order.id, area=area.id, column=column, deltas=Deltas.EMPTY))
             self.raise_trigger(PlantTrigger.COLUMN_OPENED, order)
 
+    def unstaged(self, position: Position, pallet: Pallet) -> None:
+        """The end of the pick-up of `pallet` at the staging position `position` (A-33, A-13). For a pallet committed
+        to the order its area holds, the pick-up is marked in the order's history; when it was the last expected
+        pick-up of the order's pick column, ``column.done`` is emitted and ``COLUMN_DONE`` raised with the order as
+        subject; when it was the order's last, the area is freed: ``area.freed`` and ``AREA_FREED`` with the area as
+        subject. The order keeps its area, sequence number and dock (A-13)."""
+        area = cast("StagingArea", position.holder)
+        order = self._commitments.get(pallet)
+        if order is None or self._holding.get(area) is not order:
+            return  # a pallet of no order this area holds (a mission under other rules): no history
+        before = order.pick_column
+        order._pick(position, pallet)
+        column = order.pick_column
+        env = self.env
+        if before is not None and column != before:
+            if env.wants(ColumnDone):
+                env.emit(ColumnDone(order=order.id, area=area.id, column=before, deltas=Deltas.EMPTY))
+            self.raise_trigger(PlantTrigger.COLUMN_DONE, order)
+        if column is None:
+            self._holding[area] = None
+            if env.wants(AreaFreed):
+                env.emit(AreaFreed(area=area.id, order=order.id, deltas=Deltas.EMPTY))
+            self.raise_trigger(PlantTrigger.AREA_FREED, area)
+
     def access_area(self, node: Node) -> StagingArea | None:
         """The staging area of which `node` is an access node of a row (G-34), or None."""
         access = self._access
@@ -276,8 +338,8 @@ class PlantCoordinator(Coordinator):
         return self._production.batches()
 
     def before_round(self) -> None:
-        """The plant's round, before the slots are asked (F-21, W50): production assignment (P-03, P-04); admission
-        follows it."""
+        """The plant's round, before the slots are asked (F-21, W50): production assignment (P-03, P-04), then
+        admission (T-03)."""
         super().before_round()
         self._helpers.clear()
         self._production.assign()
@@ -285,7 +347,50 @@ class PlantCoordinator(Coordinator):
 
     def admit(self) -> None:
         """Admission (T-03), checked in the plant's round after production assignment and at once after an area
-        assignment (F-21). The yard and the trucks are not built yet: it does nothing."""
+        assignment (F-21): for each dock in index order that holds no truck, the first order of its queue whose truck
+        has not entered; its truck enters when it is in the yard, and otherwise no later truck enters. Admission does
+        not look at appointments, arrival order or the progress of preparation (T-03)."""
+        for dock in self._docks:
+            if dock.truck is not None:
+                continue
+            for order in self._queues.get(dock, ()):
+                if order.entered_at is None:
+                    if order.actual_arrival is not None:
+                        self._enter(order, dock)
+                    break
+
+    def _enter(self, order: ShippingOrder, dock: Dock) -> None:
+        """T-03: the truck of `order` leaves the yard and enters `dock` (``truck.arrived``, ``truck.admitted``,
+        ``TRUCK_ADMITTED``)."""
+        env = self.env
+        self._yard.remove(order)  # first, so that the truck is never both in the yard and an entity
+        truck = Truck(env=env, dock=dock, capacity=TRUCK_CAPACITY, name=f"{TRUCK_PREFIX}{order.sequence}")
+        self._trucks[truck] = order
+        order._truck, order._entered_at = truck, float(env.now)
+        if env.wants(TruckAdmitted):
+            env.emit(TruckAdmitted(order=order.id, dock=dock.id, truck=truck.id, deltas=Deltas.EMPTY))
+        self.raise_trigger(PlantTrigger.TRUCK_ADMITTED, order)
+
+    def loaded(self, truck: Truck) -> None:
+        """A C mission into `truck` concluded, its vehicle out of the truck (T-06): when the truck holds the ``q``
+        pallets of its order, it departs (T-07): ``truck.depart()``, then ``order.completed`` with ``loading_end`` now;
+        the order leaves its dock's queue, the dock is free (``DOCK_FREED``, subject the dock) and ``ORDER_COMPLETED``
+        is raised with the order as subject. Nothing for a truck the plant did not admit."""
+        order = self._trucks.get(truck)
+        if order is None or sum(position.pallet is not None for position in truck.positions) < order.quantity:
+            return
+        truck.depart()
+        env = self.env
+        del self._trucks[truck]
+        dock = truck.dock
+        self._queues[dock].remove(order)
+        order._truck, order._loading_end = None, float(env.now)
+        if env.wants(OrderCompleted):
+            env.emit(
+                OrderCompleted(order=order.id, loading_end=order._loading_end, truck=truck.id, deltas=Deltas.EMPTY)
+            )
+        self.raise_trigger(PlantTrigger.DOCK_FREED, dock)
+        self.raise_trigger(PlantTrigger.ORDER_COMPLETED, order)
 
     # The plant's decisions (F-24, F-25)
 
@@ -309,18 +414,18 @@ class PlantCoordinator(Coordinator):
         """A-10 to A-13: validate the assignment of `order` to `area` completely, then apply it.
 
         Refusals, in this order: ``unknown_order`` and ``unknown_area``, an order or an area that is not the plant's;
-        ``order_assigned_once``, an order assigned before, to any area (A-11); ``area_not_free``, an area that holds an
-        order (A-01, A-13). ``order_completed`` (A-11), which comes before ``order_assigned_once``, needs the trucks'
-        departure, which completes an order (T-07); until it exists no order is completed. Applying: the order gets the
-        area, its dock, the next sequence number and the instant (its history of drop-offs, the area's position memory,
-        starts empty, A-32), the dock's queue gains it (T-02), ``order.assigned`` is emitted, ``COLUMN_OPENED`` (its
-        column 11) and ``AREA_ASSIGNED`` are raised with the order as subject, and admission is checked (:meth:`admit`).
-        Nothing else
-        is reserved and no vehicle is needed (A-10, A-12)."""
+        ``order_completed``, a completed order (A-11, T-07); ``order_assigned_once``, an order assigned before, to any
+        area (A-11); ``area_not_free``, an area that holds an order (A-01, A-13). Applying: the order gets the area, its
+        dock, the next sequence number and the instant (its history of drop-offs, the area's position memory, starts
+        empty, A-32), the dock's queue gains it (T-02), ``order.assigned`` is emitted, ``COLUMN_OPENED`` (its column 11)
+        and ``AREA_ASSIGNED`` are raised with the order as subject, and admission is checked (:meth:`admit`). Nothing
+        else is reserved and no vehicle is needed (A-10, A-12)."""
         if not any(order is known for known in self._orders):
             raise InvalidDecision("unknown_order", f"{_shown(order)} is not an order of {self.id}")
         if not any(area is known for known in self._areas):
             raise InvalidDecision("unknown_area", f"{_shown(area)} is not a staging area of {self.id}")
+        if order.completed:
+            raise InvalidDecision("order_completed", f"{order.id} was completed at {order.loading_end}")
         if order.assignment is not None:
             assert order.area is not None
             raise InvalidDecision(
@@ -470,6 +575,7 @@ class PlantCoordinator(Coordinator):
             quantity=order.quantity,
         )
         self._orders.append(shipping)
+        self._sources[shipping] = order
         env = self.env
         if env.wants(OrderIssued):
             env.emit(
@@ -488,10 +594,31 @@ class PlantCoordinator(Coordinator):
             self._release(shipping)
         else:
             env.process(self._release_at(shipping))
+        arrival = float(order.actual_arrival)
+        if arrival < self.horizon:  # T-01: a truck arriving at or after the end of the run never arrives
+            if arrival <= float(env.now):
+                self._arrive(shipping)
+            else:
+                env.process(self._arrive_at(shipping, arrival))
 
     def _release_at(self, order: ShippingOrder) -> Generator[simpy.Event, Any, None]:
         yield from self._until(order.release)
         self._release(order)
+
+    def _arrive_at(self, order: ShippingOrder, arrival: float) -> Generator[simpy.Event, Any, None]:
+        yield from self._until(arrival)
+        self._arrive(order)
+
+    def _arrive(self, order: ShippingOrder) -> None:
+        """T-01: the truck of `order` arrives in the yard now, at its actual arrival: the order's ``actual_arrival``
+        becomes visible (D-72), ``truck.yard_arrived`` and ``TRUCK_IN_YARD``."""
+        env = self.env
+        order._actual_arrival = float(self._sources[order].actual_arrival)
+        self._yard.append(order)
+        if env.wants(TruckYardArrived):
+            dock = order.dock
+            env.emit(TruckYardArrived(order=order.id, dock=None if dock is None else dock.id, deltas=Deltas.EMPTY))
+        self.raise_trigger(PlantTrigger.TRUCK_IN_YARD, order)
 
     def _release(self, order: ShippingOrder) -> None:
         """P-01: `order` is releasable now: ``order.released``, its batches are pending and ``ORDER_RELEASED`` is

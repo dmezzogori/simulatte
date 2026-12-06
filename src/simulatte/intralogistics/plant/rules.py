@@ -1,5 +1,5 @@
 """The plant's mission rules: its checks inside the fleets' commands and its notifications after them (companion F-02,
-F-04, F-06, F-08, F-10, C-03 to C-05, K-06, A-31, W59; design §6.3, W25, W49).
+F-04, F-06, F-08, F-10, C-03 to C-05, K-06, A-31, A-33, T-04, T-07, W59; design §6.3, W25, W49).
 
 The checks sit inside the fleet's command transaction, so they hold whoever calls a command: a slot through the round,
 or user code calling ``fleet.assign`` directly. A refusal raises ``InvalidDecision`` with the rule's name and nothing
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, cast
 
+from simulatte.intralogistics.dock import Truck
 from simulatte.intralogistics.fleet import MissionRules
 from simulatte.intralogistics.pallet import Position
 from simulatte.intralogistics.plant.control import PlantTrigger
@@ -61,7 +62,11 @@ class PlantRules(MissionRules):
     - for a B mission (F-08): ``not_a_staging_position``, a destination that is not a position of the plant's staging
       areas; ``no_order``, its area holds no order; ``no_residual``, the order's residual of the pallet's SKU is 0
       (C-04); ``wrong_position``, the destination is not the order's ``drop_position``, the first position of its
-      sequence in its open column that is neither used nor reserved (A-31), also for a mission queued after another.
+      sequence in its open column that is neither used nor reserved (A-31), also for a mission queued after another;
+    - for a C mission (F-08, T-04, A-33): ``no_order``, a pallet committed to no order (one that no B mission brought);
+      ``truck_absent``, the truck of the pallet's order is not at its dock; ``wrong_truck``, the destination is not a
+      position of that truck (a truck accepts only pallets of its order); ``column_not_current``, the pallet is not in
+      an expected position of its order's pick column (``order.pick_column``).
 
     A committed pallet in a rack always carries the exit reservation of its B mission, so ``Fleet.assign`` refuses it
     ``pallet_taken`` (C-03) before these rules. A pallet whose holder gives no type (C-03; a pallet in a truck is
@@ -78,8 +83,10 @@ class PlantRules(MissionRules):
     (``commitment.made``, C-04); ``revoked`` of a B mission releases it (``commitment.released``, ``revoked``, C-05),
     and of any mission raises ``MISSION_REVOKED`` with the mission as subject (F-10, E-08); ``replaced`` swaps the
     commitment in one step (``commitment.released``, ``replaced``, then ``commitment.made``; the order's count does not
-    change, C-05); ``departed`` raises ``ROW_LEFT`` with the area as subject when the node left is an access node of a
-    staging row, in either direction (W59, F-34: the executor keeps the direction, ``fleet.executor.head(agv)``).
+    change, C-05); ``concluded`` of a mission into a truck lets the coordinator check the truck's departure
+    (``coordinator.loaded``, T-07), the vehicle being out of the truck then; ``departed`` raises ``ROW_LEFT`` with the
+    area as subject when the node left is an access node of a staging row, in either direction (W59, F-34: the
+    executor keeps the direction, ``fleet.executor.head(agv)``).
     """
 
     def __init__(self) -> None:
@@ -120,6 +127,21 @@ class PlantRules(MissionRules):
                 return "no_residual"
             if destination is not coordinator.view.drop_position(order):
                 return "wrong_position"
+        if kind == "C":
+            order = coordinator.commitment(pallet)
+            if order is None:
+                return "no_order"
+            truck = order.truck
+            if truck is None or truck.dock.truck is not truck:
+                return "truck_absent"
+            if destination.holder is not truck:
+                return "wrong_truck"
+            origin = pallet.holder
+            column = order.pick_column
+            if column is None or not any(
+                origin is position and order.column(position) == column for position in order.expected
+            ):
+                return "column_not_current"
         return None
 
     def check_replace(self, mission: Mission, pallet: Pallet) -> str | None:
@@ -158,6 +180,12 @@ class PlantRules(MissionRules):
         order = coordinator._release_commitment(previous, mission, "replaced")
         if order is not None:
             coordinator._commit(mission.pallet, order, mission)
+
+    def concluded(self, mission: Mission) -> None:
+        coordinator = self._coordinator
+        truck = mission.destination.holder
+        if coordinator is not None and isinstance(truck, Truck):
+            coordinator.loaded(truck)
 
     def departed(self, agv: AGV, node: Node) -> None:
         coordinator = self._coordinator

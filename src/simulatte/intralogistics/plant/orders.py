@@ -1,5 +1,5 @@
-"""The shipping order: what the plant's slots see of an issued order (companion D-01, D-72, A-10 to A-13, A-30 to A-32,
-C-04; P3-D7, P3-D8)."""
+"""The shipping order: what the plant's slots see of an issued order (companion D-01, D-72, A-10 to A-13, A-30 to A-33,
+C-04, T-01 to T-03, T-07; P3-D7, P3-D8)."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from simulatte.intralogistics.dock import Dock
+    from simulatte.intralogistics.dock import Dock, Truck
     from simulatte.intralogistics.pallet import Pallet, Position
     from simulatte.intralogistics.sku import SKU
     from simulatte.intralogistics.staging import StagingArea
@@ -24,7 +24,9 @@ class ShippingOrder:
 
     From its area assignment (A-11, A-12) it holds its staging area, the area's dock, the assignment's sequence number
     over the run and its instant; it keeps them for the rest of the run. Its commitment (C-04) counts the distinct
-    pallets committed to it per SKU, and its history the drop-offs made for it in its area (A-30 to A-32). Only the
+    pallets committed to it per SKU, and its history the drop-offs and pick-ups made for it in its area (A-30 to A-33).
+    Its truck arrives in the yard at :attr:`actual_arrival` (T-01), enters its dock at :attr:`entered_at` (T-03), when
+    it becomes :attr:`truck`, and leaves at :attr:`loading_end` (T-07), when the order is :attr:`completed`. Only the
     plant's coordinator changes them.
     """
 
@@ -43,11 +45,37 @@ class ShippingOrder:
     _assigned_at: float | None = field(default=None, init=False, repr=False)
     _committed: dict[str, int] = field(default_factory=dict, init=False, repr=False)
     _dropped: dict[str, str] = field(default_factory=dict, init=False, repr=False)  # position id -> pallet id
+    _picked: dict[str, str] = field(default_factory=dict, init=False, repr=False)  # position id -> pallet id
+    _truck: Truck | None = field(default=None, init=False, repr=False)
+    _entered_at: float | None = field(default=None, init=False, repr=False)
+    _loading_end: float | None = field(default=None, init=False, repr=False)
 
     @property
     def actual_arrival(self) -> float | None:
-        """When the order's truck arrived, None until it has (D-72)."""
+        """When the order's truck arrived in the yard (T-01), None until it has (D-72)."""
         return self._actual_arrival
+
+    # The truck (T-01 to T-03, T-07)
+
+    @property
+    def truck(self) -> Truck | None:
+        """The order's truck at its dock, from its admission (T-03) to its departure (T-07); None before and after."""
+        return self._truck
+
+    @property
+    def entered_at(self) -> float | None:
+        """When the order's truck entered its dock from the yard (T-03), None before it; kept after the departure."""
+        return self._entered_at
+
+    @property
+    def loading_end(self) -> float | None:
+        """When the order's truck left with its pallets (T-07), None before it."""
+        return self._loading_end
+
+    @property
+    def completed(self) -> bool:
+        """Whether the order is complete: its truck left with every pallet of the order (T-07)."""
+        return self._loading_end is not None
 
     # The assignment (A-10 to A-13)
 
@@ -150,3 +178,22 @@ class ShippingOrder:
 
     def _drop(self, position: Position, pallet: Pallet) -> None:
         self._dropped[position.id] = pallet.id
+
+    # Pick-ups (A-33)
+
+    @property
+    def pick_column(self) -> int | None:
+        """The current column for pick-ups (A-33), by the companion's numbering: the column of the first expected
+        position, in the sequence's order (nearest the truck first), whose pick-up for the order has not happened. None
+        before the assignment and once every expected pick-up has happened."""
+        for position in self.expected:
+            if position.id not in self._picked:
+                return self.column(position)
+        return None
+
+    def picked(self, position: Position) -> bool:
+        """Whether the pick-up of the order's pallet at `position` has happened (A-30, A-33)."""
+        return position.id in self._picked
+
+    def _pick(self, position: Position, pallet: Pallet) -> None:
+        self._picked[position.id] = pallet.id

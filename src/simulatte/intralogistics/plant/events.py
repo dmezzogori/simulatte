@@ -1,9 +1,12 @@
-"""The events of the plant layer (companion D-72, P-01 to P-05, A-11, A-31, C-04, C-05; P3-D8).
+"""The events of the plant layer (companion D-72, P-01 to P-05, A-11, A-13, A-31, A-33, C-04, C-05, T-01, T-03, T-07;
+P3-D8).
 
 Orders are plain objects, not entities (P3-D8, W44): their events record them and touch no entity state. The four
 production events of a line change its recorded state (``state``, ``batch``, ``since``, ``until``, companion P-02).
-The assignment of an order to an area, the opening of its columns and the commitment of pallets are the order's and
-touch no entity state either.
+The assignment of an order to an area, the opening and completion of its columns, the freeing of its area, the
+commitment of pallets, its truck's yard arrival and admission and its completion are the order's and touch no entity
+state either: the truck is a generic entity, whose creation and departure plan 2 records (``truck.arrived``,
+``truck.departed``).
 """
 
 from __future__ import annotations
@@ -11,16 +14,21 @@ from __future__ import annotations
 from simulatte.events import DomainEvent, event_type
 
 __all__ = [
+    "AreaFreed",
     "BatchAssigned",
     "BatchCompleted",
+    "ColumnDone",
     "ColumnOpened",
     "CommitmentMade",
     "CommitmentReleased",
     "OrderAssigned",
+    "OrderCompleted",
     "OrderIssued",
     "OrderReleased",
     "ProductionFinished",
     "ProductionStarted",
+    "TruckAdmitted",
+    "TruckYardArrived",
 ]
 
 
@@ -132,3 +140,52 @@ class CommitmentReleased(DomainEvent):
     pallet: str
     mission: str
     reason: str
+
+
+@event_type("truck.yard_arrived")
+class TruckYardArrived(DomainEvent):
+    """The truck of the order `order` arrived in the yard at the order's actual arrival (T-01): a queue outside the
+    network, with no geometry. `dock` is the dock of the order's area, None while the order has no area. The truck is
+    not an entity until it is admitted."""
+
+    order: str
+    dock: str | None
+
+
+@event_type("truck.admitted")
+class TruckAdmitted(DomainEvent):
+    """The truck of the order `order` entered the dock `dock` from the yard (T-03) as the truck entity `truck`
+    (``truck-order-<sequence>``), whose ``entity.created`` and ``truck.arrived`` come just before."""
+
+    order: str
+    dock: str
+    truck: str
+
+
+@event_type("column.done")
+class ColumnDone(DomainEvent):
+    """Every expected pick-up of the column `column` (the companion's number) of the order `order` in the area `area`
+    has happened (A-33): the order's pick column moves to the next column of its sequence."""
+
+    order: str
+    area: str
+    column: int
+
+
+@event_type("area.freed")
+class AreaFreed(DomainEvent):
+    """The last C pick-up of the order `order` happened: the area `area` is free for another order (A-13). The order
+    keeps its area id, sequence number and dock link."""
+
+    area: str
+    order: str
+
+
+@event_type("order.completed")
+class OrderCompleted(DomainEvent):
+    """The order `order` is complete (T-07): its truck `truck` left the dock with every pallet of the order, at
+    `loading_end`, the instant of its departure."""
+
+    order: str
+    loading_end: float
+    truck: str

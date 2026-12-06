@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from enum import StrEnum
 
     from simulatte.intralogistics.agv import AGV
+    from simulatte.intralogistics.dock import Dock
     from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.plant.config import PlantConfig
@@ -40,7 +41,8 @@ class PlantView(View):
 
     It holds every query of the generic view and the plant's: the orders and the production lines, the pallets ready
     on the lines, the racks and their free slots, the warehouse entry of a pallet, the staging areas and the orders
-    they hold, the stock and the commitment of pallets, the position each order's next drop-off may take, the fleets
+    they hold, the stock and the commitment of pallets, the position each order's next drop-off may take, the pallets
+    its C missions may pick and the truck position they may fill, the docks with their queues and the yard, the fleets
     by role and their free vehicles, lengths over the plant's network, and the storage and retrieval slots' answers.
     Lists are tuples in a fixed order.
     """
@@ -74,9 +76,9 @@ class PlantView(View):
     # Orders and production
 
     def orders(self) -> tuple[ShippingOrder, ...]:
-        """The issued orders that are not completed, by sequence (D-72): no order completes before its truck leaves
+        """The issued orders that are not completed, by sequence (D-72): an order completes when its truck leaves
         (T-07)."""
-        return self._plant.orders()
+        return tuple(order for order in self._plant.orders() if not order.completed)
 
     def releasable(self) -> tuple[ShippingOrder, ...]:
         """The orders of :meth:`orders` whose release, ``appointment - k``, is not later than now (P-01), by
@@ -188,6 +190,52 @@ class PlantView(View):
             if order.column(position) == column and not order.dropped(position):
                 if position.state is PositionState.FREE:
                     return position
+        return None
+
+    def pick_pallets(self, order: ShippingOrder) -> tuple[Pallet, ...]:
+        """The pallets a C mission of `order` may pick now (A-33): those in the expected positions of its pick column,
+        not yet picked and without an exit reservation, by decreasing row; empty before the assignment and once every
+        pick-up has happened. A pallet of the column still to arrive is not listed."""
+        column = order.pick_column
+        if column is None:
+            return ()
+        found: list[Pallet] = []
+        for position in order.expected:  # rows 3, 2, 1 in each column
+            pallet = position.pallet
+            if (
+                order.column(position) == column
+                and pallet is not None
+                and not order.picked(position)
+                and position.exit_reserved_by is None
+                and self._plant.commitment(pallet) is order
+            ):
+                found.append(pallet)
+        return tuple(found)
+
+    # Docks and trucks (T-01 to T-04)
+
+    def docks(self) -> tuple[Dock, ...]:
+        """The docks, by index; ``dock.truck`` is the truck at each, or None."""
+        return self._plant.docks
+
+    def dock_queue(self, dock: Dock) -> tuple[ShippingOrder, ...]:
+        """The orders of the queue of `dock` (T-02) whose truck has not entered, in assignment sequence order: the
+        first is the only one admission considers (T-03)."""
+        return tuple(order for order in self._plant.dock_queue(dock) if order.entered_at is None)
+
+    def yard(self) -> tuple[ShippingOrder, ...]:
+        """The orders whose truck has arrived and not entered (T-01), by arrival, then sequence."""
+        return self._plant.yard()
+
+    def truck_position(self, order: ShippingOrder) -> Position | None:
+        """The first free, unreserved position of the truck of `order` (T-04); None when its truck is not at its dock
+        or is full."""
+        truck = order.truck
+        if truck is None:
+            return None
+        for position in truck.positions:
+            if position.state is PositionState.FREE:
+                return position
         return None
 
     # Vehicles

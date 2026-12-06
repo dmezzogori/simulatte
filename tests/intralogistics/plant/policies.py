@@ -10,8 +10,10 @@ companion's reference policies choose (§15, P3-D11), with ties broken by the sm
   vehicle goes to the first slot of the storage slot, with the free vehicle nearest to it; then the B requests of the
   assigned orders, each to its ``drop_position``, with the retrieval slot's first pallet and the free B vehicle nearest
   to it.
-- :func:`test_controller`: every slot filled, with these policies and the generic stock ones; missions C decide nothing
-  until the task that builds them fills them.
+- :class:`AssignmentNearest` (missions C): the orders whose truck is at its dock, by assignment sequence; the first
+  pallet of ``pick_pallets`` into the first free position of the truck, with the free C vehicle nearest to it
+  (``ByAssignmentNearestVehicle`` under shared management, without its row rule).
+- :func:`test_controller`: every slot filled, with these policies and the generic stock ones.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ from simulatte.intralogistics.control import Assign, Wait
 from simulatte.intralogistics.plant.control import (
     AREA_ASSIGNMENT_TRIGGERS,
     MISSIONS_AB_TRIGGERS,
+    MISSIONS_C_TRIGGERS,
     AssignArea,
     PlantController,
 )
@@ -30,7 +33,6 @@ from simulatte.intralogistics.plant.exact import exact
 from simulatte.intralogistics.policies import NearestParking, ThresholdThenFull
 from simulatte.intralogistics.routing import ShortestDistanceRouter
 from simulatte.intralogistics.traffic_policy import WaitOnly
-from tests.intralogistics.plant.support import IdleSlot
 
 if TYPE_CHECKING:
     from enum import StrEnum
@@ -157,19 +159,46 @@ class AppointmentNearest:
         return None
 
 
+class AssignmentNearest:
+    """Missions C (F-24; §15, ``ByAssignmentNearestVehicle`` under shared management, without its row rule F-34): the
+    orders whose truck is at its dock, by assignment sequence; for the first with a pallet in ``view.pick_pallets``
+    (A-33, by decreasing row) and a ``truck_position`` (T-04), its first pallet goes to that position with the free C
+    vehicle of least ``(route cost from its start to the pallet, index in its fleet)``. One decision per answer, no
+    queue; None when no pallet can be served. A C vehicle with no pallet to pick is left to the rest slot (A-34)."""
+
+    listens: frozenset[StrEnum] = MISSIONS_C_TRIGGERS
+
+    def decide(self, view: PlantView) -> Assign | None:
+        vehicles = view.free_vehicles(view.fleet_of("C"))
+        if not vehicles:
+            return None
+        docked = [order for order in view.orders() if order.truck is not None]
+        for order in sorted(docked, key=lambda order: order.assignment or 0):
+            destination = view.truck_position(order)
+            if destination is None:
+                continue
+            for pallet in view.pick_pallets(order)[:1]:
+                origin = pallet.holder
+                assert origin is not None
+                agv = _nearest(view, vehicles, origin)
+                if agv is not None:
+                    return Assign(pallet, destination, agv)
+        return None
+
+
 def test_controller(config: PlantConfig, **overrides: Any) -> PlantController:
     """A :class:`PlantController` with every slot filled: area assignment :class:`ReleaseFirstFree`, storage
-    :class:`NearestSlotFirst`, retrieval :class:`OldestPallet`, missions A and B :class:`AppointmentNearest`, rest
-    ``NearestParking``, traffic ``WaitOnly``, routing ``ShortestDistanceRouter`` and, with the battery active, charging
-    ``ThresholdThenFull(0.2)``; missions C decide nothing until the task that builds them fills them. `overrides`
-    replace slots, None leaving one out."""
+    :class:`NearestSlotFirst`, retrieval :class:`OldestPallet`, missions A and B :class:`AppointmentNearest`, missions
+    C :class:`AssignmentNearest`, rest ``NearestParking``, traffic ``WaitOnly``, routing ``ShortestDistanceRouter``
+    and, with the battery active, charging ``ThresholdThenFull(0.2)``. `overrides` replace slots, None leaving one
+    out."""
     active = config.with_defaults().energy.battery == "active"
     slots: dict[str, Any] = {
         "area_assignment": ReleaseFirstFree(),
         "storage": NearestSlotFirst(),
         "retrieval": OldestPallet(),
         "missions_ab": AppointmentNearest(),
-        "missions_c": IdleSlot(),
+        "missions_c": AssignmentNearest(),
         "rest": NearestParking(),
         "charging": ThresholdThenFull(0.2) if active else None,
         "traffic": WaitOnly(),

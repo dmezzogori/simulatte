@@ -81,10 +81,11 @@ class PlantTrigger(StrEnum):
     The other members name the changes of staging, docks and dedication that the companion's slots listen to (F-24):
     ``AREA_ASSIGNED`` (A-10, subject the order), ``COLUMN_OPENED`` (A-31, subject the order, also for its column 11 at
     the assignment), ``PALLET_STAGED`` (the end of a drop-off in staging, subject the pallet), ``ROW_LEFT`` (a vehicle
-    leaves a staging row's access node, in either direction, W59, F-34; subject the area), ``COLUMN_DONE`` (A-33),
-    ``AREA_FREED`` (A-13), ``TRUCK_IN_YARD`` (T-01), ``TRUCK_ADMITTED`` (T-03), ``DOCK_FREED`` (T-07),
-    ``ORDER_COMPLETED`` (T-07) and ``DEDICATION_ENDED`` (F-03, E-08); each is raised by the rule that makes its
-    change."""
+    leaves a staging row's access node, in either direction, W59, F-34; subject the area), ``COLUMN_DONE`` (A-33,
+    subject the order), ``AREA_FREED`` (A-13, subject the area), ``TRUCK_IN_YARD`` (T-01, subject the order whose truck
+    arrived), ``TRUCK_ADMITTED`` (T-03, subject the order whose truck entered), ``DOCK_FREED`` (T-07, subject the
+    dock), ``ORDER_COMPLETED`` (T-07, subject the order) and ``DEDICATION_ENDED`` (F-03, E-08); each is raised by the
+    rule that makes its change."""
 
     ORDER_ISSUED = "order_issued"
     ORDER_RELEASED = "order_released"
@@ -205,6 +206,9 @@ PLANT_RULES: frozenset[str] = frozenset(
         "wrong_sku",
         "pallet_committed",
         "pallet_not_available",
+        "truck_absent",
+        "wrong_truck",
+        "column_not_current",
     }
 )
 """The rules of the plant's own refusals: ``wrong_fleet``, a mission given to a vehicle whose fleet does not serve its
@@ -219,8 +223,10 @@ not a position of the plant's staging areas; ``no_order``, an area that holds no
 residual of the pallet's SKU is 0; ``wrong_position``, a destination that is not the position A-31 allows. Another
 pallet for a mission (C-05, F-10): ``not_b_mission``, a mission that is not B; ``wrong_sku``, a pallet of another SKU;
 ``pallet_committed``, a pallet committed to an order; ``pallet_not_available``, a pallet that is not available in a
-rack. The retrieval slot's answers (F-24): ``pallet_not_available`` and ``wrong_sku``. Registered with
-``register_rules`` at import."""
+rack. A C mission (F-08, T-04, A-33): ``no_order``, a pallet committed to no order; ``truck_absent``, the truck of the
+pallet's order is not at its dock; ``wrong_truck``, a destination that is not a position of that truck;
+``column_not_current``, a pallet that is not in its order's pick column. The retrieval slot's answers (F-24):
+``pallet_not_available`` and ``wrong_sku``. Registered with ``register_rules`` at import."""
 
 register_rules(sorted(PLANT_RULES))
 
@@ -244,6 +250,9 @@ PLANT_RULE_IDS: Mapping[str, str] = MappingProxyType(
         "wrong_sku": "C-05",
         "pallet_committed": "C-03",
         "pallet_not_available": "C-05",
+        "truck_absent": "F-08",
+        "wrong_truck": "T-04",
+        "column_not_current": "A-33",
         # the fleet's commands (plan 1)
         "unknown_vehicle": "F-02",
         "pallet_not_at_position": "F-08",
@@ -286,7 +295,8 @@ The plant's rules: the area assignment's A-11 (an order, its eligibility) and A-
 mission's ``not_a_staging_position`` and ``no_order`` F-08, ``no_residual`` C-04 and ``wrong_position`` A-31; another
 pallet's ``not_b_mission`` F-10, ``wrong_sku`` and ``pallet_not_available`` C-05 (an available pallet of the same SKU,
 in a rack; the retrieval slot's answers are held to the same) and ``pallet_committed`` C-03 (a pallet is committed
-once).
+once); a C mission's ``truck_absent`` F-08 (its order's truck at the dock), ``wrong_truck`` T-04 (a truck accepts only
+pallets of its order) and ``column_not_current`` A-33 (the pick column).
 
 The generic rules: ``pallet_taken`` and ``no_pick_up`` C-03 (a pallet feeds one fleet, once); ``unreachable`` and the
 destination's and pallet's checks F-08 (confirmation); ``incompatible`` and ``no_lift`` F-04; the queue F-09; the rest

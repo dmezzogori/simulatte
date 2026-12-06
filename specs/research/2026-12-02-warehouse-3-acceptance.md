@@ -4,6 +4,18 @@
 
 ## Changed expectations
 
+Task 43 (the yard, admission, C missions and departure). No plan 1 or plan 2 test changed.
+
+- `tests/intralogistics/plant/test_intake.py::test_gate_sr01_runs_to_its_horizon_with_idle_slots` asserted
+  `actual_arrival is None` for every order. It now asserts 1800, 2400 and 3000 s for orders 1 to 3 and None for orders
+  4 and 5. Cause: T-01. A truck arrives at its order's actual arrival when that is before the horizon. The trucks of
+  orders 4 and 5 are due at 3600 and 4200 s, at or after the horizon, and never arrive.
+- `tests/intralogistics/plant/test_round.py::test_the_rule_ids_cover_every_rule_the_plant_can_meet`: `PLANT_RULES`
+  grows from 17 to 20 rules with the C mission rules `truck_absent`, `wrong_truck` and `column_not_current`.
+- `tests/intralogistics/plant/test_round.py::test_releasable_orders_and_the_controllers_triggers`: the controllers'
+  triggers gain `MISSIONS_C_TRIGGERS`, because `test_controller` now fills missions C with `AssignmentNearest` instead
+  of a slot that listens to nothing.
+
 ## Two-lane backbones
 
 Task 37 (P3-D1, W39; companion G-36). The network is `plant_network(geometry, config)`
@@ -468,7 +480,132 @@ after each of more than 500 events. `test_the_lane_checks_find_what_they_look_fo
 feed a violation to a fresh set of invariants and see each check raise; a wait on a junction for the connector alone
 (W70) passes.
 
+### After Task 43: SR-01 with test policies
+
+The gate of design §11 row 3. Command:
+`uv run --all-extras pytest tests/intralogistics/plant/test_sr01.py -p no:cacheprovider --no-cov`.
+`test_sr01_runs_to_its_horizon_with_test_policies` builds SR-01 with `test_controller` (`ReleaseFirstFree`,
+`NearestSlotFirst`, `OldestPallet`, `AppointmentNearest`, `AssignmentNearest`, `NearestParking`, `WaitOnly`,
+`ShortestDistanceRouter`) and the fixed demand of §16.1, with SR-01's own seed 20261129. It attaches `PlantInvariants`
+with their lane checks and a full trace, and runs within a cap of 100,000 SimPy steps. Observed:
+
+- The run reaches 3600.0 in 4,326 steps, with no failure and no `run.failed`. The invariants are checked after each
+  of 11,200 domain events.
+- Order 1 has `area-0.0` at 600. Its truck arrives and enters at 1800 and leaves at 2052.3 (`loading_end`). Order 2
+  has `area-0.1` at 1200. Its truck arrives and enters at 2400 and leaves at 2653.9.
+- Orders 3 to 5 wait for an area, as §16.1 says. Order 3 is released at 1800 and gets `area-0.0` at 2023.3, when order
+  1's last C pick-up frees it. Order 4 is released at 2400 and gets `area-0.1` at 2626.5. Order 5 is released at 3000
+  and gets `area-0.0` at 3223.3. Order 3's truck arrives and enters at 3000, and order 3 also completes, at 3252.3,
+  before its deadline of 3600. The trucks of orders 4 and 5 are due at 3600 and 4200 and never arrive.
+- 30 pallets are requested and 30 are created, 20 of S1 and 10 of S2. 18 leave with the three trucks, and every
+  other pallet is on a stand, in a rack, on a vehicle or in staging (C-07).
+- The trace holds five `order.issued` records, `order-1` to `order-5`.
+
+`test_sr01_order_1_matches_the_chronology` runs the same configuration and compares order 1 with
+`fixtures/sr01_order1_chronology.json`. The fixture's ids are mapped and the fixture is unchanged. Pallets map as
+`pallet-<n - 1>` to the fixture's `pallet-<n>`, and A and B missions as `mission-<n - 1>` to the fixture's
+`generic_id`. The 171 events map to these run events:
+
+- the order, batch, production and area events of the plant;
+- for each mission: its confirmation, start, pick-up end, drop-off end and conclusion; its arrivals at its service
+  nodes (`mission.state_changed` to `picking_up` and `dropping_off`); and the start of a C mission's `leaving`;
+- the start of the `base` phase in the truck for `truck.travel_in_ended`;
+- the traffic waits, by the mission of the waiting vehicle;
+- `truck.yard_arrived` for the fixture's `truck.arrived`, and `truck.admitted`;
+- `column.opened`, `column.done` and `area.freed` of order 1;
+- `truck.departed` and `order.completed`.
+
+Outcome: there is no difference.
+
+- Every one of the 171 events happens once, at the derived instant, within the tolerance of 1e-9 s. This includes
+  C1 to C6 from 1800 to 2052.3, `column.done` of column 11 at 1896.1, `column.done` of column 10 and `area.freed` at
+  2023.3, the last drop-off into the truck at 2045.5, and the exit, departure and completion at 2052.3.
+- The eighteen missions have the derived vehicle, pallet, origin and destination positions and nodes. The truck
+  positions are `truck-order-1/0` to `/5`. The rack slots are those of the test policy (open point 3).
+- The A and B mission ids are the derived ones. The C mission ids, which the fixture leaves null (open point 5), are
+  `mission-24`, `-27`, `-30`, `-32`, `-34` and `-35`. Counted from 1, these are the independent review's `mission-25`,
+  `-28`, `-31`, `-33`, `-35` and `-36`.
+- The counts agree: 6 A, 6 B and 6 C missions; 3 traffic waits, all of `A-1`, none for a lane zone; no operational and
+  no stuck wait during order 1's missions; a yard wait of 0 s; 6 pallets in the truck.
+
+The order of events within an instant is not part of the test, which is left to plan 3c's Task 47. As observed, it
+matches the fixture:
+
+- At 1896.1 and at 2023.3, `column.done` (and `area.freed`) follows the pick-up's `pallet.moved` and precedes the
+  vehicle's loaded travel. This is the fixture's `assumed_order`: the plant does that work in the area's `picked_up`
+  hook.
+- At 1800 the yard arrival comes first. The truck is then created (`entity.created`, plan 2's `truck.arrived`), then
+  `truck.admitted`, then C1 is confirmed and started. Order 3 is issued at that instant too, by the intake process,
+  between the yard arrival and the round.
+- At 2052.3 the order is: C6 concluded; six `pallet.removed`; `truck.departed`; the truck retired; `order.completed`;
+  then C-1's rest move.
+
 ## Decisions
+
+### Task 43
+
+- **The yard.** At an issue the coordinator keeps the demand's `Order` privately, keyed by its `ShippingOrder` and never
+  shown through the view. It schedules the truck's arrival with `_until` when the actual arrival is before the horizon.
+  An arrival at the issue instant happens at once. At the arrival the `ShippingOrder` gets `actual_arrival`, the order
+  joins the yard, `truck.yard_arrived` is emitted (with dock None for an order that has no area yet) and
+  `TRUCK_IN_YARD` is raised. A truck in the yard is not an entity.
+- **Admission.** `admit` runs in `before_round` after production, and at once after an `AssignArea`. For each dock,
+  in index order, that holds no truck, it looks only at the first order of the dock's queue whose truck has not
+  entered. That truck enters if it is in the yard; otherwise nothing enters. The docks are those of the staging areas,
+  in the order of the areas, (dock, area). The order leaves the yard before its `Truck` is built, so that no event sees
+  it both in the yard and as an entity. AC-43 checks that at every event.
+- **Two dock queues.** `PlantCoordinator.dock_queue(dock)` is T-02's queue: every order assigned to the dock's areas,
+  once, until its truck leaves (AC-06, AC-38). `PlantView.dock_queue(dock)` is the plan's interface: the orders of that
+  queue whose truck has not entered, the ones admission still considers.
+- **Departure.** `PlantRules.concluded`, for a mission whose destination is a `Truck`, calls `coordinator.loaded`. The
+  vehicle is out of the truck by then (T-06). When the truck holds as many pallets as the order's quantity, the
+  coordinator calls `truck.depart()` (plan 2's `pallet.removed` and `truck.departed`), sets `loading_end`, takes the
+  order off its dock's queue and emits `order.completed`. It then raises `DOCK_FREED` (subject the dock) and
+  `ORDER_COMPLETED` (subject the order). The order's `truck` is None after the departure; `entered_at` stays.
+- **Completed orders.** `PlantView.orders()` leaves completed orders out, as its docstring already said, so
+  `eligible()` does too. `PlantCoordinator.orders()` and `Plant.orders()` keep every order. `AssignArea` checks
+  `order_completed` before `order_assigned_once`. So in AC-38, an order assigned again after its completion is refused
+  `order_completed`, not `order_assigned_once` as the brief's text has it. Both rules are A-11.
+- **Pick-ups.** The `ShippingArea` forwards its `picked_up` hook to `PlantCoordinator.unstaged`, which records the
+  pick-up in the order's history. Under A-33, `pick_column` is the column of the first expected position not yet picked,
+  and None once all are. When a pick-up completes the pick column, `column.done` and `COLUMN_DONE` (subject the order)
+  follow. When it is the order's last pick-up, the area is freed: `area.freed`, and `AREA_FREED` with the area as
+  subject. `pick_pallets` lists the pallets committed to the order in the expected positions of its pick column, not
+  picked and without an exit reservation, by decreasing row.
+- **The rules of a C mission.** `check_assign` refuses, in this order:
+  - `no_order` (F-08, the rule B missions already use), for a staged pallet committed to no order, which only a
+    mission under other rules can bring;
+  - `truck_absent` (F-08);
+  - `wrong_truck` (T-04), for a destination that is not a position of the order's truck, a staging position included;
+  - `column_not_current` (A-33).
+
+  The holders' checks come first. A pallet behind another in its row from the truck side is refused `lane_blocked`,
+  so `column_not_current` is met only once the row's way is free. The tests take that into account.
+- **The truck's name.** `TRUCK_PREFIX = "truck-order-"` is in `plant/coordinator.py`. `build_plant` refuses an
+  environment holding a name with that prefix, live or retired, by reading the registry's private `_names`. Follow-up
+  for the generic layer: a public way to list the names given.
+- **`AssignmentNearest`.** It takes the orders whose truck is at its dock, by assignment sequence. It gives the first
+  pallet of `pick_pallets` to the order's `truck_position`, with the free C vehicle of least route cost from its start
+  node, ties broken by the index in the fleet (`_nearest`, as `AppointmentNearest` does). It answers one decision per
+  call and never queues.
+- **`PlantInvariants`.** The A-11 check pops an area at its `area.freed`, so a freed area may hold a later order. T-04
+  now also requires every pallet in a truck the plant admitted to be committed to that truck's order. The truck's
+  order is learned from `truck.admitted`.
+- **Test setups.**
+  - AC-02 uses two docks. Because `truck_absent` comes first, a pallet of an order whose truck is absent is refused
+    `truck_absent`, so `wrong_truck` needs the other order's truck at a dock.
+  - AC-06 slows fleet C's loaded speed to 0.02 m/s, so that C-1 is still in row 3 when B-1 arrives. B-1 waits on `B:4`,
+    the node before the junction `B:3`.
+  - AC-07 gives its missions under plan 1's `MissionRules`, since it tests the lanes and not the plant's rules.
+  - AC-20's second vehicle waits on `C:3`, not on `C:4`. The dock's dead-end branch (`C:4`, `D0`) is claimed whole
+    (chronology, assumption 2), and `C:3` is outside the dock node as AC-20 asks.
+  - Review Focus 5 interrupts B-1's rest move on its last arc in row 2. `stop_node` stops at the first node beyond the
+    arc's end whose distance covers the braking distance, so an interrupt on the connector would stop at `B:0`, while
+    one on the last arc stops at `B:2`.
+  - AC-43 runs 101 orders through the plant with its own check after every event. `PlantInvariants` would take about
+    12 s here, against 1.3 s.
+- **Seeds.** The new tests use seeds from 9950200 (`test_trucks`) and from 9950220 (`test_missions_c`). The SR-01 gate
+  runs SR-01 as written, with its own seed.
 
 ### Task 42
 

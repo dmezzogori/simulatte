@@ -105,7 +105,8 @@ def test_gate_sr01_runs_to_its_horizon_with_idle_slots() -> None:
     orders = plant.orders()
     assert [order.id for order in orders] == [f"order-{n}" for n in range(1, 6)]
     assert [order.release for order in orders] == [600.0, 1200.0, 1800.0, 2400.0, 3000.0]  # appointment - k
-    assert all(order.actual_arrival is None for order in orders)
+    # T-01 (Task 43): a truck arrives at its order's actual arrival when it is before the horizon
+    assert [order.actual_arrival for order in orders] == [1800.0, 2400.0, 3000.0, None, None]
     assert all(not hasattr(order, "deviation") for order in orders)
     assert {tuple((sku.id, q) for sku, q in order.composition) for order in orders} == {COMPOSITION}
     assert {order.quantity for order in orders} == {6}

@@ -6,7 +6,7 @@ declares the plant's network on the environment's layout and builds the plant's 
 coordinator on the node ids of :mod:`simulatte.intralogistics.plant.network`. Entity names are never of the form
 ``<kind>-<n>`` with an integer ``n`` and never a node's id: ``stand-L<i>``, ``line-L<i>``, ``rack-W<k>``,
 ``area-<g>.<a>``, ``dock-D<g>``, ``parking-<f>``, ``station-<f>``, ``fleet-<f>``, the vehicles ``<f>-<i>`` and
-``coordinator``.
+``coordinator``; the trucks the coordinator admits during the run are ``truck-order-<sequence>``.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from simulatte.intralogistics.plant.config import (
     VehicleConfig,
 )
 from simulatte.intralogistics.plant.control import PlantController
-from simulatte.intralogistics.plant.coordinator import PlantCoordinator
+from simulatte.intralogistics.plant.coordinator import TRUCK_PREFIX, PlantCoordinator
 from simulatte.intralogistics.plant.demand import DemandContext
 from simulatte.intralogistics.plant.exact import exact
 from simulatte.intralogistics.plant.geometry import Box, PlantGeometry, WarehouseDimensions, plant_geometry
@@ -218,8 +218,9 @@ def build_plant(env: Environment, config: PlantConfig, *, controller: PlantContr
     ``ValueError``) when a network is declared on its layout; ``ValueError`` when ``env.warmup`` differs from
     ``run.warm_up`` (P3-D14); ``TypeError`` when `demand` is not callable; what the factory's own ``check(config)``
     raises, when it defines one; and ``ValueError`` naming every entity of `env` whose name is one the plant gives to a
-    component, a node, or under ``congestion`` a zone, a segment or a corridor (they share one namespace). The
-    environment's seed is used, never ``run.seed`` (W51).
+    component, a node, or under ``congestion`` a zone, a segment or a corridor (they share one namespace), or starts
+    with ``truck-order-``, the prefix of the trucks the plant admits during the run (T-03). The environment's seed is
+    used, never ``run.seed`` (W51).
 
     Then it declares the network (``plant_network(...).explicit()``) and builds, every component before activation:
 
@@ -273,6 +274,8 @@ def build_plant(env: Environment, config: PlantConfig, *, controller: PlantContr
         check(config)
     builder = _Builder(env, config, c, controller, demand)
     taken = sorted(name for name in builder.names() if env.entities.is_named(name))
+    # the trucks' names are given during the run; a name explicitly given before, live or retired, would collide
+    taken += sorted(name for name in env.entities._names if name.startswith(TRUCK_PREFIX))
     if taken:
         raise ValueError(
             f"build_plant: the environment already holds entities named {', '.join(map(repr, taken))}, names the "

@@ -46,7 +46,13 @@ from simulatte.intralogistics.plant.config import (
 )
 from simulatte.intralogistics.plant.control import PlantController
 from simulatte.intralogistics.plant.demand import DemandContext, Order
-from simulatte.intralogistics.plant.events import CommitmentMade, CommitmentReleased, OrderAssigned
+from simulatte.intralogistics.plant.events import (
+    AreaFreed,
+    CommitmentMade,
+    CommitmentReleased,
+    OrderAssigned,
+    TruckAdmitted,
+)
 from simulatte.intralogistics.routing import ShortestDistanceRouter
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from tests.intralogistics.pallet_support import PalletInvariants
@@ -376,14 +382,17 @@ class PlantInvariants:
       ``agv.state_changed`` events (design §5.7).
     - C-07 per SKU: the pallets created equal those on the stands, in the racks, on the vehicles, in the staging areas
       and in the trucks at the docks, plus those removed with departed trucks.
-    - At most one truck at each dock (T-04: a dock holds one truck).
+    - T-04: at most one truck at each dock, and every pallet in a truck the plant admitted is committed to that
+      truck's order (from the ``truck.admitted`` and ``commitment.*`` events).
     - C-04, from the ``commitment.*`` events: a pallet is committed to one order at a time; for every order and SKU of
       its composition the pallets committed to it are ``order.committed(sku)``, and ``residual`` is
       ``requested - committed``, never negative; every committed pallet's SKU is in its order's composition; a pallet
       is committed by its B mission, whose exit reservation it carries at the ``commitment.made``; each committed
       pallet is in exactly one of its states: in a rack slot, on a vehicle, in staging, in a truck, or delivered
       (removed with its truck, which C-07 checks), and the coordinator names its order.
-    - A-11, from the ``order.assigned`` events: an order is assigned at most once, and an area holds at most one order.
+    - A-11, from the ``order.assigned`` and ``area.freed`` events: an order is assigned at most once, and an area holds
+      at most one order, from its assignment to the ``area.freed`` of that order (A-13), after which it may hold a
+      later one.
     - Under ``congestion`` (`lanes`, by default the configuration's), the lane checks of plan 2's ``LaneMonitor``, by
       the same checks: at most one vehicle on the nodes of each row (standing on one, or moving onto one); a vehicle
       enters a position holding a pallet only to pick it up (unloaded, its mission's origin that position); no
@@ -415,6 +424,7 @@ class PlantInvariants:
         self.committed: dict[str, str] = {}  # pallet id -> order id (C-04)
         self.assigned: Counter[str] = Counter()  # order id -> assignments (A-11)
         self.holding: dict[str, str] = {}  # area id -> order id (A-11)
+        self.truck_order: dict[str, str] = {}  # truck id -> order id (T-04)
         self.pallets = PalletInvariants(env)
         env.bus.subscribe(self, "*")
 
@@ -468,6 +478,14 @@ class PlantInvariants:
             assert self.assigned[event.order] == 1, ("A-11: an order assigned twice", event)
             assert event.area not in self.holding, ("A-11: an area holds two orders", event, self.holding)
             self.holding[event.area] = event.order
+        elif isinstance(event, AreaFreed):
+            assert self.holding.pop(event.area, None) == event.order, (
+                "A-13: freed an area its order does not hold",
+                event,
+            )
+        elif isinstance(event, TruckAdmitted):
+            assert event.truck not in self.truck_order, ("T-03: a truck admitted twice", event)
+            self.truck_order[event.truck] = event.order
         elif isinstance(event, AgvStateChanged) and event.agv in self.vehicles:
             state, since = self.states[event.agv]
             assert event.previous == state, (
@@ -543,6 +561,18 @@ class PlantInvariants:
             at_dock = [entity for entity in live if entity.kind == "truck" and getattr(entity, "dock", None) is dock]
             assert len(at_dock) <= 1, ("T-04: two trucks at one dock", dock.id, [truck.id for truck in at_dock])
             assert dock.truck is None or dock.truck in at_dock, (dock.id, dock.truck, at_dock)
+            truck = dock.truck
+            order = None if truck is None else self.truck_order.get(truck.id)
+            if truck is None or order is None:
+                continue
+            for position in truck.positions:
+                pallet = position.pallet
+                if pallet is not None:
+                    assert self.committed.get(pallet.id) == order, (
+                        "T-04: a pallet of another order",
+                        truck.id,
+                        pallet.id,
+                    )
 
     def _lanes(self, event: DomainEvent) -> None:
         if isinstance(event, AgvMoveStarted) and event.agv in self.vehicles:
