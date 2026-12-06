@@ -26,6 +26,7 @@ from simulatte.intralogistics.events import (
     PalletRemoved,
     TrafficWaitStarted,
 )
+from simulatte.intralogistics.agv import AGV
 from simulatte.intralogistics.pallet import Position, live_pallets
 from simulatte.intralogistics.plant.builder import Plant
 from simulatte.intralogistics.plant.config import (
@@ -45,12 +46,13 @@ from simulatte.intralogistics.plant.config import (
 )
 from simulatte.intralogistics.plant.control import PlantController
 from simulatte.intralogistics.plant.demand import DemandContext, Order
+from simulatte.intralogistics.plant.events import CommitmentMade, CommitmentReleased, OrderAssigned
 from simulatte.intralogistics.routing import ShortestDistanceRouter
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from tests.intralogistics.pallet_support import PalletInvariants
 
 if TYPE_CHECKING:
-    from simulatte.intralogistics.agv import AGV
+    from simulatte.intralogistics.pallet import Pallet
 
 
 def _vehicle(*, vertical: bool) -> VehicleConfig:
@@ -375,6 +377,13 @@ class PlantInvariants:
     - C-07 per SKU: the pallets created equal those on the stands, in the racks, on the vehicles, in the staging areas
       and in the trucks at the docks, plus those removed with departed trucks.
     - At most one truck at each dock (T-04: a dock holds one truck).
+    - C-04, from the ``commitment.*`` events: a pallet is committed to one order at a time; for every order and SKU of
+      its composition the pallets committed to it are ``order.committed(sku)``, and ``residual`` is
+      ``requested - committed``, never negative; a pallet is committed by its B mission, whose exit reservation it
+      carries at the ``commitment.made``; each committed pallet is in exactly one of its states: in a rack slot, on a
+      vehicle, in staging, in a truck, or delivered (removed with its truck, which C-07 checks), and the coordinator
+      names its order.
+    - A-11, from the ``order.assigned`` events: an order is assigned at most once, and an area holds at most one order.
     - Under ``congestion`` (`lanes`, by default the configuration's), the lane checks of plan 2's ``LaneMonitor``, by
       the same checks: at most one vehicle on the nodes of each row (standing on one, or moving onto one); a vehicle
       enters a position holding a pallet only to pick it up (unloaded, its mission's origin that position); no
@@ -403,6 +412,9 @@ class PlantInvariants:
         self.at: dict[str, str | None] = {}
         self.moving: dict[str, tuple[str, str]] = {}
         self.entered: dict[str, tuple[int, str]] = {}
+        self.committed: dict[str, str] = {}  # pallet id -> order id (C-04)
+        self.assigned: Counter[str] = Counter()  # order id -> assignments (A-11)
+        self.holding: dict[str, str] = {}  # area id -> order id (A-11)
         self.pallets = PalletInvariants(env)
         env.bus.subscribe(self, "*")
 
@@ -443,6 +455,19 @@ class PlantInvariants:
         elif isinstance(event, PalletRemoved):
             assert env.entities.kind_of(event.holder) == "truck", ("C-07: a pallet left the plant", event)
             self.departed[self.sku_of[event.pallet]] += 1
+        elif isinstance(event, CommitmentMade):
+            assert event.pallet not in self.committed, ("C-04: a pallet committed twice", event)
+            self.committed[event.pallet] = event.order
+            pallet = next(p for p in live_pallets(env) if p.id == event.pallet)
+            taker = pallet.holder.exit_reserved_by if isinstance(pallet.holder, Position) else None
+            assert taker is not None and taker.id == event.mission, ("C-04: committed by no B mission", event)
+        elif isinstance(event, CommitmentReleased):
+            assert self.committed.pop(event.pallet, None) == event.order, ("C-04: a release of no commitment", event)
+        elif isinstance(event, OrderAssigned):
+            self.assigned[event.order] += 1
+            assert self.assigned[event.order] == 1, ("A-11: an order assigned twice", event)
+            assert event.area not in self.holding, ("A-11: an area holds two orders", event, self.holding)
+            self.holding[event.area] = event.order
         elif isinstance(event, AgvStateChanged) and event.agv in self.vehicles:
             state, since = self.states[event.agv]
             assert event.previous == state, (
@@ -460,6 +485,7 @@ class PlantInvariants:
         self._durations(now)
         self._conservation()
         self._docks()
+        self._commitment()
         self.checked += 1
 
     def _durations(self, now: float) -> None:
@@ -480,6 +506,33 @@ class PlantInvariants:
             held.update(position.pallet.sku.id for position in holder.positions if position.pallet is not None)
         held.update(agv.pallet.sku.id for agv in self.vehicles.values() if agv.pallet is not None)
         assert +(held + self.departed) == +self.created, ("C-07", dict(held), dict(self.departed), dict(self.created))
+
+    def _commitment(self) -> None:
+        coordinator = self.plant.coordinator
+        live: dict[str, Pallet] = {pallet.id: pallet for pallet in live_pallets(self.env)}
+        racks, areas = self.plant.racks, self.plant.areas
+        for order in coordinator.orders():
+            for sku, requested in order.composition:
+                mine = [p for p, o in self.committed.items() if o == order.id and self.sku_of[p] == sku.id]
+                assert len(mine) == order.committed(sku), ("C-04: committed", order.id, sku.id, mine)
+                assert order.residual(sku) == requested - len(mine) >= 0, ("C-04: residual", order.id, sku.id)
+        for pallet_id, order_id in self.committed.items():
+            pallet = live.get(pallet_id)
+            if pallet is None:
+                continue  # delivered: removed with its truck (C-07 allows no other removal)
+            found = coordinator.commitment(pallet)
+            assert found is not None and found.id == order_id, ("C-04: the coordinator's commitment", pallet_id)
+            holder = pallet.holder
+            if isinstance(holder, AGV):
+                continue  # on board, towards staging or the truck
+            assert isinstance(holder, Position), ("C-04: a committed pallet nowhere", pallet_id, holder)
+            if not any(holder.holder is rack for rack in racks):
+                kind = getattr(holder.holder, "kind", None)
+                assert any(holder.holder is area for area in areas) or kind == "truck", (
+                    "C-04: a committed pallet outside its states",
+                    pallet_id,
+                    holder.id,
+                )
 
     def _docks(self) -> None:
         live = self.env.entities.live()

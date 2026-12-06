@@ -1,5 +1,5 @@
 """The plant's mission rules: its checks inside the fleets' commands and its notifications after them (companion F-02,
-F-04, F-06, F-08, F-10, C-03, K-06; design §6.3, W25, W49).
+F-04, F-06, F-08, F-10, C-03 to C-05, K-06, A-31, W59; design §6.3, W25, W49).
 
 The checks sit inside the fleet's command transaction, so they hold whoever calls a command: a slot through the round,
 or user code calling ``fleet.assign`` directly. A refusal raises ``InvalidDecision`` with the rule's name and nothing
@@ -8,7 +8,7 @@ changes.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from simulatte.intralogistics.fleet import MissionRules
 from simulatte.intralogistics.pallet import Position
@@ -20,6 +20,7 @@ from simulatte.intralogistics.staging import StagingArea
 if TYPE_CHECKING:
     from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.fleet import Fleet
+    from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.mission import Mission
     from simulatte.intralogistics.pallet import Pallet
     from simulatte.intralogistics.plant.coordinator import PlantCoordinator
@@ -56,11 +57,29 @@ class PlantRules(MissionRules):
     - ``wrong_fleet`` (F-02, F-04): the vehicle's fleet is not the one that serves the mission's type
       (``coordinator.fleet_of``; the AB fleet for A and B under shared management). Under separate management an A
       vehicle given a B mission, or a B vehicle given an A mission, is refused here;
-    - ``not_a_rack_slot`` (F-08, K-06): an A mission whose destination is not a slot of the plant's racks.
+    - ``not_a_rack_slot`` (F-08, K-06): an A mission whose destination is not a slot of the plant's racks;
+    - for a B mission (F-08): ``not_a_staging_position``, a destination that is not a position of the plant's staging
+      areas; ``no_order``, its area holds no order; ``no_residual``, the order's residual of the pallet's SKU is 0
+      (C-04); ``wrong_position``, the destination is not the order's ``drop_position``, the first position of its
+      sequence in its open column that is neither used nor reserved (A-31), also for a mission queued after another.
 
-    A pallet whose holder gives no type (C-03; a pallet in a truck is refused ``no_pick_up`` before) is not checked.
+    A committed pallet in a rack always carries the exit reservation of its B mission, so ``Fleet.assign`` refuses it
+    ``pallet_taken`` (C-03) before these rules. A pallet whose holder gives no type (C-03; a pallet in a truck is
+    refused ``no_pick_up`` before) is not checked.
 
-    ``revoked`` raises ``MISSION_REVOKED`` with the mission as subject (F-10, E-08).
+    ``check_replace``, called by ``Fleet.replace_pallet`` after its checks of the pallet and before its routes (the
+    routes from the node where the mission's turn begins: the vehicle's start node, the node it left during a charge
+    travel, or the previous mission's destination when the mission is queued behind one), refuses, in this order:
+    ``not_b_mission`` (F-10), a mission that is not B; ``wrong_sku`` (C-05), a pallet of another SKU;
+    ``pallet_committed`` (C-03), a pallet committed to an order (in staging: one in a rack is refused ``pallet_taken``
+    before); ``pallet_not_available`` (C-05), a pallet that is not in a rack.
+
+    The notifications: ``confirmed`` of a B mission commits its pallet to the order of its destination's area
+    (``commitment.made``, C-04); ``revoked`` of a B mission releases it (``commitment.released``, ``revoked``, C-05),
+    and of any mission raises ``MISSION_REVOKED`` with the mission as subject (F-10, E-08); ``replaced`` swaps the
+    commitment in one step (``commitment.released``, ``replaced``, then ``commitment.made``; the order's count does not
+    change, C-05); ``departed`` raises ``ROW_LEFT`` with the area as subject when the node left is an access node of a
+    staging row, in either direction (W59, F-34: the executor keeps the direction, ``fleet.executor.head(agv)``).
     """
 
     def __init__(self) -> None:
@@ -90,9 +109,60 @@ class PlantRules(MissionRules):
             return "wrong_fleet"
         if kind == "A" and not any(destination.holder is rack for rack in coordinator.racks):
             return "not_a_rack_slot"
+        if kind == "B":
+            area = destination.holder
+            if not any(area is known for known in coordinator.areas):
+                return "not_a_staging_position"
+            order = coordinator.order_of(cast("StagingArea", area))
+            if order is None:
+                return "no_order"
+            if order.residual(pallet.sku) <= 0:
+                return "no_residual"
+            if destination is not coordinator.view.drop_position(order):
+                return "wrong_position"
         return None
+
+    def check_replace(self, mission: Mission, pallet: Pallet) -> str | None:
+        coordinator = self._coordinator
+        if coordinator is None:
+            return None
+        if mission_type(mission.origin) != "B":
+            return "not_b_mission"
+        if pallet.sku != mission.pallet.sku:
+            return "wrong_sku"
+        if coordinator.commitment(pallet) is not None:
+            return "pallet_committed"
+        if mission_type(pallet) != "B":
+            return "pallet_not_available"
+        return None
+
+    def confirmed(self, mission: Mission) -> None:
+        coordinator = self._coordinator
+        if coordinator is None or mission_type(mission.origin) != "B":
+            return
+        order = coordinator.order_of(cast("StagingArea", mission.destination.holder))
+        assert order is not None  # check_assign refuses a B mission to an area that holds no order
+        coordinator._commit(mission.pallet, order, mission)
 
     def revoked(self, mission: Mission) -> None:
         coordinator = self._coordinator
         if coordinator is not None:
+            if mission_type(mission.origin) == "B":  # a revoked C mission's pallet stays committed (C-05)
+                coordinator._release_commitment(mission.pallet, mission, "revoked")
             coordinator.raise_trigger(PlantTrigger.MISSION_REVOKED, mission)
+
+    def replaced(self, mission: Mission, previous: Pallet) -> None:
+        coordinator = self._coordinator
+        if coordinator is None:
+            return
+        order = coordinator._release_commitment(previous, mission, "replaced")
+        if order is not None:
+            coordinator._commit(mission.pallet, order, mission)
+
+    def departed(self, agv: AGV, node: Node) -> None:
+        coordinator = self._coordinator
+        if coordinator is None:
+            return
+        area = coordinator.access_area(node)
+        if area is not None:
+            coordinator.raise_trigger(PlantTrigger.ROW_LEFT, area)

@@ -8,12 +8,13 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Protocol
 
 from simulatte.intralogistics.rack import Rack
+from simulatte.intralogistics.staging import StagingArea
 from simulatte.intralogistics.stand import Stand
 
 if TYPE_CHECKING:
     from simulatte.intralogistics.pallet import Pallet, Position
 
-__all__ = ["DropOffListener", "LineStand", "PickUpListener", "WarehouseRack"]
+__all__ = ["DropOffListener", "LineStand", "PickUpListener", "ShippingArea", "StagingListener", "WarehouseRack"]
 
 
 class PickUpListener(Protocol):
@@ -51,3 +52,22 @@ class WarehouseRack(Rack):
     def dropped_off(self, position: Position, pallet: Pallet) -> None:
         if self.listener is not None:
             self.listener.stored(position, pallet)
+
+
+class StagingListener(Protocol):
+    """What a :class:`ShippingArea` forwards its drop-offs to: the plant's coordinator."""
+
+    def staged(self, position: Position, pallet: Pallet) -> None: ...
+
+
+class ShippingArea(StagingArea):
+    """A staging area of a dock: the generic :class:`~simulatte.intralogistics.staging.StagingArea`, whose
+    ``dropped_off`` hook (the end of a B drop-off, companion C-02) is forwarded to the plant's coordinator, which
+    records the drop-off in its order's history and opens the order's next column there (A-30, A-31). Until a
+    coordinator listens (``listener``), it does nothing."""
+
+    listener: StagingListener | None = None
+
+    def dropped_off(self, position: Position, pallet: Pallet) -> None:
+        if self.listener is not None:
+            self.listener.staged(position, pallet)

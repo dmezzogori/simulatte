@@ -79,10 +79,12 @@ class PlantTrigger(StrEnum):
     was revoked (F-10, E-08), subject the mission.
 
     The other members name the changes of staging, docks and dedication that the companion's slots listen to (F-24):
-    ``AREA_ASSIGNED`` (A-10), ``COLUMN_OPENED`` (A-31), ``PALLET_STAGED`` (a drop-off in staging), ``ROW_LEFT`` (a
-    vehicle leaves a staging row, W59, F-34), ``COLUMN_DONE`` (A-33), ``AREA_FREED`` (A-13), ``TRUCK_IN_YARD`` (T-01),
-    ``TRUCK_ADMITTED`` (T-03), ``DOCK_FREED`` (T-07), ``ORDER_COMPLETED`` (T-07) and ``DEDICATION_ENDED`` (F-03, E-08);
-    each is raised by the rule that makes its change."""
+    ``AREA_ASSIGNED`` (A-10, subject the order), ``COLUMN_OPENED`` (A-31, subject the order, also for its column 11 at
+    the assignment), ``PALLET_STAGED`` (the end of a drop-off in staging, subject the pallet), ``ROW_LEFT`` (a vehicle
+    leaves a staging row's access node, in either direction, W59, F-34; subject the area), ``COLUMN_DONE`` (A-33),
+    ``AREA_FREED`` (A-13), ``TRUCK_IN_YARD`` (T-01), ``TRUCK_ADMITTED`` (T-03), ``DOCK_FREED`` (T-07),
+    ``ORDER_COMPLETED`` (T-07) and ``DEDICATION_ENDED`` (F-03, E-08); each is raised by the rule that makes its
+    change."""
 
     ORDER_ISSUED = "order_issued"
     ORDER_RELEASED = "order_released"
@@ -184,11 +186,41 @@ PERMITTED: Mapping[str, tuple[type, ...]] = MappingProxyType(
 """The decisions each slot may answer (F-24), by the name the round reports (``controller.asking``); a joint
 controller (``"controller"``) may answer all of them. An answer outside its slot's is refused ``not_permitted``."""
 
-PLANT_RULES: frozenset[str] = frozenset({"wrong_fleet", "not_a_rack_slot", "not_permitted", "not_a_free_slot"})
+PLANT_RULES: frozenset[str] = frozenset(
+    {
+        "wrong_fleet",
+        "not_a_rack_slot",
+        "not_permitted",
+        "not_a_free_slot",
+        "unknown_order",
+        "unknown_area",
+        "order_completed",
+        "order_assigned_once",
+        "area_not_free",
+        "not_a_staging_position",
+        "no_order",
+        "no_residual",
+        "wrong_position",
+        "not_b_mission",
+        "wrong_sku",
+        "pallet_committed",
+        "pallet_not_available",
+    }
+)
 """The rules of the plant's own refusals: ``wrong_fleet``, a mission given to a vehicle whose fleet does not serve its
 type (F-02, F-04); ``not_a_rack_slot``, an A mission whose destination is not a rack slot (F-08, K-06);
 ``not_permitted``, a decision outside its slot's (F-24); ``not_a_free_slot``, an answer of the storage slot that is not
-a free, unreserved rack slot, or repeats one (F-24). Registered with ``register_rules`` at import."""
+a free, unreserved rack slot, or repeats one (F-24).
+
+An area assignment (A-10 to A-13): ``unknown_order`` and ``unknown_area``, an order or an area that is not the plant's;
+``order_completed``, a completed order; ``order_assigned_once``, an order assigned before (A-11); ``area_not_free``, an
+area that holds an order (A-01, A-13). A B mission (F-08, A-31, C-04): ``not_a_staging_position``, a destination that is
+not a position of the plant's staging areas; ``no_order``, an area that holds no order; ``no_residual``, an order whose
+residual of the pallet's SKU is 0; ``wrong_position``, a destination that is not the position A-31 allows. Another
+pallet for a mission (C-05, F-10): ``not_b_mission``, a mission that is not B; ``wrong_sku``, a pallet of another SKU;
+``pallet_committed``, a pallet committed to an order; ``pallet_not_available``, a pallet that is not available in a
+rack. The retrieval slot's answers (F-24): ``pallet_not_available`` and ``wrong_sku``. Registered with
+``register_rules`` at import."""
 
 register_rules(sorted(PLANT_RULES))
 
@@ -199,6 +231,19 @@ PLANT_RULE_IDS: Mapping[str, str] = MappingProxyType(
         "not_a_rack_slot": "F-08",
         "not_permitted": "F-24",
         "not_a_free_slot": "F-24",
+        "unknown_order": "A-11",
+        "unknown_area": "A-01",
+        "order_completed": "A-11",
+        "order_assigned_once": "A-11",
+        "area_not_free": "A-01",
+        "not_a_staging_position": "F-08",
+        "no_order": "F-08",
+        "no_residual": "C-04",
+        "wrong_position": "A-31",
+        "not_b_mission": "F-10",
+        "wrong_sku": "C-05",
+        "pallet_committed": "C-03",
+        "pallet_not_available": "C-03",
         # the fleet's commands (plan 1)
         "unknown_vehicle": "F-02",
         "pallet_not_at_position": "F-08",
@@ -233,12 +278,15 @@ PLANT_RULE_IDS: Mapping[str, str] = MappingProxyType(
         "lane_conflict": "A-21",
     }
 )
-"""The companion id of every rule name the plant can meet: its own (:data:`PLANT_RULES`) and the generic layer's, of
-the fleet's commands, the decision round and the holders. The diagnosis of an invalid plant decision carries it as
-``inputs["rule_id"]``. ``pallet_taken`` and ``no_pick_up`` are C-03 (a pallet feeds one fleet, once); ``unreachable``
-and the destination's and pallet's checks F-08 (confirmation); ``incompatible`` and ``no_lift`` F-04; the queue F-09;
-the rest slot's refusals F-13 and F-16; the charging slot's E-01, E-05 and E-09; ``holder_retired`` T-07 (a departed
-truck); the rows' A-21."""
+"""The companion id of every rule name the plant can meet: its own (:data:`PLANT_RULES`) and the generic layer's, of the
+fleet's commands, the decision round and the holders. The diagnosis of an invalid plant decision carries it as
+``inputs["rule_id"]``. The area assignment's rules are A-11 (an order, its eligibility) and A-01 (an area, one order at
+a time); a B mission's ``not_a_staging_position`` and ``no_order`` F-08, ``no_residual`` C-04, ``wrong_position`` A-31;
+a replacement's ``not_b_mission`` F-10 and ``wrong_sku`` C-05; ``pallet_committed`` and ``pallet_not_available`` C-03 (a
+pallet is committed once, and fleet B takes pallets from racks). ``pallet_taken`` and ``no_pick_up`` are C-03 (a pallet
+feeds one fleet, once); ``unreachable`` and the destination's and pallet's checks F-08 (confirmation); ``incompatible``
+and ``no_lift`` F-04; the queue F-09; the rest slot's refusals F-13 and F-16; the charging slot's E-01, E-05 and E-09;
+``holder_retired`` T-07 (a departed truck); the rows' A-21."""
 
 
 class AreaAssignment(Protocol):

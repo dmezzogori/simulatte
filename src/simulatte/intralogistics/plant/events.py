@@ -1,7 +1,9 @@
-"""The events of the plant layer (companion D-72, P-01 to P-05; P3-D8).
+"""The events of the plant layer (companion D-72, P-01 to P-05, A-11, A-31, C-04, C-05; P3-D8).
 
 Orders are plain objects, not entities (P3-D8, W44): their events record them and touch no entity state. The four
 production events of a line change its recorded state (``state``, ``batch``, ``since``, ``until``, companion P-02).
+The assignment of an order to an area, the opening of its columns and the commitment of pallets are the order's and
+touch no entity state either.
 """
 
 from __future__ import annotations
@@ -11,6 +13,10 @@ from simulatte.events import DomainEvent, event_type
 __all__ = [
     "BatchAssigned",
     "BatchCompleted",
+    "ColumnOpened",
+    "CommitmentMade",
+    "CommitmentReleased",
+    "OrderAssigned",
     "OrderIssued",
     "OrderReleased",
     "ProductionFinished",
@@ -82,3 +88,47 @@ class BatchCompleted(DomainEvent):
 
     line: str
     batch: str
+
+
+@event_type("order.assigned")
+class OrderAssigned(DomainEvent):
+    """The order `order` was assigned to the staging area `area` of the dock `dock` (A-10 to A-12), with the
+    assignment's sequence number `sequence` over the run, from 1 (A-11). Its column 11 is open from now (A-31)."""
+
+    order: str
+    area: str
+    dock: str
+    sequence: int
+
+
+@event_type("column.opened")
+class ColumnOpened(DomainEvent):
+    """The column `column` (the companion's number, 11 to 1) of the area `area` opened for the drop-offs of the order
+    `order`: every expected drop-off of the previous column has happened (A-31). Column 11, open from the assignment,
+    has no such event."""
+
+    order: str
+    area: str
+    column: int
+
+
+@event_type("commitment.made")
+class CommitmentMade(DomainEvent):
+    """The pallet `pallet` was committed to the order `order` by its B mission `mission`, at its confirmation or by a
+    replacement (C-04, C-05)."""
+
+    order: str
+    pallet: str
+    mission: str
+
+
+@event_type("commitment.released")
+class CommitmentReleased(DomainEvent):
+    """The commitment of the pallet `pallet` to the order `order` was released: its B mission `mission` was revoked
+    before its start (`reason` ``"revoked"``), or given another pallet (``"replaced"``, followed by the
+    ``commitment.made`` of the new pallet) (C-05)."""
+
+    order: str
+    pallet: str
+    mission: str
+    reason: str

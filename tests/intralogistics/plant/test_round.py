@@ -238,10 +238,11 @@ def test_a_slot_is_asked_only_for_the_triggers_it_listens_to() -> None:
 )
 def test_an_answer_outside_its_slot_is_not_permitted(slot: str, answer: Callable[[Plant, Any], Any]) -> None:
     """F-24: a rest slot that answers ``Assign`` and an area slot that answers ``Charge`` fail the run with their
-    slot and rule ``not_permitted`` (``rule_id`` F-24), before anything is applied."""
+    slot and rule ``not_permitted`` (``rule_id`` F-24), before anything is applied. The missions slot decides nothing,
+    so that no B mission of the stored pallet is confirmed before."""
     config = sr01_config().replace("run.seed", SEED + 3)
     scripted = Scripted(frozenset({PlantTrigger.ORDER_ISSUED}), lambda view: answer(plant, stored))
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), **{slot: scripted})
+    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), **{"missions_ab": IdleSlot(), slot: scripted})
     stored = create_pallet(plant.racks[0].slot(0, 0, "left", 0), plant.coordinator.skus["S1"])
     confirmed: list[MissionConfirmed] = []
     plant.env.bus.subscribe(confirmed.append, (MissionConfirmed,))
@@ -293,7 +294,26 @@ def test_permitted_decisions_by_slot() -> None:
 def test_the_rule_ids_cover_every_rule_the_plant_can_meet() -> None:
     """F-25 and the Global Constraints: the plant's rules are registered, and every rule the plant can meet, its own
     and the generic layer's (plans 1 and 2), has a companion id."""
-    assert PLANT_RULES == {"wrong_fleet", "not_a_rack_slot", "not_permitted", "not_a_free_slot"}
+    assert PLANT_RULES == {
+        "wrong_fleet",
+        "not_a_rack_slot",
+        "not_permitted",
+        "not_a_free_slot",
+        # Task 42: area assignment, B missions, replacement and retrieval
+        "unknown_order",
+        "unknown_area",
+        "order_completed",
+        "order_assigned_once",
+        "area_not_free",
+        "not_a_staging_position",
+        "no_order",
+        "no_residual",
+        "wrong_position",
+        "not_b_mission",
+        "wrong_sku",
+        "pallet_committed",
+        "pallet_not_available",
+    }
     assert PLANT_RULES <= control.RULES
     # from the generic layer's own sets, not from the global RULES, which other test modules extend
     generic = {
@@ -407,8 +427,9 @@ def test_releasable_orders_and_the_controllers_triggers() -> None:
         (1250.0, ["order-1", "order-2"], ["order-1"]),
         (1850.0, ["order-1", "order-2"], ["order-1", "order-2"]),
     ]
-    assert plant.coordinator.controller.listens() == REST_TRIGGERS  # the idle slots listen to nothing
-    assert test_controller(config).listens() == MISSIONS_AB_TRIGGERS | REST_TRIGGERS
+    # the idle slots listen to nothing; the area assignment slot (Task 42) to its own set
+    assert plant.coordinator.controller.listens() == AREA_ASSIGNMENT_TRIGGERS | REST_TRIGGERS
+    assert test_controller(config).listens() == AREA_ASSIGNMENT_TRIGGERS | MISSIONS_AB_TRIGGERS | REST_TRIGGERS
 
 
 def test_distance_is_the_composed_legs_length_and_is_kept() -> None:

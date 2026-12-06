@@ -2,7 +2,8 @@
 
 Like the generic :class:`~simulatte.intralogistics.view.View`, it is read-only: it offers queries and no command, no
 random stream of another component and nothing of future demand (D-72). An alternative shown in the view is not a
-reservation (F-22): the answers of the storage slot, asked through :meth:`PlantView.storage`, reserve nothing.
+reservation (F-22): the answers of the storage and retrieval slots, asked through :meth:`PlantView.storage` and
+:meth:`PlantView.retrieval`, reserve nothing.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from simulatte.intralogistics.control import InvalidDecision
 from simulatte.intralogistics.lanes import lane_route
-from simulatte.intralogistics.pallet import Position, PositionState
+from simulatte.intralogistics.pallet import Pallet, Position, PositionState
 from simulatte.intralogistics.routing import RouteRequest, ShortestDistanceRouter
 from simulatte.intralogistics.view import View
 
@@ -23,12 +24,13 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import Node
-    from simulatte.intralogistics.pallet import Pallet
     from simulatte.intralogistics.plant.config import PlantConfig
     from simulatte.intralogistics.plant.coordinator import PlantCoordinator
     from simulatte.intralogistics.plant.orders import ShippingOrder
     from simulatte.intralogistics.plant.production import ProductionLine
     from simulatte.intralogistics.rack import Rack
+    from simulatte.intralogistics.sku import SKU
+    from simulatte.intralogistics.staging import StagingArea
 
 __all__ = ["PlantView"]
 
@@ -37,8 +39,10 @@ class PlantView(View):
     """The plant coordinator's read-only view of the live state, passed to every slot of the plant (F-22).
 
     It holds every query of the generic view and the plant's: the orders and the production lines, the pallets ready
-    on the lines, the racks and their free slots, the warehouse entry of a pallet, the fleets by role and their free
-    vehicles, lengths over the plant's network, and the storage slot's answers. Lists are tuples in a fixed order.
+    on the lines, the racks and their free slots, the warehouse entry of a pallet, the staging areas and the orders
+    they hold, the stock and the commitment of pallets, the position each order's next drop-off may take, the fleets
+    by role and their free vehicles, lengths over the plant's network, and the storage and retrieval slots' answers.
+    Lists are tuples in a fixed order.
     """
 
     __slots__ = ("_distance_router", "_distances")
@@ -81,6 +85,10 @@ class PlantView(View):
         found = [order for order in self.orders() if order.release <= now]
         found.sort(key=lambda order: (order.appointment, order.sequence))
         return tuple(found)
+
+    def eligible(self) -> tuple[ShippingOrder, ...]:
+        """The orders that may be assigned to an area (A-11): issued, not completed and never assigned, by sequence."""
+        return tuple(order for order in self.orders() if order.assignment is None)
 
     def lines(self) -> tuple[ProductionLine, ...]:
         """The production lines, by index."""
@@ -125,10 +133,62 @@ class PlantView(View):
         it."""
         return self._plant.entered_at(pallet)
 
+    def stock(self, sku: SKU) -> tuple[Pallet, ...]:
+        """The pallets of `sku` available in the racks (C-03): in a rack slot, with no exit reservation and committed to
+        no order; by rack, then slot index."""
+        return tuple(
+            position.pallet
+            for rack in self._plant.racks
+            for position in rack.positions
+            if position.pallet is not None and position.pallet.sku == sku and self._available(position.pallet)
+        )
+
+    def commitment(self, pallet: Pallet) -> ShippingOrder | None:
+        """The order `pallet` is committed to (C-04), or None; a pallet stays committed through its delivery."""
+        return self._plant.commitment(pallet)
+
+    def _available(self, pallet: Pallet) -> bool:
+        holder = pallet.holder
+        return (
+            isinstance(holder, Position)
+            and any(holder.holder is rack for rack in self._plant.racks)
+            and holder.exit_reserved_by is None
+            and self._plant.commitment(pallet) is None
+        )
+
     def ordinal(self, pallet: Pallet) -> int:
         """The creation order of `pallet` over the run, from 1, removed pallets counted: its id is ``pallet-<n>`` with
         ``n`` counted from 0 per environment."""
         return int(pallet.id.rpartition("-")[2]) + 1
+
+    # Staging areas (A-01, A-10 to A-13, A-30 to A-32)
+
+    def areas(self) -> tuple[StagingArea, ...]:
+        """The staging areas, by (dock, area)."""
+        return self._plant.areas
+
+    def free_areas(self) -> tuple[StagingArea, ...]:
+        """The staging areas that hold no order (A-01, A-13), by (dock, area)."""
+        plant = self._plant
+        return tuple(area for area in plant.areas if plant.order_of(area) is None)
+
+    def order_of(self, area: StagingArea) -> ShippingOrder | None:
+        """The order `area` holds, or None for a free area."""
+        return self._plant.order_of(area)
+
+    def drop_position(self, order: ShippingOrder) -> Position | None:
+        """The position the next B mission of `order` may drop off at (A-31): the first expected position of its
+        sequence, in its open column, whose drop-off for the order has not happened (so neither used nor holding its
+        pallet) and that is not reserved; None before the assignment, and when every such position of the open column
+        is reserved or done (the next column opens only by the order's history)."""
+        column = order.open_column
+        if column is None:
+            return None
+        for position in order.expected:
+            if order.column(position) == column and not order.dropped(position):
+                if position.state is PositionState.FREE:
+                    return position
+        return None
 
     # Vehicles
 
@@ -247,6 +307,41 @@ class PlantView(View):
                 )
             if id(answer) in seen:
                 raise InvalidDecision("not_a_free_slot", f"the storage slot answered {answer.id} twice", slot="storage")
+            seen.add(id(answer))
+        return answers
+
+    def retrieval(self, order: ShippingOrder, sku: SKU) -> tuple[Pallet, ...]:
+        """The pallets of `sku` the retrieval slot proposes for `order`, best first (F-24); empty without a retrieval
+        slot.
+
+        Every answer must be a pallet available in the racks (:meth:`stock`), given once, and of `sku`; otherwise the
+        slot's answer is an invalid decision: ``InvalidDecision("pallet_not_available" | "wrong_sku",
+        slot="retrieval")``, which fails the run in a round. The answer reserves and commits nothing, chooses no area
+        and no vehicle (F-24), and the coordinator records it for the diagnosis of the round."""
+        plant = self._plant
+        slot = getattr(plant.controller, "retrieval", None)
+        if slot is None:
+            return ()
+        answers = tuple(slot.choose(self, order, sku))
+        plant._helper_asked("retrieval", f"{order.id}/{sku.id}", answers)
+        seen: set[int] = set()
+        for answer in answers:
+            if not isinstance(answer, Pallet) or not self._available(answer):
+                raise InvalidDecision(
+                    "pallet_not_available",
+                    f"the retrieval slot answered {_shown(answer)}, not a pallet available in the racks",
+                    slot="retrieval",
+                )
+            if id(answer) in seen:
+                raise InvalidDecision(
+                    "pallet_not_available", f"the retrieval slot answered {answer.id} twice", slot="retrieval"
+                )
+            if answer.sku != sku:
+                raise InvalidDecision(
+                    "wrong_sku",
+                    f"the retrieval slot answered {answer.id} of {answer.sku.id} for {sku.id}",
+                    slot="retrieval",
+                )
             seen.add(id(answer))
         return answers
 

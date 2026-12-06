@@ -170,7 +170,7 @@ def test_k06_a_pallet_waits_on_its_line_for_a_free_slot() -> None:
             "run.seed": SEED + 1,
         }
     )
-    plant = plant_of(config, orders_of(config, (600.0, (("S1", 3),))))
+    plant = plant_of(config, orders_of(config, (600.0, (("S1", 3),))), area_assignment=IdleSlot())  # no B mission
     (rack,) = plant.racks
     assert rack.capacity == 2
     env = plant.env
