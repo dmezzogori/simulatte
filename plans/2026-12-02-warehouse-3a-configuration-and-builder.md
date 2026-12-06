@@ -7,7 +7,9 @@
 [`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md), and
 on 2026-12-05 from the review of stage 4 (`a8015033`), section 7 of
 [`specs/research/2026-12-02-warehouse-stage-4-review.md`](../specs/research/2026-12-02-warehouse-stage-4-review.md),
-with the rulings of the fix round of plan 2 (W68, W69, I2); written on 2026-12-02 from the approved design and the
+with the rulings of the fix round of plan 2 (W68, W69, I2); amended on 2026-12-06 against the code at `80165f90`
+(the check of stage 5a: eleven points where the plan disagreed with the code, each corrected below where it stands,
+and the commit and push rules of the stage's assignment); written on 2026-12-02 from the approved design and the
 companion. No task is implemented yet.
 
 **Goal:** The static half of the plant layer: `PlantConfig` with its JSON form and a validation that lists every
@@ -42,8 +44,9 @@ These hold for all three parts; parts B and C repeat only what they add.
 
 - All constraints of plans 1 and 2 hold (plan 1 part A's list, the additions of parts B and C, plan 2's list).
   Worktree `/Users/davide/Developer/simulatte/.worktrees/warehouse`, branch `feature/warehouse`. One conventional
-  commit per task with that task's files only, signed by the host key, ending with the session trailer of the session
-  that makes it. Linear history. No merge, tag, version change or push.
+  commit per task with that task's files only, signed by the host key, with no attribution or session trailer
+  (amended 2026-12-06: commits carry none since stage 3). Linear history. No merge, tag or version change; the branch
+  is pushed once, at the end of each part, as the stage's assignment says (amended 2026-12-06).
 - Tasks are numbered 33 to 50, after plan 2's 21 to 32. After every task the full suite passes with branch coverage of
   at least 99 % (`uv run --all-extras pytest`), and `ruff check`, `ruff format --check` and `ty check src` are clean.
 - Task 33 creates `specs/research/2026-12-02-warehouse-3-acceptance.md` (headings: Result, Changed expectations,
@@ -83,7 +86,10 @@ into plan 1, which builds it.
   node blocks a claim only when its holders reach its capacity (`HoldingsLedger.blockers` in `traffic_holdings.py`),
   and on a passing segment only holders in the same direction count, with a length test that point vehicles never
   trip; so the waiter, which holds its node and no part of the segment ahead, leaves one place on its node and both
-  directions of the arc to the vehicle leaving the row and to through traffic. This breaks plan 2's three-vehicle
+  directions of the arc to the vehicle leaving the row and to through traffic (amended 2026-12-06: the length test sums
+  the same-direction holders' `length + min_gap` against the segment, `traffic_holdings.py:45-50` and `:188`, so it
+  never trips for the reference scenarios' vehicle length 0 and can for a configured positive length; Task 37's
+  geometry check treats that case). This breaks plan 2's three-vehicle
   cycle and the two-vehicle head-on case at a junction (the waiter going down, the leaver going up). It does not make
   the network deadlock-free: the cycle returns when the waiter's node is filled to capacity by vehicles that all wait,
   directly or through others, for vehicles that must pass through that node, for example two waiters for two rows (or
@@ -138,7 +144,12 @@ into plan 1, which builds it.
   `PlantView.retrieval`, which validate each answer; an invalid answer fails the run with the helper's slot name.
 - **P3-D14 (seed and warm-up; W51).** `build_plant` uses the environment's seed and never `config.run.seed`;
   `plant_environment(config)` builds an environment from `run.seed` and `run.warm_up` for scripts. `build_plant`
-  raises when the environment's warm-up is set and differs from `run.warm_up`.
+  raises when the environment's warm-up is set and differs from `run.warm_up`. Amended 2026-12-06: `Environment` has no
+  warm-up argument and no unset state; its warm-up is `env.warmup` (default 0.0, `environment.py:587`), set by
+  `env.configure_kpis(warmup=)`. `plant_environment(config, **kwargs)` is `Environment(seed=run.seed, **kwargs)`
+  followed by `env.configure_kpis(warmup=float(run.warm_up))`, and `build_plant` raises `ValueError` when
+  `env.warmup != float(run.warm_up)`; a configuration with a non-zero `warm_up` therefore needs `plant_environment` or
+  an explicit `configure_kpis`.
 - **P3-D15 (no slowing with the battery; W52).** The builder gives every speed profile a battery degradation of 1:
   the companion's vehicles move with their fleet's speeds and accelerations whatever their level (G-37, E-02).
 
@@ -418,7 +429,8 @@ every count `None` and `k` 1200 given, the nominal parameters of the "Nominal pa
   JSON unchanged.
 - [ ] Import audit: `test_plant_is_not_imported_by_the_generic_layer` (a fresh interpreter importing
   `simulatte.intralogistics` has no `simulatte.intralogistics.plant` in `sys.modules`) and an `ast` check that no
-  module outside `plant/` names it.
+  module outside `plant/` names it. Amended 2026-12-06: the existing audits glob `intralogistics/*.py` only, so both
+  checks are new code: the `ast` check walks every module of `src/simulatte/**` outside `plant/`.
 - [ ] Implement; create the acceptance file with its headings.
 - [ ] Focused run `uv run --all-extras pytest tests/intralogistics/plant -q --no-cov -p no:cacheprovider`, full suite.
 - [ ] Commit `feat(plant): exact numbers and the plant configuration with its JSON form`.
@@ -456,7 +468,8 @@ def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ..
 ```
 
 Rules fixed here, on `config.with_defaults()`: required parameters with no default (X-04) — every vehicle parameter of
-§2.7 for the fleets in use (the four lift and descent speeds for A and B only), `warehouse_layout`, `management_AB`,
+§2.7 for the fleets in use (the four lift and descent speeds for A and B only), except `vehicle_length` and `min_gap`,
+which default to 0 (companion §2.7, point vehicles; amended 2026-12-06), `warehouse_layout`, `management_AB`,
 `management_C`, `seed`, `E_max`, `consumption_by_meter` and `charging_rate` when the battery is active, and with
 `complete=True` every P/C count and `k`; types and ranges of §2.2 to §2.9, a `bool` never an int and a decimal never a
 count (X-02); X-06 for sums of shares and probabilities; X-13 (parameters of a mode not selected are neither required
@@ -758,7 +771,7 @@ def plant_network(
 
 Node ids, fixed (plan 5 and users read them). Amended 2026-12-04 (review of plan 1, section 7, plans 3a to 3c): the
 first version of this scheme separated the parts of an id with `/`, which the entity registry refuses. A node id is
-checked as an entity name at preparation (`layout/layout.py:513`, `entities.py:340`) and a zone becomes an entity named
+checked as an entity name at preparation (`layout/layout.py:520-524`, `entities.py:340`) and a zone becomes an entity named
 by its id (`traffic_entities.py:82`); a name may not be empty and may contain neither `/` nor NUL (`Node("A/0")` gives
 `LayoutError: invalid entity name 'A/0': must be non-empty without '/' or NUL` at `prepare()`), and may not have the
 form `<kind>-<n>` of a registered kind. The separator is `:`, which the registry accepts (a graph with `A:0`, `A:base-`,
@@ -803,7 +816,8 @@ node two of whose roles conflict raises `AssertionError` naming it.
 - [ ] AC-13: `test_ac13_docks_taller_than_the_warehouse`: SR-01 with `N_docks` 1 and then 3 given by hand: `Y_layout`
   grows from 28/5 to 92/5, the warehouse is centred (`y_offset_warehouse` 32/5), `N_x`, `N_y` and the capacity are
   unchanged, and every node is connected (one strongly connected component).
-- [ ] `test_generated_networks_are_sound` (seeds 9950000 to 9950199): each seed draws an orientation, `N_x` and `N_y`
+- [ ] `test_generated_networks_are_sound` (seeds 9950000 to 9950199, parametrised by seed: pytest's `timeout` is 60 s
+  per test, `pyproject.toml`; amended 2026-12-06): each seed draws an orientation, `N_x` and `N_y`
   in 1 to 5, `n` in 0 to 2 with `N > n`, `N_docks` 1 to 4, `p` 1 or 2, `N_lines` 1 to 4, a pallet among 0.8 × 1.2, 0.7
   × 1.0, 1.0 × 1.2, `d_f` in {2.5, 5, 7.5}; the network is strongly connected, has no crossing outside a node and no
   duplicated arc, every capacity follows the rules above, and plan 2's `StagingArea` lane checks pass on every area
@@ -815,7 +829,9 @@ node two of whose roles conflict raises `AssertionError` naming it.
 - [ ] Tests (`test_backbones.py`), the evidence of P3-D1, each under `ReservationController` with `WaitOnly`, on the
   SR-01 network declared through `explicit()` and plan 1 and 2 components bound by id (a `StagingArea` on area `SA0.0`
   with drop-offs from the left, a source buffer on `W0:0`, a sink buffer on `PB`'s path, three or four vehicles of one
-  fleet, commands called by a scripted test process): `test_two_lane_backbones_break_the_waiter_cycle`: R drops off in
+  fleet, commands called by a scripted test process; `RunFailure("deadlock")` below is shorthand for a `RunFailure`
+  whose `kind` is `"deadlock"` and whose `diagnosis.vehicles` names the vehicles):
+  `test_two_lane_backbones_break_the_waiter_cycle`: R drops off in
   row 2, W is confirmed into row 2 once R's drop-off has happened and waits on `B:3` (the node before the junction
   `B:2`), T travels from `B:4` down to `PB` meanwhile, R leaves towards `W0:out`; with `backbone_lanes=1` the run
   fails with `RunFailure("deadlock")` naming R, W and T (plan 2's case), with the generated network every mission
@@ -908,6 +924,9 @@ class DemandContext:  # D-03: what a generator receives, nothing of the simulati
 
     def stream(self, name: str) -> random.Random: ...  # env.rng("demand." + name)
 
+    # amended 2026-12-06: a private field `_env: Environment` (repr=False, compare=False), given by build_plant, is
+    # what stream() draws from; the four public fields above are all a generator reads of the configuration
+
 
 DemandFactory = Callable[[DemandContext], DemandGenerator]
 # optional: check(config: PlantConfig) -> None, raising ConfigError; build_plant calls it before building
@@ -968,6 +987,17 @@ class PlantController(Controller):
     def joint(self) -> bool: ...  # type(self).decide is not PlantController.decide
 
 
+# Amended 2026-12-06: the generic `Controller.__init__` takes only `charging`, `dispatch` and `rest`, and its
+# `listens`/`decide` iterate those three (control.py:310-350). PlantController calls
+# `super().__init__(charging=charging, rest=rest)` (dispatch None) and keeps the other slots as attributes; part B
+# overrides `listens` and `decide`. `Rest` and `Charging` are the generic protocols of `control.py`. The plant slot
+# protocols `AreaAssignment`, `Storage`, `Retrieval`, `MissionsAB` and `MissionsC` do not exist before plan 3b Task
+# 41, so Task 38 defines them in `plant/control.py` with the shape Task 41 gives them (`listens` and `decide(view)`
+# for the three barrier slots, `choose(view, ...)` for the two helpers, the view typed as `Any` until `PlantView`
+# exists), and Task 41 completes them in place. `demand` of `build_plant` is typed `DemandFactory` until plan 3c Task
+# 45 adds `DemandTrace` to it; until then a trace given as demand is not accepted.
+
+
 # plant/builder.py
 SLOT_NAMES = (
     "area_assignment",
@@ -993,6 +1023,10 @@ class Preflight:  # F-20
 
 class PreflightError(ValueError):
     preflight: Preflight
+
+
+# `simulatte.execution.preflight` already has a `Preflight` and a `PreflightError` (remote workers): different
+# modules, no clash, but no `__all__` or documentation page exports both under one name (amended 2026-12-06)
 
 
 def preflight(config: PlantConfig, controller: PlantController) -> Preflight: ...
@@ -1043,7 +1077,10 @@ class OrderIssued(DomainEvent):
 Rules fixed here. `build_plant`, in this order, raising before it declares or creates anything: `validate(config)`
 (errors: `ConfigError`), `preflight` (missing: `PreflightError`), a coordinator already present (`ValueError`), an
 environment already activated (`RuntimeError`, the refusal of `Coordinator` itself), a network already declared
-(`ValueError`, design §6.1), a warm-up mismatch (P3-D14), a trace whose SKU list differs from
+(`ValueError`, design §6.1; amended 2026-12-06: the layout has no public query for it, so the builder uses the check of
+`build_simple_system`, `intralogistics/builders.py:249-256`, which reads the layout's private state without freezing
+the network and raises `LayoutError`, a `ValueError`; the test of Review Focus 5 reads the same state), a warm-up
+mismatch (P3-D14, `env.warmup`), a trace whose SKU list differs from
 the configuration's (`ValueError`), and a factory that defines `check(config)` and raises from it (`ConfigError`). Then:
 geometry and network (`env.layout.set_network(network.explicit())`); `ReservationController(env=env,
 graph=env.layout.graph(), node_capacity=..., policy=controller.traffic)` (all its parameters are keyword-only) when
@@ -1057,7 +1094,9 @@ A and B stands, racks and staging areas; C staging areas and trucks); SKUs `SKU(
 Components on the generated ids (amended 2026-12-04: a name of the form `<kind>-<n>` is refused once plan 2 and part B
 register `stand`, `rack`, `dock`, `truck` and `production_line`, and an entity is never named as a node, since both
 share one namespace): a `Stand` `stand-L<i>` on `L<i>`; one `Rack` `rack-W<k>` per service aisle (`aisle` its verticals'
-nodes, `levels` the level heights, both sides, `places_per_span = R`); a `StagingArea` `area-<g>.<a>` per area
+nodes, `levels` the level heights, both sides, `places_per_span = R`, and, amended 2026-12-06, `bay_width`, `depth` and `aisle_width` from the geometry, so that the
+rack's recorded constants and the outline the layout computes from them are the plant's and not the defaults 1.0, 1.2
+and 3.0); a `StagingArea` `area-<g>.<a>` per area
 (`rows[r - 1][c - 1]`, `access`, `drop_off="start"`, `pick_up="end"`, `pitch=(longitudinal side, transverse side)`,
 `margin=(margin_x, margin_y)`); a `Dock` `dock-D<g>` on `D<g>` (`length` and `width` of the truck bed); `parking-<f>` on
 `P<f>` and `station-<f>` on `S<f>` with G-35's capacities (these, `area-<g>.<a>`, `fleet-<f>` and the vehicles' `A-<i>`
@@ -1067,16 +1106,20 @@ E_max` (R-01), which no constructor takes: the builder sets `agv.battery.level` 
 before activation, as `benchmarks/large_fleet.py:305` does, and records them with `ParkingArea.arrive` before
 activation; fleets `fleet-A`, `fleet-B`, `fleet-C` (or `fleet-AB`) with G-35's parking areas and stations, the
 controller's router; the `PlantCoordinator` named `coordinator`; explicit layout placements for racks and areas (their
-G-23 and G-11 boxes) and the outlines of plan 2 for docks. Amended 2026-12-05 (review of stage 4, section 7, points 1
+G-23 and G-11 boxes, through `env.layout.place(entity, position=, rotation=, footprint=)`, `layout/layout.py:184`)
+and the outlines of plan 2 for docks. Amended 2026-12-05 (review of stage 4, section 7, points 1
 and 2, M2): the builder always passes `heading=` to a rack and to a staging area, from the geometry it knows. A rack of
 one vertical and a
 staging area of one column need it, else the layout raises `LayoutError` at preparation, and an explicit placement does
 not avoid it, since the outline is computed for every outlined target; part B's K-06 test builds a rack with `N_x` =
-`N_y` = 1 and `R` 1, which is one vertical. Every component is built before activation: a stand, rack, staging area or
-dock built after it is accepted and is wrong (its nodes are not in `Fleet.service_nodes`; a staging area's rows are
-unknown to the fleets' executors and to the reservation controller). With `controller.traffic` given and `congestion`
-false, the policy is unused and no error is raised. The intake (D-03): at activation one process asks the generator
-for its first order (a factory is called once with a `DemandContext`), and asks again after each issue; an order whose
+`N_y` = 1 and `R` 1, which is one vertical. (A staging area of one column is not reachable from a configuration, whose
+grid is the constant 3 × 11; the clause states the component's rule.) Every component is built before activation: a
+stand, rack, staging area or dock built after it raises `RuntimeError` (plan 2's fix round, M2; amended 2026-12-06,
+the earlier text said it was accepted), and the builder never builds one after it. With `controller.traffic` given
+and `congestion` false, the policy is unused and no error is raised. The intake (D-03): at activation one process asks
+the generator for its first order (amended 2026-12-06: the process is started by a `@deferrable` method of
+`PlantCoordinator`, `environment.py:956`, as `Coordinator._activated` is, since an `env.on_activate` initializer may
+not schedule events; it runs after the coordinator's own activation) (a factory is called once with a `DemandContext`), and asks again after each issue; an order whose
 issue is at or
 after `horizon` is dropped unchecked and stops the intake (D-70); otherwise the process waits until its issue, checks it
 with `check_order`, with `Q=getattr(generator, "quantity", None)` (the issue-time checks before the wait, the rest at
@@ -1114,8 +1157,9 @@ park.
   `parking-A` and `parking-B` in its parking areas, two racks of 24 slots); the `AGVType` values (a loaded `v_max` of
   1.0 and an unloaded of 1.0 in SR-01, `lift` None for C, `battery_capacity` None); `congestion` false selects
   `FreeFlowController`; a second `build_plant` on the environment raises; a declared network raises; a warm-up mismatch
-  raises; `plant_environment(sr01_config())` has seed 20261129 and warm-up 0; a configuration with a rack of one
-  vertical and an area of one column builds and prepares (heading passed); `build_plant` on an activated environment
+  raises; `plant_environment(sr01_config())` has seed 20261129 and `env.warmup == 0.0`, and with `run.warm_up` 10 it
+  has `env.warmup == 10.0`; a configuration with a rack of one vertical (`N_x` = `N_y` = 1, `R` 1) builds and prepares
+  (heading passed); `build_plant` on an activated environment
   raises
   `RuntimeError` and creates nothing.
 - [ ] Tests (`test_intake.py`): SR-01's five orders as a fixed list: `order.issued` at 600, 1200, 1800, 2400 and 3000,
