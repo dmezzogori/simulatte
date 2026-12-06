@@ -890,13 +890,21 @@ expectations, W77). Command:
   on the arc's end node, with the length of the plant's network graph, read when the collector is built. A service
   phase's distance is loaded while the pallet is on the vehicle (from the `pallet.moved` events), so the dock's
   `travel_in` is loaded and `travel_out` unloaded, without naming the phases. Service time is the vehicle's time in
-  `SERVICE` while the mission is in progress, closed at `mission.concluded`.
+  `SERVICE` while the mission is in progress, closed at `mission.concluded`, less the duration of every
+  `service.phase` of the mission with a positive distance. M-10 counts the travel inside a truck once, apart from the
+  drop-off, and the distances already count it as travel. A lift and a descent have no distance and stay service. In
+  SR-01 a C mission's service time is 8 s (pick-up and drop-off), not 21.6 s.
+- **Plan 1's `FleetKPIs` counts the truck bed in `time_service`.** It reads the vehicle's state, which stays
+  `SERVICE` through a service's phases. This is a deviation of the generic layer from M-10. It is left open for the
+  fix round; `PlantKPIs` follows M-10. `attach_kpis`' docstring states it, and the SR-01 test pins both readings.
 - **The window and its empty case.** The window is `observation_window(env)`. Rates, time-weighted means,
   `observed_duration` and the clipped means of open activities are absent when its length is not positive. Counts are
   present; the counts of the state at the window's end (backlog, open waits, stays and missions) are 0 when the run
   stopped before the warm-up ended (the state there was not observed). After a failure `O_W` and the minimum delays
   use the effective window `[t_0, t_stop]`: an order incomplete at `t_stop` is censored there (R-08). An order is past
-  its deadline when the deadline is before the window's end.
+  its deadline when the deadline is before the window's end. A failure at exactly `t_0` gives the window
+  `[t_0, t_0]` of length 0: the events at `t_0` are in it and the counts at its end are reported, while every
+  duration-based KPI is absent.
 - **Populations read from events.** A rack pallet is present until the `pallet.moved` that takes it onto the vehicle,
   whatever its exit reservation (M-07); that move is the physical take, after the base time and before a descent.
   Rack slots reserved for drop-offs come from `position.reserved` and `position.released` with `exit` false. Pallet
@@ -908,14 +916,17 @@ expectations, W77). Command:
   is a `ty` error. Names hold `:` (`area-0.0:pallets_mean`, `A:operational_occupancy`).
 - **Attachment.** `Plant.attach_kpis()` attaches `PlantKPIs`, then `FleetKPIs` and `TrafficKPIs` of each fleet, and
   returns them as `PlantCollectors`. After activation it raises `RuntimeError` naming `attach_kpis` and attaches
-  nothing; `PlantKPIs.attach` refuses alike. A second call before activation raises the collectors' `ValueError` (the
-  KPIs are already produced) before anything is attached.
+  nothing; `PlantKPIs.attach` refuses alike. Before attaching anything it checks every key of the collectors it makes
+  against those of the environment's collectors. A clash raises `ValueError` with nothing attached: a second call, or
+  a `FleetKPIs` of one fleet attached by hand.
 - **Test set-ups.** AC-19 emits the plant's events from a script in a plant with an empty demand trace and slots that
   decide nothing. AC-18 runs SR-02 with a charging slot that sends B-1 and C-1 to charge at 0. Its horizon, 622.8, is
   the middle of the first overlap of an A mission (605.0 to 631.9) and a production (620.3 to 625.3), found by a first
   run to 900. The SR-01 values use the window [1500, 2400), in which order 1's truck is loaded (six C missions with
   the truck bed's phases) and no order is due: order 1's deadline is 2400, at `t_1`. AC-34's failing run is SR-02 with
-  `E_max` 0.005 and a warm-up of 100, which fails `battery_depleted` at 13. Seeds 9950460 to 9950464.
+  `E_max` 0.005 and a warm-up of 100, which fails `battery_depleted` at 13. R-08 inside the window uses the same
+  set-up with a warm-up of 5 (window [5, 13], `D_eff` 8) and scripted orders due at 10, 13 and 20. The boundary test
+  scripts events at `t_0` and `t_1` and a deadline at `t_0`. Seeds 9950460 to 9950467.
 
 ### W72
 

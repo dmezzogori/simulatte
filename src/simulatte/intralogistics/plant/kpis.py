@@ -202,7 +202,8 @@ _FIXED: tuple[KPI, ...] = (
         "rack_occupancy_max",
         "pallets",
         "time_weighted",
-        "Maximum of the pallets present in the racks over the window.",
+        "Maximum of the pallets present in the racks over the window; a value held for zero time (between two "
+        "changes at one instant) is excluded.",
         cohort="all",
         aggregation="max",
         clip="window",
@@ -231,7 +232,12 @@ def _mission_kpis(t: str) -> tuple[KPI, ...]:
             f"{t}_loaded_distance_mean", "m", "mission", f"Mean distance with the pallet on board over {t}_missions."
         ),
         _mean(f"{t}_unloaded_distance_mean", "m", "mission", f"Mean distance without the pallet over {t}_missions."),
-        _mean(f"{t}_service_time_mean", "s", "mission", f"Mean time in service over {t}_missions."),
+        _mean(
+            f"{t}_service_time_mean",
+            "s",
+            "mission",
+            f"Mean time in service over {t}_missions, without the travel inside a truck (M-10).",
+        ),
         _count(
             f"{t}_open_missions", "missions", f"Missions of type {t} started and not concluded at the window's end."
         ),
@@ -318,7 +324,9 @@ class PlantKPIs(Collector):
     (rates, time-weighted means, ``observed_duration``) and every clipped mean of open activities is absent. A mean
     over no observation is absent and its count is present and 0. The values at "the window's end" are those of the
     state just before it (M-01); after a run that stopped before the warm-up ended they are not observed, and their
-    counts are 0. Each KPI's description names its population, and the count KPI that gives its size.
+    counts are 0. A failure at exactly ``t_0`` gives the window ``[t_0, t_0]`` of length 0: the events at ``t_0`` are in
+    it and the counts at its end are reported, while every duration-based KPI is absent. Each KPI's description names
+    its population, and the count KPI that gives its size.
 
     - Run (R-08): ``planned_duration`` (s, ``observation_duration``), ``observed_duration`` (s, `D`).
     - Orders (M-02), over ``O_W``, the orders (``order.issued``) whose deadline is in the window whatever their issue:
@@ -352,7 +360,9 @@ class PlantKPIs(Collector):
       ``loaded`` of their ``agv.move_started``, each of the length of the plant's network, and the distances of the
       mission's ``service.phase`` events, loaded while the pallet is on the vehicle: the travel into a truck is loaded,
       the travel out is not, so the bed counts once per pallet, T-06), ``<t>_service_time_mean`` (the time of the
-      vehicle in ``SERVICE`` while the mission was in progress); over the missions started and not concluded at the
+      vehicle in ``SERVICE`` while the mission was in progress, less the duration of every ``service.phase`` of the
+      mission with a positive distance: the travel inside a truck is travel, counted apart from the drop-off, M-10;
+      a lift and a descent have no distance and stay service); over the missions started and not concluded at the
       window's end, ``<t>_open_missions`` and ``<t>_open_partial_mean`` (clipped time since the first start). A mission
       that gave up starts again (``mission.started`` once more): its start is its first start, so the retry delay is
       part of its active time and of its open partial time. A revoked mission (``mission.revoked``) is dropped.
@@ -607,9 +617,10 @@ class PlantKPIs(Collector):
                 mission = self._missions[agv.current]
                 (mission.loaded if arc[2] else mission.unloaded).add(self._lengths[arc[0], arc[1]])
         elif isinstance(event, ServicePhase):
-            if event.distance:
+            if event.distance:  # a travel inside the holder: travel, not service (M-10)
                 mission = self._missions[event.mission]
                 (mission.loaded if agv.carrying else mission.unloaded).add(event.distance)
+                mission.service.add(-event.duration)
         else:
             self._mission_event(event, agv)
         self._refresh(agv, t)

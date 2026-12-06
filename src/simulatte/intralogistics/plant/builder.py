@@ -54,13 +54,14 @@ from simulatte.intralogistics.traffic import FreeFlowController
 from simulatte.layout import Footprint, LayoutError, Point
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from simulatte.intralogistics.plant.demand import DemandFactory
     from simulatte.intralogistics.plant.geometry import AisleGeometry
     from simulatte.intralogistics.plant.orders import ShippingOrder
     from simulatte.intralogistics.routing import Router
     from simulatte.intralogistics.traffic import TrafficController
+    from simulatte.kpi import Collector
 
 __all__ = [
     "SLOT_NAMES",
@@ -205,18 +206,37 @@ class Plant:
         coordinator (M-01 to M-09, M-11), and plan 1's ``FleetKPIs`` (M-10, the charges and energy of M-12) and
         ``TrafficKPIs`` (the waits, stuck waits and deadlocks of M-12) of every fleet, by its key of :attr:`fleets`.
 
-        ``RuntimeError`` naming ``attach_kpis`` once the environment is activated, with nothing attached: KPIs attached
-        then would miss the start of the window. Collectors are observers: attaching them changes no digest, draw or
-        decision (R-05)."""
+        ``RuntimeError`` naming ``attach_kpis`` once the environment is activated, and ``ValueError`` when a collector
+        of the environment already produces one of their KPIs, in both cases with nothing attached: KPIs attached after
+        activation would miss the start of the window. Collectors are observers: attaching them changes no digest, draw
+        or decision (R-05).
+
+        The travel inside a truck is counted apart from the drop-off by :class:`PlantKPIs` (``<t>_service_time_mean``
+        leaves it out, M-10). Plan 1's ``FleetKPIs`` reads the vehicle's state, which stays ``SERVICE`` through a
+        service's phases, so its ``time_service`` includes the bed travel: a deviation of the generic layer from M-10,
+        left open."""
         env = self.env
         if env.activated:
             raise RuntimeError(
                 "Plant.attach_kpis: the environment is activated; attach the KPIs before the run (plant.run() or "
                 "env.activate()); nothing was attached"
             )
-        plant = PlantKPIs(self).attach(env)
-        fleets = {key: FleetKPIs(fleet).attach(env) for key, fleet in self.fleets.items()}
-        traffic = {key: TrafficKPIs(fleet).attach(env) for key, fleet in self.fleets.items()}
+        plant = PlantKPIs(self)
+        fleets = {key: FleetKPIs(fleet) for key, fleet in self.fleets.items()}
+        traffic = {key: TrafficKPIs(fleet) for key, fleet in self.fleets.items()}
+        collectors = [plant, *fleets.values(), *traffic.values()]
+
+        def keys(of: Sequence[Collector]) -> set[str]:
+            return {f"{collector.scope.id}/{kpi.name}" for collector in of for kpi in collector.kpis}
+
+        clash = sorted(keys(collectors) & keys(env.collectors))
+        if clash:
+            raise ValueError(
+                f"Plant.attach_kpis: the environment's collectors already produce {len(clash)} of these KPIs, "
+                f"first {', '.join(clash[:3])}; nothing was attached"
+            )
+        for collector in collectors:
+            collector.attach(env)
         return PlantCollectors(plant=plant, fleets=MappingProxyType(fleets), traffic=MappingProxyType(traffic))
 
 

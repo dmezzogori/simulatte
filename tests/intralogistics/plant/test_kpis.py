@@ -79,7 +79,7 @@ from tests.intralogistics.plant.support import (
 
 STEPS = 100_000
 SEED = 9950460
-"""The first seed of this module's runs (9950460 to 9950469)."""
+"""The first seed of this module's runs (9950460 to 9950467)."""
 
 TRAVEL_OR_SERVICE = frozenset({"UNLOADED_TRAVEL", "LOADED_TRAVEL", "SERVICE"})
 
@@ -126,6 +126,15 @@ def empty_plant(config: PlantConfig) -> Plant:
     return build_plant(env, config, controller=idle_controller(), demand=DemandTrace(skus=skus, orders=()))
 
 
+def emitting(env: Any, script: list[tuple[float, DomainEvent]]) -> Iterator[simpy.Event]:
+    """A process that emits each event of `script` at its instant, in time order (the order of the list within an
+    instant)."""
+    for t, event in sorted(script, key=lambda pair: pair[0]):
+        if t > env.now:
+            yield env.timeout(t - env.now)
+        env.emit(event)
+
+
 def test_ac19_clipping_and_separate_denominators() -> None:
     """AC-19, M-01 to M-06, M-08: warm-up 10 and observation 10, so W = [10, 20). A script emits the plant's order,
     truck and area events (the collector reads each event alone): dock stays [5, 15) (order Z, whose truck has no yard
@@ -133,10 +142,11 @@ def test_ac19_clipping_and_separate_denominators() -> None:
     complete stay of 10 and one open stay clipped to 5, apart; order X, deadline 12, incomplete, has the minimum delay
     8; order Y, deadline 14, completed at 17, the lateness 3 over one completed order, while ``incomplete_share`` is
     1/2 over the two orders of ``O_W``. Z (deadline 9) is outside ``O_W``; U (deadline 5) and X are the backlog past
-    its deadline, W (deadline 40) the backlog not past it, its truck in the yard at the end (clipped 2). X's yard wait
-    of 4 ended in the window, Z's admission without a yard arrival counts no wait. One pallet goes into Z's truck at
-    12; a dock stay from 2 to 4, before the window, counts nowhere; a departure of a truck the plant did not admit and
-    an event of a vehicle outside the plant are ignored. Area ``area-0.0`` is assigned from 12 to 16 and empty."""
+    its deadline, W (deadline 40) the backlog not past it, its truck in the yard at the end (clipped 2) with that of an
+    order 7, there since 8, before ``t_0`` (clipped 10, not 12). X's yard wait of 4 ended in the window, Z's
+    admission without a yard arrival counts no wait. One pallet goes into Z's truck at 12; a dock stay from 2 to 4,
+    before the window, counts nowhere; a departure of a truck the plant did not admit and an event of a vehicle outside
+    the plant are ignored. Area ``area-0.0`` is assigned from 12 to 16 and empty."""
     config = sr01_config().with_overrides({"run.warm_up": 10, "run.observation_duration": 10})
     plant = empty_plant(config)
     env = plant.env
@@ -169,14 +179,9 @@ def test_ac19_clipping_and_separate_denominators() -> None:
         (17.0, OrderCompleted(order="order-2", loading_end=17.0, truck="truck-order-2")),
         (18.0, TruckYardArrived(order="order-5", dock=None)),
     ]
+    script.append((8.0, TruckYardArrived(order="order-7", dock=None)))  # in the yard from before t_0 to the end
 
-    def emit() -> Iterator[simpy.Event]:
-        for t, event in script:
-            if t > env.now:
-                yield env.timeout(t - env.now)
-            env.emit(event)
-
-    env.process(emit())
+    env.process(emitting(env, script))
     checked_run(plant, steps=STEPS)()
     kpis = plant_kpis(plant)
     assert env.now == 20.0
@@ -197,8 +202,8 @@ def test_ac19_clipping_and_separate_denominators() -> None:
         "backlog_not_past_deadline": 1.0,
         "yard_wait_count": 1.0,
         "yard_wait_mean": 4.0,
-        "yard_wait_open_count": 1.0,
-        "yard_wait_open_mean": 2.0,
+        "yard_wait_open_count": 2.0,
+        "yard_wait_open_mean": 6.0,
         "dock_stay_count": 1.0,
         "dock_stay_mean": 10.0,
         "dock_stay_open_count": 1.0,
@@ -223,6 +228,114 @@ def test_ac19_clipping_and_separate_denominators() -> None:
     assert {name: kpis[name] for name in expected} == {name: approx(value) for name, value in expected.items()}
     # no mission concluded: the means are absent and the counts present
     assert not any(name.endswith("_mean") and name[:2] in ("a_", "b_", "c_") for name in kpis)
+
+
+def test_the_window_boundaries() -> None:
+    """M-01, M-02: W = [10, 20). Events at ``t_0`` are inside: order F, due at 10, completes at 10 (lateness 0), a truck
+    leaves at 10 (its stay of 7 counted) and another enters at 10 (its yard wait of 4 counted). Order D, due at ``t_0``,
+    is in ``O_W`` and overdue by 10. An event at ``t_1`` is not processed: D's completion scheduled at 20 does not
+    happen, and order E, due at 20, is outside ``O_W`` and not past its deadline."""
+    config = sr01_config().with_overrides({"run.warm_up": 10, "run.observation_duration": 10, "run.seed": SEED + 5})
+    plant = empty_plant(config)
+    env = plant.env
+    plant.attach_kpis()
+
+    def issued(n: int, deadline: float) -> OrderIssued:
+        return OrderIssued(
+            order=f"order-{n}", sequence=n, issue=1.0, composition=(("S1", 1),), appointment=0.0, deadline=deadline
+        )
+
+    script: list[tuple[float, DomainEvent]] = [
+        (1.0, issued(1, 10.0)),  # D
+        (1.0, issued(2, 10.0)),  # F
+        (1.0, issued(3, 20.0)),  # E
+        (3.0, TruckAdmitted(order="order-4", dock="dock-D0", truck="truck-order-4")),
+        (6.0, TruckYardArrived(order="order-5", dock="dock-D0")),
+        (10.0, OrderCompleted(order="order-2", loading_end=10.0, truck="truck-order-2")),
+        (10.0, TruckDeparted(truck="truck-order-4", dock="dock-D0", pallets=())),
+        (10.0, TruckAdmitted(order="order-5", dock="dock-D0", truck="truck-order-5")),
+        (20.0, OrderCompleted(order="order-1", loading_end=20.0, truck="truck-order-1")),
+    ]
+    env.process(emitting(env, script))
+    checked_run(plant, steps=STEPS)()
+    kpis = plant_kpis(plant)
+    expected = {
+        "orders_due": 2.0,
+        "orders_completed": 1.0,
+        "incomplete_share": 0.5,
+        "lateness_mean": 0.0,
+        "late_share": 0.0,
+        "overdue_count": 1.0,
+        "overdue_delay_mean": 10.0,
+        "backlog_past_deadline": 1.0,
+        "backlog_not_past_deadline": 1.0,
+        "yard_wait_count": 1.0,
+        "yard_wait_mean": 4.0,
+        "dock_stay_count": 1.0,
+        "dock_stay_mean": 7.0,
+        "dock_stay_open_count": 1.0,
+        "dock_stay_open_mean": 10.0,
+        "truck_throughput": 0.1,
+        "dock_utilization": 1.0,
+    }
+    assert {name: kpis[name] for name in expected} == {name: approx(value) for name, value in expected.items()}
+
+
+def test_r08_a_failure_inside_the_window() -> None:
+    """R-08, M-01, M-02, M-10: SR-02 with ``E_max`` 0.005 and a warm-up of 5 fails ``battery_depleted`` at 13, inside
+    the window, which becomes [5, 13] with the effective duration 8. ``observed_duration`` is 8.0 and
+    ``planned_duration`` stays 3600. Orders issued by a script are due at 10, 13 (at ``t_stop``) and 20 (between
+    ``t_stop`` and ``t_1``): ``O_W`` holds the first two, the third is censored at ``t_stop``; the order due at 10 is
+    overdue by 3, the one due at 13 is not past its deadline. Each fleet's ``time_*`` shares are its vehicle's times in
+    [5, 13] over 8 s, from the events, and sum to 1.0."""
+    config = sr02_config().with_overrides({"energy.E_max": 0.005, "run.warm_up": 5, "run.seed": SEED + 6})
+    env = plant_environment(config)
+    plant = build_plant(
+        env, config, controller=test_controller(config), demand=DemandTrace(skus=("S1", "S2"), orders=())
+    )
+    plant.attach_kpis()
+    events: list[DomainEvent] = []
+    env.bus.subscribe(events.append, "*")
+    script: list[tuple[float, DomainEvent]] = [
+        (
+            1.0,
+            OrderIssued(
+                order=f"order-{n}", sequence=n, issue=1.0, composition=(("S1", 1),), appointment=0.0, deadline=deadline
+            ),
+        )
+        for n, deadline in ((1, 10.0), (2, 13.0), (3, 20.0))
+    ]
+    env.process(emitting(env, script))
+    with pytest.raises(RunFailure) as failed:
+        checked_run(plant, steps=STEPS)()
+    assert failed.value.kind == "battery_depleted" and env.now == 13.0
+    kpis = plant_kpis(plant)
+    expected = {
+        "planned_duration": 3600.0,
+        "observed_duration": 8.0,
+        "orders_due": 2.0,
+        "orders_completed": 0.0,
+        "orders_incomplete": 2.0,
+        "incomplete_share": 1.0,
+        "overdue_count": 1.0,
+        "overdue_delay_mean": 3.0,
+        "overdue_delay_max": 3.0,
+        "backlog_past_deadline": 1.0,
+        "backlog_not_past_deadline": 2.0,
+        "operational_occupancy": 0.0,
+        "rack_free_mean": 24.0,
+    }
+    assert {name: kpis[name] for name in expected} == {name: approx(value) for name, value in expected.items()}
+    assert "lateness_mean" not in kpis
+    fleets = env.fingerprint().kpis
+    for key, fleet in plant.fleets.items():
+        (agv,) = fleet.vehicles
+        times: dict[str, float] = defaultdict(float)
+        for a, b, state in states_of(events, agv.id, 13.0):
+            times[state] += overlap(a, b, 5.0, 13.0)
+        shares = {name.rpartition("/time_")[2].upper(): v for name, v in fleets.items() if f"fleet-{key}/time_" in name}
+        assert shares == {state.name: approx(times[state.name] / 8.0) for state in AGVState}
+        assert math.fsum(shares.values()) == pytest.approx(1.0, abs=1e-12)
 
 
 # --- AC-34 and Review Focus 3 and 5 ----------------------------------------------------------------------------------
@@ -265,7 +378,8 @@ def test_ac34_no_order_due() -> None:
 def test_kpis_attached_after_activation_are_refused() -> None:
     """Review Focus 5: ``attach_kpis`` after activation raises ``RuntimeError`` naming it and attaches nothing, rather
     than KPIs that miss the start of the window; ``PlantKPIs.attach`` refuses alike. Before activation a second call
-    raises (its KPIs are already produced) and attaches nothing more."""
+    raises (its KPIs are already produced) and attaches nothing more; so does a first call when one fleet's
+    ``FleetKPIs`` is already attached, though its clash comes after the plant's and fleet A's collectors."""
     config = sr01_config().replace("run.seed", SEED + 1)
     plant = empty_plant(config)
     env = plant.env
@@ -274,9 +388,15 @@ def test_kpis_attached_after_activation_are_refused() -> None:
     assert set(collectors.fleets) == set(collectors.traffic) == {"A", "B", "C"}
     assert all(isinstance(c, FleetKPIs) for c in collectors.fleets.values())
     assert all(isinstance(c, TrafficKPIs) for c in collectors.traffic.values())
-    with pytest.raises(ValueError, match="already produced"):
+    with pytest.raises(ValueError, match="already produce 152 of these KPIs.*nothing was attached"):
         plant.attach_kpis()
     assert len(env.collectors) == 7
+
+    clashing = empty_plant(config.replace("run.seed", SEED + 7))
+    own = FleetKPIs(clashing.fleets["B"]).attach(clashing.env)
+    with pytest.raises(ValueError, match="fleet-B/"):
+        clashing.attach_kpis()
+    assert clashing.env.collectors == (own,)
 
     late = empty_plant(config.replace("run.seed", SEED + 2))
     late.env.activate()
@@ -287,7 +407,7 @@ def test_kpis_attached_after_activation_are_refused() -> None:
     assert late.env.collectors == ()
 
 
-# --- SR-01 from 300 to 900: values from the events -------------------------------------------------------------------
+# --- SR-01 from 1500 to 2400: values from the events -----------------------------------------------------------------
 
 
 def sr01_window_config() -> PlantConfig:
@@ -327,6 +447,7 @@ class _Run:
     concluded: float | None = None
     loaded: list[float] = field(default_factory=list)
     unloaded: list[float] = field(default_factory=list)
+    bed: dict[str, tuple[float, float]] = field(default_factory=dict)  # phase name -> (distance, duration)
 
 
 def _kind(origin: str) -> str:
@@ -335,11 +456,11 @@ def _kind(origin: str) -> str:
 
 
 def missions_of(events: list[DomainEvent]) -> dict[str, _Run]:
-    """The missions of `events`, with their distances from the moves' recorded ``motion`` and the service phases."""
+    """The missions of `events`, with their distances from the moves' recorded ``motion`` and the service phases by
+    name: the truck's ``travel_in`` loaded and its ``travel_out`` unloaded, as the dock defines them (T-06)."""
     runs: dict[str, _Run] = {}
     current: dict[str, str] = {}
     moves: dict[str, AgvMoveStarted] = {}
-    carrying: dict[str, bool] = defaultdict(bool)
     for e in events:
         if isinstance(e, MissionConfirmed):
             runs[e.mission] = _Run(_kind(e.origin), e.agv, e.t)
@@ -360,12 +481,11 @@ def missions_of(events: list[DomainEvent]) -> dict[str, _Run]:
             if e.agv in current and e.node == move.to_node:
                 run = runs[current[e.agv]]
                 (run.loaded if move.loaded else run.unloaded).append(move.motion["distance"])
-        elif isinstance(e, PalletMoved):
-            carrying[e.target] = True
-            carrying[e.source] = False
         elif isinstance(e, ServicePhase) and e.distance:
             run = runs[e.mission]
-            (run.loaded if carrying[e.agv] else run.unloaded).append(e.distance)
+            assert e.phase in ("travel_in", "travel_out") and e.phase not in run.bed
+            (run.loaded if e.phase == "travel_in" else run.unloaded).append(e.distance)
+            run.bed[e.phase] = (e.distance, e.duration)
     return runs
 
 
@@ -451,11 +571,16 @@ def expected_values(plant: Plant, events: list[DomainEvent]) -> dict[str, float]
             values[f"{t}_active_time_mean"] = mean(lambda r: r.concluded - r.starts[0])
             values[f"{t}_loaded_distance_mean"] = mean(lambda r: math.fsum(r.loaded))
             values[f"{t}_unloaded_distance_mean"] = mean(lambda r: math.fsum(r.unloaded))
-            values[f"{t}_service_time_mean"] = mean(
+            values[f"{t}_service_time_mean"] = mean(  # the vehicle in SERVICE, less the travel in the truck (M-10)
                 lambda r: math.fsum(
-                    overlap(a, b, r.starts[0], r.concluded)
-                    for a, b, s in states_of(events, r.agv, end)
-                    if s == "SERVICE"
+                    [
+                        *(
+                            overlap(a, b, r.starts[0], r.concluded)
+                            for a, b, s in states_of(events, r.agv, end)
+                            if s == "SERVICE"
+                        ),
+                        *(-duration for _, duration in r.bed.values()),
+                    ]
                 )
             )
         opened = [r for r in runs.values() if r.kind == t and r.starts and r.concluded is None]
@@ -482,15 +607,27 @@ def expected_values(plant: Plant, events: list[DomainEvent]) -> dict[str, float]
     return values
 
 
+def fleets_time_service_includes_the_bed(plant: Plant, events: list[DomainEvent]) -> bool:
+    """Whether plan 1's ``FleetKPIs`` of fleet C counts the truck's bed in ``time_service``: the vehicle stays in
+    ``SERVICE`` through a service's phases, a deviation of the generic layer from M-10 left open (the acceptance
+    record's Decisions, Task 46)."""
+    start, end = plant.env.warmup, float(plant.env.now)
+    service = math.fsum(overlap(a, b, start, end) for a, b, s in states_of(events, "C-1", end) if s == "SERVICE")
+    bed = math.fsum(e.duration for e in events if isinstance(e, ServicePhase) and e.distance)
+    share = plant.env.fingerprint().kpis["fleet-C/time_service"]
+    return share == approx(service / (end - start)) and service > bed > 0
+
+
 def test_sr01_kpis_equal_the_values_of_the_events() -> None:
     """M-04 to M-11, R-05 on SR-01 with ``test_controller`` from 1500 to 2400. Every rack and staging KPI, every
     mission count and mean and the occupancies equal the values computed here from the run's events (the distances
     from the moves' recorded motion and the service phases, not from the network). Six A, ten B and six C missions
-    concluded in the window, none open at its end; each C mission's distances hold half the truck bed loaded (the
-    travel in) and half unloaded (the travel out), T-06. Order 1's truck stayed from 1800 to 2052.3. Fleet A's rest
-    moves are outside its operational occupancy, which is below its utilization; with no wait in a mission (W77's aisle
-    rule on) each fleet's occupancy equals its productive activity. The ``time_*`` shares of each fleet sum to 1.0.
-    Attaching the KPIs changes neither the digest nor any stream's state."""
+    concluded in the window, none open at its end; each C mission's loaded distance holds its ``travel_in`` and its
+    unloaded distance its ``travel_out`` (T-06), and its service time leaves both out (M-10: 8 s, the pick-up and the
+    drop-off), while plan 1's ``FleetKPIs`` counts them in ``time_service``. Order 1's truck stayed from 1800 to
+    2052.3. Fleet A's rest moves are outside its operational occupancy, which is below its utilization; with no wait in
+    a mission (W77's aisle rule on) each fleet's occupancy equals its productive activity. The ``time_*`` shares of
+    each fleet sum to 1.0. Attaching the KPIs changes neither the digest nor any stream's state."""
     plant, events = sr01_run(attach=True)
     kpis = plant_kpis(plant)
     expected = expected_values(plant, events)
@@ -499,6 +636,13 @@ def test_sr01_kpis_equal_the_values_of_the_events() -> None:
     assert [kpis[f"{t}_open_missions"] for t in "abc"] == [0.0] * 3 and "c_open_partial_mean" not in kpis
     phases = [e for e in events if isinstance(e, ServicePhase) and e.distance and e.t >= 1500.0]
     assert sorted({e.phase for e in phases}) == ["travel_in", "travel_out"] and len(phases) == 12
+    c_runs = [r for r in missions_of(events).values() if r.kind == "c" and r.concluded is not None]
+    assert len(c_runs) == 6 and all(sorted(r.bed) == ["travel_in", "travel_out"] for r in c_runs)
+    for r in c_runs:  # T-06: the bed once per pallet, the travel in loaded and the travel out unloaded
+        assert r.bed["travel_in"][0] in r.loaded and r.bed["travel_out"][0] in r.unloaded
+    # M-10: the travel in the truck is not service: every mission's service is its pick-up and drop-off, 4 s each
+    assert [kpis[f"{t}_service_time_mean"] for t in "abc"] == [approx(8.0)] * 3
+    assert fleets_time_service_includes_the_bed(plant, events)
     assert (kpis["dock_stay_count"], kpis["dock_stay_mean"]) == (1.0, approx(2052.3 - 1800.0))
     assert kpis["pallet_throughput"] == approx(6 / 900) and kpis["truck_throughput"] == approx(1 / 900)
     fleets = plant.env.fingerprint().kpis
