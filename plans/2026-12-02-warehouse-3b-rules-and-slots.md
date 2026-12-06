@@ -7,8 +7,10 @@
 [`specs/research/2026-12-02-warehouse-plan-1-review.md`](../specs/research/2026-12-02-warehouse-plan-1-review.md), and
 on 2026-12-05 from the review of stage 4 (`a8015033`), section 7 of
 [`specs/research/2026-12-02-warehouse-stage-4-review.md`](../specs/research/2026-12-02-warehouse-stage-4-review.md),
-with the rulings of the fix round of plan 2 (W68, W69, I2, M4);
-written on 2026-12-02 from the approved design and the companion. No task is implemented yet.
+with the rulings of the fix round of plan 2 (W68, W69, I2, M4); amended on 2026-12-06 against the code at `0c6ff6de`
+(the check of stage 5b: thirty points where the plan disagreed with the code after plan 3a, each corrected where it
+stands or in "Amendment of 2026-12-06" below, with W70 and W71); written on 2026-12-02 from the approved design and the
+companion. No task is implemented yet.
 
 **Goal:** The plant runs: production by batches, the plant's decision round with its view, controller and slots,
 storage and A missions, area assignment, columns, commitment, retrieval and B missions, the yard, admission, C
@@ -35,11 +37,15 @@ of consumed interfaces hold here; the acceptance table is part C's Task 50. **Fo
 
 ## Global Constraints
 
-All constraints of part A hold. In addition:
+All constraints of part A hold (commits carry no attribution or session trailer; the branch is pushed once, at the end
+of the part, as the stage's assignment says). In addition:
 
 - The plant applies only the fixed rules written in the companion (P-, A-, T-, C-, F-, E- rules) and decides nothing
-  else: every choice the rules leave open is a slot's. A test (`ast`) checks that no module of `plant/` other than
-  `production.py` calls `env.rng`, and that `production.py` names only `plant.line_choice`.
+  else: every choice the rules leave open is a slot's. A test (`ast`) checks that `.rng(` is called in three modules of
+  `plant/` only (amended 2026-12-06: plan 3a's `DemandContext.stream` draws the demand streams): `production.py`, with
+  the literal `"plant.line_choice"` only; `demand.py` (`DemandContext.stream`, `"demand." + name`); and `builder.py`
+  (`"policy." + slot name`, Task 41, R-02). The receiver is not always named `env` (`self._env.rng` in `demand.py`), so
+  the check looks for any call of an attribute `rng`. `before_round` draws through a function of `production.py`.
 - Every plant decision that is refused raises `InvalidDecision` with a rule name of `PLANT_RULES` or of plan 1's and
   plan 2's `RULES`; `PLANT_RULE_IDS` maps every name the plant can meet to its companion id, and each diagnosis of an
   invalid plant decision carries it as `inputs["rule_id"]`.
@@ -49,6 +55,8 @@ All constraints of part A hold. In addition:
   its worlds.
 - Test policies live in `tests/intralogistics/plant/policies.py`; they are test code and are not exported. Their
   choices for SR-01 equal those of the companion's reference policies (P3-D11), with ties broken by the smaller index.
+  The helper `test_controller` keeps its name (plans 3c and 4 use it) and carries `test_controller.__test__ = False`,
+  so that pytest does not collect it as a test in the modules that import it (amended 2026-12-06).
 - The test mission policies (`AppointmentNearest`, `AssignmentNearest`) do not apply the reference policies' row rule
   (companion F-34, W59), and need not for AC-55: in SR-01 it never binds. Each fleet has one vehicle, and a row is
   never held for the vehicle that stands in it; B and C work in one area only when the area passes from an order to
@@ -61,23 +69,28 @@ All constraints of part A hold. In addition:
 
 Facts of the code that these tasks meet; each is repeated in the task it concerns.
 
-- `Coordinator` builds its `View` itself (`coordinator.py:187`, `View(self, self._raised_pairs)`) and has no way to be
+- `Coordinator` builds its `View` itself (`coordinator.py:192`, `self._view = View(self, self._raised_pairs)`) and has no way to be
   given a `PlantView` (Task 41).
-- `before_round` runs only at an instant at which a trigger was raised (`coordinator.py:461-466`: `_settle` returns when
-  nothing was raised), so production assignment and admission, which Tasks 40 and 43 put there, run only at such
+- `before_round` runs only at an instant at which a trigger was raised (`coordinator.py:503-510`: `_settle` returns when
+  nothing was raised; a trigger raised inside `before_round` joins the same round), so production assignment and admission, which Tasks 40 and 43 put there, run only at such
   instants.
 - A slot that lists `TIMER` is asked at every slot's timer, not only at its own: `control.py:262-278` matches a listed
-  trigger by member whatever the subject (review of plan 1, M2). Amended 2026-12-05 (review of stage 4, section 7,
+  trigger by member whatever the subject (review of plan 1, M2; amended 2026-12-06: `_listening` is at `control.py:274-283`). Amended 2026-12-05 (review of stage 4, section 7,
   point 9): `PlantController` asks each slot by the slot's own `listens` (plan 1's `control._listening`), never by a
   plant-wide set; the sets of Task 41 are the `listens` of the plant's own and test slots. The sets of the area,
   missions and charging slots list `TIMER`; `REST_TRIGGERS` does not, because the stock rest slots (`NearestParking`,
   `StayInPlace`) listen to `VEHICLE_IDLE`, `PLACE_FREED` and `WAY_FREED` and answer no `Wait` (W68), so they are not
   asked at another slot's timer. A rest slot of a user that answers `Wait` adds `TIMER` to its own `listens`.
-- `check_assign` runs after the type's `compatible` (`fleet.py:308-326`), so a vehicle that the type's `compatible`
-  refuses gets `incompatible` and never the plant's `wrong_fleet`.
-- `replace_pallet` checks its routes from the node where the mission's turn begins: `_start(agv)`, which during a charge
-  travel is the node the vehicle left (E-08 recomputes the origins after a charge), or the previous mission's destination
-  when the mission is queued behind one (`fleet.py:400-405`).
+- `check_assign` runs after the fleet's own checks, the type's `compatible` and both holders' `check_reachable`
+  (`fleet.py:320-344`; amended 2026-12-06), so a vehicle that the type's `compatible` refuses gets `incompatible` and
+  never the plant's `wrong_fleet`, and a decision that breaks a holder's rule (`lane_blocked`, `lane_conflict`,
+  `no_lift`, `no_pick_up`) and a plant rule gets the holder's. The hook returns a rule name; a name not registered with
+  `register_rules` raises `ValueError` (`fleet.py:573-580`).
+- `replace_pallet` checks its routes from the node where the mission's turn begins: `_start_head_after(agv,
+  mission.after)` (`fleet.py:418-441`, 596-601), which during a charge travel is the node the vehicle left (E-08
+  recomputes the origins after a charge), or the previous mission's destination when the mission is queued behind one.
+  `_check_pallet`, `compatible(pallet)` and the origin's `check_reachable` run before `check_replace`; applying notifies
+  `rules.replaced(mission, previous)` (`fleet.py:441`).
 - Findings I2 and I3 of the review of plan 1 are fixed in plan 1's code (`0a82d927`, `183352da`; amended 2026-12-05,
   review of stage 4, section 7, point 7). I2: a slot that answers `Stay` needs no memory of its own, since the vehicle
   is left out of `view.idle_vehicles()` until the round's decisions end; the test slots of this part keep none. I3: a
@@ -104,6 +117,110 @@ Facts of the code that these tasks meet; each is repeated in the task it concern
 - A name of the form `<kind>-<n>` of a registered kind is refused by the registry: the trucks of Task 43 are named
   `truck-order-<sequence>`, not `truck-<sequence>` (Task 43), and a `ProductionLine` is given a name that is not
   `production_line-<n>` (Task 40). Node ids use `:`, not `/` (part A, Task 37).
+- W70 (ruled by Davide on 2026-12-06; added here the same day): a vehicle waiting for a held row waits for its lane zone
+  on the node before the junction; once the vehicle leaving the row has left the row's access node it may move onto
+  the junction and wait there for the connector between junction and access node, until the leaver reaches the
+  junction. No test of this part asserts that a vehicle never waits on a junction, only that it never waits there for
+  the row's zone (`PlantInvariants` already allows W70's wait, `support.py:381-382`).
+- W71 (ruled by Davide on 2026-12-06; added here the same day): with two-lane backbones the example of W39 does not
+  deadlock, but three or four vehicles on one backbone can under `WaitOnly` with rest moves alone and no row (four
+  vehicles head-on across two backbone nodes; a row's waiter whose junction's second place is taken by through traffic;
+  two vehicles on a backbone node waiting for a single-place rack access held by a third that waits for that node),
+  which W59 does not exclude. SR-01 and SR-04 cannot reach them; SR-03A, with four AB vehicles on backbones A and B, can.
+  Task 44's gate runs SR-03A as written; if it deadlocks, the gate is not weakened, the scenario is not changed and no
+  generic traffic code is changed: the failure's diagnosis (vehicles, nodes, which residual) is recorded and the
+  outcome is Davide's to rule.
+
+## Amendment of 2026-12-06: what part A left and what the code is (check of stage 5b at `0c6ff6de`)
+
+Each point below holds for the task it names and overrides that task's text where they differ. The rulings are the
+controller's of stage 5b (recorded in the stage's result note); none changes generic code.
+
+**What part A built that these tasks consume.**
+
+- `PlantCoordinator(*, env, fleets, controller, demand, context, skus, horizon, max_round_decisions, name, label)`
+  (`plant/coordinator.py:49-62`) receives only the demand context; Tasks 40 to 43 add the keyword arguments they need
+  (the configuration with defaults, lines, racks, areas, docks, the rules). At an issue it keeps only the
+  `ShippingOrder` (`_issue`, 133-160; `release` is already set there, 142); Task 43 keeps each `Order` privately (never
+  through the view) to schedule its truck's arrival at `Order.actual_arrival` (`demand.py:62-65`), waiting with
+  `_until` (121-131), which lands on the exact instant.
+- `Plant.config` is the configuration as given (`builder.py:158`, 375); the plant is built from `with_defaults()`.
+  `PlantView.config` is `config.with_defaults()`. Values are `Decimal`s, read with `plant.exact`. The production time
+  of a SKU is its `SkuRecord.pallet_production_time`, else `production.pallet_production_time`; the plant's `SKU`
+  objects carry none.
+- The fleets are built without `rules=` and before the coordinator (`builder.py:338-372`). `Fleet.rules` is a public
+  attribute read at each call; `build_plant` (Task 41) makes one `PlantRules` before the fleets, passes it as `rules=`
+  and binds it to the coordinator once that exists.
+- `_Builder.names()` (`builder.py:405-424`) does not know production lines, and `test_builder.py:240-252` asserts that
+  every live entity is in it: Task 40 adds the lines' names there and to the builder's docstring.
+- The five slot protocols of `plant/control.py` are placeholders with `Any` views; Task 41 completes them in place.
+  `PlantTrigger` has only `ORDER_ISSUED`: Task 41 defines every member of this part (those that Tasks 40 and 42 to 44
+  list as theirs included, since Task 41's sets name them), and each task raises its own.
+- `PlantInvariants` (`tests/intralogistics/plant/support.py`) already checks "at most one truck at each dock" as T-04;
+  its row check counts vehicles by node and ignores vehicle length (the reference scenarios use 0); a `pallet.removed`
+  from anything but a truck fails C-07.
+- `MissionRules` (`fleet.py:59-101`): `check_assign(fleet, pallet, destination, agv, after) -> str | None`,
+  `check_revoke(mission)`, `check_replace(mission, pallet)`, `check_charge(agv, station)`, `confirmed(mission)`,
+  `revoked(mission)`, `replaced(mission, previous)`, `charging(agv)`, `concluded(mission)`, `departed(agv, node)`.
+  `charging` is called after `charge`'s validation and before the reservation; `concluded` after `mission.concluded`,
+  the leave phase and the end of the service (a truck's `inside` is already None). `Mission` has `__slots__`: plant data
+  per mission lives in a side table.
+- Holder hooks `picked_up(position, pallet)` and `dropped_off(position, pallet)` (`pallet.py:378-382`) are called at the
+  end of the `before` phase plus the base time, after the position changed, before the `after` and `leave` phases. A
+  private subclass without `kind=` keeps the kind, the schema and the layout binding.
+- `FullReplay(env, *, from_snapshot=False)` is in `tests/intralogistics/traffic_support.py`. The gate test
+  `test_three_transfers_keep_the_018_times` exists twice, in `tests/intralogistics/test_builders.py` and
+  `tests/intralogistics/test_stock_slots.py`: the gate is both.
+- `StagingArea.position(row, column)` is 0-based: the companion's (3, 11) is `area.position(2, 10)`.
+
+**Task 40.** Creates `plant/holders.py` with the private subclass of `Stand` that forwards its `picked_up` hook to the
+coordinator, and changes `builder.py` to build it; later tasks add their subclasses to the same module (Rack in Task
+41, StagingArea in Task 42; a truck is never picked from and needs none: departure is `PlantRules.concluded`). The line
+of `L<i>` is named `line-L<i>` (a name `L<i>` collides with the network node id at activation, `production_line-<n>`
+is refused by the registry); its automatic placement beside `L<i>` moves the stand's (`stand-L1` from (-1.5, 2.8) to
+(-2.5, 2.8) in SR-01), which no test pins and is accepted. The release (P-01) is already on the `ShippingOrder`;
+`order.released` is emitted at that instant, reached with the coordinator's `_until`. In the interface block the comment
+"index from 0 in the batch" belongs to `index`, not `until`. `plant/orders.py` gains nothing from this task (it is
+dropped from the Modify list). The bundle test also checks the target `line-L1`: kind `production_line`, `node_ids`
+`("L1",)` (schema 1.2 and `layered-v3` already hold without a line). `tests/intralogistics/plant/test_builder.py` is
+added to the Modify list.
+
+**Task 41.** The open choice of the view: the plant assigns `self._view = PlantView(self, self._raised_pairs)` after
+`super().__init__` (no generic change; every read is `self._view` at call time). `rule_id`: plan 1's
+`Coordinator.inputs(item)` never receives the error, and every invalid decision, the helpers' (item None) and the end of
+round's `stay_on_service_node` included, goes through `Coordinator._invalid(item, error)`; `PlantCoordinator` overrides
+`_invalid` to keep the error, then calls the parent's, and its `inputs(item)` adds `rule_id = PLANT_RULE_IDS[rule]`
+(both private names are recorded as a generic follow-up: an `inputs(item, error)` hook and a view factory).
+`PlantController` overrides `listens()` as well as `decide`, over its five barrier slots, and sets `asking` as the
+generic controller does. `AssignArea` defines `__repr__` by ids, and `PlantCoordinator.apply` handles it before
+`super().apply` and returns `(order.id, area.id)`. `PlantView.start_node(agv, *, pick_up=None)` is `View.node(agv,
+pick_up=)` under the name plan 4 consumes. `CHARGING_TRIGGERS` lists `TIMER`; the stock `ThresholdThenFull` listens to
+`VEHICLE_IDLE` and `VEHICLE_READY` only, so with `test_controller` the charging slot is asked at no timer. `wrong_fleet`
+against `incompatible`: the A and B types' `compatible` accepts a staged pallet and any stand, rack or staging
+destination (`builder.py:490-492`), so an A, B or AB vehicle moving a staged pallet to a rack slot or a staging position
+reaches `check_assign` and is `wrong_fleet`; it is `incompatible` only toward a truck position. K-06: the slot is freed
+by a scripted B pick-up through `fleet.assign`, not by `remove_pallet` (C-07). `tests/intralogistics/plant/test_intake.py`
+is added to the Modify list: `test_the_plant_invariants_hold_through_lane_traffic` (340-383) scripts missions the
+plant's rules refuse from Tasks 41 to 43 (`wrong_fleet`, `no_order`, `truck_absent`); it tests the invariants, not the
+rules, so it sets `fleet.rules = MissionRules()` (plan 1's no-op rules) on the plant's fleets after the build.
+
+**Task 42.** `pallet_committed` is not a refusal of `check_assign`: a committed pallet in a rack always carries its B
+mission's exit reservation and `Fleet.assign` refuses it `pallet_taken` first (AC-03 expects that); it stays a refusal
+of `check_replace`. The commitment swap is made in `PlantRules.replaced(mission, previous)`. `departed`: plan 2 kept
+the protocol `departed(agv, node)` (`fleet.py:100`); the executor keeps the direction (`mission.py:400-405`), so
+`ROW_LEFT` is raised for a departure from a row's access node in both directions, and a policy that needs the direction
+reads `fleet.executor.head(agv)` (empty after a departure out to the junction).
+
+**Task 43.** The trucks' names are `truck-order-<sequence>`; `build_plant` refuses an environment holding an entity whose
+name starts with `truck-order-` (the name pre-check covers build-time names only). `PlantInvariants` gains "every pallet
+in a truck belongs to that truck's order" (T-04's second half; one truck per dock is already checked).
+`test_intake.py:109` (`actual_arrival is None` for every order) changes: orders 1 to 3 arrive at 1800, 2400 and 3000
+in the intake gate, orders 4 and 5 stay None; listed under the acceptance file's changed expectations.
+
+**Task 44.** E-04's first decision point is plant code: "at the start" no vehicle trigger is raised by the generic layer
+(`coordinator.py:129-130`), so `PlantCoordinator` raises `Trigger.VEHICLE_IDLE` for every vehicle at activation, from a
+`@deferrable` method like `_start_intake` (whatever the battery mode: E-04 names every vehicle). AC-48 compares the end
+of the charge with `approx(abs=1e-9)` (814.1 is 814.0999999999999 in floats). SR-03A under `WaitOnly`: see W71 above.
 
 ## Review Focus
 
@@ -125,14 +242,17 @@ Facts of the code that these tasks meet; each is repeated in the task it concern
 ## Sequence and gates
 
 Tasks run in order. Tasks 41, 42 and 43 are the difficult ones and should go to the most capable implementer; Task 40
-is routine. Gates: after Task 41 plan 1's gate test `test_three_transfers_keep_the_018_times` unchanged (the plant
-changes no generic code); after Task 43 SR-01 runs to 3600 with the test policies and `PlantInvariants`, orders 1 and
+is routine. Gates: after Task 41 plan 1's gate test `test_three_transfers_keep_the_018_times` unchanged, in both
+`tests/intralogistics/test_builders.py` and `tests/intralogistics/test_stock_slots.py` (the plant changes no generic
+code); after Task 43 SR-01 runs to 3600 with the test policies and `PlantInvariants`, orders 1 and
 2 complete; after Task 44 SR-02 and SR-03A run to their horizons without failure, and one review of parts A and B
 against §6 of the design and §6 to §12 of the companion.
 
 ---
 
 ### Task 40 — Production by batches (P-01 to P-08, P3-D2, P3-D12)
+
+Amended 2026-12-06: the paragraph **Task 40** of "Amendment of 2026-12-06" above holds where it differs from the text below.
 
 **Create:** `src/simulatte/intralogistics/plant/production.py`, `tests/intralogistics/plant/test_production.py`.
 **Modify:** `plant/coordinator.py` (`before_round`, plan 1's hook), `plant/control.py`, `plant/events.py`,
@@ -269,6 +389,8 @@ At the end of the run timers stay open (P-08). The kind registers against the `p
 - [ ] Commit `feat(plant): production by batches on lines, applied at the end of each instant`.
 
 ### Task 41 — The plant's round, view and controller; storage and A missions (F-06 to F-08, F-20 to F-25, K-05, K-06)
+
+Amended 2026-12-06: the paragraph **Task 41** of "Amendment of 2026-12-06" above holds where it differs from the text below.
 
 **Create:** `src/simulatte/intralogistics/plant/view.py`, `plant/rules.py`,
 `tests/intralogistics/plant/test_round.py`, `tests/intralogistics/plant/test_missions_a.py`,
@@ -411,7 +533,7 @@ class PlantRules(MissionRules): ...  # one per plant; the fleets of build_plant 
 
 Rules fixed here. The mission type follows from the pallet's holder: a stand gives A, a rack B, a staging area C (C-03);
 a pallet in a truck is refused by plan 2 (`no_pick_up`). Refusals of this task, checked by `PlantRules.check_assign` in
-this order (which runs after the type's `compatible`, `fleet.py:308-326`, so that a vehicle whose type refuses the
+this order (which runs after the type's `compatible`, `fleet.py:320-344`, so that a vehicle whose type refuses the
 pallet or the destination gets plan 1's `incompatible`, never `wrong_fleet`. With the types of Task 38 (A and B: stands,
 racks, staging areas; C: staging areas and trucks), a C vehicle given an A or B mission and an A or B vehicle given a C
 mission are `incompatible`, and only an A vehicle given a B mission or a B vehicle given an A mission, under separate
@@ -423,7 +545,7 @@ slot's drop-off end (the rack's `dropped_off` hook) sets the pallet's warehouse 
 (subject the pallet); `MISSION_REVOKED` is raised by `PlantRules.revoked`. `build_plant` passes the controller's
 `routing` to every fleet, calls `attach` on the slots that define it, and makes the `PlantCoordinator` with the
 controller. The `PlantCoordinator` must hold a `PlantView`, and plan 1's `Coordinator` builds its own `View` in its
-constructor (`coordinator.py:187`, `View(self, self._raised_pairs)`), with no parameter to give it another. Open choice,
+constructor (`coordinator.py:192`, `self._view = View(self, self._raised_pairs)`), with no parameter to give it another. Open choice,
 which the review of plan 1 leaves open: either a hook is added to plan 1's class (a factory the subclass overrides, or a
 parameter), a change this task makes in `coordinator.py` and tests; or the plant assigns the private field `_view` after
 `super().__init__`. The first is the one that does not read a private name of another module; the choice is recorded in
@@ -470,6 +592,8 @@ pallet's node, id)` and the first slot of `view.storage(pallet)`; one decision p
 **Acceptance (gate):** plan 1's gate test `test_three_transfers_keep_the_018_times` passes unchanged.
 
 ### Task 42 — Area assignment, columns, commitment and B missions (A-10 to A-13, A-30 to A-32, C-04, C-05, F-10)
+
+Amended 2026-12-06: the paragraph **Task 42** of "Amendment of 2026-12-06" above holds where it differs from the text below.
 
 **Create:** `tests/intralogistics/plant/test_areas.py`, `tests/intralogistics/plant/test_missions_b.py`.
 **Modify:** `plant/orders.py`, `plant/rules.py`, `plant/coordinator.py`, `plant/view.py`, `plant/control.py`,
@@ -568,7 +692,7 @@ release (A-31). A staging position's drop-off end (the area's `dropped_off` hook
 `PALLET_STAGED`, and opens the next column when every expected drop-off of the current one has happened
 (`column.opened`, `COLUMN_OPENED`). `PlantRules.departed(agv, node)` (plan 1's hook, Task 9) raises `ROW_LEFT`, subject
 the area, when `node` is one of a row's access nodes (W59, companion F-34); a departure into the row raises it too,
-which only asks the mission slots again. The hook as plan 1 has it passes only the node left (`travel.py:1206`), not the
+which only asks the mission slots again. The hook as plan 1 has it passes only the node left (`travel.py:1414`), not the
 node entered; plan 2's Task 26 decides whether the next node is added to `MissionRules.departed` or the direction is
 kept in the executor's record, and this rule reads whichever it left (with the next node, a departure out and a
 departure into the row can be told apart; without it, `ROW_LEFT` is raised for both, as the sentence above already
@@ -614,6 +738,8 @@ pallet's node, id)`).
 - [ ] Commit `feat(plant): area assignment, staging columns, commitment and B missions`.
 
 ### Task 43 — The yard, admission, C missions and departure (T-01 to T-07, A-13, A-33, A-34, F-08)
+
+Amended 2026-12-06: the paragraph **Task 43** of "Amendment of 2026-12-06" above holds where it differs from the text below.
 
 **Create:** `tests/intralogistics/plant/test_trucks.py`, `tests/intralogistics/plant/test_missions_c.py`,
 `tests/intralogistics/plant/test_sr01.py`.
@@ -761,6 +887,8 @@ id)`; the destination `truck_position(order)`; one decision per answer, no queue
 **Acceptance (gate):** SR-01 runs to its horizon with test policies; orders 1 and 2 complete.
 
 ### Task 44 — Shared and dedicated management, and charging in the plant (F-02, F-03, F-05, F-14, F-15, E-01 to E-09)
+
+Amended 2026-12-06: the paragraph **Task 44** of "Amendment of 2026-12-06" above holds where it differs from the text below.
 
 **Create:** `tests/intralogistics/plant/test_management.py`, `tests/intralogistics/plant/test_charging.py`,
 `tests/intralogistics/plant/test_slot_contract.py`.
