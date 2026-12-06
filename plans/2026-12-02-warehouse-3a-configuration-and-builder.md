@@ -101,8 +101,10 @@ into plan 1, which builds it.
   decision on 2026-12-02 and decided with it that the reference mission policies never send a vehicle to a row that
   another vehicle holds (W59, companion F-34), so that the residual is unreachable from them; a user policy that does
   can still reach it, which the residual test of Task 37 shows. Amended 2026-12-06 (Davide's rulings W70 and W71 at
-  Task 37's gate): the residual example does not close a cycle with two lanes (W71), and a waiter may wait on the
-  junction for the connector once the leaver has left the access node (W70).
+  Task 37's gate): the residual example does not close a cycle with two lanes (W71), while the general residual
+  stands with other examples (two consecutive backbone nodes each filled by two vehicles waiting for the other, with or
+  without a row; pinned by Task 37's tests), and a waiter may wait on the junction for the connector once the leaver
+  has left the access node (W70).
 - **P3-D2 (fixed rules at the end of an instant; W50).** Production assignment (P-03, P-04) and truck admission (T-03)
   run once per settle pass, before the decision round, in that order, over the state left by every physical update of
   the instant; applying an area assignment runs admission again at once (F-21). Reason: P-03 says "whenever an order

@@ -385,8 +385,11 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   cycle of a vehicle waiting for a row, the vehicle leaving it and through traffic. The example first given as their
   residual, two vehicles waiting on one backbone node whose occupants both leave through it, does not close a cycle
   (W71): each occupant frees its row's zone as it leaves the access node, and each waiter moves onto its own junction
-  before the occupants need the shared node. No four-vehicle deadlock on a two-lane backbone is known; none is claimed
-  impossible. A user policy that sends a vehicle to a row another vehicle holds answers for what follows; the reference
+  before the occupants need the shared node. They do not make the network free of deadlock: two consecutive backbone
+  nodes each filled by two vehicles waiting for the other close a cycle, with or without a row (four vehicles head-on;
+  or a row's waiter whose junction's second place is taken by through traffic when the row is freed). This needs four
+  vehicles on one backbone (possible in SR-03A, not in SR-01 or SR-04), and rest moves alone can reach it under
+  `WaitOnly`. A user policy that sends a vehicle to a row another vehicle holds answers for what follows; the reference
   policies never do (F-34, W59).
 - **G-37.** Vehicles move only on the network, with the acceleration and deceleration of their fleet, without
   turning, reversing or manoeuvring time, and are not slowed as their battery drains (W52). Horizontal and vertical
