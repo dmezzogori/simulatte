@@ -289,7 +289,7 @@ def test_the_test_policies_give_no_second_mission_into_a_held_aisle_until_it_is_
     """W77 (W72's second half) with ``AppointmentNearest``: in SR-01, at 631.9, A-1 is given its second A mission into
     ``rack-W0`` and B-1, free, is not given order 1's first B mission, whose pallet is in the same aisle (``W0`` is held
     for it); the slot passes over the request and B-1's first mission is confirmed at an instant at which
-    ``AISLE_LEFT`` was raised for ``aisle:W0``, when nothing holds the aisle for it. No answer of the slot to 1100
+    ``AISLE_LEFT`` was raised for ``aisle:W0``, when nothing holds the aisle for it. No answer of the slot up to 1100
     names a rack slot in an aisle held for the vehicle it names."""
     asked: list[tuple[float, frozenset[str], frozenset[str], object]] = []
     into_held: list[Assign] = []

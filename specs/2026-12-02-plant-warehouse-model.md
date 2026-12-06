@@ -1607,7 +1607,7 @@ there, and await Davide's confirmation unless the row says he confirmed it.
 | F-20 | Storage and retrieval policies required | Required unless a controller declares it does not use them | Design §6.4 (helper slots) |
 | M-10 | State during the retry delay of a give-up | `traffic_wait` | Settled |
 | M-11 | PT-22 operational occupancy | Adopted | Proposal adopted |
-| §15 | Demonstration policies `demo_*` of SR-01 | The design's reference policies with tie rules; A requests before B as in `demo_AB_order_v1`; nearest slot measured in nominal time | Design §6.4; settled |
+| §15 | Demonstration policies `demo_*` of SR-01 | The design's reference policies with tie rules; A requests before B as in `demo_AB_order_v1` (replaced on 2026-12-06 by W78: one queue by opening time, with W77's aisle rule); nearest slot measured in nominal time | Design §6.4; settled; amended by W77, W78 |
 | §16.1 | SR-01 storage "first free slot by index" | `RandomNearestSlot`: the side drawn does not change any time | Design §6.4 |
 | §16.1 | SR-01 pallet mass and vehicle weight and volume | Dropped | Design §5.7 (no weight or volume capacity) |
 | §16.4 | PT-28 buffer, log levels, ordinary and diagnostic runs | Runs with and without a subscriber; no buffer rule | W9 |

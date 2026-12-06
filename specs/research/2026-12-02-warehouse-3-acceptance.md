@@ -407,10 +407,13 @@ the slot and mission concluded at 631.9. No correction was needed.
 
 ### The test policies choose as the reference policies
 
-For every decision that touches order 1, the test policies of plan 3b choose what the reference policies of §15 do:
-this holds with W77's aisle rule off (`test_controller(config, aisle_rule=False)`, as the chronology test runs). With
-the rule on, the test policies serve A requests first and the named policies of plan 4 serve one queue by opening time
-(W78), so neither matches this derivation; plan 4 derives its own chronology with the rule on.
+For every decision that touches order 1, the test policies of plan 3b choose what the reference policies of §15 did
+when this chronology was derived: A requests before B requests, and no aisle rule. The test policies keep that order and
+choose so with W77's aisle rule off (`test_controller(config, aisle_rule=False)`, as the chronology test runs).
+Amended 2026-12-06 (W77, W78): the named reference policies of plan 4 now carry the aisle rule and serve one queue by
+opening time, so they no longer match this derivation in the order of decisions within an instant or in the mission
+numbering (at 631.9 B1, opened at 600, comes before A2); plan 4 derives its own chronology with the rule on. The
+bullets below describe the derivation's policies.
 
 - Area assignment, `AssignAtRelease` and `ReleaseFirstFree`: one decision, at 600 (assumption 6); both take the
   eligible orders by (appointment, sequence) and the first free area by (dock, area).
@@ -424,8 +427,8 @@ the rule on, the test policies serve A requests first and the named policies of 
 - Retrieval, `FifoPallet` and `OldestPallet`: the available pallet of the SKU with the earliest warehouse entry; the
   entries of order 1's pallets are distinct, so there is no tie.
 - Missions A and B, `ByAppointmentNearestVehicle` and `AppointmentNearest`: one vehicle per fleet, so "nearest" chooses
-  nothing; both serve A requests before B requests, one mission per answer and no queue; at 631.9 both answer A2 and
-  then B1. At most one pallet of order 1 waits on the line at a time, and the B requests are taken by appointment and
+  nothing; both served A requests before B requests when this was derived (W78 has since changed the named policy's
+  order, see above), one mission per answer and no queue; at 631.9 both answer A2 and then B1. At most one pallet of order 1 waits on the line at a time, and the B requests are taken by appointment and
   composition order with positive residual; every decision listed below is the only one available at its instant.
 - Missions C, `ByAssignmentNearestVehicle` and `AssignmentNearest`: one truck at the dock, the pallets of the current
   column by decreasing row, one C vehicle (management `shared`: no dedication).

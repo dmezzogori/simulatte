@@ -750,7 +750,8 @@ Rules fixed here. A free vehicle is one of `view.free_vehicles(fleet)` (§15); i
 vehicle on a rest move would start the mission, W69); the nearest is the least (distance, vehicle
 index), ties within 1e-9 m (P4-D11, P4-D12); a vehicle at infinite distance is not a candidate.
 
-- `ByAppointmentNearestVehicle`: requests in this order: the A requests, `view.ready_pallets()` without an exit
+- `ByAppointmentNearestVehicle` (the order of requests in this sentence is replaced by W78's single queue, see the
+  amendment below): requests in this order: the A requests, `view.ready_pallets()` without an exit
   reservation, in the view's order; then the B requests, for each assigned and uncompleted order by (appointment,
   sequence) whose `drop_position` is not None, each SKU of its composition in order with `residual > 0`. For the first
   request that can be served: the fleet is `view.fleet_of("A")` or `("B")`; with no free vehicle, the next request;
@@ -873,8 +874,8 @@ Every run here uses `plant_controller` with names only (`SR01_POLICIES`, plus `c
 SR-02) and `builtin_demand(composer=FixedComposer())`, with `PlantInvariants` and the lane checks of plan 3 (part A,
 Task 38) after every event.
 
-- [ ] AC-55: `test_ac55_sr01_order_1_with_named_policies`: SR-01 to 3600 compared with Task 39's fixture by Task 47's
-  comparison, with rack positions compared by (rack, vertical, level) (P4-D15) and every other field, time and order
+- [ ] AC-55: `test_ac55_sr01_order_1_with_named_policies`: SR-01 to 3600 compared with the chronology with the rule on
+  derived below (amended 2026-12-06; not Task 39's fixture), by Task 47's comparison, with rack positions compared by (rack, vertical, level) (P4-D15) and every other field, time and order
   exactly; order 1's KPIs equal those that follow from the chronology with the rule on derived below (Task 47's
   follow from Task 39's fixture, which has no aisle rule); orders 1 and 2 complete. A difference is handled as Task 47 says:
   investigated, never absorbed into the fixture. Amended 2026-12-06 (W77, W78): Task 39's fixture has no aisle rule,
