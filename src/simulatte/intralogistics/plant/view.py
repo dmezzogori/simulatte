@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from enum import StrEnum
 
     from simulatte.intralogistics.agv import AGV
-    from simulatte.intralogistics.dock import Dock
+    from simulatte.intralogistics.dock import Dock, Truck
     from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.plant.config import PlantConfig
@@ -43,7 +43,8 @@ class PlantView(View):
     on the lines, the racks and their free slots, the warehouse entry of a pallet, the staging areas and the orders
     they hold, the stock and the commitment of pallets, the position each order's next drop-off may take, the pallets
     its C missions may pick and the truck position they may fill, the docks with their queues and the yard, the fleets
-    by role and their free vehicles, lengths over the plant's network, and the storage and retrieval slots' answers.
+    by role and their free vehicles, the dedication of C vehicles to trucks, lengths over the plant's network, and the
+    storage and retrieval slots' answers.
     Lists are tuples in a fixed order.
     """
 
@@ -257,6 +258,15 @@ class PlantView(View):
             and (fleet.moving(agv) or not fleet.busy(agv))
             and agv._has_node()
         )
+
+    def dedication(self, agv: AGV) -> Truck | None:
+        """The truck the C vehicle `agv` is dedicated to (F-03), or None: always None under shared management of
+        fleet C."""
+        return self._plant.dedication(agv)
+
+    def dedicated_to(self, truck: Truck) -> AGV | None:
+        """The C vehicle dedicated to `truck` (F-03), or None: always None under shared management of fleet C."""
+        return self._plant.dedicated_to(truck)
 
     def start_node(self, agv: AGV, *, pick_up: Position | None = None) -> Node:
         """Where the next travel of `agv` starts (``View.node``): for a vehicle on a rest or make-way move, the node at

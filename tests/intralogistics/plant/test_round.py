@@ -218,7 +218,9 @@ def test_a_slot_is_asked_only_for_the_triggers_it_listens_to() -> None:
     assert 605.0 in times["missions_ab"] and 605.0 not in times["missions_c"]  # PALLET_READY is A and B's only
     for name in ("charging", "missions_ab", "missions_c"):
         assert 700.0 in times[name]  # asked at the area slot's timer, as the generic round matches TIMER
-    assert 700.0 not in times["rest"] and times["rest"] == []  # no vehicle idle, no place freed: never asked
+    # every vehicle is idle at activation (E-04); then no vehicle idle, no place freed: never asked again
+    assert 700.0 not in times["rest"] and times["rest"] == [approx(0.0)]
+    assert times["charging"][0] == approx(0.0) and 0.0 not in times["area_assignment"]
     ((_, raised),) = [entry for entry in area.asked if entry[0] == 700.0]
     assert [(trigger, subject) for trigger, subject in raised] == [(Trigger.TIMER, "area_assignment")]
 
@@ -317,6 +319,9 @@ def test_the_rule_ids_cover_every_rule_the_plant_can_meet() -> None:
         "truck_absent",
         "wrong_truck",
         "column_not_current",
+        # Task 44: the dedication of C vehicles
+        "dedicated_elsewhere",
+        "truck_dedicated",
     }
     assert PLANT_RULES <= control.RULES
     # from the generic layer's own sets, not from the global RULES, which other test modules extend

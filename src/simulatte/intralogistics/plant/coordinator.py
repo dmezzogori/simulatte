@@ -4,7 +4,8 @@ and the plant's round (F-21 to F-25).
 It issues the orders, releases them (P-01), applies the fixed rules in the plant's round (production, P-03; admission,
 T-03), holds the plant's view and validates each answer against its slot (F-24). It applies the area assignments (A-10
 to A-13), keeps the commitment of pallets to orders (C-04, C-05) and the orders' staging history (A-30 to A-33), brings
-each order's truck to the yard (T-01), admits it to its dock (T-02, T-03) and lets it leave once loaded (T-07).
+each order's truck to the yard (T-01), admits it to its dock (T-02, T-03) and lets it leave once loaded (T-07). It
+keeps the dedication of C vehicles to trucks (F-03, E-08) and raises the first decision point of every vehicle (E-04).
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
 
 from simulatte.environment import deferrable
 from simulatte.events import Deltas
-from simulatte.intralogistics.control import Assign, InvalidDecision, ReplacePallet, Revoke
+from simulatte.intralogistics.control import Assign, InvalidDecision, ReplacePallet, Revoke, Trigger
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.dock import Truck
 from simulatte.intralogistics.mission import Mission
@@ -30,6 +31,8 @@ from simulatte.intralogistics.plant.events import (
     ColumnOpened,
     CommitmentMade,
     CommitmentReleased,
+    DedicationEnded,
+    DedicationStarted,
     OrderAssigned,
     OrderCompleted,
     OrderIssued,
@@ -49,6 +52,7 @@ if TYPE_CHECKING:
     import simpy
 
     from simulatte.environment import Environment
+    from simulatte.intralogistics.agv import AGV
     from simulatte.intralogistics.dock import Dock
     from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import Node
@@ -116,6 +120,17 @@ class PlantCoordinator(Coordinator):
     (``order.completed``, ``loading_end`` now), leaves its dock's queue, and ``DOCK_FREED`` (subject the dock) and
     ``ORDER_COMPLETED`` (subject the order) are raised; the round that follows admits the next truck.
 
+    **Dedication** (F-03, E-08). Under dedicated management of fleet C (``fleets.management_C``), the confirmation of a
+    vehicle's first C mission for a truck dedicates the vehicle to it (``dedication.started``, :meth:`dedication`,
+    :meth:`dedicated_to`); the plant's mission rules refuse a C mission of a vehicle dedicated to another truck and one
+    for a truck with another dedicated vehicle. The dedication ends when the truck leaves (``departed``) or the vehicle
+    is sent to charge (``charging``): ``dedication.ended`` and ``DEDICATION_ENDED`` with the truck as subject. Under
+    shared management no vehicle is dedicated.
+
+    **The first decision point** (E-04). At activation, after the intake has started, ``VEHICLE_IDLE`` is raised for
+    every vehicle of the plant, whatever the battery mode: the generic layer raises no vehicle trigger at activation,
+    and the charging slot is asked for every vehicle at the start.
+
     **The plant's round** (F-21 to F-25). The slots receive a
     :class:`~simulatte.intralogistics.plant.view.PlantView` (:attr:`view`). :meth:`apply` refuses an answer outside its
     slot's decisions (``not_permitted``, F-24) before it applies it; :meth:`inputs` adds to the diagnosis of an invalid
@@ -180,6 +195,8 @@ class PlantCoordinator(Coordinator):
         self._entries: weakref.WeakKeyDictionary[Pallet, float] = weakref.WeakKeyDictionary()
         self._helpers: list[dict[str, Any]] = []  # the helper slots asked in the round running, with their answers
         self._error: InvalidDecision | None = None  # the error of the invalid decision being diagnosed
+        self._dedications: dict[AGV, Truck] = {}  # each dedicated C vehicle and its truck (F-03)
+        self._dedicated: dict[Truck, AGV] = {}  # each truck with a dedicated vehicle and that vehicle
         super().__init__(
             env=env,
             fleets=fleets,
@@ -197,6 +214,7 @@ class PlantCoordinator(Coordinator):
             cast("ShippingArea", area).listener = self
         self._production = Production(self, self._lines, self._production_times)
         self._start_intake()
+        self._start_vehicles()
 
     @property
     def skus(self) -> Mapping[str, SKU]:
@@ -243,6 +261,39 @@ class PlantCoordinator(Coordinator):
     def commitment(self, pallet: Pallet) -> ShippingOrder | None:
         """The order `pallet` is committed to (C-04), or None; a commitment holds through delivery."""
         return self._commitments.get(pallet)
+
+    @property
+    def dedicated(self) -> bool:
+        """Whether fleet C is under dedicated management (F-03)."""
+        return self._config.fleets.management_C == "dedicated"
+
+    def dedication(self, agv: AGV) -> Truck | None:
+        """The truck the C vehicle `agv` is dedicated to (F-03), or None."""
+        return self._dedications.get(agv)
+
+    def dedicated_to(self, truck: Truck) -> AGV | None:
+        """The C vehicle dedicated to `truck` (F-03), or None."""
+        return self._dedicated.get(truck)
+
+    def _dedicate(self, agv: AGV, truck: Truck) -> None:
+        """F-03: `agv` serves only `truck` from now, and no other C vehicle serves it (``dedication.started``)."""
+        self._dedications[agv] = truck
+        self._dedicated[truck] = agv
+        env = self.env
+        if env.wants(DedicationStarted):
+            env.emit(DedicationStarted(agv=agv.id, truck=truck.id, deltas=Deltas.EMPTY))
+
+    def _end_dedication(self, agv: AGV, reason: Literal["departed", "charging"]) -> None:
+        """F-03, E-08: the dedication of `agv` ends for `reason` (``dedication.ended``, ``DEDICATION_ENDED`` with the
+        truck as subject); nothing for a vehicle that is not dedicated."""
+        truck = self._dedications.pop(agv, None)
+        if truck is None:
+            return
+        del self._dedicated[truck]
+        env = self.env
+        if env.wants(DedicationEnded):
+            env.emit(DedicationEnded(agv=agv.id, truck=truck.id, reason=reason, deltas=Deltas.EMPTY))
+        self.raise_trigger(PlantTrigger.DEDICATION_ENDED, truck)
 
     @property
     def config(self) -> PlantConfig:
@@ -376,7 +427,8 @@ class PlantCoordinator(Coordinator):
         """A C mission into `truck` concluded, its vehicle out of the truck (T-06): when the truck holds the ``q``
         pallets of its order, it departs (T-07): ``truck.depart()``, then ``order.completed`` with ``loading_end`` now;
         the order leaves its dock's queue, the dock is free (``DOCK_FREED``, subject the dock) and ``ORDER_COMPLETED``
-        is raised with the order as subject. Nothing for a truck the plant did not admit."""
+        is raised with the order as subject; a vehicle dedicated to the truck loses its dedication (``departed``, F-03).
+        Nothing for a truck the plant did not admit."""
         order = self._trucks.get(truck)
         if order is None or sum(position.pallet is not None for position in truck.positions) < order.quantity:
             return
@@ -392,6 +444,9 @@ class PlantCoordinator(Coordinator):
             )
         self.raise_trigger(PlantTrigger.DOCK_FREED, dock)
         self.raise_trigger(PlantTrigger.ORDER_COMPLETED, order)
+        agv = self._dedicated.get(truck)
+        if agv is not None:  # F-03: the truck left
+            self._end_dedication(agv, "departed")
 
     # The plant's decisions (F-24, F-25)
 
@@ -525,6 +580,14 @@ class PlantCoordinator(Coordinator):
         it raises leaves the activation as it was raised, and start the intake process."""
         generator: DemandGenerator = self._demand(self._context)
         self.env.process(self._intake(generator))
+
+    @deferrable
+    def _start_vehicles(self) -> None:
+        """E-04: at activation, every vehicle of the plant is idle, a decision point of the charging slot; the generic
+        layer raises no vehicle trigger at activation, so ``VEHICLE_IDLE`` is raised here for each, in fleet order."""
+        for fleet in self.fleets:
+            for agv in fleet.vehicles:
+                self.raise_trigger(Trigger.VEHICLE_IDLE, agv)
 
     def _intake(self, generator: DemandGenerator) -> Generator[simpy.Event, Any, None]:
         context = self._context

@@ -11,8 +11,8 @@ companion's reference policies choose (§15, P3-D11), with ties broken by the sm
   assigned orders, each to its ``drop_position``, with the retrieval slot's first pallet and the free B vehicle nearest
   to it.
 - :class:`AssignmentNearest` (missions C): the orders whose truck is at its dock, by assignment sequence; the first
-  pallet of ``pick_pallets`` into the first free position of the truck, with the free C vehicle nearest to it
-  (``ByAssignmentNearestVehicle`` under shared management, without its row rule).
+  pallet of ``pick_pallets`` into the first free position of the truck, with the free C vehicle nearest to it that the
+  dedication allows (``ByAssignmentNearestVehicle``, without its row rule).
 - :func:`test_controller`: every slot filled, with these policies and the generic stock ones.
 """
 
@@ -160,11 +160,13 @@ class AppointmentNearest:
 
 
 class AssignmentNearest:
-    """Missions C (F-24; §15, ``ByAssignmentNearestVehicle`` under shared management, without its row rule F-34): the
-    orders whose truck is at its dock, by assignment sequence; for the first with a pallet in ``view.pick_pallets``
-    (A-33, by decreasing row) and a ``truck_position`` (T-04), its first pallet goes to that position with the free C
-    vehicle of least ``(route cost from its start to the pallet, index in its fleet)``. One decision per answer, no
-    queue; None when no pallet can be served. A C vehicle with no pallet to pick is left to the rest slot (A-34)."""
+    """Missions C (F-24; §15, ``ByAssignmentNearestVehicle``, without its row rule F-34): the orders whose truck is at
+    its dock, by assignment sequence; for the first with a pallet in ``view.pick_pallets`` (A-33, by decreasing row) and
+    a ``truck_position`` (T-04), its first pallet goes to that position with the free C vehicle of least ``(route cost
+    from its start to the pallet, index in its fleet)`` among those the dedication allows (F-03: a vehicle dedicated to
+    no other truck, and, when the truck has a dedicated vehicle, that vehicle only; under shared management every free
+    vehicle). One decision per answer, no queue; None when no pallet can be served. A C vehicle with no pallet to pick
+    is left to the rest slot (A-34)."""
 
     listens: frozenset[StrEnum] = MISSIONS_C_TRIGGERS
 
@@ -177,10 +179,16 @@ class AssignmentNearest:
             destination = view.truck_position(order)
             if destination is None:
                 continue
+            truck = order.truck
+            assert truck is not None
+            holder = view.dedicated_to(truck)
+            allowed = tuple(
+                agv for agv in vehicles if (holder is None or agv is holder) and view.dedication(agv) in (None, truck)
+            )
             for pallet in view.pick_pallets(order)[:1]:
                 origin = pallet.holder
                 assert origin is not None
-                agv = _nearest(view, vehicles, origin)
+                agv = _nearest(view, allowed, origin)
                 if agv is not None:
                     return Assign(pallet, destination, agv)
         return None

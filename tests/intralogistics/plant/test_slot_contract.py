@@ -1,0 +1,482 @@
+"""The slot contract of the plant (companion F-22 to F-25, F-33, D-72; design §6.4, W27; plan 3b Task 44; acceptance
+AC-37, AC-41): what each slot may decide, what a decision changes, the refusals of objects that are not the plant's, the
+``Wait`` answers, what the view does not show, and the rules that hold under free flow."""
+
+from __future__ import annotations
+
+import random
+from collections.abc import Callable, Iterator
+from enum import StrEnum
+from typing import Any
+
+import pytest
+import simpy
+
+from simulatte.events import DomainEvent
+from simulatte.failures import RunFailure
+from simulatte.intralogistics.control import (
+    Assign,
+    Charge,
+    InvalidDecision,
+    ReplacePallet,
+    Revoke,
+    Send,
+    Stay,
+    Trigger,
+    Wait,
+)
+from simulatte.intralogistics.events import (
+    AgvStateChanged,
+    ChargingLeft,
+    ChargingRequested,
+    ChargingStarted,
+    DecisionApplied,
+    TrafficWaitStarted,
+)
+from simulatte.intralogistics.mission import Mission
+from simulatte.intralogistics.pallet import Pallet, PositionState, create_pallet
+from simulatte.intralogistics.plant import (
+    AREA_ASSIGNMENT_TRIGGERS,
+    CHARGING_TRIGGERS,
+    MISSIONS_AB_TRIGGERS,
+    MISSIONS_C_TRIGGERS,
+    PLANT_RULE_IDS,
+    REST_TRIGGERS,
+    AssignArea,
+    Plant,
+    PlantTrigger,
+    PlantView,
+)
+from simulatte.intralogistics.policies import NearestParking, ThresholdThenFull
+from tests.intralogistics.plant.support import (
+    PlantInvariants,
+    checked_run,
+    plant_with,
+    recorded,
+    sr02_config,
+    timed_order,
+)
+
+STEPS = 200_000
+SEED = 9950320
+"""The first seed of this module's runs (test_management holds 9950310 to 9950319)."""
+
+
+def approx(value: float) -> Any:
+    return pytest.approx(value, abs=1e-9)
+
+
+def contract_config(seed: int) -> Any:
+    """SR-02 with every vehicle at 0.9, so that the charging policy sends none to charge."""
+    return sr02_config().with_overrides({"energy.initial_charge": 0.9, "run.seed": seed})
+
+
+ROWS = [timed_order(1, 600.0, (("S1", 2),), arrival=650.0)]
+"""One order of two S1 pallets, issued at 600, its truck at the dock from 650."""
+
+
+def stock(plant: Plant) -> list[Pallet]:
+    """Two S1 pallets in rack 0's second span, away from the slots the A missions take first."""
+    rack = plant.racks[0]
+    return [create_pallet(rack.slot(1, place, "right", 0), plant.coordinator.skus["S1"]) for place in (2, 1)]
+
+
+def other_plant() -> tuple[Plant, Mission]:
+    """A second plant of the same configuration, activated, with an A mission of its own confirmed."""
+    plant = plant_with(contract_config(SEED + 19), [])
+    plant.env.activate()
+    pallet = create_pallet(plant.stands[0].position, plant.coordinator.skus["S1"])
+    mission = plant.fleets["A"].assign(pallet, plant.racks[0].slot(0, 0, "left", 0), plant.fleets["A"].vehicles[0])
+    return plant, mission
+
+
+# --- AC-41: what each decision changes ------------------------------------------------------------------------------
+
+
+class Contract:
+    """A barrier slot of the contract test: from `at` it answers each of `answers` (functions of the view) in turn,
+    then defers to `fallback` (or None); before `at` it defers to `fallback` and, once, answers ``Wait(until=at)``.
+    Each answer is recorded with the entity snapshot before it (`log`)."""
+
+    def __init__(
+        self,
+        name: str,
+        listens: frozenset[StrEnum],
+        at: float,
+        answers: list[Callable[[PlantView], Any]],
+        log: list[dict[str, Any]],
+        fallback: Any = None,
+    ) -> None:
+        self.name, self.at, self.answers, self.log, self.fallback = name, at, list(answers), log, fallback
+        self.listens = listens | frozenset({Trigger.TIMER})
+        self.waiting = False
+
+    def decide(self, view: PlantView) -> Any:
+        if view.now >= self.at and self.answers:
+            answer = self.answers.pop(0)(view)
+            self.log.append({"slot": self.name, "answer": answer, "before": view._coordinator.env.entities.snapshot()})
+            return answer
+        if view.now < self.at and not self.waiting:
+            self.waiting = True
+            return Wait(until=self.at)
+        return None if self.fallback is None else self.fallback.decide(view)
+
+
+def node(view: PlantView, ident: str) -> Any:
+    """The resolved node `ident` of the plant's network."""
+    return next(candidate for candidate in view.fleet_of("A").graph.nodes if candidate.id == ident)
+
+
+def changed(before: dict[str, Any], after: dict[str, Any]) -> set[str]:
+    return {ident for ident in before.keys() | after.keys() if before.get(ident) != after.get(ident)}
+
+
+def test_ac41_each_slot_decides_only_what_f24_lists() -> None:
+    """AC-41, F-24 (SR-02 with the vehicles at 0.9; one order of two pallets): each slot answers every decision F-24
+    gives it on a minimal live state, at an instant reached by its own ``Wait``, and each decision applied changes the
+    state of no entity but those it names, compared on the registry's snapshot before the answer and at its
+    ``decision.applied``. Area assignment: ``AssignArea`` changes no entity (it reserves nothing, a vehicle is not
+    needed, A-10); the order gets the area. Charging: ``Charge`` the vehicle and the station. Missions A and B:
+    ``Assign`` and ``Revoke`` of an A mission the stand, the rack and the vehicle; ``Assign`` of a B mission the rack,
+    the area and the vehicle; ``ReplacePallet`` the rack and the vehicle. Missions C: ``Assign`` and ``Revoke`` the
+    area, the truck and the vehicle. Rest: ``Send`` the vehicle and its parking area; ``Stay`` nothing."""
+    config = contract_config(SEED)
+    log: list[dict[str, Any]] = []
+    plant: Plant
+    held: dict[str, Any] = {}
+
+    def a_mission(view: PlantView) -> Assign:
+        (pallet,) = view.ready_pallets()
+        return Assign(pallet, view.free_slots()[0], view.fleet_of("A").vehicles[0])
+
+    def a_revoke(view: PlantView) -> Revoke:
+        (mission,) = view.queue(view.fleet_of("A").vehicles[0])
+        return Revoke(mission)
+
+    def b_mission(view: PlantView) -> Assign:
+        (order,) = view.orders()
+        destination = view.drop_position(order)
+        assert destination is not None
+        return Assign(pallets[0], destination, view.fleet_of("B").vehicles[0])
+
+    def b_replace(view: PlantView) -> ReplacePallet:
+        (mission,) = view.queue(view.fleet_of("B").vehicles[0])
+        return ReplacePallet(mission, pallets[1])
+
+    def c_mission(view: PlantView) -> Assign:
+        (order,) = view.orders()
+        destination = view.truck_position(order)
+        assert destination is not None
+        return Assign(view.pick_pallets(order)[0], destination, view.fleet_of("C").vehicles[0])
+
+    def c_revoke(view: PlantView) -> Revoke:
+        (mission,) = view.queue(view.fleet_of("C").vehicles[0])
+        return Revoke(mission)
+
+    def area(view: PlantView) -> AssignArea:
+        (order,) = view.orders()
+        held["order"] = order
+        return AssignArea(order, plant.areas[0])
+
+    slots = {
+        "area_assignment": Contract("area_assignment", AREA_ASSIGNMENT_TRIGGERS, 600.0, [area], log),
+        "charging": Contract(
+            "charging",
+            CHARGING_TRIGGERS,
+            10.0,
+            [lambda view: Charge(view.fleet_of("C").vehicles[0], plant.stations["C"], 1.0)],
+            log,
+            ThresholdThenFull(0.2),
+        ),
+        "missions_ab": Contract(
+            "missions_ab", MISSIONS_AB_TRIGGERS, 605.0, [a_mission, a_revoke, b_mission, b_replace], log
+        ),
+        "missions_c": Contract("missions_c", MISSIONS_C_TRIGGERS, 760.0, [c_mission, c_revoke], log),
+        "rest": Contract(
+            "rest",
+            REST_TRIGGERS,
+            800.0,
+            [
+                lambda view: Send(view.fleet_of("A").vehicles[0], node(view, "A:0"), "rest"),
+                lambda view: Stay(view.fleet_of("C").vehicles[0]),
+            ],
+            log,
+            NearestParking(),
+        ),
+    }
+    plant = plant_with(config, ROWS, **slots)
+    pallets = stock(plant)
+    env = plant.env
+    invariants = PlantInvariants(plant)
+
+    def applied(event: DecisionApplied) -> None:  # the decision applied next after a contract answer is that answer
+        if log and "after" not in log[-1]:
+            assert event.slot == log[-1]["slot"]
+            log[-1]["after"] = env.entities.snapshot()
+
+    env.bus.subscribe(applied, (DecisionApplied,))
+    checked_run(plant, steps=STEPS, until=900.0)()
+    assert env.failure is None and invariants.checked > 0
+    found = [
+        (f"{entry['slot']}:{type(entry['answer']).__name__}", changed(entry["before"], entry["after"])) for entry in log
+    ]
+    allowed = {
+        "area_assignment:AssignArea": set(),
+        "charging:Charge": {"C-1", "station-C"},
+        "missions_ab:Assign": {"stand-L1", "rack-W0", "A-1", "area-0.0", "B-1"},
+        "missions_ab:Revoke": {"stand-L1", "rack-W0", "A-1"},
+        "missions_ab:ReplacePallet": {"rack-W0", "B-1"},
+        "missions_c:Assign": {"area-0.0", "truck-order-1", "C-1"},
+        "missions_c:Revoke": {"area-0.0", "truck-order-1", "C-1"},
+        "rest:Send": {"A-1", "parking-A"},
+        "rest:Stay": set(),
+    }
+    assert [name for name, _ in found] == [
+        "charging:Charge",
+        "area_assignment:AssignArea",
+        "missions_ab:Assign",
+        "missions_ab:Revoke",
+        "missions_ab:Assign",
+        "missions_ab:ReplacePallet",
+        "missions_c:Assign",
+        "missions_c:Revoke",
+        "rest:Send",
+        "rest:Stay",
+    ]
+    for name, ids in found:
+        assert ids <= allowed[name], (name, ids)
+    by_kind = dict(found)
+    assert {"C-1", "station-C"} <= by_kind["charging:Charge"]
+    a_assign, b_assign = [ids for name, ids in found if name == "missions_ab:Assign"]
+    assert a_assign == {"stand-L1", "rack-W0", "A-1"} and b_assign == {"rack-W0", "area-0.0", "B-1"}
+    assert by_kind["missions_c:Assign"] == {"area-0.0", "truck-order-1", "C-1"}
+    assert held["order"].area is plant.areas[0]
+
+
+# --- AC-41: what each slot may not name -----------------------------------------------------------------------------
+
+OTHER: dict[str, Any] = {}
+
+
+def other(name: str) -> Any:
+    """An object of another plant: ``order``, ``area``, ``vehicle``, ``station``, ``parking`` or ``mission``."""
+    if not OTHER:
+        plant, mission = other_plant()
+        OTHER.update(
+            area=plant.areas[0],
+            vehicle=plant.fleets["C"].vehicles[0],
+            station=plant.stations["C"],
+            parking=plant.parking["A"],
+            mission=mission,
+        )
+        order_plant = plant_with(contract_config(SEED + 18), ROWS)
+        checked_run(order_plant, steps=STEPS, until=601.0)()
+        OTHER["order"] = order_plant.orders()[0]
+    return OTHER[name]
+
+
+CASES: list[tuple[str, str, Callable[[Plant, PlantView], Any], str]] = [
+    ("area_assignment", "order", lambda p, v: AssignArea(other("order"), p.areas[0]), "unknown_order"),
+    ("area_assignment", "area", lambda p, v: AssignArea(v.orders()[0], other("area")), "unknown_area"),
+    ("charging", "vehicle", lambda p, v: Charge(other("vehicle"), p.stations["C"], 1.0), "unknown_vehicle"),
+    ("charging", "station", lambda p, v: Charge(v.fleet_of("C").vehicles[0], other("station"), 1.0), "unknown_station"),
+    ("missions_ab", "mission", lambda p, v: Revoke(other("mission")), "unknown_mission"),
+    (
+        "missions_ab",
+        "vehicle",
+        lambda p, v: Assign(v.ready_pallets()[0], v.free_slots()[0], other("vehicle")),
+        "unknown_vehicle",
+    ),
+    ("missions_c", "mission", lambda p, v: Revoke(other("mission")), "unknown_mission"),
+    ("rest", "parking", lambda p, v: Send(v.fleet_of("B").vehicles[0], other("parking"), "rest"), "unknown_station"),
+    ("rest", "vehicle", lambda p, v: Stay(other("vehicle")), "unknown_vehicle"),
+    ("rest", "outside F-24", lambda p, v: Charge(v.fleet_of("C").vehicles[0], p.stations["C"], 1.0), "not_permitted"),
+]
+
+
+@pytest.mark.parametrize(("slot", "named", "answer", "rule"), CASES, ids=[f"{c[0]}-{c[1]}" for c in CASES])
+def test_ac41_a_decision_naming_what_is_not_the_plants_fails(
+    slot: str, named: str, answer: Callable[[Plant, PlantView], Any], rule: str
+) -> None:
+    """AC-41, F-24, F-25: a slot's decision that names an order, an area, a vehicle, a mission or a station of another
+    plant fails the run ``invalid_decision`` with ``unknown_order``, ``unknown_area``, ``unknown_vehicle``,
+    ``unknown_mission`` or ``unknown_station``, and one outside F-24 with ``not_permitted``; the diagnosis names the
+    slot and the companion id, and nothing was applied. Each slot answers at 605, reached by its own ``Wait``, when
+    order 1 is issued and its first pallet is ready; the other slots are the test policies'."""
+    config = contract_config(SEED + 1)
+    plant: Plant
+    applied: list[DecisionApplied] = []
+    listens = {
+        "area_assignment": AREA_ASSIGNMENT_TRIGGERS,
+        "charging": CHARGING_TRIGGERS,
+        "missions_ab": MISSIONS_AB_TRIGGERS,
+        "missions_c": MISSIONS_C_TRIGGERS,
+        "rest": REST_TRIGGERS,
+    }
+    contract = Contract(slot, listens[slot], 605.0, [lambda view: answer(plant, view)], [])
+    plant = plant_with(config, ROWS, **{slot: contract})
+    plant.env.bus.subscribe(applied.append, (DecisionApplied,))
+    with pytest.raises(RunFailure) as failed:
+        checked_run(plant, steps=STEPS, until=700.0)()
+    diagnosis = failed.value.diagnosis
+    assert (failed.value.kind, diagnosis.slot, diagnosis.rule) == ("invalid_decision", slot, rule)
+    assert diagnosis.time == approx(605.0) and (diagnosis.inputs or {})["rule_id"] == PLANT_RULE_IDS[rule]
+    assert [e for e in applied if e.slot == slot] == []
+
+
+# --- AC-41: Wait, and what the view does not show --------------------------------------------------------------------
+
+
+def test_ac41_a_wait_asks_again_at_its_instant_and_a_wait_at_now_fails() -> None:
+    """AC-41, F-23, W27: the area slot answers ``Wait(until=now + 5)`` at the issue of order 1 (600) and is asked again
+    at 605 with its own ``TIMER``; there it answers ``Wait(until=now)``, which fails the run ``invalid_decision`` with
+    ``wait_not_later`` (F-23)."""
+    config = contract_config(SEED + 2)
+    asked: list[tuple[float, tuple[tuple[Any, Any], ...]]] = []
+
+    class Waiting:
+        listens = AREA_ASSIGNMENT_TRIGGERS
+
+        def decide(self, view: PlantView) -> Wait | None:
+            asked.append((view.now, view.raised()))
+            return Wait(until=view.now + 5.0) if len(asked) == 1 else Wait(until=view.now)
+
+    plant = plant_with(config, ROWS, area_assignment=Waiting())
+    with pytest.raises(RunFailure) as failed:
+        checked_run(plant, steps=STEPS, until=700.0)()
+    diagnosis = failed.value.diagnosis
+    assert (diagnosis.slot, diagnosis.rule, diagnosis.time) == ("area_assignment", "wait_not_later", approx(605.0))
+    assert [t for t, _ in asked] == [approx(600.0), approx(605.0)]
+    assert (Trigger.TIMER, "area_assignment") in asked[1][1]
+    assert any(trigger is PlantTrigger.ORDER_ISSUED for trigger, _ in asked[0][1])
+
+
+def test_ac41_the_view_shows_no_future_and_no_stream() -> None:
+    """AC-41, F-22, D-72: no view lists an order before its issue; a shipping order has no deviation attribute; its
+    ``actual_arrival`` is None until its truck arrives (650, before its appointment at 1800) and is then the arrival;
+    no attribute of the view is a random stream or named after one."""
+    config = contract_config(SEED + 3)
+    plant = plant_with(config, ROWS)
+    view = plant.coordinator.view
+    seen: list[tuple[float, int, Any]] = []
+    env = plant.env
+
+    def look() -> Iterator[simpy.Event]:
+        for t in (0.0, 599.0, 600.0, 649.0, 650.0, 651.0):
+            yield env.timeout(t - env.now)
+            orders = view.orders()
+            seen.append((env.now, len(orders), orders[0].actual_arrival if orders else "none"))
+            for order in orders:
+                assert not hasattr(order, "deviation")
+
+    env.process(look())
+    checked_run(plant, steps=STEPS, until=700.0)()
+    assert plant.env.failure is None
+    assert seen[:3] == [(0.0, 0, "none"), (599.0, 0, "none"), (600.0, 1, None)]
+    assert seen[3] == (649.0, 1, None) and seen[5] == (651.0, 1, 650.0)
+    streams = []
+    for name in dir(view):
+        if "rng" in name.lower() or "random" in name.lower() or "stream" in name.lower():
+            streams.append(name)
+            continue
+        try:
+            value = getattr(view, name)
+        except Exception:  # a query that needs arguments of its own is not a stream
+            continue
+        if isinstance(value, random.Random) or type(value).__name__ == "Generator" and hasattr(value, "integers"):
+            streams.append(name)
+    assert streams == []
+
+
+# --- AC-37, F-33: free flow ------------------------------------------------------------------------------------------
+
+
+def test_ac37_free_flow_keeps_every_rule_but_circulation() -> None:
+    """AC-37, F-33, E-06, E-07, F-16, A-21, T-05 (SR-02 with ``congestion`` false, shared A and B, the vehicles at
+    0.9, two C vehicles; one order of two pallets, two S1 pallets stocked). At 100, ``AB-1`` and then ``AB-2`` are sent
+    to charge at ``station-A``, of one place: the second records a request (``charging.requested``) and takes the
+    place only when the first has left. At 500, with both back in their parking areas of one place each, a move to the
+    full one fails ``parking_full``; a pallet put at (1, 6) of the free area makes a drop-off at (1, 11) fail
+    ``lane_blocked`` and one at (1, 6) ``destination_not_free``, and a drop-off into the occupied rack slot fails
+    ``destination_not_free``. At 1800 the truck arrives and both C vehicles take a pallet: the second waits for the
+    truck in ``operational_wait`` while the first is inside, and one vehicle at a time is inside. No vehicle ever waits
+    for another in circulation: there is no ``traffic.wait_started`` in the run."""
+    config = sr02_config().with_overrides(
+        {
+            "network.congestion": False,
+            "fleets.management_AB": "shared",
+            "fleets.N_C": 2,
+            "network.parking_capacity.C": 2,
+            "energy.initial_charge": 0.9,
+            "run.seed": SEED + 4,
+        }
+    )
+    plant = plant_with(config, [timed_order(1, 600.0, (("S1", 2),))])
+    env = plant.env
+    invariants = PlantInvariants(plant)
+    assert not invariants.lanes
+    pallets = stock(plant)
+    fleet = plant.fleets["AB"]
+    ab1, ab2 = fleet.vehicles
+    requested: list[ChargingRequested] = recorded(plant, ChargingRequested)
+    charging: list[DomainEvent] = recorded(plant, ChargingLeft, ChargingStarted)
+    waits: list[TrafficWaitStarted] = recorded(plant, TrafficWaitStarted)
+    states: list[AgvStateChanged] = recorded(plant, AgvStateChanged)
+    found: dict[str, Any] = {}
+    inside: set[str | None] = set()
+
+    def watch(event: DomainEvent) -> None:
+        truck = plant.docks[0].truck
+        if truck is not None:
+            inside.add(None if truck.inside is None else truck.inside.id)
+
+    env.bus.subscribe(watch, "*")
+
+    def refused(call: Callable[[], Any]) -> str:
+        with pytest.raises(InvalidDecision) as error:
+            call()
+        return error.value.rule
+
+    def script() -> Iterator[simpy.Event]:
+        yield env.timeout(100.0)
+        station = plant.stations["A"]
+        fleet.charge(ab1, station, 1.0)
+        fleet.charge(ab2, station, 1.0)
+        found["queued"] = fleet.charging(ab2)
+        yield env.timeout(500.0 - env.now)
+        full = [
+            (agv, area)
+            for agv in fleet.vehicles
+            for area in fleet.parking_areas
+            if area.available == 0 and area.node != agv.current_node
+        ]
+        agv, area = full[0]
+        found["parking"] = (agv.current_node.id, refused(lambda: fleet.send(agv, area, "rest")))
+        free = plant.areas[1]
+        create_pallet(free.position(0, 5), plant.coordinator.skus["S1"])
+        found["lane"] = refused(lambda: fleet.assign(pallets[0], free.position(0, 10), ab1))
+        found["occupied"] = refused(lambda: fleet.assign(pallets[0], free.position(0, 5), ab1))
+        rack = plant.racks[0]
+        found["rack"] = refused(lambda: fleet.assign(pallets[0], rack.slot(1, 1, "right", 0), ab1))
+
+    env.process(script())
+    checked_run(plant, steps=STEPS, until=2400.0)()
+    assert env.failure is None and invariants.checked > 0
+    (order,) = plant.orders()
+    assert order.completed
+    assert found["queued"] is True
+    assert [(e.t, e.agv, e.station) for e in requested] == [(100.0, ab2.id, "station-A")]
+    left = next(e for e in charging if isinstance(e, ChargingLeft) and e.agv == ab1.id)
+    taken = next(e for e in charging if isinstance(e, ChargingStarted) and e.agv == ab2.id)
+    assert left.seq < taken.seq
+    assert found["parking"][1] == "parking_full"
+    assert (found["lane"], found["occupied"], found["rack"]) == (
+        "lane_blocked",
+        "destination_not_free",
+        "destination_not_free",
+    )
+    operational = [e for e in states if e.agv.startswith("C-") and e.state == "OPERATIONAL_WAIT"]
+    assert operational and all(e.t >= 1800.0 for e in operational)
+    assert inside == {None, "C-1", "C-2"}
+    assert waits == []
+    assert PositionState.OCCUPIED is plant.areas[1].position(0, 5).state

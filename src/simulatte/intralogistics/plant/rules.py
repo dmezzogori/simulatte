@@ -1,5 +1,5 @@
 """The plant's mission rules: its checks inside the fleets' commands and its notifications after them (companion F-02,
-F-04, F-06, F-08, F-10, C-03 to C-05, K-06, A-31, A-33, T-04, T-07, W59; design §6.3, W25, W49).
+F-03, F-04, F-06, F-08, F-10, C-03 to C-05, K-06, A-31, A-33, T-04, T-07, E-08, W59; design §6.3, W25, W49).
 
 The checks sit inside the fleet's command transaction, so they hold whoever calls a command: a slot through the round,
 or user code calling ``fleet.assign`` directly. A refusal raises ``InvalidDecision`` with the rule's name and nothing
@@ -66,7 +66,12 @@ class PlantRules(MissionRules):
     - for a C mission (F-08, T-04, A-33): ``no_order``, a pallet committed to no order (one that no B mission brought);
       ``truck_absent``, the truck of the pallet's order is not at its dock; ``wrong_truck``, the destination is not a
       position of that truck (a truck accepts only pallets of its order); ``column_not_current``, the pallet is not in
-      an expected position of its order's pick column (``order.pick_column``).
+      an expected position of its order's pick column (``order.pick_column``); under dedicated management of fleet C
+      (F-03), ``dedicated_elsewhere``, the vehicle is dedicated to another truck, and ``truck_dedicated``, the truck has
+      another dedicated vehicle.
+
+    Under shared management of A and B (F-02, W29) one fleet serves both types, so ``wrong_fleet`` is never raised
+    between an A and a B mission.
 
     A committed pallet in a rack always carries the exit reservation of its B mission, so ``Fleet.assign`` refuses it
     ``pallet_taken`` (C-03) before these rules. A pallet whose holder gives no type (C-03; a pallet in a truck is
@@ -87,6 +92,12 @@ class PlantRules(MissionRules):
     (``coordinator.loaded``, T-07), the vehicle being out of the truck then; ``departed`` raises ``ROW_LEFT`` with the
     area as subject when the node left is an access node of a staging row, in either direction (W59, F-34: the
     executor keeps the direction, ``fleet.executor.head(agv)``).
+
+    Dedication (F-03): under dedicated management, ``confirmed`` of a vehicle's first C mission for a truck dedicates
+    the vehicle to it (``dedication.started``). ``charging`` (E-08), called by ``Fleet.charge`` after its validation
+    and before the reservation, for a C vehicle under either management: every C mission of its queue is revoked
+    through the fleet, the last first (each ``mission.revoked`` and ``MISSION_REVOKED``; the pallets stay committed in
+    staging, C-05), then its dedication ends (``dedication.ended``, ``charging``). An A or B vehicle keeps its queue.
     """
 
     def __init__(self) -> None:
@@ -142,6 +153,13 @@ class PlantRules(MissionRules):
                 origin is position and order.column(position) == column for position in order.expected
             ):
                 return "column_not_current"
+            if coordinator.dedicated:
+                held = coordinator.dedication(agv)
+                if held is not None and held is not truck:
+                    return "dedicated_elsewhere"
+                other = coordinator.dedicated_to(truck)
+                if other is not None and other is not agv:
+                    return "truck_dedicated"
         return None
 
     def check_replace(self, mission: Mission, pallet: Pallet) -> str | None:
@@ -160,11 +178,16 @@ class PlantRules(MissionRules):
 
     def confirmed(self, mission: Mission) -> None:
         coordinator = self._coordinator
-        if coordinator is None or mission_type(mission.origin) != "B":
+        if coordinator is None:
             return
-        order = coordinator.order_of(cast("StagingArea", mission.destination.holder))
-        assert order is not None  # check_assign refuses a B mission to an area that holds no order
-        coordinator._commit(mission.pallet, order, mission)
+        kind = mission_type(mission.origin)
+        if kind == "B":
+            order = coordinator.order_of(cast("StagingArea", mission.destination.holder))
+            assert order is not None  # check_assign refuses a B mission to an area that holds no order
+            coordinator._commit(mission.pallet, order, mission)
+        elif kind == "C" and coordinator.dedicated and coordinator.dedication(mission.agv) is None:
+            # check_assign refuses a C mission whose destination is not its order's truck (wrong_truck)
+            coordinator._dedicate(mission.agv, cast("Truck", mission.destination.holder))
 
     def revoked(self, mission: Mission) -> None:
         coordinator = self._coordinator
@@ -180,6 +203,18 @@ class PlantRules(MissionRules):
         order = coordinator._release_commitment(previous, mission, "replaced")
         if order is not None:
             coordinator._commit(mission.pallet, order, mission)
+
+    def charging(self, agv: AGV) -> None:
+        coordinator = self._coordinator
+        if coordinator is None:
+            return
+        fleet = coordinator.fleet_of("C")
+        if agv.fleet is not fleet:
+            return  # E-08: an A or B vehicle keeps its queue
+        for mission in reversed(agv.queue):  # the last first: no follower's legs to check again
+            if mission_type(mission.origin) == "C":
+                fleet.revoke(mission)
+        coordinator._end_dedication(agv, "charging")
 
     def concluded(self, mission: Mission) -> None:
         coordinator = self._coordinator

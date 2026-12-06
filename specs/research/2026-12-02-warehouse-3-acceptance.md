@@ -4,6 +4,16 @@
 
 ## Changed expectations
 
+Task 44 (management, dedication and charging in the plant). No plan 1 or plan 2 test changed, and no expectation of
+SR-01 moved: the 171-event chronology, the SR-01 gate and the A, B and C phase tests pass unchanged with the trigger of
+E-04 at activation.
+
+- `tests/intralogistics/plant/test_round.py::test_the_rule_ids_cover_every_rule_the_plant_can_meet`: `PLANT_RULES`
+  grows from 20 to 22 rules with the dedication's `dedicated_elsewhere` and `truck_dedicated` (F-03).
+- `tests/intralogistics/plant/test_round.py::test_a_slot_is_asked_only_for_the_triggers_it_listens_to` asserted that
+  the rest slot was never asked. It is now asked once, at 0, and the charging slot is asked at 0 too. Cause: E-04. The
+  plant raises `VEHICLE_IDLE` for every vehicle at activation, and the rest and charging slots listen to it.
+
 Task 43 (the yard, admission, C missions and departure). No plan 1 or plan 2 test changed.
 
 - `tests/intralogistics/plant/test_intake.py::test_gate_sr01_runs_to_its_horizon_with_idle_slots` asserted
@@ -540,7 +550,107 @@ matches the fixture:
 - At 2052.3 the order is: C6 concluded; six `pallet.removed`; `truck.departed`; the truck retired; `order.completed`;
   then C-1's rest move.
 
+### After Task 44: SR-02 and SR-03A
+
+**SR-02 passes.** Command:
+`uv run --all-extras pytest tests/intralogistics/plant/test_charging.py -p no:cacheprovider --no-cov`.
+`test_sr02_runs_to_its_horizon_with_test_policies` builds SR-02 with `test_controller`, so charging is
+`ThresholdThenFull(0.2)`. It uses the fixed demand of §16.1 and SR-02's own seed 20261129. It attaches
+`PlantInvariants` and runs within a cap of 100,000 SimPy steps. Observed:
+
+- The run reaches 3600.0 in 4,397 steps, with no failure and no `run.failed`. The invariants are checked after each of
+  11,420 domain events.
+- At 0 the three vehicles are sent to charge at the stations of their interfaces (`charging.reserved`, not from the
+  queue). Each leaves its parking place at 0, arrives after 11 m at 13.0 with 0.1989 kWh, and charges to
+  814.0999999999999 (814.1, 801.1 s). Each leaves its station at that instant. No vehicle charges again before 3600.
+- The first mission is confirmed after the charges. A-1 concludes 30 A missions, B-1 30 B missions and C-1 18 C
+  missions.
+- Orders 1 to 3 complete at 2052.3, 2653.9 and 3252.3, the instants of SR-01: the trucks arrive at their
+  appointments, and order 1's lead of 1200 s absorbs the 814.1 s of charging. Orders 4 and 5 get their areas at
+  2626.5 and 3223.3.
+
+`test_ac48_sr02_charges_before_any_mission` asserts AC-48 on the same run.
+
+**SR-03A fails with `deadlock`. The gate test is not committed**, as the controller's instructions require. The run
+was `test_sr03a_runs_with_test_policies` as the plan writes it: SR-03A (`sr03a_config()`, seed 20261129) with
+`test_controller` and `PlantInvariants`, bounded by 300,000 steps and `timeout 300`. The demand is fixed: ten orders
+issued every 300 s from 300 to 3000 s, each SR-01's [(S1, 4), (S2, 2)], with SR-01's lead of 1200 s, allowance of
+600 s and deviation of 0. With SR-01's spacing of 600 s only five orders would be issued before the horizon of 3600.
+
+- `RunFailure(deadlock)` at 443.42842712474635 s, after 1,397 domain events. `PlantInvariants` held at every one of
+  them. The failure comes during order 1's A missions. `WaitOnly` tried no victim (`victims_tried: ()`).
+- Vehicles: AB-3 and AB-4, the two AB vehicles that start in `parking-B`.
+- AB-3 carried `pallet-4` from `stand-L1/0` to `rack-W0/0`, on mission-6. It entered aisle W0 from `H0:0`, holding
+  `corridor:W0:0` from 424.7 in the direction into the aisle. Its drop-off on `W0:0` ended at 437.1. `NearestParking`
+  then sent it to `parking-A`, on the route `W0:0`, `H0:0`, `H0:in`, `A:1`, `A:0`, `A:base-`, `A:park`, `PA`, back
+  the way it came. At 437.1 it began to wait on `W0:0`, blocked by AB-4.
+- AB-4 carried `pallet-5` from `stand-L1/0` to `rack-W0/4`, slot node `W0:1`, on mission-8. It was loaded on the route
+  `L1`, `A:2`, `A:1`, `H0:in`, `H0:0`, `W0:0`, `W0:1`. At 437.128 it was granted `corridor:W0:0` in the direction AB-3
+  holds it, with `H0:0~H0:in` and `H0:0`, and so followed AB-3 into the aisle's corridor. It reached `H0:0` at 443.43.
+- Held: AB-3 `corridor:W0:0` and `W0:0`. AB-4 `corridor:H0:in`, `corridor:W0:0` and `H0:0`.
+- Requested: AB-3 `corridor:H0:in`, `corridor:W0:0`, `H0:0~W0:0` and `H0:0`. AB-4 `H0:0~W0:0` and `W0:0`. Each wants
+  the node the other stands on, head-on on the arc `H0:0~W0:0`.
+- The case: **the aisle-corridor follower case** of Task 43. Two vehicles enter one single-lane rack aisle from the same
+  side and share its derived corridor, and the first must turn back toward the node its follower stands on. It is
+  not one of W71's backbone residuals. The backbone corridor `corridor:H0:in` that AB-4 also holds only closes the
+  cycle on AB-3's way out.
+- Missions concluded when it failed: AB-1 one A and one B; AB-2 one A and one B; AB-3 two A; AB-4 one A.
+- The failure depends neither on the demand's spacing nor on E-04's trigger. With issues every 600 s the same deadlock
+  comes at 743.43, 300 s later. With the activation trigger switched off it comes at the same instant, with the same
+  vehicles and resources.
+- An observation for the generic layer: the diagnosis lists `missions=()`, although AB-4 is in mission-8's loaded
+  travel.
+
+The ruling is Davide's. Nothing in the plant prevents this case: the test policies send the nearest free AB vehicle,
+and plan 1's `ReservationController` grants the follower the aisle's corridor.
+
 ## Decisions
+
+### Task 44
+
+- **E-04's first decision point is the plant's.** `PlantCoordinator._start_vehicles`, a `@deferrable` method called
+  after `_start_intake`, raises `Trigger.VEHICLE_IDLE` for every vehicle at activation, in fleet order, whatever the
+  battery mode. In SR-02 the charging slot sends every vehicle to charge at 0. In SR-01 the rest slot is asked at 0
+  and keeps every vehicle where it stands, on its parking node, so no result of SR-01 moved.
+- **Dedication** (F-03). The coordinator keeps the dedication in two tables, by vehicle and by truck, and offers
+  `dedicated` (`fleets.management_C == "dedicated"`), `dedication(agv)` and `dedicated_to(truck)`. `PlantView`
+  forwards the last two. Under shared management the tables stay empty.
+  - `PlantRules.confirmed` dedicates the vehicle of a C mission that has none, to the mission's truck
+    (`dedication.started`).
+  - `check_assign` refuses, after `column_not_current`, `dedicated_elsewhere`, then `truck_dedicated`. F-08 names the
+    dedication last among a C mission's checks. Both rules are F-03. A refusal changes nothing.
+  - The dedication ends at the truck's departure (`departed`), in `coordinator.loaded` after `order.completed` and its
+    two triggers. It also ends when the vehicle is sent to charge (`charging`). The end emits `dedication.ended` and
+    raises `DEDICATION_ENDED` with the truck as subject.
+  - `dedication.started` and `dedication.ended` touch no entity state, like the order events: the dedication is the
+    plant's.
+- **E-08 in `PlantRules.charging`.** A vehicle of `fleet_of("C")` sent to charge, under either management, has every
+  C mission of its queue revoked through `Fleet.revoke`, the last first, so that no follower's legs are checked
+  again. Each revocation emits `mission.revoked` and raises `MISSION_REVOKED`. The pallets stay committed to their
+  orders in staging (C-05). Then its dedication ends. A vehicle of the A, B or AB fleet keeps its queue. The hook runs
+  inside `Fleet.charge` after its validation, so the order at the instant is the revocations, `dedication.ended`, then
+  `charging.reserved`. AC-11 keeps the level above 0.
+- **The test policy of missions C is restricted by dedication**, as §15's `ByAssignmentNearestVehicle` is: of the free
+  C vehicles, those dedicated to no other truck, and only the truck's dedicated vehicle when it has one. Without the
+  restriction, under dedicated management, it would answer missions the plant refuses.
+- **Test setups.**
+  - AC-11 sets V1's level to 0.2005 before activation, as the builder does, and the other vehicles to 0.9 through
+    `initial_charge`. To show that V1's mission for X is accepted only once C-2's dedication has ended, C-2 is sent to
+    charge by a direct `fleet.charge`.
+  - AC-30 needs four changes at one engine instant, 100.0. The truck's arrival and the pallet ready on the line are
+    the plant's own instants and land exactly. The B drop-off and the A conclusion are sums of phases rounded at each
+    step. The B and A missions are given at 58.89999999999999 and 73.10000000000001, found by trying the floats around
+    100 - 41.1 and 100 - 26.9, and the test asserts that both end at exactly 100.0.
+  - AC-41 runs one scenario in which each slot reaches its instant by its own `Wait`, and compares the registry's
+    snapshot before each answer with the one at its `decision.applied`. An `AssignArea` changes no entity. A `Send`
+    changes only the vehicle at the decision, since the parking place is freed when the vehicle leaves. The refusals
+    of another plant's objects are one run each, failing at 605.
+  - AC-10 gives order 1's own pallet to AB-2, so that the line is free for order 2's pallet, ready at 61 while AB-1 is
+    on the backbone after leaving the area.
+  - No test of this task had to be shaped around the aisle-corridor deadlock: AC-23's two A missions and two B
+    missions, AC-10's and AC-37's (free flow) missions do not meet it.
+- **Seeds.** The new tests use seeds from 9950300: `test_charging` 9950300 to 9950309, `test_management` 9950310 to
+  9950319, `test_slot_contract` 9950320 to 9950339. SR-02 runs with its own seed.
 
 ### Task 43
 

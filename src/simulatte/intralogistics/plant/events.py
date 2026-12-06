@@ -1,12 +1,12 @@
-"""The events of the plant layer (companion D-72, P-01 to P-05, A-11, A-13, A-31, A-33, C-04, C-05, T-01, T-03, T-07;
-P3-D8).
+"""The events of the plant layer (companion D-72, P-01 to P-05, A-11, A-13, A-31, A-33, C-04, C-05, T-01, T-03, T-07,
+F-03, E-08; P3-D8).
 
 Orders are plain objects, not entities (P3-D8, W44): their events record them and touch no entity state. The four
 production events of a line change its recorded state (``state``, ``batch``, ``since``, ``until``, companion P-02).
 The assignment of an order to an area, the opening and completion of its columns, the freeing of its area, the
 commitment of pallets, its truck's yard arrival and admission and its completion are the order's and touch no entity
 state either: the truck is a generic entity, whose creation and departure plan 2 records (``truck.arrived``,
-``truck.departed``).
+``truck.departed``). The dedication of a C vehicle to a truck (F-03) is the plant's and touches no entity state.
 """
 
 from __future__ import annotations
@@ -21,6 +21,8 @@ __all__ = [
     "ColumnOpened",
     "CommitmentMade",
     "CommitmentReleased",
+    "DedicationEnded",
+    "DedicationStarted",
     "OrderAssigned",
     "OrderCompleted",
     "OrderIssued",
@@ -189,3 +191,23 @@ class OrderCompleted(DomainEvent):
     order: str
     loading_end: float
     truck: str
+
+
+@event_type("dedication.started")
+class DedicationStarted(DomainEvent):
+    """Under dedicated management of fleet C (F-03), the C vehicle `agv` serves only the truck `truck` from now: its
+    first C mission for that truck was confirmed. No other C vehicle serves the truck until the dedication ends."""
+
+    agv: str
+    truck: str
+
+
+@event_type("dedication.ended")
+class DedicationEnded(DomainEvent):
+    """The dedication of the C vehicle `agv` to the truck `truck` ended (F-03, E-08): the truck left the dock
+    (`reason` ``"departed"``) or the vehicle was sent to charge (``"charging"``). The vehicle does not regain it by
+    itself."""
+
+    agv: str
+    truck: str
+    reason: str
