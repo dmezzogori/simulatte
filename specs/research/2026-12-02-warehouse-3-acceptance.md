@@ -110,13 +110,21 @@ Two tests in `test_backbones.py` pin it with two lanes:
   `B:4`, and O1 comes out onto `B:3` and waits for `B:4`. The run fails with `deadlock` at 64.5 naming O1, W1, X and Y.
   With one lane the same four deadlock earlier, at 62.7, with O1 still on the access node.
 
-The two pinned examples need four vehicles on one backbone; a backbone node filled by two vehicles waiting for a
-single-place neighbour that a third vehicle holds while waiting for that node needs three (the review of this task
-found one: two vehicles on `B:4` waiting for `W0:out`, held by an idle vehicle sent to rest past them; not pinned).
+The two examples above need four vehicles on one backbone. A backbone node filled by two vehicles waiting for a
+single-place neighbour that a third vehicle holds while waiting for that node needs three. The re-review of this task
+found one, pinned by `test_three_vehicles_close_a_cycle_on_a_two_lane_backbone_node` (the final review's fix wave), with
+no row:
+
+- V stands idle on `W0:out`. At 10, P (on `B:0`) and Q (on `B:7`) are sent to rest on `W0:in`, through `B:4` and
+  `W0:out`. They fill the two places of `B:4` and wait for `W0:out`, held by V (stuck waits from 12.4 and 12.8).
+- At 20, V is sent to rest on `B:0`, through `B:4`, and waits for `B:4`: a third that waits for that node.
+- Two lanes: the run fails with `deadlock` at 20.0 naming P, Q and V. With one lane the same three deadlock at the
+  same instant, P waiting on `B:3` for `B:4`, which Q holds.
+
 Three vehicles of the fleets that use one backbone are possible in SR-03A (four AB vehicles on backbones A and B), not
-in SR-01, SR-02 or SR-04 (table below). Reproduction A involves no row, so the reference mission policies' row rule
-(W59, F-34) does not exclude it: rest moves under `WaitOnly` suffice. Neither reproduction was run under
-`StandardTrafficPolicy`.
+in SR-01, SR-02 or SR-04 (table below). The four-vehicle head-on reproduction and the three-vehicle one involve no row,
+so the reference mission policies' row rule (W59, F-34) does not exclude them: rest moves under `WaitOnly` suffice.
+None of the three reproductions was run under `StandardTrafficPolicy`.
 
 ### Vehicles per backbone
 
@@ -462,6 +470,36 @@ feed a violation to a fresh set of invariants and see each check raise; a wait o
 
 ## Decisions
 
+### The final review of plan 3a (fix wave)
+
+- **A default that depends on another value follows it (X-14).** `with_defaults()` stored `skus` (from `sku_count`),
+  `sku_count` (when `skus` is absent), `parking_capacity[f]` (from `N_f`), `aspect_ratio` (from `warehouse_layout`) and
+  `mono_sku_percentage` (from the concentration mode) with origin `default`, and `replace` never revisited them: after
+  an override of the source they were stale (`skus` of 4 for a `sku_count` of 2; a G-35 error for a parking capacity
+  the user never gave; `aspect_ratio` 1.5 for a transverse warehouse). Now `replace`, and so `with_overrides` and the
+  sizer's output, recomputes every such default whose origin is still `default` from the new configuration, or removes
+  it when it no longer applies, and `with_defaults()` treats such a default as absent and computes it again (a file
+  edited by hand). A value given by hand or computed is never touched. `replace` fills nothing that was absent.
+  Tests: `test_a_dependent_default_follows_a_changed_sku_count`, `..._vehicle_count` (on the sizer's output, after a
+  JSON round trip), `..._layout` and `test_with_defaults_recomputes_a_stale_dependent_default_read_from_json`
+  (`tests/intralogistics/plant/test_config.py`).
+- **`sku_count` equals the number of SKU records when both are given.** Rule X-12, reading §2.2's rows of `skus` and
+  `sku_count` (the default list is ids `1` to `sku_count`); the problem is at `demand.sku_count`. Reason: with both
+  given and different, one of them is wrong and nothing says which.
+- **An empty SKU list is a problem (X-12).** Reason: every order would then be refused as naming an unknown SKU. The
+  sizer's own S-04 error for it is gone: validation reports it first (`demand.skus`, value `[]`).
+- **`run.seed` must be in `[0, 2**63)` (X-12).** That is the range `Environment(seed=)` accepts (`SEED_LIMIT`,
+  `environment.py`); before, `plant_environment` raised the environment's bare `ValueError` for a seed outside it.
+- **The sizer's `Q` is the configuration's (S-04).** A `DemandSummary` whose `Q` differs from `base.demand.Q` (or its
+  default) is an error at `demand.Q`, and no configuration is returned. Reason: the configuration would be sized for a
+  demand it never runs. S-04 is the rule that lists `Q` among the demand inputs.
+- **Every problem path of `validate` is readable by `PlantConfig.get`.** A SKU's class is reported at
+  `demand.skus.<i>.sku_class` (the field's name, not the JSON name `class`); an absent table of shares, or one missing
+  a class, is one problem at the table's path (rule X-04) instead of one per class at a path that names nothing. The
+  sizer's paths for its own inputs (`demand.T`, `demand.t_prod`, `pallet_shares.<sku>`) name the `DemandSummary` or
+  the shares given to it, not the configuration, and are unchanged.
+- **The three-vehicle residual of the two-lane backbones is pinned** (see "Two-lane backbones").
+
 ### Task 38
 
 - **The racks' outline constants and boxes.** Interpretation of "`bay_width`, `depth` and `aisle_width` from the
@@ -525,3 +563,45 @@ feed a violation to a fresh set of invariants and see each check raise; a wait o
 - **"The arcs along y 12 pass" (SR-03A).** Interpretation. This is read as the arcs of the cross aisle,
   `H1:in`–`X0:0`–`X0:1`–`H1:out`. The horizontal connectors at that height (`L2`–`A:3`, `A:3`–`H1:in`,
   `H1:out`–`B:5`) keep G-36's rule and do not pass.
+
+### Task 36
+
+- **AC-44, "changing `pallet_front` changes no staging coordinate".** It cannot hold in absolute x: `area_start`
+  contains `X_warehouse`, which depends on the rack's bay width and so on `pallet_front`. It is tested as the companion
+  words it: the grid relative to each area does not turn.
+- **The geometry helpers moved from `sizing.py` to `geometry.py`.** `WarehouseDimensions` and `docks_height` are
+  shared by the sizer and the geometry, so that both read one definition (G-20 to G-23, S-11, S-22).
+- **`spans`' block index follows G-21's order.** `spans[i] = (module, block)`, `block` indexing `PlantGeometry.blocks`
+  in G-21's order: from the left in a longitudinal warehouse, from the top in a transverse one, so that the spans of
+  increasing y in a transverse warehouse run from the last block down to block 0.
+
+### Task 35
+
+- **"No admissible pair by capacity with radius 0" cannot occur.** The two estimates multiply to exactly
+  `module_count`, so the ceiling pair always reaches `required_capacity`. The test of an empty search uses the rule
+  `N > n_cross_aisles` instead (three cross aisles on a longitudinal warehouse, radius 0).
+- **`k_initial = 0` with the warehouse computed fails with S-20** (an automatic warehouse with `k = 0`): the required
+  capacity is 0, and the iteration's failure (S-32) names S-20 as the cause.
+- **Re-sizing a sized configuration keeps every count and `k` that is not None, whatever its origin** (P3-D5), and its
+  S-40 warnings name that origin ("given by hand", "computed by an earlier sizing", "a default"). Reason: the sizer
+  fills what is absent and never overwrites a value in the configuration.
+- **Default targets keep origin `default` (X-10).** A target equal to the value the base holds or defaults to keeps
+  its text and origin; one that differs is written back as given.
+- **Errors beyond the four of S-40:** `N_x` and `N_y` half given (S-01: they are given or computed together); a missing
+  `search_radius` when the warehouse is computed (X-04); demand or targets out of range. **An extra warning:** a given
+  warehouse whose capacity is below `required_capacity`, the reading of "a count given by hand below its nominal
+  estimate" for the warehouse.
+
+### Task 34
+
+- **Rule ids where the companion names none.** X-12 for ranges, choices and `pallet_front` equal to a side; G-31 for
+  `d_1` to `d_3` above 2 m; D-20 for the support of a profile (distinct known SKUs, positive weights); X-12 for a value
+  of the wrong structure (a list that is not a list, a table per fleet that is not a mapping). Reason: each is the rule
+  that states the constraint, or X-12, which lists the checks of §2.2 to §2.9.
+
+### Task 33
+
+- **A count given as anything but an `int` is kept as given for validation to report (X-02).** A `bool`, and an
+  integral `Decimal`, float or `Fraction`, are not converted to `int`. Reason: X-02 says a boolean is not an integer
+  and a decimal is never rounded implicitly into one, and validation corrects nothing (X-11). A kept `Fraction` count
+  cannot be written to JSON (`to_json` raises `TypeError`); validation reports it before any write.

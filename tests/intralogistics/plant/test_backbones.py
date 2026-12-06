@@ -441,6 +441,44 @@ def test_a_waiter_whose_junction_is_full_closes_a_cycle_through_a_row() -> None:
     assert dict(one.failure.diagnosis.held)["O1"] == ("lane:SA0.0:3", "SA0.0:3.in")
 
 
+def three_on_one_node(lanes: int) -> World:
+    """No row involved. V stands idle on ``W0:out``. At 10 P, on ``B:0``, and Q, on ``B:7``, are sent to rest on
+    ``W0:in``: both routes go through ``B:4`` and ``W0:out``. At 20 V is sent to rest on ``B:0``, through ``B:4``."""
+    w = world(lanes, {"V": "W0:out", "P": "B:0", "Q": "B:7"})
+
+    def script(w: World) -> Generator[Any, Any, None]:
+        yield w.env.timeout(10.0)
+        w.fleet.send(w.vehicles["P"], w.node("W0:in"), "rest")
+        w.fleet.send(w.vehicles["Q"], w.node("W0:in"), "rest")
+        yield w.env.timeout(10.0)
+        w.fleet.send(w.vehicles["V"], w.node("B:0"), "rest")
+
+    return run(w, script)
+
+
+def test_three_vehicles_close_a_cycle_on_a_two_lane_backbone_node() -> None:
+    """The residual of P3-D1 with three vehicles (found by the re-review of Task 37): P and Q fill the two places of
+    ``B:4`` and wait for ``W0:out``, a single-place node held by V, idle there (stuck waits from 12.4 and 12.8); V, sent
+    to rest on ``B:0`` at 20, waits for ``B:4``. Two lanes: ``RunFailure`` ``deadlock`` at 20.0 naming P, Q and V.
+    Single lane: the same three deadlock at the same instant, P waiting on ``B:3`` for ``B:4``, which Q holds."""
+    two = three_on_one_node(2)
+    assert deadlock(two) == ("deadlock", ("P", "Q", "V"), pytest.approx(20.0, abs=1e-9))
+    assert two.failure is not None
+    held = dict(two.failure.diagnosis.held)
+    assert (held["P"][-1], held["Q"][-1], held["V"][-1]) == ("B:4", "B:4", "W0:out")
+    waiting = {wait.agv: (wait.at, wait.node, frozenset(wait.blockers), wait.since, wait.until) for wait in two.waits}
+    assert len(two.waits) == 3
+    assert waiting == {
+        "Q": ("B:4", "W0:out", frozenset({"V"}), pytest.approx(12.4, abs=1e-9), None),
+        "P": ("B:4", "W0:out", frozenset({"V"}), pytest.approx(12.8, abs=1e-9), None),
+        "V": ("W0:out", "B:4", frozenset({"P", "Q"}), pytest.approx(20.0, abs=1e-9), None),
+    }
+    one = three_on_one_node(1)
+    assert deadlock(one) == ("deadlock", ("P", "Q", "V"), pytest.approx(20.0, abs=1e-9))
+    assert one.failure is not None
+    assert dict(one.failure.diagnosis.held)["P"] == ("B:3",)
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # W69 on the generated network
 
