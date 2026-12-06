@@ -133,6 +133,12 @@ def sr01_sizing_base() -> PlantConfig:
     )
 
 
+def sr01_cycling_base() -> PlantConfig:
+    """SR-01's sizing base with ``Q`` 12, ``n_levels`` 4, ``k`` omitted and every count computed: the iteration of
+    ``k`` (S-32) visits 86400, 1702, 926, 1062 and comes back to 926 (the plan's Review Focus 3)."""
+    return sr01_sizing_base().with_overrides({"demand.Q": 12, "warehouse.n_levels": 4, "production.k": None})
+
+
 def sr02_config() -> PlantConfig:
     """§16.2, SR-02: SR-01 with the battery active (the charging policy is not part of the configuration)."""
     return sr01_config().with_overrides(
