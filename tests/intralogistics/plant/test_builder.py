@@ -220,8 +220,8 @@ def sr01_network_graph() -> Any:
         ("rack-W0", False),
         ("PA", True),  # a node: its binding is an entity
         ("lane:SA0.0:1", True),  # a zone of the reservation controller
+        ("aisle:W0", True),  # an aisle zone (W72)
         ("B:1~B:2", True),  # a segment of the reservation controller
-        ("corridor:W0:0", True),  # a corridor it derives
     ],
 )
 def test_a_name_clash_builds_nothing(name: str, congestion: bool) -> None:
@@ -238,8 +238,8 @@ def test_a_name_clash_builds_nothing(name: str, congestion: bool) -> None:
 
 @pytest.mark.parametrize("config", [sr01_config(), sr03a_config()], ids=["SR-01", "SR-03A"])
 def test_the_names_refused_cover_every_entity_the_plant_makes(config: Any) -> None:
-    """Every id the clash check refuses but the corridor candidates is an entity once the plant is activated, and every
-    entity of the activated plant is one of them."""
+    """Every id the clash check refuses is an entity once the plant is activated, and every entity of the activated
+    plant is one of them; no corridor is among them (W72: the plant's controller derives none)."""
     from simulatte.intralogistics.plant.builder import _Builder
 
     env = plant_environment(config)
@@ -247,9 +247,50 @@ def test_the_names_refused_cover_every_entity_the_plant_makes(config: Any) -> No
     build(config, env)
     env.activate()
     live = set(live_ids(env))
-    assert live <= set(names)
-    assert {name for name in names if not name.startswith("corridor:")} <= live
-    assert any(name.startswith("corridor:") for name in live)
+    assert live == set(names)
+    assert not any(name.startswith("corridor:") for name in live)
+
+
+@pytest.mark.parametrize("seed", range(9950000, 9950040))
+def test_no_corridor_is_derived_over_the_rows_or_the_aisles(seed: int) -> None:
+    """W72 (companion G-38, W67 extended): the builder passes the nodes of the aisle zones to the reservation
+    controller's ``no_corridor``, so no corridor is derived over a row's nodes (W67) or an aisle zone's nodes (W72).
+    On the plant's network (two-lane backbones, end aisles two-lane) every corridor that derivation with only the rows
+    left out would give lies over an aisle zone, so with the aisle zones left out too none is left. Checked on SR-01,
+    SR-03A and SR-04 and on 40 of `test_network`'s random plants (both orientations, 0 to 2 cross aisles), and on the
+    built SR-01 and SR-03A."""
+    from simulatte.intralogistics.network import TrafficNetwork
+    from simulatte.intralogistics.plant import plant_geometry, plant_network
+    from tests.intralogistics.plant.support import sr04_config
+    from tests.intralogistics.plant.test_network import random_config
+
+    configs = [random_config(seed)]
+    if seed == 9950000:
+        configs += [sr01_config(), sr03a_config(), sr04_config()]
+    for config in configs:
+        net = plant_network(plant_geometry(config), config)
+        node = {n.id: n for n in net.graph.nodes}
+
+        def nodes_of(prefix: str) -> set[Any]:
+            return {
+                node[m]
+                for zone_id, zone in net.zones.items()
+                if zone_id.startswith(prefix)
+                for m in zone["members"]
+                if isinstance(m, str)
+            }
+
+        lanes, aisles = nodes_of("lane:"), nodes_of("aisle:")
+        capacities = {node[k]: v for k, v in net.capacities.items()}
+        rows_only = TrafficNetwork(net.graph, capacities=capacities, no_corridor=lanes)
+        assert rows_only.corridors and all(not aisles.isdisjoint(c.nodes) for c in rows_only.corridors)
+        assert TrafficNetwork(net.graph, capacities=capacities, no_corridor=lanes | aisles).corridors == ()
+    if seed == 9950000:
+        for config in (sr01_config(), sr03a_config()):
+            plant = build(config)
+            plant.env.activate()
+            traffic = plant.traffic_controller
+            assert isinstance(traffic, ReservationController) and traffic.network.corridors == ()
 
 
 def test_zones_and_segments_are_entities_only_under_congestion() -> None:

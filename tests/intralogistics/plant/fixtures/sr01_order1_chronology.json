@@ -2,13 +2,13 @@
   "scenario": "SR-01",
   "order": "order-1",
   "acceptance_case": "AC-55",
-  "source": "specs/research/2026-12-02-warehouse-3-acceptance.md, section 'SR-01 order 1 chronology'; derived from the companion's rules before any plant run (Task 39)",
+  "source": "specs/research/2026-12-02-warehouse-3-acceptance.md, section 'SR-01 order 1 chronology'; derived from the companion's rules before any plant run (Task 39); A-1's events from A2's wait end on are 6.3 s later since W72 (the aisle's zone), as the record's section 'W72: the aisle's zone in order 1' derives",
   "tolerance": 1e-09,
   "simultaneous": "Events are listed in the order derived for the run. Times are compared with an absolute tolerance of 1e-9 s. Events with equal times belong to one causal chain and their order is compared exactly, except the pairs listed in 'unordered', which come from independent chains that meet at one instant in exact arithmetic: the run may give them in either order (and float sums may separate them by less than the tolerance). Within one instant the derived order is: the physical updates of the event (pick-up or drop-off end with its hooks, then the travel that starts from it, including a traffic wait that opens or ends), then the fixed rules of the settle pass (production assignment, then admission), then the decisions of the round in slot order (area assignment, missions A and B, missions C, rest), then the starts of the ready vehicles in fleet order (A, B, C). The orders fixed by F-21 and W50 (physical updates before the settle pass, production before admission, decisions in slot order, starts after decisions) and by causality are compared exactly. The groups listed in 'assumed_order' are ordered as listed only on the assumption that the plant does that work in the holders' picked_up and dropped_off hooks (mission.py, the end of the base pick-up and drop-off) rather than at settle; no rule fixes them, and a difference in their order alone is to be explained, not counted as a wrong value.",
   "assumed_order": [
     {"time": 643.5, "events": [{"event": "production.started", "subject": "pallet-3"}, {"event": "traffic.wait_started", "subject": "A2"}]},
-    {"time": 698.9, "events": [{"event": "batch.completed", "subject": "order-1/S1"}, {"event": "traffic.wait_started", "subject": "A4"}]},
-    {"time": 760.5, "events": [{"event": "batch.completed", "subject": "order-1/S2"}, {"event": "traffic.wait_started", "subject": "A6"}]},
+    {"time": 705.2, "events": [{"event": "batch.completed", "subject": "order-1/S1"}, {"event": "traffic.wait_started", "subject": "A4"}]},
+    {"time": 766.8, "events": [{"event": "batch.completed", "subject": "order-1/S2"}, {"event": "traffic.wait_started", "subject": "A6"}]},
     {"time": 805.2, "events": [{"event": "mission.placed", "subject": "B3"}, {"event": "column.opened", "subject": "area-0.0/10"}, {"event": "mission.concluded", "subject": "B3"}]},
     {"time": 1896.1, "events": [{"event": "mission.picked_up", "subject": "C3"}, {"event": "column.done", "subject": "area-0.0/11"}]},
     {"time": 2023.3, "events": [{"event": "mission.picked_up", "subject": "C6"}, {"event": "column.done", "subject": "area-0.0/10"}, {"event": "area.freed", "subject": "area-0.0"}]}
@@ -38,13 +38,13 @@
       "line": "stand-L1",
       "quantity": 4,
       "assigned": 600.0,
-      "completed": 698.9
+      "completed": 705.2
     },
     "order-1/S2": {
       "line": "stand-L1",
       "quantity": 2,
-      "assigned": 698.9,
-      "completed": 760.5
+      "assigned": 705.2,
+      "completed": 766.8
     }
   },
   "missions": {
@@ -429,47 +429,37 @@
     {
       "event": "traffic.wait_ended",
       "subject": "A2",
-      "time": 652.5
+      "time": 658.8
     },
     {
       "event": "mission.dropping_off",
       "subject": "A2",
-      "time": 660.1
+      "time": 666.4
     },
     {
       "event": "mission.placed",
       "subject": "A2",
-      "time": 664.1
+      "time": 670.4
     },
     {
       "event": "mission.concluded",
       "subject": "A2",
-      "time": 664.1
+      "time": 670.4
     },
     {
       "event": "mission.confirmed",
       "subject": "A3",
-      "time": 664.1
+      "time": 670.4
     },
     {
       "event": "mission.started",
       "subject": "A3",
-      "time": 664.1
+      "time": 670.4
     },
     {
       "event": "mission.picking_up",
       "subject": "A3",
-      "time": 671.7
-    },
-    {
-      "event": "mission.picked_up",
-      "subject": "A3",
-      "time": 675.7
-    },
-    {
-      "event": "production.started",
-      "subject": "pallet-4",
-      "time": 675.7
+      "time": 678.0
     },
     {
       "event": "mission.dropping_off",
@@ -477,9 +467,14 @@
       "time": 678.4
     },
     {
-      "event": "pallet.created",
+      "event": "mission.picked_up",
+      "subject": "A3",
+      "time": 682.0
+    },
+    {
+      "event": "production.started",
       "subject": "pallet-4",
-      "time": 680.7
+      "time": 682.0
     },
     {
       "event": "mission.placed",
@@ -500,71 +495,76 @@
       "event": "mission.started",
       "subject": "B2",
       "time": 682.4
+    },
+    {
+      "event": "pallet.created",
+      "subject": "pallet-4",
+      "time": 687.0
     },
     {
       "event": "mission.dropping_off",
       "subject": "A3",
-      "time": 683.3
+      "time": 689.6
     },
     {
       "event": "mission.placed",
       "subject": "A3",
-      "time": 687.3
+      "time": 693.6
     },
     {
       "event": "mission.concluded",
       "subject": "A3",
-      "time": 687.3
+      "time": 693.6
     },
     {
       "event": "mission.confirmed",
       "subject": "A4",
-      "time": 687.3
+      "time": 693.6
     },
     {
       "event": "mission.started",
       "subject": "A4",
-      "time": 687.3
+      "time": 693.6
     },
     {
       "event": "mission.picking_up",
       "subject": "A4",
-      "time": 694.9
+      "time": 701.2
     },
     {
       "event": "mission.picked_up",
       "subject": "A4",
-      "time": 698.9
+      "time": 705.2
     },
     {
       "event": "batch.completed",
       "subject": "order-1/S1",
-      "time": 698.9
+      "time": 705.2
     },
     {
       "event": "traffic.wait_started",
       "subject": "A4",
-      "time": 698.9
+      "time": 705.2
     },
     {
       "event": "batch.assigned",
       "subject": "order-1/S2",
-      "time": 698.9
+      "time": 705.2
     },
     {
       "event": "production.started",
       "subject": "pallet-5",
-      "time": 698.9
-    },
-    {
-      "event": "pallet.created",
-      "subject": "pallet-5",
-      "time": 703.9
+      "time": 705.2
     },
     {
       "event": "mission.picking_up",
       "subject": "B2",
       "time": 708.3
+    },
+    {
+      "event": "pallet.created",
+      "subject": "pallet-5",
+      "time": 710.2
     },
     {
       "event": "mission.picked_up",
@@ -574,47 +574,32 @@
     {
       "event": "traffic.wait_ended",
       "subject": "A4",
-      "time": 712.3
+      "time": 718.6
     },
     {
       "event": "mission.dropping_off",
       "subject": "A4",
-      "time": 720.8
+      "time": 727.1
     },
     {
       "event": "mission.placed",
       "subject": "A4",
-      "time": 724.8
+      "time": 731.1
     },
     {
       "event": "mission.concluded",
       "subject": "A4",
-      "time": 724.8
+      "time": 731.1
     },
     {
       "event": "mission.confirmed",
       "subject": "A5",
-      "time": 724.8
+      "time": 731.1
     },
     {
       "event": "mission.started",
       "subject": "A5",
-      "time": 724.8
-    },
-    {
-      "event": "mission.picking_up",
-      "subject": "A5",
-      "time": 733.3
-    },
-    {
-      "event": "mission.picked_up",
-      "subject": "A5",
-      "time": 737.3
-    },
-    {
-      "event": "production.started",
-      "subject": "pallet-6",
-      "time": 737.3
+      "time": 731.1
     },
     {
       "event": "mission.dropping_off",
@@ -622,9 +607,9 @@
       "time": 739.0
     },
     {
-      "event": "pallet.created",
-      "subject": "pallet-6",
-      "time": 742.3
+      "event": "mission.picking_up",
+      "subject": "A5",
+      "time": 739.6
     },
     {
       "event": "mission.placed",
@@ -645,51 +630,66 @@
       "event": "mission.started",
       "subject": "B3",
       "time": 743.0
+    },
+    {
+      "event": "mission.picked_up",
+      "subject": "A5",
+      "time": 743.6
+    },
+    {
+      "event": "production.started",
+      "subject": "pallet-6",
+      "time": 743.6
+    },
+    {
+      "event": "pallet.created",
+      "subject": "pallet-6",
+      "time": 748.6
     },
     {
       "event": "mission.dropping_off",
       "subject": "A5",
-      "time": 744.9
+      "time": 751.2
     },
     {
       "event": "mission.placed",
       "subject": "A5",
-      "time": 748.9
+      "time": 755.2
     },
     {
       "event": "mission.concluded",
       "subject": "A5",
-      "time": 748.9
+      "time": 755.2
     },
     {
       "event": "mission.confirmed",
       "subject": "A6",
-      "time": 748.9
+      "time": 755.2
     },
     {
       "event": "mission.started",
       "subject": "A6",
-      "time": 748.9
+      "time": 755.2
     },
     {
       "event": "mission.picking_up",
       "subject": "A6",
-      "time": 756.5
+      "time": 762.8
     },
     {
       "event": "mission.picked_up",
       "subject": "A6",
-      "time": 760.5
+      "time": 766.8
     },
     {
       "event": "batch.completed",
       "subject": "order-1/S2",
-      "time": 760.5
+      "time": 766.8
     },
     {
       "event": "traffic.wait_started",
       "subject": "A6",
-      "time": 760.5
+      "time": 766.8
     },
     {
       "event": "mission.picking_up",
@@ -704,22 +704,22 @@
     {
       "event": "traffic.wait_ended",
       "subject": "A6",
-      "time": 773.7
+      "time": 780.0
     },
     {
       "event": "mission.dropping_off",
       "subject": "A6",
-      "time": 782.2
+      "time": 788.5
     },
     {
       "event": "mission.placed",
       "subject": "A6",
-      "time": 786.2
+      "time": 792.5
     },
     {
       "event": "mission.concluded",
       "subject": "A6",
-      "time": 786.2
+      "time": 792.5
     },
     {
       "event": "mission.dropping_off",

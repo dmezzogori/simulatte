@@ -563,9 +563,10 @@ def test_ac05_a_started_b_mission_keeps_its_pallet(decision: str) -> None:
 def test_ac32_a_held_node_is_waited_for_on_the_same_route() -> None:
     """AC-32 (F-30, W28; under ``WaitOnly``): A-1 drops a pallet off at ``W0:3``, level 1, from 630.8 to 641.6; B-1's
     unloaded travel from ``PB`` to a pallet at ``W0:0``, confirmed at 625, is routed through ``W0:3``. B-1 waits in
-    ``traffic_wait`` from 633.0, on ``B:3``, blocked by A-1: the wait is for the aisle's corridor (``corridor:W0:0``),
-    which A-1 holds eastbound while it serves at ``W0:3``, and it ends when A-1 leaves ``W0:3`` at the end of its
-    service. B-1 then resumes the same route, with no new ``agv.routed`` before its pick-up. No failure."""
+    ``traffic_wait`` from 633.0, on ``B:3``, blocked by A-1: the wait is for the aisle's zone (``aisle:W0``, W72),
+    which A-1 holds while it serves at ``W0:3``, and it ends when A-1 leaves the zone by ``W0:in`` at 646.1, 4.5 s after
+    the end of its service. B-1 then resumes the same route, with no new ``agv.routed`` before its pick-up. No
+    failure."""
     config = sr01_config().replace("run.seed", SEED + 7)
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_ab=IdleSlot())
     env = plant.env
@@ -597,17 +598,17 @@ def test_ac32_a_held_node_is_waited_for_on_the_same_route() -> None:
     a_mission, b_mission = missions
     (service,) = [e for e in events if isinstance(e, ServiceStarted) and e.agv == "A-1"]
     (served,) = [e for e in events if isinstance(e, ServiceEnded) and e.agv == "A-1"]
-    left = [e.t for e in departures if e.agv == "A-1" and e.from_node == "W0:3"]
+    left = [e.t for e in departures if e.agv == "A-1" and e.from_node == "W0:in"]
     (wait,) = [e for e in events if isinstance(e, TrafficWaitStarted) and e.agv == "B-1"]
     (ended,) = [e for e in events if isinstance(e, TrafficWaitEnded) and e.agv == "B-1"]
-    assert (service.t, served.t, wait.t, ended.t) == (approx(630.8), approx(641.6), approx(633.0), approx(641.6))
-    assert service.t < wait.t < served.t and left[0] == approx(ended.t)
-    assert "corridor:W0:0" in wait.resources and wait.blockers == ("A-1",)
+    assert (service.t, served.t, wait.t, ended.t) == (approx(630.8), approx(641.6), approx(633.0), approx(646.1))
+    assert service.t < wait.t < served.t < ended.t and left[-1] == approx(ended.t)
+    assert "aisle:W0" in wait.resources and wait.blockers == ("A-1",)
     (route,) = [e for e in events if isinstance(e, AgvRouted) and e.agv == "B-1" and e.t == approx(625.0)]
     assert "W0:3" in route.nodes and route.nodes[-1] == "W0:0"
     states = [(e.t, e.state) for e in events if isinstance(e, AgvStateChanged) and e.agv == "B-1"]
     assert (approx(633.0), AGVState.TRAFFIC_WAIT.name) in states
-    assert (approx(641.6), AGVState.UNLOADED_TRAVEL.name) in states
+    assert (approx(646.1), AGVState.UNLOADED_TRAVEL.name) in states
     routed = [e.t for e in events if isinstance(e, AgvRouted) and e.agv == "B-1" and e.t < b_mission.picked_up_at]
     assert routed == [approx(625.0)]  # the same route before and after the wait
     assert b_mission.state is MissionState.CONCLUDED and a_mission.state is MissionState.CONCLUDED

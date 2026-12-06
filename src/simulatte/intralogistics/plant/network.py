@@ -1,4 +1,4 @@
-"""The plant's network, generated from its geometry (companion §3.4, G-30 to G-36; P3-D1, W37, W39).
+"""The plant's network, generated from its geometry (companion §3.4, G-30 to G-38; P3-D1, W37, W39, W72).
 
 ``plant_network(geometry, config)`` builds the one network of a plant by one procedure for both orientations, any
 number of cross aisles, docks and areas, and both directions of centring (G-30): it collects the axis-aligned
@@ -22,7 +22,8 @@ Node ids are fixed (plan 3a, Task 37); the parts of an id are separated by ``:``
   its accesses ``H<h>:in`` and ``H<h>:out``;
 - staging area ``(g, a)``: position (r, c) ``SA<g>.<a>:<r>.<c>``, row accesses ``SA<g>.<a>:<r>.in`` (left) and
   ``SA<g>.<a>:<r>.out`` (right), ``r`` and ``c`` from 1 as in G-11; dock ``g``: ``D<g>``;
-- the lane zone of a row: ``lane:SA<g>.<a>:<r>``.
+- the lane zone of a row: ``lane:SA<g>.<a>:<r>``;
+- the zone of service aisle ``k`` (W72, companion G-38): ``aisle:W<k>``.
 """
 
 from __future__ import annotations
@@ -42,7 +43,10 @@ if TYPE_CHECKING:
 
     from simulatte.intralogistics.plant.geometry import PlantGeometry, Point2
 
-__all__ = ["NodeRole", "PlantNetwork", "plant_network"]
+__all__ = ["AISLE_ZONE_PREFIX", "NodeRole", "PlantNetwork", "plant_network"]
+
+AISLE_ZONE_PREFIX = "aisle:"
+"""The prefix of the ids of the aisle zones (W72, companion G-38)."""
 
 NodeRole = Literal[
     "line",
@@ -69,11 +73,13 @@ _INTERFACES = ("A", "B", "C")
 
 @dataclass(frozen=True)
 class PlantNetwork:
-    """The network of a plant (G-30 to G-36, P3-D1).
+    """The network of a plant (G-30 to G-38, P3-D1).
 
-    ``graph`` holds two opposite arcs per connection, of Euclidean length, passing along the internal cross aisles and,
-    with two-lane backbones, between consecutive backbone nodes. ``capacities`` maps every node id to its capacity,
-    ``zones`` the lane zones of the rows by id in the form ``Explicit`` takes, ``roles`` every node id to its role, and
+    ``graph`` holds two opposite arcs per connection, of Euclidean length, passing along the internal cross aisles,
+    along the end aisles of a transverse warehouse (W72) and, with two-lane backbones, between consecutive backbone
+    nodes.
+    ``capacities`` maps every node id to its capacity, ``zones`` the lane zones of the rows and then the aisle zones
+    (W72, G-38), one per service aisle, by id in the form ``Explicit`` takes, ``roles`` every node id to its role, and
     ``service_nodes`` holds the ids of G-36's service nodes: the lines, the rack service nodes, the staging positions,
     the row access nodes and their junctions, the docks and the stations.
     """
@@ -83,6 +89,20 @@ class PlantNetwork:
     zones: Mapping[str, Mapping[str, Any]]
     roles: Mapping[str, NodeRole]
     service_nodes: frozenset[str]
+
+    @property
+    def aisle_zones(self) -> tuple[str, ...]:
+        """The ids of the aisle zones (W72, G-38), in declaration order."""
+        return tuple(zone_id for zone_id in self.zones if zone_id.startswith(AISLE_ZONE_PREFIX))
+
+    def aisle_nodes(self) -> frozenset[str]:
+        """The ids of the member nodes of the aisle zones (W72, G-38): the builder derives no corridor over them."""
+        return frozenset(
+            member
+            for zone_id in self.aisle_zones
+            for member in self.zones[zone_id]["members"]
+            if isinstance(member, str)
+        )
 
     def explicit(self) -> Explicit:
         """The network as a layout declaration: ``Explicit(graph, capacities=capacities, zones=zones)``."""
@@ -162,7 +182,7 @@ class _Builder:
 
 
 def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lanes: Literal[1, 2] = 2) -> PlantNetwork:
-    """The network of the plant whose geometry is `geometry` and configuration `config` (G-30 to G-36, P3-D1).
+    """The network of the plant whose geometry is `geometry` and configuration `config` (G-30 to G-38, P3-D1, W72).
 
     The connections, by rule:
 
@@ -180,17 +200,22 @@ def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lane
       orientation is the configuration's ``warehouse_layout``.
     - G-34: each staging row is the chain of its left access node, its 11 positions and its right access node; its lane
       zone (A-20, W37) has capacity 1, hold-back and as members those 13 nodes and the 12 pairs of consecutive ones.
+    - G-38 (W72): each service aisle ``k`` is one zone ``aisle:W<k>`` of capacity 1 with hold-back whose members are
+      the nodes of its chain that are not crossings with a cross or end aisle (longitudinal, with its two warehouse
+      accesses) and the pairs of consecutive ones inside each block, the stretch between two crossings; the
+      crossings, and the connections that join a block to them or to a backbone, are not members, so that a vehicle
+      that finds the aisle held waits on the crossing or the backbone. The builder passes their nodes to the
+      reservation controller's ``no_corridor`` (W67 extended): no corridor is derived over them.
     - G-35: below each backbone, the parking path ``(x_f, -2)``, ``(x_f - 1, -2)``, ``(x_f - 1, 0)`` and the station
       path ``(x_f, -5)``, ``(x_f + 1, -5)``, ``(x_f + 1, 0)``, with no arc between the two.
 
-    Capacities (G-36 with P3-D1): ``node_capacity`` for every node, except the parking node of interface ``f``
+    Capacities (G-36 with P3-D1 and W72): ``node_capacity`` for every node, except the parking node of interface ``f``
     (``parking_capacity[f]``, which ``with_defaults`` fills with ``N_f`` when absent), its station node (``N_f``), the
-    nodes on an
-    internal cross aisle (``cross_aisle_capacity``; in a transverse warehouse the two accesses of an internal cross
-    aisle are the ends of its chain and count), and, with ``backbone_lanes`` 2, every backbone node from y = 0 to the
-    top (``BACKBONE_CAPACITY``). The arcs along an internal cross aisle pass, and with two lanes those between
-    consecutive backbone nodes. ``backbone_lanes`` 1 gives G-36 without P3-D1 and exists only for the evidence of
-    P3-D1.
+    nodes on an internal cross aisle and, in a transverse warehouse, on an end aisle (``cross_aisle_capacity``; in a
+    transverse warehouse the two accesses of an end or internal cross aisle are the ends of its chain and count), and,
+    with ``backbone_lanes`` 2, every backbone node from y = 0 to the top (``BACKBONE_CAPACITY``). The arcs along an
+    internal cross aisle or an end aisle pass, and with two lanes those between consecutive backbone nodes.
+    ``backbone_lanes`` 1 gives G-36 without P3-D1 and exists only for the evidence of P3-D1.
 
     ``AssertionError`` names a generated node two of whose roles conflict (one id or one point for two nodes).
     """
@@ -204,7 +229,8 @@ def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lane
     parking = {f: cast("int", c.get(f"network.parking_capacity.{f}")) for f in _INTERFACES}
 
     build = _Builder()
-    on_cross: set[str] = set()  # the nodes on an internal cross aisle (G-36)
+    on_cross: set[str] = set()  # the nodes on an internal cross aisle, or on an end aisle (G-36 as amended by W72)
+    along: dict[int, list[tuple[Fraction, str]]] = defaultdict(list)  # each service aisle's chain, by coordinate (G-38)
     zero = Fraction(0)
 
     # G-26: the lines; they join backbone A at their height (G-32).
@@ -219,10 +245,12 @@ def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lane
             k, y = aisle.index, aisle.axis
             left.append(build.node(f"W{k}:in", aisle.ends[0], "warehouse_access"))
             right.append(build.node(f"W{k}:out", aisle.ends[1], "warehouse_access"))
+            along[k] += [(aisle.ends[0][0], left[-1]), (aisle.ends[1][0], right[-1])]
             for v, x in enumerate(aisle.verticals):
-                build.node(f"W{k}:{v}", (x, y), "slot")
+                along[k].append((x, build.node(f"W{k}:{v}", (x, y), "slot")))
             for m, x in enumerate(geometry.cross_aisles):
                 on_cross.add(build.node(f"X{m}:{k}", (x, y), "cross"))
+                along[k].append((x, f"X{m}:{k}"))
             build.connect(left[-1], right[-1])
         last = len(geometry.aisles) - 1
         for m in range(len(geometry.cross_aisles)):
@@ -239,16 +267,15 @@ def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lane
             right.append(ends[1])
             for aisle in geometry.aisles:
                 name = f"X{h - 1}:{aisle.index}" if internal else f"H{h}:{aisle.index}"
-                build.node(name, (aisle.axis, y), "cross")
-                if internal:
-                    on_cross.add(name)
-            if internal:
-                on_cross.update(ends)
-            build.connect(*ends, passing=internal)
+                on_cross.add(build.node(name, (aisle.axis, y), "cross"))
+                along[aisle.index].append((y, name))
+            # W72 (G-36 as amended): the end aisles are two-lane like the internal cross aisles, accesses included.
+            on_cross.update(ends)
+            build.connect(*ends, passing=True)
         for aisle in geometry.aisles:
             k, x = aisle.index, aisle.axis
             for v, y in enumerate(aisle.verticals):
-                build.node(f"W{k}:{v}", (x, y), "slot")
+                along[k].append((y, build.node(f"W{k}:{v}", (x, y), "slot")))
             build.connect(f"H0:{k}", f"H{top}:{k}")
 
     # G-11, G-27, G-34: the staging rows and their lane zones; G-27: the docks.
@@ -269,6 +296,25 @@ def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lane
             )
             row_ends.append((start, end))
     docks = [build.node(f"D{g}", point, "dock") for g, point in enumerate(geometry.docks)]
+
+    # W72, G-38: each service aisle is one zone of capacity 1 with hold-back over the nodes of its chain that are not
+    # crossings with a cross or end aisle (longitudinal, with the accesses at the warehouse's edges) and the connections
+    # between consecutive ones inside each block (the stretch between two crossings); no crossing is a member, nor a
+    # connection with one. One zone for the whole aisle, not one per block, so that no vehicle holds one block of an
+    # aisle while it asks for another across a cross aisle that a vehicle of the other block asks for in reverse.
+    for k, chain in sorted(along.items()):
+        blocks: list[list[str]] = [[]]
+        for _, node_id in sorted(chain):
+            if build.roles[node_id] == "cross":
+                blocks.append([])
+            else:
+                blocks[-1].append(node_id)
+        members: list[str | tuple[str, str]] = []
+        for block in blocks:  # each block's nodes, then its pairs
+            members += [*block, *zip(block, block[1:], strict=False)]
+        zones[f"{AISLE_ZONE_PREFIX}W{k}"] = MappingProxyType(
+            {"members": tuple(members), "capacity": 1, "hold_back": True}
+        )
 
     # G-31, G-32: the backbones at the heights connected to them, and the horizontal connections.
     x_of = {"A": geometry.x_A, "B": geometry.x_B, "C": geometry.x_C}

@@ -1,5 +1,5 @@
-"""The plant's network, generated from its geometry (companion G-30 to G-36, P3-D1; AC-13, AC-49), and the geometry of
-the staging rows against the vehicle's length (the limit of plan 1's standard search)."""
+"""The plant's network, generated from its geometry (companion G-30 to G-38, P3-D1, W72; AC-13, AC-49), and the geometry
+of the staging rows against the vehicle's length (the limit of plan 1's standard search)."""
 
 from __future__ import annotations
 
@@ -259,15 +259,21 @@ def test_ac49_sr01_network() -> None:
     assert {roles[n] for area, row in ROWS for n in (row_ids(area, row)[0], row_ids(area, row)[-1])} == {"row_access"}
     assert set(roles) == set(points)
 
-    # Six lane zones (W37, plan 2 D1): capacity 1, hold-back, the row's 13 nodes and its 12 consecutive pairs.
+    # Six lane zones (W37, plan 2 D1): capacity 1, hold-back, the row's 13 nodes and its 12 consecutive pairs; then the
+    # aisle's zone (W72, G-38): capacity 1, hold-back, its 8 nodes from W0:in to W0:out and their 7 consecutive pairs.
+    aisle = ["W0:in", *(f"W0:{v}" for v in range(6)), "W0:out"]
     assert dict(net.zones) == {
-        f"lane:{area}:{row}": {
-            "members": (*row_ids(area, row), *chain(*row_ids(area, row))),
-            "capacity": 1,
-            "hold_back": True,
-        }
-        for area, row in ROWS
+        **{
+            f"lane:{area}:{row}": {
+                "members": (*row_ids(area, row), *chain(*row_ids(area, row))),
+                "capacity": 1,
+                "hold_back": True,
+            }
+            for area, row in ROWS
+        },
+        "aisle:W0": {"members": (*aisle, *chain(*aisle)), "capacity": 1, "hold_back": True},
     }
+    assert list(net.zones)[-1] == "aisle:W0" and net.aisle_zones == ("aisle:W0",)
 
     # 101 service nodes (G-36): the line, the 6 rack service nodes, 66 positions, 12 row access nodes, their 12
     # junctions, the dock and the 3 stations.
@@ -356,18 +362,31 @@ def test_sr03a_network() -> None:
     found = connections(graph)
     assert all(found[frozenset(pair)][1] for pair in chain(*cross))
     assert not any(found[frozenset(pair)][1] for pair in (("L2", "A:3"), ("A:3", "H1:in"), ("H1:out", "B:5")))
-    # The end aisles (h 0 and 2) are not internal cross aisles: capacity 1, no passing.
+    # The end aisles (h 0 and 2) are two-lane like the cross aisle (W72, G-36 as amended): capacity 2 and passing arcs;
+    # their connectors to the backbones are not.
     for h in (0, 2):
         end = [f"H{h}:in", f"H{h}:0", f"H{h}:1", f"H{h}:out"]
-        assert [net.capacities[n] for n in end] == [1, 1, 1, 1]
-        assert not any(found[frozenset(pair)][1] for pair in chain(*end))
+        assert [net.capacities[n] for n in end] == [2, 2, 2, 2]
+        assert all(found[frozenset(pair)][1] for pair in chain(*end))
+        connectors = [
+            frozenset((access, n.id))
+            for access in (end[0], end[-1])
+            for n, _ in graph.outgoing(nodes[access])
+            if net.roles[n.id] == "backbone"
+        ]
+        assert len(connectors) == 2 and not any(found[pair][1] for pair in connectors)
         assert {nodes[n].y for n in end} == {3 if h == 0 else 21}
-    # Each service aisle runs from the lower end aisle to the upper one through its six verticals and the cross aisle.
+    # Each service aisle runs from the lower end aisle to the upper one through its six verticals and the cross aisle;
+    # its zone (W72, G-38) holds the six verticals and the pairs inside each block, no crossing and no pair with one.
     for k, x in enumerate((7.8, 13.4)):
         aisle = [f"H0:{k}", f"W{k}:0", f"W{k}:1", f"W{k}:2", f"X0:{k}", f"W{k}:3", f"W{k}:4", f"W{k}:5", f"H2:{k}"]
         assert all(frozenset(pair) in found and not found[frozenset(pair)][1] for pair in chain(*aisle))
         assert [nodes[n].y for n in aisle] == [3, 6.6, 7.5, 8.4, 12, 15.6, 16.5, 17.4, 21]
         assert {nodes[n].x for n in aisle} == {x}
+        low, high = aisle[1:4], aisle[5:8]
+        zone = {"members": (*low, *chain(*low), *high, *chain(*high)), "capacity": 1, "hold_back": True}
+        assert net.zones[f"aisle:W{k}"] == zone
+    assert net.aisle_zones == ("aisle:W0", "aisle:W1")
     assert {net.roles[n] for n in ("X0:0", "X0:1", "H0:0", "H2:1")} == {"cross"}
     assert {net.roles[f"H{h}:{s}"] for h in range(3) for s in ("in", "out")} == {"warehouse_access"}
     assert net.capacities["PA"] == net.capacities["SC"] == 2
@@ -553,6 +572,32 @@ def lane_checks(net: PlantNetwork, g: PlantGeometry) -> None:
             assert lane.zone.id == f"lane:{lane.nodes[1].id.split(':')[0]}:{lane.row + 1}"
 
 
+def aisle_checks(net: PlantNetwork, g: PlantGeometry) -> None:
+    """W72, G-38: one zone ``aisle:W<k>`` per service aisle, capacity 1 with hold-back, after the lane zones; its member
+    nodes are every node on the aisle's axis between its ends that is not a crossing (a slot, or longitudinal a
+    warehouse access), its pairs the consecutive member nodes on the axis with no crossing between them."""
+    longitudinal = g.end_aisles == ()
+    nodes = nodes_by_id(net)
+    assert net.aisle_zones == tuple(f"aisle:W{aisle.index}" for aisle in g.aisles)
+    assert list(net.zones)[-len(g.aisles) :] == list(net.aisle_zones)
+    for aisle in g.aisles:
+        on_axis = []
+        for node_id, node in nodes.items():
+            along, across = (node.x, node.y) if longitudinal else (node.y, node.x)
+            low, high = sorted(float(end[0] if longitudinal else end[1]) for end in aisle.ends)
+            if across == float(aisle.axis) and low <= along <= high:
+                on_axis.append((along, node_id))
+        line = [node_id for _, node_id in sorted(on_axis)]
+        members = [node_id for node_id in line if net.roles[node_id] != "cross"]
+        assert {net.roles[n] for n in members} <= {"slot", "warehouse_access"}
+        pairs = [(u, v) for u, v in zip(line, line[1:], strict=False) if "cross" not in (net.roles[u], net.roles[v])]
+        zone = net.zones[f"aisle:W{aisle.index}"]
+        assert (zone["capacity"], zone["hold_back"]) == (1, True)
+        assert {m for m in zone["members"] if isinstance(m, str)} == set(members)
+        assert {frozenset(m) for m in zone["members"] if not isinstance(m, str)} == {frozenset(p) for p in pairs}
+        assert len(zone["members"]) == len(members) + len(pairs)
+
+
 def junction_ports(net: PlantNetwork) -> list[str]:
     """The junctions of the rows that have capacity 1 and fewer than three neighbours: a junction that is not a port
     drops the stretch of its chain outside the row (W67, ruling R11)."""
@@ -570,17 +615,19 @@ def junction_ports(net: PlantNetwork) -> list[str]:
 
 
 def expected_capacities(net: PlantNetwork, g: PlantGeometry, config: PlantConfig) -> tuple[dict[str, int], set[str]]:
-    """G-36 with P3-D1, from the roles and the geometry: the backbone nodes 2, the parking nodes ``parking_capacity``,
-    the station nodes ``N_f``, the nodes on an internal cross aisle ``cross_aisle_capacity`` (in a transverse warehouse
-    its two accesses too, the ends of its chain), every other node ``node_capacity``; and the nodes on a cross aisle."""
+    """G-36 with P3-D1 and W72, from the roles and the geometry: the backbone nodes 2, the parking nodes
+    ``parking_capacity``, the station nodes ``N_f``, the nodes on an internal cross aisle or, transverse, an end aisle
+    ``cross_aisle_capacity`` (in a transverse warehouse its two accesses too, the ends of its chain), every other node
+    ``node_capacity``; and the nodes on a cross or end aisle."""
     c = config.with_defaults()
     longitudinal = c.get("warehouse.warehouse_layout") == "longitudinal"
     nodes = nodes_by_id(net)
     on_cross = set()
+    centres = {float(centre) for centre in (*g.cross_aisles, *g.end_aisles)}
     for node_id, node in nodes.items():
         inside = float(g.warehouse.x0) <= node.x <= float(g.warehouse.x1)
         coordinate = node.x if longitudinal else node.y
-        if inside and coordinate in {float(centre) for centre in g.cross_aisles}:
+        if inside and coordinate in centres:
             on_cross.add(node_id)
     expected = {}
     for node_id, role in net.roles.items():
@@ -615,7 +662,8 @@ def test_generated_networks_are_sound(seed: int) -> None:
         across = nodes[a].x == nodes[b].x if longitudinal else nodes[a].y == nodes[b].y
         along_cross = a in on_cross and b in on_cross and across
         assert passes == (along_backbone or along_cross), pair
-    assert len(net.zones) == 3 * len(g.areas)
+    assert len(net.zones) == 3 * len(g.areas) + len(g.aisles)
+    aisle_checks(net, g)
     lane_checks(net, g)
     assert junction_ports(net) == []
     assert_exact_coordinates(g, net, config)

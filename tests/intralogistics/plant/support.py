@@ -466,6 +466,8 @@ class PlantInvariants:
       ``traffic.wait_started`` of a vehicle standing on a row's access node or junction whose resources include that
       row's zone (a wait there for the connector alone is W70's and is not one); a vehicle leaves a row by the access
       node it entered by. Vehicles are located from the ``agv.move_*`` events.
+    - Under ``congestion`` too, W72 (companion G-38): at most one vehicle on the nodes of each aisle zone (standing on
+      one, or moving onto one), by the same location as the rows'.
     """
 
     def __init__(self, plant: Plant, *, lanes: bool | None = None) -> None:
@@ -514,6 +516,13 @@ class PlantInvariants:
                 self.gates.setdefault(node, set()).add(index)
             self.access_of.setdefault(row.junctions[0], []).append((index, row.nodes[0]))
             self.access_of.setdefault(row.junctions[1], []).append((index, row.nodes[-1]))
+        network = self.plant.network
+        self.aisle_of: dict[str, str] = {
+            member: zone_id
+            for zone_id in network.aisle_zones
+            for member in network.zones[zone_id]["members"]
+            if isinstance(member, str)
+        }
         self.position_at: dict[str, Position] = {
             position.node.id: position for area in self.plant.areas for position in area.positions
         }
@@ -695,14 +704,22 @@ class PlantInvariants:
     def _occupancy(self) -> None:
         assert self.rows is not None
         inside: dict[int, list[str]] = {}
+        in_aisle: dict[str, list[str]] = {}
         for agv_id in self.vehicles:
             move = self.moving.get(agv_id)
             node = move[1] if move is not None else self.at.get(agv_id)
-            row = self.row_of.get(node) if node is not None else None
+            if node is None:
+                continue
+            row = self.row_of.get(node)
             if row is not None:
                 inside.setdefault(row, []).append(agv_id)
+            aisle = self.aisle_of.get(node)
+            if aisle is not None:
+                in_aisle.setdefault(aisle, []).append(agv_id)
         for row, who in inside.items():
             assert len(who) <= 1, ("LANE two vehicles on a row's nodes", self.rows[row].zone, sorted(who))
+        for aisle, who in in_aisle.items():
+            assert len(who) <= 1, ("W72 two vehicles in an aisle zone", aisle, sorted(who))
 
 
 def _close(value: float, expected: float) -> bool:

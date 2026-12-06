@@ -793,7 +793,7 @@ def test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails() -> N
         "stay_on_service_node",
     )
     assert dict(diagnosis.inputs or {})["rule_id"] == "F-13" and diagnosis.vehicles == ("A-1",)
-    assert diagnosis.time == approx(786.2) and invariants.checked > 0
+    assert diagnosis.time == approx(792.5) and invariants.checked > 0  # A6 concluded (W72 moved it from 786.2)
     (a1,) = plant.fleets["A"].vehicles
     assert a1.current_node.id == "W0:1" and a1.mission is None and not a1.queue
 

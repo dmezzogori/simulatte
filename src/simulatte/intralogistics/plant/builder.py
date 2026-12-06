@@ -218,15 +218,17 @@ def build_plant(env: Environment, config: PlantConfig, *, controller: PlantContr
     ``ValueError``) when a network is declared on its layout; ``ValueError`` when ``env.warmup`` differs from
     ``run.warm_up`` (P3-D14); ``TypeError`` when `demand` is not callable; what the factory's own ``check(config)``
     raises, when it defines one; and ``ValueError`` naming every entity of `env` whose name is one the plant gives to a
-    component, a node, or under ``congestion`` a zone, a segment or a corridor (they share one namespace), or starts
+    component, a node, or under ``congestion`` a zone or a segment (they share one namespace), or starts
     with ``truck-order-``, the prefix of the trucks the plant admits during the run (T-03). The environment's seed is
     used, never ``run.seed`` (W51).
 
     Then it declares the network (``plant_network(...).explicit()``) and builds, every component before activation:
 
-    - traffic: a ``ReservationController`` with the configuration's ``node_capacity`` and ``controller.traffic`` as
-      its policy under ``congestion``, else a ``FreeFlowController`` (F-33), shared by every fleet; routing:
-      ``controller.routing``, the router of every fleet;
+    - traffic: a ``ReservationController`` with the configuration's ``node_capacity``, ``controller.traffic`` as its
+      policy and the nodes of the aisle zones as ``no_corridor`` under ``congestion``, else a ``FreeFlowController``
+      (F-33), shared by every fleet; routing: ``controller.routing``, the router of every fleet. No corridor is derived
+      over the rows (W67) or the aisle zones (W72, companion G-38), which their zones alone govern; on the plant's
+      network that leaves no corridor at all;
     - a production line ``line-L<i>`` and its stand ``stand-L<i>`` (a :class:`LineStand`, which forwards its pick-ups to
       the production) on each line ``L<i>`` (P-02); a rack ``rack-W<k>`` per service aisle (a :class:`WarehouseRack`,
       which forwards its drop-offs to the coordinator; both sides, the level heights, ``R`` places per span); a staging
@@ -316,7 +318,11 @@ class _Builder:
         traffic: TrafficController
         if c.network.congestion:
             reservation = ReservationController(
-                env=env, graph=graph, node_capacity=self.count("network.node_capacity"), policy=controller.traffic
+                env=env,
+                graph=graph,
+                node_capacity=self.count("network.node_capacity"),
+                policy=controller.traffic,
+                no_corridor=self.network.aisle_nodes(),  # W72 (G-38): no corridor over an aisle zone, W67 extended
             )
             traffic = cast("TrafficController", reservation)
         else:
@@ -437,8 +443,8 @@ class _Builder:
 
     def names(self) -> list[str]:
         """Every entity name the build gives: the components, the fleets, the vehicles and the coordinator; the bindings
-        of the network's nodes; and, under ``congestion``, the reservation controller's zones and segments, and every id
-        one of its derived corridors can take (``corridor:<node id>``, a superset of those it derives)."""
+        of the network's nodes; and, under ``congestion``, the reservation controller's zones and segments (on the
+        plant's network it derives no corridor, W72)."""
         geometry = self.geometry
         names = [f"stand-L{i}" for i in range(1, len(geometry.lines) + 1)]
         names += [f"line-L{i}" for i in range(1, len(geometry.lines) + 1)]
@@ -454,7 +460,6 @@ class _Builder:
         if self.c.network.congestion:
             names += list(self.network.zones)
             names += sorted({f"{min(a.id, b.id)}~{max(a.id, b.id)}" for a in graph.nodes for b in graph.neighbors(a)})
-            names += [f"corridor:{node.id}" for node in graph.nodes]  # every id a derived corridor can take
         return names
 
     # Components
