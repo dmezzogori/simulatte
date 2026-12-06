@@ -171,9 +171,9 @@ plans build and were folded into them.
   policy (plan 3, Task 37 keeps the test). Task 57's survey of SR-03A under `WaitOnly` stays as evidence and is
   expected to record no `RunFailure("deadlock")`; one found is a defect of the rule and goes to the maintainer, not
   an accepted limit. Neither the network nor `WaitOnly` is changed, and no other traffic policy stands in for AC-53.
-  Amended 2026-12-06 (W72, W75). The plant's rack aisles are zones of capacity 1 with hold-back and the end aisles of a
+  Amended 2026-12-06 (W72, W75). Each rack aisle of the plant is one zone of capacity 1 with hold-back, with no corridor over it, and the end aisles of a
   transverse warehouse are two-lane (companion G-38, G-36), built in plan 3b's closing work, so a vehicle of these policies
-  does not wait on a node of a rack aisle and the first, second and third mechanisms of the aisle deadlocks of SR-03A,
+  does not wait on a node of a rack aisle and the three mechanisms of the aisle deadlocks of SR-03A,
   SR-01 and SR-04 are in the network and not in the policies. W72's second half, that these policies keep at most one active
   mission per rack aisle (a mission whose pick-up or drop-off is a slot of that aisle), is **suspended**: this plan does
   not build it. It is added, as a rule of the policies beside the row rule and not a check of the plant, only if the

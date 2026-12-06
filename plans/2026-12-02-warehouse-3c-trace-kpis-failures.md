@@ -270,8 +270,9 @@ true) with the `position.reserved` of the same mission, or reads plant part B's 
   make-way moves that end where they started is recorded in the acceptance file. These are the scenarios where the
   junctions have capacity 2, the profile is kinematic and the vehicles park, which plan 2's lane stress draws only in
   part of its worlds.
-  Amended 2026-12-06 (W72): the rack aisles are zones of capacity 1 with hold-back and the end aisles of a transverse
-  warehouse are two-lane (companion G-38, G-36), built in plan 3b's closing work. SR-03A therefore runs to its horizon under
+  Amended 2026-12-06 (W72): each rack aisle is one zone of capacity 1 with hold-back, with no corridor over it (the generic keyword
+  `ReservationController(no_corridor=)`), and the end aisles of a transverse warehouse are two-lane (companion G-38, G-36), built
+  in plan 3b's closing work. SR-03A therefore runs to its horizon under
   `WaitOnly` with `test_controller`, and `PlantInvariants` checks that no two vehicles are inside one aisle zone. A
   deadlock of SR-03A here is not recorded as a known limit: by W72's fallback the work stops with the trace. The numbers
   of orders SR-03A completes by 3600 and of waits for an aisle zone are recorded in the acceptance file with the others.

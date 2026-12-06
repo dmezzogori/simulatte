@@ -382,7 +382,7 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   vehicles and allow passing, and the arcs between consecutive backbone nodes allow passing. The base segment's two
   end nodes, the parking and station paths and the horizontal connectors keep the rules above. The end aisles of a
   transverse warehouse are two-lane like the internal cross aisles (W72): their nodes and arcs follow what is said above of
-  those of an internal cross aisle, so that a vehicle held out of an aisle block (G-38) waits on one of them or on a
+  those of an internal cross aisle, so that a vehicle held out of a rack aisle (G-38) waits on one of them or on a
   backbone. Line nodes, rack service nodes, staging positions, the row
   access nodes and their junctions (G-34), dock nodes and station nodes are service nodes (F-13); parking nodes are
   not. Capacities and occupancy rules are the same for every compared policy (R-04). Two-lane backbones break the
@@ -396,22 +396,24 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   that waits for that node. These need three or four
   vehicles on one backbone (possible in SR-03A, not in SR-01 or SR-04), and rest moves alone can reach it under
   `WaitOnly`. A user policy that sends a vehicle to a row another vehicle holds answers for what follows; the reference
-  policies never do (F-34, W59). Waiters for a rack aisle's block (G-38) stand on backbone or cross-aisle nodes, where this
-  limit applies; the SR-03A counts are in the acceptance record of plan 3.
+  policies never do (F-34, W59). Waiters for a rack aisle (G-38) stand on backbone or cross-aisle nodes, where the first two cases apply; the
+  third no longer forms in the plant (the waiters stand off the backbone node, W72), and its single-lane form still
+  deadlocks. The counts are in the acceptance record of plan 3.
 - **G-37.** Vehicles move only on the network, with the acceleration and deceleration of their fleet, without
   turning, reversing or manoeuvring time, and are not slowed as their battery drains (W52). Horizontal and vertical
   motion never overlap (K-04).
-- **G-38.** Aisle zones (W72). Each block of a service aisle (the stretch between two cross or end aisles, or the whole
-  aisle when there is none, G-21, G-33) is one zone of capacity 1 with hold-back over the block's nodes, declared by the
-  network as the lane of a staging row is (G-34, W37), and no corridor is derived over it (W67 extended, so that the
-  reservation controller's corridors never cover a node of an aisle zone). One vehicle is in a block at a time: a vehicle
-  that finds the block held waits outside it, on the two-lane backbone or on a cross or end aisle (G-36), never on a
-  capacity-1 node of the aisle. The zone's member nodes, in particular how it covers the links that join the block to the
-  cross aisles, backbones or warehouse accesses, are those of the builder that passes SR-03A, SR-01 with `N_B = 2` and
-  SR-01 with shared management under `WaitOnly`; the acceptance record of plan 3 states them. This is infrastructure,
-  not a rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock two vehicles inside an
-  aisle, and `PlantInvariants` checks that no two vehicles are inside one aisle zone. `WaitOnly` stays the reference
-  traffic policy (§15).
+- **G-38.** Aisle zones (W72). Each service aisle is one zone `aisle:W<k>` of capacity 1 with hold-back, declared by
+  the network as the lane of a staging row is (G-34, W37). Its members are the aisle's non-crossing nodes (in a
+  longitudinal warehouse `W<k>:in`, the slot nodes of the verticals and `W<k>:out`; in a transverse one the slot nodes
+  only) and the pairs of consecutive members inside each block; no node of a cross aisle or end aisle and no pair with
+  one is a member. The zone is one for the whole aisle and not one for each block (G-21): a vehicle in one block that
+  holds its zone and asks for the next block's across an internal cross aisle, while another does the reverse, closes a
+  cycle. No corridor is derived over it: the plant builder gives the aisle zones' nodes to the reservation controller's
+  `no_corridor` keyword (W67 extended). One vehicle is in an aisle at a time: a vehicle that finds the aisle held waits
+  outside it, on the two-lane backbone or on a cross or end aisle (G-36), never on a capacity-1 node of the aisle. This is
+  infrastructure, not a rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock two
+  vehicles inside an aisle, and `PlantInvariants` checks that no two vehicles are on the nodes of one aisle zone.
+  `WaitOnly` stays the reference traffic policy (§15).
 
 ## 4. Sizing
 
@@ -825,7 +827,10 @@ P(mono)              = Σ_z w_z × P(mono | z)
   has a service node (G-33). Storage is single-depth and shared: any slot holds any SKU, one pallet at a time.
 - **K-02.** Levels j = 0 … `n_levels − 1` are at `level_height(j)` (S-22). A rack of one level is allowed (W31).
 - **K-03.** All slots served from one aisle node, both sides and all levels, share one exclusive service: one
-  vehicle serves at a time, from the start to the end of its service. Its node stays occupied until it leaves.
+  vehicle serves at a time, from the start to the end of its service. Its node stays occupied until it leaves. In the
+  plant under congestion two vehicles never meet at a rack node, since an aisle admits one vehicle (G-38): the second
+  waits outside the aisle in `traffic_wait`, so K-03's exclusive service and the `operational_wait` of an arriving
+  vehicle (F-33) arise at a rack node only under free flow.
 - **K-04.** Services in a fixed sequence, with no overlap between horizontal and vertical motion and constant
   vertical speeds (no acceleration):
   - A drop-off into a slot at height `h_j`: lift loaded `h_j / v_lift_loaded_A`, base drop-off `t_dropoff_base_A`
@@ -1592,7 +1597,8 @@ there, and await Davide's confirmation unless the row says he confirmed it.
 | G-36 | This document as first written: backbone nodes admit `node_capacity` | Backbone nodes admit 2 and backbone arcs allow passing; the residual cycle is stated (its first example withdrawn and others given by W71) | Planning, W39 (plan 3 P3-D1, evidence in plan 3, Task 37); confirmed by Davide on 2026-12-02 |
 | F-34, F-24, §15 | This document as first written: the reference mission policies send a vehicle to any position the column rules allow, also into a row another vehicle holds | They never assign a mission into a row another vehicle holds and are asked again when a row is freed (`ROW_LEFT` added to the mission slots' triggers); no vehicle of theirs waits for a row; as amended by W71, the residual cycles of G-36 that need no row (vehicles meeting head-on on a backbone, rest moves under `WaitOnly`) are not excluded by them | W59, decided by Davide on 2026-12-02 with his confirmation of W39 (plan 4, Tasks 56 and 57) |
 | G-36 | This document as first written: the end aisles of a transverse warehouse are not internal cross aisles (single-lane) | They are two-lane like the internal cross aisles | W72, the coordinator on Davide's delegation, 2026-12-06 (A2 of the aisle investigation); built in plan 3b's closing work |
-| G-38 | This document as first written: a rack aisle is a chain of nodes with corridors derived by the controller | Each block of a service aisle is a zone of capacity 1 with hold-back, no corridor over it | W72, the coordinator on Davide's delegation, 2026-12-06; extends W67 |
+| G-38 | This document as first written: a rack aisle is a chain of nodes with corridors derived by the controller | Each service aisle is one zone of capacity 1 with hold-back over its non-crossing nodes, no corridor over it (generic keyword `no_corridor`) | W72, the coordinator on Davide's delegation, 2026-12-06; extends W67 |
+| K-03, AC-21 | An aisle node serves one vehicle at a time, the arriving vehicle waits (`operational_wait`) | In the plant under congestion the second vehicle waits outside the aisle (G-38); the `operational_wait` at a rack node arises under free flow only; AC-21's test is the generic rack test | W72 |
 | F-34, §15 | W72 as first ruled: the reference policies keep at most one active mission per rack aisle | Suspended: added only if counts over 50 runs show deadlocks of waiters on backbone nodes with the aisle zones in place | W72 as amended at 18:35 on 2026-12-06 |
 | F-13, §15 | `StayInPlace` listed as invalid on a service node | Not among the plant's named rest policies in 0.19.0; the generic slot stays and a user may pass it | W75, the coordinator on Davide's delegation, 2026-12-06 (plan 4) |
 | D-72, F-22 | This document as first written: slots never see the deviation before the arrival | A slot may read the demand's laws from the configuration, including the deviation law, and never a realisation before its event | W76, the coordinator on Davide's delegation, 2026-12-06 |
