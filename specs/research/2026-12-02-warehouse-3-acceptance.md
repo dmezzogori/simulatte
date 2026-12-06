@@ -4,6 +4,68 @@
 
 ## Changed expectations
 
+W72 (a rack aisle admits one vehicle at a time; companion G-38 and G-36 as amended). Every expectation below moved
+with W72 alone: the aisle zones, the two-lane end aisles and no corridor over an aisle zone. No plan 1 or plan 2
+expectation moved (one generic test was added, below); no geometry or sizer expectation moved.
+
+- `tests/intralogistics/plant/test_sr01.py::test_sr01_order_1_matches_the_chronology`: 45 of the fixture's 171 times,
+  `A-1`'s chain from A2's wait end on, each 6.3 s later (A2's `traffic.wait_ended` 652.5 to 658.8 ... A6's
+  `mission.concluded` 786.2 to 792.5); `batches` (S1 completed 698.9 to 705.2, S2 assigned 698.9 to 705.2 and
+  completed 760.5 to 766.8) and `assumed_order` (698.9 to 705.2, 760.5 to 766.8). The rule is shown in "W72: the
+  aisle's zone in order 1". Every B and C time, the counts and the SR-01 gate's values are unchanged.
+- `tests/intralogistics/plant/test_round.py::test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails`:
+  the failure's time 786.2 to 792.5, A6's conclusion, which moves with the chronology.
+- `tests/intralogistics/plant/test_missions_b.py::test_ac32_a_held_node_is_waited_for_on_the_same_route`: B-1 waits
+  for `aisle:W0` instead of `corridor:W0:0`; the wait ends, and B-1 resumes its unchanged route, at 646.1 instead of
+  641.6: when A-1 leaves the zone by `W0:in`, 3.5 m from `W0:3` (2 s for the first metre, 2.5 s for the rest), instead
+  of when it leaves `W0:3`. AC-32 still holds: a held resource on the route is waited for and the route is kept.
+- `tests/intralogistics/plant/test_network.py::test_ac49_sr01_network`: the zones gain `aisle:W0` (8 nodes, 7 pairs),
+  after the six lane zones. Nodes, arcs, lengths, capacities and passing are unchanged (SR-01 has no end aisle).
+- `tests/intralogistics/plant/test_network.py::test_sr03a_network`: the end aisles' nodes `H0:in`, `H0:0`, `H0:1`,
+  `H0:out`, `H2:in`, `H2:0`, `H2:1`, `H2:out` had capacity 1 and non-passing arcs; they have capacity 2
+  (`cross_aisle_capacity`) and passing arcs; their connectors to the backbones stay non-passing. The zones gain
+  `aisle:W0` and `aisle:W1` (six verticals and four pairs each).
+- `tests/intralogistics/plant/test_network.py::test_generated_networks_are_sound` (200 seeds): the zones are `3 x
+  areas + aisles` (were `3 x areas`); the expected capacities and passing arcs count the end aisles with the cross
+  aisles; each plant's aisle zones are checked (`aisle_checks`).
+- `tests/intralogistics/plant/test_builder.py::test_a_name_clash_builds_nothing`: the case `corridor:W0:0` ("a
+  corridor it derives") is replaced by `aisle:W0` (an aisle zone): the plant's controller derives no corridor.
+- `tests/intralogistics/plant/test_builder.py::test_the_names_refused_cover_every_entity_the_plant_makes`: the names
+  refused no longer hold the candidates `corridor:<node id>`; they now equal the live entities, and no live entity is
+  a corridor (before: some live corridor, `corridor:W0:0`).
+- `tests/intralogistics/plant/test_backbones.py` (P3-D1's evidence; its controller now takes
+  `no_corridor=net.aisle_nodes()`, as the builder's). Four scenarios started two vehicles inside aisle `W0`, which the
+  zone refuses at placement (`RuntimeError: cannot place ... aisle:W0 is fully reserved`); they start outside it:
+  - `test_two_lane_backbones_break_the_waiter_cycle`: W on `A:1` (was `W0:in`), T on `A:0` (was `A:1`). W's wait for
+    the row on `B:3` from 37.7 (was 35.2). One lane: `deadlock` at 46.5 naming R and W (was R, T and W): T waits on
+    `A:0` for the aisle, 26.0 to 34.4, and is not in the cycle (was: on `B:4` for `B:3`). Two lanes: no failure as
+    before; T concluded 62.9 (was 51.7), T reaches `B:3` at 52.9 after W has left it (was 41.7, passing W there), and
+    R waits for the aisle, which T holds, on `B:3` and then for `W0:out` on `B:4` (was never blocked). W70 holds as
+    before (on `B:2` from 44.8 to 46.5).
+  - `test_a_leaver_and_a_waiter_pass_head_on`: W on `A:1`; its first wait from 37.7 (was 35.2); the one-lane deadlock
+    at 46.5 (R, W) and W's conclusion at 53.8 are unchanged.
+  - `test_two_waiters_on_one_backbone_node_do_not_close_a_cycle` (W71's example that does not deadlock): O2 on `A:1`
+    (was `W0:in`), W1 on `A:0` (was `A:1`), W2 on `PA` (was `A:0`); the occupants rest on `A:1` and `A:0` (were
+    `W0:in` and `W0:out`: a vehicle resting in the zone would hold the other out to the horizon), still leaving through
+    `B:4`. Occupants concluded 21.1 and 33.5 (were 21.1 and 25.7: O2 waits on `A:1` until O1 has left the aisle). One
+    lane: `deadlock` at 84.5 naming O1, W1 and W2, unchanged; two lanes: W1 and W2 concluded at 91.8, unchanged, each
+    waiting as W70 says.
+  - `test_a_waiter_whose_junction_is_full_closes_a_cycle_through_a_row` (W71's second residual): W1 on `A:1` (was
+    `W0:in`); its wait for the row on `B:4` from 36.0 (was 33.5). Both deadlocks unchanged: two lanes at 64.5 naming
+    O1, W1, X and Y with the same holdings; one lane at 62.7 with O1 holding `lane:SA0.0:3` and `SA0.0:3.in`.
+  - `test_three_vehicles_close_a_cycle_on_a_two_lane_backbone_node` (W71's third residual) is now
+    `test_three_vehicles_no_longer_close_a_cycle_beside_the_aisle`: the scenario is unchanged, its outcome is not (see
+    Decisions, W72). Two lanes: no failure (was `deadlock` at 20.0 naming P, Q and V); P and Q wait for `aisle:W0` on
+    `B:3` (from 12.0) and `B:5` (from 11.6), off `B:4`; V passes `B:4` at 22.5 and reaches `B:0` at 25.3; Q rests on
+    `W0:in` at 30.9; P's wait stays open to the horizon behind Q (a stuck wait; both rest moves target one node), so
+    the run is not required to end quiescent. One lane: `deadlock` at 22.5 naming P, Q and V (was 20.0), held `B:3`,
+    `B:5`, `B:4`.
+  - `test_four_vehicles_head_on_across_two_backbone_nodes_deadlock` (W71's first residual) and the dock and W69 cases
+    are unchanged.
+- Added, not changed: `test_network.py::aisle_checks`; `test_builder.py::test_no_corridor_is_derived_over_the_rows_or_the_aisles`
+  (40 seeds); `test_aisles.py` (the gate and the invariants' aisle check); `PlantInvariants`' aisle check; the generic
+  `tests/intralogistics/test_lanes.py::test_no_corridor_leaves_out_the_nodes_it_names` with `lane_world(no_corridor=)`.
+
 The gate review of parts A and B (fix wave). No plan 1 or plan 2 test changed, and no expectation of SR-01 moved.
 
 - `tests/intralogistics/plant/test_round.py::test_revoking_a_started_mission_names_its_type` had the missions C slot
@@ -340,9 +402,9 @@ Order, production, area and truck:
 | Time | Event |
 |---|---|
 | 600 | `order-1` issued and released; batch (order-1, S1) of 4 assigned to `stand-L1`, pallet 1 started; `order-1` assigned to `area-0.0` of `dock-D0`, sequence 1 |
-| 605, 625.3, 648.5, 680.7, 703.9, 742.3 | the six ends of production: `pallet-1` to `pallet-6` created on `stand-L1` (started at 600, 620.3, 643.5, 675.7, 698.9, 737.3) |
-| 698.9 | batch S1 completed at the pick-up of `pallet-4`; batch (order-1, S2) of 2 assigned to `stand-L1`, `pallet-5` started |
-| 760.5 | batch S2 completed at the pick-up of `pallet-6` |
+| 605, 625.3, 648.5, 687.0, 710.2, 748.6 | the six ends of production: `pallet-1` to `pallet-6` created on `stand-L1` (started at 600, 620.3, 643.5, 682.0, 705.2, 743.6) |
+| 705.2 | batch S1 completed at the pick-up of `pallet-4`; batch (order-1, S2) of 2 assigned to `stand-L1`, `pallet-5` started |
+| 766.8 | batch S2 completed at the pick-up of `pallet-6` |
 | 805.2 | column 10 of `area-0.0` opened (third drop-off of column 11) |
 | 1800 | `truck-order-1` arrives and enters `dock-D0` (no yard wait) |
 | 1896.1 | column 11 done (pick-up of C3) |
@@ -357,11 +419,11 @@ arrival at `D0` and the start of the travel in, which ends 6.8 s later):
 | Mission | Pallet | Vehicle | From, to | Confirmed, started | At origin | On board | At destination | Placed | Concluded |
 |---|---|---|---|---|---|---|---|---|---|
 | A1 | `pallet-1` S1 | `A-1` | `stand-L1/0`, `rack-W0/0` (`W0:0`, level 0) | 605 | 616.3 | 620.3 | 627.9 | 631.9 | 631.9 |
-| A2 | `pallet-2` S1 | `A-1` | `stand-L1/0`, `rack-W0/2` (`W0:0`, level 0) | 631.9 | 639.5 | 643.5 | 660.1 | 664.1 | 664.1 |
-| A3 | `pallet-3` S1 | `A-1` | `stand-L1/0`, `rack-W0/0` (`W0:0`, level 0) | 664.1 | 671.7 | 675.7 | 683.3 | 687.3 | 687.3 |
-| A4 | `pallet-4` S1 | `A-1` | `stand-L1/0`, `rack-W0/4` (`W0:1`, level 0) | 687.3 | 694.9 | 698.9 | 720.8 | 724.8 | 724.8 |
-| A5 | `pallet-5` S2 | `A-1` | `stand-L1/0`, `rack-W0/2` (`W0:0`, level 0) | 724.8 | 733.3 | 737.3 | 744.9 | 748.9 | 748.9 |
-| A6 | `pallet-6` S2 | `A-1` | `stand-L1/0`, `rack-W0/6` (`W0:1`, level 0) | 748.9 | 756.5 | 760.5 | 782.2 | 786.2 | 786.2 |
+| A2 | `pallet-2` S1 | `A-1` | `stand-L1/0`, `rack-W0/2` (`W0:0`, level 0) | 631.9 | 639.5 | 643.5 | 666.4 | 670.4 | 670.4 |
+| A3 | `pallet-3` S1 | `A-1` | `stand-L1/0`, `rack-W0/0` (`W0:0`, level 0) | 670.4 | 678.0 | 682.0 | 689.6 | 693.6 | 693.6 |
+| A4 | `pallet-4` S1 | `A-1` | `stand-L1/0`, `rack-W0/4` (`W0:1`, level 0) | 693.6 | 701.2 | 705.2 | 727.1 | 731.1 | 731.1 |
+| A5 | `pallet-5` S2 | `A-1` | `stand-L1/0`, `rack-W0/2` (`W0:0`, level 0) | 731.1 | 739.6 | 743.6 | 751.2 | 755.2 | 755.2 |
+| A6 | `pallet-6` S2 | `A-1` | `stand-L1/0`, `rack-W0/6` (`W0:1`, level 0) | 755.2 | 762.8 | 766.8 | 788.5 | 792.5 | 792.5 |
 | B1 | `pallet-1` | `B-1` | `rack-W0/0`, `area-0.0/32` (`SA0.0:3.11`) | 631.9 | 648.5 | 652.5 | 678.4 | 682.4 | 682.4 |
 | B2 | `pallet-2` | `B-1` | `rack-W0/2`, `area-0.0/21` (`SA0.0:2.11`) | 682.4 | 708.3 | 712.3 | 739.0 | 743.0 | 743.0 |
 | B3 | `pallet-3` | `B-1` | `rack-W0/0`, `area-0.0/10` (`SA0.0:1.11`) | 743.0 | 769.7 | 773.7 | 801.2 | 805.2 | 805.2 |
@@ -376,27 +438,34 @@ arrival at `D0` and the start of the travel in, which ends 6.8 s later):
 | C6 | `pallet-6` | `C-1` | `area-0.0/9`, `truck-order-1/5` | 2007.9 | 2019.3 | 2023.3 | 2034.7 | 2045.5 | 2052.3 |
 
 Each mission is confirmed at the instant its vehicle becomes free with a request it can serve: `A-1` always finds the
-next pallet already on the line (ready 625.3, 648.5, 680.7, 703.9, 742.3 before the conclusions at 631.9, 664.1,
-687.3, 724.8, 748.9), and `B-1` always finds the next pallet of the order already in the rack (entered 664.1, 687.3,
-724.8, 748.9, 786.2 before the conclusions at 682.4, 743.0, 805.2, 863.6, 921.8). No vehicle of order 1 is on a rest
-move when it is given a mission, so no move is pre-empted (F-14, W47, W69). `A-1` goes to rest after A6 (786.2 to
-`PA` at 799.0) and `B-1` after B6 (979.8 to `PB` at 1000.3); neither is part of order 1's table.
+next pallet already on the line (ready 625.3, 648.5, 687.0, 710.2, 748.6 before the conclusions at 631.9, 670.4,
+693.6, 731.1, 755.2), and `B-1` always finds the next pallet of the order already in the rack (entered 670.4, 693.6,
+731.1, 755.2, 792.5 before the conclusions at 682.4, 743.0, 805.2, 863.6, 921.8). No vehicle of order 1 is on a rest
+move when it is given a mission, so no move is pre-empted (F-14, W47, W69). `A-1` goes to rest after A6 (792.5 to
+`PA` at 805.3) and `B-1` after B6 (979.8 to `PB` at 1000.3); neither is part of order 1's table. (The A rows, the
+production ends from `pallet-4` on and the batch rows above are those of W72; see "W72: the aisle's zone in order 1"
+below.)
 
 ### Waits
 
-Three traffic waits, all of `A-1` at rest on `L1` after a pick-up, each for `corridor:W0:0`: its first loaded claim
+As derived on Task 37's network (superseded by W72 below): three traffic waits, all of `A-1` at rest on `L1` after a
+pick-up, each for `corridor:W0:0`: its first loaded claim
 (`L1` to `A:1`, with the corridor eastbound that the next leg enters) is refused while `B-1` holds the corridor
 westbound, from the claim of its unloaded travel's leg `B:3` to `B:4` until it claims the corridor eastbound at the end
 of its pick-up in the aisle; that claim is granted, and in the same scan `A-1`'s (same direction).
+
+Since W72 each wait is for `aisle:W0` and ends when `B-1` leaves the aisle's zone by `W0:out`, 6.3 s after the end of
+its pick-up; the table below gives the W72 values, and the paragraph after it the original near cases with the W72
+ones beside them.
 
 The node column is where `A-1` stands; the generic `traffic.wait_started` records `node = A:1`, the next node of the
 route (`reservation.py`, `_stop`), and names the vehicle, where the fixture's subject is the mission.
 
 | Wait | Vehicle, node | From | To | Length | Blocker and cause |
 |---|---|---|---|---|---|
-| A2 | `A-1`, `L1` | 643.5 | 652.5 | 9.0 | `B-1` (B1) holds the corridor westbound from 637.3 (claimed at `B:1`) through its pick-up at `W0:0`, 648.5 to 652.5 |
-| A4 | `A-1`, `L1` | 698.9 | 712.3 | 13.4 | `B-1` (B2) from 696.2 (claimed at `SA0.0:3.in`) through its pick-up at `W0:0`, 708.3 to 712.3 |
-| A6 | `A-1`, `L1` | 760.5 | 773.7 | 13.2 | `B-1` (B3) from 756.8 (claimed at `SA0.0:2.in`) through its pick-up at `W0:0`, 769.7 to 773.7 |
+| A2 | `A-1`, `L1` | 643.5 | 658.8 | 15.3 | `B-1` (B1) holds `aisle:W0` from 637.3 (claimed at `B:1`) through its pick-up at `W0:0`, 648.5 to 652.5, until it leaves `W0:out` at 658.8 |
+| A4 | `A-1`, `L1` | 705.2 | 718.6 | 13.4 | `B-1` (B2) from 696.2 (claimed at `SA0.0:3.in`) through its pick-up at `W0:0`, 708.3 to 712.3, until 718.6 |
+| A6 | `A-1`, `L1` | 766.8 | 780.0 | 13.2 | `B-1` (B3) from 756.8 (claimed at `SA0.0:2.in`) through its pick-up at `W0:0`, 769.7 to 773.7, until 780.0 |
 
 No other claim is refused. The near cases, with their margins: `B-1`'s westbound corridor claims (637.3, 696.2,
 756.8) come after `A-1`, westbound too, has passed `A:1` and released the corridor (636.0, 691.4, 753.0), and would be
@@ -409,21 +478,26 @@ throughout), so no `traffic.wait_stuck`. No operational wait: no rack vertical i
 in `area-0.0` at the same time (B phase ends 979.8, C phase starts 1800). The truck waits 0 s in the yard and stays
 252.3 s at the dock. Waits of pallets for a vehicle (not traffic): on the line from ready to the start of the A
 pick-up 11.3, 14.2, 23.2, 14.2, 29.4, 14.2 s; in the rack from entry to the B mission's confirmation 0, 18.3, 55.7,
-80.4, 114.7, 135.6 s.
+80.4, 114.7, 135.6 s. Since W72: `B-1`'s claims of `aisle:W0` (637.3, 696.2, 756.8) come after `A-1` has left the zone
+by `W0:in` (633.449, 695.149, 756.749: 3.85, 1.05 and 0.05 s before); `A-1`'s loaded claims at 620.3, 682.0 and 743.6
+are granted, `B-1` having left the zone at 658.8 and 718.6 (and never entered it before 637.3); no node or segment is
+held by both; the line waits are 11.3, 14.2, 29.5, 14.2, 29.4, 14.2 s and the rack waits 0, 12.0, 49.4, 74.1, 108.4,
+129.3 s.
 
 ### Counts and simultaneous events
 
 Counts: 1 area assignment, 2 batches, 6 pallets (4 S1, 2 S2), 6 A, 6 B and 6 C missions (each confirmed, started and
-concluded once), 3 traffic waits (35.6 s, all `A-1`), 0 stuck waits, 0 operational waits, 0 lane waits, 1 truck with 6
+concluded once), 3 traffic waits (35.6 s as derived, 41.9 s since W72, all `A-1`), 0 stuck waits, 0 operational waits, 0 lane waits, 1 truck with 6
 pallets, 1 departure.
 
 Order within an instant, by the rules: the physical update and what its process does next (a pick-up end, then the
 travel that starts from it, with a wait that opens or ends in it), then the settle pass's fixed rules (production
 assignment, then admission), then the round's decisions in slot order, then the starts of ready vehicles. So at 631.9:
 `pallet-1` placed, A1 concluded, A2 confirmed, B1 confirmed, A2 started, B1 started (the starts in fleet order, by
-the code); at 643.5, 698.9 and 760.5: the pick-up end, batch completed (698.9, 760.5), the wait started, then
-(698.9) batch S2 assigned and `pallet-5` started; at 652.5, 712.3 and 773.7: `B-1`'s pick-up end, then `A-1`'s wait
-ended (granted by `B-1`'s claim); at 805.2: B3 placed, column 10 opened, B3 concluded, B4 confirmed and started; at
+the code); at 643.5, 705.2 and 766.8 (698.9 and 760.5 as derived): the pick-up end, batch completed (705.2, 766.8), the
+wait started, then (705.2) batch S2 assigned and `pallet-5` started; at 652.5, 712.3 and 773.7: `B-1`'s pick-up end;
+since W72 `A-1`'s wait ends alone at 658.8, 718.6 and 780.0, when `B-1` leaves `W0:out` and releases the zone (as
+derived, it ended at the pick-up end, granted by `B-1`'s claim); at 805.2: B3 placed, column 10 opened, B3 concluded, B4 confirmed and started; at
 1800: truck arrived, admitted, C1 confirmed and started; at 1896.1: C3 on board, column 11 done; at 2023.3: C6 on
 board, column 10 done, `area-0.0` freed; at each C drop-off: pallet placed, then leaving; at 2052.3: C6 concluded, the
 truck departed, the order completed.
@@ -438,8 +512,8 @@ them under `assumed_order`:
 | Time | Order assumed from the plant's hook placement |
 |---|---|
 | 643.5 | `production.started` (`pallet-3`) before `traffic.wait_started` (A2) |
-| 698.9 | `batch.completed` (S1) before `traffic.wait_started` (A4) |
-| 760.5 | `batch.completed` (S2) before `traffic.wait_started` (A6) |
+| 705.2 (698.9 as derived) | `batch.completed` (S1) before `traffic.wait_started` (A4) |
+| 766.8 (760.5 as derived) | `batch.completed` (S2) before `traffic.wait_started` (A6) |
 | 805.2 | `column.opened` (10) between B3's `mission.placed` and `mission.concluded` |
 | 1896.1 | `column.done` (11) after C3's `mission.picked_up` |
 | 2023.3 | `column.done` (10) and `area.freed` after C6's `mission.picked_up` |
@@ -479,6 +553,45 @@ as an unordered pair.
    travel waits; the generic events name the vehicle (and `wait_started` the node `A:1`). `mission.picking_up` and
    `mission.dropping_off` mean the arrival at the service node; they equal the start of the service only because no
    lock is contended in order 1.
+
+### W72: the aisle's zone in order 1
+
+W72 (2026-12-06, after this derivation) makes the aisle `W0` one zone, `aisle:W0`, of capacity 1 with hold-back over
+`W0:in`, `W0:0` ... `W0:5`, `W0:out` and their 7 consecutive pairs, and derives no corridor over it (companion G-38).
+The derivation above was made on Task 37's network, which had no aisle zone: assumption 2 names `corridor:W0:0` as
+the only resource over the aisle, shared by vehicles going one way. The zone moves A-1's chain from A2's wait on, by
+this rule.
+
+- **Which claim is refused, by whom.** `A-1`'s first loaded claim at `L1` (the leg `L1` to `A:1`, which carries the
+  zone: with hold-back a zone is claimed with the leg onto the node before its first member, here `A:1` before
+  `W0:in`) is refused at 643.5, 705.2 and 766.8 because `B-1` holds `aisle:W0`. `B-1` claimed it with the leg `B:3` to
+  `B:4` (the node before `W0:out`) at the instants it claimed the corridor before: 637.3 at `B:1`, 696.2 at
+  `SA0.0:3.in`, 756.8 at `SA0.0:2.in`.
+- **Why it ends later.** A corridor is shared by vehicles going one way, so `A-1` was admitted as soon as `B-1` claimed
+  the corridor eastbound at the end of its pick-up (652.5, 712.3, 773.7). A zone of capacity 1 is held until its
+  holder has left its last member: `B-1` releases `aisle:W0` when it leaves `W0:out` for `B:4`. From rest on `W0:0` to
+  `W0:out` is 5.3 m (0.9, 0.9, 1.1, 0.9, 0.9, 0.6); with `v = 1` and `a = 0.5` the first 2 s cover 1 m and the other
+  4.3 m take 4.3 s, and `B-1`'s claims ahead are granted, so it does not brake: 6.3 s. The waits end at 658.8, 718.6
+  and 780.0.
+- **What moves.** Every event of `A-1`'s chain from A2's wait end on, by exactly 6.3 s, and with it the line: A2's
+  wait end, arrival, placement and conclusion; A3 to A6 entire (each confirmation follows the previous conclusion); the
+  production of pallets 4 to 6 (started at each A pick-up end, created 5 s later); batch S1 completed and S2 assigned
+  at A4's pick-up end (705.2), S2 completed at A6's (766.8); the waits of A4 and A6. 45 of the 171 events. A4's and
+  A6's waits also start 6.3 s later, and last as long as before (13.4 and 13.2 s), since `B-1`'s release moves with
+  its own pick-up end, which does not move.
+- **What does not move.** Every B and C time, the truck, the columns, the area and the order's completion (2052.3):
+  `B-1` is never refused (its zone claims at 637.3, 696.2 and 756.8 come after `A-1` has left the zone by `W0:in` at
+  633.449, 695.149 and 756.749: 3.85, 1.05 and 0.05 s before), and every B mission is confirmed at its previous
+  conclusion with the pallet already in the rack (entered by 792.5). The counts are unchanged: 3 traffic waits, all of
+  `A-1`, none for a lane zone; no stuck and no operational wait.
+- **What was changed.** The derived table, the waits and the counts above (each changed value with its derived one
+  beside it where the text keeps both), and the fixture `tests/intralogistics/plant/fixtures/sr01_order1_chronology.json`:
+  the 45 events' times (each the derived time plus 6.3, checked against the run within 1e-9), the events kept in time
+  order with ties in their derived order, `batches` (S1 completed 705.2, S2 assigned 705.2 and completed 766.8),
+  `assumed_order` (698.9 to 705.2, 760.5 to 766.8), and a note in `source`. No other value of the fixture changed.
+  The test compares all 171 events again and finds no difference.
+- **Open point 2** read "if Task 47 finds the plant built without corridor derivation, that is a difference to
+  explain": W72 is that case for the aisle, with a zone in its place, and this section is the explanation.
 
 ## Evidence
 
@@ -628,7 +741,137 @@ issued every 300 s from 300 to 3000 s, each SR-01's [(S1, 4), (S2, 2)], with SR-
 The ruling is Davide's. Nothing in the plant prevents this case: the test policies send the nearest free AB vehicle,
 and plan 1's `ReservationController` grants the follower the aisle's corridor.
 
+### W72: aisles as zones
+
+The gate of the ruling W72, as committed tests in `tests/intralogistics/plant/test_aisles.py`, each under `WaitOnly`
+with `test_controller`, `PlantInvariants` after every event (their aisle check included) and a cap of 100,000 SimPy
+steps; each run is checked to reach its horizon without failure or `run.failed`, within the cap, with the invariants
+checked after every event, and with at least one wait for an aisle zone. Command:
+`uv run --all-extras pytest tests/intralogistics/plant/test_aisles.py -p no:cacheprovider --no-cov`.
+
+- **SR-03A runs to 3600** (`test_sr03a_runs_to_its_horizon_under_wait_only`; before W72 `deadlock` at 443.43, above).
+  SR-03A with seed 20261129 and Task 44's demand: ten orders every 300 s from 300 to 3000 s, each SR-01's
+  composition, lead 1200 s, allowance 600 s, deviation 0. 9,792 steps, 24,984 events, 3.0 s. **Seven orders complete
+  by 3600**, orders 1 to 7, with `loading_end` 1686.1, 1989.3, 2286.1, 2589.3, 2886.1, 3189.3 and 3486.1 (their trucks
+  arrive at 1500 to 3300); orders 8 to 10 are issued and not complete. Missions concluded: AB-1 32, AB-2 29, AB-3 24,
+  AB-4 26 (each A and B), C-1 21 and C-2 21. 114 traffic waits, 52 of them for an aisle zone; 2 stuck waits.
+- **SR-01 with `N_B = 2`** (and `parking_capacity.B` 2, as the investigation ran it; before W72 `deadlock` at
+  1374.4) **runs to 3600**: 4,675 steps, 12,058 events. Orders 1 to 3 complete at SR-01's instants, 2052.3, 2653.9 and
+  3252.3. Missions: A-1 30, B-1 15, B-2 15, C-1 18. 21 traffic waits, 18 for the aisle.
+- **SR-01 with `management_AB = shared`** (before W72 `deadlock` at 2158.4) **runs to 3600**: 4,909 steps, 12,556
+  events. Orders 1 to 3 complete at 2052.3, 2653.9 and 3252.3. Missions: AB-1 30, AB-2 30, C-1 18. 15 traffic waits,
+  all for the aisle.
+- **SR-01 as specified matches the chronology** after the amendment of "W72: the aisle's zone in order 1": 45 of the
+  171 times moved, each by 6.3 s, by the rule shown there; every other value, every B and C time, the counts and
+  the SR-01 gate (`test_sr01_runs_to_its_horizon_with_test_policies`: orders 1 to 3 at 2052.3, 2653.9, 3252.3, areas
+  at 2023.3, 2626.5, 3223.3) are unchanged.
+- **The W71 residuals**: the first (four head-on) and the second (a waiter whose junction is full) still deadlock as
+  pinned, at 12.4 and 64.5 with the same vehicles (the second's scenario starts W1 outside the aisle; its waiter's wait
+  starts at 36.0 instead of 33.5); the third no longer can on the plant's network (Decisions, W72) and its test pins
+  the new outcome; its single-lane form deadlocks at 22.5.
+- **SR-02** still runs to 3600 with its charging values (`test_sr02_runs_to_its_horizon_with_test_policies` and
+  `test_ac48_sr02_charges_before_any_mission` unchanged).
+- **Generic evidence** for the keyword `ReservationController(no_corridor=)`, with 4 jobs, against the plan 2 fix
+  note's values (`specs/research/2026-12-02-warehouse-plan-2-fixes-result.md`):
+  - `benchmarks/layout_safety.py --worlds 200 --first 100000 --jobs 4`: exit 0, 169 s; 1,200 runs, 1,577,876 events;
+    none raised, none past the limit, no violation; failed 181 (`deadlock` 163, `battery_depleted` 18); reservation
+    runs 21,251 waits, 6,016 resolved deadlocks, 925 stuck waits; missions 20,846. Equal to the note's values.
+  - `benchmarks/lane_safety.py --worlds 500 --first 9942000 --jobs 4`: exit 0, 563 s; 1,000 runs, 5,758,542 events;
+    none raised, none past the limit or the step bound, violations 0, every run ended; failed `deadlock` 415
+    (`WaitOnly` 335, standard 80); missions 10,553 and 28,237; waits for a row 2,170 and 4,046; rows held over 60 s
+    without a mission 10 and 2. Equal to the note's values.
+
 ## Decisions
+
+### W72
+
+The ruling (2026-12-06, the coordinator on Davide's delegation, with its addendum of 18:35 and the coordinator's
+corrections of the evening): a rack aisle admits one vehicle at a time. Built as the investigation's remedy A with A2;
+the second half of W72 (at most one active mission per aisle in the reference and test policies) is suspended and was
+not added; the report's mechanism 2 (a holder waiting to reverse still counts in its old direction in a derived
+corridor) is not changed in the generic controller.
+
+- **One zone per service aisle, not one per block.** `plant_network` declares for each service aisle `k` one zone
+  `aisle:W<k>`, capacity 1, hold-back, after the rows' lane zones. Its members are the aisle chain's nodes that are not
+  crossings (longitudinal: `W<k>:in`, every vertical, `W<k>:out`; transverse: every vertical) and the pairs of
+  consecutive members inside each block (the stretch between two crossings); no crossing node (`X<m>:<k>`, `H<h>:<k>`)
+  and no pair with one is a member, as G-34 leaves a row's connector to its junction out. SR-01: `W0:in`, `W0:0` ...
+  `W0:5`, `W0:out` and 7 pairs. SR-03A: `aisle:W0` is `W0:0` ... `W0:5` with `W0:0~W0:1`, `W0:1~W0:2`, `W0:3~W0:4`,
+  `W0:4~W0:5`, and `aisle:W1` likewise; its junctions are `H0:<k>`, `X0:<k>` and `H2:<k>`. The addendum's "each block
+  of a service aisle is a zone" was first built so (`aisle:W<k>:<b>`) and changed on the coordinator's correction:
+  per aisle, not per block, because with a zone per block a vehicle in one block of an aisle holds that block's zone
+  while it asks for the other block's across the cross aisle, and a vehicle in the other block does the reverse: the
+  investigator's counts with a zone per block left SR-03A deadlocks in 4 of 50 spacings, 10 of 50 random demands and 9
+  of 50 environment seeds (for example random seed 32 at 253.5, AB-2 on `W0:2` and AB-4 on `W0:3`); with one zone per
+  aisle that shape cannot occur. The zone's nodes are the prototype's (`azone`): the generated networks of SR-01,
+  SR-01 with a cross aisle, SR-03A, SR-03A with two cross aisles and SR-04 were compared with the prototype's, node,
+  arc, length, passing, capacity and zone member by member, in declaration order, and are identical. Not `H0:in` and
+  `H0:0`, the ruling's first wording: they lead to the other aisles too, and with two-lane end aisles a waiter there
+  blocks nobody's way out.
+- **Two-lane end aisles** (G-36 as amended). In a transverse warehouse every node of both end aisles (`H<h>:in`,
+  `H<h>:<k>`, `H<h>:out`) has `cross_aisle_capacity` and the arcs between consecutive ones pass, exactly as an
+  internal cross aisle's; the connectors to the backbones stay single and not passing. In SR-03A eight capacities go
+  from 1 to 2. Without it the investigator's prototype failed SR-03A in 94 to 100 % of runs (the waiter for the aisle
+  stood on `H0:in`, the leaver's way out). The end aisles' width was already `l_cross_aisles` (G-23), the same as an
+  internal cross aisle's: two-lane is a capacity and a passing rule, not a width, so the geometry, the sizer's
+  footprint (`Y_warehouse` of a transverse warehouse) and every geometry and sizer test are unchanged.
+- **No corridor over an aisle zone: a generic keyword.** `ReservationController(no_corridor=...)`, node ids, empty by
+  default; at activation the controller leaves those nodes out of corridor derivation together with the live lanes'
+  nodes (R1, W67), and an id that is not a node of the graph raises `ValueError`. The plant's builder passes
+  `PlantNetwork.aisle_nodes()`. The change is the smallest that does it and changes nothing for a model that does not
+  pass the keyword: the controller's only other input to `TrafficNetwork(no_corridor=)` is unchanged, and no generic
+  world passes it, so the generic benchmarks give the plan 2 fix note's values (Gates, "W72: aisles as zones"). It is
+  a fix-wave choice between two equivalent forms. A first build used `derive_corridors=False` in the plant's builder,
+  with no generic change, after checking that on every plant network every corridor derived with only the rows left
+  out lies over an aisle zone; the full suite passed with it (8,602 passed, 99.38 %). The coordinator then asked for
+  the keyword, which states the rule (W67 extended to aisle zones) rather than relying on that property of the
+  generator; the property stays tested (`test_no_corridor_is_derived_over_the_rows_or_the_aisles`: on SR-01, SR-03A,
+  SR-04 and 40 random plants, the rows alone leave corridors, all over aisle zones; rows and aisle zones leave none;
+  the built SR-01 and SR-03A have no corridor). A generic rule over every zone of capacity 1 with hold-back was not
+  used: the investigator measured that it moves 19 generic tests. Why the corridor must go: a vehicle that left the
+  aisle onto a junction keeps the derived corridor while it holds the junction, and two waiters on the node before
+  then need it the other way; SR-03A as specified, with zones and two-lane end aisles but the corridor kept, deadlocks
+  at 2588.1 (the investigator's run).
+- **`PlantInvariants`** checks, under `congestion`, that at most one vehicle is on the nodes of each aisle zone,
+  standing on one or moving onto one, located from the `agv.move_*` events as its row check. The reference scenarios'
+  vehicles have length 0, so a node is a vehicle's whole extent. `test_the_aisle_check_finds_two_vehicles_in_one_aisle`
+  feeds it a violation and a legitimate sequence (a vehicle waiting on the junction until the other has left).
+- **`test_backbones.py` mirrors the plant**: its controller takes `no_corridor=net.aisle_nodes()`; the four scenarios
+  that started two vehicles in the aisle start them outside it (Changed expectations). Each backbone case they pin
+  holds: the waiter cycle still deadlocks with one lane and not with two; W71's example still does not deadlock and
+  its single-lane form still does; W71's second residual (a waiter whose junction is full) deadlocks at the same
+  instant with the same four vehicles and holdings; the first (four head-on) is unchanged.
+- **W71's third residual no longer arises in the plant.** It needs a two-place backbone node filled by two vehicles
+  waiting for a single-place neighbour held by a third that leaves through that node. With W72 the neighbour `W0:out`
+  is in a hold-back zone, so the two waiters wait for it on the nodes before `B:4` (`B:3` and `B:5`) and `B:4` stays
+  free for V: no cycle. The plant's networks now give a backbone node no single-place neighbour outside a hold-back
+  zone or a dead-end branch (a row's access node, an aisle's node, a line, a dock, a parking or station path; the end
+  aisles' accesses have two places), and a dead-end branch keeps its waiters off the root the same way (checked: with
+  V on `PC` and P and Q sent to `PC`, they wait on `C:1` for `C:0` and the branch, and V passes). The shape is still
+  possible in a generic model; the test keeps the scenario and pins its new outcome, and its single-lane form still
+  deadlocks (at 22.5). For the companion's G-36 text: its third example no longer occurs on the plant's network.
+- **Known remainder** (the investigator's counts, 50 runs per family, `WaitOnly`, test policies, with this build's
+  zones): SR-01 with `N_B = 2` 0/50 fixed spacings and 0/50 random demands; SR-04 0/50 seeds over its first five days;
+  SR-01 shared 0/50 fixed and 3/50 random demands, one shape (AB-1 on `L1` with its pallet waits for `aisle:W0`, held
+  back off `A:1`, while AB-2 in the zone is bound for `L1` and may not stand on `A:1` either, since the dead-end rule
+  claims `A:1` and `L1` together; it needs a line whose backbone node is the aisle's junction and two vehicles serving
+  that line); SR-03A 0/50 environment seeds, 3/50 spacings from 150 to 640 s and 5/50 random demands, every one W71's
+  first residual on the internal cross aisle (two vehicles on `X0:1` waiting for `aisle:W0` and `X0:0`, two on `X0:0`
+  waiting for `X0:1`). No rule was added for them (the ruling: record, do not stack rules). The gates as specified
+  pass.
+- **Does the sizer or the companion assume two vehicles working in one aisle at once?** The sizer does not, but it
+  does not check the converse either. S-23 sizes each fleet from nominal mission times with no traffic and no waiting,
+  `N_f = ceil(lambda_p x t_mission_f / (utilisation x availability))`, and nothing in §4 bounds the work of one aisle:
+  under W72 an aisle serves one vehicle at a time, so its occupation per pallet (the A drop-off's and the B pick-up's
+  time in the zone, from the claim on the junction's leg to leaving the last member; in SR-01's order 1 about 13 s for
+  A and 21 s for B against one pallet every 100 s) is an unmodelled bound on throughput that a sizing with many
+  vehicles per aisle can exceed. The footprint does not change. The companion assumes it in two places: K-03's
+  exclusive service of an aisle node ("a vehicle that arrives while another is served waits in `operational_wait`",
+  F-33) and AC-21 ("an A drop-off and a B pick-up at that node at once") presuppose two vehicles in one aisle. Under
+  `congestion` with W72 the second vehicle now waits outside the aisle in `traffic_wait`, so that `operational_wait`
+  at a rack vertical no longer occurs in the plant; it still occurs under free flow (F-33 enforces no zone). AC-21's
+  test is plan 2's generic rack test, which has no aisle zone and is unchanged. Nothing else in §3, §4, §8 or §11
+  relies on concurrent use of an aisle.
 
 ### The gate review of parts A and B (fix wave)
 
