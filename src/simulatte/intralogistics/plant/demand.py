@@ -125,11 +125,33 @@ class DemandError(ValueError):
 
 
 def _time(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    """Whether `value` is a finite ``int`` or ``float``: an ``int`` too large for a float is not."""
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _count(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _profile(value: object) -> bool:
+    """Whether `value` is a profile index: None or a non-negative integer (D-01, D-70)."""
+    return value is None or (isinstance(value, int) and not isinstance(value, bool) and value >= 0)
+
+
+def _utf8(text: object) -> bool:
+    """Whether `text` is a string that UTF-8 can encode (no lone surrogate)."""
+    if not isinstance(text, str):
+        return False
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def issue_problem(order: Order, previous: Order | None) -> str | None:
@@ -151,8 +173,9 @@ def check_order(order: Order, *, previous: Order | None, skus: Collection[str], 
     `previous` is the order issued before it, None for the first; `skus` the known SKU ids; `k` the production lead;
     `Q` the size every order must have, for a generator that declares one (the built-in generator), else None. In
     order: the issue (:func:`issue_problem`); the sequence numbers 1, 2, ...; finite times; the composition a tuple of
-    ``(SKU, quantity)`` pairs; SKUs known and distinct; quantities positive integers; ``1 <= q <= 33``; ``q = Q``;
-    ``appointment - issue >= k``; ``actual_arrival >= issue``; ``deadline >= appointment``."""
+    ``(SKU, quantity)`` pairs; SKUs known and distinct; quantities positive integers; the profile None or a
+    non-negative integer index (D-01, D-70); ``1 <= q <= 33``; ``q = Q``; ``appointment - issue >= k``;
+    ``actual_arrival >= issue``; ``deadline >= appointment``."""
     problem = issue_problem(order, previous)
     if problem is not None:
         return problem
@@ -177,8 +200,8 @@ def check_order(order: Order, *, previous: Order | None, skus: Collection[str], 
         seen.add(sku)
         if not (isinstance(quantity, int) and not isinstance(quantity, bool) and quantity > 0):
             return f"quantities are positive integers ({quantity!r} of {sku!r})"
-    if order.profile is not None and not _count(order.profile):
-        return f"the profile is None or an integer index (got {order.profile!r})"
+    if not _profile(order.profile):
+        return f"the profile is None or a non-negative integer index (got {order.profile!r})"
     q = order.quantity
     if not 1 <= q <= TRUCK_CAPACITY:
         return f"1 <= q <= {TRUCK_CAPACITY} (q is {q})"
@@ -253,12 +276,15 @@ def canonical_order(order: Order) -> Order:
         raise ValueError(f"DemandTrace: the sequence is an integer, got {order.sequence!r}")
     composition = order.composition
     if not isinstance(composition, (tuple, list)) or not all(
-        isinstance(pair, (tuple, list)) and len(pair) == 2 and isinstance(pair[0], str) and _count(pair[1])
+        isinstance(pair, (tuple, list)) and len(pair) == 2 and _utf8(pair[0]) and _count(pair[1])
         for pair in composition
     ):
-        raise ValueError(f"DemandTrace: the composition holds (SKU, integer quantity) pairs, got {composition!r}")
-    if order.profile is not None and not _count(order.profile):
-        raise ValueError(f"DemandTrace: the profile is None or an integer, got {order.profile!r}")
+        raise ValueError(
+            "DemandTrace: the composition holds (SKU, integer quantity) pairs, each SKU a string that UTF-8 can "
+            f"encode, got {composition!r}"
+        )
+    if not _profile(order.profile):
+        raise ValueError(f"DemandTrace: the profile is None or a non-negative integer, got {order.profile!r}")
     return Order(
         sequence=int(order.sequence),
         issue=_real(order.issue, "issue"),
@@ -284,16 +310,19 @@ class DemandTrace:
     :attr:`sha256`, their SHA-256, is the trace's identity.
 
     The orders are made canonical when the trace is made (:func:`canonical_order`); their sequence numbers must be 1,
-    2, ... without gaps and the SKUs distinct strings (``ValueError``). Whether the orders satisfy D-02 is checked by
+    2, ... without gaps and the SKUs a sequence (not a string) of distinct strings that UTF-8 can encode
+    (``ValueError``). Whether the orders satisfy D-02 is checked by
     the plant that issues them."""
 
     skus: tuple[str, ...]
     orders: tuple[Order, ...]
 
     def __post_init__(self) -> None:
+        if isinstance(self.skus, str):
+            raise ValueError(f"DemandTrace: the SKUs are a sequence of SKU ids, not the string {self.skus!r}")
         skus = tuple(self.skus)
-        if not all(isinstance(sku, str) for sku in skus) or len(set(skus)) != len(skus):
-            raise ValueError(f"DemandTrace: the SKUs are distinct strings, got {skus!r}")
+        if not all(_utf8(sku) for sku in skus) or len(set(skus)) != len(skus):
+            raise ValueError(f"DemandTrace: the SKUs are distinct strings that UTF-8 can encode, got {skus!r}")
         orders = tuple(canonical_order(order) for order in self.orders)
         for expected, order in enumerate(orders, start=1):
             if order.sequence != expected:
@@ -317,14 +346,18 @@ class DemandTrace:
     def from_bytes(cls, data: bytes) -> DemandTrace:
         """The trace whose canonical file is `data`. A byte that is not canonical (whitespace, the order of keys, a
         number's spelling, a missing or extra key or line ending, a sequence out of order) is a ``ValueError`` naming
-        the first line it is on, so that a file read is always the file of its trace and its hash the trace's."""
+        the first line it is on, so that a file read is always the file of its trace and its hash the trace's. A file
+        that is empty or not UTF-8 is refused as a whole; a last line not ended by ``\\n`` is named once the lines
+        before it and its own content have been read."""
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError as error:
             raise ValueError(f"DemandTrace: the file is not UTF-8 ({error})") from None
-        if not text.endswith("\n"):
-            raise ValueError("DemandTrace: the file is empty or its last line is not ended by \\n")
-        lines = text[:-1].split("\n")
+        if not text:
+            raise ValueError("DemandTrace: the file is empty")
+        ended = text.endswith("\n")
+        lines = (text[:-1] if ended else text).split("\n")
+        unended = None if ended else len(lines)  # the number of the last line, when it is not ended by a newline
         header = _parsed(lines[0], 1)
         skus = header.get("skus")
         if (
@@ -333,7 +366,7 @@ class DemandTrace:
             or type(header["version"]) is not int
             or header["version"] != TRACE_VERSION
             or not isinstance(skus, list)
-            or not all(isinstance(sku, str) for sku in skus)
+            or not all(_utf8(sku) for sku in skus)
             or len(set(skus)) != len(skus)
         ):
             raise ValueError(
@@ -342,6 +375,7 @@ class DemandTrace:
             )
         if trace_header(tuple(skus)) != _encoded(lines[0]):
             raise ValueError(f"DemandTrace: line 1 is not canonical: {lines[0]!r}")
+        _ended(1, unended)
         orders: list[Order] = []
         for number, line in enumerate(lines[1:], start=2):
             record = _parsed(line, number)
@@ -369,6 +403,7 @@ class DemandTrace:
                 raise ValueError(f"DemandTrace: line {number} holds order {order.sequence}, not {number - 1}: {line!r}")
             if trace_line(order) != _encoded(line):
                 raise ValueError(f"DemandTrace: line {number} is not canonical: {line!r}")
+            _ended(number, unended)
             orders.append(order)
         return cls(tuple(skus), tuple(orders))
 
@@ -383,7 +418,10 @@ class DemandTrace:
 
     def until(self, horizon: float) -> DemandTrace:
         """The trace of the orders issued before `horizon`: those before the first whose issue is at or after it, as a
-        run to `horizon` given this trace issues them (D-70)."""
+        run to `horizon` given this trace issues them (D-70). A horizon that is not a number, or is NaN, is a
+        ``ValueError``."""
+        if isinstance(horizon, bool) or not isinstance(horizon, (int, float)) or horizon != horizon:
+            raise ValueError(f"DemandTrace.until: the horizon is a number, got {horizon!r}")
         kept: list[Order] = []
         for order in self.orders:
             if not order.issue < horizon:
@@ -394,6 +432,12 @@ class DemandTrace:
 
 def _encoded(line: str) -> bytes:
     return (line + "\n").encode("utf-8")
+
+
+def _ended(number: int, unended: int | None) -> None:
+    """A ``ValueError`` when line `number` is the last line and is not ended by ``\\n``."""
+    if number == unended:
+        raise ValueError(f"DemandTrace: line {number} is not ended by \\n")
 
 
 def _parsed(line: str, number: int) -> dict[str, Any]:

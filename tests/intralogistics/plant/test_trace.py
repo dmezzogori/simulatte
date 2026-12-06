@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import hashlib
 import os
+import random
 import re
 import subprocess
 import sys
@@ -36,11 +37,13 @@ from simulatte.intralogistics.plant.config import Dist, PlantConfig
 from simulatte.intralogistics.plant.control import AREA_ASSIGNMENT_TRIGGERS, PlantTrigger
 from simulatte.intralogistics.control import Trigger, _listening
 from simulatte.intralogistics.events import MissionConfirmed
+from simulatte.rng import derive_seed
 from tests.intralogistics.plant.policies import OldestPallet, ReleaseFirstFree, test_controller
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
     DrawnDemand,
     PlantInvariants,
+    approx,
     checked_run,
     fixed_demand,
     orders_of,
@@ -49,7 +52,6 @@ from tests.intralogistics.plant.support import (
 )
 
 if TYPE_CHECKING:
-    import random
     from enum import StrEnum
 
     from simulatte.intralogistics.control import Wait
@@ -160,7 +162,12 @@ def test_the_bytes_of_a_trace() -> None:
         (("S1",), (dataclasses.replace(sr01_orders()[0], deadline="1"),), "deadline is a finite number"),
         (("S1",), (dataclasses.replace(sr01_orders()[0], composition=[("S1", 2.0)]),), "the composition holds"),
         (("S1",), (dataclasses.replace(sr01_orders()[0], composition="S1"),), "the composition holds"),
-        (("S1",), (dataclasses.replace(sr01_orders()[0], profile=1.0),), "the profile is None or an integer"),
+        (("S1",), (dataclasses.replace(sr01_orders()[0], profile=1.0),), "the profile is None or a non-negative"),
+        (("S1",), (dataclasses.replace(sr01_orders()[0], profile=-1),), "the profile is None or a non-negative"),
+        (("S1",), (dataclasses.replace(sr01_orders()[0], issue=10**400),), "issue is a finite number"),
+        ("S1", (), "not the string 'S1'"),
+        (("\ud800",), (), "distinct strings that UTF-8 can encode"),
+        (("S1",), (dataclasses.replace(sr01_orders()[0], composition=(("\ud800", 6),)),), "UTF-8 can encode"),
     ],
 )
 def test_a_trace_holds_numbered_orders_of_canonical_types(skus: Any, orders: Any, message: str) -> None:
@@ -172,9 +179,22 @@ def test_check_order_refuses_a_profile_that_is_not_an_index() -> None:
     """D-01: the profile is the index of the profile an order was drawn from, when there is one; another value is a
     demand error at the issue rather than a trace that cannot be written (D-70)."""
     order = sr01_orders()[0]
-    assert check_order(dataclasses.replace(order, profile=2), previous=None, skus=("S1", "S2"), k=1200.0, Q=6) is None
-    problem = check_order(dataclasses.replace(order, profile="p1"), previous=None, skus=("S1", "S2"), k=1200.0, Q=6)
-    assert problem == "the profile is None or an integer index (got 'p1')"
+
+    def checked(**changes: Any) -> str | None:
+        return check_order(dataclasses.replace(order, **changes), previous=None, skus=("S1", "S2"), k=1200.0, Q=6)
+
+    assert checked(profile=0) is None and checked(profile=2) is None
+    assert checked(profile="p1") == "the profile is None or a non-negative integer index (got 'p1')"
+    assert checked(profile=-1) == "the profile is None or a non-negative integer index (got -1)"
+
+
+@pytest.mark.parametrize("name", ["issue", "appointment"])
+def test_an_int_time_too_large_for_a_float_is_a_problem_not_an_overflow(name: str) -> None:
+    """D-02: an ``int`` time that no float holds is not a finite number; ``check_order`` names it (a ``DemandError``
+    at the issue) rather than raising ``OverflowError``."""
+    order = dataclasses.replace(sr01_orders()[0], **{name: 10**400})
+    problem = check_order(order, previous=None, skus=("S1", "S2"), k=1200.0, Q=6)
+    assert problem is not None and problem.startswith("the times are finite numbers")
 
 
 def test_to_bytes_and_from_bytes_round_trip(tmp_path: Path) -> None:
@@ -204,7 +224,10 @@ def test_until_keeps_the_orders_issued_before_the_horizon() -> None:
     assert [order.issue for order in trace.until(3600.0).orders] == [600.0, 1200.0, 1800.0, 2400.0, 3000.0]
     assert [order.issue for order in trace.until(1800.0).orders] == [600.0, 1200.0]
     assert trace.until(600.0).orders == () and trace.until(600.0).skus == ("S1", "S2")
-    assert trace.until(1e9) == trace
+    assert trace.until(1e9) == trace and trace.until(float("inf")) == trace
+    for horizon in (float("nan"), "3600", None, True):
+        with pytest.raises(ValueError, match="the horizon is a number"):
+            trace.until(horizon)  # type: ignore[arg-type]
 
 
 # --- Review Focus 2: a non-canonical file -------------------------------------------------------------------------
@@ -234,7 +257,10 @@ def _edit(line: bytes, old: bytes, new: bytes) -> bytes:
         (LINE_1 + b" \n" + LINE_2 + b"\n" + LINE_3 + b"\n", 1),
         (LINE_1 + b"\n" + LINE_2 + b"\n" + LINE_3 + b"\r\n", 3),
         (LINE_1 + b"\n" + LINE_2 + b"\n" + LINE_3 + b"\n\n", 4),
-        (LINE_1 + b"\n" + LINE_2 + b"\n" + LINE_3, 0),
+        (LINE_1 + b"\n" + LINE_2 + b"\n" + LINE_3, 3),
+        (LINE_1 + b"\n" + _edit(LINE_2, b'"issue":', b'"issue": ') + b"\n" + LINE_3, 2),
+        (LINE_1 + b"\n" + LINE_2 + b"\n" + _edit(LINE_3, b'"issue":', b'"issue": '), 3),
+        (LINE_1, 1),
         (b"\xef\xbb\xbf" + CANONICAL, 1),
         # keys reordered, missing, extra or repeated
         (LINE_1 + b"\n" + _edit(LINE_2, b'"profile":null,"sequence":1', b'"sequence":1,"profile":null') + b"\n", 2),
@@ -256,6 +282,10 @@ def _edit(line: bytes, old: bytes, new: bytes) -> bytes:
         (LINE_1 + b"\n" + _edit(LINE_2, b'"issue":600.0', b'"issue":600.00') + b"\n", 2),
         (LINE_1 + b"\n" + _edit(LINE_2, b'"deviation":0.0', b'"deviation":-0.0') + b"\n", 2),
         (LINE_1 + b"\n" + _edit(LINE_2, b'"issue":600.0', b'"issue":NaN') + b"\n", 2),
+        (LINE_1 + b"\n" + _edit(LINE_2, b'"issue":600.0', b'"issue":1' + b"0" * 400) + b"\n", 2),
+        (LINE_1 + b"\n" + _edit(LINE_2, b'"issue":600.0', b'"issue":1e400') + b"\n", 2),
+        (LINE_1 + b"\n" + _edit(LINE_2, b'"profile":null', b'"profile":-1') + b"\n", 2),
+        (LINE_1 + b"\n" + _edit(LINE_2, b'["S1",4]', b'["\\ud800",4]') + b"\n", 2),
         (LINE_1 + b"\n" + _edit(LINE_2, b'"issue":600.0', b'"issue":"600.0"') + b"\n", 2),
         (LINE_1 + b"\n" + _edit(LINE_2, b'["S1",4]', b'["S1",4.0]') + b"\n", 2),
         (LINE_1 + b"\n" + _edit(LINE_2, b'["S1",4]', b'["S1",4,1]') + b"\n", 2),
@@ -275,6 +305,7 @@ def _edit(line: bytes, old: bytes, new: bytes) -> bytes:
         (_edit(LINE_1, b'["S1","S2"]', b'["S1",2]') + b"\n", 1),
         (_edit(LINE_1, b'["S1","S2"]', b'"S1"') + b"\n", 1),
         (_edit(LINE_1, b'"S1"', b'"\\u0053\\u0031"') + b"\n", 1),
+        (_edit(LINE_1, b'"S1"', b'"\\ud800"') + b"\n", 1),
         (LINE_2 + b"\n", 1),
         (b"", 0),
         (b"\xff\n", 0),
@@ -282,8 +313,9 @@ def _edit(line: bytes, old: bytes, new: bytes) -> bytes:
 )
 def test_a_non_canonical_trace_is_refused(data: bytes, line: int) -> None:
     """Review Focus 2: a file edited by hand, its whitespace changed, its keys reordered or a value spelt or changed
-    otherwise, is refused with a ``ValueError`` that names its first non-canonical line (0: the file as a whole), so
-    that a file read is the file of its trace and its hash the trace's."""
+    otherwise, is refused with a ``ValueError`` that names its first non-canonical line (0: the file as a whole, empty
+    or not UTF-8; a last line not ended by ``\\n`` is named after the lines before it), so that a file read is the
+    file of its trace and its hash the trace's."""
     assert DemandTrace.from_bytes(CANONICAL).to_bytes() == CANONICAL
     with pytest.raises(ValueError, match="DemandTrace: ") as error:
         DemandTrace.from_bytes(data)
@@ -322,7 +354,7 @@ def test_sr01_trace_is_pinned_and_written_as_orders_are_issued(tmp_path: Path) -
     assert path.read_bytes() == LINE_1 + b"\n"
     PlantInvariants(plant)
     assert checked_run(plant, steps=STEPS)() < STEPS
-    assert seen == [(600.0 * n, n, n + 1) for n in range(1, 6)]
+    assert seen == [(approx(600.0 * n), n, n + 1) for n in range(1, 6)]
     trace = plant.demand_trace
     assert trace == DemandTrace(("S1", "S2"), tuple(sr01_orders()[:5]))
     assert path.read_bytes() == trace.to_bytes() == FIXTURE.read_bytes()
@@ -464,15 +496,21 @@ def demand_streams(plant: Plant) -> dict[str, Any]:
 
 
 def test_ac14_compared_runs_face_identical_demand() -> None:
-    """AC-14 (R-04, D-71, D-72, R-02): SR-01 with an exponential interarrival of mean 600 s and a drawn demand, one
-    seed, in debug mode. Run 1 retrieves with ``OldestPallet``, run 2 at random from ``policy.retrieval``: the same
-    trace hash and the same ``order.issued`` events, and no ``demand.*`` stream drawn otherwise (their states equal).
-    Run 3 is given run 1's trace and a third retrieval, ``NewestPallet``: the same hash and events, and no generator
-    called (the counting factory of runs 1 and 2 was called once in each, and run 3 makes no ``demand.*`` stream).
-    The trajectories differ. In each run a probing slot finds, at every round, no order's ``actual_arrival`` before
-    its truck arrives, and no ``deviation`` on an order; it may read the demand's laws from ``view.config`` (W76),
-    which is not counted."""
-    config = SR01.replace("demand.order_interarrival_time", Dist.exponential(600)).replace("run.seed", SEED + 5)
+    """AC-14 (R-04, D-71, D-72, R-02): SR-01 with an exponential interarrival of mean 600 s, a lead time uniform on
+    [1200, 1500] s, an arrival deviation uniform on [-300, 300] s and a drawn demand, one seed, in debug mode. Run 1
+    retrieves with ``OldestPallet``, run 2 at random from ``policy.retrieval``: the same trace hash and the same
+    ``order.issued`` events, and no ``demand.*`` stream drawn otherwise (their states equal, each drawn). Run 3 is
+    given run 1's trace and a third retrieval, ``NewestPallet``: the same hash and events, and no generator called (the
+    counting factory of runs 1 and 2 was called once in each, and run 3 makes no ``demand.*`` stream). The
+    trajectories differ. In each run a probing slot finds, at every round, no order's ``actual_arrival`` before its
+    truck arrives, and no ``deviation`` on an order; it may read the demand's laws from ``view.config`` (W76), which
+    is not counted. Trucks come early and late, so the probe tells the actual arrival from the appointment."""
+    config = (
+        SR01.replace("demand.order_interarrival_time", Dist.exponential(600))
+        .replace("demand.order_lead_time", Dist.uniform(1200, 1500))
+        .replace("demand.arrival_deviation", Dist.uniform(-300, 300))
+        .replace("run.seed", SEED + 5)
+    )
     first, second = DrawnDemand(), DrawnDemand()
     probes = [Probing(), Probing(), Probing()]
     one = run(config, first, debug=True, area_assignment=probes[0])
@@ -487,14 +525,21 @@ def test_ac14_compared_runs_face_identical_demand() -> None:
     # R-02: changing a policy changes no demand draw; the replay draws none and makes no demand stream
     streams = demand_streams(one.plant)
     assert set(streams) == {"demand.interarrival", "demand.lead_time", "demand.deviation", "demand.composition"}
+    seed = one.plant.env.seed
+    assert all(state != random.Random(derive_seed(seed, name)).getstate() for name, state in streams.items())
     assert demand_streams(two.plant) == streams and demand_streams(three.plant) == {}
     assert "policy.retrieval" in two.plant.env._streams and "policy.retrieval" not in one.plant.env._streams
     # the retrieval policies change the trajectories
     assert one.missions() != two.missions() and one.missions() != three.missions()
 
     arrivals = {order.id: order.actual_arrival for order in trace.orders}
+    appointments = {order.id: order.appointment for order in trace.orders}
+    assert {order.deviation > 0 for order in trace.orders} == {True, False}
     for probe in probes:
         assert probe.deviations == 0
         assert {arrival is None for _, _, arrival in probe.seen} == {True, False}
         for now, order, arrival in probe.seen:
             assert arrival == (None if now < arrivals[order] else arrivals[order])
+        # the view shows an early truck before its appointment and none yet for a late truck after its appointment
+        assert any(arrival is not None and now < appointments[order] for now, order, arrival in probe.seen)
+        assert any(arrival is None and now >= appointments[order] for now, order, arrival in probe.seen)

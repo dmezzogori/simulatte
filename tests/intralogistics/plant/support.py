@@ -333,10 +333,13 @@ def fixed_demand(orders: Iterable[Order], name: str = "fixed", *, quantity: int 
 
 
 def _drawn(law: Dist, stream: random.Random) -> float:
-    """A value of `law`: its value when constant, with no draw; an exponential by ``expovariate`` from `stream`."""
+    """A value of `law`: its value when constant, with no draw; an exponential by ``expovariate`` and a uniform by
+    ``uniform`` from `stream`."""
     if law.form == "constant":
         return float(law.mean)
-    assert law.form == "exponential", f"DrawnDemand draws constant and exponential laws only, not {law.form}"
+    if law.form == "uniform":
+        return stream.uniform(float(exact(law.params["min"])), float(exact(law.params["max"])))
+    assert law.form == "exponential", f"DrawnDemand draws constant, uniform and exponential laws only, not {law.form}"
     return stream.expovariate(1 / float(law.mean))
 
 
