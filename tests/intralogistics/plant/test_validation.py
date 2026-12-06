@@ -759,3 +759,58 @@ def test_config_error_lists_the_problems_one_per_line() -> None:
     assert lines[1].startswith("error: run.seed = missing: ")
     assert lines[1].endswith("[X-04]")
     assert str(ConfigError([])) == ""
+
+
+# --- structurally wrong values are listed, never raised -------------------------------------------------------------
+
+
+def test_a_profile_sku_that_is_not_text_is_listed() -> None:
+    """X-11, D-20: SKU ids of a profile that are numbers or lists are a problem; the other checks still run."""
+    config = sr01_config()
+
+    def faults(spec: ProfileSpec) -> list[Problem]:
+        return list(validate(config.replace("demand.composition", manual_profiles(profiles=(spec,)))))
+
+    for skus in ((1, 2), ("S1", 2), (["S1"], "S2")):
+        problems = faults(ProfileSpec("p", skus, (1,) * len(skus), "1", alpha=1))  # type: ignore[arg-type]
+        assert [p.path for p in problems] == ["demand.composition.profiles.0.skus"]
+        assert problems[0].rule == "D-20"
+        assert "text" in problems[0].constraint
+    # The text ids are still compared: a duplicate and an unknown one are listed beside the non-text one.
+    problems = faults(ProfileSpec("p", ("S1", "S1", "S9", 3), (1, 1, 1, 1), "1", alpha=1))  # type: ignore[arg-type]
+    assert len(problems) == 3
+    assert any("distinct" in p.constraint for p in problems)
+    assert any("unknown: S9" in p.constraint for p in problems)
+
+
+def test_a_list_valued_field_that_is_not_a_list_is_listed() -> None:
+    """X-11: ``skus`` and ``profiles`` that are not lists are listed, and nothing else is skipped."""
+    config = sr01_config().replace("demand.skus", 5)
+    problem = single(config)
+    assert (problem.path, problem.value, problem.rule) == ("demand.skus", "5", "X-12")
+    both = validate(config.replace("production.N_lines", 0))
+    assert paths(both) == ["demand.skus", "production.N_lines"]
+    problem = single(sr01_config().replace("demand.composition", manual_profiles(profiles=5)))
+    assert (problem.path, problem.value, problem.rule) == ("demand.composition.profiles", "5", "D-20")
+
+
+def test_a_value_kept_per_fleet_that_is_not_a_mapping_is_listed() -> None:
+    """X-11: ``parking_capacity``, ``fleet_utilization`` and ``fleet_availability`` that are not mappings."""
+    for path, value in [
+        ("network.parking_capacity", [1, 1, 1]),
+        ("fleets.fleet_utilization", None),
+        ("fleets.fleet_availability", 1),
+    ]:
+        problem = single(sr01_config().replace(path, value))
+        assert (problem.path, problem.rule) == (path, "X-12")
+        assert "A, B and C" in problem.constraint
+    several = sr01_config().with_overrides({"network.parking_capacity": [1], "fleets.N_A": 0})
+    assert paths(validate(several)) == ["fleets.N_A", "network.parking_capacity"]
+
+
+def test_a_distribution_form_that_is_not_text_is_listed() -> None:
+    """X-20: a form that is a list is an unknown form, not an unhashable type."""
+    problem = single(sr01_config().replace("demand.order_lead_time", Dist(["constant"], {"value": 1})))  # type: ignore[arg-type]
+    assert (problem.path, problem.rule) == ("demand.order_lead_time", "X-20")
+    assert "unknown form" in problem.constraint
+    assert problem.value == "['constant']()"

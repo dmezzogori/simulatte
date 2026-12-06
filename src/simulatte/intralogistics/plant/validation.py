@@ -101,7 +101,7 @@ def _show(value: Any) -> str:
 
 def _show_dist(dist: Dist) -> str:
     params = dist.params if isinstance(dist.params, Mapping) else {}
-    names = _DIST_PARAMS.get(dist.form, ())
+    names = _DIST_PARAMS.get(dist.form, ()) if isinstance(dist.form, str) else ()
     return f"{dist.form}({', '.join(_show(params[n]) for n in names if n in params)})"
 
 
@@ -199,6 +199,13 @@ class _Checker:
             shown = ", ".join(f"{f}={_show(items[f])}" for f in _FLEETS)
             self.check_sum(path, valid, shown, f"the shares of {path}")
 
+    def table(self, path: str, value: Any) -> Mapping[str, Any]:
+        """A value kept per fleet must be a mapping (X-12); anything else is listed and read as empty."""
+        if isinstance(value, Mapping):
+            return value
+        self.add(path, value, f"{path} must give a value for each of A, B and C", "X-12")
+        return {}
+
     def check_sum(self, path: str, parts: Sequence[Fraction], shown: str, what: str) -> None:
         """X-06: a set of probabilities or shares sums to 1 within 10^-12."""
         total = sum(parts, Fraction(0))
@@ -215,7 +222,7 @@ class _Checker:
             self.add(path, value, f"{path} must be a distribution given by its form and parameters", "X-20")
             return None
         form = value.form
-        if form not in _DIST_PARAMS:
+        if not isinstance(form, str) or form not in _DIST_PARAMS:
             self.add(
                 path, value, f"{path} has the unknown form {form!r}; the forms are {', '.join(_DIST_PARAMS)}", "X-20"
             )
@@ -261,6 +268,7 @@ def _lower(dist: Dist | None) -> Fraction | None:
 
 class _Validator(_Checker):
     def run(self) -> None:
+        """Every section of §2.2 to §2.9 in order, the fleets before the network (G-35 reads their counts)."""
         self.demand()
         k = self.production()
         self.lead_times(k)
@@ -274,6 +282,7 @@ class _Validator(_Checker):
     # -- §2.2 demand ----------------------------------------------------------------------------------------------
 
     def demand(self) -> None:
+        """§2.2: ``sku_count``, ``Q``, the loading allowance, the SKU records and the composition (X-12, P3-D6)."""
         d = self.config.demand
         self.num("demand.sku_count", d.sku_count, "count", gt=0)
         self.num("demand.Q", d.Q, "count", ge=1, le=33)
@@ -292,6 +301,9 @@ class _Validator(_Checker):
     def sku_records(self, skus: Any) -> set[str] | None:
         """Check the SKU records (unique ids, optional class and production time); the ids when all are usable."""
         if skus is None:
+            return None
+        if not isinstance(skus, tuple):
+            self.add("demand.skus", skus, "skus must be an ordered list of SKU records", "X-12")
             return None
         ids: list[str] = []
         usable = True
@@ -315,6 +327,7 @@ class _Validator(_Checker):
         return set(ids) if usable else None
 
     def custom(self, composer: CustomComposer) -> None:
+        """§2.2, D-50: a custom composer has an identity, a version and a record of parameters."""
         base = "demand.composition"
         for name in ("identity", "version"):
             value = getattr(composer, name)
@@ -344,9 +357,13 @@ class _Validator(_Checker):
             self.alpha_search(p)
 
     def manual_profiles(self, profiles: Any, known: set[str] | None, *, advanced: bool) -> None:
+        """§2.2, D-20, X-04, X-06: the profiles of the manual mode, their support, probabilities and alpha."""
         base = "demand.composition.profiles"
         if profiles is None:
             self.add(base, None, f"{base} is required with manual profiles and has no default", "X-04")
+            return
+        if not isinstance(profiles, tuple):
+            self.add(base, profiles, "profiles must be an ordered list of profile records", "D-20")
             return
         ids: list[str] = []
         probabilities: list[Fraction | None] = []
@@ -375,10 +392,13 @@ class _Validator(_Checker):
         if not isinstance(skus, tuple) or not skus:
             self.add(f"{path}.skus", skus, "a profile needs a non-empty list of SKUs", "D-20")
             return
-        if len(set(skus)) != len(skus):
+        ids = [s for s in skus if isinstance(s, str)]
+        if len(ids) != len(skus):
+            self.add(f"{path}.skus", skus, "the SKUs of a profile must be given by their ids, which are text", "D-20")
+        if len(set(ids)) != len(ids):
             self.add(f"{path}.skus", skus, "the SKUs of a profile must be distinct", "D-20")
         if known is not None:
-            unknown = [s for s in skus if s not in known]
+            unknown = [s for s in ids if s not in known]
             if unknown:
                 self.add(
                     f"{path}.skus", skus, f"the SKUs of a profile must be known; unknown: {', '.join(unknown)}", "D-20"
@@ -390,6 +410,7 @@ class _Validator(_Checker):
             self.num(f"{path}.weights.{j}", weight, "real", gt=0, rule="D-20")
 
     def per_sku_limits(self, p: Profiles, count: Fraction | None) -> None:
+        """§2.2, X-04: ``1 <= profiles_per_sku_min <= profiles_per_sku_max <= profile_count`` (automatic mode)."""
         base = "demand.composition"
         lo = self.num(f"{base}.profiles_per_sku_min", p.profiles_per_sku_min, "count", ge=1, required=True)
         hi = self.num(f"{base}.profiles_per_sku_max", p.profiles_per_sku_max, "count", ge=1, required=True)
@@ -432,6 +453,7 @@ class _Validator(_Checker):
     # -- §2.3 production and the lead times -----------------------------------------------------------------------
 
     def production(self) -> Fraction | None:
+        """§2.3, X-04, X-12: production parameters; returns ``k`` when it is given and valid."""
         p = self.config.production
         self.num("production.pallet_production_time", p.pallet_production_time, "real", gt=0)
         self.num("production.N_lines", p.N_lines, "count", gt=0, required=self.complete)
@@ -486,6 +508,7 @@ class _Validator(_Checker):
     # -- §2.4 docks, §2.5 warehouse -------------------------------------------------------------------------------
 
     def docks(self) -> None:
+        """§2.4, X-04, X-12: dock and staging parameters."""
         k = self.config.docks
         self.num("docks.N_docks", k.N_docks, "count", gt=0, required=self.complete)
         self.num("docks.staging_areas_by_dock", k.staging_areas_by_dock, "count", ge=1, le=2)
@@ -494,6 +517,7 @@ class _Validator(_Checker):
         self.num("docks.dock_utilization", k.dock_utilization, "real", gt=0, le=1)
 
     def warehouse(self) -> None:
+        """§2.5, X-04, X-12, G-10: warehouse and pallet parameters, the pallet format and the cross aisles."""
         w = self.config.warehouse
         layout = self.one_of("warehouse.warehouse_layout", w.warehouse_layout, ("longitudinal", "transverse"))
         self.num("warehouse.rack_span_positions", w.rack_span_positions, "count", ge=1, le=3)
@@ -579,8 +603,9 @@ class _Validator(_Checker):
             for name in _FLEETS
         }
         for table in ("fleet_utilization", "fleet_availability"):
+            entries = self.table(f"fleets.{table}", getattr(f, table))
             for name in _FLEETS:
-                self.num(f"fleets.{table}.{name}", getattr(f, table).get(name), "real", gt=0, le=1)
+                self.num(f"fleets.{table}.{name}", entries.get(name), "real", gt=0, le=1)
         management = self.one_of("fleets.management_AB", f.management_AB, ("separate", "shared"))
         self.one_of("fleets.management_C", f.management_C, ("shared", "dedicated"))
         if management == "shared":
@@ -588,6 +613,8 @@ class _Validator(_Checker):
         return counts
 
     def vehicle(self, fleet: str, v: VehicleConfig) -> None:
+        """§2.7, X-04, X-12: the vehicle parameters of one fleet; the four lift and descent speeds only for A and B;
+        ``vehicle_length`` and ``min_gap`` are not required and default to 0."""
         for name in _VEHICLE_FIELDS:
             if name in _LIFT_FIELDS and fleet not in _LIFTED_FLEETS:
                 continue
@@ -614,6 +641,8 @@ class _Validator(_Checker):
                 )
 
     def network(self, counts: Mapping[str, Fraction | None]) -> None:
+        """§2.6, G-31, G-35, F-05: the network parameters (``d_1`` to ``d_3`` above 2 m) and ``parking_capacity[f] >=
+        N_f`` for the vehicles placed in each parking area at the start."""
         n = self.config.network
         for name in ("d_1", "d_2", "d_3"):
             self.num(f"network.{name}", getattr(n, name), "real", gt=2, rule="G-31")
@@ -622,13 +651,14 @@ class _Validator(_Checker):
         self.num("network.cross_aisle_capacity", n.cross_aisle_capacity, "count", gt=0)
         if n.congestion is not None and not isinstance(n.congestion, bool):
             self.add("network.congestion", n.congestion, "congestion must be a boolean", "X-02")
+        parking = self.table("network.parking_capacity", n.parking_capacity)
         for name in _FLEETS:
-            capacity = self.num(f"network.parking_capacity.{name}", n.parking_capacity.get(name), "count", gt=0)
+            capacity = self.num(f"network.parking_capacity.{name}", parking.get(name), "count", gt=0)
             placed = counts[name]
             if capacity is not None and placed is not None and capacity < placed:
                 self.add(
                     f"network.parking_capacity.{name}",
-                    n.parking_capacity[name],
+                    parking[name],
                     f"parking_capacity.{name} must be at least N_{name} ({placed}), the vehicles placed there at "
                     "the start (F-05)",
                     "G-35",
@@ -645,6 +675,7 @@ class _Validator(_Checker):
         self.num("energy.initial_charge", e.initial_charge, "real", ge=0, le=1)
 
     def run_parameters(self) -> None:
+        """§2.9, X-04, X-12: warm-up, observation duration, replications and the required seed."""
         r = self.config.run
         self.num("run.warm_up", r.warm_up, "real", ge=0)
         self.num("run.observation_duration", r.observation_duration, "real", gt=0)
