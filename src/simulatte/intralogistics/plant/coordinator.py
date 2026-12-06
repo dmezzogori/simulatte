@@ -614,11 +614,20 @@ class PlantCoordinator(Coordinator):
         return order
 
     def inputs(self, item: object) -> dict[str, Any]:
-        """The generic inputs of `item`, and: ``rule_id``, the companion id of the rule of the invalid decision being
-        diagnosed (:data:`~simulatte.intralogistics.plant.control.PLANT_RULE_IDS`); ``type``, the type of a mission
-        decided (A, B or C, from its pallet's holder, C-03); ``order``, the order an area assignment names, or the order
-        held by the destination's area of a B mission (None for none); ``area`` of an area assignment; and
-        ``helpers``, each helper slot asked in the round with the subject it was asked about and its answers."""
+        """The generic inputs of `item`, and the plant's (F-25): ``rule_id``, the companion id of the rule of the
+        invalid decision being diagnosed (:data:`~simulatte.intralogistics.plant.control.PLANT_RULE_IDS`); ``type``,
+        the type of a mission decided (A, B or C, from its pallet's holder, C-03); ``order``, the id of the order the
+        decision bears on, None for none: the order an area assignment names, the order held by the destination's area
+        of a B mission, the order the pallet of a C mission is committed to, and for a revocation or a replacement the
+        order its mission's pallet is committed to (C-04); ``area`` of an area assignment; ``helpers``, each helper
+        slot asked in the round with the subject it was asked about and its answers; and ``dedication``, the id of the
+        truck the decision's vehicle of the plant is dedicated to (F-03), None for none.
+
+        For an order the decision bears on, also what the view shows of it: ``residual``, its residual per SKU of its
+        composition, by SKU id in composition order (C-04); ``open_column`` and ``pick_column`` (A-31, A-33);
+        ``drop_position``, the id of the position its next B mission may drop off at (A-31), or None; ``truck``, the
+        id of its truck at its dock (T-03), or None; ``dock``, the id of its dock (A-12), or None before its
+        assignment; and, unless the decision is an area assignment, ``area``, the id of its area, or None."""
         found = super().inputs(item)
         error = self._error
         if error is not None:
@@ -632,15 +641,46 @@ class PlantCoordinator(Coordinator):
         kind = None if origin is None else mission_type(origin)
         if kind is not None:
             found["type"] = kind
-        if kind == "B" and isinstance(item, Assign) and isinstance(item.destination, Position):
+        order: ShippingOrder | None = None
+        if isinstance(item, AssignArea):
+            order = item.order if isinstance(item.order, ShippingOrder) else None
+        elif isinstance(item, Assign) and kind == "B" and isinstance(item.destination, Position):
             order = self._holding.get(cast("StagingArea", item.destination.holder))
             found["order"] = None if order is None else order.id
+        elif isinstance(item, Assign) and kind == "C" and isinstance(item.pallet, Pallet):
+            order = self._commitments.get(item.pallet)
+            found["order"] = None if order is None else order.id
+        elif kind is not None and isinstance(mission, Mission):
+            order = self._commitments.get(mission.pallet)
+            found["order"] = None if order is None else order.id
+        if order is not None:
+            found |= self._order_inputs(order)
         if isinstance(item, AssignArea):  # by id, also for an ill-typed answer the round refuses
             found["order"] = getattr(item.order, "id", None)
             found["area"] = getattr(item.area, "id", None)
+        agv = getattr(item, "agv", None)
+        if agv is None and isinstance(mission, Mission):
+            agv = mission.agv
+        if self._ours(agv):
+            truck = self._dedications.get(cast("AGV", agv))
+            found["dedication"] = None if truck is None else truck.id
         if self._helpers:
             found["helpers"] = [dict(asked) for asked in self._helpers]
         return found
+
+    def _order_inputs(self, order: ShippingOrder) -> dict[str, Any]:
+        """What the view shows of `order` for the diagnosis of an invalid decision (F-25): see :meth:`inputs`."""
+        drop = self.view.drop_position(order)
+        truck, dock, area = order.truck, order.dock, order.area
+        return {
+            "residual": {sku.id: order.residual(sku) for sku, _ in order.composition},
+            "open_column": order.open_column,
+            "pick_column": order.pick_column,
+            "drop_position": None if drop is None else drop.id,
+            "truck": None if truck is None else truck.id,
+            "dock": None if dock is None else dock.id,
+            "area": None if area is None else area.id,
+        }
 
     def _helper_asked(self, slot: str, subject: str, answers: Sequence[object]) -> None:
         """A helper slot was asked through the view: kept for the diagnosis of the round."""
