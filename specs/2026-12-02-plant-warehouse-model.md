@@ -382,10 +382,12 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   transverse warehouse are not internal cross aisles. Line nodes, rack service nodes, staging positions, the row
   access nodes and their junctions (G-34), dock nodes and station nodes are service nodes (F-13); parking nodes are
   not. Capacities and occupancy rules are the same for every compared policy (R-04). Two-lane backbones break the
-  cycle of a vehicle waiting for a row, the vehicle leaving it and through traffic; they do not make the network free
-  of deadlock: two vehicles waiting on one backbone node whose occupants both leave through it still close a cycle,
-  which needs four vehicles on one backbone (possible in SR-03A, not in SR-01 or SR-04). A user policy that sends a
-  vehicle to a row another vehicle holds can reach this cycle; the reference policies never do (F-34, W59).
+  cycle of a vehicle waiting for a row, the vehicle leaving it and through traffic. The example first given as their
+  residual, two vehicles waiting on one backbone node whose occupants both leave through it, does not close a cycle
+  (W71): each occupant frees its row's zone as it leaves the access node, and each waiter moves onto its own junction
+  before the occupants need the shared node. No four-vehicle deadlock on a two-lane backbone is known; none is claimed
+  impossible. A user policy that sends a vehicle to a row another vehicle holds answers for what follows; the reference
+  policies never do (F-34, W59).
 - **G-37.** Vehicles move only on the network, with the acceleration and deceleration of their fleet, without
   turning, reversing or manoeuvring time, and are not slowed as their battery drains (W52). Horizontal and vertical
   motion never overlap (K-04).
@@ -856,7 +858,10 @@ P(mono)              = Σ_z w_z × P(mono | z)
   before one is the other, and a vehicle waiting for row `r` stands on the way out of row `r - 1`: a geometry with a node
   between consecutive junctions avoids it. Through traffic toward a waiter on a two-way aisle can close a cycle, a
   deadlock under `WaitOnly`. Plan 3 checks the plant's geometry against both; plan 2's stress used one-way and
-  two-way aisles of its own, not the backbones of G-31 and G-36.)
+  two-way aisles of its own, not the backbones of G-31 and G-36. On the plant's two-lane backbones the waiter waits for the row on the node before
+  the junction; once the leaver has left the access node it may stand on the junction and wait there for the connector
+  between the junction and the access node until the leaver reaches the junction, which holds both (W70): a wait for the
+  connector, not for the row, that ends by itself.)
 
 ### 9.3 Columns
 

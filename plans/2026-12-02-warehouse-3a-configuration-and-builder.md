@@ -100,7 +100,9 @@ into plan 1, which builds it.
   companion's geometry (G-31) does not have; it is listed as a later version, not planned. Davide confirmed this
   decision on 2026-12-02 and decided with it that the reference mission policies never send a vehicle to a row that
   another vehicle holds (W59, companion F-34), so that the residual is unreachable from them; a user policy that does
-  can still reach it, which the residual test of Task 37 shows.
+  can still reach it, which the residual test of Task 37 shows. Amended 2026-12-06 (Davide's rulings W70 and W71 at
+  Task 37's gate): the residual example does not close a cycle with two lanes (W71), and a waiter may wait on the
+  junction for the connector once the leaver has left the access node (W70).
 - **P3-D2 (fixed rules at the end of an instant; W50).** Production assignment (P-03, P-04) and truck admission (T-03)
   run once per settle pass, before the decision round, in that order, over the state left by every physical update of
   the instant; applying an area assignment runs admission again at once (F-21). Reason: P-03 says "whenever an order
@@ -835,14 +837,19 @@ node two of whose roles conflict raises `AssertionError` naming it.
   row 2, W is confirmed into row 2 once R's drop-off has happened and waits on `B:3` (the node before the junction
   `B:2`), T travels from `B:4` down to `PB` meanwhile, R leaves towards `W0:out`; with `backbone_lanes=1` the run
   fails with `RunFailure("deadlock")` naming R, W and T (plan 2's case), with the generated network every mission
-  concludes, W waited on `B:3` and never on `B:2` or `SA0.0:2.in`, and T was never blocked by W.
+  concludes, W waited for the row on `B:3` and never on `B:2` or `SA0.0:2.in` with the row's zone among its needed
+  resources (amended 2026-12-06, W70: once R has left `SA0.0:2.in`, W may stand on `B:2` and wait for the connector
+  `B:2`–`SA0.0:2.in` until R reaches `B:2`), and T was never blocked by W.
   `test_a_leaver_and_a_waiter_pass_head_on` (no T: one lane deadlocks, two lanes pass).
   `test_a_vehicle_leaving_a_dock_passes_a_vehicle_waiting_for_it` (two C vehicles, a truck at `D0`, the waiter on
-  `C:4`'s neighbour: one lane deadlocks, two lanes pass). `test_two_waiters_on_one_backbone_node_still_close_a_cycle`
+  `C:4`'s neighbour: one lane deadlocks, two lanes pass). `test_two_waiters_on_one_backbone_node_do_not_close_a_cycle` (amended 2026-12-06, W71; first written as
+  `test_two_waiters_on_one_backbone_node_still_close_a_cycle`)
   (the residual of P3-D1: the scripted commands act as a user policy that sends a second vehicle to an occupied row,
   which the reference policies never do (W59, companion F-34); waiters for `SA0.0` row 3 and `SA0.1` row 1 both on
-  `B:4`, whose occupants both leave towards `W0:out`: `RunFailure("deadlock")` with the four vehicles), recorded as
-  the known limit of such a policy. Amended 2026-12-05 (review of stage 4, I1 and section 7, point 5; W69):
+  `B:4`, whose occupants both leave towards `W0:out`: first expected as `RunFailure("deadlock")` with the four
+  vehicles, recorded as the known limit of such a policy; amended 2026-12-06, W71: with two lanes every mission
+  concludes, each waiter moving onto its own junction before the occupants need `B:4`, and with one lane the run
+  fails `deadlock`). Amended 2026-12-05 (review of stage 4, I1 and section 7, point 5; W69):
   `test_a_pre_empted_rest_move_does_not_stop_on_the_junction_of_its_row` is the case of I1 on the generated network: a
   vehicle on a rest move along backbone C is given a pick-up in the row whose junction it would stop on, while the row
   is held by a vehicle that leaves by that junction. The move does not come to rest on the junction (W69: it goes on to
@@ -875,7 +882,8 @@ node two of whose roles conflict raises `AssertionError` naming it.
 - [ ] Focused run, full suite.
 - [ ] Commit `feat(plant): the plant's network generated from its geometry, with two-lane interface backbones`.
 
-**Acceptance (gate):** the four backbone tests give the outcomes above; the residual case is recorded.
+**Acceptance (gate):** the four backbone tests give the outcomes above; the residual case is recorded (amended
+2026-12-06: as W70 and W71 state them).
 
 ### Task 38 — The builder, the preflight and the demand intake (§6.1, §6.5, D-01 to D-03, F-05, F-20, R-01)
 
