@@ -248,7 +248,9 @@ true) with the `position.reserved` of the same mission, or reads plant part B's 
 **Create:** `tests/intralogistics/plant/test_chronology.py`, `tests/intralogistics/plant/test_determinism.py`.
 **Modify:** `specs/research/2026-12-02-warehouse-3-acceptance.md` (SR-01 order 1 chronology: the comparison).
 
-- [ ] Test: AC-55: `test_ac55_sr01_order_1_matches_its_chronology`: SR-01 with `test_controller`, the fixed demand of
+- [ ] Test: AC-55: `test_ac55_sr01_order_1_matches_its_chronology`: SR-01 with `test_controller(config,
+  aisle_rule=False)` (amended 2026-12-06, W77: the comparison with the hand-derived chronology uses the test policies
+  with the aisle rule off, since the derivation has no such rule; the fixture is never set to a run), the fixed demand of
   §16.1 and `attach_kpis`, run to 3600 with `PlantInvariants`; the events of order 1 (issue, release, assignment, the
   six productions, each A, B and C mission's confirmation, start, pick-up, drop-off and conclusion with vehicle and
   position, truck arrival and entry, last pick-up, last drop-off, exit, departure) equal Task 39's fixture, times
@@ -276,14 +278,16 @@ true) with the `position.reserved` of the same mission, or reads plant part B's 
   `WaitOnly` with `test_controller`, and `PlantInvariants` checks that no two vehicles are inside one aisle zone. A
   deadlock of SR-03A here is not recorded as a known limit: by W72's fallback the work stops with the trace. The numbers
   of orders SR-03A completes by 3600 and of waits for an aisle zone are recorded in the acceptance file with the others.
-  The one-active-mission-per-aisle rule of the reference policies is suspended (W72) and `test_controller` does not carry
-  it. The pinned digest of SR-03A is taken after the zones, and the acceptance file lists the expectations they moved.
+  The one-active-mission-per-aisle rule (W72's second half, W77) is on by default in `test_controller` (the
+  scenarios here run with it; only AC-55's comparison with the hand-derived chronology switches it off). The pinned digest of SR-03A is taken after the zones, and the acceptance file lists the expectations they moved.
 - [ ] Focused run, full suite.
 - [ ] Commit `test(plant): SR-01 against the chronology of its first order, and determinism`.
 
 **Acceptance (gate):** AC-55 passes against the fixture committed by Task 39, or each difference is recorded as above.
 Amended 2026-12-06 (W72): SR-01 as specified still matches the 171-event chronology with the aisle zones built; if a zone
 moves a time of the chronology, the rule that moves it is shown before the fixture is touched, under the rule above.
+Amended 2026-12-06 (W77): the comparison runs with the aisle rule off; with it on, SR-01 is checked by `PlantInvariants`,
+the lane and aisle checks and the orders' completion times (order 1 at 2052.3, three orders by 3600).
 
 ### Task 48 — Failures of plant runs and their reporting (F-25, E-03, R-06 to R-09, design §5.7, §10)
 
@@ -348,7 +352,9 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   tutorial are plan 4's.
 - [ ] `docs/guides/plant.md`: the configuration and its JSON form (P3-D5), validation, the sizer and its report, the
   geometry and the node ids (the separator is `:`, part A, Task 37), the two-lane backbones and their limit (P3-D1; W71 and W73), the aisle zones of rack aisles, the two-lane end aisles and the known
-  limit of derived corridors that no longer occurs in the plant (W72), the geometry limits against the vehicle's length (Task 37: a row's junction and the legs behind a node of capacity 1 that
+  limit of derived corridors that no longer occurs in the plant (W72), the one-active-mission-per-aisle rule of the
+  reference policies (W77, W78) and that a user's policy that queues vehicles for one aisle meets W71's limit under
+  `WaitOnly`, the geometry limits against the vehicle's length (Task 37: a row's junction and the legs behind a node of capacity 1 that
   are shorter than `length` plus `min_gap`, where a rest or make-way move can leave a vehicle with its tail on the node
   it was asked to clear), the stock rest slots' single decision and the duty of a user's traffic controller that
   controls occupancy to call `Coordinator.released` (W68), the two cases W69 leaves open and its other limits (the W69 row: the move refuses every reaction while it waits on the junction, a `deadlock` failure under the standard policy; the first announcement holds through revoke-and-reassign and `replace_pallet`; a stalled run or an already-decided wait keeps the junction), `build_plant` and the
@@ -375,10 +381,10 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   Appendix A for each: D-70 (the trace format of Task 45); F-14 and E-07 (rules of the generic layer, plan 1, Task 9,
   unchanged in content); G-36's residual case with the vehicle counts per scenario measured in Task 37. Amended 2026-12-06:
   the companion already carries G-38 (aisle zones), G-36's two-lane end aisles, F-34's note that the second half of W72 is
-  suspended, the `StayInPlace` note of §15 (W75), D-72 and F-22 as W76 words them, and their Appendix A lines (W72, W75,
+  in force for the reference policies (W77, W78), the `StayInPlace` note of §15 (W75), D-72 and F-22 as W76 words them, and their Appendix A lines (W72, W75,
   W76), written with the rulings; this task checks them against what was built and corrects any the building contradicted.
 - [ ] Design: W39, W44, W45 and W49 to W52 (recorded while the plans were written) are checked against what was
-  built; W72 to W76 (recorded on 2026-12-06 with their rows in §4) likewise, W72 against the acceptance record's zone nodes,
+  built; W72 to W78 (recorded on 2026-12-06 with their rows in §4) likewise, W72 against the acceptance record's zone nodes,
   its counts and its list of moved expectations; one amendment section adds §6.5 (how a run is given a trace, the format and its hash) and §6.6
   (`attach_kpis`); the status line "plan 3 implemented" with the head commit.
 - [ ] Gates, recorded in the acceptance file: full suite with coverage, ruff check and format, ty, zensical, `pnpm

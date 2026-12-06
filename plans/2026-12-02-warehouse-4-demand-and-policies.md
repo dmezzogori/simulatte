@@ -5,8 +5,10 @@
 
 **Status:** written on 2026-12-02 from the approved design, the companion and plans 1 to 3. No task is implemented
 yet. Amended on 2026-12-06 from the rulings W72 to W76 of the coordinator on Davide's delegation (design §4), noted at the
-places they touch: the rack-aisle zones and the suspended second half of W72 (P4-D16, Tasks 56 to 58), `StayInPlace` out of
-the plant's named rest policies (W75, Task 56), and what a slot may read of the configuration (W76, Task 55).
+places they touch: the rack-aisle zones (P4-D16, Tasks 56 to 58), `StayInPlace` out of
+the plant's named rest policies (W75, Task 56), and what a slot may read of the configuration (W76, Task 55); amended again
+the same evening from W77 and W78: the second half of W72, one active mission per rack aisle, is in force for the reference
+mission policies with the oldest open request served first (P4-D18, Tasks 56 to 58).
 
 **Goal:** The plant's built-in demand generator (orders composed from weighted SKU profiles with a concentration per
 profile, profiles optionally constructed from the shares of three SKU classes, the share of mono-SKU orders
@@ -175,14 +177,29 @@ plans build and were folded into them.
   transverse warehouse are two-lane (companion G-38, G-36), built in plan 3b's closing work, so a vehicle of these policies
   does not wait on a node of a rack aisle and the three mechanisms of the aisle deadlocks of SR-03A,
   SR-01 and SR-04 are in the network and not in the policies. W72's second half, that these policies keep at most one active
-  mission per rack aisle (a mission whose pick-up or drop-off is a slot of that aisle), is **suspended**: this plan does
-  not build it. It is added, as a rule of the policies beside the row rule and not a check of the plant, only if the
-  investigator's counts over 50 runs show deadlocks of waiters on backbone nodes with the zones in place; the coordinator
-  says, and then Task 56 and its tests are extended. A deadlock of SR-03A-D or SR-04 under `WaitOnly` with the named
+  mission per rack aisle (a mission whose pick-up or drop-off is a slot of that aisle), was suspended and is now in force
+  (W77, P4-D18). A deadlock of SR-03A-D or SR-04 under `WaitOnly` with the named
   policies is a defect of F-34's row rule or of W72's zones, not a limit to record, and W72's fallback applies: the gate is
   not weakened, no further rule is stacked, and work stops with the trace.
 - **P4-D17 (no index in reference policies).** Policies scan the view's queries linearly; SR-04 measures the cost
   (§16.4). An index, if one is wanted later, must pass the comparison against the linear version that §16.4 requires.
+- **P4-D18 (one active mission per rack aisle and the order of service; W77, W78, decided by the coordinator on
+  Davide's delegation on 2026-12-06).** `ByAppointmentNearestVehicle` never assigns a mission whose rack slot (an A
+  destination, a B origin) lies in an aisle held for the chosen vehicle: another vehicle is in the aisle (by the node
+  its motion goes to, `view.vehicle_aisle`) or another vehicle's confirmed mission has its rack service still to do
+  there (an A mission until concluded, a B mission until its pallet is picked up); `view.held_aisles(agv)` and
+  `view.aisle_of(position)` give it, as plan 3b built them. The policy is asked again at `AISLE_LEFT` (plan 3b, in
+  `MISSIONS_AB_TRIGGERS`). A held aisle is given to the oldest open request whatever its fleet (W78): A storage and B
+  retrieval requests form one queue by the request's opening time (the opening instant of each kind of request is
+  fixed in Task 56 and stated in its docstring), ties by request id; the
+  first request of that queue that can be served is served, and one passed over for the rule keeps its place. Reason:
+  serving A first, as plan 3b's test policies do, starves retrieval in a single-aisle plant (B1 of SR-01 waits from
+  631.9 to 760.3, about 128 s), which no real warehouse control accepts and which would make the benchmark's baseline
+  artificially weak on the staging side. It is a rule of these policies, not of the plant: a user's policy that
+  queues vehicles for one aisle meets W71's limit under `WaitOnly`. Measurement and stop condition: Task 57 runs the
+  rule with this order of service on the 450 runs of the aisle investigation's families
+  (`specs/research/2026-12-02-warehouse-aisle-deadlock.md`) under `WaitOnly`; the rule is kept only if no run
+  deadlocks, and otherwise the task stops with the trace for the coordinator (no further rule is stacked).
 
 ## Interfaces of plans 1 to 3 that this plan consumes
 
@@ -654,7 +671,7 @@ that no draw is spent on a request it cannot serve.
 ### Task 56 — Reference mission policies, the registry, `plant_controller` and their legality (§15, F-08 to E-09)
 
 Rules and decisions applied: §15, F-08 to F-11, F-13 to F-16, F-24, F-34, E-04 to E-09, W7, W59, P4-D8 to P4-D10,
-P4-D13, P4-D16.
+P4-D13, P4-D16, P4-D18 (W77, W78).
 
 **Create:** `tests/intralogistics/plant/test_reference_missions.py`, `tests/intralogistics/plant/test_registry.py`,
 `tests/intralogistics/plant/test_policy_legality.py`, `tests/intralogistics/plant/plant_named_model.py`,
@@ -667,7 +684,7 @@ P4-D13, P4-D16.
 ```python
 # plant/reference.py
 class ByAppointmentNearestVehicle:  # missions A and B; listens MISSIONS_AB_TRIGGERS (with PLACE_FREED,
-    #   MISSION_REVOKED, VEHICLE_IDLE and ROW_LEFT)
+    #   MISSION_REVOKED, VEHICLE_IDLE, ROW_LEFT and AISLE_LEFT); W77's aisle rule with W78's order (P4-D18)
     def decide(self, view: PlantView) -> Assign | None: ...
 
 
@@ -733,7 +750,10 @@ index), ties within 1e-9 m (P4-D11, P4-D12); a vehicle at infinite distance is n
   The answer is `Assign(pallet, slot or drop_position, agv)`, one per call, with no `after` (no queues); else None.
   A B request whose `drop_position` is held for the chosen vehicle (`row_held`, F-34) cannot be served, and the
   policy passes to the next request without asking retrieval; the same under shared management, where an A request
-  may then go to another AB vehicle.
+  may then go to another AB vehicle. Amended 2026-12-06 (W77, W78, P4-D18): an A request takes the storage slot's
+  first slot outside the aisles held for the chosen vehicle and a B request the retrieval slot's first pallet outside
+  them; a request the aisle rule alone leaves unserved is passed over; and the A and B requests are taken in one queue
+  by their opening time, ties by request id, instead of A before B.
 - `ByAssignmentNearestVehicle`: orders whose truck is at its dock, by assignment sequence; for the first with a pallet
   in `view.pick_pallets(order)` (decreasing row) and a `truck_position`: its first pallet and the nearest free C
   vehicle, restricted under dedicated management to the truck's dedicated vehicle when it has one and otherwise to
@@ -825,7 +845,7 @@ recorded and each deadlock under `StandardTrafficPolicy` is listed with its diag
 
 ### Task 57 — SR-01, SR-02 and SR-03A with named policies; SR-03A surveyed under `WaitOnly` (AC-53, AC-55)
 
-Also: the AC-48 re-run, R-05, P4-D15, P4-D16.
+Also: the AC-48 re-run, R-05, P4-D15, P4-D16, P4-D18.
 
 **Create:** `tests/intralogistics/plant/test_named_scenarios.py`, `benchmarks/plant_deadlock_survey.py`.
 **Modify:** `specs/research/2026-12-02-warehouse-4-acceptance.md` (Scenario runs, SR-03A under WaitOnly).
@@ -837,7 +857,18 @@ Task 38) after every event.
 - [ ] AC-55: `test_ac55_sr01_order_1_with_named_policies`: SR-01 to 3600 compared with Task 39's fixture by Task 47's
   comparison, with rack positions compared by (rack, vertical, level) (P4-D15) and every other field, time and order
   exactly; order 1's KPIs equal those of Task 47; orders 1 and 2 complete. A difference is handled as Task 47 says:
-  investigated, never absorbed into the fixture.
+  investigated, never absorbed into the fixture. Amended 2026-12-06 (W77, W78): Task 39's fixture has no aisle rule,
+  and the named policy carries one; so, once P4-D18's order of service is fixed and before the regression compares,
+  one independent chronology of SR-01's first order with the rule on is derived by hand for the named reference
+  policy (in the manner of Task 39: from the companion's rules and the configuration, before the run is looked at)
+  and committed as its own fixture; the regression compares with it, and a difference is handled as above. Task
+  39's fixture stays the comparison for plan 3b's test policies with the rule off.
+- [ ] The aisle rule with W78's order of service (P4-D18): the 450 runs of the aisle investigation's families
+  (SR-01 as specified, with `N_B = 2` and shared, by spacings; SR-03A by spacings, by seeds and with random demand;
+  SR-04 over five days, as `specs/research/2026-12-02-warehouse-aisle-deadlock.md` defines them) with the named
+  policies under `WaitOnly`, recorded per family as orders completed, mission times, traffic waits and deadlocks. The
+  rule is kept only if no run deadlocks; otherwise the task stops and reports the trace of the first deadlock to the
+  coordinator, and nothing is changed to pass.
 - [ ] `test_sr02_runs_to_its_horizon_with_named_policies`: no failure; AC-48's facts again (each vehicle sent to the
   station of its interface at 0, 11 m, 0.1989 kWh, 801.1 s, no mission before `charging.left`); Review Focus 4: the
   A mission of order 1's first pallet confirmed at A-1's `charging.left` (814.1 s).
@@ -852,7 +883,7 @@ Task 38) after every event.
   instant, vehicles, nodes and held and requested resources, and whether two waiters share one backbone node (the
   residual of P3-D1); a smoke test with two seeds. Record under "SR-03A under WaitOnly": the seeds and the count of
   deadlocks, expected to be zero with the reference policies (F-34, P4-D16; the aisle zones of W72 are in the network, the
-  one-mission-per-aisle rule is suspended and not run). A deadlock found is not accepted as a
+  one-mission-per-aisle rule of W77 is in the policies, P4-D18). A deadlock found is not accepted as a
   limit: its seed and diagnosis go to the maintainer as a defect of the rule, and the task stops. The demand of
   SR-03A is constant, so the seeds vary only line choices and storage draws; the record says so.
 - [ ] Determinism (R-05): the digests of the three runs (whose demand is fixed) pinned, equal with and without a trace
@@ -886,7 +917,7 @@ the survey records no deadlock (P4-D16).
   the machine and its load; cite `test_sr04_nominal_values` for the sizing half. No budget is set (§16.4); a run that
   fails or does not finish is recorded with its failure, and nothing is enlarged to make it pass. Whether the linear
   scans of the policies dominate is stated from the profile; any index is a follow-up (P4-D17). Amended 2026-12-06 (W72):
-  SR-04 runs with the aisle zones and the suspended one-mission-per-aisle rule not built; the investigation found SR-04 (seed
+  SR-04 runs with the aisle zones and the one-mission-per-aisle rule of the policies (W77, P4-D18); the investigation found SR-04 (seed
   20261129) deadlocked under `WaitOnly` through a rack aisle before the zones. A run that still deadlocks is not recorded as a
   measurement and not worked around: W72's fallback stops the work with the trace for the coordinator.
 - [ ] Full suite.
@@ -924,7 +955,9 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   mono-SKU calibration and its failures, `prepare_demand`, custom composers, `demand_shares` for the sizer) and
   "Reference policies" (the registry table with, per policy, its rule, ties, stream and triggers; `plant_controller`;
   the legality argument in brief; the row rule of F-34 and why it is the policies' and not the plant's; the aisle zones of
-  W72, which are the plant's, and the suspended one-mission-per-aisle rule; why `StayInPlace` is not a named rest policy
+  W72, which are the plant's, and the one-mission-per-aisle rule with its order of service (W77, W78), which is the
+  policies', and that a user's policy that queues vehicles for one aisle meets W71's limit under `WaitOnly`; why
+  `StayInPlace` is not a named rest policy
   (W75); what a slot may read of the configuration (W76); the SR-03A
   record under `WaitOnly` and the limit of P3-D1, which a user policy that queues vehicles for a row or an aisle can still
   reach, written from the survey).
@@ -962,11 +995,11 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   (P4-D4, P4-D5); §15 (distances and the tie tolerance, P4-D11; indices, P4-D12). F-24 (P4-D8, P4-D16), §15's
   charging row (P4-D10) and routing name (P4-D13), F-34 (P4-D16, W59), and D-04 and R-05's statement of what
   generated demand reproduces (P4-D1, W53) were amended while the plans were written: check them against what was
-  built. Amended 2026-12-06: G-38, G-36's end aisles, F-34's note on the suspended second half of W72, the `StayInPlace`
-  note of §15 (W75), and D-72 and F-22 (W76) are already in the companion with their Appendix A lines; check them too, and
-  if the second half of W72 has been added by then, F-34 states it as the policies' rule.
+  built. Amended 2026-12-06: G-38, G-36's end aisles, F-34's statement of the second half of W72 in force (W77, W78),
+  the `StayInPlace` note of §15 (W75), and D-72 and F-22 (W76) are already in the companion with their Appendix A lines;
+  check them too against what was built.
 - [ ] Design amendments: W53 to W55, W57 and W59 (recorded while the plans were written) checked against what was
-  built, and W72 to W76 (recorded on 2026-12-06);
+  built, and W72 to W78 (recorded on 2026-12-06);
   §6.4 (the registry and `plant_controller`); §6.5 (`builtin_demand`, `prepare_demand`, what generated demand
   reproduces); the status
   line "plan 4 implemented" with the head commit.
@@ -979,7 +1012,7 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   (W53).
 - [ ] The acceptance file complete: Result; Changed expectations; Demand across interpreters; Reference policies (the
   legality argument, the registry, the benchmark counts); Scenario runs; SR-03A under WaitOnly; SR-04 measurements;
-  Gates; Decisions (P4-D1 to P4-D17 with the maintainer's rulings where given), and the evidence table: each of AC-15,
+  Gates; Decisions (P4-D1 to P4-D18 with the maintainer's rulings where given), and the evidence table: each of AC-15,
   AC-27, AC-28, AC-29, AC-31, AC-35, AC-39, AC-42, AC-53, AC-54 and the AC-55 re-run with its test id.
 - [ ] Commit `docs: acceptance of the demand generator and reference policies; amendments to the companion and the
   design`.

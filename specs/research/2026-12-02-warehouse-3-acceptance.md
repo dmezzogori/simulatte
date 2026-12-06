@@ -1390,11 +1390,16 @@ plant: nothing in the plant enforces it beyond the zone of W72, and no rule name
 
   For a vehicle of 1.6 m, (b) gives:
 
-  | Scenario | Legs | Shortest | The others |
+  | Scenario | Legs | Length | Which |
   |---|---|---|---|
-  | SR-01, SR-02 | 17 | 0.6 m: the rack accesses `W0:0 -> W0:in` and `W0:5 -> W0:out` (2) | 1.0 m (15): the base pieces into `<f>:0`, `<f>:park -> P<f>`, `P<f> -> <f>:park`, `S<f> -> <f>:charge` |
-  | SR-03A | 9 | 1.0 m: the base pieces and `<f>:park -> P<f>`; its stations and parking areas have 2 places | none |
-  | SR-04 | 17 | 0.6 m: `W<k>:0 -> W<k>:in` and `W<k>:29 -> W<k>:out` of its four aisles (8) | 1.0 m: the 9 of SR-03A; its stations and parking areas have 2 places |
+  | SR-01, SR-02 | 15 | 1.0 m, all | the base pieces into `<f>:0`, `<f>:park -> P<f>`, `P<f> -> <f>:park`, `S<f> -> <f>:charge` |
+  | SR-03A | 9 | 1.0 m, all | the base pieces and `<f>:park -> P<f>`; its stations and parking areas have 2 places |
+  | SR-04 | 9 | 1.0 m, all | the 9 of SR-03A; its stations and parking areas have 2 places |
+
+  Before W72's fix made every node of an aisle zone a service node, SR-01, SR-02 and SR-04 had 17 legs each, the
+  shortest of 0.6 m into the rack accesses (`W<k>:0 -> W<k>:in` and the last vertical's `-> W<k>:out`); those
+  accesses are no longer rest or make-way targets (the pin of `test_row_geometry_against_the_vehicle_length`, "W72:
+  the review's fixes").
 
   What the check covers: plan 1's standard search checks the target node against the waiter's route, and only the
   last leg's segment, zone or corridor against pending claims. A vehicle whose body is longer than that leg therefore

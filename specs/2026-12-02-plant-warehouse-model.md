@@ -20,8 +20,9 @@
   methods of `random.Random`, and the demand it generates is reproducible on one interpreter version and platform.
   F-34 states his decision W59 of the same day: the reference mission policies never send a vehicle to a staging row
   that another vehicle holds. W72 to W76 are rulings of the evening of 2026-12-06 that the coordinator took on Davide's
-  delegation (design §4): they amend G-36, add G-38, suspend the second half of W72 in F-34's neighbourhood, and word
-  D-72, F-22 and the note on `StayInPlace` in §15.
+  delegation (design §4): they amend G-36, add G-38, and word D-72, F-22 and the note on `StayInPlace` in §15. W77 and
+  W78, taken later that evening, put the second half of W72 in force for the reference policies in F-34's
+  neighbourhood, with W78's order of service.
 
 ## 1. Conventions
 
@@ -394,9 +395,9 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   (W71): each occupant frees its row's zone as it leaves the access node, and each waiter moves onto its own junction
   before the occupants need the shared node. They do not make the network free of deadlock: two consecutive backbone
   nodes each filled by two vehicles waiting for the other close a cycle, with or without a row (four vehicles head-on;
-  or a row's waiter whose junction's second place is taken by through traffic when the row is freed), and so does a
-  backbone node filled by two vehicles waiting for a single-place neighbour held by a third
-  that waits for that node. These need three or four
+  or a row's waiter whose junction's second place is taken by through traffic when the row is freed); before W72 a
+  third case was a backbone node filled by two vehicles waiting for a single-place neighbour held by a third that waits
+  for that node, which now ends as a standstill (below). These need three or four
   vehicles on one backbone (possible in SR-03A, not in SR-01 or SR-04), and rest moves alone can reach it under
   `WaitOnly`. A user policy that sends a vehicle to a row another vehicle holds answers for what follows; the reference
   policies never do (F-34, W59). Waiters for a rack aisle (G-38) stand on the node before the aisle's junction, mostly a
@@ -428,7 +429,10 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   existed under the corridor; SR-03A and SR-04 have no such node). This is
   infrastructure, not a rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock two
   vehicles inside an aisle, and `PlantInvariants` checks that no two vehicles are on the nodes of one aisle zone.
-  `WaitOnly` stays the reference traffic policy (§15).
+  `WaitOnly` stays the reference traffic policy (§15). Beside the zone, the reference policies keep at most one active
+  mission per rack aisle (F-34's neighbourhood, W77), giving a held aisle to the oldest open request whatever its fleet
+  (W78); that is a rule of those policies, not of the plant: a user's policy that queues vehicles for one aisle meets
+  W71's limit (G-36) under `WaitOnly`.
 
 ## 4. Sizing
 
@@ -1251,11 +1255,16 @@ F-14.
   revoked (`MISSION_REVOKED`), a mission concluded, which leaves its vehicle idle (`VEHICLE_IDLE`), and a vehicle
   leaving a row by one of its access nodes (`ROW_LEFT`). F-34 is a rule of the reference policies, not a fixed rule
   of the plant: the plant does not check it, a user policy may send several vehicles to one row, and a deadlock that
-  follows (G-36) is a result about that policy. W72 adds a second rule of the same kind for rack aisles, that the
-  reference policies keep at most one active mission per rack aisle (a mission whose pick-up or drop-off is a slot of
-  that aisle); it is suspended in 0.19.0: the aisle zones of G-38 are built first, and the rule is added only if counts
-  over 50 runs show deadlocks of waiters on backbone nodes with the zones in place. If it is added it is, like F-34,
-  a rule of the reference policies and not a check of the plant.
+  follows (G-36) is a result about that policy. W72's second half, in force as W77, adds a second rule of the same
+  kind for rack aisles: the reference policies keep at most one active mission per rack aisle (a mission whose pick-up
+  or drop-off is a slot of that aisle). An aisle is held for a vehicle while another vehicle is in it (by the node its
+  motion goes to) or another vehicle's confirmed mission has its rack service still to do there (an A mission until
+  concluded, a B mission until its pallet is picked up); a request whose slot lies in a held aisle is passed over, and
+  the policy is asked again when a vehicle leaves an aisle (`AISLE_LEFT`, which the missions A and B slot listens to,
+  F-24). A held aisle is given to the oldest open request whatever its fleet, A storage and B retrieval in one queue
+  by the request's opening time, ties by request id (W78): serving A first starves retrieval in a single-aisle plant.
+  Like F-34 it is a rule of the reference policies and not a check of the plant: a user's policy that queues vehicles
+  for one aisle meets W71's limit (G-36) under `WaitOnly`.
 
 The stock rest policy `StayInPlace` of the design is invalid in the plant whenever a vehicle is on a service
 node (F-13). It is not among the plant's named rest policies in 0.19.0 (W75): a vehicle left where its mission ended
@@ -1614,7 +1623,7 @@ there, and await Davide's confirmation unless the row says he confirmed it.
 | G-36 | This document as first written: the end aisles of a transverse warehouse are not internal cross aisles (single-lane) | They are two-lane like the internal cross aisles | W72, the coordinator on Davide's delegation, 2026-12-06 (A2 of the aisle investigation); built in plan 3b's closing work |
 | G-38 | This document as first written: a rack aisle is a chain of nodes with corridors derived by the controller | Each service aisle is one zone of capacity 1 with hold-back over its non-crossing nodes, no corridor over it (generic keyword `no_corridor`) | W72, the coordinator on Davide's delegation, 2026-12-06; extends W67 |
 | K-03, AC-21 | An aisle node serves one vehicle at a time, the arriving vehicle waits (`operational_wait`) | In the plant under congestion the second vehicle waits outside the aisle (G-38); the `operational_wait` at a rack node arises under free flow only; AC-21's test is the generic rack test | W72 |
-| F-34, §15 | W72 as first ruled: the reference policies keep at most one active mission per rack aisle | Suspended: added only if counts over 50 runs show deadlocks of waiters on backbone nodes with the aisle zones in place | W72 as amended at 18:35 on 2026-12-06 |
+| F-34, §15 | W72 as first ruled: the reference policies keep at most one active mission per rack aisle | Suspended at 18:35, then in force: the reference policies keep at most one active mission per rack aisle, asked again at `AISLE_LEFT`, a held aisle going to the oldest open request whatever its fleet | W72 as amended at 18:35; W77 (19:50) and W78 (20:15), the coordinator on Davide's delegation, 2026-12-06 |
 | F-13, §15 | `StayInPlace` listed as invalid on a service node | Not among the plant's named rest policies in 0.19.0; the generic slot stays and a user may pass it | W75, the coordinator on Davide's delegation, 2026-12-06 (plan 4) |
 | D-72, F-22 | This document as first written: slots never see the deviation before the arrival | A slot may read the demand's laws from the configuration, including the deviation law, and never a realisation before its event | W76, the coordinator on Davide's delegation, 2026-12-06 |
 | G-37 | This document as first written: silent on speed and battery | Vehicles are not slowed as their battery drains | Planning, W52 (plan 3, Task 38); awaiting Davide's confirmation |
