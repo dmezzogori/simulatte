@@ -6,6 +6,109 @@
 
 ## Two-lane backbones
 
+Task 37 (P3-D1, W39; companion G-36). The network is `plant_network(geometry, config)`
+(`src/simulatte/intralogistics/plant/network.py`): every backbone node of interfaces A, B and C, from y = 0 to the top,
+has capacity `BACKBONE_CAPACITY` (2), and every arc between consecutive backbone nodes passes. `backbone_lanes=1` gives
+G-36 without P3-D1 and exists only for this evidence. The evidence is `tests/intralogistics/plant/test_backbones.py`.
+
+### The traffic code P3-D1 relies on
+
+- **Admission.** `HoldingsLedger.blockers` (`traffic_holdings.py`) decides it.
+  - A node blocks a claim only when its other holders reach its capacity.
+  - On a passing segment only the holders in the claim's direction count. They also count by length: the sum of their
+    extents and the claimant's (`extent` = `length + min_gap`) against the segment's length. With length and gap 0, as
+    in the reference scenarios, that test never trips.
+  - On a segment that does not pass, a holder in the other direction blocks.
+  - So a vehicle waiting on a backbone node holds one of the node's two places and no part of the segments next to it.
+    Through traffic and a vehicle leaving a row can share the node and pass it on the arcs.
+- **What a claim holds.** `TrafficNetwork.claim`, `_ahead` and `_reaches_dead_end` (`network.py`) decide it.
+  - A leg holds its segment and its end node.
+  - The leg onto a row's junction also holds the row's lane zone (hold-back), when the next leg enters the row.
+  - The leg onto a dead end's root holds the rest of the route into the dead end (`D<g>`, `L<i>`, the parking and
+    station paths).
+  - A leg onto a corridor's port also holds the corridor when the next leg enters it.
+- **When a zone is released.** `HoldingsLedger.releasing` frees a zone when its holder holds none of its members. The
+  members are the row's 13 nodes and the 12 pairs between them, not the connector from the junction to the access node
+  (W37). So the zone is freed when the vehicle leaving the row departs the access node, while it still holds the
+  connector and its claim on the junction.
+- **Deadlock.** `ReservationController._reduce` and `_detect` find the waiters that could not proceed even if every
+  other vehicle released everything. `WaitOnly` resolves nothing, so `_unresolved` fails the run with
+  `RunFailure("deadlock")`. Its `diagnosis.vehicles` names the reduced set, which includes a vehicle that waits only
+  behind a deadlocked one.
+
+### Results
+
+Every scenario uses SR-01's generated network declared through `PlantNetwork.explicit()` under `ReservationController`
+with `WaitOnly`. The components are bound by node id:
+
+- the staging areas `area-0.0` and `area-0.1` on `SA0.0` and `SA0.1` (drop-offs from the left, pick-ups from the right);
+- a source of four pallets on `W0:0` and a sink on `PB`;
+- for the dock cases, a `Dock` on `D0` with a truck;
+- the vehicles of one fleet, at a constant 1 m/s with load and unload times of 4 s and length 0;
+- a coordinator without slots: the test's process calls the fleet's commands.
+
+Every run is bounded by 100,000 SimPy steps and a horizon of 400 s. A run that does not fail ends quiescent.
+
+| Test | One lane | Two lanes |
+|---|---|---|
+| `test_two_lane_backbones_break_the_waiter_cycle`: R in row 2 of `SA0.0`; W waits for it on `B:3` from 35.2; T comes off the aisle at `B:4` (40.9) down to `PB`; R leaves towards `W0:out` at 42 | `deadlock` at 46.5 naming R, T, W: T waits on `B:4` for `B:3` (W), R on `B:2` for `B:3` (W), W for `B:2` and the row | Every mission concludes; T has no wait at all and passes W on `B:3` at 41.7; W waits for the row on `B:3` (blocker R), then on `B:2` for the connector from 44.8 to 46.5, when R reaches `B:2` (W70) |
+| `test_a_leaver_and_a_waiter_pass_head_on`: the same without T | `deadlock` at 46.5 naming R, W | W's mission concludes at 53.8; W waits as in the waiter cycle (W70) |
+| `test_a_vehicle_leaving_a_dock_passes_a_vehicle_waiting_for_it`: L in the truck at `D0`; W waits on `C:3` (the neighbour of `C:4`) from 26.6; L sent to `PC` at 40 | `deadlock` at 42.5 naming L, W | L and W cross on the passing arc `C:3`–`C:4` at 43.3; both missions conclude (33.5, 63.4) |
+| `test_two_waiters_on_one_backbone_node_do_not_close_a_cycle` (W71): occupants O1 (`SA0.0` row 3) and O2 (`SA0.1` row 1); waiters W1 and W2 on `B:4`; occupants leave towards `W0:out` at 80 | `deadlock` at 84.5 naming O1, W1, W2 (W2 waits on `W0:out`: `B:4` has one place) | No deadlock: W1 and W2 wait on `B:4` for `B:3` and `B:5`, move onto their junctions before their occupants reach them and need `B:4`, wait there for the connectors (W70); every mission concludes (W1, W2 at 91.8) |
+| `test_a_pre_empted_rest_move_does_not_stop_on_the_junction_of_its_row`: M on a rest move down backbone C is given, on its way from `C:3` to `C:2`, a pick-up in row 2, which H holds and leaves by `C:2`; H at column 11 (M given column 10 at 9.0) or, `deep`, at column 2 (M given column 1 at 20.0) | `start_node` gives `C:2` without and `C:1` with `pick_up`; the move goes on to `C:1` and M's mission starts there; M waits for the row on `C:1` only; both conclude (33.7, 34.0; deep 55.1, 77.0) | Same prediction and stop node; M waits for the row on `C:1` (deep only: otherwise H has left the row before M gets there), then on `C:2` for the connector until H reaches `C:2` (W70); both conclude (33.5, 33.0; deep 55.1, 76.2) |
+
+W69 leaves two cases open, which this test does not cover and the guide states:
+
+- a make-way move whose goal is the junction;
+- a vehicle that a make-way move leaves idle on a junction and that is then given a mission into that row.
+
+The other limits of W69 stand as W69 states them:
+
+- the move refuses every reaction while it waits on the junction;
+- the first mission's announcement holds through revoke-and-reassign and `replace_pallet`;
+- a stalled run, or a wait the traffic policy has already decided, keeps the junction.
+
+**F1, ruled W70 (Davide, option (a)).** The brief stated that with two lanes "W waited on `B:3` and never on `B:2` or
+`SA0.0:2.in`", and in the W69 case that "the waiter stands on the node before the junction". That does not hold:
+
+- The lane zone does not cover the connector from the junction to the access node (W37). A vehicle leaving a row frees
+  the zone when it departs the access node, while it still holds the connector and one of the junction's two places.
+- So the waiter is admitted onto the junction and waits there for the connector until the leaver reaches the junction,
+  whose two places hold both. In test 1 that is `B:2`, from 44.8 to 46.5.
+- With SR-01's kinematics no wait starts on `B:2` in test 1, only because W arrives 0.03 s after R. The residual case
+  shows the same waits on its junctions with those kinematics. Nothing rests on that coincidence.
+
+The expectation is restated as W70. A vehicle waiting for an occupied row waits for the row (its zone) on the node before
+the junction, never on the junction or the access node with the zone among what it still needs. Once the leaver has
+left the row's access node, the waiter may stand on the junction and wait there for the connector only, held by the
+leaver, until the leaver reaches the junction. `assert_w70` in `test_backbones.py` checks each of these in tests 1 and 2,
+the two-lane W69 cases and the residual case. No deadlock follows from the wait on the junction in any of them.
+
+**F2, ruled W71 (Davide, option (a)).** The brief stated that with two lanes the residual case (two waiters on `B:4` whose
+occupants both leave through it) fails with `RunFailure("deadlock")` naming the four vehicles. It does not:
+
+- Each waiter is admitted onto its junction (`B:3`, `B:5`) as soon as its occupant departs the access node (W70).
+  `test_two_waiters_on_one_backbone_node_do_not_close_a_cycle` checks that each waiter reaches its junction before its
+  occupant does, that is before the occupant needs `B:4`.
+- `B:4` empties and every mission concludes (W1 and W2 at 91.8).
+- In scratch runs the same happened with the occupants leaving at 80 and 95, and with SR-01's kinematics.
+
+With one lane the case deadlocks among O1, W1 and W2 at 84.5. The test is renamed and asserts both outcomes (W71). The
+example of the old known limit of G-36, W39 and P3-D1 is no residual cycle. No configuration in which a residual cycle
+forms through rows was found; corridor waiters wait before the port (the corridor is claimed with the leg onto it). A
+wider search, for example the lane stress on plant networks, would be needed to say that none exists.
+
+### Vehicles per backbone
+
+| Scenario | A | B | C | Four vehicles on one backbone |
+|---|---|---|---|---|
+| SR-01, SR-02 | 1 (fleet A) | 1 (fleet B) | 1 (fleet C) | no |
+| SR-03A | 4 AB vehicles, shared over A and B | the same 4 | 2 (fleet C) | possible on A or B |
+| SR-04 | 2 (fleet A) | 2 (fleet B) | 2 (fleet C) | no |
+
+Under separate management fleets A and B keep to their own interfaces (lines and the left accesses for A; the right
+accesses and the rows' left side for B). Fleet C keeps to backbone C, the rows' right side and the docks.
+
 ## SR-01 order 1 chronology
 
 Task 39 (AC-55, P3-D11), derived on 2026-12-06 before any plant code was read, written or run. It is the reference
@@ -317,3 +420,47 @@ as an unordered pair.
 ## Gates
 
 ## Decisions
+
+### Task 37
+
+- **The geometry of the rows against the vehicle's length: a sentence of the guide, not a validation.** Ruled by the
+  coordinator, part C, Task 49. `validate` runs before the geometry and the network exist, so a check of the network
+  there would invert the order of the modules, and the reference scenarios' vehicles have length 0. The test
+  `test_row_geometry_against_the_vehicle_length` (`tests/intralogistics/plant/test_network.py`) computes both
+  distances:
+  - (a) From a row's junction through its access node to the first position: `d_2 / 2` (left) or `d_3 / 2` (right)
+    plus `margin_x + pallet_longitudinal_side / 2`. That is 3.3 m (2.5 + 0.8) on every row and side of SR-01, SR-02,
+    SR-03A and SR-04. A vehicle whose `length + min_gap` exceeds it holds the junction, and the backbone segment behind
+    it, through the whole service at the first column.
+  - (b) The rest and make-way targets (nodes that are not service nodes) whose last leg comes from a node of capacity
+    1 and is shorter than the vehicle.
+
+  For a vehicle of 1.6 m, (b) gives:
+
+  | Scenario | Legs | Shortest | The others |
+  |---|---|---|---|
+  | SR-01, SR-02 | 17 | 0.6 m: the rack accesses `W0:0 -> W0:in` and `W0:5 -> W0:out` | 1.0 m: the base pieces into `<f>:0`, `<f>:park -> P<f>`, `P<f> -> <f>:park`, `S<f> -> <f>:charge` |
+  | SR-03A | 9 | 1.0 m: the base pieces and `<f>:park -> P<f>`; its stations and parking areas have 2 places | none |
+  | SR-04 | 17 | 0.6 m: `W<k>:0 -> W<k>:in` and `W<k>:29 -> W<k>:out` of its four aisles | 1.0 m: as in SR-01 |
+
+  What the check covers: plan 1's standard search checks the target node against the waiter's route, and only the
+  last leg's segment, zone or corridor against pending claims. A vehicle whose body is longer than that leg therefore
+  rests with its tail on a node or segment a waiter needs. A chain that ends in that idle vehicle is a stuck wait that
+  stands to the horizon (lane stress, world 9940095: vehicles of 1.6 m on legs of 1.0 m).
+
+  What it does not cover: any other way a long vehicle's body overlaps what another vehicle needs, and the
+  passing-segment length test of `HoldingsLedger.blockers`, which counts holders only by their extents.
+
+  The reference scenarios (length and gap 0) reach neither (a) nor (b). The guide states both distances. If this is
+  wrong, no automatic warning flags a long vehicle until a later task adds one.
+- **The pallets drawn by `test_generated_networks_are_sound`.** Ruled by the coordinator. The plan draws among
+  0.8 x 1.2, 0.7 x 1.0 and 1.0 x 1.2. The last one puts 3 x 1.0 m across a staging area 2.4 m wide, so G-10 refuses it
+  and no network exists for it (76 of the 200 seeds drew it). It is replaced by 0.8 x 1.0 (transverse side 0.8,
+  longitudinal side 1.0), which fits G-10 and gives the margins 1.3 m and 0. Every other draw is the plan's.
+- **The accesses of a transverse internal cross aisle.** Interpretation of G-33 and G-36. `H<h>:in` and `H<h>:out`
+  are the ends of the cross aisle's horizontal chain (G-33), so they are nodes on an internal cross aisle: they admit
+  `cross_aisle_capacity`, and the arcs from them to the first and last crossings pass. The crossings of an internal
+  cross aisle `m = h - 1` with service aisle `k` are `X<m>:<k>`; those of an end aisle are `H<h>:<k>`.
+- **"The arcs along y 12 pass" (SR-03A).** Interpretation. This is read as the arcs of the cross aisle,
+  `H1:in`–`X0:0`–`X0:1`–`H1:out`. The horizontal connectors at that height (`L2`–`A:3`, `A:3`–`H1:in`,
+  `H1:out`–`B:5`) keep G-36's rule and do not pass.

@@ -1,4 +1,5 @@
-"""The plant warehouse model: configuration, sizing, geometry and builder (specs/2026-12-02-plant-warehouse-model.md).
+"""The plant warehouse model: configuration, sizing, geometry, network and builder
+(specs/2026-12-02-plant-warehouse-model.md).
 
 Nothing outside this package imports it: ``import simulatte`` and ``import simulatte.intralogistics`` leave it unloaded.
 """
@@ -12,6 +13,7 @@ from simulatte.intralogistics.plant.geometry import (
     PlantGeometry,
     plant_geometry,
 )
+from simulatte.intralogistics.plant.network import NodeRole, PlantNetwork, plant_network
 from simulatte.intralogistics.plant.sizing import (
     Candidate,
     DemandSummary,
@@ -30,12 +32,15 @@ __all__ = [
     "ConfigError",
     "DemandSummary",
     "Iteration",
+    "NodeRole",
     "PlantGeometry",
+    "PlantNetwork",
     "Problem",
     "Severity",
     "SizingReport",
     "Targets",
     "plant_geometry",
+    "plant_network",
     "size",
     "validate",
 ]
