@@ -871,6 +871,52 @@ expectations, W77). Command:
 
 ## Decisions
 
+### Task 46
+
+- **The start of a restarted mission is its first start.** A mission that gives up returns to its vehicle's queue and
+  emits `mission.started` again when it restarts. `<t>_active_time_mean` runs from its first `mission.started` to its
+  conclusion; `<t>_open_missions` counts it from its first start; `<t>_open_partial_mean` clips the time since its
+  first start. The retry delay is a wait of the started mission (`TRAFFIC_WAIT`, P3-D10), so it belongs to the
+  mission's active time, as its other waits do. Plan 1's `FleetKPIs` measures `empty_leg_time` from the first start
+  too. The confirmation-to-conclusion time is the same under either reading.
+- **M-11 follows the same reading.** A vehicle counts in `operational_occupancy` from a mission's first start to its
+  conclusion or revocation, through its give-ups and retry delays. It counts in `productive_activity` only while it
+  travels or is in service with a mission in progress: from each start to the give-up or conclusion that follows. A
+  make-way move during a retry delay is occupancy and not productive activity. `test_kpis` checks this on a real
+  give-up in the plant (`GiveUpOnce`, B-1 blocked by A-1 in the aisle's zone): concluded, open at a horizon inside
+  the delay, and revoked during the delay.
+- **A mission's distances and service time cover all its attempts.** Arcs completed and service time spent while the
+  mission was in progress count, including those of the attempt that gave up. An arc counts at its `agv.move_ended`
+  on the arc's end node, with the length of the plant's network graph, read when the collector is built. A service
+  phase's distance is loaded while the pallet is on the vehicle (from the `pallet.moved` events), so the dock's
+  `travel_in` is loaded and `travel_out` unloaded, without naming the phases. Service time is the vehicle's time in
+  `SERVICE` while the mission is in progress, closed at `mission.concluded`.
+- **The window and its empty case.** The window is `observation_window(env)`. Rates, time-weighted means,
+  `observed_duration` and the clipped means of open activities are absent when its length is not positive. Counts are
+  present; the counts of the state at the window's end (backlog, open waits, stays and missions) are 0 when the run
+  stopped before the warm-up ended (the state there was not observed). After a failure `O_W` and the minimum delays
+  use the effective window `[t_0, t_stop]`: an order incomplete at `t_stop` is censored there (R-08). An order is past
+  its deadline when the deadline is before the window's end.
+- **Populations read from events.** A rack pallet is present until the `pallet.moved` that takes it onto the vehicle,
+  whatever its exit reservation (M-07); that move is the physical take, after the base time and before a descent.
+  Rack slots reserved for drop-offs come from `position.reserved` and `position.released` with `exit` false. Pallet
+  throughput counts `pallet.moved` into a truck that a `truck.admitted` named. `staging_pallets_mean` is the pallets
+  of all areas together; `staging_assigned_share` and `staging_assigned_empty_share` are means of the areas' shares.
+  A mission's type comes from its origin holder: the plant's stands, racks and staging areas, read at build.
+- **Per-plant names.** `PlantKPIs` writes its KPIs, the fixed ones then those of each area and fleet, to the
+  instance's dictionary before `attach`. `Collector.kpis` is a class variable, and assigning it through the instance
+  is a `ty` error. Names hold `:` (`area-0.0:pallets_mean`, `A:operational_occupancy`).
+- **Attachment.** `Plant.attach_kpis()` attaches `PlantKPIs`, then `FleetKPIs` and `TrafficKPIs` of each fleet, and
+  returns them as `PlantCollectors`. After activation it raises `RuntimeError` naming `attach_kpis` and attaches
+  nothing; `PlantKPIs.attach` refuses alike. A second call before activation raises the collectors' `ValueError` (the
+  KPIs are already produced) before anything is attached.
+- **Test set-ups.** AC-19 emits the plant's events from a script in a plant with an empty demand trace and slots that
+  decide nothing. AC-18 runs SR-02 with a charging slot that sends B-1 and C-1 to charge at 0. Its horizon, 622.8, is
+  the middle of the first overlap of an A mission (605.0 to 631.9) and a production (620.3 to 625.3), found by a first
+  run to 900. The SR-01 values use the window [1500, 2400), in which order 1's truck is loaded (six C missions with
+  the truck bed's phases) and no order is due: order 1's deadline is 2400, at `t_1`. AC-34's failing run is SR-02 with
+  `E_max` 0.005 and a warm-up of 100, which fails `battery_depleted` at 13. Seeds 9950460 to 9950464.
+
 ### W72
 
 The ruling (2026-12-06, the coordinator on Davide's delegation, with its addendum of 18:35 and the coordinator's

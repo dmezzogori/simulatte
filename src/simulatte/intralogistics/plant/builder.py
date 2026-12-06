@@ -22,6 +22,7 @@ from simulatte.intralogistics.charging import ChargingStation
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.dock import Dock, Truck
 from simulatte.intralogistics.fleet import Fleet
+from simulatte.intralogistics.metrics import FleetKPIs, TrafficKPIs
 from simulatte.intralogistics.pallet import Pallet, Position
 from simulatte.intralogistics.parking import ParkingArea
 from simulatte.intralogistics.plant.config import (
@@ -38,6 +39,7 @@ from simulatte.intralogistics.plant.demand import DemandContext, DemandTrace
 from simulatte.intralogistics.plant.exact import exact
 from simulatte.intralogistics.plant.geometry import Box, PlantGeometry, WarehouseDimensions, plant_geometry
 from simulatte.intralogistics.plant.holders import LineStand, ShippingArea, WarehouseRack
+from simulatte.intralogistics.plant.kpis import PlantCollectors, PlantKPIs
 from simulatte.intralogistics.plant.network import PlantNetwork, plant_network
 from simulatte.intralogistics.plant.production import ProductionLine
 from simulatte.intralogistics.plant.rules import PlantRules
@@ -197,6 +199,25 @@ class Plant:
     def run(self) -> None:
         """Run the environment to the horizon: events at the horizon are not processed (R-03)."""
         self.env.run(until=self.horizon)
+
+    def attach_kpis(self) -> PlantCollectors:
+        """Attach the plant's KPIs (companion §14, design §6.6) and return them: :class:`PlantKPIs` on the
+        coordinator (M-01 to M-09, M-11), and plan 1's ``FleetKPIs`` (M-10, the charges and energy of M-12) and
+        ``TrafficKPIs`` (the waits, stuck waits and deadlocks of M-12) of every fleet, by its key of :attr:`fleets`.
+
+        ``RuntimeError`` naming ``attach_kpis`` once the environment is activated, with nothing attached: KPIs attached
+        then would miss the start of the window. Collectors are observers: attaching them changes no digest, draw or
+        decision (R-05)."""
+        env = self.env
+        if env.activated:
+            raise RuntimeError(
+                "Plant.attach_kpis: the environment is activated; attach the KPIs before the run (plant.run() or "
+                "env.activate()); nothing was attached"
+            )
+        plant = PlantKPIs(self).attach(env)
+        fleets = {key: FleetKPIs(fleet).attach(env) for key, fleet in self.fleets.items()}
+        traffic = {key: TrafficKPIs(fleet).attach(env) for key, fleet in self.fleets.items()}
+        return PlantCollectors(plant=plant, fleets=MappingProxyType(fleets), traffic=MappingProxyType(traffic))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
