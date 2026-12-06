@@ -82,14 +82,14 @@ class Recorded:
     waits: list[tuple[str, str, float, tuple[str, ...]]] = field(default_factory=list)  # kind, mission, t, resources
 
 
-def run_sr01(trace: Path | None = None) -> Recorded:
-    """SR-01 with ``test_controller`` and the fixed demand of §16.1, ``PlantInvariants`` after every event, bounded by
-    :data:`STEPS`; with `trace`, a full trace recorded there and closed."""
+def run_sr01(trace: Path | None = None, *, aisle_rule: bool = True) -> Recorded:
+    """SR-01 with ``test_controller`` (W77's aisle rule on unless `aisle_rule` is false) and the fixed demand of
+    §16.1, ``PlantInvariants`` after every event, bounded by :data:`STEPS`; with `trace`, a full trace recorded there
+    and closed."""
     config = sr01_config()
     env = plant_environment(config)
-    plant = build_plant(
-        env, config, controller=test_controller(config), demand=fixed_demand(orders_of(config, *SR01_ROWS))
-    )
+    controller = test_controller(config, aisle_rule=aisle_rule)
+    plant = build_plant(env, config, controller=controller, demand=fixed_demand(orders_of(config, *SR01_ROWS)))
     if trace is not None:
         TraceRecorder(env, trace)
     found = Recorded(plant, PlantInvariants(plant))
@@ -115,8 +115,10 @@ def run_sr01(trace: Path | None = None) -> Recorded:
 
 
 def test_sr01_runs_to_its_horizon_with_test_policies(tmp_path: Path) -> None:
-    """The gate of design §11 row 3 (§16.1): SR-01 with ``test_controller`` and the fixed demand runs to 3600 s with
-    ``PlantInvariants`` (C-04, C-07, A-11, T-04, the lanes) after every event and no failure. Orders 1 and 2 complete
+    """The gate of design §11 row 3 (§16.1): SR-01 with ``test_controller``, W77's aisle rule on, and the fixed demand
+    runs to 3600 s with ``PlantInvariants`` (C-04, C-07, A-11, T-04, the lanes and the aisles) after every event and no
+    failure. The rule moves order 1's missions but not the orders' completion times, which are pinned here (addendum
+    of 2026-12-06, 20:15). Orders 1 and 2 complete
     (T-07), their trucks leaving before 3600; orders 3 to 5 wait for an area (the areas are saturated, §16.1): each is
     assigned after its release, once an area is freed (A-13). 30 pallets are requested; every pallet created is on a
     stand, in a rack, on a vehicle, in staging, in a truck or left with one (C-07); the trace holds the 5 orders."""
@@ -239,11 +241,13 @@ def test_sr01_order_1_matches_the_chronology() -> None:
     and C mission's confirmation, start, arrival at its origin, pick-up end, arrival at its destination, drop-off end,
     leaving and conclusion; the truck's travel in; the waits; the columns opened and done; the area freed; the
     departure and the completion) happens at the derived instant within the fixture's tolerance, once; the missions
-    carry the derived vehicles, pallets, positions and (A, B) ids; and the counts agree (T-01 to T-07, A-13, A-33)."""
+    carry the derived vehicles, pallets, positions and (A, B) ids; and the counts agree (T-01 to T-07, A-13, A-33).
+    The test policies run with W77's aisle rule off: the hand derivation has no such rule, and the fixture is never set
+    to a run (addendum of 2026-12-06, 20:15; with the rule, B1 is confirmed at 760.3 for 631.9)."""
     chronology = json.loads(FIXTURE.read_text())
     tolerance = chronology["tolerance"]
     assert len(chronology["events"]) == 171
-    found = run_sr01()
+    found = run_sr01(aisle_rule=False)
     assert found.plant.env.failure is None
 
     # the missions of order 1: by type and fixture pallet, as derived

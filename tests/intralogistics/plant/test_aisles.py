@@ -3,24 +3,37 @@ one zone of capacity 1 with hold-back, the reservation controller derives no cor
 transverse warehouse are two-lane. The gate of the ruling: SR-03A, SR-01 with two B vehicles and SR-01 with shared
 management of A and B, each of which deadlocked under ``WaitOnly`` before W72 (at 443.4, 1374.4 and 2158.4), run to
 their horizons with the test policies under ``WaitOnly`` and ``PlantInvariants`` after every event, within a cap of
-SimPy steps; and the invariants' aisle check finds two vehicles in one aisle.
+SimPy steps; and the invariants' aisle check finds two vehicles in one aisle. W72's second half (W77): the test
+policies keep at most one active mission per rack aisle (``PlantView.held_aisles``), asked again at ``AISLE_LEFT``.
 """
 
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
+import simpy
 
 from simulatte.events import DomainEvent, RunFailed
-from simulatte.intralogistics.control import InvalidDecision
-from simulatte.intralogistics.events import MissionConcluded, MissionConfirmed, TrafficWaitStarted
+from simulatte.intralogistics.control import Assign, InvalidDecision
+from simulatte.intralogistics.events import (
+    AgvMoveStarted,
+    MissionConcluded,
+    MissionConfirmed,
+    MissionStateChanged,
+    TrafficWaitStarted,
+)
+from simulatte.intralogistics.mission import Mission
+from simulatte.intralogistics.pallet import create_pallet
 from simulatte.intralogistics.plant import Plant, build_plant, plant_environment
 from simulatte.intralogistics.plant.config import PlantConfig
+from simulatte.intralogistics.plant.control import PlantTrigger
+from simulatte.intralogistics.plant.view import PlantView
 from simulatte.intralogistics.traffic_policy import WaitOnly
-from tests.intralogistics.plant.policies import test_controller
+from tests.intralogistics.plant.policies import AppointmentNearest, test_controller
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
     PlantInvariants,
@@ -75,23 +88,27 @@ def run(config: PlantConfig, rows: Any) -> Run:
     return found
 
 
-def assert_ran_to_the_horizon(found: Run) -> None:
+def assert_ran_to_the_horizon(found: Run) -> int:
+    """The run reached 3600 with no failure and the invariants checked every event; the number of traffic waits for
+    an aisle zone, which W77's rule of the test policies makes rare (before W77, every gate had waits on ``aisle:W0``).
+    """
     plant = found.plant
     env = plant.env
     failed = [event for event in found.events if isinstance(event, RunFailed)]
     assert env.now == plant.horizon == 3600.0 and env.failure is None and failed == []
     assert found.steps < STEPS and found.invariants.checked == len(found.events)
-    aisle_waits = [e for e in found.events if isinstance(e, TrafficWaitStarted) and "aisle:W0" in e.resources]
-    assert aisle_waits  # the zone held vehicles out of an aisle
+    waits = [e for e in found.events if isinstance(e, TrafficWaitStarted)]
+    return sum(1 for e in waits if any(resource.startswith("aisle:") for resource in e.resources))
 
 
 def test_sr03a_runs_to_its_horizon_under_wait_only() -> None:
     """SR-03A (seed 20261129) with the test policies under ``WaitOnly`` and the ten orders of :data:`SR03A_ROWS` runs
     to 3600 with no failure (before W72: ``deadlock`` at 443.4, AB-3 and AB-4 in aisle ``W0``). Orders 1 to 7 complete,
     each truck leaving 186.1 or 189.3 s after its arrival; orders 8 to 10 are issued and not complete. Each of the four
-    AB vehicles concludes A and B missions, each C vehicle 21 C missions."""
+    AB vehicles concludes A and B missions, each C vehicle 21 C missions. With W77's rule, 3 traffic waits are for an
+    aisle zone (52 without it)."""
     found = run(sr03a_config(), SR03A_ROWS)
-    assert_ran_to_the_horizon(found)
+    assert assert_ran_to_the_horizon(found) == 3
     orders = found.plant.orders()
     assert len(orders) == 10
     assert [order.completed for order in orders] == [True] * 7 + [False] * 3
@@ -104,22 +121,23 @@ def test_sr03a_runs_to_its_horizon_under_wait_only() -> None:
 
 
 @pytest.mark.parametrize(
-    ("overrides", "vehicles"),
+    ("overrides", "vehicles", "aisle_waits"),
     [
-        ({"fleets.N_B": 2, "network.parking_capacity.B": 2}, {"A-1": 30, "B-1": 15, "B-2": 15, "C-1": 18}),
-        ({"fleets.management_AB": "shared"}, {"AB-1": 30, "AB-2": 30, "C-1": 18}),
+        ({"fleets.N_B": 2, "network.parking_capacity.B": 2}, {"A-1": 30, "B-1": 15, "B-2": 15, "C-1": 18}, 0),
+        ({"fleets.management_AB": "shared"}, {"AB-1": 33, "AB-2": 27, "C-1": 18}, 5),
     ],
     ids=["N_B=2", "shared"],
 )
 def test_sr01_variants_run_to_their_horizons_under_wait_only(
-    overrides: dict[str, Any], vehicles: dict[str, int]
+    overrides: dict[str, Any], vehicles: dict[str, int], aisle_waits: int
 ) -> None:
     """SR-01 with two B vehicles (and two places in parking B) and SR-01 with shared management of A and B, with the
     test policies under ``WaitOnly`` and SR-01's demand, run to 3600 with no failure (before W72: ``deadlock`` at
     1374.4 and 2158.4). Orders 1 to 3 complete at SR-01's instants, 2052.3, 2653.9 and 3252.3; the missions concluded
-    by each vehicle are as listed."""
+    by each vehicle and the traffic waits for an aisle zone are as listed (W77's rule: shared, 33 and 27 missions for
+    30 and 30, and 5 aisle waits for 15; ``N_B = 2``, 0 aisle waits for 18)."""
     found = run(sr01_config().with_overrides(overrides), SR01_ROWS)
-    assert_ran_to_the_horizon(found)
+    assert assert_ran_to_the_horizon(found) == aisle_waits
     orders = found.plant.orders()
     assert [order.completed for order in orders] == [True, True, True, False, False]
     assert [order.loading_end for order in orders[:3]] == [approx(2052.3), approx(2653.9), approx(3252.3)]
@@ -162,3 +180,142 @@ def test_no_vehicle_rests_on_a_node_of_an_aisle() -> None:
     (target,) = [node for node in fleet.graph.nodes if node.id == "W0:out"]
     with pytest.raises(InvalidDecision, match="target_is_service_node"):
         fleet.send(fleet.vehicles[0], target, "rest")
+
+
+# --- W72's second half (W77): the test policies keep one active mission per rack aisle -----------------------------
+
+
+class AisleLeftSpy:
+    """A missions A and B slot that listens to ``AISLE_LEFT`` only and records, at each ask, the instant, the subjects
+    of the raised ``AISLE_LEFT`` and the aisles held for A-1 and for B-1; it decides nothing."""
+
+    listens = frozenset({PlantTrigger.AISLE_LEFT})
+
+    def __init__(self) -> None:
+        self.asked: list[tuple[float, frozenset[object], frozenset[str], frozenset[str]]] = []
+
+    def decide(self, view: PlantView) -> None:
+        a, b = view.fleet_of("A").vehicles[0], view.fleet_of("B").vehicles[0]
+        subjects = frozenset(subject for trigger, subject in view.raised() if trigger is PlantTrigger.AISLE_LEFT)
+        self.asked.append((view.now, subjects, view.held_aisles(a), view.held_aisles(b)))
+
+
+def test_an_aisle_is_held_by_a_vehicle_in_it_an_a_mission_until_concluded_and_a_b_mission_until_picked_up() -> None:
+    """W77, W72's second half, a rule of the reference policies (``PlantView.held_aisles``): SR-01's one aisle
+    ``aisle:W0`` is held for B-1 while A-1 is in it or A-1's A mission is not concluded, from its confirmation with A-1
+    at its parking to its drop-off, and for A-1 while B-1 is in it or B-1's B mission has not picked its pallet up; a B
+    mission on its loaded travel out of the aisle holds nothing. ``AISLE_LEFT``, subject the zone's id, is raised at
+    each departure from a node of the zone to a node outside it, and at no other departure; at that ask the vehicle that
+    left is out of the aisle (its motion goes out of it). A vehicle never holds an aisle for itself."""
+    config = sr01_config().replace("run.seed", 9950400)
+    spy = AisleLeftSpy()
+    env = plant_environment(config)
+    plant = build_plant(
+        env,
+        config,
+        controller=test_controller(config, missions_ab=spy),
+        demand=fixed_demand(orders_of(config, SR01_ROWS[0])),
+    )
+    view = plant.coordinator.view
+    rack = plant.racks[0]
+    stock = create_pallet(rack.slot(0, 0, "left", 0), plant.coordinator.skus["S1"])
+    target = rack.slot(1, 0, "left", 1)
+    a, b = plant.fleets["A"].vehicles[0], plant.fleets["B"].vehicles[0]
+    aisle = frozenset({"aisle:W0"})
+    members = {member for member in plant.network.zones["aisle:W0"]["members"] if isinstance(member, str)}
+    samples: list[tuple[float, str, str, str | None, str | None, frozenset[str], frozenset[str]]] = []
+    missions: list[Mission] = []
+
+    def sample(event: Any) -> None:
+        if missions and isinstance(event, (MissionStateChanged, MissionConcluded, AgvMoveStarted)):
+            states = [m.state.value for m in missions] + ["-"] * (2 - len(missions))
+            samples.append(
+                (
+                    float(event.t),
+                    states[0],
+                    states[1],
+                    view.vehicle_aisle(a),
+                    view.vehicle_aisle(b),
+                    view.held_aisles(a),
+                    view.held_aisles(b),
+                )
+            )
+
+    departures: list[AgvMoveStarted] = []
+    env.bus.subscribe(departures.append, (AgvMoveStarted,))
+    env.bus.subscribe(sample, "*")
+
+    def script() -> Iterator[simpy.Event]:
+        while not view.ready_pallets():
+            yield env.timeout(1.0)
+        (ready,) = view.ready_pallets()
+        missions.append(plant.fleets["A"].assign(ready, target, a))
+        assert (view.held_aisles(b), view.held_aisles(a), view.vehicle_aisle(a)) == (aisle, frozenset(), None)
+        yield env.timeout(625.0 - env.now)
+        (order,) = plant.orders()
+        missions.append(plant.fleets["B"].assign(stock, view.drop_position(order), b))
+        assert view.held_aisles(a) == aisle and view.vehicle_aisle(b) is None
+
+    env.process(script())
+    checked_run(plant, steps=STEPS, until=800.0)()
+    assert env.failure is None
+    a_mission, b_mission = missions
+    assert a_mission.concluded_at is not None and b_mission.picked_up_at is not None
+    assert b_mission.concluded_at is not None
+
+    # held for B-1: by the A mission until it is concluded, wherever A-1 is, then by A-1 while it is in the aisle
+    for _, a_state, _, a_in, _, _, held_b in samples:
+        assert held_b == (aisle if a_state not in ("concluded", "revoked") or a_in is not None else frozenset())
+    assert any(a_in is None and a_state == "loaded_travel" for _, a_state, _, a_in, *_ in samples)
+    # held for A-1: by the B mission until its pick-up, wherever B-1 is, then by B-1 while it is in the aisle
+    for _, _, b_state, _, b_in, held_a, _ in samples:
+        to_pick = b_state in ("confirmed", "unloaded_travel", "picking_up")
+        assert held_a == (aisle if to_pick or b_in is not None else frozenset())
+    assert any(
+        b_in is None and b_state == "loaded_travel" and not held_a for _, _, b_state, _, b_in, held_a, _ in samples
+    )
+
+    # AISLE_LEFT at each departure out of the zone, and only there
+    out = sorted((float(e.t), e.agv) for e in departures if e.from_node in members and e.to_node not in members)
+    inside = [e for e in departures if e.from_node in members and e.to_node in members]
+    assert [agv for _, agv in out] == ["A-1", "B-1"] and inside
+    assert [(t, subjects) for t, subjects, _, _ in spy.asked] == [(approx(t), {"aisle:W0"}) for t, _ in out]
+    (a_left, b_left) = (asked for asked in spy.asked)
+    assert a_left[3] == frozenset()  # A-1 is out of the aisle from its departure: nothing holds it for B-1
+    assert b_left[2] == frozenset()
+
+
+def test_the_test_policies_give_no_second_mission_into_a_held_aisle_until_it_is_left() -> None:
+    """W77 (W72's second half) with ``AppointmentNearest``: in SR-01, at 631.9, A-1 is given its second A mission into
+    ``rack-W0`` and B-1, free, is not given order 1's first B mission, whose pallet is in the same aisle (``W0`` is held
+    for it); the slot passes over the request and B-1's first mission is confirmed at an instant at which
+    ``AISLE_LEFT`` was raised for ``aisle:W0``, when nothing holds the aisle for it. No mission into the aisle is ever
+    confirmed while another vehicle's active mission holds it."""
+    asked: list[tuple[float, frozenset[str], frozenset[str], object]] = []
+
+    class Recording(AppointmentNearest):
+        def decide(self, view: PlantView) -> Assign | None:
+            answer = super().decide(view)
+            b = view.fleet_of("B").vehicles[0]
+            raised = frozenset(str(subject) for trigger, subject in view.raised() if trigger is PlantTrigger.AISLE_LEFT)
+            asked.append((view.now, raised, view.held_aisles(b), answer))
+            return answer
+
+    config = sr01_config()
+    env = plant_environment(config)
+    plant = build_plant(
+        env,
+        config,
+        controller=test_controller(config, missions_ab=Recording()),
+        demand=fixed_demand(orders_of(config, *SR01_ROWS)),
+    )
+    checked_run(plant, steps=STEPS, until=1100.0)()
+    assert env.failure is None
+    assigned = [(t, raised, held, answer) for t, raised, held, answer in asked if isinstance(answer, Assign)]
+    at_6319 = [answer for t, _, _, answer in assigned if t == approx(631.9)]
+    assert [(answer.agv.id, answer.destination.holder.id) for answer in at_6319] == [("A-1", "rack-W0")]
+    held_then = [held for t, _, held, answer in asked if t == approx(631.9) and answer is None]
+    assert held_then and set(held_then) == {frozenset({"aisle:W0"})}
+    (first_b, *_) = [entry for entry in assigned if entry[3].agv.id == "B-1"]
+    t, raised, held, _ = first_b
+    assert t > 631.9 and raised == {"aisle:W0"} and held == frozenset()

@@ -78,9 +78,10 @@ def confirmed_missions(plant: Plant) -> list[Mission]:
 def test_ac23_a_shared_pool_has_no_partition() -> None:
     """AC-23, F-02, F-05, W29 (SR-01 with shared A and B, ``N_A`` = ``N_B`` = 1, the parking areas of A and B of one
     place each): one fleet ``fleet-AB`` of two vehicles of one type; ``AB-1`` starts in ``parking-A`` and ``AB-2`` in
-    ``parking-B``. An order of two S1 pallets, its area assigned only once both are stored: first only A requests, and
-    both vehicles serve A (``AB-2`` takes the second pallet while ``AB-1`` carries the first); then only B requests, and
-    both serve B. No mission is refused ``wrong_fleet``: the run has no failure."""
+    ``parking-B``. An order of two S1 pallets, its area assigned only once both are stored: first only A requests, which
+    ``AB-1`` serves both (W77: while it carries the first into the one aisle, the aisle is held for ``AB-2``, and at
+    631.9 ``AB-1``, free in the aisle, is the nearest to the second; before W77 ``AB-2`` took it); then only B requests,
+    and both serve B, so ``AB-1`` serves both types. No mission is refused ``wrong_fleet``: the run has no failure."""
     config = sr01_config().with_overrides({"fleets.management_AB": "shared", "run.seed": SEED})
     plant: Plant
 
@@ -103,7 +104,8 @@ def test_ac23_a_shared_pool_has_no_partition() -> None:
     assert env.failure is None and invariants.checked > 0
     ab = [m for m in missions if m.fleet is fleet]
     kinds = [(mission_type(m.origin), m.agv.id) for m in ab]
-    assert kinds[:2] == [("A", "AB-1"), ("A", "AB-2")]
+    assert kinds[:2] == [("A", "AB-1"), ("A", "AB-1")]  # W77 (was AB-1, AB-2)
+    assert [m.confirmed_at for m in ab[:2]] == [approx(605.0), approx(631.9)]
     assert sorted(kinds[2:]) == [("B", "AB-1"), ("B", "AB-2")]
     assert all(m.concluded_at is not None for m in ab)
     last_a = max(m.concluded_at for m in ab[:2])

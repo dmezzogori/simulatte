@@ -101,6 +101,12 @@ class PlantCoordinator(Coordinator):
     here (:meth:`stored`): the pallet's warehouse entry time is set (:meth:`entered_at`) and ``PALLET_STORED`` raised
     with the pallet as subject.
 
+    **Aisles** (W72, companion G-38). `aisles` maps the id of each aisle zone, ``aisle:W<k>``, to the ids of its member
+    nodes (``PlantNetwork.aisle_zones``); :meth:`aisle_at` gives the aisle of a node. The plant's mission rules raise
+    ``AISLE_LEFT`` with the zone's id as subject when a vehicle departs from a node of an aisle to a node outside it.
+    The plant enforces nothing about aisles beyond the zone of its traffic controller: keeping one active mission per
+    aisle is a rule of a policy (the view's :meth:`~simulatte.intralogistics.plant.view.PlantView.held_aisles`).
+
     **Areas and commitment** (A-10 to A-13, A-30 to A-32, C-04, C-05). `areas` maps each staging area, by (dock, area),
     to its dock; each must be a :class:`~simulatte.intralogistics.plant.holders.ShippingArea` (``TypeError`` otherwise),
     whose drop-off and pick-up ends come here (:meth:`staged`, :meth:`unstaged`). An
@@ -156,6 +162,7 @@ class PlantCoordinator(Coordinator):
         lines: Sequence[ProductionLine],
         racks: Sequence[Rack] = (),
         areas: Mapping[StagingArea, Dock] = MappingProxyType({}),
+        aisles: Mapping[str, Sequence[str]] = MappingProxyType({}),
         roles: Mapping[str, Fleet],
         config: PlantConfig,
         horizon: float,
@@ -194,6 +201,9 @@ class PlantCoordinator(Coordinator):
         self._assignments = 0  # the sequence number of the last area assignment (A-11)
         self._commitments: weakref.WeakKeyDictionary[Pallet, ShippingOrder] = weakref.WeakKeyDictionary()
         self._access: dict[Node, StagingArea] | None = None  # each row's access nodes, resolved on first use
+        self._aisles: Mapping[str, str] = MappingProxyType(  # each node id of an aisle zone and the zone's id (W72)
+            {member: aisle for aisle, members in aisles.items() for member in members}
+        )
         self._roles: Mapping[str, Fleet] = MappingProxyType(dict(roles))
         self._config = config
         self._production_times = production_times(config)
@@ -393,6 +403,10 @@ class PlantCoordinator(Coordinator):
                 lane.nodes[end]: area for area in self._areas for lane in area.lanes() for end in (0, -1)
             }
         return access.get(node)
+
+    def aisle_at(self, node: Node | str) -> str | None:
+        """The id of the aisle zone (W72, G-38) of which `node`, or the node of that id, is a member, or None."""
+        return self._aisles.get(node if isinstance(node, str) else node.id)
 
     def orders(self) -> tuple[ShippingOrder, ...]:
         """The orders issued so far, by sequence."""

@@ -660,9 +660,11 @@ def test_ordinal_is_creation_order_across_removals() -> None:
 
 def test_the_trigger_sets() -> None:
     """F-24: the sets name ``PLACE_FREED`` (a charged vehicle leaving its station's place, W55) and ``ROW_LEFT``
-    (W59); missions C listen to ``MISSION_REVOKED`` (E-08); the members of the plant's triggers."""
+    (W59); missions A and B listen to ``AISLE_LEFT`` (W72), missions C do not; missions C listen to
+    ``MISSION_REVOKED`` (E-08); the members of the plant's triggers."""
     for listens in (MISSIONS_AB_TRIGGERS, MISSIONS_C_TRIGGERS):
         assert Trigger.PLACE_FREED in listens and PlantTrigger.ROW_LEFT in listens
+    assert PlantTrigger.AISLE_LEFT in MISSIONS_AB_TRIGGERS and PlantTrigger.AISLE_LEFT not in MISSIONS_C_TRIGGERS
     assert PlantTrigger.MISSION_REVOKED in MISSIONS_C_TRIGGERS and PlantTrigger.MISSION_REVOKED in MISSIONS_AB_TRIGGERS
     assert AREA_ASSIGNMENT_TRIGGERS == {
         PlantTrigger.ORDER_ISSUED,
@@ -684,6 +686,7 @@ def test_the_trigger_sets() -> None:
             "COLUMN_OPENED",
             "PALLET_STAGED",
             "ROW_LEFT",
+            "AISLE_LEFT",
             "COLUMN_DONE",
             "AREA_FREED",
             "TRUCK_IN_YARD",
@@ -771,7 +774,7 @@ class JointWithoutRest(PlantController):
 def test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails() -> None:
     """F-13, F-20 (design §5.4, W56; Review Focus 5 for a joint controller): a joint controller decides rest whether or
     not it fills `rest`, so the round's end checks F-13 for it. SR-01's first order under a joint controller that
-    decides as the test policies and never moves an idle vehicle: A-1 is left idle on the rack service node ``W0:1``
+    decides as the test policies and never moves an idle vehicle: A-1 is left idle on the rack service node ``W0:2``
     after an A drop-off, and the run fails ``invalid_decision`` with slot ``controller``, rule
     ``stay_on_service_node`` and ``rule_id`` F-13. Before, ``decides_rest`` was false for it and A-1 stood there to the
     horizon with no failure."""
@@ -793,9 +796,9 @@ def test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails() -> N
         "stay_on_service_node",
     )
     assert dict(diagnosis.inputs or {})["rule_id"] == "F-13" and diagnosis.vehicles == ("A-1",)
-    assert diagnosis.time == approx(792.5) and invariants.checked > 0  # A6 concluded (W72 moved it from 786.2)
+    assert diagnosis.time == approx(756.9) and invariants.checked > 0  # A6 concluded (W72: 786.2 to 792.5; W77)
     (a1,) = plant.fleets["A"].vehicles
-    assert a1.current_node.id == "W0:1" and a1.mission is None and not a1.queue
+    assert a1.current_node.id == "W0:2" and a1.mission is None  # W77 (was W0:1) and not a1.queue
 
 
 @pytest.mark.parametrize("slot", ["missions_ab", "missions_c"])

@@ -81,7 +81,9 @@ class PlantTrigger(StrEnum):
     The other members name the changes of staging, docks and dedication that the companion's slots listen to (F-24):
     ``AREA_ASSIGNED`` (A-10, subject the order), ``COLUMN_OPENED`` (A-31, subject the order, also for its column 11 at
     the assignment), ``PALLET_STAGED`` (the end of a drop-off in staging, subject the pallet), ``ROW_LEFT`` (a vehicle
-    leaves a staging row's access node, in either direction, W59, F-34; subject the area), ``COLUMN_DONE`` (A-33,
+    leaves a staging row's access node, in either direction, W59, F-34; subject the area), ``AISLE_LEFT`` (a vehicle
+    leaves a service aisle: it departs from a node of the aisle's zone to a node outside it, W72, W77, G-38; subject the
+    zone's id, ``aisle:W<k>``), ``COLUMN_DONE`` (A-33,
     subject the order), ``AREA_FREED`` (A-13, subject the area), ``TRUCK_IN_YARD`` (T-01, subject the order whose truck
     arrived), ``TRUCK_ADMITTED`` (T-03, subject the order whose truck entered), ``DOCK_FREED`` (T-07, subject the
     dock), ``ORDER_COMPLETED`` (T-07, subject the order) and ``DEDICATION_ENDED`` (F-03, E-08, subject the
@@ -97,6 +99,7 @@ class PlantTrigger(StrEnum):
     COLUMN_OPENED = "column_opened"
     PALLET_STAGED = "pallet_staged"
     ROW_LEFT = "row_left"
+    AISLE_LEFT = "aisle_left"
     COLUMN_DONE = "column_done"
     AREA_FREED = "area_freed"
     TRUCK_IN_YARD = "truck_in_yard"
@@ -123,12 +126,15 @@ MISSIONS_AB_TRIGGERS: frozenset[StrEnum] = frozenset(
         PlantTrigger.MISSION_REVOKED,
         Trigger.PLACE_FREED,
         PlantTrigger.ROW_LEFT,
+        PlantTrigger.AISLE_LEFT,
         Trigger.TIMER,
     }
 )
 """The triggers of the missions A and B slot (F-24): a pallet ready on a line, a rack slot freed, a pallet stored, an
 area assigned, a column opened, a vehicle free (idle; a charged vehicle leaving its station's place, ``PLACE_FREED``,
-F-15, W55; a mission returned after a give-up), a mission revoked, a vehicle leaving a staging row (W59), its timer."""
+F-15, W55; a mission returned after a give-up), a mission revoked, a vehicle leaving a staging row (W59), a vehicle
+leaving a service aisle (W77: a policy that keeps one active mission per aisle asks again when it is freed), its
+timer. Missions C do not listen to ``AISLE_LEFT``: they neither start nor end in a rack."""
 
 MISSIONS_C_TRIGGERS: frozenset[StrEnum] = frozenset(
     {

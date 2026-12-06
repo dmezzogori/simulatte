@@ -91,7 +91,9 @@ class PlantRules(MissionRules):
     change, C-05); ``concluded`` of a mission into a truck lets the coordinator check the truck's departure
     (``coordinator.loaded``, T-07), the vehicle being out of the truck then; ``departed`` raises ``ROW_LEFT`` with the
     area as subject when the node left is an access node of a staging row, in either direction (W59, F-34: the
-    executor keeps the direction, ``fleet.executor.head(agv)``).
+    executor keeps the direction, ``fleet.executor.head(agv)``), and ``AISLE_LEFT`` with the aisle zone's id as subject
+    when the node left is a node of an aisle zone and the vehicle's motion goes to a node outside that zone (W72, W77,
+    G-38; the motion is set before the departure is told).
 
     Dedication (F-03): under dedicated management, ``confirmed`` of a vehicle's first C mission for a truck dedicates
     the vehicle to it (``dedication.started``). ``charging`` (E-08), called by ``Fleet.charge`` after its validation
@@ -236,3 +238,9 @@ class PlantRules(MissionRules):
         area = coordinator.access_area(node)
         if area is not None:
             coordinator.raise_trigger(PlantTrigger.ROW_LEFT, area)
+        aisle = coordinator.aisle_at(node)
+        if aisle is not None:
+            motion = agv.motion
+            target = None if motion is None else motion.get("to")
+            if not isinstance(target, str) or coordinator.aisle_at(target) != aisle:
+                coordinator.raise_trigger(PlantTrigger.AISLE_LEFT, aisle)

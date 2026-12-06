@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Literal, cast
 
 from simulatte.intralogistics.control import InvalidDecision
 from simulatte.intralogistics.lanes import lane_route
+from simulatte.intralogistics.mission import MissionState
 from simulatte.intralogistics.pallet import Pallet, Position, PositionState
 from simulatte.intralogistics.plant.rules import mission_type
 from simulatte.intralogistics.rack import Rack
@@ -37,6 +38,12 @@ if TYPE_CHECKING:
 
 __all__ = ["COMMITMENT_STATES", "CommitmentState", "PlantView"]
 
+_A_DONE = frozenset({MissionState.CONCLUDED, MissionState.REVOKED})
+"""The states in which an A mission no longer holds its aisle (W77)."""
+
+_B_TO_PICK = frozenset({MissionState.CONFIRMED, MissionState.UNLOADED_TRAVEL, MissionState.PICKING_UP})
+"""The states in which a B mission still holds its aisle: until its pallet is picked up (W77)."""
+
 CommitmentState = Literal["in_rack", "to_staging", "in_staging", "to_truck", "delivered"]
 """The state of a committed pallet (C-04): in the rack awaiting its pick-up, on board towards staging, in staging, on
 board towards the truck, delivered (in its truck, or gone with it)."""
@@ -49,12 +56,12 @@ class PlantView(View):
     """The plant coordinator's read-only view of the live state, passed to every slot of the plant (F-22).
 
     It holds every query of the generic view and the plant's: the orders, the production lines and the batches, the
-    pallets ready on the lines, the racks and their free slots, the warehouse entry of a pallet, the staging areas and
-    the orders they hold, the stock and the commitment of pallets with each order's committed pallets by state, the
-    position each order's next drop-off may take, the pallets
-    its C missions may pick and the truck position they may fill, the docks with their queues and the yard, the fleets
-    by role and their free vehicles, the dedication of C vehicles to trucks, lengths over the plant's network, and the
-    storage and retrieval slots' answers.
+    pallets ready on the lines, the racks and their free slots, the aisle of a slot and the aisles held for a vehicle
+    (W72), the warehouse entry of a pallet, the staging areas and the orders they hold, the stock and the commitment
+    of pallets with each order's committed pallets by state, the position each order's next drop-off may take, the
+    pallets its C missions may pick and the truck position they may fill, the docks with their queues and the yard,
+    the fleets by role and their free vehicles, the dedication of C vehicles to trucks, lengths over the plant's
+    network, and the storage and retrieval slots' answers.
     Lists are tuples in a fixed order.
     """
 
@@ -160,6 +167,59 @@ class PlantView(View):
         """The warehouse entry time of `pallet`, the end of its base drop-off into a rack slot (C-01, K-05); None before
         it."""
         return self._plant.entered_at(pallet)
+
+    # Aisles (W72, W77, G-38)
+
+    def aisle_of(self, position: Position) -> str | None:
+        """The id of the aisle zone (``aisle:W<k>``, W72, G-38) that serves the rack slot `position`, or None for a
+        position that is not a slot of the plant's racks."""
+        rack = position.holder
+        if not isinstance(rack, Rack) or not any(rack is known for known in self._plant.racks):
+            return None
+        return self._plant.aisle_at(rack.aisle_node(rack.vertical(position)))
+
+    def vehicle_aisle(self, agv: AGV) -> str | None:
+        """The aisle `agv` is in (W77): the aisle zone of the node its motion goes to while it moves, else of its
+        node; None for a vehicle elsewhere or without a node. A vehicle that departs out of an aisle is out of it from
+        its departure, when ``AISLE_LEFT`` is raised."""
+        motion = agv.motion
+        if motion is not None:
+            target = motion.get("to")
+            return self._plant.aisle_at(target) if isinstance(target, str) else None
+        if not agv._has_node():
+            return None
+        node = agv.current_node
+        return None if node is None else self._plant.aisle_at(node)
+
+    def held_aisles(self, agv: AGV) -> frozenset[str]:
+        """The aisles held for `agv` (W77, W72's second half: a rule of the reference policies, not of the plant): an
+        aisle is held for it while another vehicle of the plant is in it (:meth:`vehicle_aisle`), or while another
+        vehicle's confirmed mission, in progress or queued, has its rack service still to do there: an A mission, into a
+        slot of the aisle, until it is concluded; a B mission, from a slot of the aisle, until its pallet is picked up.
+        A policy that gives `agv` no mission whose rack slot is in one of them keeps at most one active mission per
+        aisle; it is asked again at ``AISLE_LEFT``, ``MISSION_REVOKED`` and the triggers of a vehicle's mission
+        ending."""
+        held: set[str] = set()
+        for fleet in self.fleets():
+            for other in fleet.vehicles:
+                if other is agv:
+                    continue
+                aisle = self.vehicle_aisle(other)
+                if aisle is not None:
+                    held.add(aisle)
+                for mission in (other.mission, *other.queue):
+                    if mission is None:
+                        continue
+                    kind = mission_type(mission.origin)
+                    if kind == "A" and mission.state not in _A_DONE:
+                        aisle = self.aisle_of(mission.destination)
+                    elif kind == "B" and mission.state in _B_TO_PICK:
+                        aisle = self.aisle_of(mission.origin)
+                    else:
+                        continue
+                    if aisle is not None:
+                        held.add(aisle)
+        return frozenset(held)
 
     def stock(self, sku: SKU) -> tuple[Pallet, ...]:
         """The pallets of `sku` available in the racks (C-03): in a rack slot, with no exit reservation and committed to

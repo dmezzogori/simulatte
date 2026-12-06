@@ -7,9 +7,10 @@ companion's reference policies choose (§15, P3-D11), with ties broken by the sm
   every one of them, in that order (``RandomNearestSlot`` draws among the first).
 - :class:`OldestPallet` (retrieval): the available pallets of the SKU by warehouse entry (``FifoPallet``).
 - :class:`AppointmentNearest` (missions A and B): the first ready pallet, in the view's order, whose fleet has a free
-  vehicle goes to the first slot of the storage slot, with the free vehicle nearest to it; then the B requests of the
-  assigned orders, each to its ``drop_position``, with the retrieval slot's first pallet and the free B vehicle nearest
-  to it.
+  vehicle goes to the first slot of the storage slot outside the aisles held for the free vehicle nearest to it; then
+  the B requests of the assigned orders, each to its ``drop_position``, with the retrieval slot's first pallet outside
+  the aisles held for the free B vehicle nearest to it (W72's second half, W77: at most one active mission per rack
+  aisle; ``aisle_rule=False`` switches it off).
 - :class:`AssignmentNearest` (missions C): the orders whose truck is at its dock, by assignment sequence; the first
   pallet of ``pick_pallets`` into the first free position of the truck, with the free C vehicle nearest to it that the
   dedication allows (``ByAssignmentNearestVehicle``, without its row rule).
@@ -113,19 +114,34 @@ def _nearest(view: PlantView, vehicles: tuple[AGV, ...], origin: Position) -> AG
 
 
 class AppointmentNearest:
-    """Missions A and B (F-24; §15, ``ByAppointmentNearestVehicle`` without its row rule F-34).
+    """Missions A and B (F-24; §15, ``ByAppointmentNearestVehicle`` without its row rule F-34), keeping at most one
+    active mission per rack aisle (W72's second half, W77: a rule of the reference policies, ``view.held_aisles``;
+    `aisle_rule` false switches it off, for the comparison with the hand-derived chronology of SR-01's first order).
 
     A requests first: the pallets ready on the lines in ``view.ready_pallets()`` order (the appointment of their batch's
     order, then the instant each was ready), skipping those whose A mission is confirmed; for the first whose fleet has
-    a free vehicle and for which the storage slot proposes a slot, the free vehicle of least ``(route cost from its
-    start to the pallet, index in its fleet)`` takes it to the storage slot's first slot.
+    a free vehicle and for which the storage slot proposes a slot outside the aisles held for the free vehicle of least
+    ``(route cost from its start to the pallet, index in its fleet)``, that vehicle takes it to the first such slot.
 
     Then B requests: the assigned orders by (appointment, sequence); for each, its ``drop_position`` (A-31) and its SKUs
-    in composition order with a positive residual; for the first SKU for which the retrieval slot proposes a pallet,
-    the free B vehicle of least ``(route cost from its start to the pallet, index in its fleet)`` takes its first pallet
-    to that position. One decision per answer, no queue; None when no request can be served."""
+    in composition order with a positive residual; for the first SKU for which the retrieval slot proposes a pallet
+    outside the aisles held for the free B vehicle of least ``(route cost from its start to the pallet, index in its
+    fleet)``, that vehicle takes the first such pallet to that position. A request that the rule alone leaves unserved
+    is passed over for the next; the slot is asked again when a vehicle leaves an aisle (``AISLE_LEFT``). One decision
+    per answer, no queue; None when no request can be served.
+
+    Because A requests are served first, the rule starves B in a single-aisle plant: in SR-01, B1 waits from 631.9 to
+    760.3 while A-1 chains its A missions into the one aisle (plan 4's reference policies serve a held aisle by the
+    oldest open request instead, W78)."""
 
     listens: frozenset[StrEnum] = MISSIONS_AB_TRIGGERS
+
+    def __init__(self, *, aisle_rule: bool = True) -> None:
+        self.aisle_rule = aisle_rule
+
+    def _held(self, view: PlantView, agv: AGV) -> frozenset[str]:
+        """The aisles held for `agv` (W77), none with the rule off."""
+        return view.held_aisles(agv) if self.aisle_rule else frozenset()
 
     def decide(self, view: PlantView) -> Assign | None:
         for pallet in view.ready_pallets():
@@ -138,7 +154,11 @@ class AppointmentNearest:
             slots = view.storage(pallet)
             if not slots:  # K-06: no free slot, the pallet waits on its line
                 continue
-            return Assign(pallet, slots[0], agv)
+            held = self._held(view, agv)
+            slot = next((slot for slot in slots if view.aisle_of(slot) not in held), None)
+            if slot is None:  # W72: every proposed slot is in an aisle held for the vehicle
+                continue
+            return Assign(pallet, slot, agv)
         vehicles = view.free_vehicles(view.fleet_of("B"))
         if not vehicles:
             return None
@@ -150,12 +170,15 @@ class AppointmentNearest:
             for sku, _ in order.composition:
                 if order.residual(sku) <= 0:
                     continue
-                for pallet in view.retrieval(order, sku)[:1]:
+                for pallet in view.retrieval(order, sku):
                     origin = pallet.holder
                     assert origin is not None
                     agv = _nearest(view, vehicles, origin)
-                    if agv is not None:
-                        return Assign(pallet, destination, agv)
+                    if agv is None:
+                        break
+                    if view.aisle_of(origin) in self._held(view, agv):  # W72: the next pallet of the slot's answer
+                        continue
+                    return Assign(pallet, destination, agv)
         return None
 
 
@@ -194,18 +217,19 @@ class AssignmentNearest:
         return None
 
 
-def test_controller(config: PlantConfig, **overrides: Any) -> PlantController:
+def test_controller(config: PlantConfig, *, aisle_rule: bool = True, **overrides: Any) -> PlantController:
     """A :class:`PlantController` with every slot filled: area assignment :class:`ReleaseFirstFree`, storage
     :class:`NearestSlotFirst`, retrieval :class:`OldestPallet`, missions A and B :class:`AppointmentNearest`, missions
     C :class:`AssignmentNearest`, rest ``NearestParking``, traffic ``WaitOnly``, routing ``ShortestDistanceRouter``
-    and, with the battery active, charging ``ThresholdThenFull(0.2)``. `overrides` replace slots, None leaving one
-    out."""
+    and, with the battery active, charging ``ThresholdThenFull(0.2)``. `aisle_rule` false switches off W77's rule in
+    :class:`AppointmentNearest` (one active mission per rack aisle, on by default). `overrides` replace slots, None
+    leaving one out."""
     active = config.with_defaults().energy.battery == "active"
     slots: dict[str, Any] = {
         "area_assignment": ReleaseFirstFree(),
         "storage": NearestSlotFirst(),
         "retrieval": OldestPallet(),
-        "missions_ab": AppointmentNearest(),
+        "missions_ab": AppointmentNearest(aisle_rule=aisle_rule),
         "missions_c": AssignmentNearest(),
         "rest": NearestParking(),
         "charging": ThresholdThenFull(0.2) if active else None,

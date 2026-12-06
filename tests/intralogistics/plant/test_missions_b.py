@@ -139,7 +139,9 @@ def test_order_1_of_sr01_goes_to_staging() -> None:
     chronology; each confirmation commits its pallet (``commitment.made``), column 10 opens at the third drop-off of
     column 11 (805.2). After its last drop-off B-1, with no mission, is sent out of the area by ``NearestParking``
     (A-34). ``ROW_LEFT`` is raised, subject the area, at each departure from a row's access node (into the row and out
-    to its junction) and at no other departure. ``PlantInvariants`` (C-04, A-11) hold after every event."""
+    to its junction) and at no other departure. ``PlantInvariants`` (C-04, A-11) hold after every event. The times are
+    the hand-derived chronology's, so the test policies run with W77's aisle rule off (addendum of 2026-12-06, 20:15).
+    """
     config = sr01_config().replace("run.seed", SEED)
     spy_asked: list[tuple[float, tuple[tuple[StrEnum, object | None], ...]]] = []
 
@@ -149,7 +151,7 @@ def test_order_1_of_sr01_goes_to_staging() -> None:
         def decide(self, view: PlantView) -> None:
             spy_asked.append((view.now, view.raised()))
 
-    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), missions_c=RowSpy())
+    plant = plant_of(config, orders_of(config, SR01_ROWS[0]), aisle_rule=False, missions_c=RowSpy())
     env = plant.env
     invariants = PlantInvariants(plant)
     confirmed: list[MissionConfirmed] = []

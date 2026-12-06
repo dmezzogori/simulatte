@@ -243,7 +243,8 @@ def build_plant(env: Environment, config: PlantConfig, *, controller: PlantContr
     - the fleets ``fleet-A``, ``fleet-B``, ``fleet-C`` (separate management) or ``fleet-AB``, ``fleet-C`` (shared,
       F-02), each with the parking areas and stations of G-35; the SKUs ``SKU(id, 1.0, 1.0)`` in master order;
     - the :class:`~simulatte.intralogistics.plant.coordinator.PlantCoordinator` ``coordinator`` with the controller,
-      the racks, the staging areas with their docks and the fleet of each role, whose intake starts at activation;
+      the racks, the staging areas with their docks, the member nodes of each aisle zone (W72) and the fleet of each
+      role, whose intake starts at activation;
     - each slot of the controller that defines ``attach`` gets, once, the stream ``policy.<slot name>`` of the
       environment (R-02), in the order of :data:`SLOT_NAMES`;
     - explicit layout placements of the racks and the staging areas at their boxes (:func:`_rack_box`, G-11); the
@@ -397,6 +398,10 @@ class _Builder:
             lines=lines,
             racks=racks,
             areas={area: docks[box.dock] for area, box in zip(areas, geometry.areas, strict=True)},
+            aisles={
+                zone: tuple(member for member in self.network.zones[zone]["members"] if isinstance(member, str))
+                for zone in self.network.aisle_zones
+            },
             roles={role: fleets["AB"] if fleets.get(role) is None else fleets[role] for role in ("A", "B")}
             | {"C": fleets["C"]},
             config=c,

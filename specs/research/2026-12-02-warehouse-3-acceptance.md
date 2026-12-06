@@ -4,6 +4,43 @@
 
 ## Changed expectations
 
+W72's second half, W77 (the test policies keep at most one active mission per rack aisle; "W72's second half (W77)"
+under Decisions). Every expectation below moved with that rule alone; no plan 1 or plan 2 expectation moved, and the
+trigger `AISLE_LEFT` with the rule switched off moves nothing (SR-01's AB decisions and its 171 events are those of the
+commit before).
+
+- `tests/intralogistics/plant/test_sr01.py::test_sr01_order_1_matches_the_chronology`: not re-pinned. It runs with
+  `test_controller(config, aisle_rule=False)`, since the hand derivation has no aisle rule; the fixture is unchanged
+  and is never set to a run. `test_sr01_runs_to_its_horizon_with_test_policies` runs with the rule on and pins, as
+  before, `PlantInvariants` (with the lane and aisle checks) and the orders' completion times: order 1 at 2052.3, three
+  orders by 3600 (2052.3, 2653.9, 3252.3), which the rule does not move.
+- `tests/intralogistics/plant/test_missions_b.py::test_order_1_of_sr01_goes_to_staging`: not re-pinned. It compares
+  with B1 to B6 of the hand chronology, so it runs with the rule off, like the chronology test.
+- `tests/intralogistics/plant/test_aisles.py::test_sr03a_runs_to_its_horizon_under_wait_only`: the gate asserted a
+  traffic wait for `aisle:W0`; with the rule there is none, and the waits for any aisle zone are pinned at 3 (52
+  without the rule; traffic waits 50 for 114). Failure, orders (7 of 10 complete at 1686.1 ... 3486.1) and the
+  vehicles' mission types unchanged.
+- `tests/intralogistics/plant/test_aisles.py::test_sr01_variants_run_to_their_horizons_under_wait_only[N_B=2]`: waits
+  for an aisle zone 0 (18 without the rule; no traffic wait at all); orders, instants and missions per vehicle
+  unchanged.
+- `tests/intralogistics/plant/test_aisles.py::test_sr01_variants_run_to_their_horizons_under_wait_only[shared]`:
+  missions per vehicle AB-1 33 and AB-2 27 (were 30 and 30), waits for an aisle zone 5 (15); orders and instants
+  unchanged.
+- `tests/intralogistics/plant/test_management.py::test_ac23_a_shared_pool_has_no_partition`: both A missions go to
+  AB-1 (were AB-1 then AB-2), confirmed at 605.0 and 631.9: while AB-1 carries the first pallet into the one aisle, the
+  aisle is held for AB-2, and at 631.9 AB-1, free in the aisle, is the nearest. Both vehicles still serve B, so AB-1
+  serves both types and AC-23 holds.
+- `tests/intralogistics/plant/test_missions_a.py::test_k06_a_pallet_waits_on_its_line_for_a_free_slot`: the third A
+  mission is confirmed at 747.1, not at the scripted B pick-up (721.9): the aisle is held for A-1 while B-1 is in it.
+  B-1 leaves the aisle at 723.4, but its fleet carries the generic `MissionRules` in this test (to script the
+  pick-up), so its departure raises no `AISLE_LEFT`, and the slot is next asked at B-1's drop-off in staging.
+- `tests/intralogistics/plant/test_round.py::test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails`:
+  the failure's time 792.5 to 756.9 (A6's conclusion, earlier with no traffic wait), on `W0:2` instead of `W0:1`.
+- `tests/intralogistics/plant/test_round.py::test_the_trigger_sets`: `PlantTrigger` gains `AISLE_LEFT`, which is in
+  `MISSIONS_AB_TRIGGERS` and not in `MISSIONS_C_TRIGGERS`.
+- Added, not changed: `test_aisles.py::test_an_aisle_is_held_by_a_vehicle_in_it_an_a_mission_until_concluded_and_a_b_mission_until_picked_up`
+  and `test_aisles.py::test_the_test_policies_give_no_second_mission_into_a_held_aisle_until_it_is_left`.
+
 W72 (a rack aisle admits one vehicle at a time; companion G-38 and G-36 as amended). Every expectation below moved
 with W72 alone: the aisle zones, the two-lane end aisles and no corridor over an aisle zone. No plan 1 or plan 2
 expectation moved (one generic test was added, below); no geometry or sizer expectation moved.
@@ -825,8 +862,8 @@ checked after every event, and with at least one wait for an aisle zone. Command
 
 The ruling (2026-12-06, the coordinator on Davide's delegation, with its addendum of 18:35 and the coordinator's
 corrections of the evening): a rack aisle admits one vehicle at a time. Built as the investigation's remedy A with A2;
-the second half of W72 (at most one active mission per aisle in the reference and test policies) is suspended and was
-not added; the report's mechanism 2 (a holder waiting to reverse still counts in its old direction in a derived
+the second half of W72 (at most one active mission per aisle in the reference and test policies) was suspended here
+and built later as W77 ("W72's second half (W77)", below); the report's mechanism 2 (a holder waiting to reverse still counts in its old direction in a derived
 corridor) is not changed in the generic controller.
 
 - **One zone per service aisle, not one per block.** `plant_network` declares for each service aisle `k` one zone
@@ -954,6 +991,47 @@ expectations ("The review of W72").
   `derive_corridors=False`, as the docstring said, and a single string raises `TypeError` at construction. Valid input
   behaves as before (the live lanes are read only when corridors are derived), so the generic benchmarks were not
   re-run. The keyword is documented in the intralogistics guide and the changelog.
+
+### W72's second half (W77)
+
+The ruling (2026-12-06, the coordinator on Davide's delegation: lifted from suspension at 19:50, carried out under the
+addendum of 20:15): the test policies keep at most one active mission per rack aisle, as the investigator's prototype
+does, with the trigger it needs in plant code. A rule of the reference policies, as W59 is for rows, not a check of the
+plant: nothing in the plant enforces it beyond the zone of W72, and no rule name is registered for it.
+
+- **The definition** (`PlantView.held_aisles(agv)`): an aisle is held for a vehicle while another vehicle is in it, or
+  while another vehicle's confirmed mission, in progress or queued, has its rack service still to do there: an A
+  mission until it is concluded, a B mission until its pallet is picked up. `PlantView.aisle_of(position)` gives the
+  aisle zone of a rack slot. The coordinator receives each aisle zone's member nodes from the builder
+  (`PlantCoordinator(aisles=)`, `aisle_at(node)`).
+- **A vehicle counts as in an aisle by where its motion goes, not by `current_node`** (`PlantView.vehicle_aisle`).
+  During an arc `current_node` is the node the vehicle left, so a vehicle departing out of the aisle would still count
+  as in it until it arrives; the prototype polled every second and did not see this. With a trigger at the departure,
+  the slot asked then would find the aisle still held and not be asked again. While a vehicle moves, its aisle is the
+  aisle of its motion's target (`agv.motion["to"]`); at rest, the aisle of its node.
+- **The trigger `AISLE_LEFT`** (`PlantTrigger`, subject the zone's id `aisle:W<k>`): raised by `PlantRules.departed`
+  when the node left is a node of an aisle zone and the vehicle's motion goes to a node outside that zone (the motion
+  is set before the departure is told). It is in `MISSIONS_AB_TRIGGERS` and not in `MISSIONS_C_TRIGGERS`: C missions
+  neither start nor end in a rack. It is raised only for a fleet that carries the plant's rules, as every fleet of
+  `build_plant` does. With it, no polling `Wait` is needed.
+- **The policy** (`AppointmentNearest`): an A request takes the storage slot's first slot outside the aisles held for
+  the vehicle chosen as before, a B request the retrieval slot's first pallet outside the aisles held for its chosen
+  vehicle; a request the rule alone leaves unserved is passed over for the next. Ties and orders are as before.
+  `test_controller(config, aisle_rule=False)` switches the rule off; it is on by default.
+- **The test policies serve A requests first and so starve B in a single-aisle plant**: in SR-01, B1 waits from 631.9
+  to 760.3 while A-1 chains its six A missions into the one aisle (each conclusion is followed at the same instant by
+  A-1's next A mission, A-1 still standing in the aisle); B-1 gets B1 at the `AISLE_LEFT` of A-1 leaving after A6.
+  Plan 4's named policies give a held aisle to the oldest open request whatever its fleet (W78).
+- **SR-01's first order with the rule** (measured, the fixture untouched): 89 of the 171 events differ, 83 shifted by
+  -35.6 to +128.4 s and 6 gone (the traffic waits of A2, A4 and A6: 0 waits for the fixture's 3). The first is B1's
+  confirmation, 631.9 to 760.3. A2 to A6 come 13.5 to 35.6 s earlier, B1 to B6 121.2 to 128.4 s later (column 10 opens
+  at 931.8 for 805.2), and A3 to A6 and B3 to B6 use other slots (A3 into `rack-W0/4` for `rack-W0/0`, which B1 has not
+  yet emptied). The C missions, the truck, the area and the orders do not move: order 1 completes at 2052.3, and SR-01
+  completes three orders by 3600 with and without the rule. So the chronology test runs with the rule off (addendum of
+  20:15), and one independent chronology with the rule on is derived in plan 4 for the named reference policy.
+- **The gates with the rule**: SR-03A, SR-01 with `N_B = 2` and SR-01 shared run to 3600 under `WaitOnly` with
+  `PlantInvariants` and no failure, completing the same orders at the same instants; SR-02 and AC-48 pass unchanged.
+  What moved is listed in Changed expectations.
 
 ### The gate review of parts A and B (fix wave)
 
