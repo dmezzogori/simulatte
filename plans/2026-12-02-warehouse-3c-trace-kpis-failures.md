@@ -354,7 +354,8 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   geometry and the node ids (the separator is `:`, part A, Task 37), the two-lane backbones and their limit (P3-D1; W71 and W73), the aisle zones of rack aisles, the two-lane end aisles and the known
   limit of derived corridors that no longer occurs in the plant (W72), the one-active-mission-per-aisle rule of the
   reference policies (W77, W78) and that a user's policy that queues vehicles for one aisle meets W71's limit under
-  `WaitOnly`, the geometry limits against the vehicle's length (Task 37: a row's junction and the legs behind a node of capacity 1 that
+  `WaitOnly`, that `ROW_LEFT` and `AISLE_LEFT` come from `PlantRules.departed` (a fleet whose rules are replaced, or a
+  subclass of `PlantRules` that overrides `departed` without `super()`, raises neither), the geometry limits against the vehicle's length (Task 37: a row's junction and the legs behind a node of capacity 1 that
   are shorter than `length` plus `min_gap`, where a rest or make-way move can leave a vehicle with its tail on the node
   it was asked to clear), the stock rest slots' single decision and the duty of a user's traffic controller that
   controls occupancy to call `Coordinator.released` (W68), the two cases W69 leaves open and its other limits (the W69 row: the move refuses every reaction while it waits on the junction, a `deadlock` failure under the standard policy; the first announcement holds through revoke-and-reassign and `replace_pallet`; a stalled run or an already-decided wait keeps the junction), `build_plant` and the

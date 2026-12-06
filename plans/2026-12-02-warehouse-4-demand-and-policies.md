@@ -159,7 +159,10 @@ plans build and were folded into them.
   raises `RuntimeError`, so that one instance cannot serve two plants and mix their draws.
 - **P4-D15 (AC-55 with named policies).** `RandomNearestSlot` draws the side of a vertical, which the derivation of
   Task 39 fixed to the smaller index; the companion states that the side changes no time (Appendix A). The re-run
-  compares rack positions by (rack, vertical, level) and everything else exactly.
+  compares rack positions by (rack, vertical, level) and everything else exactly. Amended 2026-12-06 (W77, W78): the
+  re-run compares with the chronology of SR-01's first order with the aisle rule on that this plan derives by hand
+  for the named reference policy (Task 57), not with Task 39's fixture, which has no aisle rule; the side of a vertical
+  is handled the same way in that derivation.
 - **P4-D16 (the row rule of the reference mission policies; AC-53 and the residual of P3-D1; companion F-34; W59,
   decided by Davide on 2026-12-02).** `ByAppointmentNearestVehicle` and `ByAssignmentNearestVehicle` never assign a
   mission whose staging-side position (a B destination, a C origin) lies in a row another vehicle holds: another
@@ -190,8 +193,14 @@ plans build and were folded into them.
   there (an A mission until concluded, a B mission until its pallet is picked up); `view.held_aisles(agv)` and
   `view.aisle_of(position)` give it, as plan 3b built them. The policy is asked again at `AISLE_LEFT` (plan 3b, in
   `MISSIONS_AB_TRIGGERS`). A held aisle is given to the oldest open request whatever its fleet (W78): A storage and B
-  retrieval requests form one queue by the request's opening time (the opening instant of each kind of request is
-  fixed in Task 56 and stated in its docstring), ties by request id; the
+  retrieval requests form one queue by the request's opening time, ties by request id. An A request opens when its
+  pallet is ready on its line (`view.ready_at`); a B request, one per assigned order and SKU of its composition with a
+  positive residual, opens when the order is assigned its area (A-10) and stays open until its residual is 0; request
+  ids number the requests in the order they open, one counter for both kinds, so the ids of the B requests of one
+  order follow its composition order. The within-kind order by appointment does not survive as a key: the queue's
+  only keys are the opening time and the id. It agrees with the appointment order wherever production and area
+  assignment follow the appointments (the lines produce batches, and `AssignAtRelease` assigns areas, by appointment),
+  and where they differ the opening time decides; the
   first request of that queue that can be served is served, and one passed over for the rule keeps its place. Reason:
   serving A first, as plan 3b's test policies do, starves retrieval in a single-aisle plant (B1 of SR-01 waits from
   631.9 to 760.3, about 128 s), which no real warehouse control accepts and which would make the benchmark's baseline
@@ -790,9 +799,11 @@ column opened (`AREA_ASSIGNED`, `COLUMN_OPENED`), a vehicle idle, returned or re
 `MISSION_RETURNED`, `MISSION_REVOKED`), a charged vehicle leaving its station (`PLACE_FREED`, P4-D8), a truck
 admitted, a pallet staged, a column done, a dedication ended (the C triggers), and a held row freed: a mission revoked
 (`MISSION_REVOKED`), a mission concluded (`VEHICLE_IDLE`), a vehicle leaving the row (`ROW_LEFT`), all in both mission
-sets (F-34, P4-D16).
+sets (F-34, P4-D16), and a held aisle freed: a mission revoked or concluded as for a row, and a vehicle leaving the
+aisle (`AISLE_LEFT`, in the missions A and B set; W77, P4-D18).
 
-- [ ] Tests (`test_reference_missions.py`): on SR-01 and SR-03A states set by scripted commands: A before B; a ready
+- [ ] Tests (`test_reference_missions.py`): on SR-01 and SR-03A states set by scripted commands: the A and B
+  requests in one queue by opening time, ties by request id (W78, P4-D18; no longer A before B); a ready
   pallet whose A mission is confirmed is skipped; the nearest vehicle by `route_length` with the tie by index (two
   AB vehicles at equal distance: `AB-1`); with no free A vehicle under separate management a B request is served;
   under shared management one pool; a B request whose SKU has no stock gives way to the next SKU of the same order;
@@ -811,6 +822,14 @@ sets (F-34, P4-D16).
   the area at one instant, no wait for a lane zone); `test_the_row_rule_under_shared_management` (SR-03A, four AB
   vehicles: an AB vehicle still in its row after a drop-off holds it; the B request into that row waits while an A
   request is served by another AB vehicle; the B mission is confirmed at `ROW_LEFT`).
+- [ ] Tests (`test_reference_missions.py`), the aisle rule (W77, W78, P4-D18), under `WaitOnly`:
+  `test_a_held_aisle_is_never_assigned` (every answer of a run of SR-01 and SR-03A names no rack slot in an aisle held
+  for its vehicle, checked at each answer as plan 3b's `test_aisles.py` does); `test_a_request_passed_over_is_confirmed_at_aisle_left`
+  (a B request whose pallet is in an aisle held by an A vehicle is confirmed at the instant of that vehicle's
+  `AISLE_LEFT`, not later); `test_the_oldest_request_first_across_fleets` (SR-01: an A request and a B request for the
+  same aisle open at different instants; when the aisle is freed the older one is served, whatever its fleet, and a
+  tie of opening times goes to the smaller request id); `test_a_passed_over_request_keeps_its_place` (a request
+  passed over for the aisle rule is served before a younger request for the same aisle once the aisle is freed).
 - [ ] Tests (`test_registry.py`): every name of the registry resolves to its class; `policy("charging",
   "ThresholdThenFull", threshold=0.3)`; an unknown name lists the slot's names; `policy("storage", "FifoPallet")`
   names `retrieval`; `plant_controller()` fills nothing and `build_plant` raises `PreflightError` listing every
@@ -856,7 +875,8 @@ Task 38) after every event.
 
 - [ ] AC-55: `test_ac55_sr01_order_1_with_named_policies`: SR-01 to 3600 compared with Task 39's fixture by Task 47's
   comparison, with rack positions compared by (rack, vertical, level) (P4-D15) and every other field, time and order
-  exactly; order 1's KPIs equal those of Task 47; orders 1 and 2 complete. A difference is handled as Task 47 says:
+  exactly; order 1's KPIs equal those that follow from the chronology with the rule on derived below (Task 47's
+  follow from Task 39's fixture, which has no aisle rule); orders 1 and 2 complete. A difference is handled as Task 47 says:
   investigated, never absorbed into the fixture. Amended 2026-12-06 (W77, W78): Task 39's fixture has no aisle rule,
   and the named policy carries one; so, once P4-D18's order of service is fixed and before the regression compares,
   one independent chronology of SR-01's first order with the rule on is derived by hand for the named reference

@@ -30,16 +30,20 @@ commit before).
   AB-1 (were AB-1 then AB-2), confirmed at 605.0 and 631.9: while AB-1 carries the first pallet into the one aisle, the
   aisle is held for AB-2, and at 631.9 AB-1, free in the aisle, is the nearest. Both vehicles still serve B, so AB-1
   serves both types and AC-23 holds.
-- `tests/intralogistics/plant/test_missions_a.py::test_k06_a_pallet_waits_on_its_line_for_a_free_slot`: the third A
-  mission is confirmed at 747.1, not at the scripted B pick-up (721.9): the aisle is held for A-1 while B-1 is in it.
-  B-1 leaves the aisle at 723.4, but its fleet carries the generic `MissionRules` in this test (to script the
-  pick-up), so its departure raises no `AISLE_LEFT`, and the slot is next asked at B-1's drop-off in staging.
+- `tests/intralogistics/plant/test_missions_a.py::test_k06_a_pallet_waits_on_its_line_for_a_free_slot`: now run
+  twice. With the rule off, the original assertion stands: the third A mission is confirmed at the scripted B pick-up
+  (721.9, `POSITION_FREED`). With the rule on, the aisle is held for A-1 while B-1 is in it, and the mission is
+  confirmed at B-1's `AISLE_LEFT` (723.449). The B mission is still confirmed under the generic `MissionRules` (its
+  area holds no order), but fleet B gets the plant's rules back right after, so B-1's departures are told to the
+  plant. (Before the review's fix the rules stayed generic, no `AISLE_LEFT` was raised, and the mission waited until
+  747.1.)
 - `tests/intralogistics/plant/test_round.py::test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails`:
   the failure's time 792.5 to 756.9 (A6's conclusion, earlier with no traffic wait), on `W0:2` instead of `W0:1`.
 - `tests/intralogistics/plant/test_round.py::test_the_trigger_sets`: `PlantTrigger` gains `AISLE_LEFT`, which is in
   `MISSIONS_AB_TRIGGERS` and not in `MISSIONS_C_TRIGGERS`.
 - Added, not changed: `test_aisles.py::test_an_aisle_is_held_by_a_vehicle_in_it_an_a_mission_until_concluded_and_a_b_mission_until_picked_up`
-  and `test_aisles.py::test_the_test_policies_give_no_second_mission_into_a_held_aisle_until_it_is_left`.
+  and `test_aisles.py::test_the_test_policies_give_no_second_mission_into_a_held_aisle_until_it_is_left` (every answer
+  checked against the held aisles), and, after the review, `test_aisles.py::test_the_aisle_rule_switch_applies_to_the_default_slot_only`.
 
 W72 (a rack aisle admits one vehicle at a time; companion G-38 and G-36 as amended). Every expectation below moved
 with W72 alone: the aisle zones, the two-lane end aisles and no corridor over an aisle zone. No plan 1 or plan 2
@@ -404,6 +408,9 @@ the slot and mission concluded at 631.9. No correction was needed.
 ### The test policies choose as the reference policies
 
 For every decision that touches order 1, the test policies of plan 3b choose what the reference policies of §15 do:
+this holds with W77's aisle rule off (`test_controller(config, aisle_rule=False)`, as the chronology test runs). With
+the rule on, the test policies serve A requests first and the named policies of plan 4 serve one queue by opening time
+(W78), so neither matches this derivation; plan 4 derives its own chronology with the rule on.
 
 - Area assignment, `AssignAtRelease` and `ReleaseFirstFree`: one decision, at 600 (assumption 6); both take the
   eligible orders by (appointment, sequence) and the first free area by (dock, area).
@@ -820,7 +827,10 @@ and plan 1's `ReservationController` grants the follower the aisle's corridor.
 The gate of the ruling W72, as committed tests in `tests/intralogistics/plant/test_aisles.py`, each under `WaitOnly`
 with `test_controller`, `PlantInvariants` after every event (their aisle check included) and a cap of 100,000 SimPy
 steps; each run is checked to reach its horizon without failure or `run.failed`, within the cap, with the invariants
-checked after every event, and with at least one wait for an aisle zone. Command:
+checked after every event, and with at least one wait for an aisle zone. The values below are those of the W72 build,
+before W77's aisle rule; with the rule on by default the gates pin 3, 0 and 5 waits for an aisle zone (SR-03A,
+`N_B = 2`, shared) and the shared run's missions AB-1 33 and AB-2 27, the orders and their instants unchanged (Changed
+expectations, W77). Command:
 `uv run --all-extras pytest tests/intralogistics/plant/test_aisles.py -p no:cacheprovider --no-cov`.
 
 - **SR-03A runs to 3600** (`test_sr03a_runs_to_its_horizon_under_wait_only`; before W72 `deadlock` at 443.43, above).
@@ -1032,6 +1042,15 @@ plant: nothing in the plant enforces it beyond the zone of W72, and no rule name
 - **The gates with the rule**: SR-03A, SR-01 with `N_B = 2` and SR-01 shared run to 3600 under `WaitOnly` with
   `PlantInvariants` and no failure, completing the same orders at the same instants; SR-02 and AC-48 pass unchanged.
   What moved is listed in Changed expectations.
+- **The review of the build (Fable, approved with fixes).** Its probes ran the committed rule on the investigation's
+  nine families: 0 failures in 450 runs, every run to its horizon (SR-04 to 432,000 s); mean orders SR-01 3.58, with
+  `N_B = 2` 3.68, shared 3.70, SR-03A 5.82, 7.00 and 6.56, SR-04 48.06; with `aisle_rule=False` every run equals the
+  commit before, on 400 runs; no lost wake-up. Its fixes: K-06 runs with the rule off and on and gives fleet B the
+  plant's rules back (above); the policy test checks every answer against the held aisles; `test_controller` refuses
+  `aisle_rule=False` together with a `missions_ab` override (`TypeError`); `held_aisles` names the two changes that free
+  an aisle with no trigger (a `replace_pallet` that moves a B mission's origin to another aisle, a segment out of an
+  aisle that stalls); `PlantTrigger` says that `ROW_LEFT` and `AISLE_LEFT` come from `PlantRules.departed`, so a fleet
+  whose rules are replaced, or a subclass that overrides `departed` without `super()`, raises neither.
 
 ### The gate review of parts A and B (fix wave)
 
