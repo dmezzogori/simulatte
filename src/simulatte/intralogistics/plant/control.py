@@ -87,7 +87,9 @@ class PlantTrigger(StrEnum):
     subject the order), ``AREA_FREED`` (A-13, subject the area), ``TRUCK_IN_YARD`` (T-01, subject the order whose truck
     arrived), ``TRUCK_ADMITTED`` (T-03, subject the order whose truck entered), ``DOCK_FREED`` (T-07, subject the
     dock), ``ORDER_COMPLETED`` (T-07, subject the order) and ``DEDICATION_ENDED`` (F-03, E-08, subject the
-    truck); each is raised by the rule that makes its change."""
+    truck); each is raised by the rule that makes its change. ``ROW_LEFT`` and ``AISLE_LEFT`` come from
+    ``PlantRules.departed``: a fleet whose rules are replaced, or a subclass of ``PlantRules`` that overrides
+    ``departed`` without calling ``super()``, raises neither."""
 
     ORDER_ISSUED = "order_issued"
     ORDER_RELEASED = "order_released"

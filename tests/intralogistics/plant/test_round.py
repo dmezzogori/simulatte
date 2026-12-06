@@ -798,7 +798,7 @@ def test_a_joint_controller_that_leaves_a_vehicle_on_a_service_node_fails() -> N
     assert dict(diagnosis.inputs or {})["rule_id"] == "F-13" and diagnosis.vehicles == ("A-1",)
     assert diagnosis.time == approx(756.9) and invariants.checked > 0  # A6 concluded (W72: 786.2 to 792.5; W77)
     (a1,) = plant.fleets["A"].vehicles
-    assert a1.current_node.id == "W0:2" and a1.mission is None  # W77 (was W0:1) and not a1.queue
+    assert a1.current_node.id == "W0:2" and a1.mission is None and not a1.queue  # W77 (was W0:1)
 
 
 @pytest.mark.parametrize("slot", ["missions_ab", "missions_c"])

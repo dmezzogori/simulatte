@@ -158,13 +158,14 @@ def test_order_1_of_sr01_is_stored() -> None:
 # --- K-06 ----------------------------------------------------------------------------------------------------------
 
 
-def test_k06_a_pallet_waits_on_its_line_for_a_free_slot() -> None:
+@pytest.mark.parametrize("aisle_rule", [False, True], ids=["rule-off", "rule-on"])
+def test_k06_a_pallet_waits_on_its_line_for_a_free_slot(aisle_rule: bool) -> None:
     """K-06, P-05: a rack of two slots (``N_x`` = ``N_y`` = 1, ``R`` 1, one level) and an order of three pallets. The
     third waits on its stand, and its line waits with it (no production starts), until a scripted B pick-up frees a
-    slot (``POSITION_FREED``, 721.9); its A mission, to that slot, is confirmed only after B-1 has left the aisle
-    (W77: the aisle is held for A-1 while B-1 is in it; before W77, at the pick-up). B-1 leaves it at 723.4, but its
-    fleet carries the generic rules here, so its departure raises no ``AISLE_LEFT``: the slot is next asked, and the
-    mission confirmed, at 747.1, at B-1's drop-off in staging."""
+    slot (``POSITION_FREED``, 721.9). With W77's aisle rule off, its A mission is confirmed at that instant, to that
+    slot. With the rule on, the aisle is held for A-1 while B-1 is in it, and the A mission is confirmed when B-1
+    leaves the aisle (``AISLE_LEFT``, 723.449). The B mission is confirmed under the generic rules (no order holds the
+    area), then fleet B gets the plant's rules back, which raise ``AISLE_LEFT``."""
     config = sr01_config().with_overrides(
         {
             "warehouse.N_x": 1,
@@ -174,7 +175,9 @@ def test_k06_a_pallet_waits_on_its_line_for_a_free_slot() -> None:
             "run.seed": SEED + 1,
         }
     )
-    plant = plant_of(config, orders_of(config, (600.0, (("S1", 3),))), area_assignment=IdleSlot())  # no B mission
+    plant = plant_of(
+        config, orders_of(config, (600.0, (("S1", 3),))), aisle_rule=aisle_rule, area_assignment=IdleSlot()
+    )  # no B mission
     (rack,) = plant.racks
     assert rack.capacity == 2
     env = plant.env
@@ -185,7 +188,7 @@ def test_k06_a_pallet_waits_on_its_line_for_a_free_slot() -> None:
     departures: list[AgvMoveStarted] = []
     env.bus.subscribe(departures.append, (AgvMoveStarted,))
     fleet_b = plant.fleets["B"]
-    fleet_b.rules = MissionRules()  # the scripted pick-up that frees a slot; the A missions keep the plant's rules
+    rules = fleet_b.rules
     line = plant.lines[0]
     waiting: list[tuple[float, str, int]] = []
     taken: list[Mission] = []
@@ -198,7 +201,9 @@ def test_k06_a_pallet_waits_on_its_line_for_a_free_slot() -> None:
         waiting.append((float(env.now), line.state, len(started)))
         pallet = rack.positions[0].pallet
         assert pallet is not None
+        fleet_b.rules = MissionRules()  # the scripted B mission that frees a slot, into an area with no order
         taken.append(fleet_b.assign(pallet, plant.areas[0].position(2, 10), fleet_b.vehicles[0]))
+        fleet_b.rules = rules  # the plant's rules again: B-1's departures are told to the plant
 
     env.process(script())
     checked_run(plant, steps=STEPS, until=1000.0)()
@@ -213,14 +218,17 @@ def test_k06_a_pallet_waits_on_its_line_for_a_free_slot() -> None:
     (start, state, count), (later, state_later, count_later) = waiting
     assert (state, state_later) == ("awaiting_pickup", "awaiting_pickup") and count == count_later == 3
     third = a_missions[2]
-    assert b_mission.picked_up_at == approx(721.9) and third.confirmed_at == approx(747.1)  # W77
-    aisle = {member for member in plant.network.zones["aisle:W0"]["members"] if isinstance(member, str)}
-    (left,) = [
-        e.t
-        for e in departures
-        if e.agv == "B-1" and e.from_node in aisle and e.to_node not in aisle and e.t >= b_mission.picked_up_at
-    ][:1]
-    assert left == pytest.approx(723.4, abs=0.05) and third.confirmed_at > left and third.confirmed_at > later
+    assert b_mission.picked_up_at == approx(721.9) and third.confirmed_at > later
+    if not aisle_rule:
+        assert third.confirmed_at == approx(b_mission.picked_up_at)
+    else:  # W77: at B-1's departure out of the aisle's zone after its pick-up
+        aisle = {member for member in plant.network.zones["aisle:W0"]["members"] if isinstance(member, str)}
+        left = [
+            e.t
+            for e in departures
+            if e.agv == "B-1" and e.from_node in aisle and e.to_node not in aisle and e.t >= b_mission.picked_up_at
+        ]
+        assert third.confirmed_at == approx(left[0]) and left[0] == pytest.approx(723.449, abs=1e-3)
     assert third.pallet.created_at < start  # ready before both slots were full, and kept waiting
     picked = (600.0, a_missions[0].picked_up_at, a_missions[1].picked_up_at)
     assert [event.t for event in started] == [approx(t) for t in picked]

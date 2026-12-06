@@ -198,7 +198,10 @@ class PlantView(View):
         slot of the aisle, until it is concluded; a B mission, from a slot of the aisle, until its pallet is picked up.
         A policy that gives `agv` no mission whose rack slot is in one of them keeps at most one active mission per
         aisle; it is asked again at ``AISLE_LEFT``, ``MISSION_REVOKED`` and the triggers of a vehicle's mission
-        ending."""
+        ending. Two changes free an aisle with no trigger of their own: a ``replace_pallet`` that moves a B mission's
+        origin to another aisle frees the first aisle, and a vehicle whose segment out of an aisle stalls (an infinite
+        travel time) counts as out of the aisle from the stall, with no departure told; a policy that passed over a
+        request for that aisle is asked again only at the next trigger it listens to."""
         held: set[str] = set()
         for fleet in self.fleets():
             for other in fleet.vehicles:

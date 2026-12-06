@@ -289,9 +289,10 @@ def test_the_test_policies_give_no_second_mission_into_a_held_aisle_until_it_is_
     """W77 (W72's second half) with ``AppointmentNearest``: in SR-01, at 631.9, A-1 is given its second A mission into
     ``rack-W0`` and B-1, free, is not given order 1's first B mission, whose pallet is in the same aisle (``W0`` is held
     for it); the slot passes over the request and B-1's first mission is confirmed at an instant at which
-    ``AISLE_LEFT`` was raised for ``aisle:W0``, when nothing holds the aisle for it. No mission into the aisle is ever
-    confirmed while another vehicle's active mission holds it."""
+    ``AISLE_LEFT`` was raised for ``aisle:W0``, when nothing holds the aisle for it. No answer of the slot to 1100
+    names a rack slot in an aisle held for the vehicle it names."""
     asked: list[tuple[float, frozenset[str], frozenset[str], object]] = []
+    into_held: list[Assign] = []
 
     class Recording(AppointmentNearest):
         def decide(self, view: PlantView) -> Assign | None:
@@ -299,6 +300,11 @@ def test_the_test_policies_give_no_second_mission_into_a_held_aisle_until_it_is_
             b = view.fleet_of("B").vehicles[0]
             raised = frozenset(str(subject) for trigger, subject in view.raised() if trigger is PlantTrigger.AISLE_LEFT)
             asked.append((view.now, raised, view.held_aisles(b), answer))
+            if isinstance(answer, Assign):
+                rack_side = answer.destination if view.aisle_of(answer.destination) else answer.pallet.holder
+                assert rack_side is not None
+                if view.aisle_of(rack_side) in view.held_aisles(answer.agv):
+                    into_held.append(answer)
             return answer
 
     config = sr01_config()
@@ -319,3 +325,15 @@ def test_the_test_policies_give_no_second_mission_into_a_held_aisle_until_it_is_
     (first_b, *_) = [entry for entry in assigned if entry[3].agv.id == "B-1"]
     t, raised, held, _ = first_b
     assert t > 631.9 and raised == {"aisle:W0"} and held == frozenset()
+    assert len(assigned) == 12 and into_held == []  # order 1's six A and six B missions, none into a held aisle
+
+
+def test_the_aisle_rule_switch_applies_to_the_default_slot_only() -> None:
+    """``test_controller``'s `aisle_rule` switches W77's rule of its own ``AppointmentNearest``, on by default;
+    passing it false with a `missions_ab` override, which it would not reach, is a ``TypeError``."""
+    config = sr01_config()
+    assert isinstance(test_controller(config).missions_ab, AppointmentNearest)
+    assert test_controller(config).missions_ab.aisle_rule is True
+    assert test_controller(config, aisle_rule=False).missions_ab.aisle_rule is False
+    with pytest.raises(TypeError, match="aisle_rule=False"):
+        test_controller(config, aisle_rule=False, missions_ab=AppointmentNearest())

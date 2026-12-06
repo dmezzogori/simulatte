@@ -222,8 +222,11 @@ def test_controller(config: PlantConfig, *, aisle_rule: bool = True, **overrides
     :class:`NearestSlotFirst`, retrieval :class:`OldestPallet`, missions A and B :class:`AppointmentNearest`, missions
     C :class:`AssignmentNearest`, rest ``NearestParking``, traffic ``WaitOnly``, routing ``ShortestDistanceRouter``
     and, with the battery active, charging ``ThresholdThenFull(0.2)``. `aisle_rule` false switches off W77's rule in
-    :class:`AppointmentNearest` (one active mission per rack aisle, on by default). `overrides` replace slots, None
-    leaving one out."""
+    :class:`AppointmentNearest` (one active mission per rack aisle, on by default); it is a ``TypeError`` to pass it
+    false together with a `missions_ab` override, which it would not reach. `overrides` replace slots, None leaving
+    one out."""
+    if not aisle_rule and "missions_ab" in overrides:
+        raise TypeError("test_controller: aisle_rule=False applies to the default missions_ab only, not to an override")
     active = config.with_defaults().energy.battery == "active"
     slots: dict[str, Any] = {
         "area_assignment": ReleaseFirstFree(),
