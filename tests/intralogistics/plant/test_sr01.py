@@ -242,6 +242,7 @@ def test_sr01_order_1_matches_the_chronology() -> None:
     carry the derived vehicles, pallets, positions and (A, B) ids; and the counts agree (T-01 to T-07, A-13, A-33)."""
     chronology = json.loads(FIXTURE.read_text())
     tolerance = chronology["tolerance"]
+    assert len(chronology["events"]) == 171
     found = run_sr01()
     assert found.plant.env.failure is None
 
@@ -273,7 +274,8 @@ def test_sr01_order_1_matches_the_chronology() -> None:
         times = seen.get(key, [])
         assert times == [pytest.approx(event["time"], abs=tolerance)], (key, times)
     derived_keys = {(event["event"], event["subject"]) for event in chronology["events"]}
-    order_1 = {"order-1", "order-1/S1", "order-1/S2", "truck-order-1", *labels.values()}
+    columns = {f"area-0.0/{column}" for column in range(1, 12)}
+    order_1 = {"order-1", "order-1/S1", "order-1/S2", "truck-order-1", "area-0.0", *columns, *labels.values()}
     assert {key for key in seen if key not in derived_keys and key[1] in order_1} == set()
 
     # the counts of order 1

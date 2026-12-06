@@ -44,8 +44,17 @@ from simulatte.intralogistics.plant import (
 )
 from simulatte.intralogistics.policies import NearestParking
 from tests.intralogistics.plant.policies import AssignmentNearest
-from tests.intralogistics.plant.support import IdleSlot, PlantInvariants, checked_run, sr01_config
-from tests.intralogistics.plant.test_trucks import Assigning, order, order_by_id, plant_of, recorded
+from tests.intralogistics.plant.support import (
+    Assigning,
+    IdleSlot,
+    PlantInvariants,
+    checked_run,
+    order_by_id,
+    plant_with,
+    recorded,
+    sr01_config,
+    timed_order,
+)
 
 STEPS = 200_000
 SEED = 9950220
@@ -84,7 +93,7 @@ def test_ac06_a_new_order_behind_a_vehicle_still_in_the_row() -> None:
     in the dock's queue until its truck leaves; order 2's truck, in the yard from 1001, queues behind it and enters at
     that departure."""
     config = sr01_config().with_overrides({"fleets.C.v_loaded": 0.02, "run.seed": SEED})
-    rows = [order(1, 600.0, (("S1", 1),), arrival=1000.0), order(2, 601.0, (("S1", 1),), arrival=1001.0)]
+    rows = [timed_order(1, 600.0, (("S1", 1),), arrival=1000.0), timed_order(2, 601.0, (("S1", 1),), arrival=1001.0)]
     plant: Plant
 
     class Area:
@@ -101,7 +110,7 @@ def test_ac06_a_new_order_behind_a_vehicle_still_in_the_row() -> None:
             return None
 
     seen: dict[str, Any] = {}
-    plant = plant_of(config, rows, area_assignment=Area())
+    plant = plant_with(config, rows, area_assignment=Area())
     env = plant.env
     invariants = PlantInvariants(plant)
     started = moves(plant)
@@ -159,7 +168,7 @@ def lanes_plant(seed: int, **overrides: Any) -> Plant:
     """SR-01 (with `overrides`) and no orders: the slots idle but for ``NearestParking``, the fleets under plan 1's
     rules, so that missions can be scripted to any position."""
     config = sr01_config().with_overrides({"run.seed": seed, **overrides})
-    plant = plant_of(config, (), area_assignment=IdleSlot(), missions_ab=IdleSlot(), missions_c=IdleSlot())
+    plant = plant_with(config, (), area_assignment=IdleSlot(), missions_ab=IdleSlot(), missions_c=IdleSlot())
     for fleet in plant.fleets.values():
         fleet.rules = MissionRules()
     return plant
@@ -307,7 +316,7 @@ def test_ac07_a_path_through_an_occupied_position_is_refused() -> None:
             answered.append(Assign(pallet, plant.areas[0].position(2, 10), b))
             return answered[0]
 
-    plant = plant_of(config, [order(1, 600.0, (("S1", 1),))], missions_ab=Across(), missions_c=IdleSlot())
+    plant = plant_with(config, [timed_order(1, 600.0, (("S1", 1),))], missions_ab=Across(), missions_c=IdleSlot())
     (pallet,) = stock(plant, 1)
     blocking = create_pallet(plant.areas[0].position(2, 9), plant.coordinator.skus["S1"])
     with pytest.raises(RunFailure) as failed:
@@ -326,7 +335,7 @@ def staging_plant(seed: int, rows: list[Any], **overrides: Any) -> Plant:
     """SR-01 (with `overrides`) and `rows`: ``ReleaseFirstFree`` assigns the areas, the missions slots are idle, so that
     the missions are given through the fleets' commands under the plant's rules."""
     config = sr01_config().with_overrides({"run.seed": seed, **overrides})
-    return plant_of(config, rows, missions_ab=IdleSlot(), missions_c=IdleSlot())
+    return plant_with(config, rows, missions_ab=IdleSlot(), missions_c=IdleSlot())
 
 
 def test_ac08_columns_open_by_history() -> None:
@@ -334,7 +343,7 @@ def test_ac08_columns_open_by_history() -> None:
     (1, 11), and C's pick-up at (3, 11), ``drop_position`` is (3, 10): column 10 holds only row 3 of the order's
     expected positions, and (3, 11), free and used, is not offered again. The pick column stays 11, and
     ``pick_pallets`` lists (2, 11) then (1, 11), by decreasing row."""
-    plant = staging_plant(SEED + 5, [order(1, 600.0, (("S1", 4),), arrival=650.0)])
+    plant = staging_plant(SEED + 5, [timed_order(1, 600.0, (("S1", 4),), arrival=650.0)])
     env, area = plant.env, plant.areas[0]
     invariants = PlantInvariants(plant)
     pallets = stock(plant, 4)
@@ -378,7 +387,7 @@ def test_ac09_the_third_pallet_still_on_board() -> None:
     ``column.done`` (11) is emitted and it becomes 10."""
     plant = staging_plant(
         SEED + 6,
-        [order(1, 600.0, (("S1", 4),), arrival=650.0)],
+        [timed_order(1, 600.0, (("S1", 4),), arrival=650.0)],
         **{"fleets.N_B": 2, "network.parking_capacity.B": 2},
     )
     env, area = plant.env, plant.areas[0]
@@ -437,7 +446,7 @@ def test_ac20_one_vehicle_inside_a_truck() -> None:
     truck leaves at C-2's exit, 6.8 s after its drop-off, not at the drop-off; each C mission travels the 13.6 m of the
     truck bed once, 6.8 m in and 6.8 m out."""
     config = sr01_config().with_overrides({"fleets.N_C": 2, "network.parking_capacity.C": 2, "run.seed": SEED + 7})
-    plant = plant_of(config, [order(1, 600.0, (("S1", 2),))])
+    plant = plant_with(config, [timed_order(1, 600.0, (("S1", 2),))])
     env = plant.env
     invariants = PlantInvariants(plant)
     phases: list[ServicePhase] = recorded(plant, ServicePhase)
@@ -487,7 +496,7 @@ def test_ac36_replacing_and_revoking_without_losing_commitments() -> None:
     that of no other order does. The batches and the lines are unchanged throughout."""
     plant = staging_plant(
         SEED + 8,
-        [order(1, 600.0, (("S1", 2), ("S2", 1)), arrival=650.0), order(2, 601.0, (("S1", 1),))],
+        [timed_order(1, 600.0, (("S1", 2), ("S2", 1)), arrival=650.0), timed_order(2, 601.0, (("S1", 1),))],
     )
     env = plant.env
     invariants = PlantInvariants(plant)
@@ -571,9 +580,9 @@ def test_a_rest_slot_that_leaves_a_b_vehicle_on_a_junction_fails() -> None:
             return super().decide(view)
 
     config = sr01_config().replace("run.seed", SEED + 9)
-    plant = plant_of(
+    plant = plant_with(
         config,
-        [order(1, 600.0, (("S1", 3),), arrival=2000.0)],
+        [timed_order(1, 600.0, (("S1", 3),), arrival=2000.0)],
         missions_ab=IdleSlot(),
         missions_c=IdleSlot(),
         rest=StayOnJunction(),
@@ -617,13 +626,14 @@ def test_c_mission_refusals() -> None:
     ``area-1.0`` of ``dock-D1``, its truck there. A C mission is refused, changing nothing: ``no_order`` for a staged
     pallet committed to no order; ``truck_absent`` for order 1's pallet, into order 2's truck; ``wrong_truck`` for order
     2's pallet to a staging position; ``column_not_current`` for order 2's pallet at (3, 10) while column 11 is not
-    done (once (3, 11) is picked: before, its path crosses (3, 11) and the holder's ``lane_blocked`` comes first).
-    Each has its companion id; order 2's pallet at (3, 11) is accepted."""
+    done (once (3, 11) is picked: before, its path crosses (3, 11) and the holder's ``lane_blocked`` comes first); and
+    ``wrong_truck``, not ``column_not_current``, for that pallet outside the pick column sent to a staging position,
+    since the truck rule is checked first. Each has its companion id; order 2's pallet at (3, 11) is accepted."""
     config = sr01_config().with_overrides({"docks.N_docks": 2, "run.seed": SEED + 10})
-    rows = [order(1, 600.0, (("S1", 1),), arrival=2000.0), order(2, 601.0, (("S1", 4),), arrival=650.0)]
+    rows = [timed_order(1, 600.0, (("S1", 1),), arrival=2000.0), timed_order(2, 601.0, (("S1", 4),), arrival=650.0)]
     plant: Plant
     area_slot = Assigning(lambda: plant, [("order-1", 0), ("order-2", 2)], lambda view: len(view.orders()) == 2)
-    plant = plant_of(config, rows, area_assignment=area_slot, missions_ab=IdleSlot(), missions_c=IdleSlot())
+    plant = plant_with(config, rows, area_assignment=area_slot, missions_ab=IdleSlot(), missions_c=IdleSlot())
     env = plant.env
     invariants = PlantInvariants(plant)
     pallets = stock(plant, 5)
@@ -658,6 +668,8 @@ def test_c_mission_refusals() -> None:
         yield from until_done(env, accepted, "picked_up_at")
         # (3, 11) picked, the way to (3, 10) is free; column 11 is not done
         refuse("column_not_current", pallets[4], second.truck.positions[1], accepted)  # queued after it
+        # the same pallet, outside the pick column, to a destination that is not its truck: the truck rule first
+        refuse("outside the column", pallets[4], plant.areas[3].position(0, 10), accepted)
         yield from until_done(env, accepted)
 
     env.process(script())
@@ -667,6 +679,7 @@ def test_c_mission_refusals() -> None:
         assert found[name] == (name, None, None, ()), name
     rule, exit_reserved, reserved, queue = found["column_not_current"]
     assert (rule, exit_reserved, reserved, queue) == ("column_not_current", None, None, ())
+    assert found["outside the column"] == ("wrong_truck", None, None, ())
     assert [PLANT_RULE_IDS[name] for name in ("no_order", "truck_absent", "wrong_truck", "column_not_current")] == [
         "F-08",
         "F-08",
@@ -698,7 +711,7 @@ def test_an_invalid_c_mission_fails_the_round() -> None:
                 return Assign(behind.pallet, view.truck_position(first), free[0])
             return nearest.decide(view)
 
-    plant = plant_of(config, [order(1, 600.0, (("S1", 4),), arrival=1000.0)], missions_c=Early())
+    plant = plant_with(config, [timed_order(1, 600.0, (("S1", 4),), arrival=1000.0)], missions_c=Early())
     with pytest.raises(RunFailure) as failed:
         checked_run(plant, steps=STEPS, until=1500.0)()
     diagnosis = failed.value.diagnosis

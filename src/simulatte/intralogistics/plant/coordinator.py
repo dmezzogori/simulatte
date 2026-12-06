@@ -104,12 +104,12 @@ class PlantCoordinator(Coordinator):
     after its last pick-up, the area is freed (``area.freed``, ``AREA_FREED`` with the area as subject, A-13).
 
     **The yard, admission and departure** (T-01 to T-03, T-07). At an issue whose truck's actual arrival is before the
-    horizon, the arrival is scheduled (the demand's :class:`~simulatte.intralogistics.plant.demand.Order` is kept here,
-    never shown to the slots): at that instant the order's ``actual_arrival`` is set, its truck joins the yard (a queue
-    outside the network, :meth:`yard`), ``truck.yard_arrived`` is emitted and ``TRUCK_IN_YARD`` raised with the order
-    as subject. Admission (:meth:`admit`) runs in the plant's round after production and at once after an area
-    assignment: for each dock that holds no truck, only the first order of its queue whose truck has not entered is
-    considered, and its truck enters when it is in the yard, as the
+    horizon, the arrival is scheduled (the demand's :class:`~simulatte.intralogistics.plant.demand.Order` is kept here
+    until then, never shown to the slots): at that instant the order's ``actual_arrival`` is set, its truck joins the
+    yard (a queue outside the network, :meth:`yard`), ``truck.yard_arrived`` is emitted and ``TRUCK_IN_YARD`` raised
+    with the order as subject. Admission (:meth:`admit`) runs in the plant's round after production and at once after
+    an area assignment: for each dock that holds no truck, only the first order of its queue whose truck has not
+    entered is considered, and its truck enters when it is in the yard, as the
     :class:`~simulatte.intralogistics.dock.Truck` ``truck-order-<sequence>`` (``truck.arrived``), then
     ``truck.admitted`` and ``TRUCK_ADMITTED`` with the order as subject. When a C mission concludes, the vehicle out of
     the truck, and the truck holds the order's ``q`` pallets (:meth:`loaded`), the truck departs, the order is completed
@@ -167,7 +167,8 @@ class PlantCoordinator(Coordinator):
         self._holding: dict[StagingArea, ShippingOrder | None] = dict.fromkeys(self._areas)
         self._docks: tuple[Dock, ...] = tuple(dict.fromkeys(self._areas.values()))
         self._queues: dict[Dock, list[ShippingOrder]] = {}
-        self._sources: dict[ShippingOrder, Order] = {}  # the demand's order of each issued order, never shown (D-72)
+        # the demand's order of each issued order whose truck is still to arrive, never shown (D-72)
+        self._sources: dict[ShippingOrder, Order] = {}
         self._yard: list[ShippingOrder] = []  # the orders whose truck is in the yard, in arrival order (T-01)
         self._trucks: dict[Truck, ShippingOrder] = {}  # each truck at a dock and its order (T-03, T-04)
         self._assignments = 0  # the sequence number of the last area assignment (A-11)
@@ -575,7 +576,6 @@ class PlantCoordinator(Coordinator):
             quantity=order.quantity,
         )
         self._orders.append(shipping)
-        self._sources[shipping] = order
         env = self.env
         if env.wants(OrderIssued):
             env.emit(
@@ -596,6 +596,7 @@ class PlantCoordinator(Coordinator):
             env.process(self._release_at(shipping))
         arrival = float(order.actual_arrival)
         if arrival < self.horizon:  # T-01: a truck arriving at or after the end of the run never arrives
+            self._sources[shipping] = order
             if arrival <= float(env.now):
                 self._arrive(shipping)
             else:
@@ -613,7 +614,7 @@ class PlantCoordinator(Coordinator):
         """T-01: the truck of `order` arrives in the yard now, at its actual arrival: the order's ``actual_arrival``
         becomes visible (D-72), ``truck.yard_arrived`` and ``TRUCK_IN_YARD``."""
         env = self.env
-        order._actual_arrival = float(self._sources[order].actual_arrival)
+        order._actual_arrival = float(self._sources.pop(order).actual_arrival)
         self._yard.append(order)
         if env.wants(TruckYardArrived):
             dock = order.dock

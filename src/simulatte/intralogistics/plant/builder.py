@@ -279,7 +279,8 @@ def build_plant(env: Environment, config: PlantConfig, *, controller: PlantContr
     if taken:
         raise ValueError(
             f"build_plant: the environment already holds entities named {', '.join(map(repr, taken))}, names the "
-            "plant gives to its components, nodes, zones or segments; nothing was built"
+            "plant gives to its components, nodes, zones or segments, or to its trucks (truck-order-*); nothing was "
+            "built"
         )
     return builder.build()
 

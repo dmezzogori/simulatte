@@ -15,7 +15,6 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-import pytest
 
 from simulatte.events import DomainEvent
 from simulatte.intralogistics.events import (
@@ -28,7 +27,7 @@ from simulatte.intralogistics.events import (
 )
 from simulatte.intralogistics.agv import AGV
 from simulatte.intralogistics.pallet import Position, live_pallets
-from simulatte.intralogistics.plant.builder import Plant
+from simulatte.intralogistics.plant.builder import Plant, build_plant, plant_environment
 from simulatte.intralogistics.plant.config import (
     CustomComposer,
     DemandConfig,
@@ -44,7 +43,7 @@ from simulatte.intralogistics.plant.config import (
     VehicleConfig,
     WarehouseConfig,
 )
-from simulatte.intralogistics.plant.control import PlantController
+from simulatte.intralogistics.plant.control import AREA_ASSIGNMENT_TRIGGERS, AssignArea, PlantController
 from simulatte.intralogistics.plant.demand import DemandContext, Order
 from simulatte.intralogistics.plant.events import (
     AreaFreed,
@@ -56,9 +55,12 @@ from simulatte.intralogistics.plant.events import (
 from simulatte.intralogistics.routing import ShortestDistanceRouter
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from tests.intralogistics.pallet_support import PalletInvariants
+from tests.intralogistics.plant.policies import test_controller
 
 if TYPE_CHECKING:
     from simulatte.intralogistics.pallet import Pallet
+    from simulatte.intralogistics.plant.orders import ShippingOrder
+    from simulatte.intralogistics.plant.view import PlantView
 
 
 def _vehicle(*, vertical: bool) -> VehicleConfig:
@@ -361,6 +363,65 @@ def idle_controller(**slots: Any) -> PlantController:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
+# Plants with timed orders (the trucks' tests)
+
+
+def timed_order(
+    sequence: int, issue: float, composition: Sequence[tuple[str, int]], *, arrival: float | None = None
+) -> Order:
+    """An order of SR-01's times (lead 1200 s, allowance 600 s) whose truck arrives at `arrival` (its appointment by
+    default)."""
+    appointment = issue + 1200.0
+    arrival = appointment if arrival is None else arrival
+    return Order(
+        sequence=sequence,
+        issue=issue,
+        composition=tuple(composition),
+        appointment=appointment,
+        deviation=arrival - appointment,
+        deadline=appointment + 600.0,
+    )
+
+
+def plant_with(config: PlantConfig, orders: Sequence[Order] = (), **slots: Any) -> Plant:
+    """The plant of `config` with ``test_controller`` (`slots` replacing its slots) and the fixed demand `orders`."""
+    env = plant_environment(config)
+    return build_plant(env, config, controller=test_controller(config, **slots), demand=fixed_demand(list(orders)))
+
+
+def recorded(plant: Plant, *kinds: type[DomainEvent]) -> list[Any]:
+    """A list that receives every event of `kinds` the plant's environment emits."""
+    found: list[Any] = []
+    plant.env.bus.subscribe(found.append, kinds)
+    return found
+
+
+def order_by_id(plant: Plant, order_id: str) -> ShippingOrder:
+    return next(order for order in plant.orders() if order.id == order_id)
+
+
+class Assigning:
+    """An area slot that, once `ready(view)` holds, answers ``AssignArea`` for each `(order id, area index)` of `pairs`
+    in turn, one per answer, then None."""
+
+    listens: frozenset[StrEnum] = AREA_ASSIGNMENT_TRIGGERS
+
+    def __init__(
+        self, plant: Callable[[], Plant], pairs: Sequence[tuple[str, int]], ready: Callable[[PlantView], bool]
+    ) -> None:
+        self.plant = plant
+        self.pairs = list(pairs)
+        self.ready = ready
+
+    def decide(self, view: PlantView) -> AssignArea | None:
+        if not self.pairs or not self.ready(view):
+            return None
+        order_id, area = self.pairs.pop(0)
+        plant = self.plant()
+        return AssignArea(order_by_id(plant, order_id), plant.areas[area])
+
+
+# ---------------------------------------------------------------------------------------------------------------------
 # Invariants
 
 
@@ -509,12 +570,12 @@ class PlantInvariants:
     def _durations(self, now: float) -> None:
         for agv_id, agv in self.vehicles.items():
             durations = agv._durations_now()
-            assert math.fsum(durations.values()) == _approx(now), ("state durations: the sum", agv_id, durations, now)
+            assert _close(math.fsum(durations.values()), now), ("state durations: the sum", agv_id, durations, now)
             state, since = self.states[agv_id]
             own = Counter(self.durations[agv_id])
             own[state] += now - since
             for kind, value in durations.items():
-                assert value == _approx(own[kind.name]), ("state durations", agv_id, kind.name, value, own[kind.name])
+                assert _close(value, own[kind.name]), ("state durations", agv_id, kind.name, value, own[kind.name])
 
     def _conservation(self) -> None:
         held: Counter[str] = Counter()
@@ -529,11 +590,12 @@ class PlantInvariants:
         coordinator = self.plant.coordinator
         live: dict[str, Pallet] = {pallet.id: pallet for pallet in live_pallets(self.env)}
         racks, areas = self.plant.racks, self.plant.areas
+        counted = Counter((order_id, self.sku_of[pallet_id]) for pallet_id, order_id in self.committed.items())
         for order in coordinator.orders():
             for sku, requested in order.composition:
-                mine = [p for p, o in self.committed.items() if o == order.id and self.sku_of[p] == sku.id]
-                assert len(mine) == order.committed(sku), ("C-04: committed", order.id, sku.id, mine)
-                assert order.residual(sku) == requested - len(mine) >= 0, ("C-04: residual", order.id, sku.id)
+                mine = counted[(order.id, sku.id)]
+                assert mine == order.committed(sku), ("C-04: committed", order.id, sku.id, mine)
+                assert order.residual(sku) == requested - mine >= 0, ("C-04: residual", order.id, sku.id)
         orders = {order.id: order for order in coordinator.orders()}
         for pallet_id, order_id in self.committed.items():
             requested = {sku.id for sku, _ in orders[order_id].composition}
@@ -637,8 +699,10 @@ class PlantInvariants:
             assert len(who) <= 1, ("LANE two vehicles on a row's nodes", self.rows[row].zone, sorted(who))
 
 
-def _approx(value: float) -> Any:
-    return pytest.approx(value, abs=1e-9)
+def _close(value: float, expected: float) -> bool:
+    """Whether `value` is within 1e-9 of `expected`: ``pytest.approx(expected, abs=1e-9)``, which with no ``rel`` checks
+    the absolute difference only, without building an object at each of the many comparisons."""
+    return abs(value - expected) <= 1e-9
 
 
 def checked_run(plant: Plant, *, steps: int, until: float | None = None) -> Callable[[], int]:

@@ -7,19 +7,19 @@ test policies (`policies.py`) or given through the fleets' commands, which run t
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
-from enum import StrEnum
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
 import simpy
 
 from simulatte.entities import EntityCreated
-from simulatte.events import DomainEvent
+from simulatte.events import Deltas, DomainEvent
 from simulatte.failures import RunFailure
 from simulatte.intralogistics.control import InvalidDecision, Wait
-from simulatte.intralogistics.dock import Truck
-from simulatte.intralogistics.events import PositionReserved, TruckArrived, TruckDeparted
+from simulatte.intralogistics.dock import Dock, Truck
+from simulatte.intralogistics.fleet import MissionRules
+from simulatte.intralogistics.events import MissionConfirmed, PositionReserved, TruckArrived, TruckDeparted
 from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import create_pallet
 from simulatte.intralogistics.plant import (
@@ -27,29 +27,31 @@ from simulatte.intralogistics.plant import (
     AssignArea,
     ColumnDone,
     ColumnOpened,
-    Order,
     OrderAssigned,
     OrderCompleted,
     Plant,
     PlantTrigger,
     PlantView,
-    ShippingOrder,
     TruckAdmitted,
     TruckYardArrived,
     build_plant,
     plant_environment,
 )
-from simulatte.intralogistics.plant.config import PlantConfig
 from simulatte.intralogistics.plant.events import AreaFreed
-from tests.intralogistics.plant.policies import AssignmentNearest, test_controller
+from tests.intralogistics.plant.policies import AssignmentNearest
 from tests.intralogistics.plant.support import (
+    Assigning,
     IdleSlot,
     PlantInvariants,
     checked_run,
     fixed_composer,
     fixed_demand,
     idle_controller,
+    order_by_id,
+    plant_with,
+    recorded,
     sr01_config,
+    timed_order,
 )
 
 STEPS = 200_000
@@ -59,59 +61,6 @@ SEED = 9950200
 
 def approx(value: float) -> Any:
     return pytest.approx(value, abs=1e-9)
-
-
-def order(
-    sequence: int, issue: float, composition: Sequence[tuple[str, int]], *, arrival: float | None = None
-) -> Order:
-    """An order of SR-01's times (lead 1200 s, allowance 600 s) whose truck arrives at `arrival` (its appointment by
-    default)."""
-    appointment = issue + 1200.0
-    arrival = appointment if arrival is None else arrival
-    return Order(
-        sequence=sequence,
-        issue=issue,
-        composition=tuple(composition),
-        appointment=appointment,
-        deviation=arrival - appointment,
-        deadline=appointment + 600.0,
-    )
-
-
-def plant_of(config: PlantConfig, orders: Sequence[Order] = (), **slots: Any) -> Plant:
-    env = plant_environment(config)
-    return build_plant(env, config, controller=test_controller(config, **slots), demand=fixed_demand(list(orders)))
-
-
-def recorded(plant: Plant, *kinds: type[DomainEvent]) -> list[Any]:
-    found: list[Any] = []
-    plant.env.bus.subscribe(found.append, kinds)
-    return found
-
-
-def order_by_id(plant: Plant, order_id: str) -> ShippingOrder:
-    return next(order for order in plant.orders() if order.id == order_id)
-
-
-class Assigning:
-    """An area slot that, once `ready(view)` holds, answers ``AssignArea`` for each `(order id, area index)` of `pairs`
-    in turn, one per answer, then None."""
-
-    listens: frozenset[StrEnum] = AREA_ASSIGNMENT_TRIGGERS
-
-    def __init__(
-        self, plant: Callable[[], Plant], pairs: Sequence[tuple[str, int]], ready: Callable[[PlantView], bool]
-    ):
-        self.plant = plant
-        self.pairs = list(pairs)
-        self.ready = ready
-
-    def decide(self, view: PlantView) -> AssignArea | None:
-        if not self.pairs or not self.ready(view):
-            return None
-        order_id, area = self.pairs.pop(0)
-        plant = self.plant()
-        return AssignArea(order_by_id(plant, order_id), plant.areas[area])
 
 
 # --- AC-01, T-02, T-03 ---------------------------------------------------------------------------------------------
@@ -126,13 +75,13 @@ def test_ac01_a_later_truck_never_overtakes(case: str) -> None:
     one round, the application order decides the queue: order 1 first gives the same; order 2 first lets order 2's
     truck enter at its arrival, 1401, and order 1's at 2100, after order 2 left."""
     config = sr01_config().replace("run.seed", SEED)
-    rows = [order(1, 600.0, (("S1", 1),), arrival=2100.0), order(2, 601.0, (("S1", 1),), arrival=1401.0)]
+    rows = [timed_order(1, 600.0, (("S1", 1),), arrival=2100.0), timed_order(2, 601.0, (("S1", 1),), arrival=1401.0)]
     plant: Plant
     slots: dict[str, Any] = {}
     if case != "two rounds":
         pairs = [("order-1", 0), ("order-2", 1)] if case.endswith("order 1 first") else [("order-2", 0), ("order-1", 1)]
         slots["area_assignment"] = Assigning(lambda: plant, pairs, lambda view: len(view.orders()) == 2)
-    plant = plant_of(config, rows, **slots)
+    plant = plant_with(config, rows, **slots)
     env, dock = plant.env, plant.docks[0]
     invariants = PlantInvariants(plant)
     admitted: list[TruckAdmitted] = recorded(plant, TruckAdmitted)
@@ -188,10 +137,10 @@ def test_ac02_a_truck_enters_with_its_area_empty() -> None:
     ``wrong_truck`` and changes nothing. After order 1's first drop-off its pallet is the one ``pick_pallets`` lists
     and its C mission is accepted."""
     config = sr01_config().with_overrides({"docks.N_docks": 2, "run.seed": SEED + 1})
-    rows = [order(1, 600.0, (("S1", 2),), arrival=650.0), order(2, 601.0, (("S1", 1),), arrival=651.0)]
+    rows = [timed_order(1, 600.0, (("S1", 2),), arrival=650.0), timed_order(2, 601.0, (("S1", 1),), arrival=651.0)]
     plant: Plant
     area_slot = Assigning(lambda: plant, [("order-1", 0), ("order-2", 2)], lambda view: len(view.orders()) == 2)
-    plant = plant_of(config, rows, area_assignment=area_slot, missions_ab=IdleSlot(), missions_c=IdleSlot())
+    plant = plant_with(config, rows, area_assignment=area_slot, missions_ab=IdleSlot(), missions_c=IdleSlot())
     env = plant.env
     s1 = plant.coordinator.skus["S1"]
     mine, theirs = (create_pallet(plant.racks[0].slot(span, 0, "left", 0), s1) for span in (0, 1))
@@ -254,13 +203,15 @@ def test_ac43_a_hundred_trucks_wait_in_the_yard() -> None:
     of orders 2 to 101 arrive in the yard, one a second from 700. None is refused and none is an entity, or occupies a
     node, until it is admitted: at every event the trucks arrived equal those in the yard, those at the dock and those
     departed, and the live trucks are those at the docks. They are admitted in the dock's queue order, the order of
-    the area assignments (T-02), and every one has left by the end of the run."""
+    the area assignments (T-02), and every one has left by the end of the run. ``PlantInvariants`` hold after every
+    event."""
     count = 101
     config = sr01_config().with_overrides({"run.observation_duration": 30000, "run.seed": SEED + 2})
-    rows = [order(1, 600.0, (("S1", 1),), arrival=650.0)]
-    rows += [order(n, 600.0 + n, (("S1", 1),), arrival=698.0 + n) for n in range(2, count + 1)]
-    plant = plant_of(config, rows, missions_c=After(AssignmentNearest(), 1000.0))
-    env = plant.env  # its own check after every event; PlantInvariants would take ten times as long here
+    rows = [timed_order(1, 600.0, (("S1", 1),), arrival=650.0)]
+    rows += [timed_order(n, 600.0 + n, (("S1", 1),), arrival=698.0 + n) for n in range(2, count + 1)]
+    plant = plant_with(config, rows, missions_c=After(AssignmentNearest(), 1000.0))
+    env = plant.env
+    invariants = PlantInvariants(plant)
     arrived: list[TruckYardArrived] = recorded(plant, TruckYardArrived)
     admitted: list[TruckAdmitted] = recorded(plant, TruckAdmitted)
     assigned: list[OrderAssigned] = recorded(plant, OrderAssigned)
@@ -282,7 +233,7 @@ def test_ac43_a_hundred_trucks_wait_in_the_yard() -> None:
 
     env.bus.subscribe(check, "*")
     steps = checked_run(plant, steps=1_000_000)()
-    assert env.failure is None and steps < 1_000_000 and checks[0] > 10_000
+    assert env.failure is None and steps < 1_000_000 and checks[0] == invariants.checked > 10_000
     assert len(arrived) == count and in_yard_most[0] == count - 1  # all but order 1's, while it holds the dock
     by_sequence = [e.order for e in sorted(assigned, key=lambda e: e.sequence)]
     assert [e.order for e in admitted] == by_sequence and len(by_sequence) == count
@@ -310,7 +261,7 @@ def test_ac38_an_order_is_assigned_once(moment: str | None, rule: str | None) ->
     ``area-0.0`` once freed, at the instant of order 1's last pick-up; order 1 is once in its dock's queue until its
     truck leaves and keeps its area, sequence number and dock."""
     config = sr01_config().replace("run.seed", SEED + 3)
-    rows = [order(1, 600.0, (("S1", 1),), arrival=900.0), order(2, 601.0, (("S1", 1),), arrival=950.0)]
+    rows = [timed_order(1, 600.0, (("S1", 1),), arrival=900.0), timed_order(2, 601.0, (("S1", 1),), arrival=950.0)]
     plant: Plant
     queues: list[tuple[float, tuple[str, ...]]] = []
 
@@ -343,7 +294,7 @@ def test_ac38_an_order_is_assigned_once(moment: str | None, rule: str | None) ->
                 return AssignArea(first, plant.areas[1])
             return None
 
-    plant = plant_of(config, rows, area_assignment=Script())
+    plant = plant_with(config, rows, area_assignment=Script())
     env, dock = plant.env, plant.docks[0]
     invariants = PlantInvariants(plant)
     assigned: list[OrderAssigned] = recorded(plant, OrderAssigned)
@@ -395,7 +346,7 @@ def test_a_one_pallet_order_with_Q_33() -> None:
     reserved."""
     composer = fixed_composer(("S1", 22), ("S2", 11))
     config = sr01_config().with_overrides({"demand.Q": 33, "demand.composition": composer, "run.seed": SEED + 4})
-    plant = plant_of(config, [order(1, 600.0, (("S1", 1),))])
+    plant = plant_with(config, [timed_order(1, 600.0, (("S1", 1),))])
     env = plant.env
     invariants = PlantInvariants(plant)
     opened: list[ColumnOpened] = recorded(plant, ColumnOpened)
@@ -409,8 +360,6 @@ def test_a_one_pallet_order_with_Q_33() -> None:
         if event.destination.startswith("truck-order-1"):
             agv = plant.fleets["C"].vehicles[0]
             missions.append(next(m for m in agv.queue if m.id == event.mission))
-
-    from simulatte.intralogistics.events import MissionConfirmed
 
     env.bus.subscribe(keep, (MissionConfirmed,))
     checked_run(plant, steps=STEPS, until=2400.0)()
@@ -437,8 +386,6 @@ def test_build_plant_refuses_a_truck_order_name() -> None:
     that holds an entity of such a name, live or retired, and builds nothing."""
     config = sr01_config().replace("run.seed", SEED + 5)
     env = plant_environment(config)
-    from simulatte.intralogistics.dock import Dock
-
     dock = Dock(env=env, name="spare", node=env.layout.node("X"))
     Truck(env=env, dock=dock, capacity=1, name="truck-order-7")
     with pytest.raises(ValueError, match="truck-order-7"):
@@ -454,14 +401,14 @@ def test_the_yard_and_the_dock_queue_in_the_view() -> None:
     once."""
     config = sr01_config().replace("run.seed", SEED + 6)
     rows = [
-        order(1, 600.0, (("S1", 1),), arrival=700.0),
-        order(2, 601.0, (("S1", 1),), arrival=650.0),
-        order(3, 602.0, (("S1", 1),), arrival=650.0),
-        order(4, 603.0, (("S1", 1),), arrival=603.0),
+        timed_order(1, 600.0, (("S1", 1),), arrival=700.0),
+        timed_order(2, 601.0, (("S1", 1),), arrival=650.0),
+        timed_order(3, 602.0, (("S1", 1),), arrival=650.0),
+        timed_order(4, 603.0, (("S1", 1),), arrival=603.0),
     ]
     plant: Plant
     area_slot = Assigning(lambda: plant, [("order-1", 0)], lambda view: True)
-    plant = plant_of(config, rows, area_assignment=area_slot, missions_c=IdleSlot())
+    plant = plant_with(config, rows, area_assignment=area_slot, missions_c=IdleSlot())
     env, dock = plant.env, plant.docks[0]
     yard: list[TruckYardArrived] = recorded(plant, TruckYardArrived)
     view = plant.coordinator.view
@@ -494,3 +441,96 @@ def test_the_yard_and_the_dock_queue_in_the_view() -> None:
     assert view.truck_position(order_by_id(plant, "order-2")) is None
     assert view.truck_position(first) is first.truck.positions[0]
     assert view.pick_pallets(order_by_id(plant, "order-2")) == ()
+
+
+def test_a_truck_in_the_yard_enters_at_its_orders_assignment() -> None:
+    """T-03, F-21: order 1's truck arrives at 650 while the order has no area; the dock is free. At 700 the area slot
+    assigns the order: admission is checked at once, so ``truck.admitted`` follows ``order.assigned`` at 700, and the
+    missions C slot, asked later in that round, sees ``TRUCK_ADMITTED`` with the truck at its dock."""
+    config = sr01_config().replace("run.seed", SEED + 7)
+    plant: Plant
+
+    class AtSeven:
+        listens = AREA_ASSIGNMENT_TRIGGERS
+
+        def decide(self, view: PlantView) -> AssignArea | Wait | None:
+            (first,) = view.orders()
+            if first.assignment is not None:
+                return None
+            if view.now < 700.0:
+                return Wait(until=700.0)
+            return AssignArea(first, plant.areas[0])
+
+    asked: list[tuple[float, bool, bool]] = []
+
+    class Spy:
+        listens = frozenset({PlantTrigger.TRUCK_ADMITTED})
+
+        def decide(self, view: PlantView) -> None:
+            (first,) = view.orders()
+            admitted = (PlantTrigger.TRUCK_ADMITTED, first) in view.raised()
+            asked.append((view.now, admitted, first.truck is not None and first.truck is plant.docks[0].truck))
+
+    plant = plant_with(
+        config, [timed_order(1, 600.0, (("S1", 1),), arrival=650.0)], area_assignment=AtSeven(), missions_c=Spy()
+    )
+    env = plant.env
+    invariants = PlantInvariants(plant)
+    events = recorded(plant, TruckYardArrived, OrderAssigned, TruckAdmitted)
+    checked_run(plant, steps=STEPS, until=710.0)()
+    assert env.failure is None and invariants.checked > 0
+    assert [(type(e).__name__, e.t) for e in events] == [
+        ("TruckYardArrived", 650.0),
+        ("OrderAssigned", 700.0),
+        ("TruckAdmitted", 700.0),
+    ]
+    assert events[0].dock is None and events[2].truck == "truck-order-1"
+    assert asked and set(asked) == {(700.0, True, True)}  # in the pass of the assignment, and in the repeated one
+
+
+# --- the invariants of this task ------------------------------------------------------------------------------------
+
+
+def test_the_area_check_finds_an_area_freed_for_another_order() -> None:
+    """A-11, A-13: the invariants accept an area freed by the order it holds and then assigned to a later one, and
+    raise on an ``area.freed`` naming an order the area does not hold."""
+    plant = plant_with(sr01_config().replace("run.seed", SEED + 8))
+    invariants = PlantInvariants(plant)
+    plant.env.activate()
+    invariants(OrderAssigned(order="order-1", area="area-0.0", dock="dock-D0", sequence=1, deltas=Deltas.EMPTY))
+    invariants(AreaFreed(area="area-0.0", order="order-1", deltas=Deltas.EMPTY))
+    invariants(OrderAssigned(order="order-2", area="area-0.0", dock="dock-D0", sequence=2, deltas=Deltas.EMPTY))
+    with pytest.raises(AssertionError, match="A-13"):
+        invariants(AreaFreed(area="area-0.0", order="order-1", deltas=Deltas.EMPTY))
+    with pytest.raises(AssertionError, match="A-13"):
+        invariants(AreaFreed(area="area-0.1", order="order-2", deltas=Deltas.EMPTY))
+
+
+def test_the_truck_check_finds_a_pallet_of_another_order() -> None:
+    """T-04: two docks; order 1's truck at ``dock-D0``, order 2's pallet staged in ``area-1.0`` under the plant's
+    rules. A C mission given under plan 1's rules, which do not check the truck, drops order 2's pallet into order 1's
+    truck: the invariants raise at its drop-off."""
+    config = sr01_config().with_overrides({"docks.N_docks": 2, "run.seed": SEED + 9})
+    rows = [timed_order(1, 600.0, (("S1", 1),), arrival=650.0), timed_order(2, 601.0, (("S1", 1),))]
+    plant: Plant
+    area_slot = Assigning(lambda: plant, [("order-1", 0), ("order-2", 2)], lambda view: len(view.orders()) == 2)
+    plant = plant_with(config, rows, area_assignment=area_slot, missions_ab=IdleSlot(), missions_c=IdleSlot())
+    env = plant.env
+    PlantInvariants(plant)
+    pallet = create_pallet(plant.racks[0].slot(0, 0, "left", 0), plant.coordinator.skus["S1"])
+    view = plant.coordinator.view
+    (b,), (c,) = plant.fleets["B"].vehicles, plant.fleets["C"].vehicles
+
+    def script() -> Iterator[simpy.Event]:
+        yield env.timeout(660.0 - env.now)
+        first, second = plant.orders()
+        staging = plant.fleets["B"].assign(pallet, view.drop_position(second), b)
+        while staging.concluded_at is None:
+            yield env.timeout(1.0)
+        plant.fleets["C"].rules = MissionRules()
+        plant.fleets["C"].assign(pallet, view.truck_position(first), c)
+
+    env.process(script())
+    with pytest.raises(AssertionError, match="T-04: a pallet of another order"):
+        checked_run(plant, steps=STEPS, until=900.0)()
+    assert plant.docks[0].truck is not None and plant.docks[0].truck.positions[0].pallet is pallet

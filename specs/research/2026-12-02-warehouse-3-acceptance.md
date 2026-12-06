@@ -554,9 +554,11 @@ matches the fixture:
   entered. That truck enters if it is in the yard; otherwise nothing enters. The docks are those of the staging areas,
   in the order of the areas, (dock, area). The order leaves the yard before its `Truck` is built, so that no event sees
   it both in the yard and as an entity. AC-43 checks that at every event.
-- **Two dock queues.** `PlantCoordinator.dock_queue(dock)` is T-02's queue: every order assigned to the dock's areas,
-  once, until its truck leaves (AC-06, AC-38). `PlantView.dock_queue(dock)` is the plan's interface: the orders of that
-  queue whose truck has not entered, the ones admission still considers.
+- **Two dock queues, two meanings.** `PlantCoordinator.dock_queue(dock)` is T-02's queue: every order assigned to the
+  dock's areas, once, from its assignment until its truck leaves (AC-06, AC-38). `PlantView.dock_queue(dock)` is the
+  plan's interface: the orders of that queue whose truck has not entered yet, the ones admission still considers. An
+  order whose truck is at the dock is in the first and not in the second. The names follow the plan; a later plan may
+  rename one.
 - **Departure.** `PlantRules.concluded`, for a mission whose destination is a `Truck`, calls `coordinator.loaded`. The
   vehicle is out of the truck by then (T-06). When the truck holds as many pallets as the order's quantity, the
   coordinator calls `truck.depart()` (plan 2's `pallet.removed` and `truck.departed`), sets `loading_end`, takes the
@@ -596,16 +598,44 @@ matches the fixture:
     `truck_absent`, so `wrong_truck` needs the other order's truck at a dock.
   - AC-06 slows fleet C's loaded speed to 0.02 m/s, so that C-1 is still in row 3 when B-1 arrives. B-1 waits on `B:4`,
     the node before the junction `B:3`.
-  - AC-07 gives its missions under plan 1's `MissionRules`, since it tests the lanes and not the plant's rules.
+  - AC-07 is split into four tests, one per case: `test_ac07_a_b_and_a_c_vehicle_for_one_row` (a),
+    `test_ac07_three_vehicles_in_one_area` (b), `test_ac07_a_b_vehicle_leaves_its_row_while_others_pass` (c) and
+    `test_ac07_a_path_through_an_occupied_position_is_refused` (d). Cases (a) to (c) give their missions under plan
+    1's `MissionRules`, since they test the lanes and not the plant's rules. Case (d) answers through the missions
+    slot under the plant's rules, and the holder's `lane_blocked` comes first.
   - AC-20's second vehicle waits on `C:3`, not on `C:4`. The dock's dead-end branch (`C:4`, `D0`) is claimed whole
     (chronology, assumption 2), and `C:3` is outside the dock node as AC-20 asks.
   - Review Focus 5 interrupts B-1's rest move on its last arc in row 2. `stop_node` stops at the first node beyond the
     arc's end whose distance covers the braking distance, so an interrupt on the connector would stop at `B:0`, while
     one on the last arc stops at `B:2`.
-  - AC-43 runs 101 orders through the plant with its own check after every event. `PlantInvariants` would take about
-    12 s here, against 1.3 s.
+  - AC-43 runs 101 orders through the plant, with `PlantInvariants`, lane checks included, and its own yard check
+    after every event: about 7 s, also under coverage. Two changes to the test support made that fit. The C-04 check
+    counts commitments once per event instead of once per order and SKU. The state-duration check compares the
+    absolute difference instead of building a `pytest.approx` at each comparison; `approx(abs=1e-9)` with no `rel`
+    checks the same thing. The cost was 12 s before. `lanes=False` made no difference: the lane checks were not
+    the cost.
 - **Seeds.** The new tests use seeds from 9950200 (`test_trucks`) and from 9950220 (`test_missions_c`). The SR-01 gate
   runs SR-01 as written, with its own seed.
+- **The aisle-corridor deadlock (generic, not fixed).** Two B-side vehicles under `WaitOnly` can deadlock in the aisle
+  corridor `corridor:W0:0`. Vehicles moving in one direction share the corridor, so the second follows the first in
+  westbound. The first then serves its slot and turns back east toward the node the second stands on. In an early
+  AC-07 (b) probe, with scripted missions and no orders, the run failed with `deadlock` at 19.2 s: B-1 held `W0:5` and
+  requested `W0:out`, and B-2 held `W0:out` and requested `W0:5`. The review reproduced it on SR-01 with `N_B = 2`
+  and the test policies, at 1374.4. This is the generic traffic controller's behaviour, and no plant rule prevents
+  it. The test avoids it by starting B-2 only after B-1 has left the aisle. SR-01, with one B vehicle, cannot
+  reach it. SR-03A (four AB vehicles) and SR-04 (`N_B = 2`) can. Not fixed here, since no generic code changes; sent to
+  Davide for a ruling.
+- **Review fixes.**
+  - `_sources` keeps a demand order only until its truck arrives, and none whose truck arrives at or after the
+    horizon.
+  - The name-clash error of `build_plant` names the trucks' prefix.
+  - The helpers that both truck test modules use (`timed_order`, `plant_with`, `recorded`, `order_by_id`, `Assigning`)
+    are in `support.py`.
+  - New tests cover:
+    - a truck in the yard entering at the instant of its order's `AssignArea`, with missions C asked in that round
+      and the truck at its dock;
+    - the two new invariant checks finding what they look for;
+    - `wrong_truck` before `column_not_current`.
 
 ### Task 42
 
