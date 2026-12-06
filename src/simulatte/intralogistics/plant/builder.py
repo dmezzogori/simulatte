@@ -1,0 +1,575 @@
+"""The plant's builder and its preflight (companion F-01 to F-05, F-20, E-01, E-02, R-01, R-03, G-35, G-37; design
+§6.1, W7, W51, W52).
+
+``build_plant(env, config, controller=, demand=)`` checks everything before it declares or creates anything, then
+declares the plant's network on the environment's layout and builds the plant's components, vehicles, fleets and
+coordinator on the node ids of :mod:`simulatte.intralogistics.plant.network`. Entity names are never of the form
+``<kind>-<n>`` with an integer ``n`` and never a node's id: ``stand-L<i>``, ``rack-W<k>``, ``area-<g>.<a>``,
+``dock-D<g>``, ``parking-<f>``, ``station-<f>``, ``fleet-<f>``, the vehicles ``<f>-<i>`` and ``coordinator``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from fractions import Fraction
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Any, Literal, cast
+
+from simulatte.environment import Environment
+from simulatte.intralogistics.agv import AGV, AGVType, LiftSpeeds
+from simulatte.intralogistics.charging import ChargingStation
+from simulatte.intralogistics.coordinator import Coordinator
+from simulatte.intralogistics.dock import Dock, Truck
+from simulatte.intralogistics.fleet import Fleet
+from simulatte.intralogistics.pallet import Pallet, Position
+from simulatte.intralogistics.parking import ParkingArea
+from simulatte.intralogistics.plant.config import (
+    STAGING_COLUMNS,
+    STAGING_ROWS,
+    TRUCK_BED_LENGTH,
+    TRUCK_BED_WIDTH,
+    PlantConfig,
+    VehicleConfig,
+)
+from simulatte.intralogistics.plant.control import PlantController
+from simulatte.intralogistics.plant.coordinator import PlantCoordinator
+from simulatte.intralogistics.plant.demand import DemandContext
+from simulatte.intralogistics.plant.exact import exact
+from simulatte.intralogistics.plant.geometry import Box, PlantGeometry, WarehouseDimensions, plant_geometry
+from simulatte.intralogistics.plant.network import PlantNetwork, plant_network
+from simulatte.intralogistics.plant.validation import ConfigError, validate
+from simulatte.intralogistics.rack import Rack
+from simulatte.intralogistics.reservation import ReservationController
+from simulatte.intralogistics.sku import SKU
+from simulatte.intralogistics.speed import TrapezoidalProfile
+from simulatte.intralogistics.stand import Stand
+from simulatte.intralogistics.staging import StagingArea
+from simulatte.intralogistics.traffic import FreeFlowController
+from simulatte.layout import Footprint, LayoutError, Point
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    from simulatte.intralogistics.plant.demand import DemandFactory
+    from simulatte.intralogistics.plant.geometry import AisleGeometry
+    from simulatte.intralogistics.plant.orders import ShippingOrder
+    from simulatte.intralogistics.routing import Router
+    from simulatte.intralogistics.traffic import TrafficController
+
+__all__ = [
+    "SLOT_NAMES",
+    "Plant",
+    "Preflight",
+    "PreflightError",
+    "build_plant",
+    "plant_environment",
+    "preflight",
+]
+
+SLOT_NAMES = (
+    "area_assignment",
+    "storage",
+    "retrieval",
+    "missions_ab",
+    "missions_c",
+    "rest",
+    "charging",
+    "traffic",
+    "routing",
+)
+"""The plant's slots (F-20), in the order the preflight lists them."""
+
+_INTERFACES = ("A", "B", "C")
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The preflight (F-20, W7)
+
+
+@dataclass(frozen=True)
+class Preflight:
+    """The slots a configuration requires of a controller (`required`, in :data:`SLOT_NAMES` order) and those of them
+    the controller leaves empty (`missing`) (F-20)."""
+
+    required: tuple[str, ...]
+    missing: tuple[str, ...]
+
+    @property
+    def ok(self) -> bool:
+        """Whether no required slot is missing."""
+        return not self.missing
+
+
+class PreflightError(ValueError):
+    """``build_plant`` refused a controller that leaves required slots empty (F-20, W7): `preflight` lists them."""
+
+    def __init__(self, preflight: Preflight) -> None:
+        super().__init__(preflight)
+        self.preflight = preflight
+
+    def __str__(self) -> str:
+        missing = ", ".join(self.preflight.missing)
+        return f"build_plant: the controller leaves the required slots empty: {missing} (F-20); nothing was built"
+
+
+def preflight(config: PlantConfig, controller: PlantController) -> Preflight:
+    """The slots `config` requires of `controller` and those it leaves empty (F-20).
+
+    Required: area assignment, missions A and B, missions C, rest, traffic and routing; charging when the battery is
+    active (E-01); storage and retrieval unless ``controller.uses_helpers`` is false. A joint controller (one that
+    overrides ``decide``) decides for the five barrier slots itself and is required only traffic and routing.
+    ``TypeError`` for a controller that is not a :class:`PlantController`."""
+    if not isinstance(controller, PlantController):
+        raise TypeError(f"preflight: the controller of a plant is a PlantController, got {type(controller).__name__}")
+    if controller.joint:
+        required: tuple[str, ...] = ("traffic", "routing")
+    else:
+        active = config.with_defaults().energy.battery == "active"
+        skipped = {"charging"} if not active else set()
+        if not controller.uses_helpers:
+            skipped |= {"storage", "retrieval"}
+        required = tuple(name for name in SLOT_NAMES if name not in skipped)
+    missing = tuple(name for name in required if getattr(controller, name) is None)
+    return Preflight(required, missing)
+
+
+def plant_environment(config: PlantConfig, **kwargs: Any) -> Environment:
+    """An environment for `config` (P3-D14, W51): ``Environment(seed=run.seed, **kwargs)`` with the KPI warm-up
+    ``run.warm_up`` (``configure_kpis``)."""
+    run = config.with_defaults().run
+    env = Environment(seed=run.seed, **kwargs)
+    env.configure_kpis(warmup=float(exact(run.warm_up)))  # ty: ignore[invalid-argument-type]
+    return env
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The plant
+
+
+@dataclass(frozen=True, eq=False)
+class Plant:
+    """What :func:`build_plant` built (design §6.1): the environment and the configuration, the geometry and the
+    network, the coordinator, the stands by line, the racks by service aisle, the staging areas by dock then area, the
+    docks, the fleets (``"A"``, ``"B"``, ``"C"`` under separate management, ``"AB"``, ``"C"`` under shared), the
+    parking areas and the stations by interface, the traffic controller, the router, and the end of the run
+    ``horizon``, ``t_1 = warm_up + observation_duration`` (R-03)."""
+
+    env: Environment
+    config: PlantConfig
+    geometry: PlantGeometry
+    network: PlantNetwork
+    coordinator: PlantCoordinator
+    stands: tuple[Stand, ...]
+    racks: tuple[Rack, ...]
+    areas: tuple[StagingArea, ...]
+    docks: tuple[Dock, ...]
+    fleets: Mapping[str, Fleet]
+    parking: Mapping[str, ParkingArea]
+    stations: Mapping[str, ChargingStation]
+    traffic_controller: TrafficController
+    router: Router
+    horizon: float
+
+    def fleet_of(self, role: Literal["A", "B", "C"]) -> Fleet:
+        """The fleet that serves `role` (F-02): the AB fleet for A and B under shared management."""
+        fleet = self.fleets.get(role)
+        if fleet is None and role in ("A", "B"):
+            fleet = self.fleets.get("AB")
+        if fleet is None:
+            raise ValueError(f"fleet_of: the role is 'A', 'B' or 'C', got {role!r}")
+        return fleet
+
+    def orders(self) -> tuple[ShippingOrder, ...]:
+        """The orders issued so far, by sequence."""
+        return self.coordinator.orders()
+
+    def run(self) -> None:
+        """Run the environment to the horizon: events at the horizon are not processed (R-03)."""
+        self.env.run(until=self.horizon)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# The builder
+
+
+def _network_declared(env: Environment) -> bool:
+    """Whether the layout of `env` holds a network declaration, read as ``build_simple_system`` reads it: from the
+    declarations, without freezing or generating the network."""
+    coordinator = env.layout._coordinator
+    return any("network" in patch for _, patch in coordinator._code) or (
+        coordinator.values.at(("network", "type"), explicit=True).state == "present"
+    )
+
+
+def build_plant(env: Environment, config: PlantConfig, *, controller: PlantController, demand: DemandFactory) -> Plant:
+    """Build the plant of `config` on `env` with `controller` and the demand of `demand` (design §6.1).
+
+    Before it declares or creates anything it raises, in this order: ``ConfigError`` with the error problems of
+    ``validate(config)``; :class:`PreflightError` for a controller that leaves required slots empty (F-20, W7);
+    ``ValueError`` when `env` has a coordinator; ``RuntimeError`` when `env` is activated; ``LayoutError`` (a
+    ``ValueError``) when a network is declared on its layout; ``ValueError`` when ``env.warmup`` differs from
+    ``run.warm_up`` (P3-D14); ``TypeError`` when `demand` is not callable; and what the factory's own ``check(config)``
+    raises, when it defines one. The environment's seed is used, never ``run.seed`` (W51).
+
+    Then it declares the network (``plant_network(...).explicit()``) and builds, every component before activation:
+
+    - traffic: a ``ReservationController`` with the configuration's ``node_capacity`` and ``controller.traffic`` as
+      its policy under ``congestion``, else a ``FreeFlowController`` (F-33), shared by every fleet; routing:
+      ``controller.routing``, the router of every fleet;
+    - a stand ``stand-L<i>`` on each line ``L<i>``; a rack ``rack-W<k>`` per service aisle (both sides, the level
+      heights, ``R`` places per span); a staging area ``area-<g>.<a>`` per area (drop-offs from the warehouse side,
+      pick-ups from the dock side, F-04); a dock ``dock-D<g>`` per dock, with the truck bed's length and width; a
+      parking area ``parking-<f>`` on ``P<f>`` with ``parking_capacity[f]`` places and a station ``station-<f>`` on
+      ``S<f>`` with ``N_f`` places per interface (G-35);
+    - one vehicle type per fleet (G-37, E-02, F-04, :func:`_vehicle_type`), the vehicles ``<f>-<i>`` started on their
+      interface's parking node, parked there, with ``initial_charge x E_max`` when the battery is active (F-05, R-01);
+    - the fleets ``fleet-A``, ``fleet-B``, ``fleet-C`` (separate management) or ``fleet-AB``, ``fleet-C`` (shared,
+      F-02), each with the parking areas and stations of G-35; the SKUs ``SKU(id, 1.0, 1.0)`` in master order;
+    - the :class:`~simulatte.intralogistics.plant.coordinator.PlantCoordinator` ``coordinator``, whose intake starts
+      at activation;
+    - explicit layout placements of the racks and the staging areas at their boxes (:func:`_rack_box`, G-11); the
+      docks are placed by their outlines.
+    """
+    errors = [problem for problem in validate(config) if problem.severity == "error"]
+    if errors:
+        raise ConfigError(errors)
+    checked = preflight(config, controller)
+    if not checked.ok:
+        raise PreflightError(checked)
+    existing = Coordinator.of(env)
+    if existing is not None:
+        raise ValueError(f"build_plant: the environment has the coordinator {existing.id}; a plant brings its own")
+    if env.activated:
+        raise RuntimeError("build_plant: the environment is activated; a plant is built before activation")
+    if _network_declared(env):
+        raise LayoutError("build_plant: a network is declared on the layout; a plant declares its own")
+    c = config.with_defaults()
+    warm_up = float(exact(c.run.warm_up))  # ty: ignore[invalid-argument-type]
+    if env.warmup != warm_up:
+        raise ValueError(
+            f"build_plant: the environment's warm-up is {env.warmup!r} and run.warm_up is {warm_up!r}; build the "
+            "environment with plant_environment(config) or env.configure_kpis(warmup=...)"
+        )
+    if not callable(demand):
+        raise TypeError(f"build_plant: demand is a factory called with a DemandContext, got {type(demand).__name__}")
+    check = getattr(demand, "check", None)
+    if callable(check):
+        check(config)
+    return _Builder(env, config, c, controller, demand).build()
+
+
+class _Builder:
+    """One build: the configuration with its defaults (`c`), its geometry and network, and the components made."""
+
+    def __init__(
+        self, env: Environment, config: PlantConfig, c: PlantConfig, controller: PlantController, demand: DemandFactory
+    ) -> None:
+        self.env = env
+        self.config = config
+        self.c = c
+        self.controller = controller
+        self.demand = demand
+        self.geometry = plant_geometry(config)
+        self.network = plant_network(self.geometry, config)
+
+    def count(self, path: str) -> int:
+        return cast("int", self.c.get(path))
+
+    def real(self, path: str) -> Fraction:
+        return exact(self.c.get(path))
+
+    def build(self) -> Plant:
+        env, c, geometry = self.env, self.c, self.geometry
+        layout = env.layout
+        layout.set_network(self.network.explicit())
+        node = layout.node
+        graph = layout.graph()
+        controller = self.controller
+
+        traffic: TrafficController
+        if c.network.congestion:
+            reservation = ReservationController(
+                env=env, graph=graph, node_capacity=self.count("network.node_capacity"), policy=controller.traffic
+            )
+            traffic = cast("TrafficController", reservation)
+        else:
+            traffic = FreeFlowController()  # F-33: controller.traffic is not used
+        router = cast("Router", controller.routing)
+
+        stands = tuple(
+            Stand(env=env, name=f"stand-L{i}", node=node(f"L{i}")) for i in range(1, len(geometry.lines) + 1)
+        )
+        racks = tuple(self.rack(aisle) for aisle in geometry.aisles)
+        areas = tuple(self.area(index) for index in range(len(geometry.areas)))
+        docks = tuple(
+            Dock(
+                env=env,
+                name=f"dock-D{g}",
+                node=node(f"D{g}"),
+                length=float(TRUCK_BED_LENGTH),
+                width=float(TRUCK_BED_WIDTH),
+            )
+            for g in range(len(geometry.docks))
+        )
+        vehicles = {f: self.count(f"fleets.N_{f}") for f in _INTERFACES}
+        parking = {
+            f: ParkingArea(
+                env=env, name=f"parking-{f}", node=node(f"P{f}"), capacity=self.count(f"network.parking_capacity.{f}")
+            )
+            for f in _INTERFACES
+        }
+        stations = {
+            f: ChargingStation(env=env, name=f"station-{f}", node=node(f"S{f}"), n_slots=vehicles[f])
+            for f in _INTERFACES
+        }
+
+        lifting = (stations["A"], stations["B"])  # G-35: stations A and B admit fleets A and B, or AB
+        groups: list[tuple[str, VehicleConfig, list[str], list[ParkingArea], tuple[ChargingStation, ...]]]
+        if c.fleets.management_AB == "shared":  # F-02, F-05: one fleet, its first N_A vehicles at PA
+            groups = [
+                ("AB", c.fleets.A, ["A"] * vehicles["A"] + ["B"] * vehicles["B"], [parking["A"], parking["B"]], lifting)
+            ]
+        else:
+            groups = [(f, getattr(c.fleets, f), [f] * vehicles[f], [parking[f]], lifting) for f in ("A", "B")]
+        groups.append(("C", c.fleets.C, ["C"] * vehicles["C"], [parking["C"]], (stations["C"],)))
+
+        fleets: dict[str, Fleet] = {}
+        for key, vehicle, starts, areas_of, stations_of in groups:
+            kind = self.vehicle_type(key, vehicle, lifts=key != "C")
+            members = [self.vehicle(kind, f"{key}-{i}", f, parking[f]) for i, f in enumerate(starts, start=1)]
+            fleets[key] = Fleet(
+                env=env,
+                graph=graph,
+                vehicles=members,
+                parking_areas=areas_of,
+                charging_stations=stations_of,
+                traffic_controller=traffic,
+                router=router,
+                name=f"fleet-{key}",
+            )
+
+        skus = tuple(SKU(record.id, 1.0, 1.0) for record in c.demand.skus or ())
+        horizon = float(self.real("run.warm_up") + self.real("run.observation_duration"))
+        context = DemandContext(
+            skus=tuple(sku.id for sku in skus),
+            Q=self.count("demand.Q"),
+            config=c.demand,
+            k=float(self.real("production.k")),
+            _env=env,
+        )
+        coordinator = PlantCoordinator(
+            env=env,
+            fleets=list(fleets.values()),
+            controller=controller,
+            demand=self.demand,
+            context=context,
+            skus=skus,
+            horizon=horizon,
+            name="coordinator",
+        )
+        return Plant(
+            env=env,
+            config=self.config,
+            geometry=geometry,
+            network=self.network,
+            coordinator=coordinator,
+            stands=stands,
+            racks=racks,
+            areas=areas,
+            docks=docks,
+            fleets=MappingProxyType(fleets),
+            parking=MappingProxyType(parking),
+            stations=MappingProxyType(stations),
+            traffic_controller=traffic,
+            router=router,
+            horizon=horizon,
+        )
+
+    # Components
+
+    def rack(self, aisle: AisleGeometry) -> Rack:
+        """The rack of service aisle `aisle` (G-25, K-03): its verticals' nodes, the level heights (S-22), both sides,
+        ``R`` places per span; its outline constants from the geometry (:func:`_rack_box`) and its heading along the
+        aisle, given always since a rack of one vertical has none from its nodes."""
+        env = self.env
+        dimensions = WarehouseDimensions.from_config(self.c)
+        bay, depth, aisle_width, heading = _rack_frame(dimensions)
+        k = aisle.index
+        rack = Rack(
+            env=env,
+            name=f"rack-W{k}",
+            aisle=[env.layout.node(f"W{k}:{v}") for v in range(len(aisle.verticals))],
+            levels=[float(height) for height in self.geometry.level_heights],
+            sides=("left", "right"),
+            places_per_span=dimensions.R,
+            bay_width=float(bay),
+            depth=float(depth),
+            aisle_width=float(aisle_width),
+            heading=heading,
+        )
+        _place(env, rack, _rack_box(aisle, dimensions), heading)
+        return rack
+
+    def area(self, index: int) -> StagingArea:
+        """The staging area of `index` (G-11, G-27, G-34): ``rows[r - 1][c - 1]`` the position (r, c), each row's
+        access nodes, drop-offs entering from the warehouse side and pick-ups from the dock side (F-04), the pallet's
+        longitudinal and transverse sides as pitch and the grid's margins; heading 0, along its rows."""
+        env, geometry = self.env, self.geometry
+        box = geometry.areas[index]
+        name = f"SA{box.dock}.{box.index}"
+        ref = env.layout.node
+        area = StagingArea(
+            env=env,
+            name=f"area-{box.dock}.{box.index}",
+            rows=[
+                [ref(f"{name}:{r}.{col}") for col in range(1, STAGING_COLUMNS + 1)] for r in range(1, STAGING_ROWS + 1)
+            ],
+            access=[(ref(f"{name}:{r}.in"), ref(f"{name}:{r}.out")) for r in range(1, STAGING_ROWS + 1)],
+            drop_off="start",
+            pick_up="end",
+            pitch=(float(geometry.pallet_longitudinal_side), float(geometry.pallet_transverse_side)),
+            margin=(float(geometry.margin_x), float(geometry.margin_y)),
+            heading=0.0,
+        )
+        _place(env, area, box.box, 0.0)
+        return area
+
+    def vehicle_type(self, key: str, vehicle: VehicleConfig, *, lifts: bool) -> AGVType:
+        """The vehicle type of fleet `key`, read from `vehicle` (G-37, E-02, F-04, W52)."""
+        return _vehicle_type(key, vehicle, self.c, lifts=lifts)
+
+    def vehicle(self, kind: AGVType, name: str, interface: str, area: ParkingArea) -> AGV:
+        """The vehicle `name`, started on the parking node of `interface` and parked in its area `area`, with
+        ``initial_charge x E_max`` when the battery is active (F-05, R-01)."""
+        env = self.env
+        agv = AGV(env=env, agv_type=kind, agv_id=name, initial_node=env.layout.node(f"P{interface}"))
+        if agv.battery is not None:
+            agv.battery.level = float(self.real("energy.initial_charge") * self.real("energy.E_max"))
+        area.arrive(agv)
+        return agv
+
+
+def _lifting(item: Pallet | Position) -> bool:
+    """F-04: a vehicle of fleet A or B serves stands, racks and staging areas (the pallet's holder, a position's)."""
+    return isinstance(_holder(item), (Stand, Rack, StagingArea))
+
+
+def _loading(item: Pallet | Position) -> bool:
+    """F-04: a vehicle of fleet C serves staging areas and trucks."""
+    return isinstance(_holder(item), (StagingArea, Truck))
+
+
+def _holder(item: Pallet | Position) -> object:
+    position = item.holder if isinstance(item, Pallet) else item
+    return position.holder if isinstance(position, Position) else None
+
+
+def _vehicle_type(key: str, vehicle: VehicleConfig, c: PlantConfig, *, lifts: bool) -> AGVType:
+    """The vehicle type of fleet `key`.
+
+    G-37, W52: a trapezoidal profile at ``v_unloaded`` with the fleet's acceleration and deceleration, ``v_loaded`` with
+    a pallet on board (a load factor ``v_loaded / v_unloaded`` for any positive weight), never slowed by its battery.
+    ``t_pickup_base`` and ``t_dropoff_base`` are the load and unload times; ``vehicle_length`` and ``min_gap`` the
+    vehicle's length and gap. F-04: fleets A and B lift (their four vertical speeds) and serve stands, racks and staging
+    areas; fleet C does not lift and serves staging areas and trucks. E-01, E-02: with the battery active, a capacity of
+    ``E_max``, a drain of ``consumption_by_meter`` per metre loaded or not and at any speed, a recharge at
+    ``charging_rate``, and no idle power; inactive, no battery.
+    """
+
+    def real(name: str) -> Fraction:
+        return exact(getattr(vehicle, name))
+
+    unloaded, loaded = real("v_unloaded"), real("v_loaded")
+    factor = float(loaded / unloaded)
+    profile = TrapezoidalProfile(
+        max_speed=float(unloaded),
+        acceleration=float(real("acceleration")),
+        deceleration=float(real("deceleration")),
+        battery_degradation_fn=_full_speed,
+        load_speed_factor_fn=lambda weight: factor if weight > 0 else 1.0,
+    )
+    energy = c.energy
+    capacity: float | None = None
+    depletion_fn: Callable[[float, float, float], float] | None = None
+    recharge_fn: Callable[[float, float], float] | None = None
+    if energy.battery == "active":
+        capacity = float(exact(energy.E_max))  # ty: ignore[invalid-argument-type]
+        per_metre = float(exact(energy.consumption_by_meter))  # ty: ignore[invalid-argument-type]
+        rate = float(exact(energy.charging_rate))  # ty: ignore[invalid-argument-type]
+
+        def depletion(distance: float, weight: float, speed: float) -> float:
+            return per_metre * distance
+
+        def recharge(level: float, target: float) -> float:
+            return (target - level) / rate
+
+        depletion_fn, recharge_fn = depletion, recharge
+    lift = (
+        LiftSpeeds(
+            float(real("v_lift_loaded")),
+            float(real("v_lift_unloaded")),
+            float(real("v_descent_loaded")),
+            float(real("v_descent_unloaded")),
+        )
+        if lifts
+        else None
+    )
+    return AGVType(
+        name=key,
+        speed_profile=profile,
+        battery_capacity=capacity,
+        depletion_fn=depletion_fn,
+        recharge_fn=recharge_fn,
+        load_time=float(real("t_pickup_base")),
+        unload_time=float(real("t_dropoff_base")),
+        length=float(real("vehicle_length")),
+        min_gap=float(real("min_gap")),
+        compatible=_lifting if lifts else _loading,
+        lift=lift,
+    )
+
+
+def _full_speed(level: float) -> float:
+    """W52: a vehicle is not slowed as its battery drains."""
+    return 1.0
+
+
+# Placement
+
+
+def _rack_frame(dimensions: WarehouseDimensions) -> tuple[Fraction, Fraction, Fraction, float]:
+    """The outline constants of a rack (G-20, G-22, G-25) and its heading: the bay, ``pallet_front + 2 x
+    (side_clearance + upright_thickness)``, twice the distance from a vertical at either end of the aisle to the
+    rack's edge; the depth of the slots on each side, ``pallet_depth + rear_clearance``; the aisle's clear width; and
+    the direction of increasing verticals, 0 degrees (x) in a longitudinal warehouse and 90 (y) in a transverse one."""
+    bay = dimensions.pallet_front + 2 * (dimensions.side_clearance + dimensions.upright_thickness)
+    depth = dimensions.pallet_depth + dimensions.rear_clearance
+    heading = 0.0 if dimensions.layout == "longitudinal" else 90.0
+    return bay, depth, dimensions.aisle_clear_width, heading
+
+
+def _rack_box(aisle: AisleGeometry, dimensions: WarehouseDimensions) -> Box:
+    """The box of the rack of `aisle` (G-20 to G-25): along the aisle, from half a bay before its first vertical to
+    half a bay after its last, the edges of the warehouse in a longitudinal warehouse and those of its end aisles in a
+    transverse one; across it, its module (``aisle axis -/+ module_depth / 2``). It is the outline the layout computes
+    from the rack's constants (:func:`_rack_frame`)."""
+    bay, _, _, heading = _rack_frame(dimensions)
+    low, high = aisle.verticals[0] - bay / 2, aisle.verticals[-1] + bay / 2
+    half = dimensions.module_depth / 2
+    if heading == 0.0:
+        return Box(low, aisle.axis - half, high, aisle.axis + half)
+    return Box(aisle.axis - half, low, aisle.axis + half, high)
+
+
+def _place(env: Environment, entity: Rack | StagingArea, box: Box, heading: float) -> None:
+    """Place `entity` at the centre of `box`, turned by `heading` (0 or 90 degrees), its footprint the box's sides
+    along and across the heading."""
+    width, depth = box.x1 - box.x0, box.y1 - box.y0
+    if heading != 0.0:
+        width, depth = depth, width
+    env.layout.place(
+        entity,
+        position=Point(float((box.x0 + box.x1) / 2), float((box.y0 + box.y1) / 2)),
+        rotation=heading,
+        footprint=Footprint(float(width), float(depth)),
+    )

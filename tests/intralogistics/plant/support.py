@@ -1,5 +1,6 @@
-"""Test support of the plant package: the reference configurations of companion §16 and, in later tasks, the helpers
-their tests share. Scenario values live here and in the tests, never in the package's sources.
+"""Test support of the plant package: the reference configurations of companion §16 and the helpers their tests
+share (a fixed demand, a controller whose slots decide nothing, the plant's invariants). Scenario values live here and
+in the tests, never in the package's sources.
 
 Every configuration holds all its counts by hand; the mission policies and the charging policy named by the companion
 are not part of a configuration.
@@ -7,6 +8,26 @@ are not part of a configuration.
 
 from __future__ import annotations
 
+import math
+from collections import Counter
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from simulatte.events import DomainEvent
+from simulatte.intralogistics.events import (
+    AgvMoveEnded,
+    AgvMoveStarted,
+    AgvStateChanged,
+    PalletCreated,
+    PalletRemoved,
+    TrafficWaitStarted,
+)
+from simulatte.intralogistics.pallet import Position, live_pallets
+from simulatte.intralogistics.plant.builder import Plant
 from simulatte.intralogistics.plant.config import (
     CustomComposer,
     DemandConfig,
@@ -22,6 +43,14 @@ from simulatte.intralogistics.plant.config import (
     VehicleConfig,
     WarehouseConfig,
 )
+from simulatte.intralogistics.plant.control import PlantController
+from simulatte.intralogistics.plant.demand import DemandContext, Order
+from simulatte.intralogistics.routing import ShortestDistanceRouter
+from simulatte.intralogistics.traffic_policy import WaitOnly
+from tests.intralogistics.pallet_support import PalletInvariants
+
+if TYPE_CHECKING:
+    from simulatte.intralogistics.agv import AGV
 
 
 def _vehicle(*, vertical: bool) -> VehicleConfig:
@@ -208,3 +237,333 @@ def sr04_config() -> PlantConfig:
             "run.replication_count": 3,
         }
     )
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Demand
+
+
+def orders_of(config: PlantConfig, *rows: tuple[float, Sequence[tuple[str, int]]]) -> list[Order]:
+    """The orders of `rows`, each ``(issue, composition)``, numbered from 1 in row order, with the constant lead time,
+    deviation and loading time allowance of `config` (SR-01's 1200 s, 0 s and 600 s): ``appointment = issue + lead``,
+    ``deadline = appointment + allowance`` (D-11)."""
+    demand = config.with_defaults().demand
+    lead, deviation = demand.order_lead_time, demand.arrival_deviation
+    assert lead is not None and deviation is not None and demand.loading_time_allowance is not None
+    assert lead.form == "constant" and deviation.form == "constant"
+    allowance = float(demand.loading_time_allowance)
+    found = []
+    for sequence, (issue, composition) in enumerate(rows, start=1):
+        appointment = issue + float(lead.mean)
+        found.append(
+            Order(
+                sequence=sequence,
+                issue=issue,
+                composition=tuple(composition),
+                appointment=appointment,
+                deviation=float(deviation.mean),
+                deadline=appointment + allowance,
+            )
+        )
+    return found
+
+
+SR01_ROWS = tuple((600.0 * n, (("S1", 4), ("S2", 2))) for n in range(1, 7))
+"""§16.1: SR-01's orders issued every 600 s with the composition [(S1, 4), (S2, 2)]; the sixth, at 3600 s, is at the
+end of the run and is not issued."""
+
+
+@dataclass
+class FixedGenerator:
+    """A generator that yields `orders` in turn, then None; `asks` counts its calls. It declares ``quantity`` only
+    when one is given."""
+
+    name: str
+    orders: list[Order]
+    asks: int = 0
+
+    def next_order(self) -> Order | None:
+        self.asks += 1
+        index = self.asks - 1
+        return self.orders[index] if index < len(self.orders) else None
+
+
+@dataclass
+class FixedDemand:
+    """The factory of :func:`fixed_demand`: each call makes a new generator and keeps it (`generators`) with the
+    context it received (`contexts`)."""
+
+    orders: list[Order]
+    name: str = "fixed"
+    quantity: int | None = None
+    generators: list[FixedGenerator] = field(default_factory=list)
+    contexts: list[DemandContext] = field(default_factory=list)
+
+    def __call__(self, context: DemandContext) -> FixedGenerator:
+        generator = FixedGenerator(self.name, list(self.orders))
+        if self.quantity is not None:
+            generator.quantity = self.quantity  # type: ignore[attr-defined]
+        self.contexts.append(context)
+        self.generators.append(generator)
+        return generator
+
+
+def fixed_demand(orders: Iterable[Order], name: str = "fixed", *, quantity: int | None = None) -> FixedDemand:
+    """A demand factory whose generator, named `name`, yields `orders` in turn, then None (D-03); with `quantity` the
+    generator declares the size of every order (D-02)."""
+    return FixedDemand(list(orders), name, quantity)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Controllers
+
+
+class IdleSlot:
+    """A barrier slot that listens to nothing and decides nothing."""
+
+    listens: frozenset[StrEnum] = frozenset()
+
+    def decide(self, view: Any) -> None:
+        return None
+
+
+class IdleHelper:
+    """A helper slot that proposes nothing."""
+
+    def choose(self, view: Any, *args: Any) -> tuple[()]:
+        return ()
+
+
+def idle_controller(**slots: Any) -> PlantController:
+    """A :class:`PlantController` whose every slot is filled with one that decides nothing (traffic ``WaitOnly``,
+    routing ``ShortestDistanceRouter``); `slots` replace them, None leaving a slot out."""
+    filled: dict[str, Any] = {
+        "area_assignment": IdleSlot(),
+        "storage": IdleHelper(),
+        "retrieval": IdleHelper(),
+        "missions_ab": IdleSlot(),
+        "missions_c": IdleSlot(),
+        "rest": IdleSlot(),
+        "charging": IdleSlot(),
+        "traffic": WaitOnly(),
+        "routing": ShortestDistanceRouter(),
+    }
+    filled.update(slots)
+    return PlantController(**filled)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Invariants
+
+
+@dataclass(frozen=True)
+class _Row:
+    """A staging row by ids: its zone, its nodes (start access, positions, end access) and its two junctions."""
+
+    zone: str
+    nodes: tuple[str, ...]
+    junctions: tuple[str, str]
+
+
+class PlantInvariants:
+    """The plant's invariants, checked after every domain event (``checked`` counts them); a violation raises
+    ``AssertionError`` out of the emitting call, so out of ``env.run()``.
+
+    - Plan 1's :class:`PalletInvariants` (subscribed alongside).
+    - The state durations of every vehicle sum to the time observed, and agree with those accounted from the
+      ``agv.state_changed`` events (design §5.7).
+    - C-07 per SKU: the pallets created equal those on the stands, in the racks, on the vehicles, in the staging areas
+      and in the trucks at the docks, plus those removed with departed trucks.
+    - At most one truck at each dock (T-04: a dock holds one truck).
+    - Under ``congestion`` (`lanes`, by default the configuration's), the lane checks of plan 2's ``LaneMonitor``, by
+      the same checks: at most one vehicle on the nodes of each row (standing on one, or moving onto one); a vehicle
+      enters a position holding a pallet only to pick it up (unloaded, its mission's origin that position); no
+      ``traffic.wait_started`` of a vehicle standing on a row's access node or junction whose resources include that
+      row's zone (a wait there for the connector alone is W70's and is not one); a vehicle leaves a row by the access
+      node it entered by. Vehicles are located from the ``agv.move_*`` events.
+    """
+
+    def __init__(self, plant: Plant, *, lanes: bool | None = None) -> None:
+        self.plant = plant
+        env = self.env = plant.env
+        self.lanes = bool(plant.config.with_defaults().network.congestion) if lanes is None else lanes
+        self.checked = 0
+        self.vehicles: dict[str, AGV] = {agv.id: agv for fleet in plant.fleets.values() for agv in fleet.vehicles}
+        self.created: Counter[str] = Counter(pallet.sku.id for pallet in live_pallets(env))
+        self.departed: Counter[str] = Counter()
+        self.sku_of: dict[str, str] = {pallet.id: pallet.sku.id for pallet in live_pallets(env)}
+        self.states: dict[str, tuple[str, float]] = {
+            agv_id: (agv.state.name, float(env.now)) for agv_id, agv in self.vehicles.items()
+        }
+        self.durations: dict[str, Counter[str]] = {
+            agv_id: Counter({state.name: duration for state, duration in agv._durations_now().items()})
+            for agv_id, agv in self.vehicles.items()
+        }
+        self.rows: list[_Row] | None = None  # resolved after activation
+        self.at: dict[str, str | None] = {}
+        self.moving: dict[str, tuple[str, str]] = {}
+        self.entered: dict[str, tuple[int, str]] = {}
+        self.pallets = PalletInvariants(env)
+        env.bus.subscribe(self, "*")
+
+    # Lanes, by ids
+
+    def _resolve(self) -> None:
+        rows = []
+        for area in self.plant.areas:
+            for lane in area.lanes():
+                rows.append(
+                    _Row(lane.zone.id, tuple(node.id for node in lane.nodes), tuple(n.id for n in lane.junctions))
+                )
+        self.rows = rows
+        self.row_of = {node: index for index, row in enumerate(rows) for node in row.nodes}
+        self.zone_row = {row.zone: index for index, row in enumerate(rows)}
+        self.gates: dict[str, set[int]] = {}
+        self.access_of: dict[str, list[tuple[int, str]]] = {}
+        for index, row in enumerate(rows):
+            for node in (row.nodes[0], row.nodes[-1], *row.junctions):
+                self.gates.setdefault(node, set()).add(index)
+            self.access_of.setdefault(row.junctions[0], []).append((index, row.nodes[0]))
+            self.access_of.setdefault(row.junctions[1], []).append((index, row.nodes[-1]))
+        self.position_at: dict[str, Position] = {
+            position.node.id: position for area in self.plant.areas for position in area.positions
+        }
+        for agv_id, agv in self.vehicles.items():
+            node = agv.current_node
+            self.at[agv_id] = None if node is None else node.id
+
+    # The checks
+
+    def __call__(self, event: DomainEvent) -> None:
+        env = self.env
+        now = float(env.now)
+        if isinstance(event, PalletCreated):
+            self.created[event.sku] += 1
+            self.sku_of[event.pallet] = event.sku
+        elif isinstance(event, PalletRemoved):
+            assert env.entities.kind_of(event.holder) == "truck", ("C-07: a pallet left the plant", event)
+            self.departed[self.sku_of[event.pallet]] += 1
+        elif isinstance(event, AgvStateChanged) and event.agv in self.vehicles:
+            state, since = self.states[event.agv]
+            assert event.previous == state, (event, state)
+            self.durations[event.agv][state] += now - since
+            self.states[event.agv] = (event.state, now)
+        if self.lanes and env.activated:
+            if self.rows is None:
+                self._resolve()
+            self._lanes(event)
+        self._durations(now)
+        self._conservation()
+        self._docks()
+        self.checked += 1
+
+    def _durations(self, now: float) -> None:
+        for agv_id, agv in self.vehicles.items():
+            durations = agv._durations_now()
+            assert math.fsum(durations.values()) == _approx(now), (agv_id, durations, now)
+            state, since = self.states[agv_id]
+            own = Counter(self.durations[agv_id])
+            own[state] += now - since
+            for kind, value in durations.items():
+                assert value == _approx(own[kind.name]), (agv_id, kind.name, value, own[kind.name])
+
+    def _conservation(self) -> None:
+        held: Counter[str] = Counter()
+        plant = self.plant
+        trucks = [dock.truck for dock in plant.docks if dock.truck is not None]
+        for holder in (*plant.stands, *plant.racks, *plant.areas, *trucks):
+            held.update(position.pallet.sku.id for position in holder.positions if position.pallet is not None)
+        held.update(agv.pallet.sku.id for agv in self.vehicles.values() if agv.pallet is not None)
+        assert +(held + self.departed) == +self.created, ("C-07", dict(held), dict(self.departed), dict(self.created))
+
+    def _docks(self) -> None:
+        live = self.env.entities.live()
+        for dock in self.plant.docks:
+            at_dock = [entity for entity in live if entity.kind == "truck" and getattr(entity, "dock", None) is dock]
+            assert len(at_dock) <= 1, ("T-04: two trucks at one dock", dock.id, [truck.id for truck in at_dock])
+            assert dock.truck is None or dock.truck in at_dock, (dock.id, dock.truck, at_dock)
+
+    def _lanes(self, event: DomainEvent) -> None:
+        if isinstance(event, AgvMoveStarted) and event.agv in self.vehicles:
+            self._entering(event.agv, event.to_node)
+            self.moving[event.agv] = (event.from_node, event.to_node)
+        elif isinstance(event, AgvMoveEnded) and event.agv in self.vehicles:
+            move = self.moving.pop(event.agv, None)
+            self.at[event.agv] = event.node
+            if move is not None and event.node == move[1]:
+                self._arrived(event.agv, *move)
+        elif isinstance(event, TrafficWaitStarted) and event.agv in self.vehicles:
+            self._waiting(event.agv, event.resources)
+        self._occupancy()
+
+    def _entering(self, agv_id: str, node: str) -> None:
+        position = self.position_at.get(node)
+        if position is None or position.pallet is None:
+            return
+        agv = self.vehicles[agv_id]
+        mission = agv.mission
+        assert agv.pallet is None and mission is not None and mission.origin is position, (
+            "LANE entered a position holding a pallet, not to pick it up",
+            agv_id,
+            position.id,
+        )
+
+    def _arrived(self, agv_id: str, source: str, target: str) -> None:
+        if target in self.row_of and source not in self.row_of:  # into a row from its junction
+            self.entered[agv_id] = (self.row_of[target], target)
+        elif target in self.access_of and source in self.row_of:  # out of a row onto a junction
+            for row, access in self.access_of[target]:
+                if source == access:
+                    assert self.entered.pop(agv_id, None) == (row, access), (
+                        "LANE left a row by the other access node",
+                        agv_id,
+                        access,
+                    )
+
+    def _waiting(self, agv_id: str, resources: Sequence[str]) -> None:
+        at = self.at.get(agv_id)
+        for zone in resources:
+            row = self.zone_row.get(zone)
+            if row is None:
+                continue
+            assert at is not None, ("LANE waited for a row standing on no node", agv_id, zone)
+            assert row not in self.gates.get(at, ()), (
+                "LANE waited for a row on its access node or junction",
+                agv_id,
+                at,
+            )
+
+    def _occupancy(self) -> None:
+        assert self.rows is not None
+        inside: dict[int, list[str]] = {}
+        for agv_id in self.vehicles:
+            move = self.moving.get(agv_id)
+            node = move[1] if move is not None else self.at.get(agv_id)
+            row = self.row_of.get(node) if node is not None else None
+            if row is not None:
+                inside.setdefault(row, []).append(agv_id)
+        for row, who in inside.items():
+            assert len(who) <= 1, ("LANE two vehicles on a row's nodes", self.rows[row].zone, sorted(who))
+
+
+def _approx(value: float) -> Any:
+    return pytest.approx(value, abs=1e-9)
+
+
+def checked_run(plant: Plant, *, steps: int, until: float | None = None) -> Callable[[], int]:
+    """Activate the plant's environment, bound it to `steps` SimPy steps (``StepLimit`` past them) and return a call
+    that runs it to `until` (by default its horizon) and returns the steps taken."""
+    from tests.intralogistics.lane_worlds import bounded
+
+    env = plant.env
+    env.activate()
+    counted = bounded(env, steps)
+
+    def run() -> int:
+        if until is None:
+            plant.run()
+        else:
+            env.run(until=until)
+        return counted[0]
+
+    return run

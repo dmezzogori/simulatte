@@ -439,7 +439,46 @@ as an unordered pair.
 
 ## Gates
 
+### After Task 38: SR-01 runs to its horizon with slots that decide nothing
+
+`test_gate_sr01_runs_to_its_horizon_with_idle_slots` (`tests/intralogistics/plant/test_intake.py`) builds SR-01 with
+`idle_controller()` and a fixed demand of its six orders (issues 600 to 3600 s, composition [(S1, 4), (S2, 2)]). It
+attaches `PlantInvariants` with their lane checks, and runs within a cap of 10,000 SimPy steps. Observed:
+
+- The run reaches 3600.0 in 16 steps, with no failure and no `run.failed`.
+- `order.issued` is emitted at 600, 1200, 1800, 2400 and 3000 s for `order-1` to `order-5`, with appointments 1800 to
+  4200 s, deadlines 2400 to 4800 s and no deviation field. The releases equal the issues.
+- The generator is asked six times. The sixth order, issued at 3600 s, is dropped unchecked (D-70).
+- `ORDER_ISSUED` reaches a listening slot once per order, at its issue, with the shipping order as subject.
+- The invariants are checked after each of 270 domain events, with the lanes of the six rows resolved.
+
+The vehicles stay parked in that run, so the lane checks are also exercised by
+`test_the_plant_invariants_hold_through_lane_traffic`, which gives missions through the fleets. C-1 waits on `C:0` for `lane:SA0.0:1`, which B-1 holds while it
+leaves the row. A truck departs with its pallet. The invariants hold after each of more than 500 events.
+`test_the_plant_invariants_find_what_they_look_for` shows that each lane check, C-07 and the state durations raise on a
+violation fed to them, and that a wait on a junction for the connector alone (W70) passes.
+
 ## Decisions
+
+### Task 38
+
+- **The racks' outline constants and boxes.** Interpretation of "`bay_width`, `depth` and `aisle_width` from the
+  geometry" and of "their G-23 boxes". `bay_width` is `pallet_front + 2 x (side_clearance + upright_thickness)`
+  (1.2 m in SR-01), twice the distance from a vertical at either end of an aisle to the rack's edge (G-22, G-25).
+  `depth` is `pallet_depth + rear_clearance` (1.3 m) and `aisle_width` is `aisle_clear_width` (3 m). The outline the
+  layout computes from them is the rack's module along its aisle, which is also the explicit placement:
+  - across: `aisle axis -/+ module_depth / 2`;
+  - along: the warehouse's edges in a longitudinal warehouse (SR-01: x in [5, 10.9], y in [0, 5.6]), and the inner
+    edges of the end aisles in a transverse one.
+
+  The G-23 footprint adds the end aisles, which hold no rack, so the box stops at them.
+- **Where the intake calls the factory.** The factory is called once, when the intake process starts at activation,
+  not by `build_plant`. A factory that raises therefore raises out of the run. Configuration problems belong in the
+  factory's `check(config)`, which `build_plant` calls before building. `check` receives the configuration as given.
+- **The sequence numbers.** `check_order` also checks D-01's numbering, 1 for the first order and one more for each
+  next one, after the issue checks and before the composition. A repeated sequence would give two orders one id.
+  The checks also reject non-finite times and a composition that is not a tuple of pairs.
+- **A demand trace given as demand** raises `TypeError` until part C accepts one.
 
 ### Task 37
 
