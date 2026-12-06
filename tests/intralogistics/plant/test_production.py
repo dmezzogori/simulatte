@@ -226,7 +226,7 @@ def test_ac12_batches_and_lines() -> None:
         assert started[index].until == approx(taken[index - 1] + 5.0)
 
     completed = recorder.of(BatchCompleted)
-    assert [e.batch for e in completed][:2] and {e.batch for e in completed} >= {"order-1/S1", "order-1/S2"}
+    assert len(completed) >= 2 and {e.batch for e in completed} >= {"order-1/S1", "order-1/S2"}
     # O2's first batch is assigned at the instant the first line is freed after both O1 batches were assigned
     freed = completed[0]
     second_order = assigned[2]
@@ -295,10 +295,11 @@ def test_the_line_state_follows_the_batch() -> None:
 # --- Review Focus 1 ------------------------------------------------------------------------------------------------
 
 
-def focus_run(reverse: bool) -> tuple[list[tuple[str, str]], list[str], Plant, Recorder]:
+def focus_run(reverse: bool, release_first: bool) -> tuple[list[tuple[str, str]], list[str], Plant, Recorder]:
     """Review Focus 1: two lines freed by the end-of-pick-up hooks of their stands, in either order, at 700, the instant
-    order 2 is released (``1900 - 1200``). The hooks are called by a scripted process after the pallets are removed from
-    the stands. Returns the line of each batch, the lines in the order they were freed, the plant and its recorder."""
+    order 2 is released (``1900 - 1200``), which is processed before the two frees (`release_first`) or after them. The
+    hooks are called by a scripted process after the pallets are removed from the stands. Returns the line of each
+    batch, the lines in the order they were freed, the plant and its recorder."""
     config = two_lines(SEED + 2)
     orders = [
         order_of(1, 600.0, (("S1", 1), ("S2", 1)), 1800.0),
@@ -311,7 +312,9 @@ def focus_run(reverse: bool) -> tuple[list[tuple[str, str]], list[str], Plant, R
     env.bus.subscribe(lambda e: freed.append(e.line), (BatchCompleted,))
 
     def pickups() -> Iterator[simpy.Event]:
-        yield env.timeout(700.0)
+        yield env.timeout(700.0)  # scheduled at 0: this wakes before the release, scheduled at 650
+        if release_first:
+            yield env.timeout(0.0)  # scheduled now: after the release of order 2
         stands = list(reversed(plant.stands)) if reverse else list(plant.stands)
         pallets = {stand.id: stand.pallet for stand in stands}
         for stand in stands:
@@ -327,16 +330,35 @@ def focus_run(reverse: bool) -> tuple[list[tuple[str, str]], list[str], Plant, R
 
 def test_line_draws_do_not_depend_on_event_order() -> None:
     """P3-D2: two lines freed by two pick-ups ending at one instant, processed in either order, while an order is
-    released at that instant: each batch gets the same line in both runs, as the stream gives it."""
-    forward, freed_forward, plant, recorder = focus_run(reverse=False)
-    backward, freed_backward, _, _ = focus_run(reverse=True)
-    assert freed_forward == ["line-L1", "line-L2"] and freed_backward == ["line-L2", "line-L1"]
-    assert forward == backward
+    released at that instant, before or after the frees: each batch gets the same line in the four runs, as the stream
+    gives it, and an assignment made at each event (eager) would not.
+
+    The frees are the stands' end-of-pick-up hooks called in turn by a scripted process, not pick-ups by two vehicles
+    that end at the same float instant, which the routes of SR-01's one-vehicle fleets cannot give."""
+    runs = {
+        (reverse, release_first): focus_run(reverse, release_first)
+        for reverse in (False, True)
+        for release_first in (False, True)
+    }
+    for (reverse, _), (_, freed, _, _) in runs.items():
+        assert freed == (["line-L2", "line-L1"] if reverse else ["line-L1", "line-L2"])
+    draws = {key: run[0] for key, run in runs.items()}
+    reference = draws[(False, False)]
+    assert all(drawn == reference for drawn in draws.values())  # the same line for every batch in the four runs
+    _, _, plant, recorder = runs[(False, False)]
     assigned = recorder.of(BatchAssigned)
     assert [(e.batch, e.t) for e in assigned[2:]] == [("order-2/S2", 700.0), ("order-2/S1", 700.0)]
     released = recorder.of(OrderReleased)
     assert [(e.order, e.t, e.release) for e in released] == [("order-1", 600.0, 600.0), ("order-2", 700.0, 700.0)]
-    assert [line for _, line in forward] == lines_by_the_rule(plant, recorder)
+    assert [line for _, line in reference] == lines_by_the_rule(plant, recorder)
+
+    # An eager implementation gives each batch the line just freed, in the order the frees come: the first batch of
+    # order 2 to line 1 when line 1 is freed first, to line 2 in the other run. It cannot equal both runs, so the
+    # assertions above fail for it.
+    eager_forward = [("order-2/S2", "line-L1"), ("order-2/S1", "line-L2")]
+    eager_backward = [("order-2/S2", "line-L2"), ("order-2/S1", "line-L1")]
+    assert eager_forward != eager_backward
+    assert reference[2:] != eager_forward or reference[2:] != eager_backward
 
 
 # --- P-01, the release ---------------------------------------------------------------------------------------------
@@ -600,11 +622,7 @@ def test_batch_is_a_plain_object() -> None:
 # --- the stream ----------------------------------------------------------------------------------------------------
 
 PLANT_DIR = Path(plant_package.__file__).parent
-RNG_CALLS = {
-    "production.py": {"'plant.line_choice'"},
-    "demand.py": {"'demand.' + name"},
-    "builder.py": set(),  # Task 41 allows the slots' streams, ``"policy." + ...`` (R-02), and nothing else
-}
+RNG_MODULES = ("production.py", "demand.py", "builder.py")
 
 
 def rng_calls() -> dict[str, list[str]]:
@@ -622,13 +640,12 @@ def test_the_streams_are_drawn_in_three_modules_only() -> None:
     """Global Constraints: ``.rng(`` is called in ``production.py`` (``"plant.line_choice"`` only), ``demand.py`` (the
     demand streams) and ``builder.py`` (``"policy." + ...``, Task 41) of the plant package, and nowhere else."""
     found = rng_calls()
-    assert set(found) <= set(RNG_CALLS)
-    for module, arguments in found.items():
-        allowed = RNG_CALLS[module]
-        assert set(arguments) <= allowed or all(
-            argument.startswith("'policy.' +") for argument in arguments if module == "builder.py"
-        ), (module, arguments)
-    assert found["production.py"] == ["'plant.line_choice'"] and found["demand.py"] == ["'demand.' + name"]
+    assert found.get("production.py") == ["'plant.line_choice'"]
+    assert found.get("demand.py") == ["'demand.' + name"]
+    # Task 41 gives builder.py its calls, each ``"policy." + ...`` (R-02); today it has none
+    assert all(argument.startswith("'policy.' + ") for argument in found.get("builder.py", []))
+    others = {module: arguments for module, arguments in found.items() if module not in RNG_MODULES}
+    assert others == {}  # every other module of the package calls none
     sources = [path for path in PLANT_DIR.glob("*.py") if '"plant.line_choice"' in path.read_text()]
     assert [path.name for path in sources] == ["production.py"]
 
