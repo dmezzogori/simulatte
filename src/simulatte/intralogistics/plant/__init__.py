@@ -4,3 +4,7 @@ Nothing outside this package imports it: ``import simulatte`` and ``import simul
 """
 
 from __future__ import annotations
+
+from simulatte.intralogistics.plant.validation import ConfigError, Problem, Severity, validate
+
+__all__ = ["ConfigError", "Problem", "Severity", "validate"]
