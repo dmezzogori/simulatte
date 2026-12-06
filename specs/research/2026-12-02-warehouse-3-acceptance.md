@@ -110,8 +110,11 @@ Two tests in `test_backbones.py` pin it with two lanes:
   `B:4`, and O1 comes out onto `B:3` and waits for `B:4`. The run fails with `deadlock` at 64.5 naming O1, W1, X and Y.
   With one lane the same four deadlock earlier, at 62.7, with O1 still on the access node.
 
-The residual needs four vehicles on one backbone. That is possible in SR-03A (four AB vehicles on backbones A and B),
-not in SR-01, SR-02 or SR-04 (table below). Reproduction A involves no row, so the reference mission policies' row rule
+The two pinned examples need four vehicles on one backbone; a backbone node filled by two vehicles waiting for a
+single-place neighbour that a third vehicle holds while waiting for that node needs three (the review of this task
+found one: two vehicles on `B:4` waiting for `W0:out`, held by an idle vehicle sent to rest past them; not pinned).
+Three vehicles of the fleets that use one backbone are possible in SR-03A (four AB vehicles on backbones A and B), not
+in SR-01, SR-02 or SR-04 (table below). Reproduction A involves no row, so the reference mission policies' row rule
 (W59, F-34) does not exclude it: rest moves under `WaitOnly` suffice. Neither reproduction was run under
 `StandardTrafficPolicy`.
 

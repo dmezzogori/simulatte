@@ -93,7 +93,8 @@ into plan 1, which builds it.
   cycle and the two-vehicle head-on case at a junction (the waiter going down, the leaver going up). It does not make
   the network deadlock-free: the cycle returns when the waiter's node is filled to capacity by vehicles that all wait,
   directly or through others, for vehicles that must pass through that node, for example two waiters for two rows (or
-  for a row and a rack aisle) on one backbone node whose occupants both leave through it. That needs four vehicles on
+  for a row and a rack aisle) on one backbone node whose occupants both leave through it (amended 2026-12-06: that example does not close a cycle,
+  W71; others do, with three or four vehicles on one backbone). That needs four vehicles on
   one backbone: impossible in SR-01 (one vehicle per fleet) and SR-04 (two per fleet, and fleets A, B and C each keep
   to their own backbones), possible in SR-03A (four AB vehicles on backbones A and B). Task 37 pins both facts with
   tests. The alternative that removes the residual, one-way loops, needs a second backbone per interface, which the
