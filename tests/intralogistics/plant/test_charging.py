@@ -9,8 +9,9 @@ rest move) is the generic layer's, exercised here through the plant.
 
 from __future__ import annotations
 
+import math
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -19,9 +20,10 @@ import pytest
 import simpy
 
 from simulatte.events import DomainEvent, RunFailed
-from simulatte.intralogistics.control import InvalidDecision
+from simulatte.intralogistics.control import Charge, InvalidDecision, Trigger
 from simulatte.intralogistics.events import (
     AgvMoveStarted,
+    AgvRouted,
     ChargingEnded,
     ChargingLeft,
     ChargingReserved,
@@ -51,6 +53,8 @@ from tests.intralogistics.plant.support import (
     SR01_ROWS,
     IdleSlot,
     PlantInvariants,
+    Watching,
+    approx,
     checked_run,
     fixed_demand,
     orders_of,
@@ -58,15 +62,13 @@ from tests.intralogistics.plant.support import (
     recorded,
     sr02_config,
     timed_order,
+    until,
+    until_done,
 )
 
 STEPS = 100_000
 SEED = 9950300
 """The first seed of this module's runs."""
-
-
-def approx(value: float) -> Any:
-    return pytest.approx(value, abs=1e-9)
 
 
 # --- SR-02 (§16.2): AC-48 and the gate --------------------------------------------------------------------------------
@@ -188,20 +190,6 @@ def test_sr02_runs_to_its_horizon_with_test_policies() -> None:
 # --- helpers of the scripted cases ------------------------------------------------------------------------------------
 
 
-def until(env: simpy.Environment, t: float) -> Iterator[simpy.Event]:
-    """Wait until exactly `t` (the coordinator's ``_until``): a step that would overshoot is shortened, one that falls
-    short is completed."""
-    delay = t - float(env.now)
-    yield env.timeout(delay)
-    if env.now < t:
-        yield env.timeout(t - env.now)
-
-
-def until_done(env: simpy.Environment, mission: Mission, field: str = "concluded_at") -> Iterator[simpy.Event]:
-    while getattr(mission, field) is None:
-        yield env.timeout(0.5)
-
-
 def stock(plant: Plant, count: int, sku: str = "S1") -> list[Pallet]:
     """`count` pallets of `sku` in the slots of rack 0 at level 0, by span, then place, then side."""
     rack = plant.racks[0]
@@ -209,16 +197,24 @@ def stock(plant: Plant, count: int, sku: str = "S1") -> list[Pallet]:
     return [create_pallet(slot, plant.coordinator.skus[sku]) for slot in slots[:count]]
 
 
-class Watching:
-    """A barrier slot that listens to `listens`, records the raised pairs of each ask by ids and decides nothing."""
+class ChargeWhenReady:
+    """A charging slot that sends `name` to charge at the station `station` (by key of ``plant.stations``) once, when it
+    is ready to start a queued mission (``VEHICLE_READY``), and decides nothing else."""
 
-    def __init__(self, listens: frozenset[StrEnum]) -> None:
-        self.listens = listens
-        self.asked: list[tuple[float, tuple[tuple[str, str | None], ...]]] = []
+    listens = frozenset({Trigger.VEHICLE_READY})
 
-    def decide(self, view: PlantView) -> None:
-        pairs = tuple((str(trigger), getattr(subject, "id", None)) for trigger, subject in view.raised())
-        self.asked.append((view.now, pairs))
+    def __init__(self, plant: Any, name: str, station: str) -> None:
+        self.plant, self.name, self.station = plant, name, station
+        self.sent: float | None = None
+
+    def decide(self, view: PlantView) -> Charge | None:
+        if self.sent is not None:
+            return None
+        for agv in view.ready_vehicles():
+            if agv.id == self.name:
+                self.sent = view.now
+                return Charge(agv, self.plant().stations[self.station], 1.0)
+        return None
 
 
 # --- AC-11, E-08, F-03 ------------------------------------------------------------------------------------------------
@@ -345,9 +341,8 @@ def test_ac11_a_dedicated_vehicle_sent_to_charge_loses_its_truck() -> None:
     assert ends == [(v1.id, truck_id, "charging"), (v2.id, truck_id, "charging"), (v1.id, truck_id, "departed")]
     starts = [(e.agv, e.truck) for e in events if isinstance(e, DedicationStarted)]
     assert starts == [(v1.id, truck_id), (v2.id, truck_id), (v1.id, truck_id)]
-    raised = [pairs for t, pairs in watching.asked if t == charge_at]
-    assert raised and {("mission_revoked", m.id) for m in queued} <= set(raised[0])
-    assert ("dedication_ended", truck_id) in raised[0]
+    assert {(charge_at, "mission_revoked", m.id) for m in queued} <= set(watching.raised)
+    assert (charge_at, "dedication_ended", truck_id) in watching.raised
 
 
 # --- AC-30, F-21, E-04 ------------------------------------------------------------------------------------------------
@@ -380,24 +375,30 @@ T30 = 100.0
 """The instant of AC-30: four physical changes at once."""
 
 CONFIRM_B = 58.89999999999999
-"""When B-1 is given its mission so that its drop-off ends at exactly :data:`T30` (found by trying the floats around
-``100 - 41.1``; the sum of the phases is rounded at each step)."""
+"""When B-1 is given its mission so that its drop-off ends at exactly :data:`T30`: :func:`find_confirmations`."""
 
 CONFIRM_A = 73.10000000000001
-"""When A-1 is given its mission so that it concludes at exactly :data:`T30` (found as for :data:`CONFIRM_B`)."""
+"""When A-1 is given its mission so that it concludes at exactly :data:`T30`: :func:`find_confirmations`."""
 
 
-def test_ac30_physical_updates_then_the_round() -> None:
-    """AC-30, F-21, E-04, F-09 (SR-02 with the vehicles at 0.9 and A-1 at 0.2005, ``ThresholdThenFull(0.2)``). At
-    t = 100, at the same engine instant: B-1's drop-off of order 1's pallet at (3, 11) ends, with a B mission for order
-    2 queued behind it; order 1's truck, first in its dock's queue, arrives; A-1 concludes its A mission below the
-    threshold; and order 2's pallet becomes ready on the line (its batch assigned at its release, 95). The missions are
-    given at :data:`CONFIRM_B` and :data:`CONFIRM_A` so that both end at exactly 100.0, and the test checks they did.
+@dataclass
+class Ac30:
+    """One run of AC-30's scenario: the plant, its invariants (when observed), the log of asks and events from
+    :data:`T30`, and the missions ``A``, ``B`` and ``queued``."""
 
-    When the first slot is asked at 100, the pallet is in staging, the truck admitted and the new pallet on the stand.
-    The slots are then asked in the order of F-21: area assignment (``PALLET_STORED``), charging (A-1 sent to charge),
-    missions A and B (A-1 not among ``free_vehicles``), missions C, rest. B-1's queued mission starts at 100, after the
-    charging slot was asked, in the end of the round."""
+    plant: Plant
+    invariants: PlantInvariants | None
+    log: list[Any]
+    missions: dict[str, Mission]
+    staged: Pallet
+
+
+def run_ac30(confirm_b: float, confirm_a: float, *, observed: bool = True) -> Ac30:
+    """AC-30's scenario (SR-02 with the vehicles at 0.9 and A-1 at 0.2005; order 1 of one pallet issued at 1, its truck
+    arriving at :data:`T30`; order 2 of one pallet issued at ``T30 - 5``; two S1 pallets stocked in rack 0's second
+    span), run to ``T30 + 1``: B-1 is given order 1's stocked pallet at `confirm_b`, A-1 order 1's produced pallet at
+    `confirm_a` (to rack 0's first slot), and B-1 a queued B mission for order 2 at ``T30 - 4``. With `observed`,
+    ``PlantInvariants`` are attached."""
     config = sr02_config().with_overrides({"energy.initial_charge": 0.9, "run.seed": SEED + 2})
     rows = [timed_order(1, 1.0, (("S1", 1),), arrival=T30), timed_order(2, T30 - 5.0, (("S1", 1),))]
     log: list[Any] = []
@@ -431,7 +432,7 @@ def test_ac30_physical_updates_then_the_round() -> None:
     (a,), (b,) = plant.fleets["A"].vehicles, plant.fleets["B"].vehicles
     assert a.battery is not None
     a.battery.level = 0.2005
-    invariants = PlantInvariants(plant)
+    invariants = PlantInvariants(plant) if observed else None
     rack = plant.racks[0]
     staged = create_pallet(rack.slot(1, 2, "right", 0), plant.coordinator.skus["S1"])
     later = create_pallet(rack.slot(1, 1, "right", 0), plant.coordinator.skus["S1"])
@@ -440,25 +441,80 @@ def test_ac30_physical_updates_then_the_round() -> None:
     env.bus.subscribe(lambda event: log.append(("event", event)) if event.t >= T30 else None, "*")
 
     def script() -> Iterator[simpy.Event]:
-        yield from until(env, CONFIRM_B)
+        yield from until(env, confirm_b)
         first = plant.orders()[0]
         missions["B"] = plant.fleets["B"].assign(staged, view.drop_position(first), b)
-        yield from until(env, CONFIRM_A)
+        yield from until(env, confirm_a)
         pallet = plant.stands[0].position.pallet
         assert pallet is not None
         missions["A"] = plant.fleets["A"].assign(pallet, rack.slot(0, 0, "left", 0), a)
         yield from until(env, T30 - 4.0)
         _, second = plant.orders()
-        missions["queued"] = plant.fleets["B"].assign(later, view.drop_position(second), b, after=missions["B"])
+        if missions["B"].concluded_at is None:
+            missions["queued"] = plant.fleets["B"].assign(later, view.drop_position(second), b, after=missions["B"])
 
     env.process(script())
     checked_run(plant, steps=STEPS, until=T30 + 1.0)()
-    assert env.failure is None and invariants.checked > 0
+    return Ac30(plant, invariants, log, missions, staged)
+
+
+def find_confirmations(bound: int = 60) -> tuple[float, float]:
+    """Find :data:`CONFIRM_B` and :data:`CONFIRM_A` again: the instants at which B-1's drop-off and A-1's conclusion end
+    at exactly :data:`T30`. A mission's end is a sum of phases rounded at each step, so no confirmation instant can be
+    computed: the durations are measured once (B given at 20, A at 30), then the floats around ``T30 - duration`` are
+    tried, nearest first, at most `bound` units in the last place on each side, B first (A at its guess), then A (B at
+    the instant found). ``AssertionError`` when none is found."""
+    probe = run_ac30(20.0, 30.0, observed=False)
+    b_end, a_end = probe.missions["B"].dropped_off_at, probe.missions["A"].concluded_at
+    assert b_end is not None and a_end is not None
+    guess_b, guess_a = T30 - (b_end - 20.0), T30 - (a_end - 30.0)
+
+    def search(guess: float, end: Callable[[float], float | None]) -> float:
+        unit = math.ulp(guess)
+        for step in sorted(range(-bound, bound + 1), key=abs):
+            if end(guess + step * unit) == T30:
+                return guess + step * unit
+        raise AssertionError(f"no instant within {bound} ulps of {guess!r} ends at {T30}")
+
+    confirm_b = search(guess_b, lambda c: run_ac30(c, guess_a, observed=False).missions["B"].dropped_off_at)
+    confirm_a = search(guess_a, lambda c: run_ac30(confirm_b, c, observed=False).missions["A"].concluded_at)
+    return confirm_b, confirm_a
+
+
+def test_ac30_the_confirmation_instants_are_found_again() -> None:
+    """:func:`find_confirmations` finds :data:`CONFIRM_B` and :data:`CONFIRM_A`, so that a change of the motion code
+    that moves them is seen here, with the instants to use instead."""
+    assert find_confirmations() == (CONFIRM_B, CONFIRM_A)
+
+
+def test_ac30_physical_updates_then_the_round() -> None:
+    """AC-30, F-21, E-04, F-09 (:func:`run_ac30` with ``ThresholdThenFull(0.2)``). At t = 100, at the same engine
+    instant: B-1's drop-off of order 1's pallet at (3, 11) ends, with a B mission for order 2 queued behind it; order
+    1's truck, first in its dock's queue, arrives; A-1 concludes its A mission below the threshold; and order 2's
+    pallet becomes ready on the line (its batch assigned at its release, 95). The missions are given at
+    :data:`CONFIRM_B` and :data:`CONFIRM_A` so that both end at exactly 100.0 (:func:`find_confirmations`), and the
+    test checks they did.
+
+    A-1's ``mission.concluded`` comes before the first slot is asked at 100, and then the pallet is in staging, the
+    truck admitted and the new pallet on the stand. The slots are asked in the order of F-21: area assignment
+    (``PALLET_STORED``), charging (A-1 sent to charge), missions A and B (A-1 not among ``free_vehicles``), missions
+    C, rest. B-1's queued mission starts at 100, after the charging slot was asked, in the end of the round."""
+    found = run_ac30(CONFIRM_B, CONFIRM_A)
+    plant, log, missions = found.plant, found.log, found.missions
+    a = plant.fleets["A"].vehicles[0]
+    assert plant.env.failure is None and found.invariants is not None and found.invariants.checked > 0
     # the four physical changes at exactly 100.0
     assert missions["B"].dropped_off_at == T30 and missions["A"].concluded_at == T30
     level = a.battery_level_now()
     assert level is not None and level < 0.2
     asked = [entry for entry in log if entry[0] == "asked"]
+    first_ask = log.index(asked[0])
+    concluded = next(
+        index
+        for index, entry in enumerate(log)
+        if entry[0] == "event" and isinstance(entry[1], MissionConcluded) and entry[1].mission == missions["A"].id
+    )
+    assert concluded < first_ask
     assert asked[0][1] == "area_assignment"
     assert asked[0][2] == (True, "truck-order-1", ("pallet-3", T30))  # staged, admitted, ready: before any slot
     order = [name for _, name, _ in asked]
@@ -479,3 +535,92 @@ def test_ac30_physical_updates_then_the_round() -> None:
     assert [log[index][1].mission for index in started] == [missions["queued"].id]
     assert started[0] > charging_asked
     assert missions["queued"].started_at == T30
+
+
+def test_e08_a_shared_c_vehicle_sent_to_charge_loses_its_queued_missions() -> None:
+    """E-08 under shared management of C (SR-02, the vehicles at 0.9): C-1 is given two C missions for order 1's truck,
+    the second queued after the first, outside a round. In the round that follows, before the first starts, the charging
+    slot sends C-1 to charge: both missions are revoked, the last first, never started, their pallets still committed
+    to the order in staging and listed again by ``pick_pallets``; no ``dedication.*`` event, since nothing was
+    dedicated."""
+    config = sr02_config().with_overrides({"energy.initial_charge": 0.9, "run.seed": SEED + 3})
+    plant: Plant
+    charging = ChargeWhenReady(lambda: plant, "C-1", "C")
+    plant = plant_with(
+        config,
+        [timed_order(1, 600.0, (("S1", 2),), arrival=650.0)],
+        missions_ab=IdleSlot(),
+        missions_c=IdleSlot(),
+        charging=charging,
+    )
+    env, area = plant.env, plant.areas[0]
+    invariants = PlantInvariants(plant)
+    pallets = stock(plant, 2)
+    view = plant.coordinator.view
+    fleet_b, fleet_c = plant.fleets["B"], plant.fleets["C"]
+    (b,), (c,) = fleet_b.vehicles, fleet_c.vehicles
+    events: list[DomainEvent] = recorded(plant, MissionRevoked, DedicationStarted, DedicationEnded, ChargingReserved)
+    found: dict[str, Any] = {}
+
+    def script() -> Iterator[simpy.Event]:
+        yield env.timeout(660.0 - env.now)
+        (order,) = plant.orders()
+        for pallet in pallets:
+            yield from until_done(env, fleet_b.assign(pallet, view.drop_position(order), b))
+        first, second = view.pick_pallets(order)
+        current = fleet_c.assign(first, view.truck_position(order), c)
+        queued = fleet_c.assign(second, view.truck_position(order), c, after=current)
+        found["missions"] = (current, queued)
+        yield env.timeout(1.0)
+        found["after"] = (
+            [(m.state.value, m.started_at) for m in (current, queued)],
+            [(view.commitment(p) is order, p.holder in area.positions) for p in (first, second)],
+            set(view.pick_pallets(order)) == {first, second},
+            c.queue,
+            fleet_c.charging(c),
+        )
+
+    env.process(script())
+    checked_run(plant, steps=STEPS, until=1200.0)()
+    assert env.failure is None and invariants.checked > 0
+    current, queued = found["missions"]
+    states, committed, listed, queue, charging_now = found["after"]
+    assert states == [("revoked", None), ("revoked", None)]
+    assert committed == [(True, True), (True, True)] and listed and queue == () and charging_now
+    assert [(type(e).__name__, getattr(e, "mission", None)) for e in events] == [
+        ("MissionRevoked", queued.id),
+        ("MissionRevoked", current.id),
+        ("ChargingReserved", None),
+    ]
+    assert events[0].t == charging.sent == current.confirmed_at
+
+
+def test_e08_an_a_vehicle_sent_to_charge_keeps_its_queued_mission() -> None:
+    """E-08, F-09 (SR-02, the vehicles at 0.9): at 605 the missions slot gives A-1 the A mission of order 1's first
+    pallet; in the same round, before it starts, the charging slot sends A-1 to charge at ``station-A``. The mission is
+    not revoked: it stays in A-1's queue through the charge and starts after it, its unloaded travel routed from the
+    station's node, where the charge left the vehicle (the expected origin recomputed)."""
+    config = sr02_config().with_overrides({"energy.initial_charge": 0.9, "run.seed": SEED + 4})
+    plant: Plant
+    charging = ChargeWhenReady(lambda: plant, "A-1", "A")
+    plant = plant_with(config, [timed_order(1, 600.0, (("S1", 1),))], charging=charging)
+    env = plant.env
+    invariants = PlantInvariants(plant)
+    (a,) = plant.fleets["A"].vehicles
+    events: list[DomainEvent] = []
+    env.bus.subscribe(lambda event: events.append(event) if getattr(event, "agv", None) == a.id else None, "*")
+    during: list[tuple[str, ...]] = []
+    env.bus.subscribe(
+        lambda event: during.append(tuple(m.id for m in a.queue)) if event.agv == a.id else None, (ChargingStarted,)
+    )
+    checked_run(plant, steps=STEPS, until=1200.0)()
+    assert env.failure is None and invariants.checked > 0
+    (confirmed,) = [e for e in events if isinstance(e, MissionConfirmed)][:1]
+    assert charging.sent == approx(605.0) == confirmed.t
+    assert not [e for e in events if isinstance(e, MissionRevoked)]
+    assert during == [(confirmed.mission,)]  # still queued while it charges
+    left = next(e for e in events if isinstance(e, ChargingLeft))
+    started = next(e for e in events if isinstance(e, MissionStarted) and e.mission == confirmed.mission)
+    leg = next(e for e in events if isinstance(e, AgvRouted) and e.seq > started.seq)
+    ended = next(e for e in events if isinstance(e, ChargingEnded))
+    assert started.t == ended.t and (leg.origin, leg.reason) == ("SA", "travel") and left.seq > started.seq

@@ -50,6 +50,7 @@ from simulatte.intralogistics.plant import (
 from simulatte.intralogistics.policies import NearestParking, ThresholdThenFull
 from tests.intralogistics.plant.support import (
     PlantInvariants,
+    approx,
     checked_run,
     plant_with,
     recorded,
@@ -60,10 +61,6 @@ from tests.intralogistics.plant.support import (
 STEPS = 200_000
 SEED = 9950320
 """The first seed of this module's runs (test_management holds 9950310 to 9950319)."""
-
-
-def approx(value: float) -> Any:
-    return pytest.approx(value, abs=1e-9)
 
 
 def contract_config(seed: int) -> Any:
@@ -96,7 +93,7 @@ def other_plant() -> tuple[Plant, Mission]:
 class Contract:
     """A barrier slot of the contract test: from `at` it answers each of `answers` (functions of the view) in turn,
     then defers to `fallback` (or None); before `at` it defers to `fallback` and, once, answers ``Wait(until=at)``.
-    Each answer is recorded with the entity snapshot before it (`log`)."""
+    Each answer is recorded in `log`, with the entity registry's snapshot before it once `registry` is set."""
 
     def __init__(
         self,
@@ -110,11 +107,13 @@ class Contract:
         self.name, self.at, self.answers, self.log, self.fallback = name, at, list(answers), log, fallback
         self.listens = listens | frozenset({Trigger.TIMER})
         self.waiting = False
+        self.registry: Any = None  # the plant environment's entity registry, set once the plant is built
 
     def decide(self, view: PlantView) -> Any:
         if view.now >= self.at and self.answers:
             answer = self.answers.pop(0)(view)
-            self.log.append({"slot": self.name, "answer": answer, "before": view._coordinator.env.entities.snapshot()})
+            before = None if self.registry is None else self.registry.snapshot()
+            self.log.append({"slot": self.name, "answer": answer, "before": before})
             return answer
         if view.now < self.at and not self.waiting:
             self.waiting = True
@@ -139,7 +138,12 @@ def test_ac41_each_slot_decides_only_what_f24_lists() -> None:
     needed, A-10); the order gets the area. Charging: ``Charge`` the vehicle and the station. Missions A and B:
     ``Assign`` and ``Revoke`` of an A mission the stand, the rack and the vehicle; ``Assign`` of a B mission the rack,
     the area and the vehicle; ``ReplacePallet`` the rack and the vehicle. Missions C: ``Assign`` and ``Revoke`` the
-    area, the truck and the vehicle. Rest: ``Send`` the vehicle and its parking area; ``Stay`` nothing."""
+    area, the truck and the vehicle. Rest: ``Send`` the vehicle and its parking area; ``Stay`` nothing.
+
+    The snapshot is the entity registry's (``env.entities.snapshot()``). Orders, commitments and dedications are not
+    entities and are compared separately where a decision changes them: the order gets its area, the B mission's
+    confirmation commits its pallet and the replacement moves the commitment to the new pallet (C-05); no dedication
+    exists under shared management of C."""
     config = contract_config(SEED)
     log: list[dict[str, Any]] = []
     plant: Plant
@@ -207,6 +211,8 @@ def test_ac41_each_slot_decides_only_what_f24_lists() -> None:
     plant = plant_with(config, ROWS, **slots)
     pallets = stock(plant)
     env = plant.env
+    for contract in slots.values():
+        contract.registry = env.entities
     invariants = PlantInvariants(plant)
 
     def applied(event: DecisionApplied) -> None:  # the decision applied next after a contract answer is that answer
@@ -251,52 +257,58 @@ def test_ac41_each_slot_decides_only_what_f24_lists() -> None:
     assert a_assign == {"stand-L1", "rack-W0", "A-1"} and b_assign == {"rack-W0", "area-0.0", "B-1"}
     assert by_kind["missions_c:Assign"] == {"area-0.0", "truck-order-1", "C-1"}
     assert held["order"].area is plant.areas[0]
+    coordinator = plant.coordinator
+    assert coordinator.commitment(pallets[1]) is held["order"] and coordinator.commitment(pallets[0]) is None
+    assert [coordinator.dedication(agv) for agv in plant.fleets["C"].vehicles] == [None]
 
 
 # --- AC-41: what each slot may not name -----------------------------------------------------------------------------
 
-OTHER: dict[str, Any] = {}
+
+@pytest.fixture(scope="module")
+def others() -> dict[str, Any]:
+    """Objects of two other plants, built here: an order (issued, of a plant run to 601), and an area, a vehicle, a
+    station, a parking area and a confirmed mission (of an activated plant)."""
+    plant, mission = other_plant()
+    order_plant = plant_with(contract_config(SEED + 18), ROWS)
+    checked_run(order_plant, steps=STEPS, until=601.0)()
+    return {
+        "order": order_plant.orders()[0],
+        "area": plant.areas[0],
+        "vehicle": plant.fleets["C"].vehicles[0],
+        "station": plant.stations["C"],
+        "parking": plant.parking["A"],
+        "mission": mission,
+    }
 
 
-def other(name: str) -> Any:
-    """An object of another plant: ``order``, ``area``, ``vehicle``, ``station``, ``parking`` or ``mission``."""
-    if not OTHER:
-        plant, mission = other_plant()
-        OTHER.update(
-            area=plant.areas[0],
-            vehicle=plant.fleets["C"].vehicles[0],
-            station=plant.stations["C"],
-            parking=plant.parking["A"],
-            mission=mission,
-        )
-        order_plant = plant_with(contract_config(SEED + 18), ROWS)
-        checked_run(order_plant, steps=STEPS, until=601.0)()
-        OTHER["order"] = order_plant.orders()[0]
-    return OTHER[name]
-
-
-CASES: list[tuple[str, str, Callable[[Plant, PlantView], Any], str]] = [
-    ("area_assignment", "order", lambda p, v: AssignArea(other("order"), p.areas[0]), "unknown_order"),
-    ("area_assignment", "area", lambda p, v: AssignArea(v.orders()[0], other("area")), "unknown_area"),
-    ("charging", "vehicle", lambda p, v: Charge(other("vehicle"), p.stations["C"], 1.0), "unknown_vehicle"),
-    ("charging", "station", lambda p, v: Charge(v.fleet_of("C").vehicles[0], other("station"), 1.0), "unknown_station"),
-    ("missions_ab", "mission", lambda p, v: Revoke(other("mission")), "unknown_mission"),
+CASES: list[tuple[str, str, Callable[[Plant, PlantView, dict[str, Any]], Any], str]] = [
+    ("area_assignment", "order", lambda p, v, o: AssignArea(o["order"], p.areas[0]), "unknown_order"),
+    ("area_assignment", "area", lambda p, v, o: AssignArea(v.orders()[0], o["area"]), "unknown_area"),
+    ("charging", "vehicle", lambda p, v, o: Charge(o["vehicle"], p.stations["C"], 1.0), "unknown_vehicle"),
+    ("charging", "station", lambda p, v, o: Charge(v.fleet_of("C").vehicles[0], o["station"], 1.0), "unknown_station"),
+    ("missions_ab", "mission", lambda p, v, o: Revoke(o["mission"]), "unknown_mission"),
     (
         "missions_ab",
         "vehicle",
-        lambda p, v: Assign(v.ready_pallets()[0], v.free_slots()[0], other("vehicle")),
+        lambda p, v, o: Assign(v.ready_pallets()[0], v.free_slots()[0], o["vehicle"]),
         "unknown_vehicle",
     ),
-    ("missions_c", "mission", lambda p, v: Revoke(other("mission")), "unknown_mission"),
-    ("rest", "parking", lambda p, v: Send(v.fleet_of("B").vehicles[0], other("parking"), "rest"), "unknown_station"),
-    ("rest", "vehicle", lambda p, v: Stay(other("vehicle")), "unknown_vehicle"),
-    ("rest", "outside F-24", lambda p, v: Charge(v.fleet_of("C").vehicles[0], p.stations["C"], 1.0), "not_permitted"),
+    ("missions_c", "mission", lambda p, v, o: Revoke(o["mission"]), "unknown_mission"),
+    ("rest", "parking", lambda p, v, o: Send(v.fleet_of("B").vehicles[0], o["parking"], "rest"), "unknown_station"),
+    ("rest", "vehicle", lambda p, v, o: Stay(o["vehicle"]), "unknown_vehicle"),
+    (
+        "rest",
+        "outside F-24",
+        lambda p, v, o: Charge(v.fleet_of("C").vehicles[0], p.stations["C"], 1.0),
+        "not_permitted",
+    ),
 ]
 
 
 @pytest.mark.parametrize(("slot", "named", "answer", "rule"), CASES, ids=[f"{c[0]}-{c[1]}" for c in CASES])
 def test_ac41_a_decision_naming_what_is_not_the_plants_fails(
-    slot: str, named: str, answer: Callable[[Plant, PlantView], Any], rule: str
+    slot: str, named: str, answer: Callable[[Plant, PlantView, dict[str, Any]], Any], rule: str, others: dict[str, Any]
 ) -> None:
     """AC-41, F-24, F-25: a slot's decision that names an order, an area, a vehicle, a mission or a station of another
     plant fails the run ``invalid_decision`` with ``unknown_order``, ``unknown_area``, ``unknown_vehicle``,
@@ -313,7 +325,7 @@ def test_ac41_a_decision_naming_what_is_not_the_plants_fails(
         "missions_c": MISSIONS_C_TRIGGERS,
         "rest": REST_TRIGGERS,
     }
-    contract = Contract(slot, listens[slot], 605.0, [lambda view: answer(plant, view)], [])
+    contract = Contract(slot, listens[slot], 605.0, [lambda view: answer(plant, view, others)], [])
     plant = plant_with(config, ROWS, **{slot: contract})
     plant.env.bus.subscribe(applied.append, (DecisionApplied,))
     with pytest.raises(RunFailure) as failed:
@@ -431,6 +443,14 @@ def test_ac37_free_flow_keeps_every_rule_but_circulation() -> None:
             inside.add(None if truck.inside is None else truck.inside.id)
 
     env.bus.subscribe(watch, "*")
+    waiting: list[tuple[str, str | None]] = []  # a C vehicle entering operational_wait, and who is inside the truck
+
+    def entered(event: AgvStateChanged) -> None:
+        truck = plant.docks[0].truck
+        if event.agv.startswith("C-") and event.state == "OPERATIONAL_WAIT" and truck is not None:
+            waiting.append((event.agv, None if truck.inside is None else truck.inside.id))
+
+    env.bus.subscribe(entered, (AgvStateChanged,))
 
     def refused(call: Callable[[], Any]) -> str:
         with pytest.raises(InvalidDecision) as error:
@@ -477,6 +497,7 @@ def test_ac37_free_flow_keeps_every_rule_but_circulation() -> None:
     )
     operational = [e for e in states if e.agv.startswith("C-") and e.state == "OPERATIONAL_WAIT"]
     assert operational and all(e.t >= 1800.0 for e in operational)
+    assert waiting and all(inside is not None and inside != agv for agv, inside in waiting)  # the other is inside
     assert inside == {None, "C-1", "C-2"}
     assert waits == []
     assert PositionState.OCCUPIED is plant.areas[1].position(0, 5).state

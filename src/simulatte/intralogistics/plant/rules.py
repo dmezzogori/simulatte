@@ -153,7 +153,7 @@ class PlantRules(MissionRules):
                 origin is position and order.column(position) == column for position in order.expected
             ):
                 return "column_not_current"
-            if coordinator.dedicated:
+            if coordinator.dedicated_c:
                 held = coordinator.dedication(agv)
                 if held is not None and held is not truck:
                     return "dedicated_elsewhere"
@@ -185,7 +185,7 @@ class PlantRules(MissionRules):
             order = coordinator.order_of(cast("StagingArea", mission.destination.holder))
             assert order is not None  # check_assign refuses a B mission to an area that holds no order
             coordinator._commit(mission.pallet, order, mission)
-        elif kind == "C" and coordinator.dedicated and coordinator.dedication(mission.agv) is None:
+        elif kind == "C" and coordinator.dedicated_c and coordinator.dedication(mission.agv) is None:
             # check_assign refuses a C mission whose destination is not its order's truck (wrong_truck)
             coordinator._dedicate(mission.agv, cast("Truck", mission.destination.holder))
 

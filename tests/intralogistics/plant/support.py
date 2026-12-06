@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
+import pytest
 
 from simulatte.events import DomainEvent
 from simulatte.intralogistics.events import (
@@ -58,6 +59,11 @@ from tests.intralogistics.pallet_support import PalletInvariants
 from tests.intralogistics.plant.policies import test_controller
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    import simpy
+
+    from simulatte.intralogistics.mission import Mission
     from simulatte.intralogistics.pallet import Pallet
     from simulatte.intralogistics.plant.orders import ShippingOrder
     from simulatte.intralogistics.plant.view import PlantView
@@ -722,3 +728,39 @@ def checked_run(plant: Plant, *, steps: int, until: float | None = None) -> Call
         return counted[0]
 
     return run
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Small helpers of the scenario tests
+
+
+def approx(value: float) -> Any:
+    """``pytest.approx(value, abs=1e-9)``: simulated times are compared to 1e-9 s."""
+    return pytest.approx(value, abs=1e-9)
+
+
+def until(env: simpy.Environment, t: float) -> Iterator[simpy.Event]:
+    """Wait until exactly `t`, not earlier than now (the coordinator's ``_until`` without its shortening): a timeout of
+    ``t - now``, then, when the float sum fell short of `t`, a second of the exact difference. A sum that overshoots `t`
+    is not corrected; callers check the instant they need."""
+    yield env.timeout(t - float(env.now))
+    if env.now < t:
+        yield env.timeout(t - env.now)
+
+
+def until_done(env: simpy.Environment, mission: Mission, field: str = "concluded_at") -> Iterator[simpy.Event]:
+    """Wait, in steps of 0.5 s, until `mission`'s `field` (an instant attribute) is set."""
+    while getattr(mission, field) is None:
+        yield env.timeout(0.5)
+
+
+class Watching:
+    """A barrier slot that listens to `listens`, records each raised pair of each ask as ``(now, trigger value, subject
+    id)`` in `raised`, and decides nothing."""
+
+    def __init__(self, listens: frozenset[StrEnum]) -> None:
+        self.listens = listens
+        self.raised: list[tuple[float, str, str | None]] = []
+
+    def decide(self, view: PlantView) -> None:
+        self.raised += [(view.now, str(trigger), getattr(subject, "id", None)) for trigger, subject in view.raised()]

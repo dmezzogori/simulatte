@@ -44,26 +44,20 @@ from tests.intralogistics.plant.support import (
     Assigning,
     IdleSlot,
     PlantInvariants,
+    Watching,
+    approx,
     checked_run,
     plant_with,
     recorded,
     sr01_config,
     sr02_config,
     timed_order,
+    until_done,
 )
 
 STEPS = 200_000
 SEED = 9950310
 """The first seed of this module's runs (test_charging holds 9950300 to 9950309)."""
-
-
-def approx(value: float) -> Any:
-    return pytest.approx(value, abs=1e-9)
-
-
-def until_done(env: simpy.Environment, mission: Mission, field: str = "concluded_at") -> Iterator[simpy.Event]:
-    while getattr(mission, field) is None:
-        yield env.timeout(0.5)
 
 
 def confirmed_missions(plant: Plant) -> list[Mission]:
@@ -220,17 +214,6 @@ def test_ac10_a_vehicle_leaving_an_area_is_pre_empted() -> None:
 
 
 # --- F-03: dedicated management of C ----------------------------------------------------------------------------------
-
-
-class Watching:
-    """A barrier slot that listens to `listens`, records the raised pairs of each ask by ids and decides nothing."""
-
-    def __init__(self, listens: frozenset[Any]) -> None:
-        self.listens = listens
-        self.raised: list[tuple[float, str, str | None]] = []
-
-    def decide(self, view: PlantView) -> None:
-        self.raised += [(view.now, str(trigger), getattr(subject, "id", None)) for trigger, subject in view.raised()]
 
 
 def test_a_dedicated_c_vehicle_serves_one_truck_until_it_leaves() -> None:

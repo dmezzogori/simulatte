@@ -263,7 +263,7 @@ class PlantCoordinator(Coordinator):
         return self._commitments.get(pallet)
 
     @property
-    def dedicated(self) -> bool:
+    def dedicated_c(self) -> bool:
         """Whether fleet C is under dedicated management (F-03)."""
         return self._config.fleets.management_C == "dedicated"
 

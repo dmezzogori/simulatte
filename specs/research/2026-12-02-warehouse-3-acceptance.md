@@ -591,15 +591,24 @@ issued every 300 s from 300 to 3000 s, each SR-01's [(S1, 4), (S2, 2)], with SR-
 - Requested: AB-3 `corridor:H0:in`, `corridor:W0:0`, `H0:0~W0:0` and `H0:0`. AB-4 `H0:0~W0:0` and `W0:0`. Each wants
   the node the other stands on, head-on on the arc `H0:0~W0:0`.
 - The case: **the aisle-corridor follower case** of Task 43. Two vehicles enter one single-lane rack aisle from the same
-  side and share its derived corridor, and the first must turn back toward the node its follower stands on. It is
-  not one of W71's backbone residuals. The backbone corridor `corridor:H0:in` that AB-4 also holds only closes the
-  cycle on AB-3's way out.
+  side and share its derived corridor, and the first must turn back toward the node its follower stands on.
+  - W0 is a through aisle: `H0:0`, then `W0:0` to `W0:2`, the cross aisle's `X0:0`, `W0:3` to `W0:5`, then `H2:0`.
+    AB-3 turns back because `NearestParking`'s shortest route to `parking-A` goes back the way it came, through
+    `H0:0`, not on through the aisle.
+  - `corridor:H0:in` is the single-lane, capacity-1 entry link `A:1`, `H0:in`, `H0:0`. AB-4 took it at 430.63, on
+    its loaded travel from the line.
+  - AB-3's wait, from 437.1, already names AB-4 as its blocker (through `corridor:H0:in`). That is 28 ms before AB-4
+    is granted the aisle's corridor `corridor:W0:0`, at 437.128. So keeping a follower out of the aisle corridor alone
+    would not remove the case: AB-3 would still wait for the entry link AB-4 holds, with AB-4 waiting on `H0:0` for
+    the node AB-3 holds.
+  - The shape is close to W71's third residual: vehicles waiting for a single-place resource held by one that waits
+    for them, here with one waiter on a capacity-1 node instead of two on a backbone node.
 - Missions concluded when it failed: AB-1 one A and one B; AB-2 one A and one B; AB-3 two A; AB-4 one A.
 - The failure depends neither on the demand's spacing nor on E-04's trigger. With issues every 600 s the same deadlock
   comes at 743.43, 300 s later. With the activation trigger switched off it comes at the same instant, with the same
   vehicles and resources.
-- An observation for the generic layer: the diagnosis lists `missions=()`, although AB-4 is in mission-8's loaded
-  travel.
+- A follow-up for the generic layer: the deadlock diagnosis lists `missions=()`, although AB-4 is in mission-8's
+  loaded travel.
 
 The ruling is Davide's. Nothing in the plant prevents this case: the test policies send the nearest free AB vehicle,
 and plan 1's `ReservationController` grants the follower the aisle's corridor.
@@ -613,7 +622,7 @@ and plan 1's `ReservationController` grants the follower the aisle's corridor.
   battery mode. In SR-02 the charging slot sends every vehicle to charge at 0. In SR-01 the rest slot is asked at 0
   and keeps every vehicle where it stands, on its parking node, so no result of SR-01 moved.
 - **Dedication** (F-03). The coordinator keeps the dedication in two tables, by vehicle and by truck, and offers
-  `dedicated` (`fleets.management_C == "dedicated"`), `dedication(agv)` and `dedicated_to(truck)`. `PlantView`
+  `dedicated_c` (`fleets.management_C == "dedicated"`), `dedication(agv)` and `dedicated_to(truck)`. `PlantView`
   forwards the last two. Under shared management the tables stay empty.
   - `PlantRules.confirmed` dedicates the vehicle of a C mission that has none, to the mission's truck
     (`dedication.started`).
@@ -637,14 +646,21 @@ and plan 1's `ReservationController` grants the follower the aisle's corridor.
   - AC-11 sets V1's level to 0.2005 before activation, as the builder does, and the other vehicles to 0.9 through
     `initial_charge`. To show that V1's mission for X is accepted only once C-2's dedication has ended, C-2 is sent to
     charge by a direct `fleet.charge`.
+  - E-08 has two more tests in `test_charging`. Under shared C, a C vehicle sent to charge before its first mission
+    starts loses both its queued C missions, with no dedication event. An A vehicle sent to charge in the round that
+    gave it a mission keeps the mission, which starts after the charge with its travel routed from the station's node.
   - AC-30 needs four changes at one engine instant, 100.0. The truck's arrival and the pallet ready on the line are
     the plant's own instants and land exactly. The B drop-off and the A conclusion are sums of phases rounded at each
-    step. The B and A missions are given at 58.89999999999999 and 73.10000000000001, found by trying the floats around
-    100 - 41.1 and 100 - 26.9, and the test asserts that both end at exactly 100.0.
+    step. The B and A missions are given at 58.89999999999999 and 73.10000000000001, and the test asserts that both
+    end at exactly 100.0. `find_confirmations` in `test_charging` finds the two instants again. It measures the two
+    durations once, then tries the floats around 100 minus each, nearest first, within 60 units in the last place. A
+    test asserts that it returns the two constants, so a change in how motion times are summed shows there, with the
+    new values.
   - AC-41 runs one scenario in which each slot reaches its instant by its own `Wait`, and compares the registry's
     snapshot before each answer with the one at its `decision.applied`. An `AssignArea` changes no entity. A `Send`
     changes only the vehicle at the decision, since the parking place is freed when the vehicle leaves. The refusals
-    of another plant's objects are one run each, failing at 605.
+    of another plant's objects are one run each, failing at 605. The snapshot is the entity registry's. Orders,
+    commitments and dedications are not entities, so they are checked separately.
   - AC-10 gives order 1's own pallet to AB-2, so that the line is free for order 2's pallet, ready at 61 while AB-1 is
     on the backbone after leaving the area.
   - No test of this task had to be shaped around the aisle-corridor deadlock: AC-23's two A missions and two B
