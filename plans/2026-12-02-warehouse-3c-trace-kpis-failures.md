@@ -10,7 +10,9 @@ on 2026-12-05 from the review of stage 4 (`a8015033`), section 7 of
 with the rulings of the fix round of plan 2 (W68, W69, I2), and on 2026-12-06 from the rulings W72 to W76 of the coordinator
 on Davide's delegation (rack aisles as zones, W69 confirmed, `StayInPlace`, what a slot may read of the configuration), noted
 at the tasks they touch;
-written on 2026-12-02 from the approved design and the companion. No task is implemented yet.
+written on 2026-12-02 from the approved design and the companion; and on 2026-12-06, before execution, from a check
+of the plan against the code at `ead486f9` (section "Amendment of 2026-12-06" below, which overrides the tasks' text
+where they differ).
 
 **Goal:** The recorded, replayable demand trace; the plant's KPI collector and how it attaches; SR-01 compared with
 the chronology of Task 39 and checked for determinism; failures of plant runs with the diagnoses the companion asks
@@ -42,9 +44,125 @@ All constraints of parts A and B hold. In addition:
 - A collector is an observer: it reads events and the static description of the plant taken when it is built, never
   live state that a later event changes, and attaching it changes no digest, draw or decision (R-05).
 - Every KPI states its unit, its population and its size (M-01); a mean over no observation is absent from the scalars
-  (the collectors' `empty=None`), and its count is present and 0.
+  (the collectors' `empty=None`), and its count is present and 0. (Amended 2026-12-06: the last clause holds for
+  `PlantKPIs`; plan 1's `TrafficKPIs` and `FleetKPIs` leave some counts out over an empty window, and are not changed.)
 - The demand trace is canonical: the bytes of a trace are a function of its orders alone, so equal orders give equal
   hashes on every interpreter and under every `PYTHONHASHSEED`.
+
+## Amendment of 2026-12-06: the code at `ead486f9` (check of stage 5c)
+
+A check of this plan against the code at `ead486f9` (an explorer's, 23 disagreements) before execution. Each point below
+holds for the task it names and overrides that task's text where they differ. The rulings are the controller's of stage
+5c, recorded in the stage's result note; none changes generic code.
+
+**What parts A and B built that these tasks consume.**
+
+- Events a collector reads (plant events in `plant/events.py`, generic in `intralogistics/events.py`): `order.issued`
+  (`order`, `sequence`, `issue`, `composition`, `appointment`, `deadline`), `order.completed` (`order`, `loading_end`,
+  `truck`); `truck.yard_arrived` (`order`, `dock`) at the actual arrival, `truck.admitted` (`order`, `dock`, `truck`) at
+  the entry, generic `truck.departed` (`truck`, `dock`, `pallets`) at the departure; `order.assigned` (`order`, `area`,
+  `dock`, `sequence`), `area.freed` (`area`, `order`); `pallet.created`, `pallet.moved` (`source`, `target`: position ids
+  `<holder id>/<index>` or a vehicle id), `pallet.removed`; `position.reserved` and `position.released` (`exit`,
+  `reason`); `commitment.made` and `commitment.released`; `mission.confirmed` (`mission`, `agv`, `pallet`, `origin`,
+  `destination`, `after`), `mission.started` (again after a give-up), `mission.state_changed` (`reason` `gave_up`),
+  `mission.revoked`, `mission.concluded`; `agv.move_started` (`from_node`, `to_node`, `loaded`; no length),
+  `agv.state_changed`, `service.phase` (no `loaded` field). A mission's type follows from its origin holder's kind:
+  stand A, rack B, staging area C. Ids: `area-<g>.<a>`, `dock-D<g>`, `rack-W<k>`, `stand-L<i>`, `line-L<i>`,
+  `truck-order-<n>`, vehicles `<key>-<i>`, fleets `fleet-<key>`.
+- The coordinator keeps an issued order's `Order` only until its truck arrives (`coordinator.py` `_sources`), and every
+  issued order passes `_issue` after `check_order`; `_start_intake` runs at activation and calls the factory once.
+  `build_plant` refuses a non-callable `demand` (`builder.py:273-274`): the trace branch goes before that check.
+  `PlantCoordinator.inputs` already gives `rule_id`, `type`, `order` and `area` (ids, pinned by tests) and `helpers`.
+- Experiments: `ExperimentReport.failures()`, `.missing()` (`Missing.failure_kind`, `stopped_at`, `kpis`), `.table()`,
+  `.paired()` (`PairedRow.removed_by_failure`); an error that is not a `RunFailure` gives `failure_kind` None. The
+  pattern to copy is `tests/execution/test_scheduler.py:345-409`.
+- `Collector.kpis` is a class-level tuple read at `attach`; a KPI name may hold `:`, not `/`.
+- Debug mode counts draws per environment, not per stream.
+
+**Task 45.**
+
+- "Draw counts of every stream" means the state of every named stream (`getstate()` over the environment's streams), as
+  `tests/core/test_invariance.py` compares them; so in Tasks 45 and 47.
+- The pinned trace bytes are those of SR-01's fixed demand of §16.1 (five orders), not of the `DrawnDemand` run, whose
+  exponential draws go through libm and are not pinned across interpreters (design §9). `to_bytes` writes every time as
+  a float (`check_order` accepts `int` times, and 600 and 600.0 must give the same bytes) and every count as an int.
+- `env.artifacts_dir` is a `Path | None` that `Environment` does not create: the plant creates it
+  (`mkdir(parents=True, exist_ok=True)`) and flushes and closes the file after each append, since a managed run refuses
+  a file that changes while it is collected. A managed run collects artifacts only after a successful run: a failed
+  replication's trace is not shipped (stated in the guide).
+
+**Task 46.**
+
+- The events of AC-19's scripted process and of the collector are those listed above: yard waits from
+  `truck.yard_arrived` to `truck.admitted`, dock stays from `truck.admitted` to `truck.departed`, orders from
+  `order.issued` (deadline) and `order.completed` (`loading_end`), areas from `order.assigned` and `area.freed`.
+- Per-plant KPI names (`<area id>:pallets_mean`, `<fleet key>:operational_occupancy`) are set on the instance before
+  `attach` (an instance-level `kpis` tuple), with `ty` clean.
+- Loaded and unloaded distances: arc lengths from the plant's network graph taken at build (`agv.move_started` carries
+  `loaded` and no length), and service phases by their load (`travel_in` loaded, `travel_out` unloaded, as the dock
+  defines them). Service times come from `agv.state_changed` (state `service`), since `service.started` and
+  `service.ended` are not emitted for a service of base time only.
+- "The states of each vehicle in `FleetKPIs` sum to 1.0" reads: the `time_<state>` shares of each fleet sum to 1.0
+  (`FleetKPIs` gives a fleet's shares of vehicle-time). AC-34's "counts 0" is about `PlantKPIs`' counts.
+
+**Task 47.**
+
+- AC-55's event comparison already exists, `tests/intralogistics/plant/test_sr01.py::test_sr01_order_1_matches_the_chronology`
+  (all 171 events, vehicles, positions, counts; rule off). It moves to `test_chronology.py` as
+  `test_ac55_sr01_order_1_matches_its_chronology` (helpers it needs move with it or are imported; no second comparison),
+  and gains what it lacks: the order of events within one instant as the fixture gives it, honouring its `unordered`
+  pair and `assumed_order` groups, and the KPIs below. `test_sr01.py` keeps its other tests. Not a changed expectation.
+- The KPIs: in a run to 3600 the KPIs are window means over three trucks and 18 C missions, not order 1's values.
+  The test compares order 1's lateness, yard wait, dock stay and C missions' mean time computed from the run's events
+  with the chronology, and the KPIs of a second run of the same set-up with a horizon of 2400.5 s, in which `O_W` is
+  order 1 alone (its deadline is 2400): `orders_due` 1, `orders_completed` 1, `lateness_mean` `max(0, loading_end −
+  2400)`, `dock_stay_count` 1 with `dock_stay_mean` order 1's `departure − entry`, `c_missions` 6 with
+  `c_mission_time_mean` the chronology's mean; `yard_wait_mean` and its count over the waits ended in that window
+  (orders 1 and 2), each wait from the events. In the run to 3600 both orders of `O_W` complete.
+- The lane test's three runs exist (`test_sr01.py`, `test_charging.py`, `test_aisles.py`); the new test counts, from
+  events, the waits for a row, the rows held without a mission and the rest and make-way moves that end where they
+  started (`PlantInvariants` keeps no counters), and the waits for an aisle zone. SR-03A's ten-order demand
+  `SR03A_ROWS` moves from `test_aisles.py` to `support.py` (both files join the Modify list).
+- AC-47 reads: with and without a trace recorder, collectors attached in both, the same digest, trace hash, KPIs and
+  stream states; with and without the collectors, the same digest, trace hash and stream states.
+
+**Task 48.**
+
+- The warm-up of a managed run comes from the stopping policy: the driver sets `env.configure_kpis(warmup=)` from it
+  before the build and again after it. So `plant_model.py` declares `@simulatte.model(params=Params, horizon=3600.0,
+  warmup=W, inputs=("plant.json",))` with `run.warm_up == W` and `run.observation_duration == 3600 − W` in its
+  `plant.json`, calls no `configure_kpis`, and no `Params` field overrides `run.warm_up` or `run.observation_duration`.
+  The 5a result's sentence that the model must call `configure_kpis` does not hold.
+- The experiment's child imports only the project's snapshot and the runtime, never the repository's `tests` package.
+  `tests/intralogistics/plant/plant_model.py` is the model's source and imports nothing from `tests.*`: the test copies
+  it and `tests/intralogistics/plant/policies.py` (which imports only `simulatte`) into the project root in `tmp_path`,
+  writes `plant.json` (`sr01_config().write(...)`, with the warm-up above) and a `pyproject.toml` whose
+  `[tool.simulatte.bundle] include` names both modules; the model imports `from policies import test_controller`,
+  carries its own fixed demand (SR-01's five orders) and a `Params` switch to a demand that raises `DemandError`, and
+  calls `plant.attach_kpis()`.
+- The undersized battery's `E_max`, initial charge and the warm-up are chosen so that the failure comes after the
+  warm-up and before 3600 (with SR-02's charging at t = 0 a battery too small for the way to the station fails before
+  13 s, which is before any positive warm-up).
+- The plant's new `inputs` keys go beside the existing ones (for example `residual`, `open_column`, `pick_column`,
+  `drop_position`, `truck`, `dock`, `dedication`); `order` and `area` stay ids.
+
+**Task 49.**
+
+- Modify list gains `src/simulatte/intralogistics/plant/__init__.py` (the configuration names, `PlantConfig` and its
+  parts, `size`, `validate`, `plant_environment`, are not yet exported; the example and the public-API test need them)
+  and `tests/test_docs_run_blocks.py` (`INTRALOGISTICS_BLOCKS` gains `plant_warehouse.py`; `plant.md` with its block
+  count joins the executed guides); `CLAUDE.md`'s "the examples page equals the five examples" becomes six.
+- The trace fixture: `SEEDS["example_plant"] = 19` as well as `EXAMPLE_FIXTURES["example_plant"] =
+  ("plant_warehouse", 2000)` (the second value is events per chunk, not a horizon). `record_example` replaces the
+  example's `Environment` with one built without arguments, so the example's `main()` builds `with Environment() as
+  env:` (SR-01's warm-up is 0, and the plant uses the environment's seed, W51), not `plant_environment(config)`.
+
+**Task 50.**
+
+- SR-03A's measurement with 100 orders: orders 300 s apart with `SR03A_ROWS`' composition and times extended by its
+  rule, to the last order's deadline plus 600 s, under a step cap; report only.
+- The chronology's comparison is already recorded under "After Task 43" in the acceptance file; Task 47 adds the KPIs
+  and the instant order to it.
 
 ## Review Focus
 
@@ -390,7 +508,7 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   (`attach_kpis`); the status line "plan 3 implemented" with the head commit.
 - [ ] Gates, recorded in the acceptance file: full suite with coverage, ruff check and format, ty, zensical, `pnpm
   typecheck && pnpm test`, the overhead gate on CPython 3.14 against both baselines, `benchmarks/layout_safety.py
-  --worlds 200 --first 100000` and `benchmarks/lane_safety.py --worlds 500 --first 9942000`, each compared with the
+  --worlds 200 --first 100000 --jobs 4` and `benchmarks/lane_safety.py --worlds 500 --first 9942000 --jobs 4`, each compared with the
   counts that `specs/research/2026-12-02-warehouse-plan-2-fixes-result.md` records on the final commit of the fix round
   of plan 2 (amended 2026-12-05, review of stage 4, section 7, point 12: the counts of the review at `a8015033` moved
   with W68 and with the new draws of the lane stress, so this plan carries no numbers of its own), the lane checks on
@@ -416,7 +534,7 @@ does not own the case.
 | AC-04 | plan 3, Task 42 | `test_ac04_revoking_a_queued_b_mission` | |
 | AC-05 | plan 3, Task 42 | `test_ac05_a_started_b_mission_keeps_its_pallet` | |
 | AC-06 | plan 3, Task 43 | `test_ac06_a_new_order_behind_a_vehicle_still_in_the_row` | |
-| AC-07 | plan 3, Task 43 | `test_ac07_lanes_of_a_generated_area` | |
+| AC-07 | plan 3, Task 43 | the four `test_ac07_*` tests of `test_missions_c.py` | |
 | AC-08 | plan 3, Task 43 | `test_ac08_columns_open_by_history` | |
 | AC-09 | plan 3, Task 43 | `test_ac09_the_third_pallet_still_on_board` | |
 | AC-10 | plan 3, Task 44 | `test_ac10_a_vehicle_leaving_an_area_is_pre_empted` | |
