@@ -55,8 +55,8 @@ class AppointmentNearest:
     """Missions A and B (F-24), the A half: the pallets ready on the lines in ``view.ready_pallets()`` order (the
     appointment of their batch's order, then the instant each was ready), skipping those whose A mission is confirmed;
     for the first whose fleet has a free vehicle and for which the storage slot proposes a slot, the free vehicle of
-    least ``(route cost from its start to the pallet, id)`` takes it to the storage slot's first slot (§15,
-    ``ByAppointmentNearestVehicle``). One decision per answer, no queue; None when no pallet can be served."""
+    least ``(route cost from its start to the pallet, index in its fleet)`` takes it to the storage slot's first slot
+    (§15, ``ByAppointmentNearestVehicle``). One decision per answer, no queue; None when no pallet can be served."""
 
     listens: frozenset[StrEnum] = MISSIONS_AB_TRIGGERS
 
@@ -67,7 +67,8 @@ class AppointmentNearest:
                 continue
             vehicles = view.free_vehicles(view.fleet_of("A"))
             costs = [
-                (view.route_cost(agv, view.start_node(agv, pick_up=origin), origin), agv.id, agv) for agv in vehicles
+                (view.route_cost(agv, view.start_node(agv, pick_up=origin), origin), index, agv)
+                for index, agv in enumerate(vehicles)  # free_vehicles is in fleet order: ties by the smaller index
             ]
             costs = [entry for entry in costs if math.isfinite(entry[0])]
             if not costs:

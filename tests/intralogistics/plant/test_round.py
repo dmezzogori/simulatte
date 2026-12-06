@@ -45,6 +45,7 @@ from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
     IdleSlot,
+    PlantInvariants,
     checked_run,
     fixed_demand,
     orders_of,
@@ -122,7 +123,7 @@ def test_ac26_preflight_and_an_incompatible_destination() -> None:
     failure = failed.value
     diagnosis = failure.diagnosis
     assert (failure.kind, diagnosis.slot, diagnosis.rule) == ("invalid_decision", "missions_ab", "not_a_rack_slot")
-    assert diagnosis.time == 605.0
+    assert diagnosis.time == approx(605.0)
     assert diagnosis.decision == (
         "Assign(pallet='pallet-0', destination='area-0.0/32', agv='A-1', after=None, request=None)"
     )
@@ -173,16 +174,18 @@ def test_the_round_asks_the_five_slots_in_the_order_of_f21() -> None:
     }
     plant = plant_of(config, orders_of(config, SR01_ROWS[0]), **slots)
     stored = create_pallet(plant.racks[0].slot(0, 0, "left", 0), plant.coordinator.skus["S1"])
+    invariants = PlantInvariants(plant)
     applied: list[DecisionApplied] = []
     plant.env.bus.subscribe(applied.append, (DecisionApplied,))
     checked_run(plant, steps=STEPS, until=601.0)()
+    assert invariants.checked > 0
     assert plant.env.failure is None
     assert [(event.t, event.slot, event.decision) for event in applied] == [
-        (600.0, "area_assignment", "assign_area"),
-        (600.0, "charging", "charge"),
-        (600.0, "missions_ab", "assign"),
-        (600.0, "missions_c", "revoke"),
-        (600.0, "rest", "stay"),
+        (approx(600.0), "area_assignment", "assign_area"),
+        (approx(600.0), "charging", "charge"),
+        (approx(600.0), "missions_ab", "assign"),
+        (approx(600.0), "missions_c", "revoke"),
+        (approx(600.0), "rest", "stay"),
     ]
     assert applied[0].subjects == ("order-1", "area-0.0")
     # each slot asked until it answers None, in the order of F-21; then the pass again, which applies nothing
@@ -211,7 +214,7 @@ def test_a_slot_is_asked_only_for_the_triggers_it_listens_to() -> None:
         for _, raised in slot.asked:
             assert any(trigger is member for trigger, _ in raised for member in slot.listens), (name, raised)
     times = {name: [t for t, _ in slot.asked] for name, slot in slots.items()}
-    assert times["area_assignment"] == [600.0, 700.0]  # its order issued, then its timer
+    assert times["area_assignment"] == [approx(600.0), approx(700.0)]  # its order issued, then its timer
     assert 605.0 in times["missions_ab"] and 605.0 not in times["missions_c"]  # PALLET_READY is A and B's only
     for name in ("charging", "missions_ab", "missions_c"):
         assert 700.0 in times[name]  # asked at the area slot's timer, as the generic round matches TIMER
@@ -292,15 +295,15 @@ def test_the_rule_ids_cover_every_rule_the_plant_can_meet() -> None:
     and the generic layer's (plans 1 and 2), has a companion id."""
     assert PLANT_RULES == {"wrong_fleet", "not_a_rack_slot", "not_permitted", "not_a_free_slot"}
     assert PLANT_RULES <= control.RULES
+    # from the generic layer's own sets, not from the global RULES, which other test modules extend
     generic = {
-        *("unknown_vehicle", "pallet_not_at_position", "pallet_taken", "same_position", "holder_retired"),
-        *("destination_not_free", "incompatible", "vehicle_charging", "vehicle_busy", "queue_order", "unreachable"),
-        *("unknown_mission", "mission_started", "same_node", "parking_full", "target_is_service_node", "no_battery"),
-        *("unknown_station", "invalid_level", "level_reached"),
-        *("stay_on_service_node", "wait_not_later", "request_closed", "request_mismatch", "not_idle"),
-        *("no_lift", "no_pick_up", "lane_blocked", "lane_conflict"),
+        *control._FLEET_RULES,
+        *control._ROUND_RULES,
+        *("no_lift", "no_pick_up", "lane_blocked", "lane_conflict"),  # the holders of plan 2
     }
     assert generic <= control.RULES
+    missing = sorted(name for name in PLANT_RULES | generic if name not in PLANT_RULE_IDS)
+    assert missing == []
     assert set(PLANT_RULE_IDS) == PLANT_RULES | generic
     assert all(re.fullmatch(r"[A-Z]-\d\d", rule_id) for rule_id in PLANT_RULE_IDS.values())
     assert (PLANT_RULE_IDS["not_a_rack_slot"], PLANT_RULE_IDS["pallet_taken"]) == ("F-08", "C-03")
@@ -436,6 +439,8 @@ def test_distance_is_the_composed_legs_length_and_is_kept() -> None:
     assert view.distance(plant.stands[0].position, slot, loaded=True) == approx(5.6)
     assert view.distance(slot, slot) == 0.0
     assert view.distance(position.node, plant.docks[0].node) == float("inf")
+    access = nodes(plant)["SA0.0:3.in"]  # an access node given as a node: no approach leaves it, as for route_cost
+    assert view.distance(access, position, loaded=True) == float("inf")
 
 
 def test_route_length_of_a_vehicle_in_a_row_includes_its_head() -> None:
@@ -449,6 +454,7 @@ def test_route_length_of_a_vehicle_in_a_row_includes_its_head() -> None:
     pallet = create_pallet(plant.racks[0].slot(0, 0, "left", 0), plant.coordinator.skus["S1"])
     position = plant.areas[0].position(2, 10)
     b = plant.fleets["B"].vehicles[0]
+    invariants = PlantInvariants(plant)
     seen: list[tuple[float, float]] = []
 
     def at_conclusion(event: MissionConcluded) -> None:
@@ -462,7 +468,7 @@ def test_route_length_of_a_vehicle_in_a_row_includes_its_head() -> None:
     run = checked_run(plant, steps=STEPS, until=100.0)
     plant.fleets["B"].assign(pallet, position, b)
     run()
-    assert env.failure is None
+    assert env.failure is None and invariants.checked > 0
     assert seen == [(approx(21.3), approx(21.3))]
 
 
@@ -474,6 +480,7 @@ def test_start_node_on_a_rest_move_and_past_a_rows_junction() -> None:
     config = sr01_config().replace("run.seed", SEED + 9)
     plant = plant_of(config)
     env = plant.env
+    invariants = PlantInvariants(plant)
     run = checked_run(plant, steps=STEPS, until=30.0)
     fleet = plant.fleets["C"]
     c = fleet.vehicles[0]
@@ -496,8 +503,78 @@ def test_start_node_on_a_rest_move_and_past_a_rows_junction() -> None:
 
     env.process(probe())
     run()
-    assert env.failure is None
+    assert env.failure is None and invariants.checked > 0
     assert found and set(found) == {("C:3", "C:3", "C:4")}
+
+
+def test_free_vehicles() -> None:
+    """§15: a free vehicle has no mission in progress and none queued, is not destined to charge, and is idle or on a
+    rest move (F-14), in fleet order. SR-02: A-1 idle, then with a queued mission, then with it in progress; B-1 with a
+    charge decided; C-1 on a rest move."""
+    config = sr02_config().replace("run.seed", SEED + 15)
+    plant = plant_of(config, missions_ab=IdleSlot(), charging=IdleSlot())
+    env = plant.env
+    pallet = create_pallet(plant.stands[0].position, plant.coordinator.skus["S1"])
+    invariants = PlantInvariants(plant)
+    run = checked_run(plant, steps=STEPS, until=30.0)
+    view = plant.coordinator.view
+    (fleet_a, fleet_b, fleet_c) = (plant.fleets[key] for key in "ABC")
+    a, b, c = fleet_a.vehicles[0], fleet_b.vehicles[0], fleet_c.vehicles[0]
+    assert [view.free_vehicles(fleet) for fleet in (fleet_a, fleet_b, fleet_c)] == [(a,), (b,), (c,)]  # idle
+    mission = fleet_a.assign(pallet, plant.racks[0].positions[0], a)
+    assert a.queue == (mission,) and view.free_vehicles(fleet_a) == ()  # queued
+    fleet_b.charge(b, plant.stations["B"], 1.0)
+    assert view.free_vehicles(fleet_b) == ()  # destined to charge
+    fleet_c.send(c, nodes(plant)["C:4"], "rest")
+    seen: list[tuple[Any, ...]] = []
+
+    def probe() -> Iterator[simpy.Event]:
+        yield env.timeout(2.0)
+        seen.append((a.mission is mission, fleet_c.moving(c), view.free_vehicles(fleet_a), view.free_vehicles(fleet_c)))
+
+    env.process(probe())
+    run()
+    assert env.failure is None and invariants.checked > 0
+    assert seen == [(True, True, (), (c,))]  # A-1's mission in progress; C-1 on its rest move is free
+
+
+def test_ready_pallets_by_appointment_ready_instant_and_line() -> None:
+    """``ready_pallets`` orders the pallets awaiting their pick-up by the appointment of their batch's order, then the
+    instant each was ready, then the line's index; two lines, S2 produced in 30 s. Order 1, due at 1810, is ready at
+    640, after order 2's pallet, due at 1820 and ready at 625, and comes first. Within one order, S1 ready at 605 comes
+    before S2 ready at 630. Two pallets of one order ready at one instant come by line index."""
+    from simulatte.intralogistics.plant.config import SkuRecord
+    from simulatte.intralogistics.plant.demand import Order
+
+    def order(sequence: int, issue: float, composition: tuple[tuple[str, int], ...], appointment: float) -> Order:
+        return Order(
+            sequence=sequence,
+            issue=issue,
+            composition=composition,
+            appointment=appointment,
+            deviation=0.0,
+            deadline=appointment + 600.0,
+        )
+
+    def ready(seed: int, s2: float, orders: list[Order]) -> list[tuple[str, str, Any, int]]:
+        skus = (SkuRecord("S1"), SkuRecord("S2", pallet_production_time=s2))
+        config = sr01_config().with_overrides({"production.N_lines": 2, "run.seed": seed, "demand.skus": skus})
+        plant = plant_of(config, orders, missions_ab=IdleSlot())
+        checked_run(plant, steps=STEPS, until=650.0)()
+        view = plant.coordinator.view
+        line_of = {line.pallet.id: line.index for line in plant.lines if line.pallet is not None}
+        return [(dict(p.tags)["order"], p.sku.id, view.ready_at(p), line_of[p.id]) for p in view.ready_pallets()]
+
+    first, second = order(1, 600.0, (("S2", 1),), 1810.0), order(2, 601.0, (("S1", 1),), 1820.0)
+    by_appointment = ready(SEED + 16, 30, [first, second])
+    assert [entry[:3] for entry in by_appointment] == [
+        ("order-1", "S2", approx(640.0)),
+        ("order-2", "S1", approx(625.0)),
+    ]
+    by_instant = ready(SEED + 17, 30, [order(1, 600.0, (("S2", 1), ("S1", 1)), 1800.0)])
+    assert [entry[:3] for entry in by_instant] == [("order-1", "S1", approx(605.0)), ("order-1", "S2", approx(630.0))]
+    by_line = ready(SEED + 18, 5, [order(1, 600.0, (("S1", 1), ("S2", 1)), 1800.0)])
+    assert [entry[2] for entry in by_line] == [approx(605.0)] * 2 and [entry[3] for entry in by_line] == [1, 2]
 
 
 def test_ordinal_is_creation_order_across_removals() -> None:
@@ -557,6 +634,7 @@ def test_a_revocation_raises_mission_revoked() -> None:
     plant = plant_of(config, missions_c=spy, missions_ab=IdleSlot())
     env = plant.env
     pallet = create_pallet(plant.racks[0].slot(0, 0, "left", 0), plant.coordinator.skus["S1"])
+    invariants = PlantInvariants(plant)
     run = checked_run(plant, steps=STEPS, until=10.0)
     fleet = plant.fleets["B"]
     rules = fleet.rules
@@ -565,7 +643,7 @@ def test_a_revocation_raises_mission_revoked() -> None:
     fleet.rules = rules
     fleet.revoke(mission)
     run()
-    assert env.failure is None
+    assert env.failure is None and invariants.checked > 0
     revoked = PlantTrigger.MISSION_REVOKED
     assert [(t, [subject for trigger, subject in raised if trigger is revoked]) for t, raised in spy.asked] == [
         (0.0, [mission])

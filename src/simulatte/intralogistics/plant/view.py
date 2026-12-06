@@ -48,7 +48,7 @@ class PlantView(View):
     ) -> None:
         super().__init__(coordinator, raised)
         self._distance_router = ShortestDistanceRouter()
-        self._distances: dict[tuple[object, object, bool], float] = {}
+        self._distances: dict[tuple[Node, Node, tuple[Node, ...], tuple[Node, ...]], float] = {}
 
     @property
     def _plant(self) -> PlantCoordinator:
@@ -139,17 +139,16 @@ class PlantView(View):
     def free_vehicles(self, fleet: Fleet) -> tuple[AGV, ...]:
         """The free vehicles of `fleet` (§15): no mission in progress and none queued, not destined to charge (a
         charge from its decision until the vehicle leaves the station, F-15), and idle or on a rest or make-way move
-        (F-14); in id order. A vehicle without a node is left out, as from ``idle_vehicles``."""
-        found = [
+        (F-14); in the fleet's order, the order of the vehicles' indices (§15 breaks ties by the smaller index). A
+        vehicle without a node is left out, as from ``idle_vehicles``."""
+        return tuple(
             agv
             for agv in fleet.vehicles
             if not agv.queue
             and not fleet.charging(agv)
             and (fleet.moving(agv) or not fleet.busy(agv))
             and agv._has_node()
-        ]
-        found.sort(key=lambda agv: agv.id)
-        return tuple(found)
+        )
 
     def start_node(self, agv: AGV, *, pick_up: Position | None = None) -> Node:
         """Where the next travel of `agv` starts (``View.node``): for a vehicle on a rest or make-way move, the node at
@@ -168,22 +167,13 @@ class PlantView(View):
         (:func:`~simulatte.intralogistics.lanes.lane_route`), with the view's conventions for `loaded`: an origin
         position is left after a drop-off when `loaded` is false and after a pick-up when it is true, and a
         destination position is reached to pick up when `loaded` is false and to drop off when it is true. A node of a
-        row reached or left otherwise has no route. The network never changes (W16), so each answer is kept: a second
-        call with the same arguments asks no router."""
-        key = (origin, destination, loaded)
-        known = self._distances.get(key)
-        if known is not None:
-            return known
-        found = self._distance(origin, destination, loaded)
-        self._distances[key] = found
-        return found
-
-    def _distance(self, origin: Node | Position, destination: Node | Position, loaded: bool) -> float:
+        row given as a node, at either end, has no route, as for ``route_cost`` (a route enters or leaves a row only by
+        a position's approach). The network never changes (W16), so each answer is kept, by its nodes and in-row paths:
+        a second call for the same route asks no router."""
         start = origin.node if isinstance(origin, Position) else origin
         goal = destination.node if isinstance(destination, Position) else destination
         if start == goal:
             return 0.0
-        fleet = self._plant.fleets[0]
         head = (
             origin.holder.approach(origin, "pick_up" if loaded else "drop_off")[::-1]
             if isinstance(origin, Position)
@@ -194,12 +184,23 @@ class PlantView(View):
             if isinstance(destination, Position)
             else ()
         )
+        key = (start, goal, head, tail)
+        known = self._distances.get(key)
+        if known is None:
+            known = self._distances[key] = self._distance(start, goal, head, tail)
+        return known
+
+    def _distance(self, start: Node, goal: Node, head: tuple[Node, ...], tail: tuple[Node, ...]) -> float:
+        fleet = self._plant.fleets[0]
+        lane_nodes = fleet.executor.lane_nodes
+        if (start in lane_nodes and not head) or (goal in lane_nodes and not tail):
+            return math.inf  # a node of a row that no approach reaches or leaves
         request = RouteRequest(None, start, goal, 0.0)
         route = lane_route(
             self._distance_router,
             fleet.traffic_controller.view,
             request,
-            lane_nodes=fleet.executor.lane_nodes,
+            lane_nodes=lane_nodes,
             head=head,
             tail=tail,
         )

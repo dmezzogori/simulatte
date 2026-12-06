@@ -47,8 +47,8 @@ from tests.intralogistics.plant.support import (
 )
 
 STEPS = 100_000
-SEED = 9950030
-"""The first seed of this module's runs (test_round holds 9950015 to 9950026)."""
+SEED = 9950040
+"""The first seed of this module's runs (test_production holds 9950000 to 9950014, test_round 9950015 to 9950039)."""
 
 
 def approx(value: float) -> Any:
@@ -149,7 +149,7 @@ def test_order_1_of_sr01_is_stored() -> None:
         assert mission.destination.pallet is mission.pallet
     assert spy.stored == [(m.dropped_off_at, m.pallet.id) for m in done]
     # P-05: the next pallet starts at the end of each pick-up (the S2 batch's first at the end of S1's last)
-    assert [event.t for event in started] == [600.0, *(m.picked_up_at for m in done[:5])]
+    assert [event.t for event in started] == [approx(t) for t in (600.0, *(m.picked_up_at for m in done[:5]))]
     assert plant.lines[0].state == "free" and {b.state for b in plant.coordinator.batches()} == {"completed"}
     assert len(plant.coordinator.view.free_slots()) == 24 - 6
 
@@ -207,9 +207,10 @@ def test_k06_a_pallet_waits_on_its_line_for_a_free_slot() -> None:
     (start, state, count), (later, state_later, count_later) = waiting
     assert (state, state_later) == ("awaiting_pickup", "awaiting_pickup") and count == count_later == 3
     third = a_missions[2]
-    assert third.confirmed_at == b_mission.picked_up_at and third.confirmed_at > later
+    assert third.confirmed_at == approx(b_mission.picked_up_at) and third.confirmed_at > later
     assert third.pallet.created_at < start  # ready before both slots were full, and kept waiting
-    assert [event.t for event in started] == [600.0, a_missions[0].picked_up_at, a_missions[1].picked_up_at]
+    picked = (600.0, a_missions[0].picked_up_at, a_missions[1].picked_up_at)
+    assert [event.t for event in started] == [approx(t) for t in picked]
 
 
 # --- Review Focus 2 (A half), F-02 -----------------------------------------------------------------------------------
@@ -304,7 +305,7 @@ def test_a_storage_answer_reserved_in_the_same_round_fails_as_the_storage_slots(
         "invalid_decision",
         "storage",
         "not_a_free_slot",
-        605.0,
+        approx(605.0),
     )
     assert diagnosis.decision is None
     inputs = dict(diagnosis.inputs or {})

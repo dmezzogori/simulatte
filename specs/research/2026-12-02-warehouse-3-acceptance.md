@@ -510,7 +510,9 @@ feed a violation to a fresh set of invariants and see each check raise; a wait o
   mission is confirmed (its position carries the exit reservation); `AppointmentNearest` skips those. `ordinal` is read
   from the pallet's id, `pallet-<n>` with `n` counted from 0 per environment. `distance` asks a `ShortestDistanceRouter`
   of its own through `lane_route`, with the fleets' lane nodes and the traffic controller's view, and gives the
-  route's `path_length`; `route_length` is the length of the fleet router's route asked with no load weight.
+  route's `path_length`; like `View.route_cost` it has no route from or to a row's node given as a plain node, and it
+  keeps its answers by start node, goal node and in-row paths, so no position (of a departed truck) is held;
+  `free_vehicles` lists in the fleet's order, the vehicles' indices, as §15 breaks ties; `route_length` is the length of the fleet router's route asked with no load weight.
   `storage(pallet)` answers `()` for a controller without a storage slot. The helpers asked in a round are kept, with
   their answers, for that round's diagnosis (`inputs["helpers"]`).
 - **The test policies.** `NearestSlotFirst` gives every free slot with a route, by nominal time and then by the order

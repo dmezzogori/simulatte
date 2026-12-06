@@ -386,7 +386,8 @@ class _Builder:
             skus=skus,
             lines=lines,
             racks=racks,
-            roles={role: fleets.get(role) or fleets["AB"] for role in ("A", "B")} | {"C": fleets["C"]},
+            roles={role: fleets["AB"] if fleets.get(role) is None else fleets[role] for role in ("A", "B")}
+            | {"C": fleets["C"]},
             config=c,
             horizon=horizon,
             name="coordinator",

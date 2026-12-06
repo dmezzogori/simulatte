@@ -90,7 +90,7 @@ class PlantCoordinator(Coordinator):
         skus: Sequence[SKU],
         lines: Sequence[ProductionLine],
         racks: Sequence[Rack] = (),
-        roles: Mapping[str, Fleet] | None = None,
+        roles: Mapping[str, Fleet],
         config: PlantConfig,
         horizon: float,
         max_round_decisions: int = 10_000,
@@ -107,8 +107,11 @@ class PlantCoordinator(Coordinator):
         self._racks = tuple(racks)
         for rack in self._racks:
             if not isinstance(rack, WarehouseRack):
-                raise TypeError(f"PlantCoordinator: the rack {rack.id} is a WarehouseRack, got {type(rack).__name__}")
-        self._roles: Mapping[str, Fleet] = MappingProxyType(dict(roles or {}))
+                raise TypeError(
+                    f"PlantCoordinator: a rack of the plant forwards its drop-offs (a WarehouseRack); {rack.id} is a "
+                    f"{type(rack).__name__}"
+                )
+        self._roles: Mapping[str, Fleet] = MappingProxyType(dict(roles))
         self._config = config
         self._production_times = production_times(config)
         self._entries: weakref.WeakKeyDictionary[Pallet, float] = weakref.WeakKeyDictionary()
@@ -162,7 +165,7 @@ class PlantCoordinator(Coordinator):
 
     def fleet_of(self, role: Literal["A", "B", "C"]) -> Fleet:
         """The fleet that serves `role` (F-02): the AB fleet for A and B under shared management; ``ValueError`` for
-        another role or a coordinator built without roles."""
+        another role."""
         fleet = self._roles.get(role)
         if fleet is None:
             raise ValueError(f"fleet_of: the role is 'A', 'B' or 'C' of a plant's fleets, got {role!r}")
