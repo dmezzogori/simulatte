@@ -112,7 +112,8 @@ class ReservationController:
     environment's live holders, ``lanes.live_lanes``; ruling R1), so that a row's lane zone alone governs it, nor with a
     node whose id is in ``no_corridor`` (node ids a model leaves out of corridor derivation, empty by default; the plant
     passes the nodes of its aisle zones, W72). An id of ``no_corridor`` that is not a node of the graph raises
-    ``ValueError`` at activation. Its warnings are logged once. The same initializer attaches one ``segment`` entity per
+    ``ValueError`` at activation, also with ``derive_corridors`` false, and a single string ``TypeError`` at
+    construction. Its warnings are logged once. The same initializer attaches one ``segment`` entity per
     segment and one ``zone`` entity per zone and corridor, each group in id order. Fleets must register before
     activation and their vehicle types must have a ``length``. ``policy`` defaults to
     :class:`~simulatte.intralogistics.traffic_policy.StandardTrafficPolicy`.
@@ -138,6 +139,8 @@ class ReservationController:
         no_corridor: Iterable[str] = (),
     ) -> None:
         self._env = env
+        if isinstance(no_corridor, str):
+            raise TypeError(f"no_corridor: give an iterable of node ids, not the string {no_corridor!r}")
         self._no_corridor: frozenset[str] = frozenset(no_corridor)
         self._graph, self._pending_graph = graph_input(env, graph, component="ReservationController")
         env.layout._register_manager(self)
@@ -192,6 +195,7 @@ class ReservationController:
         facility_capacities: dict[Node, int] = {}
         for node, capacity in facilities.values():
             facility_capacities[node] = facility_capacities.get(node, 0) + capacity
+        named = self._no_corridor_nodes()  # checked whatever the corridors
         network = TrafficNetwork(
             self.graph,
             node_capacity=self._node_capacity,
@@ -200,7 +204,7 @@ class ReservationController:
             zones=self._zones,
             derive_corridors=self._derive_corridors,
             hold_back_dead_ends=self._hold_back_dead_ends,
-            no_corridor=self._left_out() if self._derive_corridors else (),
+            no_corridor=frozenset(live_lanes(self._env)) | named if self._derive_corridors else (),
         )
         env = self._env
         for warning in network.warnings:
@@ -209,13 +213,14 @@ class ReservationController:
         self._network = network
         self._coordinator = coordinator_of(env)  # built before activation, if at all
 
-    def _left_out(self) -> frozenset[Node]:
-        """The nodes no corridor is derived over: those of the live lanes (ruling R1) and those of ``no_corridor``."""
+    def _no_corridor_nodes(self) -> frozenset[Node]:
+        """The nodes of ``no_corridor``; ``ValueError`` naming the ids that are not nodes of the graph. With the nodes
+        of the live lanes (ruling R1) they are the nodes no corridor is derived over."""
         by_id = {node.id: node for node in self.graph.nodes}
         unknown = sorted(self._no_corridor - by_id.keys())
         if unknown:
             raise ValueError(f"no_corridor: {', '.join(map(repr, unknown))} not a node of the graph")
-        return frozenset(live_lanes(self._env)) | {by_id[node_id] for node_id in self._no_corridor}
+        return frozenset(by_id[node_id] for node_id in self._no_corridor)
 
     # Protocol
 
