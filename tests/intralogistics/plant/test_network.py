@@ -15,7 +15,7 @@ import pytest
 
 from simulatte.environment import Environment
 from simulatte.intralogistics import plant
-from simulatte.intralogistics.graph import LayoutGraph, Node
+from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.lanes import resolve_lanes
 from simulatte.intralogistics.plant import network as network_module
 from simulatte.intralogistics.plant.config import PlantConfig
@@ -115,6 +115,20 @@ def row_ids(area: str, row: int) -> list[str]:
 
 def chain(*ids: str) -> list[tuple[str, str]]:
     return list(zip(ids, ids[1:], strict=False))
+
+
+def test_the_checks_find_what_they_look_for() -> None:
+    """The helpers of this module find faults: ``crossings`` a crossing, an end touching the inside of another arc and
+    a collinear overlap, and none on a chain; ``strongly_connected`` a one-way pair and a graph in two parts."""
+    a, b, c, d = Node("a", 0, 0), Node("b", 2, 0), Node("c", 1, -1), Node("d", 1, 1)
+    mid, far = Node("m", 1, 0), Node("f", 3, 0)
+    assert crossings(LayoutGraph([a, b, c, d], [Arc(a, b), Arc(c, d)])) == [("a-b", "c-d")]
+    assert crossings(LayoutGraph([a, b, c, mid], [Arc(a, b), Arc(c, mid)])) == [("a-b", "c-m")]
+    assert crossings(LayoutGraph([a, b, mid, far], [Arc(a, b), Arc(mid, far)])) == [("a-b", "f-m")]
+    assert crossings(LayoutGraph([a, mid, b], [Arc(a, mid), Arc(mid, b)])) == []
+    assert strongly_connected(LayoutGraph([a, b], [Arc(a, b)]))
+    assert not strongly_connected(LayoutGraph([a, b], [Arc(a, b, bidirectional=False)]))
+    assert not strongly_connected(LayoutGraph([a, b, c, d], [Arc(a, b), Arc(c, d)]))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -393,8 +407,9 @@ def test_ac13_docks_taller_than_the_warehouse() -> None:
     assert (one.Y_layout, three.Y_layout) == (F(28, 5), F(92, 5))
     assert (one.y_offset_warehouse, three.y_offset_warehouse) == (0, F(32, 5))
     assert three.warehouse.y1 - three.y_offset_warehouse == one.Y_warehouse  # centred, not resized
-    config = sr01_config().replace("docks.N_docks", 3)
-    assert (config.get("warehouse.N_x"), config.get("warehouse.N_y")) == (2, 1)
+    # N_x and N_y unchanged: the same footprint, one aisle of 2 spans of 3 verticals.
+    assert (three.X_warehouse, three.Y_warehouse) == (one.X_warehouse, one.Y_warehouse)
+    assert [len(aisle.verticals) for aisle in three.aisles] == [len(aisle.verticals) for aisle in one.aisles] == [6]
     assert one.capacity == three.capacity == 24
     assert len([n for n in net_three.graph.nodes if net_three.roles[n.id] == "dock"]) == 3
     assert strongly_connected(net_one.graph) and strongly_connected(net_three.graph)
@@ -723,7 +738,7 @@ def test_no_scenario_literal_in_the_network_module() -> None:
     assert "SR-0" not in source
 
 
-def test_conflicting_roles_raise_naming_the_node(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_conflicting_roles_raise_naming_the_node() -> None:
     """A generated node two of whose roles conflict raises ``AssertionError`` naming it: here a line moved onto the
     height and the x of backbone A's base (its role ``line`` against ``backbone``)."""
     config = sr01_config()

@@ -292,7 +292,12 @@ def test_a_vehicle_leaving_a_dock_passes_a_vehicle_waiting_for_it() -> None:
     assert two.failure is None
     for w in (one, two):
         first = w.waits_of("W")[0]
-        assert (first.at, first.node, first.blockers, first.since) == ("C:3", "C:4", ("L",), pytest.approx(26.6))
+        assert (first.at, first.node, first.blockers, first.since) == (
+            "C:3",
+            "C:4",
+            ("L",),
+            pytest.approx(26.6, abs=1e-9),
+        )
     assert two.concluded["L"] == pytest.approx(33.5, abs=1e-9) and two.concluded["W"] == pytest.approx(63.4, abs=1e-9)
     # L, on its way down, and W, on its way up, cross on the passing arc C:3-C:4.
     assert two.at("L", "C:3", after=40) == pytest.approx(43.3, abs=1e-9) == two.at("W", "C:4", after=40)
@@ -350,6 +355,90 @@ def test_two_waiters_on_one_backbone_node_do_not_close_a_cycle() -> None:
             < two.at(occupant, junction, after=80)
             < two.at(occupant, "B:4", after=80)
         )
+
+
+def head_on_pairs(lanes: int) -> World:
+    """No row involved. X1 on ``B:0`` and X2 on ``B:1`` are sent to rest on ``B:4`` (X1 at 10.0, X2 at 10.4); Y1 on
+    ``B:7`` and Y2 on ``B:6`` to rest on ``B:0`` (Y1 at 10.0, Y2 at 10.8): two pairs head on along backbone B."""
+    w = world(lanes, {"X1": "B:0", "X2": "B:1", "Y1": "B:7", "Y2": "B:6"})
+
+    def script(w: World) -> Generator[Any, Any, None]:
+        yield w.env.timeout(10.0)
+        w.fleet.send(w.vehicles["X1"], w.node("B:4"), "rest")
+        w.fleet.send(w.vehicles["Y1"], w.node("B:0"), "rest")
+        yield w.env.timeout(0.4)
+        w.fleet.send(w.vehicles["X2"], w.node("B:4"), "rest")
+        yield w.env.timeout(0.4)
+        w.fleet.send(w.vehicles["Y2"], w.node("B:0"), "rest")
+
+    return run(w, script)
+
+
+def test_four_vehicles_head_on_across_two_backbone_nodes_deadlock() -> None:
+    """The residual of P3-D1, without a row (W71 as corrected by the stage's review): two vehicles going up fill
+    ``B:3`` and wait for ``B:4``, two going down fill ``B:4`` and wait for ``B:3``. Two lanes: ``RunFailure``
+    ``deadlock`` at 12.4 naming the four. Single lane: the run deadlocks at the same instant among X1, X2 and Y2; Y1,
+    still moving down behind Y2, is not a waiter when the cycle closes. Rest moves under ``WaitOnly`` suffice, so the
+    reference mission policies' row rule (W59) does not exclude it."""
+    two = head_on_pairs(2)
+    assert deadlock(two) == ("deadlock", ("X1", "X2", "Y1", "Y2"), pytest.approx(12.4, abs=1e-9))
+    assert two.failure is not None
+    assert dict(two.failure.diagnosis.held) == {"X1": ("B:3",), "X2": ("B:3",), "Y1": ("B:4",), "Y2": ("B:4",)}
+    waiting = {(wait.agv, wait.at, wait.node, frozenset(wait.blockers)) for wait in two.waits if wait.until is None}
+    assert waiting == {
+        ("X1", "B:3", "B:4", frozenset({"Y1", "Y2"})),
+        ("X2", "B:3", "B:4", frozenset({"Y1", "Y2"})),
+        ("Y1", "B:4", "B:3", frozenset({"X1", "X2"})),
+        ("Y2", "B:4", "B:3", frozenset({"X1", "X2"})),
+    }
+    one = head_on_pairs(1)
+    assert deadlock(one) == ("deadlock", ("X1", "X2", "Y2"), pytest.approx(12.4, abs=1e-9))
+
+
+def full_junction(lanes: int) -> World:
+    """Through a row. O1, on ``W0:0``, drops a pallet off at ``SA0.0`` row 3, column 2, and stays; W1, on ``W0:in``, is
+    given column 1 of that row and waits for it on ``B:4`` from 33.5. At 60 O1 is sent to rest on ``W0:out``, at 60.4
+    Y, on ``B:7``, to rest on ``B:0``, and at 60.7 X, on ``B:0``, to rest on ``B:4``."""
+    w = world(lanes, {"O1": "W0:0", "W1": "W0:in", "X": "B:0", "Y": "B:7"})
+    area = w.areas["SA0.0"]
+
+    def script(w: World) -> Generator[Any, Any, None]:
+        first = w.assign(w.source.positions[0].pallet, area.position(2, 1), "O1")
+        yield from until_concluded(w, first)
+        w.assign(w.source.positions[1].pallet, area.position(2, 0), "W1")
+        yield w.env.timeout(60.0 - w.env.now)
+        w.fleet.send(w.vehicles["O1"], w.node("W0:out"), "rest")
+        yield w.env.timeout(0.4)
+        w.fleet.send(w.vehicles["Y"], w.node("B:0"), "rest")
+        yield w.env.timeout(0.3)
+        w.fleet.send(w.vehicles["X"], w.node("B:4"), "rest")
+
+    return run(w, script)
+
+
+def test_a_waiter_whose_junction_is_full_closes_a_cycle_through_a_row() -> None:
+    """The residual of P3-D1 through a row: when O1 frees the zone of row 3, X holds the second place of the junction
+    ``B:3``, so W1 is not admitted onto it (W71's mechanism needs a free place); Y fills ``B:4`` beside W1 and waits for
+    ``B:3``, X waits for ``B:4``, and O1 comes out onto ``B:3`` and waits for ``B:4``. Two lanes: ``RunFailure``
+    ``deadlock`` at 64.5 naming O1, W1, X and Y. Single lane: the same four deadlock earlier, at 62.7, with O1 still on
+    the row's access node."""
+    two = full_junction(2)
+    assert deadlock(two) == ("deadlock", ("O1", "W1", "X", "Y"), pytest.approx(64.5, abs=1e-9))
+    assert two.failure is not None
+    held = dict(two.failure.diagnosis.held)
+    assert (held["O1"], held["X"], held["Y"]) == (("B:3",), ("B:3",), ("B:4",)) and "B:4" in held["W1"]
+    first = two.waits_of("W1")[0]
+    assert (first.at, first.node, first.blockers, first.since, first.until) == (
+        "B:4",
+        "B:3",
+        ("O1",),
+        pytest.approx(33.5, abs=1e-9),
+        None,
+    )
+    one = full_junction(1)
+    assert deadlock(one) == ("deadlock", ("O1", "W1", "X", "Y"), pytest.approx(62.7, abs=1e-9))
+    assert one.failure is not None
+    assert dict(one.failure.diagnosis.held)["O1"] == ("lane:SA0.0:3", "SA0.0:3.in")
 
 
 # ---------------------------------------------------------------------------------------------------------------------

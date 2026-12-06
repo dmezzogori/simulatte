@@ -93,18 +93,35 @@ occupants both leave through it) fails with `RunFailure("deadlock")` naming the 
 - `B:4` empties and every mission concludes (W1 and W2 at 91.8).
 - In scratch runs the same happened with the occupants leaving at 80 and 95, and with SR-01's kinematics.
 
-With one lane the case deadlocks among O1, W1 and W2 at 84.5. The test is renamed and asserts both outcomes (W71). The
-example of the old known limit of G-36, W39 and P3-D1 is no residual cycle. No configuration in which a residual cycle
-forms through rows was found; corridor waiters wait before the port (the corridor is claimed with the leg onto it). A
-wider search, for example the lane stress on plant networks, would be needed to say that none exists.
+With one lane the case deadlocks among O1, W1 and W2 at 84.5. The test is renamed and asserts both outcomes (W71).
+
+**The residual of P3-D1 stands in general** (the stage's review, fix round 1). The plan's example does not close a cycle,
+but two adjacent backbone nodes filled to capacity by vehicles that wait for one another do, with or without a row.
+Two tests in `test_backbones.py` pin it with two lanes:
+
+- `test_four_vehicles_head_on_across_two_backbone_nodes_deadlock`, with no row. X1 and X2 go up backbone B to `B:4`, Y1
+  and Y2 come down to `B:0`, all on rest moves. X1 and X2 fill `B:3` and wait for `B:4`; Y1 and Y2 fill `B:4` and wait
+  for `B:3`. The run fails with `deadlock` at 12.4 naming X1, X2, Y1 and Y2. With one lane it deadlocks at the same
+  instant among X1, X2 and Y2; Y1, still moving behind Y2, is not yet a waiter. The reviewer found the deadlock for
+  shifts of the Y pair from -1.2 s to +0.3 s.
+- `test_a_waiter_whose_junction_is_full_closes_a_cycle_through_a_row`, through a row. W1 waits on `B:4` for row 3 of
+  `SA0.0`, which O1 holds. When O1 frees the zone, X already holds the second place of the junction `B:3`, so W1 is
+  not admitted onto it: W70's mechanism needs a free place. Y fills `B:4` beside W1 and waits for `B:3`, X waits for
+  `B:4`, and O1 comes out onto `B:3` and waits for `B:4`. The run fails with `deadlock` at 64.5 naming O1, W1, X and Y.
+  With one lane the same four deadlock earlier, at 62.7, with O1 still on the access node.
+
+The residual needs four vehicles on one backbone. That is possible in SR-03A (four AB vehicles on backbones A and B),
+not in SR-01, SR-02 or SR-04 (table below). Reproduction A involves no row, so the reference mission policies' row rule
+(W59, F-34) does not exclude it: rest moves under `WaitOnly` suffice. Neither reproduction was run under
+`StandardTrafficPolicy`.
 
 ### Vehicles per backbone
 
 | Scenario | A | B | C | Four vehicles on one backbone |
 |---|---|---|---|---|
-| SR-01, SR-02 | 1 (fleet A) | 1 (fleet B) | 1 (fleet C) | no |
-| SR-03A | 4 AB vehicles, shared over A and B | the same 4 | 2 (fleet C) | possible on A or B |
-| SR-04 | 2 (fleet A) | 2 (fleet B) | 2 (fleet C) | no |
+| SR-01, SR-02 | 1 (fleet A) | 1 (fleet B) | 1 (fleet C) | no: the residual cannot form |
+| SR-03A | 4 AB vehicles, shared over A and B | the same 4 | 2 (fleet C) | possible on A or B: the residual can form |
+| SR-04 | 2 (fleet A) | 2 (fleet B) | 2 (fleet C) | no: the residual cannot form |
 
 Under separate management fleets A and B keep to their own interfaces (lines and the left accesses for A; the right
 accesses and the rows' left side for B). Fleet C keeps to backbone C, the rows' right side and the docks.
@@ -424,7 +441,7 @@ as an unordered pair.
 ### Task 37
 
 - **The geometry of the rows against the vehicle's length: a sentence of the guide, not a validation.** Ruled by the
-  coordinator, part C, Task 49. `validate` runs before the geometry and the network exist, so a check of the network
+  stage's controller session; the sentence is written in part C, Task 49. `validate` runs before the geometry and the network exist, so a check of the network
   there would invert the order of the modules, and the reference scenarios' vehicles have length 0. The test
   `test_row_geometry_against_the_vehicle_length` (`tests/intralogistics/plant/test_network.py`) computes both
   distances:
@@ -439,9 +456,9 @@ as an unordered pair.
 
   | Scenario | Legs | Shortest | The others |
   |---|---|---|---|
-  | SR-01, SR-02 | 17 | 0.6 m: the rack accesses `W0:0 -> W0:in` and `W0:5 -> W0:out` | 1.0 m: the base pieces into `<f>:0`, `<f>:park -> P<f>`, `P<f> -> <f>:park`, `S<f> -> <f>:charge` |
+  | SR-01, SR-02 | 17 | 0.6 m: the rack accesses `W0:0 -> W0:in` and `W0:5 -> W0:out` (2) | 1.0 m (15): the base pieces into `<f>:0`, `<f>:park -> P<f>`, `P<f> -> <f>:park`, `S<f> -> <f>:charge` |
   | SR-03A | 9 | 1.0 m: the base pieces and `<f>:park -> P<f>`; its stations and parking areas have 2 places | none |
-  | SR-04 | 17 | 0.6 m: `W<k>:0 -> W<k>:in` and `W<k>:29 -> W<k>:out` of its four aisles | 1.0 m: as in SR-01 |
+  | SR-04 | 17 | 0.6 m: `W<k>:0 -> W<k>:in` and `W<k>:29 -> W<k>:out` of its four aisles (8) | 1.0 m: the 9 of SR-03A; its stations and parking areas have 2 places |
 
   What the check covers: plan 1's standard search checks the target node against the waiter's route, and only the
   last leg's segment, zone or corridor against pending claims. A vehicle whose body is longer than that leg therefore
@@ -453,7 +470,7 @@ as an unordered pair.
 
   The reference scenarios (length and gap 0) reach neither (a) nor (b). The guide states both distances. If this is
   wrong, no automatic warning flags a long vehicle until a later task adds one.
-- **The pallets drawn by `test_generated_networks_are_sound`.** Ruled by the coordinator. The plan draws among
+- **The pallets drawn by `test_generated_networks_are_sound`.** Ruled by the stage's controller session. The plan draws among
   0.8 x 1.2, 0.7 x 1.0 and 1.0 x 1.2. The last one puts 3 x 1.0 m across a staging area 2.4 m wide, so G-10 refuses it
   and no network exists for it (76 of the 200 seeds drew it). It is replaced by 0.8 x 1.0 (transverse side 0.8,
   longitudinal side 1.0), which fits G-10 and gives the margins 1.3 m and 0. Every other draw is the plan's.

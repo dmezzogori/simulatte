@@ -184,7 +184,8 @@ def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lane
       path ``(x_f, -5)``, ``(x_f + 1, -5)``, ``(x_f + 1, 0)``, with no arc between the two.
 
     Capacities (G-36 with P3-D1): ``node_capacity`` for every node, except the parking node of interface ``f``
-    (``parking_capacity[f]``, its vehicle count ``N_f`` when absent), its station node (``N_f``), the nodes on an
+    (``parking_capacity[f]``, which ``with_defaults`` fills with ``N_f`` when absent), its station node (``N_f``), the
+    nodes on an
     internal cross aisle (``cross_aisle_capacity``; in a transverse warehouse the two accesses of an internal cross
     aisle are the ends of its chain and count), and, with ``backbone_lanes`` 2, every backbone node from y = 0 to the
     top (``BACKBONE_CAPACITY``). The arcs along an internal cross aisle pass, and with two lanes those between
@@ -200,7 +201,7 @@ def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lane
     node_capacity = cast("int", c.get("network.node_capacity"))
     cross_capacity = cast("int", c.get("network.cross_aisle_capacity"))
     vehicles = {f: cast("int", c.get(f"fleets.N_{f}")) for f in _INTERFACES}
-    parking = {f: cast("int | None", c.get(f"network.parking_capacity.{f}")) or vehicles[f] for f in _INTERFACES}
+    parking = {f: cast("int", c.get(f"network.parking_capacity.{f}")) for f in _INTERFACES}
 
     build = _Builder()
     on_cross: set[str] = set()  # the nodes on an internal cross aisle (G-36)
