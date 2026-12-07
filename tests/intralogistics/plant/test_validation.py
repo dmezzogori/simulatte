@@ -703,6 +703,15 @@ def test_automatic_profiles() -> None:
         "demand.composition.pallet_shares.A",
         "demand.composition.pallet_shares.C",
     ]
+    # X-11: a missing class does not hide an out-of-range share beside it.
+    assert faults(pallet_shares={"A": 1.5, "B": 0.5}) == [
+        "demand.composition.pallet_shares",
+        "demand.composition.pallet_shares.A",
+    ]
+    assert faults(code_shares={"B": -0.1}) == [
+        "demand.composition.code_shares",
+        "demand.composition.code_shares.B",
+    ]
     problem = validate(
         config.replace("demand.composition", automatic_profiles(code_shares={"A": "0.2", "B": "0.3", "C": "0.4"}))
     )[0]

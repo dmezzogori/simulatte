@@ -200,11 +200,11 @@ class _Checker:
         if missing:
             shown = ", ".join(f"{f}={_show(value.get(f))}" for f in _FLEETS)
             self.add(path, None, f"{path} is missing the share of {', '.join(missing)}", "X-04", text=shown)
-            return
         items = value
-        parts = [self.num(f"{path}.{f}", items.get(f), "real", ge=0, le=1, required=True) for f in _FLEETS]
+        # The shares that are present are checked whether or not another is missing (X-11); no sum without all three.
+        parts = [self.num(f"{path}.{f}", items[f], "real", ge=0, le=1) for f in _FLEETS if f not in missing]
         valid = [x for x in parts if x is not None]
-        if len(valid) == len(_FLEETS):
+        if not missing and len(valid) == len(_FLEETS):
             shown = ", ".join(f"{f}={_show(items[f])}" for f in _FLEETS)
             self.check_sum(path, valid, shown, f"the shares of {path}")
 
