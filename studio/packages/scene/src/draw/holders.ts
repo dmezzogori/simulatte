@@ -86,24 +86,30 @@ export function footprintBox(item: FacilityItem, scale: number): FacilityBox {
 const tiny = (item: FacilityItem, scale: number): boolean =>
   item.width * scale < OUTLINE_MIN_PX || item.depth * scale < OUTLINE_MIN_PX;
 
-/** Metres between the cells of a rack: its bay width, else the smallest gap between two placed aisle nodes, else 1. */
-function pitchOf(shape: RackShape): number {
-  if (shape.bayWidth !== null) return shape.bayWidth;
+/** The smallest gap between two consecutive placed aisle nodes of a rack, or null when it has no such pair. */
+function smallestGap(shape: RackShape): number | null {
   let smallest = Infinity,
     last: Point | null = null;
   for (const p of shape.aisle) {
     if (p && last) smallest = Math.min(smallest, Math.hypot(p.x - last.x, p.y - last.y));
     if (p) last = p;
   }
-  return smallest > 0 && Number.isFinite(smallest) ? smallest : 1;
+  return smallest > 0 && Number.isFinite(smallest) ? smallest : null;
+}
+
+/** Metres of a rack's bay: its bay width, else the smallest gap between two placed aisle nodes, else 1. */
+function pitchOf(shape: RackShape): number {
+  return shape.bayWidth ?? smallestGap(shape) ?? 1;
 }
 
 /**
- * How many consecutive verticals of a rack are drawn as one at symbol level: `ceil(CELL_MIN_PX / (bay_width *
- * scale))`, 1 when that is at most 1, and never more than the verticals.
+ * How many consecutive verticals of a rack are drawn as one at symbol level: `ceil(CELL_MIN_PX / (w * scale))` with
+ * `w` the narrowest cell, the bay width or the smallest gap between two aisle nodes when that is less (verticals
+ * closer than a bay, as in the plant), 1 when that is at most 1, and never more than the verticals.
  */
 export function mergeFactor(shape: RackShape, scale: number): number {
-  const wide = pitchOf(shape) * scale;
+  const gap = smallestGap(shape);
+  const wide = (gap === null ? pitchOf(shape) : Math.min(pitchOf(shape), gap)) * scale;
   if (!(wide > 0)) return Math.max(1, shape.verticals);
   const k = Math.ceil(CELL_MIN_PX / wide);
   return k > 1 ? Math.min(k, Math.max(1, shape.verticals)) : 1;
@@ -174,19 +180,34 @@ export function rackBands(item: FacilityItem): { side: "left" | "right"; corners
   return local.bands.map((band) => ({ side: band.side, corners: quad(o, -local.half, local.half, band.b0, band.b1) }));
 }
 
-/** The along-range of each vertical's cell, in metres from the placement's centre; null where it has no aisle node. */
-function cellsAlong(item: FacilityItem, shape: RackShape): ({ a0: number; a1: number } | null)[] {
+/**
+ * The along-range of each vertical's cell, in metres from the placement's centre; null where it has no aisle node. A
+ * cell is a bay centred on its aisle node, cut at the midpoint to a neighbouring vertical that is closer than a bay
+ * (the plant places the verticals of a span closer than its bay width, which pads the outline at the ends), so that
+ * cells never overlap; at the ends of the rack it reaches half a bay, the outline's edge.
+ */
+export function cellsAlong(item: FacilityItem, shape: RackShape): ({ a0: number; a1: number } | null)[] {
   const o = originOf(item),
-    pitch = pitchOf(shape);
+    half = pitchOf(shape) / 2;
+  const along = shape.aisle
+    .slice(0, shape.verticals)
+    .map((p) => (p ? (p.x - o.x) * o.c + (p.y - o.y) * o.s : null));
   const cells: ({ a0: number; a1: number } | null)[] = [];
   for (let v = 0; v < shape.verticals; v++) {
-    const p = shape.aisle[v];
-    if (!p) {
+    const a = along[v];
+    if (a === null || a === undefined) {
       cells.push(null);
       continue;
     }
-    const a = (p.x - o.x) * o.c + (p.y - o.y) * o.s;
-    cells.push({ a0: a - pitch / 2, a1: a + pitch / 2 });
+    let a0 = a - half,
+      a1 = a + half;
+    for (const n of [along[v - 1], along[v + 1]]) {
+      if (n === null || n === undefined || n === a) continue;
+      const middle = (a + n) / 2;
+      if (n < a) a0 = Math.max(a0, middle);
+      else a1 = Math.min(a1, middle);
+    }
+    cells.push({ a0, a1 });
   }
   return cells;
 }
