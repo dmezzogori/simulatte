@@ -1,6 +1,6 @@
 """The plant warehouse model: configuration, sizing, geometry, network, the builder, the demand intake, the demand
-profiles and their automatic construction, the built-in demand generator and its report, and the KPIs
-(specs/2026-12-02-plant-warehouse-model.md).
+profiles and their automatic construction, the built-in demand generator and its report, the reference policies of area
+assignment, storage and retrieval, and the KPIs (specs/2026-12-02-plant-warehouse-model.md).
 
 Nothing outside this package imports it: ``import simulatte`` and ``import simulatte.intralogistics`` leave it unloaded.
 """
@@ -130,6 +130,15 @@ from simulatte.intralogistics.plant.profiles import (
     mono_probability,
     observed_summary,
 )
+from simulatte.intralogistics.plant.reference import (
+    AssignAtRelease,
+    FarthestPallet,
+    FifoPallet,
+    NearestPallet,
+    RandomFreeSlot,
+    RandomNearestSlot,
+    RandomPallet,
+)
 from simulatte.intralogistics.plant.rules import MissionType, PlantRules, mission_type
 from simulatte.intralogistics.plant.sizing import (
     Candidate,
@@ -162,6 +171,7 @@ __all__ = [
     "AreaFreed",
     "AreaGeometry",
     "AssignArea",
+    "AssignAtRelease",
     "Batch",
     "BatchAssigned",
     "BatchCompleted",
@@ -194,6 +204,8 @@ __all__ = [
     "Dist",
     "DockConfig",
     "EnergyConfig",
+    "FarthestPallet",
+    "FifoPallet",
     "FleetsConfig",
     "Iteration",
     "LineState",
@@ -201,6 +213,7 @@ __all__ = [
     "MissionsAB",
     "MissionsC",
     "NetworkConfig",
+    "NearestPallet",
     "NodeRole",
     "Order",
     "OrderAssigned",
@@ -231,6 +244,9 @@ __all__ = [
     "ProfileComposer",
     "ProfileSpec",
     "Profiles",
+    "RandomFreeSlot",
+    "RandomNearestSlot",
+    "RandomPallet",
     "Retrieval",
     "RunConfig",
     "Severity",

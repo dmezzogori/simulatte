@@ -1,9 +1,10 @@
 """Draws of the distribution forms and the draw rules of plan 4 (companion X-20, R-02, D-04; P4-D1, P4-D2; Task 51).
 
-The ``ast`` check at the top lists the modules of plan 4 that draw; each task that creates one of them adds its file
+The ``ast`` check at the top lists the modules of plan 4 that draw; each task that created one of them added its file
 name to ``DRAW_MODULES`` (Task 52 ``profiles.py``, Task 53 ``construction.py``, Task 54 ``generator.py``, Task 55
-``reference.py``). A name in the list whose file does not exist yet is skipped, so a task may add its name before it
-writes the module; ``test_the_draw_modules_that_exist`` pins which of them exist.
+``reference.py``). Every module of the list exists, and the check fails for one that does not;
+``test_the_draw_modules_that_exist`` pins the list. ``reference.py`` is also held to W80's rules of what a reference
+policy reads (``POLICY_MODULES``).
 """
 
 from __future__ import annotations
@@ -24,18 +25,29 @@ from simulatte.intralogistics.plant.draws import index, sampler
 PLANT_DIR = Path(plant_package.__file__).parent
 
 # The modules of plan 4 whose draws the rules below constrain (P4-D1). Each task adds its module here.
-DRAW_MODULES = ("draws.py", "profiles.py", "construction.py", "generator.py")
+DRAW_MODULES = ("draws.py", "profiles.py", "construction.py", "generator.py", "reference.py")
 
 # The only module that may construct a ``random.Random`` (D-44's stream).
 CONSTRUCTION_MODULE = "construction.py"
+
+# The modules of the reference policies, held to W80 besides: no attribute whose name starts with ``_`` except on
+# ``self``, no attribute ``env`` or ``coordinator``, and no ``getattr`` that reaches either or takes a computed name.
+POLICY_MODULES = ("reference.py",)
+FORBIDDEN_ATTRIBUTES = frozenset({"env", "coordinator"})
 
 
 def rule_violations(source: str, module: str) -> list[str]:
     """The draw rules of P4-D1 that the source of ``module`` breaks, as short messages: the built-in ``sum`` called
     (every sum of floats is ``math.fsum``, W53), a call of a function of the ``random`` module, a ``random.Random``
     constructed outside ``construction.py``, a name imported from ``random`` other than the class used in
-    annotations, and any access to ``env.rng``."""
+    annotations, the module or the class imported under another name (an alias the checks below would not see), and
+    any access to ``env.rng``, also as ``getattr(..., "rng")``.
+
+    For a module of ``POLICY_MODULES``, W80 besides: an attribute whose name starts with ``_`` on anything but
+    ``self``, an attribute ``env`` or ``coordinator``, and a ``getattr`` whose name is one of these or is not a
+    constant."""
     found: list[str] = []
+    policy = module in POLICY_MODULES
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call):
             func = node.func
@@ -49,14 +61,35 @@ def rule_violations(source: str, module: str) -> list[str]:
                         found.append(f"line {node.lineno}: random.Random( outside {CONSTRUCTION_MODULE}")
                 else:
                     found.append(f"line {node.lineno}: module-level random.{func.attr}")
+            if isinstance(func, ast.Name) and func.id == "getattr" and len(node.args) >= 2:
+                name = node.args[1]
+                text = name.value if isinstance(name, ast.Constant) and isinstance(name.value, str) else None
+                if text == "rng":
+                    found.append(f"line {node.lineno}: getattr(..., 'rng')")
+                if policy and text is None:
+                    found.append(f"line {node.lineno}: getattr with a computed name (W80)")
+                if policy and text is not None and (text.startswith("_") or text in FORBIDDEN_ATTRIBUTES):
+                    found.append(f"line {node.lineno}: getattr(..., {text!r}) (W80)")
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == "random" and alias.asname not in (None, "random"):
+                    found.append(f"line {node.lineno}: random imported as {alias.asname}")
         if isinstance(node, ast.ImportFrom) and node.module == "random":
             for alias in node.names:
                 if alias.name != "Random":
                     found.append(f"line {node.lineno}: from random import {alias.name}")
-        if isinstance(node, ast.Attribute) and node.attr == "rng":
-            owner = ast.unparse(node.value)
-            if owner == "env" or owner.endswith(".env"):
-                found.append(f"line {node.lineno}: {owner}.rng")
+                elif alias.asname not in (None, "Random"):
+                    found.append(f"line {node.lineno}: Random imported as {alias.asname}")
+        if isinstance(node, ast.Attribute):
+            if node.attr == "rng":
+                owner = ast.unparse(node.value)
+                if owner == "env" or owner.endswith(".env"):
+                    found.append(f"line {node.lineno}: {owner}.rng")
+            if policy and node.attr in FORBIDDEN_ATTRIBUTES:
+                found.append(f"line {node.lineno}: attribute {node.attr} (W80)")
+            on_self = isinstance(node.value, ast.Name) and node.value.id == "self"
+            if policy and node.attr.startswith("_") and not on_self:
+                found.append(f"line {node.lineno}: attribute {node.attr} of {ast.unparse(node.value)} (W80)")
     return found
 
 
@@ -68,22 +101,20 @@ def test_no_builtin_sum_of_floats() -> None:
     which compensates, and 0.0 where the sum is plain left to right, as on PyPy 3.12;
     ``math.fsum`` is exactly 2.0 on both."""
     assert math.fsum([1.0, 1e100, 1.0, -1e100]) == 2.0
-    checked = 0
     for name in DRAW_MODULES:
         path = PLANT_DIR / name
-        if not path.exists():
-            continue
-        checked += 1
+        assert path.exists(), f"{name} is listed in DRAW_MODULES and does not exist"
         assert rule_violations(path.read_text(), name) == [], name
-    assert checked >= 1
 
 
 def test_the_draw_modules_that_exist() -> None:
-    """``draws.py``, ``profiles.py``, ``construction.py`` and ``generator.py`` are checked; no other module of the
-    plant package constructs a ``random.Random`` than ``construction.py`` (checked on the whole package, so that a
-    module a task forgot to list is still seen)."""
-    existing = ("draws.py", "profiles.py", "construction.py", "generator.py")
-    assert all(name in DRAW_MODULES for name in existing)
+    """``draws.py``, ``profiles.py``, ``construction.py``, ``generator.py`` and ``reference.py``, every module of plan 4
+    that draws, are checked, and ``reference.py`` is the policy module; no other module of the plant package constructs
+    a ``random.Random`` than ``construction.py`` (checked on the whole package, so that a module a task forgot to list
+    is still seen)."""
+    existing = ("draws.py", "profiles.py", "construction.py", "generator.py", "reference.py")
+    assert DRAW_MODULES == existing
+    assert POLICY_MODULES == ("reference.py",)
     assert all((PLANT_DIR / name).exists() for name in existing)
     for path in sorted(PLANT_DIR.glob("*.py")):
         if path.name == CONSTRUCTION_MODULE:
@@ -110,6 +141,19 @@ def test_the_draw_modules_that_exist() -> None:
         ("from random import choice", "reference.py", "from random import choice"),
         ("def f(env):\n    return env.rng('a')", "generator.py", "env.rng"),
         ("def f(self):\n    return self.env.rng", "generator.py", "self.env.rng"),
+        ("import random as r\nx = r.random()", "draws.py", "random imported as r"),
+        ("from random import Random as R\nx = R(1)", "generator.py", "Random imported as R"),
+        ("def f(env):\n    return getattr(env, 'rng')('a')", "generator.py", "getattr(..., 'rng')"),
+        # W80, reference.py only
+        ("def f(view):\n    return view._plant", "reference.py", "attribute _plant of view"),
+        ("def f(self, view):\n    return self.view._plant", "reference.py", "attribute _plant of self.view"),
+        ("def f(agv):\n    return agv.env.now", "reference.py", "attribute env"),
+        ("def f(self):\n    return self.env", "reference.py", "attribute env"),
+        ("def f(fleet):\n    return fleet.coordinator", "reference.py", "attribute coordinator"),
+        ("def f(view):\n    return getattr(view, '_plant')", "reference.py", "getattr(..., '_plant')"),
+        ("def f(agv):\n    return getattr(agv, 'env')", "reference.py", "getattr(..., 'env')"),
+        ("def f(x, name):\n    return getattr(x, name)", "reference.py", "computed name"),
+        ("def f(x):\n    return type(x).__name__", "reference.py", "attribute __name__"),
     ],
 )
 def test_the_check_finds_what_it_forbids(source: str, module: str, expected: str) -> None:
@@ -124,6 +168,19 @@ def test_the_check_allows_what_it_permits() -> None:
     )
     assert rule_violations(allowed, "draws.py") == []
     assert rule_violations("import random\nrng = random.Random(7)", "construction.py") == []
+    policy = (
+        "import random\nfrom random import Random\n"
+        "class P:\n"
+        "    def attach(self, rng: random.Random) -> None:\n"
+        "        self._rng = rng\n"
+        "    def choose(self, view, pallet):\n"
+        "        return view.free_slots()[: int(self._rng.random())], pallet.holder, getattr(pallet, 'sku')\n"
+    )
+    assert rule_violations(policy, "reference.py") == []
+    # W80 binds the policy module only: the plant's other modules read their private links
+    private = "def f(view, x, name):\n    return view._plant, view.env, getattr(x, name)"
+    assert rule_violations(private, "generator.py") == []
+    assert len(rule_violations(private, "reference.py")) == 3
 
 
 # --- the draws -------------------------------------------------------------------------------------------------------
