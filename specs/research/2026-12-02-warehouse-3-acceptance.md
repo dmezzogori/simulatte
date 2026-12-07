@@ -126,7 +126,45 @@ those in `example_traffic.simtrace` gain `tuggers/deadlocks_unresolved`, `give_u
 TypeScript suites, which read both, pass. No plant test, docs run block or experiment test moved (no test under
 `tests/execution` uses the fleet collectors). The guide (`docs/guides/plant.md`, "The KPIs" and
 "Failures"), the intralogistics guide's Fleet and Traffic KPIs, the API page, the skill, `CLAUDE.md` and the design
-(§6.6 and the amendment at the end of plan 3) say 0 for an observed window.
+(§6.6 and the amendment at the end of plan 3) say 0 for an observed window. W81's follow-ups (commit `2b6eb8f3`): the
+warm-up gate of the traffic counts is pinned (`::test_traffic_kpis_clip_waits_to_the_window` asserts that a wait
+started before the warm-up is not in `waits` and one started at exactly the warm-up is), and `TrafficKPIs` takes its
+counts from its declarations of aggregation `count`; no expectation moved.
+
+W82 (finding I6): a standstill is made visible, not yet a failure. `TrafficKPIs` reports `stuck_waits` whenever the
+window was observed, 0 when none (W81, confirmed and unchanged). `PlantKPIs` gains two KPIs, companion M-13:
+`traffic_wait_open_max`, the age clipped to the window of the oldest traffic wait of the plant's vehicles still open at
+the window's end, 0 when none is open; and `time_since_last_mission`, the window's end less the conclusion of the last
+mission of type `a`, `b` or `c` concluded in the window, or the window's length when none concluded in it. Both are
+measured at `t_stop` after a failure and absent when `observed_duration` is (a window of length 0). Cause of every
+item: W82. Expectations that moved or gained a value, all in `tests/intralogistics/plant/test_kpis.py`:
+
+- `::test_kpis_attached_after_activation_are_refused`: the clash message "already produce 152 of these KPIs" is now
+  154, the plant's two new KPIs.
+- `::test_r08_a_failure_inside_the_window` (SR-02 failing at 13 with a warm-up of 5): the expected values gain
+  `traffic_wait_open_max` 0.0 and `time_since_last_mission` 8.0 (no mission concluded, so from `t_0` to `t_stop`).
+- `::test_sr01_kpis_equal_the_values_of_the_events`: `expected_values` computes both from the events (no wait open at
+  2400, the last mission concluded 36.0 s before it), and the test asserts 0.0 and a time between 0 and 900 s.
+- Unchanged and still holding: `::test_ac34_no_order_due` (a run failing before the warm-up reports exactly the counts:
+  both new KPIs are absent there) and `tests/intralogistics/plant/test_failures.py::test_r08_failed_replications_in_an_experiment`
+  (likewise for the replications failing before the warm-up).
+- Added: `::test_w82_the_oldest_open_wait_and_the_time_since_the_last_mission` (a scripted window `[10, 20)`: a wait
+  open since 4 counts 10, not 16; a mission concluded before `t_0` gives the window's length; a wait of a vehicle
+  outside the plant is ignored), `::test_w82_a_stuck_wait_open_to_the_horizon` (SR-01 to 600 with A-1 resting on
+  `B:base-`: B-1's wait from 202.8 is reported stuck and stays open to the horizon, the run does not fail,
+  `fleet-B/stuck_waits` 1, `traffic_wait_open_max` 397.2, `time_since_last_mission` 600) and
+  `::test_w82_free_flow_with_stay_in_place_stops_the_plant` (the review's first hour, D10: under free flow with
+  `StayInPlace` 24 A missions fill the rack, none of B or C, no order completes, the last mission concludes at 2627.7
+  and `time_since_last_mission` is 972.3; no wait is open).
+
+One generated trace fixture moved, regenerated with `tests/fixtures/traces/generate.py`: the run's KPIs in
+`example_plant.simtrace` gain `coordinator/time_since_last_mission` 8.400000000003274 and
+`coordinator/traffic_wait_open_max` 0.0; nothing else changed and its `.expected.json` is unchanged. No docs run block
+moved: the guide's new block (excluding the replications that stood still, with the experiments API) is not a `{ .run }`
+block; it was run once by hand against a two-replication experiment of `plant_model.py`. The guide ("The KPIs",
+"Failures"), the companion (M-13 and its amendment row), the design (§6.6 and "Left open, and for whom", which lists a
+stuck wait to the horizon as a `stalled` failure for the release after, with the measurement it needs), the skill's API
+reference, `CLAUDE.md` and the changelog say so.
 
 The final review of part C (fix wave, finding I2: a failed replication's diagnosis is kept; Decisions, "Part C: the
 controller's rulings"). Cause: the new field `Missing.diagnosis` and the store's replication key `failure_diagnosis`

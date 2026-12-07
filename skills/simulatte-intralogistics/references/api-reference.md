@@ -1097,7 +1097,10 @@ is what `Plant.attach_kpis()` returns. Names: `planned_duration`, `observed_dura
 `staging_assigned_empty_share`, `<area id>:pallets_mean`, `:assigned_share`, `:assigned_empty_share`, for `t` in `a`, `b`, `c`
 `<t>_missions`, `<t>_mission_time_mean`, `<t>_active_time_mean`, `<t>_loaded_distance_mean`, `<t>_unloaded_distance_mean`,
 `<t>_service_time_mean` (without the travel inside a truck), `<t>_open_missions`, `<t>_open_partial_mean`,
-`operational_occupancy`, `productive_activity` and per fleet key `<key>:operational_occupancy`, `<key>:productive_activity`. A
+`operational_occupancy`, `productive_activity` and per fleet key `<key>:operational_occupancy`, `<key>:productive_activity`,
+`traffic_wait_open_max` (the clipped age of the oldest traffic wait open at the window's end, 0 when none) and
+`time_since_last_mission` (the window's end less the last mission concluded in the window, or the window's length; W82:
+a stuck wait to the horizon is not a failure, read such a replication before averaging it). A
 mean over no observation is absent and its count is 0; after a failure the window is `[t_0, t_stop]`, and before the warm-up
 ends every duration-based KPI is absent.
 

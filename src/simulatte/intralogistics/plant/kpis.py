@@ -1,9 +1,9 @@
-"""The plant's KPIs over the observation window (companion M-01 to M-12, R-05, R-08; design §6.6, W58).
+"""The plant's KPIs over the observation window (companion M-01 to M-13, R-05, R-08; design §6.6, W58, W82).
 
 :class:`PlantKPIs` is a :class:`~simulatte.kpi.Collector` scoped to the plant's coordinator: its scalars are keyed
-``"coordinator/<name>"``. It computes the measures of companion §14 that are the plant's (M-02 to M-09, M-11) from the
-events alone and from the static description of the plant taken when it is built (the docks, the racks and their
-slots, the staging areas, the holders of each mission type, the vehicles of each fleet and the arc lengths of the
+``"coordinator/<name>"``. It computes the measures of companion §14 that are the plant's (M-02 to M-09, M-11, M-13)
+from the events alone and from the static description of the plant taken when it is built (the docks, the racks and
+their slots, the staging areas, the holders of each mission type, the vehicles of each fleet and the arc lengths of the
 plant's network); it never reads state that a later event changes, so attaching it changes no digest, draw or decision
 (R-05). Vehicle time by exclusive state (M-10) and traffic and energy (M-12) are plan 1's ``FleetKPIs`` and
 ``TrafficKPIs``, which :meth:`Plant.attach_kpis <simulatte.intralogistics.plant.builder.Plant.attach_kpis>` attaches
@@ -32,6 +32,8 @@ from simulatte.intralogistics.events import (
     PositionReleased,
     PositionReserved,
     ServicePhase,
+    TrafficWaitEnded,
+    TrafficWaitStarted,
     TruckDeparted,
 )
 from simulatte.intralogistics.pallet import PositionState
@@ -219,6 +221,28 @@ _FIXED: tuple[KPI, ...] = (
         "fraction",
         "Mean over the staging areas of their share of time assigned and empty.",
     ),
+    # M-13 (W82): a standstill made visible
+    _kpi(
+        "traffic_wait_open_max",
+        "s",
+        "wait",
+        "The age, clipped to the window, of the oldest traffic wait of the plant's vehicles still open at the window's "
+        "end; 0 when none is open; absent when observed_duration is.",
+        cohort="all",
+        aggregation="max",
+        clip="window",
+        censoring="include",
+    ),
+    _kpi(
+        "time_since_last_mission",
+        "s",
+        "run",
+        "The window's end less the conclusion of the last mission of type a, b or c concluded in the window, or the "
+        "window's length when none concluded in it; absent when observed_duration is.",
+        cohort="all",
+        aggregation="value",
+        clip="window",
+    ),
 )
 
 
@@ -236,7 +260,8 @@ def _mission_kpis(t: str) -> tuple[KPI, ...]:
             f"{t}_service_time_mean",
             "s",
             "mission",
-            f"Mean time in service over {t}_missions, without the travel inside a truck (M-10).",
+            f"Mean time in service over {t}_missions, without the travel inside a truck (the split by mission phase "
+            "of M-10 as amended by W87).",
         ),
         _count(
             f"{t}_open_missions", "missions", f"Missions of type {t} started and not concluded at the window's end."
@@ -361,17 +386,26 @@ class PlantKPIs(Collector):
       mission's ``service.phase`` events, loaded while the pallet is on the vehicle: the travel into a truck is loaded,
       the travel out is not, so the bed counts once per pallet, T-06), ``<t>_service_time_mean`` (the time of the
       vehicle in ``SERVICE`` while the mission was in progress, less the duration of every ``service.phase`` of the
-      mission with a positive distance: the travel inside a truck is travel, counted apart from the drop-off, M-10;
-      a lift and a descent have no distance and stay service); over the missions started and not concluded at the
-      window's end, ``<t>_open_missions`` and ``<t>_open_partial_mean`` (clipped time since the first start). A mission
-      that gave up starts again (``mission.started`` once more): its start is its first start, so the retry delay is
-      part of its active time and of its open partial time. A revoked mission (``mission.revoked``) is dropped.
+      mission with a positive distance: by the split by mission phase that M-10 as amended by W87 keeps for this
+      collector, the travel inside a truck is travel, counted apart from the drop-off, while ``FleetKPIs`` counts it as
+      service time; a lift and a descent have no distance and stay service); over the missions started and not
+      concluded at the window's end, ``<t>_open_missions`` and ``<t>_open_partial_mean`` (clipped time since the first
+      start). A mission that gave up starts again (``mission.started`` once more): its start is its first start, so the
+      retry delay is part of its active time and of its open partial time. A revoked mission (``mission.revoked``) is
+      dropped.
     - Occupancy (M-11), per fleet key of ``Plant.fleets`` and in total: ``<fleet key>:operational_occupancy`` and
       ``operational_occupancy``, the time of the vehicles with a started mission (from its first start to its
       conclusion or revocation, its waits and its retry delays included) over ``N x D``;
       ``<fleet key>:productive_activity`` and ``productive_activity``, the time of the vehicles travelling or in
       service while a mission is in progress (from a start to its give-up or conclusion), so neither a wait nor a move
       to park, to charge or out of the way, over ``N x D``.
+    - Standstill (M-13, W82), at the window's end, both absent when `D` is not positive:
+      ``traffic_wait_open_max``, the age of the oldest traffic wait of the plant's vehicles still open
+      (``traffic.wait_started`` without its ``traffic.wait_ended``), clipped to the window like every open activity,
+      0 when no wait is open; ``time_since_last_mission``, the window's end less the last ``mission.concluded`` of a
+      mission of type ``a``, ``b`` or ``c`` in the window, or `D` when none concluded in it (the time is counted from
+      the window's start). After a failure the window's end is ``t_stop``. A stuck wait open at the end is not a
+      failure (W82): a replication with one is read before it is averaged.
 
     Attach it before activation (``RuntimeError`` after), through ``Plant.attach_kpis()`` or ``attach(env)``.
     """
@@ -404,6 +438,8 @@ class PlantKPIs(Collector):
         AgvMoveEnded,
         AgvStateChanged,
         ServicePhase,
+        TrafficWaitStarted,
+        TrafficWaitEnded,
     )
 
     def __init__(self, plant: Plant) -> None:
@@ -461,6 +497,8 @@ class PlantKPIs(Collector):
         self._dropped = 0  # pallets moved into trucks in the window
         self._missions: dict[str, _Mission] = {}  # confirmed and not concluded or revoked
         self._concluded = {t: [_Tally() for _ in range(5)] for t in MISSION_TYPES}
+        self._last = -math.inf  # the conclusion of the last mission of a type (M-13)
+        self._waits: dict[str, float] = {}  # vehicle id -> start of its open traffic wait (M-13)
         # the instance's KPIs, read by attach: the fixed ones, then those of each staging area and each fleet; written
         # to the instance's dictionary, since Collector declares kpis a class variable
         vars(self)["kpis"] = (
@@ -616,8 +654,12 @@ class PlantKPIs(Collector):
             if arc is not None and agv.current is not None and event.node == arc[1]:  # the arc travelled
                 mission = self._missions[agv.current]
                 (mission.loaded if arc[2] else mission.unloaded).add(self._lengths[arc[0], arc[1]])
+        elif isinstance(event, TrafficWaitStarted):
+            self._waits[event.agv] = t
+        elif isinstance(event, TrafficWaitEnded):
+            self._waits.pop(event.agv, None)
         elif isinstance(event, ServicePhase):
-            if event.distance:  # a travel inside the holder: travel, not service (M-10)
+            if event.distance:  # a travel inside the holder: travel, not service (M-10 as amended by W87)
                 mission = self._missions[event.mission]
                 (mission.loaded if agv.carrying else mission.unloaded).add(event.distance)
                 mission.service.add(-event.duration)
@@ -652,6 +694,8 @@ class PlantKPIs(Collector):
             mission = self._missions.pop(event.mission)
             agv.current = None
             agv.started.discard(event.mission)
+            if mission.kind is not None:
+                self._last = t
             if mission.kind is not None and t >= self.env.warmup:
                 started = mission.started
                 assert started is not None  # a concluded mission started
@@ -707,6 +751,10 @@ class PlantKPIs(Collector):
             values[f"{t}_open_partial_mean"] = math.fsum(clipped) / len(clipped) if clipped and timed else None
         if timed:
             values |= self._weighted(start, end)
+            values["traffic_wait_open_max"] = max(
+                (max(0.0, end - max(since, start)) for since in self._waits.values()), default=0.0
+            )
+            values["time_since_last_mission"] = end - max(self._last, start)
         return values
 
     def _orders(self, window: Window, reached: bool) -> dict[str, float | None]:

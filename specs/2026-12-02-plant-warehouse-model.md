@@ -1272,6 +1272,12 @@ P(mono)              = Σ_z w_z × P(mono | z)
   mission travel and services divided by `N × D`, without moves to parking, to stations or out of the way.
 - **M-12.** Traffic and energy: number and total duration of traffic waits; `traffic.wait_stuck` events; deadlocks
   detected and resolved; number and total duration of charges; energy consumed by horizontal motion, in kWh.
+- **M-13.** Standstill, at the window's end: the age of the oldest traffic wait still open, its part inside W
+  (`t_1 − max(a, t_0)` for a wait open since `a`), 0 when no wait is open; and the time since the last mission
+  concluded, `t_1 − max(t_0, c)` with `c` the conclusion of the last mission concluded, so W's length D when no mission
+  concluded in W. After a failure the window's end is `t_stop` (R-08); over a window of length 0 both are undefined.
+  A stuck wait open at the window's end is not a failure: a replication with one is read before it is averaged.
+  (Added by W82, 2026-12-07.)
 
 ## 15. Reference policies
 
@@ -1711,6 +1717,7 @@ there; each row says when Davide confirmed it.
 | D-02 | `appointment − issue ≥ k` and `actual_arrival ≥ issue`, as the intake first computed them | `appointment ≥ issue + k` and `appointment ≥ issue − deviation`, the forms in which D-11's formula computes the times; the differences refused orders that formula yields when `L = k` or the deviation equals minus the lead | W79, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding B1) |
 | G-36, G-38 | The residual stated with "none of the 450 runs" of the investigation's nine families deadlocking under `WaitOnly` with the aisle rule | The measured rates: none expected in SR-01, SR-02 and SR-04 as given (0 of 350); about 1 in 50 one-hour runs of SR-03A under random demand, of the shape of W71's first residual (also between a backbone node and a cross-aisle access); more with more vehicles through one gate; a failed replication reported apart and never averaged | W85, with W73's addition, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5) |
 | D-72, F-22 | W76 as first ruled: a slot reads the demand's laws and never a realisation, a rule kept by convention only | What a policy may read is the view's listed queries and the listed fields of the objects they return, anything else being outside the benchmark; the links of the plant's holders, a fleet and the plant's rules to the coordinator or production are private; the demand trace keeps recording an order's deviation at its issue | W80, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding I2) |
+| M-13 | This document as first written: no measure of a standstill; a run that stands still to its horizon is reported as a completed run | M-13: the age of the oldest traffic wait open at the window's end and the time since the last mission concluded; a stuck wait to the horizon is not a `stalled` failure in 0.19.0 and is listed for the release after, with the measurement it needs | W82, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding I6) |
 
 ## Amendments from plan 3
 

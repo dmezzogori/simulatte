@@ -633,7 +633,8 @@ the horizon: orders with their deadline in the window, completed and not, with l
 and stays at the dock; throughput; utilisation of docks, rack slots and staging areas; mission durations and
 distances; vehicle time by exclusive state; traffic waits, deadlocks, charges and energy. A count of a window that
 was observed is 0, never absent (W81). A replication that fails reports its measures up to the failure and is counted
-apart.
+apart. A standstill is made visible, not yet a failure (W82): `PlantKPIs` reports the age of the oldest traffic wait
+still open at the window's end and the time since the last mission concluded.
 
 ## 7. Studio
 
@@ -938,6 +939,15 @@ The decisions taken while the plans were written that plan 3 builds or consumes,
   5. `Environment._layout`, with the layout's `_coordinator` and its `_code`, read by `build_plant` to know whether a
      network is declared without creating the layout (wanted: a public query; `build_simple_system` reads the last
      two as well).
+- **The release after 0.19.0:** a stuck wait that lasts to the horizon as a `stalled` failure (W82). It needs a
+  measured criterion that tells a stuck wait that would clear from one that would not, so that no good replication
+  fails: over the reference scenarios and random plants under their reference and named policies, run to the horizon,
+  the distribution of the duration of every stuck wait that cleared (from its `traffic.wait_stuck` to its
+  `traffic.wait_ended`), and that of `traffic_wait_open_max` in the runs that stood still, with the runs read by hand
+  to tell the two apart; a threshold is taken only where the two do not overlap, and the measurement is repeated for
+  each scenario family, since the duration of a wait that clears depends on the services and travels it waits for.
+  The review's run batches are a first sample: of 1,578 runs to the horizon, 26 reported a stuck wait and none had a
+  wait open longer than 600 s at the end; they were not run to measure this.
 - **Plan 4:** the named policies with W77 and W78 and their chronology; the view's occupancy of rows and nodes
   (companion F-22); `StayInPlace` out of the named registry (W75 as corrected); the acceptance cases it owns.
 - **Davide:** the rulings W72 to W78, W79 to W87 (2026-12-07) and the decision on `Missing.diagnosis` were taken on his delegation or by the

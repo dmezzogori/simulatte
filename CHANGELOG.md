@@ -175,9 +175,11 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   that `issue + L` with `L = k` always passes) or a `DemandTrace`, a canonical JSON Lines file whose SHA-256 identifies it, which a run
   writes as it issues orders (under `env.artifacts_dir`) and another run replays with no generator. `Plant.attach_kpis()`
   attaches `PlantKPIs` (orders and lateness, yard waits and dock stays, throughput, utilisation of docks, racks and
-  staging areas, missions by type, occupancy of the fleets) with `FleetKPIs` and `TrafficKPIs` of each fleet; a run that
-  fails reports its KPIs over the window up to the failure, and an experiment counts it apart by kind and keeps it out of
-  every mean. Events: `order.*`, `batch.*`, `production.*`, `column.*`, `area.freed`, `commitment.*`, `truck.yard_arrived`,
+  staging areas, missions by type, occupancy of the fleets, and, to show a plant that stopped, the age of the oldest
+  traffic wait open at the window's end and the time since the last mission concluded, W82) with `FleetKPIs` and
+  `TrafficKPIs` of each fleet; a run that fails reports its KPIs over the window up to the failure, and an experiment
+  counts it apart by kind and keeps it out of every mean. A run that stands still to its horizon is not a failure in this
+  release: the guide shows how to find such replications and exclude them before averaging. Events: `order.*`, `batch.*`, `production.*`, `column.*`, `area.freed`, `commitment.*`, `truck.yard_arrived`,
   `truck.admitted`, `dedication.*`; `production_line` is a layout kind (schema 1.2). Known limits, written out in the
   guide: three or four vehicles on one backbone can deadlock under `WaitOnly` (two examples are pinned) and a policy that
   queues vehicles for one rack aisle or staging row meets that limit; `StayInPlace` is not among the plant's named rest policies (every plant mission ends on a service node, where a `Stay` is

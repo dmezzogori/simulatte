@@ -680,7 +680,7 @@ The same scenario, as a script that also writes the configuration to a file, siz
 
 KPIs are measured over the window `W = [t_0, t_1)`, `t_0 = warm_up`, `t_1 = t_0 + observation_duration`; events at `t_0` are inside and events at `t_1` are not processed. Nothing is emptied or restarted at `t_0`. The part of an activity inside the window is clipped to it, and an activity still open at `t_1` is counted in a separate "open" KPI and not as complete. In `PlantKPIs`, a mean over no observation is **absent** from the scalars and its count is present and 0. A KPI is read as `collectors.plant.scalars()["coordinator/<name>"]`; the fleet collectors' keys are `fleet-<key>/<name>`.
 
-`PlantKPIs` (M-01 to M-09, M-11):
+`PlantKPIs` (M-01 to M-09, M-11, M-13):
 
 | Read name | Unit | Population and size |
 |---|---|---|
@@ -712,8 +712,10 @@ KPIs are measured over the window `W = [t_0, t_1)`, `t_0 = warm_up`, `t_1 = t_0 
 | `<t>_open_missions`, `<t>_open_partial_mean` | missions, s | missions started and not concluded at the window's end, with their clipped time since the first start |
 | `operational_occupancy`, `productive_activity` | fraction | over all vehicles: time with a started mission, waits included, and time travelling or in service for a mission in progress, over `N x observed_duration` |
 | `<fleet key>:operational_occupancy`, `<fleet key>:productive_activity` | fraction | the same for one fleet (`A:operational_occupancy`; `AB` under shared management) |
+| `traffic_wait_open_max` | s | the age of the oldest traffic wait of the plant's vehicles still open at the window's end, clipped to the window; 0 when no wait is open (M-13, W82) |
+| `time_since_last_mission` | s | the window's end less the conclusion of the last mission (type `a`, `b` or `c`) concluded in the window; the window's length when none concluded in it (M-13, W82) |
 
-A mission that gives up and starts again keeps its first start, so its retry delay is part of its active time. A revoked mission is dropped.
+A mission that gives up and starts again keeps its first start, so its retry delay is part of its active time. A revoked mission is dropped. `traffic_wait_open_max` and `time_since_last_mission` are measured at the window's end, the failure's instant after a failure, and are absent with `observed_duration`; they show a plant that stopped (see [Failures](#failures)).
 
 `FleetKPIs` and `TrafficKPIs` of each fleet (keys `fleet-A/...`) report the vehicle time by the eight exclusive states (`time_idle`, `time_unloaded_travel`, `time_loaded_travel`, `time_service`, `time_traffic_wait`, `time_operational_wait`, `time_charging_wait`, `time_charging`, the shares of the fleet's vehicle-time, summing to 1 for a fleet), `utilization`, `missions`, `throughput`, `mission_time`, `empty_leg_time`, `loaded_leg_time`, `mission_distance` and `charges`, with `energy_consumed` and `energy_charged` when the battery is active (`request_wait` is never reported: the plant opens no transport request), and the traffic counters (`blocked_time`, `waits`, `stuck_waits`, `deadlocks_resolved`, `deadlocks_unresolved`, `reroutes`, `make_way_moves`, `give_ups`); see [Fleet KPIs](intralogistics.md#fleet-kpis) and [Traffic KPIs](intralogistics.md#traffic-kpis). **A count of the fleet collectors is 0, never absent, for a window that was observed** (W81), as in `PlantKPIs`: the traffic KPIs and `missions` and `charges` are reported in every run that reaches the warm-up (a plain SR-01 run reports 0 for each of its fleets' traffic counts), so the mean of `fleet-<key>/waits` in an experiment's table is over all the completed replications, a replication without a wait counting as 0. A mean over no observation (`mission_time` with no mission concluded) stays absent. **One definition of vehicle time** (M-10 as amended by W87). `FleetKPIs` reports the vehicle's state, and the state stays `service` through every phase of a truck service, so for `FleetKPIs` the time on the truck bed is service time: fleet C's `time_service` includes the travel into and out of the truck, and `time_loaded_travel` and `time_unloaded_travel` leave it out. `PlantKPIs` keeps the split by mission phase: the travel inside a truck is travel, counted apart from the drop-off, and `<t>_service_time_mean` leaves it out. The two measure different things, the time of a vehicle by state and the time of a mission by phase, so fleet C's service share and `c_service_time_mean` differ by the bed time.
 
@@ -728,6 +730,43 @@ The diagnosis, `error.diagnosis`, gives the instant (`time`), the vehicles, miss
 - `deadlock`: `vehicles`, the vehicles of the blocked cycle and those that wait only behind it; `held` and `requested`, the resources each holds and asks for; and `detail["victims_tried"]`, the victims the traffic policy tried. The companion also asks for the missions, positions and loads (R-06); the diagnosis does not fill them yet, so read a vehicle's mission from the vehicle.
 
 **A failed run reports its KPIs over the window up to the failure** (R-08): `[t_0, t_stop]`, with `observed_duration` as the denominator (the stop less the warm-up) and `planned_duration` kept. Orders incomplete at the stop are censored there, not treated as incomplete at `t_1`. A run that fails **before the warm-up ends** has an empty window: every duration-based KPI is absent, `observed_duration` included, every count of `PlantKPIs` is 0, the fleet collectors report nothing (their window was not observed), and nothing uses the planned duration as a denominator.
+
+**A standstill is not a failure** (W82). A run can stand still to its horizon and end as a completed run: a vehicle waits behind another that nothing will move (a stuck wait open to the end), or the slots give no more missions (under [free flow](#traffic-backbones-rows-and-aisles) with `StayInPlace`, a vehicle left in the aisle holds it and retrieval stops; 24 A missions fill SR-01's rack, then no mission is given and no order completes). Its KPIs are those of a plant that stopped, and an experiment averages them with the good replications. Three KPIs show it: `fleet-<key>/stuck_waits`, 0 when no wait was stuck (W81); `coordinator/traffic_wait_open_max`, the age of the oldest wait open at the end; and `coordinator/time_since_last_mission`. **A replication with a stuck wait open at its end must be read before it is averaged**: open its trace (a replication recorded at `kpi` level is rerun at `full` level with `simulatte replay`) and decide whether it measures the policy or a defect of it. To exclude such replications, filter the completed ones by these KPIs and compute the statistics again; the limit is yours to choose:
+
+```python
+from simulatte.execution.store import RunStore
+from simulatte.experiments import run
+from simulatte.statistics import summarize
+
+summary = run("plant.experiment.json")
+with RunStore.open(".simulatte") as store:
+    replications = store.replication_kpis(summary["run_id"])  # {(configuration, index): {name: value}}, completed only
+
+
+def stood_still(kpis, limit=600.0):
+    """A wait open for at least the last `limit` seconds, or no mission concluded in them."""
+    return kpis["coordinator/traffic_wait_open_max"] >= limit or kpis["coordinator/time_since_last_mission"] >= limit
+
+
+def had_stuck_waits(kpis):
+    """A wait reported stuck in the window, in any fleet, whether or not it cleared."""
+    return any(value > 0 for name, value in kpis.items() if name.endswith("/stuck_waits"))
+
+
+read_first = sorted(key for key, kpis in replications.items() if stood_still(kpis))
+print("read before averaging:", read_first)
+print("with a stuck wait:", sorted(key for key, kpis in replications.items() if had_stuck_waits(kpis)))
+kept = [
+    kpis["coordinator/orders_completed"]
+    for key, kpis in replications.items()
+    if key[0] == 0 and key not in read_first  # the first configuration, without the replications to read
+]
+print(summarize(kept, level=0.95))
+```
+
+The experiment's table and paired comparisons do not apply such a filter: `summarize` and `paired` of `simulatte.statistics` compute them again over the replications you keep (`paired` by replication index). In a by-hand loop, test each run's KPIs the same way before you add them to a mean.
+
+A stuck wait that lasts to the horizon is not made a `stalled` failure in 0.19.0: stuck waits also occur and clear in runs that complete, and a new failure kind without a measured criterion would fail good replications. It is listed for the release after, with the measurement it needs (the time a stuck wait that clears lasts, against the age of the waits that stay open in runs that stood still).
 
 **What is not a `RunFailure`** (R-07). A `DemandError`, an invalid configuration and an exception in user or library code, a `KeyError` in one of your slots for instance, end the run as themselves: the replication is in error with its context, no policy is blamed by default, and in an experiment its `failure_kind` is `None`.
 

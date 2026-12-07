@@ -1,5 +1,5 @@
-"""The plant's KPIs over the observation window (companion M-01 to M-12, R-05, R-08, AC-18, AC-19, AC-34; design §6.6;
-plan 3c Task 46).
+"""The plant's KPIs over the observation window (companion M-01 to M-13, R-05, R-08, AC-18, AC-19, AC-34; design §6.6;
+plan 3c Task 46; W82).
 
 The values of SR-01 are computed here from the run's events, independently of the collector: from the event payloads
 and the holders' id prefixes, never from the collector's tables.
@@ -38,10 +38,14 @@ from simulatte.intralogistics.events import (
     PositionReleased,
     PositionReserved,
     ServicePhase,
+    TrafficWaitEnded,
+    TrafficWaitStarted,
+    TrafficWaitStuck,
     TruckDeparted,
 )
 from simulatte.intralogistics.metrics import FleetKPIs, TrafficKPIs
 from simulatte.intralogistics.pallet import create_pallet
+from simulatte.intralogistics.policies import StayInPlace
 from simulatte.intralogistics.plant import (
     AreaFreed,
     DemandTrace,
@@ -72,6 +76,7 @@ from tests.intralogistics.plant.support import (
     idle_controller,
     orders_of,
     plant_with,
+    recorded,
     sr01_config,
     sr02_config,
     timed_order,
@@ -324,6 +329,8 @@ def test_r08_a_failure_inside_the_window() -> None:
         "backlog_not_past_deadline": 2.0,
         "operational_occupancy": 0.0,
         "rack_free_mean": 24.0,
+        "traffic_wait_open_max": 0.0,  # W82: no wait open at the failure
+        "time_since_last_mission": 8.0,  # W82: no mission concluded, so from t_0 to t_stop
     }
     assert {name: kpis[name] for name in expected} == {name: approx(value) for name, value in expected.items()}
     assert "lateness_mean" not in kpis
@@ -336,6 +343,59 @@ def test_r08_a_failure_inside_the_window() -> None:
         shares = {name.rpartition("/time_")[2].upper(): v for name, v in fleets.items() if f"fleet-{key}/time_" in name}
         assert shares == {state.name: approx(times[state.name] / 8.0) for state in AGVState}
         assert math.fsum(shares.values()) == pytest.approx(1.0, abs=1e-12)
+
+
+def test_w82_the_oldest_open_wait_and_the_time_since_the_last_mission() -> None:
+    """W82, M-13: W = [10, 20). A script emits the traffic waits and missions of the plant's vehicles (the collector
+    reads each event alone). A-1 waits from 4, before ``t_0``, to the end: clipped, its age is 10, not 16. B-1 waits
+    from 12 to 15 and again from 16 to the end (age 4); C-1's wait from 1 to 3 ended before the window. So the oldest
+    open wait is 10. A C mission concluded at 8, before ``t_0``, and another at 14: the time since the last mission is
+    6. In a second run no vehicle of the plant waits at the end (A-1's wait ends at 19; a wait of a vehicle outside the
+    plant from 5 is ignored) and the only mission concluded at 8: the oldest open wait is 0 and the time since the last
+    mission runs from the window's start, 10."""
+    config = sr01_config().with_overrides({"run.warm_up": 10, "run.observation_duration": 10})
+
+    def started(agv: str) -> TrafficWaitStarted:
+        return TrafficWaitStarted(agv=agv, node="n", resources=(), blockers=(), reason="occupied")
+
+    def ended(agv: str) -> TrafficWaitEnded:
+        return TrafficWaitEnded(agv=agv, node="n", reason="granted")
+
+    def mission(name: str, confirmed: float, concluded: float) -> list[tuple[float, DomainEvent]]:
+        return [
+            (
+                confirmed,
+                MissionConfirmed(
+                    mission=name, agv="C-1", pallet="p", origin="area-0.0/0", destination="d/0", after=None
+                ),
+            ),
+            (confirmed, MissionStarted(mission=name, agv="C-1")),
+            (concluded, MissionConcluded(mission=name, agv="C-1")),
+        ]
+
+    def run(script: list[tuple[float, DomainEvent]]) -> dict[str, float]:
+        plant = empty_plant(config)
+        PlantKPIs(plant).attach(plant.env)  # alone: the fleet collectors would ask a concluded mission for its pallet
+        plant.env.process(emitting(plant.env, script))
+        checked_run(plant, steps=STEPS)()
+        assert plant.env.now == 20.0
+        return plant_kpis(plant)
+
+    kpis = run(
+        [
+            (1.0, started("C-1")),
+            (3.0, ended("C-1")),
+            (4.0, started("A-1")),
+            (12.0, started("B-1")),
+            (15.0, ended("B-1")),
+            (16.0, started("B-1")),
+            *mission("m-1", 6.0, 8.0),
+            *mission("m-2", 12.0, 14.0),
+        ]
+    )
+    assert (kpis["traffic_wait_open_max"], kpis["time_since_last_mission"]) == (10.0, 6.0)
+    kpis = run([(4.0, started("A-1")), (5.0, started("outside-1")), (19.0, ended("A-1")), *mission("m-1", 6.0, 8.0)])
+    assert (kpis["traffic_wait_open_max"], kpis["time_since_last_mission"]) == (0.0, 10.0)
 
 
 # --- AC-34 and Review Focus 3 and 5 ----------------------------------------------------------------------------------
@@ -388,7 +448,7 @@ def test_kpis_attached_after_activation_are_refused() -> None:
     assert set(collectors.fleets) == set(collectors.traffic) == {"A", "B", "C"}
     assert all(isinstance(c, FleetKPIs) for c in collectors.fleets.values())
     assert all(isinstance(c, TrafficKPIs) for c in collectors.traffic.values())
-    with pytest.raises(ValueError, match="already produce 152 of these KPIs.*nothing was attached"):
+    with pytest.raises(ValueError, match="already produce 154 of these KPIs.*nothing was attached"):
         plant.attach_kpis()
     assert len(env.collectors) == 7
 
@@ -604,6 +664,15 @@ def expected_values(plant: Plant, events: list[DomainEvent]) -> dict[str, float]
     vehicles = sum(len(fleet.vehicles) for fleet in plant.fleets.values())
     values["operational_occupancy"] = math.fsum(occupied) / (vehicles * length)
     values["productive_activity"] = math.fsum(productive) / (vehicles * length)
+    waiting: dict[str, float] = {}  # M-13: the waits open at the end, by vehicle
+    for e in events:
+        if isinstance(e, TrafficWaitStarted):
+            waiting[e.agv] = e.t
+        elif isinstance(e, TrafficWaitEnded):
+            waiting.pop(e.agv, None)
+    values["traffic_wait_open_max"] = max((end - max(t, start) for t in waiting.values()), default=0.0)
+    concluded = [r.concluded for r in runs.values() if r.concluded is not None]
+    values["time_since_last_mission"] = end - max([start, *concluded])
     return values
 
 
@@ -634,6 +703,8 @@ def test_sr01_kpis_equal_the_values_of_the_events() -> None:
     assert {name: kpis.get(name) for name in expected} == {name: approx(value) for name, value in expected.items()}
     assert [kpis[f"{t}_missions"] for t in "abc"] == [6.0, 10.0, 6.0]
     assert [kpis[f"{t}_open_missions"] for t in "abc"] == [0.0] * 3 and "c_open_partial_mean" not in kpis
+    # W82: a run that does not stand still: no wait open at the end, the last mission concluded 36 s before it
+    assert kpis["traffic_wait_open_max"] == 0.0 and 0.0 < kpis["time_since_last_mission"] < 900.0
     phases = [e for e in events if isinstance(e, ServicePhase) and e.distance and e.t >= 1500.0]
     assert sorted({e.phase for e in phases}) == ["travel_in", "travel_out"] and len(phases) == 12
     c_runs = [r for r in missions_of(events).values() if r.kind == "c" and r.concluded is not None]
@@ -838,3 +909,67 @@ def test_ac18_open_activities_at_the_horizon() -> None:
     fleets = env.fingerprint().kpis
     for key in ("B", "C"):
         assert fleets[f"fleet-{key}/time_charging"] == approx((instant - 13.0) / instant)
+
+
+# --- W82: a standstill made visible ----------------------------------------------------------------------------------
+
+
+def test_w82_a_stuck_wait_open_to_the_horizon() -> None:
+    """W82, M-13 (finding I6 of the review of stage 5): a standstill of SR-01 made by a script, like the third
+    residual of W71 that ``test_backbones`` pins in a world of its own. A-1 rests on ``B:base-``, the one place on the
+    way out of fleet B's parking (not a service node), and the slots decide nothing. At 200 B-1 is sent to rest on
+    ``B:4``: it waits on ``B:park`` for ``B:base-`` behind A-1, idle, which ``WaitOnly`` never moves. The wait is
+    reported stuck once and stays open to the horizon, 600; the run does not fail. The oldest open wait is the horizon
+    less its start, fleet B's ``stuck_waits`` is 1, and no mission concluded, so the time since the last mission is the
+    window's length."""
+    config = sr01_config().with_overrides({"run.observation_duration": 600})
+    plant = plant_with(config, missions_ab=IdleSlot(), missions_c=IdleSlot(), rest=IdleSlot())
+    env = plant.env
+    plant.attach_kpis()
+    waits = recorded(plant, TrafficWaitStarted, TrafficWaitEnded, TrafficWaitStuck)
+    (a,), (b,) = plant.fleets["A"].vehicles, plant.fleets["B"].vehicles
+
+    def node(node_id: str) -> Any:
+        return next(node for node in plant.fleets["A"].graph.nodes if node.id == node_id)
+
+    def script() -> Iterator[simpy.Event]:
+        plant.fleets["A"].send(a, node("B:base-"), "rest")
+        yield env.timeout(200.0)
+        plant.fleets["B"].send(b, node("B:4"), "rest")
+
+    env.process(script())
+    checked_run(plant, steps=STEPS)()
+    assert env.failure is None and env.now == 600.0
+    (wait, stuck) = waits
+    assert isinstance(wait, TrafficWaitStarted) and isinstance(stuck, TrafficWaitStuck)
+    assert (wait.agv, wait.node, wait.blockers) == ("B-1", "B:base-", ("A-1",)) and 200.0 < wait.t < 210.0
+    assert a.current_node.id == "B:base-" and b.current_node.id == "B:park"
+    kpis = plant_kpis(plant)
+    assert kpis["traffic_wait_open_max"] == approx(600.0 - wait.t)
+    assert kpis["time_since_last_mission"] == 600.0
+    assert env.fingerprint().kpis["fleet-B/stuck_waits"] == 1.0
+
+
+def test_w82_free_flow_with_stay_in_place_stops_the_plant() -> None:
+    """W82, M-13, the review's first hour, D10: SR-01 under free flow with the stock ``StayInPlace`` as rest slot and
+    the aisle rule on. A-1 rests in the aisle after each storage, so the aisle is held for B-1 for good: 24 A missions
+    fill the rack, no B or C mission is given, no order completes, and the run neither fails nor waits. The time since
+    the last mission is the horizon less the last A mission's conclusion, over 900 s; no wait is open (free flow)."""
+    config = sr01_config().with_overrides({"network.congestion": False})
+    env = plant_environment(config)
+    plant = build_plant(
+        env,
+        config,
+        controller=test_controller(config, rest=StayInPlace()),
+        demand=fixed_demand(orders_of(config, *SR01_ROWS)),
+    )
+    plant.attach_kpis()
+    concluded = recorded(plant, MissionConcluded)
+    checked_run(plant, steps=STEPS)()
+    assert env.failure is None and env.now == 3600.0
+    kpis = plant_kpis(plant)
+    assert [kpis[f"{t}_missions"] for t in "abc"] == [24.0, 0.0, 0.0] and kpis["orders_completed"] == 0.0
+    last = concluded[-1].t
+    assert kpis["time_since_last_mission"] == approx(3600.0 - last) and kpis["time_since_last_mission"] > 900.0
+    assert kpis["traffic_wait_open_max"] == 0.0
+    assert all(env.fingerprint().kpis[f"fleet-{key}/stuck_waits"] == 0.0 for key in plant.fleets)
