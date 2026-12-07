@@ -1,6 +1,6 @@
 // This extension replaces dynamic function generation; the player does not permit unsafe-eval.
 import "pixi.js/unsafe-eval";
-import { Application, Container, Graphics, Text } from "pixi.js";
+import { Application, CanvasTextMetrics, Container, Graphics, Text, TextStyle } from "pixi.js";
 import type { PreparedFrame } from "@simulatte/playback";
 import {
   Projector,
@@ -10,14 +10,16 @@ import {
   type Projection,
   type Point,
 } from "./project";
-import { OUTLINED, detailAt, staticGeneration, type FacilityItem, type MapModel } from "./map/model";
+import { OUTLINED, detailAt, staticGeneration, type FacilityItem, type MapModel, type MapNode } from "./map/model";
 import { drawFloor, drawGrid } from "./draw/floor";
-import { drawNode, NODE_PX } from "./draw/node";
+import { drawNode } from "./draw/node";
 import { PALETTE } from "./draw/palette";
 import { SCALE_BAR_TEXT, drawScaleBar } from "./draw/scale-bar";
-import { DRAWN, boundToSprite, drawBayLines, drawFacility, facilityBox, facilityLabels, lineMark, type FacilityBox } from "./draw/facility";
+import { DRAWN, boundToSprite, drawBayLines, drawFacility, facilityBox, lineMark, type FacilityBox } from "./draw/facility";
+import { mapLabels } from "./draw/map-labels";
+import { fitCamera } from "./draw/fit";
 import { drawOutlinedFill, drawOutlinedFrame, outlinedSignature, truckBox } from "./draw/holders";
-import { LABEL, clipLabel, drawVehicle, ringPx, vehicleFrame, vehicleText } from "./draw/vehicle";
+import { LABEL, drawVehicle, ringPx, vehicleFrame, vehicleText } from "./draw/vehicle";
 import { onMap, pickMap } from "./draw/pick";
 import { drawHeld, drawWaitLine } from "./draw/traffic";
 import {
@@ -26,7 +28,6 @@ import {
   drawRouteAhead,
   outlineBays,
   outlineFacility,
-  outlinedBox,
   type OverlayContext,
 } from "./draw/overlay";
 import { focusPoint, overlayFor, ownerOf, strongHolds } from "./map/overlay";
@@ -87,8 +88,6 @@ export interface EditorPointer {
 }
 /** The kinds of the map's facilities (a 0.18.0 `warehouse` is not one: it is drawn as any other glyph). */
 const FACILITIES = new Set(["buffer", "parking_area", "charging_station"]);
-/** Pixels kept around the map when it is fitted: a facility symbol moved clear of its bay, with its name. */
-const FIT_MARGIN_PX = 64;
 // Viewer, editor and export scenes can coexist. Pixi's boolean destroy(true)
 // also clears global pools; only the last scene may release shared resources.
 let liveScenes = 0;
@@ -341,45 +340,11 @@ export class Scene {
     this.draw();
   }
   fit(): void {
-    const map = this.#projection?.map ?? null;
-    const glyphs = this.#projection?.glyphs.filter((g) => !g.unplaced && (!map || this.#onMap(g)));
-    if (!glyphs || (!glyphs.length && !map?.strips.length)) return;
-    let minX = Infinity,
-      maxX = -Infinity,
-      minY = Infinity,
-      maxY = -Infinity;
-    for (const glyph of glyphs) {
-      const radius = Math.hypot(glyph.width, glyph.depth) / 2;
-      minX = Math.min(minX, glyph.x - radius);
-      maxX = Math.max(maxX, glyph.x + radius);
-      minY = Math.min(minY, glyph.y - radius);
-      maxY = Math.max(maxY, glyph.y + radius);
-    }
-    if (map)
-      for (const strip of map.strips)
-        for (const end of [strip.a, strip.b]) {
-          minX = Math.min(minX, end.x - strip.width / 2);
-          maxX = Math.max(maxX, end.x + strip.width / 2);
-          minY = Math.min(minY, end.y - strip.width / 2);
-          maxY = Math.max(maxY, end.y + strip.width / 2);
-        }
-    // On a map, symbols and their texts are a fixed number of pixels: the margin is in pixels.
-    const scale = map
-      ? Math.min(
-          Math.max(this.app.screen.width - 2 * FIT_MARGIN_PX, 1) / (maxX - minX + 1),
-          Math.max(this.app.screen.height - 2 * FIT_MARGIN_PX, 1) / (maxY - minY + 1),
-          120,
-        )
-      : Math.min(
-          this.app.screen.width / (maxX - minX + 4),
-          this.app.screen.height / (maxY - minY + 4),
-          120,
-        );
-    this.#camera = {
-      x: this.app.screen.width / 2 - ((minX + maxX) / 2) * scale,
-      y: this.app.screen.height / 2 + ((minY + maxY) / 2) * scale,
-      scale,
-    };
+    const camera = this.#projection
+      ? fitCamera(this.#projection, this.app.screen.width, this.app.screen.height, (kind) => this.#renderers.has(kind))
+      : null;
+    if (!camera) return;
+    this.#camera = camera;
     this.draw();
   }
   /** Centres on an element: on a map, a vehicle or a facility where its symbol is drawn. */
@@ -687,33 +652,16 @@ export class Scene {
     }
     // bay lines can be long (a buffer beside its node, spec M28): they are not culled
     spriteFacilities.forEach((facility, i) => drawBayLines(dynamic, facility, boxes[i]!, nodesById, scale));
+    // the small kinds, parking areas and charging stations; their texts are placed with the others below
     for (const [i, facility] of spriteFacilities.entries()) {
-      const box = boxes[i]!,
-        large = OUTLINED.has(facility.kind);
-      if (large ? !reaches(box) : !onScreen(box)) continue;
-      if (!large) {
-        if (outlined.has(facility.id)) outlineFacility(dynamic, box, scale);
-        drawFacility(dynamic, facility, box, nodesById, scale, detail);
-        if (outlined.has(facility.id)) outlineBays(dynamic, facility, nodesById, scale, detail);
-      }
-      const texts = facilityLabels(
-        facility,
-        outlined.has(facility.id) ? outlinedBox(box, scale) : box,
-        map,
-        nodesById,
-        scale,
-        detail,
-      );
-      this.#text(visible, `${facility.id}\u0000name`, clipLabel(facility.label), texts.name.x, texts.name.y, PALETTE.text, {
-        anchorY: texts.name.anchorY,
-        bold: true,
-      });
-      if (facility.count)
-        this.#text(visible, `${facility.id}\u0000count`, facility.count, texts.count.x, texts.count.y, PALETTE.text, {
-          anchorY: texts.count.anchorY,
-        });
+      const box = boxes[i]!;
+      if (OUTLINED.has(facility.kind) || !onScreen(box)) continue;
+      if (outlined.has(facility.id)) outlineFacility(dynamic, box, scale);
+      drawFacility(dynamic, facility, box, nodesById, scale, detail);
+      if (outlined.has(facility.id)) outlineBays(dynamic, facility, nodesById, scale, detail);
     }
     const px = 1 / scale;
+    const labelled: MapNode[] = [];
     for (const port of projection.ports) dynamic.circle(port.x, port.y, 3 / scale).fill(PALETTE.port);
     if (this.#renderers.has("node"))
       for (const item of nodes) {
@@ -726,8 +674,28 @@ export class Scene {
         if ((detail !== "true" && !selected) || !onScreen(node)) continue;
         // a node bound to a facility is drawn as its bay or inside it (spec section 5.4); its id stays
         if (selected || !covered.has(node.id)) drawNode(dynamic, node, scale, selected);
-        this.#text(visible, node.id, clipLabel(node.id), node.x, node.y - (NODE_PX + 2) / scale, PALETTE.nodeText);
+        labelled.push(node);
       }
+    // Facility names and counts and node ids yield to one another and to the facilities' boxes (`draw/map-labels.ts`).
+    if (this.labels)
+      for (const text of mapLabels({
+        map,
+        camera: this.#camera,
+        width,
+        height,
+        detail,
+        facilities: spriteFacilities,
+        boxes,
+        nodesById,
+        selected: this.#selected,
+        outlined,
+        nodes: labelled,
+        measure: this.#measure,
+      }))
+        this.#text(visible, text.key, text.content, text.x, text.y, text.kind === "node" ? PALETTE.nodeText : PALETTE.text, {
+          anchorY: text.anchorY,
+          bold: text.bold,
+        });
     const context: OverlayContext = {
       map,
       scale,
@@ -815,6 +783,25 @@ export class Scene {
     text.scale.set(1 / this.#camera.scale, -1 / this.#camera.scale);
     text.visible = true;
   }
+  readonly #widths = new Map<string, number>();
+  readonly #styles = new Map<string, TextStyle>();
+  /** The width of a text as `#text` draws it, cached by weight, size and content. */
+  readonly #measure = (content: string, bold: boolean, size: number): number => {
+    const key = `${bold ? "b" : "n"}${size}\u0000${content}`;
+    let width = this.#widths.get(key);
+    if (width === undefined) {
+      const styleKey = `${bold ? "b" : "n"}${size}`;
+      let style = this.#styles.get(styleKey);
+      if (!style) {
+        style = new TextStyle({ fontFamily: "system-ui", fontSize: size, fontWeight: bold ? "600" : "normal" });
+        this.#styles.set(styleKey, style);
+      }
+      width = CanvasTextMetrics.measureText(content, style).width;
+      if (this.#widths.size >= 4096) this.#widths.clear();
+      this.#widths.set(key, width);
+    }
+    return width;
+  };
   /** The decorative trails of a map, as the scene draws them without one. */
   #drawTrails(g: Graphics, scale: number): void {
     for (const trail of this.#trails) {
