@@ -246,7 +246,8 @@ file changed. Each expectation that moved, with its cause:
   closes at one instant, a vehicle that concludes a mission in a row and starts the next at the same instant; it no
   longer counts it (25 of SR-01's 30 episodes were of 0 s; the record's account of the counter, in "Task 47" under
   Decisions, says so). The change was not listed here, and the statement above that the lane counts "are new" at Task
-  47 holds only for their first pin.
+  47 holds only for their first pin. The same commit also added the keys `open` and `open_at_start` to the pinned
+  counts (SR-03A's `{"rest": 2}` for both; `{}` for SR-01 and SR-02): they are new counters, not values that moved.
 - `tests/intralogistics/plant/test_missions_a.py::test_k06_a_pallet_waits_on_its_line_for_a_free_slot[rule-on]` (M2):
   `723.449` with `abs=1e-3`, the only tolerance of the package looser than 1e-9, is now the derived
   `b_mission.picked_up_at + sqrt(2 * 0.6 / 0.5)` (B-1 leaves `W0:0` for `W0:out`, 0.6 m from rest at 0.5 m/s^2 with
