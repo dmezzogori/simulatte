@@ -175,3 +175,21 @@ def test_failure_envelopes(tmp_path, capsys):
     with RunStore.open(spec.root / ".simulatte"):
         assert main(["store", "prune", "--project", root]) == 1
     assert "Another coordinator" in capsys.readouterr().err
+
+
+def test_the_results_text_shows_the_kind_and_instant_of_each_failure_and_the_count_by_kind(tmp_path, capsys):
+    from simulatte.execution.slots import SlotConfig
+    from simulatte.experiments import run
+    from tests.execution.test_scheduler import FAILING
+
+    spec = project(tmp_path, FAILING)
+    path = write_experiment(spec.root, configurations={"grid": {"mode": ["ok", "deadlock", "error"]}})
+    summary = run(path, project=spec.root, slots=SlotConfig(local=2), timeout=60)
+    assert main(["experiment", "results", summary["run_id"], "--project", str(spec.root)]) == 0
+    text = capsys.readouterr().out
+    assert "failures by kind: deadlock 1" in text
+    head, *rows = text.split("replications without a result (2):\n")[1].splitlines()
+    assert head.split() == ["configuration", "index", "status", "attempt", "failure", "stopped_at"]
+    deadlock, error = (row.split() for row in rows[1:])  # the first row is the table's rule
+    assert deadlock[:3] == ["1", "1", "failed"] and deadlock[4:] == ["deadlock", "30"]
+    assert error[:3] == ["2", "1", "failed"] and error[4:] == ["-", "-"]

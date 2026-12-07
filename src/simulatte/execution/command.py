@@ -361,12 +361,24 @@ def _results_text(document):
         ]
         lines.append(tabulate(rows, ["configuration", "kpi", *interval, "missing"], tablefmt="simple"))
     if document["missing"]:
-        lines += ["", f"replications without a result ({document['missing_total']}):"]
+        lines.append("")
+        if document["failures_by_kind"]:
+            kinds = ", ".join(f"{kind} {count}" for kind, count in document["failures_by_kind"].items())
+            lines.append(f"failures by kind: {kinds}")
+        lines.append(f"replications without a result ({document['missing_total']}):")
         rows = [
-            [item["configuration"], item["index"], item["status"], item["attempt"] or "-"]
+            [
+                item["configuration"],
+                item["index"],
+                item["status"],
+                item["attempt"] or "-",
+                item["failure_kind"] or "-",
+                number(item["stopped_at"]),
+            ]
             for item in document["missing"]
         ]
-        lines.append(tabulate(rows, ["configuration", "index", "status", "attempt"], tablefmt="simple"))
+        header = ["configuration", "index", "status", "attempt", "failure", "stopped_at"]
+        lines.append(tabulate(rows, header, tablefmt="simple"))
     return "\n".join(lines)
 
 
