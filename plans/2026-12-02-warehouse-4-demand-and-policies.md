@@ -202,6 +202,25 @@ each kept to the plan's intent; the result note of stage 6 lists them.
   messages name the manual mode the report says so; no expectation of plan 3 changes for it.
 - **"The nearest-pallet order" (Task 56).** It means `test_rows.py`'s missions C test policy `NearestPallet`, not the
   registry's retrieval policy of that name.
+- **W88 (ruled by the coordinator on 2026-12-07, after Task 55).** The hand derivation of SR-01's first order found
+  that P4-D18 as worded changes no decision of that order: `A-1`, idle in the aisle after its A mission, keeps taking A
+  requests while the older B request is passed over (B1 waits from 631.9 to 760.3 s). Ruled: within one round of
+  decisions, a request passed over because of the aisle rule reserves the aisles that blocked it against every younger
+  request of either kind (no slot and no pallet there for them); nothing is kept between rounds. For Task 56: the
+  reservation is a step of `ByAppointmentNearestVehicle`'s walk of the queue, isolated in one method of the class so
+  that a subclass can turn it off; that subclass, the order of service as first worded, lives in
+  `tests/intralogistics/plant/named.py` (`AsFirstWorded`), is never in the registry and serves only the W88
+  measurements below; tests show the reservation (an A request younger than a passed-over B request for the same aisle
+  is not served in that round; an A request for another aisle is; a request offered no candidate, for lack of stock or
+  of a free vehicle, reserves nothing). For Task 57: the AC-55 re-run compares with the hand chronology under W88
+  (`tests/intralogistics/plant/fixtures/sr01_order1_named_chronology.json`, committed before Task 56; the derivation as
+  first worded is kept in the acceptance file, superseded). For Tasks 57 and 58, because storage clears the production
+  lines: record for SR-01 (the `sr01-fixed` family, 50 runs) and SR-04 (Task 58's three seeds to `t_1`) under W88 and
+  under `AsFirstWorded` the time the lines spend waiting for a pick-up (from the events: each finished pallet's time on
+  its stand until its A pick-up, summed per line, with its share of the window) and the orders completed; if W88 lowers
+  SR-04's orders completed or blocks production noticeably, the final message of the stage says so with the numbers,
+  and the rule is not changed by the stage. The guide states W88's cost with both figures (A6 at 936.8 s against 756.9 s
+  in SR-01).
 - **Tests after each task.** The execution file asks for the test files a task names and touches before its commit
   and the whole suite at the gates and at the end of the stage; this plan's "after every task the full suite" stands
   as the stricter rule, run with at most four workers (`pytest -n 4`).
