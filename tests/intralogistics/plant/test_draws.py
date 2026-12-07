@@ -79,10 +79,12 @@ def test_no_builtin_sum_of_floats() -> None:
 
 
 def test_the_draw_modules_that_exist() -> None:
-    """``draws.py`` is checked; no other module of the plant package constructs a ``random.Random`` than
-    ``construction.py`` (checked on the whole package, so that a module a task forgot to list is still seen)."""
-    assert "draws.py" in DRAW_MODULES
-    assert all((PLANT_DIR / name).exists() for name in DRAW_MODULES if name == "draws.py")
+    """``draws.py`` and ``profiles.py`` are checked; no other module of the plant package constructs a
+    ``random.Random`` than ``construction.py`` (checked on the whole package, so that a module a task forgot to list
+    is still seen)."""
+    existing = ("draws.py", "profiles.py")
+    assert all(name in DRAW_MODULES for name in existing)
+    assert all((PLANT_DIR / name).exists() for name in existing)
     for path in sorted(PLANT_DIR.glob("*.py")):
         if path.name == CONSTRUCTION_MODULE:
             continue

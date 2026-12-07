@@ -20,6 +20,7 @@ from simulatte.intralogistics.plant.profiles import (
     bases,
     calibrate,
     calibrated_specs,
+    exact_shares,
     fingerprint,
     mono_probability,
 )
@@ -123,6 +124,7 @@ def test_ac15_unreachable_and_degenerate_targets() -> None:
     b_specs = (spec("P1", ("S1", "S2"), (1, 3), "0.6"), spec("P2", ("S3",), (1,), "0.4"))
     record = calibrate(b_specs, 1, settings(percentage="100"))
     assert record.iterations == ()
+    assert record.sigma is None and record.error == 0
     assert record.expected_mono == Decimal("1.0")
     assert record.target == Decimal(1)
     assert record.interval == CONFIGURED_INTERVAL
@@ -139,7 +141,7 @@ def test_ac15_unreachable_and_degenerate_targets() -> None:
     assert problem.rule == "D-52"
     assert problem.value == "3"
     text = problem.constraint
-    assert "0.03" in text
+    assert "the target is 0.03;" in text
     assert "(0.03125, 1)" in text
     assert "[0.000001, 1000000]" in text
     assert "0.9999996575" in text and "0.03125156251" in text
@@ -234,6 +236,22 @@ def test_the_bases_of_d51() -> None:
     assert b[2] == pytest.approx(15.0, abs=1e-12, rel=1e-12)
     [single] = profiles_at((spec("P1", ("S1", "S2"), (1, 1), 1, "1"),))
     assert bases([single], {"S1": 0.5, "S2": 0.5}, base_alpha_min=0.3, base_alpha_max=15.0) == (0.3,)
+
+
+def test_d51_ties_are_ties_of_the_exact_popularity() -> None:
+    """D-51: P1 = (S2, S3) with weights (1, 3) and probability 0.08 and P2 = (S1) with 0.05 both have popularity 1/20
+    exactly (0.049999999999999996 and 0.05 in floats), so the tie goes to the lower index: P3 (0.87) rank 1, P1 rank
+    2, P2 rank 3. Given the specs and exact shares, ``bases`` ranks by exact popularity, and so does ``calibrate``."""
+    specs = (
+        spec("P1", ("S2", "S3"), (1, 3), "0.08"),
+        spec("P2", ("S1",), (1,), "0.05"),
+        spec("P3", ("S4",), (1,), "0.87"),
+    )
+    ratio = 15.0 / 0.3
+    expected = (0.3 * ratio**0.5, 0.3 * ratio**1.0, 0.3)
+    assert bases(specs, exact_shares(specs), base_alpha_min=0.3, base_alpha_max=15.0) == expected
+    record = calibrate(specs, 6, settings(percentage="95"))
+    assert record.bases == tuple(Decimal(repr(b)) for b in expected)
 
 
 def test_the_fingerprint_follows_the_profiles() -> None:

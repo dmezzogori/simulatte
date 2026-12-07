@@ -350,16 +350,34 @@ def exact_shares(specs: Sequence[ProfileSpec]) -> dict[str, Fraction]:
 
 
 def bases(
-    profiles: Sequence[Profile], shares: Mapping[str, float], *, base_alpha_min: float, base_alpha_max: float
+    profiles: Sequence[Profile] | Sequence[ProfileSpec],
+    shares: Mapping[str, float | Fraction],
+    *,
+    base_alpha_min: float,
+    base_alpha_max: float,
 ) -> tuple[float, ...]:
-    """The bases of D-51, in profile order: the profiles are ranked by popularity ``fsum(p_zi x shares[i])``,
+    """The bases of D-51, in profile order: the profiles are ranked by popularity ``sum_i p_zi x shares[i]``,
     descending, ties by index; rank r gets ``base_alpha_min x (base_alpha_max / base_alpha_min)^((r - 1) / (Z - 1))``,
-    and a single profile ``base_alpha_min``. No random factor."""
+    and a single profile ``base_alpha_min``. No random factor.
+
+    Given ``ProfileSpec``s (index = position from 1), the popularity is exact: weights normalised as ``Fraction``s of
+    their decimal text and the shares read exactly (the ``Fraction``s of :func:`exact_shares`), so that a tie is a tie
+    of the exact values and float rounding never decides it; :func:`calibrate` ranks so. Given ``Profile``s, it is the
+    ``fsum`` of the float products."""
     count = len(profiles)
-    popularity = [
-        math.fsum(p * shares[sku] for sku, p in zip(profile.skus, profile.p, strict=True)) for profile in profiles
-    ]
-    ranked = sorted(range(count), key=lambda k: (-popularity[k], profiles[k].index))
+    keys: list[tuple[float | Fraction, int]] = []
+    for position, profile in enumerate(profiles, start=1):
+        if isinstance(profile, ProfileSpec):
+            weights = [exact(w) for w in profile.weights]
+            total = _exact_total(weights)
+            popularity: float | Fraction = _exact_total(
+                w / total * exact(shares[sku]) for sku, w in zip(profile.skus, weights, strict=True)
+            )
+            keys.append((-popularity, position))
+        else:
+            popularity = math.fsum(p * float(shares[sku]) for sku, p in zip(profile.skus, profile.p, strict=True))
+            keys.append((-popularity, profile.index))
+    ranked = sorted(range(count), key=lambda k: keys[k])
     result = [0.0] * count
     for r, k in enumerate(ranked, start=1):
         if count == 1:
@@ -430,13 +448,14 @@ def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> Calib
 
     Advanced mode (D-50): every profile has its ``alpha``; the record holds the expected mono-SKU share and no search
     (no target, bases, scale or error). Simplified mode: the target is ``mono_sku_percentage / 100``; the bases of
-    D-51 use the exact pallet shares of D-33. With ``Q = 1`` or every active profile of one SKU, ``P(mono)`` is 1
-    exactly and only a percentage of 100 is admitted (D-53, P4-D6), with ``alpha_z = b_z`` and no scale. Otherwise
-    (D-52, P4-D6) ``P(mono)`` at ``scale_alpha_min`` and ``scale_alpha_max`` is computed first, and an end within
-    ``mono_tolerance`` of the target is accepted, the lower end first; the target is unreachable when the lower end's
-    value is below it or the upper end's above it; else the bisection on ``log sigma`` (midpoint
-    ``exp((log lo + log hi) / 2)``; a value above the target moves the lower bound up) runs for at most
-    ``max_iterations_alpha`` steps and accepts the first ``sigma`` within ``mono_tolerance``.
+    D-51 rank the profiles by their exact popularity, from the exact pallet shares of D-33. With ``Q = 1`` or every
+    active profile of one SKU, ``P(mono)`` is 1 exactly and only a percentage of 100 is admitted (D-53, P4-D6), with
+    ``alpha_z = b_z`` and no scale. Otherwise (D-52, P4-D6) ``P(mono)`` at ``scale_alpha_min`` and
+    ``scale_alpha_max`` is computed first, and an end within ``mono_tolerance`` of the target is accepted, the lower
+    end first; the target is unreachable when the lower end's value is below it or the upper end's above it; else the
+    bisection on ``log sigma`` (midpoint ``exp((log lo + log hi) / 2)``; a value above the target moves the lower
+    bound up) runs for at most ``max_iterations_alpha`` steps and accepts the first ``sigma`` within
+    ``mono_tolerance``.
 
     An unreachable target or a search that does not converge raises ``ConfigError`` with one problem (rule D-52, D-53
     or D-54) naming the target, the theoretical interval, the values at the ends of the search interval and the
@@ -461,10 +480,9 @@ def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> Calib
     target_dec = Decimal(target_text)
     tolerance = float(_setting(settings, "mono_tolerance"))
     profiles = tuple(_profile(spec, z, 1.0) for z, spec in enumerate(specs, start=1))
-    shares = {sku: float(share) for sku, share in exact_shares(specs).items()}
     b = bases(
-        profiles,
-        shares,
+        specs,
+        exact_shares(specs),
         base_alpha_min=float(_setting(settings, "base_alpha_min")),
         base_alpha_max=float(_setting(settings, "base_alpha_max")),
     )
