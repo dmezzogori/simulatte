@@ -50,9 +50,11 @@ from simulatte.intralogistics.plant import (
     prepare_demand,
     size,
 )
+from simulatte.intralogistics.events import MissionConcluded
 from simulatte.intralogistics.plant import generator as generator_module
 from simulatte.intralogistics.plant.coordinator import Coordinator
 from tests.intralogistics.plant.policies import test_controller
+from tests.intralogistics.plant.test_sizing import SR01_SIZING
 from tests.intralogistics.plant.support import (
     FixedComposer,
     checked_run,
@@ -104,10 +106,11 @@ def automatic(
     lo: int,
     hi: int,
     seed: int,
+    ratio: str | None = None,
     **laws: Dist,
 ) -> PlantConfig:
     """SR-01's plant with automatic profiles over the 12 SKUs ``"1"`` ... ``"12"``, simplified mode at 45 % (its
-    default), and the demand laws `laws`."""
+    default), ``class_share_ratio`` `ratio` (2 by default), and the demand laws `laws`."""
     composition = Profiles(
         profile_count=profile_count,
         profile_mode="automatic",
@@ -115,6 +118,7 @@ def automatic(
         pallet_shares=dict(zip("ABC", (Decimal(x) for x in pallet), strict=True)),
         profiles_per_sku_min=lo,
         profiles_per_sku_max=hi,
+        class_share_ratio=None if ratio is None else Decimal(ratio),
         profile_seed=seed,
         concentration_mode="simplified",
     )
@@ -178,9 +182,8 @@ def test_ac42_sr01_demand_from_the_builtin_generator() -> None:
     shares = demand_shares(base, composer=FixedComposer())
     assert shares is None  # FixedComposer declares no shares; SR-01's SKUs share one production time
     report = size(DemandSummary.from_config(base, pallet_shares=shares), Targets.from_config(base), base)
-    reference = size(DemandSummary.from_config(base), Targets.from_config(base), base)
     assert report.ok, report.errors
-    assert dict(report.values) == dict(reference.values)
+    assert dict(report.values) == {name: Fraction(value) for name, value in SR01_SIZING.items()}
     assert report.values["k_reference"] == 484 and report.values["k"] == 1200
 
 
@@ -274,6 +277,13 @@ def test_ac29_a_valid_output_keeps_its_order_and_the_times_of_another_composer()
     checked_run(fixed, steps=STEPS)()
     assert times(traced(fixed)) == times(orders)
     assert {order.composition for order in traced(fixed)} == {COMPOSITION}
+
+    # A composer that draws from demand.composition changes no time of the orders (D-04).
+    drawing = plant_of(custom(SR01, "split", **AC29_LAWS), Splitting(), seed=AC29_SEED)
+    checked_run(drawing, steps=STEPS)()
+    untouched = plant_of(custom(SR01, "split", **AC29_LAWS), Splitting(), seed=AC29_SEED).env
+    assert drawing.env.rng("demand.composition").getstate() != untouched.rng("demand.composition").getstate()
+    assert times(traced(drawing)) == times(traced(fixed))
 
 
 @pytest.mark.parametrize("output", [42, "S1", None, b"S1"], ids=["int", "str", "None", "bytes"])
@@ -396,6 +406,29 @@ def test_check_refuses_each_case() -> None:
     weight = prepared.get(f"{base}.profiles.0.weights.0")
     stale = prepared.replace(f"{base}.profiles.0.weights.0", weight * 3)
     assert problems_of(stale) == [(f"{base}.calibration", "D-48")]
+    # simplified mode, a target that is not the calibration's (D-48): the run would draw demand calibrated to 45 %
+    assert problems_of(prepared.replace(f"{base}.mono_sku_percentage", Decimal(80))) == [
+        (f"{base}.calibration", "D-48")
+    ]
+    BuiltinDemand().check(prepared.replace(f"{base}.mono_sku_percentage", Decimal("45.0")))  # the same target
+    # simplified mode, concentrations that are not the calibration's (D-48, D-50)
+    negative = prepared
+    for i in range(4):
+        negative = negative.replace(f"{base}.profiles.{i}.alpha", Decimal(-1))
+    assert problems_of(negative) == [(f"{base}.profiles.{i}.alpha", "D-48") for i in range(4)]
+    # values that are not numbers, and a record whose bases are not one per profile, are stale too
+    assert problems_of(prepared.replace(f"{base}.mono_sku_percentage", True)) == [(f"{base}.calibration", "D-48")]
+    assert problems_of(prepared.replace(f"{base}.profiles.1.alpha", True)) == [(f"{base}.profiles.1.alpha", "D-48")]
+    bases = prepared.get(f"{base}.calibration.bases")
+    assert problems_of(prepared.replace(f"{base}.calibration.bases", bases[:-1])) == [
+        (f"{base}.profiles.{i}.alpha", "D-48") for i in range(4)
+    ]
+    # an absent alpha is reported once, as D-50's
+    assert problems_of(prepared.replace(f"{base}.profiles.3.alpha", None)) == [(f"{base}.profiles.3.alpha", "D-50")]
+    alpha = prepared.get(f"{base}.profiles.2.alpha")
+    assert problems_of(prepared.replace(f"{base}.profiles.2.alpha", alpha * 2)) == [
+        (f"{base}.profiles.2.alpha", "D-48")
+    ]
 
 
 def test_check_validates_the_saved_profiles_of_automatic_mode() -> None:
@@ -423,6 +456,48 @@ def test_check_validates_the_saved_profiles_of_automatic_mode() -> None:
     assert {(p.path, p.rule) for p in caught.value.problems} == set(found) - {
         ("demand.composition.calibration", "D-48")
     }
+
+
+def test_saved_profiles_without_their_record_are_refused_not_rebuilt(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-49: saved profiles without their construction record are refused by ``check`` and by ``prepare_demand``
+    alike; ``prepare_demand`` neither constructs again nor discards them."""
+    config = prepare_demand(ac31_config()).config.replace("demand.composition.construction", None)
+    assert problems_of(config) == [("demand.composition.construction", "D-49")]
+
+    def refuse(config: PlantConfig) -> Any:
+        raise AssertionError("profiles constructed again")
+
+    monkeypatch.setattr(generator_module, "construct_profiles", refuse)
+    with pytest.raises(ConfigError) as caught:
+        prepare_demand(config)
+    assert [(p.path, p.rule) for p in caught.value.problems] == [("demand.composition.construction", "D-49")]
+
+
+def test_d47_a_tie_of_the_targets_stays_a_tie() -> None:
+    """D-47 counts ties: with ``class_share_ratio`` 1 and classes A and B of equal pallet shares and counts, every
+    target of A equals every target of B, and the construction notices it. The saved weights are the decimal text of
+    floats, so the exact shares of a construction may break the tie either way; within X-06's tolerance the report
+    keeps the notice. The seed whose rounding puts the minimum of A above the maximum of B is searched at run time
+    (W53)."""
+    found = None
+    for seed in range(9960780, 9960800):
+        config = automatic(
+            ("0.25", "0.25", "0.5"), ("0.3", "0.3", "0.4"), profile_count=4, lo=1, hi=2, seed=seed, ratio="1"
+        )
+        construction = construct_profiles(config)
+        assert [p.rule for p in construction.notices if p.rule == "D-47"] and "class A" in construction.notices[
+            0
+        ].constraint
+        shares = exact_shares(construction.profiles)
+        classes = construction.record.classes
+        low_a = min(shares.get(sku, Fraction(0)) for sku, c in classes.items() if c == "A")
+        high_b = max(shares.get(sku, Fraction(0)) for sku, c in classes.items() if c == "B")
+        if low_a > high_b:
+            found = config
+            break
+    assert found is not None, "no seed of the range breaks the tie upwards"
+    notices = [p for p in prepare_demand(found).report.notices if p.rule == "D-47"]
+    assert any("class A" in p.constraint and "class B" in p.constraint for p in notices)
 
 
 def test_prepare_demand_in_advanced_mode_needs_every_alpha() -> None:
@@ -462,8 +537,13 @@ def test_ac39_construction_is_reproducible(monkeypatch: pytest.MonkeyPatch) -> N
     for spec in first.profiles:
         positions = [master.index(sku) for sku in spec.skus]
         assert positions == sorted(positions) and len(set(spec.skus)) == len(spec.skus)
-        if "9" in spec.skus and "10" in spec.skus:
-            assert spec.skus.index("10") > spec.skus.index("9")
+    # The master order differs from the text order in a support that holds a one-digit id above "1" and a two-digit
+    # id ("9" before "10", where text puts "10" first): some support of this construction does, so the assertion above
+    # is not one that a lexicographic order would also pass.
+    assert any(
+        any(len(sku) == 1 and sku != "1" for sku in spec.skus) and any(len(sku) == 2 for sku in spec.skus)
+        for spec in first.profiles
+    )
 
     prepared = prepare_demand(ac39_config())
     config = prepared.config
@@ -726,15 +806,17 @@ def test_the_demand_streams_end_equal_under_two_controllers() -> None:
         order_lead_time=Dist.uniform(1200, 1800),
         arrival_deviation=Dist.uniform(-600, 0),
     )
-    ends = []
+    ends, concluded = [], []
     for controller in (idle_controller(), test_controller(config)):
         plant = plant_of(config, Splitting(), controller=controller, seed=9960650, debug=True)
-        missions = recorded(plant, OrderReleased)
+        released, missions = recorded(plant, OrderReleased), recorded(plant, MissionConcluded)
         checked_run(plant, steps=STEPS)()
-        assert plant.env.failure is None and missions
+        assert plant.env.failure is None and released
         names = ("interarrival", "composition", "lead_time", "deviation")
         ends.append(([plant.env.rng(f"demand.{n}").getstate() for n in names], plant.demand_trace))
+        concluded.append(len(missions))
     assert ends[0] == ends[1]
+    assert concluded[0] == 0 < concluded[1]  # the test policies moved pallets, and the demand drew the same
 
 
 # --- W79 -------------------------------------------------------------------------------------------------------------

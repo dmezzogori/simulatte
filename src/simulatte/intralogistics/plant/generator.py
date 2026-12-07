@@ -63,6 +63,8 @@ __all__ = [
 _BASE = "demand.composition"
 _CLASSES = ("A", "B", "C")
 _PAIRS = (("A", "B"), ("B", "C"), ("A", "C"))
+_X06 = Fraction(1, 10**12)
+"""The absolute and the relative tolerance of X-06, here the tolerance of a tie of D-47."""
 _OUTPUT_FORM = "a sequence of (SKU, quantity) pairs or a mapping"
 _PREPARED_PATHS = ("demand.composition", "demand.skus", "demand.sku_count", "demand.Q")
 """The paths whose validation errors stop :func:`prepare_demand`: the composition and what it reads."""
@@ -255,30 +257,81 @@ def _composer_problems(composition: CustomComposer, composer: Composer | None) -
     return problems
 
 
-def _calibration_problem(composition: Profiles, specs: tuple[ProfileSpec, ...], Q: Any) -> Problem | None:
-    """D-48: simplified mode needs a calibration whose fingerprint is that of the current profiles and ``Q``."""
+def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...], Q: Any) -> list[Problem]:
+    """D-48, D-50: simplified mode needs the calibration of the configuration as it is: a simplified calibration whose
+    fingerprint is that of the current profiles and ``Q``, whose target is ``mono_sku_percentage / 100`` (as the record
+    stores it, its exact decimal text), and whose concentrations are the saved ones (``calibrated_specs``)."""
     calibration = composition.calibration
+    path = f"{_BASE}.calibration"
     if calibration is None:
-        return _problem(
-            f"{_BASE}.calibration",
-            "missing",
-            "simplified mode needs the calibration of the current profiles; prepare_demand calibrates",
-            "D-48",
-        )
+        return [
+            _problem(
+                path,
+                "missing",
+                "simplified mode needs the calibration of the current profiles; prepare_demand calibrates",
+                "D-48",
+            )
+        ]
     try:
         current = fingerprint(specs, Q)
     except (TypeError, ValueError):  # profiles that do not validate are reported with their own problems
         current = None
     if calibration.mode != "simplified" or calibration.fingerprint != current:
-        return _problem(
-            f"{_BASE}.calibration",
-            calibration.fingerprint,
-            f"the calibration is stale: it was made for the profiles and Q of fingerprint {calibration.fingerprint} "
-            f"(mode {calibration.mode}), and the current ones have {current}; an edit of the supports, weights, "
-            "probabilities or Q requires a new calibration (prepare_demand)",
-            "D-48",
+        return [
+            _problem(
+                path,
+                calibration.fingerprint,
+                f"the calibration is stale: it was made for the profiles and Q of fingerprint "
+                f"{calibration.fingerprint} (mode {calibration.mode}), and the current ones have {current}; an edit of "
+                "the supports, weights, probabilities or Q requires a new calibration (prepare_demand)",
+                "D-48",
+            )
+        ]
+    problems: list[Problem] = []
+    percentage = composition.mono_sku_percentage
+    try:
+        target = exact(percentage) / 100  # ty: ignore[invalid-argument-type]
+    except (TypeError, ValueError):  # validate reports a percentage that is not a number
+        target = None
+    if calibration.target is None or target is None or exact(calibration.target) != target:
+        shown = "none" if calibration.target is None else format(calibration.target, "f")
+        problems.append(
+            _problem(
+                path,
+                shown,
+                f"the calibration is stale: it was made for the target {shown}, and mono_sku_percentage "
+                f"{percentage} gives {'no target' if target is None else decimal_text(target)}; a new target requires "
+                "a new calibration (prepare_demand)",
+                "D-48",
+            )
         )
-    return None
+        return problems
+    try:
+        expected = calibrated_specs(specs, calibration)
+    except ValueError:  # bases that are not one per profile: a record that is not this configuration's
+        expected = None
+    for i, spec in enumerate(specs):
+        alpha = None if expected is None else expected[i].alpha
+        if spec.alpha is not None and (alpha is None or not _same(spec.alpha, alpha)):  # an absent one is D-50's
+            problems.append(
+                _problem(
+                    f"{_BASE}.profiles.{i}.alpha",
+                    format(spec.alpha, "f") if isinstance(spec.alpha, Decimal) else repr(spec.alpha),
+                    f"the concentration of the profile {spec.id!r} is not the one its calibration gives "
+                    f"({'none' if alpha is None else format(alpha, 'f')}): in simplified mode the concentrations are "
+                    "computed by the calibration (prepare_demand), never given",
+                    "D-48",
+                )
+            )
+    return problems
+
+
+def _same(given: Any, computed: Decimal) -> bool:
+    """Whether a saved concentration is the computed one, as exact values."""
+    try:
+        return exact(given) == exact(computed)
+    except (TypeError, ValueError):
+        return False
 
 
 def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Problem]:
@@ -323,9 +376,7 @@ def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Probl
                     )
                 )
     if composition.concentration_mode == "simplified" and all(isinstance(spec, ProfileSpec) for spec in specs):
-        problem = _calibration_problem(composition, specs, demand.Q)
-        if problem is not None:
-            problems.append(problem)
+        problems.extend(_calibration_problems(composition, specs, demand.Q))
     return problems
 
 
@@ -517,7 +568,7 @@ def _overlaps(lines: Sequence[SkuSummary], shares: Mapping[str, Fraction]) -> li
             continue
         low = min(members[first], key=lambda item: item[1])
         high = max(members[second], key=lambda item: item[1])
-        if low[1] <= high[1]:
+        if _not_greater(low[1], high[1]):
             notices.append(
                 Problem(
                     "demand.composition.profiles",
@@ -530,6 +581,14 @@ def _overlaps(lines: Sequence[SkuSummary], shares: Mapping[str, Fraction]) -> li
                 )
             )
     return notices
+
+
+def _not_greater(low: Fraction, high: Fraction) -> bool:
+    """``low <= high``, with values within X-06's tolerance (1e-12, absolute and relative) taken as tied: the saved
+    weights are the decimal text of floats, so a tie of the construction's exact targets may be broken by a rounding
+    in either direction (D-47 counts ties)."""
+    tolerance = max(_X06 * max(abs(low), abs(high)), _X06)
+    return low <= high or abs(low - high) <= tolerance
 
 
 def _deviations(
@@ -617,7 +676,19 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
     record: ConstructionRecord | None = None
     constructed = False
     if composition.profile_mode == "automatic":
-        if composition.profiles is None or composition.construction is None:
+        if composition.profiles is not None and composition.construction is None:
+            raise ConfigError(
+                [
+                    _problem(
+                        f"{_BASE}.construction",
+                        "missing",
+                        "automatic mode needs the saved profiles with their construction record; the profiles "
+                        "are saved and the record is not, so nothing is constructed again and nothing is discarded",
+                        "D-49",
+                    )
+                ]
+            )
+        if composition.profiles is None:
             construction = construct_profiles(config)
             specs, record, constructed = construction.profiles, construction.record, True
         else:

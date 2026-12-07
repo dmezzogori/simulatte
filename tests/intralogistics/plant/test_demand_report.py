@@ -141,6 +141,23 @@ def test_d47_needs_two_classes() -> None:
         assert report.notices == () and report.ranking == (("S1", skus[0].sku_class, 0.5), ("S2", None, 0.5))
 
 
+def test_d47_shares_within_x06_are_tied() -> None:
+    """D-47 counts ties, and two shares within X-06's tolerance (1e-12, absolute and relative) are tied: a class A
+    share above a class B share by about 5e-14 still gives the notice; by 1e-6 it does not. No draw is made."""
+    for weight, notices in (("1.0000000000001", 1), ("1.000001", 0)):
+        composition = Profiles(
+            profile_count=1,
+            profile_mode="manual",
+            profiles=(ProfileSpec("P1", ("S1", "S2"), (Decimal(weight), Decimal(1)), Decimal(1), Decimal(1)),),
+            concentration_mode="advanced",
+        )
+        skus = (SkuRecord("S1", sku_class="A"), SkuRecord("S2", sku_class="B"))
+        config = sr01_config().with_overrides({"demand.skus": skus, "demand.composition": composition})
+        report = prepare_demand(config).report
+        assert report.expected.skus[0].share > report.expected.skus[1].share
+        assert [p.rule for p in report.notices] == ["D-47"] * notices
+
+
 def test_prepare_demand_refuses_what_it_cannot_prepare() -> None:
     from simulatte.intralogistics.plant import ConfigError
 
