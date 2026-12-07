@@ -173,6 +173,7 @@ def test_to_dict_is_bounded_json_with_runtime_flags(store):
             "failure_kind": None,
             "stopped_at": None,
             "kpis": None,
+            "diagnosis": None,
         },
         {
             "configuration": 1,
@@ -182,6 +183,7 @@ def test_to_dict_is_bounded_json_with_runtime_flags(store):
             "failure_kind": None,
             "stopped_at": None,
             "kpis": None,
+            "diagnosis": None,
         },
     ]
     assert document["failures_by_kind"] == {}
@@ -266,7 +268,7 @@ def test_a_run_failure_is_listed_with_kind_instant_and_kpis_and_counted_by_kind(
     run, attempts = build(store, outcomes, details=details)
     report = ExperimentReport(store, run)
     first, *others = report.missing()
-    assert first == Missing(1, 0, "failed", attempts[1, 0], "battery_depleted", 12.5, {})
+    assert first == Missing(1, 0, "failed", attempts[1, 0], "battery_depleted", 12.5, {}, {"time": 12.5})
     assert [(item.failure_kind, item.stopped_at) for item in others] == [
         ("deadlock", 30.0),
         ("deadlock", 8.0),
@@ -313,6 +315,22 @@ def test_removed_by_failure_counts_indices_where_either_side_failed_with_a_run_f
     assert report.to_dict(baseline="x=1/base")["paired"][0]["removed_by_failure"] == 2
 
 
+def test_a_run_failure_keeps_its_diagnosis_and_other_errors_have_none(store):
+    """``Missing.diagnosis`` is the failure's diagnosis as the child stored it; None for any other error."""
+    diagnosis = {"time": 12.5, "vehicles": ["agv-1"], "detail": {"arc": "A:1->L1", "needed": 0.25}}
+    details = {
+        (0, 0): {"code": "run_failure", "failure": {"kind": "battery_depleted", "diagnosis": diagnosis, "time": 12.5}},
+        (0, 1): {"code": "child_error", "message": "boom"},
+    }
+    run, _ = build(store, {(0, 0): "failed", (0, 1): "failed"}, details=details)
+    assert [item["failure_diagnosis"] for item in store.replications(run)] == [diagnosis, None]
+    report = ExperimentReport(store, run)
+    assert [item.diagnosis for item in report.missing()] == [diagnosis, None]
+    document = report.to_dict()
+    assert [item["diagnosis"] for item in document["missing"]] == [diagnosis, None]
+    assert json.loads(json.dumps(document, allow_nan=False)) == document
+
+
 def test_a_failure_without_kpis_reads_none_not_empty(store):
     details = {
         (0, 0): {"code": "run_failure", "failure": {"kind": "stalled", "diagnosis": {}, "time": 4.0, "kpis": None}}
@@ -344,5 +362,6 @@ def test_an_old_store_without_failure_details_reads_none(store):
         assert (item["failure_kind"], item["failure_kpis"], item["stopped_at"]) == (None, None, None)
     report = ExperimentReport(store, run)
     assert [(item.failure_kind, item.stopped_at, item.kpis) for item in report.missing()] == [(None, None, None)] * 2
+    assert [item.diagnosis for item in report.missing()] == [None, None]
     assert report.failures() == {}
     assert report.to_dict()["failures_by_kind"] == {}

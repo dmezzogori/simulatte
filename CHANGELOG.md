@@ -51,8 +51,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
 - **Typed failures.** `RunFailure` with a kind (`invalid_decision`, `deadlock`, `battery_depleted`, `stalled`) and a
   `Diagnosis` (the instant, vehicles, missions, positions, held and requested resources, and for an invalid decision the
   slot, the decision, the rule and the view's inputs); `fail`, `Environment.failure` and the event `run.failed`.
-  Experiments record the kind, the instant and the KPIs up to the failure of a failed replication, keep it out of every
-  mean and interval, and report counts by kind (`failures_by_kind`, `removed_by_failure`).
+  Experiments record the kind, the instant, the KPIs up to the failure and the diagnosis (`Missing.diagnosis`) of a
+  failed replication, keep it out of every mean and interval, and report counts by kind (`failures_by_kind`, `removed_by_failure`).
 - **The settle hook.** `Environment.at_settle(callback, *, describe=None)` runs a callback once the events of each
   instant are processed, before time advances; `Environment.settle_limit` (default 1,000) and
   `Coordinator(max_round_decisions=10_000)` are hard caps, and one more pass or decision fails the run as `stalled`.

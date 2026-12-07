@@ -772,9 +772,9 @@ class RunStore:
         """Replications in dispatch order: replication-major, then configuration.
 
         A replication whose attempt ended with a :class:`~simulatte.failures.RunFailure` also carries its
-        ``failure_kind``, ``failure_kpis`` (the KPIs up to the failure) and ``stopped_at`` (the failure instant),
-        read from the attempt's details; they are None for every other replication, and for an attempt written
-        before the child reported them.
+        ``failure_kind``, ``failure_kpis`` (the KPIs up to the failure), ``stopped_at`` (the failure instant) and
+        ``failure_diagnosis`` (the failure's diagnosis as the child stored it), read from the attempt's details; they
+        are None for every other replication, and for an attempt written before the child reported them.
         """
         with self._transaction() as db:
             rows = db.execute(
@@ -800,6 +800,7 @@ class RunStore:
                     "failure_kind": failure.get("kind") if reported else None,
                     "failure_kpis": failure.get("kpis") if reported else None,
                     "stopped_at": failure.get("time") if reported else None,
+                    "failure_diagnosis": failure.get("diagnosis") if reported else None,
                 }
             )
         return replications

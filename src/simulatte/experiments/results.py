@@ -68,10 +68,11 @@ class PairedRow:
 class Missing:
     """A replication that has no result (failed, cancelled, lost, or not finished).
 
-    One that failed with a :class:`~simulatte.failures.RunFailure` also has its kind, the instant of the failure and
-    its KPIs over the window up to that instant; the three are None for every other replication. ``kpis`` holds the
-    finite numbers only: a KPI that is infinite or NaN at the failure (a mean over an empty window, for example) is
-    left out, so that the report stays plain JSON.
+    One that failed with a :class:`~simulatte.failures.RunFailure` also has its kind, the instant of the failure, its
+    KPIs over the window up to that instant and the failure's diagnosis (``Diagnosis.to_dict()`` as the child stored
+    it); the four are None for every other replication, and the diagnosis is None for a store written before it was
+    kept. ``kpis`` holds the finite numbers only: a KPI that is infinite or NaN at the failure (a mean over an empty
+    window, for example) is left out, so that the report stays plain JSON.
     """
 
     configuration: int
@@ -81,6 +82,7 @@ class Missing:
     failure_kind: str | None
     stopped_at: float | None
     kpis: Mapping[str, float] | None
+    diagnosis: Mapping[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -91,6 +93,7 @@ class Missing:
             "failure_kind": self.failure_kind,
             "stopped_at": self.stopped_at,
             "kpis": None if self.kpis is None else dict(self.kpis),
+            "diagnosis": None if self.diagnosis is None else dict(self.diagnosis),
         }
 
 
@@ -187,6 +190,7 @@ class ExperimentReport:
                 item["failure_kind"],
                 item["stopped_at"],
                 _finite(item["failure_kpis"]),
+                item["failure_diagnosis"],
             )
             for item in self._replications
             if item["status"] not in _SUCCESS

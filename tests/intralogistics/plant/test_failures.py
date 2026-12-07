@@ -500,6 +500,7 @@ def plant_project(root: Path) -> Path:
     return root
 
 
+@pytest.mark.timeout(240)
 def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
     """R-06 to R-09, W58, design §5.7, Review Focus 3, AC-34. ``plant_model.py`` run locally on one slot (one child
     process at a time), two replications of four configurations: SR-01; SR-01 with an undersized battery (0.0008 kWh,
@@ -508,12 +509,14 @@ def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
     fails on its way to its station at 11.0, before the warm-up.
 
     The report counts four failures, all ``battery_depleted``; each failed replication is missing with its kind, its
-    instant and its KPIs over the window up to it. After the warm-up: ``observed_duration`` the instant less the
+    instant, its KPIs over the window up to it and its diagnosis (the undersized battery's names the arc ``A:1->L1``
+    and the 0.00025 kWh it needed). After the warm-up: ``observed_duration`` the instant less the
     warm-up, 316.3 s, ``planned_duration`` 3300 s. Before it the effective window is empty and no nominal duration is
     used: the plant's KPIs are exactly its counts, all 0, and the planned duration; no ``observed_duration``, mean,
     rate or share. The table's means are those of the completed replications only (the other configurations have
     none); the paired comparison against SR-01 says that failures removed two pairs of each battery configuration. The
-    demand error is a replication in error with its message, of no kind (R-07), and removes no pair."""
+    demand error is a replication in error with its message, of no kind and no diagnosis (R-07), and removes no
+    pair."""
     from simulatte.execution.slots import SlotConfig
     from simulatte.execution.store import RunStore, _read
     from simulatte.experiments import run
@@ -562,6 +565,14 @@ def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
             kpis = dict(item.kpis or {})
             assert kpis["coordinator/observed_duration"] == approx(item.stopped_at - WARM_UP) == approx(316.3)
             assert kpis["coordinator/planned_duration"] == 3600.0 - WARM_UP
+            diagnosis = dict(item.diagnosis or {})  # the failure's diagnosis, as the child stored it
+            assert (diagnosis["time"], diagnosis["vehicles"], diagnosis["missions"]) == (
+                approx(616.3),
+                ["A-1"],
+                ["mission-0"],
+            )
+            detail = diagnosis["detail"]
+            assert (detail["cause"], detail["arc"], detail["needed"]) == ("arc", "A:1->L1", approx(0.00025))
         for item in before:  # Review Focus 3: a failure before the warm-up
             assert (item.status, item.failure_kind, item.stopped_at) == ("failed", "battery_depleted", approx(11.0))
             kpis = {name: value for name, value in (item.kpis or {}).items() if name.startswith("coordinator/")}
@@ -570,6 +581,7 @@ def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
             }
         for item in errors:
             assert (item.status, item.failure_kind, item.stopped_at, item.kpis) == ("failed", None, None, None)
+            assert item.diagnosis is None
         with store._transaction() as db:  # the error's context is kept with its attempt (R-07)
             details = [
                 _read(row["details"])
