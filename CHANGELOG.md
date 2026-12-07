@@ -149,7 +149,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   truck is drawn only inside its dock. The Overview has a line and the click detail a description for each of them,
   and a selection relates the vehicles whose mission starts or ends at one of a holder's positions. A frame budget for
   100 vehicles and 2,000 rack slots is measured (about 6 ms at the 95th percentile of the scene's work, against 16.7 ms).
-  The plant itself, recorded, follows with the plant model.
+  A recorded frame of the reference plant (SR-01) is a fixture and a compared screenshot; a rack whose verticals stand
+  closer than its bay, as the plant's do, has its cells meet halfway between them. The experiment's table of missing
+  replications shows a failed replication's kind, instant and diagnosis.
 - **The plant warehouse model** (`simulatte.intralogistics.plant`; neither `import simulatte` nor `import simulatte.intralogistics`
   loads it). The finished-goods warehouse of a production plant, built from one configuration, run with the policies you
   write, and measured by one set of KPIs: production lines, a block of multi-level racks, staging areas whose rows are

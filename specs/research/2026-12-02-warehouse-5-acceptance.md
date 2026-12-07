@@ -7,7 +7,10 @@ design item).
 
 ## Result
 
-Plan 5 is built except Task 69 (the plant frame), which needs plan 3 and is not done. The commits are `8fdef4c2` (the
+Plan 5 is built. Stage 7 built every task but Task 69 (the plant frame), which needed plan 3; stage 7b rebased the branch
+onto plan 3 as built (`c83a3579`) and built Task 69 (section "Stage 7b" at the end). The commit hashes of this record
+up to "Stage 7b" are those before the rebase; `specs/research/2026-12-02-warehouse-stage-7b-result.md` maps each to its
+rebased commit. The commits are `8fdef4c2` (the
 plan amended against the code) and `45c164a9` to `fdd41f4f` (Tasks 62 to 68), and the commit of Task 70 that completes
 this record (`8bc37e49`); the fix wave after the final whole-branch review adds `5f93a2a2` (the mission arrow ends at the
 slot and the cell, finding I1, and the detail's unrecorded facts, M8) and `514fb9a9` (documentation corrections M1 to
@@ -18,7 +21,7 @@ M7), and the commit after them that records the gates. One line for each point o
 | A rack: a narrow rectangle with cross bars and a fill per vertical | Met on hand-built and recorded frames. Bands on each side of an aisle with slots, cross bars at vertical and span boundaries, fill per vertical over all its levels and sides, one stripe per slot at true size. The geometry rests on plan 2, Task 24 (P1). | 63 (`a896816c`, `69994f6b`), 64 (`729714a2`) |
 | A staging area: a dotted outline with its positions, filled where a pallet stands | Met: the dotted outline, one cell on each position, filled, outlined (reserved) or empty. | 63, 64 |
 | A dock: a three-sided bracket with its truck and the count loaded | Met: the bracket, its truck as a bed with a load bar, `<loaded> / <capacity>` below; the truck is selectable and drawn nowhere else (P8). | 63, 64, 66 (`1f4de531`) |
-| A production line with the state of its output | Met on the hand-built frame, from the state plan 3, Task 40 fixes (`state`, `batch`, `stand`, `index`); the line's stand is its output square (P11). A recorded plant is Task 69 and is open. | 63, 65 (`96f0bc4c`) |
+| A production line with the state of its output | Met on the hand-built frame, from the state plan 3, Task 40 fixes (`state`, `batch`, `stand`, `index`); the line's stand is its output square (P11). Met on the recorded plant too (Task 69, stage 7b): `line-L1` awaiting pick-up with its output square filled. | 63, 65 (`96f0bc4c`) |
 | A buffer and a stand as small footprints | Met: the buffer is plan 1, Task 17's; the stand is a small square, filled, outlined or empty. | plan 1 Task 17, 63, 65 |
 | Pallets only as the fill of a position and as a mark on a loaded vehicle | Met: no pallet is an object on the map; one colour is used for pallets and nothing else. The vehicle mark is plan 1, Task 17's. | 64, 65 |
 | The Overview panel and the click detail, one line per new facility | Met: a line and a readable description for a rack, staging area, dock, truck, stand and line; selection relates vehicles by mission and focuses a truck on its dock. | 66 |
@@ -26,8 +29,8 @@ M7), and the commit after them that records the gates. One line for each point o
 | Fixtures, stored images and packaging | Met: the `warehouse-sprites` fixture, four stored images (eleven compared canvases), the wheel gate. | 62 (`45c164a9`), 67 (`03913e24`) |
 | Documentation and the amendment | Done: the Studio map guide, the development guide, `CLAUDE.md`, the skill, the changelog, the amendment to the Studio map design and the status of the warehouse design. | 70 |
 
-Open, as the design says: §10 "Studio shows the plant with fill states" and §11 row 5 ("the plant is legible in
-Studio") stay open until Task 69 draws a recorded plant, which needs plan 3.
+Design §10 "Studio shows the plant with fill states" and §11 row 5 ("the plant is legible in Studio") are met by Task 69
+(stage 7b): the recorded plant is drawn with every element at its place and its fill (section "Stage 7b").
 
 ## Recorded state
 
@@ -216,3 +219,28 @@ Changed assertions of existing tests (cause: the lines and the `related` rule of
   AGV-2]` (was `[AGV-1]`) and `West` `[AGV-1, AGV-2, AGV-3]` (was `[AGV-2]`): the brief's rule adds the vehicles whose
   mission starts or ends at a position of the buffer (AGV-2's mission starts at `East/0`; AGV-1's at `West/0` and
   AGV-3's at `West/1`).
+
+## Stage 7b
+
+Stage 7b (2026-12-07, bigboss) rebased the branch onto `c83a3579`, where plan 2's fix round and plan 3 are built, amended
+this plan against that code (`e618adca`, `3a4f8b64`) and built Task 69: `6a5f7126` (the frame of the reference plant),
+with `630db035` and `e0f2ced5` (a rack's cells where its verticals stand closer than its bay, and the review's minors).
+The viewer's table of missing replications shows a failed replication's kind, instant and diagnosis (`9561a9f2`). The
+result note, `specs/research/2026-12-02-warehouse-stage-7b-result.md`, holds the rebase, the gates with their output and
+the decisions.
+
+The recorded plant (`examples/plant_warehouse.py`, SR-01, seed 19) at 1,912 s: `line-L1` awaiting pick-up with its output
+square filled, `rack-W0` 4 of 24 (its first vertical full on both sides, `A-1` serving it), `area-0.0` 3 and `area-0.1` 6
+of 33, `dock-D0` with `truck-order-1` 2 of 33 loaded and `C-1` inside, `B-1` in `parking-B`, the three charging stations
+free. Every element is drawn at its place with its fill; design §10 "Studio shows the plant" and §11 row 5 are met.
+
+| Fixture, test or image | Cause | What changed |
+|---|---|---|
+| `studio/fixtures/map/plant.json` | 69 | New: `plant_frame()` and `check_plant` in `generate_map_frames.py`; every other fixture regenerates unchanged |
+| `studio/packages/scene/test/plant.test.ts` | 69, amendment item 11 | New: nine tests |
+| `studio/packages/scene/test/fixtures.test.ts` | 69 | `NAMES` gains `plant`; no assertion changed |
+| `studio/packages/scene/test/holders-draw.test.ts` | amendment item 11 | Four new tests ("the cells of a rack"); no assertion changed |
+| `studio/apps/viewer/test/results-table.test.tsx` | the missing table | One new test; the existing missing-pairs test gains an assertion (two dashes without failure fields) |
+| `plant-fit-chromium-linux.png` | 69, then item 11 | New in `6a5f7126`, regenerated in `630db035` (only the rack's cells moved). The eleven earlier images come back byte-identical from the recipe, and all twelve compare |
+
+No pinned digest, layout hash or Python test moved.
