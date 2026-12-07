@@ -539,7 +539,7 @@ kpis = collectors.plant.scalars()                   # "coordinator/<name>"; flee
 - **Configuration.** Fields carry the companion's parameter names (`N_docks`, `v_loaded`, `d_1`); a count is an `int`, every
   other number a `Decimal` (a float through its `repr`). `config.get("fleets.A.v_loaded")`, `replace`, `with_overrides`
   (a key may write `__` for `.`), `with_defaults`, `origin(path)`. A dependent default (`skus`, `parking_capacity`,
-  `aspect_ratio`) with origin `default` is recomputed: a hand edit of it needs its entry removed from `origins`.
+  `aspect_ratio`, `mono_sku_percentage`) with origin `default` is recomputed: a hand edit of it needs its entry removed from `origins`.
 - **Sizer.** `size(DemandSummary.from_config(base), Targets.from_config(base), base)` computes the counts the base leaves out
   and `k` in exact fractions; a count given is left alone. `report.ok`, `report.config`, `report.values`, `report.candidates`.
 - **Network ids** use `:`: `L<i>`, backbones `A:<j>`, `B:<j>`, `C:<j>`, `P<f>`, `S<f>`, aisles `W<k>:<v>`, `W<k>:in`, rows
@@ -549,8 +549,10 @@ kpis = collectors.plant.scalars()                   # "coordinator/<name>"; flee
   traffic=, routing=)`; the round asks area assignment, charging, missions A and B, missions C, rest. A slot has `listens`
   (`AREA_ASSIGNMENT_TRIGGERS`, `MISSIONS_AB_TRIGGERS`, `MISSIONS_C_TRIGGERS`, `REST_TRIGGERS`, `CHARGING_TRIGGERS`) and
   `decide(view: PlantView)`; storage and retrieval are helpers with `choose`. A missions slot answers its own types only.
-  A slot may read the demand's laws from `view.config`, never a realisation before its event. Rest must not `Stay` on a
-  service node; `StayInPlace` is not a plant rest policy.
+  A slot may read the demand's laws from `view.config`, never a realisation before its event. Under congestion a `Stay` on a
+  service node (where every plant mission ends) fails the run (`stay_on_service_node`); under free flow F-13 is not checked and a
+  `Stay` there leaves the vehicle holding that aisle or row for good. The stock `StayInPlace` does not answer `Stay` on a
+  service node (it sends the vehicle to the standard search's node) and is not among the plant's named rest policies.
 - **Demand.** A factory `(DemandContext) -> generator with next_order()` or a `DemandTrace`; an order that breaks D-02 raises
   `DemandError`, which is not a `RunFailure`. The trace is canonical (`sha256`, `until(horizon)`, `TRACE_FILE` under
   `env.artifacts_dir`); a trace replayed gives the same orders and calls no generator.

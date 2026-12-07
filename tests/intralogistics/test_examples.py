@@ -143,6 +143,25 @@ def test_plant_warehouse_example_runs(capsys) -> None:
     assert "Failures: none" in output
 
 
+def test_the_plant_guide_builds_the_configuration_of_the_example() -> None:
+    """The guide's SR-01 dictionary (its first run block) and the example's ``sr01()`` are one configuration with its
+    defaults filled: they differ only in what the example states and the guide leaves to the defaults (the custom
+    composer, which a demand trace does not read, and ``replication_count``)."""
+    root = Path(__file__).resolve().parents[2]
+    guide = (root / "docs" / "guides" / "plant.md").read_text()
+    block = re.search(r"```python \{ \.run \}\n(.*?)\n```", guide, re.DOTALL)
+    assert block is not None
+    namespace: dict = {"__name__": "__main__"}
+    exec(compile(block.group(1), "plant.md:block-1", "exec"), namespace)
+    example = runpy.run_path(str(root / "examples" / "plant_warehouse.py"), run_name="__headless__")["sr01"]()
+    forms = [config.with_defaults().to_dict() for config in (namespace["config"], example)]
+    for form in forms:
+        form.pop("origins")
+        form["demand"].pop("composition", None)
+        form["run"].pop("replication_count")
+    assert forms[0] == forms[1]
+
+
 def test_layout_intralogistics_example_runs(capsys) -> None:
     example = Path(__file__).resolve().parents[2] / "examples" / "layout_intralogistics.py"
     runpy.run_path(str(example), run_name="__main__")

@@ -977,7 +977,7 @@ through its `repr`. The part classes, `Dist` (`constant`, `exponential`, `unifor
 `CustomComposer` and `Profiles` are importable from the package.
 
 ```python
-def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]: ...  # error, warning, notice; never corrects
+def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]: ...  # errors today (severity error | warning | notice exist; the sizer's warnings are Problems); never corrects
 @dataclass(frozen=True)
 class Problem: path: str; value: str; constraint: str; rule: str; severity: Literal["error", "warning", "notice"]
 class ConfigError(ValueError): problems: tuple[Problem, ...]

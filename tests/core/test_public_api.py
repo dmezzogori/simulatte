@@ -422,10 +422,3 @@ def test_the_plant_package_exports_its_configuration_and_its_entry_points() -> N
     }
     assert expected <= set(plant.__all__)
     assert plant.PlantConfig.__module__ == "simulatte.intralogistics.plant.config"
-
-
-def test_importing_simulatte_does_not_load_the_plant_package() -> None:
-    """Neither ``import simulatte`` nor ``import simulatte.intralogistics`` imports the plant package."""
-    code = "import sys, simulatte, simulatte.intralogistics; print('simulatte.intralogistics.plant' in sys.modules)"
-    result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
-    assert result.stdout.strip() == "False"

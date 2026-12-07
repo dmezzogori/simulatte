@@ -152,7 +152,7 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   staging into the trucks), a first version of a warehouse benchmark environment. `PlantConfig` is a frozen tree
   (`demand`, `production`, `docks`, `warehouse`, `network`, `fleets`, `energy`, `run`) with the origin of each value
   (given, default or computed), read from and written to JSON (schema `simulatte.plant-config`, numbers as decimal
-  text; a hand-edited dependent default, `skus`, `parking_capacity` or `aspect_ratio`, is recomputed unless its entry of
+  text; a hand-edited dependent default, `skus`, `parking_capacity`, `aspect_ratio` or `mono_sku_percentage`, is recomputed unless its entry of
   `origins` is removed); `validate` lists every problem with its rule id; `size(demand, targets, base)` computes the
   counts and `k` the configuration leaves out in exact fractions and reports every intermediate value; `plant_geometry`
   and `plant_network` give the geometry and the network by one procedure for both orientations (node ids with `:`,
@@ -163,8 +163,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   environment with the configuration's seed and warm-up. The plant applies the fixed rules (production of each batch on a
   free line chosen at random, the columns of a staging area, the yard and the dock's admission in the order of
   assignment, commitment at the confirmation of a B mission, departure) and leaves every other decision to a slot:
-  `PlantController` holds area assignment, storage and retrieval (helpers), missions A and B, missions C, rest, charging,
-  traffic and routing; the round asks them in that order, each slot sees `PlantView`, may read the demand's laws from
+  `PlantController` holds area assignment, storage and retrieval (helpers the missions slots ask through the view), missions A
+  and B, missions C, rest, charging, traffic (a policy of the traffic controller) and routing (a router); the round asks area
+  assignment, charging, missions A and B, missions C and rest, in that order, each slot sees `PlantView`, may read the demand's laws from
   `view.config` and never a realisation before its event, and an invalid decision fails the run with the plant's inputs in
   its diagnosis. Demand is a factory (`DemandGenerator`, `DemandContext`, `check_order`; a violation is a `DemandError`,
   which is not a `RunFailure`) or a `DemandTrace`, a canonical JSON Lines file whose SHA-256 identifies it, which a run
@@ -175,7 +176,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   every mean. Events: `order.*`, `batch.*`, `production.*`, `column.*`, `area.freed`, `commitment.*`, `truck.yard_arrived`,
   `truck.admitted`, `dedication.*`; `production_line` is a layout kind (schema 1.2). Known limits, written out in the
   guide: three or four vehicles on one backbone can deadlock under `WaitOnly` (two examples are pinned) and a policy that
-  queues vehicles for one rack aisle or staging row meets that limit; `StayInPlace` is not a plant rest policy; the
+  queues vehicles for one rack aisle or staging row meets that limit; `StayInPlace` is not among the plant's named rest policies (every plant mission ends on a service node, where a `Stay` is
+  invalid under congestion; the stock slot sends the vehicle to the standard search's node instead, and under free flow the
+  rule is not checked); the
   length of a vehicle against the rows' junctions and last legs is not checked.
 - **Documentation.** Two guides, [Pallets, positions and missions](docs/guides/pallets-and-missions.md) and
   [Decision slots, the coordinator and the controller](docs/guides/decisions.md), the intralogistics guide and API

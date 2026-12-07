@@ -62,7 +62,7 @@ def test_intralogistics_run_blocks_match_example_files() -> None:
 
 # The guides of the fleet layer and of the plant: every { .run } block executes, as the layout guide's do
 # (tests/layout/test_acceptance.py). The counts are the escape guard.
-FLEET_LAYER_GUIDES = {"pallets-and-missions.md": 4, "decisions.md": 2, "plant.md": 3}
+FLEET_LAYER_GUIDES = {"pallets-and-missions.md": 4, "decisions.md": 2, "plant.md": 4}
 
 
 def test_the_run_blocks_of_the_fleet_layer_guides_execute() -> None:

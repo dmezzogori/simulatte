@@ -2,7 +2,7 @@
 
 For generated lattices, lanes, ports and handles, see the [layout guide](../guides/layout.md).
 
-Six runnable scripts in [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) form a progressive learning path --- from a minimal setup to a full-shift distribution hub, then traffic control, then a model with the warehouse holders, then the plant warehouse model. The first three run under the default `FreeFlowController`, in which vehicles never wait for one another; the others use `ReservationController`. In all five a `Coordinator` with a `Controller` of slots decides which vehicle takes which transport request and where idle vehicles rest; see [Decision slots](../guides/decisions.md).
+Six runnable scripts in [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) form a progressive learning path --- from a minimal setup to a full-shift distribution hub, then traffic control, then a model with the warehouse holders, then the plant warehouse model. The first three run under the default `FreeFlowController`, in which vehicles never wait for one another; the others use `ReservationController`. In the first five a `Coordinator` with a `Controller` of slots decides which vehicle takes which transport request and where idle vehicles rest; see [Decision slots](../guides/decisions.md). The plant example opens no transport request: its coordinator asks the plant's own slots.
 
 See also: [Intralogistics API](../api/intralogistics.md)
 
@@ -1842,10 +1842,6 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.plant import PlantView, ShippingOrder
     from simulatte.intralogistics.sku import SKU
 
-HORIZON = 3600.0
-"""Seconds simulated: ``run.warm_up`` plus ``run.observation_duration``."""
-
-
 # --- The configuration ----------------------------------------------------------------------------------------------
 
 
@@ -1908,6 +1904,7 @@ def sr01() -> PlantConfig:
             management_C="shared",
         ),
         energy=EnergyConfig(battery="inactive"),
+        # The plant uses the environment's seed, never run.seed (a replication's seed is the environment's).
         run=RunConfig(warm_up=0, observation_duration=3600, replication_count=1, seed=20261129),
     )
 
@@ -2079,6 +2076,8 @@ def main() -> None:
         )
         print(f"Nominal utilisation: {utilization}")
 
+        # plant_environment(config) is the usual constructor (the environment's seed is run.seed, its warm-up
+        # run.warm_up); the plain Environment() here has the same warm-up, 0, and lets the fixture generator record it.
         with Environment() as env:
             plant = build_plant(env, config, controller=controller(config), demand=five_orders())
             collectors = plant.attach_kpis()
@@ -2089,15 +2088,21 @@ def main() -> None:
                 failure = f"{error.kind} at t = {error.diagnosis.time:.1f} s"
             kpis = collectors.plant.scalars()
 
-            first = plant.orders()[0]
-            done = [order for order in plant.orders() if order.completed]
-            print(f"Horizon {plant.horizon:.0f} s; orders issued {len(plant.orders())}, completed {len(done)}")
-            print(f"Order 1: loading end {first.loading_end:.1f} s, deadline {first.deadline:.1f} s")
-            lateness = max(0.0, (first.loading_end or plant.horizon) - first.deadline)
-            print(f"Lateness of order 1: {lateness:.1f} s")
+            orders = plant.orders()
+            done = [order for order in orders if order.completed]
+            stopped = "Horizon" if env.failure is None else "Stopped"
+            print(f"{stopped} {env.now:.0f} s; orders issued {len(orders)}, completed {len(done)}")
+            if orders and orders[0].loading_end is not None:
+                first = orders[0]
+                print(f"Order 1: loading end {first.loading_end:.1f} s, deadline {first.deadline:.1f} s")
+                print(f"Lateness of order 1: {max(0.0, first.loading_end - first.deadline):.1f} s")
+            else:
+                print("Order 1: not complete")
             for kind in "abc":
-                count, mean = kpis[f"coordinator/{kind}_missions"], kpis[f"coordinator/{kind}_mission_time_mean"]
-                print(f"{kind.upper()} missions: {count:.0f} concluded, mean {mean:.1f} s from confirmation")
+                count = kpis.get(f"coordinator/{kind}_missions", 0.0)
+                mean = kpis.get(f"coordinator/{kind}_mission_time_mean")  # absent when no mission concluded
+                mean_text = "no mission concluded" if mean is None else f"mean {mean:.1f} s from confirmation"
+                print(f"{kind.upper()} missions: {count:.0f} concluded, {mean_text}")
             written = Path(directory) / "demand-trace.jsonl"
             plant.demand_trace.write(written)
             print(f"Demand trace: {len(plant.demand_trace.orders)} orders, {DemandTrace.read(written).sha256}")

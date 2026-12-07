@@ -50,13 +50,13 @@ Each value has an **origin**, kept in `config.origins`: *given* (by you), *defau
 
 **JSON.** `config.write(path)` and `PlantConfig.read(path)` use the file form: schema `simulatte.plant-config`, version 1, keys sorted, two-space indent, each number written as its own text, and an `origins` object that lists only the paths that are not given. An experiment declares that file as an input. `to_json`, `from_json`, `to_dict` and `from_dict` give the same form in memory; an unknown key anywhere raises `ValueError`.
 
-**A hand-edited dependent default.** A few defaults depend on another value: `skus` on `sku_count` (and the reverse), `parking_capacity` on the fleet counts, `aspect_ratio` on the layout. A value with origin *default* is recomputed whenever the value it depends on changes, and again whenever `with_defaults()` is called, which the validator, the sizer and the builder do. So if you edit one of them in a file that came from `with_defaults()`, remove its entry from `origins`, or your edit is replaced by the default. The block in [Try it](#try-it) shows it.
+**A hand-edited dependent default.** A few defaults depend on another value: `skus` on `sku_count` (and the reverse), `parking_capacity` on the fleet counts, `aspect_ratio` on the layout, `mono_sku_percentage` on the concentration mode. A value with origin *default* is recomputed whenever the value it depends on changes, and again whenever `with_defaults()` is called, which the validator, the sizer and the builder do. So if you edit one of them in a file that came from `with_defaults()`, remove its entry from `origins`, or your edit is replaced by the default. The block in [Try it](#try-it) shows it.
 
-**Validation.** `validate(config)` returns every problem it finds, not the first, each with the parameter, the value, the violated constraint, the rule id and a severity (`error`, `warning` or `notice`). It never rounds or corrects a value. `build_plant`, `plant_geometry` and `Targets.from_config` raise `ConfigError`, which carries the problems, when one of them is an error. A manual count below the sizer's estimate is a warning (S-40). The checks include the pallet format against the staging grid and the truck bed (G-10), `L_min >= k` and `L_min + deviation_min >= 0` (D-12), connectivity, parking capacities against the vehicles placed in them, and equal vehicle parameters for fleets A and B under shared management (F-02). Parameters of a mode you did not select are not checked.
+**Validation.** `validate(config)` returns every problem it finds, not the first, each with the parameter, the value, the violated constraint, the rule id and a severity (`error`, `warning` or `notice`; `validate` returns errors today, and the sizer's warnings are `Problem`s too). It never rounds or corrects a value. `build_plant`, `plant_geometry` and `Targets.from_config` raise `ConfigError`, which carries the problems, when one of them is an error. The checks include the pallet format against the staging grid and the truck bed (G-10), `L_min >= k` and `L_min + deviation_min >= 0` (D-12), parking capacities against the vehicles placed in them, and equal vehicle parameters for fleets A and B under shared management (F-02). Parameters of a mode you did not select are not checked.
 
 ## Sizing
 
-`size(demand, targets, base)` computes the counts that the base configuration leaves out (`N_docks`, `N_x` and `N_y` together, `N_lines`, `N_A`, `N_B`, `N_C`) and an estimate of the production lead `k`, from the mean demand and the target utilisations. A count you give is left alone, and is warned about when it is below the nominal estimate. All arithmetic is exact: every decimal is the exact rational of its text, and a ceiling or a floor is never decided by a float (S-02); for SR-01 the sizer gives `k_reference` of exactly 484 s, where the same formula in binary floats gives 484.00000000000006, whose ceiling is 485.
+`size(demand, targets, base)` computes the counts that the base configuration leaves out (`N_docks`, `N_x` and `N_y` together, `N_lines`, `N_A`, `N_B`, `N_C`) and an estimate of the production lead `k`, from the mean demand and the target utilisations. A count you give is left alone, and is warned about when it is below the nominal estimate (S-40; a `Problem` of severity `warning` in `report.warnings`, not an error of `validate`). All arithmetic is exact: every decimal is the exact rational of its text, and a ceiling or a floor is never decided by a float (S-02); for SR-01 the sizer gives `k_reference` of exactly 484 s, where the same formula in binary floats gives 484.00000000000006, whose ceiling is 485.
 
 `DemandSummary.from_config(base)` reads `Q`, the mean interarrival time, the lower bounds of the lead time and the deviation, and the mean production time. `Targets.from_config(base)` reads the utilisations. The `SizingReport` holds every input as decimal text (`inputs`), every intermediate value by the companion's name (`values`: `t_cycle_C`, `module_count`, `d_A`, `t_mission_B`, `k_reference`, ...), the candidate warehouse pairs with their capacities (`candidates`), the iterations of a `k` that was computed together with the warehouse (`iterations`), the mode of `k` (`k_mode`: given, estimated once or iterated), the nominal utilisations (`utilizations`), the warnings and errors, and the completed configuration (`config`, with origin *computed* on what it filled; `None` after an error). `report.ok` says whether it succeeded. The formulas are nominal: they use top speeds, ignore acceleration and congestion, and guarantee neither punctuality nor the absence of queues. A nominal utilisation of 1 does not mean no queue; SR-01's staging areas are at 1.25 and are saturated by design.
 
@@ -78,7 +78,7 @@ A longitudinal warehouse has its service aisles along x, a transverse one along 
 | `S<f>`, `<f>:charge` | the charging station of interface `f` and its path node |
 | `W<k>:<v>` | vertical `v` of service aisle `k`; in a longitudinal warehouse `W<k>:in` and `W<k>:out` are its accesses at the left and right edge |
 | `X<m>:<k>` | the crossing of internal cross aisle `m` with aisle `k` |
-| `H<h>:<k>`, `H<h>:in`, `H<h>:out` | transverse only: the crossing of horizontal aisle `h` (0 the lower end aisle) with aisle `k`, and its ends |
+| `H<h>:<k>`, `H<h>:in`, `H<h>:out` | transverse only: horizontal aisle `h` is 0 for the lower end aisle, then the internal cross aisles, then the upper end aisle; `H<h>:<k>` is the crossing of an end aisle with aisle `k` (a crossing with an internal cross aisle is `X<h-1>:<k>`), and `H<h>:in` and `H<h>:out` are the ends of every horizontal aisle |
 | `SA<g>.<a>:<r>.<c>` | position of row `r`, column `c` (both from 1) of area `a` of dock group `g`; `SA<g>.<a>:<r>.in` and `.out` are the row's access nodes |
 | `D<g>` | dock `g` |
 | `lane:SA<g>.<a>:<r>` and `aisle:W<k>` | the zones of a staging row and of a rack aisle |
@@ -154,7 +154,7 @@ The sizer reproduces SR-01's counts and its `k_reference` of 484 s, offers the p
 
 Capacities are the same for every compared policy (G-36, R-04). Every node holds `node_capacity` vehicles (1 by default) except the places of a parking area or station, the nodes of the internal cross aisles and, in a transverse warehouse, of its end aisles (`cross_aisle_capacity`, 2 by default), and the nodes of the three interface backbones, which hold 2 whatever `node_capacity` says. A connection admits one vehicle at a time, shared by both directions; the arcs along cross aisles and between consecutive backbone nodes allow passing. `WaitOnly` is the reference traffic policy: a blocked vehicle waits, with no rerouting and no make-way move, so that a benchmark's reference runs do not depend on a deadlock-breaking heuristic. `StandardTrafficPolicy` stays selectable.
 
-**Service nodes** (F-13). A vehicle that has no started mission may not stay on a line node, a rack's aisle node (all the nodes of an aisle zone, `W<k>:in` and `W<k>:out` included), a staging position, a row's access node or its junction, a dock node, or a station node where it is not charging. The rest slot must send it to a parking area or to a node that is not a service node.
+**Service nodes** (F-13). Under congestion, a vehicle that has no started mission may not stay on a line node, a rack's aisle node (all the nodes of an aisle zone, `W<k>:in` and `W<k>:out` included), a staging position, a row's access node or its junction, a dock node, or a station node where it is not charging. The rest slot must send it to a parking area or to a node that is not a service node.
 
 **Two-lane backbones** (G-36, W39). The three interface backbones carry the traffic of every fleet, so each node of a backbone holds two vehicles and each arc between consecutive backbone nodes allows passing. That breaks a cycle that a single lane closes: a vehicle waiting on a backbone node for a row, the vehicle leaving that row through the same node, and through traffic. With one lane the scripted cases of the tests deadlock; with two they do not. Two lanes do not make the network free of deadlock; see the limits below.
 
@@ -162,7 +162,7 @@ Capacities are the same for every compared policy (G-36, R-04). Every node holds
 
 **Rack aisles are exclusive blocks** (G-38, W72). Each service aisle is one zone `aisle:W<k>` of capacity 1 with hold-back over the aisle's non-crossing nodes (in a longitudinal warehouse its accesses and the slot nodes; in a transverse one the slot nodes). It is one zone for the whole aisle, not one for each block: with a zone for each block a vehicle in one block that asks for the next across an internal cross aisle, while another does the reverse, closes a cycle. One vehicle is in an aisle at a time, and a vehicle that finds it held waits outside it, on the node before the aisle's junction (a backbone node, or a node of a cross or end aisle), never on a node of the aisle. No traffic corridor is derived over an aisle's nodes (the builder gives them to `ReservationController(no_corridor=)`), nor over a row's; on the plant's networks that leaves no corridor at all. This is infrastructure and holds whatever the slots decide, so a policy cannot deadlock two vehicles inside an aisle. In a transverse warehouse the end aisles are two-lane like the internal cross aisles, so a vehicle held out of an aisle waits on one of them or on a backbone. That needs `cross_aisle_capacity` of 2: with 1 under `congestion` the SR-03A deadlock that the end aisles' capacity removes returns under `WaitOnly`, and validation does not refuse the configuration.
 
-**Free flow.** `congestion=False` selects `FreeFlowController`: vehicles never wait for one another in circulation, so node and arc capacities and lanes are not enforced and no deadlock occurs. Every other rule holds: one pallet per position, the exclusive services of rack nodes and trucks (a vehicle that arrives while another is served waits in `operational_wait`), one truck per dock, the places of parking areas and stations.
+**Free flow.** `congestion=False` selects `FreeFlowController`: vehicles never wait for one another in circulation, so node and arc capacities and lanes are not enforced and no deadlock occurs. The rules that are not circulation hold: one pallet per position, the exclusive services of rack nodes and trucks (a vehicle that arrives while another is served waits in `operational_wait`), one truck per dock, the places of parking areas and stations. **The service-node rule (F-13) is not checked under free flow**: a `Stay` on a service node is accepted, and the stock `StayInPlace` leaves a vehicle where its mission ended. A policy that reads `held_aisles` or the rows then sees the aisle or row where that vehicle rests held for good, and a missions policy such as the one in the last block below stops serving it.
 
 **The geometry limits against a vehicle's length.** The reference scenarios use `vehicle_length` 0, point vehicles. A vehicle with a positive `vehicle_length` plus `min_gap` can break two assumptions of the network, and the plant does not check either; `validate` runs before the geometry exists. First, a row's junction to its first position is 3.3 m on every row and side of SR-01 to SR-04 (`d_2 / 2` or `d_3 / 2`, plus the margin and half a pallet): a vehicle whose length plus gap exceeds it holds the junction, and the backbone segment behind it, through the whole service at the first column. Second, a rest or make-way target whose last leg is shorter than the vehicle and comes from a node of capacity 1 (in SR-01 and SR-02, 15 legs of 1 m: the base pieces into `<f>:0` and the parking and station paths) can leave a vehicle with its tail on the node or segment that a waiting vehicle was asked to clear; the chain behind it then stands as a stuck wait to the horizon. The standard search checks the target node against the waiter's route and only the last leg's segment, zone or corridor against pending claims, so checking a layout for `length + min_gap` against its last legs is a heuristic, not a guarantee. Plant runs with vehicles of positive length have been built and activated, not run to a horizon in the tests.
 
@@ -171,9 +171,9 @@ Capacities are the same for every compared policy (G-36, R-04). Every node holds
 These are properties of the model that you should expect to meet; each is pinned by a test or recorded with its evidence in the acceptance record (`specs/research/2026-12-02-warehouse-3-acceptance.md`).
 
 - **Three or four vehicles on one backbone can deadlock under `WaitOnly`** (G-36, W71, W73). Two-lane backbones break the cycle of a vehicle waiting for a row, the vehicle leaving it and through traffic; two waiters on one backbone node whose occupants both leave through it do not close a cycle with two lanes (with one lane they do). They do not make the network free of deadlock. Two examples are pinned as deadlocks: four vehicles head-on across two consecutive backbone nodes, each filled by two vehicles that wait for the other node, with no row at all, which rest moves alone can reach; and a row's waiter whose junction's second place is taken by through traffic when the row is freed. A third example, a backbone node filled by two vehicles that wait for a single-place neighbour that a third vehicle holds while it waits for that node, no longer forms in the plant, whose waiters stand off the backbone node; its hand-built run ends as a standstill and not as a failure. They need three or four vehicles on one backbone, which is possible in SR-03A (four AB vehicles on backbones A and B) and not in SR-01, SR-02 or SR-04. None of these was run under `StandardTrafficPolicy`.
-- **A policy that queues vehicles for one rack aisle meets that limit** (F-34, W77, W78). The companion's reference mission policies keep at most one active mission per rack aisle, a mission being active in an aisle while its pick-up or drop-off slot lies there, and keep at most one in a staging row (W59, below). Where an aisle is held they give it to the oldest open request whatever its fleet (an A storage or a B retrieval, by the instant it opened, ties by request id), because serving one fleet first starves the other in a single-aisle plant. These are rules of those policies, not checks of the plant. A policy of your own that sends several vehicles to one aisle, so that waiters fill the backbone node that the vehicle leaving the aisle needs, answers for what follows under `WaitOnly`. With the rule, 0 of 450 runs of the investigation's families deadlocked; with the aisle zones alone, 11 of 450 did.
+- **A policy that queues vehicles for one rack aisle meets that limit** (F-34, W77, W78). The companion's reference mission policies keep at most one active mission per rack aisle, a mission being active in an aisle while its pick-up or drop-off slot lies there, and keep at most one in a staging row (W59, below). Where an aisle is held they give it to the oldest open request whatever its fleet (an A storage or a B retrieval, by the instant it opened, ties by request id), because serving one fleet first starves the other in a single-aisle plant. These are rules of those policies, not checks of the plant. A policy of your own that sends several vehicles to one aisle, so that waiters fill the backbone node that the vehicle leaving the aisle needs, answers for what follows under `WaitOnly`. With the rule as the repository's test policies implement it (A requests served before B requests), 0 of 450 runs of the nine scenario families of the acceptance record deadlocked; with the aisle zones alone, 11 of 450 did. The order of service that the companion describes, by the instant a request opened, has not been measured on them.
 - **Rows, W59.** The reference mission policies never give a vehicle a mission whose staging-side position lies in a row that another vehicle holds: a row where another mission that is confirmed and not concluded has its staging-side position, or where another vehicle stands. At most one active mission is therefore in a row at a time, and no vehicle of theirs waits for a row; with three rows to a column up to three vehicles still work in one area. A B request whose destination lies in a held row cannot be served, and the policy is asked again when a row is freed. A policy of your own that sends several vehicles to one row can deadlock; that is a result about that policy.
-- **A waiter for an aisle may stand on a capacity-1 node** (G-38). The node before an aisle's junction need not hold two vehicles: in SR-01 a vehicle of fleet A coming from the line waits for the aisle on the line node `L1`. The remaining deadlocks of SR-01 with shared management under random demand (3 of 50 runs of the investigation, with the zones alone and no aisle rule) have this shape. Where a row's junction is also an aisle's junction, a vehicle leaving the row may wait for the aisle on the row's access node and so hold the row; this is reasoned from the claim rules and not run, and SR-03A and SR-04 have no such node.
+- **A waiter for an aisle may stand on a capacity-1 node** (G-38). The node before an aisle's junction need not hold two vehicles: in SR-01 a vehicle of fleet A coming from the line waits for the aisle on the line node `L1`. The remaining deadlocks of SR-01 with shared management under random demand (3 of 50 runs of the acceptance record's SR-01 family, with the zones alone and no aisle rule) have this shape. Where a row's junction is also an aisle's junction, a vehicle leaving the row may wait for the aisle on the row's access node and so hold the row; this is reasoned from the claim rules and not run, and SR-03A and SR-04 have no such node.
 - **The corridor limit that no longer occurs.** A traffic corridor derived over an aisle let a second vehicle follow the first in one direction while every node of an aisle is a destination where a vehicle stops and turns back; a vehicle that holds a corridor in one direction and waits to reverse still counts in its old direction, so two vehicles can refuse each other (W67). It deadlocked SR-01 with shared management at 2158.4 s before the aisles became zones. It is a property of the generic controller, not changed in 0.19.0, and it does not occur in the plant, which derives no corridor.
 - **The stock rest slots decide once** (W68). `NearestParking` and `StayInPlace` decide a vehicle's rest when it ends a mission or a charge, not again at the end of a move of `Fleet.send`; a vehicle that must move and has no target is kept, and asked again when another vehicle releases what blocks it (`Trigger.WAY_FREED`) or a place is freed. `ReservationController` calls `Coordinator.released(agv, resources)` at every release; **a traffic controller of your own that controls occupancy owes the same call**, or a vehicle kept under it is asked again only at a `PLACE_FREED` or its own `VEHICLE_IDLE`.
 - **W69, a mission that interrupts a move.** A rest or make-way move interrupted for a mission does not come to rest on a junction of the row that the mission's first travel enters while the move's route has a later node: it goes on to the first later node that is not one, and the mission starts there. This costs the way back to the junction, and has limits. The move refuses every reaction while it waits on the junction, so under the standard traffic policy a deadlock in which it is the only vehicle that could give way (head-on with a loaded vehicle that has no way round) fails the run `deadlock`. The first mission's announcement holds through revoke-and-reassign and `replace_pallet`, so the rule is not applied to the second mission. A stalled run, or a wait the traffic policy has already decided, keeps the junction. Two cases are open and not covered by the tests: a make-way move whose goal is the junction, and a vehicle that a make-way move leaves idle on a junction and that is then given a mission into that row. When the wait on the junction is a stuck wait behind an idle vehicle, the mission stays `confirmed` and holds its reservations; revoking it is the remedy.
@@ -189,7 +189,7 @@ An invalid decision is not applied: it fails the run with `RunFailure("invalid_d
 
 `PlantController(area_assignment=, storage=, retrieval=, missions_ab=, missions_c=, rest=, charging=, traffic=, routing=, uses_helpers=True)` holds the slots, all keyword-only and `None` when not given. `preflight(config, controller)` returns a `Preflight` whose `required` and `missing` name the slots (in the order of `SLOT_NAMES`); `build_plant` raises `PreflightError`, with that list, before it builds anything. Required: area assignment, missions A and B, missions C, rest, traffic and routing; charging when the battery is active; storage and retrieval unless `uses_helpers` is false. A **joint controller** subclasses `PlantController` and overrides `decide`: it then decides for the five barrier slots itself and is required only traffic and routing; its rest decisions are held to the service-node rule as a rest slot's are. A slot that draws defines `attach(rng)`, called once with the environment's stream `policy.<slot name>`; a policy never draws from a demand or production stream (R-02). Rest and charging are the fleet layer's slots (`NearestParking`, `StayInPlace`, `ThresholdThenFull`, `EnergyAware`), traffic is a `TrafficPolicy` (`WaitOnly`, `StandardTrafficPolicy`) and routing a `Router`.
 
-**`StayInPlace` is not one of the plant's rest policies** (W75). A vehicle left where its mission ended stands on a service node of a rack, a row or a dock, which the plant refuses (F-13), so the plant's list of reference policies does not carry a policy that stays in place. The generic slot stays in the library and you may pass it. Its stock implementation does not leave a vehicle on a service node: it sends it to the node of the standard search, a parking area of the vehicle's fleet with a place available when there is one, and stays in place only where staying is allowed, so with it a vehicle rests where it can and not where its mission ended. A rest slot of your own that answers `Stay` for a vehicle on a service node fails the run with `invalid_decision` (rule `stay_on_service_node`); the last block of this guide shows it.
+**`StayInPlace` is not among the plant's named rest policies** (W75). Under congestion every plant mission ends on a service node (a line, a rack, a row or a dock), where a `Stay` is invalid (F-13). The stock `StayInPlace` does not answer `Stay` there: it sends the vehicle to the node of the standard search, a parking area of its fleet when one has a place, so in the plant it never stays in place and is not a distinct reference policy. You may still pass the generic slot. A rest slot of your own that answers `Stay` on a service node fails the run with `invalid_decision` (rule `stay_on_service_node`); the last block of this guide shows it. Under free flow the rule is not checked (see above).
 
 ### The slots
 
@@ -249,6 +249,42 @@ print(collectors.plant.scalars())
 
 The plant checks every order when it issues it (D-02, `check_order`): known and distinct SKUs, positive integer quantities, `1 <= q <= 33`, the first issue after 0 and each issue strictly later than the previous one, `appointment - issue >= k`, `actual_arrival >= issue`, `deadline >= appointment`. A violation stops the run with a **`DemandError`** that names the generator, the order, the output and the constraint. A demand error is not a `RunFailure` (R-07); nothing is corrected, resampled, split or merged.
 
+```python { .run }
+from simulatte.environment import Environment
+from simulatte.intralogistics.plant import DemandConfig, DemandContext, Order, check_order
+
+
+class Steady:
+    """Orders of 4 S1 and 2 S2 with exponential gaps of mean 600 s, drawn from the stream `demand.interarrival`."""
+
+    name = "steady"  # names the generator in a DemandError
+    quantity = 6  # the size the plant checks every order against
+
+    def __init__(self, context):
+        self.gap, self.skus, self.k = context.stream("interarrival"), context.skus, context.k
+        self.issue, self.sequence = 0.0, 0
+
+    def next_order(self):  # asked for the first order at the start, then for each next one when an order is issued
+        self.issue += self.gap.expovariate(1 / 600)
+        self.sequence += 1
+        appointment = self.issue + max(self.k, 1200.0)
+        composition = ((self.skus[0], 4), (self.skus[1], 2))
+        return Order(self.sequence, self.issue, composition, appointment, 0.0, appointment + 600.0)
+
+
+def orders(seed):
+    """The plant makes the context; here it is built by hand to show the generator alone."""
+    generator = Steady(DemandContext(("S1", "S2"), 6, DemandConfig(), 1200.0, Environment(seed=seed)))
+    return [generator.next_order() for _ in range(3)]
+
+
+print([round(order.issue, 1) for order in orders(7)])
+print(orders(7) == orders(7), orders(7) == orders(8))  # one seed, one demand; another seed, another
+print(check_order(orders(7)[0], previous=None, skus=("S1", "S2"), k=1200.0, Q=6))  # None: no constraint violated
+```
+
+A factory such as `Steady` is passed as `demand=Steady` to `build_plant`; the plant calls it once with the real context.
+
 ### The demand trace
 
 Every run writes the orders it issued to a **demand trace** (D-70), which can be given back as the `demand` of another run (D-71): the run then issues exactly those orders at their times and calls no generator. `plant.demand_trace` holds the orders issued so far as a `DemandTrace(skus, orders)`. A run to a horizon records only the orders issued before it; an order issued at or after the end is neither issued nor written, though the times of an issued order are kept even when they fall after the end.
@@ -292,7 +328,7 @@ A trace is also how the demand crosses machines. A generator that draws random n
 
 ## The first runs
 
-The block below builds SR-01 from the file form of its configuration, writes the policies of its five slots, and runs it. The policies are deliberately plain; they are the shape of what you would write, not reference policies. Each fleet has one vehicle, so the row rule of W59 never binds and is left out, and the aisle rule of W77 is kept (`view.held_aisles`) because fleets A and B share the plant's one aisle. The `run` helper builds a fresh environment from the configuration, runs to the horizon and returns the plant, the plant's KPIs and what ended the run. It then shows: the run and its trace; a replay of the trace, whose digest and KPIs are those of the first run; a failure, an undersized battery that empties after a warm-up of 300 s, with its instant and the window its KPIs cover; an invalid decision, a rest slot that stays on a service node; and a demand error, which is not a failure.
+The block below builds SR-01 from the file form of its configuration, writes the policies of its five slots, and runs it. The policies are deliberately plain, shortened forms of the policies of `examples/plant_warehouse.py` (which keeps the same class names); they are the shape of what you would write, not reference policies. Each fleet has one vehicle, so the row rule of W59 never binds and is left out, and the aisle rule of W77 is kept (`view.held_aisles`) because fleets A and B share the plant's one aisle. The `run` helper builds a fresh environment from the configuration, runs to the horizon and returns the plant, the plant's KPIs and what ended the run. It then shows: the run and its trace; a replay of the trace, whose digest and KPIs are those of the first run; a failure, an undersized battery that empties after a warm-up of 300 s, with its instant and the window its KPIs cover; an invalid decision, a rest slot that stays on a service node; and a demand error, which is not a failure.
 
 ```python { .run }
 from simulatte.failures import RunFailure
@@ -324,7 +360,7 @@ config = PlantConfig.from_dict({
 })
 
 
-class AssignAtRelease:
+class AssignWhenReleasable:
     """Area assignment: the first releasable order, by appointment, gets the first free area."""
     listens = AREA_ASSIGNMENT_TRIGGERS
 
@@ -350,12 +386,14 @@ class OldestPallets:
 
 
 def nearest(view, vehicles, pallet):
-    """The vehicle with the cheapest route to the pallet from where its next travel would start."""
-    cost = lambda agv: view.route_cost(agv, view.start_node(agv, pick_up=pallet.holder), pallet.holder)
-    return min(vehicles, key=cost, default=None)
+    """The vehicle with the cheapest route to the pallet from where its next travel would start, or None."""
+    costs = [(view.route_cost(agv, view.start_node(agv, pick_up=pallet.holder), pallet.holder), n, agv)
+             for n, agv in enumerate(vehicles)]
+    costs = [cost for cost in costs if cost[0] < float("inf")]
+    return min(costs, key=lambda cost: cost[:2])[2] if costs else None
 
 
-class StoreAndRetrieve:
+class StoreThenRetrieve:
     """Missions A and B, one per answer. A pallet ready on a line goes to the nearest free slot; else a pallet of a SKU
     that an assigned order still lacks goes to the order's next drop-off position. A request whose rack slot lies in
     an aisle held for the vehicle is passed over (one active mission per aisle)."""
@@ -376,16 +414,19 @@ class StoreAndRetrieve:
                         return Assign(pallet, position, agv)
 
 
-class Load:
-    """Missions C: the first pallet of the current column goes into the truck."""
+class LoadNextPallet:
+    """Missions C: the first pallet of the current column goes into the truck, with a vehicle the dedication allows."""
     listens = MISSIONS_C_TRIGGERS
 
     def decide(self, view):
         for order in filter(lambda o: o.truck, view.orders()):
+            truck, position = order.truck, view.truck_position(order)
+            vehicles = view.free_vehicles(view.fleet_of("C"))
+            allowed = [agv for agv in vehicles if view.dedicated_to(truck) in (None, agv) and view.dedication(agv) in (None, truck)]
             for pallet in view.pick_pallets(order)[:1]:
-                agv = nearest(view, view.free_vehicles(view.fleet_of("C")), pallet)
-                if agv and view.truck_position(order):
-                    return Assign(pallet, view.truck_position(order), agv)
+                agv = nearest(view, allowed, pallet)
+                if agv and position:
+                    return Assign(pallet, position, agv)
 
 
 class AlwaysStay:
@@ -399,8 +440,8 @@ class AlwaysStay:
 def run(config, *, demand, rest=None):
     """One run to the horizon: the plant, its KPIs and the failure or error that ended it, if one did."""
     controller = PlantController(
-        area_assignment=AssignAtRelease(), storage=NearestSlots(), retrieval=OldestPallets(),
-        missions_ab=StoreAndRetrieve(), missions_c=Load(), rest=rest or NearestParking(),
+        area_assignment=AssignWhenReleasable(), storage=NearestSlots(), retrieval=OldestPallets(),
+        missions_ab=StoreThenRetrieve(), missions_c=LoadNextPallet(), rest=rest or NearestParking(),
         charging=ThresholdThenFull() if config.energy.battery == "active" else None,
         traffic=WaitOnly(), routing=ShortestDistanceRouter(),
     )
@@ -452,9 +493,9 @@ The same scenario, as a script that also writes the configuration to a file, siz
 
 ## The KPIs
 
-`plant.attach_kpis()` attaches, before the run, the plant's own collector `PlantKPIs` to the coordinator and plan 1's `FleetKPIs` and `TrafficKPIs` to each fleet, and returns them as a `PlantCollectors` (`.plant`, `.fleets` and `.traffic` by fleet key). It raises `RuntimeError` naming `attach_kpis` once the environment is activated, because KPIs attached then would miss the start of the window, and `ValueError` when a collector of the environment already produces one of their KPIs; in both cases nothing is attached. Collectors are observers: attaching them changes no digest, draw or decision (R-05).
+`plant.attach_kpis()` attaches, before the run, the plant's own collector `PlantKPIs` to the coordinator and the fleet layer's `FleetKPIs` and `TrafficKPIs` to each fleet, and returns them as a `PlantCollectors` (`.plant`, `.fleets` and `.traffic` by fleet key). It raises `RuntimeError` naming `attach_kpis` once the environment is activated, because KPIs attached then would miss the start of the window, and `ValueError` when a collector of the environment already produces one of their KPIs; in both cases nothing is attached. Collectors are observers: attaching them changes no digest, draw or decision (R-05).
 
-KPIs are measured over the window `W = [t_0, t_1)`, `t_0 = warm_up`, `t_1 = t_0 + observation_duration`; events at `t_0` are inside and events at `t_1` are not processed. Nothing is emptied or restarted at `t_0`. The part of an activity inside the window is clipped to it, and an activity still open at `t_1` is counted in a separate "open" KPI and not as complete. A mean over no observation is **absent** from the scalars and its count is present and 0. A KPI is read as `collectors.plant.scalars()["coordinator/<name>"]`; the fleet collectors' keys are `fleet-<key>/<name>`.
+KPIs are measured over the window `W = [t_0, t_1)`, `t_0 = warm_up`, `t_1 = t_0 + observation_duration`; events at `t_0` are inside and events at `t_1` are not processed. Nothing is emptied or restarted at `t_0`. The part of an activity inside the window is clipped to it, and an activity still open at `t_1` is counted in a separate "open" KPI and not as complete. In `PlantKPIs`, a mean over no observation is **absent** from the scalars and its count is present and 0. A KPI is read as `collectors.plant.scalars()["coordinator/<name>"]`; the fleet collectors' keys are `fleet-<key>/<name>`.
 
 `PlantKPIs` (M-01 to M-09, M-11):
 
@@ -491,7 +532,7 @@ KPIs are measured over the window `W = [t_0, t_1)`, `t_0 = warm_up`, `t_1 = t_0 
 
 A mission that gives up and starts again keeps its first start, so its retry delay is part of its active time. A revoked mission is dropped.
 
-`FleetKPIs` and `TrafficKPIs` of each fleet (keys `fleet-A/...`) report the vehicle time by the eight exclusive states (`time_idle`, `time_unloaded_travel`, `time_loaded_travel`, `time_service`, `time_traffic_wait`, `time_operational_wait`, `time_charging_wait`, `time_charging`, the shares of the fleet's vehicle-time, summing to 1 for a fleet), `utilization`, `missions`, `throughput`, `mission_time`, `empty_leg_time`, `loaded_leg_time`, `mission_distance`, `request_wait`, `energy_consumed`, `energy_charged`, `charges`, and the traffic waits (`blocked_time`, `waits`, `stuck_waits`, `deadlocks_resolved`, `deadlocks_unresolved`, `reroutes`, `make_way_moves`, `give_ups`); see [Fleet KPIs](intralogistics.md#fleet-kpis) and [Traffic KPIs](intralogistics.md#traffic-kpis). **They differ from `PlantKPIs` in one place.** The fleet collector counts the vehicle's travel inside a truck in `time_service`, since the vehicle's state stays `service` through the phases of the truck's service. `PlantKPIs` follows the companion (M-10): the travel inside a truck is travel, counted apart from the drop-off, and `<t>_service_time_mean` leaves it out. The two shares of fleet C's service time therefore differ by the bed time.
+`FleetKPIs` and `TrafficKPIs` of each fleet (keys `fleet-A/...`) report the vehicle time by the eight exclusive states (`time_idle`, `time_unloaded_travel`, `time_loaded_travel`, `time_service`, `time_traffic_wait`, `time_operational_wait`, `time_charging_wait`, `time_charging`, the shares of the fleet's vehicle-time, summing to 1 for a fleet), `utilization`, `missions`, `throughput`, `mission_time`, `empty_leg_time`, `loaded_leg_time`, `mission_distance` and `charges`, with `energy_consumed` and `energy_charged` when the battery is active (`request_wait` is never reported: the plant opens no transport request), and the traffic counters (`blocked_time`, `waits`, `stuck_waits`, `deadlocks_resolved`, `deadlocks_unresolved`, `reroutes`, `make_way_moves`, `give_ups`); see [Fleet KPIs](intralogistics.md#fleet-kpis) and [Traffic KPIs](intralogistics.md#traffic-kpis). **The empty-window rule is `PlantKPIs`' only**: `TrafficKPIs` reports a name only once a wait or a deadlock has happened (a plain SR-01 run reports none of its fleets' traffic KPIs), so an absent traffic count reads as 0 in a single run; and an experiment's table treats a KPI that a replication did not report as absent, so the mean of `fleet-<key>/waits` is over the replications that had waits, not over all of them. **They differ from `PlantKPIs` in one place.** The fleet collector counts the vehicle's travel inside a truck in `time_service`, since the vehicle's state stays `service` through the phases of the truck's service. `PlantKPIs` follows the companion (M-10): the travel inside a truck is travel, counted apart from the drop-off, and `<t>_service_time_mean` leaves it out. The two shares of fleet C's service time therefore differ by the bed time.
 
 ## Failures
 
