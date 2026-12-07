@@ -6,7 +6,8 @@
  * with no such candidate is hidden, or, when forced, takes its first candidate anyway. Every request is placed: the
  * placement does not depend on what a canvas shows, so the scene places a whole map once in pixels relative to the
  * world's origin and only culls what it draws. Collisions are looked up in a hashed uniform grid, so the cost is
- * linear in the labels and obstacles.
+ * linear in the labels and obstacles, except for rectangles of more than 64 cells, which every query scans (none in
+ * today's models; quadratic in their number).
  */
 
 /** A rectangle in pixels. Two rectangles that only touch, up to `OVERLAP_EPS`, do not overlap. */

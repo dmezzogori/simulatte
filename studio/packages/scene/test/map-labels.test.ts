@@ -4,7 +4,7 @@ import { detailAt, type MapNode } from "../src/map/model";
 import { BAY_PX, DRAWN, facilityBox, outputBox } from "../src/draw/facility";
 import { fitCamera } from "../src/draw/fit";
 import { estimateWidth, lineHeight, overlaps, type Box } from "../src/draw/labels";
-import { facilityObstacles, mapLabels, onCanvas, screenBox, type MapText } from "../src/draw/map-labels";
+import { MapLabelCache, facilityObstacles, mapLabels, onCanvas, screenBox, type MapText } from "../src/draw/map-labels";
 import { OUTLINE_REACH_PX } from "../src/draw/overlay";
 import type { MapCamera } from "../src/draw/pick";
 import { loadFrame } from "./fixtures";
@@ -277,6 +277,46 @@ describe("the obstacles of a facility", () => {
     expect(found.every((o) => o.owner === "line-L1")).toBe(true);
     const output = outputBox(facility, view.nodesById, scale, view.detail)!;
     expect(found.at(-1)).toEqual({ ...screenBox(output, { x: 0, y: 0, scale }), owner: "line-L1" });
+  });
+});
+
+describe("the cache of map labels", () => {
+  /** The input of `mapLabels` for a frame projected by `projector`, as `Scene` builds it. */
+  function inputOf(projector: Projector, name: string, scale: number, selected: string | null) {
+    const map = projector.project(loadFrame(name)).map!;
+    const detail = detailAt(map, scale);
+    const facilities = map.facilities.filter((f) => DRAWN.has(f.kind));
+    const nodesById = new Map(map.nodes.map((n) => [n.id, n]));
+    return {
+      map,
+      scale,
+      detail,
+      facilities,
+      boxes: facilities.map((f) => facilityBox(f, map, nodesById, scale, detail)),
+      nodesById,
+      selected,
+      outlined: new Set(selected && facilities.some((f) => f.id === selected) ? [selected] : []),
+      nodes: map.nodes.filter((n) => detail === "true" || n.id === selected),
+      measure: estimateWidth,
+    };
+  }
+
+  it("gives what a fresh placement gives across frames, selections, scales and layouts", () => {
+    // corridor-wait and corridor-idle differ in counts and in the vehicles resting in a parking area; plant and
+    // components are other layouts; the selections are a facility, a vehicle, a node, a part and nothing
+    const frames = ["corridor-wait", "corridor-idle", "two-fleets", "plant", "components", "corridor-wait"];
+    const selections = [null, "East", "AGV-1", "W0:2", "stand-L1", "truck-1", "Rack"];
+    const projector = new Projector(loadFrame("corridor-wait").initialState ?? loadFrame("corridor-wait").state);
+    const cache = new MapLabelCache();
+    let steps = 0;
+    for (const name of frames)
+      for (const scale of [8, 30, 30, 60])
+        for (const selected of selections) {
+          const input = inputOf(projector, name, scale, selected);
+          expect(cache.place(input)).toEqual(mapLabels(input));
+          steps++;
+        }
+    expect(steps).toBe(frames.length * 4 * selections.length);
   });
 });
 

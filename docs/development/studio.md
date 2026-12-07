@@ -215,7 +215,8 @@ scale, so the result does not depend on where the camera looks: the candidates c
 its bay squares and a line's output square, and the order and the exceptions are those of the guide (the selected
 node's id and the selected facility's name are forced; node ids ignore obstacles; vehicle labels are not placed and are
 not obstacles, since they move every frame; facilities drawn as plain glyphs keep their unplaced labels). The scene
-keeps the result in a `MapLabelCache` while the scale, the level of detail, the selection, `staticGeneration`, the
+keeps the result in a `MapLabelCache` while the scale, the level of detail, the selection and its outlined set
+(the selected facility and its related vehicles), `staticGeneration`, the
 number of labelled nodes and every facility's label, count and box are unchanged, and draws only the texts on the
 canvas (`onCanvas`). In the scene `measure` is Pixi's `CanvasTextMetrics.measureText`, cached by weight, size and
 content; tests pass `estimateWidth`. Collisions are looked up in a hashed grid of 64 px cells; a rectangle that covers
