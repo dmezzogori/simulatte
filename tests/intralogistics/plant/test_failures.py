@@ -22,7 +22,7 @@ import pytest
 from simulatte.events import DomainEvent, RunFailed
 from simulatte.failures import RunFailure
 from simulatte.intralogistics.agv import AGVState
-from simulatte.intralogistics.control import Assign, Revoke
+from simulatte.intralogistics.control import Assign
 from simulatte.intralogistics.events import (
     AgvMoveEnded,
     AgvRouted,
@@ -46,7 +46,7 @@ from simulatte.intralogistics.plant import (
 )
 from simulatte.intralogistics.plant.config import PlantConfig
 from simulatte.intralogistics.traffic_policy import WaitOnly
-from tests.intralogistics.plant.policies import AssignmentNearest
+from tests.intralogistics.plant.policies import AssignmentNearest, ConfirmThenRevoke
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
     PlantInvariants,
@@ -261,30 +261,6 @@ class Tick(StrEnum):
 
     SUM = "sum"
     THIRD = "third"
-
-
-class ConfirmThenRevoke:
-    """A missions slot that, at the first pallet ready on a line, confirms an A mission of it by A-1 to the storage
-    slot's first slot, then, asked again in the round, revokes it; then None, or, with `forever`, again and again. It
-    records each answer with its instant in `answers`."""
-
-    listens = frozenset({PlantTrigger.PALLET_READY})
-
-    def __init__(self, *, forever: bool) -> None:
-        self.forever = forever
-        self.answers: list[tuple[float, str]] = []
-
-    def decide(self, view: PlantView) -> Assign | Revoke | None:
-        agv = view.fleet_of("A").vehicles[0]
-        if agv.queue:
-            self.answers.append((view.now, "revoke"))
-            return Revoke(agv.queue[0])
-        if self.answers and not self.forever:
-            self.answers.append((view.now, "none"))
-            return None
-        (pallet,) = view.ready_pallets()
-        self.answers.append((view.now, "assign"))
-        return Assign(pallet, view.storage(pallet)[0], agv)
 
 
 def test_ac45_instants_and_settling() -> None:

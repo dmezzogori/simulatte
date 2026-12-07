@@ -136,6 +136,19 @@ def test_sr01_worked_sizing() -> None:
     assert report.inputs["production.k"] == "1200"
 
 
+def test_sizing_carries_the_non_errors_of_validate_into_its_warnings() -> None:
+    """G-36: a transverse base under congestion with ``cross_aisle_capacity`` 1 sizes, and the warning of ``validate``
+    is in the report beside the sizer's own."""
+    base = sr01_sizing_base().with_overrides(
+        {"warehouse.warehouse_layout": "transverse", "network.cross_aisle_capacity": 1}
+    )
+    report = run(base)
+    assert report.ok
+    (warning,) = [p for p in report.warnings if p.rule == "G-36"]
+    assert (warning.path, warning.severity) == ("network.cross_aisle_capacity", "warning")
+    assert run(sr01_sizing_base()).warnings == ()
+
+
 def test_ac50_sr01_from_decimal_text_and_the_float_control(monkeypatch: pytest.MonkeyPatch) -> None:
     from_floats = sr01_sizing_base()
     from_text = PlantConfig.from_json(from_floats.to_json())

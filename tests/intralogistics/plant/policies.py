@@ -22,13 +22,14 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Any
 
-from simulatte.intralogistics.control import Assign, Wait
+from simulatte.intralogistics.control import Assign, Revoke, Wait
 from simulatte.intralogistics.plant.control import (
     AREA_ASSIGNMENT_TRIGGERS,
     MISSIONS_AB_TRIGGERS,
     MISSIONS_C_TRIGGERS,
     AssignArea,
     PlantController,
+    PlantTrigger,
 )
 from simulatte.intralogistics.plant.exact import exact
 from simulatte.intralogistics.policies import NearestParking, ThresholdThenFull
@@ -215,6 +216,30 @@ class AssignmentNearest:
                 if agv is not None:
                     return Assign(pallet, destination, agv)
         return None
+
+
+class ConfirmThenRevoke:
+    """A missions slot that, at the first pallet ready on a line, confirms an A mission of it by A-1 to the storage
+    slot's first slot, then, asked again in the round, revokes it; then None, or, with `forever`, again and again. It
+    records each answer with its instant in `answers`."""
+
+    listens = frozenset({PlantTrigger.PALLET_READY})
+
+    def __init__(self, *, forever: bool) -> None:
+        self.forever = forever
+        self.answers: list[tuple[float, str]] = []
+
+    def decide(self, view: PlantView) -> Assign | Revoke | None:
+        agv = view.fleet_of("A").vehicles[0]
+        if agv.queue:
+            self.answers.append((view.now, "revoke"))
+            return Revoke(agv.queue[0])
+        if self.answers and not self.forever:
+            self.answers.append((view.now, "none"))
+            return None
+        (pallet,) = view.ready_pallets()
+        self.answers.append((view.now, "assign"))
+        return Assign(pallet, view.storage(pallet)[0], agv)
 
 
 def test_controller(config: PlantConfig, *, aisle_rule: bool = True, **overrides: Any) -> PlantController:

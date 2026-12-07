@@ -146,7 +146,7 @@ def test_plant_warehouse_example_runs(capsys) -> None:
 def test_plant_warehouse_example_reports_a_failed_run(capsys) -> None:
     """The example's failure path: a missions slot that confirms and revokes an A mission for ever stalls the round at
     605 s; the example prints the kind and the time, stops there and reports order 1 as not complete."""
-    from tests.intralogistics.plant.test_failures import ConfirmThenRevoke
+    from tests.intralogistics.plant.policies import ConfirmThenRevoke
 
     example = Path(__file__).resolve().parents[2] / "examples" / "plant_warehouse.py"
     main = runpy.run_path(str(example), run_name="__headless__")["main"]
