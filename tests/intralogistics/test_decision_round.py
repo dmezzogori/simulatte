@@ -678,7 +678,7 @@ def test_a_joint_controller_may_return_a_list() -> None:
 
 def test_one_coordinator_per_environment_and_fleets_join_before_activation() -> None:
     w, c = coordinated(activate=False)
-    assert Coordinator.of(w.env) is c and c.fleets == (w.fleet,) and w.fleet.coordinator is c
+    assert Coordinator.of(w.env) is c and c.fleets == (w.fleet,) and w.fleet._coordinator is c
     with pytest.raises(ValueError, match="one coordinator per environment"):
         Coordinator(env=w.env, fleets=[])
     with pytest.raises(ValueError, match="has joined a coordinator already"):
@@ -690,7 +690,7 @@ def test_one_coordinator_per_environment_and_fleets_join_before_activation() -> 
     fresh = line_world(activate=False)
     with pytest.raises(ValueError, match="is given twice"):
         Coordinator(env=fresh.env, fleets=[fresh.fleet, fresh.fleet])
-    assert Coordinator.of(fresh.env) is None and fresh.fleet.coordinator is None  # nothing changed
+    assert Coordinator.of(fresh.env) is None and fresh.fleet._coordinator is None  # nothing changed
     w.env.activate()
     with pytest.raises(RuntimeError, match="before activation"):
         c.add(w.fleet)

@@ -410,7 +410,7 @@ def test_the_error_keeps_its_rule_and_slot_through_a_copy() -> None:
 def test_assign_then_revoke_in_one_instant_gives_both_reservations_back() -> None:
     """Review Focus 1: a mission revoked in the round in which it was confirmed (a coordinator keeps it ready)."""
     w, rules = commands_world()
-    w.fleet.coordinator = _Ready()
+    w.fleet._coordinator = _Ready()
     agv, p = w.agvs[v0], pallet(w, 0)
     origin, destination = w.source.positions[0], dest(w, "WH-B")
     mission = w.fleet.assign(p, destination, agv)
@@ -428,7 +428,7 @@ def test_assign_then_revoke_in_one_instant_gives_both_reservations_back() -> Non
 
 def test_two_replacements_then_a_revoke_give_every_reservation_back_once() -> None:
     w, rules = commands_world()
-    w.fleet.coordinator = _Ready()
+    w.fleet._coordinator = _Ready()
     agv = w.agvs[v0]
     first, second, third = (pallet(w, i) for i in range(3))
     mission = w.fleet.assign(first, dest(w, "WH-B"), agv)

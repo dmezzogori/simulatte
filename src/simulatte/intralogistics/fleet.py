@@ -114,10 +114,10 @@ class Fleet(Entity, kind="fleet"):
     The vehicles share one ``AGVType`` (``ValueError`` otherwise); the fleet takes each (``agv.fleet``,
     ``fleet.agv_added``) and places it with the traffic controller at activation. ``traffic_controller`` defaults to
     :class:`~simulatte.intralogistics.traffic.FreeFlowController`, ``router`` to
-    :class:`~simulatte.intralogistics.routing.ShortestDistanceRouter`. ``coordinator`` is set by the coordinator that
-    takes the fleet; without one, a mission given to an idle vehicle starts at once, a vehicle that becomes idle is
-    passed to the traffic controller's ``idle``, and :meth:`make_way` refuses. Its id is ``name`` when given,
-    otherwise ``fleet-<n>``. Its state (:data:`FLEET_STATE`) is the traffic counters of its vehicles.
+    :class:`~simulatte.intralogistics.routing.ShortestDistanceRouter`. The coordinator that takes the fleet records
+    itself on it, privately (W80); without one, a mission given to an idle vehicle starts at once, a vehicle that
+    becomes idle is passed to the traffic controller's ``idle``, and :meth:`make_way` refuses. Its id is ``name`` when
+    given, otherwise ``fleet-<n>``. Its state (:data:`FLEET_STATE`) is the traffic counters of its vehicles.
     """
 
     state_schema: ClassVar[StateSchema] = FLEET_STATE
@@ -159,8 +159,7 @@ class Fleet(Entity, kind="fleet"):
         """Distance added to the braking distance of a kinematic vehicle when its travels claim ahead (spec §9.3)."""
         self.rules: MissionRules = MissionRules() if rules is None else rules
         """The checks and notifications of a layer above (W49)."""
-        self.coordinator: _Coordinator | None = None
-        """The coordinator that took the fleet, set by it; None without one."""
+        self._coordinator: _Coordinator | None = None  # the coordinator that took the fleet, set by it (W80)
         env.layout.validate_fleet((*vehicles, *self.parking_areas, *self.charging_stations), self.traffic_controller)
         if any(agv.fleet is not None for agv in vehicles) or len(set(vehicles)) != len(vehicles):
             from simulatte.layout.errors import LayoutError
@@ -366,7 +365,7 @@ class Fleet(Entity, kind="fleet"):
             )
         self.rules.confirmed(mission)
         if after is None:
-            coordinator = self.coordinator
+            coordinator = self._coordinator
             if coordinator is None or self.moving(agv):
                 self.executor.start(mission)
             else:
@@ -538,7 +537,7 @@ class Fleet(Entity, kind="fleet"):
     def make_way(self, agv: AGV, target: Node | None = None, *, concerned: Sequence[AGV] = ()) -> bool:
         """The traffic controller asks the idle `agv` to make way for the waiting vehicles `concerned`: the
         coordinator's ``make_way`` decides; without a coordinator the fleet refuses (False)."""
-        coordinator = self.coordinator
+        coordinator = self._coordinator
         if coordinator is None:
             return False
         return coordinator.make_way(agv, target, concerned=concerned)

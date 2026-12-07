@@ -224,7 +224,7 @@ class TestBuildSimpleSystem:
 
         assert isinstance(system, SimpleSystem)
         assert isinstance(system.coordinator, Coordinator) and Coordinator.of(env) is system.coordinator
-        assert isinstance(system.fleet, Fleet) and system.fleet.coordinator is system.coordinator
+        assert isinstance(system.fleet, Fleet) and system.fleet._coordinator is system.coordinator
         assert isinstance(system.agvs, tuple) and system.fleet.vehicles == system.agvs
         assert all(isinstance(a, AGV) for a in system.agvs)
         assert isinstance(system.source, Buffer) and system.source.source

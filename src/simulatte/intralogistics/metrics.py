@@ -179,7 +179,7 @@ class FleetTimeSeries(Collector):
         collector sees, then kept from the events."""
         count = self._open_requests
         if count is None:
-            coordinator = cast("Coordinator | None", self._fleet.coordinator)
+            coordinator = cast("Coordinator | None", self._fleet._coordinator)
             if coordinator is None:
                 return
             count = len(coordinator.requests)

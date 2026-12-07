@@ -82,7 +82,7 @@ def test_two_prefixed_systems_compose_on_caller_network(union):
     b = build_simple_system(env, prefix="b.", nodes=roles(layout, "b." if union else ""))
     assert layout._coordinator.values.explicit_data["network"] == before
     assert [v.id for v in a.agvs + b.agvs] == ["a.agv-0", "a.agv-1", "b.agv-0", "b.agv-1"]
-    assert a.coordinator is b.coordinator and a.fleet.coordinator is b.fleet.coordinator  # one coordinator, two fleets
+    assert a.coordinator is b.coordinator and a.fleet._coordinator is b.fleet._coordinator  # one coordinator for both
     requests = [system.transfer() for system in (a, b) for _ in range(2)]
     env.run(until=120)
     assert all(r.mission is not None and r.mission.state is MissionState.CONCLUDED for r in requests)

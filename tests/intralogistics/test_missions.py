@@ -573,7 +573,7 @@ def test_a_returned_mission_is_raised_to_the_coordinator_and_a_run_without_subsc
         def make_way(self, agv: AGV, target: Any = None, *, concerned: Any = ()) -> bool:
             return False
 
-    w.fleet.coordinator = Recording()
+    w.fleet._coordinator = Recording()
     w.at(1.0, lambda: w.fleet.send(w.agvs["vehicle-1"], w.nodes["SIDE"], "rest"))
     w.env.run()
     assert (0.0, Trigger.MISSION_RETURNED, mission) in raised and (
@@ -865,7 +865,7 @@ def test_a_fleet_with_a_coordinator_asks_it_to_make_way_and_keeps_a_ready_vehicl
             asked.append(("make_way", agv, target, tuple(concerned)))
             return True
 
-    w.fleet.coordinator = Coordinator()
+    w.fleet._coordinator = Coordinator()
     assert w.fleet.make_way(agv, w.nodes["X"], concerned=[agv]) is True
     pallet = w.source.positions[0].pallet
     assert pallet is not None

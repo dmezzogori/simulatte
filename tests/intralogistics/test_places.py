@@ -64,7 +64,7 @@ class Recorder:
         self.react = react
         self.raised: list[tuple[float, StrEnum, Any]] = []
         self.ways: list[tuple[str, Node | None]] = []
-        w.fleet.coordinator = self
+        w.fleet._coordinator = self
 
     def raise_trigger(self, trigger: StrEnum, subject: object | None = None) -> None:
         self.raised.append((float(self.w.env.now), trigger, subject))

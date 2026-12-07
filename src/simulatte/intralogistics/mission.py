@@ -624,7 +624,7 @@ class MissionExecutor:
         return record
 
     def _raise(self, trigger: Trigger, subject: object) -> None:
-        coordinator = self.fleet.coordinator
+        coordinator = self.fleet._coordinator
         if coordinator is not None:
             coordinator.raise_trigger(trigger, subject)
 
@@ -632,7 +632,7 @@ class MissionExecutor:
         """`agv` is ``IDLE`` with nothing in progress: with a queued mission it is ready (the next mission starts at
         once without a coordinator, else ``VEHICLE_READY``); otherwise it is idle (``VEHICLE_IDLE``, and without a
         coordinator the traffic controller is told)."""
-        coordinator = self.fleet.coordinator
+        coordinator = self.fleet._coordinator
         if agv.queue:
             if coordinator is None:
                 self.start(agv.queue[0])
@@ -760,7 +760,7 @@ class MissionExecutor:
             return
         record.activity = "queued"
         agv.transition_to(AGVState.CHARGING_WAIT)
-        if self.fleet.coordinator is None:
+        if self.fleet._coordinator is None:
             self.traffic_controller.idle(agv)
         else:
             self._raise(Trigger.VEHICLE_IDLE, agv)
@@ -790,7 +790,7 @@ class MissionExecutor:
         record.activity = "queued"
         agv.transition_to(AGVState.CHARGING_WAIT)
         delay = charge.delay = object()
-        if self.fleet.coordinator is None:
+        if self.fleet._coordinator is None:
             self.traffic_controller.idle(agv)
         else:
             self._raise(Trigger.VEHICLE_IDLE, agv)
@@ -927,7 +927,7 @@ class MissionExecutor:
         record.activity = None
         agv.transition_to(AGVState.TRAFFIC_WAIT)  # the travel's state came back with the give-up: the delay is a wait
         delay = record.delay = _Delay(mission)
-        if self.fleet.coordinator is None:
+        if self.fleet._coordinator is None:
             self.traffic_controller.idle(agv)
         else:
             self._raise(Trigger.MISSION_RETURNED, mission)

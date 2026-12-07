@@ -232,14 +232,14 @@ class Coordinator(Entity, kind="coordinator"):
         if self.env.activated:
             raise RuntimeError("Coordinator.add: a fleet joins before activation")
         self._check_joining(fleet)
-        fleet.coordinator = self
+        fleet._coordinator = self
         self._fleets.append(fleet)
 
     @staticmethod
     def _check_joining(fleet: Fleet) -> None:
         if not isinstance(fleet, Fleet):
             raise TypeError(f"Coordinator.add: a Fleet joins a coordinator, got {type(fleet).__name__}")
-        if fleet.coordinator is not None:
+        if fleet._coordinator is not None:
             raise ValueError(f"Coordinator.add: {fleet.id} has joined a coordinator already")
 
     # Requests

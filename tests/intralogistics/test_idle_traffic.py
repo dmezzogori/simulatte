@@ -336,7 +336,7 @@ def _travel(m: MissionWorld, name: str, goal: str) -> Any:
 def chains(fleet: Fleet) -> dict[AGV, set[Node]]:
     """The nodes each vehicle made way from in its current chain of moves (``Coordinator._chains``: no public query
     exists)."""
-    return cast(Coordinator, fleet.coordinator)._chains
+    return cast(Coordinator, fleet._coordinator)._chains
 
 
 def failure(m: MissionWorld) -> RunFailure:
@@ -351,7 +351,7 @@ def failure(m: MissionWorld) -> RunFailure:
 def test_an_idle_blocker_makes_way_and_goes_idle_again() -> None:
     w = world(t_layout, {"A": "C1", "B": "STORE_OUT"}, make_way=True)
     asked = Asked()
-    cast(Coordinator, w.fleet.coordinator).controller = Controller(dispatch=asked)
+    cast(Coordinator, w.fleet._coordinator).controller = Controller(dispatch=asked)
     w.go("B", "LINE_IN")
     w.env.run()
 
