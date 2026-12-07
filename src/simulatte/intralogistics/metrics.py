@@ -57,6 +57,7 @@ if TYPE_CHECKING:  # pragma: no cover
     from simulatte.intralogistics.coordinator import Coordinator
     from simulatte.intralogistics.fleet import Fleet
     from simulatte.intralogistics.graph import Node
+    from simulatte.kpi import Window
 
 __all__ = ["FleetKPIs", "FleetTimeSeries", "TrafficKPIs"]
 
@@ -317,6 +318,14 @@ def _energy_kpi(name: str, description: str) -> KPI:
     )
 
 
+def _observed(window: Window) -> bool:
+    """Whether the run reached the observation window: it has a length, or it is closed (a failure, or the end of the
+    events, at exactly the warm-up). A count of an observed window is reported, 0 without events (W81); a run that
+    stopped before the warm-up ended, or at a horizon equal to it, has not observed its window. ``PlantKPIs`` reads the
+    state at the window's end by the same test."""
+    return window.length > 0 or window.closed
+
+
 class _Run:
     """What :class:`FleetKPIs` keeps of one mission of the fleet until it concludes or is revoked."""
 
@@ -368,10 +377,12 @@ class FleetKPIs(Collector):
       since the level rises when the charge ends;
     - ``charges``: the ``charging.started`` events of the fleet's vehicles.
 
-    A KPI without observations, or over an empty window, is left out of :meth:`scalars`; ``missions``, ``charges`` and
-    the energies are 0 over a non-empty window without one (the energies only for a fleet with a battery). Attach the
-    collector before the run. A run that ends with a :class:`~simulatte.failures.RunFailure` reports its KPIs over the
-    window up to the failure (W58).
+    The counts ``missions`` and ``charges`` are reported for a window that was observed, 0 without an event (W81): a
+    window with a length, or closed at its start (a failure at exactly the warm-up). A mean without observations, and
+    a rate, time-weighted mean or energy over a window of length 0, is left out of :meth:`scalars`; the energies are 0
+    over a non-empty window without a change (only for a fleet with a battery). A run that stopped before the warm-up
+    ended reports nothing. Attach the collector before the run. A run that ends with a
+    :class:`~simulatte.failures.RunFailure` reports its KPIs over the window up to the failure (W58).
     """
 
     kpis: ClassVar = (
@@ -570,10 +581,11 @@ class FleetKPIs(Collector):
         length = window.length
         size = len(self._agvs)
         states, busy = self._states, self._busy
+        observed = _observed(window)
         values: dict[str, float | None] = {
             "throughput": self._concluded / length if length > 0 else None,
-            "missions": float(self._concluded) if length > 0 else None,
-            "charges": float(self._charges) if length > 0 else None,
+            "missions": float(self._concluded) if observed else None,
+            "charges": float(self._charges) if observed else None,
         }
         waits = self._settled_waits.copy()
         for wait in self._waits.values():
@@ -608,6 +620,18 @@ class FleetKPIs(Collector):
 # ---------------------------------------------------------------------------------------------------------
 
 
+_TRAFFIC_COUNTS: tuple[str, ...] = (
+    "waits",
+    "stuck_waits",
+    "deadlocks_resolved",
+    "deadlocks_unresolved",
+    "reroutes",
+    "make_way_moves",
+    "give_ups",
+)
+"""The count KPIs of :class:`TrafficKPIs`, in declaration order."""
+
+
 class TrafficKPIs(Collector):
     """Traffic KPIs of a fleet (traffic spec §11.4), keyed ``"<fleet id>/<name>"``.
 
@@ -624,10 +648,10 @@ class TrafficKPIs(Collector):
     - ``give_ups``: ``mission.state_changed`` with reason ``gave_up``, a mission's unloaded travel given up in traffic
       (the give-up of a rest or make-way move emits no event and is not counted).
 
-    A KPI without observations is left out of :meth:`scalars`, so a fleet under ``FreeFlowController`` has none.
-    ``blocked_time`` is reported, possibly 0.0, once any wait of the fleet has started. Deadlocks are counted as
-    resolved or unresolved, not by action; the action is in each ``traffic.deadlock`` event. Attach the collector
-    before the run.
+    Every KPI is reported for a window that was observed (a window with a length, or closed at its start: a failure at
+    exactly the warm-up), 0 without an event (W81), so a fleet under ``FreeFlowController`` reports 0 for each; a run
+    that stopped before the warm-up ended reports none. Deadlocks are counted as resolved or unresolved, not by action;
+    the action is in each ``traffic.deadlock`` event. Attach the collector before the run.
     """
 
     kpis: ClassVar = (
@@ -665,16 +689,21 @@ class TrafficKPIs(Collector):
         self._agvs = frozenset(agv.id for agv in fleet.vehicles)
         self._open: dict[str, float] = {}  # vehicle id -> start of its open wait
         self._closed = _ExactSum()  # closed waits, clipped to the window start
-        self._seen = False
+        self._counts = dict.fromkeys(_TRAFFIC_COUNTS, 0)  # the events at or after the warm-up
+
+    def _count(self, name: str, t: float) -> None:
+        if t >= self.env.warmup:
+            self._counts[name] += 1
 
     def on_event(self, event: Event) -> None:
+        t = event.t
         if isinstance(event, TrafficDeadlock):
             if self._agvs.isdisjoint(event.agvs):
                 return
             if event.victim is not None:
-                self.observe("deadlocks_resolved", 1.0)
+                self._count("deadlocks_resolved", t)
             if event.action == "unresolved":
-                self.observe("deadlocks_unresolved", 1.0)
+                self._count("deadlocks_unresolved", t)
             return
         assert isinstance(
             event, (TrafficWaitStarted, TrafficWaitEnded, TrafficWaitStuck, AgvRouted, MissionStateChanged)
@@ -682,28 +711,27 @@ class TrafficKPIs(Collector):
         if event.agv not in self._agvs:
             return
         if isinstance(event, TrafficWaitStarted):
-            self._seen = True
-            self._open[event.agv] = event.t
-            self.observe("waits", 1.0)
+            self._open[event.agv] = t
+            self._count("waits", t)
         elif isinstance(event, TrafficWaitEnded):
             started = self._open.pop(event.agv, None)
             if started is not None:
-                self._closed.add(max(0.0, event.t - max(started, self.env.warmup)))
+                self._closed.add(max(0.0, t - max(started, self.env.warmup)))
         elif isinstance(event, TrafficWaitStuck):
-            self.observe("stuck_waits", 1.0)
+            self._count("stuck_waits", t)
         elif isinstance(event, MissionStateChanged):
             if event.reason == "gave_up":
-                self.observe("give_ups", 1.0)
+                self._count("give_ups", t)
         elif event.reason in ("blocked", "deadlock"):
-            self.observe("reroutes", 1.0)
+            self._count("reroutes", t)
         elif event.reason == "make_way":
-            self.observe("make_way_moves", 1.0)
+            self._count("make_way_moves", t)
 
     def scalar_values(self) -> Mapping[str, float | None]:
-        if not self._seen:
-            return {}
         window = self.window
+        if not _observed(window):
+            return {}
         closed = self._closed.copy()
         for started in self._open.values():
             closed.add(max(0.0, window.end - max(started, window.start)))
-        return {"blocked_time": closed.value()}
+        return {"blocked_time": closed.value()} | {name: float(count) for name, count in self._counts.items()}

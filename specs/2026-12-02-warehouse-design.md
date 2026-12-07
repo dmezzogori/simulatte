@@ -631,8 +631,9 @@ calls no generator.
 `PlantKPIs` and the generic `FleetKPIs` and `TrafficKPIs` report, over the window from the end of the warm-up to
 the horizon: orders with their deadline in the window, completed and not, with lateness; truck waits in the yard
 and stays at the dock; throughput; utilisation of docks, rack slots and staging areas; mission durations and
-distances; vehicle time by exclusive state; traffic waits, deadlocks, charges and energy. A replication that
-fails reports its measures up to the failure and is counted apart.
+distances; vehicle time by exclusive state; traffic waits, deadlocks, charges and energy. A count of a window that
+was observed is 0, never absent (W81). A replication that fails reports its measures up to the failure and is counted
+apart.
 
 ## 7. Studio
 
@@ -891,7 +892,10 @@ The decisions taken while the plans were written that plan 3 builds or consumes,
   is the environment's observation window: `[warm-up, horizon)` for a run that reaches its horizon and `[warm-up,
   t_stop]` for one that fails (companion R-08 as corrected). A mean over no observation is absent from the scalars and
   its count is present and 0; this holds for `PlantKPIs`, while plan 1's `FleetKPIs` and `TrafficKPIs` leave some
-  counts out over an empty window and are not changed.
+  counts out over an empty window and are not changed. (Annotation of 2026-12-07: W81 changes them. A count of
+  `FleetKPIs` (`missions`, `charges`) and every KPI of `TrafficKPIs` is 0, never absent, for a window that was observed,
+  one with a length or closed at the warm-up, the test by which `PlantKPIs` reads the state at the window's end; a run
+  that stopped before the warm-up ended reports none of them.)
 - **§6.6 and companion M-10, an open deviation.** `PlantKPIs` counts the travel inside a truck apart from the
   drop-off, as M-10 asks. Plan 1's `FleetKPIs` reports vehicle time by the vehicle's state, which stays `service`
   through the phases of a truck service, so its `time_service` includes that travel. Recorded, not fixed: it is

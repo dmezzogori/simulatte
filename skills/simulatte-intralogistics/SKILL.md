@@ -593,9 +593,12 @@ the run; none is attached by default.
   `missions`, `throughput`, `mission_time`, `empty_leg_time`, `loaded_leg_time`,
   `mission_distance`, `request_wait`, `energy_consumed`, `energy_charged`,
   `charges`. A run that fails reports them over the window up to the failure.
+  The counts `missions` and `charges` are 0, not absent, for a window that was
+  observed; a mean without observations is absent.
 - `TrafficKPIs(fleet)`: `blocked_time`, `waits`, `stuck_waits`,
   `deadlocks_resolved`, `deadlocks_unresolved`, `reroutes`, `make_way_moves`,
-  `give_ups`; empty under `FreeFlowController`.
+  `give_ups`; each 0, not absent, for a window that was observed (all 0 under
+  `FreeFlowController`), none before the warm-up ends.
 - `FleetTimeSeries(fleet)`: `plot_fleet_utilization()`, `plot_open_requests()`,
   `plot_throughput()`, `plot_buffer_fill()` (data in `fleet_utilization_ts`,
   `open_requests_ts`, `throughput_ts`, `buffer_fill_ts`).

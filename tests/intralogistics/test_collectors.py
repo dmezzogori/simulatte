@@ -317,13 +317,13 @@ def test_a_run_that_fails_reports_its_kpis_up_to_the_failure() -> None:
 
     fingerprint = world.env.fingerprint()
     assert fingerprint.digest is not None
-    assert fingerprint.kpis == kpis.scalars()
+    assert fingerprint.kpis == kpis.scalars() | traffic.scalars()
     values = {key.removeprefix("fleet/"): value for key, value in kpis.scalars().items()}
     assert values["time_unloaded_travel"] == 0.5 and values["time_idle"] == 0.5  # v0 travels, v1 waits charged
     assert values["missions"] == 0.0 and values["throughput"] == 0.0 and values["charges"] == 0.0
     assert values["energy_consumed"] == 20.0 and values["energy_charged"] == 0.0  # the drain at 30 is refused
     assert "mission_time" not in values and "request_wait" not in values  # closed at 0, before the window
-    assert traffic.scalars() == {}
+    assert traffic.scalars() == {f"fleet/{name}": 0.0 for name in TRAFFIC_KPIS}  # observed, nothing waited
     assert series.throughput_ts == [(0.0, 0)] and series.fleet_utilization_ts[-1][0] == 5.0
 
 
@@ -331,10 +331,10 @@ def test_fleet_kpis_without_observations() -> None:
     env = Environment()
     system = build_simple_system(env)
     kpis = FleetKPIs(system.fleet).attach(env)
-    assert kpis.scalars() == {}  # nothing observed, empty window
+    key = f"{system.fleet.id}/"
+    assert kpis.scalars() == {key + "missions": 0.0, key + "charges": 0.0}  # no run yet: the window [0, 0] is closed
 
     env.run(until=4)
-    key = f"{system.fleet.id}/"
     assert kpis.scalars() == {
         **{key + name: 1.0 if name == "time_idle" else 0.0 for name in TIME_KPIS},
         key + "utilization": 0.0,
@@ -530,7 +530,13 @@ def test_two_fleets_one_env_scoped() -> None:
         assert len(together["series"][1]) > 5  # missions concluded
         assert together["collectors"] == ["FleetKPIs", "FleetTimeSeries", "TrafficKPIs"]
         assert set(together["kpis"]) == {f"{prefix}fleet/{name}" for name in KPI_NAMES}
-    assert env.fingerprint().kpis == {**alone["a-"]["kpis"], **alone["b-"]["kpis"]}
+        assert set(together["traffic"]) == {f"{prefix}fleet/{name}" for name in TRAFFIC_KPIS}  # 0 under free flow
+    assert env.fingerprint().kpis == {
+        **alone["a-"]["kpis"],
+        **alone["a-"]["traffic"],
+        **alone["b-"]["kpis"],
+        **alone["b-"]["traffic"],
+    }
 
 
 def _scoped_system(env: Environment, prefix: str, *, shared: bool = False) -> dict[str, Any]:
@@ -554,6 +560,7 @@ def _results(scoped: dict[str, Any]) -> dict[str, Any]:
         "series": [list(ts) for ts in (series.fleet_utilization_ts, series.throughput_ts)],
         "fill": {holder: list(points) for holder, points in series.buffer_fill_ts.items() if holder in own},
         "kpis": scoped["kpis"].scalars(),
+        "traffic": scoped["traffic"].scalars(),
         "collectors": sorted(type(c).__name__ for c in system.fleet.env.collectors if c.scope is system.fleet),
     }
 
@@ -829,14 +836,58 @@ def test_traffic_kpis_clip_waits_to_the_window() -> None:
     assert _blocked_time(10.0, 30, [(4.0, _wait_started)]) == 20.0
 
 
-def test_traffic_kpis_absent_with_free_flow() -> None:
+TRAFFIC_KPIS = (
+    "blocked_time",
+    "waits",
+    "stuck_waits",
+    "deadlocks_resolved",
+    "deadlocks_unresolved",
+    "reroutes",
+    "make_way_moves",
+    "give_ups",
+)
+
+
+def test_traffic_kpis_are_0_over_an_observed_window_without_events() -> None:
+    """W81: a count of a window that was observed is 0, never absent, so a replication without a wait is a 0 in an
+    experiment's mean of ``waits``. Under free flow nothing waits: every traffic KPI is 0."""
     env = Environment(seed=3)
     system = build_simple_system(env)
     kpis = TrafficKPIs(system.fleet).attach(env)
     request = system.transfer()
     env.run(until=100)
     assert request.mission is not None and not request.mission.live
-    assert kpis.scalars() == {}
+    assert kpis.scalars() == {f"{system.fleet.id}/{name}": 0.0 for name in TRAFFIC_KPIS}
+
+
+def test_count_kpis_are_absent_when_the_window_was_not_observed() -> None:
+    """A run that stops before the warm-up ends has not observed its window: the counts are absent, as the means; a
+    wait before the warm-up does not change that."""
+    env = Environment()
+    env.configure_kpis(warmup=10.0)
+    system = build_simple_system(env, n_agvs=1)
+    fleet_kpis = FleetKPIs(system.fleet).attach(env)
+    traffic = TrafficKPIs(system.fleet).attach(env)
+    _script(env, [(1.0, _wait_started(system.agvs[0].id))])
+    env.run(until=5)
+    assert fleet_kpis.scalars() == {} and traffic.scalars() == {}
+    env.run(until=10)  # to the warm-up: the events at 10 are not processed, the window [10, 10) is empty
+    assert fleet_kpis.scalars() == {} and traffic.scalars() == {}
+
+
+def test_count_kpis_of_a_run_that_fails_at_the_warm_up_are_0() -> None:
+    """A failure at exactly the warm-up gives the window ``[t_0, t_0]``, which was observed: its counts are present and
+    0, while every KPI divided by the window's length or over no observation is absent (as ``PlantKPIs``)."""
+    world = scripted(warmup=30.0, starts={"v0": "D", "v1": "S"}, levels={"v0": 25.0, "v1": 50.0})
+    kpis = FleetKPIs(world.fleet).attach(world.env)
+    traffic = TrafficKPIs(world.fleet).attach(world.env)
+    world.at(0.0, lambda: world.charge("v1"))
+    world.request("SINK")
+    with pytest.raises(RunFailure) as failure:
+        world.env.run(until=100)
+    assert failure.value.kind == "battery_depleted" and world.env.now == 30.0
+    assert kpis.scalars() == {"fleet/missions": 0.0, "fleet/charges": 0.0}
+    assert traffic.scalars() == {f"fleet/{name}": 0.0 for name in TRAFFIC_KPIS}
 
 
 def test_traffic_kpis_leave_the_digest_alone() -> None:

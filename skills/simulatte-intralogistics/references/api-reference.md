@@ -615,8 +615,9 @@ GiveUp(retry_after=1.0)  # positive and finite
 ### TrafficKPIs
 
 `TrafficKPIs(fleet).attach(env)`: `blocked_time`, `waits`, `stuck_waits`, `deadlocks_resolved`,
-`deadlocks_unresolved`, `reroutes`, `make_way_moves`, `give_ups`, keyed `"<fleet id>/<kpi>"`; empty under
-`FreeFlowController`.
+`deadlocks_unresolved`, `reroutes`, `make_way_moves`, `give_ups`, keyed `"<fleet id>/<kpi>"`; each 0, not absent, for a
+window that was observed (a length, or closed at the warm-up), so all 0 under `FreeFlowController`; none before the
+warm-up ends.
 
 ## Fleet
 
@@ -885,7 +886,9 @@ class FleetTimeSeries(Collector):
 conclusion), `empty_leg_time` (first start to the pallet on board), `loaded_leg_time` (pallet on board to conclusion),
 `mission_distance` (arcs travelled plus the distance of service phases), `request_wait` (request opened to closed with a
 mission of the fleet). `energy_consumed`, `energy_charged` (falls and rises of the levels, the idle power not yet accounted
-included) and `charges`. A run that fails reports them over the window up to the failure.
+included) and `charges`. `missions` and `charges` are 0, not absent, for a window that was observed; a mean without
+observations, and a rate, share or energy over a window of length 0, is absent. A run that fails reports them over the
+window up to the failure.
 
 ## Builder
 

@@ -92,6 +92,42 @@ of the audit itself (`test_the_plant_audit_sees_every_form_of_naming_the_package
 added `tests/intralogistics/test_lanes.py::test_no_corridor_leaves_out_the_nodes_it_names` with the keyword
 `no_corridor` of `lane_support.lane_world`, listed under W72 below.
 
+### The fix round after the review of stage 5
+
+W81 (finding I3): a count of the fleet collectors is 0, never absent, for a window that was observed. `TrafficKPIs`
+reports its eight KPIs (`blocked_time` and the seven counts) and `FleetKPIs` its counts `missions` and `charges`
+whenever the window was observed: it has a length, or it is closed at the warm-up (a failure, or the end of the events,
+at exactly that instant), the test by which `PlantKPIs` reads the state at the window's end. Before, `TrafficKPIs`
+reported each count only after its first event in the window and `blocked_time` once any wait had started, and
+`FleetKPIs` reported `missions` and `charges` only over a window with a length. Means and rates without a denominator
+are unchanged. Cause of every item: W81. Plan 1 tests, all in `tests/intralogistics/test_collectors.py`:
+
+- `::test_a_run_that_fails_reports_its_kpis_up_to_the_failure`: `traffic.scalars() == {}` is now the eight traffic
+  KPIs at 0.0 (the window `[6, 30]` was observed and nothing waited), and `fingerprint.kpis == kpis.scalars()` is now
+  `kpis.scalars() | traffic.scalars()`, since the fingerprint merges the traffic zeros.
+- `::test_fleet_kpis_without_observations`: before any run the scalars were `{}`; they are now `missions` and
+  `charges` at 0.0. With a warm-up of 0 and no run yet, `observation_window` gives the closed window `[0, 0]`, which is
+  observed by the rule above. The expectation after `run(until=4)` is unchanged.
+- `::test_two_fleets_one_env_scoped`: `env.fingerprint().kpis` was the `FleetKPIs` scalars of the two systems alone;
+  it now also holds each system's eight `TrafficKPIs` at 0.0 (free flow). `_results` keeps the traffic scalars, which
+  must equal those of the system alone, and the test asserts their keys.
+- `::test_traffic_kpis_absent_with_free_flow` asserted `{}` for a free-flow run to 100; deleted, and replaced by
+  `::test_traffic_kpis_are_0_over_an_observed_window_without_events`, the same run with the eight KPIs at 0.0.
+- Added: `::test_count_kpis_are_absent_when_the_window_was_not_observed` (a run stopped at 5 and at 10 with a warm-up
+  of 10, a wait started at 1: both collectors report `{}`; before W81 `TrafficKPIs` reported `blocked_time` 0.0 there)
+  and `::test_count_kpis_of_a_run_that_fails_at_the_warm_up_are_0` (the `battery_depleted` failure at 30 with a
+  warm-up of 30: `missions` and `charges` at 0.0, every other `FleetKPIs` scalar absent, the eight traffic KPIs at 0.0).
+
+Two generated trace fixtures moved (`tests/core/test_trace_fixtures.py::test_generated_fixtures_canonically_up_to_date`
+compares them by canonical content), regenerated with `tests/fixtures/traces/generate.py`: the run's KPIs in
+`example_plant.simtrace` gain the eight traffic KPIs of `fleet-A`, `fleet-B` and `fleet-C`, each 0.0 (24 keys), and
+those in `example_traffic.simtrace` gain `tuggers/deadlocks_unresolved`, `give_ups`, `make_way_moves`, `reroutes` and
+`stuck_waits`, each 0.0. Nothing else in either trace changed, and their `.expected.json` files are unchanged; Studio's
+TypeScript suites, which read both, pass. No plant test, docs run block or experiment test moved (no test under
+`tests/execution` uses the fleet collectors). The guide (`docs/guides/plant.md`, "The KPIs" and
+"Failures"), the intralogistics guide's Fleet and Traffic KPIs, the API page, the skill, `CLAUDE.md` and the design
+(§6.6 and the amendment at the end of plan 3) say 0 for an observed window.
+
 The final review of part C (fix wave, finding I2: a failed replication's diagnosis is kept; Decisions, "Part C: the
 controller's rulings"). Cause: the new field `Missing.diagnosis` and the store's replication key `failure_diagnosis`
 (commit `e30422ee`). These are the plan 1 tests that changed:

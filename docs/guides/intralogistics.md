@@ -618,7 +618,7 @@ The standard search of idle vehicles (see [Idle vehicles](#idle-vehicles-make-wa
 
 | KPI | Meaning |
 |---|---|
-| `blocked_time` | time spent in waits, clipped to the observation window; reported, possibly 0.0, once any wait has started |
+| `blocked_time` | time spent in waits, clipped to the observation window |
 | `waits` | waits started |
 | `stuck_waits` | waits reported stuck |
 | `deadlocks_resolved` | `traffic.deadlock` events with a victim |
@@ -627,7 +627,7 @@ The standard search of idle vehicles (see [Idle vehicles](#idle-vehicles-make-wa
 | `make_way_moves` | make-way moves of idle AGVs |
 | `give_ups` | unloaded travels of missions given up in traffic (`mission.state_changed` with the reason `gave_up`; the give-up of a rest or make-way move emits no event and is not counted) |
 
-A KPI without observations is left out of `scalars()`, so a fleet under `FreeFlowController` reports none. Deadlocks are counted as resolved or unresolved, not by action; the action is in each `traffic.deadlock` event. Attach the collector before the run:
+Every KPI is reported for a window that was observed, 0 when its event did not happen, so a fleet under `FreeFlowController` reports 0 for each, and an experiment's mean of `waits` counts a replication without a wait as 0. A window was observed when it has a length, or is closed at its start (a run that fails at exactly the end of the warm-up); a run that stopped before the warm-up ended reports none. Deadlocks are counted as resolved or unresolved, not by action; the action is in each `traffic.deadlock` event. Attach the collector before the run:
 
 ```python
 kpis = TrafficKPIs(fleet).attach(env)
@@ -655,7 +655,7 @@ The state of each fleet also counts its traffic from the start of the run, with 
 | `energy_consumed`, `energy_charged` | the sums of the falls and of the rises of the vehicles' battery levels, each from the vehicle's level before, over the events at or after the warm-up; at the end of the window the fall from each vehicle's last reported level to its level now (the idle power not yet accounted) is added, clipped to the idle power of the window when the last report precedes it; a charge still running adds nothing to `energy_charged`, since the level rises when the charge ends |
 | `charges` | the `charging.started` events of the fleet's vehicles |
 
-A KPI without observations, or over an empty window, is left out of `scalars()`; `missions`, `charges` and the energies are 0 over a non-empty window without one (the energies only for a fleet with a battery). A replication that ends with a `RunFailure` reports its KPIs over the window up to the failure, and they are kept with the failed replication (see [Experiments](experiments.md#failed-replications)). The collectors read simulation objects through pure getters only, so attaching them does not change a run.
+The counts `missions` and `charges` are reported for a window that was observed (as for [Traffic KPIs](#traffic-kpis)), 0 without an event. A mean without observations (`mission_time` with no mission concluded, `request_wait` with no request closed), and `throughput`, a time share or an energy over a window of length 0, is left out of `scalars()`: it has no denominator. The energies are 0 over a non-empty window without a change (only for a fleet with a battery). A replication that ends with a `RunFailure` reports its KPIs over the window up to the failure, and they are kept with the failed replication (see [Experiments](experiments.md#failed-replications)). The collectors read simulation objects through pure getters only, so attaching them does not change a run.
 
 ```python
 from simulatte.intralogistics import FleetKPIs

@@ -511,7 +511,7 @@ A slot has a `listens` attribute, a `frozenset` of triggers, and a `decide(view)
 
 ## Metrics
 
-Built-in fleet collectors on the event bus. Each is bound to its fleet and attached with `collector.attach(env)`; a fleet attaches none by default. `TrafficKPIs` reports nothing for a fleet under `FreeFlowController`. The KPIs are defined in the [intralogistics guide](../guides/intralogistics.md#fleet-kpis).
+Built-in fleet collectors on the event bus. Each is bound to its fleet and attached with `collector.attach(env)`; a fleet attaches none by default. Their counts are 0, not absent, for a window that was observed; `TrafficKPIs` reports 0 for each KPI of a fleet under `FreeFlowController`. The KPIs are defined in the [intralogistics guide](../guides/intralogistics.md#fleet-kpis).
 
 ::: simulatte.intralogistics.FleetTimeSeries
     options:

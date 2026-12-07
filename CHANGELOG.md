@@ -260,6 +260,14 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
 - `build_simple_system` takes `source_capacity` and `sink_capacity` where it took inventories and capacities of
   warehouses; the default `Controller` of its coordinator charges at 60 % (a vehicle of the default 100-unit battery fails
   the run after four deliveries with the default threshold of `ThresholdThenFull()`, 0.2).
+- **The counts of the fleet collectors are 0, not absent, for a window that was observed.** `TrafficKPIs` reports
+  `blocked_time`, `waits`, `stuck_waits`, `deadlocks_resolved`, `deadlocks_unresolved`, `reroutes`, `make_way_moves`
+  and `give_ups` in every run that reaches the end of the warm-up, 0 without the event (in 0.18.0 each was left out
+  until its first event, so a fleet under `FreeFlowController` reported none), and `FleetKPIs` reports `missions` and
+  `charges` also over a window closed at the warm-up (a run that fails at that instant). An experiment's mean of a
+  count is now over all the completed replications, a replication without the event counting as 0, where it was over
+  those that had one. A run that stops before the warm-up ends reports none of them. Code that read a missing count
+  as 0 is unaffected.
 
 ### Removed
 
