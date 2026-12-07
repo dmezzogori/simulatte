@@ -67,6 +67,7 @@ from simulatte.intralogistics.plant.demand import (
     Order,
     check_order,
 )
+from simulatte.intralogistics.plant.draws import index, sampler
 from simulatte.intralogistics.plant.events import (
     AreaFreed,
     BatchAssigned,
@@ -204,11 +205,13 @@ __all__ = [
     "WarehouseConfig",
     "build_plant",
     "check_order",
+    "index",
     "mission_type",
     "plant_environment",
     "plant_geometry",
     "plant_network",
     "preflight",
+    "sampler",
     "size",
     "validate",
 ]
