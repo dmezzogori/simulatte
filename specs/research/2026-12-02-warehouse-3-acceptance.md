@@ -3,10 +3,11 @@
 ## Result
 
 Plan 3, the plant layer (Tasks 33 to 50 in three parts), is accepted on the code of `f592cf7d`, the head of stage 5c
-after the fix wave of its final review, subject to the first open item at the end of this section (the format of three
-Markdown files, which CI checks). Task 50 completed this record on 2026-12-07 and changed no code: it ran the
+after the fix wave of its final review. Task 50 completed this record on 2026-12-07 and changed no code: it ran the
 release gates, corrected the companion and the design where the building had contradicted them, and filled Evidence
-and Decisions.
+and Decisions. The one check it found failing beside the gates, the format of three Markdown files that CI checks,
+was fixed after it by `c63a0d1a`, which changes those three files only (the first item of the list at the end of this
+section).
 
 - **What is built.** `simulatte.intralogistics.plant`: the configuration with its validation, the sizer in exact
   fractions, the geometry and the generated network with two-lane backbones, lane zones and aisle zones, `build_plant`
@@ -31,13 +32,13 @@ and Decisions.
 - **Acceptance cases** (Evidence). Of the 55, 45 have their test and pass on `f592cf7d`: the 43 that plan 3 owns and
   the one each of plans 1 and 2. The 10 that plan 4 owns have no test yet.
 - **Release gates** (Gates, "Release gates on `f592cf7d`"). All the gates the plan lists pass, the PyPy lane on its
-  second run, and one check beside them fails (first open item below): the whole suite, 8,716 passed with coverage
-  99.39 %; lint, format and types clean; the documentation builds; Studio's typecheck and 801 tests; the no-subscriber
-  overhead on CPython 3.14.3 within both limits (at worst +10.0 % against a limit of +12.5 % over three runs); the two
-  generic safety benchmarks equal, count for count, to plan 2's fix result; the PyPy lane, 8,583 passed (its first run
-  failed one test of the trace writer by a race that plan 3 does not touch, reported under Gates). Measured, report
-  only: SR-01 to 3600 s in about 0.13 s of wall time, and SR-03A with 100 orders to 32,400 s in about 4.1 s, all 100
-  orders complete, at a peak memory of 61 MB.
+  second run; one check beside them failed and is fixed since (first item of the list below): the whole suite, 8,716
+  passed with coverage 99.39 %; lint, format and types clean; the documentation builds; Studio's typecheck and 801
+  tests; the no-subscriber overhead on CPython 3.14.3 within both limits (at worst +10.0 % against a limit of +12.5 %
+  over three runs); the two generic safety benchmarks equal, count for count, to plan 2's fix result; the PyPy lane,
+  8,583 passed (its first run failed one test of the trace writer by a race that plan 3 does not touch, reported under
+  Gates). Measured, report only: SR-01 to 3600 s in about 0.13 s of wall time, and SR-03A with 100 orders to 32,400 s
+  in about 4.1 s, all 100 orders complete, at a peak memory of 61 MB.
 - **Changed expectations.** Three plan 1 tests, all for the diagnosis kept with a failed replication; no plan 2
   test; none deleted. The plant's own moved expectations are listed with their causes (W72, W77 and the reviews).
 - **Amendments.** Companion, "Amendments from plan 3": the trace format (D-70 to D-72), F-14 and E-07 as rules of the
@@ -48,17 +49,27 @@ and Decisions.
 
 Open, and for whom:
 
-- **The controller of stage 5c, before the pull request.** CI's lint step runs `ruff format --check` over the whole
-  repository, which fails on `f592cf7d` for the Python blocks of three Markdown files of Task 49
+- **Closed: the format of three Markdown files.** CI's lint step runs `ruff format --check` over the whole
+  repository, which failed on `f592cf7d` for the Python blocks of three Markdown files of Task 49
   (`docs/guides/plant.md` and two files of the intralogistics skill). The plan's gate, on `src`, `tests` and
-  `benchmarks`, passes and did not see it. Found by Task 50 and not fixed by it (Gates).
+  `benchmarks`, passed and did not see it. Found by Task 50; fixed by `c63a0d1a` (`ruff format` of those blocks, no
+  other file). On `c63a0d1a`: `ruff format --check` with no path, `672 files already formatted`; `ruff check` with no
+  path clean; `tests/test_docs_run_blocks.py` and `tests/test_docs_links.py`, 5 passed. The other gates were not run
+  again on it (Gates).
+- **The coordinator, before the pull request: the PyPy lane's flaky test.**
+  `tests/core/test_kpi.py::test_writer_failure_propagates_on_samples` is a race that fails about one run in eight
+  alone on PyPy (6 of 50), and PyPy is a required lane of CI. Whether it is fixed before the pull request or accepted
+  as known is the coordinator's decision. The evidence that plan 3 does not cause it: the test and the code on its
+  path are unchanged since plan 2's final commit `7dfd1933` (Gates).
 - **Davide.** W72 to W78 are rulings of the coordinator on his delegation, and `Missing.diagnosis` is a decision of
   the controller of stage 5c; all are his to overturn. The reason of W75 was reworded by this task, the decision kept.
+  P3-D10 (the retry delay of a give-up is `traffic_wait`) and P3-D11 (AC-55 is owned by plan 3, with test policies),
+  which the plan named as deserving his ruling, have none of their own and stand as built (Decisions).
 - **The generic layer, a later fix round.** Two open deviations from the companion, recorded and not fixed: the
   diagnosis of a `deadlock` carries no missions, positions or loads (R-06), and plan 1's `FleetKPIs` counts the travel
-  inside a truck in `time_service` (M-10). The plant reads five private names of the generic layer for want of hooks
-  (the design's amendment lists them). One test of the trace writer is a race on PyPy
-  (`test_kpi.py::test_writer_failure_propagates_on_samples`, 6 failures in 50 runs alone; Gates).
+  inside a truck in `time_service` (M-10). The plant reads private names of the generic layer for want of hooks; the
+  one list of them is in the design's amendment at the end of plan 3, "Left open, and for whom". The race of the
+  trace writer's test above is in a test of the generic layer.
 - **Plan 4.** Its ten acceptance cases and three regressions; the named policies with W77 and W78 and their own
   chronology of SR-01's first order; the view's occupancy of rows and nodes (F-22); `StayInPlace` out of the named
   registry. One measurement of this task for it: under free flow a rest slot that leaves a vehicle in an aisle starves
@@ -74,7 +85,12 @@ Every plan 1 or plan 2 test whose expectation changed in plan 3, and every plant
 was first pinned, is listed below, newest first, with its cause. In the whole of plan 3 three plan 1 tests changed an
 expectation, all three by the final review of part C (next paragraph); no plan 2 test did, and no plan 1 or plan 2
 test was deleted. Plan 1 and plan 2 tests that were added, or that list a new example, guide or fixture, are named as
-additions.
+additions. Two sets of additions to generic test modules belong to earlier parts: Task 33 (`34078a2a`) added 72 lines
+to `tests/intralogistics/test_import_audit.py`, the two checks that the generic layer does not import the plant
+(`test_plant_is_not_imported_by_the_generic_layer`, `test_no_module_outside_the_plant_package_names_it`) and a test
+of the audit itself (`test_the_plant_audit_sees_every_form_of_naming_the_package`); W72 (`fbea3ec7`, `69b8ee4d`)
+added `tests/intralogistics/test_lanes.py::test_no_corridor_leaves_out_the_nodes_it_names` with the keyword
+`no_corridor` of `lane_support.lane_world`, listed under W72 below.
 
 The final review of part C (fix wave, finding I2: a failed replication's diagnosis is kept; Decisions, "Part C: the
 controller's rulings"). Cause: the new field `Missing.diagnosis` and the store's replication key `failure_diagnosis`
@@ -1195,7 +1211,11 @@ lists with aligned comments, and signatures longer than 120 characters; the outp
 `scratch/task50/ruff-format-whole-repo.txt`). Task 50 edits none of the three and does not fix them: the documentation
 is final for this task, and the guide's blocks are executed by tests, which a reformat must run again. **It must be
 fixed before the pull request's lint lane can pass** (`ruff format` on the three files, then the documentation tests
-and the build). `ruff check` with no path, as `publish.yml` runs it, passes.
+and the build). `ruff check` with no path, as `publish.yml` runs it, passes. **Fixed since by `c63a0d1a`**, which
+formats those blocks and changes nothing else: on it `ruff format --check` with no path gives `672 files already
+formatted`, `ruff check` with no path is clean, and `tests/test_docs_run_blocks.py` and `tests/test_docs_links.py`
+pass (5 passed, without coverage). The gates of the table above were run on `f592cf7d` and not again on `c63a0d1a`,
+which differs from it in those three Markdown files only.
 
 The two generic benchmarks ran because of W72's keyword `ReservationController(no_corridor=)`, empty by default, and
 of the experiments' field `Missing.diagnosis`; neither is on their path, and the counts say so.
@@ -1226,8 +1246,9 @@ then raised by one of them. Run alone on PyPy the test failed in 6 of 50 runs (1
 the environment's interpreter, those five at the second sample); on CPython 3.14.3 in none of 40. The test, of 2026-10
 and unchanged since, and the code on its path (`kpi.py`, `trace/`, `events.py`, `environment.py`) are identical to
 those of plan 2's final commit `7dfd1933`, whose PyPy lane passed, so plan 3 does not cause it. The product does what
-it should in both orders: the writer's error is raised by the next sample. It is a defect of the test, for a fix round
-of the generic layer; CI's PyPy lane can fail on it, at a rate not measured on Linux.
+it should in both orders: the writer's error is raised by the next sample. It is a defect of the test; CI's PyPy lane,
+a required lane, can fail on it, at a rate not measured on Linux. Whether the test is fixed before the pull request or
+left for a fix round of the generic layer is the coordinator's decision.
 
 **SR-01 and SR-03A with 100 orders (report only).** `scratch/task50/measure.py` builds the plant with
 `test_controller` (W77's rule on, `WaitOnly`), activates it and runs it to its horizon under a cap of SimPy steps, one
@@ -1259,8 +1280,10 @@ and a cap of 300,000 SimPy steps, with the digest on.
 | SR-01 under free flow, `NearestParking` | to 3600, no failure; orders complete at 2052.3, 2653.9, 3252.3 | 13 moves to parking areas | |
 | SR-01 under free flow, `StayInPlace` | to 3600, no failure, **no order complete**; 638 steps | none: no vehicle is moved and none is failed | `A-1` ends idle on `W0:5`, a service node, and `B-1` and `C-1` never leave their parking nodes |
 
-So under `congestion` the stock slot never stays in place on a service node and fails nothing, and under free flow
-it leaves the vehicle where its mission ended, as the corrected texts say. The last row is what the guide states for
+So under `congestion` the stock slot never stays in place on a service node and fails nothing: it behaves as a
+parking policy, which in SR-01 gives `NearestParking`'s run and in SR-03A another run, since its choice of parking
+area can differ. Under free flow it leaves the vehicle where its mission ended. The corrected texts say both halves,
+each with its mode. The last row is what the guide states for
 free flow: `A-1` rests in the aisle between its missions, so by the aisle rule of the test policies (W77) the aisle is
 held for `B-1` throughout and no B mission is given (the reading of the counts above, not traced event by event). It
 is a property of that rule with a rest slot that leaves vehicles in aisles, recorded for plan 4.
@@ -1282,7 +1305,7 @@ and how it stands after the building. W ids are the design's (§4).
 | P3-D1 | Two-lane interface backbones (W39; companion G-36) | Confirmed by Davide on 2026-12-02, who decided W59 with it. Amended by his rulings W70 and W71 at Task 37's gate (2026-12-06), and by W72 and W73 of the coordinator on his delegation (the same evening) | Built. The residual cycle stands with two pinned examples; the third no longer forms in the plant ("Two-lane backbones"; "W72") |
 | P3-D2 | The fixed rules run once per settle pass, production then admission (W50) | Confirmed by Davide on 2026-12-02 | Built (Tasks 40 and 43) |
 | P3-D3 | Plant rules inside the fleet's transaction (W49) | Confirmed by Davide on 2026-12-02; built by plan 1, Task 9 | `PlantRules` is one `MissionRules` |
-| P3-D4 | Extension points of the coordinator (W49) | Confirmed by Davide on 2026-12-02; built by plan 1, Task 10 | Used as written; three needs they do not cover are met through private names of the generic layer (Task 41, below; follow-ups in the design's amendment) |
+| P3-D4 | Extension points of the coordinator (W49) | Confirmed by Davide on 2026-12-02; built by plan 1, Task 10 | Used as written; what they do not cover is met through private names of the generic layer (Task 41, below), listed once in the design's amendment at the end of plan 3, "Left open, and for whom" |
 | P3-D5 | The configuration's form: the companion's parameter names, `None` for a value not given, `Decimal` numbers | No ruling of its own | Built (Task 33). The fix wave of part A added that a default depending on another value follows it (X-14) |
 | P3-D6 | `composition` optional in plan 3 (W45) | Confirmed by Davide on 2026-12-05 (blanket confirmation) | Built (Task 34) |
 | P3-D7 | Slots see `ShippingOrder`, never the demand's `Order` with its deviation | W76 (the coordinator on Davide's delegation, 2026-12-06) answers the point the gate review raised for Davide: a slot may read the demand's laws from the configuration, never a realisation before its event | Built (Tasks 38, 43 and 45; AC-14 and AC-41 check it) |

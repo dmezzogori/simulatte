@@ -100,15 +100,16 @@ fixed and checked by the simulator; every decision they leave open is taken by a
   `N_y > n_cross_aisles` for a transverse one; that parking capacities hold the vehicles placed in them at the start
   (G-35); and, under shared management, that fleets A and B have the same vehicle parameters (F-02). A physical or
   geometric violation prevents the run. A manual count below the sizer's nominal estimate is a warning, not an error
-  (S-40). (Corrected after plan 3. As first written this rule also listed two checks that `validate` does not make,
-  because no configuration can break what they guard: "that every network element is connected (G-30)", since the
-  network is generated from the configuration by one procedure and never given, so its connection is a property of the
-  generator, tested in `test_network.py` (every service node of SR-01 reachable both ways, AC-49; the networks of
-  SR-03A, of the taller docks of AC-13 and of 200 random plants strongly connected); and "the compatibility of
-  vehicles, services, parking areas and stations (F-04)", which the builder sets from each fleet's role and no
-  parameter changes. Severities: a problem has a severity, `error`, `warning` or `notice`, and `validate` returns
-  errors only in 0.19.0 as plan 3 builds it; the warnings of S-40 are problems of severity `warning` in the sizing
-  report, not in `validate`'s result, and the notices of D-32 and D-47 belong to the built-in generator of plan 4.)
+  (S-40). (Corrected after plan 3. As first written this rule also listed two checks that `validate` does not make.
+  "That every network element is connected (G-30)": the network is generated from the configuration by one procedure
+  and never given, so its connection is a property of the generator, checked by tests and not by `validate`
+  (`test_network.py`: every service node of SR-01 reachable both ways, AC-49; the networks of SR-03A, of the taller
+  docks of AC-13 and of 200 random plants strongly connected). No rule proves it for every configuration. "The
+  compatibility of vehicles, services, parking areas and stations (F-04)": the builder sets it from each fleet's role
+  and no parameter changes it. Severities: a problem has a severity, `error`, `warning` or `notice`, and `validate`
+  returns errors only in 0.19.0 as plan 3 builds it; the warnings of S-40 are problems of severity `warning` in the
+  sizing report, not in `validate`'s result, and the notices of D-32 and D-47 belong to the built-in generator of plan
+  4.)
 - **X-13.** Parameters of a mode that is not selected need not be supplied, and are not checked.
 - **X-14.** Changing a count recomputes the geometry and estimates that depend on it without overwriting any other
   count given by hand.
@@ -791,7 +792,9 @@ P(mono)              = Σ_z w_z × P(mono | z)
 ### 5.8 Trace and visibility
 
 - **D-70.** Every run writes the orders it issued to a demand trace, a hashed file (W9): sequence number, issue,
-  ordered composition, profile index when there is one, appointment, deviation and deadline. An order whose issue
+  ordered composition, profile index when there is one, appointment, deviation and deadline. (As built by plan 3:
+  every run records its issued orders, and the file is written when the environment has an artifacts directory,
+  `env.artifacts_dir`; the format and the hash are fixed in "Amendments from plan 3".) An order whose issue
   time is at or after the end of the run is not issued and not written; the times of an issued order are kept even
   when they fall after the end.
 - **D-71.** A run given a demand trace issues exactly its orders at their times and calls no generator; compared
@@ -1307,14 +1310,16 @@ F-14.
 A `Stay` for a vehicle on a service node is invalid (F-13). The stock rest policy `StayInPlace` of the design is not
 among the plant's named rest policies in 0.19.0 (W75). Every plant mission ends on a service node (a rack's aisle
 node, a staging position, a dock node), where a `Stay` is invalid under a traffic controller that controls occupancy
-(`stay_on_service_node`). The stock slot does not answer `Stay` there: it sends the vehicle to the node of the
-standard search (W56), a parking area of its fleet when one has a place, so in the plant it never stays in place and
-is not a distinct reference policy. Under free flow the rule is not checked (F-33, design §5.4) and it leaves
-vehicles on service nodes. It does not fail the run; a rest slot that answers `Stay` on a service node does. The
-generic slot stays in the library and a user may pass it. (Corrected after plan 3: as first written under W75, this
-note said that `StayInPlace` is invalid in the plant whenever a vehicle is on a service node and fails by
-construction. The decision of W75 stands; its reason is the one given here.)
-`StandardTrafficPolicy` and `EnergyAware` (design §5.4) may be chosen too.
+(`stay_on_service_node`). Under `congestion` the stock slot does not answer `Stay` there: it sends the vehicle to the
+node of the standard search (design §5.4), a parking area of its fleet when one has a place. So under congestion it
+never stays in place: it behaves as a parking policy, whose choice of area can differ from `NearestParking`'s. Under
+free flow the rule is not checked (F-33, design §5.4) and the slot does stay in place: it leaves vehicles on service
+nodes, which with the aisle rule of the reference policies (F-34's neighbourhood, W77) stops retrieval. In neither
+mode does it do what a reference rest policy of its name should. It does not fail the run; a rest slot that answers
+`Stay` on a service node under congestion does. The generic slot stays in the library and a user may pass it.
+(Corrected after plan 3: as first written under W75, this note said that `StayInPlace` is invalid in the plant
+whenever a vehicle is on a service node and fails by construction. The decision of W75 stands; its reason is the one
+given here.) `StandardTrafficPolicy` and `EnergyAware` (design §5.4) may be chosen too.
 
 ## 16. Reference scenarios
 
@@ -1617,7 +1622,7 @@ there; each row says when Davide confirmed it.
 | K-02 | Levels given by `n_levels` | Kept; one level allowed | W31 |
 | F-08 | R-31: a path absent before assignment means waiting | Confirmation requires a route; naming an unreachable destination is invalid | Design §5.3 |
 | F-13, A-34 | R-29: after a B drop-off, parking is obligatory unless charging | The vehicle must leave the area; the rest slot chooses where | Design §6.3, §5.4 |
-| F-13 | `idle_behavior = stay_in_place` | A `Stay` for a vehicle on a service node is invalid (as first written here: "`StayInPlace` is invalid on a service node"; the stock slot of that name answers no `Stay` there and moves the vehicle off, see "Amendments from plan 3") | Design §5.4 |
+| F-13 | `idle_behavior = stay_in_place` | A `Stay` for a vehicle on a service node is invalid (as first written here: "`StayInPlace` is invalid on a service node"; under `congestion` the stock slot of that name answers no `Stay` there and moves the vehicle off, and under free flow the rule is not checked, see "Amendments from plan 3") | Design §5.4 |
 | §2.3, S-04 | Production time per SKU against one scalar | A scenario value overridable per SKU | Inconsistency resolved |
 | G-24, S-23 | `offset_warehouse` and `y_offset_warehouse`; `N_lines_auto` and `N_lines_computed`; `t_line_occupancy` and `t_line_occupancy_nominal`; `d_A` and `d_unloaded_A`/`d_loaded` | One name each: `y_offset_warehouse`, `N_lines_auto`, `t_line_occupancy`, `d_A` (and `d_B`) | Inconsistency resolved |
 | F-24 | Area-assignment trigger "AGV available" | Dropped: assignment needs no vehicle | Inconsistency resolved; design §6.4 |
@@ -1669,7 +1674,7 @@ there; each row says when Davide confirmed it.
 | G-38 | This document as first written: a rack aisle is a chain of nodes with corridors derived by the controller | Each service aisle is one zone of capacity 1 with hold-back over its non-crossing nodes, no corridor over it (generic keyword `no_corridor`) | W72, the coordinator on Davide's delegation, 2026-12-06; extends W67 |
 | K-03, AC-21 | An aisle node serves one vehicle at a time, the arriving vehicle waits (`operational_wait`) | In the plant under congestion the second vehicle waits outside the aisle (G-38); the `operational_wait` at a rack node arises under free flow only; AC-21's test is the generic rack test | W72 |
 | F-34, §15 | W72 as first ruled: the reference policies keep at most one active mission per rack aisle | Suspended at 18:35, then in force: the reference policies keep at most one active mission per rack aisle, asked again at `AISLE_LEFT`, a held aisle going to the oldest open request whatever its fleet | W72 as amended at 18:35; W77 (19:50) and W78 (20:15), the coordinator on Davide's delegation, 2026-12-06 |
-| F-13, §15 | `StayInPlace` listed as invalid on a service node | Not among the plant's named rest policies in 0.19.0; the generic slot stays and a user may pass it. Reason as corrected after plan 3: in the plant the stock slot never stays in place (every mission ends on a service node, and there it sends the vehicle to the node of the standard search, a parking area when one has a place), so it is not a distinct reference policy; it does not fail the run, as the ruling's first wording had it | W75, the coordinator on Davide's delegation, 2026-12-06 (plan 4); wording corrected by plan 3, Task 50 |
+| F-13, §15 | `StayInPlace` listed as invalid on a service node | Not among the plant's named rest policies in 0.19.0; the generic slot stays and a user may pass it. Reason as corrected after plan 3: every plant mission ends on a service node; under `congestion` the stock slot never stays in place there (it sends the vehicle to the node of the standard search, a parking area when one has a place) and so behaves as a parking policy, whose choice of area can differ from `NearestParking`'s; under free flow it leaves vehicles on service nodes, which with the aisle rule stops retrieval. It does not fail the run, as the ruling's first wording had it | W75, the coordinator on Davide's delegation, 2026-12-06 (plan 4); wording corrected by plan 3, Task 50 |
 | D-72, F-22 | This document as first written: slots never see the deviation before the arrival | A slot may read the demand's laws from the configuration, including the deviation law, and never a realisation before its event | W76, the coordinator on Davide's delegation, 2026-12-06 |
 | G-37 | This document as first written: silent on speed and battery | Vehicles are not slowed as their battery drains | Planning, W52 (plan 3, Task 38); confirmed by Davide on 2026-12-05 (blanket confirmation, design §4) |
 | F-21 | This document as first written: fixed rules applied "with the physical updates", in no stated order | Production assignment, then admission, once per settle pass, before the slots | Planning, W50 (plan 3 P3-D2); confirmed by Davide on 2026-12-02 |
@@ -1691,12 +1696,12 @@ there; each row says when Davide confirmed it.
 ## Amendments from plan 3
 
 Written on 2026-12-07 by the last task of plan 3 (Task 50), on the code of `f592cf7d`. Plan 3 built this document's
-rules except the built-in demand generator (§5.2 to §5.7, D-10 to D-60, of which plan 3 builds only the bounds of
-D-12 and the mean of D-13) and the named
-reference policies of §15, which are plan 4's; where a rule names a reference policy, plan 3's tests run the test
-policies of `tests/intralogistics/plant/policies.py`, which choose as the reference policies do for SR-01's first order
-(the acceptance record of plan 3, `specs/research/2026-12-02-warehouse-3-acceptance.md`, "The test policies choose as
-the reference policies"). Each addition and each correction below has a line in Appendix A.
+rules except the built-in demand generator (§5.2 to §5.7, D-10 to D-60, of which plan 3 builds only the bounds of D-12
+and the mean of D-13) and the named reference policies of §15, which are plan 4's; where a rule names a reference
+policy, plan 3's tests run the test policies of `tests/intralogistics/plant/policies.py`, which choose as the
+reference policies do for SR-01's first order (the acceptance record of plan 3,
+`specs/research/2026-12-02-warehouse-3-acceptance.md`, "The test policies choose as the reference policies"). Each
+addition and each correction below has a line in Appendix A.
 
 ### What was checked
 
@@ -1785,11 +1790,14 @@ Each was contradicted by what was built, and is corrected where it stands, with 
   answers no `Stay`: it sends the vehicle to the node of the standard search, the node of a parking area of its fleet
   when one has a place (`simulatte.intralogistics.policies`, the stock rest slots). What is invalid is a `Stay` for a
   vehicle on a service node, which a rest slot of the user's may answer. The decision of W75 stands, for a truer
-  reason: every plant mission ends on a service node, so in the plant the slot never stays in place and is not a
-  distinct reference policy. Measured by Task 50 with the test policies: SR-01 with `StayInPlace` as its rest slot has
-  the digest of SR-01 with `NearestParking`; SR-03A completes the same seven orders at the same instants, every rest
-  decision a move to a parking area and none a `Stay` (acceptance record, Gates). This is a correction of the wording
-  of a ruling of the coordinator, recorded as such.
+  reason, which has one half for each mode. Every plant mission ends on a service node. Under `congestion` the slot
+  never stays in place and behaves as a parking policy. Measured by Task 50 with the test policies (acceptance record,
+  Gates): SR-01 with `StayInPlace` as its rest slot has the digest of SR-01 with `NearestParking`; SR-03A completes the
+  same seven orders at the same instants, every rest decision a move to a parking area and none a `Stay`, but it is
+  another run with another digest, since with two parking areas the standard search does not always choose the one
+  `NearestParking` does (40, 28 and 14 moves to the three areas against 37, 32 and 14). Under free flow the slot does
+  stay in place, since nothing obliges a vehicle to move off a service node there, and with the aisle rule that stops
+  retrieval (next point). This is a correction of the wording of a ruling of the coordinator, recorded as such.
 - **F-33 and F-13: free flow.** F-33 said that every rule that is not circulation holds under free flow. F-13 does not:
   the service-node rule is checked only under a traffic controller that controls occupancy (design §5.4). Under free
   flow a `Stay` on a service node is accepted and a vehicle may rest in an aisle, a row or at a dock.
@@ -1798,7 +1806,8 @@ Each was contradicted by what was built, and is corrected where it stands, with 
   test policies' aisle rule runs to its horizon without a failure and completes no order, the A vehicle resting in the
   aisle between its missions (with `NearestParking` it completes its three orders at SR-01's instants).
 - **X-12: what validation checks.** `validate` makes neither the connectivity check (G-30) nor the compatibility check
-  (F-04): no configuration can break either, since the network is generated and the compatibility is set by the
+  (F-04). The network is generated, and that it is connected is a property of the generator, checked by tests (SR-01,
+  SR-03A, AC-13 and 200 random plants in `test_network.py`) and not by `validate`; the compatibility is set by the
   builder. It returns errors only; the warnings of S-40 are in the sizing report, and the notices of D-32 and D-47 are
   the built-in generator's.
 - **F-24: the rest slot's triggers.** The stock rest slots answer no `Wait` and listen to no timer; they listen also to
@@ -1809,7 +1818,9 @@ Each was contradicted by what was built, and is corrected where it stands, with 
 
 ### Open deviations, recorded and not fixed
 
-Both are in the generic layer, which plan 3 does not change:
+Both are in code of the generic layer that plan 3 leaves as plan 1 built it (plan 3's own generic changes are the
+keyword `no_corridor` of `ReservationController`, W72, and the diagnosis kept in `experiments/results.py` and
+`execution/store.py`):
 
 - **R-06.** The diagnosis of a `deadlock` gives the instant, the vehicles, the resources each holds and requests and
   the vehicles whose resolution was tried; it gives no missions, positions, loads or outcome per attempt.
