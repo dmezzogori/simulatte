@@ -1051,7 +1051,8 @@ rule names, `PLANT_RULE_IDS` the companion id of every rule name it can meet (th
 
 `PlantView` (the generic `View` and): `k`, `config`, `orders()`, `releasable()`, `eligible()`, `lines()`, `batches()`,
 `ready_pallets()`, `ready_at(pallet)`, `racks()`, `free_slots()`, `level_height(slot)`, `entered_at(pallet)`, `aisle_of(slot)`,
-`vehicle_aisle(agv)`, `held_aisles(agv)`, `stock(sku)`, `commitment(pallet)`, `commitment_states(order, sku=None)`,
+`vehicle_aisle(agv)`, `held_aisles(agv)`, `row_of(position)`, `vehicle_row(agv)`, `held_rows(agv)` (F-34, W83),
+`stock(sku)`, `commitment(pallet)`, `commitment_states(order, sku=None)`,
 `ordinal(pallet)`, `areas()`, `free_areas()`, `order_of(area)`, `drop_position(order)`, `pick_pallets(order)`, `docks()`,
 `dock_queue(dock)`, `yard()`, `truck_position(order)`, `fleet_of(role)`, `free_vehicles(fleet)`, `dedication(agv)`,
 `dedicated_to(truck)`, `start_node(agv, pick_up=)`, `distance(origin, destination, loaded=)`, `route_length(...)`, `storage(pallet)`,

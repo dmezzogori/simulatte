@@ -41,6 +41,9 @@ __all__ = ["COMMITMENT_STATES", "CommitmentState", "PlantView"]
 _A_DONE = frozenset({MissionState.CONCLUDED, MissionState.REVOKED})
 """The states in which an A mission no longer holds its aisle (W77)."""
 
+_DONE = _A_DONE
+"""The states in which a B or C mission no longer holds its row (F-34): concluded or revoked."""
+
 _B_TO_PICK = frozenset({MissionState.CONFIRMED, MissionState.UNLOADED_TRAVEL, MissionState.PICKING_UP})
 """The states in which a B mission still holds its aisle: until its pallet is picked up (W77)."""
 
@@ -57,11 +60,12 @@ class PlantView(View):
 
     It holds every query of the generic view and the plant's: the orders, the production lines and the batches, the
     pallets ready on the lines, the racks and their free slots, the aisle of a slot and the aisles held for a vehicle
-    (W72), the warehouse entry of a pallet, the staging areas and the orders they hold, the stock and the commitment
-    of pallets with each order's committed pallets by state, the position each order's next drop-off may take, the
-    pallets its C missions may pick and the truck position they may fill, the docks with their queues and the yard,
-    the fleets by role and their free vehicles, the dedication of C vehicles to trucks, lengths over the plant's
-    network, and the storage and retrieval slots' answers.
+    (W72), the warehouse entry of a pallet, the staging areas and the orders they hold, the row of a staging position
+    and the rows held for a vehicle (F-34, W83), the stock and the commitment of pallets with each order's committed
+    pallets by state, the position each order's next drop-off may take, the pallets its C missions may pick and the
+    truck position they may fill, the docks with their queues and the yard, the fleets by role and their free
+    vehicles, the dedication of C vehicles to trucks, lengths over the plant's network, and the storage and retrieval
+    slots' answers.
     Lists are tuples in a fixed order.
     """
 
@@ -222,6 +226,60 @@ class PlantView(View):
                         continue
                     if aisle is not None:
                         held.add(aisle)
+        return frozenset(held)
+
+    # Rows (F-34, W83, G-34)
+
+    def row_of(self, position: Position) -> str | None:
+        """The id of the lane zone (``lane:SA<g>.<a>:<r>``, G-34) of the row of the staging position `position`, or
+        None for a position that is not a position of the plant's staging areas."""
+        area = position.holder
+        if not isinstance(area, StagingArea) or not any(area is known for known in self._plant.areas):
+            return None
+        return self._plant.row_at(position.node)
+
+    def vehicle_row(self, agv: AGV) -> str | None:
+        """The row `agv` is in (W83): the lane zone of the node its motion goes to while it moves, else of its node
+        (a row's access nodes and positions); None for a vehicle elsewhere or without a node. A vehicle that departs out
+        of a row is out of it from its departure, when ``ROW_LEFT`` is raised."""
+        motion = agv.motion
+        if motion is not None:
+            target = motion.get("to")
+            return self._plant.row_at(target) if isinstance(target, str) else None
+        if not agv._has_node():
+            return None
+        node = agv.current_node
+        return None if node is None else self._plant.row_at(node)
+
+    def held_rows(self, agv: AGV) -> frozenset[str]:
+        """The rows held for `agv` (F-34, W59, W83: a rule of the reference policies, not of the plant): a row is held
+        for it while another vehicle of the plant is in it (:meth:`vehicle_row`), or while another vehicle's mission,
+        confirmed and not concluded, in progress or queued, has its staging-side position there: the destination of a
+        B mission, the origin of a C mission (a C mission holds its row through its loaded travel to the truck). A
+        policy that gives `agv` no mission whose staging-side position is in one of them keeps at most one active
+        mission per row, for fleet C as for fleet B; it is asked again at ``ROW_LEFT``, ``MISSION_REVOKED`` and the
+        triggers of a vehicle's mission ending. As for :meth:`held_aisles`, a vehicle whose segment out of a row stalls
+        (an infinite travel time) counts as out of the row from the stall, with no departure told."""
+        held: set[str] = set()
+        for fleet in self.fleets():
+            for other in fleet.vehicles:
+                if other is agv:
+                    continue
+                row = self.vehicle_row(other)
+                if row is not None:
+                    held.add(row)
+                for mission in (other.mission, *other.queue):
+                    if mission is None or mission.state in _DONE:
+                        continue
+                    kind = mission_type(mission.origin)
+                    if kind == "B":
+                        row = self.row_of(mission.destination)
+                    elif kind == "C":
+                        row = self.row_of(mission.origin)
+                    else:
+                        continue
+                    if row is not None:
+                        held.add(row)
         return frozenset(held)
 
     def stock(self, sku: SKU) -> tuple[Pallet, ...]:

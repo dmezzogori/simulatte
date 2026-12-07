@@ -166,6 +166,47 @@ block; it was run once by hand against a two-replication experiment of `plant_mo
 stuck wait to the horizon as a `stalled` failure for the release after, with the measurement it needs), the skill's API
 reference, `CLAUDE.md` and the changelog say so.
 
+W83 (finding T1): the view's row queries and the row rule in the example's and the guide's policies. `PlantView`
+gains `row_of(position)` (the lane zone of a staging position's row, `lane:SA<g>.<a>:<r>`), `vehicle_row(agv)` and
+`held_rows(agv)`, mirroring the aisle queries; `PlantCoordinator.row_at(node)` gives a node's row. A vehicle counts as
+in a row by the node its motion goes to, so at the instant of `ROW_LEFT` the vehicle leaving a row is out of it; a row
+is held for a vehicle while another vehicle is in it or another vehicle's mission, confirmed and not concluded, has its
+staging-side position there (a C mission holds its row through its loaded travel to the truck, as F-34 says). The
+missions slots of `examples/plant_warehouse.py` and of the guide keep the row rule for fleets B and C beside the aisle
+rule; the guide's slots share a helper `unheld(view, agv, *positions)`, and its C slot, like the example's, now walks
+every pallet of the pick column instead of the first only. The test policies of `tests/intralogistics/plant/policies.py`
+are unchanged. Cause of every item: W83.
+
+- No expectation moved. The example prints what it printed (three orders completed, order 1 loaded at 2052.3 s, 30, 30
+  and 18 missions, demand trace `sha256:8f699a66...`): with one vehicle a fleet in SR-01 neither rule changes a
+  decision. `example_plant.simtrace` regenerates canonically equal
+  (`tests/core/test_trace_fixtures.py::test_generated_fixtures_canonically_up_to_date` passes unchanged), and the
+  guide's four run blocks print, byte for byte, what they printed before the change (compared by hand).
+- Changed: `tests/intralogistics/plant/test_slot_contract.py::_answers` asks the three new queries, since
+  `::test_w80_what_a_policy_may_read_reaches_no_realisation_of_the_demand` asserts that every query of the view is
+  asked; it passes with them.
+- Added, `tests/intralogistics/plant/test_rows.py`: `::test_row_of_names_the_lane_zone_of_a_staging_position`;
+  `::test_a_row_is_held_by_a_vehicle_in_it_and_by_a_mission_until_concluded` (SR-01 to 2100 with the test policies:
+  `held_rows` of C-1, B-1 and A-1 against the missions' times and the vehicles' rows at every mission change and
+  departure, a C mission holding its row on its loaded travel, and the row a vehicle leaves free at its `ROW_LEFT`);
+  `::test_the_row_queries_at_a_row_left_of_order_1` (B-1's first departure out of `lane:SA0.0:3` at its `ROW_LEFT`: out
+  of the row, the row not held for C-1, its next mission's row held); and
+  `::test_without_the_row_rule_two_c_vehicles_deadlock_at_a_dock_with_one_area`, two cases on SR-03A as fixed demands:
+  the review's (seed 7144, three vehicles a fleet, the test policies' missions C: `deadlock` of C-2 and C-3 at
+  3025.96, C-3 on `D1` asking for `lane:SA1.0:2`, C-2 in that row asking for `C:5` and `D1`) and a two-vehicle case
+  (SR-03A's own fleets, a C policy that gives each free vehicle the nearest pick pallet, seed 7125: `deadlock` of C-1
+  and C-2 at 3432.42 of the same shape); with the row rule added to each C policy the same orders run to 3600 with
+  eight orders completed. Before the queries existed the first three failed (`AttributeError: 'PlantView' object has
+  no attribute 'row_of'`); with `vehicle_row` reading the vehicle's node instead of its motion's target the second and
+  the third fail (the row still read as held by B-1 at its `ROW_LEFT`).
+- Runs of this fix, not of the review, without the row rule under `WaitOnly` (seeds 7100 to 7149, drawn demand,
+  exponential interarrival): SR-03A with six AB and two C vehicles, mean 200 s, 7200 s, the test policies: 0 of 50
+  failed; the same family with a C policy that gives each free vehicle the nearest pick pallet: 11 of 50 failed, every
+  one a deadlock of C-1 and C-2 on a dock node (`D0` ten times, `D1` once); SR-03A as given, mean 300 s, 3600 s, that
+  nearest-pallet policy: 1 of 50 at a dock (seed 7125) and 1 of W71's first residual (seed 7112, `B:5` and `H1:out`).
+  With the test policies' order the dock deadlock needed three C vehicles in the review's runs, and a policy with
+  another order meets it with two, which is what the guide and the companion now say.
+
 The final review of part C (fix wave, finding I2: a failed replication's diagnosis is kept; Decisions, "Part C: the
 controller's rulings"). Cause: the new field `Missing.diagnosis` and the store's replication key `failure_diagnosis`
 (commit `e30422ee`). These are the plan 1 tests that changed:

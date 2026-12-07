@@ -25,11 +25,12 @@
   that another vehicle holds. W72 to W76 are rulings of the evening of 2026-12-06 that the coordinator took on Davide's
   delegation (design §4): they amend G-36, add G-38, and word D-72, F-22 and the note on `StayInPlace` in §15. W77 and
   W78, taken later that evening, put the second half of W72 in force for the reference policies in F-34's
-  neighbourhood, with W78's order of service. W79, W80, W85 and W87, rulings of 2026-12-07 on the review of stage 5
+  neighbourhood, with W78's order of service. W79, W80, W83, W85 and W87, rulings of 2026-12-07 on the review of stage 5
   on the same delegation, word the check of D-02 as the generator computes it, state what a policy may read (D-72,
-  F-22), state the measured rates of deadlock (G-36, G-38) and amend M-10 to what is built. The last task of plan 3 checked every amended rule against what was
-  built; its corrections (X-12, F-13, F-24, F-33, §15, R-06, R-08, M-10) are marked where they stand and gathered,
-  each with its reason, in "Amendments from plan 3".
+  F-22), give the view its row queries and state the one-place node before a junction at a dock (F-34, G-34, G-38),
+  state the measured rates of deadlock (G-36, G-38) and amend M-10 to what is built. The last task of plan 3 checked
+  every amended rule against what was built; its corrections (X-12, F-13, F-24, F-33, §15, R-06, R-08, M-10) are marked
+  where they stand and gathered, each with its reason, in "Amendments from plan 3".
 
 ## 1. Conventions
 
@@ -381,7 +382,12 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   the row's left access node, its 11 position nodes and its right access node, and the 12 connections between
   consecutive ones (W37). The backbone node an access node joins is the row's junction on that side; it is a service
   node (G-36). With the access nodes in the zone, a vehicle waiting for the row stands on the node before the
-  junction, and the junction, the row's only way out, stays free.
+  junction, and the junction, the row's only way out, stays free. The node before a junction can be a one-place
+  service node, not only `L1` (G-38) but the dock node when a dock has one area (W83, from the review of stage 5): with
+  `staging_areas_by_dock = 1` the dock stands at the height of row 2 (G-27), so the dock's backbone node is row 2's
+  junction on the C side and the dock node is the node before it on the way from the dock into the row. A C vehicle
+  that waits there for the row holds the one node a loaded C vehicle leaving the row for that dock needs, and the two
+  deadlock under `WaitOnly`; the reference policies' row rule, kept for fleet C (F-34), excludes it.
 - **G-35.** Parking areas and charging stations: one parking area and one station per interface, below the layout.
   For interface f, the parking node is `(x_f, −2)` with the path `(x_f, −2)`, `(x_f − 1, −2)`, `(x_f − 1, 0)`; the
   station node is `(x_f, −5)` with the path `(x_f, −5)`, `(x_f + 1, −5)`, `(x_f + 1, 0)`. There is no arc between a
@@ -412,19 +418,20 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   nodes each filled by two vehicles waiting for the other close a cycle, with or without a row (four vehicles head-on;
   or a row's waiter whose junction's second place is taken by through traffic when the row is freed); before W72 a
   third case was a backbone node filled by two vehicles waiting for a single-place neighbour held by a third that waits
-  for that node, which now ends as a standstill (below). These need three or four
-  vehicles on one backbone (possible in SR-03A, not in SR-01 or SR-04), and rest moves alone can reach it under
-  `WaitOnly`. (Amended by W73's addition and W85, 2026-12-07: the first example also forms between a backbone node
-  and the access of an internal cross aisle, `B:5` and `H1:out` or `H1:out` and `X0:1` in SR-03A, where that access is
-  the gate between the warehouse and the staging rows. Its measured rate is in "Amendments from plan 3", under
-  G-36: about 1 in 50 one-hour runs of SR-03A under random demand, and more with more vehicles through one gate.) A user policy that sends a vehicle to a row another vehicle holds answers for what follows; the reference
-  policies never do (F-34, W59). Waiters for a rack aisle (G-38) stand on the node before the aisle's junction, mostly a
-  backbone or cross-aisle node, where the first two cases apply. W72 removed the third as a deadlock: its shape needs a
-  single-place neighbour of a two-place backbone node outside a hold-back zone and a dead-end branch, which the plant's
-  networks no longer have (the aisles' accesses are in their zones); its example, a hand-built case with two rest
-  moves into the aisle, runs on two-lane backbones to a standstill (a stuck wait to the horizon, not a failure), and
-  the plant refuses those rest moves, the aisle's nodes being service nodes; on single-lane backbones it deadlocks as
-  a head-on. The first two stay pinned as deadlocks. The counts and runs are in the acceptance record of plan 3.
+  for that node, which now ends as a standstill (below). These need three or four vehicles on one backbone (possible in
+  SR-03A, not in SR-01 or SR-04), and rest moves alone can reach it under `WaitOnly`. (Amended by W73's addition and
+  W85, 2026-12-07: the first example also forms between a backbone node and the access of an internal cross aisle, `B:5`
+  and `H1:out` or `H1:out` and `X0:1` in SR-03A, where that access is the gate between the warehouse and the staging
+  rows. Its measured rate is in "Amendments from plan 3", under G-36: about 1 in 50 one-hour runs of SR-03A under random
+  demand, and more with more vehicles through one gate.) A user policy that sends a vehicle to a row another vehicle
+  holds answers for what follows; the reference policies never do (F-34, W59). Waiters for a rack aisle (G-38) stand on
+  the node before the aisle's junction, mostly a backbone or cross-aisle node, where the first two cases apply. W72
+  removed the third as a deadlock: its shape needs a single-place neighbour of a two-place backbone node outside a
+  hold-back zone and a dead-end branch, which the plant's networks no longer have (the aisles' accesses are in their
+  zones); its example, a hand-built case with two rest moves into the aisle, runs on two-lane backbones to a standstill
+  (a stuck wait to the horizon, not a failure), and the plant refuses those rest moves, the aisle's nodes being service
+  nodes; on single-lane backbones it deadlocks as a head-on. The first two stay pinned as deadlocks. The counts and runs
+  are in the acceptance record of plan 3.
 - **G-37.** Vehicles move only on the network, with the acceleration and deceleration of their fleet, without
   turning, reversing or manoeuvring time, and are not slowed as their battery drains (W52). Horizontal and vertical
   motion never overlap (K-04).
@@ -439,19 +446,20 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   outside it, as a waiter for a row does (G-34), on the node before the aisle's junction (the node joined to the
   aisle's end it enters by: a backbone node, or a node of a cross or end aisle, G-36), not on the junction and never on
   a node of the aisle; the zone is claimed with the leg onto the junction. Every node of the zone is a service node
-  (G-36, W56), so no vehicle rests in an aisle. Known limits: the node before the junction need not be a two-place
-  node. In SR-01 a vehicle of fleet A coming from the line waits for the aisle on the line node `L1` (capacity 1, a
-  service node); the known remainder of SR-01 with shared management under random demand (3 of 50 runs that still
-  deadlock in the investigation's counts) has this shape. Where a row's junction is also an aisle's junction, a vehicle leaving the row may wait for
-  the aisle on the row's access node and so hold the row (reasoned from the claim rules, not run; the same shape
-  existed under the corridor; SR-03A and SR-04 have no such node). This is
-  infrastructure, not a rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock two
-  vehicles inside an aisle, and `PlantInvariants` checks that no two vehicles are on the nodes of one aisle zone.
-  `WaitOnly` stays the reference traffic policy (§15, W85); it does not make the plant free of deadlock, and the
-  measured rates are in "Amendments from plan 3", under G-36. Beside the zone, the reference policies keep at most one active
-  mission per rack aisle (F-34's neighbourhood, W77), giving a held aisle to the oldest open request whatever its fleet
-  (W78); that is a rule of those policies, not of the plant: a user's policy that queues vehicles for one aisle meets
-  W71's limit (G-36) under `WaitOnly`.
+  (G-36, W56), so no vehicle rests in an aisle. Known limits: the node before the junction need not be a two-place node.
+  In SR-01 a vehicle of fleet A coming from the line waits for the aisle on the line node `L1` (capacity 1, a service
+  node); the known remainder of SR-01 with shared management under random demand (3 of 50 runs that still deadlock in
+  the investigation's counts) has this shape. The node before a junction can be a one-place service node, not only `L1`
+  but the dock node when a dock has one area (G-34, W83). Where a row's junction is also an aisle's junction, a vehicle
+  leaving the row may wait for the aisle on the row's access node and so hold the row (reasoned from the claim rules,
+  not run; the same shape existed under the corridor; SR-03A and SR-04 have no such node). This is infrastructure, not a
+  rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock two vehicles inside an aisle,
+  and `PlantInvariants` checks that no two vehicles are on the nodes of one aisle zone. `WaitOnly` stays the reference
+  traffic policy (§15, W85); it does not make the plant free of deadlock, and the measured rates are in "Amendments from
+  plan 3", under G-36. Beside the zone, the reference policies keep at most one active mission per rack aisle (F-34's
+  neighbourhood, W77), giving a held aisle to the oldest open request whatever its fleet (W78); that is a rule of those
+  policies, not of the plant: a user's policy that queues vehicles for one aisle meets W71's limit (G-36) under
+  `WaitOnly`.
 
 ## 4. Sizing
 
@@ -1317,7 +1325,11 @@ F-14.
   passes to the next pallet of the current column (A-33). When every row it could use is held, the policy answers
   None and is asked again on the triggers that free a row, to which both mission slots listen (F-24): a mission
   revoked (`MISSION_REVOKED`), a mission concluded, which leaves its vehicle idle (`VEHICLE_IDLE`), and a vehicle
-  leaving a row by one of its access nodes (`ROW_LEFT`). F-34 is a rule of the reference policies, not a fixed rule
+  leaving a row by one of its access nodes (`ROW_LEFT`). The view answers `row_of(position)` (the row's lane zone),
+  `vehicle_row(v)` and `held_rows(v)`, a vehicle counting as in a row by the node its motion goes to while it moves,
+  so that it is out of the row at the instant of `ROW_LEFT` (W83). Both reference mission policies keep the rule,
+  `ByAssignmentNearestVehicle` for fleet C as `ByAppointmentNearestVehicle` for fleet B: without it two C vehicles can
+  deadlock at a dock that has one area (G-34, W83). F-34 is a rule of the reference policies, not a fixed rule
   of the plant: the plant does not check it, a user policy may send several vehicles to one row, and a deadlock that
   follows (G-36) is a result about that policy. W72's second half, in force as W77, adds a second rule of the same
   kind for rack aisles: the reference policies keep at most one active mission per rack aisle (a mission whose pick-up
@@ -1718,6 +1730,7 @@ there; each row says when Davide confirmed it.
 | M-10 | The travel inside a truck is counted once, apart from the drop-off; `PlantKPIs` does so and `FleetKPIs` does not (an open deviation) | For `FleetKPIs` the time on the truck bed is service time; `PlantKPIs` keeps the split by mission phase; one definition, stated in the guide | W87, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5) |
 | D-02 | `appointment − issue ≥ k` and `actual_arrival ≥ issue`, as the intake first computed them | `appointment ≥ issue + k` and `appointment ≥ issue − deviation`, the forms in which D-11's formula computes the times; the differences refused orders that formula yields when `L = k` or the deviation equals minus the lead | W79, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding B1) |
 | G-36, G-38 | The residual stated with "none of the 450 runs" of the investigation's nine families deadlocking under `WaitOnly` with the aisle rule | The measured rates: none expected in SR-01, SR-02 and SR-04 as given (0 of 350); about 1 in 50 one-hour runs of SR-03A under random demand, of the shape of W71's first residual (also between a backbone node and a cross-aisle access); more with more vehicles through one gate; a failed replication reported apart and never averaged | W85, with W73's addition, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5) |
+| G-34, G-38, F-34 | The node before a junction given as a backbone or cross-aisle node, with `L1` as the one-place exception; the view with no query of rows | The node before a junction can be a one-place service node, the dock node when a dock has one area, where two C vehicles deadlock without the row rule; the view answers `row_of`, `vehicle_row` and `held_rows`, and the reference policies keep the row rule for fleet C as for fleet B | W83, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, T1) |
 | D-72, F-22 | W76 as first ruled: a slot reads the demand's laws and never a realisation, a rule kept by convention only | What a policy may read is the view's listed queries and the listed fields of the objects they return, anything else being outside the benchmark; the links of the plant's holders, a fleet and the plant's rules to the coordinator or production are private; the demand trace keeps recording an order's deviation at its issue | W80, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding I2) |
 | M-13 | This document as first written: no measure of a standstill; a run that stands still to its horizon is reported as a completed run | M-13: the age of the oldest traffic wait open at the window's end and the time since the last mission concluded; a stuck wait to the horizon is not a `stalled` failure in 0.19.0 and is listed for the release after, with the measurement it needs | W82, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding I6) |
 
@@ -1749,7 +1762,8 @@ The rules amended while the plans were written, each against the code and its te
 | §16.1, AC-06, AC-07 | W37 | Hold: AC-06's B vehicle waits on `B:4`, the node before the junction `B:3`; AC-07 is four tests, one per case |
 | G-38 | W72 | Holds: SR-01's `aisle:W0` has 8 nodes and 7 pairs; in SR-03A each aisle zone has its six verticals and four pairs; no corridor is derived over an aisle; `PlantInvariants` checks one vehicle per zone |
 | F-34's neighbourhood | W77, W78 | The aisle rule is built in the test policies (on by default) with `AISLE_LEFT` and the view's `aisle_of`, `vehicle_aisle` and `held_aisles`; W78's order of service is plan 4's |
-| D-72, F-22 | W76, W80 | Hold: `PlantView.config` shows the configuration with its demand laws, and no view shows a deviation or an actual arrival before the truck arrives (`test_ac14_compared_runs_face_identical_demand`, `test_ac41_the_view_shows_no_future_and_no_stream`); no public field of anything the view returns reaches a realisation of the demand before its event, the environment excepted, which is out of bounds by W80 (`test_w80_what_a_policy_may_read_reaches_no_realisation_of_the_demand`). Open, for plan 4: F-22's occupancies of rows and nodes are not a query of the view |
+| F-34 | W59, W83 | The view answers `row_of`, `vehicle_row` and `held_rows` (a row is free at the instant of `ROW_LEFT` raised by the vehicle leaving it; `test_rows.py`); the example's and the guide's policies keep the row rule for fleets B and C, the test policies do not, and plan 4's named policies carry it. Without it two C vehicles deadlock at a dock with one area: the review's case (seed 7144, three vehicles a fleet, the test policies) and a two-vehicle case of SR-03A are pinned, and with the rule both run to their horizon |
+| D-72, F-22 | W76, W80 | Hold: `PlantView.config` shows the configuration with its demand laws, and no view shows a deviation or an actual arrival before the truck arrives (`test_ac14_compared_runs_face_identical_demand`, `test_ac41_the_view_shows_no_future_and_no_stream`); no public field of anything the view returns reaches a realisation of the demand before its event, the environment excepted, which is out of bounds by W80 (`test_w80_what_a_policy_may_read_reaches_no_realisation_of_the_demand`). Open, for plan 4: F-22's occupancies of nodes other than the rows and aisles (`vehicle_row`, W83; `vehicle_aisle`) are not a query of the view |
 | §16.3 | W72 | No static value of SR-03A-S moved: the end aisles already had their width, and two-lane is a capacity and a passing rule. The values that moved are capacities, passing arcs and zones of `test_sr03a_network`, listed in the acceptance record |
 
 ### D-70 to D-72: the demand trace as built (plan 3, Task 45)
@@ -1819,8 +1833,9 @@ those the review measured, and a failed replication is reported apart and never 
   6-hour family). It is the first residual of W71, four vehicles head-on across two two-place nodes, here between the
   backbone node `B:5` and the access `H1:out` of the internal cross aisle (`AB-1` and `AB-2` on `B:5` asking for
   `H1:out`, `AB-3` and `AB-4` on `H1:out` asking for `B:5`). The aisle rule does not bear on it.
-- More with more vehicles through one gate: with 4 vehicles a fleet in SR-03A (8 AB, 4 C) and the row rule and the
-  aisle rule, 2 of 50 runs failed, again two and two head-on between `H1:out` and `X0:1`.
+- More with more vehicles through one gate: with 4 vehicles a fleet in SR-03A (8 AB, 4 C), the aisle rule of the test
+  policies and a row rule of the review's own added to them for fleets B and C (before W83 put the row rule in the
+  example's and the guide's policies), 2 of 50 runs failed, again two and two head-on between `H1:out` and `X0:1`.
 
 ### Corrections
 

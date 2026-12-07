@@ -14,9 +14,11 @@ SR-01: one line, one dock with two staging areas, one vehicle in each fleet and 
 4. The five orders are a ``DemandTrace``, so the run calls no generator and its orders are identified by a hash.
 5. The plant's KPIs are attached before the run, which stops at 3600 s.
 
-The policies are written for this scenario, not reference policies. Each fleet has one vehicle, so the rule of the
-reference policies that keeps one active mission in a staging row never binds here and is left out; the rule that keeps
-one active mission in a rack aisle is kept, since the aisle is shared by fleets A and B.
+The policies are written for this scenario, not reference policies. They keep the two rules of the reference policies
+that a plant under ``WaitOnly`` needs: at most one active mission in a staging row, for fleet B and fleet C alike, and
+at most one in a rack aisle. Each fleet has one vehicle here, but the rules are what keeps the policies sound when you
+add vehicles: without the row rule two C vehicles can deadlock at a dock with one staging area (see the guide's known
+limits).
 """
 
 from __future__ import annotations
@@ -203,8 +205,9 @@ class StoreThenRetrieve:
     """Missions of fleets A and B, one mission per answer and none queued. A pallet ready on a line goes, with the
     nearest free A vehicle, to the first slot the storage slot proposes; else, for the assigned orders by appointment,
     the first pallet the retrieval slot proposes for a SKU with a positive residual goes to the order's next drop-off
-    position with the nearest free B vehicle. A request whose rack slot lies in an aisle held for the vehicle is passed
-    over: the reference policies keep one active mission per rack aisle (a rule of the policies, not of the plant)."""
+    position with the nearest free B vehicle. A request whose rack slot lies in an aisle held for the vehicle, or whose
+    drop-off position lies in a row held for it, is passed over: the reference policies keep one active mission per
+    rack aisle and per staging row (rules of the policies, not of the plant)."""
 
     listens: frozenset[StrEnum] = MISSIONS_AB_TRIGGERS
 
@@ -229,14 +232,17 @@ class StoreThenRetrieve:
                     continue
                 for pallet in view.retrieval(order, sku):
                     agv = nearest(view, vehicles, pallet)
-                    if agv is not None and view.aisle_of(pallet.holder) not in view.held_aisles(agv):
+                    if agv is None or view.row_of(destination) in view.held_rows(agv):
+                        continue
+                    if view.aisle_of(pallet.holder) not in view.held_aisles(agv):
                         return Assign(pallet, destination, agv)
         return None
 
 
 class LoadNextPallet:
-    """Missions of fleet C: for the first order whose truck is at its dock, the first pallet of its current column goes
-    to the truck's first free position with the nearest free C vehicle that the dedication allows."""
+    """Missions of fleet C: for the orders whose truck is at its dock, the pallets of the current column by decreasing
+    row go to the truck's first free position with the nearest free C vehicle that the dedication allows; a pallet in a
+    row held for that vehicle is passed over (one active mission per staging row, as for fleet B)."""
 
     listens: frozenset[StrEnum] = MISSIONS_C_TRIGGERS
 
@@ -250,9 +256,9 @@ class LoadNextPallet:
             allowed = tuple(
                 agv for agv in vehicles if dedicated in (None, agv) and view.dedication(agv) in (None, truck)
             )
-            for pallet in view.pick_pallets(order)[:1]:
+            for pallet in view.pick_pallets(order):
                 agv = nearest(view, allowed, pallet)
-                if agv is not None:
+                if agv is not None and view.row_of(pallet.holder) not in view.held_rows(agv):
                     return Assign(pallet, destination, agv)
         return None
 

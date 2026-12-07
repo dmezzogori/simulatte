@@ -182,7 +182,10 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   release: the guide shows how to find such replications and exclude them before averaging. Events: `order.*`, `batch.*`, `production.*`, `column.*`, `area.freed`, `commitment.*`, `truck.yard_arrived`,
   `truck.admitted`, `dedication.*`; `production_line` is a layout kind (schema 1.2). Known limits, written out in the
   guide: three or four vehicles on one backbone can deadlock under `WaitOnly` (two examples are pinned) and a policy that
-  queues vehicles for one rack aisle or staging row meets that limit; `StayInPlace` is not among the plant's named rest policies (every plant mission ends on a service node, where a `Stay` is
+  queues vehicles for one rack aisle or staging row meets that limit (the view answers `row_of`, `vehicle_row` and
+  `held_rows` beside `aisle_of`, `vehicle_aisle` and `held_aisles`, a vehicle counted by the node its motion goes to, and
+  the example's and the guide's policies keep one active mission per row, for fleet C as for fleet B, and per aisle:
+  without the row rule two C vehicles deadlock on the dock node of a dock with one staging area, W83); `StayInPlace` is not among the plant's named rest policies (every plant mission ends on a service node, where a `Stay` is
   invalid under congestion; the stock slot sends the vehicle to the standard search's node instead, and under free flow the
   rule is not checked); the
   length of a vehicle against the rows' junctions and last legs is not checked.

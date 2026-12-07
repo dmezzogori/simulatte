@@ -138,6 +138,8 @@ class PlantCoordinator(Coordinator):
     confirmation of its B mission, release it at the mission's revocation and swap it at a replacement
     (:meth:`commitment`). At a C pick-up the order's pick column completes (``column.done``, ``COLUMN_DONE``, A-33) and,
     after its last pick-up, the area is freed (``area.freed``, ``AREA_FREED`` with the area as subject, A-13).
+    :meth:`row_at` gives the row of a node, the id of its lane zone (G-34); keeping one active mission per row is a
+    rule of a policy (F-34, the view's :meth:`~simulatte.intralogistics.plant.view.PlantView.held_rows`).
 
     **The yard, admission and departure** (T-01 to T-03, T-07). At an issue whose truck's actual arrival is before the
     horizon, the arrival is scheduled (the demand's :class:`~simulatte.intralogistics.plant.demand.Order` is kept here
@@ -224,6 +226,7 @@ class PlantCoordinator(Coordinator):
         self._assignments = 0  # the sequence number of the last area assignment (A-11)
         self._commitments: weakref.WeakKeyDictionary[Pallet, ShippingOrder] = weakref.WeakKeyDictionary()
         self._access: dict[Node, StagingArea] | None = None  # each row's access nodes, resolved on first use
+        self._rows: dict[str, str] | None = None  # each node id of a row and its lane zone's id, resolved on first use
         self._aisles: Mapping[str, str] = MappingProxyType(  # each node id of an aisle zone and the zone's id (W72)
             {member: aisle for aisle, members in aisles.items() for member in members}
         )
@@ -431,6 +434,16 @@ class PlantCoordinator(Coordinator):
                 lane.nodes[end]: area for area in self._areas for lane in area.lanes() for end in (0, -1)
             }
         return access.get(node)
+
+    def row_at(self, node: Node | str) -> str | None:
+        """The id of the lane zone of the staging row (``lane:SA<g>.<a>:<r>``, G-34) of which `node`, or the node of
+        that id, is a node (an access node or a position's node), or None."""
+        rows = self._rows
+        if rows is None:
+            rows = self._rows = {
+                member.id: lane.zone.id for area in self._areas for lane in area.lanes() for member in lane.nodes
+            }
+        return rows.get(node if isinstance(node, str) else node.id)
 
     def aisle_at(self, node: Node | str) -> str | None:
         """The id of the aisle zone (W72, G-38) of which `node`, or the node of that id, is a member, or None."""

@@ -578,12 +578,16 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   (`observed_duration` absent before the warm-up); experiments keep it out of means (`failures()`, `missing()`,
   `removed_by_failure`). An exception in a slot has no kind.
 
-Pitfalls: three or four vehicles on one backbone can deadlock under `WaitOnly` (none expected in SR-01, SR-02 and SR-04 as given; about 1 run in 50 of one hour of SR-03A under random demand, more with more vehicles through one gate; a failed replication is reported apart, never averaged), and a policy that sends several vehicles to one
-rack aisle or staging row meets it (the reference policies keep one active mission per aisle and per row); positive
-`vehicle_length` is not checked against the rows' junctions and last legs; `cross_aisle_capacity` 1 in a transverse warehouse
-reopens a deadlock; `build_plant` refuses an environment whose warm-up is not `run.warm_up`; the plant uses the environment's
-seed, not `run.seed`; a model for experiments declares the warm-up on `@simulatte.model(warmup=...)` and calls no
-`configure_kpis`.
+Pitfalls: three or four vehicles on one backbone can deadlock under `WaitOnly` (none expected in SR-01, SR-02 and SR-04
+as given; about 1 run in 50 of one hour of SR-03A under random demand, more with more vehicles through one gate; a
+failed replication is reported apart, never averaged), and a policy that sends several vehicles to one rack aisle or
+staging row meets it (the reference policies keep one active mission per aisle and per row, for fleet C too:
+`view.held_aisles(agv)` with `aisle_of(slot)`, `view.held_rows(agv)` with `row_of(position)` and `vehicle_row(agv)`;
+without the row rule two C vehicles deadlock on the dock node of a dock with one staging area, the node before row 2's
+junction); positive `vehicle_length` is not checked against the rows' junctions and last legs; `cross_aisle_capacity` 1
+in a transverse warehouse reopens a deadlock; `build_plant` refuses an environment whose warm-up is not `run.warm_up`;
+the plant uses the environment's seed, not `run.seed`; a model for experiments declares the warm-up on
+`@simulatte.model(warmup=...)` and calls no `configure_kpis`.
 
 ## Metrics and plots
 

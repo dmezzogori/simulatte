@@ -457,6 +457,8 @@ def _answers(view: PlantView) -> Iterator[tuple[str, Any]]:
             yield name, getattr(view, name)(agv)
         for name in ("capacity", "on_service_node", "made_way_from", "vehicle_aisle", "held_aisles", "dedication"):
             yield name, getattr(view, name)(agv)
+        for name in ("vehicle_row", "held_rows"):
+            yield name, getattr(view, name)(agv)
         yield "start_node", view.start_node(agv)
         yield "standard_target", view.standard_target(agv)
         origin = view.node(agv)
@@ -473,6 +475,7 @@ def _answers(view: PlantView) -> Iterator[tuple[str, Any]]:
     yield "pallets", view.pallets(available=True)
     for position in positions:
         yield "aisle_of", view.aisle_of(position)
+        yield "row_of", view.row_of(position)
     for position in slots:
         yield "level_height", view.level_height(position)
     for pallet in pallets:
