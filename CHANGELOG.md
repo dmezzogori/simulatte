@@ -167,7 +167,10 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   and B, missions C, rest, charging, traffic (a policy of the traffic controller) and routing (a router); the round asks area
   assignment, charging, missions A and B, missions C and rest, in that order, each slot sees `PlantView`, may read the demand's laws from
   `view.config` and never a realisation before its event, and an invalid decision fails the run with the plant's inputs in
-  its diagnosis. Demand is a factory (`DemandGenerator`, `DemandContext`, `check_order`; a violation is a `DemandError`,
+  its diagnosis. A policy reads only the view's listed queries and the documented fields of what they return; the
+  environment, other attributes reached through them and state-changing calls outside an answer are outside the
+  benchmark, and the links of the plant's racks, staging areas and line stands, of a fleet and of the plant's rules to
+  the coordinator or the production are private (W80). Demand is a factory (`DemandGenerator`, `DemandContext`, `check_order`; a violation is a `DemandError`,
   which is not a `RunFailure`; the times are checked as a generator computes them, `appointment >= issue + k`, so
   that `issue + L` with `L = k` always passes) or a `DemandTrace`, a canonical JSON Lines file whose SHA-256 identifies it, which a run
   writes as it issues orders (under `env.artifacts_dir`) and another run replays with no generator. `Plant.attach_kpis()`

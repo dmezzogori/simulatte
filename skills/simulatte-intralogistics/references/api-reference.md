@@ -1057,7 +1057,9 @@ rule names, `PLANT_RULE_IDS` the companion id of every rule name it can meet (th
 `dedicated_to(truck)`, `start_node(agv, pick_up=)`, `distance(origin, destination, loaded=)`, `route_length(...)`, `storage(pallet)`,
 `retrieval(order, sku)`. A `ShippingOrder` has `id`, `sequence`, `issue`, `appointment`, `deadline`, `release`, `composition`,
 `quantity`, `residual(sku)`, `committed(sku)`, `area`, `dock`, `assignment`, `assigned_at`, `actual_arrival` (None until the
-truck arrives), `truck`, `entered_at`, `loading_end`, `completed`, `open_column`, `pick_column`.
+truck arrives), `truck`, `entered_at`, `loading_end`, `completed`, `open_column`, `pick_column`. A policy reads these queries and the
+documented fields of what they return, nothing else (W80): not `env`, not attributes reached through them, not a command
+called outside an answer.
 
 ### Demand and the demand trace
 

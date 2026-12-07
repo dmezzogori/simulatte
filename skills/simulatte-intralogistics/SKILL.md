@@ -561,10 +561,14 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   traffic=, routing=)`; the round asks area assignment, charging, missions A and B, missions C, rest. A slot has `listens`
   (`AREA_ASSIGNMENT_TRIGGERS`, `MISSIONS_AB_TRIGGERS`, `MISSIONS_C_TRIGGERS`, `REST_TRIGGERS`, `CHARGING_TRIGGERS`) and
   `decide(view: PlantView)`; storage and retrieval are helpers with `choose`. A missions slot answers its own types only.
-  A slot may read the demand's laws from `view.config`, never a realisation before its event. Under congestion a `Stay` on a
-  service node (where every plant mission ends) fails the run (`stay_on_service_node`); under free flow F-13 is not checked and a
-  `Stay` there leaves the vehicle holding that aisle or row for good. The stock `StayInPlace` does not answer `Stay` on a
-  service node (it sends the vehicle to the standard search's node) and is not among the plant's named rest policies.
+  A slot may read the demand's laws from `view.config`, never a realisation before its event. A policy may read only the
+  view's listed queries and the documented fields of what they return (W80): the environment (`env`, its entities and
+  random streams), other attributes reached through those objects and state-changing calls outside an answer are outside
+  the benchmark; the demand trace records each deviation at the order's issue and is not a slot's to read. Under
+  congestion a `Stay` on a service node (where every plant mission ends) fails the run (`stay_on_service_node`); under
+  free flow F-13 is not checked and a `Stay` there leaves the vehicle holding that aisle or row for good. The stock
+  `StayInPlace` does not answer `Stay` on a service node (it sends the vehicle to the standard search's node) and is not
+  among the plant's named rest policies.
 - **Demand.** A factory `(DemandContext) -> generator with next_order()` or a `DemandTrace`; an order that breaks D-02 raises
   `DemandError`, which is not a `RunFailure`. The trace is canonical (`sha256`, `until(horizon)`, `TRACE_FILE` under
   `env.artifacts_dir`); a trace replayed gives the same orders and calls no generator.

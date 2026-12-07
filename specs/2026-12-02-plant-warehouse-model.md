@@ -25,9 +25,9 @@
   that another vehicle holds. W72 to W76 are rulings of the evening of 2026-12-06 that the coordinator took on Davide's
   delegation (design §4): they amend G-36, add G-38, and word D-72, F-22 and the note on `StayInPlace` in §15. W77 and
   W78, taken later that evening, put the second half of W72 in force for the reference policies in F-34's
-  neighbourhood, with W78's order of service. W79, W85 and W87, rulings of 2026-12-07 on the review of stage 5 on
-  the same delegation, word the check of D-02 as the generator computes it, state the measured rates of deadlock
-  (G-36, G-38) and amend M-10 to what is built. The last task of plan 3 checked every amended rule against what was
+  neighbourhood, with W78's order of service. W79, W80, W85 and W87, rulings of 2026-12-07 on the review of stage 5
+  on the same delegation, word the check of D-02 as the generator computes it, state what a policy may read (D-72,
+  F-22), state the measured rates of deadlock (G-36, G-38) and amend M-10 to what is built. The last task of plan 3 checked every amended rule against what was
   built; its corrections (X-12, F-13, F-24, F-33, §15, R-06, R-08, M-10) are marked where they stand and gathered,
   each with its reason, in "Amendments from plan 3".
 
@@ -811,7 +811,11 @@ P(mono)              = Σ_z w_z × P(mono | z)
   future orders, the trace, or the random streams of the demand (design §6.5). A slot may read the demand's laws
   from the configuration (`view.config`), including the deviation law of truck arrivals, and never a realisation
   before its event (W76): knowing how punctual trucks are is what a real planner knows, and with a constant deviation
-  the scenario is deterministic and knowing the arrival is the scenario's nature.
+  the scenario is deterministic and knowing the arrival is the scenario's nature. What a policy may read is the plant
+  view's listed queries and the listed fields of the objects they return; anything else (attributes reached through
+  them, the environment, the fleets' commands called outside an answer, random streams) is outside the benchmark
+  (W80). The demand trace records an order's deviation at its issue, since replay needs it and its hash is fixed; it
+  is the run's record, not a slot's.
 
 ## 6. Production
 
@@ -1088,7 +1092,8 @@ P(mono)              = Σ_z w_z × P(mono | z)
   stations with capacity, occupants, reservations and requests; the network with lengths, capacities and
   occupancies; the route cost between two nodes for a vehicle; and the answers of the storage and retrieval
   slots, and the configuration with its demand laws (D-72, W76). It holds no future order, no realisation of a deviation
-  before the arrival, no demand trace and no random stream of another component (D-72). An alternative shown in the view is not a reservation.
+  before the arrival, no demand trace and no random stream of another component (D-72), and nothing outside its listed
+  queries and the listed fields of what they return is a policy's to read (W80). An alternative shown in the view is not a reservation.
 - **F-23.** A slot returns a decision, `None` (nothing now) or `Wait(until=t)` with t later than now (W27). After
   `None` or `Wait` it stays subscribed to its triggers.
 - **F-24.** What each slot decides and what is validated:
@@ -1705,6 +1710,7 @@ there; each row says when Davide confirmed it.
 | M-10 | The travel inside a truck is counted once, apart from the drop-off; `PlantKPIs` does so and `FleetKPIs` does not (an open deviation) | For `FleetKPIs` the time on the truck bed is service time; `PlantKPIs` keeps the split by mission phase; one definition, stated in the guide | W87, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5) |
 | D-02 | `appointment − issue ≥ k` and `actual_arrival ≥ issue`, as the intake first computed them | `appointment ≥ issue + k` and `appointment ≥ issue − deviation`, the forms in which D-11's formula computes the times; the differences refused orders that formula yields when `L = k` or the deviation equals minus the lead | W79, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding B1) |
 | G-36, G-38 | The residual stated with "none of the 450 runs" of the investigation's nine families deadlocking under `WaitOnly` with the aisle rule | The measured rates: none expected in SR-01, SR-02 and SR-04 as given (0 of 350); about 1 in 50 one-hour runs of SR-03A under random demand, of the shape of W71's first residual (also between a backbone node and a cross-aisle access); more with more vehicles through one gate; a failed replication reported apart and never averaged | W85, with W73's addition, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5) |
+| D-72, F-22 | W76 as first ruled: a slot reads the demand's laws and never a realisation, a rule kept by convention only | What a policy may read is the view's listed queries and the listed fields of the objects they return, anything else being outside the benchmark; the links of the plant's holders, a fleet and the plant's rules to the coordinator or production are private; the demand trace keeps recording an order's deviation at its issue | W80, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding I2) |
 
 ## Amendments from plan 3
 
@@ -1734,7 +1740,7 @@ The rules amended while the plans were written, each against the code and its te
 | §16.1, AC-06, AC-07 | W37 | Hold: AC-06's B vehicle waits on `B:4`, the node before the junction `B:3`; AC-07 is four tests, one per case |
 | G-38 | W72 | Holds: SR-01's `aisle:W0` has 8 nodes and 7 pairs; in SR-03A each aisle zone has its six verticals and four pairs; no corridor is derived over an aisle; `PlantInvariants` checks one vehicle per zone |
 | F-34's neighbourhood | W77, W78 | The aisle rule is built in the test policies (on by default) with `AISLE_LEFT` and the view's `aisle_of`, `vehicle_aisle` and `held_aisles`; W78's order of service is plan 4's |
-| D-72, F-22 | W76 | Hold: `PlantView.config` shows the configuration with its demand laws, and no view shows a deviation or an actual arrival before the truck arrives (`test_ac14_compared_runs_face_identical_demand`, `test_ac41_the_view_shows_no_future_and_no_stream`). Open, for plan 4: F-22's occupancies of rows and nodes are not a query of the view |
+| D-72, F-22 | W76, W80 | Hold: `PlantView.config` shows the configuration with its demand laws, and no view shows a deviation or an actual arrival before the truck arrives (`test_ac14_compared_runs_face_identical_demand`, `test_ac41_the_view_shows_no_future_and_no_stream`); no public field of anything the view returns reaches a realisation of the demand before its event, the environment excepted, which is out of bounds by W80 (`test_w80_what_a_policy_may_read_reaches_no_realisation_of_the_demand`). Open, for plan 4: F-22's occupancies of rows and nodes are not a query of the view |
 | §16.3 | W72 | No static value of SR-03A-S moved: the end aisles already had their width, and two-lane is a capacity and a passing rule. The values that moved are capacities, passing arcs and zones of `test_sr03a_network`, listed in the acceptance record |
 
 ### D-70 to D-72: the demand trace as built (plan 3, Task 45)
