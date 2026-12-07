@@ -215,6 +215,24 @@ def add_replay_arguments(parser):
     parser.add_argument("--json", action="store_true")
 
 
+def _unknown_request(root, identity, error):
+    """The message for a request id the store does not hold; an attempt id is recognised and its request named."""
+    if error.args != (identity,):  # a KeyError from elsewhere keeps its own text
+        return str(error)[:4096]
+    root = root.resolve()
+    message = f"No request {identity} in the run store of {root}; replay takes the request id of a replication"
+    try:
+        from simulatte.execution.store import RunStore
+
+        with RunStore.open(root / ".simulatte") as store, store._transaction() as db:
+            row = db.execute("SELECT request_id FROM attempts WHERE id=?", (identity,)).fetchone()
+    except (OSError, RuntimeError, sqlite3.Error, ValueError):
+        row = None
+    if row is not None:
+        message += f". {identity} is an attempt id; its request id is {row[0]}"
+    return message
+
+
 def replay(args):
     """``simulatte replay REQUEST_ID``: exit 0 when verified, 1 when unverified or failed, 2 for usage."""
     coordinator = None
@@ -239,7 +257,10 @@ def replay(args):
         code, envelope = 1, {**envelope, "status": error.status, "message": str(error)[:4096]}
         if error.key is not None:
             envelope.update(request_id=error.key.request_id, attempt_id=error.key.attempt_id)
-    except (ValueError, KeyError) as error:
+    except KeyError as error:
+        message = _unknown_request(Path(args.project or "."), args.request_id, error)
+        code, envelope = 2, {"status": "validation_failed", "message": message}
+    except ValueError as error:
         code, envelope = 2, {"status": "validation_failed", "message": str(error)[:4096]}
     except (OSError, RuntimeError, sqlite3.Error) as error:
         code, envelope = 1, {"status": "failed", "message": str(error)[:4096]}
