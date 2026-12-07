@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import type {Estimate, ExperimentReport} from './studio-client';
+import type {Estimate, ExperimentReport, MissingReplication} from './studio-client';
 
 export interface ResultsOptions {level: number; bonferroni: boolean; baseline: string | null;}
 const MIN_LEVEL = 0.8, MAX_LEVEL = 0.999;
@@ -17,6 +17,23 @@ const Badge = ({state}: {state: string}) => <span className={`badge state-${stat
   ? 'All replications equal: zero-width interval' : state === 'insufficient' ? 'Fewer than two replications: no interval' : undefined}>{state}</span>;
 const cells = (estimate: Estimate) => <><td>{number(estimate.mean)}</td>
   <td>{estimate.half_width === null || estimate.state === 'insufficient' ? '—' : `± ${number(estimate.half_width)}`}</td></>;
+
+/** A failed replication's kind and instant, or a dash. */
+const failure = (item: MissingReplication) => typeof item.failure_kind === 'string'
+  ? `${item.failure_kind}${typeof item.stopped_at === 'number' ? ` at ${number(item.stopped_at)} s` : ''}` : '—';
+const DIAGNOSIS_FIELDS = ['rule', 'slot', 'decision', 'vehicles', 'missions', 'positions'] as const;
+/** The named parts of a diagnosis in one line (its full text is under it), or a dash; a malformed one is a dash. */
+function Diagnosis({value}: {value: unknown}) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return <>—</>;
+  const fields = value as Record<string, unknown>;
+  const parts = DIAGNOSIS_FIELDS.flatMap(key => {
+    const item = Object.hasOwn(fields, key) ? fields[key] : undefined;
+    if (typeof item === 'string' && item) return [`${key} ${item}`];
+    if (Array.isArray(item) && item.length && item.every(x => typeof x === 'string')) return [`${key} ${item.join(', ')}`];
+    return [];
+  });
+  return <details><summary>{parts.length ? parts.join(' · ') : 'diagnosis'}</summary><pre>{JSON.stringify(fields, null, 2)}</pre></details>;
+}
 
 /** Configuration × KPI estimates with paired differences against a chosen baseline (design 5). */
 export function ResultsTable({report, options, onOptions, busy = false}: {report: ExperimentReport; options: ResultsOptions; onOptions(options: ResultsOptions): void; busy?: boolean}) {
@@ -56,9 +73,10 @@ export function ResultsTable({report, options, onOptions, busy = false}: {report
     {report.rows.length === 0 && <p>No replication has reported a KPI yet.</p>}
     <details open={report.missing_total > 0}><summary>Missing pairs ({report.missing_total})</summary>
       <p>Replications without a result are excluded from every interval and difference.</p>
-      <table><thead><tr><th>Configuration</th><th>Replication</th><th>Status</th></tr></thead>
+      <table><thead><tr><th>Configuration</th><th>Replication</th><th>Status</th><th>Failure</th><th>Diagnosis</th></tr></thead>
         <tbody>{report.missing.map(item => <tr key={`${item.configuration}\u0000${item.index}`}>
-          <td>{labels[item.configuration] ?? item.configuration}</td><td>{item.index}</td><td>{item.status}</td></tr>)}</tbody></table>
+          <td>{labels[item.configuration] ?? item.configuration}</td><td>{item.index}</td><td>{item.status}</td>
+          <td>{failure(item)}</td><td><Diagnosis value={item.diagnosis} /></td></tr>)}</tbody></table>
       {report.missing.length < report.missing_total && <small>Showing the first {report.missing.length} of {report.missing_total}.</small>}
     </details>
   </div>;

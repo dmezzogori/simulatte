@@ -57,5 +57,17 @@ describe('results table', () => {
     expect(markup).toContain('0.75');
     expect(markup).toContain('Missing pairs (1)');
     expect(markup).toMatch(/n=4\/base[^<]*<\/td><td>2<\/td><td>failed/);
+    expect(markup).toContain('<td>—</td><td>—</td>');  // no failure fields: an older server
+  });
+  it('shows a failed replication\'s kind, instant and diagnosis', () => {
+    const diagnosis = {time: 443.43, vehicles: ['AB-3', 'AB-4'], missions: [], positions: [], held: [], requested: [],
+      slot: null, inputs: null, decision: null, rule: null, detail: {note: '<img src=x>'}};
+    const failed = {...report, missing: [{...report.missing[0]!, failure_kind: 'deadlock', stopped_at: 443.43, diagnosis}]};
+    const markup = html(failed);
+    expect(markup).toContain('<td>deadlock at 443.43 s</td>');
+    expect(markup).toContain('<summary>vehicles AB-3, AB-4</summary>');
+    expect(markup).toContain('&quot;time&quot;: 443.43');
+    expect(markup).not.toContain('<img');
+    for (const value of ['text', 7, ['a'], null]) expect(html({...report, missing: [{...report.missing[0]!, diagnosis: value as never}]})).not.toContain('<details><summary>');
   });
 });
