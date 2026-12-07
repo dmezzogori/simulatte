@@ -3,7 +3,8 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** written on 2026-12-02 from the approved design, the companion and plans 1 to 3. No task is implemented
+**Status:** written on 2026-12-02 from the approved design, the companion and plans 1 to 3. Amended again at the start of
+stage 6 (see "Amendment at the start of stage 6"). No task is implemented
 yet. Amended on 2026-12-06 from the rulings W72 to W76 of the coordinator on Davide's delegation (design §4), noted at the
 places they touch: the rack-aisle zones (P4-D16, Tasks 56 to 58), `StayInPlace` out of
 the plant's named rest policies (W75, Task 56), and what a slot may read of the configuration (W76, Task 55); amended again
@@ -126,6 +127,84 @@ delegation; design §4), and the round changed the code. The task texts are corr
   `Missing.error`: the experiment test prints it for a missing replication (Task 56).
 - **Commits and push.** No trailer; a push only as the coordinator's assignment says (Global Constraints).
 - **Not added.** The view gives no occupancy of nodes other than rows and aisles; no policy of this plan needs one.
+
+## Amendment at the start of stage 6 (2026-12-07)
+
+Written by the implementer session of stage 6 before Task 51, from a read-only audit of this plan (amendment of
+2026-12-07 included) against the code at `7cf385da`. Every interface, name and value the plan consumes was found as the
+plan says (the 28 view queries, the trigger sets, `VEHICLE_IDLE` against `VEHICLE_READY`, W79's intake, W80's private
+links, the test support's helpers, the pinned block counts 4 and 2, and the values of Tasks 55 and 57 and of AC-15,
+AC-27, AC-35 and AC-48, checked by probes). What follows corrects what the audit found wrong or open; where a task text
+is corrected in place it is marked "amended at stage 6". These are the session's rulings on what the plan left open,
+each kept to the plan's intent; the result note of stage 6 lists them.
+
+- **The investigation's `sr04` family reports no KPI as written (Task 57's table).** `sr04_config()` has `run.warm_up`
+  604800 s, so a run cut at 432,000 s has an empty window: no fleet or traffic KPI, and no `traffic_wait_open_max` or
+  `time_since_last_mission`. The family runs with `run.warm_up` 0 and `run.observation_duration` 432000 (no event
+  changes: its rows are drawn before the run). Its rows have a drawn lead time, which `orders_of` refuses
+  (`support.py`, a constant lead): they are built as `Order` objects directly.
+- **Task 58's smoke test.** SR-04's lead is uniform(172800, 345600) and `k` 7200, so no order is released in two days
+  (first release at 187,356 s for seed 20261129): the smoke test runs seed 20261129 to `--horizon 200000` and asserts
+  pallets created and missions concluded above 0. `--horizon H` sets `run.warm_up` 0 and `run.observation_duration`
+  H. The test carries a `pytest.mark.timeout` sized to its measured time.
+- **The experiment of Task 56.** A configuration's label is `<parameters label>/<layout label>`
+  (`experiments/expansion.py`), so the comparison is `paired("FifoPallet/base", 0.95)` with configuration labels
+  `FifoPallet` and `NearestPallet`; `plant_named_model.py` calls `plant.attach_kpis()` as `plant_model.py` does; the
+  test carries a `pytest.mark.timeout` as plan 3's experiment test does.
+- **Draw counts "in debug mode".** Debug mode counts draws per environment, not per stream, and counts
+  `plant.line_choice` too. Read instead: the `getstate()` of each of the four `demand.*` streams is equal at the end of
+  runs under two controllers (R-02), and the state of `policy.storage` and `policy.retrieval` is unchanged while no
+  vehicle is free; a counting `random.Random` subclass given through `attach` may count a policy's own draws.
+- **The survey's constant part (Task 57).** It follows AC-53's set-up, which it shares its first seed with:
+  `builtin_demand(composer=FixedComposer())` with a constant interarrival of 300 s (eleven orders, 300 to 3300 s), on
+  seeds 20261129 and 9960200 to 9960399 (201 runs). The investigation's `sr03a-seed` family stays a separate 50-run
+  family of P4-D18's 450 runs, with its rows through `fixed_demand` as the investigation ran it.
+- **Test time.** `pyproject.toml` sets a 60 s timeout per test. `test_reference_policies_never_decide_illegally` is
+  parametrized by seed (one test per world), and every long test carries a `pytest.mark.timeout` sized to its measured
+  time.
+- **The chronology comparison (Task 57's refactoring).** The shared function takes the fixture's path, the `Recorded`
+  of the run to 3600 s and a switch for P4-D15's comparison of rack positions by (rack, vertical, level); the values
+  each AC-55 test pins besides the chronology (plan 3's 171 events, mission ids, dock stay, C time and its second run
+  to `KPI_HORIZON`) stay in that test.
+- **`CalibrationRecord` without a search.** `interval` and `ends` are pairs that the JSON reader requires. Where no
+  search runs (advanced mode, D-53's degenerate cases, and an end accepted within tolerance), `interval` is the
+  configured `(scale_alpha_min, scale_alpha_max)` and `ends` the expected mono share at its two ends where they are
+  computed, else `(expected_mono, expected_mono)`; `iterations` is empty; advanced mode records `sigma` None.
+- **`test_three_rows_of_a_column_at_once` under the aisle rule.** A B mission holds its aisle until its pick-up, so the
+  three B missions cannot be confirmed at one instant in SR-03A's two aisles: the test scripts pallets in both aisles,
+  asserts three missions to rows 3, 2 and 1 with the third confirmed at an `AISLE_LEFT` (or at the release the run
+  shows, named), at most one vehicle per row at every event and no wait for a lane zone; it asserts the three vehicles
+  inside the area at one instant only if the scripted timing gives it, and the report says which.
+- **Automatic profiles where the plan names no parameters.** The fourth determinism run of Task 57 and Task 60's
+  observation across interpreters use the plant of `examples/plant_reference.py` (12 SKUs, code shares 0.2, 0.3, 0.5,
+  pallet shares 0.5, 0.3, 0.2, `profile_count` 4, degrees 1 to 2, simplified 45 %, `Q` 6), as AC-31. The legality
+  worlds use simplified mode with a target of 100 % when `Q` is 1 or every active profile has one SKU (D-53), else 45 %
+  when it lies inside D-52's theoretical interval of the constructed profiles, else that interval's midpoint, computed
+  before the run.
+- **`PlantInvariants` on the SR-04 families.** They cost about eighteen times the run on SR-04's plant; the
+  investigation ran SR-04 without them. The SR-04 families of Task 57 (`sr04` and the review's `sr04*`) and Task 58's
+  measurements run without `PlantInvariants`, as the investigation did, and say so; the smoke tests and every other
+  family keep them.
+- **The swap's minimal case.** It runs as `test_swap.py` builds it, `swap(StandardTrafficPolicy(), delay)` for the
+  three delays (its rest and charging slots are already the registry's; it has no orders); `test_swap.py` is not
+  changed.
+- **Files.** Tasks 52 to 55 extend the `ast` check in `tests/intralogistics/plant/test_draws.py`. Task 56 creates
+  `tests/intralogistics/plant/test_plant_benchmarks.py` with its benchmark's smoke test, and Tasks 57 and 58 add theirs
+  there. Each benchmark script is added to `CLAUDE.md`'s `benchmarks/` line and to `benchmarks/README.md` by the task
+  that creates it (56, 57, 58); Task 59 checks the line.
+- **Pinned lines of the examples (Task 59).** `examples/plant_reference.py` draws its demand, and CI runs five
+  interpreters: `test_examples.py` pins only lines that do not depend on the draws (W53).
+- **Review Focus 3.** With SR-01's `k` and an issue at 600 s, `appointment - k` is not `nextafter(issue)`: the test
+  builds its order so that `appointment - k == math.nextafter(issue, math.inf)` in floats (for example `k` 100 with the
+  issue and the appointment in one binade), and asserts that equality before the run.
+- **The factory's `check` (Task 54).** `_Validator.manual_profiles` is a method of a private class built with
+  `(config, complete)`; `check` calls it on the saved profiles of automatic mode (the same package), and if its
+  messages name the manual mode the report says so; no expectation of plan 3 changes for it.
+- **"The nearest-pallet order" (Task 56).** It means `test_rows.py`'s missions C test policy `NearestPallet`, not the
+  registry's retrieval policy of that name.
+- **Tests after each task.** The execution file asks for the test files a task names and touches before its commit
+  and the whole suite at the gates and at the end of the stage; this plan's "after every task the full suite" stands
+  as the stricter rule, run with at most four workers (`pytest -n 4`).
 
 ## Global Constraints
 
@@ -1093,7 +1172,8 @@ is asked about at the next trigger the slot listens to, as the view's docstrings
   for each succeeded replication (`RunStore.replications(run_id, status="succeeded")`) it is read from the
   replication's artifact, `DemandTrace.read(store.result(attempt).path / "artifacts" / TRACE_FILE).sha256` (the
   plant writes `demand-trace.jsonl` under `env.artifacts_dir`, which a managed run publishes for a succeeded run
-  only). The comparison is `ExperimentReport(store, run_id).paired("FifoPallet", 0.95)`; `report.missing()` is
+  only). The comparison is `ExperimentReport(store, run_id).paired("FifoPallet/base", 0.95)` (amended at stage 6: a
+  configuration's label is `<parameters label>/<layout label>`; the model calls `plant.attach_kpis()`); `report.missing()` is
   empty, and a replication that is missing fails the test with its `error`, `failure_kind` and `diagnosis` printed.
 - [ ] Tests (`test_policy_legality.py`): `test_reference_policies_never_decide_illegally`: for seeds 9960000 to
   9960039, a world drawn as plan 3's `test_generated_networks_are_sound` draws its network (counts 1 to 3 per fleet,
@@ -1176,7 +1256,7 @@ limit.
 | Investigation, `sr03a-fixed` (by spacings) | `sr03a_config()` | none | 10 rows every `s` s, `s` = 150, 160, ..., 640 | 20261129 | 50 | 3600 s, 400,000 steps | 900 s |
 | Investigation, `sr03a-seed` (by seeds) | `sr03a_config()` | none | 10 rows every 300 s | 9960200 to 9960249 | 50 | 3600 s, 400,000 steps | 900 s |
 | Investigation, `sr03a-random` | `sr03a_config()` | none | probe-drawn rows, `m` = 300, `i` = 0 to 49 | 20261129 | 50 | 3600 s, 400,000 steps | 900 s |
-| Investigation, `sr04` (five days) | `sr04_config()` | `run.seed` the run's seed | rows drawn before the run: `rng = random.Random(seed)`, `t += rng.expovariate(1 / 3600)` while `t < 3196800`, appointment `t + rng.uniform(172800, 345600)`, composition `(("S1", 22), ("S2", 11))`, deviation 0, deadline appointment + 7200 | 20261129 to 20261178 | 50 | run cut at 432,000 s (`checked_run(..., until=432000)`), 8,000,000 steps | 900 s |
+| Investigation, `sr04` (five days) | `sr04_config()` | `run.seed` the run's seed; `run.warm_up` 0 and `run.observation_duration` 432000 (amended at stage 6) | rows drawn before the run: `rng = random.Random(seed)`, `t += rng.expovariate(1 / 3600)` while `t < 3196800`, appointment `t + rng.uniform(172800, 345600)`, composition `(("S1", 22), ("S2", 11))`, deviation 0, deadline appointment + 7200 | 20261129 to 20261178 | 50 | run cut at 432,000 s (`checked_run(..., until=432000)`), 8,000,000 steps | 900 s |
 | Review, `sr03a-drawn` (the survey's random part uses its form) | `sr03a_config()` | interarrival exponential(300) | `DrawnDemand` | 7100 to 7149 | 50 | 3600 s | 900 s |
 | Review, `sr01x-drawn` (two a fleet) | `sr01_config()` | `fleets.N_A`, `N_B`, `N_C` 2, `production.N_lines` 2, parking 2, interarrival exponential(300) | `DrawnDemand` | 7100 to 7149 | 50 | 7200 s | 900 s |
 | Review, `sr01y-drawn` (three a fleet) | `sr01_config()` | `N_A`, `N_B`, `N_C` 3, `N_lines` 2, parking 3, interarrival exponential(240) | `DrawnDemand` | 7100 to 7149 | 50 | 7200 s | 200 s |
@@ -1191,8 +1271,9 @@ limit.
 | Review, `sr04-battery` (a fleet that charges) | `sr04_config()` | `energy.battery` active, `E_max` 0.1, `consumption_by_meter` 0.0001, `charging_rate` 0.001, `initial_charge` 1, lead near | `DrawnDemand` | 7100 to 7129 | 30 | 172,800 s | 900 s |
 | The swap's minimal case (W84) | as `test_swap.py` builds it (SR-01, `N_B` 2, battery active) | as the test | as the test | as the test | 3 (the second vehicle sent 0, 1 and 2 s after the first) | as the test | 900 s |
 
-The constant part of this task's survey is `sr03a-seed` widened to the seeds 20261129 and 9960200 to 9960399 (201
-runs); its random part is the review's `sr03a-drawn` on the seeds 9960400 to 9960599 (200 runs).
+The constant part of this task's survey is AC-53's set-up (amended at stage 6: `builtin_demand(composer=FixedComposer())`
+at a constant 300 s, eleven orders) on the seeds 20261129 and 9960200 to 9960399 (201 runs), not `sr03a-seed`'s rows;
+its random part is the review's `sr03a-drawn` on the seeds 9960400 to 9960599 (200 runs).
 
 - [ ] Refactoring first (added 2026-12-07, the review's point 8; no expectation of plan 3 changes): `run_sr01`
   (`test_sr01.py`) fixes `test_controller` and SR-01's fixed demand; it gains `controller=` and `demand=` (defaulting
@@ -1309,8 +1390,9 @@ recorded.
   them by mission phase; `FleetKPIs` counts the time on a truck bed as service time (W87, M-10). With `--profile` a
   separate run under `cProfile` reports the shares of time in the reference policies (`decide` and `choose`), in routing
   and traffic, and in recording, with the method and its overhead stated.
-- [ ] Smoke test (`test_plant_benchmarks.py`): `--seeds 20261129 --horizon 172800` (two days, warm-up 0) and the same
-  with `--trace` complete with a well-formed report; `PlantInvariants` hold through the two days.
+- [ ] Smoke test (`test_plant_benchmarks.py`): `--seeds 20261129 --horizon 200000` (amended at stage 6: no order is
+  released in two days; `--horizon H` sets warm-up 0 and observation H) and the same with `--trace` complete with a
+  well-formed report, pallets created and missions concluded above 0; `PlantInvariants` hold through the run.
 - [ ] AC-54: run the three seeds with and without `--trace`, and once with `--profile`, one run at a time on one quiet
   core (bigboss or `strangelove` from a `git archive` copy); record every measurement under SR-04 measurements with
   the machine and its load; cite `test_sr04_nominal_values` for the sizing half. No budget is set (§16.4); a run that
