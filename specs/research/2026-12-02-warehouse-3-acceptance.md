@@ -82,10 +82,13 @@ Open, and for whom:
 ## Changed expectations
 
 Every plan 1 or plan 2 test whose expectation changed in plan 3, and every plant test whose expectation moved after it
-was first pinned, is listed below, newest first, with its cause. In the whole of plan 3 three plan 1 tests changed an
-expectation, all three by the final review of part C (next paragraph); no plan 2 test did, and no plan 1 or plan 2
-test was deleted. Plan 1 and plan 2 tests that were added, or that list a new example, guide or fixture, are named as
-additions. Two sets of additions to generic test modules belong to earlier parts: Task 33 (`34078a2a`) added 72 lines
+was first pinned, is listed below, newest first, with its cause. In plan 3 as built, up to the final review of part C,
+three plan 1 tests changed an expectation, all three by that review (the paragraph "The final review of part C" below);
+no plan 2 test did, and no plan 1 or plan 2 test was deleted. The fix round after the review of stage 5 changed more:
+plan 1 tests (W80, W81, which also deleted one, and `Missing.error`) and a plant test (W79), each listed in its section
+below, "The fix round after the review of stage 5"; no plan 2 test changed. Plan 1 and plan 2 tests that were added, or
+that list a new example, guide or fixture, are named as additions. Two sets of additions to generic test modules belong
+to earlier parts: Task 33 (`34078a2a`) added 72 lines
 to `tests/intralogistics/test_import_audit.py`, the two checks that the generic layer does not import the plant
 (`test_plant_is_not_imported_by_the_generic_layer`, `test_no_module_outside_the_plant_package_names_it`) and a test
 of the audit itself (`test_the_plant_audit_sees_every_form_of_naming_the_package`); W72 (`fbea3ec7`, `69b8ee4d`)
