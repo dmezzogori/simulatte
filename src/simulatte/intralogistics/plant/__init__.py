@@ -1,5 +1,6 @@
 """The plant warehouse model: configuration, sizing, geometry, network, the builder, the demand intake, the demand
-profiles and their automatic construction, and the KPIs (specs/2026-12-02-plant-warehouse-model.md).
+profiles and their automatic construction, the built-in demand generator and its report, and the KPIs
+(specs/2026-12-02-plant-warehouse-model.md).
 
 Nothing outside this package imports it: ``import simulatte`` and ``import simulatte.intralogistics`` leave it unloaded.
 """
@@ -93,6 +94,17 @@ from simulatte.intralogistics.plant.events import (
     TruckAdmitted,
     TruckYardArrived,
 )
+from simulatte.intralogistics.plant.generator import (
+    BuiltinDemand,
+    BuiltinGenerator,
+    Composer,
+    DemandReport,
+    PreparedDemand,
+    ShareDeviation,
+    builtin_demand,
+    demand_shares,
+    prepare_demand,
+)
 from simulatte.intralogistics.plant.geometry import (
     AisleGeometry,
     AreaGeometry,
@@ -131,6 +143,15 @@ from simulatte.intralogistics.plant.validation import ConfigError, Problem, Seve
 from simulatte.intralogistics.plant.view import COMMITMENT_STATES, CommitmentState, PlantView
 
 __all__ = [
+    "prepare_demand",
+    "demand_shares",
+    "builtin_demand",
+    "ShareDeviation",
+    "PreparedDemand",
+    "DemandReport",
+    "Composer",
+    "BuiltinGenerator",
+    "BuiltinDemand",
     "AREA_ASSIGNMENT_TRIGGERS",
     "BARRIER_SLOTS",
     "CHARGING_TRIGGERS",

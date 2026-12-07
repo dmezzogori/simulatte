@@ -24,7 +24,7 @@ from simulatte.intralogistics.plant.draws import index, sampler
 PLANT_DIR = Path(plant_package.__file__).parent
 
 # The modules of plan 4 whose draws the rules below constrain (P4-D1). Each task adds its module here.
-DRAW_MODULES = ("draws.py", "profiles.py", "construction.py")
+DRAW_MODULES = ("draws.py", "profiles.py", "construction.py", "generator.py")
 
 # The only module that may construct a ``random.Random`` (D-44's stream).
 CONSTRUCTION_MODULE = "construction.py"
@@ -79,10 +79,10 @@ def test_no_builtin_sum_of_floats() -> None:
 
 
 def test_the_draw_modules_that_exist() -> None:
-    """``draws.py``, ``profiles.py`` and ``construction.py`` are checked; no other module of the plant package
-    constructs a ``random.Random`` than ``construction.py`` (checked on the whole package, so that a module a task
-    forgot to list is still seen)."""
-    existing = ("draws.py", "profiles.py", "construction.py")
+    """``draws.py``, ``profiles.py``, ``construction.py`` and ``generator.py`` are checked; no other module of the
+    plant package constructs a ``random.Random`` than ``construction.py`` (checked on the whole package, so that a
+    module a task forgot to list is still seen)."""
+    existing = ("draws.py", "profiles.py", "construction.py", "generator.py")
     assert all(name in DRAW_MODULES for name in existing)
     assert all((PLANT_DIR / name).exists() for name in existing)
     for path in sorted(PLANT_DIR.glob("*.py")):

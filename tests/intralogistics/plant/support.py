@@ -2,6 +2,9 @@
 share (a fixed demand, a controller whose slots decide nothing, the plant's invariants). Scenario values live here and
 in the tests, never in the package's sources.
 
+:class:`FixedComposer`, the composer of the ``fixed`` records below, lives in ``named.py``, which an experiment's
+project can bundle, and is re-exported here.
+
 Every configuration holds all its counts by hand; the mission policies and the charging policy named by the companion
 are not part of a configuration.
 """
@@ -65,6 +68,7 @@ from simulatte.intralogistics.plant.events import (
 from simulatte.intralogistics.routing import ShortestDistanceRouter
 from simulatte.intralogistics.traffic_policy import WaitOnly
 from tests.intralogistics.pallet_support import PalletInvariants
+from tests.intralogistics.plant.named import FixedComposer as FixedComposer
 from tests.intralogistics.plant.policies import test_controller
 
 if TYPE_CHECKING:
