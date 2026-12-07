@@ -7,16 +7,22 @@ Each world of ``tests/intralogistics/plant/test_policy_legality.py`` (seeds ``--
 a plant drawn as plan 3's ``test_generated_networks_are_sound`` draws its network, 1 to 3 vehicles per fleet, both
 management modes, ``congestion`` on or off, a built-in demand with automatic profiles over 6 SKUs, ``Q`` from 1 to 33
 and S-41's nominal fleet utilisations below 0.7, the battery inactive or active, and one registry name per slot drawn
-uniformly) runs 4 simulated hours with ``PlantInvariants`` (``--no-invariants`` leaves them out), one process per world
-and at most ``--jobs`` (4) worker processes, each world within ``--limit`` wall-clock seconds; a world cut by the limit
-is counted apart as cut, never as reaching its horizon.
+uniformly) runs 4 simulated hours with ``PlantInvariants`` (``--no-invariants`` leaves them out), within ``--limit``
+wall-clock seconds; a world cut by the limit is counted apart as cut, never as reaching its horizon. The worlds run in
+at most ``--jobs`` (4) worker processes of a ``ProcessPoolExecutor``, which reuses each worker from one world to the
+next; every world builds its own environment and plant, so it shares nothing with the worlds before it but the
+interpreter's imports.
 
 The script prints the counts by outcome (``completed``; ``stood_still`` by the guide's two rules, W82, with ``limit``
-600 s, a value not measured; and the ``RunFailure`` kinds), the deadlocks by shape (``swap``, W84; ``residual``, W71's
-first residual; ``other``; ``lane``, a defect), the deadlocks and depletions by traffic, charging and rest policy, each
-deadlock under ``StandardTrafficPolicy`` with its diagnosis, the runs that stood still, the worlds cut and the worlds
-that raised, with their seeds. The exit status is 1 exactly when a world ended ``invalid_decision`` or ``stalled``, met
-a wait for a lane zone or a deadlock naming one (F-34, P4-D16), or raised; 0 otherwise. The wall-clock limit uses
+600 s, a value not measured; and the ``RunFailure`` kinds); the deadlocks by shape (``test_policy_legality.shape_of``:
+``swap``, W84; ``residual``, W71's first residual; ``aisle_crossing``; ``other``; ``lane``, a defect); the worlds with
+``congestion`` on, the only ones with a traffic controller that controls occupancy and so the only evidence of F-34,
+with their deadlocks and depletions by traffic policy, and the worlds under free flow apart (their traffic slot is
+drawn but not used); the deadlocks and depletions by charging and rest policy; the waits for a row (``held``, ``gated``)
+and the waits for a junction whose claim names a free lane zone (``bundled``); each deadlock with its diagnosis; the
+runs that stood still; the worlds cut and the worlds that raised, with their seeds. The exit status is 1 exactly when a
+world ended ``invalid_decision`` or ``stalled``, met a wait for a row or a deadlock naming a lane zone (F-34, P4-D16),
+or raised; 0 otherwise. The wall-clock limit uses
 ``SIGALRM``, so the script runs on POSIX only.
 """
 
@@ -44,8 +50,9 @@ MAX_JOBS = 4
 """At most four worker processes (the stage's rule on processes)."""
 
 
-class _Cut(Exception):
-    """The wall-clock limit of a world ran out."""
+class _Cut(BaseException):
+    """The wall-clock limit of a world ran out; a ``BaseException``, so that no ``except Exception`` of the code it
+    interrupts catches it."""
 
 
 def _alarm(signum: int, frame: Any) -> None:
@@ -108,16 +115,32 @@ def report(rows: list[dict[str, Any]], seeds: range) -> int:
     )
     print("outcomes: " + ", ".join(f"{kind} {count}" for kind, count in sorted(kinds.items())))
     illegal = [row for row in runs if row["illegal"]]
-    print(f"illegal (invalid_decision, stalled, a wait for a lane zone, a deadlock naming one): {len(illegal)}")
+    print(f"illegal (invalid_decision, stalled, a wait for a row, a deadlock naming a lane zone): {len(illegal)}")
     deadlocks = [row for row in runs if row["kind"] == "deadlock"]
     depleted = [row for row in runs if row["kind"] == "battery_depleted"]
     shapes = Counter(row["shape"] for row in deadlocks)
     print("deadlocks by shape: " + (", ".join(f"{shape} {count}" for shape, count in sorted(shapes.items())) or "-"))
-    for slot in ("traffic", "charging", "rest"):
+    congested = [row for row in runs if row["drawn"]["congestion"]]
+    free = [row for row in runs if not row["drawn"]["congestion"]]
+    on = [row for row in congested if row in deadlocks or row in depleted]
+    print(
+        f"congestion on: {len(congested)} worlds; by traffic: worlds [{_by(congested, 'traffic')}]; "
+        f"deadlocks [{_by([r for r in on if r in deadlocks], 'traffic')}]; "
+        f"depletions [{_by([r for r in on if r in depleted], 'traffic')}]"
+    )
+    print(
+        f"congestion off (free flow, the traffic slot unused): {len(free)} worlds; "
+        f"deadlocks {sum(row in deadlocks for row in free)}; depletions {sum(row in depleted for row in free)}"
+    )
+    for slot in ("charging", "rest"):
         print(
             f"by {slot}: worlds [{_by(runs, slot)}]; deadlocks [{_by(deadlocks, slot)}]; "
             f"depletions [{_by(depleted, slot)}]"
         )
+    held = sum(wait.endswith("(held)") for row in runs for wait in row["lane_waits"])
+    gated = sum(wait.endswith("(gated)") for row in runs for wait in row["lane_waits"])
+    bundled = sum(row["bundled_waits"] for row in runs)
+    print(f"waits naming a lane zone: held {held}, gated {gated} (waits for a row); bundled {bundled}")
     active = [row for row in runs if "charging" in row["policies"]]
     print(f"battery active in {len(active)} worlds, depleted in {len(depleted)}")
     standard = [row for row in deadlocks if row["policies"]["traffic"] == "StandardTrafficPolicy"]
@@ -128,6 +151,7 @@ def report(rows: list[dict[str, Any]], seeds: range) -> int:
     for row in deadlocks:
         if row not in standard:
             print(f"  WaitOnly seed {row['seed']} at {row['time']:.3f} ({row['shape']}): {row['diagnosis']}")
+            print(f"    drawn {row['drawn']}; policies {row['policies']}")
     still = [row for row in runs if row["kind"] == "stood_still"]
     print(f"stood still (W82): {len(still)}")
     for row in still:

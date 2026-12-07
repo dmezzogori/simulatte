@@ -48,11 +48,11 @@ slot it is not given (W7).
 | An A answer names a free vehicle of the right fleet (F-02, F-15) | `test_with_no_free_a_vehicle_a_b_request_is_served`, `test_a_charged_vehicle_is_free_when_it_leaves_its_station`, `test_reference_policies_never_decide_illegally` |
 | ... a pallet on a stand without exit reservation (C-03) | `test_two_a_requests_ready_at_one_instant_go_by_ordinal` (a pallet whose A mission is confirmed is skipped) |
 | ... a slot validated by the storage helper (K-06) | `test_the_storage_helpers_second_slot_when_the_first_is_in_a_held_aisle`; `PlantView.storage` validates every answer |
-| ... finite routes (the network is strongly connected, plan 3 Task 37) | `test_network.py::test_generated_networks_are_sound`; a vehicle at infinite distance is no candidate (`_nearest`) |
+| ... finite routes (the network is strongly connected, plan 3 Task 37) | `test_network.py::test_generated_networks_are_sound`; `test_a_vehicle_at_infinite_distance_is_no_candidate`; the nearest vehicle from `start_node(agv, pick_up=...)` with ties within 1e-9 m: `test_the_distance_is_measured_from_where_a_mission_that_picks_up_there_starts`, `test_two_distances_within_1e_9_are_a_tie` |
 | A B answer names an assigned order with residual (C-04), the position A-31 allows, an available pallet validated by the retrieval helper, and a row path the column rules keep free (A-21) | `test_two_b_requests_go_by_sequence_then_position`, `test_a_b_request_without_stock_gives_way_to_the_next_sku`, `test_reference_policies_never_decide_illegally` |
-| A C answer names an order whose truck is at the dock, a pallet of its pick column without exit reservation (A-33), its truck's first free position (T-04), a row path A-33 keeps free, and respects dedication (F-03) | `test_the_c_slot_by_decreasing_row`, `test_the_c_slot_by_assignment_and_dedication` |
-| No B or C answer names a position in a row held for its vehicle (F-34), so no vehicle of these policies waits for a row | `test_a_held_row_is_never_assigned` and its three scripted cases, `test_three_rows_of_a_column_at_once`, `test_the_row_rule_under_shared_management`, `test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock`; every answer checked when made |
-| No A or B answer names a slot in an aisle held for its vehicle (W77); the oldest request is served (W78, W86, W88) | `test_a_held_aisle_is_never_assigned`, `test_a_request_passed_over_is_confirmed_at_aisle_left`, `test_the_oldest_request_first_across_fleets`, `test_a_passed_over_request_keeps_its_place`, `test_w88_the_reservation`, `test_as_first_worded_reserves_nothing` |
+| A C answer names an order whose truck is at the dock, a pallet of its pick column without exit reservation (A-33), its truck's first free position (T-04), a row path A-33 keeps free, and respects dedication (F-03) | `test_the_c_slot_by_decreasing_row`, `test_the_c_slot_serves_the_docked_orders_by_assignment_sequence`, `test_the_c_slot_by_assignment_and_dedication` |
+| No B or C answer names a position in a row held for its vehicle (F-34), so no vehicle of these policies waits for a row | `test_a_held_row_is_never_assigned` and its three scripted cases, `test_retrieval_is_not_asked_when_the_row_is_held_for_every_free_b_vehicle`, `test_three_rows_of_a_column_at_once`, `test_the_row_rule_under_shared_management`, `test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock`; every answer checked when made |
+| No A or B answer names a slot in an aisle held for its vehicle (W77); the oldest request is served (W78, W86, W88) | `test_a_held_aisle_is_never_assigned`, `test_a_request_passed_over_is_confirmed_at_aisle_left`, `test_the_oldest_request_first_across_fleets`, `test_a_passed_over_request_keeps_its_place`, `test_w88_the_reservation`, `test_a_reserved_aisle_refuses_a_younger_b_request`, `test_a_refusal_for_the_row_alone_reserves_nothing`, `test_as_first_worded_reserves_nothing` |
 | `AssignAtRelease` names an eligible order and a free area (A-11) and waits only to a later instant | Task 55's `test_reference_helpers.py` |
 | `NearestParking` sends a vehicle to an area with an available place counting reservations (F-16), and in a valid plant never falls back: each fleet's parking capacity is at least its number of vehicles (G-35, X-12) | the legality worlds set `parking_capacity` to the fleet's count; `test_reference_policies_never_decide_illegally` |
 | The charging guards (E-05; plan 1, Task 11, P4-D9) | the worlds with an active battery draw `ThresholdThenFull` or `EnergyAware`; no `invalid_decision` |
@@ -67,17 +67,39 @@ registry only.
 
 ### A wait for a lane zone
 
-Read as a wait whose resources include a lane zone that another vehicle holds when the wait starts (the reservation
-controller's ledger). A lane zone is claimed together with the leg onto its junction (G-34), so a vehicle that waits for
-the junction's capacity, the zone free, also names it. In `test_rows.py`'s three-vehicle dock case (seed 7144) with the
-named policies, C-3 twice waits on `C:0` for `C:1`, where C-1 and C-2 pass on their way to rows 3 and 2; the wait's
-resources name `lane:SA0.0:1`, which nobody holds. Those two waits are pinned by
-`test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock[three]` and are not waits for a row.
+A `traffic.wait_started` whose resources name a lane zone is classified when it starts
+(`tests/intralogistics/plant/test_policy_legality.py::lane_wait`): `held` when another vehicle holds one of those
+zones (the reservation controller's ledger); `gated` when one of its blockers has an earlier pending claim on one of
+them (the controller's gate: the blockers are the holders, then the vehicles whose earlier claims gate the wait); else
+`bundled`. `held` and `gated` are waits for a row, which the reference policies never make (F-34); the legality test
+and the benchmark fail on either. A `bundled` wait is a wait for the junction: a lane zone is claimed together with
+the leg onto its junction (G-34), so a vehicle that waits for the junction's capacity, the zone free and asked for by
+no one before, also names it. In `test_rows.py`'s three-vehicle dock case (seed 7144) with the named policies, C-3
+twice waits on `C:0` for `C:1`, where C-1 and C-2 pass on their way to rows 3 and 2; the wait's resources name
+`lane:SA0.0:1`, which nobody holds. Those two waits are pinned by
+`test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock[three]`. The coordinator ratified the reading on
+2026-12-07 (rulings below) and asked for the `gated` case to be counted too.
+
+### Rulings of the coordinator (2026-12-07, fix round 1 of Task 56)
+
+- W88's scope is the slot's question, one call of `decide`, as the hand derivation under reading R takes it and as
+  P4-D18's "the policy keeps no memory" requires; the code is kept, and the coordinator annotates W88's row.
+- A request reserves an aisle when one of its candidates was refused for its aisle (held for the candidate's vehicle,
+  or already reserved), also when that candidate was refused for its row as well; a candidate refused for its row
+  alone reserves nothing (`test_a_refusal_for_the_row_alone_reserves_nothing`).
+- `uses_helpers=False` raises only for the reference missions A and B slot, `ByAppointmentNearestVehicle`, which asks
+  the helpers; `ByAssignmentNearestVehicle` asks none.
+- "A wait for a lane zone" is a wait for the row, `held` or `gated` above, not a `bundled` one.
+- The deadlock shape `aisle_crossing` (below) is recorded as a `WaitOnly` limit of aisles that routes cross; no rule is
+  added.
 
 ### The legality worlds and the benchmark
 
 The suite runs the 40 worlds of seeds 9960000 to 9960039 (`test_reference_policies_never_decide_illegally`, one test
 per seed, each within a timeout of 180 s; measured at most 29.5 s a world without coverage, four workers): all 40 pass.
+Only a world with `congestion` has a traffic controller that controls occupancy, so only those can wait or deadlock
+and only they are evidence of F-34: 20 of the suite's 40 (11 under `StandardTrafficPolicy`, 9 under `WaitOnly`) and
+524 of the gate's 1,000.
 
 A world: the network drawn by plan 3's `test_network.random_config(seed)`; then, from `random.Random(f"{seed}/legality")`,
 1 to 3 vehicles per fleet with the parking capacity of each fleet equal to its count, the management of A and B
@@ -92,7 +114,10 @@ only with an active battery). It runs 4 simulated hours (`run.warm_up` 0) with `
 
 **The gate.** `uv run --all-extras python benchmarks/plant_policy_safety.py --worlds 1000 --first 9961000 --jobs 4
 --limit 600`, under `timeout 7200`: exit status 0, 2743 s, median 7.9 s a world and at most 106.1 s, with invariants,
-4 worker processes (`uptime` before: load averages 1.26 2.30 2.26; after: 3.84 4.40 4.45).
+4 worker processes (`uptime` before: load averages 1.26 2.30 2.26; after: 3.84 4.40 4.45). Rerun after fix round 1
+with the counts split by congestion, the `gated` waits and the shape `aisle_crossing`: the same outcome for every
+world, exit status 0, 2745 s (median 7.8 s, at most 104.3 s; `uptime` before 3.96 3.31 2.84, after 4.03 4.61 4.57).
+The counts below are the rerun's.
 
 | Outcome | Worlds |
 |---|---|
@@ -101,13 +126,16 @@ only with an active battery). It runs 4 simulated hours (`run.warm_up` 0) with `
 | `deadlock` | 5 |
 | `battery_depleted` | 9 |
 | `invalid_decision`, `stalled` | 0 |
-| a wait for a lane zone, a deadlock naming one | 0 |
+| a wait for a row (`held` 0, `gated` 0), a deadlock naming a lane zone | 0 |
 | cut by the wall-clock limit, raised | 0, 0 |
 
-By policy: traffic `StandardTrafficPolicy` 506 worlds (0 deadlocks, 4 depletions), `WaitOnly` 494 (5 deadlocks, 5
-depletions); charging `EnergyAware` 278 (0 deadlocks, 9 depletions), `ThresholdThenFull` 268 (4 deadlocks, 0
-depletions), none (battery inactive) 454 (1 deadlock); rest `NearestParking` 1000 (5 deadlocks, 9 depletions). The
-battery is active in 546 worlds.
+By congestion and traffic policy: with `congestion`, 524 worlds, `StandardTrafficPolicy` 258 (0 deadlocks, 2
+depletions) and `WaitOnly` 266 (5 deadlocks, 2 depletions); under free flow, 476 worlds (their traffic slot drawn and
+not used; no deadlock can occur), 5 depletions. (The first record of this section counted 506 and 494 worlds by the
+drawn traffic policy, free-flow worlds included; corrected after the review.) By charging: `EnergyAware` 278 (0
+deadlocks, 9 depletions), `ThresholdThenFull` 268 (4 deadlocks, 0 depletions), none (battery inactive) 454 (1
+deadlock); rest `NearestParking` 1000 (5 deadlocks, 9 depletions). The battery is active in 546 worlds. Waits naming a
+lane zone: `held` 0, `gated` 0, `bundled` 798.
 
 No deadlock under `StandardTrafficPolicy`. The five under `WaitOnly`, with their diagnoses:
 
@@ -115,8 +143,8 @@ No deadlock under `StandardTrafficPolicy`. The five under `WaitOnly`, with their
   (AB-1 and AB-2 hold `H0:0`, AB-3 and AB-4 `H0:1`, each pair asking for the other node; a cross aisle), seed 9961527
   at 1594.713 (AB-1 and AB-4 hold `B:5`, AB-3 and AB-5 `B:4`), seed 9961776 at 7762.171 (AB-2 and AB-3 hold `B:5`,
   AB-1 and AB-4 `B:4`); in the two on backbone B, the vehicles on `B:4` ask for `aisle:W0` with `B:5`.
-- Two of one other shape, seed 9961007 at 2416.168 and seed 9961508 at 5009.212: a vehicle in a line's dead-end
-  branch and a vehicle crossing a rack aisle. In 9961007, AB-2, on a rest move after a drop-off in staging, is routed
+- Two of the shape `aisle_crossing`, seed 9961007 at 2416.168 and seed 9961508 at 5009.212: a vehicle in a line's
+  dead-end branch and a vehicle crossing a rack aisle. In 9961007, AB-2, on a rest move after a drop-off in staging, is routed
   from `W2:out` through rack aisle `W2` (by the cross aisles `X1:2` and `X0:2`) towards its parking and holds
   `aisle:W2`; AB-3, whose A mission into `W2` was confirmed before, has picked its pallet on the line node `L1` and
   waits there for `aisle:W2`; AB-2, free on its rest move, is then given the next pallet of `L1` (2396.9) and waits on
@@ -124,10 +152,14 @@ No deadlock under `StandardTrafficPolicy`. The five under `WaitOnly`, with their
   `A:3~W2:in`, `A:3`, `A:3~L1`, `L1`; AB-3 `aisle:W2`, `A:3~L1`, `A:3`. 9961508 has the same diagnosis with AB-4 in
   place of AB-2 (its events were not traced). The
   aisle rule counts a vehicle crossing an aisle as in it, but cannot keep it out: the crossing begins after the A
-  mission into the aisle was confirmed and before that vehicle claims the aisle. Neither names a lane zone.
+  mission into the aisle was confirmed and before that vehicle claims the aisle. Neither names a lane zone. Ruled a
+  `WaitOnly` limit of aisles that routes cross, with no rule added: the guide's known limits of traffic say that the
+  aisle rule looks only at the aisle of the slot a mission serves, not at the aisles a route crosses (the item "A
+  policy that queues vehicles for one rack aisle meets that limit"), and that a waiter for an aisle may stand on the
+  capacity-1 line node `L1` (the item "A waiter for an aisle may stand on a capacity-1 node").
 
 The nine depletions are all under `EnergyAware` (the default reserve 0 covers no rest or make-way move; plan 1's
-docstring), seeds 9961106, 9961367, 9961512, 9961532, 9961546, 9961587, 9961798, 9961885, 9961990.
+docstring), four with `congestion` and five under free flow, seeds 9961106, 9961367, 9961512, 9961532, 9961546, 9961587, 9961798, 9961885, 9961990.
 
 The 175 runs that stood still: none had a wait open at its end or a stuck wait, so each stood still by the second rule
 (no mission concluded for at least the last 600 s). In 154 every pallet made had been delivered (A, B and C missions

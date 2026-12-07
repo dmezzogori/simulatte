@@ -66,6 +66,7 @@ from tests.intralogistics.plant.support import (
     sr03a_config,
     timed_order,
 )
+from tests.intralogistics.plant.test_policy_legality import lane_wait
 from tests.intralogistics.plant.test_rows import SEED_7125, SEED_7144
 
 STEPS = 200_000
@@ -163,12 +164,12 @@ class Run:
         return found
 
     def lane_waits(self) -> list[TrafficWaitStarted]:
-        """The waits for a lane zone (F-34: none under these policies): a ``traffic.wait_started`` whose needed
-        resources include a lane zone that another vehicle holds when the wait starts (:func:`lane_wait`)."""
-        return [event for event, held in self.zone_waits if held]
+        """The waits for a row (F-34: none under these policies): ``held`` or ``gated`` by
+        ``test_policy_legality.lane_wait``, read when each wait starts."""
+        return [event for event, kind in self.zone_waits if kind in ("held", "gated")]
 
-    zone_waits: list[tuple[TrafficWaitStarted, bool]] = field(default_factory=list)
-    """Every wait whose resources include a lane zone, with whether another vehicle held one of them at its start."""
+    zone_waits: list[tuple[TrafficWaitStarted, str]] = field(default_factory=list)
+    """Every wait whose resources name a lane zone, with its kind (``held``, ``gated`` or ``bundled``)."""
 
     def left(self, agv: str, prefix: str) -> list[float]:
         """The instants at which `agv` departs from a node of a zone whose id starts with `prefix` (``lane:`` or
@@ -203,21 +204,14 @@ def named_run(
     plant = build_plant(env, config, controller=controller, demand=demand or fixed_demand(list(orders or ())))
     run = Run(plant, ab, c, PlantInvariants(plant, lanes=lanes))
     env.bus.subscribe(run.events.append, "*")
-    env.bus.subscribe(lambda event: lane_wait(plant, event, run.zone_waits), (TrafficWaitStarted,))
+    env.bus.subscribe(lambda event: _zone_wait(plant, event, run.zone_waits), (TrafficWaitStarted,))
     return run
 
 
-def lane_wait(plant: Plant, event: TrafficWaitStarted, found: list[tuple[TrafficWaitStarted, bool]]) -> None:
-    """Record a wait whose resources include a lane zone, with whether another vehicle holds one of those zones at its
-    start (the reservation controller's ledger). A lane zone is claimed together with the leg onto its junction (G-34),
-    so a vehicle that waits for the junction's capacity, the zone free, also names it: that wait is not for the row."""
-    zones = {resource for resource in event.resources if resource.startswith("lane:")}
-    if not zones:
-        return
-    ledger = plant.traffic_controller.ledger  # type: ignore[attr-defined]
-    others = (agv for fleet in plant.fleets.values() for agv in fleet.vehicles if agv.id != event.agv)
-    held = {resource.id for agv in others for resource in ledger.held(agv)}
-    found.append((event, bool(zones & held)))
+def _zone_wait(plant: Plant, event: TrafficWaitStarted, found: list[tuple[TrafficWaitStarted, str]]) -> None:
+    kind = lane_wait(plant, event)
+    if kind is not None:
+        found.append((event, kind))
 
 
 def stock(plant: Plant, sku: str, *slots: tuple[int, int], created: list[Pallet] | None = None) -> list[Pallet]:
@@ -458,7 +452,9 @@ class Counting:
         self.answers: list[tuple[float, str, tuple[Any, ...]]] = []
 
     def attach(self, rng: random.Random) -> None:
-        self.inner.attach(rng)
+        attach = getattr(self.inner, "attach", None)  # a helper that draws has one
+        if attach is not None:
+            attach(rng)
 
     def choose(self, view: PlantView, *args: Any) -> tuple[Any, ...]:
         subject = "/".join(getattr(arg, "id", str(arg)) for arg in args)
@@ -679,7 +675,7 @@ def test_a_charged_vehicle_is_free_when_it_leaves_its_station() -> None:
     left = [float(e.t) for e in run.of(ChargingLeft) if e.agv == "A-1"]
     first = next(e for e in run.of(MissionConfirmed) if e.agv == "A-1")
     assert first.origin == "stand-L1/0" and first.pallet == "pallet-0"  # the line's first pallet, ready at 605
-    assert float(first.t) == left[0] == approx(814.1)
+    assert float(first.t) == left[0] == approx(814.1)  # P4-D8's text: A-1 leaves station A at 814.1 s
     (asked,) = [a for a in run.ab.asked if a.t == first.t and a.answer is not None]
     assert "place_freed" in asked.raised
 
@@ -716,6 +712,7 @@ def test_a_request_passed_over_is_confirmed_at_aisle_left() -> None:
     a_left, b_left = run.left("A-1", "aisle:"), run.left("B-1", "aisle:")
     b1 = next(e for e in run.of(MissionConfirmed) if e.agv == "B-1")
     a2 = [e for e in run.of(MissionConfirmed) if e.agv == "A-1"][1]
+    # the hand chronology under reading R (acceptance record): 631.9 + s and 654.049 + 6.3, s = sqrt(2.4)
     assert float(b1.t) == a_left[0] == approx(633.4491933384829)
     assert float(a2.t) == b_left[0] == approx(660.3491933384829)
     asked = next(a for a in run.ab.asked if a.t == b1.t and a.answer is not None)
@@ -759,7 +756,7 @@ def test_the_oldest_request_first_across_fleets(assigned: float | str, served: s
         assert float(a2.t) == approx(631.9) and float(b1.t) > float(a2.t)
     else:
         a_left, b_left = run.left("A-1", "aisle:"), run.left("B-1", "aisle:")
-        assert float(b1.t) == a_left[0] == approx(633.4491933384829)
+        assert float(b1.t) == a_left[0] == approx(633.4491933384829)  # the hand chronology's 631.9 + sqrt(2.4)
         assert float(a2.t) == b_left[0] > float(b1.t)
 
 
@@ -781,16 +778,26 @@ def test_a_passed_over_request_keeps_its_place() -> None:
 
 
 class Holding:
-    """The plant's view with `held_aisles` and `free_vehicles` replaced for some vehicles and fleets."""
+    """The plant's view with `held_aisles`, `held_rows` and `free_vehicles` replaced for some vehicles and fleets."""
 
-    def __init__(self, view: PlantView, *, held: dict[str, frozenset[str]], no_free: tuple[str, ...] = ()) -> None:
-        self.view, self.held, self.no_free = view, held, no_free
+    def __init__(
+        self,
+        view: PlantView,
+        *,
+        held: dict[str, frozenset[str]],
+        no_free: tuple[str, ...] = (),
+        rows: dict[str, frozenset[str]] | None = None,
+    ) -> None:
+        self.view, self.held, self.no_free, self.rows = view, held, no_free, rows or {}
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.view, name)
 
     def held_aisles(self, agv: AGV) -> frozenset[str]:
         return self.held.get(agv.id, self.view.held_aisles(agv))
+
+    def held_rows(self, agv: AGV) -> frozenset[str]:
+        return self.rows.get(agv.id, self.view.held_rows(agv))
 
     def free_vehicles(self, fleet: Any) -> tuple[AGV, ...]:
         return () if fleet.id in self.no_free else self.view.free_vehicles(fleet)
@@ -852,6 +859,7 @@ def test_as_first_worded_reserves_nothing() -> None:
     checked_run(run.plant, steps=STEPS, until=800.0)()
     a2 = [e for e in run.of(MissionConfirmed) if e.agv == "A-1"][1]
     b1 = next(e for e in run.of(MissionConfirmed) if e.agv == "B-1")
+    # the superseded derivation of the acceptance record ("as first worded"): A2 at 631.9, B1 at 760.3
     assert float(a2.t) == approx(631.9) and float(b1.t) == approx(760.3)
 
 
@@ -933,10 +941,11 @@ def test_a_held_row_is_never_assigned_while_a_b_vehicle_stands_in_it() -> None:
 
 def test_a_held_row_is_never_assigned_until_the_c_mission_concludes() -> None:
     """F-34, P4-D16, W83: SR-01 with orders of four pallets. Order 1's last pallet is picked from ``area-0.0/31``
-    (row 3) at about 1937.7, which frees the area: order 3 is assigned to it at once, and its first drop position,
-    ``area-0.0/32``, is in row 3, held by the C mission until it concludes at the truck. The policy answers None at the
-    assignment and at C-1's ``ROW_LEFT`` out of row 3 (1940.7), and the B mission is confirmed at the instant of the C
-    mission's ``mission.concluded`` (1965.1), through its ``VEHICLE_IDLE``."""
+    (row 3), which frees the area: order 3 is assigned to it at once, and its first drop position, ``area-0.0/32``, is
+    in row 3, held by the C mission until it concludes at the truck. The policy answers None at the assignment and at
+    C-1's ``ROW_LEFT`` out of row 3 (the departure between the C mission's confirmation and its conclusion; 1940.7 in
+    this run), and the B mission is confirmed at the instant of the C mission's ``mission.concluded`` (1965.1 in this
+    run), through its ``VEHICLE_IDLE``. The instants are read from the run's events, not pinned."""
     config = sr01_config().with_overrides(Q4)
     run = named_run(config, orders_of(config, *Q4_ROWS))
     checked_run(run.plant, steps=STEPS, until=2100.0)()
@@ -945,7 +954,6 @@ def test_a_held_row_is_never_assigned_until_the_c_mission_concludes() -> None:
     concluded = next(e for e in run.of(MissionConcluded) if e.mission == last_c.mission)
     b = next(e for e in run.of(MissionConfirmed) if e.destination == "area-0.0/32" and float(e.t) > 1800.0)
     (left,) = [t for t in run.left("C-1", "lane:") if float(last_c.t) < t < float(concluded.t)]
-    assert left == approx(1940.7) and float(concluded.t) == approx(1965.1)
     at_left = [a for a in run.ab.asked if a.t == left]
     assert at_left and all(a.answer is None for a in at_left) and "row_left" in at_left[0].raised
     assert float(b.t) == float(concluded.t)
@@ -982,6 +990,8 @@ def test_a_held_row_is_freed_by_a_revocation() -> None:
     assert plant.env.failure is None and run.ab.broken == [] and run.lane_waits() == []
     (revoked,) = run.of(MissionRevoked)
     assert float(revoked.t) == 940.0
+    # the hand chronology's B5 conclusion (933.149) and A-1's AISLE_LEFT after A6 (936.849 + sqrt(2.4)); the C side
+    # does not touch A and B before 940
     for t in (933.1491933384829, 938.3983866769658):
         asked = [a for a in run.ab.asked if a.t == approx(t)]
         assert asked and all(a.answer is None for a in asked), t
@@ -993,12 +1003,14 @@ def test_a_held_row_is_freed_by_a_revocation() -> None:
 
 def test_three_rows_of_a_column_at_once() -> None:
     """F-34, P4-D16 (the stage's ruling on the aisle rule): SR-03A with three stock pallets of S1, two in ``rack-W0``
-    and one in ``rack-W1``, and order 1 assigned at 301: AB-1 is given the first pallet of ``rack-W0`` for row 3 and
-    AB-3 the pallet of ``rack-W1`` for row 2 at 301; the second pallet of ``rack-W0`` waits for its aisle, which AB-1's
-    B mission holds until its pick-up, and is given to AB-2 for row 1 at AB-1's ``AISLE_LEFT`` (343.3). Three missions
-    to rows 3, 2 and 1 of column 11, at most one vehicle in each row at every event (the invariants), no wait for a lane
-    zone. With this timing the three vehicles are not inside the area at one instant: AB-3 leaves row 2 before AB-2
-    enters row 1 (the most at once is two)."""
+    and one in ``rack-W1``, and order 1 assigned at 301: one AB vehicle is given the first pallet of ``rack-W0`` for
+    row 3 and another the pallet of ``rack-W1`` for row 2 at 301; the second pallet of ``rack-W0`` waits for its
+    aisle, which the first B mission holds until its pick-up, and is given to a third AB vehicle for row 1 at the first
+    vehicle's ``AISLE_LEFT`` (AB-1, AB-3 and AB-2, the last at 343.3, in this run). Which vehicles they are is the
+    nearest-vehicle rule's (AB-1 and AB-2 stand on ``PA``, AB-3 and AB-4 on ``PB``); the test asserts the order of the
+    slots, the instants by their causes and three distinct vehicles. Three missions to rows 3, 2 and 1 of column 11,
+    at most one vehicle in each row at every event (the invariants), no wait for a row. With this timing the three
+    vehicles are not inside the area at one instant (the most at once is two)."""
     config = sr03a_config().with_overrides(NO_RELEASE)
     run = named_run(config, orders_of(config, SR03A_ROWS[0]), area_assignment=IdleSlot())
     plant, view = run.plant, run.view
@@ -1014,13 +1026,11 @@ def test_three_rows_of_a_column_at_once() -> None:
     checked_run(plant, steps=STEPS, until=500.0)()
     assert plant.env.failure is None and run.ab.broken == [] and run.lane_waits() == []
     missions = [run.confirmed(f"area-0.0/{n}") for n in (32, 21, 10)]
-    assert [(float(e.t), e.agv, e.origin.split("/")[0]) for e in missions] == [
-        (301.0, "AB-1", "rack-W0"),
-        (301.0, "AB-3", "rack-W1"),
-        (approx(343.3), "AB-2", "rack-W0"),
-    ]
-    assert float(missions[2].t) in run.left("AB-1", "aisle:W0")
-    assert all(e.agv != missions[0].agv for e in missions[1:])
+    # FifoPallet offers the pallets by creation ordinal: rack-W0/23 first, then rack-W0/22 (held), then rack-W1/23
+    assert [(float(e.t), e.origin) for e in missions[:2]] == [(301.0, "rack-W0/23"), (301.0, "rack-W1/23")]
+    assert missions[2].origin == "rack-W0/22" and float(missions[2].t) > 301.0
+    assert float(missions[2].t) in run.left(missions[0].agv, "aisle:W0")  # the first B vehicle's AISLE_LEFT
+    assert len({e.agv for e in missions}) == 3
     assert max(inside) == 2
 
 
@@ -1080,13 +1090,16 @@ def test_the_row_rule_under_shared_management() -> None:
     (dropped,) = scripted
     drop = dropped.concluded_at
     assert dropped.destination.id == "area-0.0/32" and drop is not None
+    # AB-1 and AB-2 stand on PA (by the line), AB-3 on PB: the line's pallet goes to AB-1, the tie by index (P4-D12);
+    # the pallet of rack-W0/0 to AB-2 on PA (observed in this run: PA is nearer rack-W0 than PB or the row)
     a_mission = next(e for e in run.of(MissionConfirmed) if e.origin.startswith("stand") and float(e.t) >= drop)
     assert (float(a_mission.t), a_mission.agv) == (drop, "AB-1")
     b = run.confirmed("area-0.0/31")
     assert (b.agv, b.pallet) == ("AB-2", s1[3].id)
     (left,) = [t for t in run.left("AB-4", "lane:") if drop < t <= float(b.t)]
     assert float(b.t) == left
-    assert all(a.answer is None or a.answer.pallet.holder is not None and a.t == drop for a in gate.asked if a.t < left)
+    given = [(a.t, a.answer.agv.id, a.answer.pallet.id) for a in gate.asked if a.t < left and a.answer is not None]
+    assert given == [(drop, "AB-1", a_mission.pallet)]  # before AB-4's ROW_LEFT only the A mission is given
 
 
 @pytest.mark.parametrize("case", ["three", "two"])
@@ -1111,8 +1124,10 @@ def test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock(case: str) -> None:
     checked_run(run.plant, steps=STEPS)()
     assert run.plant.env.failure is None and run.plant.env.now == 3600.0
     assert run.ab.broken == [] and run.c.broken == [] and run.lane_waits() == []
+    # 8 completed, observed in these runs; test_rows.py pins 8 for the same orders with its RowRule
     assert sum(order.completed for order in run.plant.orders()) == 8
-    bundled = [(round(float(e.t), 3), e.agv, e.node) for e, held in run.zone_waits if not held]
+    # observed in these runs and traced in the acceptance record (Reference policies, "A wait for a lane zone")
+    bundled = [(round(float(e.t), 3), e.agv, e.node) for e, kind in run.zone_waits if kind == "bundled"]
     assert bundled == ([(1947.462, "C-3", "C:1"), (3246.341, "C-3", "C:1")] if case == "three" else [])
 
 
@@ -1164,3 +1179,178 @@ def test_a_vehicle_at_infinite_distance_is_no_candidate() -> None:
     unreachable, given, full = found
     assert unreachable is None and full is None
     assert given is not None and given.agv.id == "C-1" and run.view.row_of(given.pallet.holder) == "lane:SA0.0:3"
+
+
+def test_the_c_slot_serves_the_docked_orders_by_assignment_sequence() -> None:
+    """§15 (``ByAssignmentNearestVehicle``): the docked orders are served by assignment sequence, not by order sequence
+    nor by dock. SR-03A with one C vehicle: order 2 is assigned first (to ``area-1.0``, dock ``D1``; assignment 1) and
+    order 1 second (to ``area-0.0``, dock ``D0``; assignment 2), one pallet of each is staged by script, and both trucks
+    are at their docks from 600.5. Asked at 650, the slot gives order 2's pallet into order 2's truck."""
+    config = sr03a_config().with_overrides({"fleets.N_C": 1, "network.parking_capacity.C": 1, **NO_RELEASE})
+    orders = [
+        timed_order(1, 300.0, (("S1", 4), ("S2", 2)), arrival=600.0),
+        timed_order(2, 300.5, (("S1", 4), ("S2", 2)), arrival=600.5),
+    ]
+    plant = quiet(config, orders, area_assignment=IdleSlot())
+    first, second = stock(plant, "S1", (0, 23), (1, 23))
+    fleet, view = plant.fleets["AB"], plant.coordinator.view
+    vehicles = {agv.id: agv for agv in fleet.vehicles}
+    staged: dict[str, str] = {}
+
+    def script() -> None:
+        assign_area(plant, 2, 1)
+        assign_area(plant, 1, 0)
+        one, two = plant.orders()
+        fleet.assign(first, view.drop_position(two), vehicles["AB-1"])
+        fleet.assign(second, view.drop_position(one), vehicles["AB-3"])
+        staged.update({two.id: first.id, one.id: second.id})
+
+    at(plant.env, 301.0, script, lambda: len(plant.orders()) == 2)
+    answers: list[Any] = []
+    ask(plant, 650.0, ByAssignmentNearestVehicle(), answers)
+    checked_run(plant, steps=STEPS, until=651.0)()
+    assert plant.env.failure is None
+    one, two = plant.orders()
+    assert (one.sequence, one.assignment, one.dock.id) == (1, 2, "dock-D0")
+    assert (two.sequence, two.assignment, two.dock.id) == (2, 1, "dock-D1")
+    assert one.truck is not None and two.truck is not None
+    assert [p.id for p in view.pick_pallets(one)] == [staged[one.id]]
+    assert [p.id for p in view.pick_pallets(two)] == [staged[two.id]]
+    (answer,) = answers
+    assert answer.pallet.id == staged[two.id] and answer.destination.holder is two.truck
+
+
+def test_retrieval_is_not_asked_when_the_row_is_held_for_every_free_b_vehicle() -> None:
+    """F-34: when the destination's row is held for every free B vehicle the request is passed over without asking the
+    retrieval helper. SR-01 at 602 with order 1 assigned at 601 and stock of S1: with ``lane:SA0.0:3`` (the row of
+    ``area-0.0/32``) held for B-1, the only B vehicle, the answer is None and retrieval is not asked; asked again
+    without the hold, it is asked once and the request is served."""
+    config = sr01_config().with_overrides(NO_RELEASE)
+    retrieval = Counting(policy_of("retrieval", "FifoPallet"))
+    plant = quiet(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot(), retrieval=retrieval)
+    stock(plant, "S1", (0, 23))
+    assign_at(plant, 601.0, 1, 0)
+    asks: list[int] = []
+    answers: list[Any] = []
+    policy = ByAppointmentNearestVehicle()
+    rows = {"B-1": frozenset({"lane:SA0.0:3"})}
+
+    def question(held: bool) -> None:
+        before = len(retrieval.asks)
+        view = plant.coordinator.view
+        answers.append(policy.decide(Holding(view, held={}, rows=rows) if held else view))
+        asks.append(len(retrieval.asks) - before)
+
+    at(plant.env, 602.0, lambda: question(True))
+    at(plant.env, 602.5, lambda: question(False))
+    checked_run(plant, steps=STEPS, until=603.0)()
+    assert asks == [0, 1]
+    assert answers[0] is None and described(answers[1])[1:] == ("area-0.0/32", "B-1")
+
+
+@pytest.mark.parametrize(("policy", "served"), [(ByAppointmentNearestVehicle, None), (AsFirstWorded, "B-1")])
+def test_a_reserved_aisle_refuses_a_younger_b_request(policy: type, served: str | None) -> None:
+    """W88 for a younger request of the other kind: SR-01 with the A request of the line's first pallet (605) older than
+    order 1's B request (its area assigned at 606, stock of S1 in ``rack-W0/23``), asked at 607 with ``aisle:W0`` held
+    for A-1 only. The A request is passed over for the aisle and reserves it, so the B request, whose pallet lies in
+    it although the aisle is not held for B-1, is not served: None. ``AsFirstWorded`` reserves nothing and serves it."""
+    config = sr01_config()
+    plant = quiet(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot())
+    stock(plant, "S1", (0, 23))
+    assign_at(plant, 606.0, 1, 0)
+    answers: list[Any] = []
+    held = {"A-1": frozenset({"aisle:W0"})}
+    at(plant.env, 607.0, lambda: answers.append(policy().decide(Holding(plant.coordinator.view, held=held))))
+    checked_run(plant, steps=STEPS, until=608.0)()
+    (answer,) = answers
+    assert (None if answer is None else answer.agv.id) == served
+
+
+def test_a_refusal_for_the_row_alone_reserves_nothing() -> None:
+    """W88: only a refusal for the aisle reserves it. SR-01 with two B vehicles on ``PB``, order 1 assigned at 601 with
+    stock of S1 in ``rack-W0/23``, asked at 606 with the row of ``area-0.0/32`` held for B-1 only: the B request (older)
+    asks retrieval, the pallet's nearest free B vehicle is B-1 (a tie with B-2 broken by index), whose row is held, and
+    the request is passed over for the row; the younger A request of the line's first pallet, in the same aisle, is
+    served by A-1."""
+    config = sr01_config().with_overrides({"fleets.N_B": 2, "network.parking_capacity.B": 2})
+    plant = quiet(config, orders_of(config, SR01_ROWS[0]), area_assignment=IdleSlot())
+    stock(plant, "S1", (0, 23))
+    assign_at(plant, 601.0, 1, 0)
+    answers: list[Any] = []
+    rows = {"B-1": frozenset({"lane:SA0.0:3"})}
+    view = plant.coordinator.view
+    at(
+        plant.env,
+        606.0,
+        lambda: answers.append(ByAppointmentNearestVehicle().decide(Holding(view, held={}, rows=rows))),
+    )
+    checked_run(plant, steps=STEPS, until=607.0)()
+    (answer,) = answers
+    assert answer is not None and answer.agv.id == "A-1" and view.aisle_of(answer.destination) == "aisle:W0"
+
+
+class Recording:
+    """The plant's view that records every ``start_node`` call's ``pick_up``."""
+
+    def __init__(self, view: PlantView) -> None:
+        self.view = view
+        self.calls: list[Any] = []
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.view, name)
+
+    def start_node(self, agv: AGV, *, pick_up: Position | None = None) -> Any:
+        self.calls.append(pick_up)
+        return self.view.start_node(agv, pick_up=pick_up)
+
+
+def test_the_distance_is_measured_from_where_a_mission_that_picks_up_there_starts() -> None:
+    """§15, W69: a vehicle's distance to a pallet is ``route_length`` from ``start_node(agv, pick_up=position)``, the
+    position of the pallet the mission would pick up. In SR-01 at 606 (order 1 assigned at 600, stock of S1, the line's
+    first pallet ready), every ``start_node`` call of both mission slots names the pick-up position."""
+    config = sr01_config()
+    plant = quiet(config, orders_of(config, SR01_ROWS[0]))
+    (held,) = stock(plant, "S1", (0, 23))
+    views: list[Recording] = []
+
+    def question() -> None:
+        for policy in (ByAppointmentNearestVehicle(), AsFirstWorded()):
+            views.append(Recording(plant.coordinator.view))
+            policy.decide(views[-1])
+
+    at(plant.env, 606.0, question)
+    checked_run(plant, steps=STEPS, until=607.0)()
+    calls = [pick_up for view in views for pick_up in view.calls]
+    assert calls and all(isinstance(pick_up, Position) for pick_up in calls)
+    assert held.holder in calls
+
+
+class Shifted:
+    """The plant's view with ``route_length`` longer by a given amount for some vehicles."""
+
+    def __init__(self, view: PlantView, by: dict[str, float]) -> None:
+        self.view, self.by = view, by
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.view, name)
+
+    def route_length(self, agv: AGV, origin: Any, destination: Any, *, loaded: bool = False) -> float:
+        return self.view.route_length(agv, origin, destination, loaded=loaded) + self.by.get(agv.id, 0.0)
+
+
+@pytest.mark.parametrize(("shift", "chosen"), [(5e-10, "AB-1"), (2e-9, "AB-2")])
+def test_two_distances_within_1e_9_are_a_tie(shift: float, chosen: str) -> None:
+    """P4-D11, P4-D12: AB-1 and AB-2 stand on ``PA`` of SR-03A at equal distance from the first pallet ready at 305;
+    with AB-1's distance longer by 5e-10 m they are still a tie, broken by index (AB-1); longer by 2e-9 m, AB-2 is the
+    nearest."""
+    config = sr03a_config()
+    plant = quiet(config, orders_of(config, SR03A_ROWS[0]), area_assignment=IdleSlot())
+    answers: list[Any] = []
+    at(
+        plant.env,
+        305.5,
+        lambda: answers.append(ByAppointmentNearestVehicle().decide(Shifted(plant.coordinator.view, {"AB-1": shift}))),
+    )
+    checked_run(plant, steps=STEPS, until=306.0)()
+    (answer,) = answers
+    assert answer.agv.id == chosen

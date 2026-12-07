@@ -10,8 +10,10 @@ utilisations below 0.7, ``k`` at least ``k_reference``), the battery (inactive, 
 horizon's travel at full speed) and the policies. It runs 4 simulated hours with ``PlantInvariants``
 (:func:`run_world`).
 
-An ``invalid_decision`` or a ``stalled`` fails the test, and so does a wait for a lane zone (F-34: a lane zone among
-the wait's resources held by another vehicle) and a deadlock whose diagnosis names a lane zone (P4-D16). A ``deadlock``
+An ``invalid_decision`` or a ``stalled`` fails the test, and so does a wait for a row (F-34; :func:`lane_wait`: a lane
+zone among the wait's resources held by another vehicle, or in an earlier pending claim of one of its blockers) and a
+deadlock whose diagnosis names a lane zone (P4-D16). Only the worlds with ``congestion`` (a traffic controller that
+controls occupancy) can wait or deadlock, so they alone are evidence of F-34. A ``deadlock``
 elsewhere (a limit of the network outside the rows) and a ``battery_depleted`` (a threshold does not guarantee that a
 station is reached, E-09) are outcomes, counted by ``benchmarks/plant_policy_safety.py`` by shape and by traffic,
 charging and rest policy; a run that reaches its horizon is a completed run, or one that stood still by the guide's two
@@ -24,6 +26,7 @@ import math
 import random
 from dataclasses import dataclass, field
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -194,8 +197,8 @@ def _with_target(composition: Profiles, target: Decimal) -> Profiles:
 @dataclass
 class Outcome:
     """What one world gave: ``completed``, ``stood_still`` (W82's two rules), or a ``RunFailure`` kind with its shape
-    (deadlocks: ``lane``, ``swap`` (W84), ``residual`` (W71's first residual) or ``other``) and diagnosis; the waits for
-    a lane zone; the policies and the drawn values."""
+    (deadlocks: :func:`shape_of`) and diagnosis; the waits for a row (:func:`lane_wait`); the policies and the drawn
+    values."""
 
     seed: int
     policies: dict[str, str]
@@ -205,6 +208,7 @@ class Outcome:
     diagnosis: str | None = None
     time: float = 0.0
     lane_waits: list[str] = field(default_factory=list)
+    bundled_waits: int = 0
     kpis: dict[str, float] = field(default_factory=dict)
     steps: int = 0
 
@@ -215,15 +219,26 @@ class Outcome:
 
 
 def shape_of(diagnosis: Any) -> str:
-    """The shape of a deadlock's diagnosis: ``lane`` when a lane zone is held or asked for (a defect of the row rule,
-    P4-D16); ``swap`` when two vehicles stand on the two branches of one interface's base (W84); ``residual`` when the
-    held nodes are two, each held by two vehicles that ask for the other (W71's first residual, W73); else ``other``."""
+    """The shape of a deadlock's diagnosis:
+
+    - ``lane``: a lane zone is held or asked for (a defect of the row rule, P4-D16);
+    - ``swap``: two vehicles stand on the two branches of one interface's base (W84);
+    - ``residual``: the held nodes are two, each held by two vehicles that ask for the other (W71's first residual,
+      W73);
+    - ``aisle_crossing``: two vehicles, one holding a rack aisle's zone and asking for a node the other holds, the
+      other asking for that aisle (the gate's seeds 9961007 and 9961508: a vehicle whose route crosses the aisle, on a
+      rest move, given the pallet of the line node where a loaded vehicle waits for that aisle; a ``WaitOnly`` limit of
+      aisles that routes cross, the guide's known limits of traffic);
+    - ``other``.
+    """
     held = {agv: tuple(resources) for agv, resources in diagnosis.held}
     requested = {agv: tuple(resources) for agv, resources in diagnosis.requested}
     named = [resource for resources in (*held.values(), *requested.values()) for resource in resources]
     if any(resource.startswith("lane:") for resource in named):
         return "lane"
-    nodes = {agv: [r for r in resources if "~" not in r] for agv, resources in held.items()}
+    nodes = {
+        agv: [r for r in resources if "~" not in r and not r.startswith("aisle:")] for agv, resources in held.items()
+    }
     bases = {node for found in nodes.values() for node in found if node.endswith((":base-", ":base+"))}
     if len(held) == 2 and len(bases) == 2 and len({node.split(":")[0] for node in bases}) == 1:
         return "swap"
@@ -236,19 +251,51 @@ def shape_of(diagnosis: Any) -> str:
         crossing = all((second if agv in holders[first] else first) in requested.get(agv, ()) for agv in held)
         if crossing:
             return "residual"
+    if len(held) == 2:
+        (one, mine), (other, theirs) = held.items()
+        for (a, a_held), (b, b_held) in (((one, mine), (other, theirs)), ((other, theirs), (one, mine))):
+            aisles = {r for r in a_held if r.startswith("aisle:")}
+            asked = set(requested.get(a, ()))
+            if aisles & set(requested.get(b, ())) and asked & {r for r in b_held if "~" not in r}:
+                return "aisle_crossing"
     return "other"
 
 
-def _lane_wait(plant: Plant, event: TrafficWaitStarted, found: list[str]) -> None:
-    """F-34: a wait whose resources include a lane zone that another vehicle holds at its start."""
+def lane_wait(plant: Plant, event: TrafficWaitStarted) -> str | None:
+    """What a ``traffic.wait_started`` is with respect to the rows (F-34), read when it starts: None when its resources
+    name no lane zone; ``held`` when another vehicle holds one of them (the reservation controller's ledger); ``gated``
+    when one of its blockers has an earlier pending claim on one of them (the controller's gate: the blockers are the
+    holders, then the vehicles whose earlier claims gate the wait); else ``bundled``, a wait for the junction leg that
+    the zone is claimed with (G-34), the zone free and asked for by no one before. ``held`` and ``gated`` are waits for
+    a row, which the reference policies never make; a ``bundled`` one is not."""
     zones = {resource for resource in event.resources if resource.startswith("lane:")}
     if not zones:
-        return
-    ledger = plant.traffic_controller.ledger  # type: ignore[attr-defined]
-    others = (agv for fleet in plant.fleets.values() for agv in fleet.vehicles if agv.id != event.agv)
-    held = {resource.id for agv in others for resource in ledger.held(agv)}
+        return None
+    controller = plant.traffic_controller
+    ledger = controller.ledger  # type: ignore[attr-defined]
+    vehicles = {agv.id: agv for fleet in plant.fleets.values() for agv in fleet.vehicles}
+    held = {resource.id for agv_id, agv in vehicles.items() if agv_id != event.agv for resource in ledger.held(agv)}
     if zones & held:
-        found.append(f"{float(event.t)}: {event.agv} on {event.node} waits for {sorted(zones & held)}")
+        return "held"
+    pending = controller._pending  # type: ignore[attr-defined]  # the controller's pending claims, by vehicle
+    for blocker in event.blockers:
+        ahead = pending.get(vehicles.get(blocker))
+        if ahead is not None and zones & {item.resource.id for item in ahead.request.claim.items}:
+            return "gated"
+    return "bundled"
+
+
+def _lane_wait(plant: Plant, event: TrafficWaitStarted, outcome: Outcome) -> None:
+    """F-34: a wait for a row (:func:`lane_wait`, ``held`` or ``gated``) is recorded with its instant and vehicle; a
+    ``bundled`` one is counted."""
+    kind = lane_wait(plant, event)
+    if kind in ("held", "gated"):
+        zones = sorted(resource for resource in event.resources if resource.startswith("lane:"))
+        outcome.lane_waits.append(
+            f"{float(event.t)}: {event.agv}, before entering {event.node}, waits for {zones} ({kind})"
+        )
+    elif kind == "bundled":
+        outcome.bundled_waits += 1
 
 
 def stood_still(kpis: dict[str, float], limit: float = LIMIT) -> bool:
@@ -274,7 +321,7 @@ def run_world(seed: int, *, invariants: bool = True) -> Outcome:
         PlantInvariants(plant)
     outcome = Outcome(seed, drawn.policies, drawn.drawn)
     if config.with_defaults().network.congestion:
-        env.bus.subscribe(lambda event: _lane_wait(plant, event, outcome.lane_waits), (TrafficWaitStarted,))
+        env.bus.subscribe(lambda event: _lane_wait(plant, event, outcome), (TrafficWaitStarted,))
     try:
         outcome.steps = checked_run(plant, steps=STEPS)()
     except RunFailure as failure:
@@ -313,3 +360,93 @@ def test_reference_policies_never_decide_illegally(seed: int) -> None:
     )
     assert outcome.kind in ("completed", "stood_still", "deadlock", "battery_depleted"), outcome
     assert outcome.time > 0.0
+
+
+def diagnosis(held: dict[str, tuple[str, ...]], requested: dict[str, tuple[str, ...]]) -> SimpleNamespace:
+    """A deadlock's diagnosis as ``shape_of`` reads it."""
+    return SimpleNamespace(held=tuple(held.items()), requested=tuple(requested.items()))
+
+
+@pytest.mark.parametrize(
+    ("held", "requested", "shape"),
+    [
+        (  # a lane zone held: test_rows.py's dock deadlock without the row rule
+            {"C-2": ("lane:SA1.0:2", "SA1.0:2.out"), "C-3": ("D1",)},
+            {"C-2": ("C:5~SA1.0:2.out", "C:5", "C:5~D1", "D1"), "C-3": ("lane:SA1.0:2", "C:5~D1", "C:5")},
+            "lane",
+        ),
+        (  # test_swap.py's minimal case
+            {"B-1": ("B:base-",), "B-2": ("B:base+",)},
+            {"B-1": ("B:0~B:base-", "B:0", "B:0~B:base+", "B:base+"), "B-2": ("B:0~B:base+", "B:0", "B:0~B:base-")},
+            "swap",
+        ),
+        (  # the gate's seed 9961527
+            {"AB-1": ("B:5",), "AB-3": ("B:4",), "AB-4": ("B:5",), "AB-5": ("B:4",)},
+            {
+                "AB-1": ("B:4~B:5", "B:4"),
+                "AB-3": ("aisle:W0", "B:4~B:5", "B:5"),
+                "AB-4": ("B:4~B:5", "B:4"),
+                "AB-5": ("aisle:W0", "B:4~B:5", "B:5"),
+            },
+            "residual",
+        ),
+        (  # the gate's seed 9961007
+            {"AB-2": ("aisle:W2", "W2:in"), "AB-3": ("L1",)},
+            {"AB-2": ("A:3~W2:in", "A:3", "A:3~L1", "L1"), "AB-3": ("aisle:W2", "A:3~L1", "A:3")},
+            "aisle_crossing",
+        ),
+        (  # three vehicles in a ring of single nodes
+            {"X-1": ("N1",), "X-2": ("N2",), "X-3": ("N3",)},
+            {"X-1": ("N2",), "X-2": ("N3",), "X-3": ("N1",)},
+            "other",
+        ),
+    ],
+    ids=["lane", "swap", "residual", "aisle_crossing", "other"],
+)
+def test_the_shapes_of_a_deadlock(held: dict[str, Any], requested: dict[str, Any], shape: str) -> None:
+    """``shape_of`` names each shape from a small diagnosis: the first four from diagnoses met in this plan's runs."""
+    assert shape_of(diagnosis(held, requested)) == shape
+
+
+class _Vehicle:
+    def __init__(self, ident: str) -> None:
+        self.id = ident
+
+
+class _Ledger:
+    def __init__(self, held: dict[str, tuple[str, ...]]) -> None:
+        self.by = held
+
+    def held(self, agv: Any) -> tuple[SimpleNamespace, ...]:
+        return tuple(SimpleNamespace(id=resource) for resource in self.by.get(agv.id, ()))
+
+
+def _plant(held: dict[str, tuple[str, ...]], pending: dict[str, tuple[str, ...]]) -> Any:
+    vehicles = {agv: _Vehicle(agv) for agv in ("C-1", "C-2", "C-3")}
+    claims = {
+        vehicles[agv]: SimpleNamespace(
+            request=SimpleNamespace(
+                claim=SimpleNamespace(items=tuple(SimpleNamespace(resource=SimpleNamespace(id=r)) for r in items))
+            )
+        )
+        for agv, items in pending.items()
+    }
+    controller = SimpleNamespace(ledger=_Ledger(held), _pending=claims)
+    return SimpleNamespace(
+        traffic_controller=controller, fleets={"C": SimpleNamespace(vehicles=list(vehicles.values()))}
+    )
+
+
+def test_what_a_wait_naming_a_lane_zone_is() -> None:
+    """``lane_wait``: None without a lane zone; ``held`` when another vehicle holds it; ``gated`` when a blocker has an
+    earlier pending claim on it (a wait for the row as well); ``bundled`` when the zone is free and asked for by no one
+    before (the wait is for the junction claimed with it)."""
+    wait = TrafficWaitStarted(
+        agv="C-3", node="C:1", resources=("lane:SA0.0:1", "C:0~C:1", "C:1"), blockers=("C-1", "C-2"), reason="occupied"
+    )
+    elsewhere = TrafficWaitStarted(agv="C-3", node="C:1", resources=("C:1",), blockers=("C-1",), reason="occupied")
+    assert lane_wait(_plant({}, {}), elsewhere) is None
+    assert lane_wait(_plant({"C-1": ("lane:SA0.0:1",)}, {}), wait) == "held"
+    assert lane_wait(_plant({"C-3": ("lane:SA0.0:1",)}, {}), wait) == "bundled"  # its own holding does not count
+    assert lane_wait(_plant({"C-1": ("C:1",)}, {"C-2": ("lane:SA0.0:1", "C:1")}), wait) == "gated"
+    assert lane_wait(_plant({"C-1": ("C:1",)}, {"C-2": ("lane:SA0.0:3",)}), wait) == "bundled"
