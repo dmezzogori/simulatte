@@ -4,8 +4,8 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Status:** written on 2026-12-02 from the approved design, while plan 3 was being written, and brought in line with
-plan 3 afterwards: the recorded state of `production_line` drawn here is plan 3's (Task 40). Tasks 62 to 68 and 70 are implemented on `feature/warehouse-studio` (stage 7), Task 69 waits for plan 3, and Task 61
-was folded into plan 2. Amended on 2026-12-05 by stage 7 against the code at a8015033 (the audit's findings A1 to A13, B1 to B8 and C1 to C7, recorded in the stage 7 result note).
+plan 3 afterwards: the recorded state of `production_line` drawn here is plan 3's (Task 40). Tasks 62 to 68 and 70 are implemented on `feature/warehouse-studio` (stage 7), Task 69 waited for plan 3 and is carried out by stage 7b, and Task 61
+was folded into plan 2. Amended on 2026-12-05 by stage 7 against the code at a8015033 (the audit's findings A1 to A13, B1 to B8 and C1 to C7, recorded in the stage 7 result note). Amended again on 2026-12-07 by stage 7b, after the branch was rebased onto plan 3 as built (`c83a3579`): see "Amendment of 2026-12-07" at the end; Task 69 is carried out by stage 7b.
 
 **Goal:** Studio draws racks, staging areas, docks with their trucks, production lines, buffers and stands from the
 recorded state and the layout, with their fill; a loaded vehicle carries a pallet mark; the Overview panel and the
@@ -21,7 +21,7 @@ production line) as symbols when zoomed out and footprints when zoomed in. The s
 joins the cached floor layer. Everything is under `studio/` and in the fixture generator: the rack's drawing geometry
 is recorded by plan 2, Task 24, and buffers and the eight vehicle states are drawn by plan 1, Task 17. Tasks 62 to 68
 need plans 1 and 2 and the recorded state of `production_line` that plan 3, Task 40 fixes (its schema, not its code);
-Task 69 needs plan 3 and is deferred until plan 3 is built (not done in stage 7).
+Task 69 needs plan 3; it was deferred in stage 7 and is carried out by stage 7b on plan 3 as built.
 
 **Tech Stack:** TypeScript, PixiJS 8, React 19, dockview, Vitest and Playwright under `studio/` (pnpm); Python 3.12 to
 3.15 and PyPy 3.12, pytest with 99 % branch coverage, uv, ruff, ty; Zensical for the docs.
@@ -36,7 +36,7 @@ vehicle table, `MissionRef`, `holderOf`, `positionPoint` and `drawSmall`, which 
 repeat), [plan 2](2026-12-02-warehouse-2-components.md) Tasks 22 to 25, 28 and 31, and
 [plan 3](2026-12-02-warehouse-3b-rules-and-slots.md) Task 40 (`production_line`).
 
-**Follows:** plan 2, Task 32. Task 69 also follows plan 3, Task 49, and is deferred until plan 3 is built. **Followed by:** nothing in this release's plans.
+**Follows:** plan 2, Task 32. Task 69 also follows plan 3, Task 49 (built at `c83a3579`; stage 7b). **Followed by:** nothing in this release's plans.
 
 ## Global Constraints
 
@@ -129,7 +129,9 @@ what earlier plans build and were folded into them.
   is "working"; `OPERATIONAL_WAIT` and `CHARGING_WAIT` are "at rest" with their own words; the 0.18.0 names keep their
   rows for older recordings.
 - **P8.** A truck is selectable and drawn inside its dock; it has no placement of its own (plan 2, Task 28), so its
-  glyph is not drawn, like an order's (M24; plan 2, Task 22 puts it in `UNPLACEABLE`). The `coordinator` entity is not
+  glyph is not drawn, like an order's (M24; plan 2, Task 22 puts it in `UNPLACEABLE`). Selectable means through its
+  dock's item: a pick inside `truckBox` of the dock selects the truck (Task 64), and the truck id is in
+  `selectableOf` (Task 66); a truck is never an item of its own. The `coordinator` entity is not
   drawn either (plan 1, Task 17).
 - **P9.** The static layer gains the frames of the outlined kinds (rack bands and cross bars, staging outlines and
   empty cells, dock brackets). Its signature gains `staticGeneration(model)`, the count of builds of the static geometry of the `Projector` (a new
@@ -138,8 +140,10 @@ what earlier plans build and were folded into them.
   frames from different `Projector`s stay equal.
 - **P10.** The new kinds get their own hand-built fixture, `warehouse-sprites`, so that the `sprites` fixture and its
   stored image stay as they are.
-- **P11.** A production line and its stand share a node (plan 3, Task 38 puts the stand `stand-L<i>` and the line of index `<i>` on node `L<i>`; the form `<kind>-<n>` is refused as an entity
-  name).
+- **P11.** A production line and its stand share a node (plan 3, Task 38 puts the stand `stand-L<i>` and the line
+  `line-L<i>` of index `<i>` on node `L<i>`; the form `<kind>-<n>` with an integer `n` is refused as an entity name;
+  node and zone ids use `:`, position ids `/`). Both are placed `beside` that node by the layout, each at its own
+  point; the map ignores the stand's placement and draws its output square on the line's node.
   The stand named by a line's `stand` constant is drawn as that line's output square, part of the line item, and is
   not an item of its own, as a truck is part of its dock; its pallet shows in the line's fill, Overview line and
   detail. A stand that no line names is drawn as a stand. A line's stand is a real placed entity, so the model lists it in
@@ -219,7 +223,7 @@ hidden; every task marked **visual** ends with `node studio/harness/render.mjs <
 whose PNGs the reviewer checks against the task's **must see** and **must not see** lists. Task 62 adds these shots to
 `render.mjs`: `warehouse-symbol` (warehouse-sprites, 8 px/m, centred at (29, -2)); `warehouse-true-rack` (30, at (4,
 0)); `warehouse-true-dock` (30, at (28, -6): y from -14.33 to 2.33 on the 500 px canvas, so D2 with D2n and A9 is whole); `warehouse-select-vehicle` (8, select `A10`); `components-fit`
-(components, fit); `components-true` (components, 30, centred on the rack's placement). Task 69, deferred until plan 3, adds `plant-fit` and
+(components, fit); `components-true` (components, 30, centred on the rack's placement). Task 69 adds `plant-fit` and
 `plant-true`. The controller shows Davide the renders of Tasks 64 and 65.
 
 ---
@@ -600,29 +604,52 @@ seed)` and an entry of `WORKLOADS` in `studio/bench/glyphs.py` (name to function
 - [ ] By eye, on the shot: racks, staging areas and docks distinguishable, no text beyond names and counts.
 - [ ] Commit `test(studio): a bench workload of 100 vehicles and 2,000 rack slots`.
 
-### Task 69 — The plant frame (after plan 3; visual) (deferred until plan 3; not done in stage 7)
+### Task 69 — The plant frame (after plan 3; visual) (deferred in stage 7; carried out by stage 7b)
 
-**Modify:** `tests/fixtures/traces/generate_map_frames.py`, `studio/browser/map.spec.ts`, `studio/harness/render.mjs`.
+**Modify:** `tests/fixtures/traces/generate_map_frames.py` (its docstring names the new fixture and check),
+`studio/browser/map.spec.ts` (its header gives the count), `studio/harness/render.mjs`, `studio/browser/README-baselines.md`
+(the list of images, the count and the `git add` command), and the count of compared canvases, eleven to twelve, in
+`CLAUDE.md`, `CONTRIBUTING.md` and `docs/development/studio.md`.
 **Create:** `studio/fixtures/map/plant.json`, `studio/packages/scene/test/plant.test.ts`,
 `studio/browser/map.spec.ts-snapshots/plant-fit-chromium-linux.png`.
 
-The kinds of plan 3 are drawn by Tasks 63 to 66 from plan 3's recorded state; this task only records the plant.
-Production lines are drawn against the hand-built fixture only until plan 3 is built; plan 3b's recorded state equals
-the section "Recorded state of a production line" word for word, so nothing moves.
+The kinds of plan 3 are drawn by Tasks 63 to 66 from plan 3's recorded state; this task only records the plant. Plan
+3b's recorded state of `production_line` equals the section "Recorded state of a production line" field by field
+(`production.py`: `state`, `batch` with `id`, `order`, `sku`, `quantity`, `produced`, `since`, `until`, constants
+`stand` and `index`), so the hand-built fixture stays and nothing it draws moves.
 
-- [ ] The generator gains `plant_frame()`, read from the trace of plan 3's example `plant_warehouse.py` (fixture
-  `example_plant`, plan 3, Task 49: SR-01 of the companion with the policies written in the example), at the first
-  whole second at which its line is not free, a truck is loading, and a rack and a staging area hold pallets;
-  `check_plant` asserts those facts. The generator stays within the 120 s of `tests/core/test_map_frame_fixtures.py`;
-  if it cannot, the test's timeout is raised and the change listed.
-- [ ] `plant.test.ts`: every entity of the plant with a placement is a map item, apart from the line's stand (P11)
-  and the truck (P8); the Overview has one line per facility; the frame projects in the same model from a fresh
-  `Projector` and from one that projected the `components` frame first.
-- [ ] The shot `plant-fit` (labels hidden) and its stored image by the recipe; `plant-fit` and `plant-true` renders.
+The plant of the example (`examples/plant_warehouse.py`, SR-01: one line `line-L1` with its stand `stand-L1` on node
+`L1`, one rack `rack-W0` of 6 verticals, 2 sides and 2 levels (24 slots) with its aisle zone `aisle:W0`, two staging
+areas `area-0.0` and `area-0.1` of 3 rows by 11 columns whose rows are the lane zones `lane:SA0.<a>:<r>`, one dock
+`dock-D0` whose trucks are `truck-order-<n>`, a parking area `parking-<f>` and a charging station `station-<f>` for
+each of the fleets A, B and C, one vehicle each) lies along x: the line at x = 0, the rack from about 5 to 11 m, the
+staging areas from about 16 to 30 m, the dock at about 41 m; parking at y = -2 and charging at y = -5 below each
+fleet's base.
+
+- [ ] The generator gains `plant_frame()`, recorded from `examples/plant_warehouse.py` by `record_main` with seed 19
+  (the seed of the `example_plant` fixture in `generate.SEEDS`), at the first whole second at which the line is not
+  free, a truck at the dock holds at least two pallets with a vehicle inside it, the rack holds at least four pallets
+  and both staging areas hold pallets (1912 s on the fixture's recording: the line awaiting pick-up, the first truck
+  with two pallets and `C-1` inside, the rack 4 of 24, the areas 3 and 6 of 33). The first second at which the line is
+  not free, a truck is loading and a rack and a staging area hold pallets (the rule first written here) is 1835 s,
+  with one pallet in the rack and one in the truck, a poor frame for a fill. `check_plant` asserts the facts and that
+  the kinds `production_line`, `stand`, `rack`, `staging_area`, `dock`, `truck`, `parking_area` and
+  `charging_station` are in the state. The generator stays within the 120 s of `tests/core/test_map_frame_fixtures.py`
+  (its time with the plant is measured and recorded); if it cannot, the test's timeout is raised and the change
+  listed.
+- [ ] `plant.test.ts`: every entity of a facility kind (`FacilityKind`) with a placement is a map item, apart from the
+  line's stand, which is in `parts` with the line as its owner (P11); the truck at the dock is the dock's `truck`
+  (P8); every vehicle is a vehicle item; the Overview has one line per facility; the frame projects in the same model
+  from a fresh `Projector` and from one that projected the `components` frame first. Each facility item lies within
+  its footprint's reach of its bound node (no element away from its node).
+- [ ] The shot `plant-fit` (`frame=plant`, fitted, labels hidden) with the palette check of Task 67 (pallet and rack
+  band pixels) and its stored image by the recipe; the renders `plant-fit` (fitted) and `plant-true` (30 px/m, centred
+  on the rack's placement).
 - [ ] `pnpm test`, `pnpm build`, `pnpm test:browser`, full Python suite; the wheel gate.
-- [ ] Renders. **Must see:** the plant's lines on one side, the rack block, the staging areas, the docks with trucks,
-  parking and charging below, every element at its place with its fill (design §6.1, §10). **Must not see:** a glyph
-  box near the origin; an element away from its node.
+- [ ] Renders. **Must see:** the plant's line on the left with its output square, the rack with its aisle and its fill,
+  the two staging areas with their filled cells, the dock with its truck and the vehicle inside it, parking and charging
+  below, every element at its place with its fill (design §6.1, §10). **Must not see:** a glyph box near the origin;
+  an element away from its node; a line's stand drawn twice.
 - [ ] Commit `feat(studio): a frame of the reference plant`.
 
 ### Task 70 — Documentation, the amendment and the acceptance record
@@ -664,7 +691,7 @@ stay open until Task 69.
 
 - Spec coverage, design §7: rack with cross bars and per-vertical fill (Tasks 63, 64, on plan 2, Task 24's geometry);
   staging area with dotted outline and filled positions (63, 64); dock as a bracket with its truck and count loaded
-  (63, 64, 66); production line with the state of its output, from plan 3's recorded state (63, 65; the recorded plant frame is Task 69, deferred); stand as a
+  (63, 64, 66); production line with the state of its output, from plan 3's recorded state (63, 65; the recorded plant frame is Task 69, stage 7b); stand as a
   small footprint (63, 65; the buffer is plan 1, Task 17's); pallets only as position fill and vehicle mark (64, 65,
   global constraints; the vehicle mark is plan 1's); one Overview line and a detail per new facility (66); no new
   panels (W10, constraints); frame budget for 100 vehicles and 2,000 slots measured and recorded (68, 70); W14
@@ -676,3 +703,44 @@ stay open until Task 69.
   `positionPoint`, `holderOf`, `MissionRef` and `drawSmall` are plan 1, Task 17's, extended here.
 - Review Focus: 1 (Tasks 63, 67), 2 and 3 (63), 4 (63, 64), 5 (64, 68).
 - Proportion: signatures, fixed rules, test names and assertions, commands; no bodies.
+
+## Amendment of 2026-12-07 (stage 7b)
+
+Stage 7 built Tasks 62 to 68 and 70 on `a8015033`. The branch was then rebased onto `c83a3579`, where plan 2's fix round
+and plan 3 (3a to 3c) are built, and this plan was read again against that code. What changed, point by point:
+
+1. **Commits (the stage 4 review, section 7, point 13).** The Global Constraints already say "no attribution or session
+   trailer" (stage 7's C6); nothing more.
+2. **Names and separators (point 14, P11).** The code names a line `line-L<i>`, its stand `stand-L<i>` and their node
+   `L<i>` (`plant/builder.py`); node and zone ids use `:` (`W0:in`, `aisle:W0`, `lane:SA0.0:1`), position ids `/`
+   (`rack-W0/3`). P11 says so now. The hand-built fixture keeps its short ids (`L1`, `L1s`, node `L1n`): no fixture
+   id is a node id, as before.
+3. **The components frame (point 15).** Settled in stage 7 by A1: the frame stays at 1340 s, `check_components` gained
+   "two rack verticals hold a pallet", and `components.json` was not regenerated. Nothing moves here unless the rebase
+   moved the example's run; the fixture test says which (stage 7b's result note).
+4. **A truck's selection (point 16, P8).** As built: a truck is never an item; a pick inside its dock's `truckBox`
+   selects it and its id is in `selectableOf`. P8 says so now.
+5. **`StagingShape.cell` for one row or one column (point 17).** As built (`map/holders.ts`): a side with no two cells
+   to measure takes the other side's spacing, and an area of one cell takes 1 m; the cell is 0.8 of that.
+6. **The recorded state of a production line.** Plan 3b built it as this plan's section states, field by field. One
+   precision: `until` is null while `producing` until the first pallet of the batch has started (the line is
+   `producing` from the batch's assignment); the map, the Overview and the detail do not read `until`, so nothing
+   moves. The hand-built fixture is not regenerated.
+7. **New layout facts (W72).** Each rack aisle is one capacity-1 hold-back zone `aisle:W<k>` with no corridor over it,
+   and the end aisles of a transverse warehouse have two lanes (capacity-2 nodes, two-way strips). The map reads strips
+   and zone holds from the recorded state as for a staging row (`row:<r>` in the fixtures, `lane:...` in the plant), so
+   nothing is drawn differently. `production_line` is a registered layout kind (`placement="beside"`,
+   `plant/production.py`) beside the nine of plan 2; `CLAUDE.md`'s list of kinds gains it in Task 70's part of stage 7b.
+8. **A failed replication in the viewer.** Plan 3c added `Missing.diagnosis` (the store key `failure_diagnosis`) to the
+   failure fields `failure_kind`, `stopped_at` and `kpis` of a missing replication; the viewer's `ExperimentReport` type
+   (`studio-client.ts`) declares none of them. Stage 7b declares `failure_kind`, `stopped_at` and `diagnosis` and shows
+   the kind, the instant and the diagnosis in the "Missing pairs" table of `results-table.tsx` (the experiments panel
+   has the place; the change is small); the KPIs of a failed replication stay out of the table.
+9. **Task 69.** Rewritten above against the example as built: `examples/plant_warehouse.py`, the fixture
+   `example_plant` and its seed 19, the frame's instant (1912 s, a stronger rule than the first one, whose 1835 s shows one
+   pallet in the rack and one in the truck), the real ids, the shot and the count of compared canvases (twelve).
+10. **Task 70's sentences.** Its texts "except Task 69 (the plant frame), which needs plan 3" are replaced in the
+    guide, the development page, the design's status line, the Studio map design's amendment, the acceptance record
+    and `CHANGELOG.md` by stage 7b once Task 69 is built; design §10 "Studio shows the plant" and §11 row 5 are
+    recorded as met there.
+
