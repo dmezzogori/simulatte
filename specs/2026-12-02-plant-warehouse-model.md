@@ -25,10 +25,11 @@
   that another vehicle holds. W72 to W76 are rulings of the evening of 2026-12-06 that the coordinator took on Davide's
   delegation (design §4): they amend G-36, add G-38, and word D-72, F-22 and the note on `StayInPlace` in §15. W77 and
   W78, taken later that evening, put the second half of W72 in force for the reference policies in F-34's
-  neighbourhood, with W78's order of service. W79, W80, W83, W85 and W87, rulings of 2026-12-07 on the review of stage 5
+  neighbourhood, with W78's order of service. W79, W80, W83, W84, W85 and W87, rulings of 2026-12-07 on the review of stage 5
   on the same delegation, word the check of D-02 as the generator computes it, state what a policy may read (D-72,
   F-22), give the view its row queries and state the one-place node before a junction at a dock (F-34, G-34, G-38),
-  state the measured rates of deadlock (G-36, G-38) and amend M-10 to what is built. The last task of plan 3 checked
+  state the measured rates of deadlock (G-36, G-38), state the parking and station swap as a known limit (G-35) and
+  amend M-10 to what is built. The last task of plan 3 checked
   every amended rule against what was built; its corrections (X-12, F-13, F-24, F-33, §15, R-06, R-08, M-10) are marked
   where they stand and gathered, each with its reason, in "Amendments from plan 3".
 
@@ -396,7 +397,16 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   `parking_capacity`; station capacities are `N_A`, `N_B`, `N_C` for the stations of interfaces A, B, C. Parking
   categories: under separate management the parking area of interface A admits fleet A and that of B fleet B; under
   shared management both admit the AB fleet; that of C admits fleet C. Stations A and B admit vehicles of fleets A
-  and B (or AB) under either management; station C admits fleet C.
+  and B (or AB) under either management; station C admits fleet C. Known limit (W84, the review of stage 5): the
+  parking path and the station path leave the base of the interface's backbone, `<f>:0`, by two dead-end branches
+  (`<f>:base-` then `<f>:park`, `<f>:base+` then `<f>:charge`) that a vehicle claims whole. A vehicle that leaves its
+  station to park and one that leaves the parking area to charge, of one fleet with an active battery, can each stand
+  on the branch the other claims, asking for `<f>:0` and the other's branch, and deadlock under `WaitOnly`; the second
+  place of `<f>:0` is not used. SR-01 with `N_B = 2` and the battery active shows it at 123.1 s (pinned in
+  `tests/intralogistics/plant/test_swap.py`; it does not form with 3 s between the two sends); the review met it in 1
+  of 30 runs of SR-04 with a battery of 0.1 kWh over two days. The rate is low per charge and every plant with an active
+  battery and two vehicles in a fleet has it; SR-02 has one vehicle a fleet. `StandardTrafficPolicy` resolves the
+  minimal case. The generic claim rule for a dead-end branch is not changed in 0.19.0.
 - **G-36.** Capacities: every node admits `node_capacity` vehicles, except parking and station nodes (their places),
   the nodes on internal cross aisles, which admit `cross_aisle_capacity`, and the nodes of the interface backbones of
   G-31, from the node at y = 0 to the top, which admit 2 (two-lane backbones, W39). A connection admits one vehicle
