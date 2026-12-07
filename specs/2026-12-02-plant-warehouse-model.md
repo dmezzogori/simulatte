@@ -25,11 +25,11 @@
   that another vehicle holds. W72 to W76 are rulings of the evening of 2026-12-06 that the coordinator took on Davide's
   delegation (design §4): they amend G-36, add G-38, and word D-72, F-22 and the note on `StayInPlace` in §15. W77 and
   W78, taken later that evening, put the second half of W72 in force for the reference policies in F-34's
-  neighbourhood, with W78's order of service. W79, W80, W83, W84, W85 and W87, rulings of 2026-12-07 on the review of stage 5
+  neighbourhood, with W78's order of service. W79, W80, W83, W84, W85, W86 and W87, rulings of 2026-12-07 on the review of stage 5
   on the same delegation, word the check of D-02 as the generator computes it, state what a policy may read (D-72,
   F-22), give the view its row queries and state the one-place node before a junction at a dock (F-34, G-34, G-38),
-  state the measured rates of deadlock (G-36, G-38), state the parking and station swap as a known limit (G-35) and
-  amend M-10 to what is built. The last task of plan 3 checked
+  state the measured rates of deadlock (G-36, G-38), state the parking and station swap as a known limit (G-35), break
+  the ties of W78's order of service by a key read from the view (§15, F-34) and amend M-10 to what is built. The last task of plan 3 checked
   every amended rule against what was built; its corrections (X-12, F-13, F-24, F-33, §15, R-06, R-08, M-10) are marked
   where they stand and gathered, each with its reason, in "Amendments from plan 3".
 
@@ -1315,7 +1315,7 @@ area, station or parking area).
 | Retrieval | `RandomPallet` | Uniform among the available pallets of the SKU |
 | Retrieval | `FifoPallet` | The available pallet of the SKU with the earliest warehouse entry |
 | Retrieval | `NearestPallet`, `FarthestPallet` | The available pallet of the SKU whose node has the shortest, or the longest, route distance to the destination position |
-| Missions A and B | `ByAppointmentNearestVehicle` | A requests (pallets ready on lines) and B requests (assigned orders' SKUs with positive residual; destination per A-31) in one queue by the request's opening time, ties by request id (W78): an A request opens when its pallet is ready, a B request when its order is assigned its area, and ids number the requests in the order they open, so the B requests of one order follow its composition order. The order by appointment is not a key of the queue; it agrees with it wherever production and area assignment follow the appointments (as written first, A requests by appointment went before B requests by appointment; W78 replaced that). For the first request that can be served: the free vehicle of the right fleet nearest by route distance to the pallet, the slot from the storage slot or the pallet from the retrieval slot; a B request whose destination lies in a held row cannot be served (F-34), and a request whose rack slot lies in an aisle held for the vehicle is passed over and keeps its place (W77); one mission per answer, no queues |
+| Missions A and B | `ByAppointmentNearestVehicle` | A requests (pallets ready on lines) and B requests (assigned orders' SKUs with positive residual; destination per A-31) in one queue by the request's opening time (W78): an A request opens when its pallet is ready (`PlantView.ready_at(pallet)`), a B request, one per SKU of the order's composition with a positive residual, when its order is assigned its area (`ShippingOrder.assigned_at`); ties go to retrieval first (it feeds a truck with an appointment), then by pallet id for A (its number, `PlantView.ordinal`, never the text of the id) and by order id and position for B (the order's sequence, then the SKU's position in its composition): a stateless key read from the view, no counter (W86, replacing W78's ties by request id, since the plant has no request id). The order by appointment is not a key of the queue; it agrees with it wherever production and area assignment follow the appointments (as written first, A requests by appointment went before B requests by appointment; W78 replaced that). For the first request that can be served: the free vehicle of the right fleet nearest by route distance to the pallet, the slot from the storage slot or the pallet from the retrieval slot; a B request whose destination lies in a held row cannot be served (F-34), and a request whose rack slot lies in an aisle held for the vehicle is passed over and keeps its place (W77); one mission per answer, no queues |
 | Missions C | `ByAssignmentNearestVehicle` | Trucks at docks by assignment sequence number; pallets of the current column by decreasing row, skipping those in a held row (F-34); the free C vehicle nearest by route distance, restricted by dedication; one mission per answer, no queues |
 | Rest | `NearestParking` | The nearest compatible parking area by route distance with a free place |
 | Charging | `ThresholdThenFull(threshold=0.20)` | At a decision point, for an idle or ready vehicle whose level is below the target, if `level / E_max ≤ threshold`: charge to 1, at the compatible station of least route cost among those whose energy the level covers, or else at the compatible station of least route cost; a full station queues the vehicle (E-07) (W54) |
@@ -1350,7 +1350,8 @@ F-14.
   concluded, a B mission until its pallet is picked up); a request whose slot lies in a held aisle is passed over, and
   the policy is asked again when a vehicle leaves an aisle (`AISLE_LEFT`, which the missions A and B slot listens to,
   F-24). A held aisle is given to the oldest open request whatever its fleet, A storage and B retrieval in one queue
-  by the request's opening time, ties by request id (W78): serving A first starves retrieval in a single-aisle plant.
+  by the request's opening time (W78), ties to retrieval first, then by pallet id for A and by order id and position for
+  B, a stateless key read from the view (W86): serving A first starves retrieval in a single-aisle plant.
   Like F-34 it is a rule of the reference policies and not a check of the plant: a user's policy that queues vehicles
   for one aisle meets W71's limit (G-36) under `WaitOnly`.
 
@@ -1489,7 +1490,8 @@ y of SR-03A moves up by 2, nodes and aisles included. For dock j = 0 … 8: area
 the capacity stays 48: no rack is added. SR-03B-S exercises the other direction of centring and is not run.
 
 **SR-03A-D** runs SR-03A with the policies of SR-01. Under shared management `ByAppointmentNearestVehicle` takes the A
-and B requests in one queue by opening time, ties by request id (W78), and gives each to the nearest free AB vehicle,
+and B requests in one queue by opening time (W78), ties to retrieval first, then by pallet id for A and by order id and
+position for B (W86), and gives each to the nearest free AB vehicle,
 one mission per answer, without queues, never into an aisle held for that vehicle (W77).
 The static and the dynamic parts are judged separately.
 
@@ -1741,6 +1743,7 @@ there; each row says when Davide confirmed it.
 | M-10 | The travel inside a truck is counted once, apart from the drop-off | `PlantKPIs` does so; plan 1's `FleetKPIs` counts it in `time_service`: an open deviation of the generic layer, not fixed | Plan 3, Task 46 (review finding I1); recorded by Task 50 |
 | M-10 | The travel inside a truck is counted once, apart from the drop-off; `PlantKPIs` does so and `FleetKPIs` does not (an open deviation) | For `FleetKPIs` the time on the truck bed is service time; `PlantKPIs` keeps the split by mission phase; one definition, stated in the guide | W87, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5) |
 | D-02 | `appointment − issue ≥ k` and `actual_arrival ≥ issue`, as the intake first computed them | `appointment ≥ issue + k` and `appointment ≥ issue − deviation`, the forms in which D-11's formula computes the times; the differences refused orders that formula yields when `L = k` or the deviation equals minus the lead | W79, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding B1) |
+| §15, F-34 | W78's one queue by opening time with ties by request id, the ids numbering the requests in the order they open | The opening time of an A request is `PlantView.ready_at(pallet)`, of a B request `ShippingOrder.assigned_at`; ties go to retrieval first, then by pallet id for A and by order id and position for B: a stateless key read from the view, no counter; the plant has no request id | W86, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5) |
 | G-36, G-38 | The residual stated with "none of the 450 runs" of the investigation's nine families deadlocking under `WaitOnly` with the aisle rule | The measured rates: none expected in SR-01, SR-02 and SR-04 as given (0 of 350); about 1 in 50 one-hour runs of SR-03A under random demand, of the shape of W71's first residual (also between a backbone node and a cross-aisle access); more with more vehicles through one gate; a failed replication reported apart and never averaged | W85, with W73's addition, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5) |
 | G-34, G-38, F-34 | The node before a junction given as a backbone or cross-aisle node, with `L1` as the one-place exception; the view with no query of rows | The node before a junction can be a one-place service node, the dock node when a dock has one area, where two C vehicles deadlock without the row rule; the view answers `row_of`, `vehicle_row` and `held_rows`, and the reference policies keep the row rule for fleet C as for fleet B | W83, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, T1) |
 | D-72, F-22 | W76 as first ruled: a slot reads the demand's laws and never a realisation, a rule kept by convention only | What a policy may read is the view's listed queries and the listed fields of the objects they return, anything else being outside the benchmark; the links of the plant's holders, a fleet and the plant's rules to the coordinator or production are private; the demand trace keeps recording an order's deviation at its issue | W80, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding I2) |
