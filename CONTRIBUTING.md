@@ -39,9 +39,18 @@ To run a checkout of Simulatte from a separate project with managed execution (`
 `uv add --editable <path>` writes `simulatte = { path = ..., editable = true }` to the project's `[tool.uv.sources]`,
 and every managed run then fails with `Local path dependency escapes project root`
 (`src/simulatte/execution/snapshot.py`): a local path dependency must lie inside the project, and a checkout elsewhere
-does not. Use `uv pip install --editable <path>` in the project's environment instead (after `uv remove simulatte`
-if the project already holds the path source), and run `uv run simulatte ...` as usual. A release installed from PyPI
-does not meet this.
+does not. Install it into the project's environment instead:
+
+```bash
+uv venv                                # once, if the project has no .venv
+uv pip install --editable <path>       # after `uv remove simulatte` if the project holds the path source
+uv run --no-sync simulatte experiment run plant.experiment.json
+```
+
+Write `--no-sync` on every `uv run`. A project whose `pyproject.toml` lists `simulatte` in its dependencies, as the
+plant guide's does, is synced by a plain `uv run`, which replaces the checkout with the release on PyPI without a word
+(the plant is not in 0.18.0). A project that does not list it can use a plain `uv run`. A release installed from PyPI
+does not meet any of this.
 
 ## Studio and distributable builds
 
