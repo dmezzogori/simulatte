@@ -102,14 +102,13 @@ drawing cost changed beyond the cell rule, which is per rack and constant after 
 
 ## Left open, and for whom
 
-- **Push (the coordinator or Davide):** `git push --force-with-lease origin feature/warehouse-studio` was refused by
-  this session's permission classifier. The branch is rebased and complete locally; it must be pushed by someone with
-  that permission. The remote still holds the stage 7 head `7e370ef7`.
-- **Davide:** the drawing rulings P1, P2, P5 and P11 on the finished product, now with the plant (renders below).
+- **Push:** resolved. The coordinator pushed the branch as `feature/warehouse-studio-rebased`, which the local branch
+  now tracks; the old remote name keeps the stage 7 head.
+- **Rulings:** P1, P2, P5 and P11 stand as built (the coordinator's ruling on Davide's delegation, 2026-12-07).
 - **The plant's owner (layout of plan 3):** each fleet's parking area and charging station are 3 x 3 m footprints whose
   nodes are 3 m apart, so the footprints touch and their labels overprint at true size; `stand-L1`'s own placement
   (beside `L1`, 1 m from the line's) is not drawn (P11), which is right for Studio but leaves a placement nothing uses.
-- **Follow-ups, Studio, minor:** labels of neighbouring facilities overlap at a fitted zoom (the counts of `area-0.1`
+- **Follow-ups, Studio, minor (the label overlaps are treated in "The label rule" below):** labels of neighbouring facilities overlap at a fitted zoom (the counts of `area-0.1`
   over the name of `area-0.0`, 0.8 m apart; a parking area's count touching its station's name; `C-1`'s label across
   the dock's frame), and node labels overprint at 30 px/m where nodes are about 1 m apart (staging positions, rack
   aisle nodes), as stage 7 recorded for large plants; a vehicle inside a truck is drawn at the dock's node; the merge
@@ -143,3 +142,78 @@ origin, no element away from its node, the line's stand drawn once. What looks w
 
 Not verified: the comparison of `plant-fit` on x86_64; the frame time with the plant; CPython 3.12, 3.13 and 3.15 and
 the PyPy lane on the final tree (the fixture generator was run on PyPy by the reviewer); the push.
+
+## The label rule (follow-up assignment of the coordinator, 2026-12-07)
+
+The coordinator verified the result, pushed the branch as `feature/warehouse-studio-rebased`, and asked for the label
+overlaps listed above to be fixed with a simple collision rule inside Studio. An Opus implementer built it, a Fable
+reviewer reviewed it twice, and this session added the cache's test.
+
+| Commit | What |
+|---|---|
+| `0408fc33` | `draw/labels.ts` (a pure placer in pixels: greedy in a fixed order, a hashed 64 px grid), `draw/map-labels.ts` (requests and obstacles from the map), `draw/fit.ts` (`Scene.fit` moved out unchanged), `facilityLabelCandidates`; the scene draws facility names, counts and node ids through it; `#measure` with Pixi's `CanvasTextMetrics`, cached; the guide, the development page, `CLAUDE.md` |
+| `901e1d10` | the bench after the rule |
+| `05892ec2` | the guide's warehouse picture regenerated (labels on) and its caption |
+| `b4648aeb` | review I1 and I2: the whole map is placed in world pixels for the scale, kept in a `MapLabelCache`, and only culled at draw, so a pan shows, hides or moves no text; a pan-sweep test and the obstacles' tests; the review's minors |
+| `f8551045` | the bench after the whole-map placement |
+| `a6addc39` | the cache gives what a fresh placement gives across frames, selections, scales and layouts (review minor 1); wording |
+
+**The rule.** Facility names, facility counts and node ids are placed one at a time, in this order: the selected node's
+id and the selected facility's name (or the dock's or line's whose truck or stand is selected), both always shown; the
+selected facility's count; the other facilities' names in natural id order, then their counts; then the other node ids
+(every node at true size). A text takes the first of its places that overlaps no text placed before it and no other
+facility's box, bay square or output square; else it is hidden. A name tries its place, one line further out, then
+the other side of its box; a count its place, one line further, then beside the name; a node id only its place, and
+ignores footprints (it is drawn inside its facility). Vehicle labels are not placed and are not obstacles (they move
+every frame). The placement depends on the scale, the level of detail, the selection, the static layout and each
+facility's label, count and box, never on the camera's position.
+
+**What it shows.** In `plant-fit` the two staging areas' texts no longer collide (`area-0.1 6 / 33` on one line,
+`area-0.0` and `3 / 33` below its area), and each parking area's count sits beside its name, clear of the station
+below. In `plant-true` the staging positions' ids thin out to readable alternate ones, and the stations' names move
+below their stations. In `components-fit` the overprints of the line output's name are gone. In `warehouse-symbol`
+`R2`'s long name moves up a line clear of `R1`'s. The corridor and advanced renders are unchanged.
+
+**Reviews.** First round: two Important findings, both about panning: ids flipped in bulk as a node entered the
+128 px margin of the first version (73 changes over ±500 px of pan on the plant at 40 px/m), and a text drawn at a later
+place vanished or appeared inside the canvas; fixed in `b4648aeb` by placing the whole map. Second round: both
+reproductions give 0 changes; a fuzz of 27,000 steps over the fixtures found no stale cache entry; no critical or
+important finding.
+
+**Gates on `a6addc39`** (bigboss): the whole suite (on `f8551045`, whose Python is that of `a6addc39`), `uv run
+--all-extras pytest -n 4 -p no:cacheprovider -q`, 05:56 to 06:04, load 2.57 to 7.50: `Required test coverage of 99%
+reached. Total coverage: 99.39%`, `8716 passed, 1 skipped, 12 warnings in 457.61s (0:07:37)`; `ruff check`, `ruff
+format --check`, `ty check src` clean; `pnpm typecheck` clean; vitest trace 405, playback 24, scene 421, export 15,
+viewer 87, all passed; `pnpm build`; `pnpm test:browser --workers 4` `120 passed`; the stored images by the recipe
+(arm64, on `b4648aeb`, the implementer): every image unchanged, all twelve compared (the shots hide labels); the wheel
+gate (`/tmp/s7b/wheel-060526`): both smokes `"errors":0`; the renders of `a6addc39` byte-identical to those of
+`b4648aeb`.
+
+**Frame budget.** Measured by the implementer on `b4648aeb` after the 1-minute load fell below 3 (it took about 16
+minutes; other sessions' batches), Chromium on ANGLE Metal, `softwareRendered` false, three runs each, the load before
+each run recorded in the acceptance record's "Bench": `plant100` `renderP95` 5.9 ms in all three runs (loads 2.83,
+2.77, 3.51), `fleet100` 4.4 to 4.5 ms (3.43, 3.21, 3.51), against 16.7 ms; earlier 5.8 to 5.9 and 4.5 to 4.7. The fitted
+zoom of the bench is symbol level, where no node id is placed. Placing a whole map at true size, measured in Node with the
+cache cold: 0.4 to 0.7 ms for `plant100` (554 nodes), 0.8 to 0.9 ms for `lanes1000`, 1.8 to 2.0 ms for the 2,562-node
+`large_fleet` world.
+
+**Decisions.** Whole-map placement cached per scale instead of a per-view placement (camera-invariant, and cheaper while
+panning); vehicle labels left out of the rule; the cache keyed on the number of labelled nodes, not their contents
+(node positions are fixed within a static generation, the selection is in the key); obstacles as axis-aligned boxes in
+screen space (a rotated footprint blocks a little more than it covers).
+
+**Follow-ups, Studio, minor:** vehicle labels still overlap facility texts and one another (`C-1` across the dock's
+frame in `plant-fit`, `Rack` over `B-1` in `components-fit`); node circles and arrows are not obstacles; a name moved
+to the far side of a long dock stands away from its mouth (`components`' dock); the placer's 14 px line is shorter than
+Pixi's text box for 12 px `system-ui` (by reading, not measured); rectangles of more than 64 cells are scanned by every
+query, quadratic in their number (none in today's models; 75 to 95 ms for 2,500 such footprints, synthetic); the
+selection rings of bays are not obstacles; a facility inside another's footprint always has its texts hidden; any count
+change re-places the whole map (0.04 to 0.35 ms on the fixtures); the scene's path is covered by smoke tests only, since
+the stored images hide labels.
+
+**Processes.** One batch at a time with one exception: this session ran one vitest file with two workers for about ten
+seconds while its own Python suite (four workers) ran. No process was left; other sessions' processes were not touched.
+
+**Renders** in `/Users/davide/.local/state/simulatte-warehouse/studio-renders/plant/`: `plant-fit.png` and
+`plant-true.png` replaced by those of `a6addc39`, with `components-fit.png` and `warehouse-symbol.png` beside them.
+
