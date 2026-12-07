@@ -317,6 +317,29 @@ export function facilityLabels(
   return { name: place(above + out * px, 1), count: place(below - out * px, 0) };
 }
 
+/** A text's point in metres: `anchorY` 1 puts the text above it, 0 below. */
+export type TextAnchor = Point & { anchorY: number };
+
+/**
+ * Where a facility's name and count may go, in metres, in the order the label placer tries them (`labels.ts`). The
+ * name: where `facilityLabels` puts it, then a line further out, then on the other side of the box. The count: where
+ * `facilityLabels` puts it, then a line further out; the placer tries beside the name last.
+ */
+export function facilityLabelCandidates(
+  labels: FacilityLabels,
+  box: Rect,
+  scale: number,
+): { name: TextAnchor[]; count: TextAnchor[] } {
+  const px = 1 / scale;
+  const further = (t: TextAnchor): TextAnchor => ({ ...t, y: t.y + (t.anchorY === 1 ? LINE_PX : -LINE_PX) * px });
+  const { top, bottom } = boxExtent(box);
+  const opposite: TextAnchor =
+    labels.name.anchorY === 1
+      ? { x: box.x, y: bottom - TEXT_GAP_PX * px, anchorY: 0 }
+      : { x: box.x, y: top + TEXT_GAP_PX * px, anchorY: 1 };
+  return { name: [labels.name, further(labels.name), opposite], count: [labels.count, further(labels.count)] };
+}
+
 /** The point lies inside the drawn rectangle. */
 export function hitsFacility(box: Rect, point: Point): boolean {
   const dx = point.x - box.x,

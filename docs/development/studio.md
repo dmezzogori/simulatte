@@ -202,6 +202,25 @@ and `"symbol"` below it. At symbol level vehicles and facilities are symbols of 
 their true position, nodes are hidden unless selected and a lane is at least 10 px wide. Symbols that share a
 position are fanned out by a pixel offset in natural id order.
 
+### Label placement
+
+Facility names, facility counts and node ids are placed by `placeLabels` in `draw/labels.ts`, a pure function in
+screen pixels with no dependency on Pixi: requests in priority order, each with candidate anchors (or a place beside a
+label placed before it), an owner id and a width from a `measure(content, bold, size)` function; obstacles are screen
+rectangles with an owner. A request takes its first candidate that overlaps no placed label and, unless it ignores
+obstacles, no obstacle of another owner; otherwise it is hidden, or shown at its first candidate when forced.
+`draw/map-labels.ts` (`mapLabels`) builds the requests and obstacles from the map: the candidates come from
+`facilityLabels` through `facilityLabelCandidates`, the obstacles are each facility's box (grown by the selection
+outline when it carries one), its bay squares and a line's output square, and the order and the exceptions are those
+of the guide (the selected node's id and the selected facility's name are forced; node ids ignore obstacles; vehicle
+labels are not placed and are not obstacles, since they move every frame). In the scene `measure` is Pixi's
+`CanvasTextMetrics.measureText`, cached by weight, size and content; tests pass `estimateWidth`. Collisions are looked
+up in a uniform grid of 64 px cells over the canvas and a margin around it, and only requests whose first anchor lies
+within 128 px of the canvas enter, so a frame costs time linear in the labels on screen. The placement is a drawing
+concern: `MapModel` does not change. `test/label-placer.test.ts` checks the rule as data and the grid against a scan
+of every pair; `test/map-labels.test.ts` checks the fixtures at the harness's views. `draw/fit.ts` holds the fit of
+`Scene.fit`, which those tests share.
+
 ### The per-layout cache
 
 What depends only on the layout (the strips with their widths, the nodes, the lane width, the threshold, and the
