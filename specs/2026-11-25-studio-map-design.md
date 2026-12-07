@@ -812,5 +812,9 @@ The first seeks into `plant100` are slower than those of `fleet100` in decoding 
 `warehouse-select-vehicle` and `components-fit`, so eleven canvases are compared on Linux Chromium. The seven earlier
 images are unchanged. All were made on linux/arm64 and the continuous integration runs on x86_64, which is unverified.
 
-**Left open.** The plant frame, which draws a recorded plant with fill states (design §10, "Studio shows the plant"),
-needs plan 3 and stays open.
+**The plant frame (stage 7b, 2026-12-07).** After the rebase onto plan 3, the `plant` fixture records the reference plant
+(`examples/plant_warehouse.py`, SR-01) at 1,912 s, with its line awaiting pick-up, a truck loading, the rack and both
+staging areas holding pallets; `plant-fit` is a twelfth compared canvas. The plant's rack places the verticals of a span
+0.9 m apart and pads its ends with a bay of 1.2 m, so a cell is a bay centred on its aisle node cut at the midpoint to a
+closer neighbour (equal to the earlier rule for racks whose verticals are a bay apart). Design §10, "Studio shows the
+plant", is met.
