@@ -8,7 +8,10 @@ yet. Amended on 2026-12-06 from the rulings W72 to W76 of the coordinator on Dav
 places they touch: the rack-aisle zones (P4-D16, Tasks 56 to 58), `StayInPlace` out of
 the plant's named rest policies (W75, Task 56), and what a slot may read of the configuration (W76, Task 55); amended again
 the same evening from W77 and W78: the second half of W72, one active mission per rack aisle, is in force for the reference
-mission policies with the oldest open request served first (P4-D18, Tasks 56 to 58).
+mission policies with the oldest open request served first (P4-D18, Tasks 56 to 58). Amended on 2026-12-07 after the
+review of stage 5 (`specs/research/2026-12-02-warehouse-stage-5-review.md`, "What plans 4 and 5 must know or change")
+and the coordinator's rulings W79 to W87, against the code of the fix round that followed it: see "Amendment of
+2026-12-07" below; the task texts are corrected where they stood wrong, and the section says where.
 
 **Goal:** The plant's built-in demand generator (orders composed from weighted SKU profiles with a concentration per
 profile, profiles optionally constructed from the shares of three SKU classes, the share of mono-SKU orders
@@ -39,34 +42,133 @@ plan 1 parts [A](2026-12-02-warehouse-1a-groundwork.md), [B](2026-12-02-warehous
 [C](2026-12-02-warehouse-1c-migration.md), and of [plan 2](2026-12-02-warehouse-2-components.md)) are consumed as
 named there. **Followed by:** nothing; plan 5 (Studio) does not depend on this plan.
 
+## Amendment of 2026-12-07
+
+Written by the fix round after the review of stage 5 (its Task 12), against the code at `9504abf2`. The review read
+this plan against the code at `c83a3579` and found four points that would block its execution and eight that would
+mislead it (`specs/research/2026-12-02-warehouse-stage-5-review.md`, "What plans 4 and 5 must know or change", "Plan
+4"); the coordinator ruled on them (W79 to W87, each decided on 2026-12-07 by the coordinator, on Davide's
+delegation; design §4), and the round changed the code. The task texts are corrected in place, each correction marked
+"amended 2026-12-07"; this section says what changed and where.
+
+- **No request id (W86; the review's blocking point 1).** The plant opens no transport request and has no request
+  object, id or counter, so W78's "ties by request id" cannot be built. A held aisle goes to the oldest open request,
+  its opening time `view.ready_at(pallet)` for A and `order.assigned_at` for B, ties to retrieval first, then by
+  pallet id for A and by order id and position for B, as numbers (`view.ordinal`, `order.sequence`): a stateless key
+  read from the view. Where: P4-D18; Task 56 (the policy's rules and the queue and tie tests); Task 57 (the hand
+  derivation).
+- **The row rule reads the view (W83; blocking point 2).** The view now answers `row_of(position)`,
+  `vehicle_row(agv)` and `held_rows(agv)`, mirroring the aisle queries and reading the node a motion goes to, so a
+  vehicle that departs out of a row is out of it at `ROW_LEFT`; this plan's `row_held` is withdrawn. A B row is freed
+  at its vehicle's `ROW_LEFT`; a C row only when the C mission concludes at the truck, through the `VEHICLE_IDLE`
+  that conclusion raises because these policies queue nothing (with a queued follower it raises `VEHICLE_READY`,
+  which neither mission set holds); an aisle held by a B mission is freed at its pick-up. No text relies on `ROW_LEFT`
+  to free a C row. Where: P4-D16; Task 56 (interfaces, rules, re-asking, row tests); Task 57 (derivation).
+- **D-02 as the generator computes it (W79; blocking point 3).** The intake now tests `appointment >= issue + k` and
+  `appointment >= issue - deviation`, so an appointment computed as the float sum `issue + L` passes for every `L >=
+  k`, as SR-01's lead of 1200 s equal to `k` needs. The generator computes it in that form, and a new test draws
+  issues with `L = k` and with a deviation of `-L`. The runs of Tasks 56, 57 and 60 with interarrival exponential(600)
+  on SR-01, which would have ended in `DemandError` for about half of the drawn issues, are valid. Where: Task 54.
+- **SR-03A's gate is a measured rate (W85; blocking point 4).** No failure of a shape other than W71's first
+  residual, and a failure rate of at most 5 %; a failure of another shape, or a higher rate, stops the task with the
+  trace. The survey gains a part under random demand (interarrival exponential of mean 300 s), where the review met
+  the residual. The 450 runs of P4-D18 are gated alike, at most 2 failures of 50 in each family. AC-53's own outcome,
+  no failure for its seed, is unchanged and stops the task if it fails. SR-04 as given keeps its stop on any
+  deadlock (none expected). Where: P4-D16, P4-D18, "Sequence and gates", Task 57, Task 58.
+- **`StandardTrafficPolicy` measured (W85).** With the zones and both rules, on the investigation's nine families, the
+  review's larger fleets and two families that charge (Task 57) and on SR-04's horizon (Task 58); the guide then
+  names it with those numbers as the policy for larger fleets and for fleets that charge (Task 59). Not a stop
+  condition; a result against it is told to the coordinator before the guide is written. The acceptance file gains
+  the heading "The standard traffic policy".
+- **`StayInPlace` (W75 as corrected; important point 5).** It does not fail by construction: under congestion it
+  behaves as a parking policy and under free flow it stops the plant silently. Where: Task 56, Task 59.
+- **Helpers (ruling on important point 6).** Every reference helper answers every candidate in its ranked order (the
+  random ones put the drawn candidate first), and a random helper spends one draw per question whatever the number of
+  candidates, none included. Where: Task 55; Task 56 (the storage helper's second slot taken when the first is in a
+  held aisle).
+- **What an experiment's child imports (ruling on important point 7).** `FixedComposer`, `SR01_POLICIES` and
+  `named_controller` live in `tests/intralogistics/plant/named.py`, which imports neither pytest nor `tests`, and
+  `support.py` re-exports them; the experiment's project bundles `plant_named_model.py` and `named.py` as plan 3's
+  `plant_project` does. `demand_trace.sha256` is read from each succeeded replication's artifact
+  `demand-trace.jsonl`. Where: "Interfaces", Task 54, Task 56.
+- **Task 57's refactoring (important point 8).** `run_sr01` gains `controller=` and `demand=`, and plan 3's chronology
+  comparison becomes a function both AC-55 tests call, in a commit of its own with no expectation changed; order 1's
+  KPIs come from a second run to 2400.5 s, as plan 3 corrected. Where: Global Constraints (additive only), Task 57.
+- **Review Focus 2 (important point 9).** The example is now `[("S1", 2), ("S2", 0), ("S1", 4)]`, which holds a
+  duplicate once the zero is removed.
+- **`class_counts` (important point 10).** It is given `len(skus)`, never `demand.sku_count`. Where: Task 53.
+- **The factory's `check` (important point 11).** It validates the saved profiles of automatic mode itself, with
+  `validate`'s checks of manual profiles. Where: Task 54.
+- **F-34 for fleet C before any SR-03A run is evidence (important point 12, and the controller's additions).** The
+  named C policy keeps the row rule. The evidence that the rule is needed uses `test_rows.py`'s pinned cases, three C
+  vehicles in the decreasing-row order or two in the nearest-pallet order; two C vehicles in the decreasing-row order
+  deadlocked in 0 of 50 runs without the rule and prove nothing. Where: Task 56.
+- **The review's minor points.** The `.rng(` audit names `production.py`, `demand.py` and `builder.py` (Global
+  Constraints); the generator makes a composer's output a tuple of 2-tuples, as the intake wants (Task 54);
+  `named_controller(config, **slots)` is specified (Task 56); `route_length` stays the policies' ranking, and the
+  derivation notes that plan 3b's `route_cost` gives the same length under `ShortestDistanceRouter` (Task 57); plan
+  1's stock slots break ties by id text (P4-D12); `entered_at` can be None and `FifoPallet` then uses the creation time
+  (Task 55); the pinned block counts of `tests/test_docs_run_blocks.py` and the markers of `test_guide.py` (Task 59);
+  SR-03A's runs set an interarrival of 300 s (Task 57).
+- **This round's other changes, checked against the plan.** W80: the links of racks, staging areas, stands, fleets and
+  the plant's rules to the coordinator are private (`Fleet._coordinator`, the holders' `_listener`, the plant rules'
+  `_coordinator`; no public `coordinator` on a fleet or on `PlantRules`); no task of this plan used them, and the reference policies now keep to what a policy may read, checked by
+  the `ast` test (Global Constraints, Task 55). W81: count KPIs of an observed window are 0, so the records' means of
+  counts are over every completed run (Task 57). W82: `traffic_wait_open_max`, `time_since_last_mission` and stuck
+  waits are recorded, and a run that reaches its horizon with a stuck wait open is listed apart (Tasks 56 to 58). W84:
+  the parking and station swap is a known limit under `WaitOnly`, counted as its own shape in the legality worlds and
+  measured under `StandardTrafficPolicy` (Tasks 56, 57). W87: `FleetKPIs` counts the truck bed as service time, so
+  mission times come from `PlantKPIs` (Task 58). `Missing.error`: the experiment test prints it for a missing
+  replication (Task 56).
+- **Commits and push.** No trailer; a push only as the coordinator's assignment says (Global Constraints).
+- **Not added.** The view gives no occupancy of nodes other than rows and aisles; no policy of this plan needs one.
+
 ## Global Constraints
 
 - All constraints of plans 1, 2 and 3 hold (plan 1 part A's list and its additions, plan 2's list, plan 3 part A's
   list and parts B and C's additions). Worktree `/Users/davide/Developer/simulatte/.worktrees/warehouse`, branch
-  `feature/warehouse`. One conventional commit per task with that task's files only, signed by the host key, ending
-  with the session trailer of the session that makes it. Linear history. No merge, tag, version change or push.
+  `feature/warehouse`. One conventional commit per task with that task's files only, signed by the host key, with no
+  attribution, co-author or session trailer (amended 2026-12-07). Linear history. No merge, tag or version change; a
+  push only as the coordinator's assignment of the stage says (`plans/2026-12-02-warehouse-0-execution.md`, which
+  holds where this plan differs: commits with `SKIP=pytest`, and its rules on processes and memory).
+- Processes (added 2026-12-07, from the execution plan): every survey, benchmark and measurement of this plan runs one
+  process per run with a wall-clock limit per run (and a step or event cap where the script has one), at most four
+  worker processes in total and never two batches at once; a run cut by its limit is counted apart, as cut, and never
+  as reaching its horizon.
 - Tasks are numbered 51 to 60, after plan 3's 33 to 50 (plan 5 starts at 61). After every task the full suite passes
   with branch coverage of at least 99 % (`uv run --all-extras pytest`), and `ruff check`, `ruff format --check` and
   `ty check src` are clean.
 - Task 51 creates `specs/research/2026-12-02-warehouse-4-acceptance.md` (headings: Result, Changed expectations,
-  Demand across interpreters, Reference policies, Scenario runs, SR-03A under WaitOnly, SR-04 measurements, Gates,
-  Decisions). Every test of plans 1 to 3 whose expectation changes, and every test deleted, is listed under "Changed
+  Demand across interpreters, Reference policies, Scenario runs, SR-03A under WaitOnly, The standard traffic policy,
+  SR-04 measurements, Gates, Decisions; "The standard traffic policy" added 2026-12-07, W85). Every test of plans 1 to 3 whose expectation changes, and every test deleted, is listed under "Changed
   expectations" (test id, old, new, cause as a task number and a design or companion item). None is expected.
 - Additive only (W2): the generator and the policies live in new modules, and every member of an earlier plan they
   need is already there (the list below); no plan 3 test is rewritten to use them. If this plan stopped after any
-  task, plans 1 to 3 and 5 would ship unchanged.
+  task, plans 1 to 3 and 5 would ship unchanged. Amended 2026-12-07: two test-support refactorings that change no
+  expectation are allowed, each in the task that needs it: `FixedComposer` and the named set-up of SR-01 in a module
+  of their own that imports neither pytest nor `tests` (Task 54), and `run_sr01` and the chronology comparison of
+  plan 3's AC-55 test made reusable (Task 57), the latter in a commit of its own before that task's commit, the one
+  exception to one commit per task.
 - Draws (P4-D1): the modules of this plan draw only with the methods of the `random.Random` streams they are given
   (D-22, D-44, D-45, P4-D2, and P-04's index rule for policies) and re-implement none of them; they call no
   module-level function of `random`, never `env.rng` (streams reach them through `DemandContext.stream` and
   `attach`), and only `construction.py` constructs a `random.Random` (D-44's stream). No float is summed with the
   built-in `sum`: every sum of floats is `math.fsum` (plan 1's Global Constraints, W53). An `ast` test (Task 51)
-  checks these modules, and plan 3's check that no module of `plant/` but `production.py` calls `env.rng` keeps
-  holding.
+  checks these modules, and plan 3's check that `.rng(` is called in `production.py`, `demand.py` and `builder.py`
+  only (`test_production.py::test_the_streams_are_drawn_in_three_modules_only`, its `RNG_MODULES`) keeps holding
+  unchanged: no module of this plan calls it (amended 2026-12-07).
+- What a reference policy reads (W80, added 2026-12-07): the policies of `reference.py` read only the plant view's
+  listed queries and the documented fields of the objects they return (the guide's "What a policy may read"), and
+  draw only from the stream `attach` gave them. They read no attribute whose name starts with `_` except on `self`,
+  and no attribute `env` or `coordinator`; the `ast` check of Task 51, extended to `reference.py` in Task 55, checks
+  these.
 - No scenario is special (plan 3, AC-52): no source file of `plant/` contains `SR-0`, a scenario name or a scenario's
   values; the policy names of SR-01 live in the tests and the examples.
 - Fresh random seeds of this plan's tests start at 9960000 (plan 3 uses 9950000 onward): 9960000 to 9960039 the
-  legality worlds of the suite, 9960200 to 9960399 the SR-03A survey, 9960600 to 9960799 the generator tests,
-  9961000 onward the legality benchmark.
+  legality worlds of the suite, 9960200 to 9960399 the SR-03A survey, 9960400 to 9960599 the SR-03A survey under
+  random demand (added 2026-12-07, W85), 9960600 to 9960799 the generator tests, 9961000 onward the legality
+  benchmark. The measurements of `StandardTrafficPolicy` on the review's larger fleets reuse the review's seeds 7100
+  to 7149, so that they compare with its `WaitOnly` runs (W85).
 - Every rule a task implements is cited by its companion id in the docstring that implements it; every acceptance case
   becomes a test named `test_acNN_<what it checks>`. Simulated times are compared with `pytest.approx(abs=1e-9)`;
   probabilities and shares of the summaries with X-06's absolute and relative tolerance of 1e-12; the mono-SKU
@@ -151,7 +253,11 @@ plans build and were folded into them.
   geometric tolerance), in metres for distances and in seconds for nominal times.
 - **P4-D12 (tie-break indices).** The companion's "smaller index" is, for a vehicle, its position in `fleet.vehicles`;
   for a pallet, its creation ordinal (`PlantView.ordinal`); for a slot or a position, its order in the view's queries;
-  for an area, (dock, area). Never the text of an id (`AB-10` comes after `AB-9`).
+  for an area, (dock, area). Never the text of an id (`AB-10` comes after `AB-9`). Amended 2026-12-07: this binds the
+  policies of this plan. Plan 1's stock slots that the registry names (`NearestParking`, `ThresholdThenFull`,
+  `EnergyAware`) break their ties by the text of the vehicle's id (`src/simulatte/intralogistics/policies.py`), so from
+  ten vehicles in a fleet `AB-10` precedes `AB-2` there; they are generic and this plan does not change them (W2). No
+  fleet of this plan's tests and measurements has ten vehicles; the guide's "Reference policies" says it.
 - **P4-D13 (names; W57).** A registry name is the class name, one name per class, no alias; the routing reference is
   `ShortestDistanceRouter` (the companion's `ShortestDistance`, amended). `plant_controller` takes a name or an object
   per slot and fills no slot it is not given (W7).
@@ -165,25 +271,41 @@ plans build and were folded into them.
   is handled the same way in that derivation.
 - **P4-D16 (the row rule of the reference mission policies; AC-53 and the residual of P3-D1; companion F-34; W59,
   decided by Davide on 2026-12-02).** `ByAppointmentNearestVehicle` and `ByAssignmentNearestVehicle` never assign a
-  mission whose staging-side position (a B destination, a C origin) lies in a row another vehicle holds: another
-  mission confirmed and not concluded has its staging-side position there, or another vehicle stands on one of the
-  row's nodes. At most one active mission is in a row at a time, so no vehicle of these policies waits at a row's
-  junction and the residual cycle of P3-D1 is unreachable from them; three vehicles still work in one area at once.
-  With every usable row held the policy answers None and is asked again on `MISSION_REVOKED`, `VEHICLE_IDLE` (a
-  mission concluded) and `ROW_LEFT` (a vehicle leaving a row), which both mission trigger sets hold; `ROW_LEFT` and
-  the hook it is raised from were folded into plan 3, Task 42 and plan 1, Task 9. It is a rule of these policies, not
-  of the plant: a user policy may queue vehicles for a row, and a deadlock that follows is a result about that
-  policy (plan 3, Task 37 keeps the test). Task 57's survey of SR-03A under `WaitOnly` stays as evidence and is
-  expected to record no `RunFailure("deadlock")`; one found is a defect of the rule and goes to the maintainer, not
-  an accepted limit. Neither the network nor `WaitOnly` is changed, and no other traffic policy stands in for AC-53.
+  mission whose staging-side position (a B destination, a C origin) lies in a row held for the chosen vehicle:
+  `view.row_of(position) in view.held_rows(agv)` (W83, amended 2026-12-07). The view holds a row for a vehicle while
+  another vehicle is in it (`view.vehicle_row`, by the node its motion goes to, so a vehicle that departs out of the
+  row is out of it at the instant of `ROW_LEFT`) or another vehicle's mission, confirmed and not concluded, in
+  progress or queued, has its staging-side position there. The two kinds release a row at different instants: a B
+  mission holds its row until it concludes at the end of its drop-off, and its vehicle then holds it until it departs
+  (`ROW_LEFT`); a C mission holds its row through its loaded travel until it concludes at the truck, after its
+  vehicle's `ROW_LEFT`. A C conclusion raises `VEHICLE_IDLE` only when the vehicle has no queued mission (with a
+  queued follower it raises `VEHICLE_READY`, which neither mission set holds, `plant/control.py`); the reference
+  policies queue none, so the release of a C row is asked about through that `VEHICLE_IDLE`, never through
+  `ROW_LEFT`, and no text of this plan relies on `ROW_LEFT` to free a C row. An aisle is released at other instants
+  again: a B mission frees its aisle at its pick-up, and its vehicle frees it at its departure (`AISLE_LEFT`). At most one active
+  mission is in a row at a time, so no vehicle of these policies waits at a row's junction and the residual cycle of
+  P3-D1 is unreachable from them; three vehicles still work in one area at once. With every usable row held the
+  policy answers None and is asked again on `MISSION_REVOKED`, `VEHICLE_IDLE` (a mission concluded) and `ROW_LEFT`
+  (a vehicle leaving a row), which both mission trigger sets hold; `ROW_LEFT` and the hook it is raised from were
+  folded into plan 3, Task 42 and plan 1, Task 9. It is a rule of these policies, not of the plant: a user policy may
+  queue vehicles for a row, and a deadlock that follows is a result about that policy (plan 3, Task 37 keeps the
+  test). Without it, with one staging area per dock, two C vehicles can deadlock at the dock node (W83, G-34; pinned
+  in `tests/intralogistics/plant/test_rows.py`). Amended 2026-12-07 (W85): Task 57's survey of SR-03A under `WaitOnly`
+  is evidence with a stated gate, not a zero: over the survey no failure of a shape other than W71's first residual
+  (four vehicles head-on across two two-place nodes, each pair asking for the other node, on a backbone or between a
+  backbone node and a cross-aisle access, W73, W85), and a failure rate of at most 5 %; a failure of another shape, or
+  a higher rate, stops the task with the trace for the coordinator. Neither the network nor `WaitOnly` is changed, and
+  no other traffic policy stands in for AC-53.
   Amended 2026-12-06 (W72, W75). Each rack aisle of the plant is one zone of capacity 1 with hold-back, with no corridor over it, and the end aisles of a
   transverse warehouse are two-lane (companion G-38, G-36), built in plan 3b's closing work, so a vehicle of these policies
   does not wait on a node of a rack aisle and the three mechanisms of the aisle deadlocks of SR-03A,
   SR-01 and SR-04 are in the network and not in the policies. W72's second half, that these policies keep at most one active
   mission per rack aisle (a mission whose pick-up or drop-off is a slot of that aisle), was suspended and is now in force
-  (W77, P4-D18). A deadlock of SR-03A-D or SR-04 under `WaitOnly` with the named
+  (W77, P4-D18). A deadlock of SR-04 under `WaitOnly` with the named
   policies is a defect of F-34's row rule or of W72's zones, not a limit to record, and W72's fallback applies: the gate is
-  not weakened, no further rule is stacked, and work stops with the trace.
+  not weakened, no further rule is stacked, and work stops with the trace. For SR-03A-D this sentence is replaced by
+  W85's gate above (amended 2026-12-07): a failure of W71's first residual counts toward the stated rate; any other
+  shape stops the work as written here.
 - **P4-D17 (no index in reference policies).** Policies scan the view's queries linearly; SR-04 measures the cost
   (§16.4). An index, if one is wanted later, must pass the comparison against the linear version that §16.4 requires.
 - **P4-D18 (one active mission per rack aisle and the order of service; W77, W78, decided by the coordinator on
@@ -192,23 +314,31 @@ plans build and were folded into them.
   its motion goes to, `view.vehicle_aisle`) or another vehicle's confirmed mission has its rack service still to do
   there (an A mission until concluded, a B mission until its pallet is picked up); `view.held_aisles(agv)` and
   `view.aisle_of(position)` give it, as plan 3b built them. The policy is asked again at `AISLE_LEFT` (plan 3b, in
-  `MISSIONS_AB_TRIGGERS`). A held aisle is given to the oldest open request whatever its fleet (W78): A storage and B
-  retrieval requests form one queue by the request's opening time, ties by request id. An A request opens when its
-  pallet is ready on its line (`view.ready_at`); a B request, one per assigned order and SKU of its composition with a
-  positive residual, opens when the order is assigned its area (A-10) and stays open until its residual is 0; request
-  ids number the requests in the order they open, one counter for both kinds, so the ids of the B requests of one
-  order follow its composition order. The within-kind order by appointment does not survive as a key: the queue's
-  only keys are the opening time and the id. It agrees with the appointment order wherever production and area
-  assignment follow the appointments (the lines produce batches, and `AssignAtRelease` assigns areas, by appointment),
-  and where they differ the opening time decides; the
-  first request of that queue that can be served is served, and one passed over for the rule keeps its place. Reason:
+  `MISSIONS_AB_TRIGGERS`). A held aisle is given to the oldest open request whatever its fleet (W78, with W86's tie,
+  amended 2026-12-07): A storage and B retrieval requests form one queue by the request's opening time. An A request
+  is a pallet of `view.ready_pallets()` whose position carries no exit reservation; it opens when its pallet is ready
+  on its line, `view.ready_at(pallet)`. A B request is an assigned order of `view.orders()` (`order.assignment` not
+  None) and a SKU of its composition with `order.residual(sku) > 0`, one per such pair; it opens when the order is
+  assigned its area, `order.assigned_at` (A-10, A-11), and stays open until its residual is 0. Ties of the opening
+  time (equal floats) go to retrieval first, since it feeds a truck with an appointment, then by pallet id for A and
+  by order id and position for B (W86). The plant has no request object, id or counter (`plant/control.py`: no
+  dispatch slot, no transport request), so W78's "ties by request id" is replaced by this stateless key, read from the
+  view at each question: `(opening time, 0, order.sequence, i)` for the B request of the `i`-th pair of an order's
+  composition, and `(opening time, 1, view.ordinal(pallet))` for an A request. "By pallet id" and "by order id" are
+  the numbers in the ids (`view.ordinal`, `order.sequence`), never their text (P4-D12). The policy keeps no memory: a
+  request passed over keeps its place because its key does not change. The within-kind order by appointment does not
+  survive as a key. It agrees with the appointment order wherever production and area assignment follow the
+  appointments (the lines produce batches, and `AssignAtRelease` assigns areas, by appointment), and where they differ
+  the opening time decides; the first request of that queue that can be served is served. Reason:
   serving A first, as plan 3b's test policies do, starves retrieval in a single-aisle plant (B1 of SR-01 waits from
   631.9 to 760.3, about 128 s), which no real warehouse control accepts and which would make the benchmark's baseline
   artificially weak on the staging side. It is a rule of these policies, not of the plant: a user's policy that
-  queues vehicles for one aisle meets W71's limit under `WaitOnly`. Measurement and stop condition: Task 57 runs the
-  rule with this order of service on the 450 runs of the aisle investigation's families
-  (`specs/research/2026-12-02-warehouse-aisle-deadlock.md`) under `WaitOnly`; the rule is kept only if no run
-  deadlocks, and otherwise the task stops with the trace for the coordinator (no further rule is stacked).
+  queues vehicles for one aisle meets W71's limit under `WaitOnly`. Measurement and stop condition (amended
+  2026-12-07, W85, read as W78's annotation in the design says): Task 57 runs the rule with this order of service on
+  the 450 runs of the aisle investigation's nine families (`specs/research/2026-12-02-warehouse-aisle-deadlock.md`)
+  under `WaitOnly`; the rule is kept when no run fails with a shape other than W71's first residual and no family
+  fails in more than 5 % of its runs (2 of 50); otherwise the task stops with the trace of the first such failure for
+  the coordinator (no further rule is stacked). The 450 runs are the investigation's seeds, and the record says so.
 
 ## Interfaces of plans 1 to 3 that this plan consumes
 
@@ -217,8 +347,24 @@ This plan changes no interface of plans 1 to 3. It fills their extension points:
 a factory's optional `check` (plan 3, Task 38); the `attach` of a drawing slot and the trigger sets of the plant's
 slots (plan 3, Task 41); and it uses `PlantView.distance`, `route_length`, `start_node` and `ordinal` (plan 3, Task
 41) and plan 1's stock slots with their guards (plan 1, Task 11). Test support gains `FixedComposer`, `SR01_POLICIES`
-and `named_controller(config)` (Tasks 54 and 56). The row trigger `ROW_LEFT` and the hook that raises it, which
-P4-D16 needs, were folded into plan 3 (Task 42) and plan 1 (Task 9).
+and `named_controller(config, **slots)` (Tasks 54 and 56) in `tests/intralogistics/plant/named.py`, a module that
+imports neither pytest nor `tests` so that an experiment's project can bundle it (amended 2026-12-07). The row trigger
+`ROW_LEFT` and the hook that raises it, which P4-D16 needs, were folded into plan 3 (Task 42) and plan 1 (Task 9).
+
+Amended 2026-12-07, from the code of the fix round after the review of stage 5. The policies also use, as built:
+`PlantView.ready_pallets`, `ready_at(pallet)` (the instant a pallet was ready, its creation), `entered_at(pallet)`
+(None for a pallet that never entered a rack slot by a drop-off), `aisle_of(position)`, `vehicle_aisle(agv)`,
+`held_aisles(agv)` (W77), `row_of(position)`, `vehicle_row(agv)` and `held_rows(agv)` (W83, mirroring the aisle
+queries), `free_vehicles(fleet)`, `drop_position(order)`, `pick_pallets(order)` (by decreasing row),
+`truck_position(order)`, `dedication(agv)`, `dedicated_to(truck)`, `storage(pallet)` and `retrieval(order, sku)` (the
+helpers through the view, which validates their answers); `ShippingOrder.assigned_at`, `assignment`, `sequence`,
+`composition` (pairs of a `SKU` and a quantity), `residual(sku)` and `truck`. The demand intake checks D-02 as
+`appointment >= issue + k` and `appointment >= issue - deviation` (W79) and wants a composition that is a tuple of
+2-tuples (`plant/demand.py`, `check_order`). Count KPIs of an observed window are 0, never absent (W81), and
+`PlantKPIs` reports `traffic_wait_open_max` and `time_since_last_mission` (W82). The links of racks, staging areas,
+stands, fleets and the plant's rules to the coordinator are private (W80); no policy of this plan reads them. The
+view gives no occupancy of nodes other than rows and aisles (the companion's "Amendments from plan 3", F-22, left it
+open for this plan): no policy of this plan needs one, and none is added.
 
 ## Acceptance cases
 
@@ -232,9 +378,11 @@ stated outcome needs the built-in generator or a named reference policy. It re-r
 1. Sums of floats: a list of floats on which the built-in `sum` gives different results on CPython and PyPy cannot
    reach a draw or a recorded value, because no module of this plan calls `sum` on floats; and no test pins a draw
    across interpreters (W53). Test in Task 51.
-2. A custom composer returning `[("S2", 2), ("S1", 0), ("S1", 4)]` (a zero between two entries of one SKU), and one
-   returning a quantity `False`: the zero is removed without reordering and the duplicate S1 is then reported by the
-   intake; `False` is not a zero and is reported as not an integer (X-02). Test in Task 54.
+2. A custom composer returning `[("S1", 2), ("S2", 0), ("S1", 4)]` (a zero between two entries of one SKU), and one
+   returning a quantity `False`: the zero is removed without reordering, `(("S1", 2), ("S1", 4))` reaches the intake,
+   and the duplicate S1 is reported there; `False` is not a zero and is reported as not an integer (X-02). Test in
+   Task 54. (Amended 2026-12-07: the first version of this example, `[("S2", 2), ("S1", 0), ("S1", 4)]`, holds no
+   duplicate once the zero is removed, so the intake accepted it and the test could not show what this item says.)
 3. `AssignAtRelease` with a release one unit in the last place after the issue: it answers `Wait(until=release)`,
    which is later than now and is accepted, not `wait_not_later`, and assigns at the release. Test in Task 55.
 4. SR-02: the first pallet of order 1 gets its A mission at the instant A-1 leaves station A (814.1 s), through
@@ -246,7 +394,8 @@ Tasks run in order. Tasks 52 and 56 are the difficult ones and should go to the 
 59 are routine. Gates: after Task 54
 the generator issues SR-01's five orders through `build_plant`; after Task 56 `benchmarks/plant_policy_safety.py
 --worlds 1000 --first 9961000` exits 0; after Task 57 the gate of design §11 row 4 (SR-01 to SR-03 run with named
-policies only) and the survey recorded; after Task 58 SR-04 measured; after Task 60 the release gates.
+policies only), the survey recorded within W85's gate (P4-D16) and `StandardTrafficPolicy` measured on the families
+of W85; after Task 58 SR-04 measured under both traffic policies; after Task 60 the release gates.
 
 ---
 
@@ -413,6 +562,8 @@ and mono 1 exactly, without the product. Calibration follows D-51, D-52 and P4-D
 
 # plant/construction.py
 def class_counts(sku_count: int, code_shares: Mapping[str, Exact]) -> dict[str, int]: ...  # D-40
+# amended 2026-12-07: construct_profiles passes len(config.with_defaults().demand.skus), never demand.sku_count,
+# which has no default when skus is given and is then None unless given too (plan 3's _default_sku_count)
 def target_shares(
     skus: Sequence[str], counts: Mapping[str, int], pallet_shares: Mapping[str, Exact], class_share_ratio: Exact
 ) -> dict[str, Fraction]: ...  # D-42, D-43
@@ -465,9 +616,17 @@ probabilities are saved as the decimal text of the floats (`repr`, S-02). Notice
 Rules implemented: D-01 to D-04, D-10 to D-13, D-31 to D-33, D-48, D-49, D-60, D-70; decisions P4-D3 to P4-D5.
 
 **Create:** `src/simulatte/intralogistics/plant/generator.py`, `tests/intralogistics/plant/test_generator.py`,
-`tests/intralogistics/plant/test_demand_report.py`.
-**Modify:** `plant/__init__.py`, `tests/intralogistics/plant/support.py` (`FixedComposer`, the composer of the
-`CustomComposer` records that plan 3's `sr01_config()` and `sr04_config()` carry: identity `"fixed"`, version `"1"`).
+`tests/intralogistics/plant/test_demand_report.py`, `tests/intralogistics/plant/named.py` (`FixedComposer`, the
+composer of the `CustomComposer` records that plan 3's `sr01_config()` and `sr04_config()` carry: identity `"fixed"`,
+version `"1"`; it returns its record's `parameters["composition"]`, a list of `[SKU, quantity]` lists, and draws
+nothing).
+**Modify:** `plant/__init__.py`, `tests/intralogistics/plant/support.py` (imports `FixedComposer` from `named.py` and
+re-exports it).
+
+Amended 2026-12-07 (ruling on the review's point 7): `named.py` imports only `simulatte` and the standard library,
+never pytest or `tests`, because Task 56's experiment copies it beside its model into a project whose child process
+imports the project's snapshot and the runtime only, as plan 3's `plant_model.py` copies `policies.py`
+(`tests/intralogistics/plant/test_failures.py`, `plant_project`). `support.py` imports pytest and cannot be bundled.
 
 **Interfaces (produces):**
 
@@ -549,14 +708,25 @@ def builtin_demand(*, composer: Composer | None = None) -> BuiltinDemand: ...
 Rules fixed here. Three components on three streams of `DemandContext.stream` (D-04, R-02): `interarrival`
 (`issue_n = issue_(n−1) + Δ_n`, `issue_0 = 0`, D-10), `composition` (the `ProfileComposer` or the composer), and
 `lead_time` and `deviation` (D-11); per order the four are drawn in that order, each from its own stream, so that
-replacing the composer changes no other draw. `deadline = appointment + loading_time_allowance`. The order's `profile`
-is z, or None with a composer. A composer's output: a mapping is read in its order, a sequence as pairs; entries
-whose quantity is the integer 0 (`type(q) is int`) are removed without reordering; everything else goes into the
-`Order` unchanged (P4-D5); any other output raises `DemandError(name, sequence, repr(output), "a sequence of (SKU,
-quantity) pairs or a mapping")`. `check` (called by `build_plant` before anything is built): a composition is present
-(P3-D6); `Profiles`: every profile has an `alpha`, automatic mode has a construction record (D-49), simplified mode
-a calibration whose fingerprint matches (D-48), and no composer is given; `CustomComposer`: a composer is given and
-its identity and version equal the record's. A new generator per call (D-03). `prepare_demand`: for `Profiles`,
+replacing the composer changes no other draw. `appointment = issue + L` is the float sum of the issue and the drawn
+lead time, computed so and in no other form, and `deadline = appointment + loading_time_allowance` (D-11). The
+intake checks D-02 in that form (W79, amended 2026-12-07: `appointment >= issue + k` and `appointment >= issue -
+deviation`, `plant/demand.py`, `check_order`), which accepts `fl(issue + L)` for every `L >= k` and every deviation
+`>= -L`; before W79 the check refused such orders for about half of the drawn issues when `L = k`, as SR-01 has. The
+order's `profile` is z, or None with a composer. A composer's output: a mapping is read in its order, a sequence as
+pairs; the generator makes the composition a tuple, and each entry that is a list or a tuple a tuple, since the
+intake wants a tuple of 2-tuples (`check_order`; `FixedComposer` returns lists); entries of two items whose quantity
+is the integer 0 (`type(q) is int`) are removed without reordering; everything else goes into the `Order` unchanged
+(P4-D5), so the intake reports it; any other output raises `DemandError(name, sequence, repr(output), "a sequence of
+(SKU, quantity) pairs or a mapping")`. `check` (called by `build_plant` before anything is built): a composition is
+present (P3-D6); `Profiles`: every profile has an `alpha`, automatic mode has a construction record (D-49), simplified
+mode a calibration whose fingerprint matches (D-48), and no composer is given; `CustomComposer`: a composer is given
+and its identity and version equal the record's. Amended 2026-12-07 (the review's point 11): `validate` reads the
+saved profiles only in manual mode (`plant/validation.py`, `_Validator.profiles`: a mode not chosen is not read,
+X-13), so in automatic mode `check` validates the saved profiles itself, with the checks of
+`_Validator.manual_profiles` called on them (supports of known, distinct SKUs, positive weights, probabilities that
+sum to 1, an `alpha` above 0 in advanced mode), not a copy of those checks; a `ConfigError` lists every problem. A new generator per call (D-03).
+`prepare_demand`: for `Profiles`,
 constructs when automatic and unsaved (Task 53), calibrates (Task 52), computes the expected summary, ranking,
 notices, and deviations from the construction's targets with a warning for each `lost` share (D-48); nothing is
 rebalanced; the returned configuration records profiles, construction and calibration with origin `computed`. For a
@@ -593,7 +763,12 @@ declared shares normalised exactly, or None. Plan 3's intake passes `getattr(gen
   controllers (R-02). `test_same_seed_same_orders` (two runs of one configuration and seed in one process issue equal
   orders); `test_components_draw_from_distinct_streams` (a recording `DemandContext` shows that interarrival times
   draw only from `demand.interarrival`, compositions only from `demand.composition`, lead times and deviations only
-  from `demand.lead_time` and `demand.deviation`). No test pins the generated orders across interpreters (W53).
+  from `demand.lead_time` and `demand.deviation`). Added 2026-12-07 (W79):
+  `test_w79_a_lead_equal_to_k_never_breaks_d02` (SR-01, lead constant 1200 s equal to `k`, interarrival
+  exponential(600), `builtin_demand(composer=FixedComposer())` and `idle_controller()`, seeds 9960720 to 9960769 to
+  3600 s: no `DemandError`, and every issued order has `appointment == issue + 1200.0` as the float sum; the same with
+  the deviation constant -1200, so that `actual_arrival` is `fl(issue + 1200) - 1200`, D-12's bound: no
+  `DemandError`). No test pins the generated orders across interpreters (W53).
 - [ ] Tests (`test_demand_report.py`): AC-28: `test_ac28_zero_and_absent_skus` (manual profiles in advanced mode,
   every `alpha` 1: a singleton {S1} with probability 0.5, {S2, S3} with 0.5 and weights (1, 1e-9), a profile {S0}
   with probability 0; S4 in no profile;
@@ -645,48 +820,71 @@ asked before `attach`, or attached twice, raises `RuntimeError` (P4-D14).
   `release <= now` gets the first of `view.free_areas()`; with no releasable order and a free area,
   `Wait(until=min release)`; otherwise None. Legal: an eligible order and a free area (A-01, A-11); the wait is later
   than now. Asked again on an order issued, an area freed, its timer.
-- `RandomFreeSlot`, stream `policy.storage`: `free_slots()` in the view's order, one `index` draw when not empty; it
-  answers one slot or (). Legal: the view's free, unreserved slots (K-06), validated again by `view.storage`.
-- `RandomNearestSlot`, stream `policy.storage`: the nominal time of a slot is `distance(stand position, slot,
-  loaded=True) / v_loaded_A + level_height / v_lift_loaded_A` (§15); the slots within 1e-9 s of the least, in the
-  view's order, and one `index` draw among them. Legal as above.
-- `RandomPallet`, stream `policy.retrieval`: `stock(sku)` in the view's order, one `index` draw when not empty. Legal:
-  the view's available pallets (C-03, F-08), validated again by `view.retrieval`.
-- `FifoPallet`, no draw: the least (`entered_at`, `ordinal`) of `stock(sku)`.
-- `NearestPallet` and `FarthestPallet`, no draw: the destination is `view.drop_position(order)` (A-31); the least or
-  greatest `distance(pallet position, destination, loaded=True)`, ties within 1e-9 m by `ordinal`; () when the
-  destination is None.
 
-The helpers are asked only by a missions slot. Each answers one element or none, so that an answer costs at most one
-draw and draws equal answers; the reference missions slot asks a helper only once it has a free vehicle (Task 56), so
-that no draw is spent on a request it cannot serve.
+Amended 2026-12-07 (ruling on the review's point 6): every helper answers every candidate, in its ranked order, so
+that a missions slot that passes over the first (a slot in an aisle held for its vehicle, W77) takes the next one;
+a helper that answered one element made the slot pass over a request while other aisles had free slots. A random
+helper spends exactly one draw per question, whatever the number of candidates: one `rng.random()`, which with `n >=
+1` candidates picks `floor(u × n)` (`index`, P-04) and with none is made and unused, so that the draws of a run
+depend on the questions asked and not on the state the candidates come from. The ranked orders:
+
+- `RandomFreeSlot`, stream `policy.storage`: one draw picks a slot of `free_slots()` (the view's order); the answer is
+  that slot, then every other free slot in the view's order. Legal: the view's free, unreserved slots (K-06),
+  validated again by `view.storage`.
+- `RandomNearestSlot`, stream `policy.storage`: the nominal time of a slot is `distance(stand position, slot,
+  loaded=True) / v_loaded_A + level_height / v_lift_loaded_A` (§15), a slot without a route left out; one draw picks a
+  slot among those within 1e-9 s of the least, in the view's order; the answer is that slot, then the other slots of
+  that group in the view's order, then every other slot by (nominal time, view's order). Legal as above.
+- `RandomPallet`, stream `policy.retrieval`: one draw picks a pallet of `stock(sku)` (the view's order); the answer is
+  that pallet, then every other pallet of `stock(sku)` in the view's order. Legal: the view's available pallets (C-03,
+  F-08), validated again by `view.retrieval`.
+- `FifoPallet`, no draw: `stock(sku)` by (`entered_at`, `ordinal`), a pallet whose `entered_at` is None (one that never
+  entered a rack slot by a drop-off, such as a pallet created in a rack) by its creation time instead, as plan 3b's
+  `OldestPallet` does.
+- `NearestPallet` and `FarthestPallet`, no draw: the destination is `view.drop_position(order)` (A-31); `stock(sku)` by
+  increasing or decreasing `distance(pallet position, destination, loaded=True)`, ties within 1e-9 m by `ordinal`, a
+  pallet without a route left out; () when the destination is None.
+
+The helpers are asked only by a missions slot, and the reference missions slot asks a helper only once it has a free
+vehicle for the request (Task 56), so that no draw is spent on a request it cannot serve.
 
 - [ ] Tests: on SR-01 with plan 3's `test_controller(config, area_assignment=AssignAtRelease())`: `AssignAtRelease`
   assigns order 1 at 600 to `area-0.0` and order 2 at 1200 to `area-0.1`, answers None for order 3 at 1800 with both
   areas held and assigns it at the `AREA_FREED` of `area-0.0`; with `k` 600 it answers `Wait(until=1200)` at 600 and
   assigns at 1200;
   Review Focus 3 (`test_a_release_one_ulp_after_the_issue_is_waited_for`, release `math.nextafter(issue, inf)`).
-  `RandomNearestSlot` on SR-01's rack: the first answer is one of the two level-0 slots of `W0:0`, chosen by the
-  first `index` draw of `env.rng("policy.storage")` computed in the test; the next is the other one; then the two of
-  `W0:1` (0.9 s farther, while level 1 of `W0:0` is 3.4 s); one candidate still costs one draw; `RandomFreeSlot`
-  uniform over 24 slots from its stream. `FifoPallet` by entry time, two pallets entered at one instant by ordinal;
-  `NearestPallet` and `FarthestPallet` on SR-03A's two racks (distances computed in the test from the network's
-  lengths), None destination gives (); `RandomPallet` from `policy.retrieval`; a drawing policy not attached or
-  attached twice raises. `PlantInvariants` in every run.
-- [ ] Implement; extend the `ast` check to `reference.py`.
+  `RandomNearestSlot` on SR-01's rack, asked for the first pallet: the answer holds the 24 slots; its first is one of
+  the two level-0 slots of `W0:0`, chosen by the first draw of `env.rng("policy.storage")` computed in the test, its
+  second the other one, then the two of `W0:1` (0.9 s farther, while level 1 of `W0:0` is 3.4 s), in the view's order;
+  a question with one candidate, and one with none, each cost one draw; `RandomFreeSlot`'s first slot uniform over 24
+  slots from its stream, the 23 others after it in the view's order. `FifoPallet` by entry time, two pallets entered
+  at one instant by ordinal, a pallet created in a rack by its creation time; `NearestPallet` and `FarthestPallet` on
+  SR-03A's two racks (distances computed in the test from the network's lengths), every pallet of the SKU in the
+  answer, a None destination gives (); `RandomPallet` from `policy.retrieval`, every pallet in the answer; a drawing
+  policy not attached or attached twice raises. `PlantInvariants` in every run.
+- [ ] Implement; extend the `ast` check to `reference.py`, with W80's checks of the Global Constraints (no
+  attribute starting with `_` but on `self`, no `env`, no `coordinator`).
 - [ ] Focused run, full suite.
 - [ ] Commit `feat(plant): reference policies for area assignment, storage and retrieval`.
 
 ### Task 56 — Reference mission policies, the registry, `plant_controller` and their legality (§15, F-08 to E-09)
 
 Rules and decisions applied: §15, F-08 to F-11, F-13 to F-16, F-24, F-34, E-04 to E-09, W7, W59, P4-D8 to P4-D10,
-P4-D13, P4-D16, P4-D18 (W77, W78).
+P4-D13, P4-D16, P4-D18 (W77, W78; amended 2026-12-07 by W83, W85 and W86).
 
 **Create:** `tests/intralogistics/plant/test_reference_missions.py`, `tests/intralogistics/plant/test_registry.py`,
 `tests/intralogistics/plant/test_policy_legality.py`, `tests/intralogistics/plant/plant_named_model.py`,
 `benchmarks/plant_policy_safety.py`.
-**Modify:** `plant/reference.py`, `plant/__init__.py`, `tests/intralogistics/plant/support.py` (`SR01_POLICIES`,
-`named_controller`), `CLAUDE.md` (the `benchmarks/` line).
+**Modify:** `plant/reference.py`, `plant/__init__.py`, `tests/intralogistics/plant/named.py` (`SR01_POLICIES`,
+`named_controller`; amended 2026-12-07: not `support.py`, which imports pytest), `tests/intralogistics/plant/support.py`
+(re-exports them), `CLAUDE.md` (the `benchmarks/` line).
+
+`SR01_POLICIES` is the mapping of slot names to the registry names of SR-01 (§16.1): `AssignAtRelease`,
+`RandomNearestSlot`, `FifoPallet`, `ByAppointmentNearestVehicle`, `ByAssignmentNearestVehicle`, `NearestParking`,
+`WaitOnly`, `ShortestDistanceRouter`, and no charging slot. `named_controller(config, **slots)` returns
+`plant_controller(**(SR01_POLICIES | charging | slots))`, where `charging` is `{"charging": "ThresholdThenFull"}` when
+`config.with_defaults().energy.battery` is `"active"` and empty otherwise, as plan 3b's `test_controller` fills its
+charging slot; a slot given in `slots` replaces SR-01's (amended 2026-12-07: the signature was not specified).
 
 **Interfaces (produces):**
 
@@ -702,12 +900,11 @@ class ByAssignmentNearestVehicle:  # missions C; listens MISSIONS_C_TRIGGERS (wi
     def decide(self, view: PlantView) -> Assign | None: ...
 
 
-def row_held(view: PlantView, position: Position, agv: AGV) -> bool:
-    ...
-    # F-34: position's staging row is held for agv: another mission, confirmed and not concluded, has its
-    # staging-side position in the row, or a vehicle other than agv is on one of the row's lane nodes; False for a
-    # position that is not a staging position. Computed from the view (missions, queues, vehicle nodes, the area's
-    # lanes); plans 1 to 3 gain no interface for it
+# amended 2026-12-07 (W83): no row_held of this module. The row rule reads the view's row queries, which the fix round
+# after the review of stage 5 built mirroring the aisle queries: view.row_of(position) in view.held_rows(agv)
+# (PlantView.row_of, vehicle_row, held_rows; tests/intralogistics/plant/test_rows.py). A row_held computed from
+# agv.current_node would still see the row held at the instant of ROW_LEFT, since current_node is the node a vehicle
+# left during a segment; vehicle_row reads the node its motion goes to.
 
 
 REFERENCE_POLICIES: Mapping[str, Mapping[str, type]]  # slot name -> policy name -> class; read-only
@@ -750,25 +947,29 @@ Rules fixed here. A free vehicle is one of `view.free_vehicles(fleet)` (§15); i
 vehicle on a rest move would start the mission, W69); the nearest is the least (distance, vehicle
 index), ties within 1e-9 m (P4-D11, P4-D12); a vehicle at infinite distance is not a candidate.
 
-- `ByAppointmentNearestVehicle` (the order of requests in this sentence is replaced by W78's single queue, see the
-  amendment below): requests in this order: the A requests, `view.ready_pallets()` without an exit
-  reservation, in the view's order; then the B requests, for each assigned and uncompleted order by (appointment,
-  sequence) whose `drop_position` is not None, each SKU of its composition in order with `residual > 0`. For the first
-  request that can be served: the fleet is `view.fleet_of("A")` or `("B")`; with no free vehicle, the next request;
-  for A, the nearest free vehicle to the pallet, then `view.storage(pallet)`, and with no slot the next request; for
-  B, `view.retrieval(order, sku)`, with no pallet the next request, then the nearest free vehicle to its first pallet.
-  The answer is `Assign(pallet, slot or drop_position, agv)`, one per call, with no `after` (no queues); else None.
-  A B request whose `drop_position` is held for the chosen vehicle (`row_held`, F-34) cannot be served, and the
-  policy passes to the next request without asking retrieval; the same under shared management, where an A request
-  may then go to another AB vehicle. Amended 2026-12-06 (W77, W78, P4-D18): an A request takes the storage slot's
-  first slot outside the aisles held for the chosen vehicle and a B request the retrieval slot's first pallet outside
-  them; a request the aisle rule alone leaves unserved is passed over; and the A and B requests are taken in one queue
-  by their opening time, ties by request id, instead of A before B.
+- `ByAppointmentNearestVehicle` (rewritten 2026-12-07 with W83 and W86; it replaces the text of 2026-12-02 and its
+  amendment of 2026-12-06): the A and B requests of P4-D18, in one queue by P4-D18's key (opening time; at a tie B
+  before A; then `view.ordinal(pallet)` for A, `(order.sequence, position in the composition)` for B), built afresh at
+  each question. For each request in that order, the first that can be served is served:
+  - an A request: the fleet is `view.fleet_of("A")`; with no free vehicle, the next request; otherwise the nearest free
+    vehicle to the pallet, then the first slot of `view.storage(pallet)` whose aisle is not in
+    `view.held_aisles(agv)` (`view.aisle_of(slot)`, W77); with none, the request is passed over;
+  - a B request: the fleet is `view.fleet_of("B")`, the destination `view.drop_position(order)`; with no free vehicle,
+    or a destination of None, the next request; when the destination's row (`view.row_of`) is in `view.held_rows(v)`
+    for every free vehicle `v`, the request is passed over without asking retrieval (F-34); otherwise, for each pallet
+    of `view.retrieval(order, sku)` in its order, the nearest free vehicle to that pallet, and the pallet is taken when
+    neither the destination's row is in `view.held_rows(agv)` nor the pallet's aisle in `view.held_aisles(agv)`; with
+    no pallet taken, the request is passed over.
+  The answer is `Assign(pallet, slot or destination, agv)`, one per call, with no `after` (no queues); else None.
+  Under shared management A and B requests draw on the one AB fleet, so a request passed over for a row or an aisle
+  lets a later request of either kind go to another AB vehicle. A request passed over keeps its place: its key is read
+  again from the view at the next question.
 - `ByAssignmentNearestVehicle`: orders whose truck is at its dock, by assignment sequence; for the first with a pallet
-  in `view.pick_pallets(order)` (decreasing row) and a `truck_position`: its first pallet and the nearest free C
-  vehicle, restricted under dedicated management to the truck's dedicated vehicle when it has one and otherwise to
-  vehicles dedicated to no truck (F-03); a pallet whose position is held for that vehicle (`row_held`, F-34) is
-  skipped for the next pallet of `pick_pallets(order)`; `Assign(pallet, truck_position, agv)`; else None.
+  in `view.pick_pallets(order)` (decreasing row) and a `truck_position`: for each pallet of `pick_pallets(order)` in
+  its order, the nearest free C vehicle, restricted under dedicated management to the truck's dedicated vehicle when
+  it has one and otherwise to vehicles dedicated to no truck (F-03); a pallet whose row is held for that vehicle
+  (`view.row_of(position) in view.held_rows(agv)`, F-34, W83) is skipped for the next pallet; `Assign(pallet,
+  truck_position, agv)`; else None. A C mission holds its row until it concludes at the truck (P4-D16).
 - `ThresholdThenFull` and `EnergyAware` are plan 1's, with its guards (plan 1, Task 11, P4-D9) and station choice
   (P4-D10).
 
@@ -785,13 +986,16 @@ truck are picked), and respects dedication (F-03); no B or C answer names a posi
 reservations (F-16), and in a valid plant never falls back, because each fleet's parking capacity is at least its
 number of vehicles (G-35, X-12); the charging guards above (E-05); `WaitOnly` and the routers take no barrier
 decision. `StayInPlace` is plan 1's stock rest slot. Amended 2026-12-06 (W75): it is not in the plant's registry and is not
-among its named rest policies in 0.19.0, so that a benchmark's list of reference policies does not carry one that fails by
-construction; the generic slot stays in the library and a user may pass it as an object. The reason, as the review of stage 4 gave it for the warning
-this plan first put on its row: in a plant almost every node near the work is a service
-node, so `StayInPlace` rests vehicles on the nearest backbone or access node, which `WaitOnly` never clears, and the
-lane stress shows what follows (rows held for long by vehicles at rest, review of stage 4, M3). The registry's table has no row for it and
-the guide's "Reference policies" says why a user's `StayInPlace` fails in a plant; no example of this plan uses it, the
-legality test and the benchmark of this task draw rest policies from the registry only and count failures by rest policy. W68 moves no result here: the stock rest slots decide once, when a vehicle ends a
+among its named rest policies in 0.19.0; the generic slot stays in the library and a user may pass it as an object.
+Amended 2026-12-07 (W75's corrected reason, design §4; the guide already has it): it does not fail by construction.
+Every plant mission ends on a service node, where a `Stay` is invalid under a traffic controller that controls
+occupancy (F-13); under `congestion` the stock slot does not answer `Stay` there but sends the vehicle to the node of
+the standard search, so it behaves as a parking policy whose choice of area can differ from `NearestParking`'s; under
+free flow, where F-13 is not checked, it leaves vehicles on service nodes, which with the aisle rule stops retrieval,
+and the whole plant stands still with no failure and no warning (SR-01 completes no order). In neither mode does it do
+what a reference rest policy of its name should. The registry's table has no row for it and the guide's "Reference
+policies" says why, in these terms; no example of this plan uses it, the legality test and the benchmark of this task
+draw rest policies from the registry only and count failures by rest policy. W68 moves no result here: the stock rest slots decide once, when a vehicle ends a
 mission or a charge, and keep a vehicle that must move and has no way out only until another vehicle releases what
 blocks it or a place is freed, with no timer; `NearestParking` in a valid plant never keeps one (see above).
 Re-asking: every way in which a request becomes servable raises a trigger the slot listens to: a pallet
@@ -801,36 +1005,62 @@ column opened (`AREA_ASSIGNED`, `COLUMN_OPENED`), a vehicle idle, returned or re
 admitted, a pallet staged, a column done, a dedication ended (the C triggers), and a held row freed: a mission revoked
 (`MISSION_REVOKED`), a mission concluded (`VEHICLE_IDLE`), a vehicle leaving the row (`ROW_LEFT`), all in both mission
 sets (F-34, P4-D16), and a held aisle freed: a mission revoked or concluded as for a row, and a vehicle leaving the
-aisle (`AISLE_LEFT`, in the missions A and B set; W77, P4-D18).
+aisle (`AISLE_LEFT`, in the missions A and B set; W77, P4-D18). Amended 2026-12-07: a row held by a B mission is freed
+by its vehicle's `ROW_LEFT` (the mission concluded before, in the row); a row held by a C mission is freed when the C
+mission concludes at the truck, after its vehicle's `ROW_LEFT`, and that conclusion raises `VEHICLE_IDLE` because
+these policies queue no mission (with a queued follower it would raise `VEHICLE_READY`, which neither mission set
+holds). Three changes free a row or an aisle with no trigger of their own (`PlantView.held_aisles` and `held_rows`
+state them): a `replace_pallet` that moves a B mission's origin to another aisle, a vehicle whose segment out of an
+aisle or a row stalls, and that `VEHICLE_READY`. These policies make no `replace_pallet` and queue nothing; a stall
+is asked about at the next trigger the slot listens to, as the view's docstrings say.
 
 - [ ] Tests (`test_reference_missions.py`): on SR-01 and SR-03A states set by scripted commands: the A and B
-  requests in one queue by opening time, ties by request id (W78, P4-D18; no longer A before B); a ready
+  requests in one queue by opening time (W78, P4-D18; no longer A before B), the A request's opening time
+  `view.ready_at(pallet)` and the B request's `order.assigned_at`; at a tie of opening times the B request first, two
+  A requests by `view.ordinal` (two pallets ready at one instant on two lines of SR-03A), two B requests by order
+  sequence and then position in the composition (W86, amended 2026-12-07: no request id); a ready
   pallet whose A mission is confirmed is skipped; the nearest vehicle by `route_length` with the tie by index (two
   AB vehicles at equal distance: `AB-1`); with no free A vehicle under separate management a B request is served;
   under shared management one pool; a B request whose SKU has no stock gives way to the next SKU of the same order;
   no storage or retrieval draw without a free vehicle (draw counts in debug mode); the C slot by assignment sequence,
   decreasing row, the dedicated vehicle only, a vehicle dedicated elsewhere never chosen; the C slot asked after a
   `MISSION_REVOKED`; `test_a_charged_vehicle_is_free_when_it_leaves_its_station` (a two-place fixture of P4-D8: the
-  mission confirmed at the instant of `charging.left`).
-- [ ] Tests (`test_reference_missions.py`), the row rule (F-34, P4-D16), under `WaitOnly`:
+  mission confirmed at the instant of `charging.left`). Added 2026-12-07 (ruling on the review's point 6): the storage
+  helper's first slot in an aisle held for the vehicle and its second in another aisle: the A mission takes the
+  second, one storage draw spent; a request with a free vehicle asks its helper once per question.
+- [ ] Tests (`test_reference_missions.py`), the row rule (F-34, P4-D16, W83), under `WaitOnly`:
   `test_a_held_row_is_never_assigned` (separate management; one vehicle in a row of the column: the next pallet of
   that column goes to another row or the policy answers None, never to the same row; C: two C vehicles, the first
-  picking in row 3 of the current column, the second is given the pallet of row 2; B: the `drop_position` in a row
-  where a C vehicle picks, or where a B vehicle stands after its drop-off, gives None, and the B mission is confirmed
-  at the instant of `ROW_LEFT`; a held row freed by a revocation: confirmed at `MISSION_REVOKED`; in every case no
-  `traffic.wait_started` whose needed resources include a lane zone); `test_three_rows_of_a_column_at_once` (SR-03A,
+  picking in row 3 of the current column, the second is given the pallet of row 2; B, amended 2026-12-07: the
+  `drop_position` in a row where a B vehicle stands after its drop-off gives None, and the B mission is confirmed at
+  the instant of that vehicle's `ROW_LEFT`; the `drop_position` in a row whose pallet a C mission has picked up gives
+  None until that C mission concludes at the truck: none at its vehicle's `ROW_LEFT`, and the B mission confirmed at
+  the instant of the C mission's `mission.concluded`, through its `VEHICLE_IDLE`; a held row freed by a revocation:
+  confirmed at `MISSION_REVOKED`; in every case no `traffic.wait_started` whose needed resources include a lane
+  zone); `test_three_rows_of_a_column_at_once` (SR-03A,
   three free AB vehicles and three pallets for column 11: three missions to rows 3, 2 and 1, the three vehicles inside
   the area at one instant, no wait for a lane zone); `test_the_row_rule_under_shared_management` (SR-03A, four AB
   vehicles: an AB vehicle still in its row after a drop-off holds it; the B request into that row waits while an A
   request is served by another AB vehicle; the B mission is confirmed at `ROW_LEFT`).
+  Added 2026-12-07 (W83, the controller's additions to the fix round's Task 12): `test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock`
+  runs the named policies on the two dock cases that `tests/intralogistics/plant/test_rows.py` pins as deadlocks
+  without the row rule: SR-03A with three vehicles a fleet and the orders of `SEED_7144` (fleet C ordered by
+  decreasing row, as `ByAssignmentNearestVehicle` orders it), and SR-03A's own fleets with the orders of `SEED_7125`;
+  each runs to 3600 s with no failure and no wait for a lane zone. The evidence that the rule is needed for fleet C is
+  `test_rows.py`'s two failures without it, of three C vehicles in the decreasing-row order and of two in the
+  nearest-pallet order. A case of two C vehicles in the decreasing-row order is not evidence of necessity: without
+  the rule it deadlocked in 0 of 50 runs (`test_rows.py`, and the guide's known limits). The named policies have no
+  switch to turn the rule off, so no test of this plan runs them without it.
 - [ ] Tests (`test_reference_missions.py`), the aisle rule (W77, W78, P4-D18), under `WaitOnly`:
   `test_a_held_aisle_is_never_assigned` (every answer of a run of SR-01 and SR-03A names no rack slot in an aisle held
   for its vehicle, checked at each answer as plan 3b's `test_aisles.py` does); `test_a_request_passed_over_is_confirmed_at_aisle_left`
   (a B request whose pallet is in an aisle held by an A vehicle is confirmed at the instant of that vehicle's
   `AISLE_LEFT`, not later); `test_the_oldest_request_first_across_fleets` (SR-01: an A request and a B request for the
   same aisle open at different instants; when the aisle is freed the older one is served, whatever its fleet, and a
-  tie of opening times goes to the smaller request id); `test_a_passed_over_request_keeps_its_place` (a request
-  passed over for the aisle rule is served before a younger request for the same aisle once the aisle is freed).
+  tie of opening times goes to the B request, W86); `test_a_passed_over_request_keeps_its_place` (a request
+  passed over for the aisle rule is served before a younger request for the same aisle once the aisle is freed). A B
+  mission frees its aisle at its pick-up and its vehicle at its departure (`AISLE_LEFT`); a test that asserts the
+  instant at which a passed-over request is confirmed names the release it waits for.
 - [ ] Tests (`test_registry.py`): every name of the registry resolves to its class; `policy("charging",
   "ThresholdThenFull", threshold=0.3)`; an unknown name lists the slot's names; `policy("storage", "FifoPallet")`
   names `retrieval`; `plant_controller()` fills nothing and `build_plant` raises `PreflightError` listing every
@@ -839,9 +1069,20 @@ aisle (`AISLE_LEFT`, in the missions A and B set; W77, P4-D18).
   raises; `build_plant` attaches `env.rng("policy.storage")` and `env.rng("policy.retrieval")` to the drawing
   policies. Experiments by name (`plant_named_model.py`: `@simulatte.model` whose `Params` has `retrieval: str =
   "FifoPallet"` and builds SR-01 with interarrival exponential(600), `builtin_demand(composer=FixedComposer())` and
-  `plant_controller(**SR01_POLICIES, retrieval=params.retrieval)`): two configurations, `FifoPallet` and
+  `plant_controller(**(SR01_POLICIES | {"retrieval": params.retrieval}))`): two configurations, `FifoPallet` and
   `NearestPallet`, two replications each, run locally: the same `demand_trace.sha256` for equal replication indices
-  across the two configurations (AC-14's outcome, as a regression), and a `paired` comparison reported.
+  across the two configurations (AC-14's outcome, as a regression), and a `paired` comparison reported. Amended
+  2026-12-07 (ruling on the review's point 7): the model imports `FixedComposer` and `SR01_POLICIES` from `named.py`
+  beside it and nothing from `tests`; the test makes the project as plan 3's `plant_project` does
+  (`test_failures.py`): `plant_named_model.py` and `named.py` copied side by side, a `pyproject.toml` whose
+  `[tool.simulatte.bundle] include` names both, and `plant.json`, SR-01 with interarrival exponential(600), declared
+  as the model's input; the decorator's `warmup` equals `plant.json`'s `run.warm_up` and its `horizon` the warm-up
+  plus `run.observation_duration`, or `build_plant` refuses. `demand_trace.sha256` is not a result of an experiment:
+  for each succeeded replication (`RunStore.replications(run_id, status="succeeded")`) it is read from the
+  replication's artifact, `DemandTrace.read(store.result(attempt).path / "artifacts" / TRACE_FILE).sha256` (the
+  plant writes `demand-trace.jsonl` under `env.artifacts_dir`, which a managed run publishes for a succeeded run
+  only). The comparison is `ExperimentReport(store, run_id).paired("FifoPallet", 0.95)`; `report.missing()` is
+  empty, and a replication that is missing fails the test with its `error`, `failure_kind` and `diagnosis` printed.
 - [ ] Tests (`test_policy_legality.py`): `test_reference_policies_never_decide_illegally`: for seeds 9960000 to
   9960039, a world drawn as plan 3's `test_generated_networks_are_sound` draws its network (counts 1 to 3 per fleet,
   both management modes, `congestion` true or false), a built-in demand (automatic profiles over 6 SKUs, `Q` from 1 to
@@ -851,9 +1092,15 @@ aisle (`AISLE_LEFT`, in the missions A and B set; W77, P4-D18).
   `invalid_decision` or `stalled`, and no `traffic.wait_started` whose needed resources include a lane zone (F-34);
   `deadlock` (a limit of the network outside the rows) and `battery_depleted` (a threshold does not guarantee a
   station is reached, E-09) are allowed and counted by traffic, charging and rest policy; each failure's seed and diagnosis
-  printed by the test on failure.
+  printed by the test on failure. Amended 2026-12-07: a world with the battery active and two or more vehicles in a
+  fleet can meet the parking and station swap under `WaitOnly` (W84, G-35, pinned in `test_swap.py`), which is
+  counted as its own shape beside W71's first residual and the others; a run that reaches its horizon with a stuck
+  wait open (`fleet-<key>/stuck_waits` above 0 and `coordinator/traffic_wait_open_max` above 0, W82) is counted
+  apart as standing still, not as a run that completed (W82: a standstill is not a failure, and it is read before it
+  counts).
 - [ ] `benchmarks/plant_policy_safety.py --worlds N --first SEED` runs the same worlds (and exits 1 on an
-  `invalid_decision` or `stalled`), printing failures by kind; a smoke test with two worlds.
+  `invalid_decision` or `stalled`), printing failures by kind and shape and the runs that stood still; a smoke test
+  with two worlds.
 - [ ] Implement.
 - [ ] Focused run of `tests/intralogistics/plant`, full suite;
   `uv run --all-extras python benchmarks/plant_policy_safety.py --worlds 1000 --first 9961000` exits 0; its counts
@@ -863,72 +1110,133 @@ aisle (`AISLE_LEFT`, in the missions A and B set; W77, P4-D18).
 **Acceptance (gate):** the benchmark exits 0 over 1,000 worlds; its deadlocks and depletions, by policy, are
 recorded and each deadlock under `StandardTrafficPolicy` is listed with its diagnosis for the maintainer.
 
-### Task 57 — SR-01, SR-02 and SR-03A with named policies; SR-03A surveyed under `WaitOnly` (AC-53, AC-55)
+### Task 57 — SR-01, SR-02 and SR-03A with named policies; SR-03A surveyed under `WaitOnly`; the standard traffic policy measured (AC-53, AC-55, W85)
 
-Also: the AC-48 re-run, R-05, P4-D15, P4-D16, P4-D18.
+Also: the AC-48 re-run, R-05, P4-D15, P4-D16, P4-D18; amended 2026-12-07 with W83, W85 and W86.
 
-**Create:** `tests/intralogistics/plant/test_named_scenarios.py`, `benchmarks/plant_deadlock_survey.py`.
-**Modify:** `specs/research/2026-12-02-warehouse-4-acceptance.md` (Scenario runs, SR-03A under WaitOnly).
+**Create:** `tests/intralogistics/plant/test_named_scenarios.py`, `benchmarks/plant_deadlock_survey.py`, the fixture
+of the chronology with the rule on (`tests/intralogistics/plant/fixtures/sr01_order1_named_chronology.json`).
+**Modify:** `tests/intralogistics/plant/test_sr01.py` and `tests/intralogistics/plant/test_chronology.py` (the
+refactoring below, no expectation changed), `specs/research/2026-12-02-warehouse-4-acceptance.md` (Scenario runs,
+SR-03A under WaitOnly, The standard traffic policy).
 
 Every run here uses `plant_controller` with names only (`SR01_POLICIES`, plus `charging="ThresholdThenFull"` for
-SR-02) and `builtin_demand(composer=FixedComposer())`, with `PlantInvariants` and the lane checks of plan 3 (part A,
-Task 38) after every event.
+SR-02, that is `named_controller(config)`) and `builtin_demand(composer=FixedComposer())`, with `PlantInvariants` and
+the lane checks of plan 3 (part A, Task 38) after every event. SR-03A here has a constant interarrival of 300 s
+(amended 2026-12-07): `sr03a_config()` inherits SR-01's 600 s, under which only five orders are issued before 3600 s,
+while plan 3's SR-03A evidence used orders every 300 s (`SR03A_ROWS`, `support.py`: ten, from 300 to 3000 s); each
+SR-03A run whose family does not define its demand (the investigation's and the review's families do) sets
+`demand.order_interarrival_time` to constant 300 s, under which the generator issues eleven orders, from 300 to
+3300 s.
 
-- [ ] AC-55: `test_ac55_sr01_order_1_with_named_policies`: SR-01 to 3600 compared with the chronology with the rule on
-  derived below (amended 2026-12-06; not Task 39's fixture), by Task 47's comparison, with rack positions compared by (rack, vertical, level) (P4-D15) and every other field, time and order
-  exactly; order 1's KPIs equal those that follow from the chronology with the rule on derived below (Task 47's
-  follow from Task 39's fixture, which has no aisle rule); orders 1 and 2 complete. A difference is handled as Task 47 says:
+- [ ] Refactoring first (added 2026-12-07, the review's point 8; no expectation of plan 3 changes): `run_sr01`
+  (`test_sr01.py`) fixes `test_controller` and SR-01's fixed demand; it gains `controller=` and `demand=` (defaulting
+  to what it builds today), so that a run with `named_controller(config)` and `builtin_demand(composer=FixedComposer())`
+  records the same `Recorded`. The comparison of plan 3's AC-55 test (`test_chronology.py`: its module-level
+  `FIXTURE`, `observed`, `labelled`, `in_fixture_order`, `by_order` and the assertions inline in
+  `test_ac55_sr01_order_1_matches_its_chronology`) moves into one function that takes the fixture's path and a
+  `Recorded` and that both AC-55 tests call; plan 3's test then calls it with `FIXTURE` and passes unchanged. Commit
+  it on its own (`test(plant): make the SR-01 run and the chronology comparison reusable`) before the rest of the
+  task.
+- [ ] AC-55: `test_ac55_sr01_order_1_with_named_policies`: SR-01 to 3600 compared with the chronology with the rule
+  on derived below (amended 2026-12-06; not Task 39's fixture), by the function of the refactoring, with rack
+  positions compared by (rack, vertical, level) (P4-D15) and every other field, time and order exactly; orders 1 and
+  2 complete in the run to 3600. Order 1's KPIs (amended 2026-12-07, the wording plan 3 corrected): from a second
+  run of the same set-up to 2400.5 s (`KPI_HORIZON`, in which `O_W` is order 1 alone), as plan 3's test does them,
+  equal those that follow from the chronology with the rule on. A difference is handled as Task 47 says:
   investigated, never absorbed into the fixture. Amended 2026-12-06 (W77, W78): Task 39's fixture has no aisle rule,
   and the named policy carries one; so, once P4-D18's order of service is fixed and before the regression compares,
   one independent chronology of SR-01's first order with the rule on is derived by hand for the named reference
   policy (in the manner of Task 39: from the companion's rules and the configuration, before the run is looked at)
   and committed as its own fixture; the regression compares with it, and a difference is handled as above. Task
-  39's fixture stays the comparison for plan 3b's test policies with the rule off.
-- [ ] The aisle rule with W78's order of service (P4-D18): the 450 runs of the aisle investigation's families
+  39's fixture stays the comparison for plan 3b's test policies with the rule off. Amended 2026-12-07: the derivation
+  orders requests by P4-D18's key (W86), ranks vehicles by `route_length` (P4-D11; plan 3b's test policies rank by
+  `route_cost`, which under `ShortestDistanceRouter` is the same length, so the two agree within the 1e-9 m tie),
+  keeps a row held by a C mission until that mission concludes at the truck and a row held after a B drop-off until
+  the vehicle's `ROW_LEFT` (P4-D16), and takes each instant at which a passed-over request is asked again from the
+  trigger actually raised at its release (for a C row, the `VEHICLE_IDLE` of the conclusion, never `ROW_LEFT`), or,
+  where no trigger is raised there, from the next trigger the slot listens to.
+- [ ] The aisle rule with W86's order of service (P4-D18): the 450 runs of the aisle investigation's nine families
   (SR-01 as specified, with `N_B = 2` and shared, by spacings; SR-03A by spacings, by seeds and with random demand;
   SR-04 over five days, as `specs/research/2026-12-02-warehouse-aisle-deadlock.md` defines them) with the named
-  policies under `WaitOnly`, recorded per family as orders completed, mission times, traffic waits and deadlocks. The
-  rule is kept only if no run deadlocks; otherwise the task stops and reports the trace of the first deadlock to the
-  coordinator, and nothing is changed to pass.
+  policies under `WaitOnly`, recorded per family as runs, runs to the horizon, failures by kind and shape, runs that
+  stood still (W82), orders completed, mission times, traffic waits and stuck waits (count KPIs are 0 when absent,
+  W81, so their means are over every completed run). Gate (amended 2026-12-07, W85): the rule is kept when no run
+  fails with a shape other than W71's first residual and no family fails in more than 2 of its 50 runs; otherwise the
+  task stops and reports the trace of the first such failure to the coordinator, and nothing is changed to pass. The
+  record says that the 450 runs are the investigation's seeds.
 - [ ] `test_sr02_runs_to_its_horizon_with_named_policies`: no failure; AC-48's facts again (each vehicle sent to the
   station of its interface at 0, 11 m, 0.1989 kWh, 801.1 s, no mission before `charging.left`); Review Focus 4: the
   A mission of order 1's first pallet confirmed at A-1's `charging.left` (814.1 s).
 - [ ] AC-53 (amended 2026-12-06, W72: SR-03A runs under `WaitOnly` with the aisle zones of G-38 and its two-lane end aisles;
-  `PlantInvariants` also checks that no two vehicles are inside one aisle zone): `test_ac53_sr03a_d_with_named_policies` (seed 20261129, `WaitOnly`): no failure; each of `AB-1` to
-  `AB-4` concludes at least one A and one B mission; at most one vehicle in each row at every event; no
-  `traffic.wait_started` whose needed resources include a lane zone (F-34). If the run fails, AC-53 has failed: the
-  task stops and reports to the maintainer, a deadlock as a defect of F-34's row rule or of W72's aisle zones (P4-D16); nothing in the scenario, the
-  network or a policy is changed to pass it, no further rule is stacked (W72's fallback), and no other traffic policy stands in.
+  `PlantInvariants` also checks that no two vehicles are inside one aisle zone): `test_ac53_sr03a_d_with_named_policies`
+  (seed 20261129, `WaitOnly`, an order every 300 s): no failure; each of `AB-1` to `AB-4` concludes at least one A
+  and one B mission; at most one vehicle in each row at every event; no `traffic.wait_started` whose needed resources
+  include a lane zone (F-34). If the run fails, AC-53 has failed: AC-53's stated outcome is no failure, which W85 did
+  not amend, so the task stops and reports the trace to the coordinator, naming the failure's shape (W71's first
+  residual, or another, which P4-D16 calls a defect of F-34's row rule or of W72's aisle zones); nothing in the
+  scenario, the network or a policy is changed to pass it, no further rule is stacked (W72's fallback), and no other
+  traffic policy stands in.
 - [ ] `benchmarks/plant_deadlock_survey.py --seeds 20261129 9960200:9960400`: SR-03A with the named policies under
-  `WaitOnly` for each seed (201 runs); prints, per seed, the outcome and for each `RunFailure("deadlock")` its
-  instant, vehicles, nodes and held and requested resources, and whether two waiters share one backbone node (the
-  residual of P3-D1); a smoke test with two seeds. Record under "SR-03A under WaitOnly": the seeds and the count of
-  deadlocks, expected to be zero with the reference policies (F-34, P4-D16; the aisle zones of W72 are in the network, the
-  one-mission-per-aisle rule of W77 is in the policies, P4-D18). A deadlock found is not accepted as a
-  limit: its seed and diagnosis go to the maintainer as a defect of the rule, and the task stops. The demand of
-  SR-03A is constant, so the seeds vary only line choices and storage draws; the record says so.
+  `WaitOnly` for each seed (201 runs, constant demand every 300 s), and `--random 9960400:9960600` (amended
+  2026-12-07, W85): 200 runs of SR-03A under random demand, interarrival exponential of mean 300 s, the review's
+  family (`specs/research/2026-12-02-warehouse-stage-5-review.md`, section 3), with `builtin_demand(composer=
+  FixedComposer())`. Each run is one process with a wall-clock limit and a horizon of 3600 s. The script prints, per
+  seed, the outcome and for each `RunFailure("deadlock")` its instant, vehicles, nodes and held and requested
+  resources and its shape: W71's first residual when two nodes of capacity 2 are each held by two vehicles that
+  request the other node (on a backbone, or a backbone node and a cross-aisle access such as `B:5` and `H1:out`, W73,
+  W85), else "other"; and, per run, `fleet-<key>/stuck_waits`, `coordinator/traffic_wait_open_max` and
+  `coordinator/time_since_last_mission` (W82), listing apart a run that reaches its horizon with a stuck wait open.
+  A smoke test with two seeds. Record under "SR-03A under WaitOnly": the seeds, the runs, the failures by shape and
+  the rate of each part, the runs that stood still, and that the constant part varies only line choices and storage
+  draws while the random part also varies the demand (whose draws hold on one interpreter only, W53: the record names
+  it). Gate (W85, P4-D16): over the survey (both parts) no failure of a shape other than W71's first residual, and a
+  failure rate of at most 5 %; a failure of another shape, or a higher rate, stops the task with its seed, diagnosis
+  and trace for the coordinator. A run that stood still is read before it counts as a run to the horizon (W82), and
+  one whose standstill is not explained goes to the coordinator with its trace.
+- [ ] `StandardTrafficPolicy` measured (added 2026-12-07, W85): `plant_deadlock_survey.py --traffic standard --family
+  <name>` runs, with the named policies (both rules, W77 and F-34) and the aisle zones, under `StandardTrafficPolicy`:
+  the investigation's nine families (450 runs, its seeds); the review's larger fleets, with the review's seeds 7100 to
+  7149 and run counts and horizons as its section 3 gives them (SR-01 with two and with three vehicles a fleet; SR-01
+  of 4 x 2 modules with one cross aisle and two A and two B vehicles; SR-03A of 3 x 2 modules with two cross aisles;
+  SR-03A with three and with four vehicles a fleet; SR-04 with two internal cross aisles, with three vehicles a fleet,
+  with shared A and B, and with four vehicles a fleet and six docks); and the fleets that charge: the parking and
+  station swap's minimal case of `test_swap.py` (W84) and SR-04 with a battery of 0.1 kWh over two days. SR-04's own
+  horizon is Task 58's. Record under "The standard traffic policy", per family: runs, runs to the horizon, failures
+  by kind and shape, runs that stood still, orders completed, deadlocks resolved, stuck waits, give-ups and mission
+  times, beside the `WaitOnly` counts of the same family where this plan or the review has them (the review's ran
+  plan 3b's test policies; say so). A failure under it is recorded with its diagnosis and trace and is not a stop
+  condition of this plan; where the numbers do not support naming it as the policy for larger fleets or for fleets
+  that charge (a family where it fails more often than `WaitOnly`), the record says so and the coordinator is told
+  before Task 59 writes the guide.
 - [ ] Determinism (R-05): the digests of the three runs (whose demand is fixed) pinned, equal with and without a trace
   recorder and every collector, and equal in two fresh processes with different `PYTHONHASHSEED`; a fourth run, SR-01
   with interarrival exponential(600) and automatic profiles, gives equal digests in two fresh processes and with and
-  without the recorder, and its digest is not pinned, because its demand is drawn (W53, Global Constraints).
-- [ ] Focused run, full suite; run the survey; record.
+  without the recorder, and its digest is not pinned, because its demand is drawn (W53, Global Constraints). (Its
+  lead time equals `k`; since W79 the intake accepts every order the generator computes from it.)
+- [ ] Focused run, full suite; run the survey and the measurements; record.
 - [ ] Commit `test(plant): the reference scenarios with named policies, and SR-03A surveyed under WaitOnly`.
 
-**Acceptance (gate):** design §11 row 4 for SR-01 to SR-03: each runs to its horizon with named policies only, and
-the survey records no deadlock (P4-D16).
+**Acceptance (gate):** design §11 row 4 for SR-01 to SR-03: each runs to its horizon with named policies only; the
+survey within W85's gate (no failure but W71's first residual, a rate of at most 5 %, P4-D16); the 450 runs within
+P4-D18's gate; `StandardTrafficPolicy` measured on the families of W85 and recorded.
 
 ### Task 58 — SR-04 under load (AC-54, §16.4, P4-D17)
 
 **Create:** `benchmarks/plant_load.py`, `tests/intralogistics/plant/test_plant_benchmarks.py`.
 **Modify:** `benchmarks/README.md`, `specs/research/2026-12-02-warehouse-4-acceptance.md` (SR-04 measurements).
 
-- [ ] `benchmarks/plant_load.py --seeds 20261129 20261130 20261131 [--trace] [--profile] [--horizon H]`: SR-04
+- [ ] `benchmarks/plant_load.py --seeds 20261129 20261130 20261131 [--trace] [--profile] [--horizon H] [--traffic
+  standard]`: SR-04
   (plan 3's `sr04_config()`, `builtin_demand(composer=FixedComposer())` with [(S1, 22), (S2, 11)], `SR01_POLICIES`),
   one process per run, each run to `t_1 = 3196800` unless `--horizon` cuts it. It reports §16.4's measurements: wall
   seconds, events processed, peak memory (`ru_maxrss` of the child), bytes written by kind (events trace and demand
   trace), pallets created and missions concluded per type, events per second, simulated over wall time, the final
   state (backlog past and not past deadline, trucks in the yard, ready pallets waiting, rack occupancy), the plant
-  KPIs of the window, and the machine, operating system, interpreter and package versions. With `--profile` a
+  KPIs of the window (count KPIs 0 when absent, W81; with `traffic_wait_open_max`, `time_since_last_mission` and each
+  fleet's `stuck_waits`, W82, a run that reaches its horizon with a stuck wait open being reported as standing still),
+  and the machine, operating system, interpreter and package versions. Mission times come from `PlantKPIs`, which
+  splits them by mission phase; `FleetKPIs` counts the time on a truck bed as service time (W87, M-10). With `--profile` a
   separate run under `cProfile` reports the shares of time in the reference policies (`decide` and `choose`), in
   routing and traffic, and in recording, with the method and its overhead stated.
 - [ ] Smoke test (`test_plant_benchmarks.py`): `--seeds 20261129 --horizon 172800` (two days, warm-up 0) and the same
@@ -940,11 +1248,19 @@ the survey records no deadlock (P4-D16).
   scans of the policies dominate is stated from the profile; any index is a follow-up (P4-D17). Amended 2026-12-06 (W72):
   SR-04 runs with the aisle zones and the one-mission-per-aisle rule of the policies (W77, P4-D18); the investigation found SR-04 (seed
   20261129) deadlocked under `WaitOnly` through a rack aisle before the zones. A run that still deadlocks is not recorded as a
-  measurement and not worked around: W72's fallback stops the work with the trace for the coordinator.
+  measurement and not worked around: W72's fallback stops the work with the trace for the coordinator. Amended
+  2026-12-07 (W85): none is expected in SR-04 as given (0 of 50 runs over five days in the review of stage 5), so this
+  stop stands for SR-04 under `WaitOnly`.
+- [ ] `StandardTrafficPolicy` on SR-04's horizon (added 2026-12-07, W85): the three seeds once more with `--traffic
+  standard` (with the named policies, both rules and the aisle zones), recorded under "The standard traffic policy"
+  beside the `WaitOnly` runs: outcome, orders completed, deadlocks resolved, stuck waits, give-ups, mission times and
+  wall time. A failure here is recorded with its diagnosis and is not a stop condition (Task 57's rule for this
+  measurement).
 - [ ] Full suite.
 - [ ] Commit `test(plant): SR-04 under load with named policies, measured`.
 
-**Acceptance (gate):** three seeds of SR-04 measured with and without a trace subscriber.
+**Acceptance (gate):** three seeds of SR-04 measured with and without a trace subscriber, and under
+`StandardTrafficPolicy` (W85).
 
 ### Task 59 — Examples, tutorial, guide, API pages, `CLAUDE.md`, skills and changelog (design §8)
 
@@ -954,8 +1270,12 @@ policies), `docs/api/intralogistics.md` (the new modules of the `plant` subpacka
 (two run blocks), `docs/tutorials/index.md`, `zensical.toml` (nav), `CLAUDE.md`,
 `skills/simulatte-intralogistics/SKILL.md` and `references/api-reference.md`, `skills/simulatte-dev/` where it lists
 intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py` (pinned lines),
-`tests/test_docs_run_blocks.py` (`INTRALOGISTICS_BLOCKS` gains the two scripts; the tutorial check),
-`tests/core/test_public_api.py` (the plant's exports, if plan 3 lists them there).
+`tests/test_docs_run_blocks.py` (`INTRALOGISTICS_BLOCKS` gains the two scripts; the tutorial check; and, amended
+2026-12-07, `FLEET_LAYER_GUIDES`, which pins the `{ .run }` blocks of `plant.md` at 4 and of `decisions.md` at 2:
+each block this task adds or removes there changes its count),
+`tests/core/test_public_api.py` (the plant's exports, if plan 3 lists them there). `tests/intralogistics/plant/test_guide.py`
+cuts code out of the guide by markers (`class AssignWhenReleasable` and the others it names) and runs it: a change
+to those blocks keeps their markers and passes it (added 2026-12-07).
 
 - [ ] `examples/plant_reference.py`: SR-01's plant with automatic profiles (12 SKUs, code shares 0.2, 0.3, 0.5, pallet
   shares 0.5, 0.3, 0.2, `profile_count` 4, degrees 1 to 2, simplified 45 %, `Q` 6), `prepare_demand` with its report
@@ -976,12 +1296,20 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   mono-SKU calibration and its failures, `prepare_demand`, custom composers, `demand_shares` for the sizer) and
   "Reference policies" (the registry table with, per policy, its rule, ties, stream and triggers; `plant_controller`;
   the legality argument in brief; the row rule of F-34 and why it is the policies' and not the plant's; the aisle zones of
-  W72, which are the plant's, and the one-mission-per-aisle rule with its order of service (W77, W78), which is the
+  W72, which are the plant's, and the one-mission-per-aisle rule with its order of service (W77, W78, with W86's tie,
+  which the guide's known limits already state), which is the
   policies', and that a user's policy that queues vehicles for one aisle meets W71's limit under `WaitOnly`; why
   `StayInPlace` is not a named rest policy
-  (W75); what a slot may read of the configuration (W76); the SR-03A
+  (W75, with its corrected reason: under congestion it behaves as a parking policy, under free flow it stops the
+  plant silently; it does not fail by construction); what a slot may read of the configuration (W76) and of the view
+  (W80); that the stock rest and charging slots break ties by the text of vehicle ids (P4-D12); the SR-03A
   record under `WaitOnly` and the limit of P3-D1, which a user policy that queues vehicles for a row or an aisle can still
-  reach, written from the survey).
+  reach, written from the survey as W85's measured rate and shape). Amended 2026-12-07 (W85): the guide then names
+  `StandardTrafficPolicy`, with the numbers of Tasks 57 and 58, as the policy to use for larger fleets and for fleets
+  that charge (or says where the numbers do not support it, Task 57), keeping `WaitOnly` as the reference of SR-01 to
+  SR-04; the known-limits item on aisles replaces "The order of service that the companion describes ... has not been
+  measured on them" with Task 57's 450 runs; the item on rows keeps that a C policy without the row rule deadlocks at
+  a dock with one area (W83).
   The demand section says, in two or three sentences (W53): the generator draws with the methods of `random.Random`
   from its named streams, so its demand for a seed is reproducible on one interpreter version and platform and not
   guaranteed equal between interpreter versions or platforms; to give two runs identical demand across interpreters
@@ -1018,9 +1346,13 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   generated demand reproduces (P4-D1, W53) were amended while the plans were written: check them against what was
   built. Amended 2026-12-06: G-38, G-36's end aisles, F-34's statement of the second half of W72 in force (W77, W78),
   the `StayInPlace` note of §15 (W75), and D-72 and F-22 (W76) are already in the companion with their Appendix A lines;
-  check them too against what was built.
+  check them too against what was built. Amended 2026-12-07: D-02 (W79), D-72 and F-22 (W80), M-13 (W82), G-34, G-38
+  and F-34 (W83), G-35 (W84), G-36 and G-38's rates (W85), §15, F-34 and SR-03A-D's order of service (W86) and M-10
+  (W87) were amended by the fix round after the review of stage 5 with their Appendix A lines: check them against what
+  was built, and G-36's rates against this plan's survey and measurements (Task 57).
 - [ ] Design amendments: W53 to W55, W57 and W59 (recorded while the plans were written) checked against what was
-  built, and W72 to W78 (recorded on 2026-12-06);
+  built, W72 to W78 (recorded on 2026-12-06), and W79 to W87 (recorded on 2026-12-07; W83, W85 and W86 are this plan's
+  to build or measure);
   §6.4 (the registry and `plant_controller`); §6.5 (`builtin_demand`, `prepare_demand`, what generated demand
   reproduces); the status
   line "plan 4 implemented" with the head commit.
@@ -1032,7 +1364,8 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   and `pypy-3.12`; its `demand_trace.sha256` on each and whether they agree. A difference is recorded, not fixed
   (W53).
 - [ ] The acceptance file complete: Result; Changed expectations; Demand across interpreters; Reference policies (the
-  legality argument, the registry, the benchmark counts); Scenario runs; SR-03A under WaitOnly; SR-04 measurements;
+  legality argument, the registry, the benchmark counts); Scenario runs; SR-03A under WaitOnly; The standard traffic
+  policy; SR-04 measurements;
   Gates; Decisions (P4-D1 to P4-D18 with the maintainer's rulings where given), and the evidence table: each of AC-15,
   AC-27, AC-28, AC-29, AC-31, AC-35, AC-39, AC-42, AC-53, AC-54 and the AC-55 re-run with its test id.
 - [ ] Commit `docs: acceptance of the demand generator and reference policies; amendments to the companion and the
@@ -1046,7 +1379,8 @@ intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py`
   52); D-40 to D-49 (Task 53); D-01 to D-04, D-10 to D-13, D-31, D-48, D-49, D-60, D-70 for the generator, R-02's
   demand streams (Task 54); §15's area-assignment, storage and retrieval policies (Task 55); §15's mission policies
   with F-34's row rule, the stock policies made legal in the plant, W7's registry without defaults, F-24's re-asking
-  (Task 56); §16.1 to §16.3 with named policies, AC-53, AC-55, R-05 (Task 57); §16.4 and AC-54 (Task 58); design §8
+  (Task 56); §16.1 to §16.3 with named policies, AC-53, AC-55, R-05, W85's survey and the standard traffic policy
+  measured (Task 57); §16.4 and AC-54, SR-04 under both traffic policies (Task 58); design §8
   for this part (Task 59); amendments and gates (Task 60). Every case that plan 3, Task 50's table gives this plan has
   its task here.
 - Types used later: `sampler` and `index`, `Profile`, `ProfileComposer`, `Summary`, `Composer`, `DemandReport`,
