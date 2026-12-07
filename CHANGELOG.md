@@ -285,8 +285,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   error) under a line that counts the failures by kind, where it showed the configuration index, the status and the
   attempt only. `simulatte replay` of an id that the store does not hold exits 2 with `No request <id> in the run store
   of <project>; replay takes the request id of a replication`, and names the request when the id is an attempt id,
-  where it printed the bare id. `build_plant`'s message for a warm-up that differs from `run.warm_up` also says what to
-  set in an experiment.
+  where it printed the bare id (`simulatte run --reproduce` says the same). A replication that ended in an error shows
+  the exception's text: `Missing.error`, `error` in `--json`, and an `errors:` section of the text output.
+  `build_plant`'s message for a warm-up that differs from `run.warm_up` also says what to set in an experiment.
 
 ### Removed
 

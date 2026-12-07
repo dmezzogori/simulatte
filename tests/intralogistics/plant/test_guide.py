@@ -161,3 +161,20 @@ def test_the_experiment_project_of_the_guide_runs_from_an_untracked_git_project(
         document = report.to_dict(0.95)
     assert document["configurations"][2]["label"] == "0.02 kWh/base"
     assert json.dumps(document)  # plain data
+
+
+def test_without_include_an_untracked_model_is_not_captured(tmp_path: Path) -> None:
+    """The guide's warning: in a Git project a model that is untracked and not in ``include`` is not part of the
+    snapshot."""
+    from simulatte.execution.slots import SlotConfig
+    from simulatte.experiments import run
+
+    root = tmp_path / "plantstudy"
+    root.mkdir()
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    (root / "model.py").write_text(block("python", "# model.py"))
+    pyproject = block("toml", "# pyproject.toml")
+    (root / "pyproject.toml").write_text(pyproject[: pyproject.index("[tool.simulatte.bundle]")])
+    (root / "plant.experiment.json").write_text(block("json", '"model": "model.py:build"'))
+    with pytest.raises(ValueError, match="missing from source membership"):
+        run(root / "plant.experiment.json", project=root, slots=SlotConfig(local=1), timeout=60)
