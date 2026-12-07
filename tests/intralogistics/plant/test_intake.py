@@ -5,6 +5,8 @@ the plant's invariants and their lane checks after every event."""
 from __future__ import annotations
 
 import dataclasses
+import math
+import random
 from collections.abc import Sequence
 from typing import Any
 
@@ -194,7 +196,7 @@ VIOLATIONS = {
     "total 34": (first(composition=(("S1", 34),)), 1, "1 <= q <= 33", 600.0),
     "issue_1 = 0": (first(issue=0.0), 1, "issue_1 > 0", 0.0),
     "issue not after the previous": (second(issue=600.0), 2, "each issue is later than the previous one", 600.0),
-    "appointment - issue < k": (first(appointment=1799.0, deadline=2399.0), 1, "appointment - issue >= k", 600.0),
+    "appointment < issue + k": (first(appointment=1799.0, deadline=2399.0), 1, "appointment >= issue + k", 600.0),
     "actual_arrival < issue": (first(deviation=-1201.0), 1, "actual_arrival >= issue", 600.0),
     "deadline < appointment": (first(deadline=1799.0), 1, "deadline >= appointment", 600.0),
     "sequence": (second(sequence=3), 2, "the sequence numbers are 1, 2, 3, ...", 1200.0),
@@ -285,13 +287,71 @@ def test_a_demand_error_survives_simpy_copying_it() -> None:
     assert str(copy) == str(error) and isinstance(copy, ValueError)
 
 
+def drawn_issues(sequences: int = 1000, horizon: float = 3600.0) -> list[float]:
+    """The issue times of `sequences` seeded one-hour runs of a Poisson process of mean interarrival 600 s (the
+    guide's), summed in floats as a generator does."""
+    issues = []
+    for seed in range(sequences):
+        rng = random.Random(seed)
+        issue = rng.expovariate(1 / 600)
+        while issue < horizon:
+            issues.append(issue)
+            issue += rng.expovariate(1 / 600)
+    return issues
+
+
+def test_the_intake_accepts_every_appointment_d11_computes_with_the_lead_equal_to_k() -> None:
+    """D-02 (W79): SR-01's lead time is its constant 1200 s and its ``k`` is 1200 s, so ``appointment = issue + L`` is
+    ``issue + k`` in floats, and the intake accepts it for every drawn issue; ``appointment - issue >= k`` in floats
+    refused it for about a tenth of them."""
+    k, skus = 1200.0, ("S1", "S2")
+    issues = drawn_issues()
+    short = [issue for issue in issues if (issue + k) - issue < k]
+    assert len(short) > 100, "the draw must hold issues whose float difference falls short of k"
+    for issue in issues:
+        appointment = issue + k
+        order = Order(1, issue, COMPOSITION, appointment, 0.0, appointment + 600.0)
+        assert check_order(order, previous=None, skus=skus, k=k, Q=6) is None, order
+
+
+def test_the_intake_accepts_a_deviation_equal_to_minus_the_lead() -> None:
+    """D-02 (W79), D-11, D-12: with a deviation of minus the lead (``L_min + deviation_min = 0``) the actual arrival is
+    the issue; ``fl(fl(issue + L) - L)`` falls below the issue for some issue times, and the intake accepts it."""
+    lead, skus = 1200.0, ("S1", "S2")
+    below = [issue for issue in drawn_issues() if (issue + lead) - lead < issue]
+    assert len(below) > 100, "the draw must hold issues whose arrival, computed in floats, falls below the issue"
+    for issue in below:
+        appointment = issue + lead
+        order = Order(1, issue, COMPOSITION, appointment, -lead, appointment + 600.0)
+        assert order.actual_arrival < order.issue
+        assert check_order(order, previous=None, skus=skus, k=lead, Q=6) is None, order
+
+
+def test_the_boundary_of_d02() -> None:
+    """D-02: an appointment at exactly ``issue + k`` is accepted, the float below it is refused with both sides
+    printed; likewise an actual arrival at ``issue`` and the float below ``issue - deviation``."""
+    skus, k, issue = ("S1", "S2"), 1200.0, 848.0320216211587
+    exact_ = issue + k
+    just = math.nextafter(exact_, 0.0)
+    assert just < exact_
+    ok = Order(1, issue, COMPOSITION, exact_, 0.0, exact_ + 600.0)
+    assert check_order(ok, previous=None, skus=skus, k=k, Q=6) is None
+    short = check_order(dataclasses.replace(ok, appointment=just), previous=None, skus=skus, k=k, Q=6)
+    assert short is not None and short.startswith("appointment >= issue + k")
+    assert repr(just) in short and repr(exact_) in short
+    early = dataclasses.replace(ok, deviation=-k)
+    assert check_order(early, previous=None, skus=skus, k=k, Q=6) is None
+    earlier = check_order(dataclasses.replace(early, deviation=-(k + 1.0)), previous=None, skus=skus, k=k, Q=6)
+    assert earlier is not None and earlier.startswith("actual_arrival >= issue")
+
+
 def test_check_order() -> None:
     orders = orders_of(SR01, *SR01_ROWS[:2])
     skus = ("S1", "S2")
     assert check_order(orders[0], previous=None, skus=skus, k=1200.0, Q=None) is None
     assert check_order(orders[1], previous=orders[0], skus=skus, k=1200.0, Q=6) is None
     late = check_order(orders[1], previous=orders[0], skus=skus, k=1201.0, Q=None)
-    assert late is not None and late.startswith("appointment - issue >= k")
+    assert late is not None and late.startswith("appointment >= issue + k")
     assert check_order(orders[1], previous=None, skus=skus, k=0.0, Q=None) is not None  # sequence 2 first
     early = check_order(dataclasses.replace(orders[0], issue=0.0), previous=None, skus=skus, k=0.0, Q=None)
     assert early is not None and early.startswith("issue_1 > 0")

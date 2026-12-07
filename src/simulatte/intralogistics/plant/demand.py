@@ -174,8 +174,14 @@ def check_order(order: Order, *, previous: Order | None, skus: Collection[str], 
     `Q` the size every order must have, for a generator that declares one (the built-in generator), else None. In
     order: the issue (:func:`issue_problem`); the sequence numbers 1, 2, ...; finite times; the composition a tuple of
     ``(SKU, quantity)`` pairs; SKUs known and distinct; quantities positive integers; the profile None or a
-    non-negative integer index (D-01, D-70); ``1 <= q <= 33``; ``q = Q``; ``appointment - issue >= k``;
-    ``actual_arrival >= issue``; ``deadline >= appointment``."""
+    non-negative integer index (D-01, D-70); ``1 <= q <= 33``; ``q = Q``; ``appointment >= issue + k``;
+    ``actual_arrival >= issue``; ``deadline >= appointment``.
+
+    The two time constraints are tested in the form in which a generator computes the time, since a float sum is
+    monotone in each operand: ``issue + k`` is at most ``fl(issue + L)`` for every lead time ``L >= k``, and
+    ``issue - deviation`` is at most ``fl(issue + L)`` for every deviation ``>= -L``. The difference
+    ``appointment - issue`` and the sum ``appointment + deviation`` can fall one unit in the last place short of ``k``
+    and of ``issue`` for an order that D-11's own formula yields (W79)."""
     problem = issue_problem(order, previous)
     if problem is not None:
         return problem
@@ -207,10 +213,13 @@ def check_order(order: Order, *, previous: Order | None, skus: Collection[str], 
         return f"1 <= q <= {TRUCK_CAPACITY} (q is {q})"
     if Q is not None and q != Q:
         return f"q = Q, the size the generator declares (q is {q}, Q is {Q})"
-    if not order.appointment - order.issue >= k:
-        return f"appointment - issue >= k ({order.appointment!r} - {order.issue!r} < {k!r})"
-    if not order.actual_arrival >= order.issue:
-        return f"actual_arrival >= issue ({order.actual_arrival!r} < {order.issue!r})"
+    if not order.appointment >= order.issue + k:
+        return f"appointment >= issue + k ({order.appointment!r} < {order.issue!r} + {k!r} = {order.issue + k!r})"
+    if not order.appointment >= order.issue - order.deviation:
+        return (
+            f"actual_arrival >= issue (appointment {order.appointment!r} < issue {order.issue!r} - deviation "
+            f"{order.deviation!r} = {order.issue - order.deviation!r})"
+        )
     if not order.deadline >= order.appointment:
         return f"deadline >= appointment ({order.deadline!r} < {order.appointment!r})"
     return None

@@ -168,7 +168,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   assignment, charging, missions A and B, missions C and rest, in that order, each slot sees `PlantView`, may read the demand's laws from
   `view.config` and never a realisation before its event, and an invalid decision fails the run with the plant's inputs in
   its diagnosis. Demand is a factory (`DemandGenerator`, `DemandContext`, `check_order`; a violation is a `DemandError`,
-  which is not a `RunFailure`) or a `DemandTrace`, a canonical JSON Lines file whose SHA-256 identifies it, which a run
+  which is not a `RunFailure`; the times are checked as a generator computes them, `appointment >= issue + k`, so
+  that `issue + L` with `L = k` always passes) or a `DemandTrace`, a canonical JSON Lines file whose SHA-256 identifies it, which a run
   writes as it issues orders (under `env.artifacts_dir`) and another run replays with no generator. `Plant.attach_kpis()`
   attaches `PlantKPIs` (orders and lateness, yard waits and dock stays, throughput, utilisation of docks, racks and
   staging areas, missions by type, occupancy of the fleets) with `FleetKPIs` and `TrafficKPIs` of each fleet; a run that

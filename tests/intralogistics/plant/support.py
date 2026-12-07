@@ -360,11 +360,11 @@ def _drawn(law: Dist, stream: random.Random) -> float:
 @dataclass
 class DrawnGenerator:
     """The generator of :class:`DrawnDemand`: each order is issued an interarrival after the previous one (from 0),
-    drawn from ``demand.interarrival``; its appointment is a lead time later (``demand.lead_time``; the float sum raised
-    to the next float until the difference is the whole lead time), its deviation is drawn from ``demand.deviation``
-    and its deadline is ``loading_time_allowance`` after the appointment; its composition is ``randint(0, Q)`` pallets
-    of the first SKU drawn from ``demand.composition`` and the rest of ``Q`` of the second, a SKU with no pallet left
-    out. A constant law draws nothing. It declares ``quantity = Q`` (D-02)."""
+    drawn from ``demand.interarrival``; its appointment is a lead time later (``demand.lead_time``; the float sum), its
+    deviation is drawn from ``demand.deviation`` and its deadline is ``loading_time_allowance`` after the appointment;
+    its composition is ``randint(0, Q)`` pallets of the first SKU drawn from ``demand.composition`` and the rest of
+    ``Q`` of the second, a SKU with no pallet left out. A constant law draws
+    nothing. It declares ``quantity = Q`` (D-02)."""
 
     name: str
     context: DemandContext
@@ -382,8 +382,6 @@ class DrawnGenerator:
         self.issue += _drawn(demand.order_interarrival_time, context.stream("interarrival"))
         lead = _drawn(demand.order_lead_time, context.stream("lead_time"))
         appointment = self.issue + lead
-        while appointment - self.issue < lead:  # the float sum may fall short of the lead time; D-02 asks for it whole
-            appointment = math.nextafter(appointment, math.inf)
         deviation = _drawn(demand.arrival_deviation, context.stream("deviation"))
         first = context.stream("composition").randint(0, context.Q)
         pairs = ((context.skus[0], first), (context.skus[1], context.Q - first))
