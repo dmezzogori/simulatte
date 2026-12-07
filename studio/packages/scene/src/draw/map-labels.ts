@@ -1,6 +1,5 @@
-import type { Detail, FacilityItem, MapModel, MapNode } from "../map/model";
+import { staticGeneration, type Detail, type FacilityItem, type MapModel, type MapNode } from "../map/model";
 import { ownerOf } from "../map/overlay";
-import type { Point } from "../project";
 import {
   BAY_PX,
   boundNodes,
@@ -12,7 +11,7 @@ import {
   type Rect,
   type TextAnchor,
 } from "./facility";
-import { placeLabels, type Box, type Candidate, type LabelRequest, type Measure, type Obstacle } from "./labels";
+import { LABEL_PAD_PX, placeLabels, type Box, type Candidate, type LabelRequest, type Measure, type Obstacle } from "./labels";
 import { NODE_PX } from "./node";
 import { outlinedBox } from "./overlay";
 import { clipLabel } from "./vehicle";
@@ -21,29 +20,32 @@ import { clipLabel } from "./vehicle";
 const BESIDE_GAP_PX = 6;
 /** The font size of the map's labels. */
 const SIZE = 12;
-/** Pixels around the canvas within which a facility's box must come for its texts to be placed. */
-const NEAR_PX = 256;
+
+/** The camera of the scene: a world point (x, y) is at (x0 + x s, y0 - y s) on the canvas. */
+export interface LabelCamera {
+  x: number;
+  y: number;
+  scale: number;
+}
 
 export interface MapLabelInput {
   map: MapModel;
-  camera: { x: number; y: number; scale: number };
-  /** The canvas, in pixels. */
-  width: number;
-  height: number;
+  /** Pixels per metre. The placement depends on it and not on where the camera looks. */
+  scale: number;
   detail: Detail;
   /** The facilities drawn as sprites, in model order (natural id order), and their boxes. */
   facilities: readonly FacilityItem[];
   boxes: readonly FacilityBox[];
   nodesById: ReadonlyMap<string, MapNode>;
   selected: string | null;
-  /** The facilities that carry a selection outline (the selected one, or the owner of a selected part, and the related). */
+  /** The ids that carry a selection outline: the selected one, or the owner of a selected part, and related vehicles. */
   outlined: ReadonlySet<string>;
-  /** The nodes whose ids are drawn, in model order. */
+  /** The nodes whose ids are drawn, in model order: every node of the map, or the selected one, or none. */
   nodes: readonly MapNode[];
   measure: Measure;
 }
 
-/** A text the map draws, centred on `x` in metres, above (`anchorY` 1) or below (0) `y`. */
+/** A text the map draws, centred on `x` in metres, above (`anchorY` 1) or below (0) `y`, `width` by `height` pixels. */
 export interface MapText {
   key: string;
   kind: "name" | "count" | "node";
@@ -52,10 +54,12 @@ export interface MapText {
   y: number;
   anchorY: number;
   bold: boolean;
+  width: number;
+  height: number;
 }
 
-/** The axis-aligned screen rectangle of a rectangle in metres. */
-export function screenBox(rect: Rect, camera: { x: number; y: number; scale: number }): Box {
+/** The axis-aligned canvas rectangle of a rectangle in metres; with the camera at (0, 0), pixels from the origin. */
+export function screenBox(rect: Rect, camera: LabelCamera): Box {
   const c = Math.abs(Math.cos(rect.rotation)),
     s = Math.abs(Math.sin(rect.rotation));
   const ex = (rect.hw * c + rect.hh * s) * camera.scale,
@@ -66,64 +70,60 @@ export function screenBox(rect: Rect, camera: { x: number; y: number; scale: num
 }
 
 /**
- * What a facility's labels must not cover: its box (grown by the selection outline when it carries one), the bay
- * squares of a small kind and the output square of a production line, each owned by the facility.
+ * What a facility's labels must not cover, in pixels from the world's origin at `scale`: its box (grown by the
+ * selection outline when it carries one), the bay squares of a small kind and the output square of a production line,
+ * each owned by the facility.
  */
 export function facilityObstacles(
   facility: FacilityItem,
   box: FacilityBox,
-  input: Pick<MapLabelInput, "camera" | "detail" | "nodesById" | "outlined">,
+  input: Pick<MapLabelInput, "scale" | "detail" | "nodesById" | "outlined">,
 ): Obstacle[] {
-  const { camera, nodesById } = input,
-    scale = camera.scale;
+  const { scale, nodesById } = input,
+    origin = { x: 0, y: 0, scale };
   const drawn = input.outlined.has(facility.id) ? outlinedBox(box, scale) : box;
-  const found: Obstacle[] = [{ ...screenBox(drawn, camera), owner: facility.id }];
+  const found: Obstacle[] = [{ ...screenBox(drawn, origin), owner: facility.id }];
   if (smallHalf(facility.kind)) {
     const bays = boundNodes(facility, nodesById).slice(facility.kind === "production_line" ? 1 : 0),
       half = BAY_PX / 2 / scale;
     for (const bay of bays)
-      found.push({ ...screenBox({ x: bay.x, y: bay.y, hw: half, hh: half, rotation: 0 }, camera), owner: facility.id });
+      found.push({ ...screenBox({ x: bay.x, y: bay.y, hw: half, hh: half, rotation: 0 }, origin), owner: facility.id });
     const output = outputBox(facility, nodesById, scale, input.detail);
-    if (output) found.push({ ...screenBox(output, camera), owner: facility.id });
+    if (output) found.push({ ...screenBox(output, origin), owner: facility.id });
   }
   return found;
+}
+
+/** The text lies at least partly on a canvas of `width` by `height` pixels. */
+export function onCanvas(text: MapText, camera: LabelCamera, width: number, height: number): boolean {
+  const x = camera.x + text.x * camera.scale,
+    top = camera.y - text.y * camera.scale - text.anchorY * text.height;
+  return x + text.width / 2 > 0 && x - text.width / 2 < width && top + text.height > 0 && top < height;
 }
 
 const NAME = "\u0000name",
   COUNT = "\u0000count";
 
 /**
- * The texts of the map that the label placer places (`labels.ts`): facility names and counts and node ids. Priority:
- * the selected node's id (always shown); the names, then the counts, of the outlined facilities, the selected one (or
- * the owner of a selected part) first, whose name is always shown; the names, then the counts, of the other
- * facilities, in model order, which is natural id order; the ids of the other nodes, in model order. Names and counts
- * avoid placed labels and the boxes of the other facilities (`facilityObstacles`); a node's id avoids placed labels
- * only, since it is drawn inside what holds the node. Vehicle labels are not placed: they move with every frame.
+ * The texts of the whole map that the label placer places (`labels.ts`), in pixels from the world's origin at the
+ * input's scale, so that where the camera looks changes nothing. Priority: the selected node's id (always shown); the
+ * name, then the count, of the selected facility, or of the dock or line that owns a selected truck or stand (the name
+ * always shown); the names, then the counts, of the other facilities, in model order, which is natural id order; the
+ * ids of the other nodes, in model order. Names and counts avoid placed labels and the boxes of the other facilities
+ * (`facilityObstacles`); a node's id avoids placed labels only, since it is drawn inside what holds the node. Vehicle
+ * labels are not placed: they move with every frame.
  */
 export function mapLabels(input: MapLabelInput): MapText[] {
-  const { map, camera, width, height, facilities, boxes, outlined, selected } = input,
-    scale = camera.scale;
-  const toScreen = (p: TextAnchor): TextAnchor => ({
-    x: camera.x + p.x * scale,
-    y: camera.y - p.y * scale,
-    anchorY: p.anchorY,
-  });
-  const obstacles: Obstacle[] = [];
-  const near: { facility: FacilityItem; box: FacilityBox }[] = [];
-  facilities.forEach((facility, i) => {
-    const box = boxes[i]!;
-    const own = facilityObstacles(facility, box, input);
-    obstacles.push(...own);
-    const b = own[0]!;
-    if (b.right >= -NEAR_PX && b.left <= width + NEAR_PX && b.bottom >= -NEAR_PX && b.top <= height + NEAR_PX)
-      near.push({ facility, box });
-  });
-  // the selected facility, or the owner of the selected part, among the outlined
+  const { map, scale, facilities, boxes, outlined, selected } = input;
+  const toPixels = (p: TextAnchor): TextAnchor => ({ x: p.x * scale, y: -p.y * scale, anchorY: p.anchorY });
+  const obstacles = facilities.flatMap((facility, i) => facilityObstacles(facility, boxes[i]!, input));
   const chosen = selected === null ? null : (facilities.find((f) => f.id === selected) ?? ownerOf(map, selected));
-  const first = near.filter(({ facility }) => outlined.has(facility.id));
-  first.sort((a, b) => Number(b.facility.id === chosen?.id) - Number(a.facility.id === chosen?.id));
-  const rest = near.filter(({ facility }) => !outlined.has(facility.id));
-  const contents = new Map<string, MapText>();
+  const items = facilities.map((facility, i) => ({ facility, box: boxes[i]! }));
+  const groups = [
+    items.filter(({ facility }) => facility.id === chosen?.id),
+    items.filter(({ facility }) => facility.id !== chosen?.id),
+  ];
+  const contents = new Map<string, Omit<MapText, "x" | "y" | "anchorY" | "width" | "height">>();
   const requests: LabelRequest[] = [];
   const request = (
     key: string,
@@ -133,7 +133,7 @@ export function mapLabels(input: MapLabelInput): MapText[] {
     candidates: Candidate[],
     options: { bold?: boolean; force?: boolean; obstacles?: boolean } = {},
   ): void => {
-    contents.set(key, { key, kind, content, x: 0, y: 0, anchorY: 0, bold: options.bold ?? false });
+    contents.set(key, { key, kind, content, bold: options.bold ?? false });
     requests.push({
       key,
       content,
@@ -146,25 +146,20 @@ export function mapLabels(input: MapLabelInput): MapText[] {
     });
   };
   const nodeAnchor = (node: MapNode): TextAnchor =>
-    toScreen({ x: node.x, y: node.y - (NODE_PX + 2) / scale, anchorY: 0 });
+    toPixels({ x: node.x, y: node.y - (NODE_PX + 2) / scale, anchorY: 0 });
   const selectedNode = selected === null ? undefined : input.nodes.find((n) => n.id === selected);
   if (selectedNode)
     request(selectedNode.id, "node", clipLabel(selectedNode.id), null, [nodeAnchor(selectedNode)], {
       force: true,
       obstacles: false,
     });
-  const candidatesOf = (facility: FacilityItem, box: FacilityBox) => {
-    const drawn = outlined.has(facility.id) ? outlinedBox(box, scale) : box;
-    return facilityLabelCandidates(
-      facilityLabels(facility, drawn, map, input.nodesById, scale, input.detail),
-      drawn,
-      scale,
-    );
-  };
-  for (const group of [first, rest]) {
-    const anchors = group.map(({ facility, box }) => candidatesOf(facility, box));
+  for (const group of groups) {
+    const anchors = group.map(({ facility, box }) => {
+      const drawn = outlined.has(facility.id) ? outlinedBox(box, scale) : box;
+      return facilityLabelCandidates(facilityLabels(facility, drawn, map, input.nodesById, scale, input.detail), drawn, scale);
+    });
     group.forEach(({ facility }, i) =>
-      request(facility.id + NAME, "name", clipLabel(facility.label), facility.id, anchors[i]!.name.map(toScreen), {
+      request(facility.id + NAME, "name", clipLabel(facility.label), facility.id, anchors[i]!.name.map(toPixels), {
         bold: true,
         force: facility.id === chosen?.id,
       }),
@@ -172,16 +167,52 @@ export function mapLabels(input: MapLabelInput): MapText[] {
     group.forEach(({ facility }, i) => {
       if (facility.count)
         request(facility.id + COUNT, "count", facility.count, facility.id, [
-          ...anchors[i]!.count.map(toScreen),
+          ...anchors[i]!.count.map(toPixels),
           { beside: facility.id + NAME, gap: BESIDE_GAP_PX },
         ]);
     });
   }
   for (const node of input.nodes)
     if (node !== selectedNode) request(node.id, "node", clipLabel(node.id), null, [nodeAnchor(node)], { obstacles: false });
-  const placed = placeLabels(requests, obstacles, { measure: input.measure, width, height });
-  return placed.map((p) => {
-    const world: Point = { x: (p.x - camera.x) / scale, y: (camera.y - p.y) / scale };
-    return { ...contents.get(p.key)!, ...world, anchorY: p.anchorY };
-  });
+  return placeLabels(requests, obstacles, { measure: input.measure }).map((p) => ({
+    ...contents.get(p.key)!,
+    x: p.x / scale,
+    y: -p.y / scale,
+    anchorY: p.anchorY,
+    width: p.right - p.left - 2 * LABEL_PAD_PX,
+    height: p.bottom - p.top,
+  }));
+}
+
+/**
+ * The placement of a map kept while nothing it depends on changes: the scale, the level of detail, the selection and
+ * its outline, the static geometry (`staticGeneration`), the nodes labelled, and each facility's label, count and box.
+ * A model not made by a projector (generation 0) is placed on every call.
+ */
+export class MapLabelCache {
+  #signature: string | null = null;
+  #texts: readonly MapText[] = [];
+  place(input: MapLabelInput): readonly MapText[] {
+    const generation = staticGeneration(input.map);
+    const signature =
+      generation === 0
+        ? null
+        : JSON.stringify([
+            generation,
+            input.scale,
+            input.detail,
+            input.selected,
+            [...input.outlined],
+            input.nodes.length,
+            input.facilities.map((f, i) => {
+              const b = input.boxes[i]!;
+              return [f.id, f.label, f.count, b.x, b.y, b.hw, b.hh, b.rotation];
+            }),
+          ]);
+    if (signature === null || signature !== this.#signature) {
+      this.#texts = mapLabels(input);
+      this.#signature = signature;
+    }
+    return this.#texts;
+  }
 }
