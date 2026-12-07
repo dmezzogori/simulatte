@@ -176,7 +176,7 @@ class RandomNearestSlot(_Drawing):
     def choose(self, view: PlantView, pallet: Pallet) -> tuple[Position, ...]:
         rng = self._stream()
         vehicle = view.config.fleets.A
-        # a validated configuration gives fleet A both speeds (its racks have levels to serve)
+        # validation requires both speeds of fleet A, the lift speeds whatever the racks' levels (§2.7, X-04)
         v_loaded = float(exact(vehicle.v_loaded))  # ty: ignore[invalid-argument-type]
         v_lift = float(exact(vehicle.v_lift_loaded))  # ty: ignore[invalid-argument-type]
         origin = pallet.holder

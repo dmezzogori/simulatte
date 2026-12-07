@@ -4,7 +4,7 @@ The ``ast`` check at the top lists the modules of plan 4 that draw; each task th
 name to ``DRAW_MODULES`` (Task 52 ``profiles.py``, Task 53 ``construction.py``, Task 54 ``generator.py``, Task 55
 ``reference.py``). Every module of the list exists, and the check fails for one that does not;
 ``test_the_draw_modules_that_exist`` pins the list. ``reference.py`` is also held to W80's rules of what a reference
-policy reads (``POLICY_MODULES``).
+policy reads and to P-04's draws by ``random()`` alone (``POLICY_MODULES``, ``policy_violations``).
 """
 
 from __future__ import annotations
@@ -30,25 +30,62 @@ DRAW_MODULES = ("draws.py", "profiles.py", "construction.py", "generator.py", "r
 # The only module that may construct a ``random.Random`` (D-44's stream).
 CONSTRUCTION_MODULE = "construction.py"
 
-# The modules of the reference policies, held to W80 besides: no attribute whose name starts with ``_`` except on
-# ``self``, no attribute ``env`` or ``coordinator``, and no ``getattr`` that reaches either or takes a computed name.
+# The modules of the reference policies, held besides to W80 (what a policy reads) and to P-04's draws by ``random()``
+# alone (``policy_violations``).
 POLICY_MODULES = ("reference.py",)
 FORBIDDEN_ATTRIBUTES = frozenset({"env", "coordinator"})
+# Names a policy module does not use: each reaches attributes by a computed name, past the attribute checks.
+REFLECTION = frozenset({"vars", "attrgetter", "methodcaller", "__import__", "eval", "exec", "globals", "locals"})
+# The drawing methods of ``random.Random`` other than ``random()``, which a policy does not call (P-04).
+OTHER_DRAWS = frozenset(
+    name for name in dir(random.Random) if not name.startswith("_") and callable(getattr(random.Random, name))
+) - {"random"}
+
+
+def _annotation_nodes(tree: ast.AST) -> set[int]:
+    """The ids of the nodes inside annotations (of arguments, assignments and returns)."""
+    roots: list[ast.AST] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.arg) and node.annotation is not None:
+            roots.append(node.annotation)
+        elif isinstance(node, ast.AnnAssign):
+            roots.append(node.annotation)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.returns is not None:
+            roots.append(node.returns)
+    return {id(inner) for root in roots for inner in ast.walk(root)}
+
+
+def _called(tree: ast.AST) -> set[int]:
+    """The ids of the expressions called (the ``func`` of every call)."""
+    return {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+
+
+def _bases(tree: ast.AST) -> set[int]:
+    """The ids of the expressions whose attribute is read (the ``value`` of every attribute)."""
+    return {id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
+
+
+def _constant_name(node: ast.Call) -> str | None:
+    """The attribute name of a ``getattr(x, "name", ...)`` call when it is a string constant."""
+    name = node.args[1]
+    return name.value if isinstance(name, ast.Constant) and isinstance(name.value, str) else None
 
 
 def rule_violations(source: str, module: str) -> list[str]:
     """The draw rules of P4-D1 that the source of ``module`` breaks, as short messages: the built-in ``sum`` called
     (every sum of floats is ``math.fsum``, W53), a call of a function of the ``random`` module, a ``random.Random``
     constructed outside ``construction.py``, a name imported from ``random`` other than the class used in
-    annotations, the module or the class imported under another name (an alias the checks below would not see), and
-    any access to ``env.rng``, also as ``getattr(..., "rng")``.
+    annotations, and any access to ``env.rng``, also as ``getattr(..., "rng")``.
 
-    For a module of ``POLICY_MODULES``, W80 besides: an attribute whose name starts with ``_`` on anything but
-    ``self``, an attribute ``env`` or ``coordinator``, and a ``getattr`` whose name is one of these or is not a
-    constant."""
+    Aliases are refused rather than followed: the module or the class imported under another name, the module bound or
+    passed as a value (``r = random``), a function of the module or the class referenced without a call outside an
+    annotation (``f = random.random``, ``R = random.Random``), and ``getattr`` itself used as a value (``g =
+    getattr``). The check sees direct forms only: a stream reached through a container, a helper of another module,
+    ``importlib`` or ``sys.modules``, or an alias made in another module, is not seen."""
     found: list[str] = []
-    policy = module in POLICY_MODULES
-    for node in ast.walk(ast.parse(source)):
+    tree = ast.parse(source)
+    annotations, called, bases = _annotation_nodes(tree), _called(tree), _bases(tree)
+    for node in ast.walk(tree):
         if isinstance(node, ast.Call):
             func = node.func
             if isinstance(func, ast.Name) and func.id == "sum":
@@ -62,14 +99,8 @@ def rule_violations(source: str, module: str) -> list[str]:
                 else:
                     found.append(f"line {node.lineno}: module-level random.{func.attr}")
             if isinstance(func, ast.Name) and func.id == "getattr" and len(node.args) >= 2:
-                name = node.args[1]
-                text = name.value if isinstance(name, ast.Constant) and isinstance(name.value, str) else None
-                if text == "rng":
+                if _constant_name(node) == "rng":
                     found.append(f"line {node.lineno}: getattr(..., 'rng')")
-                if policy and text is None:
-                    found.append(f"line {node.lineno}: getattr with a computed name (W80)")
-                if policy and text is not None and (text.startswith("_") or text in FORBIDDEN_ATTRIBUTES):
-                    found.append(f"line {node.lineno}: getattr(..., {text!r}) (W80)")
         if isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name == "random" and alias.asname not in (None, "random"):
@@ -80,17 +111,77 @@ def rule_violations(source: str, module: str) -> list[str]:
                     found.append(f"line {node.lineno}: from random import {alias.name}")
                 elif alias.asname not in (None, "Random"):
                     found.append(f"line {node.lineno}: Random imported as {alias.asname}")
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
+            if node.id == "random" and id(node) not in bases:
+                found.append(f"line {node.lineno}: the random module used as a value")
+            if node.id == "Random" and id(node) not in called and id(node) not in annotations:
+                found.append(f"line {node.lineno}: Random referenced without a call")
+            if node.id == "getattr" and id(node) not in called:
+                found.append(f"line {node.lineno}: getattr used as a value")
         if isinstance(node, ast.Attribute):
             if node.attr == "rng":
                 owner = ast.unparse(node.value)
                 if owner == "env" or owner.endswith(".env"):
                     found.append(f"line {node.lineno}: {owner}.rng")
-            if policy and node.attr in FORBIDDEN_ATTRIBUTES:
+            if (
+                isinstance(node.value, ast.Name)
+                and node.value.id == "random"
+                and id(node) not in called
+                and id(node) not in annotations
+            ):
+                found.append(f"line {node.lineno}: random.{node.attr} referenced without a call")
+    return found
+
+
+def _exempt_owner(owner: ast.expr) -> bool:
+    """``self``, ``super()`` and ``type(self)``: the policy's own object and class."""
+    if isinstance(owner, ast.Name):
+        return owner.id == "self"
+    if isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name):
+        if owner.func.id == "super":
+            return not owner.args
+        if owner.func.id == "type":
+            return len(owner.args) == 1 and isinstance(owner.args[0], ast.Name) and owner.args[0].id == "self"
+    return False
+
+
+def policy_violations(source: str) -> list[str]:
+    """What a reference policy reads and draws (W80, P-04), broken by `source`: an attribute whose name starts with
+    ``_`` on anything but ``self``, ``super()`` or ``type(self)``; an attribute ``env`` or ``coordinator``; a
+    ``getattr`` whose name is one of these or is not a constant; a name of :data:`REFLECTION` (``vars``,
+    ``operator.attrgetter`` and the like); and a call of a drawing method of ``random.Random`` other than ``random()``
+    (:data:`OTHER_DRAWS`, by its name whatever it is called on).
+
+    Direct forms only: ``self`` is exempt by its name (a method whose first parameter has another name, or a local
+    named ``self``, is not checked), and an object reached through a helper of another module, or an attribute read by
+    a method of a returned object, is not seen."""
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call):
+            func = node.func
+            if isinstance(func, ast.Name) and func.id == "getattr" and len(node.args) >= 2:
+                text = _constant_name(node)
+                if text is None:
+                    found.append(f"line {node.lineno}: getattr with a computed name (W80)")
+                elif text.startswith("_") or text in FORBIDDEN_ATTRIBUTES:
+                    found.append(f"line {node.lineno}: getattr(..., {text!r}) (W80)")
+            if isinstance(func, ast.Attribute) and func.attr in OTHER_DRAWS:
+                found.append(f"line {node.lineno}: draw by {func.attr}(), not random() (P-04)")
+        if isinstance(node, ast.Name) and node.id in REFLECTION:
+            found.append(f"line {node.lineno}: {node.id} (W80)")
+        if isinstance(node, ast.Attribute):
+            if node.attr in FORBIDDEN_ATTRIBUTES:
                 found.append(f"line {node.lineno}: attribute {node.attr} (W80)")
-            on_self = isinstance(node.value, ast.Name) and node.value.id == "self"
-            if policy and node.attr.startswith("_") and not on_self:
+            if node.attr in REFLECTION:
+                found.append(f"line {node.lineno}: {node.attr} (W80)")
+            if node.attr.startswith("_") and not _exempt_owner(node.value):
                 found.append(f"line {node.lineno}: attribute {node.attr} of {ast.unparse(node.value)} (W80)")
     return found
+
+
+def violations(source: str, module: str) -> list[str]:
+    """The draw rules for every module, and W80 and P-04's for a module of :data:`POLICY_MODULES`."""
+    return rule_violations(source, module) + (policy_violations(source) if module in POLICY_MODULES else [])
 
 
 def test_no_builtin_sum_of_floats() -> None:
@@ -105,6 +196,15 @@ def test_no_builtin_sum_of_floats() -> None:
         path = PLANT_DIR / name
         assert path.exists(), f"{name} is listed in DRAW_MODULES and does not exist"
         assert rule_violations(path.read_text(), name) == [], name
+
+
+def test_w80_the_policy_modules_read_only_the_view_and_draw_by_random() -> None:
+    """W80, P-04: the reference policies read no attribute whose name starts with ``_`` but their own, no ``env`` and
+    no ``coordinator``, reach no attribute by a computed name, and draw with ``random()`` only."""
+    for name in POLICY_MODULES:
+        path = PLANT_DIR / name
+        assert path.exists(), f"{name} is listed in POLICY_MODULES and does not exist"
+        assert policy_violations(path.read_text()) == [], name
 
 
 def test_the_draw_modules_that_exist() -> None:
@@ -144,7 +244,13 @@ def test_the_draw_modules_that_exist() -> None:
         ("import random as r\nx = r.random()", "draws.py", "random imported as r"),
         ("from random import Random as R\nx = R(1)", "generator.py", "Random imported as R"),
         ("def f(env):\n    return getattr(env, 'rng')('a')", "generator.py", "getattr(..., 'rng')"),
-        # W80, reference.py only
+        # aliases made by assignment
+        ("import random\nr = random\nx = r.random()", "draws.py", "the random module used as a value"),
+        ("import random\nf = random.random\nx = f()", "draws.py", "random.random referenced without a call"),
+        ("import random\nR = random.Random\nx = R(1)", "draws.py", "random.Random referenced without a call"),
+        ("from random import Random\nR = Random\nx = R(1)", "draws.py", "Random referenced without a call"),
+        ("g = getattr\ndef f(env):\n    return g(env, 'rng')", "generator.py", "getattr used as a value"),
+        # W80 and P-04, reference.py only
         ("def f(view):\n    return view._plant", "reference.py", "attribute _plant of view"),
         ("def f(self, view):\n    return self.view._plant", "reference.py", "attribute _plant of self.view"),
         ("def f(agv):\n    return agv.env.now", "reference.py", "attribute env"),
@@ -154,10 +260,15 @@ def test_the_draw_modules_that_exist() -> None:
         ("def f(agv):\n    return getattr(agv, 'env')", "reference.py", "getattr(..., 'env')"),
         ("def f(x, name):\n    return getattr(x, name)", "reference.py", "computed name"),
         ("def f(x):\n    return type(x).__name__", "reference.py", "attribute __name__"),
+        ("def f(x):\n    return super(type(x), x)._plant", "reference.py", "attribute _plant"),
+        ("def f(view):\n    return vars(view)['_plant']", "reference.py", "vars (W80)"),
+        ("import operator\ndef f(view):\n    return operator.attrgetter('x')(view)", "reference.py", "attrgetter"),
+        ("def f(self, xs):\n    return self._rng.choice(xs)", "reference.py", "draw by choice()"),
+        ("def f(rng, n):\n    return rng.randrange(n)", "reference.py", "draw by randrange()"),
     ],
 )
 def test_the_check_finds_what_it_forbids(source: str, module: str, expected: str) -> None:
-    assert any(expected in message for message in rule_violations(source, module))
+    assert any(expected in message for message in violations(source, module))
 
 
 def test_the_check_allows_what_it_permits() -> None:
@@ -166,21 +277,27 @@ def test_the_check_allows_what_it_permits() -> None:
         "def f(rng: random.Random, values: list[float]) -> float:\n"
         "    return math.fsum(values) + rng.random() + rng.expovariate(2.0)\n"
     )
-    assert rule_violations(allowed, "draws.py") == []
-    assert rule_violations("import random\nrng = random.Random(7)", "construction.py") == []
+    assert violations(allowed, "draws.py") == []
+    assert violations("import random\nrng = random.Random(7)", "construction.py") == []
     policy = (
         "import random\nfrom random import Random\n"
-        "class P:\n"
+        "class P(Base):\n"
+        "    stream: random.Random | None = None\n"
+        "    def __init__(self) -> None:\n"
+        "        super().__init__()\n"
+        "        self._rng: Random | None = None\n"
         "    def attach(self, rng: random.Random) -> None:\n"
         "        self._rng = rng\n"
-        "    def choose(self, view, pallet):\n"
+        "    def name(self) -> str:\n"
+        "        return type(self).__name__\n"
+        "    def choose(self, view, pallet) -> random.Random:\n"
         "        return view.free_slots()[: int(self._rng.random())], pallet.holder, getattr(pallet, 'sku')\n"
     )
-    assert rule_violations(policy, "reference.py") == []
+    assert violations(policy, "reference.py") == []
     # W80 binds the policy module only: the plant's other modules read their private links
-    private = "def f(view, x, name):\n    return view._plant, view.env, getattr(x, name)"
-    assert rule_violations(private, "generator.py") == []
-    assert len(rule_violations(private, "reference.py")) == 3
+    private = "def f(view, x, name):\n    return view._plant, view.env, getattr(x, name), x.choice([1])"
+    assert violations(private, "generator.py") == []
+    assert len(violations(private, "reference.py")) == 4
 
 
 # --- the draws -------------------------------------------------------------------------------------------------------

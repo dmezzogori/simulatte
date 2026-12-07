@@ -217,6 +217,67 @@ def test_a_release_one_ulp_after_the_issue_is_waited_for() -> None:
     assert issued.assigned_at == release
 
 
+def order_at(sequence: int, issue: float, appointment: float) -> Order:
+    """An order of SR-01's composition with `appointment` given, deviation 0 and allowance 600 s."""
+    return Order(
+        sequence=sequence,
+        issue=issue,
+        composition=(("S1", 4), ("S2", 2)),
+        appointment=appointment,
+        deviation=0.0,
+        deadline=appointment + 600.0,
+    )
+
+
+def test_assign_at_release_takes_the_earliest_appointment() -> None:
+    """§15: the eligible orders are taken by (appointment, sequence), not by issue. Orders 1 and 2 hold SR-01's two
+    areas; orders 3 (issued 1700, appointment 3000) and 4 (issued 1750, appointment 2950) are both releasable from
+    1800 while no area is free. At the ``AREA_FREED`` of ``area-0.0`` the one free area goes to order 4, issued later
+    with the earlier appointment; order 3 waits for the next area."""
+    config = sr01_config()
+    orders = [order_at(1, 600.0, 1800.0), order_at(2, 1200.0, 2400.0)]
+    orders += [order_at(3, 1700.0, 3000.0), order_at(4, 1750.0, 2950.0)]
+    policy = Recorded()
+    plant = plant_of(config, orders, area_assignment=policy)
+    invariants = PlantInvariants(plant)
+    applied: list[DecisionApplied] = []
+    freed: list[AreaFreed] = []
+    plant.env.bus.subscribe(applied.append, (DecisionApplied,))
+    plant.env.bus.subscribe(freed.append, (AreaFreed,))
+    checked_run(plant, steps=STEPS, until=2300.0)()
+    assert plant.env.failure is None and invariants.checked > 0
+    first_freed = next(event for event in freed if event.area == "area-0.0")
+    assert first_freed.t > 1800.0
+    areas = [(e.t, e.subjects) for e in applied if e.slot == "area_assignment"]
+    assert areas[:3] == [
+        (approx(600.0), ("order-1", "area-0.0")),
+        (approx(1200.0), ("order-2", "area-0.1")),
+        (approx(first_freed.t), ("order-4", "area-0.0")),
+    ]
+    assert all(subjects[0] != "order-3" or t > first_freed.t for t, subjects in areas)
+
+
+def test_assign_at_release_waits_for_the_earliest_release() -> None:
+    """§15, F-23: with two eligible orders not yet releasable the wait is to the earlier release. With ``k`` 1200
+    order 1 (issued 600, appointment 2000) is releasable at 800 and order 2 (issued 650, appointment 1900) at 700: the
+    policy waits until 800 at 600, until 700 at 650, assigns order 2 at 700 and order 1 at 800."""
+    config = sr01_config()
+    policy = Recorded()
+    orders = [order_at(1, 600.0, 2000.0), order_at(2, 650.0, 1900.0)]
+    plant = plant_of(config, orders, area_assignment=policy, missions_ab=IdleSlot())
+    invariants = PlantInvariants(plant)
+    applied: list[DecisionApplied] = []
+    plant.env.bus.subscribe(applied.append, (DecisionApplied,))
+    checked_run(plant, steps=STEPS, until=900.0)()
+    assert plant.env.failure is None and invariants.checked > 0
+    waits = [(t, answer.until) for t, answer in answers(policy.answers, Wait)]
+    assert waits[:2] == [(600.0, 800.0), (650.0, 700.0)]
+    assert [(e.t, e.subjects) for e in applied if e.slot == "area_assignment"] == [
+        (approx(700.0), ("order-2", "area-0.0")),
+        (approx(800.0), ("order-1", "area-0.1")),
+    ]
+
+
 # --- Storage: RandomNearestSlot and RandomFreeSlot (§15, K-06, P-04) ------------------------------------------------
 
 SR01_NEAREST = (4, 6, 8, 10, 12, 14, 1, 3, 16, 18, 5, 7, 20, 22, 9, 11, 13, 15, 17, 19, 21, 23)
@@ -321,7 +382,9 @@ def test_a_question_without_candidates_costs_one_draw() -> None:
 def test_random_nearest_slot_ties_and_routes() -> None:
     """P4-D11: a slot without a route is left out; a slot within 1e-9 s of the least joins the drawn group (the draw
     picks it here, the others of the group follow in the view's order); one 2e-9 s from it does not and comes right
-    after the group. A pallet that is not at a position has no candidate: the answer is (), after one draw."""
+    after the group. The later groups follow the same rule: two slots 5e-10 s apart, the nearer later in the view's
+    order, come in the view's order. A pallet that is not at a position has no candidate: the answer is (), after one
+    draw."""
     config = sr01_config()
     plant, invariants, pallet = first_pallet(config, storage=IdleSlot())
     view = plant.coordinator.view
@@ -331,7 +394,14 @@ def test_random_nearest_slot_ties_and_routes() -> None:
     base = view.distance(stand, slots[0], loaded=True)
     replaced = Replaced(
         view,
-        by_destination={slots[4].id: base + 5e-10, slots[8].id: base + 2e-9, slots[23].id: math.inf},
+        by_destination={
+            slots[4].id: base + 5e-10,
+            slots[8].id: base + 2e-9,
+            slots[23].id: math.inf,
+            # a later group: 7.0 s and 7.0 s + 5e-10, the nearer one later in the view's order
+            slots[12].id: 7.0 + 5e-10,
+            slots[14].id: 7.0,
+        },
     )
     policy = RandomNearestSlot()
     # a stream whose first draw picks the third of three, the slot 5e-10 s from the least, which comes first only if
@@ -342,7 +412,9 @@ def test_random_nearest_slot_ties_and_routes() -> None:
     expected = stream_copy(stream)
     answer = policy.choose(replaced, pallet)  # ty: ignore[invalid-argument-type]
     assert index(expected, 3) == 2
-    rest = [i for i in SR01_NEAREST if i not in (4, 8, 23)]
+    # the pair at 7.0 s comes in the view's order (12 before 14), not by time, between 6.5 s and 7.4 s
+    rest = [6, 12, 14, 10, *(i for i in SR01_NEAREST if i not in (4, 6, 8, 10, 12, 14, 23))]
+    assert rest[:6] == [6, 12, 14, 10, 1, 3]
     assert answer == (slots[4], slots[0], slots[2], slots[8], *(slots[i] for i in rest))
     assert slots[23] not in answer and len(answer) == 23
 
@@ -538,10 +610,17 @@ def test_a_drawing_policy_attached_twice_raises(make: Callable[[], Any]) -> None
     """P4-D14: a second ``attach`` raises ``RuntimeError`` and keeps the first stream; so one instance cannot serve two
     plants: the second ``build_plant`` with it raises."""
     policy = make()
-    first = random.Random(1)
+    first, second = random.Random(1), random.Random(2)
     policy.attach(first)
     with pytest.raises(RuntimeError, match="attached"):
-        policy.attach(random.Random(2))
+        policy.attach(second)
+    # the first stream is kept: a question (here with no candidate) draws from it and not from the second
+    expected, untouched = stream_copy(first), second.getstate()
+    expected.random()
+    empty = SimpleNamespace(config=sr01_config().with_defaults(), free_slots=lambda: (), stock=lambda sku: ())
+    args: tuple[Any, ...] = (None, None) if make is RandomPallet else (SimpleNamespace(holder=None),)
+    assert policy.choose(empty, *args) == ()
+    assert first.getstate() == expected.getstate() and second.getstate() == untouched
     shared = make()
     slot = "retrieval" if make is RandomPallet else "storage"
     config = sr01_config()
@@ -556,8 +635,9 @@ def test_the_policies_that_draw_nothing_have_no_attach() -> None:
         assert not hasattr(policy, "attach")
 
 
-def test_no_order_and_no_free_area() -> None:
-    """A-10: with no eligible order, or with no free area, ``AssignAtRelease`` answers None."""
+def test_no_eligible_order_gives_none() -> None:
+    """A-10: with free areas and no eligible order, ``AssignAtRelease`` answers None (with no free area it answers None
+    too: ``test_assign_at_release_on_sr01`` at 1800)."""
     config = sr01_config()
     plant = plant_of(config)
     plant.env.activate()
