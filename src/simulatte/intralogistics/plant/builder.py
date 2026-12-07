@@ -320,7 +320,8 @@ def build_plant(
     if env.warmup != warm_up:
         raise ValueError(
             f"build_plant: the environment's warm-up is {env.warmup!r} and run.warm_up is {warm_up!r}; build the "
-            "environment with plant_environment(config) or env.configure_kpis(warmup=...)"
+            "environment with plant_environment(config) or env.configure_kpis(warmup=...); in an experiment, set "
+            "the model's warmup= and run.warm_up of the configuration file to the same value"
         )
     if isinstance(demand, DemandTrace):  # D-71: the trace's SKUs are the configuration's, in master order
         skus = tuple(record.id for record in c.demand.skus or ())

@@ -186,7 +186,7 @@ def test_a_declared_network_raises() -> None:
 def test_a_warm_up_mismatch_raises() -> None:
     config = sr01_config().replace("run.warm_up", 10)
     env = Environment(seed=9950001)  # warm-up 0.0
-    with pytest.raises(ValueError, match="warm-up"):
+    with pytest.raises(ValueError, match=r"warm-up.*in an experiment, set the model's warmup="):
         build(config, env)
     assert env._layout is None  # the refused build did not create the layout
     assert live_ids(env) == [] and declarations(env) == ([], frozenset())
