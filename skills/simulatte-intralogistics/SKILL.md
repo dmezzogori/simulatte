@@ -584,10 +584,12 @@ failed replication is reported apart, never averaged), and a policy that sends s
 staging row meets it (the reference policies keep one active mission per aisle and per row, for fleet C too:
 `view.held_aisles(agv)` with `aisle_of(slot)`, `view.held_rows(agv)` with `row_of(position)` and `vehicle_row(agv)`;
 without the row rule two C vehicles deadlock on the dock node of a dock with one staging area, the node before row 2's
-junction); positive `vehicle_length` is not checked against the rows' junctions and last legs; `cross_aisle_capacity` 1
-in a transverse warehouse reopens a deadlock; `build_plant` refuses an environment whose warm-up is not `run.warm_up`;
-the plant uses the environment's seed, not `run.seed`; a model for experiments declares the warm-up on
-`@simulatte.model(warmup=...)` and calls no `configure_kpis`.
+junction); two vehicles of one fleet with an active battery can deadlock under `WaitOnly` where one leaves its station
+to park while the other leaves the parking area to charge (the swap, W84; resolved under `StandardTrafficPolicy` in the
+minimal case, pinned in `tests/intralogistics/plant/test_swap.py`); positive `vehicle_length` is not checked against the
+rows' junctions and last legs; `cross_aisle_capacity` 1 in a transverse warehouse reopens a deadlock; `build_plant`
+refuses an environment whose warm-up is not `run.warm_up`; the plant uses the environment's seed, not `run.seed`; a
+model for experiments declares the warm-up on `@simulatte.model(warmup=...)` and calls no `configure_kpis`.
 
 ## Metrics and plots
 
