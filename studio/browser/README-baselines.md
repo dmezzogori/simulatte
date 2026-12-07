@@ -1,6 +1,6 @@
 # Baselines of map.spec.ts
 
-`map.spec.ts` compares eleven canvases (`corridor-symbol`, `corridor-true`, `corridor-select-agv`, `advanced-symbol`, `no-layout`, `production` and `sprites-symbol`, which pin the scene without a map and the sprites, and `warehouse-symbol`, `warehouse-true-rack`, `warehouse-select-vehicle` and `components-fit`, which draw racks, staging areas, docks, trucks, stands and lines; labels hidden) with stored images, but only on Chromium on Linux, and only when the image exists. The images are `studio/browser/map.spec.ts-snapshots/<shot>-chromium-linux.png`. Without the file the test checks the palette pixels and then skips the comparison with the message "baseline not generated: see studio/browser/README-baselines.md". On every other browser or platform the palette-pixel check is the whole test.
+`map.spec.ts` compares twelve canvases (`corridor-symbol`, `corridor-true`, `corridor-select-agv`, `advanced-symbol`, `no-layout`, `production` and `sprites-symbol`, which pin the scene without a map and the sprites, and `warehouse-symbol`, `warehouse-true-rack`, `warehouse-select-vehicle`, `components-fit` and `plant-fit`, which draw racks, staging areas, docks, trucks, stands and lines; labels hidden) with stored images, but only on Chromium on Linux, and only when the image exists. The images are `studio/browser/map.spec.ts-snapshots/<shot>-chromium-linux.png`. Without the file the test checks the palette pixels and then skips the comparison with the message "baseline not generated: see studio/browser/README-baselines.md". On every other browser or platform the palette-pixel check is the whole test.
 
 The images must be made on Linux, in the container that matches the pinned `@playwright/test` (1.64.0), so that text and antialiasing do not depend on the machine that made them. The host `node_modules` holds macOS binaries, so the build runs on a copy inside the container, which receives only what the build reads: `studio/` without `node_modules`, `.build`, `dist`, `test-results` and `playwright-report` (the host snapshots directory is not needed either), the two JSON schemas that `studio/scripts/stamp.mjs` hashes, and `tests/fixtures`. The repository is mounted read-only; only `studio/browser` is writable. Docker must be running. Put the script below in a file (here `/tmp/baselines.sh`) and run from the repository root:
 
@@ -19,7 +19,7 @@ pnpm build
 pnpm exec playwright test map.spec.ts --project chromium --update-snapshots
 mkdir -p /out/map.spec.ts-snapshots
 cp browser/map.spec.ts-snapshots/*-chromium-linux.png /out/map.spec.ts-snapshots/
-# check: compare again without --update-snapshots; the eleven shot tests must pass, not skip
+# check: compare again without --update-snapshots; the twelve shot tests must pass, not skip
 pnpm exec playwright test map.spec.ts --project chromium --reporter=list
 EOF
 docker run --rm --platform linux/amd64 --ipc=host --init \
@@ -33,7 +33,7 @@ docker run --rm --platform linux/amd64 --ipc=host --init \
 
 On an arm64 host (Apple Silicon), `--platform linux/amd64` runs Chromium under qemu, and the GPU process crashes ("GPU process isn't usable"), so every browser test fails. The images committed for the first baselines were therefore made with `--platform linux/arm64` (same image tag, native Chromium with SwiftShader). CI is x86_64, so those images may differ from the CI rendering beyond the tolerance; see the residual risk below. Prefer an x86_64 Linux machine when one is available.
 
-`pnpm` comes from corepack and the `packageManager` field of `studio/package.json`; the container needs network access for it and for `pnpm install`. The last step copies the PNGs back through the writable mount of `studio/browser`. Open the eleven images, check that they show the corridor, the advanced layout, the scene without a map (the corridor's vehicles and nodes in the fallback grid, and the production shop), the sprites, and the warehouse kinds (the hand-built row, a rack at true size, a selected vehicle and the components example), without labels, then commit them by name:
+`pnpm` comes from corepack and the `packageManager` field of `studio/package.json`; the container needs network access for it and for `pnpm install`. The last step copies the PNGs back through the writable mount of `studio/browser`. Open the twelve images, check that they show the corridor, the advanced layout, the scene without a map (the corridor's vehicles and nodes in the fallback grid, and the production shop), the sprites, and the warehouse kinds (the hand-built row, a rack at true size, a selected vehicle, the components example and the reference plant), without labels, then commit them by name:
 
 ```bash
 git add studio/browser/map.spec.ts-snapshots/corridor-symbol-chromium-linux.png \
@@ -46,10 +46,11 @@ git add studio/browser/map.spec.ts-snapshots/corridor-symbol-chromium-linux.png 
         studio/browser/map.spec.ts-snapshots/warehouse-symbol-chromium-linux.png \
         studio/browser/map.spec.ts-snapshots/warehouse-true-rack-chromium-linux.png \
         studio/browser/map.spec.ts-snapshots/warehouse-select-vehicle-chromium-linux.png \
-        studio/browser/map.spec.ts-snapshots/components-fit-chromium-linux.png
+        studio/browser/map.spec.ts-snapshots/components-fit-chromium-linux.png \
+        studio/browser/map.spec.ts-snapshots/plant-fit-chromium-linux.png
 ```
 
-To check them, run `pnpm test:browser` on Linux (or `pnpm exec playwright test map.spec.ts --project chromium` in the same container): the eleven tests then compare instead of skipping.
+To check them, run `pnpm test:browser` on Linux (or `pnpm exec playwright test map.spec.ts --project chromium` in the same container): the twelve tests then compare instead of skipping.
 
 ## Residual risk
 
