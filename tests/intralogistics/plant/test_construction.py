@@ -187,6 +187,18 @@ def test_ac27_class_counts_and_their_failures(monkeypatch: pytest.MonkeyPatch) -
 
 
 @pytest.mark.parametrize(
+    ("n", "shares", "left"),
+    [
+        (7, ("0.5", "0.5", "0.5"), -2),  # 3.5 each: floors 9 of 7 SKUs
+        (10, ("0.1", "0.1", "0.1"), 7),  # 1 each: 7 left for 3 classes
+    ],
+)
+def test_d40_refuses_code_shares_that_do_not_sum_to_one(n: int, shares: Sequence[str], left: int) -> None:
+    with pytest.raises(ValueError, match=f"leave {left} SKUs after rounding down"):
+        class_counts(n, dict(zip("ABC", shares, strict=True)))
+
+
+@pytest.mark.parametrize(
     ("n", "shares", "counts"),
     [
         (4, ("0.375", "0.375", "0.25"), (2, 1, 1)),  # A and B drop 0.5: A first
@@ -276,14 +288,17 @@ def test_d44_preconditions_are_listed_before_any_draw(monkeypatch: pytest.Monkey
     assert rules(error) == ["D-41", "D-43", "D-43", "D-43", "D-44"]
 
 
-def test_d44_attempts_exhausted() -> None:
+def test_d44_attempts_exhausted(monkeypatch: pytest.MonkeyPatch) -> None:
     """D-44: three SKUs of one profile each over three profiles leave one empty with probability 7/9; with
-    ``max_profile_attempts`` 1 the first seed that does fails naming one attempt."""
+    ``max_profile_attempts`` 1 the first seed that does fails naming one attempt, after one attempt's draws (three
+    ``sample`` calls on its stream: no attempt beyond the limit)."""
+    made = counting(monkeypatch)
 
     def config_of(seed: int) -> PlantConfig:
         return automatic(3, ("1", "0", "0"), ("1", "0", "0"), profile_count=3, lo=1, hi=1, seed=seed, attempts=1)
 
     seed, error = search(config_of, 9960610, "D-44")
+    assert made[-1].calls == {"randint": 0, "sample": 3, "gammavariate": 0}
     (problem,) = error.problems
     assert (problem.path, problem.value) == ("demand.composition.max_profile_attempts", "1")
     assert "1 attempt made (max_profile_attempts), and each left a profile without SKUs" in problem.constraint
@@ -293,9 +308,18 @@ def test_d44_attempts_exhausted() -> None:
 
 def test_d44_the_stream_is_kept_across_attempts(monkeypatch: pytest.MonkeyPatch) -> None:
     """D-44: one stream for every attempt, ``sample`` once per active SKU and attempt; ``min == max`` draws no
-    ``randint``."""
+    ``randint``. The seed is the first from 9960710 whose construction needs two attempts or more (each attempt fails
+    with probability 7/9), found at run time (W53)."""
     made = counting(monkeypatch)
-    built = construct_profiles(automatic(3, ("1", "0", "0"), ("1", "0", "0"), profile_count=3, lo=1, hi=1))
+    for seed in range(9960710, 9960800):
+        made.clear()
+        built = construct_profiles(
+            automatic(3, ("1", "0", "0"), ("1", "0", "0"), profile_count=3, lo=1, hi=1, seed=seed)
+        )
+        if built.record.attempts >= 2:
+            break
+    else:
+        raise AssertionError("no seed from 9960710 to 9960799 needs two attempts")
     (rng,) = made
     assert rng.calls["randint"] == 0
     assert rng.calls["sample"] == 3 * built.record.attempts
@@ -366,6 +390,26 @@ def test_supports_weights_and_probabilities() -> None:
         )
         == ()
     )
+
+
+def test_d45_x06_the_probabilities_must_sum_to_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-45, X-06: on a configuration that does not validate, pallet shares 0.5, 0.3, 0.1 give targets and so
+    probabilities that sum to 0.9; the construction fails with one D-45 problem after its draws."""
+    config = automatic(pallet=("0.5", "0.3", "0.1"))
+    assert [p.rule for p in validate(config)] == ["X-06"]
+    made = counting(monkeypatch)
+    error = failure(config)
+    assert len(made) == 1
+    (problem,) = error.problems
+    assert (problem.rule, problem.path, problem.value) == (
+        "D-45",
+        "demand.composition.pallet_shares",
+        "A 0.5, B 0.3, C 0.1",
+    )
+    assert "the probabilities w_z of the profiles" in problem.constraint
+    (total,) = re.findall(r"sum to (\S+), not to 1", problem.constraint)
+    assert float(total) == pytest.approx(0.9, abs=1e-12)  # the float sum depends on the draws (W53)
+    assert "not to 1 within the tolerance 1e-12 of X-06" in problem.constraint
 
 
 def test_weights_are_the_decimal_text_of_the_floats() -> None:

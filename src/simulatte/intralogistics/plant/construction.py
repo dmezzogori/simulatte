@@ -30,6 +30,8 @@ _CLASSES = ("A", "B", "C")
 _PAIRS = (("A", "B"), ("B", "C"), ("A", "C"))
 _BASE = "demand.composition"
 _STREAM = "demand.profiles"
+_X06 = 1e-12
+"""The absolute and the relative tolerance of a sum that must be 1 (X-06)."""
 _REQUIRED = (
     "profile_count",
     "code_shares",
@@ -50,7 +52,8 @@ def _ordered(keys: Mapping[str, Any]) -> list[str]:
 
 def class_counts(sku_count: int, code_shares: Mapping[str, Exact]) -> dict[str, int]:
     """D-40: ``sku_count x code_share`` per class rounded down; the SKUs left go one each to the classes in decreasing
-    order of the dropped fraction, ties in the order A, B, C. Exact fractions throughout."""
+    order of the dropped fraction, ties in the order A, B, C. Exact fractions throughout. ``ValueError`` when the
+    SKUs left are fewer than 0 or more than the classes (code shares that do not sum to 1)."""
     classes = _ordered(code_shares)
     products = {c: sku_count * exact(code_shares[c]) for c in classes}
     counts = {c: floor(products[c]) for c in classes}
@@ -58,6 +61,11 @@ def class_counts(sku_count: int, code_shares: Mapping[str, Exact]) -> dict[str, 
     for c in classes:
         placed += counts[c]
     left = sku_count - placed
+    if not 0 <= left <= len(classes):
+        raise ValueError(
+            f"class_counts: {sku_count} SKUs with the code shares {_shares_text(code_shares)} leave {left} SKUs after "
+            f"rounding down, which cannot go one each to {len(classes)} classes; the code shares must sum to 1"
+        )
     by_fraction = sorted(classes, key=lambda c: (-(products[c] - counts[c]), classes.index(c)))
     for c in by_fraction[:left]:
         counts[c] += 1
@@ -252,24 +260,34 @@ def _supports(rng: random.Random, active: Sequence[str], settings: Profiles) -> 
     )
 
 
+def _fail(path: str, value: str, constraint: str) -> ConfigError:
+    """The one problem of a failed check of D-45."""
+    return ConfigError([Problem(path, value, constraint, "D-45", "error")])
+
+
 def _positive(value: float, what: str, skus: str, z: int, settings: Profiles) -> float:
     """D-45: ``value`` if it is positive and finite; else the construction fails naming the SKU and the profile."""
     if value > 0.0 and math.isfinite(value):
         return value
     concentration = settings.share_split_concentration
     assert concentration is not None
-    raise ConfigError(
-        [
-            Problem(
-                f"{_BASE}.share_split_concentration",
-                _text(concentration),
-                f"a numerical zero: {what} for {skus} and the profile P{z} is {value!r}, not a positive finite "
-                f"number (share_split_concentration {_text(concentration)}, profile_seed {settings.profile_seed}); "
-                "the construction fails rather than deactivate a SKU",
-                "D-45",
-                "error",
-            )
-        ]
+    raise _fail(
+        f"{_BASE}.share_split_concentration",
+        _text(concentration),
+        f"a numerical zero: {what} for {skus} and the profile P{z} is {value!r}, not a positive finite "
+        f"number (share_split_concentration {_text(concentration)}, profile_seed {settings.profile_seed}); "
+        "the construction fails rather than deactivate a SKU",
+    )
+
+
+def _sums_to_one(values: Sequence[float], what: str, path: str, shown: str) -> None:
+    """D-45, X-06: the ``fsum`` of ``values`` is 1 within an absolute and a relative tolerance of 1e-12 each; else
+    the construction fails naming what does not sum to 1 and its sum."""
+    total = math.fsum(values)
+    if math.isclose(total, 1.0, rel_tol=_X06, abs_tol=_X06):
+        return
+    raise _fail(
+        path, shown, f"{what} sum to {total!r}, not to 1 within the tolerance 1e-12 of X-06; nothing is rebalanced"
     )
 
 
@@ -279,11 +297,14 @@ def _weights(
     supports: Mapping[str, list[int]],
     targets: Mapping[str, Fraction],
     settings: Profiles,
+    pallet: Mapping[str, Exact],
 ) -> tuple[ProfileSpec, ...]:
     """D-45, D-46: each active SKU's float target ``p_i`` split over its profiles in increasing index by
     ``rng.gammavariate(share_split_concentration, 1.0)`` draws normalised with ``math.fsum`` (no draw for one
     profile); ``J_zi = p_i x a_zi``, ``w_z = fsum`` of the profile's ``J_zi`` in master order and
-    ``p_zi = J_zi / w_z``. Saved as the decimal text of the floats (S-02), supports in master order, no alpha."""
+    ``p_zi = J_zi / w_z``. Each profile's weights and the probabilities must sum to 1 within X-06's tolerance (with
+    pallet shares that sum to 1 they do). Saved as the decimal text of the floats (S-02), supports in master order, no
+    alpha."""
     count, concentration = settings.profile_count, settings.share_split_concentration
     assert count is not None and concentration is not None
     J: dict[int, list[tuple[str, float]]] = {z: [] for z in range(1, count + 1)}
@@ -308,14 +329,27 @@ def _weights(
         members = J[z]
         named = "the SKUs " + ", ".join(repr(sku) for sku, _ in members)
         w = _positive(math.fsum(j for _, j in members), "the probability w_z", named, z, settings)
+        weights = [j / w for _, j in members]
+        _sums_to_one(
+            weights,
+            f"the weights of the profile P{z} ({named})",
+            f"{_BASE}.share_split_concentration",
+            _text(concentration),
+        )
         specs.append(
             ProfileSpec(
                 f"P{z}",
                 tuple(sku for sku, _ in members),
-                tuple(Decimal(repr(j / w)) for _, j in members),
+                tuple(Decimal(repr(x)) for x in weights),
                 Decimal(repr(w)),
             )
         )
+    _sums_to_one(
+        [float(spec.probability) for spec in specs],
+        "the probabilities w_z of the profiles, which are the active SKUs' target shares,",
+        f"{_BASE}.pallet_shares",
+        _shares_text(pallet),
+    )
     return tuple(specs)
 
 
@@ -356,7 +390,12 @@ def construct_profiles(config: PlantConfig) -> Construction:
     stream, the supports (D-44) and the weights (D-45); either fails with a ``ConfigError`` of one problem. ``ranks``
     count from 1 within each class, ``degrees`` hold the active SKUs, ``attempts`` counts the attempts made with the
     one kept, and ``seed`` is ``profile_seed``. The notices are D-47's, then D-32's (from :func:`expected_summary`).
-    ``ValueError`` when the composition is not automatic profiles or a parameter it needs is absent."""
+    ``ValueError`` when the composition is not automatic profiles or a parameter it needs is absent.
+
+    It assumes a configuration that validates (``validate`` returns no error): on one that does not, it may raise a
+    ``ValueError`` of its own or of the standard library (``profiles_per_sku_max`` above ``profile_count``,
+    ``share_split_concentration`` 0, code shares that do not sum to 1), or the D-45 error of X-06 (pallet shares that
+    do not sum to 1)."""
     records, settings = _settings(config)
     ratio, seed = settings.class_share_ratio, settings.profile_seed
     assert settings.code_shares is not None and settings.pallet_shares is not None
@@ -374,7 +413,7 @@ def construct_profiles(config: PlantConfig) -> Construction:
 
     rng = _stream(seed)
     supports, attempts = _supports(rng, active, settings)
-    profiles = _weights(rng, active, supports, targets, settings)
+    profiles = _weights(rng, active, supports, targets, settings, pallet)
 
     ranks: dict[str, int] = {}
     seen: dict[str, int] = {}
