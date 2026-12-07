@@ -143,6 +143,28 @@ def test_plant_warehouse_example_runs(capsys) -> None:
     assert "Failures: none" in output
 
 
+def test_plant_warehouse_example_reports_a_failed_run(capsys) -> None:
+    """The example's failure path: a missions slot that confirms and revokes an A mission for ever stalls the round at
+    605 s; the example prints the kind and the time, stops there and reports order 1 as not complete."""
+    from tests.intralogistics.plant.test_failures import ConfirmThenRevoke
+
+    example = Path(__file__).resolve().parents[2] / "examples" / "plant_warehouse.py"
+    main = runpy.run_path(str(example), run_name="__headless__")["main"]
+    stock = main.__globals__["controller"]
+
+    def stalling(config):
+        controller = stock(config)
+        controller.missions_ab = ConfirmThenRevoke(forever=True)
+        return controller
+
+    main.__globals__["controller"] = stalling
+    main()
+    output = capsys.readouterr().out
+    assert "Stopped 605 s; orders issued" in output
+    assert "Order 1: not complete" in output
+    assert "Failures: stalled at t = 605.0 s" in output
+
+
 def test_the_plant_guide_builds_the_configuration_of_the_example() -> None:
     """The guide's SR-01 dictionary (its first run block) and the example's ``sr01()`` are one configuration with its
     defaults filled: they differ only in what the example states and the guide leaves to the defaults (the custom
