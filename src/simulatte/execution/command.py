@@ -156,7 +156,10 @@ def run(args):
         }
     except (ValueError, KeyError) as error:
         code = 1 if reproducing else 2
-        envelope = {"status": "failed" if reproducing else "validation_failed", "message": str(error)[:4096]}
+        message = str(error)[:4096]
+        if reproducing and isinstance(error, KeyError):
+            message = _unknown_request(Path(args.project or "."), args.reproduce, error, "--reproduce")
+        envelope = {"status": "failed" if reproducing else "validation_failed", "message": message}
     except (OSError, RuntimeError, sqlite3.Error) as error:
         code, envelope = 1, {"status": "failed", "message": str(error)[:4096]}
     finally:
@@ -215,12 +218,12 @@ def add_replay_arguments(parser):
     parser.add_argument("--json", action="store_true")
 
 
-def _unknown_request(root, identity, error):
+def _unknown_request(root, identity, error, verb="replay"):
     """The message for a request id the store does not hold; an attempt id is recognised and its request named."""
     if error.args != (identity,):  # a KeyError from elsewhere keeps its own text
         return str(error)[:4096]
     root = root.resolve()
-    message = f"No request {identity} in the run store of {root}; replay takes the request id of a replication"
+    message = f"No request {identity} in the run store of {root}; {verb} takes the request id of a replication"
     try:
         from simulatte.execution.store import RunStore
 
@@ -379,6 +382,15 @@ def _results_text(document):
         ]
         header = ["configuration", "index", "status", "attempt", "failure", "stopped_at"]
         lines.append(tabulate(rows, header, tablefmt="simple"))
+        errors = [item for item in document["missing"] if item["error"] and item["failure_kind"] is None]
+        if errors:  # a replication in error: the exception's text; a run failure's message is its kind and diagnosis
+            lines += ["", "errors:"]
+            lines += [
+                f"configuration {item['configuration']}, replication {item['index']}: {item['error']}".replace(
+                    "\n", " "
+                )
+                for item in errors
+            ]
     return "\n".join(lines)
 
 

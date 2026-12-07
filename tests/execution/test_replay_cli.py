@@ -95,3 +95,24 @@ def test_replay_of_an_unknown_request_says_so_and_names_the_request_of_an_attemp
         assert main(["replay", replication["attempt"], "--project", root]) == 2
         message = capsys.readouterr().err
         assert f"{replication['attempt']} is an attempt id; its request id is {replication['request_id']}" in message
+
+
+def test_reproduce_of_an_unknown_request_says_so_and_names_the_request_of_an_attempt_id(tmp_path, capsys):
+    spec = project(tmp_path)
+    path = write_experiment(spec.root, replications={"count": 1}, configurations={"grid": {"n": [3]}})
+    root = str(spec.root)
+    with patch.dict(sys.modules, NO_WEB):
+        assert main(["experiment", "run", str(path), "--project", root, "--local-slots", "1", "--json"]) == 0
+        run_id = envelope(capsys)["run_id"]
+        with RunStore.open(spec.root / ".simulatte") as store:
+            (replication,) = store.replications(run_id)
+        unknown = "0" * 64
+        assert main(["run", "--reproduce", unknown, "--project", root]) == 1
+        message = capsys.readouterr().err
+        assert (
+            message.startswith(f"No request {unknown} in the run store")
+            and "--reproduce takes the request id" in message
+        )
+        assert main(["run", "--reproduce", replication["attempt"], "--project", root, "--json"]) == 1
+        message = envelope(capsys)["message"]
+        assert f"{replication['attempt']} is an attempt id; its request id is {replication['request_id']}" in message

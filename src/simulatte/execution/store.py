@@ -775,6 +775,8 @@ class RunStore:
         ``failure_kind``, ``failure_kpis`` (the KPIs up to the failure), ``stopped_at`` (the failure instant) and
         ``failure_diagnosis`` (the failure's diagnosis as the child stored it), read from the attempt's details; they
         are None for every other replication, and for an attempt written before the child reported them.
+        ``error`` is the message the attempt ended with (a run failure's, or the text of an exception in the model),
+        None for an attempt that has none.
         """
         with self._transaction() as db:
             rows = db.execute(
@@ -801,6 +803,7 @@ class RunStore:
                     "failure_kpis": failure.get("kpis") if reported else None,
                     "stopped_at": failure.get("time") if reported else None,
                     "failure_diagnosis": failure.get("diagnosis") if reported else None,
+                    "error": details.get("message") if isinstance(details, dict) else None,
                 }
             )
         return replications

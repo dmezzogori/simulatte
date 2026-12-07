@@ -190,6 +190,10 @@ def test_the_results_text_shows_the_kind_and_instant_of_each_failure_and_the_cou
     assert "failures by kind: deadlock 1" in text
     head, *rows = text.split("replications without a result (2):\n")[1].splitlines()
     assert head.split() == ["configuration", "index", "status", "attempt", "failure", "stopped_at"]
-    deadlock, error = (row.split() for row in rows[1:])  # the first row is the table's rule
+    deadlock, error = (row.split() for row in rows[1:3])  # the first row is the table's rule
     assert deadlock[:3] == ["1", "1", "failed"] and deadlock[4:] == ["deadlock", "30"]
     assert error[:3] == ["2", "1", "failed"] and error[4:] == ["-", "-"]
+    assert "errors:\n" in text and "configuration 2, replication 1: " in text and "model error" in text
+    assert main(["experiment", "results", summary["run_id"], "--project", str(spec.root), "--json"]) == 0
+    missing = envelope(capsys)["missing"]
+    assert [bool(item["error"]) for item in missing] == [True, True]  # the deadlock's message and the error's

@@ -174,6 +174,7 @@ def test_to_dict_is_bounded_json_with_runtime_flags(store):
             "stopped_at": None,
             "kpis": None,
             "diagnosis": None,
+            "error": None,
         },
         {
             "configuration": 1,
@@ -184,6 +185,7 @@ def test_to_dict_is_bounded_json_with_runtime_flags(store):
             "stopped_at": None,
             "kpis": None,
             "diagnosis": None,
+            "error": None,
         },
     ]
     assert document["failures_by_kind"] == {}

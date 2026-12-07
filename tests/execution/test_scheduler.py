@@ -391,6 +391,8 @@ def test_failed_replications_keep_their_kind_instant_and_kpis_out_of_the_means(t
         assert (deadlock.failure_kind, deadlock.stopped_at, deadlock.kpis) == ("deadlock", 30.0, {"cell/ticks": 3.0})
         assert (error.configuration, error.status) == (2, "failed")
         assert (error.failure_kind, error.stopped_at, error.kpis) == (None, None, None)
+        assert "model error" in (error.error or "") and "model error" not in (deadlock.error or "")
+        assert "two vehicles wait" in (deadlock.error or "")
         assert report.failures() == {"deadlock": 1}
         rows = {(row.label, row.kpi): row for row in report.table(0.95)}
         assert [rows[label, "cell/ticks"].n_succeeded for label in ("mode=ok/base", "mode=deadlock/base")] == [3, 2]

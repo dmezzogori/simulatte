@@ -72,7 +72,9 @@ class Missing:
     KPIs over the window up to that instant and the failure's diagnosis (``Diagnosis.to_dict()`` as the child stored
     it); the four are None for every other replication, and the diagnosis is None for a store written before it was
     kept. ``kpis`` holds the finite numbers only: a KPI that is infinite or NaN at the failure (a mean over an empty
-    window, for example) is left out, so that the report stays plain JSON.
+    window, for example) is left out, so that the report stays plain JSON. ``error`` is the message its last attempt
+    ended with, the failure's or the text of an exception in the model (None when the attempt kept none), so that a
+    replication in error can be read.
     """
 
     configuration: int
@@ -83,6 +85,7 @@ class Missing:
     stopped_at: float | None
     kpis: Mapping[str, float] | None
     diagnosis: Mapping[str, Any] | None = None
+    error: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -94,6 +97,7 @@ class Missing:
             "stopped_at": self.stopped_at,
             "kpis": None if self.kpis is None else dict(self.kpis),
             "diagnosis": None if self.diagnosis is None else dict(self.diagnosis),
+            "error": self.error,
         }
 
 
@@ -191,6 +195,7 @@ class ExperimentReport:
                 item["stopped_at"],
                 _finite(item["failure_kpis"]),
                 item["failure_diagnosis"],
+                item.get("error"),
             )
             for item in self._replications
             if item["status"] not in _SUCCESS
