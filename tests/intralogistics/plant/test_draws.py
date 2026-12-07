@@ -167,13 +167,18 @@ def test_sampler_forms() -> None:
 
 
 def test_sampler_converts_decimal_parameters_once() -> None:
-    """The parameters are converted from ``Decimal`` with ``float()`` when the sampler is made, not at each draw."""
-    params = {"mean": Decimal("2.5")}
-    dist = Dist("exponential", params)
+    """The parameters are converted from ``Decimal`` with ``float()`` when the sampler is made, not at each draw:
+    replacing the parameters of the (frozen) ``Dist`` afterwards does not change the draws."""
+    dist = Dist.exponential(Decimal("2.5"))
     draw = sampler(dist, Scripted(0.5, 0.5))
-    params["mean"] = Decimal("100")  # a later edit does not reach the sampler
+    object.__setattr__(dist, "params", {"mean": Decimal("100")})
     assert draw() == pytest.approx(-math.log(0.5) * 2.5, rel=1e-12)
     assert draw() == pytest.approx(-math.log(0.5) * 2.5, rel=1e-12)
+
+
+def test_sampler_refuses_an_unknown_form() -> None:
+    with pytest.raises(ValueError, match="no draw for the form 'weibull'"):
+        sampler(Dist("weibull", {"shape": Decimal(1)}), random.Random(1))  # ty: ignore[invalid-argument-type]
 
 
 FORMS = [
