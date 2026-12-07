@@ -171,7 +171,96 @@ staged pallets wait for their truck. At the end of each of the 21, `ByAppointmen
 
 ## Scenario runs
 
-To be written (Task 57).
+Task 57, first part (2026-12-07), CPython 3.14.3 on macOS (arm64). Every run below uses `plant_controller` with
+registry names only (`named_controller(config)`: `SR01_POLICIES`, with `ThresholdThenFull` for SR-02) and
+`builtin_demand(composer=FixedComposer())`, with `PlantInvariants` after every event, and so plan 3's lane checks and
+W72's aisle check, since every one of these scenarios has `congestion`. The tests are in
+`tests/intralogistics/plant/test_named_scenarios.py`. The missions slots of SR-02 and AC-53 are Task 56's recording
+subclasses (`Checked`, `CheckedC`), which decide as the registry's classes do and record each question; the
+determinism runs use the registry's classes themselves.
+
+Before the tests, a refactoring that changes no expectation (its own commit, `test(plant): make the SR-01 run and the
+chronology comparison reusable`): `run_sr01` takes `controller=` and `demand=`, and plan 3's AC-55 comparison is
+`test_chronology.compare(fixture, recorded, by_vertical=False)`, with `expected_kpis`, `assert_run_kpis` and
+`assert_window_kpis` for the KPIs; plan 3's test calls them and passes unchanged.
+
+### AC-55 with named policies
+
+`test_ac55_sr01_order_1_with_named_policies` compares SR-01's run to 3600 with the chronology derived by hand under
+W88's reservation (`fixtures/sr01_order1_named_chronology.json`, the section "SR-01 order 1 chronology with named
+policies, reading R (reservation)" below), by the shared comparison with rack positions compared by (rack, vertical,
+level) (P4-D15).
+
+**Outcome: the run agrees with the hand chronology on its first run, with no difference.** All 165 events happen once,
+at the derived instants within 1e-9 s, in the derived order within each instant; the three `assumed_order` groups come
+in the order assumed (so the plant does that work in the holders' hooks, as the derivation assumed); the missions carry
+the derived vehicles, pallets, positions and (A, B) ids; the counts agree (no traffic, stuck, operational or lane
+wait). The interrupted rest moves of `B-1` (assumptions 19 and 20 and open point 4 of the derivation, which no earlier
+chronology covered) come to rest on the derived nodes `SA0.0:3.6`, `SA0.0:2.7`, `SA0.0:1.8`, `SA0.0:3.4` and
+`SA0.0:2.5`, at the derived instants. No value of the fixture was changed, and no difference had to be investigated.
+
+P4-D15 was exercised: `RandomNearestSlot` drew the other side of `W0:0` level 0 for A1 (`rack-W0/2`, the fixture's
+`rack-W0/0`), and the smaller side for A2 to A6; B1 took `pallet-1` from `rack-W0/2`. The side is drawn from
+`policy.storage` and is not pinned (W53).
+
+What the derivation states beyond the fixture, read from its "Orders 2 and 3" before the run, also holds and is
+asserted: the C missions' ids are `mission-24`, `-27`, `-30`, `-32`, `-34`, `-35` (from 0; the derivation's 25, 28, 31,
+33, 35, 36 from 1); order 2's last B mission is confirmed at 1541.598 (1538.5 + 2 s) and concludes at 1596.549 by
+`B-1`; order 3's six A missions are confirmed at 1805, 1831.9, 1855.1, 1879.2, 1904.2 and 1930.1; order 3 is assigned
+`area-0.0` at 2023.3, where its first B mission is confirmed for `B-1`.
+
+KPIs. Orders 1 and 2 complete in the run to 3600 (orders 1 to 3 complete, at 2052.3, 2653.9 and 3252.3, as with the
+test policies). Order 1's lateness 0, yard wait 0, dock stay 252.3 s and C missions' mean time 42.05 s follow from the
+chronology and equal those computed from the run's events. The second run, to 2400.5 s (`KPI_HORIZON`, `O_W` order 1
+alone), gives `orders_due` 1, `orders_completed` 1, `lateness_mean` 0, `dock_stay_count` 1, `dock_stay_mean` 252.3,
+`c_missions` 6, `c_mission_time_mean` 42.05 and the yard waits of orders 1 and 2 (`yard_wait_count` 2, mean 0).
+
+### SR-02
+
+`test_sr02_runs_to_its_horizon_with_named_policies`: SR-02 runs to 3600 with no failure (4,697 steps, 11,886 events).
+AC-48's facts hold again, as plan 3b's test states them: at 0 the charging slot's only decisions send `A-1`, `B-1` and
+`C-1` to the stations of their interfaces; each leaves its parking place at 0 as it leaves the parking node, arrives
+after 11 m at 13.0 s with 0.1989 kWh, charges 801.1 s to 814.1 and takes no mission before its `charging.left`, which
+frees the station's place as it leaves the station's node; no mission is confirmed before 814.1. Review Focus 4
+(P4-D8): the A mission of order 1's first pallet (`pallet-0` on `stand-L1/0`, ready at 605) is confirmed at 814.1, the
+instant of `A-1`'s `charging.left`, at a question of the missions slot with `PLACE_FREED` raised. Each vehicle charges
+once. Orders 1 to 3 complete, at 2052.3, 2653.9 and 3252.3, SR-01's instants; 30 A, 30 B and 18 C missions conclude;
+no traffic wait.
+
+### AC-53
+
+`test_ac53_sr03a_d_with_named_policies`: SR-03A, seed 20261129, `WaitOnly`, an order every 300 s (eleven orders,
+issued 300 to 3300 s), runs to 3600 with no failure (9,428 steps, 23,700 events). **AC-53 holds.** Each of `AB-1` to
+`AB-4` concludes A and B missions (A/B: 19/15, 14/17, 10/10, 23/9); `C-1` and `C-2` conclude 21 C missions each. At
+every event at most one vehicle is in each row and in each aisle zone (the invariants' checks); 49 traffic waits start,
+none naming a lane zone (F-34) or an aisle zone; no answer of either missions slot names a held aisle or a held row.
+Orders 1 to 7 complete, at 1686.1, 1989.3, 2286.1, 2589.3, 2886.1, 3189.3 and 3486.1, the instants of plan 3b's
+SR-03A gate with the test policies; orders 8 to 11 are open at 3600. No stuck wait; `traffic_wait_open_max` 0.
+
+### Determinism (R-05)
+
+The three runs of fixed demand have these digests (`env.fingerprint().digest`), pinned in the test:
+
+| Run | Digest |
+|---|---|
+| SR-01 | `9f0550387999cc8d31978c179835fdf09d71678db6bb3b02f3473003b2e322ed` |
+| SR-02 | `3e20ea6245e8395775039a5933d1642441e795f45ace057fce44ea6f6c2cdf8b` |
+| SR-03A (an order every 300 s) | `5b4e0fea2e0f2c14892ff7be89a4e988a8ca6511cbf0b536c37b19209a9343ce` |
+
+For each of the four runs, `test_r05_a_subscriber_changes_nothing` runs it with a full trace recorder, every collector
+of `Plant.attach_kpis` and `PlantInvariants`, and again with the digest as its only subscriber: the digest, the demand
+trace's hash and the state of every named stream are equal, and the trace records that digest.
+`test_r05_the_digest_is_equal_across_hash_seeds` runs each in two fresh processes with `PYTHONHASHSEED` 0 and 1: both
+give this process's digest, the pinned one for the three of fixed demand.
+
+The fourth run is SR-01 with drawn demand, the plant that `examples/plant_reference.py` is to carry (the stage's
+amendment): 12 SKUs, code shares 0.2, 0.3, 0.5, pallet shares 0.5, 0.3, 0.2, four profiles, degrees 1 to 2, simplified
+at 45 %, `Q` 6, interarrival exponential(600), lead 1200 s equal to `k`. The example does not exist yet (Task 59
+writes it), so the test takes the same plant from `test_generator.ac31_config()`, prepared by `prepare_demand`
+(`profile_seed` 9960710). It runs to 3600 with no failure (five orders issued, three completed) and its digest is equal
+across the two processes and with and without the recorder; it is not pinned, because its demand is drawn (W53).
+
+Times, CPython 3.14.3, one process, no coverage: each test of the module under 4.3 s, the module 25 s.
 
 ## SR-03A under WaitOnly
 

@@ -2,15 +2,20 @@
 reports it. The measurements themselves are not tests.
 
 ``benchmarks/plant_policy_safety.py`` (Task 56): two worlds of the legality benchmark, run in this process.
+``benchmarks/plant_deadlock_survey.py`` (Task 57): one seed of each part of the SR-03A survey, each in a fresh worker
+process, and its summary; the families' rows checked against the test support's.
 """
 
 from __future__ import annotations
 
+import json
 import sys
+from pathlib import Path
 
 import pytest
 
-from benchmarks import plant_policy_safety
+from benchmarks import plant_deadlock_survey, plant_policy_safety
+from tests.intralogistics.plant.support import SR01_ROWS, SR03A_ROWS
 
 # The lines these tests run are the library's, covered by the rest of the suite: they run without coverage's tracer
 # (`pause_coverage`, see `tests/conftest.py`).
@@ -61,3 +66,118 @@ def test_plant_policy_safety_reports_an_illegal_world(capsys: pytest.CaptureFixt
         "congestion on: 1 worlds" in out
         and "waits naming a lane zone: held 0, gated 1 (waits for a row); bundled 2" in out
     )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
+@pytest.mark.timeout(60)  # measured: 3.8 s with its two fresh worker processes
+def test_plant_deadlock_survey_runs_two_seeds(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The survey's constant part on seed 20261129 (AC-53's set-up) and its random part on 9960400 (``DrawnDemand``),
+    each in a fresh worker process: both reach 3600 with no failure, and each JSON line holds the outcome, the KPIs the
+    record needs, the two standstill rules and the lines' wait for a pick-up; the summary reads them back."""
+    out = tmp_path / "survey.jsonl"
+    argv = ["--seeds", "20261129", "--random", "9960400", "--jobs", "2", "--limit", "200", "--out", str(out)]
+    assert plant_deadlock_survey.main(argv) == 0
+    printed = capsys.readouterr().out
+    assert "a fresh process per run" in printed and printed.rstrip().endswith("exit status 0")
+    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    assert [(row["family"], row["part"], row["seed"], row["outcome"]) for row in rows] == [
+        ("sr03a-d", "constant", 20261129, "completed"),
+        ("sr03a-drawn", "random", 9960400, "completed"),
+    ]
+    for row in rows:
+        assert row["end"] == 3600.0 and row["traffic"] == "wait-only" and row["invariants"] is True
+        assert row["standstill"] == {"stuck_and_open": False, "open_or_idle": False}
+        kpis = row["kpis"]
+        for name in (
+            "fleet-AB/stuck_waits",
+            "fleet-C/stuck_waits",
+            "coordinator/traffic_wait_open_max",
+            "coordinator/time_since_last_mission",
+            "coordinator/orders_completed",
+            "coordinator/a_mission_time_mean",
+            "fleet-AB/waits",
+            "fleet-AB/deadlocks_resolved",
+            "fleet-AB/give_ups",
+        ):
+            assert name in kpis, name
+        assert sorted(row["line_wait"]) == ["stand-L1", "stand-L2", "stand-L3"] and row["window"] == 3600.0
+        assert all(0.0 <= share <= 1.0 for share in row["line_wait_share"].values())
+        assert row["orders_completed"] > 0 and row["interpreter"].startswith(("CPython", "PyPy"))
+    assert rows[0]["orders_issued"] == 11  # an order every 300 s, from 300 to 3300 s
+    assert plant_deadlock_survey.main(["--summary", str(out)]) == 0
+    summary = capsys.readouterr().out
+    assert "family sr03a-d (traffic wait-only, policy named, invariants True):" in summary
+    assert summary.count("failure rate 0/1 (0.0 %); W71's first residual 0, other 0") == 2
+
+
+def test_plant_deadlock_survey_reports_failures_and_defects(capsys: pytest.CaptureFixture[str]) -> None:
+    """The summary lists each failure with its shape and diagnosis, the runs that stood still with their rules, and the
+    runs cut or raised; its status is 1 for a ``stalled`` (a defect) or a run that raised."""
+    base = {"traffic": "wait-only", "policy": "named", "invariants": True, "interpreter": "CPython", "wall": 1.0}
+    failure = {
+        "kind": "deadlock",
+        "shape": "residual",
+        "time": 3512.1,
+        "vehicles": ["AB-1"],
+        "nodes": {"AB-1": "B:5"},
+        "held": {},
+        "requested": {},
+        "diagnosis": "d",
+    }
+    rows = [
+        {**base, "family": "f", "label": "seed=1", "seed": 1, "outcome": "deadlock", "failure": failure, "kpis": {}},
+        {
+            **base,
+            "family": "f",
+            "label": "seed=2",
+            "seed": 2,
+            "outcome": "stood_still",
+            "standstill": {"stuck_and_open": False, "open_or_idle": True},
+            "kpis": {"coordinator/time_since_last_mission": 700.0},
+            "orders_completed": 3,
+            "orders_issued": 5,
+        },
+        {**base, "family": "f", "label": "seed=3", "seed": 3, "outcome": "cut"},
+        {
+            **base,
+            "family": "f",
+            "label": "seed=4",
+            "seed": 4,
+            "outcome": "stalled",
+            "failure": {**failure, "kind": "stalled", "shape": None},
+        },
+    ]
+    assert plant_deadlock_survey.summarize(rows) == 1
+    out = capsys.readouterr().out
+    assert "failures by kind and shape: deadlock/residual 1, stalled 1" in out
+    assert "failure rate 2/4 (50.0 %); W71's first residual 1, other 1" in out
+    assert "seed=1 (seed 1) deadlock residual at 3512.100" in out and "stood still (W82, limit 600 s): 1" in out
+    assert "cut, past the step cap or raised: seed=3" in out and "DEFECT seed=4" in out
+
+
+def test_the_survey_families_rows() -> None:
+    """The rows of the investigation's families as Task 57's table defines them: spacing 600 gives SR-01's rows and
+    spacing 300 SR-03A's; the probe draws whole seconds below 3600 with six pallets an order; SR-04's rows are drawn
+    below 3,196,800 s with a deadline 7200 s after the appointment, at most 345,600 s after the issue; and the table's
+    run counts."""
+    assert plant_deadlock_survey.spacing_rows(600, 7)[:6] == SR01_ROWS
+    assert plant_deadlock_survey.spacing_rows(300, 10) == SR03A_ROWS
+    rows = plant_deadlock_survey.probe_rows(0, 600)
+    times = [t for t, _ in rows]
+    assert times == sorted(times) and all(t == int(t) and 0 < t < 3600 for t in times)
+    assert all(sum(q for _, q in composition) == 6 and all(q > 0 for _, q in composition) for _, composition in rows)
+    orders = plant_deadlock_survey.sr04_rows(20261129)
+    assert orders and all(order.issue < 3196800 for order in orders)
+    assert all(order.deadline == order.appointment + 7200 for order in orders)
+    assert all(172800 <= order.appointment - order.issue <= 345600 for order in orders)
+    counts = {name: len(family.runs) for name, family in plant_deadlock_survey.FAMILIES.items()}
+    investigation = ("sr01-fixed", "sr01_nb2-fixed", "sr01_nb2-random", "sr01_shared-fixed", "sr01_shared-random")
+    assert all(counts[name] == 50 for name in (*investigation, "sr03a-fixed", "sr03a-seed", "sr03a-random", "sr04"))
+    assert {name: counts[name] for name in ("sr04c-drawn", "sr04y-drawn", "sr04-shared", "sr04x-drawn", "swap")} == {
+        "sr04c-drawn": 30,
+        "sr04y-drawn": 20,
+        "sr04-shared": 30,
+        "sr04x-drawn": 30,
+        "swap": 3,
+    }
+    assert len(plant_deadlock_survey.FAMILIES) == 23  # the survey's constant part, the nine, the eleven, battery, swap

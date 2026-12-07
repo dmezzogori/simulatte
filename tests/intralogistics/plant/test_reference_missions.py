@@ -1124,7 +1124,8 @@ def test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock(case: str) -> None:
     checked_run(run.plant, steps=STEPS)()
     assert run.plant.env.failure is None and run.plant.env.now == 3600.0
     assert run.ab.broken == [] and run.c.broken == [] and run.lane_waits() == []
-    # 8 completed, observed in these runs; test_rows.py pins 8 for the same orders with its RowRule
+    # 8 completed, observed in these runs; test_rows.py pins 8 for the same orders in its run to 3600 with the row rule
+    # on (``RowRule`` in ``three``, ``NearestPallet(row_rule=True)`` in ``two``), after the deadlock without it
     assert sum(order.completed for order in run.plant.orders()) == 8
     # observed in these runs and traced in the acceptance record (Reference policies, "A wait for a lane zone")
     bundled = [(round(float(e.t), 3), e.agv, e.node) for e, kind in run.zone_waits if kind == "bundled"]
