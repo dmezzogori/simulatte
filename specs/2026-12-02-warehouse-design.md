@@ -946,8 +946,10 @@ The decisions taken while the plans were written that plan 3 builds or consumes,
   `traffic.wait_ended`), and that of `traffic_wait_open_max` in the runs that stood still, with the runs read by hand
   to tell the two apart; a threshold is taken only where the two do not overlap, and the measurement is repeated for
   each scenario family, since the duration of a wait that clears depends on the services and travels it waits for.
-  The review's run batches are a first sample: of 1,578 runs to the horizon, 26 reported a stuck wait and none had a
-  wait open longer than 600 s at the end; they were not run to measure this.
+  The review of stage 5 gives a first sample, not run to measure this: the oldest traffic wait open at any horizon of
+  its runs was 38.7 s (its §3), and its batch records, which are not kept in the repository, count 26 runs to the
+  horizon with a stuck wait among 1,578, 9 of them with no wait open at the end. No threshold is measured; the 600 s
+  of the guide's example is a user's choice.
 - **Plan 4:** the named policies with W77 and W78 and their chronology; the view's occupancy of rows and nodes
   (companion F-22); `StayInPlace` out of the named registry (W75 as corrected); the acceptance cases it owns.
 - **Davide:** the rulings W72 to W78, W79 to W87 (2026-12-07) and the decision on `Missing.diagnosis` were taken on his delegation or by the

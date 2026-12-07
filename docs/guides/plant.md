@@ -740,7 +740,7 @@ The diagnosis, `error.diagnosis`, gives the instant (`time`), the vehicles, miss
 
 **A failed run reports its KPIs over the window up to the failure** (R-08): `[t_0, t_stop]`, with `observed_duration` as the denominator (the stop less the warm-up) and `planned_duration` kept. Orders incomplete at the stop are censored there, not treated as incomplete at `t_1`. A run that fails **before the warm-up ends** has an empty window: every duration-based KPI is absent, `observed_duration` included, every count of `PlantKPIs` is 0, the fleet collectors report nothing (their window was not observed), and nothing uses the planned duration as a denominator.
 
-**A standstill is not a failure** (W82). A run can stand still to its horizon and end as a completed run: a vehicle waits behind another that nothing will move (a stuck wait open to the end), or the slots give no more missions (under [free flow](#traffic-backbones-rows-and-aisles) with `StayInPlace`, a vehicle left in the aisle holds it and retrieval stops; 24 A missions fill SR-01's rack, then no mission is given and no order completes). Its KPIs are those of a plant that stopped, and an experiment averages them with the good replications. Three KPIs show it: `fleet-<key>/stuck_waits`, 0 when no wait was stuck (W81); `coordinator/traffic_wait_open_max`, the age of the oldest wait open at the end; and `coordinator/time_since_last_mission`. **A replication with a stuck wait open at its end must be read before it is averaged**: open its trace (a replication recorded at `kpi` level is rerun at `full` level with `simulatte replay`) and decide whether it measures the policy or a defect of it. To exclude such replications, filter the completed ones by these KPIs and compute the statistics again; the limit is yours to choose:
+**A standstill is not a failure** (W82). A run can stand still to its horizon and end as a completed run: a vehicle waits behind another that nothing will move (a stuck wait open to the end), or the slots give no more missions (under [free flow](#traffic-backbones-rows-and-aisles) with `StayInPlace`, a vehicle left in the aisle holds it and retrieval stops; 24 A missions fill SR-01's rack, then no mission is given and no order completes). Its KPIs are those of a plant that stopped, and an experiment averages them with the good replications. Three KPIs point to it: `fleet-<key>/stuck_waits`, 0 when no wait was stuck (W81); `coordinator/traffic_wait_open_max`, the age of the oldest wait open at the end; and `coordinator/time_since_last_mission`. The last pools the three mission types, so it grows only when no mission of any type concludes: in the free-flow case above A missions keep concluding until the rack is full, and there are no waits under free flow. Read `coordinator/b_missions`, `coordinator/c_missions` and `coordinator/orders_completed` with it. **A replication with a stuck wait open at its end must be read before it is averaged**: open its trace (a replication recorded at `kpi` level is rerun at `full` level with `simulatte replay`) and decide whether it measures the policy or a defect of it. To exclude such replications, filter the completed ones by these KPIs and compute the statistics again. The block below selects a replication with a stuck wait reported and a wait still open at its end (the KPIs cannot tell that the open wait is the stuck one; its trace can), and, with a limit that is yours to choose and was not measured, one whose plant stood still without a stuck wait: a wait open, or no mission concluded, for at least the last `limit` seconds:
 
 ```python
 from simulatte.execution.store import RunStore
@@ -752,19 +752,21 @@ with RunStore.open(".simulatte") as store:
     replications = store.replication_kpis(summary["run_id"])  # {(configuration, index): {name: value}}, completed only
 
 
-def stood_still(kpis, limit=600.0):
-    """A wait open for at least the last `limit` seconds, or no mission concluded in them."""
-    return kpis["coordinator/traffic_wait_open_max"] >= limit or kpis["coordinator/time_since_last_mission"] >= limit
-
-
 def had_stuck_waits(kpis):
     """A wait reported stuck in the window, in any fleet, whether or not it cleared."""
     return any(value > 0 for name, value in kpis.items() if name.endswith("/stuck_waits"))
 
 
+def stood_still(kpis, limit=600.0):
+    """A stuck wait reported and a wait open at the end; or a wait open, or no mission concluded, for `limit` s."""
+    open_wait = kpis["coordinator/traffic_wait_open_max"]
+    if had_stuck_waits(kpis) and open_wait > 0:
+        return True
+    return open_wait >= limit or kpis["coordinator/time_since_last_mission"] >= limit
+
+
 read_first = sorted(key for key, kpis in replications.items() if stood_still(kpis))
 print("read before averaging:", read_first)
-print("with a stuck wait:", sorted(key for key, kpis in replications.items() if had_stuck_waits(kpis)))
 kept = [
     kpis["coordinator/orders_completed"]
     for key, kpis in replications.items()

@@ -203,7 +203,7 @@ class Plant:
 
     def attach_kpis(self) -> PlantCollectors:
         """Attach the plant's KPIs (companion §14, design §6.6) and return them: :class:`PlantKPIs` on the
-        coordinator (M-01 to M-09, M-11), and plan 1's ``FleetKPIs`` (M-10, the charges and energy of M-12) and
+        coordinator (M-01 to M-09, M-11, M-13), and plan 1's ``FleetKPIs`` (M-10, the charges and energy of M-12) and
         ``TrafficKPIs`` (the waits, stuck waits and deadlocks of M-12) of every fleet, by its key of :attr:`fleets`.
 
         ``RuntimeError`` naming ``attach_kpis`` once the environment is activated, and ``ValueError`` when a collector

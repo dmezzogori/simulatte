@@ -555,6 +555,11 @@ def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
     with RunStore.open(root / ".simulatte") as store:
         report = ExperimentReport(store, summary["run_id"])
         assert report.failures() == {"battery_depleted": 4}
+        # W82: the guide's exclusion of replications that stood still reads these per completed replication
+        completed = store.replication_kpis(summary["run_id"])
+        assert sorted(completed) == [(0, 0), (0, 1)]
+        for kpis in completed.values():
+            assert {"coordinator/traffic_wait_open_max", "coordinator/time_since_last_mission"} <= set(kpis)
         missing = report.missing()
         assert [(item.configuration, item.index) for item in missing] == [
             (configuration, index) for index in (0, 1) for configuration in (1, 2, 3)

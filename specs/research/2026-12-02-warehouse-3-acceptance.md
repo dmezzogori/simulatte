@@ -155,7 +155,10 @@ item: W82. Expectations that moved or gained a value, all in `tests/intralogisti
   `fleet-B/stuck_waits` 1, `traffic_wait_open_max` 397.2, `time_since_last_mission` 600) and
   `::test_w82_free_flow_with_stay_in_place_stops_the_plant` (the review's first hour, D10: under free flow with
   `StayInPlace` 24 A missions fill the rack, none of B or C, no order completes, the last mission concludes at 2627.7
-  and `time_since_last_mission` is 972.3; no wait is open).
+  and `time_since_last_mission` is 972.3; no wait is open). After the task's review the first of these gained a run
+  that fails at 17 (W = `[10, 17]`, both measured at the failure: 5 and 3), and
+  `tests/intralogistics/plant/test_failures.py::test_r08_failed_replications_in_an_experiment` asserts that
+  `RunStore.replication_kpis` holds both KPIs for each completed replication, as the guide's block reads them.
 
 One generated trace fixture moved, regenerated with `tests/fixtures/traces/generate.py`: the run's KPIs in
 `example_plant.simtrace` gain `coordinator/time_since_last_mission` 8.400000000003274 and

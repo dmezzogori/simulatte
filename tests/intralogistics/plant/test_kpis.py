@@ -18,7 +18,7 @@ import pytest
 import simpy
 
 from simulatte.events import DomainEvent
-from simulatte.failures import RunFailure
+from simulatte.failures import Diagnosis, RunFailure, fail
 from simulatte.intralogistics.agv import AGVState
 from simulatte.intralogistics.control import Charge, Trigger
 from simulatte.intralogistics.events import (
@@ -352,7 +352,8 @@ def test_w82_the_oldest_open_wait_and_the_time_since_the_last_mission() -> None:
     open wait is 10. A C mission concluded at 8, before ``t_0``, and another at 14: the time since the last mission is
     6. In a second run no vehicle of the plant waits at the end (A-1's wait ends at 19; a wait of a vehicle outside the
     plant from 5 is ignored) and the only mission concluded at 8: the oldest open wait is 0 and the time since the last
-    mission runs from the window's start, 10."""
+    mission runs from the window's start, 10. In a third run the script fails the run at 17 (R-08, W = [10, 17]) with
+    B-1 waiting since 12 and a mission concluded at 14: both are measured at the failure's instant, 5 and 3."""
     config = sr01_config().with_overrides({"run.warm_up": 10, "run.observation_duration": 10})
 
     def started(agv: str) -> TrafficWaitStarted:
@@ -396,6 +397,23 @@ def test_w82_the_oldest_open_wait_and_the_time_since_the_last_mission() -> None:
     assert (kpis["traffic_wait_open_max"], kpis["time_since_last_mission"]) == (10.0, 6.0)
     kpis = run([(4.0, started("A-1")), (5.0, started("outside-1")), (19.0, ended("A-1")), *mission("m-1", 6.0, 8.0)])
     assert (kpis["traffic_wait_open_max"], kpis["time_since_last_mission"]) == (0.0, 10.0)
+
+    plant = empty_plant(config)
+    env = plant.env
+    PlantKPIs(plant).attach(env)
+
+    def failing() -> Iterator[simpy.Event]:
+        yield from emitting(env, [(12.0, started("B-1")), *mission("m-1", 11.0, 14.0)])
+        yield env.timeout(17.0 - env.now)
+        fail(env, "stalled", "a scripted failure", Diagnosis(time=float(env.now)))
+
+    env.process(failing())
+    with pytest.raises(RunFailure):
+        checked_run(plant, steps=STEPS)()
+    assert env.now == 17.0
+    kpis = plant_kpis(plant)
+    measured = ("observed_duration", "traffic_wait_open_max", "time_since_last_mission")
+    assert [kpis[name] for name in measured] == [7.0, 5.0, 3.0]
 
 
 # --- AC-34 and Review Focus 3 and 5 ----------------------------------------------------------------------------------

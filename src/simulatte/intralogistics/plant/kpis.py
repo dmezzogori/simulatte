@@ -342,7 +342,7 @@ class _Vehicle:
 
 
 class PlantKPIs(Collector):
-    """The plant's KPIs over the observation window (M-01 to M-09, M-11, R-08), keyed ``"coordinator/<name>"``.
+    """The plant's KPIs over the observation window (M-01 to M-09, M-11, M-13, R-08), keyed ``"coordinator/<name>"``.
 
     The window is :func:`~simulatte.kpi.observation_window`: ``[t_0, t_1)`` after ``plant.run()``, ``[t_0, t_stop]``
     after a failure (R-08); `D` below is its length, the effective duration. With ``D <= 0`` every KPI divided by `D`
