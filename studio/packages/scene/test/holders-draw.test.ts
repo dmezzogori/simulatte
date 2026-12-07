@@ -8,6 +8,7 @@ import { boundToSprite, drawBayLines, drawSmall, facilityBox, hitsFacility, line
 import {
   CELL_MIN_PX,
   OUTLINE_MIN_PX,
+  cellsAlong,
   dockBracket,
   drawOutlinedFill,
   drawOutlinedFrame,
@@ -183,6 +184,68 @@ describe("the groups of a rack", () => {
     const groups = rackGroups(odd, 2);
     expect(groups.map((g) => g.to - g.from)).toEqual([2, 2, 2, 1]);
     expect(groups.at(-1)!.total).toBe(6);
+  });
+});
+
+describe("the cells of a rack", () => {
+  // R1's placement is centred at x = 1.875, rotation 0, so a node at x lies at x - 1.875 along the rack
+  const withAisle = (xs: (number | null)[], bayWidth: number): [FacilityItem, RackShape] => {
+    const shape: RackShape = {
+      ...rack(R1),
+      bayWidth,
+      verticals: xs.length,
+      perVertical: new Uint16Array(xs.length),
+      aisle: xs.map((x) => (x === null ? null : { x, y: 0 })),
+    };
+    return [{ ...R1, shape }, shape];
+  };
+  const ranges = (xs: (number | null)[], bayWidth: number) => cellsAlong(...withAisle(xs, bayWidth));
+
+  it("are a bay centred on each node when the nodes are a bay apart", () => {
+    const cells = cellsAlong(R1, rack(R1));
+    expect(cells).toEqual([
+      { a0: -2.5, a1: -1.25 },
+      { a0: -1.25, a1: 0 },
+      { a0: 0, a1: 1.25 },
+      { a0: 1.25, a1: 2.5 },
+    ]);
+  });
+
+  it("meet halfway between nodes closer than a bay, in decreasing order too", () => {
+    const sorted = (cells: ReturnType<typeof ranges>) =>
+      cells.map((c) => [c!.a0, c!.a1]).sort((p, q) => p[0]! - q[0]!);
+    for (const xs of [
+      [1.875, 2.775, 3.675],
+      [3.675, 2.775, 1.875],
+    ]) {
+      const cells = sorted(ranges(xs, 1.2));
+      const expected = [
+        [-0.6, 0.45],
+        [0.45, 1.35],
+        [1.35, 2.4],
+      ];
+      cells.forEach(([a0, a1], i) => {
+        expect(a0).toBeCloseTo(expected[i]![0]!, 9);
+        expect(a1).toBeCloseTo(expected[i]![1]!, 9);
+      });
+    }
+  });
+
+  it("do not overlap across a vertical with no node", () => {
+    const cells = ranges([0, null, 1.0, 1.5], 1.2);
+    expect(cells[1]).toBeNull();
+    expect(cells[0]!.a1).toBeCloseTo(-1.375, 9);
+    expect(cells[2]!.a0).toBeCloseTo(-1.375, 9);
+    expect(cells[2]!.a1).toBeCloseTo(-0.625, 9);
+    expect(cells[3]!.a0).toBeCloseTo(-0.625, 9);
+  });
+
+  it("keep a bay's merge factor when the nodes are a bay apart up to rounding", () => {
+    // 0.3 + 1.2 i is not exact in binary: the gaps come out an ulp below 1.2, and 3 px at 2.5 px per metre is a bay
+    const [, shape] = withAisle([0.3, 1.5, 2.7, 3.9], 1.2);
+    expect(mergeFactor(shape, 2.5)).toBe(1);
+    const [, close] = withAisle([0.3, 1.2, 2.1, 3.0], 1.2);
+    expect(mergeFactor(close, 2.5)).toBe(2);
   });
 });
 

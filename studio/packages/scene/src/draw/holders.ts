@@ -86,15 +86,26 @@ export function footprintBox(item: FacilityItem, scale: number): FacilityBox {
 const tiny = (item: FacilityItem, scale: number): boolean =>
   item.width * scale < OUTLINE_MIN_PX || item.depth * scale < OUTLINE_MIN_PX;
 
-/** The smallest gap between two consecutive placed aisle nodes of a rack, or null when it has no such pair. */
+/** The smallest gap of each list of aisle nodes, kept while the list is the same object (built once per layout). */
+const GAPS = new WeakMap<readonly (Point | null)[], number | null>();
+
+/**
+ * The smallest gap between two consecutive placed aisle nodes of a rack, or null when it has no such pair. It is
+ * computed once per list of aisle nodes, which the static geometry builds once per layout object, so the static
+ * signature's merge factor stays constant in time per rack (P9).
+ */
 function smallestGap(shape: RackShape): number | null {
+  const kept = GAPS.get(shape.aisle);
+  if (kept !== undefined) return kept;
   let smallest = Infinity,
     last: Point | null = null;
   for (const p of shape.aisle) {
     if (p && last) smallest = Math.min(smallest, Math.hypot(p.x - last.x, p.y - last.y));
     if (p) last = p;
   }
-  return smallest > 0 && Number.isFinite(smallest) ? smallest : null;
+  const gap = smallest > 0 && Number.isFinite(smallest) ? smallest : null;
+  GAPS.set(shape.aisle, gap);
+  return gap;
 }
 
 /** Metres of a rack's bay: its bay width, else the smallest gap between two placed aisle nodes, else 1. */
@@ -108,8 +119,11 @@ function pitchOf(shape: RackShape): number {
  * closer than a bay, as in the plant), 1 when that is at most 1, and never more than the verticals.
  */
 export function mergeFactor(shape: RackShape, scale: number): number {
-  const gap = smallestGap(shape);
-  const wide = (gap === null ? pitchOf(shape) : Math.min(pitchOf(shape), gap)) * scale;
+  // a gap counts only when it is clearly shorter than the bay: an ulp below it (nodes on coordinates that are not
+  // exact in binary) keeps the bay, so a rack whose verticals stand a bay apart merges as before
+  const pitch = pitchOf(shape),
+    gap = smallestGap(shape);
+  const wide = (gap !== null && gap < pitch * (1 - 1e-9) ? gap : pitch) * scale;
   if (!(wide > 0)) return Math.max(1, shape.verticals);
   const k = Math.ceil(CELL_MIN_PX / wide);
   return k > 1 ? Math.min(k, Math.max(1, shape.verticals)) : 1;
@@ -192,6 +206,15 @@ export function cellsAlong(item: FacilityItem, shape: RackShape): ({ a0: number;
   const along = shape.aisle
     .slice(0, shape.verticals)
     .map((p) => (p ? (p.x - o.x) * o.c + (p.y - o.y) * o.s : null));
+  // the nearest placed vertical on each side by index, so that a vertical with no node between two does not let
+  // their cells overlap
+  const placed = (from: number, step: 1 | -1): number | null => {
+    for (let i = from; i >= 0 && i < along.length; i += step) {
+      const n = along[i];
+      if (n !== null && n !== undefined) return n;
+    }
+    return null;
+  };
   const cells: ({ a0: number; a1: number } | null)[] = [];
   for (let v = 0; v < shape.verticals; v++) {
     const a = along[v];
@@ -201,7 +224,7 @@ export function cellsAlong(item: FacilityItem, shape: RackShape): ({ a0: number;
     }
     let a0 = a - half,
       a1 = a + half;
-    for (const n of [along[v - 1], along[v + 1]]) {
+    for (const n of [placed(v - 1, -1), placed(v + 1, 1)]) {
       if (n === null || n === undefined || n === a) continue;
       const middle = (a + n) / 2;
       if (n < a) a0 = Math.max(a0, middle);
