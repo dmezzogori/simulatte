@@ -676,8 +676,8 @@ class _Validator(_Checker):
                 "network.cross_aisle_capacity",
                 n.cross_aisle_capacity,
                 "a transverse warehouse under congestion needs cross_aisle_capacity 2: with 1 the end aisles hold one "
-                "vehicle, a vehicle held out of a rack aisle waits on a node of capacity 1, and the SR-03A deadlock "
-                "reopens under WaitOnly (G-36); the configuration is accepted",
+                "vehicle, a vehicle held out of a rack aisle waits on a node of capacity 1, and the deadlock of "
+                "G-36 at the end aisles reopens under WaitOnly; the configuration is accepted",
                 "G-36",
                 "warning",
             )
