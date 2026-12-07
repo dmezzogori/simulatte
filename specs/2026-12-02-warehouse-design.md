@@ -6,7 +6,10 @@
   Plan 2 implemented on `feature/warehouse`: its code is that of the head of stage 4 (`83389e75` with the fix wave of
   its final review and ruling R1, W67); the commits that follow `83389e75` hold its documentation, the amendments to
   five documents and its acceptance record, `specs/research/2026-12-02-warehouse-2-acceptance.md`, whose long gates are
-  run on the final tree. Plans 3 to 5 are not implemented.
+  run on the final tree. Plan 3 implemented on `feature/warehouse`: its code is that of `f592cf7d` (the head of stage
+  5c, after the fix wave of its final review); the commit that follows holds the amendments to this document and to
+  the companion and the acceptance record, `specs/research/2026-12-02-warehouse-3-acceptance.md`, whose release gates
+  were run on that code. Plans 4 and 5 are not implemented.
 - **Baseline:** `main` at `814bde89` (version 0.18.0 released, plus CI and dependency commits; the PyPy lanes
   run PyPy 3.12).
 - **Branch:** `feature/warehouse`, from `main`. This work is the 0.19.0 release.
@@ -21,7 +24,7 @@
 - **Plans:** nine files, listed in §11 with their task ranges: `plans/2026-12-02-warehouse-1a-groundwork.md`,
   `-1b-fleet-layer.md`, `-1c-migration.md`, `-2-components.md`, `-3a-configuration-and-builder.md`,
   `-3b-rules-and-slots.md`, `-3c-trace-kpis-failures.md`, `-4-demand-and-policies.md`, `-5-studio.md`. Plans 1 (its
-  three files) and 2 are implemented (see the status); plans 3 to 5 are not.
+  three files), 2 and 3 (its three files) are implemented (see the status); plans 4 and 5 are not.
 - **Decision ids:** `W1` to `W78` (W66 closed by W68; W70 and W71 are Davide's rulings of 2026-12-06 at the gate of plan 3a, Task 37; W72 to W78 are
   rulings of the evening of the same day, taken by the coordinator on Davide's delegation, §4), recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
   were taken while the plans were written. Of those, Davide confirmed W36, W37, W46 to W50, W54 and W55 and ruled on
@@ -228,7 +231,7 @@ decision or a passage of §5 to §11, that passage has been corrected and the ea
 | W55 | Planning (plan 4 P4-D8, built by plan 3 Task 41); confirmed by Davide on 2026-12-02. A vehicle that has charged becomes free only when it leaves its station, which raises `PLACE_FREED`; the plant's mission slots listen to it, and missions C also to `MISSION_REVOKED`. Amends companion F-24. |
 | W56 | Planning (plan 1 Task 9, plan 2 Tasks 25, 28). The service nodes on which no vehicle may rest are every holder's service nodes (a buffer's node, a stand's node, a rack's aisle nodes, a staging area's positions, access nodes and junctions, a dock's node) and the charging stations' nodes. Amends §5.4's list. When the round checks the rule, and its exceptions: §5.4 (rewritten after the review of plan 1, M3). Confirmed by Davide on 2026-12-05 (blanket confirmation). |
 | W57 | Planning (plan 4 P4-D13). A reference policy's registry name is its class name, one per class; the routing reference is `ShortestDistanceRouter`. Amends companion §15 and §16.1. Confirmed by Davide on 2026-12-05 (blanket confirmation). |
-| W58 | Planning (plan 3 Task 48, built by plan 1 Task 3). Experiments record a failed replication's kind, its failure instant and its KPIs over the window up to the failure; it stays out of every mean and interval. States §5.7 and §6.6. Confirmed by Davide on 2026-12-05 (blanket confirmation). |
+| W58 | Planning (plan 3 Task 48, built by plan 1 Task 3). Experiments record a failed replication's kind, its failure instant and its KPIs over the window up to the failure; it stays out of every mean and interval. States §5.7 and §6.6. Confirmed by Davide on 2026-12-05 (blanket confirmation). Extended on 2026-12-07 by a decision of the controller of stage 5c (the final review of plan 3c, finding I2), which the coordinator may overturn: the failure's diagnosis is kept with the replication too and is read as `Missing.diagnosis`, from the store's replication key `failure_diagnosis`; None for a replication that did not end with a `RunFailure` and for a store written before the field (amendment at the end of plan 3). |
 | W59 | Decided by Davide on 2026-12-02, with his confirmation of W39 (built by plan 4 Tasks 56 and 57, with a hook of plan 1 Task 9 and a trigger of plan 3 Task 42). The reference mission policies, `ByAppointmentNearestVehicle` under separate and shared management and `ByAssignmentNearestVehicle`, never assign a mission whose destination or origin position lies in a staging row that another vehicle holds: a row in which another mission that is confirmed and not concluded has its staging-side position, or in which another vehicle still stands. So at most one active mission is in a row at a time and no vehicle of these policies waits at a row's junction; with three rows per column up to three vehicles still work in one area. When every row the policy could use is held it waits, and it is asked again on the triggers that free a row: a mission revoked (`MISSION_REVOKED`), a mission concluded (`VEHICLE_IDLE`) and a vehicle leaving a row (`ROW_LEFT`, new in plan 3). It is a rule of the reference policies, not a fixed rule of the plant: a user policy may queue vehicles for a row, and a deadlock that follows is a result about that policy. Companion F-34. |
 | W60 | Decided by Davide on 2026-12-03 (Open 1 of the review of stage 1). The default speed profile keeps slowing a vehicle in proportion to its battery level (`battery_degradation_fn`, as in 0.18.0): the default stays as it is, and the guide says that an undersized battery shows as a slow vehicle before it shows as a failure. A drain beyond the level, or a run that starts at rest with a level of 0 or one that does not cover the next arc, fails the run (W8). The plant's vehicles are not slowed (W52). |
 | W61 | Decided by Davide on 2026-12-03 (Open 2 of the review of stage 1). A vehicle in the retry delay after a give-up (its mission back at the head of its queue, the vehicle in `traffic_wait`, W28) may be moved out of the way: `Fleet.send` with purpose `make_way` and the coordinator's make-way accept it, as 0.18.0 moved the idle vehicle of a head-on pair after a give-up. Amends §5.7 and plan 1b, Tasks 9 and 10. |
@@ -245,7 +248,7 @@ decision or a passage of §5 to §11, that passage has been corrected and the ea
 | W72 | Decided on 2026-12-06 by the coordinator, on Davide's delegation (the rack-aisle deadlocks of SR-03A, SR-01 and SR-04 under `WaitOnly`; amended the same evening, 18:35). Built in plan 3b's closing work. A single-lane rack aisle is an exclusive block, as in real AGV and very-narrow-aisle installations: one vehicle in a block, the next waits outside it. The network declares each service aisle as one zone, `aisle:W<k>`, of capacity 1 with hold-back, as it declares a staging row (W37): its members are the aisle's non-crossing nodes and the pairs of consecutive ones inside each block, and no node of a cross aisle and no pair with one. A vehicle that finds the aisle held waits on the two-lane backbone or the cross aisle and never on a capacity-1 node of the aisle. The zone is one for the whole aisle and not one for each block, as the addendum of 18:35 first said: with a zone for each block SR-03A still deadlocked in 4, 10 and 9 of 50 runs in the investigation's three families (a vehicle in one block holds its zone and asks for the next block's across the internal cross aisle while another does the reverse); the addendum lets the prototype that passes decide the zone's nodes. No corridor is derived over such a zone: W67 is extended to aisle zones, built as a generic keyword `ReservationController(no_corridor=)` (node ids left out of corridor derivation, default empty, so a model that does not give it is unchanged) that the plant builder fills with the nodes of the aisle zones; `benchmarks/layout_safety.py` and `benchmarks/lane_safety.py` equal the values of plan 2's fix result. In a transverse warehouse the end aisles are two-lane, as the internal cross aisles are (companion G-36 amended), rather than one zone over an end aisle and every block that opens on it; real cross aisles at the ends of rack aisles are where vehicles pass and wait, the other choice makes a whole side of the warehouse exclusive and scales badly with the fleet, and in SR-03A the chosen one measured shorter missions (A 55.4 s against 66.8 s, B 73.6 s against 81.2 s). The acceptance record of plan 3 lists every expectation that moved (the geometry and the sizer's footprint did not: the end aisles already had their width, and two-lane is a capacity and passing rule); the generated zones equal the prototype's member by member. This is infrastructure, like the lanes of the staging rows (W16, W37): it holds whatever the slots decide, so a researcher's policy cannot deadlock two vehicles inside an aisle. `WaitOnly` stays the plant's reference traffic policy, since a benchmark's reference runs should not depend on a deadlock-breaking heuristic. `PlantInvariants` checks that no two vehicles are inside one aisle zone. The investigation found three mechanisms behind the failures, all from the corridor derived over a rack aisle, which lets a second vehicle follow the first in the same direction while every node of an aisle is a destination at which a vehicle stops and turns back: a follower at or beyond a leader that must leave by the far end (SR-01 with `N_B = 2`, SR-04); a follower nearer the entry than the leader, which is the corridor limit recorded under W67 (SR-01 shared); and the entry link of SR-03A shared by two aisles. **Second half, now W77:** the reference policies keep at most one active mission per rack aisle (a mission whose pick-up or drop-off is a slot of that aisle), mirroring W59 and companion F-34 for rows, so that waiters for one aisle do not fill a backbone node the vehicle leaving the aisle needs. It was suspended at 18:35 and lifted from suspension at 19:50; it is recorded and built as W77, a rule of the reference policies and not a check of the plant. Gate: SR-03A, SR-01 with `N_B = 2` and SR-01 with `management_AB = shared` run to their horizons under `WaitOnly` with the test policies and `PlantInvariants`, as committed tests; SR-01 as specified still matches its 171-event chronology; the three residuals of W71 stay pinned; the generic layer is unchanged, or the smallest change is justified in the result note and `benchmarks/layout_safety.py` and `benchmarks/lane_safety.py` are re-run against the values of plan 2's fix result (no generic world has an aisle zone). Fallback, already decided: if SR-03A, or SR-04 when plan 4 reaches it, still deadlocks under `WaitOnly` with W72 built, the gate is not weakened and no further rule is stacked: work stops with the trace. The number of orders SR-03A completes by 3600 s, and whether the sizer or the companion assumes two vehicles working in one aisle at once, are in the acceptance record of plan 3. The third residual of W71 (two vehicles on a backbone node waiting for a single-place rack access held by a third) no longer forms in the plant, whose waiters stand off the backbone node; the first two still deadlock (acceptance record of plan 3). After the review of the build, every node of an aisle zone is a service node (W56 lists a rack's aisle nodes; in a longitudinal warehouse this adds `W<k>:in` and `W<k>:out`), so that no vehicle rests in an aisle and holds it; a vehicle held out of an aisle waits on the node before the aisle's junction, as a waiter for a row does (companion G-38). Amends W67 (extended) and companion G-36 (end aisles, service nodes). |
 | W73 | Decided on 2026-12-06 by the coordinator, on Davide's delegation. W71's corrected wording stands: the limit of two-lane backbones remains, with its three pinned examples. (Annotation after W72's build: two of the three examples still deadlock; the third no longer forms in the plant and its two-lane run is a standstill, its single-lane run a head-on; acceptance record of plan 3.) |
 | W74 | Decided on 2026-12-06 by the coordinator, on Davide's delegation. W69 is confirmed: a rest or make-way move interrupted for a mission does not stop on a junction of the row the mission enters, with its recorded cost. |
-| W75 | Decided on 2026-12-06 by the coordinator, on Davide's delegation. `StayInPlace` is not among the plant's named rest policies in 0.19.0. A vehicle left where its mission ended stands on a service node of a rack, a row or a dock, which the plant refuses (companion F-13); a benchmark's list of reference policies does not carry one that fails by construction. The generic slot stays in the library and a user may pass it. For plan 4 (its registry and guide). |
+| W75 | Decided on 2026-12-06 by the coordinator, on Davide's delegation. `StayInPlace` is not among the plant's named rest policies in 0.19.0. Every plant mission ends on a service node (a rack's aisle node, a staging position, a dock node), where a `Stay` is invalid under a traffic controller that controls occupancy (companion F-13, `stay_on_service_node`). The stock slot does not answer `Stay` there: it sends the vehicle to the node of the standard search (W56), a parking area of its fleet when one has a place, so in the plant it never stays in place and is not a distinct reference policy. Under free flow the rule is not checked (§5.4) and it leaves vehicles on service nodes. It does not fail the run; a rest slot that answers `Stay` on a service node does. The generic slot stays in the library and a user may pass it. For plan 4 (its registry and guide). Wording corrected on 2026-12-07 by the last task of plan 3: as first recorded the reason read "a vehicle left where its mission ended stands on a service node of a rack, a row or a dock, which the plant refuses; a benchmark's list of reference policies does not carry one that fails by construction", which the building contradicted (the stock slot moves the vehicle off the node and nothing fails). The decision itself, not among the named policies, stands. |
 | W76 | Decided on 2026-12-06 by the coordinator, on Davide's delegation. A slot may read the demand's laws from the configuration (`view.config`), including the deviation law of truck arrivals, and never a realisation before its event. Knowing how punctual trucks are is what a real planner knows; with a constant deviation the scenario is deterministic and knowing the arrival is the scenario's nature. Companion D-72 and F-22 are worded so. |
 | W77 | Decided on 2026-12-06 by the coordinator, on Davide's delegation (W72's second half, lifted from suspension at 19:50 after the investigator's final report). The reference policies keep at most one active mission per rack aisle: a vehicle is not given a mission whose rack slot lies in an aisle held for it, an aisle being held while another vehicle is in it or another vehicle's confirmed mission has its rack service still to do there (an A mission until concluded, a B mission until its pallet is picked up). The plant raises `AISLE_LEFT` (subject the zone's id) when a vehicle departs from a node of an aisle zone to a node outside it, which the missions A and B slot listens to, so a policy that passed over a request is asked again without polling; the view answers `aisle_of(position)`, `vehicle_aisle(agv)` and `held_aisles(agv)`, a vehicle counting as in an aisle by the node its motion goes to while it moves, so that it is out of the aisle at the instant of that trigger. Evidence: with the zones alone 11 of 450 runs of the investigation's families still deadlock under `WaitOnly` (8 on SR-03A's internal cross aisle, 3 of one shape of SR-01 shared with random demand); with the rule 0 of 450, at 0 to 7 % fewer orders in the one-hour scenarios and none in SR-04 (the investigator's prototype). The 0 of 450 holds for the committed rule too: the review of the build ran it on the same nine families, every run to its horizon (SR-04 to 432,000 s) with no failure, mean orders SR-01 3.58, with `N_B = 2` 3.68, shared 3.70, SR-03A 5.82, 7.00 and 6.56, SR-04 48.06, and with the rule off equal to the commit before it run by run on 400 runs. It is a rule of the reference policies, as W59 is for rows, not a check of the plant: a user's policy that queues vehicles for one aisle meets W71's limit under `WaitOnly`, and the guide says so. Built in plan 3b's closing work in the test policies (on by default; `test_controller(aisle_rule=False)` switches it off for the comparison with the hand-derived chronology of SR-01's first order, whose fixture is never set to a run); plan 4's named reference policies carry it with W78's order of service. |
 | W78 | Decided on 2026-12-06 by the coordinator, on Davide's delegation (20:15). In plan 4's named reference policies a held aisle is given to the oldest open request whatever its fleet: A storage and B retrieval requests in one queue by the request's opening time, ties by request id. Reason: serving A requests first, as plan 3b's test policies do, starves retrieval in a single-aisle plant (in SR-01, B1 waits about 128 s, from 631.9 to 760.3, while A-1 chains its A missions into the one aisle), which no real warehouse control accepts and which would make the benchmark's baseline artificially weak on the staging side. Plan 4 measures it on the 450 runs of the investigation's families and keeps it only if no run deadlocks; otherwise work stops with the trace. One independent chronology of SR-01's first order with the rule on is derived by hand in plan 4 for the named reference policy once this order of service is fixed, before its regression compares. |
@@ -469,9 +472,11 @@ is in `traffic_wait` (companion M-10). A loaded vehicle never gives up.
 
 `RunFailure` carries the instant, the vehicles, missions, positions, held and requested resources involved, and
 for `invalid_decision` the slot, the view's inputs relevant to the decision, the decision and the violated rule.
-Resources are left as they were at the failure. Experiments store the kind, the failure instant and the KPIs up to
-it with the failed replication (W58) and report counts by kind; `paired` comparisons report how many pairs a failure
-removed.
+Resources are left as they were at the failure. Experiments store the kind, the failure instant, the KPIs up to
+it and the diagnosis with the failed replication (W58, as extended at the end of plan 3) and report counts by kind;
+`paired` comparisons report how many pairs a failure
+removed. (As built, the diagnosis of a `deadlock` carries the vehicles and the held and requested resources and no
+missions or positions: an open deviation, amendment at the end of plan 3.)
 
 ### 5.8 What is removed
 
@@ -584,7 +589,9 @@ line; retrieval at random, first in first out, nearest or farthest; missions by 
 nearest free vehicle, never into a staging row that another vehicle holds (W59); area assignment at release with
 the first free area; rest at the nearest parking area; charging `ThresholdThenFull`; traffic `WaitOnly`; routing by
 shortest distance (`ShortestDistanceRouter`). A reference policy's name is its class name (W57). `StayInPlace` is not among the plant's
-named rest policies (W75): it rests a vehicle on a service node, which the plant refuses. The generic slot stays in the library and a user may
+named rest policies (W75): every plant mission ends on a service node, where the stock slot answers no `Stay` and sends the vehicle to the node
+of the standard search, so in the plant it never stays in place and is not a distinct reference policy; it does not fail the run (wording
+corrected at the end of plan 3). The generic slot stays in the library and a user may
 pass it. The reference mission policies keep at most one active mission per rack aisle (W77, W72's second half), and give a held aisle to
 the oldest open request whatever its fleet (W78); a user's policy that queues vehicles for one aisle meets W71's limit under `WaitOnly`.
 
@@ -776,3 +783,118 @@ W37 and W46 to W48 on 2026-12-02; he confirmed D4 (W38) on 2026-12-05 with the o
   `truck.departed` are added; the state touches of the pallet and position events cover the new holder kinds.
 - **§7.** Studio reads schema 1.2 and draws the new kinds as plain glyphs until plan 5; a truck is not drawn.
 
+
+## Amendment at the end of plan 3 (2026-12-07)
+
+Plan 3 (Tasks 33 to 50, in three files) builds the plant layer of §6: the configuration and its validation, the sizer,
+the geometry and the generated network, `build_plant` with its preflight and demand intake, production, the plant's
+round, view and slots, the staging columns, commitment, the yard and admission, the management modes and charging in
+the plant, the demand trace, the KPI collectors, the failures of plant runs, and the plant's guide, example, API pages,
+skills and changelog. Its code is that of `f592cf7d`. The
+[acceptance record](research/2026-12-02-warehouse-3-acceptance.md) holds the evidence, every changed expectation, the
+gates and the decisions (P3-D1 to P3-D15 and the rulings of the work); the companion's "Amendments from plan 3" holds
+what the building corrected in the rules. The built-in demand generator and the named reference policies are plan 4's:
+plan 3's scenario runs use the test policies of `tests/intralogistics/plant/policies.py` and fixed or test-drawn
+demand.
+
+### What was checked
+
+The decisions taken while the plans were written that plan 3 builds or consumes, each against the code and its tests:
+
+| Decision | As built |
+|---|---|
+| W39 | Holds: every backbone node admits 2 and the arcs between consecutive ones pass (`BACKBONE_CAPACITY`); its limit is as W71 and W72 word it, with the examples pinned in `tests/intralogistics/plant/test_backbones.py` |
+| W44 | Holds: orders, area assignments, dock queues, the yard, commitments and dedications are plain objects recorded by events that touch no entity; a truck is an entity from its admission to its departure; the one new entity kind of the plant is `production_line` |
+| W45 | Holds: `composition` is validated only when present and no run of plan 3 reads it |
+| W49 | Holds: the plant's rules are one `MissionRules` (`PlantRules`), and `PlantCoordinator` fills `before_round`, `apply` and `inputs`, with its own `PlantTrigger` and registered rule names. The hooks did not cover three needs, for which the plant reads private names of the generic layer (follow-ups, below): its view replaces the generic one by assigning `Coordinator._view`; the companion id of a violated rule reaches the diagnosis through an override of `Coordinator._invalid`; the plant's controller imports `control._listening` |
+| W50 | Holds: production assignment, then admission, once per settle pass in `before_round`; admission is checked at once when an area assignment is applied |
+| W51 | Holds: `build_plant` uses the environment's seed and raises `ValueError` when `env.warmup` differs from `run.warm_up`; `plant_environment(config)` builds the environment from `run.seed` and sets the warm-up with `configure_kpis`. In a managed run the warm-up comes from the stopping policy of the model's declaration, which must equal `run.warm_up` |
+| W52 | Holds: the builder gives every speed profile a battery degradation of 1 |
+| W72 | Holds, read against the acceptance record. The zones: SR-01's `aisle:W0` has `W0:in`, the six verticals and `W0:out` with their 7 pairs; in SR-03A each of `aisle:W0` and `aisle:W1` has its six verticals and four pairs, and no crossing node. The counts: `benchmarks/layout_safety.py` and `benchmarks/lane_safety.py` equal the values of plan 2's fix result, measured again on `f592cf7d` (the record's Gates); SR-03A completes 7 of its 10 orders by 3600 s. The moved expectations are the record's "Changed expectations", under W72 and the review of W72. One precision: "waits on the two-lane backbone or the cross aisle" reads "waits on the node before the aisle's junction", which in SR-01 is the line node `L1` for a vehicle of fleet A (companion G-38's known limit) |
+| W73, W74 | Hold as recorded |
+| W75 | The decision stands; its reason was contradicted by the building and is corrected in its row and in §6.4 (below) |
+| W76 | Holds: `PlantView.config` shows the configuration with its demand laws; no view shows a deviation or an actual arrival before the truck arrives |
+| W77 | Holds in the test policies, on by default, with the trigger `AISLE_LEFT` and the view's `aisle_of`, `vehicle_aisle` and `held_aisles`; with the rule the gates pin 3, 0 and 5 waits for an aisle zone (SR-03A, SR-01 with `N_B = 2`, SR-01 shared). The named reference policies carry it in plan 4 |
+| W78 | Plan 4's; nothing of it is built |
+
+### Corrections and additions
+
+- **W75 and §6.4, wording corrected.** The row gave as its reason that `StayInPlace` leaves a vehicle on a service
+  node, which the plant refuses, so that the policy fails by construction. The stock slot does not: on a service node
+  under a controller of occupancy it answers no `Stay` and sends the vehicle to the node of the standard search, a
+  parking area of its fleet when one has a place (`simulatte.intralogistics.policies`; found by Task 49 while writing
+  the guide). The plant's missions all end on service nodes, so there the slot never stays in place and is not a
+  distinct reference policy; a rest slot that answers `Stay` on a service node is what fails the run
+  (`stay_on_service_node`). Measured with the test policies: SR-01 with `StayInPlace` as its rest slot has the digest
+  of SR-01 with `NearestParking`, and SR-03A completes the same seven orders at the same instants with every rest
+  decision a move to a parking area (the acceptance record's Gates). This corrects the wording of a ruling of the
+  coordinator and is recorded as such; the decision, not among the named policies, is unchanged.
+- **§5.4 and the plant: nothing of the service-node rule is checked under free flow.** §5.4 already says so. The
+  companion's F-33 said that every rule that is not circulation holds under free flow; it now names F-13 as the
+  exception, and the plant's guide says the same.
+- **§5.7 and W58: the diagnosis of a failed replication, a decision of the controller of stage 5c** (the final review
+  of plan 3c, finding I2; the coordinator may overturn it). W58 kept a failed replication's kind, instant and KPIs.
+  The release's goal needs the diagnosis too: without it a user of experiments learns that a replication ended as
+  `invalid_decision` or `battery_depleted` and not which rule, slot, vehicle or arc. `Missing` gains the field
+  `diagnosis` (the `Diagnosis.to_dict()` the child stored, None for a replication that did not end with a
+  `RunFailure`), read from the new key `failure_diagnosis` of the store's replication record, which comes from the
+  same attempt details that give the kind, the instant and the KPIs. The change is additive: a store written before
+  it reads None, and no schema changes. Cost if wrong: one field on plan 1's `Missing`, default None, to remove. One
+  plan 1 test pins the record's keys and gained the key (the acceptance record's "Changed expectations").
+- **§5.7: what a deadlock's diagnosis carries, an open deviation.** "`RunFailure` carries the instant, the vehicles,
+  missions, positions, held and requested resources involved" holds for `invalid_decision` and `battery_depleted`. The
+  diagnosis of a `deadlock`, built by plan 1's `ReservationController`, carries the instant, the vehicles, what each
+  holds and what each requests, and the vehicles whose resolution was tried; its missions and positions are empty.
+  Recorded by plan 3 (companion R-06), not fixed: it is generic code.
+- **§6.5: how a run is given a trace, the format and its hash.** The `demand` argument of `build_plant` is a demand
+  factory (a callable that receives the demand's context, with its named streams, and returns a generator) or a
+  `DemandTrace`. A factory may carry a `check(config)` that the builder calls before building. The plant records every
+  order it issues as `plant.demand_trace`; when the environment has an artifacts directory it also writes the file
+  `demand-trace.jsonl` there, the header at activation and one line at each issue, so a run stopped by an error leaves
+  the orders it issued. A managed run collects artifacts only after a successful run. The file is canonical JSON Lines:
+  UTF-8, a header line `{"schema":"simulatte.demand-trace","skus":[...],"version":1}`, then one line for each order with
+  the keys `appointment`, `composition`, `deadline`, `deviation`, `issue`, `profile` and `sequence`, sorted, without
+  whitespace, each time a float in its shortest round-trip text and each count an integer. Nothing else is written, so
+  the bytes are a function of the orders alone and the trace's identity is the SHA-256 of the file, the same on every
+  interpreter; a file with any non-canonical byte is refused on reading. A run given a trace is refused before
+  building when the trace's SKUs are not the configuration's, issues the trace's orders through the same checks as a
+  generator's, calls no generator, and ends with the given trace cut at its horizon as its own. The companion's
+  amendment gives the format in full (D-70 to D-72).
+- **§6.6: `attach_kpis`.** `Plant.attach_kpis()` attaches the plant's collector, `PlantKPIs`, scoped to the plant's
+  coordinator, and plan 1's `FleetKPIs` and `TrafficKPIs` for each fleet, and returns them as `PlantCollectors`
+  (`plant`, `fleets`, `traffic`). It is called before activation: after it, it raises `RuntimeError` naming
+  `attach_kpis` with nothing attached, since KPIs attached later would miss the start of the window. It is atomic: when
+  a collector of the environment already produces one of the keys it raises `ValueError` and attaches nothing.
+  `PlantKPIs` computes every measure of companion §14 from events and from the static description of the plant read
+  when it is built, never from live state; attaching the collectors changes no digest, draw or decision. Its KPIs are
+  the fixed ones and one set for each area and fleet (`area-0.0:pallets_mean`, `A:operational_occupancy`). The window
+  is the environment's observation window: `[warm-up, horizon)` for a run that reaches its horizon and
+  `[warm-up, t_stop]` for one that fails (companion R-08 as corrected). A mean over no observation is absent from the
+  scalars and its count is present and 0; this holds for `PlantKPIs`, while plan 1's `FleetKPIs` and `TrafficKPIs`
+  leave some counts out over an empty window and are not changed.
+- **§6.6 and companion M-10, an open deviation.** `PlantKPIs` counts the travel inside a truck apart from the
+  drop-off, as M-10 asks. Plan 1's `FleetKPIs` reports vehicle time by the vehicle's state, which stays `service`
+  through the phases of a truck service, so its `time_service` includes that travel. Recorded, not fixed: it is
+  generic code.
+
+### §10, as plan 3 leaves it
+
+- Met by plan 3: a plant built from SR-01 runs to its horizon and matches the independently derived chronology of its
+  first order, event by event, in the order within each instant and in its KPIs, with the test policies (AC-55; with the
+  named reference policies it is plan 4's regression, which derives its own chronology with W77 and W78); a run given
+  the demand trace of another with a different retrieval policy consumes identical demand (AC-14); an illegal decision,
+  a deadlock under `WaitOnly` and an undersized battery each end with the right `RunFailure` (AC-03, AC-26, AC-17,
+  AC-16), and an experiment reports them by kind with instant, KPIs and diagnosis.
+- Not plan 3's: the run with reference policies chosen by name (plan 4), Studio showing the plant with fill states
+  (plan 5).
+
+### Left open, and for whom
+
+- **The generic layer, a later fix round:** the deadlock diagnosis without missions, positions and loads; `FleetKPIs`
+  counting the truck bed in `time_service`; the hooks the plant lacks (a view factory and an `inputs(item, error)` hook
+  on `Coordinator`, a public `control._listening` and `View._route`, a public listing of the names an environment has
+  given).
+- **Plan 4:** the named policies with W77 and W78 and their chronology; the view's occupancy of rows and nodes
+  (companion F-22); `StayInPlace` out of the named registry (W75 as corrected); the acceptance cases it owns.
+- **Davide:** the rulings W72 to W78 and the decision on `Missing.diagnosis` were taken on his delegation or by the
+  stage's controller and are his to overturn.
