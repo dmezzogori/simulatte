@@ -1634,6 +1634,12 @@ plant: nothing in the plant enforces it beyond the zone of W72, and no rule name
   an aisle with no trigger (a `replace_pallet` that moves a B mission's origin to another aisle, a segment out of an
   aisle that stalls); `PlantTrigger` says that `ROW_LEFT` and `AISLE_LEFT` come from `PlantRules.departed`, so a fleet
   whose rules are replaced, or a subclass that overrides `departed` without `super()`, raises neither.
+- **Correction of 2026-12-07 (the fix round after the review of stage 5; W85).** "0 failures in 450 runs" is a count on
+  the aisle investigation's seeds and not a property of the plant. The independent review of stage 5
+  (`specs/research/2026-12-02-warehouse-stage-5-review.md`, I8 and its section 3) ran the same policies on other seeds:
+  SR-01, SR-02 and SR-04 as given 0 of 350, and SR-03A under random demand 1 of 50 one-hour runs, a deadlock of W71's
+  first residual between a backbone node and a cross-aisle access (`B:5` and `H1:out`). The rate to claim is W85's, in
+  the design and the companion. This record is not otherwise rewritten.
 
 ### The gate review of parts A and B (fix wave)
 

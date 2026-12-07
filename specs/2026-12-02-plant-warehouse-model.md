@@ -25,7 +25,8 @@
   that another vehicle holds. W72 to W76 are rulings of the evening of 2026-12-06 that the coordinator took on Davide's
   delegation (design §4): they amend G-36, add G-38, and word D-72, F-22 and the note on `StayInPlace` in §15. W77 and
   W78, taken later that evening, put the second half of W72 in force for the reference policies in F-34's
-  neighbourhood, with W78's order of service. The last task of plan 3 checked every amended rule against what was
+  neighbourhood, with W78's order of service. W85 and W87, rulings of 2026-12-07 on the review of stage 5 on the same
+  delegation, state the measured rates of deadlock (G-36, G-38) and amend M-10 to what is built. The last task of plan 3 checked every amended rule against what was
   built; its corrections (X-12, F-13, F-24, F-33, §15, R-06, R-08, M-10) are marked where they stand and gathered,
   each with its reason, in "Amendments from plan 3".
 
@@ -412,7 +413,10 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   third case was a backbone node filled by two vehicles waiting for a single-place neighbour held by a third that waits
   for that node, which now ends as a standstill (below). These need three or four
   vehicles on one backbone (possible in SR-03A, not in SR-01 or SR-04), and rest moves alone can reach it under
-  `WaitOnly`. A user policy that sends a vehicle to a row another vehicle holds answers for what follows; the reference
+  `WaitOnly`. (Amended by W73's addition and W85, 2026-12-07: the first example also forms between a backbone node
+  and the access of an internal cross aisle, `B:5` and `H1:out` or `H1:out` and `X0:1` in SR-03A, where that access is
+  the gate between the warehouse and the staging rows. Its measured rate is in "Amendments from plan 3", under
+  G-36: about 1 in 50 one-hour runs of SR-03A under random demand, and more with more vehicles through one gate.) A user policy that sends a vehicle to a row another vehicle holds answers for what follows; the reference
   policies never do (F-34, W59). Waiters for a rack aisle (G-38) stand on the node before the aisle's junction, mostly a
   backbone or cross-aisle node, where the first two cases apply. W72 removed the third as a deadlock: its shape needs a
   single-place neighbour of a two-place backbone node outside a hold-back zone and a dead-end branch, which the plant's
@@ -442,7 +446,8 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   existed under the corridor; SR-03A and SR-04 have no such node). This is
   infrastructure, not a rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock two
   vehicles inside an aisle, and `PlantInvariants` checks that no two vehicles are on the nodes of one aisle zone.
-  `WaitOnly` stays the reference traffic policy (§15). Beside the zone, the reference policies keep at most one active
+  `WaitOnly` stays the reference traffic policy (§15, W85); it does not make the plant free of deadlock, and the
+  measured rates are in "Amendments from plan 3", under G-36. Beside the zone, the reference policies keep at most one active
   mission per rack aisle (F-34's neighbourhood, W77), giving a held aisle to the oldest open request whatever its fleet
   (W78); that is a rule of those policies, not of the plant: a user's policy that queues vehicles for one aisle meets
   W71's limit (G-36) under `WaitOnly`.
@@ -1240,18 +1245,21 @@ P(mono)              = Σ_z w_z × P(mono | z)
   conclusion, apart; loaded and unloaded distances; service times. Missions open at `t_1`: counts and partial
   times apart.
 - **M-10.** Vehicle time in W by the exclusive states of the design (§5.7), summing to D per vehicle:
-  `unloaded_travel` (also moves to parking, to a station, out of the way, and the return inside a truck),
-  `loaded_travel` (also the travel inside a truck), `service` (pick-up, drop-off, lift and descent), `traffic_wait`
-  (waiting for a traffic claim, including a lane and the retry delay after a give-up), `operational_wait` (a started
-  mission waiting for a condition that is not traffic), `charging_wait` (holding a charging request, E-07),
-  `charging`, `idle`. The purpose of a travel (mission, parking, charging, clearing) is an attribute, not a state. The
-  travel inside a truck is counted once, apart from the drop-off. (As built, an open deviation of the generic layer,
-  recorded by plan 3 and not fixed: the plant's `PlantKPIs` follows this rule, its service time of a mission leaving
-  out the travel inside the truck, which its distances count as loaded and unloaded travel; plan 1's `FleetKPIs`,
-  which reports the vehicle time by state, reads the vehicle's state, and the mission executor keeps a vehicle in
-  `service` through every phase of a truck service, so `time_service` of fleet C includes the travel inside the truck
-  and `time_loaded_travel` and `time_unloaded_travel` leave it out. In SR-01 a C mission has 8 s of service by this
-  rule and 21.6 s in the state. The eight shares still sum to 1.)
+  `unloaded_travel` (also moves to parking, to a station and out of the way), `loaded_travel`, `service` (pick-up,
+  drop-off, lift and descent, and in a truck service the time on the truck bed, the travel in and the travel out),
+  `traffic_wait` (waiting for a traffic claim, including a lane and the retry delay after a give-up),
+  `operational_wait` (a started mission waiting for a condition that is not traffic), `charging_wait` (holding a
+  charging request, E-07), `charging`, `idle`. The purpose of a travel (mission, parking, charging, clearing) is an
+  attribute, not a state. (Amended by W87, 2026-12-07, to what is built. As first written, the travel inside a truck
+  was counted once, apart from the drop-off, in `loaded_travel` and, for the return, `unloaded_travel`. Plan 1's
+  `FleetKPIs` reports the vehicle's state, which stays `service` through every phase of a truck service, so for
+  `FleetKPIs` the time on the truck bed is service time and `time_loaded_travel` and `time_unloaded_travel` leave it
+  out. `PlantKPIs` keeps the split by mission phase: the travel inside a truck is travel, counted apart from the
+  drop-off, and `<t>_service_time_mean` leaves it out, while its distances count it as loaded and unloaded travel.
+  The two measure different things, the time of a vehicle by state and the time of a mission by phase, so the service
+  share of fleet C and `c_service_time_mean` differ by the bed time: in SR-01 a C mission has 8 s of service by the
+  mission's split and 21.6 s in the state. The eight shares still sum to 1. The guide's KPI section states this one
+  definition.)
 - **M-11.** Per fleet and in total: operational occupancy, the time with a started mission (its waits included)
   divided by `N × D`; a queue of confirmed missions alone is not activity. Productive activity, the time of
   mission travel and services divided by `N × D`, without moves to parking, to stations or out of the way.
@@ -1692,6 +1700,8 @@ there; each row says when Davide confirmed it.
 | R-06 | A deadlock diagnosis gives vehicles and missions, positions and loads, resources with their holders, attempts with their outcomes | As built it gives the vehicles, what each holds and requests, and the vehicles whose resolution was tried: an open deviation of the generic layer, not fixed | Plan 1's `ReservationController`; recorded by plan 3, Tasks 44, 49 and 50 |
 | R-08 | This document as first written: a failed replication is measured over `[t_0, min(t_stop, t_1))` | Over `[t_0, t_stop]`, closed at the failure's instant | Simulatte's `observation_window`; plan 3, Task 46; corrected by Task 50 |
 | M-10 | The travel inside a truck is counted once, apart from the drop-off | `PlantKPIs` does so; plan 1's `FleetKPIs` counts it in `time_service`: an open deviation of the generic layer, not fixed | Plan 3, Task 46 (review finding I1); recorded by Task 50 |
+| M-10 | The travel inside a truck is counted once, apart from the drop-off; `PlantKPIs` does so and `FleetKPIs` does not (an open deviation) | For `FleetKPIs` the time on the truck bed is service time; `PlantKPIs` keeps the split by mission phase; one definition, stated in the guide | W87, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5) |
+| G-36, G-38 | The residual stated with "none of the 450 runs" of the investigation's nine families deadlocking under `WaitOnly` with the aisle rule | The measured rates: none expected in SR-01, SR-02 and SR-04 as given (0 of 350); about 1 in 50 one-hour runs of SR-03A under random demand, of the shape of W71's first residual (also between a backbone node and a cross-aisle access); more with more vehicles through one gate; a failed replication reported apart and never averaged | W85, with W73's addition, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5) |
 
 ## Amendments from plan 3
 
@@ -1779,7 +1789,20 @@ nodes; a row's waiter whose junction is full); the third no longer forms on the 
 shape forms on the two-place nodes of a cross aisle: with the aisle zones alone, 8 of 150 runs of SR-03A's three
 families in the aisle investigation still deadlocked under `WaitOnly`, each the first example on the internal cross
 aisle (two vehicles on `X0:1` and two on `X0:0`); with the aisle rule of the test policies (W77) none of the 450 runs
-of its nine families did. None of the pinned examples was run under `StandardTrafficPolicy`.
+of its nine families did. The 450 runs are the investigation's seeds, and that count is not a property of the plant
+(W85, from the review of stage 5, which ran the same policies on other seeds). None of the pinned examples was run
+under `StandardTrafficPolicy`.
+
+The rates to claim under `WaitOnly`, the reference traffic policy of SR-01 to SR-04 (W85), with the aisle rule on, are
+those the review measured, and a failed replication is reported apart and never averaged:
+
+- None is expected in SR-01, SR-02 and SR-04 as given: 0 of 350 runs in the review.
+- About 1 run in 50 of one hour of SR-03A under random demand (1 of 50, seed 7112, at 3512.1 s, and the same run in the
+  6-hour family). It is the first residual of W71, four vehicles head-on across two two-place nodes, here between the
+  backbone node `B:5` and the access `H1:out` of the internal cross aisle (`AB-1` and `AB-2` on `B:5` asking for
+  `H1:out`, `AB-3` and `AB-4` on `H1:out` asking for `B:5`). The aisle rule does not bear on it.
+- More with more vehicles through one gate: with 4 vehicles a fleet in SR-03A (8 AB, 4 C) and the row rule and the
+  aisle rule, 2 of 50 runs failed, again two and two head-on between `H1:out` and `X0:1`.
 
 ### Corrections
 
@@ -1826,3 +1849,4 @@ keyword `no_corridor` of `ReservationController`, W72, and the diagnosis kept in
   the vehicles whose resolution was tried; it gives no missions, positions, loads or outcome per attempt.
 - **M-10.** Plan 1's `FleetKPIs` counts the travel inside a truck in `time_service`, since the vehicle's state stays
   `service` through the phases of a truck service. `PlantKPIs` follows M-10 for a mission's service time and distances.
+  (Settled by W87, 2026-12-07: M-10 is amended to what is built, and this is no longer a deviation.)

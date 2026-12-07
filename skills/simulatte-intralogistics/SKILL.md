@@ -573,7 +573,7 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   (`observed_duration` absent before the warm-up); experiments keep it out of means (`failures()`, `missing()`,
   `removed_by_failure`). An exception in a slot has no kind.
 
-Pitfalls: three or four vehicles on one backbone can deadlock under `WaitOnly`, and a policy that sends several vehicles to one
+Pitfalls: three or four vehicles on one backbone can deadlock under `WaitOnly` (none expected in SR-01, SR-02 and SR-04 as given; about 1 run in 50 of one hour of SR-03A under random demand, more with more vehicles through one gate; a failed replication is reported apart, never averaged), and a policy that sends several vehicles to one
 rack aisle or staging row meets it (the reference policies keep one active mission per aisle and per row); positive
 `vehicle_length` is not checked against the rows' junctions and last legs; `cross_aisle_capacity` 1 in a transverse warehouse
 reopens a deadlock; `build_plant` refuses an environment whose warm-up is not `run.warm_up`; the plant uses the environment's
