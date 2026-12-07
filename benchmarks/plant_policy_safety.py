@@ -21,9 +21,8 @@ with their deadlocks and depletions by traffic policy, and the worlds under free
 drawn but not used); the deadlocks and depletions by charging and rest policy; the waits for a row (``held``, ``gated``)
 and the waits for a junction whose claim names a free lane zone (``bundled``); each deadlock with its diagnosis; the
 runs that stood still; the worlds cut and the worlds that raised, with their seeds. The exit status is 1 exactly when a
-world ended ``invalid_decision`` or ``stalled``, met a wait for a row or a deadlock naming a lane zone (F-34, P4-D16),
-or raised; 0 otherwise. The wall-clock limit uses
-``SIGALRM``, so the script runs on POSIX only.
+world ended ``invalid_decision`` or ``stalled``, met a wait for a row or a deadlock in which a vehicle holds a lane zone
+(F-34, P4-D16), or raised; 0 otherwise. The wall-clock limit uses ``SIGALRM``, so the script runs on POSIX only.
 """
 
 from __future__ import annotations
@@ -115,7 +114,7 @@ def report(rows: list[dict[str, Any]], seeds: range) -> int:
     )
     print("outcomes: " + ", ".join(f"{kind} {count}" for kind, count in sorted(kinds.items())))
     illegal = [row for row in runs if row["illegal"]]
-    print(f"illegal (invalid_decision, stalled, a wait for a row, a deadlock naming a lane zone): {len(illegal)}")
+    print(f"illegal (invalid_decision, stalled, a wait for a row, a deadlock holding a lane zone): {len(illegal)}")
     deadlocks = [row for row in runs if row["kind"] == "deadlock"]
     depleted = [row for row in runs if row["kind"] == "battery_depleted"]
     shapes = Counter(row["shape"] for row in deadlocks)

@@ -36,7 +36,7 @@ def test_plant_policy_safety_runs_two_worlds(capsys: pytest.CaptureFixture[str])
     out = capsys.readouterr().out
     assert status == 0, out
     assert "worlds 2 (seeds 9961000..9961001), run 2, cut 0, raised 0" in out
-    assert "illegal (invalid_decision, stalled, a wait for a row, a deadlock naming a lane zone): 0" in out
+    assert "illegal (invalid_decision, stalled, a wait for a row, a deadlock holding a lane zone): 0" in out
     lines = ("outcomes: ", "deadlocks by shape: ", "congestion on: ", "congestion off ", "by charging: ", "by rest: ")
     for line in (*lines, "waits naming a lane zone: held 0, gated 0", "stood still"):
         assert line in out

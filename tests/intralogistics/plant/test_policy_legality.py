@@ -221,7 +221,10 @@ class Outcome:
 def shape_of(diagnosis: Any) -> str:
     """The shape of a deadlock's diagnosis:
 
-    - ``lane``: a lane zone is held or asked for (a defect of the row rule, P4-D16);
+    - ``lane``: a vehicle of the cycle holds a lane zone (a defect of the row rule, P4-D16). A zone only asked for
+      does not make the shape: a waiter whose claim names the row it enters next, free, is W71's first residual when
+      the nodes say so (Task 57's `sr04x-drawn` seeds 7104, 7105, 7107, 7116, 7126 and `sr04-shared` seed 7111), and a
+      wait for a row held by another vehicle is caught as a wait (:func:`lane_wait`), not by its shape;
     - ``swap``: two vehicles stand on the two branches of one interface's base (W84);
     - ``residual``: the held nodes are two, each held by two vehicles that ask for the other (W71's first residual,
       W73);
@@ -233,8 +236,7 @@ def shape_of(diagnosis: Any) -> str:
     """
     held = {agv: tuple(resources) for agv, resources in diagnosis.held}
     requested = {agv: tuple(resources) for agv, resources in diagnosis.requested}
-    named = [resource for resources in (*held.values(), *requested.values()) for resource in resources]
-    if any(resource.startswith("lane:") for resource in named):
+    if any(resource.startswith("lane:") for resources in held.values() for resource in resources):
         return "lane"
     nodes = {
         agv: [r for r in resources if "~" not in r and not r.startswith("aisle:")] for agv, resources in held.items()
@@ -347,8 +349,8 @@ def run_world(seed: int, *, invariants: bool = True) -> Outcome:
 def test_reference_policies_never_decide_illegally(seed: int) -> None:
     """§15's legality argument, run (Task 56): the world of `seed`, with one registry name per slot, runs 4 simulated
     hours with ``PlantInvariants`` with no ``invalid_decision`` or ``stalled``, no wait for a lane zone and no deadlock
-    naming a lane zone. A ``deadlock`` elsewhere and a ``battery_depleted`` are allowed (the benchmark counts them); the
-    seed, the policies and the diagnosis are printed on failure."""
+    in which a vehicle holds a lane zone. A ``deadlock`` elsewhere and a ``battery_depleted`` are allowed (the
+    benchmark counts them); the seed, the policies and the diagnosis are printed on failure."""
     outcome = run_world(seed)
     assert not outcome.illegal, (
         seed,
@@ -390,6 +392,16 @@ def diagnosis(held: dict[str, tuple[str, ...]], requested: dict[str, tuple[str, 
             },
             "residual",
         ),
+        (  # Task 57's sr04x-drawn seed 7104: the residual on backbone C, one waiter's claim naming its next row, free
+            {"C-1": ("C:19",), "C-2": ("C:19",), "C-3": ("C:18",), "C-4": ("C:18",)},
+            {
+                "C-1": ("C:18~C:19", "C:18", "C:18~D2", "D2"),
+                "C-2": ("C:18~C:19", "C:18", "C:18~D2", "D2"),
+                "C-3": ("lane:SA2.1:1", "C:18~C:19", "C:19"),
+                "C-4": ("C:18~C:19", "C:19"),
+            },
+            "residual",
+        ),
         (  # the gate's seed 9961007
             {"AB-2": ("aisle:W2", "W2:in"), "AB-3": ("L1",)},
             {"AB-2": ("A:3~W2:in", "A:3", "A:3~L1", "L1"), "AB-3": ("aisle:W2", "A:3~L1", "A:3")},
@@ -401,7 +413,7 @@ def diagnosis(held: dict[str, tuple[str, ...]], requested: dict[str, tuple[str, 
             "other",
         ),
     ],
-    ids=["lane", "swap", "residual", "aisle_crossing", "other"],
+    ids=["lane", "swap", "residual", "residual_naming_a_row", "aisle_crossing", "other"],
 )
 def test_the_shapes_of_a_deadlock(held: dict[str, Any], requested: dict[str, Any], shape: str) -> None:
     """``shape_of`` names each shape from a small diagnosis: the first four from diagnoses met in this plan's runs."""
