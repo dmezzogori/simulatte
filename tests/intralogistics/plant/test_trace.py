@@ -384,7 +384,7 @@ def test_sr01_trace_bytes_are_equal_in_two_processes() -> None:
             env={**os.environ, "PYTHONHASHSEED": seed},
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=25,
             check=True,
         )
         found.append(bytes.fromhex(done.stdout))
@@ -432,6 +432,32 @@ def test_a_shorter_horizon_cuts_the_trace(tmp_path: Path) -> None:
     assert [event.order for event in found.issued] == ["order-1", "order-2", "order-3"]
     assert plant.demand_trace == cut and plant.demand_trace.sha256 == cut.sha256 != trace.sha256
     assert (tmp_path / TRACE_FILE).read_bytes() == plant.demand_trace.to_bytes() == cut.to_bytes()
+
+
+def test_a_replay_of_a_generator_run_has_its_digest_and_kpis() -> None:
+    """D-71, R-04: SR-01 with the drawn demand of :data:`SEED` + 6, the digest enabled and the KPIs attached, and the
+    same configuration given that run's trace: the replay calls no generator and has the run's digest, which is not
+    None, and its KPIs."""
+    config = SR01.replace("demand.order_interarrival_time", Dist.exponential(600)).replace("run.seed", SEED + 6)
+
+    def digested(demand: Any) -> tuple[Plant, Any]:
+        env = plant_environment(config)
+        env.enable_digest()
+        plant = build_plant(env, config, controller=test_controller(config), demand=demand)
+        collectors = plant.attach_kpis()
+        PlantInvariants(plant)
+        assert checked_run(plant, steps=STEPS)() < STEPS
+        assert env.now == plant.horizon and env.failure is None
+        return plant, collectors.plant.scalars()
+
+    drawn = DrawnDemand()
+    first, kpis = digested(drawn)
+    trace = first.demand_trace
+    again, again_kpis = digested(trace)
+    assert drawn.calls == 1 and len(trace.orders) > 1 and again.demand_trace.sha256 == trace.sha256
+    digest = first.env.fingerprint().digest
+    assert digest is not None and again.env.fingerprint().digest == digest
+    assert again_kpis == kpis and kpis["coordinator/a_missions"] > 0
 
 
 def test_a_replayed_order_that_breaks_d02_stops_the_run() -> None:

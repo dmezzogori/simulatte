@@ -162,7 +162,7 @@ Capacities are the same for every compared policy (G-36, R-04). Every node holds
 
 **Rack aisles are exclusive blocks** (G-38, W72). Each service aisle is one zone `aisle:W<k>` of capacity 1 with hold-back over the aisle's non-crossing nodes (in a longitudinal warehouse its accesses and the slot nodes; in a transverse one the slot nodes). It is one zone for the whole aisle, not one for each block: with a zone for each block a vehicle in one block that asks for the next across an internal cross aisle, while another does the reverse, closes a cycle. One vehicle is in an aisle at a time, and a vehicle that finds it held waits outside it, on the node before the aisle's junction (a backbone node, or a node of a cross or end aisle), never on a node of the aisle. No traffic corridor is derived over an aisle's nodes (the builder gives them to `ReservationController(no_corridor=)`), nor over a row's; on the plant's networks that leaves no corridor at all. This is infrastructure and holds whatever the slots decide, so a policy cannot deadlock two vehicles inside an aisle. In a transverse warehouse the end aisles are two-lane like the internal cross aisles, so a vehicle held out of an aisle waits on one of them or on a backbone. That needs `cross_aisle_capacity` of 2: with 1 under `congestion` the SR-03A deadlock that the end aisles' capacity removes returns under `WaitOnly`, and validation does not refuse the configuration.
 
-**Free flow.** `congestion=False` selects `FreeFlowController`: vehicles never wait for one another in circulation, so node and arc capacities and lanes are not enforced and no deadlock occurs. The rules that are not circulation hold: one pallet per position, the exclusive services of rack nodes and trucks (a vehicle that arrives while another is served waits in `operational_wait`), one truck per dock, the places of parking areas and stations. **The service-node rule (F-13) is not checked under free flow**: a `Stay` on a service node is accepted, and the stock `StayInPlace` leaves a vehicle where its mission ended. A policy that reads `held_aisles` or the rows then sees the aisle or row where that vehicle rests held for good, and a missions policy such as the one in the last block below stops serving it.
+**Free flow.** `congestion=False` selects `FreeFlowController`: vehicles never wait for one another in circulation, so node and arc capacities and lanes are not enforced and no deadlock occurs. The rules that are not circulation hold: one pallet per position, the exclusive services of rack nodes and trucks (a vehicle that arrives while another is served waits in `operational_wait`), one truck per dock, the places of parking areas and stations. **The service-node rule (F-13) is not checked under free flow**: a `Stay` on a service node is accepted, and the stock `StayInPlace` leaves a vehicle where its mission ended. A policy that reads `held_aisles` or the rows then sees the aisle or row where that vehicle rests held for good, and a missions policy such as the one in the last block below stops serving that aisle (`held_aisles(agv)` leaves out the vehicle itself, so the other vehicles lose the aisle).
 
 **The geometry limits against a vehicle's length.** The reference scenarios use `vehicle_length` 0, point vehicles. A vehicle with a positive `vehicle_length` plus `min_gap` can break two assumptions of the network, and the plant does not check either; `validate` runs before the geometry exists. First, a row's junction to its first position is 3.3 m on every row and side of SR-01 to SR-04 (`d_2 / 2` or `d_3 / 2`, plus the margin and half a pallet): a vehicle whose length plus gap exceeds it holds the junction, and the backbone segment behind it, through the whole service at the first column. Second, a rest or make-way target whose last leg is shorter than the vehicle and comes from a node of capacity 1 (in SR-01 and SR-02, 15 legs of 1 m: the base pieces into `<f>:0` and the parking and station paths) can leave a vehicle with its tail on the node or segment that a waiting vehicle was asked to clear; the chain behind it then stands as a stuck wait to the horizon. The standard search checks the target node against the waiter's route and only the last leg's segment, zone or corridor against pending claims, so checking a layout for `length + min_gap` against its last legs is a heuristic, not a guarantee. Plant runs with vehicles of positive length have been built and activated, not run to a horizon in the tests.
 
@@ -287,7 +287,7 @@ A factory such as `Steady` is passed as `demand=Steady` to `build_plant`; the pl
 
 ### The demand trace
 
-Every run writes the orders it issued to a **demand trace** (D-70), which can be given back as the `demand` of another run (D-71): the run then issues exactly those orders at their times and calls no generator. `plant.demand_trace` holds the orders issued so far as a `DemandTrace(skus, orders)`. A run to a horizon records only the orders issued before it; an order issued at or after the end is neither issued nor written, though the times of an issued order are kept even when they fall after the end.
+Every run writes the orders it issued to a **demand trace** (D-70), which can be given back as the `demand` of another run (D-71): the run then issues exactly those orders at their times and calls no generator. `plant.demand_trace` holds the orders issued so far as a `DemandTrace(skus, orders)`. A run to a horizon records only the orders issued before it; an order issued at or after the end is neither issued nor written, though the times of an issued order are kept even when they fall after the end. A trace keeps no horizon, so a replay to a longer horizon issues only the recorded orders: no demand follows the last one.
 
 The file is **canonical**: UTF-8, one JSON object per line, ended by `\n`, keys sorted, separators `,` and `:`, no other whitespace. Line 1 is the header `{"schema":"simulatte.demand-trace","skus":[...],"version":1}`; each following line is one order with the keys `appointment`, `composition` (`[[SKU, quantity], ...]`), `deadline`, `deviation`, `issue`, `profile` (`null` when there is none) and `sequence`; times are JSON numbers in the shortest text that round-trips the float (`600` and `600.0` are the same), counts are integers. Nothing else is written, no generator, seed or policy, so the bytes are a function of the orders alone and `trace.sha256`, their SHA-256, is the trace's identity, the same on every interpreter and under every `PYTHONHASHSEED`. Compared runs use the same trace hash (R-04). `DemandTrace.read(path)` and `from_bytes` refuse any file that is not canonical, whitespace, key order, a number's spelling or a missing line ending included, with a `ValueError` that names the first line, so the hash of a file read is always the trace's. `trace.until(horizon)` is the trace of the orders issued before a horizon: a trace replayed to a shorter horizon issues, writes and hashes exactly that. `build_plant` refuses a trace whose SKUs are not the configuration's in master order.
 
@@ -328,7 +328,7 @@ A trace is also how the demand crosses machines. A generator that draws random n
 
 ## The first runs
 
-The block below builds SR-01 from the file form of its configuration, writes the policies of its five slots, and runs it. The policies are deliberately plain, shortened forms of the policies of `examples/plant_warehouse.py` (which keeps the same class names); they are the shape of what you would write, not reference policies. Each fleet has one vehicle, so the row rule of W59 never binds and is left out, and the aisle rule of W77 is kept (`view.held_aisles`) because fleets A and B share the plant's one aisle. The `run` helper builds a fresh environment from the configuration, runs to the horizon and returns the plant, the plant's KPIs and what ended the run. It then shows: the run and its trace; a replay of the trace, whose digest and KPIs are those of the first run; a failure, an undersized battery that empties after a warm-up of 300 s, with its instant and the window its KPIs cover; an invalid decision, a rest slot that stays on a service node; and a demand error, which is not a failure.
+The block below builds SR-01 from the file form of its configuration, writes the policies of its five slots, and runs it. The policies are deliberately plain, shortened forms of the policies of `examples/plant_warehouse.py` (which keeps the same class names); they are the shape of what you would write, not reference policies. Each fleet has one vehicle, so the row rule of W59 never binds and is left out, and the aisle rule of W77 is kept (`view.held_aisles`) because fleets A and B share the plant's one aisle. The `run` helper builds a fresh environment from the configuration, runs to the horizon and returns the plant, the plant's KPIs and what ended the run. It then shows: a run whose demand is a generator, and the trace it wrote; a replay of that trace, which calls no generator and whose digest and KPIs are those of the first run; a failure, an undersized battery that empties after a warm-up of 300 s, with its instant and the window its KPIs cover; an invalid decision, a rest slot that stays on a service node; and a demand error, which is not a failure.
 
 ```python { .run }
 from simulatte.failures import RunFailure
@@ -438,14 +438,16 @@ class AlwaysStay:
 
 
 def run(config, *, demand, rest=None):
-    """One run to the horizon: the plant, its KPIs and the failure or error that ended it, if one did."""
+    """One run to the horizon, with the digest on: the plant, its KPIs and the failure or error that ended it, if one did."""
     controller = PlantController(
         area_assignment=AssignWhenReleasable(), storage=NearestSlots(), retrieval=OldestPallets(),
         missions_ab=StoreThenRetrieve(), missions_c=LoadNextPallet(), rest=rest or NearestParking(),
         charging=ThresholdThenFull() if config.energy.battery == "active" else None,
         traffic=WaitOnly(), routing=ShortestDistanceRouter(),
     )
-    plant = build_plant(plant_environment(config), config, controller=controller, demand=demand)
+    env = plant_environment(config)
+    env.enable_digest()
+    plant = build_plant(env, config, controller=controller, demand=demand)
     collectors = plant.attach_kpis()
     ended = None
     try:
@@ -462,14 +464,26 @@ def five_orders(lead=1200.0):
         for n in range(1, 6)))
 
 
+class Listed:
+    """A generator that issues the orders of a list, one at each call, then ends the demand."""
+    name = "listed"
+
+    def __init__(self, orders):
+        self.pending = list(orders)
+
+    def next_order(self):
+        return self.pending.pop(0) if self.pending else None
+
+
 trace = five_orders()
-plant, kpis, ended = run(config, demand=trace)
+plant, kpis, ended = run(config, demand=lambda context: Listed(trace.orders))  # a factory: called once, at activation
 print("orders completed", kpis["coordinator/orders_completed"], "of", kpis["coordinator/orders_due"], "due;", ended)
 print("mean A, B, C mission times", [round(kpis[f"coordinator/{t}_mission_time_mean"], 1) for t in "abc"])
-print("the run wrote the trace it was given:", plant.demand_trace.sha256 == trace.sha256)
-again, again_kpis, _ = run(config, demand=plant.demand_trace)
-print("a replay has the digest and the KPIs of the run:",
-      again.env.fingerprint().digest == plant.env.fingerprint().digest and again_kpis == kpis)
+print("the run wrote the orders its generator issued:", plant.demand_trace.sha256 == trace.sha256)
+again, again_kpis, _ = run(config, demand=plant.demand_trace)  # the recorded trace; no generator is called
+digest = plant.env.fingerprint().digest
+assert digest is not None  # the run helper enables the digest
+print("the replay has the run's digest:", again.env.fingerprint().digest == digest, "and its KPIs:", again_kpis == kpis)
 
 # A failure: a battery too small for the first A mission, after a warm-up of 300 s.
 small = config.with_overrides({"energy.battery": "active", "energy.E_max": 0.001, "energy.consumption_by_meter": 0.0001,
@@ -487,7 +501,7 @@ _, _, ended = run(config, demand=five_orders(lead=1000.0))
 print(type(ended).__name__, "is not a RunFailure:", not isinstance(ended, RunFailure))
 ```
 
-The output shows two orders completed of the two whose deadline is in the window (orders 1 and 2; order 3's deadline is exactly at the horizon), the three mean mission times, a replay with the digest and KPIs of the first run, a `battery_depleted` failure at 623.8 s whose KPIs cover the 323.8 s from the end of the warm-up, an `invalid_decision` at 771 s on the slot `rest`, and a `DemandError`.
+The output shows two orders completed of the two whose deadline is in the window (orders 1 and 2; order 3's deadline is exactly at the horizon), the three mean mission times, a replay of the first run's recorded trace with that run's digest and KPIs, a `battery_depleted` failure at 623.8 s whose KPIs cover the 323.8 s from the end of the warm-up, an `invalid_decision` at 771 s on the slot `rest`, and a `DemandError`.
 
 The same scenario, as a script that also writes the configuration to a file, sizes it and prints a report, is the [plant warehouse example](../examples/intralogistics.md#plant-warehouse).
 
@@ -532,7 +546,7 @@ KPIs are measured over the window `W = [t_0, t_1)`, `t_0 = warm_up`, `t_1 = t_0 
 
 A mission that gives up and starts again keeps its first start, so its retry delay is part of its active time. A revoked mission is dropped.
 
-`FleetKPIs` and `TrafficKPIs` of each fleet (keys `fleet-A/...`) report the vehicle time by the eight exclusive states (`time_idle`, `time_unloaded_travel`, `time_loaded_travel`, `time_service`, `time_traffic_wait`, `time_operational_wait`, `time_charging_wait`, `time_charging`, the shares of the fleet's vehicle-time, summing to 1 for a fleet), `utilization`, `missions`, `throughput`, `mission_time`, `empty_leg_time`, `loaded_leg_time`, `mission_distance` and `charges`, with `energy_consumed` and `energy_charged` when the battery is active (`request_wait` is never reported: the plant opens no transport request), and the traffic counters (`blocked_time`, `waits`, `stuck_waits`, `deadlocks_resolved`, `deadlocks_unresolved`, `reroutes`, `make_way_moves`, `give_ups`); see [Fleet KPIs](intralogistics.md#fleet-kpis) and [Traffic KPIs](intralogistics.md#traffic-kpis). **The empty-window rule is `PlantKPIs`' only**: `TrafficKPIs` reports a name only once a wait or a deadlock has happened (a plain SR-01 run reports none of its fleets' traffic KPIs), so an absent traffic count reads as 0 in a single run; and an experiment's table treats a KPI that a replication did not report as absent, so the mean of `fleet-<key>/waits` is over the replications that had waits, not over all of them. **They differ from `PlantKPIs` in one place.** The fleet collector counts the vehicle's travel inside a truck in `time_service`, since the vehicle's state stays `service` through the phases of the truck's service. `PlantKPIs` follows the companion (M-10): the travel inside a truck is travel, counted apart from the drop-off, and `<t>_service_time_mean` leaves it out. The two shares of fleet C's service time therefore differ by the bed time.
+`FleetKPIs` and `TrafficKPIs` of each fleet (keys `fleet-A/...`) report the vehicle time by the eight exclusive states (`time_idle`, `time_unloaded_travel`, `time_loaded_travel`, `time_service`, `time_traffic_wait`, `time_operational_wait`, `time_charging_wait`, `time_charging`, the shares of the fleet's vehicle-time, summing to 1 for a fleet), `utilization`, `missions`, `throughput`, `mission_time`, `empty_leg_time`, `loaded_leg_time`, `mission_distance` and `charges`, with `energy_consumed` and `energy_charged` when the battery is active (`request_wait` is never reported: the plant opens no transport request), and the traffic counters (`blocked_time`, `waits`, `stuck_waits`, `deadlocks_resolved`, `deadlocks_unresolved`, `reroutes`, `make_way_moves`, `give_ups`); see [Fleet KPIs](intralogistics.md#fleet-kpis) and [Traffic KPIs](intralogistics.md#traffic-kpis). **The empty-window rule is `PlantKPIs`' only**: `TrafficKPIs` reports each name only once its own event has happened (`waits` and `blocked_time` once a wait has started, `stuck_waits` once a wait is stuck, `give_ups` once a travel is given up, and so on: a plain SR-01 run reports none of its fleets' traffic KPIs, and an SR-03A run with 50 waits and nothing else reports `waits` and `blocked_time` only), so an absent traffic count reads as 0 in a single run; and an experiment's table treats a KPI that a replication did not report as absent, so the mean of `fleet-<key>/waits` is over the replications that had waits, not over all of them. **They differ from `PlantKPIs` in one place.** The fleet collector counts the vehicle's travel inside a truck in `time_service`, since the vehicle's state stays `service` through the phases of the truck's service. `PlantKPIs` follows the companion (M-10): the travel inside a truck is travel, counted apart from the drop-off, and `<t>_service_time_mean` leaves it out. The two shares of fleet C's service time therefore differ by the bed time.
 
 ## Failures
 
