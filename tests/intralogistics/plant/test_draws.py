@@ -24,7 +24,7 @@ from simulatte.intralogistics.plant.draws import index, sampler
 PLANT_DIR = Path(plant_package.__file__).parent
 
 # The modules of plan 4 whose draws the rules below constrain (P4-D1). Each task adds its module here.
-DRAW_MODULES = ("draws.py",)
+DRAW_MODULES = ("draws.py", "profiles.py")
 
 # The only module that may construct a ``random.Random`` (D-44's stream).
 CONSTRUCTION_MODULE = "construction.py"

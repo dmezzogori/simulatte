@@ -1,5 +1,5 @@
-"""The plant warehouse model: configuration, sizing, geometry, network, the builder, the demand intake and the KPIs
-(specs/2026-12-02-plant-warehouse-model.md).
+"""The plant warehouse model: configuration, sizing, geometry, network, the builder, the demand intake, the demand
+profiles and the KPIs (specs/2026-12-02-plant-warehouse-model.md).
 
 Nothing outside this package imports it: ``import simulatte`` and ``import simulatte.intralogistics`` leave it unloaded.
 """
@@ -98,6 +98,20 @@ from simulatte.intralogistics.plant.kpis import PlantCollectors, PlantKPIs
 from simulatte.intralogistics.plant.network import NodeRole, PlantNetwork, plant_network
 from simulatte.intralogistics.plant.orders import ShippingOrder
 from simulatte.intralogistics.plant.production import Batch, BatchState, LineState, ProductionLine
+from simulatte.intralogistics.plant.profiles import (
+    Profile,
+    ProfileComposer,
+    SkuSummary,
+    Summary,
+    bases,
+    calibrate,
+    calibrated_specs,
+    exact_shares,
+    expected_summary,
+    fingerprint,
+    mono_probability,
+    observed_summary,
+)
 from simulatte.intralogistics.plant.rules import MissionType, PlantRules, mission_type
 from simulatte.intralogistics.plant.sizing import (
     Candidate,
@@ -189,6 +203,8 @@ __all__ = [
     "ProductionFinished",
     "ProductionLine",
     "ProductionStarted",
+    "Profile",
+    "ProfileComposer",
     "ProfileSpec",
     "Profiles",
     "Retrieval",
@@ -197,16 +213,26 @@ __all__ = [
     "ShippingOrder",
     "SizingReport",
     "SkuRecord",
+    "SkuSummary",
     "Storage",
+    "Summary",
     "Targets",
     "TruckAdmitted",
     "TruckYardArrived",
     "VehicleConfig",
     "WarehouseConfig",
+    "bases",
     "build_plant",
+    "calibrate",
+    "calibrated_specs",
     "check_order",
+    "exact_shares",
+    "expected_summary",
+    "fingerprint",
     "index",
     "mission_type",
+    "mono_probability",
+    "observed_summary",
     "plant_environment",
     "plant_geometry",
     "plant_network",
