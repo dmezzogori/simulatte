@@ -486,6 +486,33 @@ def test_ac20_one_vehicle_inside_a_truck() -> None:
         assert bed == [("travel_in", 6.8), ("base", 0.0), ("travel_out", 6.8)]
 
 
+def test_t06_the_bed_phases_have_the_loaded_and_the_unloaded_speed() -> None:
+    """T-06 with a truck whose two halves differ in time: fleet C goes at 1 m/s loaded and 2 m/s unloaded, so
+    ``travel_in`` (loaded) takes 6.8 s and ``travel_out`` (unloaded) 3.4 s over the same 6.8 m. A test with equal speeds
+    cannot see the two phases swapped; the truck leaves 3.4 s after the drop-off."""
+    config = sr01_config().with_overrides({"fleets.C.v_unloaded": 2, "run.seed": SEED + 7})
+    plant = plant_with(config, [timed_order(1, 600.0, (("S1", 1),))])
+    invariants = PlantInvariants(plant)
+    phases: list[ServicePhase] = recorded(plant, ServicePhase)
+    departed: list[TruckDeparted] = recorded(plant, TruckDeparted)
+    missions: dict[str, Mission] = {}
+    (c1,) = plant.fleets["C"].vehicles
+    plant.env.bus.subscribe(lambda e: missions.setdefault(c1.id, c1.mission) if c1.mission else None, "*")
+    checked_run(plant, steps=STEPS, until=2400.0)()
+    assert plant.env.failure is None and invariants.checked > 0
+    mission = missions[c1.id]
+    ours = [p for p in phases if p.mission == mission.id and p.holder.startswith("truck")]
+    bed = [(p.phase, p.distance, p.duration) for p in ours]
+    assert bed == [
+        ("travel_in", approx(6.8), approx(6.8)),
+        ("base", 0.0, 4.0),
+        ("travel_out", approx(6.8), approx(3.4)),
+    ]
+    assert mission.dropped_off_at is not None
+    (leaving,) = departed
+    assert leaving.t == approx(mission.dropped_off_at + 3.4)
+
+
 # --- AC-36, C-05, F-10 ---------------------------------------------------------------------------------------------
 
 
