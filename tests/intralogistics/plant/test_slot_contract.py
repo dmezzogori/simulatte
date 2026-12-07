@@ -6,7 +6,8 @@ from __future__ import annotations
 
 import random
 import types
-from collections.abc import Callable, Iterator, Mapping
+from collections import deque
+from collections.abc import Callable, Collection, Iterator, Mapping
 from decimal import Decimal
 from enum import Enum, StrEnum
 from fractions import Fraction
@@ -502,17 +503,21 @@ _INTERPRETER = (types.GeneratorType, types.FrameType, types.CodeType, types.Trac
 
 
 def _fields(value: object) -> Iterator[tuple[str, object]]:
-    """The fields of `value`: the items of a collection, otherwise its public data attributes and the values of its
-    public properties (a property that raises is skipped). No method is called."""
+    """The fields of `value`: the keys and values of a mapping; the items of a collection (a tuple, list, set, deque
+    or any other sized, iterable container) and, for a collection that is not a built-in one, its public data
+    attributes and public properties too; otherwise its public data attributes and the values of its public properties
+    (a property that raises is skipped). No method is called, and what a method would answer is not walked: a stated
+    limit of the walk."""
     if isinstance(value, Mapping):
         for key, item in value.items():
             yield f"[{key!r}]", key
             yield f"[{key!r}]", item
         return
-    if isinstance(value, (tuple, list, set, frozenset)):
+    if isinstance(value, Collection):
         for index, item in enumerate(value):
             yield f"[{index}]", item
-        return
+        if isinstance(value, (tuple, list, set, frozenset, deque)) or type(value).__module__ == "builtins":
+            return
     names = {name for name in getattr(value, "__dict__", {}) if not name.startswith("_")}
     for klass in type(value).__mro__:
         names.update(getattr(klass, "__slots__", ()) if isinstance(getattr(klass, "__slots__", ()), tuple) else ())
@@ -549,15 +554,19 @@ def _walk(roots: list[tuple[str, object]]) -> tuple[list[tuple[str, float]], lis
 
 
 def test_w80_what_a_policy_may_read_reaches_no_realisation_of_the_demand() -> None:
-    """W80, W76, D-72, F-22 (SR-01 with a drawn demand whose arrival deviation is uniform on [0, 300]; the reviewer's
-    probe of finding I2): each time the area assignment slot is asked once an order is issued, the issue of each order
-    among them, it asks every query of the view (each at least once over the run) and walks every public field of
-    every answer, recursively, through data attributes and properties, the documented fields among them, without
-    calling a method and without entering the environment. Nothing it reaches is a realisation of the demand before
-    its event: no demand ``Order``, no ``DemandTrace``, no random stream, no shipping order not yet issued, no float
-    equal to the deviation or the actual arrival of an order whose truck has not arrived, and every such order's
-    ``actual_arrival`` is None. Before W80 the walk reached the coordinator's ``demand_trace`` through ``listener`` of
-    a line's stand, a rack or an area, ``Fleet.coordinator`` and ``PlantRules.coordinator``."""
+    """W80, W76, D-72, F-22 (SR-01 with a drawn demand: interarrival uniform on [400, 800], lead time on [1200, 1500]
+    and arrival deviation on [0, 300]; the reviewer's probe of finding I2): each time the area assignment slot is asked
+    once an order is issued, the issue of each order among them, it asks every query of the view (each at least once
+    over the run) and walks the view and every public field of every answer, recursively, through data attributes,
+    properties and the items of collections, the documented fields among them. It calls no method other than the
+    view's queries and does not enter the environment: what a method of a returned object answers is not walked, a
+    stated limit. Nothing it reaches is a realisation of the demand before its event: no demand ``Order``, no
+    ``DemandTrace``, no random stream, no shipping order not yet issued, no float equal to the deviation or the actual
+    arrival of an order whose truck has not arrived or to the issue, appointment or deadline of an order not yet
+    issued, and every pending order's ``actual_arrival`` is None. Before W80 the walk reached the coordinator's
+    ``demand_trace`` through ``listener`` of a line's stand, a rack or an area, ``Fleet.coordinator`` and
+    ``PlantRules.coordinator``. The seed the configuration shows is out of the walk's reach and out of bounds by W80's
+    rule, not closed."""
     walks: list[tuple[float, int, list[tuple[str, float]], list[str], list[tuple[int, float | None]]]] = []
     asked: set[str] = set()
 
@@ -566,13 +575,19 @@ def test_w80_what_a_policy_may_read_reaches_no_realisation_of_the_demand() -> No
             if view.orders():
                 answers = list(_answers(view))
                 asked.update(name for name, _ in answers)
-                floats, objects = _walk([(f"view.{name}", answer) for name, answer in answers])
+                floats, objects = _walk([("view", view), *((f"view.{name}", answer) for name, answer in answers)])
                 demand = [path for path, value in objects if isinstance(value, (Order, DemandTrace, random.Random))]
                 shipping = [(v.sequence, v.actual_arrival) for _, v in objects if isinstance(v, ShippingOrder)]
                 walks.append((view.now, max(order.sequence for order in view.orders()), floats, demand, shipping))
             return super().decide(view)
 
-    config = sr01_config().with_overrides({"demand.arrival_deviation": Dist.uniform(0, 300)})
+    config = sr01_config().with_overrides(
+        {
+            "demand.order_interarrival_time": Dist.uniform(400, 800),
+            "demand.order_lead_time": Dist.uniform(1200, 1500),
+            "demand.arrival_deviation": Dist.uniform(0, 300),
+        }
+    )
     env = plant_environment(config)
     plant = build_plant(
         env, config, controller=test_controller(config, area_assignment=Walking()), demand=DrawnDemand()
@@ -581,11 +596,14 @@ def test_w80_what_a_policy_may_read_reaches_no_realisation_of_the_demand() -> No
     assert plant.env.failure is None
     assert asked == {name for name in dir(PlantView) if not name.startswith("_")}  # every query, at some instant
     issued = plant.demand_trace.orders
-    assert len(issued) == 5 and all(order.deviation > 0 for order in issued)  # each deviation is a realisation
-    assert {order.issue for order in issued} <= {now for now, *_ in walks}  # a walk at the issue of each order
+    assert len(issued) >= 3 and all(order.deviation > 0 for order in issued)  # each deviation is a realisation
+    seen = {(now, newest) for now, newest, *_ in walks}
+    assert {(order.issue, order.sequence) for order in issued} <= seen  # a walk at each issue, that order the newest
     for now, newest, floats, demand, shipping in walks:
         future = [order for order in issued if order.actual_arrival > now]
         hidden = {order.deviation for order in future} | {order.actual_arrival for order in future}
+        hidden |= {time for order in issued if order.issue > now for time in (order.issue, order.appointment)}
+        hidden |= {order.deadline for order in issued if order.issue > now}
         leaks = [(path, value) for path, value in floats if value in hidden]
         assert leaks == [], (now, leaks[:3])
         assert demand == [], (now, demand[:3])
