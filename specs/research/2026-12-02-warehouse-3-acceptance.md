@@ -210,6 +210,80 @@ are unchanged. Cause of every item: W83.
   With the test policies' order the dock deadlock needed three C vehicles in the review's runs, and a policy with
   another order meets it with two, which is what the guide and the companion now say.
 
+Tests and the record (findings I1, I4, M1, M2 and M3 of the review; the coordinator's ruling on them). No source
+file changed. Each expectation that moved, with its cause:
+
+- `tests/intralogistics/plant/test_management.py::test_ac23_a_shared_pool_has_no_partition` (I1): the case now runs with
+  `aisle_rule=False`; the pinned vehicles of the A missions were `[("A", "AB-1"), ("A", "AB-1")]` since `be63b77f`
+  (W77, rule on) and are `[("A", "AB-1"), ("A", "AB-2")]`, as COMP AC-23 says; the A missions' confirmations were
+  `[605.0, 631.9]` and are `[605.0, 625.3]` (with the rule on the aisle is held for `AB-2` while `AB-1` is in it and `AB-1`
+  takes the second pallet at 631.9; with it off the second pallet, ready at 625.3, goes at once to `AB-2`, idle in
+  `parking-B`, while `AB-1` still carries the first); the B missions are unchanged (one for
+  each vehicle). The test also asserts that each vehicle serves both types. Cause: the record's earlier statement
+  that the re-pin left AC-23 holding ("both vehicles still serve B, so AB-1 serves both types and AC-23 holds") was not
+  right: with one aisle and the rule on, `AB-2` never serves an A mission, so a builder that never let the vehicle
+  starting in `parking-B` serve A would have passed. F-02 (no partition of the pool) is the rule under test and W77's
+  rule is a policy's; with the rule off the case shows F-02. Checked able to fail: with `aisle_rule=True` the test fails
+  at `kinds[:2]`, with `[("A", "AB-1"), ("A", "AB-1")]` found.
+- `tests/intralogistics/plant/test_chronology.py::test_ac55_sr01_order_1_matches_its_chronology` (I4): no time moved.
+  The absolute tolerance of 1e-9 s is fixed in the test (`approx`); the fixture's `tolerance` key, which the test read,
+  is removed, and the fixture's `source` says that 126 of the 171 events were derived before any plant run and that
+  the other 45 (A-1's events from A2's wait end on, each 6.3 s later) were observed in a run first, when W72's code was
+  written (`cdb6e743`, which moved them), and derived after (the next paragraph and "W72: the aisle's zone in order
+  1"). Cause: the review's finding I4. The statements that the fixture "is never set to a run" (above, in "W72's
+  second half (W77)") and that the 45 times are "checked against the run within 1e-9" ("W72: the aisle's zone in order
+  1") are corrected by this paragraph: for those 45 the investigation reports the value from the failing test
+  (`specs/research/2026-12-02-warehouse-aisle-deadlock.md`, "What W72 costs"), and the rule of G-38 was found to
+  account for it afterwards: `W0:0` (x = 5.6) to `W0:out` (x = 10.9) is 5.3 m, the first metre from rest at 0.5 m/s^2
+  takes 2 s and the remaining 4.3 m at 1 m/s take 4.3 s. The derivation and the run agree, but the 6.3 s was not
+  predicted. Checked able to fail: moving one fixture time by 5e-9 fails the test (`mission.dropping_off` of B5 found at
+  917.8000000000031).
+- `tests/intralogistics/plant/test_determinism.py::LANE_COUNTS` (M1): `held`, the rows held without a mission, was
+  re-pinned by `07f21c5a` 21 minutes after the first pin (`a02e34f7`): SR-01 30 to 5, SR-02 30 to 5, SR-03A 53 to 52.
+  Cause: the helper `LaneCounts` (now in `tests/intralogistics/plant/support.py`) counted an episode that opens and
+  closes at one instant, a vehicle that concludes a mission in a row and starts the next at the same instant; it no
+  longer counts it (25 of SR-01's 30 episodes were of 0 s; the record's account of the counter, in "Task 47" under
+  Decisions, says so). The change was not listed here, and the statement above that the lane counts "are new" at Task
+  47 holds only for their first pin.
+- `tests/intralogistics/plant/test_missions_a.py::test_k06_a_pallet_waits_on_its_line_for_a_free_slot[rule-on]` (M2):
+  `723.449` with `abs=1e-3`, the only tolerance of the package looser than 1e-9, is now the derived
+  `b_mission.picked_up_at + sqrt(2 * 0.6 / 0.5)` (B-1 leaves `W0:0` for `W0:out`, 0.6 m from rest at 0.5 m/s^2 with
+  its claims ahead granted, so it does not brake; the arc length is asserted) within 1e-9: 723.4491933384828.
+- `tests/intralogistics/plant/test_failures.py::test_ac45_instants_and_settling` and
+  `::test_r07_an_exception_in_a_slot_is_not_a_run_failure` (M2): the instant of the stalled case, 605.0, which had
+  moved from the exact value to `approx` (1e-9), is compared exactly again (600 + 5, exact in floating point; the
+  stalled failure's `diagnosis.time`, the round's instants, the two events and the environment's `now`).
+- `tests/intralogistics/plant/test_swap.py` (the commit of the swap, after the review): the deadlock instant 123.1 and
+  the horizon were compared with `abs=1e-6`; they are within 1e-9 (the helper `approx`).
+
+Assertions made able to fail (M3), nothing moved:
+
+- `tests/intralogistics/plant/test_kpis.py::test_ac18_open_activities_at_the_horizon`: "events at `t_1` are not
+  processed" asserted `max(e.t for e in events) < instant`, which holds for any run, since nothing is scheduled at that
+  horizon. A process that sleeps until the horizon is now scheduled in each run (`ac18_run` returns the instants at
+  which it ran): in a control run to 900 with the process at the case's instant it runs there, and in the run that ends
+  at that instant it does not. Checked: `Plant.run` made to run to the horizon plus 1e-6 fails the new assertion
+  (`fired` is `[622.8]`).
+- `tests/intralogistics/plant/test_slot_contract.py::test_ac37_free_flow_keeps_every_rule_but_circulation`: `waits ==
+  []` is true of free flow by construction. The case's configuration is shared (`ac37_config`), and the new
+  `::test_ac37_the_same_case_waits_under_congestion` runs the same case with `congestion` true: the second C vehicle
+  waits for the first at 1800 and at 1824.43, so the absence of a wait in the free-flow run is the mode's and not the
+  case's (the free-flow run with `congestion` true and nothing else changed records two waits, checked). The test also
+  asserts that no vehicle enters `TRAFFIC_WAIT`.
+- `tests/intralogistics/plant/test_backbones.py::test_the_third_residual_does_not_form_on_the_plant_networks`: the
+  structural check is kept, and it is now shown able to fail: the same helper finds the shape (`A:1`-`W0:in` and
+  `B:4`-`W0:out`) on SR-01's network without its aisle zones, and the new
+  `::test_the_third_residual_forms_without_the_aisle_zone` runs W71's third scenario there (one and two lanes, bounded
+  by the module's step cap and horizon): `deadlock` at 20.0 naming P, Q and V. A run of the plant itself is not
+  possible: the shape needs a vehicle to stand idle on or rest to a node of the aisle, which the plant refuses
+  (`target_is_service_node`), and no node of a plant's network has the shape. The run with the zones is the existing
+  `::test_the_third_residuals_example_is_a_standstill_with_two_lanes`, which does not fail. `world` and
+  `three_on_one_node` gain `aisle_zone`, true by default.
+
+Follow-ups noticed, not done: the chronology test still does not read the fixture's `assignment` and `batches`
+sections or the missions' `sku`, `start_node` and `level`, and its mission counts compare the fixture with itself (the
+review's I4).
+
 The final review of part C (fix wave, finding I2: a failed replication's diagnosis is kept; Decisions, "Part C: the
 controller's rulings"). Cause: the new field `Missing.diagnosis` and the store's replication key `failure_diagnosis`
 (commit `e30422ee`). These are the plan 1 tests that changed:
@@ -246,7 +320,8 @@ Task 47 (SR-01 against its chronology; determinism). No plan 1 or plan 2 test ch
   `run_sr01` stays in `test_sr01.py` and gains `kpis`, `digest` and `config`; `SR03A_ROWS` moves from `test_aisles.py`
   to `support.py`, unchanged.
 - The digests of SR-01 and SR-03A are pinned for the first time, after W72's aisle zones and with W77's rule on, so no
-  pinned expectation of this task was moved by the zones. The lane counts of SR-01, SR-02 and SR-03A are new as well.
+  pinned expectation of this task was moved by the zones. The lane counts of SR-01, SR-02 and SR-03A are new as well
+  (re-pinned the same night, see the fix round, "Tests and the record").
 
 W72's second half, W77 (the test policies keep at most one active mission per rack aisle; "W72's second half (W77)"
 under Decisions). Every expectation below moved with that rule alone; no plan 1 or plan 2 expectation moved, and the
@@ -255,7 +330,8 @@ commit before).
 
 - `tests/intralogistics/plant/test_sr01.py::test_sr01_order_1_matches_the_chronology`: not re-pinned. It runs with
   `test_controller(config, aisle_rule=False)`, since the hand derivation has no aisle rule; the fixture is unchanged
-  and is never set to a run. `test_sr01_runs_to_its_horizon_with_test_policies` runs with the rule on and pins, as
+  and is never set to a run (corrected after the review of stage 5: 45 of its 171 times were observed in a run first
+  and derived after, see the fix round, "Tests and the record"). `test_sr01_runs_to_its_horizon_with_test_policies` runs with the rule on and pins, as
   before, `PlantInvariants` (with the lane and aisle checks) and the orders' completion times: order 1 at 2052.3, three
   orders by 3600 (2052.3, 2653.9, 3252.3), which the rule does not move.
 - `tests/intralogistics/plant/test_missions_b.py::test_order_1_of_sr01_goes_to_staging`: not re-pinned. It compares
@@ -273,7 +349,8 @@ commit before).
 - `tests/intralogistics/plant/test_management.py::test_ac23_a_shared_pool_has_no_partition`: both A missions go to
   AB-1 (were AB-1 then AB-2), confirmed at 605.0 and 631.9: while AB-1 carries the first pallet into the one aisle, the
   aisle is held for AB-2, and at 631.9 AB-1, free in the aisle, is the nearest. Both vehicles still serve B, so AB-1
-  serves both types and AC-23 holds.
+  serves both types and AC-23 holds. (Corrected after the review of stage 5: with the rule on `AB-2` never serves an
+  A mission, so the case no longer showed AC-23; it runs with the rule off, see the fix round, "Tests and the record".)
 - `tests/intralogistics/plant/test_missions_a.py::test_k06_a_pallet_waits_on_its_line_for_a_free_slot`: now run
   twice. With the rule off, the original assertion stands: the third A mission is confirmed at the scripted B pick-up
   (721.9, `POSITION_FREED`). With the rule on, the aisle is held for A-1 while B-1 is in it, and the mission is
@@ -914,7 +991,8 @@ this rule.
   `A-1`, none for a lane zone; no stuck and no operational wait.
 - **What was changed.** The derived table, the waits and the counts above (each changed value with its derived one
   beside it where the text keeps both), and the fixture `tests/intralogistics/plant/fixtures/sr01_order1_chronology.json`:
-  the 45 events' times (each the derived time plus 6.3, checked against the run within 1e-9), the events kept in time
+  the 45 events' times (each the derived time plus 6.3, which was observed in a run first and derived after, as the
+  fix round's "Tests and the record" corrects; the run agrees within 1e-9), the events kept in time
   order with ties in their derived order, `batches` (S1 completed 705.2, S2 assigned 705.2 and completed 766.8),
   `assumed_order` (698.9 to 705.2, 760.5 to 766.8), and a note in `source`. No other value of the fixture changed.
   The test compares all 171 events again and finds no difference.
