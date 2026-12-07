@@ -639,7 +639,9 @@ class TrafficKPIs(Collector):
     Every KPI is reported for a window that was observed (a window with a length, or closed at its start: a failure at
     exactly the warm-up), 0 without an event (W81), so a fleet under ``FreeFlowController`` reports 0 for each; a run
     that stopped before the warm-up ended reports none. Deadlocks are counted as resolved or unresolved, not by action;
-    the action is in each ``traffic.deadlock`` event. Attach the collector before the run.
+    the action is in each ``traffic.deadlock`` event. ``scalar_values`` reports every declared count from the
+    collector's own counters, which ``on_event`` increments: a subclass that feeds a count KPI through ``observe``
+    reports 0 for it. Attach the collector before the run.
     """
 
     kpis: ClassVar = (
