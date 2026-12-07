@@ -113,7 +113,9 @@ fixed and checked by the simulator; every decision they leave open is taken by a
   and no parameter changes it. Severities: a problem has a severity, `error`, `warning` or `notice`, and `validate`
   returns errors only in 0.19.0 as plan 3 builds it; the warnings of S-40 are problems of severity `warning` in the
   sizing report, not in `validate`'s result, and the notices of D-32 and D-47 belong to the built-in generator of plan
-  4.)
+  4. (Amended in the fix round after the review of stage 5, 2026-12-07: `validate` also returns the G-36 warning for a
+  transverse warehouse under `congestion` with `cross_aisle_capacity` 1; `size` carries it into the sizing report's
+  warnings with the other non-errors of its base.))
 - **X-13.** Parameters of a mode that is not selected need not be supplied, and are not checked.
 - **X-14.** Changing a count recomputes the geometry and estimates that depend on it without overwriting any other
   count given by hand.
@@ -1875,7 +1877,8 @@ Each was contradicted by what was built, and is corrected where it stands, with 
   (F-04). The network is generated, and that it is connected is a property of the generator, checked by tests (SR-01,
   SR-03A, AC-13 and 200 random plants in `test_network.py`) and not by `validate`; the compatibility is set by the
   builder. It returns errors only; the warnings of S-40 are in the sizing report, and the notices of D-32 and D-47 are
-  the built-in generator's.
+  the built-in generator's. (Amended in the fix round after the review of stage 5, 2026-12-07: it also returns the
+  G-36 warning for a transverse warehouse under `congestion` with `cross_aisle_capacity` 1.)
 - **F-24: the rest slot's triggers.** The stock rest slots answer no `Wait` and listen to no timer; they listen also to
   `WAY_FREED`, raised for a vehicle they kept when another vehicle releases what blocks it (W68). A rest slot that
   answers `Wait` adds the timer to its own triggers.
