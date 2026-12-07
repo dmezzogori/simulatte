@@ -668,9 +668,19 @@ class _Validator(_Checker):
             self.num(f"network.{name}", getattr(n, name), "real", gt=2, rule="G-31")
         self.one_of("network.interface_movements", n.interface_movements, ("orthogonal",))
         self.num("network.node_capacity", n.node_capacity, "count", gt=0)
-        self.num("network.cross_aisle_capacity", n.cross_aisle_capacity, "count", gt=0)
+        cross = self.num("network.cross_aisle_capacity", n.cross_aisle_capacity, "count", gt=0)
         if n.congestion is not None and not isinstance(n.congestion, bool):
             self.add("network.congestion", n.congestion, "congestion must be a boolean", "X-02")
+        if cross == 1 and n.congestion is True and self.config.warehouse.warehouse_layout == "transverse":
+            self.add(
+                "network.cross_aisle_capacity",
+                n.cross_aisle_capacity,
+                "a transverse warehouse under congestion needs cross_aisle_capacity 2: with 1 the end aisles hold one "
+                "vehicle, a vehicle held out of a rack aisle waits on a node of capacity 1, and the SR-03A deadlock "
+                "reopens under WaitOnly (G-36); the configuration is accepted",
+                "G-36",
+                "warning",
+            )
         parking = self.table("network.parking_capacity", n.parking_capacity)
         for name in _FLEETS:
             capacity = self.num(f"network.parking_capacity.{name}", parking.get(name), "count", gt=0)

@@ -417,7 +417,7 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   those of an internal cross aisle, so that a vehicle held out of a rack aisle (G-38) waits on one of them or on a
   backbone. That needs `cross_aisle_capacity` 2: with 1 under `congestion` the SR-03A deadlock of W72 reopens under
   `WaitOnly` (a run of the review: `deadlock` at 445.5 naming AB-3 and AB-4, waiters on `H0:in` of capacity 1); the
-  configuration is not refused. Line nodes, the nodes of the aisle zones (G-38: the rack service nodes and, in a
+  configuration is not refused, and `validate` returns a warning for it (rule G-36, a transverse warehouse under `congestion`). Line nodes, the nodes of the aisle zones (G-38: the rack service nodes and, in a
   longitudinal warehouse, each aisle's accesses `W<k>:in` and `W<k>:out`; W72 with W56, so that no vehicle rests in an
   aisle and holds it), staging positions, the row access nodes and their junctions (G-34), dock nodes and station
   nodes are service nodes (F-13); parking nodes are not. Capacities and occupancy rules are the same for every compared policy (R-04). Two-lane backbones break the

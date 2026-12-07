@@ -153,7 +153,7 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   (`demand`, `production`, `docks`, `warehouse`, `network`, `fleets`, `energy`, `run`) with the origin of each value
   (given, default or computed), read from and written to JSON (schema `simulatte.plant-config`, numbers as decimal
   text; a hand-edited dependent default, `skus`, `parking_capacity`, `aspect_ratio` or `mono_sku_percentage`, is recomputed unless its entry of
-  `origins` is removed); `validate` lists every problem with its rule id; `size(demand, targets, base)` computes the
+  `origins` is removed); `validate` lists every problem with its rule id, and warns of a transverse warehouse under congestion with `cross_aisle_capacity` 1 (G-36); `size(demand, targets, base)` computes the
   counts and `k` the configuration leaves out in exact fractions and reports every intermediate value; `plant_geometry`
   and `plant_network` give the geometry and the network by one procedure for both orientations (node ids with `:`,
   two-lane backbones, each staging row a lane zone and each rack aisle one capacity-1 hold-back zone with no corridor

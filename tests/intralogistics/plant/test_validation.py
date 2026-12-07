@@ -543,6 +543,25 @@ def test_g35_with_a_default_or_an_absent_count() -> None:
     assert single(capacity_only.replace("fleets.N_A", 3), complete=False).rule == "G-35"
 
 
+def test_g36_a_cross_aisle_of_one_place_in_a_transverse_warehouse_under_congestion_is_a_warning() -> None:
+    """G-36, W72: with ``cross_aisle_capacity`` 1 under congestion the end aisles hold one vehicle and the SR-03A
+    deadlock reopens under ``WaitOnly``; the configuration is not refused, so the problem is a warning."""
+    config = sr03a_config().replace("network.cross_aisle_capacity", 1)
+    problem = single(config)
+    assert (problem.rule, problem.path, problem.value, problem.severity) == (
+        "G-36",
+        "network.cross_aisle_capacity",
+        "1",
+        "warning",
+    )
+    assert "WaitOnly" in problem.constraint
+    assert validate(config, complete=False) == (problem,)
+    assert validate(config.replace("network.cross_aisle_capacity", 2)) == ()
+    assert validate(config.replace("network.congestion", False)) == ()
+    # A longitudinal warehouse has no end aisles to hold a vehicle out of a rack aisle.
+    assert validate(sr01_config().replace("network.cross_aisle_capacity", 1)) == ()
+
+
 # --- skus and composition -------------------------------------------------------------------------------------------
 
 
