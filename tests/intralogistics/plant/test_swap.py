@@ -29,7 +29,7 @@ from simulatte.intralogistics.events import ChargingEnded, ChargingStarted, Traf
 from simulatte.intralogistics.plant import build_plant, plant_environment
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from tests.intralogistics.plant.policies import test_controller
-from tests.intralogistics.plant.support import fixed_demand, sr01_config
+from tests.intralogistics.plant.support import approx, fixed_demand, sr01_config
 
 CHARGE_ENDED = 115.1
 """When B-2 ends the charge it began at 1 s: the battery is 1 kWh, charged from 0.5 at 0.001 kWh/s to 0.6."""
@@ -116,8 +116,8 @@ def test_the_swap_deadlocks_under_wait_only(delay: float) -> None:
     assert failure is not None
     assert failure.kind == "deadlock"
     diagnosis = failure.diagnosis
-    assert diagnosis.time == pytest.approx(DEADLOCK, abs=1e-6)
-    assert result.end == pytest.approx(DEADLOCK, abs=1e-6)
+    assert diagnosis.time == approx(DEADLOCK)
+    assert result.end == approx(DEADLOCK)
     assert diagnosis.vehicles == ("B-1", "B-2")
     assert dict(diagnosis.held) == {"B-1": ("B:base-",), "B-2": ("B:base+",)}
     requested = dict(diagnosis.requested)
@@ -142,7 +142,7 @@ def test_the_swap_deadlocks_under_wait_only(delay: float) -> None:
         "PB",
     )
     assert result.parked == {"B-1": "B:base-", "B-2": "B:base+"}
-    assert result.deadlocks == [(pytest.approx(DEADLOCK, abs=1e-6), ("B-1", "B-2"), None, "unresolved")]
+    assert result.deadlocks == [(approx(DEADLOCK), ("B-1", "B-2"), None, "unresolved")]
     assert result.charges_started == ["B-2"]
 
 
@@ -152,7 +152,7 @@ def test_the_swap_does_not_form_three_seconds_apart() -> None:
     ``SB``."""
     result = swap(WaitOnly(), 3.0)
     assert result.failure is None
-    assert result.end == pytest.approx(HORIZON, abs=1e-6)
+    assert result.end == approx(HORIZON)
     assert result.charges_started == ["B-2", "B-1"]
     assert result.parked == {"B-1": "PB", "B-2": "PB"}
 
@@ -162,8 +162,8 @@ def test_standard_traffic_policy_resolves_the_swap() -> None:
     vehicle waits on its branch for the other's) and the policy's reviews resolve it, B-2 moving on to ``B:0``; the run
     ends at the horizon with both vehicles in the parking area, B-1 having charged."""
     result = swap(StandardTrafficPolicy(), 0.0)
-    assert result.deadlocks == [(pytest.approx(DEADLOCK, abs=1e-6), ("B-1", "B-2"), "B-2", "step_aside")]
+    assert result.deadlocks == [(approx(DEADLOCK), ("B-1", "B-2"), "B-2", "step_aside")]
     assert result.failure is None
-    assert result.end == pytest.approx(HORIZON, abs=1e-6)
+    assert result.end == approx(HORIZON)
     assert result.charges_started == ["B-2", "B-1"]
     assert result.parked == {"B-1": "PB", "B-2": "PB"}

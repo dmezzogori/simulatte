@@ -7,6 +7,7 @@ choose for SR-01 what the reference policies choose (acceptance record, "SR-01 o
 
 from __future__ import annotations
 
+import math
 from collections.abc import Iterator
 from enum import StrEnum
 from typing import Any
@@ -164,8 +165,8 @@ def test_k06_a_pallet_waits_on_its_line_for_a_free_slot(aisle_rule: bool) -> Non
     third waits on its stand, and its line waits with it (no production starts), until a scripted B pick-up frees a
     slot (``POSITION_FREED``, 721.9). With W77's aisle rule off, its A mission is confirmed at that instant, to that
     slot. With the rule on, the aisle is held for A-1 while B-1 is in it, and the A mission is confirmed when B-1
-    leaves the aisle (``AISLE_LEFT``, 723.449). The B mission is confirmed under the generic rules (no order holds the
-    area), then fleet B gets the plant's rules back, which raise ``AISLE_LEFT``."""
+    leaves the aisle (``AISLE_LEFT``, 721.9 + sqrt(2.4) = 723.449). The B mission is confirmed under the generic rules
+    (no order holds the area), then fleet B gets the plant's rules back, which raise ``AISLE_LEFT``."""
     config = sr01_config().with_overrides(
         {
             "warehouse.N_x": 1,
@@ -228,7 +229,12 @@ def test_k06_a_pallet_waits_on_its_line_for_a_free_slot(aisle_rule: bool) -> Non
             for e in departures
             if e.agv == "B-1" and e.from_node in aisle and e.to_node not in aisle and e.t >= b_mission.picked_up_at
         ]
-        assert third.confirmed_at == approx(left[0]) and left[0] == pytest.approx(723.449, abs=1e-3)
+        # B-1 picks up at W0:0 and goes on to W0:out: 0.6 m from rest at 0.5 m/s^2 with its claims ahead granted, so
+        # it does not brake and the leg takes sqrt(2 * 0.6 / 0.5) s
+        nodes = {node.id: node for node in fleet_b.graph.nodes}
+        assert fleet_b.graph.path_length([nodes["W0:0"], nodes["W0:out"]]) == approx(0.6)
+        assert third.confirmed_at == approx(left[0])
+        assert left[0] == approx(b_mission.picked_up_at + math.sqrt(2 * 0.6 / 0.5))
     assert third.pallet.created_at < start  # ready before both slots were full, and kept waiting
     picked = (600.0, a_missions[0].picked_up_at, a_missions[1].picked_up_at)
     assert [event.t for event in started] == [approx(t) for t in picked]

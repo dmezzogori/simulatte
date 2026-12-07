@@ -78,10 +78,11 @@ def confirmed_missions(plant: Plant) -> list[Mission]:
 def test_ac23_a_shared_pool_has_no_partition() -> None:
     """AC-23, F-02, F-05, W29 (SR-01 with shared A and B, ``N_A`` = ``N_B`` = 1, the parking areas of A and B of one
     place each): one fleet ``fleet-AB`` of two vehicles of one type; ``AB-1`` starts in ``parking-A`` and ``AB-2`` in
-    ``parking-B``. An order of two S1 pallets, its area assigned only once both are stored: first only A requests, which
-    ``AB-1`` serves both (W77: while it carries the first into the one aisle, the aisle is held for ``AB-2``, and at
-    631.9 ``AB-1``, free in the aisle, is the nearest to the second; before W77 ``AB-2`` took it); then only B requests,
-    and both serve B, so ``AB-1`` serves both types. No mission is refused ``wrong_fleet``: the run has no failure."""
+    ``parking-B``. An order of two S1 pallets, its area assigned only once both are stored: first only A requests, then
+    only B requests, and each vehicle serves both types: ``AB-1`` the first A mission and ``AB-2`` the second, then both
+    serve B. No mission is refused ``wrong_fleet``: the run has no failure. The test policy runs with the aisle rule
+    off: F-02 (no partition of the pool) is the rule under test, and W77's rule is a policy's: with it on, the one aisle
+    is held for ``AB-2`` while ``AB-1`` is in it, and ``AB-1`` serves both A missions."""
     config = sr01_config().with_overrides({"fleets.management_AB": "shared", "run.seed": SEED})
     plant: Plant
 
@@ -89,7 +90,7 @@ def test_ac23_a_shared_pool_has_no_partition() -> None:
         return sum(1 for rack in view.racks() for p in rack.positions if p.pallet is not None) == 2
 
     area = Assigning(lambda: plant, [("order-1", 0)], stored)
-    plant = plant_with(config, [timed_order(1, 600.0, (("S1", 2),))], area_assignment=area)
+    plant = plant_with(config, [timed_order(1, 600.0, (("S1", 2),))], area_assignment=area, aisle_rule=False)
     env = plant.env
     invariants = PlantInvariants(plant)
     missions = confirmed_missions(plant)
@@ -104,9 +105,11 @@ def test_ac23_a_shared_pool_has_no_partition() -> None:
     assert env.failure is None and invariants.checked > 0
     ab = [m for m in missions if m.fleet is fleet]
     kinds = [(mission_type(m.origin), m.agv.id) for m in ab]
-    assert kinds[:2] == [("A", "AB-1"), ("A", "AB-1")]  # W77 (was AB-1, AB-2)
-    assert [m.confirmed_at for m in ab[:2]] == [approx(605.0), approx(631.9)]
-    assert sorted(kinds[2:]) == [("B", "AB-1"), ("B", "AB-2")]
+    assert kinds[:2] == [("A", "AB-1"), ("A", "AB-2")]  # both serve A, one from each parking area
+    assert [m.confirmed_at for m in ab[:2]] == [approx(605.0), approx(625.3)]
+    assert sorted(kinds[2:]) == [("B", "AB-1"), ("B", "AB-2")]  # then both serve B
+    assert {role for role, agv in kinds if agv == "AB-1"} == {"A", "B"}  # each vehicle serves both types
+    assert {role for role, agv in kinds if agv == "AB-2"} == {"A", "B"}
     assert all(m.concluded_at is not None for m in ab)
     last_a = max(m.concluded_at for m in ab[:2])
     assert all(m.confirmed_at >= last_a for m in ab[2:])  # only B requests once the area is assigned

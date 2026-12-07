@@ -347,11 +347,11 @@ def test_ac45_instants_and_settling() -> None:
     assert plant.env.failure is None and invariants.checked > 0
     answers = [answer for _, answer in slot.answers]
     instants = {t for t, _ in slot.answers}
-    assert len(instants) == 1 and instants.pop() == approx(605.0)  # one round: a later pass asks again, gets None
+    assert len(instants) == 1 and instants.pop() == 605.0  # one round: a later pass asks again, gets None
     assert answers[:3] == ["assign", "revoke", "none"] and set(answers[3:]) <= {"none"}
     assert [(type(e).__name__, e.t) for e in missions] == [
-        ("MissionConfirmed", approx(605.0)),
-        ("MissionRevoked", approx(605.0)),
+        ("MissionConfirmed", 605.0),
+        ("MissionRevoked", 605.0),
     ]
     (stand,) = plant.stands
     pallet = stand.positions[0].pallet
@@ -363,7 +363,7 @@ def test_ac45_instants_and_settling() -> None:
     failure = fails(plant, until=700.0)
     diagnosis = failure.diagnosis
     limit = plant.coordinator.max_round_decisions
-    assert (failure.kind, diagnosis.time, diagnosis.slot) == ("stalled", approx(605.0), "missions_ab")
+    assert (failure.kind, diagnosis.time, diagnosis.slot) == ("stalled", 605.0, "missions_ab")
     assert dict(diagnosis.detail or {}) == {
         "coordinator": "coordinator",
         "decisions": limit + 1,
@@ -372,7 +372,7 @@ def test_ac45_instants_and_settling() -> None:
     # the answer past the limit fails the round and is not applied: A-1's last confirmed mission was revoked
     assert [answer for _, answer in slot.answers] == ["assign", "revoke"] * (limit // 2) + ["assign"]
     instants = {t for t, _ in slot.answers}
-    assert len(instants) == 1 and instants.pop() == approx(605.0) and plant.fleet_of("A").vehicles[0].queue == ()
+    assert len(instants) == 1 and instants.pop() == 605.0 and plant.fleet_of("A").vehicles[0].queue == ()
 
 
 # --- F-25: the plant's inputs of an invalid decision -----------------------------------------------------------------
@@ -474,7 +474,7 @@ def test_r07_an_exception_in_a_slot_is_not_a_run_failure() -> None:
     failed = recorded(plant, RunFailed, MissionConfirmed)
     with pytest.raises(KeyError, match="S7"):
         checked_run(plant, steps=STEPS, until=700.0)()
-    assert plant.env.failure is None and failed == [] and plant.env.now == approx(605.0)
+    assert plant.env.failure is None and failed == [] and plant.env.now == 605.0
 
 
 # --- R-08, R-09, W58: failed replications in an experiment ------------------------------------------------------------

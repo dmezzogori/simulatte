@@ -1,10 +1,11 @@
-"""AC-55: SR-01's order 1 against the chronology derived by hand before any plant code (Task 39, P3-D11;
+"""AC-55: SR-01's order 1 against the chronology derived by hand (Task 39, P3-D11, before any plant code; 45 of its
+171 events moved by 6.3 s with W72, a shift observed in a run first and derived after, see the fixture's ``source``;
 `fixtures/sr01_order1_chronology.json`, the acceptance record's "SR-01 order 1 chronology"): its 171 events at the
 derived instants and in the derived order within each instant, its missions, its counts and its KPIs.
 
 The fixture numbers pallets and A and B missions from 1; the generic ids count from 0 (``pallet-0``, ``mission-0``):
 the comparison maps them and leaves the fixture as derived. The test policies run with W77's aisle rule off, since the
-hand derivation has no such rule (design W77); the fixture is never set to a run.
+hand derivation has no such rule (design W77). Times are compared to an absolute 1e-9 s, fixed here.
 """
 
 from __future__ import annotations
@@ -14,8 +15,6 @@ import math
 from collections import Counter
 from pathlib import Path
 from typing import Any
-
-import pytest
 
 from simulatte.intralogistics.agv import AGVState
 from simulatte.intralogistics.events import (
@@ -61,11 +60,6 @@ is contended in order 1, so each is the start of its service) and the start of a
 
 KPI_HORIZON = 2400.5
 """The horizon of the run whose KPIs are compared: ``O_W`` is order 1 alone (its deadline is 2400, order 2's 3000)."""
-
-
-def approx_to(value: float, tolerance: float) -> Any:
-    """``pytest.approx`` with the fixture's absolute tolerance."""
-    return pytest.approx(value, abs=tolerance)
 
 
 def _shifted(ident: str) -> str:
@@ -180,8 +174,8 @@ def test_ac55_sr01_order_1_matches_its_chronology() -> None:
     - Every one of its 171 events (the order, production, area and truck events; each A, B and C mission's
       confirmation, start, arrival at its origin, pallet on board, arrival at its destination, pallet placed, leaving
       and conclusion; the truck's travel in; the waits; the columns opened and done; the area freed; the departure and
-      the completion) happens once, at the derived instant within the fixture's tolerance; no other event of order 1
-      under these labels happens.
+      the completion) happens once, at the derived instant within 1e-9 s (fixed here, not read from the fixture); no
+      other event of order 1 under these labels happens.
     - The events of one instant come in the fixture's order: the run's sequence of the 171 events equals the fixture's,
       the ``unordered`` pair (648.5: ``pallet-3`` created, B1 at its origin) in either order. The ``assumed_order``
       groups, ordered by the derivation on the assumption that the plant does that work in the holders'
@@ -196,7 +190,6 @@ def test_ac55_sr01_order_1_matches_its_chronology() -> None:
       1 with ``dock_stay_mean``, ``c_missions`` 6 with ``c_mission_time_mean`` of the chronology, and the yard waits
       ended in that window (orders 1 and 2), each from the run's events."""
     chronology = json.loads(FIXTURE.read_text())
-    tolerance = chronology["tolerance"]
     events = chronology["events"]
     assert len(events) == 171
     found = run_sr01(aisle_rule=False, kpis=True)
@@ -217,7 +210,7 @@ def test_ac55_sr01_order_1_matches_its_chronology() -> None:
         times.setdefault((label, subject), []).append(t)
     for event in events:
         key = (event["event"], event["subject"])
-        assert times.get(key, []) == [approx_to(event["time"], tolerance)], (key, times.get(key))
+        assert times.get(key, []) == [approx(event["time"])], (key, times.get(key))
     derived = [(event["event"], event["subject"]) for event in events]
     derived_keys = set(derived)
     columns = {f"area-0.0/{column}" for column in range(1, 12)}

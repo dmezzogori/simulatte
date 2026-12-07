@@ -17,7 +17,7 @@ nodes are not service nodes here as they are in the plant (W72 with W56): a rest
 from __future__ import annotations
 
 from collections.abc import Callable, Generator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import pytest
@@ -104,14 +104,19 @@ class World:
         return next(t for vehicle, n, t in self.arrivals if vehicle == agv and n == node and t > after)
 
 
-def world(lanes: int, starts: Mapping[str, str], *, rack: bool = False) -> World:
+def world(lanes: int, starts: Mapping[str, str], *, rack: bool = False, aisle_zone: bool = True) -> World:
     """SR-01's network with `lanes` lanes on its backbones, the components of the module's docstring and one vehicle
     per entry of `starts` (vehicle id -> start node). With `rack`, also the plant's rack on the aisle's verticals
-    (``WarehouseRack``), whose service nodes are the aisle zone's nodes, as in the plant (W72 with W56). Not
+    (``WarehouseRack``), whose service nodes are the aisle zone's nodes, as in the plant (W72 with W56). With
+    `aisle_zone` false the network is Task 37's, before W72: no aisle zone and so a corridor over the aisle. Not
     activated."""
     env = Environment(debug=True)
     config = sr01_config()
     net = plant_network(plant_geometry(config), config, backbone_lanes=lanes)  # type: ignore[arg-type]
+    if not aisle_zone:
+        net = replace(
+            net, zones={zone_id: zone for zone_id, zone in net.zones.items() if zone_id not in net.aisle_zones}
+        )
     env.layout.set_network(net.explicit())
     ref = env.layout.node
     areas = {}
@@ -476,12 +481,12 @@ def test_a_waiter_whose_junction_is_full_closes_a_cycle_through_a_row() -> None:
     assert dict(one.failure.diagnosis.held)["O1"] == ("lane:SA0.0:3", "SA0.0:3.in")
 
 
-def three_on_one_node(lanes: int) -> World:
+def three_on_one_node(lanes: int, *, aisle_zone: bool = True) -> World:
     """No row involved. V stands idle on ``W0:out``. At 10 P, on ``B:0``, and Q, on ``B:7``, are sent to rest on
     ``W0:in``: both routes go through ``B:4`` and ``W0:out``. At 20 V is sent to rest on ``B:0``, through ``B:4``. The
     run need not end quiescent: both rest on one node. (In the plant no vehicle stands idle on ``W0:out`` or rests on
     ``W0:in``, nodes of the aisle's zone and service nodes since W72's fix; this module's world has no rack.)"""
-    w = world(lanes, {"V": "W0:out", "P": "B:0", "Q": "B:7"})
+    w = world(lanes, {"V": "W0:out", "P": "B:0", "Q": "B:7"}, aisle_zone=aisle_zone)
 
     def script(w: World) -> Generator[Any, Any, None]:
         yield w.env.timeout(10.0)
@@ -529,11 +534,36 @@ def test_the_third_residual_does_not_form_on_the_plant_networks() -> None:
     branch, the base nodes in a parking or station branch); a transverse warehouse's end-aisle accesses have
     ``cross_aisle_capacity`` places, 2 in these plants. So the residual does not form in the plant; a vehicle may not
     stand idle in the aisle either, whose nodes are service nodes (W72 with W56). Checked on SR-01, SR-03A, SR-04 and
-    the 200 random plants of ``test_network``."""
+    the 200 random plants of ``test_network``.
+
+    This is a structural check and not a run of the plant: the shape cannot be scripted in a plant, whose aisle nodes
+    are service nodes (a rest move to one is refused, as the standstill test below shows), and none of the plants'
+    networks has a node to script it on. What makes the check able to fail is the same helper finding the shape on
+    SR-01's network without its aisle zones, the network before W72 (the two neighbours named above), where
+    ``test_the_third_residual_forms_without_the_aisle_zone`` runs the scenario and the run deadlocks; with the zones,
+    the same scenario's run is the standstill test below, which does not fail."""
     configs = [sr01_config(), sr03a_config(), sr04_config(), *(random_config(seed) for seed in SEEDS)]
     for config in configs:
         net = plant_network(plant_geometry(config), config)
         assert single_place_neighbours(net) == [], config.get("run.seed")
+    config = sr01_config()
+    net = plant_network(plant_geometry(config), config)
+    without = replace(
+        net, zones={zone_id: zone for zone_id, zone in net.zones.items() if zone_id not in net.aisle_zones}
+    )
+    assert single_place_neighbours(without) == [("A:1", "W0:in"), ("B:4", "W0:out")]
+
+
+@pytest.mark.parametrize("lanes", [1, 2])
+def test_the_third_residual_forms_without_the_aisle_zone(lanes: int) -> None:
+    """The run that the structural check of ``test_the_third_residual_does_not_form_on_the_plant_networks`` stands for:
+    SR-01's network without the aisle's zone (Task 37's, before W72), the scenario of ``three_on_one_node``: V idle on
+    ``W0:out``, P and Q sent to rest on ``W0:in`` and filling the two places of ``B:4`` while they wait for ``W0:out``,
+    V sent to rest on ``B:0`` and waiting for ``B:4``. ``RunFailure`` ``deadlock`` at 20.0 naming P, Q and V, with one
+    lane or two (W71's third example); the bounded run is the evidence that the shape deadlocks where the check finds
+    it."""
+    w = three_on_one_node(lanes, aisle_zone=False)
+    assert deadlock(w) == ("deadlock", ("P", "Q", "V"), pytest.approx(20.0, abs=1e-9))
 
 
 def test_the_third_residuals_example_is_a_standstill_with_two_lanes() -> None:

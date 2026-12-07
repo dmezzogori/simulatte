@@ -51,6 +51,7 @@ from simulatte.intralogistics.plant import (
     Dist,
     Order,
     Plant,
+    PlantConfig,
     PlantTrigger,
     PlantView,
     ShippingOrder,
@@ -615,6 +616,20 @@ def test_w80_what_a_policy_may_read_reaches_no_realisation_of_the_demand() -> No
         assert all(arrival is None for sequence, arrival in shipping if sequence in pending), now
 
 
+def ac37_config(*, congestion: bool) -> PlantConfig:
+    """AC-37's SR-02: shared A and B, the vehicles at 0.9, two C vehicles, with or without ``congestion``."""
+    return sr02_config().with_overrides(
+        {
+            "network.congestion": congestion,
+            "fleets.management_AB": "shared",
+            "fleets.N_C": 2,
+            "network.parking_capacity.C": 2,
+            "energy.initial_charge": 0.9,
+            "run.seed": SEED + 4,
+        }
+    )
+
+
 def test_ac37_free_flow_keeps_every_rule_but_circulation() -> None:
     """AC-37, F-33, E-06, E-07, F-16, A-21, T-05 (SR-02 with ``congestion`` false, shared A and B, the vehicles at
     0.9, two C vehicles; one order of two pallets, two S1 pallets stocked). At 100, ``AB-1`` and then ``AB-2`` are sent
@@ -624,17 +639,10 @@ def test_ac37_free_flow_keeps_every_rule_but_circulation() -> None:
     ``lane_blocked`` and one at (1, 6) ``destination_not_free``, and a drop-off into the occupied rack slot fails
     ``destination_not_free``. At 1800 the truck arrives and both C vehicles take a pallet: the second waits for the
     truck in ``operational_wait`` while the first is inside, and one vehicle at a time is inside. No vehicle ever waits
-    for another in circulation: there is no ``traffic.wait_started`` in the run."""
-    config = sr02_config().with_overrides(
-        {
-            "network.congestion": False,
-            "fleets.management_AB": "shared",
-            "fleets.N_C": 2,
-            "network.parking_capacity.C": 2,
-            "energy.initial_charge": 0.9,
-            "run.seed": SEED + 4,
-        }
-    )
+    for another in circulation: there is no ``traffic.wait_started`` in the run (the control, the same case with
+    ``congestion`` true, is ``test_ac37_the_same_case_waits_under_congestion``: there the second C vehicle waits for the
+    first at 1800, so that the absence of a wait here is the mode's and not the case's)."""
+    config = ac37_config(congestion=False)
     plant = plant_with(config, [timed_order(1, 600.0, (("S1", 2),))])
     env = plant.env
     invariants = PlantInvariants(plant)
@@ -712,4 +720,32 @@ def test_ac37_free_flow_keeps_every_rule_but_circulation() -> None:
     assert waiting and all(inside is not None and inside != agv for agv, inside in waiting)  # the other is inside
     assert inside == {None, "C-1", "C-2"}
     assert waits == []
+    assert not [e for e in states if e.state == "TRAFFIC_WAIT"]
     assert PositionState.OCCUPIED is plant.areas[1].position(0, 5).state
+
+
+def test_ac37_the_same_case_waits_under_congestion() -> None:
+    """The control of ``test_ac37_free_flow_keeps_every_rule_but_circulation``: its case (the same order, stock,
+    charges at 100 and two C vehicles), without its scripted refusals, run with ``congestion`` true. The second C
+    vehicle waits for the first at 1800 and again at 1824.43 (``traffic.wait_started`` with ``C-1`` as the blocker), so
+    that the free-flow test's ``waits == []`` is not true of every run of the case."""
+    plant = plant_with(ac37_config(congestion=True), [timed_order(1, 600.0, (("S1", 2),))])
+    env = plant.env
+    invariants = PlantInvariants(plant)
+    stock(plant)
+    fleet = plant.fleets["AB"]
+    ab1, ab2 = fleet.vehicles
+    waits: list[TrafficWaitStarted] = recorded(plant, TrafficWaitStarted)
+
+    def script() -> Iterator[simpy.Event]:
+        yield env.timeout(100.0)
+        fleet.charge(ab1, plant.stations["A"], 1.0)
+        fleet.charge(ab2, plant.stations["A"], 1.0)
+
+    env.process(script())
+    checked_run(plant, steps=STEPS, until=2400.0)()
+    assert env.failure is None and invariants.checked > 0
+    assert [(w.t, w.agv, w.blockers) for w in waits] == [
+        (1800.0, "C-2", ("C-1",)),
+        (approx(1824.428427124746), "C-2", ("C-1",)),
+    ]

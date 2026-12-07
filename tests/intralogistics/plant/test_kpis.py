@@ -875,8 +875,9 @@ class ChargeBAndC:
         return None
 
 
-def ac18_run(duration: float) -> tuple[Plant, list[DomainEvent]]:
-    """SR-02 to `duration` with ``ChargeBAndC`` and the fixed demand of §16.1, KPIs attached."""
+def ac18_run(duration: float, probe: float | None = None) -> tuple[Plant, list[DomainEvent], list[float]]:
+    """SR-02 to `duration` with ``ChargeBAndC`` and the fixed demand of §16.1, KPIs attached, and the instants at which
+    a process that sleeps until `probe` (the horizon by default) ran: an event scheduled at that instant."""
     config = sr02_config().with_overrides({"run.observation_duration": duration, "run.seed": SEED + 4})
     env = plant_environment(config)
     built: list[Plant] = []
@@ -887,18 +888,26 @@ def ac18_run(duration: float) -> tuple[Plant, list[DomainEvent]]:
     PlantInvariants(plant)
     events: list[DomainEvent] = []
     env.bus.subscribe(events.append, "*")
+    fired: list[float] = []
+
+    def sleeper() -> Iterator[simpy.Event]:
+        yield env.timeout(duration if probe is None else probe)
+        fired.append(float(env.now))
+
+    env.process(sleeper())
     checked_run(plant, steps=STEPS)()
     assert env.failure is None
-    return plant, events
+    return plant, events, fired
 
 
 def test_ac18_open_activities_at_the_horizon() -> None:
     """AC-18, R-03, M-01, M-09, M-10. A first run of SR-02 to 900, B and C charging from 13.0 to 814.1, finds the first
     instant at which an A mission and a production are in progress during the charges (the middle of their overlap).
-    A second run ends there: none of the three activities completes, no event at the horizon is processed, the A
-    mission is in ``a_open_missions`` with its time clipped from its start, and the charges' time is in
-    ``time_charging`` of fleets B and C up to the horizon."""
-    _, events = ac18_run(900.0)
+    A second run ends there: none of the three activities completes, no event at the horizon is processed (a process
+    scheduled to run exactly at the horizon does not run, where the same process runs in the first run, whose horizon
+    lies beyond it), the A mission is in ``a_open_missions`` with its time clipped from its start, and the charges'
+    time is in ``time_charging`` of fleets B and C up to the horizon."""
+    _, events, _ = ac18_run(900.0)
     charges = [(e.t, e.agv) for e in events if isinstance(e, ChargingStarted)]
     assert sorted(agv for _, agv in charges) == ["B-1", "C-1"] and {t for t, _ in charges} == {13.0}
     charged = min(e.t for e in events if isinstance(e, ChargingEnded))
@@ -912,9 +921,12 @@ def test_ac18_open_activities_at_the_horizon() -> None:
     )
     assert 13.0 < instant < charged
 
-    plant, events = ac18_run(instant)
+    _, _, control = ac18_run(900.0, probe=instant)
+    assert control == [instant]  # an event scheduled at that instant is processed when the horizon lies beyond it
+    plant, events, fired = ac18_run(instant)
     env = plant.env
     assert env.now == plant.horizon == instant and max(e.t for e in events) < instant
+    assert fired == []  # the same event, scheduled at the horizon, is not processed
     (open_a,) = [r for r in missions_of(events).values() if r.kind == "a" and r.concluded is None]
     assert open_a.starts[0] < instant
     assert len([e for e in events if isinstance(e, ProductionStarted)]) == 1 + len(
