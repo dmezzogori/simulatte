@@ -522,18 +522,30 @@ leave open is a slot you fill. Guide: `docs/guides/plant.md`; reference: `specs/
 
 ```python
 from simulatte.intralogistics.plant import (
-    PlantConfig, validate, size, DemandSummary, Targets,        # configuration, validation, sizer
-    build_plant, plant_environment, preflight,                  # builder
-    PlantController, AssignArea, PlantTrigger, PlantView,       # slots
-    DemandTrace, Order, DemandError,                            # demand
+    PlantConfig,
+    validate,
+    size,
+    DemandSummary,
+    Targets,  # configuration, validation, sizer
+    build_plant,
+    plant_environment,
+    preflight,  # builder
+    PlantController,
+    AssignArea,
+    PlantTrigger,
+    PlantView,  # slots
+    DemandTrace,
+    Order,
+    DemandError,  # demand
 )
-config = PlantConfig.read("plant.json")             # frozen tree; origins given / default / computed; JSON with decimal text
-problems = validate(config)                         # every problem, with path, value, constraint, rule id, severity
-env = plant_environment(config)                     # Environment(seed=run.seed) with the KPI warm-up run.warm_up
-plant = build_plant(env, config, controller=controller, demand=trace)   # PreflightError lists the empty required slots
-collectors = plant.attach_kpis()                    # before the run: PlantKPIs, FleetKPIs and TrafficKPIs per fleet
-plant.run()                                         # to plant.horizon = warm_up + observation_duration
-kpis = collectors.plant.scalars()                   # "coordinator/<name>"; fleets "fleet-<key>/<name>"
+
+config = PlantConfig.read("plant.json")  # frozen tree; origins given / default / computed; JSON with decimal text
+problems = validate(config)  # every problem, with path, value, constraint, rule id, severity
+env = plant_environment(config)  # Environment(seed=run.seed) with the KPI warm-up run.warm_up
+plant = build_plant(env, config, controller=controller, demand=trace)  # PreflightError lists the empty required slots
+collectors = plant.attach_kpis()  # before the run: PlantKPIs, FleetKPIs and TrafficKPIs per fleet
+plant.run()  # to plant.horizon = warm_up + observation_duration
+kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<name>"
 ```
 
 - **Configuration.** Fields carry the companion's parameter names (`N_docks`, `v_loaded`, `d_1`); a count is an `int`, every

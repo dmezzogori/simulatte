@@ -958,7 +958,9 @@ class PlantConfig:  # demand, production, docks, warehouse, network, fleets, ene
 
     def origin(self, path: str) -> Literal["given", "default", "computed"]: ...
     def get(self, path: str) -> Any: ...  # KeyError for a path that names nothing
-    def replace(self, path: str, value: Any, *, origin: str = "given") -> PlantConfig: ...  # dependent defaults follow (X-14)
+    def replace(
+        self, path: str, value: Any, *, origin: str = "given"
+    ) -> PlantConfig: ...  # dependent defaults follow (X-14)
     def with_overrides(self, values: Mapping[str, Any]) -> PlantConfig: ...  # keys: dotted paths, or "__" for "."
     def with_defaults(self) -> PlantConfig: ...  # a dependent default with origin "default" is recomputed
     def to_dict(self) -> dict: ...
@@ -994,16 +996,25 @@ class PlantNetwork: graph, capacities, zones, roles, service_nodes; aisle_zones,
 ### Builder and the plant
 
 ```python
-def plant_environment(config: PlantConfig, **kwargs) -> Environment: ...  # Environment(seed=run.seed, ...) with configure_kpis(warmup=run.warm_up)
+def plant_environment(
+    config: PlantConfig, **kwargs
+) -> Environment: ...  # Environment(seed=run.seed, ...) with configure_kpis(warmup=run.warm_up)
 def preflight(config: PlantConfig, controller: PlantController) -> Preflight: ...  # required, missing, ok
-def build_plant(env: Environment, config: PlantConfig, *, controller: PlantController, demand: DemandFactory | DemandTrace) -> Plant: ...
+def build_plant(
+    env: Environment, config: PlantConfig, *, controller: PlantController, demand: DemandFactory | DemandTrace
+) -> Plant: ...
+
+
 # ConfigError, PreflightError, ValueError (a coordinator already exists, env.warmup != run.warm_up, a name clash, a trace whose SKUs
 # are not the configuration's), RuntimeError (activated), LayoutError (a network is declared). Uses the environment's seed, never run.seed.
+
 
 class Plant:  # env, config, geometry, network, coordinator, lines, stands, racks, areas, docks, fleets, parking, stations, traffic_controller, router, horizon
     def fleet_of(self, role: Literal["A", "B", "C"]) -> Fleet: ...
     def orders(self) -> tuple[ShippingOrder, ...]: ...
+
     demand_trace: DemandTrace  # the orders issued so far
+
     def run(self) -> None: ...  # env.run(until=horizon)
     def attach_kpis(self) -> PlantCollectors: ...  # before activation; RuntimeError after, nothing attached
 ```

@@ -8,8 +8,15 @@ Rules are cited by their ids in parentheses. `G-36`, `A-31` and `F-34` are rules
 
 ```python
 from simulatte.intralogistics.plant import (
-    PlantConfig, size, validate, build_plant, plant_environment,   # configuration, sizer, builder
-    PlantController, PlantView, DemandTrace, Order,                # slots, view, demand
+    PlantConfig,
+    size,
+    validate,
+    build_plant,
+    plant_environment,  # configuration, sizer, builder
+    PlantController,
+    PlantView,
+    DemandTrace,
+    Order,  # slots, view, demand
 )
 ```
 
@@ -91,29 +98,67 @@ The block below builds SR-01 from its file form (a dictionary here; `PlantConfig
 
 ```python { .run }
 from simulatte.intralogistics.plant import (
-    DemandSummary, PlantConfig, Targets, plant_geometry, plant_network, size, validate,
+    DemandSummary,
+    PlantConfig,
+    Targets,
+    plant_geometry,
+    plant_network,
+    size,
+    validate,
 )
 
-vehicle = {"v_loaded": 1, "v_unloaded": 1, "acceleration": 0.5, "deceleration": 0.5,
-           "t_pickup_base": 4, "t_dropoff_base": 4, "vehicle_length": 0, "min_gap": 0}
+vehicle = {
+    "v_loaded": 1,
+    "v_unloaded": 1,
+    "acceleration": 0.5,
+    "deceleration": 0.5,
+    "t_pickup_base": 4,
+    "t_dropoff_base": 4,
+    "vehicle_length": 0,
+    "min_gap": 0,
+}
 lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
 constant = lambda value: {"form": "constant", "value": value}
-config = PlantConfig.from_dict({
-    "schema": "simulatte.plant-config", "version": 1,
-    "demand": {"skus": [{"id": "S1"}, {"id": "S2"}], "sku_count": 2, "Q": 6, "loading_time_allowance": 600,
-               "order_interarrival_time": constant(600), "order_lead_time": constant(1200),
-               "arrival_deviation": constant(0)},
-    "production": {"pallet_production_time": 5, "N_lines": 1, "k": 1200},
-    "docks": {"N_docks": 1, "staging_areas_by_dock": 2},
-    "warehouse": {"warehouse_layout": "longitudinal", "N_x": 2, "N_y": 1, "n_levels": 2, "rack_span_positions": 3,
-                  "aspect_ratio": 0.5, "search_radius": 0},
-    "network": {"d_1": 5, "d_2": 5, "d_3": 5},
-    "fleets": {"A": vehicle | lift, "B": vehicle | lift, "C": vehicle, "N_A": 1, "N_B": 1, "N_C": 1,
-               "management_AB": "separate", "management_C": "shared"},
-    "run": {"warm_up": 0, "observation_duration": 3600, "seed": 20261129},
-})
+config = PlantConfig.from_dict(
+    {
+        "schema": "simulatte.plant-config",
+        "version": 1,
+        "demand": {
+            "skus": [{"id": "S1"}, {"id": "S2"}],
+            "sku_count": 2,
+            "Q": 6,
+            "loading_time_allowance": 600,
+            "order_interarrival_time": constant(600),
+            "order_lead_time": constant(1200),
+            "arrival_deviation": constant(0),
+        },
+        "production": {"pallet_production_time": 5, "N_lines": 1, "k": 1200},
+        "docks": {"N_docks": 1, "staging_areas_by_dock": 2},
+        "warehouse": {
+            "warehouse_layout": "longitudinal",
+            "N_x": 2,
+            "N_y": 1,
+            "n_levels": 2,
+            "rack_span_positions": 3,
+            "aspect_ratio": 0.5,
+            "search_radius": 0,
+        },
+        "network": {"d_1": 5, "d_2": 5, "d_3": 5},
+        "fleets": {
+            "A": vehicle | lift,
+            "B": vehicle | lift,
+            "C": vehicle,
+            "N_A": 1,
+            "N_B": 1,
+            "N_C": 1,
+            "management_AB": "separate",
+            "management_C": "shared",
+        },
+        "run": {"warm_up": 0, "observation_duration": 3600, "seed": 20261129},
+    }
+)
 print("problems:", validate(config))
-assert PlantConfig.from_json(config.to_json()) == config          # the file form loses nothing
+assert PlantConfig.from_json(config.to_json()) == config  # the file form loses nothing
 
 # Validation lists every problem, not the first.
 broken = config.with_overrides({"fleets.A.v_loaded": 0, "warehouse.N_x": None, "demand.Q": 40})
@@ -122,17 +167,28 @@ for problem in validate(broken):
 
 # Origins: a default is recorded as such, and a dependent default follows its source.
 filled = config.with_defaults()
-print(config.origin("warehouse.pallet_front"), "->", filled.origin("warehouse.pallet_front"),
-      filled.get("warehouse.pallet_front"))
+print(
+    config.origin("warehouse.pallet_front"),
+    "->",
+    filled.origin("warehouse.pallet_front"),
+    filled.get("warehouse.pallet_front"),
+)
 data = filled.to_dict()
-data["network"]["parking_capacity"]["A"] = 3                      # a hand edit of a dependent default ...
+data["network"]["parking_capacity"]["A"] = 3  # a hand edit of a dependent default ...
 print(PlantConfig.from_dict(data).with_defaults().get("network.parking_capacity.A"), "(recomputed)")
-del data["origins"]["network.parking_capacity.A"]                 # ... survives once its origins entry is removed
+del data["origins"]["network.parking_capacity.A"]  # ... survives once its origins entry is removed
 print(PlantConfig.from_dict(data).with_defaults().get("network.parking_capacity.A"), "(kept)")
 
 # The sizer computes the counts that SR-01 gives by hand, from the demand.
-counts = ("production.N_lines", "docks.N_docks", "warehouse.N_x", "warehouse.N_y",
-          "fleets.N_A", "fleets.N_B", "fleets.N_C")
+counts = (
+    "production.N_lines",
+    "docks.N_docks",
+    "warehouse.N_x",
+    "warehouse.N_y",
+    "fleets.N_A",
+    "fleets.N_B",
+    "fleets.N_C",
+)
 base = config.with_overrides(dict.fromkeys(counts, None))
 report = size(DemandSummary.from_config(base), Targets.from_config(base), base)
 print(report.ok, report.k_mode, "k_reference", report.values["k_reference"], "capacity", report.values["capacity"])
@@ -234,10 +290,10 @@ Vehicles start in the parking area of their interface. Parking areas and station
 
 ```python
 config = PlantConfig.read("plant.json")
-env = plant_environment(config)                      # seed run.seed, KPI warm-up run.warm_up
+env = plant_environment(config)  # seed run.seed, KPI warm-up run.warm_up
 plant = build_plant(env, config, controller=controller, demand=trace)
 collectors = plant.attach_kpis()
-plant.run()                                          # to plant.horizon = warm_up + observation_duration
+plant.run()  # to plant.horizon = warm_up + observation_duration
 print(collectors.plant.scalars())
 ```
 
@@ -298,7 +354,8 @@ from pathlib import Path
 from simulatte.intralogistics.plant import DemandTrace, Order
 
 orders = tuple(
-    Order(n, 600 * n, (("S1", 4), ("S2", 2)), 600 * n + 1200, 0, 600 * n + 1800) for n in range(1, 6)  # int times
+    Order(n, 600 * n, (("S1", 4), ("S2", 2)), 600 * n + 1200, 0, 600 * n + 1800)
+    for n in range(1, 6)  # int times
 )
 trace = DemandTrace(("S1", "S2"), orders)
 lines = trace.to_bytes().decode().splitlines()
@@ -309,14 +366,14 @@ print(trace.sha256)
 with tempfile.TemporaryDirectory() as directory:
     path = Path(directory) / "demand-trace.jsonl"
     trace.write(path)
-    assert DemandTrace.read(path) == trace                      # a canonical file reads back as the same trace
-    path.write_bytes(path.read_bytes().replace(b'"issue":1200', b'"issue": 1200'))   # one space, added by hand
+    assert DemandTrace.read(path) == trace  # a canonical file reads back as the same trace
+    path.write_bytes(path.read_bytes().replace(b'"issue":1200', b'"issue": 1200'))  # one space, added by hand
     try:
         DemandTrace.read(path)
     except ValueError as error:
         print(str(error)[:70])
 
-print(len(trace.until(1800.0).orders), "orders before 1800 s")   # the orders issued at 600 and 1200
+print(len(trace.until(1800.0).orders), "orders before 1800 s")  # the orders issued at 600 and 1200
 print(DemandTrace(("S1", "S2"), orders[:2]).sha256 == trace.until(1800.0).sha256)
 ```
 
@@ -333,35 +390,84 @@ The block below builds SR-01 from the file form of its configuration, writes the
 ```python { .run }
 from simulatte.failures import RunFailure
 from simulatte.intralogistics import (
-    Assign, NearestParking, ShortestDistanceRouter, Stay, ThresholdThenFull, Wait, WaitOnly,
+    Assign,
+    NearestParking,
+    ShortestDistanceRouter,
+    Stay,
+    ThresholdThenFull,
+    Wait,
+    WaitOnly,
 )
 from simulatte.intralogistics.plant import (
-    AREA_ASSIGNMENT_TRIGGERS, MISSIONS_AB_TRIGGERS, MISSIONS_C_TRIGGERS, REST_TRIGGERS,
-    AssignArea, DemandError, DemandTrace, Order, PlantConfig, PlantController, build_plant, plant_environment,
+    AREA_ASSIGNMENT_TRIGGERS,
+    MISSIONS_AB_TRIGGERS,
+    MISSIONS_C_TRIGGERS,
+    REST_TRIGGERS,
+    AssignArea,
+    DemandError,
+    DemandTrace,
+    Order,
+    PlantConfig,
+    PlantController,
+    build_plant,
+    plant_environment,
 )
 
-vehicle = {"v_loaded": 1, "v_unloaded": 1, "acceleration": 0.5, "deceleration": 0.5,
-           "t_pickup_base": 4, "t_dropoff_base": 4, "vehicle_length": 0, "min_gap": 0}
+vehicle = {
+    "v_loaded": 1,
+    "v_unloaded": 1,
+    "acceleration": 0.5,
+    "deceleration": 0.5,
+    "t_pickup_base": 4,
+    "t_dropoff_base": 4,
+    "vehicle_length": 0,
+    "min_gap": 0,
+}
 lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
 constant = lambda value: {"form": "constant", "value": value}
-config = PlantConfig.from_dict({
-    "schema": "simulatte.plant-config", "version": 1,
-    "demand": {"skus": [{"id": "S1"}, {"id": "S2"}], "sku_count": 2, "Q": 6, "loading_time_allowance": 600,
-               "order_interarrival_time": constant(600), "order_lead_time": constant(1200),
-               "arrival_deviation": constant(0)},
-    "production": {"pallet_production_time": 5, "N_lines": 1, "k": 1200},
-    "docks": {"N_docks": 1, "staging_areas_by_dock": 2},
-    "warehouse": {"warehouse_layout": "longitudinal", "N_x": 2, "N_y": 1, "n_levels": 2, "rack_span_positions": 3,
-                  "aspect_ratio": 0.5, "search_radius": 0},
-    "network": {"d_1": 5, "d_2": 5, "d_3": 5},
-    "fleets": {"A": vehicle | lift, "B": vehicle | lift, "C": vehicle, "N_A": 1, "N_B": 1, "N_C": 1,
-               "management_AB": "separate", "management_C": "shared"},
-    "run": {"warm_up": 0, "observation_duration": 3600, "seed": 20261129},
-})
+config = PlantConfig.from_dict(
+    {
+        "schema": "simulatte.plant-config",
+        "version": 1,
+        "demand": {
+            "skus": [{"id": "S1"}, {"id": "S2"}],
+            "sku_count": 2,
+            "Q": 6,
+            "loading_time_allowance": 600,
+            "order_interarrival_time": constant(600),
+            "order_lead_time": constant(1200),
+            "arrival_deviation": constant(0),
+        },
+        "production": {"pallet_production_time": 5, "N_lines": 1, "k": 1200},
+        "docks": {"N_docks": 1, "staging_areas_by_dock": 2},
+        "warehouse": {
+            "warehouse_layout": "longitudinal",
+            "N_x": 2,
+            "N_y": 1,
+            "n_levels": 2,
+            "rack_span_positions": 3,
+            "aspect_ratio": 0.5,
+            "search_radius": 0,
+        },
+        "network": {"d_1": 5, "d_2": 5, "d_3": 5},
+        "fleets": {
+            "A": vehicle | lift,
+            "B": vehicle | lift,
+            "C": vehicle,
+            "N_A": 1,
+            "N_B": 1,
+            "N_C": 1,
+            "management_AB": "separate",
+            "management_C": "shared",
+        },
+        "run": {"warm_up": 0, "observation_duration": 3600, "seed": 20261129},
+    }
+)
 
 
 class AssignWhenReleasable:
     """Area assignment: the first releasable order, by appointment, gets the first free area."""
+
     listens = AREA_ASSIGNMENT_TRIGGERS
 
     def decide(self, view):
@@ -375,20 +481,24 @@ class AssignWhenReleasable:
 
 class NearestSlots:
     """Storage: the free rack slots, nearest to the pallet's line first."""
+
     def choose(self, view, pallet):
         return sorted(view.free_slots(), key=lambda slot: view.distance(pallet.holder, slot, loaded=True))
 
 
 class OldestPallets:
     """Retrieval: the available pallets of the SKU, the one that entered the warehouse first first."""
+
     def choose(self, view, order, sku):
         return sorted(view.stock(sku), key=lambda pallet: view.entered_at(pallet) or 0.0)
 
 
 def nearest(view, vehicles, pallet):
     """The vehicle with the cheapest route to the pallet from where its next travel would start, or None."""
-    costs = [(view.route_cost(agv, view.start_node(agv, pick_up=pallet.holder), pallet.holder), n, agv)
-             for n, agv in enumerate(vehicles)]
+    costs = [
+        (view.route_cost(agv, view.start_node(agv, pick_up=pallet.holder), pallet.holder), n, agv)
+        for n, agv in enumerate(vehicles)
+    ]
     costs = [cost for cost in costs if cost[0] < float("inf")]
     return min(costs, key=lambda cost: cost[:2])[2] if costs else None
 
@@ -397,6 +507,7 @@ class StoreThenRetrieve:
     """Missions A and B, one per answer. A pallet ready on a line goes to the nearest free slot; else a pallet of a SKU
     that an assigned order still lacks goes to the order's next drop-off position. A request whose rack slot lies in
     an aisle held for the vehicle is passed over (one active mission per aisle)."""
+
     listens = MISSIONS_AB_TRIGGERS
 
     def decide(self, view):
@@ -416,13 +527,18 @@ class StoreThenRetrieve:
 
 class LoadNextPallet:
     """Missions C: the first pallet of the current column goes into the truck, with a vehicle the dedication allows."""
+
     listens = MISSIONS_C_TRIGGERS
 
     def decide(self, view):
         for order in filter(lambda o: o.truck, view.orders()):
             truck, position = order.truck, view.truck_position(order)
             vehicles = view.free_vehicles(view.fleet_of("C"))
-            allowed = [agv for agv in vehicles if view.dedicated_to(truck) in (None, agv) and view.dedication(agv) in (None, truck)]
+            allowed = [
+                agv
+                for agv in vehicles
+                if view.dedicated_to(truck) in (None, agv) and view.dedication(agv) in (None, truck)
+            ]
             for pallet in view.pick_pallets(order)[:1]:
                 agv = nearest(view, allowed, pallet)
                 if agv and position:
@@ -431,6 +547,7 @@ class LoadNextPallet:
 
 class AlwaysStay:
     """A rest slot that leaves every idle vehicle where it is."""
+
     listens = REST_TRIGGERS
 
     def decide(self, view):
@@ -440,10 +557,15 @@ class AlwaysStay:
 def run(config, *, demand, rest=None):
     """One run to the horizon, with the digest on: the plant, its KPIs and the failure or error that ended it, if one did."""
     controller = PlantController(
-        area_assignment=AssignWhenReleasable(), storage=NearestSlots(), retrieval=OldestPallets(),
-        missions_ab=StoreThenRetrieve(), missions_c=LoadNextPallet(), rest=rest or NearestParking(),
+        area_assignment=AssignWhenReleasable(),
+        storage=NearestSlots(),
+        retrieval=OldestPallets(),
+        missions_ab=StoreThenRetrieve(),
+        missions_c=LoadNextPallet(),
+        rest=rest or NearestParking(),
         charging=ThresholdThenFull() if config.energy.battery == "active" else None,
-        traffic=WaitOnly(), routing=ShortestDistanceRouter(),
+        traffic=WaitOnly(),
+        routing=ShortestDistanceRouter(),
     )
     env = plant_environment(config)
     env.enable_digest()
@@ -459,13 +581,18 @@ def run(config, *, demand, rest=None):
 
 def five_orders(lead=1200.0):
     """SR-01's orders: one every 600 s, 4 pallets of S1 and 2 of S2, the truck due `lead` s after the issue."""
-    return DemandTrace(("S1", "S2"), tuple(
-        Order(n, 600.0 * n, (("S1", 4), ("S2", 2)), 600.0 * n + lead, 0.0, 600.0 * n + lead + 600.0)
-        for n in range(1, 6)))
+    return DemandTrace(
+        ("S1", "S2"),
+        tuple(
+            Order(n, 600.0 * n, (("S1", 4), ("S2", 2)), 600.0 * n + lead, 0.0, 600.0 * n + lead + 600.0)
+            for n in range(1, 6)
+        ),
+    )
 
 
 class Listed:
     """A generator that issues the orders of a list, one at each call, then ends the demand."""
+
     name = "listed"
 
     def __init__(self, orders):
@@ -486,15 +613,38 @@ assert digest is not None  # the run helper enables the digest
 print("the replay has the run's digest:", again.env.fingerprint().digest == digest, "and its KPIs:", again_kpis == kpis)
 
 # A failure: a battery too small for the first A mission, after a warm-up of 300 s.
-small = config.with_overrides({"energy.battery": "active", "energy.E_max": 0.001, "energy.consumption_by_meter": 0.0001,
-                               "energy.charging_rate": 0.001, "run.warm_up": 300, "run.observation_duration": 3300})
+small = config.with_overrides(
+    {
+        "energy.battery": "active",
+        "energy.E_max": 0.001,
+        "energy.consumption_by_meter": 0.0001,
+        "energy.charging_rate": 0.001,
+        "run.warm_up": 300,
+        "run.observation_duration": 3300,
+    }
+)
 _, kpis, ended = run(small, demand=trace)
-print(ended.kind, "at", ended.diagnosis.time, "s; its KPIs cover", round(kpis["coordinator/observed_duration"], 1),
-      "s of the", kpis["coordinator/planned_duration"], "s planned")
+print(
+    ended.kind,
+    "at",
+    ended.diagnosis.time,
+    "s; its KPIs cover",
+    round(kpis["coordinator/observed_duration"], 1),
+    "s of the",
+    kpis["coordinator/planned_duration"],
+    "s planned",
+)
 
 # An invalid decision: a vehicle left on a service node.
 _, _, ended = run(config, demand=trace, rest=AlwaysStay())
-print(ended.kind, ended.diagnosis.slot, ended.diagnosis.rule, ended.diagnosis.inputs["rule_id"], "at", ended.diagnosis.time)
+print(
+    ended.kind,
+    ended.diagnosis.slot,
+    ended.diagnosis.rule,
+    ended.diagnosis.inputs["rule_id"],
+    "at",
+    ended.diagnosis.time,
+)
 
 # A demand error is not a failure: the first order's appointment is less than k after its issue.
 _, _, ended = run(config, demand=five_orders(lead=1000.0))
