@@ -303,9 +303,12 @@ print(collectors.plant.scalars())
 
 **Demand.** `demand` is a **factory** or a **trace**. A factory, `DemandFactory = Callable[[DemandContext], DemandGenerator]`, is called once per run at activation with a `DemandContext` (the SKU ids in master order, `Q`, the demand configuration, `k`, and `context.stream(name)`, the environment's stream `demand.<name>`). The `DemandGenerator` it returns has a `name` and `next_order() -> Order | None`: the plant asks for the first order at the start and for the next when the previous one is issued, and `None` ends the demand. A generator receives nothing of the simulation's state, and a new one is made for every replication (D-03). It may declare `quantity: int`, the size every order must have, and a factory may define `check(config)` raising `ConfigError`. An `Order` is `(sequence, issue, composition, appointment, deviation, deadline, profile=None)`, where the composition is the `(SKU id, quantity)` pairs in the order the batches are produced, never re-sorted.
 
-The plant checks every order when it issues it (D-02, `check_order`): known and distinct SKUs, positive integer quantities, `1 <= q <= 33`, the first issue after 0 and each issue strictly later than the previous one, `appointment - issue >= k`, `actual_arrival >= issue`, `deadline >= appointment`. A violation stops the run with a **`DemandError`** that names the generator, the order, the output and the constraint. A demand error is not a `RunFailure` (R-07); nothing is corrected, resampled, split or merged.
+The plant checks every order when it issues it (D-02, `check_order`): known and distinct SKUs, positive integer quantities, `1 <= q <= 33`, the first issue after 0 and each issue strictly later than the previous one, `appointment >= issue + k`, `actual_arrival >= issue` (tested as `appointment >= issue - deviation`), `deadline >= appointment`. Both time constraints are tested in the form in which a generator computes the time, `issue + L`, so that every `appointment = issue + L` with `L >= k` passes whatever the rounding of the float sum (W79). A violation stops the run with a **`DemandError`** that names the generator, the order, the output and the constraint. A demand error is not a `RunFailure` (R-07); nothing is corrected, resampled, split or merged.
 
 ```python { .run }
+import math
+from dataclasses import replace
+
 from simulatte.environment import Environment
 from simulatte.intralogistics.plant import DemandConfig, DemandContext, Order, check_order
 
@@ -336,8 +339,15 @@ def orders(seed):
 
 print([round(order.issue, 1) for order in orders(7)])
 print(orders(7) == orders(7), orders(7) == orders(8))  # one seed, one demand; another seed, another
-print(check_order(orders(7)[0], previous=None, skus=("S1", "S2"), k=1200.0, Q=6))  # None: no constraint violated
+
+# The check on its boundary: Steady's appointment is exactly issue + k, which is accepted; the float below is refused.
+skus, order = ("S1", "S2"), orders(7)[0]
+print(order.appointment == order.issue + 1200.0, check_order(order, previous=None, skus=skus, k=1200.0, Q=6))
+short = replace(order, appointment=math.nextafter(order.appointment, 0.0))
+print(check_order(short, previous=None, skus=skus, k=1200.0, Q=6))  # names both sides
 ```
+
+The first line prints `True None`: the order is on the boundary and violates no constraint. The second prints the violated constraint with both sides of the comparison.
 
 A factory such as `Steady` is passed as `demand=Steady` to `build_plant`; the plant calls it once with the real context.
 

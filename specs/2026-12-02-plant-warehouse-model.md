@@ -25,8 +25,9 @@
   that another vehicle holds. W72 to W76 are rulings of the evening of 2026-12-06 that the coordinator took on Davide's
   delegation (design §4): they amend G-36, add G-38, and word D-72, F-22 and the note on `StayInPlace` in §15. W77 and
   W78, taken later that evening, put the second half of W72 in force for the reference policies in F-34's
-  neighbourhood, with W78's order of service. W85 and W87, rulings of 2026-12-07 on the review of stage 5 on the same
-  delegation, state the measured rates of deadlock (G-36, G-38) and amend M-10 to what is built. The last task of plan 3 checked every amended rule against what was
+  neighbourhood, with W78's order of service. W79, W85 and W87, rulings of 2026-12-07 on the review of stage 5 on the same
+  delegation, word the check of D-02 as the generator computes it, state the measured rates of deadlock (G-36, G-38)
+  and amend M-10 to what is built. The last task of plan 3 checked every amended rule against what was
   built; its corrections (X-12, F-13, F-24, F-33, §15, R-06, R-08, M-10) are marked where they stand and gathered,
   each with its reason, in "Amendments from plan 3".
 
@@ -626,8 +627,9 @@ fail if the limit is reached
   quantity or class. Derived values: `actual_arrival = appointment + deviation` and `release = appointment − k`.
 - **D-02.** The engine accepts any order that satisfies D-01 (W9). It checks each order when it is issued: SKUs
   known and distinct, quantities positive integers, `1 ≤ q ≤ 33` (and `q = Q` for the built-in generator),
-  `issue_1 > 0` and each issue strictly later than the previous one, `appointment − issue ≥ k`,
-  `actual_arrival ≥ issue`, `deadline ≥ appointment`. A violation stops the run with a demand error that names the
+  `issue_1 > 0` and each issue strictly later than the previous one, `appointment ≥ issue + k` and
+  `appointment ≥ issue − deviation` (that is, `actual_arrival ≥ issue`), each tested in floats as the generator
+  computes it (W79), `deadline ≥ appointment`. A violation stops the run with a demand error that names the
   generator, the order, the output and the violated constraint (R-07); nothing is corrected, resampled, split or
   merged, and no other generator is substituted.
 - **D-03.** A `DemandGenerator` is asked for the first order at the start and for the next order when the previous
@@ -1701,6 +1703,7 @@ there; each row says when Davide confirmed it.
 | R-08 | This document as first written: a failed replication is measured over `[t_0, min(t_stop, t_1))` | Over `[t_0, t_stop]`, closed at the failure's instant | Simulatte's `observation_window`; plan 3, Task 46; corrected by Task 50 |
 | M-10 | The travel inside a truck is counted once, apart from the drop-off | `PlantKPIs` does so; plan 1's `FleetKPIs` counts it in `time_service`: an open deviation of the generic layer, not fixed | Plan 3, Task 46 (review finding I1); recorded by Task 50 |
 | M-10 | The travel inside a truck is counted once, apart from the drop-off; `PlantKPIs` does so and `FleetKPIs` does not (an open deviation) | For `FleetKPIs` the time on the truck bed is service time; `PlantKPIs` keeps the split by mission phase; one definition, stated in the guide | W87, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5) |
+| D-02 | `appointment − issue ≥ k` and `actual_arrival ≥ issue`, as the intake first computed them | `appointment ≥ issue + k` and `appointment ≥ issue − deviation`, the forms in which D-11's formula computes the times; the differences refused orders that formula yields when `L = k` or the deviation equals minus the lead | W79, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding B1) |
 | G-36, G-38 | The residual stated with "none of the 450 runs" of the investigation's nine families deadlocking under `WaitOnly` with the aisle rule | The measured rates: none expected in SR-01, SR-02 and SR-04 as given (0 of 350); about 1 in 50 one-hour runs of SR-03A under random demand, of the shape of W71's first residual (also between a backbone node and a cross-aisle access); more with more vehicles through one gate; a failed replication reported apart and never averaged | W85, with W73's addition, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5) |
 
 ## Amendments from plan 3
@@ -1836,6 +1839,15 @@ Each was contradicted by what was built, and is corrected where it stands, with 
 - **F-24: the rest slot's triggers.** The stock rest slots answer no `Wait` and listen to no timer; they listen also to
   `WAY_FREED`, raised for a vehicle they kept when another vehicle releases what blocks it (W68). A rest slot that
   answers `Wait` adds the timer to its own triggers.
+- **D-02: the check of the times (W79, 2026-12-07).** The intake first tested `appointment - issue >= k` and
+  `appointment + deviation >= issue` as differences and sums in floats. D-11 computes `appointment = issue + L`; for
+  `L = k` (SR-01: lead 1200 s, `k` 1200 s) `fl(issue + L) - issue` falls one unit in the last place short of `k` for
+  some issue times (637 of 5,951 orders of 1,000 seeded one-hour runs, and 464 of those runs hold one), and for a deviation equal to minus the lead
+  `fl(fl(issue + L) + deviation)` falls below `issue` in the same way, so the intake refused orders that D-11's own
+  formula yields. It now tests `appointment >= issue + k` and `appointment >= issue - deviation`: a float sum is
+  monotone in each operand, so `fl(issue + L)` passes both for every `L >= k` and every deviation `>= -L`. An order
+  whose time passes by that rounding (an `actual_arrival` one unit in the last place below its `issue`) is carried
+  out unchanged: its truck arrives at the issue.
 - **R-08: the window of a failed replication** is `[t_0, t_stop]`, closed, not `[t_0, min(t_stop, t_1))`: the events
   at the failure's instant belong to the run.
 
