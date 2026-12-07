@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from simulatte.failures import RunFailure
+from simulatte.intralogistics.agv import AGV
 from simulatte.intralogistics.control import Assign
 from simulatte.intralogistics.events import (
     AgvMoveStarted,
@@ -61,11 +62,14 @@ def rows_of(plant: Plant) -> dict[str, str]:
 
 def test_row_of_names_the_lane_zone_of_a_staging_position() -> None:
     """``PlantView.row_of``: the row of a staging position is its row's lane zone, ``lane:SA<g>.<a>:<r>`` (G-34), the
-    same for the row's 11 positions and different for each row; a rack slot, a line's stand position and a truck
-    position have no row."""
+    same for the row's 11 positions and different for each row; a rack slot, a line's stand position, a truck position
+    and a position of another plant's staging area have no row. ``vehicle_row`` of a vehicle without a node is None."""
     config = sr01_config()
     plant = plant_of(config, SR01_ROWS[:1])
     view = plant.coordinator.view
+    ghost = AGV(env=plant.env, agv_type=plant.fleets["C"].vehicles[0].agv_type, initial_node=None)
+    other = plant_of(config, ())
+    other.env.activate()
     checked_run(plant, steps=STEPS, until=1810.0)()  # the truck of order 1 is at its dock from 1800
     assert plant.env.failure is None
     for area in plant.areas:
@@ -80,6 +84,8 @@ def test_row_of_names_the_lane_zone_of_a_staging_position() -> None:
     (truck,) = [dock.truck for dock in view.docks() if dock.truck is not None]
     others: list[Position] = [*plant.racks[0].positions, *truck.positions, plant.lines[0].stand.positions[0]]
     assert [view.row_of(position) for position in others] == [None] * len(others)
+    assert view.row_of(other.areas[0].positions[0]) is None  # a staging area that is not this plant's
+    assert view.vehicle_row(ghost) is None
 
 
 def test_a_row_is_held_by_a_vehicle_in_it_and_by_a_mission_until_concluded() -> None:
@@ -351,7 +357,7 @@ def dock_case(case: str, *, row_rule: bool) -> Plant:
         ),
     ],
 )
-def test_without_the_row_rule_two_c_vehicles_deadlock_at_a_dock_with_one_area(
+def test_without_the_row_rule_c_vehicles_deadlock_in_pairs_at_a_dock_with_one_area(
     case: str, failed_at: float, requested: list[Any], held: list[Any], completed: int
 ) -> None:
     """T1 of the review of stage 5 (W83, G-27, G-34): with one staging area per dock the dock stands at the height of
@@ -359,10 +365,11 @@ def test_without_the_row_rule_two_c_vehicles_deadlock_at_a_dock_with_one_area(
     junction of row 2 of ``SA1.0``, and is the node before that junction on the way from the dock into the row. A C
     policy without the row rule gives the C vehicle standing on ``D1`` after its drop-off a pallet in row 2 while
     another C vehicle is in that row: the first waits on ``D1`` for the row's zone, the second, loaded, waits in the row
-    for ``C:5`` and ``D1``, and the run fails ``deadlock`` naming the two. ``three``: the review's case (seed 7144,
-    three vehicles a fleet, the test policies' missions C, at 3025.96). ``two``: SR-03A's two C vehicles with a C policy
-    that gives each free vehicle the pick pallet nearest to it (seed 7125, at 3432.42). With the row rule added to the
-    same policy the same orders run to 3600 with no failure, eight of them completed."""
+    for ``C:5`` and ``D1``, and the run fails ``deadlock`` naming the two (in ``three``, two of the fleet's three).
+    ``three``: the review's case (seed 7144, three vehicles a fleet, the test policies' missions C, at 3025.96).
+    ``two``: SR-03A's two C vehicles with a C policy that gives each free vehicle the pick pallet nearest to it (seed
+    7125, at 3432.42). With the row rule added to the same policy the same orders run to 3600 with no failure, eight of
+    them completed."""
     plant = dock_case(case, row_rule=False)
     network = plant.network
     assert network.capacities["D1"] == 1 and "D1" in network.service_nodes
@@ -378,6 +385,10 @@ def test_without_the_row_rule_two_c_vehicles_deadlock_at_a_dock_with_one_area(
     assert list(diagnosis.vehicles) == [agv for agv, _ in requested]
     assert [(agv, list(resources)) for agv, resources in diagnosis.requested] == requested
     assert [(agv, list(resources)) for agv, resources in diagnosis.held] == held
+    in_row = next(agv for agv, resources in held if "lane:SA1.0:2" in resources)
+    at_dock = next(agv for agv, resources in held if resources == ["D1"])
+    vehicles = {agv.id: agv for agv in plant.fleets["C"].vehicles}
+    assert vehicles[in_row].pallet is not None and vehicles[at_dock].pallet is None  # loaded in the row, empty on D1
 
     plant = dock_case(case, row_rule=True)
     checked_run(plant, steps=STEPS)()

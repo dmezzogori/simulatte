@@ -456,20 +456,20 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   outside it, as a waiter for a row does (G-34), on the node before the aisle's junction (the node joined to the
   aisle's end it enters by: a backbone node, or a node of a cross or end aisle, G-36), not on the junction and never on
   a node of the aisle; the zone is claimed with the leg onto the junction. Every node of the zone is a service node
-  (G-36, W56), so no vehicle rests in an aisle. Known limits: the node before the junction need not be a two-place node.
-  In SR-01 a vehicle of fleet A coming from the line waits for the aisle on the line node `L1` (capacity 1, a service
-  node); the known remainder of SR-01 with shared management under random demand (3 of 50 runs that still deadlock in
-  the investigation's counts) has this shape. The node before a junction can be a one-place service node, not only `L1`
-  but the dock node when a dock has one area (G-34, W83). Where a row's junction is also an aisle's junction, a vehicle
-  leaving the row may wait for the aisle on the row's access node and so hold the row (reasoned from the claim rules,
-  not run; the same shape existed under the corridor; SR-03A and SR-04 have no such node). This is infrastructure, not a
-  rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock two vehicles inside an aisle,
-  and `PlantInvariants` checks that no two vehicles are on the nodes of one aisle zone. `WaitOnly` stays the reference
-  traffic policy (§15, W85); it does not make the plant free of deadlock, and the measured rates are in "Amendments from
-  plan 3", under G-36. Beside the zone, the reference policies keep at most one active mission per rack aisle (F-34's
-  neighbourhood, W77), giving a held aisle to the oldest open request whatever its fleet (W78); that is a rule of those
-  policies, not of the plant: a user's policy that queues vehicles for one aisle meets W71's limit (G-36) under
-  `WaitOnly`.
+  (G-36, W56), so no vehicle rests in an aisle. Known limits: the node before the junction need not be a two-place
+  node. In SR-01 a vehicle of fleet A coming from the line waits for the aisle on the line node `L1` (capacity 1, a
+  service node); the known remainder of SR-01 with shared management under random demand (3 of 50 runs that still
+  deadlock in the investigation's counts) has this shape. The node before a junction can be a one-place service node,
+  not only `L1` but the dock node when a dock has one area (G-34, W83). Where a row's junction is also an aisle's
+  junction, a vehicle leaving the row may wait for the aisle on the row's access node and so hold the row (reasoned
+  from the claim rules, not run; the same shape existed under the corridor; SR-03A and SR-04 have no such node). This
+  is infrastructure, not a rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock
+  two vehicles inside an aisle, and `PlantInvariants` checks that no two vehicles are on the nodes of one aisle zone.
+  `WaitOnly` stays the reference traffic policy (§15, W85); it does not make the plant free of deadlock, and the
+  measured rates are in "Amendments from plan 3", under G-36. Beside the zone, the reference policies keep at most one
+  active mission per rack aisle (F-34's neighbourhood, W77), giving a held aisle to the oldest open request whatever
+  its fleet (W78); that is a rule of those policies, not of the plant: a user's policy that queues vehicles for one
+  aisle meets W71's limit (G-36) under `WaitOnly`.
 
 ## 4. Sizing
 

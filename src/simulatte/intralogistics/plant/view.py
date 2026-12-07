@@ -254,12 +254,15 @@ class PlantView(View):
     def held_rows(self, agv: AGV) -> frozenset[str]:
         """The rows held for `agv` (F-34, W59, W83: a rule of the reference policies, not of the plant): a row is held
         for it while another vehicle of the plant is in it (:meth:`vehicle_row`), or while another vehicle's mission,
-        confirmed and not concluded, in progress or queued, has its staging-side position there: the destination of a
-        B mission, the origin of a C mission (a C mission holds its row through its loaded travel to the truck). A
-        policy that gives `agv` no mission whose staging-side position is in one of them keeps at most one active
-        mission per row, for fleet C as for fleet B; it is asked again at ``ROW_LEFT``, ``MISSION_REVOKED`` and the
-        triggers of a vehicle's mission ending. As for :meth:`held_aisles`, a vehicle whose segment out of a row stalls
-        (an infinite travel time) counts as out of the row from the stall, with no departure told."""
+        confirmed and not concluded, in progress or queued, has its staging-side position there: the destination of a B
+        mission, the origin of a C mission (a C mission holds its row through its loaded travel to the truck). A policy
+        that gives `agv` no mission whose staging-side position is in one of them keeps at most one active mission per
+        row, for fleet C as for fleet B; it is asked again at ``ROW_LEFT``, ``MISSION_REVOKED`` and the triggers of a
+        vehicle's mission ending. Two changes free a row with no trigger the mission slots listen to: a C mission
+        concluded at the truck by a vehicle with a queued follower raises ``VEHICLE_READY``, not ``VEHICLE_IDLE``, and,
+        as for :meth:`held_aisles`, a vehicle whose segment out of a row stalls (an infinite travel time) counts as out
+        of the row from the stall, with no departure told; a policy that passed over a pallet or a request for that row
+        is asked again only at the next trigger it listens to."""
         held: set[str] = set()
         for fleet in self.fleets():
             for other in fleet.vehicles:

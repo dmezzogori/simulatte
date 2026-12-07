@@ -181,8 +181,10 @@ every pallet of the pick column instead of the first only. The test policies of 
 are unchanged. Cause of every item: W83.
 
 - No expectation moved. The example prints what it printed (three orders completed, order 1 loaded at 2052.3 s, 30, 30
-  and 18 missions, demand trace `sha256:8f699a66...`): with one vehicle a fleet in SR-01 neither rule changes a
-  decision. `example_plant.simtrace` regenerates canonically equal
+  and 18 missions, demand trace `sha256:8f699a66...`): the row rule changes no decision of this run (the aisle rule,
+  kept as before, does bind: with `PlantView.held_aisles` forced empty the example's A and B means are 30.4 and 62.1 s
+  instead of 27.7 and 61.5, and the guide's block prints `[30.4, 62.1, 42.1]` and its invalid decision at 812.098
+  instead of 771.0). `example_plant.simtrace` regenerates canonically equal
   (`tests/core/test_trace_fixtures.py::test_generated_fixtures_canonically_up_to_date` passes unchanged), and the
   guide's four run blocks print, byte for byte, what they printed before the change (compared by hand).
 - Changed: `tests/intralogistics/plant/test_slot_contract.py::_answers` asks the three new queries, since
@@ -194,7 +196,7 @@ are unchanged. Cause of every item: W83.
   departure, a C mission holding its row on its loaded travel, and the row a vehicle leaves free at its `ROW_LEFT`);
   `::test_the_row_queries_at_a_row_left_of_order_1` (B-1's first departure out of `lane:SA0.0:3` at its `ROW_LEFT`: out
   of the row, the row not held for C-1, its next mission's row held); and
-  `::test_without_the_row_rule_two_c_vehicles_deadlock_at_a_dock_with_one_area`, two cases on SR-03A as fixed demands:
+  `::test_without_the_row_rule_c_vehicles_deadlock_in_pairs_at_a_dock_with_one_area`, two cases on SR-03A as fixed demands:
   the review's (seed 7144, three vehicles a fleet, the test policies' missions C: `deadlock` of C-2 and C-3 at
   3025.96, C-3 on `D1` asking for `lane:SA1.0:2`, C-2 in that row asking for `C:5` and `D1`) and a two-vehicle case
   (SR-03A's own fleets, a C policy that gives each free vehicle the nearest pick pallet, seed 7125: `deadlock` of C-1
