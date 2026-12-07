@@ -927,7 +927,9 @@ The decisions taken while the plans were written that plan 3 builds or consumes,
 - **The generic layer, a later fix round:** the deadlock diagnosis without missions, positions and loads; `FleetKPIs`
   counting the truck bed in `time_service` (settled by W87 on 2026-12-07: it is service time by definition, and no code
   changes); and the private names of the generic layer that the plant reads for want
-  of a hook. This is the one list of them, in five groups:
+  of a hook. This is the one list of them, in seven groups (completed on 2026-12-07 by the fix round after the review
+  of stage 5, M7, from a scan of every access to a name that begins with an underscore in `plant/`, on an object that
+  is not the plant's own, and of every name that a plant class inherits from a generic class):
   1. `Coordinator._view`, assigned by `PlantCoordinator` to put the plant's view in place of the generic one, built
      with `Coordinator._raised_pairs` (wanted: a view factory);
   2. `Coordinator._invalid`, overridden to carry the companion id of the violated rule into the diagnosis (wanted: an
@@ -938,7 +940,19 @@ The decisions taken while the plans were written that plan 3 builds or consumes,
      listing of the names an environment has given);
   5. `Environment._layout`, with the layout's `_coordinator` and its `_code`, read by `build_plant` to know whether a
      network is declared without creating the layout (wanted: a public query; `build_simple_system` reads the last
-     two as well).
+     two as well);
+  6. `AGV._has_node()`, read by `PlantView` in `vehicle_aisle`, `vehicle_row` and the idle-vehicle query (wanted: a
+     public read of whether a vehicle has a node; `AGV.current_node` raises before activation);
+  7. `View._fleet` and `View._coordinator`, used by `PlantView` through inheritance (`_coordinator` as the plant's
+     coordinator, `_fleet` for a vehicle's graph), and `simulatte.kpi._ExactSum`, imported by `PlantKPIs` to sum
+     distances and times exactly (wanted: a public exact sum or the accessors in the view).
+
+  None of the seven groups changes a benchmark result and none is in a user's path. Three names that look like members
+  of the list are not: `_listener` of `LineStand`, `WarehouseRack` and `ShippingArea` is the plant's own attribute
+  (`holders.py`, not a generic one); `PlantRules._coordinator` is the plant's own too; and `Fleet._coordinator`, which
+  W80 made private (it was `Fleet.coordinator`; the generic layer reads it in `coordinator.py`, `mission.py` and
+  `metrics.py`, and three test files assign it to a stub: `test_missions.py`, `test_places.py`, `test_fleet_commands.py`), is not read by the plant. A fleet's coordinator is read through
+  `Coordinator.of(env)`, the public query for the coordinator of an environment.
 - **The release after 0.19.0:** a stuck wait that lasts to the horizon as a `stalled` failure (W82). It needs a
   measured criterion that tells a stuck wait that would clear from one that would not, so that no good replication
   fails: over the reference scenarios and random plants under their reference and named policies, run to the horizon,
