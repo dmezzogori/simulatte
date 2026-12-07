@@ -816,14 +816,18 @@ def test_traffic_kpis_of_a_run_that_fails_with_waits_open() -> None:
     assert values["fleet/deadlocks_unresolved"] == 1.0 and values["fleet/waits"] > 100
 
 
-def _blocked_time(warmup: float, until: float, steps: list[tuple[float, Any]]) -> float:
+def _traffic_scalar(name: str, warmup: float, until: float, steps: list[tuple[float, Any]]) -> float:
     env = Environment()
     env.configure_kpis(warmup=warmup)
     system = build_simple_system(env, n_agvs=1)
     kpis = TrafficKPIs(system.fleet).attach(env)
     _script(env, [(at, event(system.agvs[0].id)) for at, event in steps])
     env.run(until=until)
-    return kpis.scalars()[f"{system.fleet.id}/blocked_time"]
+    return kpis.scalars()[f"{system.fleet.id}/{name}"]
+
+
+def _blocked_time(warmup: float, until: float, steps: list[tuple[float, Any]]) -> float:
+    return _traffic_scalar("blocked_time", warmup, until, steps)
 
 
 def test_traffic_kpis_clip_waits_to_the_window() -> None:
@@ -834,6 +838,9 @@ def test_traffic_kpis_clip_waits_to_the_window() -> None:
     # A wait still open at the end is clipped at the window end.
     assert _blocked_time(0.0, 30, [(25.0, _wait_started)]) == 5.0
     assert _blocked_time(10.0, 30, [(4.0, _wait_started)]) == 20.0
+    # A wait started before the warm-up is not counted in waits; one started at exactly the warm-up is.
+    assert _traffic_scalar("waits", 10.0, 30, [(4.0, _wait_started)]) == 0.0
+    assert _traffic_scalar("waits", 10.0, 30, [(10.0, _wait_started)]) == 1.0
 
 
 TRAFFIC_KPIS = (

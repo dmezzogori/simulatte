@@ -620,18 +620,6 @@ class FleetKPIs(Collector):
 # ---------------------------------------------------------------------------------------------------------
 
 
-_TRAFFIC_COUNTS: tuple[str, ...] = (
-    "waits",
-    "stuck_waits",
-    "deadlocks_resolved",
-    "deadlocks_unresolved",
-    "reroutes",
-    "make_way_moves",
-    "give_ups",
-)
-"""The count KPIs of :class:`TrafficKPIs`, in declaration order."""
-
-
 class TrafficKPIs(Collector):
     """Traffic KPIs of a fleet (traffic spec §11.4), keyed ``"<fleet id>/<name>"``.
 
@@ -689,7 +677,8 @@ class TrafficKPIs(Collector):
         self._agvs = frozenset(agv.id for agv in fleet.vehicles)
         self._open: dict[str, float] = {}  # vehicle id -> start of its open wait
         self._closed = _ExactSum()  # closed waits, clipped to the window start
-        self._counts = dict.fromkeys(_TRAFFIC_COUNTS, 0)  # the events at or after the warm-up
+        # the events at or after the warm-up, for each count KPI the class declares
+        self._counts = dict.fromkeys((kpi.name for kpi in self.kpis if kpi.aggregation == "count"), 0)
 
     def _count(self, name: str, t: float) -> None:
         if t >= self.env.warmup:
