@@ -3,6 +3,7 @@ import type { PreparedFrame } from "@simulatte/playback";
 import { Projector } from "../src/project";
 import type { DockShape, FacilityKind, LineShape, MapModel } from "../src/map/model";
 import { overview } from "../src/map/overview";
+import { cellsAlong, mergeFactor } from "../src/draw/holders";
 import { loadFrame } from "./fixtures";
 
 /**
@@ -112,5 +113,28 @@ describe("plant", () => {
         expect(Math.hypot(f.x - node.x, f.y - node.y), `${f.id} ${id}`).toBeLessThanOrEqual(reach);
       }
     }
+  });
+
+  it("draws the rack's cells without overlap although its verticals are closer than its bay", () => {
+    // rack-W0: bay_width 1.2 pads the outline (5.0 to 10.9) by 0.6 at each end, while the verticals of a span are
+    // 0.9 m apart and the two spans 1.1 m (aisle nodes at x = 5.6, 6.5, 7.4, 8.5, 9.4, 10.3; centre 7.95)
+    const rack = item("rack-W0"),
+      shape = rack.shape!;
+    if (shape.kind !== "rack") throw new Error("rack-W0 is not a rack");
+    const cells = cellsAlong(rack, shape).map((c) => [c!.a0, c!.a1]);
+    const expected = [
+      [-2.95, -1.9],
+      [-1.9, -1.0],
+      [-1.0, 0.0],
+      [0.0, 1.0],
+      [1.0, 1.9],
+      [1.9, 2.95],
+    ];
+    cells.forEach(([a0, a1], v) => {
+      expect(a0).toBeCloseTo(expected[v]![0]!, 9);
+      expect(a1).toBeCloseTo(expected[v]![1]!, 9);
+    });
+    // the narrowest cell, 0.9 m, sets the merge factor: 3 px needs 4 verticals at 1 px per metre (not 3, as 1.2 m gives)
+    expect(mergeFactor(shape, 1)).toBe(4);
   });
 });
