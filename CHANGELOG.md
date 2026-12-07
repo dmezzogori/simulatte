@@ -280,6 +280,13 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   count is now over all the completed replications, a replication without the event counting as 0, where it was over
   those that had one. A run that stops before the warm-up ends reports none of them. Code that read a missing count
   as 0 is unaffected.
+- **`simulatte experiment results` names the failures, and `simulatte replay` names an unknown request.** The text
+  output lists each replication without a result with its failure kind and the instant of the failure (`-` for another
+  error) under a line that counts the failures by kind, where it showed the configuration index, the status and the
+  attempt only. `simulatte replay` of an id that the store does not hold exits 2 with `No request <id> in the run store
+  of <project>; replay takes the request id of a replication`, and names the request when the id is an attempt id,
+  where it printed the bare id. `build_plant`'s message for a warm-up that differs from `run.warm_up` also says what to
+  set in an experiment.
 
 ### Removed
 

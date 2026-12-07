@@ -49,7 +49,7 @@ simulatte experiment run servers-sweep.experiment.json
 simulatte experiment run servers-sweep.experiment.json --project . --local-slots 2 --timeout 600 --json
 ```
 
-The project root is `--project`, or the nearest directory above the file that holds a `pyproject.toml`. The command waits for the run to finish and prints one table of replication counts per configuration; `--json` prints a single JSON envelope instead. Exit codes are 0 for `completed`, 1 for `failed`, 2 for an invalid file or arguments, and 130 for a cancelled or interrupted run. `--workers NAME,...` overrides the file's `workers`. `--timeout` bounds the preparation and each replication, in seconds.
+The project root is `--project`, or the nearest directory above the file that holds a `pyproject.toml`. In a Git project a run captures the files that Git tracks and those that `[tool.simulatte.bundle] include` matches, so a model or a module that is untracked and not included is not captured (see [Source and declared inputs](../development/studio.md#source-and-declared-inputs) and the project of the [plant guide](plant.md#experiments-with-a-plant)). The command waits for the run to finish and prints one table of replication counts per configuration; `--json` prints a single JSON envelope instead. Exit codes are 0 for `completed`, 1 for `failed`, 2 for an invalid file or arguments, and 130 for a cancelled or interrupted run. `--workers NAME,...` overrides the file's `workers`. `--timeout` bounds the preparation and each replication, in seconds.
 
 Experiments use the project's `.simulatte` store, which has one owner at a time. Close Studio before running an experiment headlessly in the same project, or the other way round.
 
@@ -72,7 +72,7 @@ outcome = run(experiment, project=".")  # also accepts a path to an *.experiment
 print(outcome["status"], outcome["counts"])
 ```
 
-`simulatte.experiments.run(experiment, project=None, workers=None, timeout=None, *, slots=None)` prepares, expands and executes the experiment and returns the final report as a dictionary (`run_id`, `status`, `counts`, and `configurations` with per-configuration counts and a `mixed_runtime` flag). `Experiment.to_dict()` and `Experiment.from_dict()` convert to and from the file format; `load_experiment(path)` reads a file. `Explicit` and `LayoutVariant` build the other forms. The statistics of a finished run are read with `simulatte.experiments.results.ExperimentReport(store, run_id)`, described below.
+`simulatte.experiments.run(experiment, project=None, workers=None, timeout=None, *, slots=None)` prepares, expands and executes the experiment and returns the final report as a dictionary (`run_id`, `status`, `counts`, and `configurations` with per-configuration counts and a `mixed_runtime` flag). `slots` is a `SlotConfig`, `from simulatte.execution.slots import SlotConfig`, and `SlotConfig(local=2)` gives two local slots as `--local-slots 2` does; `None` uses the default (see [Local slots](#local-slots)). `Experiment.to_dict()` and `Experiment.from_dict()` convert to and from the file format; `load_experiment(path)` reads a file. `Explicit` and `LayoutVariant` build the other forms. The statistics of a finished run are read with `simulatte.experiments.results.ExperimentReport(store, run_id)`, described below.
 
 ## Seeds and common random numbers
 
@@ -123,7 +123,9 @@ With `--baseline LABEL`, every other configuration is compared with the baseline
 
 A model can end a replication with a typed `simulatte.RunFailure`. It has one of four kinds: `deadlock` (a deadlock that no traffic reaction resolves), `battery_depleted` (a drain that would take a battery below zero, or an emptied battery found by a decision that looks at the vehicle's route), `invalid_decision` (a slot's decision that breaks a rule of the fleet layer) and `stalled` (an instant that never settles, or a round that never ends); see [Decision slots](decisions.md#invalid-decisions-and-run-failures). Such a replication stays out of every mean, interval and difference, and is never replaced. The report records, for each of them, the `failure_kind`, the instant of the failure as `stopped_at`, and its KPIs over the window from the end of the warm-up up to that instant as `kpis`, finite numbers only: a KPI that is infinite or NaN at the failure (a mean over an empty window, for example) is left out of `kpis`. The KPIs of a fleet (`FleetKPIs`, `TrafficKPIs`) are those of the window up to the failure. `kpis` is null when the instant is known but the KPIs are not, for example when the failure was raised while the model was being built. The report also keeps the failure's diagnosis as `diagnosis`, the mapping of `Diagnosis.to_dict()` (the instant, the vehicles, missions and positions involved, held and requested resources, and by kind the slot, decision, rule, `inputs` and `detail`). A replication that ends with any other error is missing too, but has no kind, instant, KPIs or diagnosis and is not counted as a run failure. A store written before these fields existed reads null for all four.
 
-`ExperimentReport.failures()` returns the number of failed replications by kind, kinds sorted, and the JSON envelope carries it as `failures_by_kind`. `missing()` returns, for each replication without a result, a `Missing` with `configuration`, `index`, `status`, `attempt`, `failure_kind`, `stopped_at`, `kpis` and `diagnosis`.
+`ExperimentReport.failures()` returns the number of failed replications by kind, kinds sorted, and the JSON envelope carries it as `failures_by_kind`. `missing()` returns, for each replication without a result, a `Missing` with `configuration`, `index`, `status`, `attempt`, `failure_kind`, `stopped_at`, `kpis` and `diagnosis`. `configuration` is an index into the run's configurations, in the order the run lists them (a grid's product, an explicit list's entries), not a label; the labels are in `status`, in the report's `configurations` and in the first table of `results`.
+
+The text output of `experiment results` ends with the replications without a result: a line `failures by kind: battery_depleted 3`, then one row for each with its `configuration` index, `index`, `status`, `attempt`, `failure` (the kind, `-` when it ended in another error or has not finished) and `stopped_at` (the instant of the failure, `-` when there is none). The KPIs and the diagnosis are in `--json` and in the Python API.
 
 Documents are bounded: at most 1,000 missing and 1,000 replication entries are listed; `missing_total` and `replications_total` give the full counts.
 
@@ -188,11 +190,21 @@ The unit is replications per minute, for 32 replications at `full` level, one pr
 
 ## Replays
 
-A KPI-only replication has no events to watch. `simulatte replay REQUEST_ID` runs the same request again at `full` level, links it to the original, and compares the two:
+A KPI-only replication has no events to watch. `simulatte replay REQUEST_ID` runs the same request again at `full` level, links it to the original, and compares the two. The request id is the replication's, not the run id and not the attempt id that `experiment results` shows. `simulatte run --json` prints it as `request_id`. For a replication of an experiment, read it from the run's store (one process owns the store at a time):
+
+```python
+from simulatte.execution.store import RunStore
+
+with RunStore.open(".simulatte") as store:
+    for item in store.replications(run_id):  # in dispatch order; also `seed`, `attempt`, `failure_kind`, `stopped_at`
+        print(item["configuration"], item["index"], item["status"], item["request_id"])
+```
 
 ```bash
 simulatte replay REQUEST_ID [--project DIR] [--worker NAME] [--timeout S] [--json]
 ```
+
+An id that the store does not hold exits 2 with `No request <id> in the run store of <project>; replay takes the request id of a replication`, and adds `<id> is an attempt id; its request id is <request id>` when the id is an attempt's.
 
 The replay is **verified** only if its trace verifies and it reproduces the original's semantic digest, every KPI scalar both results report, and the original's resolved runtime facts, dependencies and physical layout hash. Otherwise it is **unverified** and the first failing check is the reason; the replay stays published and can still be opened. Exit code 0 means verified, 1 unverified or failed.
 
