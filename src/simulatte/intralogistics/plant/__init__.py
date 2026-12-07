@@ -1,5 +1,5 @@
 """The plant warehouse model: configuration, sizing, geometry, network, the builder, the demand intake, the demand
-profiles and the KPIs (specs/2026-12-02-plant-warehouse-model.md).
+profiles and their automatic construction, and the KPIs (specs/2026-12-02-plant-warehouse-model.md).
 
 Nothing outside this package imports it: ``import simulatte`` and ``import simulatte.intralogistics`` leave it unloaded.
 """
@@ -33,6 +33,12 @@ from simulatte.intralogistics.plant.config import (
     SkuRecord,
     VehicleConfig,
     WarehouseConfig,
+)
+from simulatte.intralogistics.plant.construction import (
+    Construction,
+    class_counts,
+    construct_profiles,
+    target_shares,
 )
 from simulatte.intralogistics.plant.control import (
     AREA_ASSIGNMENT_TRIGGERS,
@@ -157,6 +163,7 @@ __all__ = [
     "CommitmentReleased",
     "CommitmentState",
     "ConfigError",
+    "Construction",
     "ConstructionRecord",
     "CustomComposer",
     "DedicationEnded",
@@ -226,6 +233,8 @@ __all__ = [
     "calibrate",
     "calibrated_specs",
     "check_order",
+    "class_counts",
+    "construct_profiles",
     "exact_shares",
     "expected_summary",
     "fingerprint",
@@ -239,5 +248,6 @@ __all__ = [
     "preflight",
     "sampler",
     "size",
+    "target_shares",
     "validate",
 ]
