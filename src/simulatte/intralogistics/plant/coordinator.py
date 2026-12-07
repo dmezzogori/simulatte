@@ -247,9 +247,9 @@ class PlantCoordinator(Coordinator):
         # it (every read is ``self._view`` at call time).
         self._view = PlantView(self, self._raised_pairs)
         for rack in self._racks:
-            cast("WarehouseRack", rack).listener = self
+            cast("WarehouseRack", rack)._listener = self
         for area in self._areas:
-            cast("ShippingArea", area).listener = self
+            cast("ShippingArea", area)._listener = self
         self._production = Production(self, self._lines, self._production_times)
         self._start_intake()
         self._start_vehicles()

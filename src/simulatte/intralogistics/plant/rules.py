@@ -103,12 +103,7 @@ class PlantRules(MissionRules):
     """
 
     def __init__(self) -> None:
-        self._coordinator: PlantCoordinator | None = None
-
-    @property
-    def coordinator(self) -> PlantCoordinator | None:
-        """The coordinator the rules are bound to, or None."""
-        return self._coordinator
+        self._coordinator: PlantCoordinator | None = None  # the coordinator the rules are bound to, private (W80)
 
     def bind(self, coordinator: PlantCoordinator) -> None:
         """Bind the rules to the plant's `coordinator`, once (``ValueError`` for a second binding)."""

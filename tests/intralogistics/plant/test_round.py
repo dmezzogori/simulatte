@@ -734,7 +734,7 @@ def test_the_rules_bind_once_and_check_nothing_unbound(monkeypatch: pytest.Monke
     config = sr01_config().replace("run.seed", SEED + 13)
     plant = plant_of(config)
     rules = plant.fleets["A"].rules
-    assert isinstance(rules, PlantRules) and rules.coordinator is plant.coordinator
+    assert isinstance(rules, PlantRules) and rules._coordinator is plant.coordinator
     assert all(fleet.rules is rules for fleet in plant.fleets.values())
     with pytest.raises(ValueError, match="bound"):
         rules.bind(plant.coordinator)

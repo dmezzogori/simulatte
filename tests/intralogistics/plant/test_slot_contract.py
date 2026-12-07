@@ -5,8 +5,11 @@ AC-37, AC-41): what each slot may decide, what a decision changes, the refusals 
 from __future__ import annotations
 
 import random
-from collections.abc import Callable, Iterator
-from enum import StrEnum
+import types
+from collections.abc import Callable, Iterator, Mapping
+from decimal import Decimal
+from enum import Enum, StrEnum
+from fractions import Fraction
 from typing import Any
 
 import pytest
@@ -43,17 +46,26 @@ from simulatte.intralogistics.plant import (
     PLANT_RULE_IDS,
     REST_TRIGGERS,
     AssignArea,
+    DemandTrace,
+    Dist,
+    Order,
     Plant,
     PlantTrigger,
     PlantView,
+    ShippingOrder,
+    build_plant,
+    plant_environment,
 )
 from simulatte.intralogistics.policies import NearestParking, ThresholdThenFull
+from tests.intralogistics.plant.policies import ReleaseFirstFree, test_controller
 from tests.intralogistics.plant.support import (
+    DrawnDemand,
     PlantInvariants,
     approx,
     checked_run,
     plant_with,
     recorded,
+    sr01_config,
     sr02_config,
     timed_order,
 )
@@ -400,7 +412,186 @@ def test_ac41_the_view_shows_no_future_and_no_stream() -> None:
     assert streams == []
 
 
-# --- AC-37, F-33: free flow ------------------------------------------------------------------------------------------
+# --- W80: what a policy may read reaches no realisation of the demand -----------------------------------------------
+
+
+def _answers(view: PlantView) -> Iterator[tuple[str, Any]]:
+    """Every query of the plant view, the generic ``View``'s and the plant's, with its name and its answer, asked with
+    arguments drawn from the view's own answers."""
+    fleets = view.fleets()
+    vehicles = [agv for fleet in fleets for agv in fleet.vehicles]
+    orders = view.orders()
+    racks, areas, docks, lines = view.racks(), view.areas(), view.docks(), view.lines()
+    holders = (*racks, *areas, *(line.stand for line in lines))
+    slots = [position for rack in racks for position in rack.positions]
+    positions = [*slots, *(position for area in areas for position in area.positions)]
+    pallets = view.pallets()
+    skus = {sku.id: sku for order in orders for sku, _ in order.composition} | {p.sku.id: p.sku for p in pallets}
+    trucks = [truck for truck in (dock.truck for dock in docks) if truck is not None]
+    target = docks[0].node
+    yield "now", view.now
+    yield "k", view.k
+    yield "config", view.config
+    yield "raised", view.raised()
+    for name in ("fleets", "requests", "orders", "releasable", "eligible", "lines", "batches", "ready_pallets"):
+        yield name, getattr(view, name)()
+    for name in ("racks", "free_slots", "areas", "free_areas", "docks", "yard"):
+        yield name, getattr(view, name)()
+    for name in ("idle_vehicles", "ready_vehicles", "moving_vehicles"):
+        yield name, getattr(view, name)()
+        for fleet in fleets:
+            yield name, getattr(view, name)(fleet)
+    for fleet in fleets:
+        yield "stations", view.stations(fleet)
+        yield "parking", view.parking(fleet)
+        yield "free_vehicles", view.free_vehicles(fleet)
+        for station in view.stations(fleet):
+            yield "station_use", view.station_use(station)
+        for parking in view.parking(fleet):
+            yield "parking_free", view.parking_free(parking)
+    for role in ("A", "B", "C"):
+        yield "fleet_of", view.fleet_of(role)
+    for agv in vehicles:
+        for name in ("busy", "charging", "delayed", "move_returned", "move_ended", "queue", "node", "level"):
+            yield name, getattr(view, name)(agv)
+        for name in ("capacity", "on_service_node", "made_way_from", "vehicle_aisle", "held_aisles", "dedication"):
+            yield name, getattr(view, name)(agv)
+        yield "start_node", view.start_node(agv)
+        yield "standard_target", view.standard_target(agv)
+        origin = view.node(agv)
+        yield "route_cost", view.route_cost(agv, origin, target)
+        yield "energy", view.energy(agv, origin, target)
+        yield "route_length", view.route_length(agv, origin, target)
+        yield "distance", view.distance(origin, target)
+        for holder in holders:
+            yield "first_free", view.first_free(holder, agv)
+    for holder in holders:
+        yield "free_positions", view.free_positions(holder)
+        yield "first_free", view.first_free(holder)
+        yield "pallets", view.pallets(holder=holder)
+    yield "pallets", view.pallets(available=True)
+    for position in positions:
+        yield "aisle_of", view.aisle_of(position)
+    for position in slots:
+        yield "level_height", view.level_height(position)
+    for pallet in pallets:
+        for name in ("entered_at", "commitment", "ordinal"):
+            yield name, getattr(view, name)(pallet)
+    for pallet in view.ready_pallets():
+        yield "ready_at", view.ready_at(pallet)
+        yield "storage", view.storage(pallet)
+    for sku in skus.values():
+        yield "stock", view.stock(sku)
+    for area in areas:
+        yield "order_of", view.order_of(area)
+    for dock in docks:
+        yield "dock_queue", view.dock_queue(dock)
+    for truck in trucks:
+        yield "dedicated_to", view.dedicated_to(truck)
+    for order in orders:
+        for name in ("commitment_states", "drop_position", "pick_pallets", "truck_position"):
+            yield name, getattr(view, name)(order)
+        for sku, _ in order.composition:
+            yield "commitment_states", view.commitment_states(order, sku)
+            yield "retrieval", view.retrieval(order, sku)
+
+
+_SCALARS = (int, float, str, bytes, bool, type(None), Fraction, Decimal, Enum)
+_CODE = (types.FunctionType, types.MethodType, types.BuiltinFunctionType, types.ModuleType, type)
+_INTERPRETER = (types.GeneratorType, types.FrameType, types.CodeType, types.TracebackType)
+
+
+def _fields(value: object) -> Iterator[tuple[str, object]]:
+    """The fields of `value`: the items of a collection, otherwise its public data attributes and the values of its
+    public properties (a property that raises is skipped). No method is called."""
+    if isinstance(value, Mapping):
+        for key, item in value.items():
+            yield f"[{key!r}]", key
+            yield f"[{key!r}]", item
+        return
+    if isinstance(value, (tuple, list, set, frozenset)):
+        for index, item in enumerate(value):
+            yield f"[{index}]", item
+        return
+    names = {name for name in getattr(value, "__dict__", {}) if not name.startswith("_")}
+    for klass in type(value).__mro__:
+        names.update(getattr(klass, "__slots__", ()) if isinstance(getattr(klass, "__slots__", ()), tuple) else ())
+        names.update(name for name, member in vars(klass).items() if isinstance(member, property))
+    for name in sorted(name for name in names if not name.startswith("_")):
+        try:
+            field_value = getattr(value, name)
+        except Exception:  # a property that does not apply to this object now
+            continue
+        yield f".{name}", field_value
+
+
+def _walk(roots: list[tuple[str, object]]) -> tuple[list[tuple[str, float]], list[tuple[str, object]]]:
+    """Every value reachable from `roots` through :func:`_fields`, each object once: the floats, with their paths, and
+    the objects, with their paths. The walk does not enter the environment (``Environment``, out of bounds by W80 and
+    not closable), code or the interpreter's frames and generators."""
+    floats: list[tuple[str, float]] = []
+    objects: list[tuple[str, object]] = []
+    seen: set[int] = set()
+    stack = list(reversed(roots))
+    while stack:
+        path, value = stack.pop()
+        if isinstance(value, float):
+            floats.append((path, value))
+            continue
+        if isinstance(value, _SCALARS) or isinstance(value, (simpy.Environment, *_CODE, *_INTERPRETER)):
+            continue
+        if id(value) in seen:
+            continue
+        seen.add(id(value))
+        objects.append((path, value))
+        stack.extend((path + step, item) for step, item in reversed(list(_fields(value))))
+    return floats, objects
+
+
+def test_w80_what_a_policy_may_read_reaches_no_realisation_of_the_demand() -> None:
+    """W80, W76, D-72, F-22 (SR-01 with a drawn demand whose arrival deviation is uniform on [0, 300]; the reviewer's
+    probe of finding I2): each time the area assignment slot is asked once an order is issued, the issue of each order
+    among them, it asks every query of the view (each at least once over the run) and walks every public field of
+    every answer, recursively, through data attributes and properties, the documented fields among them, without
+    calling a method and without entering the environment. Nothing it reaches is a realisation of the demand before
+    its event: no demand ``Order``, no ``DemandTrace``, no random stream, no shipping order not yet issued, no float
+    equal to the deviation or the actual arrival of an order whose truck has not arrived, and every such order's
+    ``actual_arrival`` is None. Before W80 the walk reached the coordinator's ``demand_trace`` through ``listener`` of
+    a line's stand, a rack or an area, ``Fleet.coordinator`` and ``PlantRules.coordinator``."""
+    walks: list[tuple[float, int, list[tuple[str, float]], list[str], list[tuple[int, float | None]]]] = []
+    asked: set[str] = set()
+
+    class Walking(ReleaseFirstFree):
+        def decide(self, view: PlantView) -> Any:
+            if view.orders():
+                answers = list(_answers(view))
+                asked.update(name for name, _ in answers)
+                floats, objects = _walk([(f"view.{name}", answer) for name, answer in answers])
+                demand = [path for path, value in objects if isinstance(value, (Order, DemandTrace, random.Random))]
+                shipping = [(v.sequence, v.actual_arrival) for _, v in objects if isinstance(v, ShippingOrder)]
+                walks.append((view.now, max(order.sequence for order in view.orders()), floats, demand, shipping))
+            return super().decide(view)
+
+    config = sr01_config().with_overrides({"demand.arrival_deviation": Dist.uniform(0, 300)})
+    env = plant_environment(config)
+    plant = build_plant(
+        env, config, controller=test_controller(config, area_assignment=Walking()), demand=DrawnDemand()
+    )
+    checked_run(plant, steps=STEPS)()
+    assert plant.env.failure is None
+    assert asked == {name for name in dir(PlantView) if not name.startswith("_")}  # every query, at some instant
+    issued = plant.demand_trace.orders
+    assert len(issued) == 5 and all(order.deviation > 0 for order in issued)  # each deviation is a realisation
+    assert {order.issue for order in issued} <= {now for now, *_ in walks}  # a walk at the issue of each order
+    for now, newest, floats, demand, shipping in walks:
+        future = [order for order in issued if order.actual_arrival > now]
+        hidden = {order.deviation for order in future} | {order.actual_arrival for order in future}
+        leaks = [(path, value) for path, value in floats if value in hidden]
+        assert leaks == [], (now, leaks[:3])
+        assert demand == [], (now, demand[:3])
+        assert all(sequence <= newest for sequence, _ in shipping), now
+        pending = {order.sequence for order in future}
+        assert all(arrival is None for sequence, arrival in shipping if sequence in pending), now
 
 
 def test_ac37_free_flow_keeps_every_rule_but_circulation() -> None:

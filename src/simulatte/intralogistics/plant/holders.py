@@ -1,6 +1,8 @@
 """The plant's holders: the generic holders with the hooks the plant's fixed rules need.
 
 Each is a private subclass without ``kind=``, so it keeps its parent's entity kind, state schema and layout binding.
+Its listener, set by the plant, is private (W80): a slot that reads a rack, an area or a stand does not reach the
+plant's coordinator or production through it.
 """
 
 from __future__ import annotations
@@ -28,13 +30,13 @@ class PickUpListener(Protocol):
 class LineStand(Stand):
     """The stand of a production line: the generic :class:`~simulatte.intralogistics.stand.Stand`, whose ``picked_up``
     hook (the end of the base pick-up, companion C-02) is forwarded to the plant's production, which starts the line's
-    next pallet or completes its batch there (P-05). Until a production listens (``listener``), it does nothing."""
+    next pallet or completes its batch there (P-05). Until a production listens (private, W80), it does nothing."""
 
-    listener: PickUpListener | None = None
+    _listener: PickUpListener | None = None
 
     def picked_up(self, position: Position, pallet: Pallet) -> None:
-        if self.listener is not None:
-            self.listener.picked_up(position, pallet)
+        if self._listener is not None:
+            self._listener.picked_up(position, pallet)
 
 
 class DropOffListener(Protocol):
@@ -47,15 +49,15 @@ class WarehouseRack(Rack):
     """A rack of the plant's warehouse: the generic :class:`~simulatte.intralogistics.rack.Rack`, whose ``dropped_off``
     hook (the end of the base drop-off, companion K-05) is forwarded to the plant's coordinator, which sets the
     pallet's warehouse entry time there (C-01) and raises ``PALLET_STORED``. Until a coordinator listens
-    (``listener``), it does nothing. Its service nodes are every node of its aisle's zone (W72 with W56, companion
+    (private, W80), it does nothing. Its service nodes are every node of its aisle's zone (W72 with W56, companion
     G-36): the verticals and, in a longitudinal warehouse, the aisle's accesses ``W<k>:in`` and ``W<k>:out``, so that
     no vehicle rests in the aisle and holds it."""
 
-    listener: DropOffListener | None = None
+    _listener: DropOffListener | None = None
 
     def dropped_off(self, position: Position, pallet: Pallet) -> None:
-        if self.listener is not None:
-            self.listener.stored(position, pallet)
+        if self._listener is not None:
+            self._listener.stored(position, pallet)
 
     def service_nodes(self) -> frozenset[Node]:
         """The aisle nodes and the nodes of every aisle zone (``aisle:W<k>``) of the prepared network that has one of
@@ -82,15 +84,15 @@ class ShippingArea(StagingArea):
     ``dropped_off`` hook (the end of a B drop-off, companion C-02) and ``picked_up`` hook (the end of a C pick-up) are
     forwarded to the plant's coordinator. At a drop-off it records the drop-off in its order's history and opens the
     order's next column (A-30, A-31); at a pick-up it records the pick-up, completes the order's pick column and frees
-    the area after the order's last pick-up (A-33, A-13). Until a coordinator listens (``listener``), it does
+    the area after the order's last pick-up (A-33, A-13). Until a coordinator listens (private, W80), it does
     nothing."""
 
-    listener: StagingListener | None = None
+    _listener: StagingListener | None = None
 
     def dropped_off(self, position: Position, pallet: Pallet) -> None:
-        if self.listener is not None:
-            self.listener.staged(position, pallet)
+        if self._listener is not None:
+            self._listener.staged(position, pallet)
 
     def picked_up(self, position: Position, pallet: Pallet) -> None:
-        if self.listener is not None:
-            self.listener.unstaged(position, pallet)
+        if self._listener is not None:
+            self._listener.unstaged(position, pallet)

@@ -282,7 +282,7 @@ class _Queued:
 class Production:
     """The plant's production (P-01 to P-08) over `lines`, sorted by index, for the coordinator `coordinator`.
 
-    `times` maps each SKU id to its pallet production time. It becomes the ``listener`` of the stand of each line, which
+    `times` maps each SKU id to its pallet production time. It becomes the listener of the stand of each line, which
     must be a :class:`~simulatte.intralogistics.plant.holders.LineStand` (``TypeError`` otherwise)."""
 
     def __init__(
@@ -299,7 +299,7 @@ class Production:
             stand = line.stand
             if not isinstance(stand, LineStand):
                 raise TypeError(f"Production: the stand of {line.id} is a LineStand, got {type(stand).__name__}")
-            stand.listener = self
+            stand._listener = self
 
     def batches(self) -> tuple[Batch, ...]:
         """Every batch of a released order, in the order the orders were released and then by composition."""
