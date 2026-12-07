@@ -32,6 +32,17 @@ PRs are squash-merged into `main` by the maintainer ([@dmezzogori](https://githu
 
 New versions are published to PyPI by the maintainer via `v*` tags. Contributors should not create release tags.
 
+## Trying a checkout from another project
+
+To run a checkout of Simulatte from a separate project with managed execution (`simulatte run`,
+`simulatte experiment run`, `simulatte.experiments.run`), install it without recording it in that project.
+`uv add --editable <path>` writes `simulatte = { path = ..., editable = true }` to the project's `[tool.uv.sources]`,
+and every managed run then fails with `Local path dependency escapes project root`
+(`src/simulatte/execution/snapshot.py`): a local path dependency must lie inside the project, and a checkout elsewhere
+does not. Use `uv pip install --editable <path>` in the project's environment instead (after `uv remove simulatte`
+if the project already holds the path source), and run `uv run simulatte ...` as usual. A release installed from PyPI
+does not meet this.
+
 ## Studio and distributable builds
 
 Python editable installs do not require Node. To develop Studio or build a wheel
