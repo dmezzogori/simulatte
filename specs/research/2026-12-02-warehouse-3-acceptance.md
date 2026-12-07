@@ -212,6 +212,40 @@ are unchanged. Cause of every item: W83.
   With the test policies' order the dock deadlock needed three C vehicles in the review's runs, and a policy with
   another order meets it with two, which is what the guide and the companion now say.
 
+W79 (finding I1 of the second wave; commit `b9d37cea`): the intake checks D-02 in the form the generator computes it.
+Cause: W79.
+
+- `tests/intralogistics/plant/test_intake.py`: the pinned violation of the lead time (the case of the `VIOLATIONS`
+  table, now named "appointment < issue + k", line 199) and the message of `::test_check_order` (line 364) change the
+  constraint text from `appointment - issue >= k` to `appointment >= issue + k`; the boundary test added with it
+  (line 340) expects the new text.
+- `tests/intralogistics/plant/support.py` (`DrawnGenerator.next_order`, line 384): the loop that raised the appointment
+  with `math.nextafter` until `appointment - issue >= lead` is dropped, so the appointment is the float sum
+  `issue + lead` and every `DrawnDemand` appointment that the loop raised moves down by one ulp. One value that depends
+  on it is not pinned: the replay test at `tests/intralogistics/plant/test_trace.py` line 441 (`SEED + 6`, seed
+  9950506) draws its demand with this generator and compares the run with its own replay, not with a literal. No
+  pinned value moved.
+
+W80 (commits `aa2e2d49`, `252a0c4d`): a fleet's coordinator is private (`Fleet._coordinator`, `PlantRules._coordinator`).
+The plan 1 tests that read or assign the attribute use the private name; no expectation changed (`git diff
+c83a3579..HEAD` shows one changed line in each place, the attribute's name):
+
+- `tests/intralogistics/test_builders.py` line 227 (reads `system.fleet._coordinator`);
+- `tests/intralogistics/test_decision_round.py` lines 681 and 693 (reads);
+- `tests/intralogistics/test_fleet_commands.py` lines 413 and 431 (assigns a stub);
+- `tests/intralogistics/test_idle_traffic.py` lines 339 and 354 (reads);
+- `tests/intralogistics/test_missions.py` lines 576 and 868 (assigns a stub and a `Coordinator`);
+- `tests/intralogistics/test_places.py` line 67 (assigns the recorder);
+- `tests/layout/test_builders.py` line 85 (reads);
+- the plant's `tests/intralogistics/plant/test_round.py` line 737 (reads `rules._coordinator`).
+
+`Missing.error` (task 11, commit `15fc61e0`: a replication in error shows its message in the results). Cause: the new
+field `Missing.error` and the store's replication key `error`. The pinned dictionary of a replication in
+`tests/execution/test_store_slots.py::test_experiment_rows_round_trip` (line 375) gains `"error": None`, and so do the
+two pinned documents of a missing replication in
+`tests/core/test_experiment_results.py::test_to_dict_is_bounded_json_with_runtime_flags` (lines 177 and 188), the same
+tests that gained `diagnosis` (below, "The final review of part C"). No other expectation moved.
+
 Tests and the record (findings I1, I4, M1, M2 and M3 of the review; the coordinator's ruling on them). No source
 file changed. Each expectation that moved, with its cause:
 

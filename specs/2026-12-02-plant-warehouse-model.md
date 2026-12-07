@@ -24,14 +24,16 @@
   F-34 states his decision W59 of the same day: the reference mission policies never send a vehicle to a staging row
   that another vehicle holds. W72 to W76 are rulings of the evening of 2026-12-06 that the coordinator took on Davide's
   delegation (design §4): they amend G-36, add G-38, and word D-72, F-22 and the note on `StayInPlace` in §15. W77 and
-  W78, taken later that evening, put the second half of W72 in force for the reference policies in F-34's
-  neighbourhood, with W78's order of service. W79, W80, W83, W84, W85, W86 and W87, rulings of 2026-12-07 on the review of stage 5
-  on the same delegation, word the check of D-02 as the generator computes it, state what a policy may read (D-72,
-  F-22), give the view its row queries and state the one-place node before a junction at a dock (F-34, G-34, G-38),
-  state the measured rates of deadlock (G-36, G-38), state the parking and station swap as a known limit (G-35), break
-  the ties of W78's order of service by a key read from the view (§15, F-34) and amend M-10 to what is built. The last task of plan 3 checked
-  every amended rule against what was built; its corrections (X-12, F-13, F-24, F-33, §15, R-06, R-08, M-10) are marked
-  where they stand and gathered, each with its reason, in "Amendments from plan 3".
+  W78, taken later that evening, put the second half of W72 in force for the reference policies in F-34's neighbourhood,
+  with W78's order of service. W79 to W87, rulings of 2026-12-07 on the review of stage 5 on the same delegation, word
+  the check of D-02 as the generator computes it (W79), state what a policy may read (W80; D-72, F-22), make a count of
+  the fleet collectors 0 for a window that was observed (W81; R-08, AC-34), add to the KPIs the age of the oldest open
+  wait and the time since the last mission (W82; M-13), give the view its row queries and state the one-place node
+  before a junction at a dock (W83; F-34, G-34, G-38), state the measured rates of deadlock (G-36, G-38), state the
+  parking and station swap as a known limit (G-35), break the ties of W78's order of service by a key read from the view
+  (§15, F-34) and amend M-10 to what is built. The last task of plan 3 checked every amended rule against what was
+  built; its corrections (X-12, F-13, F-24, F-33, §15, R-06, R-08, M-10) are marked where they stand and gathered, each
+  with its reason, in "Amendments from plan 3".
 
 ## 1. Conventions
 
@@ -415,35 +417,36 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   at a time, shared between its two directions; the arcs along an internal cross aisle admit `cross_aisle_capacity`
   vehicles and allow passing, and the arcs between consecutive backbone nodes allow passing. The base segment's two
   end nodes, the parking and station paths and the horizontal connectors keep the rules above. The end aisles of a
-  transverse warehouse are two-lane like the internal cross aisles (W72): their nodes and arcs follow what is said above of
-  those of an internal cross aisle, so that a vehicle held out of a rack aisle (G-38) waits on one of them or on a
+  transverse warehouse are two-lane like the internal cross aisles (W72): their nodes and arcs follow what is said above
+  of those of an internal cross aisle, so that a vehicle held out of a rack aisle (G-38) waits on one of them or on a
   backbone. That needs `cross_aisle_capacity` 2: with 1 under `congestion` the SR-03A deadlock of W72 reopens under
   `WaitOnly` (a run of the review: `deadlock` at 445.5 naming AB-3 and AB-4, waiters on `H0:in` of capacity 1); the
-  configuration is not refused, and `validate` returns a warning for it (rule G-36, a transverse warehouse under `congestion`). Line nodes, the nodes of the aisle zones (G-38: the rack service nodes and, in a
-  longitudinal warehouse, each aisle's accesses `W<k>:in` and `W<k>:out`; W72 with W56, so that no vehicle rests in an
-  aisle and holds it), staging positions, the row access nodes and their junctions (G-34), dock nodes and station
-  nodes are service nodes (F-13); parking nodes are not. Capacities and occupancy rules are the same for every compared policy (R-04). Two-lane backbones break the
-  cycle of a vehicle waiting for a row, the vehicle leaving it and through traffic. The example first given as their
-  residual, two vehicles waiting on one backbone node whose occupants both leave through it, does not close a cycle
-  (W71): each occupant frees its row's zone as it leaves the access node, and each waiter moves onto its own junction
-  before the occupants need the shared node. They do not make the network free of deadlock: two consecutive backbone
-  nodes each filled by two vehicles waiting for the other close a cycle, with or without a row (four vehicles head-on;
-  or a row's waiter whose junction's second place is taken by through traffic when the row is freed); before W72 a
-  third case was a backbone node filled by two vehicles waiting for a single-place neighbour held by a third that waits
-  for that node, which now ends as a standstill (below). These need three or four vehicles on one backbone (possible in
-  SR-03A, not in SR-01 or SR-04), and rest moves alone can reach it under `WaitOnly`. (Amended by W73's addition and
-  W85, 2026-12-07: the first example also forms between a backbone node and the access of an internal cross aisle, `B:5`
-  and `H1:out` or `H1:out` and `X0:1` in SR-03A, where that access is the gate between the warehouse and the staging
-  rows. Its measured rate is in "Amendments from plan 3", under G-36: about 1 in 50 one-hour runs of SR-03A under random
-  demand, and more with more vehicles through one gate.) A user policy that sends a vehicle to a row another vehicle
-  holds answers for what follows; the reference policies never do (F-34, W59). Waiters for a rack aisle (G-38) stand on
-  the node before the aisle's junction, mostly a backbone or cross-aisle node, where the first two cases apply. W72
-  removed the third as a deadlock: its shape needs a single-place neighbour of a two-place backbone node outside a
-  hold-back zone and a dead-end branch, which the plant's networks no longer have (the aisles' accesses are in their
-  zones); its example, a hand-built case with two rest moves into the aisle, runs on two-lane backbones to a standstill
-  (a stuck wait to the horizon, not a failure), and the plant refuses those rest moves, the aisle's nodes being service
-  nodes; on single-lane backbones it deadlocks as a head-on. The first two stay pinned as deadlocks. The counts and runs
-  are in the acceptance record of plan 3.
+  configuration is not refused, and `validate` returns a warning for it (rule G-36, a transverse warehouse under
+  `congestion`). Line nodes, the nodes of the aisle zones (G-38: the rack service nodes and, in a longitudinal
+  warehouse, each aisle's accesses `W<k>:in` and `W<k>:out`; W72 with W56, so that no vehicle rests in an aisle and
+  holds it), staging positions, the row access nodes and their junctions (G-34), dock nodes and station nodes are
+  service nodes (F-13); parking nodes are not. Capacities and occupancy rules are the same for every compared policy
+  (R-04). Two-lane backbones break the cycle of a vehicle waiting for a row, the vehicle leaving it and through traffic.
+  The example first given as their residual, two vehicles waiting on one backbone node whose occupants both leave
+  through it, does not close a cycle (W71): each occupant frees its row's zone as it leaves the access node, and each
+  waiter moves onto its own junction before the occupants need the shared node. They do not make the network free of
+  deadlock: two consecutive backbone nodes each filled by two vehicles waiting for the other close a cycle, with or
+  without a row (four vehicles head-on; or a row's waiter whose junction's second place is taken by through traffic when
+  the row is freed); before W72 a third case was a backbone node filled by two vehicles waiting for a single-place
+  neighbour held by a third that waits for that node, which now ends as a standstill (below). These need three or four
+  vehicles on one backbone (possible in SR-03A, not in SR-01 or SR-04), and rest moves alone can reach it under
+  `WaitOnly`. (Amended by W73's addition and W85, 2026-12-07: the first example also forms between a backbone node and
+  the access of an internal cross aisle, `B:5` and `H1:out` or `H1:out` and `X0:1` in SR-03A, where that access is the
+  gate between the warehouse and the staging rows. Its measured rate is in "Amendments from plan 3", under G-36: about 1
+  in 50 one-hour runs of SR-03A under random demand, and more with more vehicles through one gate.) A user policy that
+  sends a vehicle to a row another vehicle holds answers for what follows; the reference policies never do (F-34, W59).
+  Waiters for a rack aisle (G-38) stand on the node before the aisle's junction, mostly a backbone or cross-aisle node,
+  where the first two cases apply. W72 removed the third as a deadlock: its shape needs a single-place neighbour of a
+  two-place backbone node outside a hold-back zone and a dead-end branch, which the plant's networks no longer have (the
+  aisles' accesses are in their zones); its example, a hand-built case with two rest moves into the aisle, runs on
+  two-lane backbones to a standstill (a stuck wait to the horizon, not a failure), and the plant refuses those rest
+  moves, the aisle's nodes being service nodes; on single-lane backbones it deadlocks as a head-on. The first two stay
+  pinned as deadlocks. The counts and runs are in the acceptance record of plan 3.
 - **G-37.** Vehicles move only on the network, with the acceleration and deceleration of their fleet, without
   turning, reversing or manoeuvring time, and are not slowed as their battery drains (W52). Horizontal and vertical
   motion never overlap (K-04).
@@ -1239,7 +1242,9 @@ P(mono)              = Σ_z w_z × P(mono | z)
   closed there: Simulatte's `observation_window` gives `[warm-up, now]` for a run that did not reach its horizon, and
   `[warm-up, horizon)` only for one that did (M-01). A failure at exactly `t_0` gives the window `[t_0, t_0]`: the
   events at `t_0` are in it, the counts at its end are reported and every measure with the duration as denominator is
-  undefined; a failure before `t_0` gives an empty window, with every count 0.)
+  undefined; a failure before `t_0` gives an empty window, in which the counts of `PlantKPIs` are 0. As built (W81),
+  `FleetKPIs` and `TrafficKPIs` report nothing over such a window, since it was not observed: a count of theirs is 0
+  only for a window that was.)
 - **R-09.** Replications run through the experiments package with the configuration as a declared input file and
   scalar parameters overriding single fields (W20). Each KPI is computed per replication first; the summary gives
   the mean, the standard deviation and the 95 % t interval over completed replications (at least two); paired
@@ -1582,7 +1587,7 @@ use declared samples, seeds and tolerances.
 | AC-31 | A valid automatic construction; several replications; then a manual weight edit | Construct, run, edit | Class shares equal the targets within X-06; the same profiles in every replication; after the edit the summaries are recomputed and deviations shown, nothing rebalanced |
 | AC-32 | A route exists but one node on it is held, later freed | Travel under `WaitOnly` | The vehicle waits in `traffic_wait` and resumes on the same route; no failure |
 | AC-33 | `N` = 10, `n` = 2, both orientations; a search with radius 0 | Build; size | Blocks 4, 3, 3 from the left (longitudinal) and from the top (transverse); end aisles only in transverse; capacity and modules as S-20; the search examines floor and ceiling only |
-| AC-34 | A replication with no order in `O_W`; another failing before `t_0` | Measure | Means undefined, counts 0; the failed one uses no nominal duration and is counted apart |
+| AC-34 | A replication with no order in `O_W`; another failing before `t_0` | Measure | Means undefined, counts 0; the failed one uses no nominal duration and is counted apart; its `PlantKPIs` counts are 0, and `FleetKPIs` and `TrafficKPIs` report nothing (W81) |
 | AC-35 | Empty start; interarrival constant 5 s | Run | The first order at 5, none at 0; the warm-up does not restart the demand; production of an order starts at `appointment − k` |
 | AC-36 | A B mission not started given another pallet of the same SKU; a C mission not started revoked; a B mission given a pallet of another SKU | Decide | One commitment kept; the C pallet stays committed to its order in staging and is offered to no other order; production plan unchanged; the other-SKU replacement is invalid |
 | AC-37 | `congestion` false; two C vehicles and one truck; a full rack slot; a full station and parking area; a staging row with a pallet on the way | Run | No vehicle waits for another in circulation; one vehicle inside the truck at a time; no drop-off into an occupied slot; no place beyond capacity; no crossing of an occupied staging position |
@@ -1748,6 +1753,7 @@ there; each row says when Davide confirmed it.
 | G-34, G-38, F-34 | The node before a junction given as a backbone or cross-aisle node, with `L1` as the one-place exception; the view with no query of rows | The node before a junction can be a one-place service node, the dock node when a dock has one area, where two C vehicles deadlock without the row rule; the view answers `row_of`, `vehicle_row` and `held_rows`, and the reference policies keep the row rule for fleet C as for fleet B | W83, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, T1) |
 | D-72, F-22 | W76 as first ruled: a slot reads the demand's laws and never a realisation, a rule kept by convention only | What a policy may read is the view's listed queries and the listed fields of the objects they return, anything else being outside the benchmark; the links of the plant's holders, a fleet and the plant's rules to the coordinator or production are private; the demand trace keeps recording an order's deviation at its issue | W80, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding I2) |
 | M-13 | This document as first written: no measure of a standstill; a run that stands still to its horizon is reported as a completed run | M-13: the age of the oldest traffic wait open at the window's end and the time since the last mission concluded; a stuck wait to the horizon is not a `stalled` failure in 0.19.0 and is listed for the release after, with the measurement it needs | W82, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding I6) |
+| R-08, AC-34 | This document as first written: a run that fails before `t_0` has an empty window "with every count 0" | The counts of `PlantKPIs` are 0; `FleetKPIs` and `TrafficKPIs` report nothing, since the window was not observed (a count of a window that was observed is 0, W81) | W81, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding I3) |
 
 ## Amendments from plan 3
 
@@ -1899,6 +1905,12 @@ Each was contradicted by what was built, and is corrected where it stands, with 
   can be below the instant of the event.
 - **R-08: the window of a failed replication** is `[t_0, t_stop]`, closed, not `[t_0, min(t_stop, t_1))`: the events
   at the failure's instant belong to the run.
+- **R-08 and AC-34: a failure before `t_0` (W81, 2026-12-07).** R-08 and AC-34 said that the window is empty "with
+  every count 0". As built, only the counts of `PlantKPIs` are 0 then. The collectors of the fleet layer follow the
+  generic rule of W81, a count is 0 for a window that was observed and absent for one that was not: for a run that
+  fails before the warm-up, `FleetKPIs` and `TrafficKPIs` report nothing (`test_ac34_no_order_due`, which asserts that
+  the fingerprint holds no KPI outside `coordinator/`). A failure at exactly `t_0` closes an observed window, and their
+  counts are 0 (`test_count_kpis_of_a_run_that_fails_at_the_warm_up_are_0`).
 
 ### Open deviations, recorded and not fixed
 

@@ -68,7 +68,8 @@ delegation; design §4), and the round changed the code. The task texts are corr
   `appointment >= issue - deviation`, so an appointment computed as the float sum `issue + L` passes for every `L >=
   k`, as SR-01's lead of 1200 s equal to `k` needs. The generator computes it in that form, and a new test draws
   issues with `L = k` and with a deviation of `-L`. The runs of Tasks 56, 57 and 60 with interarrival exponential(600)
-  on SR-01, which would have ended in `DemandError` for about half of the drawn issues, are valid. Where: Task 54.
+  on SR-01, which would have ended in `DemandError` in about half of the one-hour runs (about a tenth of the issues), are
+  valid. Where: Task 54.
 - **SR-03A's gate is a measured rate (W85; blocking point 4).** The survey of SR-03A has two parts, the seeds under
   constant demand (201 runs) and a part under the review's random demand (200 runs of `DrawnDemand`, interarrival
   exponential of mean 300 s and a drawn split, where the review met the residual): no failure of a shape other than
@@ -719,7 +720,7 @@ changes no other draw. `appointment = issue + L` is the float sum of the issue a
 in no other form, and `deadline = appointment + loading_time_allowance` (D-11). The intake checks D-02 in that form
 (W79, amended 2026-12-07: `appointment >= issue + k` and `appointment >= issue - deviation`, `plant/demand.py`,
 `check_order`), which accepts `fl(issue + L)` for every `L >= k` and every deviation `>= -L`; before W79 the check
-refused such orders for about half of the drawn issues when `L = k`, as SR-01 has. The order's `profile` is z, or None
+refused such orders in about half of the one-hour runs when `L = k`, as SR-01 has. The order's `profile` is z, or None
 with a composer. A composer's output: a mapping is read in its order, a sequence as pairs; the generator makes the
 composition a tuple, and each entry that is a list or a tuple a tuple, since the intake wants a tuple of 2-tuples
 (`check_order`; `FixedComposer` returns lists); entries of two items whose quantity is the integer 0 (`type(q) is int`)
@@ -1151,9 +1152,10 @@ repository: this table is now their definition). Every family here runs with the
 `WaitOnly` or, with `--traffic standard`, `StandardTrafficPolicy`. "Rows" demand is `fixed_demand(orders_of(config,
 *rows))` (`support.py`): the rows' issues with the configuration's lead time, deviation and allowance (SR-01's 1200 s,
 0 s and 600 s), composition `(("S1", 4), ("S2", 2))` unless drawn. "Probe-drawn" rows are drawn before the run as the
-investigation's probe drew them: `rng = random.Random(i)`; repeat `t = float(int(t + rng.expovariate(1 / m)) + 1)`
-(whole seconds) while `t < 3600`, then `first = rng.randint(0, 6)` and the composition `(("S1", first), ("S2", 6 -
-first))` with a zero left out. `DrawnDemand` is the test support's factory (`support.py`, `DrawnGenerator`): each
+investigation's probe drew them: `rng = random.Random(i)`, `t = 0`; for each row, in this order: draw `t =
+float(int(t + rng.expovariate(1 / m)) + 1)` (whole seconds); stop if `t >= 3600` (that draw of `t` is the last, and no
+`first` follows it); then draw `first = rng.randint(0, 6)`, the composition being `(("S1", first), ("S2", 6 - first))`
+with a zero left out. The order of the draws decides the stream. `DrawnDemand` is the test support's factory (`support.py`, `DrawnGenerator`): each
 order an interarrival of the configuration's law after the previous one (`demand.interarrival`), its lead time of the
 configuration's law (`demand.lead_time`), `randint(0, Q)` pallets of the first SKU and the rest of the second
 (`demand.composition`), drawn from the environment's streams, so its seed is the environment's. The draws of both
@@ -1270,7 +1272,9 @@ runs); its random part is the review's `sr03a-drawn` on the seeds 9960400 to 996
   horizon is Task 58's. Record under "The standard traffic policy", per family: runs, runs to the horizon, failures
   by kind and shape, runs that stood still, orders completed, deadlocks resolved, stuck waits, give-ups and mission
   times, beside the `WaitOnly` counts of the same family where this plan or the review has them (the review's ran
-  plan 3b's test policies; say so). A failure under it is recorded with its diagnosis and trace and is not a stop
+  plan 3b's test policies; say so; its `DrawnDemand` runs also used the generator as it was before W79, whose
+  appointments differ by one ulp from today's in about a tenth of the orders, so the comparison with them is by counts
+  and not run by run). A failure under it is recorded with its diagnosis and trace and is not a stop
   condition of this plan; where the numbers do not support naming it as the policy for larger fleets or for fleets
   that charge (a family where it fails more often than `WaitOnly`), the record says so and the coordinator is told
   before Task 59 writes the guide.
