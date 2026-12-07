@@ -814,8 +814,10 @@ P(mono)              = Σ_z w_z × P(mono | z)
   the scenario is deterministic and knowing the arrival is the scenario's nature. What a policy may read is the plant
   view's listed queries and the listed fields of the objects they return; anything else (attributes reached through
   them, the environment, the fleets' commands called outside an answer, random streams) is outside the benchmark
-  (W80). The demand trace records an order's deviation at its issue, since replay needs it and its hash is fixed; it
-  is the run's record, not a slot's.
+  (W80). Rebuilding a random stream of the run from the seed the configuration shows (`view.config.run.seed`, the
+  environment's seed when the environment comes from `plant_environment(config)`) is reading a realisation before
+  its event; the seed is shown with the configuration and cannot be hidden from it. The demand trace records an
+  order's deviation at its issue, since replay needs it and its hash is fixed; it is the run's record, not a slot's.
 
 ## 6. Production
 
