@@ -522,6 +522,12 @@ def test_build_plant_calls_the_check_and_builds_nothing() -> None:
 # --- automatic profiles (AC-39, AC-31, D-48, D-49) ------------------------------------------------------------------
 
 
+def mixes(skus: Sequence[str]) -> bool:
+    """Whether `skus` hold a one-digit id above "1" and a two-digit id: the supports whose text order is not their
+    master order."""
+    return any(len(sku) == 1 and sku != "1" for sku in skus) and any(len(sku) == 2 for sku in skus)
+
+
 def ac39_config() -> PlantConfig:
     return automatic(("0.25", "0.25", "0.5"), ("0.5", "0.3", "0.2"), profile_count=5, lo=2, hi=2, seed=9960701)
 
@@ -537,13 +543,18 @@ def test_ac39_construction_is_reproducible(monkeypatch: pytest.MonkeyPatch) -> N
     for spec in first.profiles:
         positions = [master.index(sku) for sku in spec.skus]
         assert positions == sorted(positions) and len(set(spec.skus)) == len(spec.skus)
-    # The master order differs from the text order in a support that holds a one-digit id above "1" and a two-digit
-    # id ("9" before "10", where text puts "10" first): some support of this construction does, so the assertion above
-    # is not one that a lexicographic order would also pass.
-    assert any(
-        any(len(sku) == 1 and sku != "1" for sku in spec.skus) and any(len(sku) == 2 for sku in spec.skus)
-        for spec in first.profiles
-    )
+    # The master order differs from the text order only in a support that holds a one-digit id above "1" and a
+    # two-digit id ("9" before "10", where text puts "10" first). Whether seed 9960701 draws one depends on the
+    # interpreter (W53), so such a construction is searched at run time, and its supports are checked there.
+    mixed = None
+    for seed in range(9960700, 9960800):
+        construction = construct_profiles(ac39_config().replace("demand.composition.profile_seed", seed))
+        mixed = next((spec for spec in construction.profiles if mixes(spec.skus)), None)
+        if mixed is not None:
+            break
+    assert mixed is not None, "no seed of 9960700 to 9960799 draws a support that mixes one- and two-digit ids"
+    positions = [master.index(sku) for sku in mixed.skus]
+    assert positions == sorted(positions) and list(mixed.skus) != sorted(mixed.skus)  # master, not text, order
 
     prepared = prepare_demand(ac39_config())
     config = prepared.config
