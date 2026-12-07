@@ -13,6 +13,7 @@ registry's classes do and record each question.
   (P4-D15); order 1's KPIs from a second run to :data:`KPI_HORIZON`.
 - SR-02 to its horizon: AC-48's facts again, and the first A mission confirmed at ``A-1``'s ``charging.left``.
 - AC-53: SR-03A (seed 20261129) under ``WaitOnly`` with an order every 300 s.
+- The SR-02 and AC-53 runs, made with the recording slots, have the digests of the names-only runs (:data:`DIGESTS`).
 - R-05: the digests of the three runs pinned and equal with and without a recorder and every collector, and in fresh
   processes with different ``PYTHONHASHSEED``; a fourth run with drawn demand equal across processes, not pinned (W53).
 """
@@ -292,8 +293,11 @@ def test_sr02_runs_to_its_horizon_with_named_policies() -> None:
 
         found.plant.env.bus.subscribe(started, (ChargingStarted,))
 
-    found = run_named("SR-02", controller=named_controller(config, missions_ab=ab, missions_c=CheckedC()), before=watch)
+    controller = named_controller(config, missions_ab=ab, missions_c=CheckedC())
+    found = run_named("SR-02", controller=controller, before=watch, digest=True)
     ran_to_the_horizon(found)
+    # the recording slots decide as the registry's: the run is the names-only run of R-05, digest for digest
+    assert found.plant.env.fingerprint().digest == DIGESTS["SR-02"]
     plant, events = found.plant, found.events
     vehicles = {agv.id: interface for interface in ("A", "B", "C") for agv in plant.fleets[interface].vehicles}
     assert sorted(vehicles) == ["A-1", "B-1", "C-1"]
@@ -351,8 +355,10 @@ def test_ac53_sr03a_d_with_named_policies() -> None:
     missions slots names a held aisle or a held row."""
     config = sr03a_d_config()
     ab, c = Checked(), CheckedC()
-    found = run_named("SR-03A", controller=named_controller(config, missions_ab=ab, missions_c=c))
+    found = run_named("SR-03A", controller=named_controller(config, missions_ab=ab, missions_c=c), digest=True)
     ran_to_the_horizon(found)
+    # the recording slots decide as the registry's: the run is the names-only run of R-05, digest for digest
+    assert found.plant.env.fingerprint().digest == DIGESTS["SR-03A"]
     assert found.invariants is not None and found.invariants.lanes
     plant = found.plant
     assert [order.release for order in plant.orders()] == [300.0 * n for n in range(1, 12)]
@@ -409,6 +415,7 @@ print(json.dumps(digests(sys.argv[1:])))
 """
 
 
+@pytest.mark.timeout(60)  # measured: at most 2.1 s; two subprocesses of at most 20 s each and the run here
 @pytest.mark.parametrize("name", sorted(SCENARIOS))
 def test_r05_the_digest_is_equal_across_hash_seeds(name: str) -> None:
     """R-05 (design §9, W53): the scenario `name` with the named policies, run in two fresh processes with
@@ -423,7 +430,7 @@ def test_r05_the_digest_is_equal_across_hash_seeds(name: str) -> None:
             capture_output=True,
             text=True,
             check=False,
-            timeout=50,  # under the suite's 60 s per test
+            timeout=20,  # measured: about 1 s a process; two of them stay under the test's 60 s
         )
         assert completed.returncode == 0, completed.stderr
         found.append(json.loads(completed.stdout.splitlines()[-1])[name])

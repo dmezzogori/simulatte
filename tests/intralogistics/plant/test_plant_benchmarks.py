@@ -9,13 +9,18 @@ process, and its summary; the families' rows checked against the test support's.
 from __future__ import annotations
 
 import json
+import signal
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from benchmarks import plant_deadlock_survey, plant_policy_safety
-from tests.intralogistics.plant.support import SR01_ROWS, SR03A_ROWS
+from simulatte.intralogistics.events import TrafficDeadlock
+from simulatte.trace import Trace
+from tests.intralogistics.plant.support import SR01_ROWS, SR03A_ROWS, plant_with, sr01_config
 
 # The lines these tests run are the library's, covered by the rest of the suite: they run without coverage's tracer
 # (`pause_coverage`, see `tests/conftest.py`).
@@ -74,9 +79,9 @@ def test_plant_deadlock_survey_runs_two_seeds(tmp_path: Path, capsys: pytest.Cap
     """The survey's constant part on seed 20261129 (AC-53's set-up) and its random part on 9960400 (``DrawnDemand``),
     each in a fresh worker process: both reach 3600 with no failure, and each JSON line holds the outcome, the KPIs the
     record needs, the two standstill rules and the lines' wait for a pick-up; the summary reads them back."""
-    out = tmp_path / "survey.jsonl"
+    out, traces = tmp_path / "survey.jsonl", tmp_path / "traces"
     argv = ["--seeds", "20261129", "--random", "9960400", "--jobs", "2", "--limit", "200", "--out", str(out)]
-    assert plant_deadlock_survey.main(argv) == 0
+    assert plant_deadlock_survey.main([*argv, "--trace", "20261129", "--trace-dir", str(traces)]) == 0
     printed = capsys.readouterr().out
     assert "a fresh process per run" in printed and printed.rstrip().endswith("exit status 0")
     rows = [json.loads(line) for line in out.read_text().splitlines()]
@@ -103,11 +108,21 @@ def test_plant_deadlock_survey_runs_two_seeds(tmp_path: Path, capsys: pytest.Cap
         assert sorted(row["line_wait"]) == ["stand-L1", "stand-L2", "stand-L3"] and row["window"] == 3600.0
         assert all(0.0 <= share <= 1.0 for share in row["line_wait_share"].values())
         assert row["orders_completed"] > 0 and row["interpreter"].startswith(("CPython", "PyPy"))
+        assert (row["deadlocks_resolved"], row["deadlocks_unresolved"]) == (0, 0)
+        assert row["demand_trace"].startswith("sha256:") and row["commit"]
     assert rows[0]["orders_issued"] == 11  # an order every 300 s, from 300 to 3300 s
+    # the trace of the seed asked for, and none of the other
+    assert "trace" not in rows[1]
+    trace = Trace.open(rows[0]["trace"])
+    assert Path(rows[0]["trace"]).parent == traces and trace.fingerprint is not None
     assert plant_deadlock_survey.main(["--summary", str(out)]) == 0
     summary = capsys.readouterr().out
-    assert "family sr03a-d (traffic wait-only, policy named, invariants True):" in summary
+    assert "family sr03a-d (part constant, traffic wait-only, policy named, invariants True; commit " in summary
     assert summary.count("failure rate 0/1 (0.0 %); W71's first residual 0, other 0") == 2
+    assert "REPEATED" not in summary and f"traces: {rows[0]['trace']}" in summary
+    # --out appends: a second file read with the first repeats every row, which the summary flags
+    assert plant_deadlock_survey.main(["--summary", str(out), str(out)]) == 0
+    assert capsys.readouterr().out.count("REPEATED 2 rows of ('sr03a-") == 2
 
 
 def test_plant_deadlock_survey_reports_failures_and_defects(capsys: pytest.CaptureFixture[str]) -> None:
@@ -138,6 +153,7 @@ def test_plant_deadlock_survey_reports_failures_and_defects(capsys: pytest.Captu
             "orders_issued": 5,
         },
         {**base, "family": "f", "label": "seed=3", "seed": 3, "outcome": "cut"},
+        {**base, "family": "f", "label": "seed=3", "seed": 3, "outcome": "cut"},
         {
             **base,
             "family": "f",
@@ -149,8 +165,9 @@ def test_plant_deadlock_survey_reports_failures_and_defects(capsys: pytest.Captu
     ]
     assert plant_deadlock_survey.summarize(rows) == 1
     out = capsys.readouterr().out
+    assert "REPEATED 2 rows of ('f', None, 'seed=3', 3, 'wait-only', 'named')" in out
     assert "failures by kind and shape: deadlock/residual 1, stalled 1" in out
-    assert "failure rate 2/4 (50.0 %); W71's first residual 1, other 1" in out
+    assert "failure rate 2/5 (40.0 %); W71's first residual 1, other 1" in out
     assert "seed=1 (seed 1) deadlock residual at 3512.100" in out and "stood still (W82, limit 600 s): 1" in out
     assert "cut, past the step cap or raised: seed=3" in out and "DEFECT seed=4" in out
 
@@ -181,3 +198,58 @@ def test_the_survey_families_rows() -> None:
         "swap": 3,
     }
     assert len(plant_deadlock_survey.FAMILIES) == 23  # the survey's constant part, the nine, the eleven, battery, swap
+
+
+def test_a_deadlock_across_two_fleets_is_counted_once() -> None:
+    """``TrafficKPIs`` counts a ``traffic.deadlock`` in every fleet with a vehicle in it, so its per-fleet counts summed
+    count a deadlock across fleets A and B twice; the survey's ``DeadlockCount`` counts each event once, resolved when
+    it has a victim and unresolved when its action is ``unresolved``, and only from the window's start. SR-01's plant
+    with no orders, its collectors attached, and three deadlocks emitted by script: one resolved across A-1 and B-1 at
+    10, one unresolved within B at 20, one resolved before the window (which starts at 5) at 2."""
+    config = sr01_config().replace("run.warm_up", 5)
+    plant = plant_with(config)
+    env = plant.env
+    collectors = plant.attach_kpis()
+    count = plant_deadlock_survey.DeadlockCount(5.0)
+    env.bus.subscribe(count, (TrafficDeadlock,))
+
+    def script() -> Generator[Any, Any, None]:
+        yield env.timeout(2)
+        env.emit(TrafficDeadlock(agvs=("A-1", "B-1"), victim="B-1", action="step_aside"))
+        yield env.timeout(8)
+        env.emit(TrafficDeadlock(agvs=("A-1", "B-1"), victim="A-1", action="reroute"))
+        yield env.timeout(10)
+        env.emit(TrafficDeadlock(agvs=("B-1",), victim=None, action="unresolved"))
+
+    env.activate()
+    env.process(script())
+    env.run(until=30)
+    scalars = {name: value for kpis in collectors.traffic.values() for name, value in kpis.scalars().items()}
+    per_fleet = {name: value for name, value in scalars.items() if name.endswith("/deadlocks_resolved")}
+    assert per_fleet == {
+        "fleet-A/deadlocks_resolved": 1.0,
+        "fleet-B/deadlocks_resolved": 1.0,
+        "fleet-C/deadlocks_resolved": 0.0,
+    }
+    assert sum(per_fleet.values()) == 2.0  # one event, counted by fleets A and B
+    assert (count.resolved, count.unresolved) == (1, 1)
+
+
+def test_the_swap_runs_in_this_process_and_keeps_the_callers_timer(capsys: pytest.CaptureFixture[str]) -> None:
+    """``--in-process`` runs W84's swap case here under ``StandardTrafficPolicy``: each of the three delays reaches its
+    horizon with one deadlock resolved; the swap attaches no collector, so its waits print ``-`` and not 0. The caller's
+    ``ITIMER_REAL`` is running again afterwards, less the time the runs took."""
+    fired: list[int] = []
+    previous = signal.signal(signal.SIGALRM, lambda signum, frame: fired.append(signum))
+    signal.setitimer(signal.ITIMER_REAL, 1000.0)
+    try:
+        status = plant_deadlock_survey.main(["--family", "swap", "--traffic", "standard", "--in-process"])
+        remaining = signal.getitimer(signal.ITIMER_REAL)[0]
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+    assert status == 0 and fired == [] and 900.0 < remaining < 1000.0
+    out = capsys.readouterr().out
+    assert out.count("completed at 1200.000") == 3 and "in this process" in out
+    assert "family swap (part -, traffic standard, policy test_swap, invariants False; commit " in out
+    assert "traffic waits -, stuck waits -, give-ups - (summed over fleets); deadlocks resolved 1.000" in out
