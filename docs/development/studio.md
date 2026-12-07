@@ -353,8 +353,8 @@ fourth, fifth and seventh are among the twelve compared canvases of `browser/map
 
 `plant100` in `studio/bench/glyphs.py` is a plant of four racks (2,000 slots), four staging areas, four docks, eight
 stands (line outputs) and 100 vehicles on a network declared by `Explicit` under `ReservationController`, recorded
-for 1,800 s. Its scene p95 on bigboss (Apple M4 Pro, ANGLE on Metal) is 5.8 to 5.9 ms against the budget of 16.7 ms, and `fleet100` 4.5 to 4.7
-ms; the figures and the shot are in the acceptance record, and the commands in `studio/bench/README.md`.
+for 1,800 s. Its scene p95 on bigboss (Apple M4 Pro, ANGLE on Metal) is 5.9 ms against the budget of 16.7 ms, and `fleet100` 4.4 to 4.5
+ms (with the label placement, `b4648aeb`; 5.8 to 5.9 and 4.5 to 4.7 before it); the figures and the shot are in the acceptance record, and the commands in `studio/bench/README.md`.
 
 ## Model metadata and stopping (0.16)
 
