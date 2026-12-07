@@ -262,13 +262,310 @@ across the two processes and with and without the recorder; it is not pinned, be
 
 Times, CPython 3.14.3, one process, no coverage: each test of the module under 4.3 s, the module 25 s.
 
+### P4-D18's 450 runs under WaitOnly
+
+Task 57, second part (2026-12-07), CPython 3.14.3 on macOS (arm64), commit `d945c01d` (every row of the data records
+its commit, clean). The aisle investigation's nine families, as Task 57's table defines them, each run with the named
+policies (`named_controller(config)`: `ByAppointmentNearestVehicle` with W86's key and W88's reservation, the aisle
+rule W77 and the row rule F-34) under `WaitOnly`. **The 450 runs are the aisle investigation's seeds**
+(`specs/research/2026-12-02-warehouse-aisle-deadlock.md`: 20261129 for the eight one-hour families, with the spacing
+or the probe's index varying the demand; 9960200 to 9960249 for `sr03a-seed`; 20261129 to 20261178 for `sr04`), not a
+sample from which a rate can be claimed: the rate to claim is W85's, measured in the survey below. The spacing
+families issue their rows at `s`, `2s`, ... (rows at or after 3600 s are never issued), as `SR01_ROWS` and
+`SR03A_ROWS` start at the spacing, the reading the coordinator accepted for the table's "`int(3600 // s) + 1` rows"; at
+`s` = 600 the SR-01 family is SR-01's own demand. `PlantInvariants` ran after every event in the eight one-hour
+families and not in `sr04` (stage-6 amendment, as the investigation ran SR-04); `sr04` runs with `run.warm_up` 0 and
+`run.observation_duration` 432000 and is cut at 432,000 s (stage-6 amendment). One process per run, at most four at
+once, the table's wall limits (900 s) and step caps (400,000 and 8,000,000 steps; the most used were 13,474 and
+621,884).
+
+```
+uv run --all-extras python benchmarks/plant_deadlock_survey.py --family <family> --jobs 4 --out <file>
+```
+
+**Gate (P4-D18 with W85): holds.** No run fails in the six families of SR-01 and SR-04 (0 of 300). No run fails in the
+three SR-03A families (0 of 150: none of W71's first residual, against the 7 the gate allows, and none of another
+shape). No run was cut or passed its step cap; no `invalid_decision`, `stalled` or exception.
+
+| Family | Runs | To the horizon | Failed | Stood still (stuck and open / open or idle) | Orders completed (issued; KPI over O_W) | A / B / C mission (s) | Traffic waits | Stuck waits |
+|---|---|---|---|---|---|---|---|---|
+| `sr01-fixed` | 50 | 50 | 0 | 0 / 0 | 3.72 (6.56; 3.02) | 27.1 / 55.6 / 42.2 | 0.00 | 0.00 |
+| `sr01_nb2-fixed` | 50 | 50 | 0 | 0 / 0 | 3.72 (6.56; 3.02) | 26.8 / 51.1 / 42.1 | 0.00 | 0.00 |
+| `sr01_nb2-random` | 50 | 50 | 0 | 0 / 4 | 3.52 (6.02; 3.14) | 27.3 / 51.0 / 42.0 | 0.02 | 0.00 |
+| `sr01_shared-fixed` | 50 | 50 | 0 | 0 / 0 | 3.72 (6.56; 3.02) | 32.1 / 41.7 / 42.1 | 1.40 | 0.00 |
+| `sr01_shared-random` | 50 | 50 | 0 | 0 / 4 | 3.52 (6.02; 3.14) | 34.0 / 39.0 / 42.0 | 0.94 | 0.00 |
+| `sr03a-fixed` | 50 | 50 | 0 | 1 / 0 | 5.82 (8.16; 4.76) | 53.3 / 55.5 / 57.8 | 44.54 | 0.02 |
+| `sr03a-seed` | 50 | 50 | 0 | 0 / 0 | 7.00 (10.00; 5.00) | 51.7 / 56.8 / 58.1 | 51.04 | 0.00 |
+| `sr03a-random` | 50 | 50 | 0 | 0 / 0 | 7.06 (11.84; 6.00) | 54.1 / 53.2 / 54.9 | 44.90 | 0.00 |
+| `sr04` | 50 | 50 | 0 | 0 / 11 | 48.06 (121.50; 46.20) | 35.9 / 102.1 / 56.7 | 744.96 | 0.00 |
+
+Means over every run to the horizon (here every run); count KPIs are 0 where absent (W81). "Orders completed" is the
+plant's count by the end of the run, with the orders issued and the KPI `coordinator/orders_completed` (the orders of
+`O_W`, whose deadline lies in the window, completed). Mission times are the mean over the runs of each run's
+`coordinator/<t>_mission_time_mean`; traffic and stuck waits are each run's `fleet-<key>/waits` and
+`fleet-<key>/stuck_waits` summed over its fleets. `sr04`'s 48.06 equals the mean the review of W77's build and the
+investigation's prototype recorded for that family; the one-hour families complete 0 to 0.14 orders more than that
+review's test policies (3.58, 3.68, 3.70 for the SR-01 families, 5.82, 7.00, 6.56 for SR-03A), as counts only.
+
+**The runs that stood still, read (W82).** 20 of the 450 runs are flagged; none is a standstill of the plant, and each
+counts as a run to the horizon.
+- `open_or_idle` without a wait open (19 runs: `sr01_nb2-random` and `sr01_shared-random` `i` = 4, 12, 21, 24, which
+  share their probe-drawn rows; `sr04` seeds 20261130, 20261132, 20261135, 20261137, 20261141, 20261143, 20261144,
+  20261150, 20261156, 20261166, 20261171): no mission concluded in the last 689.7 to 11,411.3 s because the demand
+  had none to give. In the SR-01 runs every issued order's pallets had been stored, retrieved and loaded, or staged for
+  a truck whose appointment lies after 3600 s (`i` = 4: the fifth order, issued at 2545 s, waits for its truck at
+  3745 s; `i` = 12 and 24: the last order was issued at 932 and 1273 s; `i` = 21: no order between 826 and 3573 s, the
+  fourth order's first A mission started at 3578 s). In the eleven SR-04 runs each run was re-run in one process with
+  every domain event recorded: after the last mission conclusion (in eight of them the instant a truck departed) the
+  only events are a rest move into parking and, in some, issues of orders due days later; no order is released, no pallet made,
+  no truck arrives and no wait starts before 432,000 s. No other mission was open at the end of any of these runs.
+- `stuck_and_open` (1 run: `sr03a-fixed` `s` = 290): a stuck wait was reported once, at 1595.2 s, and a wait was open
+  at the end (8.2 s, an ordinary wait; the last mission concluded 24.2 s before the end). Read from its full trace:
+  `C-2`, loaded, waits on `SA0.0:2.out` for `C:2` from 1589.1 s behind `C-1`, which concludes its C mission on the dock
+  node `D0` at 1595.2 s and is `IDLE` for that instant before its next mission starts at the same instant; the stuck
+  check sees an idle blocker, and `C-2`'s wait ends at 1598.7 s. It is the case the investigation recorded ("a C
+  vehicle waits for the dock while the other is idle there for the instant between its mission's end and its next
+  move"), not a standstill; the rule `stuck_and_open` flags it because the run has both a stuck report and an open
+  wait, at different times. Under `StandardTrafficPolicy` the same run reports no stuck wait.
+
+### W88 against the order of service as first worded
+
+The `sr01-fixed` family (50 runs, seed 20261129, spacings 300 to 790 s), `WaitOnly`, once with the named policies
+(W88's reservation) and once with `AsFirstWorded` in the missions A and B slot (`tests/intralogistics/plant/named.py`,
+the reservation turned off; `--policy as-first-worded`). The lines' wait for a pick-up is the survey's measure from the
+events: each finished pallet's time on its stand, from its `pallet.created` to the `pallet.moved` that takes it off,
+clipped to the window, summed per line (a pallet still on its stand counts to the end); SR-01 has one line, so the sum
+is the line's and the share is over the 3600 s window.
+
+| `sr01-fixed`, `WaitOnly` | Runs failed | Orders completed (KPI over O_W) | Line's wait for a pick-up, s (share of the window) | A / B / C mission (s) |
+|---|---|---|---|---|
+| W88 (named policies) | 0 of 50 | 3.72 (3.02) | 1529.3 (0.425) | 27.1 / 55.6 / 42.2 |
+| As first worded (`AsFirstWorded`) | 0 of 50 | 3.58 (3.02) | 865.9 (0.241) | 26.5 / 56.1 / 42.3 |
+
+Run by run, W88 completes more orders in 7 of the 50 runs and fewer in none, and makes the line wait longer in every
+run, by 366.7 to 1053.0 s; at SR-01's own spacing (600 s) the line waits 934.2 s under W88 against 567.5 s as first
+worded, both completing 3 orders. So in SR-01 W88 trades production's wait at the stand (the A vehicle leaves the
+aisle and parks between its missions, the cost W88 states, A6 at 936.8 s against 756.9 s by hand) for earlier
+retrieval, which completes trucks sooner. SR-04's comparison is Task 58's.
+
+Data (`specs/research/2026-12-02-warehouse-4-data/`): `t57-a-<family>-wait-only.jsonl` for the nine families (one JSON
+line per run, the script's fields), `t57-d-sr01-fixed-wait-only-as-first-worded.jsonl` for W88's comparison, each with
+the batch's printed output and summary as `.out.txt`; `uv run --all-extras python benchmarks/plant_deadlock_survey.py
+--summary <files>` prints the summaries again.
+
 ## SR-03A under WaitOnly
 
-To be written (Task 57).
+Task 57, second part (2026-12-07). `benchmarks/plant_deadlock_survey.py`, CPython 3.14.3 on macOS (arm64), commit
+`d945c01d`, one process per run, at most four at once, 900 s wall limit per run, horizon 3600 s, the named policies
+(`named_controller(config)`, so W77, W86, W88 and F-34) under `WaitOnly`, with `PlantInvariants` and plan 3's lane
+checks after every event (so W72's check of one vehicle per aisle zone).
+
+```
+uv run --all-extras python benchmarks/plant_deadlock_survey.py --seeds 20261129 9960200:9960400 --jobs 4 --out <file>
+uv run --all-extras python benchmarks/plant_deadlock_survey.py --random 9960400:9960600 --jobs 4 --out <file>
+```
+
+- **Constant part** (`sr03a-d`, AC-53's set-up, the stage-6 amendment): `sr03a_config()` with a constant interarrival
+  of 300 s and `builtin_demand(composer=FixedComposer())`, eleven orders issued 300 to 3300 s, `run.seed` the seed; seeds
+  20261129 (AC-53's) and 9960200 to 9960399, 201 runs. The demand is the same in every run: a seed varies only the
+  plant's draws, the production lines' choices and the storage policy's slot draws.
+- **Random part** (`sr03a-drawn`, the review's family): `DrawnDemand` with interarrival exponential(300), each order's
+  lead time of the configuration's law and a drawn split of its six pallets between the two SKUs, `run.warm_up` 0,
+  `run.observation_duration` 3600; seeds 9960400 to 9960599, 200 runs. The seed also varies the demand, whose draws hold
+  on one interpreter and platform only (W53): these runs are CPython 3.14.3 on macOS arm64, and the same seeds on
+  another interpreter give other orders.
+
+**Gate (W85, P4-D16): holds.** No failure of any shape in either part.
+
+| Part | Seeds | Runs | To the horizon | Failed (W71's first residual / other) | Rate | Stood still | Cut | Orders completed (issued) | A / B / C mission (s) | Traffic waits | Stuck waits |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Constant | 20261129, 9960200 to 9960399 | 201 | 201 | 0 / 0 | 0 of 201 (gate: at most 10) | 0 | 0 | 7.00 (11.00) | 51.6 / 56.4 / 58.1 | 51.74 | 0.00 |
+| Random | 9960400 to 9960599 | 200 | 200 | 0 / 0 | 0 of 200 (gate: at most 10) | 1 | 0 | 6.89 (11.81) | 54.0 / 53.1 / 55.2 | 45.12 | 0.00 |
+
+Means over every run to the horizon (W81). The constant part completes orders 1 to 7 in every run (AC-53's seed
+completes them at plan 3b's instants, "AC-53" above). The longest wait open at any run's end was 3.0 s (constant) and
+22.7 s (random); no stuck wait was reported in either part. Wall time per run: median 3.1 s, at most 8.9 s (constant)
+and 6.7 s (random), with the machine loaded by other work (load averages up to 9 and 12 at the ends of the batches).
+
+The run that stood still, read (W82): random part, seed 9960534, rule `open_or_idle` with no wait open (no mission
+concluded in the last 795.9 s). Re-run in one process with every domain event recorded: after the last mission
+conclusion, at 2804.1 s (the fifth order's truck departs), the only events are a rest move into parking. Six orders were
+issued, all before 2804.1 s; the sixth's pallets were all stored and retrieved (36 A and 36 B missions) and wait in
+staging for its truck, whose appointment lies after 3600 s. A lull of the drawn demand, not a standstill; it counts as a
+run to the horizon.
+
+W85's "about 1 run in 50" comes from the review's single failure of W71's first residual in 50 runs (its seed 7112,
+plan 3b's test policies, the generator before W79). With the named policies this survey counts none in 401 runs, and
+the review's own 50 seeds give none either (`sr03a-drawn` under "The standard traffic policy"). 0 of 200 under random
+demand is a count on this interpreter: it would occur with probability about 1.8 % (`0.98 ** 200`) if the named
+policies failed 1 run in 50, so their rate is likely below W85's figure, which stays the reading of plan 3b's test
+policies; and it does not show the residual absent (a one-sided 95 % upper bound on the rate is about 1.5 %,
+`1 - 0.05 ** (1 / 200)`). The constant part varies too little to bear on that rate.
+
+Data (`specs/research/2026-12-02-warehouse-4-data/`): `t57-b-survey-constant-wait-only.jsonl.gz` and
+`t57-b-survey-random-wait-only.jsonl.gz` (gzipped, over 1 MB each; `gunzip -k` before `--summary`), with their
+printed output as `.out.txt`.
 
 ## The standard traffic policy
 
-To be written (Task 57, W85).
+Task 57, second part (2026-12-07), W85. `benchmarks/plant_deadlock_survey.py --traffic standard --family <name>`,
+CPython 3.14.3 on macOS (arm64), commit `d945c01d`: the named policies (W77, W86, W88, F-34) and the aisle zones under
+`StandardTrafficPolicy` (`max_give_ups=3`, `retry_after=1.0`), one process per run, at most four at once, each
+family's wall limit; `PlantInvariants` on except in the SR-04 families (stage-6 amendment). Each family also ran under
+`WaitOnly` with the same named policies (the nine families' runs are P4-D18's 450 above; the review's families,
+`sr04-battery` and the swap ran for this comparison), so every family has both counts with the same policies and
+seeds.
+
+```
+uv run --all-extras python benchmarks/plant_deadlock_survey.py --family <name> --traffic standard --jobs 4 --out <file>
+uv run --all-extras python benchmarks/plant_deadlock_survey.py --family <name> --jobs 4 --out <file>   # WaitOnly
+```
+
+**Headline: the standard policy fails no run in any family (0 of 943 runs: the nine families' 450, `sr03a-drawn`'s
+50, the 410 of the review's ten larger families, `sr04-battery`'s 30 and the swap's 3), and in no family does it fail
+more often than `WaitOnly`.** Under
+`WaitOnly` with the named policies, 38 runs fail, all in four families: `sr04x-drawn` 30 of 30, `sr04-shared` 4 of 30,
+`sr04-battery` 1 of 30 and the swap 3 of 3; the standard policy resolves each of those families' deadlocks (331, 2, 1
+and 3 deadlocks met and resolved, each counted once, none left) and runs every one of their runs to the horizon. In
+every other family the two policies give the same counts (no failure, the same mean orders completed): the standard
+policy meets no deadlock there and gives up no travel, but it reroutes waiting vehicles (4,606 times in the 30 runs of
+`sr04c-drawn`, whose routes cross aisles; at most 6 times in any other such family) and once makes way (`sr01y-drawn`),
+so some runs differ in waits and mission times. Run by run they are equal in the nine families except four SR-03A runs
+(`sr03a-fixed` `s` = 160 and 220 and `sr03a-seed` 9960241, one reroute each, same orders; `sr03a-fixed` `s` = 290,
+where the standard policy reports no stuck wait at the idle-blocker instant read under "Scenario runs"), and in 45 to
+50 of each review family's runs, except `sr04c-drawn` (every run differs, by its reroutes) and the families with
+`WaitOnly` failures. No run of either policy was cut, passed a step cap or raised; no
+`invalid_decision` or `stalled`.
+
+So on these numbers the standard policy can be named for larger fleets and for fleets that charge (W85): where
+`WaitOnly` deadlocks (four AB vehicles sharing aisles in a longitudinal warehouse, four vehicles a fleet on one
+backbone, two vehicles of a fleet with a battery), it ran every run to the horizon; elsewhere it changed no count. Its
+cost where it acts: in `sr04x-drawn` 11.03 deadlocks resolved a run (at most 23), 31 reroutes and 3 make-way moves in
+all, no give-up; in `sr04-shared` 6,985 reroutes over 30 runs. Wall time is its other
+cost: `sr04x-drawn` takes about 500 s a run under it (horizon 172,800 s), against 49 s median under `WaitOnly`, whose
+runs end at their deadlock.
+
+Per family, means over the runs to the horizon (W81; failed runs are listed apart below and never averaged, so a
+`WaitOnly` mean over fewer runs is over other runs than the standard one's); deadlocks resolved are the row field
+(each `traffic.deadlock` with a victim once, mean and total); stuck waits, give-ups and traffic waits are summed over a
+run's fleets; mission times are the mean of the runs' means. "Stood still" gives the two rules apart (stuck and open /
+open or idle).
+
+| Family | Policy | Runs | To the horizon | Failed | Cut | Stood still | Orders completed | Deadlocks resolved, mean (total) | Stuck waits | Give-ups | Traffic waits | A / B / C mission (s) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `sr01-fixed` | standard | 50 | 50 | 0 | 0 | 0 / 0 | 3.72 | 0.00 (0) | 0.00 | 0.00 | 0.0 | 27.1 / 55.6 / 42.2 |
+| `sr01-fixed` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 0 | 3.72 | 0.00 (0) | 0.00 | 0.00 | 0.0 | 27.1 / 55.6 / 42.2 |
+| `sr01_nb2-fixed` | standard | 50 | 50 | 0 | 0 | 0 / 0 | 3.72 | 0.00 (0) | 0.00 | 0.00 | 0.0 | 26.8 / 51.1 / 42.1 |
+| `sr01_nb2-fixed` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 0 | 3.72 | 0.00 (0) | 0.00 | 0.00 | 0.0 | 26.8 / 51.1 / 42.1 |
+| `sr01_nb2-random` | standard | 50 | 50 | 0 | 0 | 0 / 4 | 3.52 | 0.00 (0) | 0.00 | 0.00 | 0.0 | 27.3 / 51.0 / 42.0 |
+| `sr01_nb2-random` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 4 | 3.52 | 0.00 (0) | 0.00 | 0.00 | 0.0 | 27.3 / 51.0 / 42.0 |
+| `sr01_shared-fixed` | standard | 50 | 50 | 0 | 0 | 0 / 0 | 3.72 | 0.00 (0) | 0.00 | 0.00 | 1.4 | 32.1 / 41.7 / 42.1 |
+| `sr01_shared-fixed` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 0 | 3.72 | 0.00 (0) | 0.00 | 0.00 | 1.4 | 32.1 / 41.7 / 42.1 |
+| `sr01_shared-random` | standard | 50 | 50 | 0 | 0 | 0 / 4 | 3.52 | 0.00 (0) | 0.00 | 0.00 | 0.9 | 34.0 / 39.0 / 42.0 |
+| `sr01_shared-random` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 4 | 3.52 | 0.00 (0) | 0.00 | 0.00 | 0.9 | 34.0 / 39.0 / 42.0 |
+| `sr03a-fixed` | standard | 50 | 50 | 0 | 0 | 0 / 0 | 5.82 | 0.00 (0) | 0.00 | 0.00 | 44.6 | 53.3 / 55.5 / 57.8 |
+| `sr03a-fixed` | WaitOnly | 50 | 50 | 0 | 0 | 1 / 0 | 5.82 | 0.00 (0) | 0.02 | 0.00 | 44.5 | 53.3 / 55.5 / 57.8 |
+| `sr03a-seed` | standard | 50 | 50 | 0 | 0 | 0 / 0 | 7.00 | 0.00 (0) | 0.00 | 0.00 | 51.0 | 51.7 / 56.8 / 58.1 |
+| `sr03a-seed` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 0 | 7.00 | 0.00 (0) | 0.00 | 0.00 | 51.0 | 51.7 / 56.8 / 58.1 |
+| `sr03a-random` | standard | 50 | 50 | 0 | 0 | 0 / 0 | 7.06 | 0.00 (0) | 0.00 | 0.00 | 44.9 | 54.1 / 53.2 / 54.9 |
+| `sr03a-random` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 0 | 7.06 | 0.00 (0) | 0.00 | 0.00 | 44.9 | 54.1 / 53.2 / 54.9 |
+| `sr04` | standard | 50 | 50 | 0 | 0 | 0 / 11 | 48.06 | 0.00 (0) | 0.00 | 0.00 | 745.0 | 35.9 / 102.1 / 56.7 |
+| `sr04` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 11 | 48.06 | 0.00 (0) | 0.00 | 0.00 | 745.0 | 35.9 / 102.1 / 56.7 |
+| `sr03a-drawn` | standard | 50 | 50 | 0 | 0 | 0 / 1 | 6.76 | 0.00 (0) | 0.00 | 0.00 | 43.3 | 53.9 / 52.9 / 55.2 |
+| `sr03a-drawn` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 1 | 6.76 | 0.00 (0) | 0.00 | 0.00 | 43.3 | 53.9 / 52.9 / 55.2 |
+| `sr01x-drawn` | standard | 50 | 50 | 0 | 0 | 0 / 0 | 16.72 | 0.00 (0) | 0.00 | 0.00 | 62.0 | 29.0 / 51.0 / 50.6 |
+| `sr01x-drawn` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 0 | 16.72 | 0.00 (0) | 0.00 | 0.00 | 62.0 | 29.0 / 51.0 / 50.6 |
+| `sr01y-drawn` | standard | 50 | 50 | 0 | 0 | 0 / 0 | 18.32 | 0.00 (0) | 0.00 | 0.00 | 98.6 | 28.7 / 50.3 / 59.5 |
+| `sr01y-drawn` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 0 | 18.32 | 0.00 (0) | 0.02 | 0.00 | 98.6 | 28.7 / 50.3 / 59.5 |
+| `sr01c-drawn` | standard | 50 | 50 | 0 | 0 | 0 / 1 | 9.14 | 0.00 (0) | 0.00 | 0.00 | 16.6 | 32.1 / 81.7 / 42.3 |
+| `sr01c-drawn` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 1 | 9.14 | 0.00 (0) | 0.00 | 0.00 | 16.5 | 32.1 / 81.7 / 42.3 |
+| `sr03ac-drawn` | standard | 50 | 50 | 0 | 0 | 0 / 0 | 18.80 | 0.00 (0) | 0.00 | 0.00 | 105.2 | 59.8 / 58.2 / 55.8 |
+| `sr03ac-drawn` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 0 | 18.80 | 0.00 (0) | 0.02 | 0.00 | 105.7 | 59.8 / 58.2 / 55.9 |
+| `sr03ax-drawn` | standard | 50 | 50 | 0 | 0 | 0 / 0 | 26.50 | 0.00 (0) | 0.00 | 0.00 | 145.4 | 53.7 / 54.0 / 62.7 |
+| `sr03ax-drawn` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 0 | 26.50 | 0.00 (0) | 0.00 | 0.00 | 145.4 | 53.7 / 54.0 / 62.7 |
+| `sr03az-drawn` | standard | 50 | 50 | 0 | 0 | 0 / 0 | 30.18 | 0.00 (0) | 0.00 | 0.00 | 171.3 | 51.1 / 53.0 / 61.6 |
+| `sr03az-drawn` | WaitOnly | 50 | 50 | 0 | 0 | 0 / 0 | 30.18 | 0.00 (0) | 0.00 | 0.00 | 170.8 | 51.1 / 53.0 / 61.5 |
+| `sr04c-drawn` | standard | 30 | 30 | 0 | 0 | 0 / 3 | 44.10 | 0.00 (0) | 0.00 | 0.00 | 1259.9 | 40.4 / 132.7 / 57.0 |
+| `sr04c-drawn` | WaitOnly | 30 | 30 | 0 | 0 | 0 / 3 | 44.10 | 0.00 (0) | 0.07 | 0.00 | 1305.5 | 40.6 / 136.7 / 57.0 |
+| `sr04y-drawn` | standard | 20 | 20 | 0 | 0 | 0 / 0 | 56.95 | 0.00 (0) | 0.00 | 0.00 | 1819.1 | 48.3 / 100.8 / 71.8 |
+| `sr04y-drawn` | WaitOnly | 20 | 20 | 0 | 0 | 0 / 0 | 56.95 | 0.00 (0) | 0.05 | 0.00 | 1819.1 | 48.3 / 100.8 / 71.8 |
+| `sr04-shared` | standard | 30 | 30 | 0 | 0 | 0 / 6 | 44.13 | 0.07 (2) | 0.00 | 0.00 | 1406.1 | 73.4 / 68.8 / 56.7 |
+| `sr04-shared` | WaitOnly | 30 | 26 | 3 deadlock other, 1 deadlock lane | 0 | 0 / 7 | 44.00 | 0.00 (0) | 0.04 | 0.00 | 1441.5 | 74.6 / 67.9 / 56.7 |
+| `sr04x-drawn` | standard | 30 | 30 | 0 | 0 | 0 / 0 | 151.40 | 11.03 (331) | 0.00 | 0.00 | 4278.4 | 46.4 / 111.1 / 70.7 |
+| `sr04x-drawn` | WaitOnly | 30 | 0 | 25 deadlock residual, 5 deadlock lane | 0 | 0 / 0 | - | - | - | - | - | - |
+| `sr04-battery` | standard | 30 | 30 | 0 | 0 | 0 / 5 | 44.07 | 0.03 (1) | 0.00 | 0.00 | 636.7 | 37.6 / 102.5 / 57.3 |
+| `sr04-battery` | WaitOnly | 30 | 29 | 1 deadlock swap | 0 | 0 / 4 | 44.24 | 0.00 (0) | 0.00 | 0.00 | 640.3 | 37.6 / 102.5 / 57.3 |
+| `swap` | standard | 3 | 3 | 0 | 0 | 0 / 0 | - | 1.00 (3) | - | - | - | - |
+| `swap` | WaitOnly | 3 | 0 | 3 deadlock swap | 0 | 0 / 0 | - | - | - | - | - | - |
+
+**The runs that stood still, read (W82).** Every flag in this table is `open_or_idle` with no wait open, except
+`sr03a-fixed` `s` = 290 under `WaitOnly` (read under "Scenario runs"). In the nine families they are the runs read
+under "Scenario runs", the same runs under both policies. `sr03a-drawn` and `sr01c-drawn` seed 7119 (equal under both
+policies): every issued order completed (7 of 7), the last mission concluded when the seventh truck departed (2882.4 s
+and 4447.8 s) and no order was issued after it. The SR-04 families (`sr04c-drawn` 7101, 7119, 7124; `sr04-shared`
+7101, 7104, 7112, 7119, 7120, 7124 and, under `WaitOnly`, 7113; `sr04-battery` 7101, 7119, 7120, 7124 and, under the
+standard policy, 7104), each re-run in one process under its policy with every domain event recorded: after the last
+mission conclusion (often a truck's departure) the only events are rest moves into parking, in `sr04-battery` 7124 a
+charge ending and its vehicle leaving the station, and in some issues of orders not yet released; no order is
+released, no pallet made, no truck arrives and no wait starts before the horizon. Lulls of the drawn demand (its lead
+time uniform(7200, 14400) and interarrival exponential(3600) leave gaps of over 600 s with no work), not standstills;
+they count as runs to the horizon.
+
+**The `WaitOnly` failures with the named policies** (diagnoses in the data; none is a stop condition of this plan, since
+these families are not P4-D18's or the survey's; traces can be recorded with `--trace <seed> --trace-dir <dir>`):
+
+- `sr04x-drawn` (four a fleet, six docks), 30 of 30, from 3911.6 to 108,903.5 s: every one is W71's first residual,
+  two and two head-on across two consecutive two-place backbone nodes, on backbone C beside a dock (`C:18`/`C:19` by
+  `D2`, `C:11`/`C:12` by `D1`, `C:4`/`C:5` by `D0`, `C:3`/`C:4`, `C:25`/`C:26` by `D3`, `C:32`/`C:33` by `D4`; 25 runs)
+  or on backbone A (`A:2`/`A:3`, seeds 7103, 7109, 7112, 7122, 7129; three of them before any order completes). The
+  survey's classifier labels 5 of them (seeds 7104, 7105, 7107, 7116, 7126) `lane`, because one waiter's request also
+  names the row it is about to enter (`lane:SA2.1:1`, `lane:SA0.1:1`); no vehicle holds a lane zone in any of them, and
+  the cycle is the same residual (the classifier tests for a lane zone before the residual; `test_policy_legality.
+  shape_of`). The review's 30 of 30 with plan 3b's test policies were fleet C head-on at the dock without the row rule
+  (T1); with the row rule the C fleet still closes the residual on the backbone by the dock.
+- `sr04-shared` (four AB vehicles, shared management), 4 of 30. Seeds 7105 (88,564.9 s), 7110 (145,119.0 s) and 7123
+  (54,522.3 s), shape `other`, three vehicles: two stand on `B:1` (both places) and ask for `aisle:W0` and `W0:out`;
+  the third, inside the aisle on `W0:out`, holds `aisle:W0` and asks for `B:1` to leave. The waiters fill the backbone
+  node the aisle's occupant needs, the mechanism W77 removes for missions into one aisle; here, under shared management
+  in a longitudinal warehouse, it forms with vehicles whose routes go through the aisle, which W77 does not look at
+  (the review's note on this family; the `aisle_crossing` limit of the acceptance record's "Reference policies" with
+  three vehicles instead of two). Seed 7111 (37,088.1 s), labelled `lane` by the classifier: W71's first residual on
+  `B:4`/`B:5`: two on `B:4` ask for `B:5` and `aisle:W1`, two on `B:5` ask for `B:4` (one also names
+  `lane:SA0.0:3`). The review had 1
+  of 30 here with the test policies (two and two across `B:4` and `B:5`).
+- `sr04-battery`, 1 of 30: seed 7104 at 52,162.6 s, shape `swap` (W84): `B-1` on `B:base+` asks for the parking stub,
+  `B-2` on `B:base-` for the charging stub. The review's one failure of this family was seed 7105 (T2).
+- The swap's minimal case, 3 of 3 under `WaitOnly` (123.1 s, shape `swap`), as `test_swap.py` pins; resolved under the
+  standard policy in each of the three delays (one deadlock, victim `B-2`, `step_aside`; both vehicles charge and park
+  by 1200 s).
+
+**Beside the review's counts** (by count only: the review ran plan 3b's test policies, without F-34 for fleet C, and its
+`DrawnDemand` runs used the generator before W79, whose appointments differ by one ulp from today's in about a tenth of
+the orders, so no run is compared with its run):
+
+| Family | Review, `WaitOnly`, test policies | Here, `WaitOnly`, named policies | Here, standard, named policies |
+|---|---|---|---|
+| `sr03a-drawn` | 1 of 50 failed (seed 7112, W71's first residual) | 0 of 50 | 0 of 50 |
+| `sr01x-drawn`, `sr01y-drawn` | 0 of 100 | 0 of 100 | 0 of 100 |
+| `sr01c-drawn` | 0 of 50 (293 waits for an aisle) | 0 of 50 | 0 of 50 |
+| `sr03ac-drawn` | 1 of 50 (2469.9 s, two on `H2:out`, two on `B:9`) | 0 of 50 | 0 of 50 |
+| `sr03ax-drawn` | 8 of 50 (fleet C at a dock, no row rule, T1); standard 50 of 50 to the horizon, 22.3 orders against 19.9 | 0 of 50, 26.50 orders | 0 of 50, 26.50 orders |
+| `sr03az-drawn` | 2 of 50 with the reviewer's own row rule (`H1:out`/`X0:1`) | 0 of 50 | 0 of 50 |
+| `sr04c-drawn` | 0 of 30 | 0 of 30 | 0 of 30 |
+| `sr04y-drawn` | 0 of 16 (4 cut at its wall limit) | 0 of 20 (none cut) | 0 of 20 (none cut) |
+| `sr04-shared` | 1 of 30 (89,055 s) | 4 of 30 | 0 of 30 |
+| `sr04x-drawn` | 30 of 30 (fleet C at the dock, T1) | 30 of 30 (W71's first residual on backbones C and A) | 0 of 30 |
+| `sr04-battery` | 1 of 30 (171,401 s, T2) | 1 of 30 (swap) | 0 of 30 |
+| Swap's minimal case | deadlock at 123.1 s; resolved under standard | 3 of 3 | 0 of 3 |
+| Investigation's nine (its standard runs with the zones, no aisle rule) | every family 0 of 50, 21 deadlocks met and resolved | 0 of 450 | 0 of 450, no deadlock met |
+
+`sr04-shared` is the one family where the named policies fail more often than the review's test policies under
+`WaitOnly` (4 against 1 of 30, counts on different policies and a different generator); the standard policy fails none
+there.
+
+Data (`specs/research/2026-12-02-warehouse-4-data/`): `t57-c-<family>-standard.jsonl` for the 22 families under the
+standard policy (the nine's 450 runs included), `t57-c-<family>-wait-only.jsonl` for the review's families,
+`sr04-battery` and the swap under `WaitOnly`, each with the batch's printed output as `.out.txt`.
 
 ## SR-04 measurements
 

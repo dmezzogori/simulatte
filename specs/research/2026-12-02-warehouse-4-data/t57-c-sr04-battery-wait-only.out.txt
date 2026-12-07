@@ -1,0 +1,49 @@
+sr04-battery seed=7100: completed at 172800.000, orders 38, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 1.6933362416166347, wall 18.7 s
+sr04-battery seed=7101: stood_still at 172800.000, orders 39, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 5379.0189738661575, wall 18.6 s
+0.0d 14:29:22.63 | ERROR    | ReservationController | deadlock among B-1, B-2: no resolution succeeded
+sr04-battery seed=7102: completed at 172800.000, orders 44, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 14.490606115141418, wall 22.9 s
+sr04-battery seed=7103: completed at 172800.000, orders 44, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 18.352425608667545, wall 22.1 s
+sr04-battery seed=7104: deadlock swap at 52162.632, orders 6, stuck waits 0.000, traffic_wait_open_max 4.439999999951397, time_since_last_mission 24.339999999960128, wall 4.0 s
+sr04-battery seed=7105: completed at 172800.000, orders 43, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 9.334751839458477, wall 21.4 s
+sr04-battery seed=7106: completed at 172800.000, orders 48, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 15.798814859852428, wall 23.2 s
+sr04-battery seed=7107: completed at 172800.000, orders 39, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 12.830109565606108, wall 20.0 s
+sr04-battery seed=7108: completed at 172800.000, orders 49, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 3.3385597083834, wall 23.6 s
+sr04-battery seed=7109: completed at 172800.000, orders 44, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 14.513508212257875, wall 22.2 s
+sr04-battery seed=7110: completed at 172800.000, orders 46, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 81.09363510351977, wall 22.3 s
+sr04-battery seed=7111: completed at 172800.000, orders 48, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 169.22235260461457, wall 23.6 s
+sr04-battery seed=7112: completed at 172800.000, orders 53, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 194.3556980767753, wall 25.6 s
+sr04-battery seed=7113: completed at 172800.000, orders 50, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 153.46231374554918, wall 24.3 s
+sr04-battery seed=7114: completed at 172800.000, orders 46, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 30.725754373561358, wall 23.2 s
+sr04-battery seed=7115: completed at 172800.000, orders 39, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 2.170887517509982, wall 19.3 s
+sr04-battery seed=7116: completed at 172800.000, orders 46, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 11.073983369307825, wall 22.8 s
+sr04-battery seed=7117: completed at 172800.000, orders 43, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 201.59709438376012, wall 21.3 s
+sr04-battery seed=7118: completed at 172800.000, orders 58, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 28.10187754058279, wall 29.2 s
+sr04-battery seed=7119: stood_still at 172800.000, orders 32, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 3698.6445624252956, wall 15.7 s
+sr04-battery seed=7120: stood_still at 172800.000, orders 48, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 697.9063637955114, wall 23.4 s
+sr04-battery seed=7121: completed at 172800.000, orders 44, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 21.78356413441361, wall 21.9 s
+sr04-battery seed=7122: completed at 172800.000, orders 35, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 42.198742131411564, wall 17.5 s
+sr04-battery seed=7123: completed at 172800.000, orders 43, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 13.488175049598794, wall 21.3 s
+sr04-battery seed=7124: stood_still at 172800.000, orders 44, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 2225.607009652187, wall 21.4 s
+sr04-battery seed=7125: completed at 172800.000, orders 47, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 1.4412813187227584, wall 23.9 s
+sr04-battery seed=7126: completed at 172800.000, orders 48, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 28.720435455295956, wall 23.5 s
+sr04-battery seed=7127: completed at 172800.000, orders 41, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 9.61857014085399, wall 20.5 s
+sr04-battery seed=7128: completed at 172800.000, orders 48, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 71.38852895138552, wall 23.7 s
+sr04-battery seed=7129: completed at 172800.000, orders 36, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 14.104146547906566, wall 18.4 s
+family sr04-battery (part -, traffic wait-only, policy named, invariants False; commit d945c01d1e71327d00d8988206c3001f44552f74):
+  runs 30, to the horizon 29 (completed 25, stood still 4), failed 1, cut 0, step cap 0, raised 0; interpreter CPython 3.14.3 darwin
+  failures by kind and shape: deadlock/swap 1
+  failure rate 1/30 (3.3 %); W71's first residual 0, other 1
+    seed=7104 (seed 7104) deadlock swap at 52162.632: vehicles ['B-1', 'B-2'] on {'B-1': 'B:base+', 'B-2': 'B:base-'}; held {'B-1': ['B:base+'], 'B-2': ['B:base-']}; requested {'B-1': ['B:0~B:base+', 'B:0', 'B:0~B:base-', 'B:base-', 'B:base-~B:park', 'B:park', 'B:park~PB', 'PB'], 'B-2': ['B:0~B:base-', 'B:0', 'B:0~B:base+', 'B:base+', 'B:base+~B:charge', 'B:charge', 'B:charge~SB', 'SB']}
+  stood still (W82, limit 600 s): 4
+    seed=7101: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 5379.0, stuck waits 0.000, orders completed 39
+    seed=7119: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 3698.6, stuck waits 0.000, orders completed 32
+    seed=7120: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 697.9, stuck waits 0.000, orders completed 48
+    seed=7124: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 2225.6, stuck waits 0.000, orders completed 44
+  cut, past the step cap or raised: -
+  means over the 29 runs to the horizon (count KPIs 0 when absent, W81):
+    orders completed 44.241 (of 47.966 issued; coordinator/orders_completed 42.586)
+    mission time A / B / C (s, the mean of per-run means over the runs that have it) 37.631 / 102.531 / 57.318
+    traffic waits 640.276, stuck waits 0.000, give-ups 0.000 (summed over fleets); deadlocks resolved 0.000 (each traffic.deadlock once)
+    lines' wait for a pick-up: 43809.033 s summed over the lines, a share 0.127 of the window per line
+  wall seconds per run: median 22.1, most 29.2
+30 runs, jobs 4 (a fresh process per run), 169 s; exit status 0

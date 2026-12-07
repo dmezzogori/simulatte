@@ -1,0 +1,67 @@
+sr01_shared-random i=0: completed at 3600.000, orders 1, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 409.19999999999936, wall 0.7 s
+sr01_shared-random i=1: completed at 3600.000, orders 4, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 10.005266807790122, wall 1.4 s
+sr01_shared-random i=2: completed at 3600.000, orders 2, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 4.199999999985266, wall 0.8 s
+sr01_shared-random i=3: completed at 3600.000, orders 5, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 18.89999999999418, wall 1.7 s
+sr01_shared-random i=4: stood_still at 3600.000, orders 4, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 717.8999999999764, wall 1.2 s
+sr01_shared-random i=5: completed at 3600.000, orders 2, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 1.3999999999996362, wall 0.9 s
+sr01_shared-random i=6: completed at 3600.000, orders 5, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 25.638703661803447, wall 1.6 s
+sr01_shared-random i=7: completed at 3600.000, orders 8, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 13.001356255695555, wall 2.4 s
+sr01_shared-random i=8: completed at 3600.000, orders 8, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 11.861650839126014, wall 2.6 s
+sr01_shared-random i=9: completed at 3600.000, orders 4, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 1.0999999999985448, wall 1.1 s
+sr01_shared-random i=10: completed at 3600.000, orders 5, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 18.99999999999318, wall 1.6 s
+sr01_shared-random i=11: completed at 3600.000, orders 3, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 17.29999999999609, wall 1.1 s
+sr01_shared-random i=12: stood_still at 3600.000, orders 3, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 1057.499999999985, wall 0.8 s
+sr01_shared-random i=13: completed at 3600.000, orders 2, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 31.799999999997453, wall 0.8 s
+sr01_shared-random i=14: completed at 3600.000, orders 2, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 17.199999999999818, wall 0.8 s
+sr01_shared-random i=15: completed at 3600.000, orders 1, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 36.8052668077994, wall 0.7 s
+sr01_shared-random i=16: completed at 3600.000, orders 4, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 13.170177871861142, wall 1.6 s
+sr01_shared-random i=17: completed at 3600.000, orders 4, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 27.09999999999536, wall 1.2 s
+sr01_shared-random i=18: completed at 3600.000, orders 5, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 7.799999999994725, wall 1.7 s
+sr01_shared-random i=19: completed at 3600.000, orders 2, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 16.099999999993997, wall 0.9 s
+sr01_shared-random i=20: completed at 3600.000, orders 1, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 9.699999999997544, wall 0.7 s
+sr01_shared-random i=21: stood_still at 3600.000, orders 3, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 1321.6999999999935, wall 0.8 s
+sr01_shared-random i=22: completed at 3600.000, orders 1, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 33.299999999985175, wall 0.5 s
+sr01_shared-random i=23: completed at 3600.000, orders 1, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 21.799999999994725, wall 0.7 s
+sr01_shared-random i=24: stood_still at 3600.000, orders 2, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 873.0999999999917, wall 0.5 s
+sr01_shared-random i=25: completed at 3600.000, orders 2, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 292.29999999999654, wall 0.7 s
+sr01_shared-random i=26: completed at 3600.000, orders 3, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 2.499999999987722, wall 1.2 s
+sr01_shared-random i=27: completed at 3600.000, orders 5, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 128.85968819518348, wall 1.7 s
+sr01_shared-random i=28: completed at 3600.000, orders 6, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 9.700000000002092, wall 1.9 s
+sr01_shared-random i=29: completed at 3600.000, orders 3, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 22.399999999996908, wall 1.2 s
+sr01_shared-random i=30: completed at 3600.000, orders 3, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 478.6999999999921, wall 0.8 s
+sr01_shared-random i=31: completed at 3600.000, orders 3, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 8.699999999996635, wall 0.9 s
+sr01_shared-random i=32: completed at 3600.000, orders 5, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 1.2999999999724423, wall 1.8 s
+sr01_shared-random i=33: completed at 3600.000, orders 4, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 10.099999999991724, wall 1.0 s
+sr01_shared-random i=34: completed at 3600.000, orders 4, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 29.021985234799104, wall 1.4 s
+sr01_shared-random i=35: completed at 3600.000, orders 4, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 0.7999999999924512, wall 1.3 s
+sr01_shared-random i=36: completed at 3600.000, orders 1, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 18.399999999999636, wall 0.9 s
+sr01_shared-random i=37: completed at 3600.000, orders 1, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 27.499999999998636, wall 0.6 s
+sr01_shared-random i=38: completed at 3600.000, orders 4, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 19.305266807795306, wall 1.4 s
+sr01_shared-random i=39: completed at 3600.000, orders 7, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 94.37113981439052, wall 2.3 s
+sr01_shared-random i=40: completed at 3600.000, orders 4, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 446.0999999999917, wall 1.2 s
+sr01_shared-random i=41: completed at 3600.000, orders 1, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 61.299999999996544, wall 0.5 s
+sr01_shared-random i=42: completed at 3600.000, orders 4, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 4.9999999999990905, wall 1.2 s
+sr01_shared-random i=43: completed at 3600.000, orders 4, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 15.099999999993088, wall 1.4 s
+sr01_shared-random i=44: completed at 3600.000, orders 6, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 26.499999999958618, wall 1.9 s
+sr01_shared-random i=45: completed at 3600.000, orders 5, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 196.29999999999654, wall 1.5 s
+sr01_shared-random i=46: completed at 3600.000, orders 2, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 167.10000000000127, wall 0.9 s
+sr01_shared-random i=47: completed at 3600.000, orders 6, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 20.69999999998663, wall 2.1 s
+sr01_shared-random i=48: completed at 3600.000, orders 5, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 431.2999999999688, wall 1.3 s
+sr01_shared-random i=49: completed at 3600.000, orders 2, stuck waits 0.000, traffic_wait_open_max 0.0, time_since_last_mission 25.99999999999909, wall 0.8 s
+family sr01_shared-random (part -, traffic wait-only, policy named, invariants True; commit d945c01d1e71327d00d8988206c3001f44552f74):
+  runs 50, to the horizon 50 (completed 46, stood still 4), failed 0, cut 0, step cap 0, raised 0; interpreter CPython 3.14.3 darwin
+  failures by kind and shape: -
+  failure rate 0/50 (0.0 %); W71's first residual 0, other 0
+  stood still (W82, limit 600 s): 4
+    i=4: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 717.9, stuck waits 0.000, orders completed 4
+    i=12: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 1057.5, stuck waits 0.000, orders completed 3
+    i=21: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 1321.7, stuck waits 0.000, orders completed 3
+    i=24: rules {'stuck_and_open': False, 'open_or_idle': True}, traffic_wait_open_max 0.0, time_since_last_mission 873.1, stuck waits 0.000, orders completed 2
+  cut, past the step cap or raised: -
+  means over the 50 runs to the horizon (count KPIs 0 when absent, W81):
+    orders completed 3.520 (of 6.020 issued; coordinator/orders_completed 3.140)
+    mission time A / B / C (s, the mean of per-run means over the runs that have it) 33.997 / 38.982 / 41.961
+    traffic waits 0.940, stuck waits 0.000, give-ups 0.000 (summed over fleets); deadlocks resolved 0.000 (each traffic.deadlock once)
+    lines' wait for a pick-up: 1250.400 s summed over the lines, a share 0.347 of the window per line
+  wall seconds per run: median 1.2, most 2.6
+50 runs, jobs 4 (a fresh process per run), 18 s; exit status 0
