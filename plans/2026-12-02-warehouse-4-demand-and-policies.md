@@ -69,12 +69,15 @@ delegation; design §4), and the round changed the code. The task texts are corr
   k`, as SR-01's lead of 1200 s equal to `k` needs. The generator computes it in that form, and a new test draws
   issues with `L = k` and with a deviation of `-L`. The runs of Tasks 56, 57 and 60 with interarrival exponential(600)
   on SR-01, which would have ended in `DemandError` for about half of the drawn issues, are valid. Where: Task 54.
-- **SR-03A's gate is a measured rate (W85; blocking point 4).** No failure of a shape other than W71's first
-  residual, and a failure rate of at most 5 %; a failure of another shape, or a higher rate, stops the task with the
-  trace. The survey gains a part under random demand (interarrival exponential of mean 300 s), where the review met
-  the residual. The 450 runs of P4-D18 are gated alike, at most 2 failures of 50 in each family. AC-53's own outcome,
-  no failure for its seed, is unchanged and stops the task if it fails. SR-04 as given keeps its stop on any
-  deadlock (none expected). Where: P4-D16, P4-D18, "Sequence and gates", Task 57, Task 58.
+- **SR-03A's gate is a measured rate (W85; blocking point 4).** The survey of SR-03A has two parts, the seeds under
+  constant demand (201 runs) and a part under the review's random demand (200 runs of `DrawnDemand`, interarrival
+  exponential of mean 300 s and a drawn split, where the review met the residual): no failure of a shape other than
+  W71's first residual, and each part within 5 % (at most 10 of 201 and 10 of 200); otherwise the task stops with the
+  trace. The 450 runs of P4-D18: in the six families of SR-01 and SR-04 no run fails (W78; W85 expects none); in the
+  three SR-03A families no run fails with a shape other than W71's first residual, and the failures of that shape are
+  at most 5 % of their 150 runs (7); otherwise the task stops with the trace. AC-53's own outcome, no failure for its
+  seed, is unchanged and stops the task if it fails. SR-04 as given keeps its stop on any deadlock (none expected).
+  Where: P4-D16, P4-D18, "Sequence and gates", Task 57, Task 58.
 - **`StandardTrafficPolicy` measured (W85).** With the zones and both rules, on the investigation's nine families, the
   review's larger fleets and two families that charge (Task 57) and on SR-04's horizon (Task 58); the guide then
   names it with those numbers as the policy for larger fleets and for fleets that charge (Task 59). Not a stop
@@ -112,14 +115,14 @@ delegation; design §4), and the round changed the code. The task texts are corr
   SR-03A's runs set an interarrival of 300 s (Task 57).
 - **This round's other changes, checked against the plan.** W80: the links of racks, staging areas, stands, fleets and
   the plant's rules to the coordinator are private (`Fleet._coordinator`, the holders' `_listener`, the plant rules'
-  `_coordinator`; no public `coordinator` on a fleet or on `PlantRules`); no task of this plan used them, and the reference policies now keep to what a policy may read, checked by
-  the `ast` test (Global Constraints, Task 55). W81: count KPIs of an observed window are 0, so the records' means of
-  counts are over every completed run (Task 57). W82: `traffic_wait_open_max`, `time_since_last_mission` and stuck
-  waits are recorded, and a run that reaches its horizon with a stuck wait open is listed apart (Tasks 56 to 58). W84:
-  the parking and station swap is a known limit under `WaitOnly`, counted as its own shape in the legality worlds and
-  measured under `StandardTrafficPolicy` (Tasks 56, 57). W87: `FleetKPIs` counts the truck bed as service time, so
-  mission times come from `PlantKPIs` (Task 58). `Missing.error`: the experiment test prints it for a missing
-  replication (Task 56).
+  `_coordinator`; no public `coordinator` on a fleet or on `PlantRules`); no task of this plan used them, and the
+  reference policies now keep to what a policy may read, checked by the `ast` test (Global Constraints, Task 55). W81:
+  count KPIs of an observed window are 0, so the records' means of counts are over every completed run (Task 57). W82:
+  `traffic_wait_open_max`, `time_since_last_mission` and stuck waits are recorded, and a run that reaches its horizon
+  with a stuck wait open is listed apart (Tasks 56 to 58). W84: the parking and station swap is a known limit under
+  `WaitOnly`, counted as its own shape in the legality worlds and measured under `StandardTrafficPolicy` (Tasks 56, 57).
+  W87: `FleetKPIs` counts the truck bed as service time, so mission times come from `PlantKPIs` (Task 58).
+  `Missing.error`: the experiment test prints it for a missing replication (Task 56).
 - **Commits and push.** No trailer; a push only as the coordinator's assignment says (Global Constraints).
 - **Not added.** The view gives no occupancy of nodes other than rows and aisles; no policy of this plan needs one.
 
@@ -130,7 +133,8 @@ delegation; design §4), and the round changed the code. The task texts are corr
   `feature/warehouse`. One conventional commit per task with that task's files only, signed by the host key, with no
   attribution, co-author or session trailer (amended 2026-12-07). Linear history. No merge, tag or version change; a
   push only as the coordinator's assignment of the stage says (`plans/2026-12-02-warehouse-0-execution.md`, which
-  holds where this plan differs: commits with `SKIP=pytest`, and its rules on processes and memory).
+  holds where this plan differs: commits with `SKIP=pytest`, and its rules on processes and memory). Where plan 1
+  part A's list differs (its session trailer, its "no push"), this bullet holds.
 - Processes (added 2026-12-07, from the execution plan): every survey, benchmark and measurement of this plan runs one
   process per run with a wall-clock limit per run (and a step or event cap where the script has one), at most four
   worker processes in total and never two batches at once; a run cut by its limit is counted apart, as cut, and never
@@ -138,10 +142,11 @@ delegation; design §4), and the round changed the code. The task texts are corr
 - Tasks are numbered 51 to 60, after plan 3's 33 to 50 (plan 5 starts at 61). After every task the full suite passes
   with branch coverage of at least 99 % (`uv run --all-extras pytest`), and `ruff check`, `ruff format --check` and
   `ty check src` are clean.
-- Task 51 creates `specs/research/2026-12-02-warehouse-4-acceptance.md` (headings: Result, Changed expectations,
-  Demand across interpreters, Reference policies, Scenario runs, SR-03A under WaitOnly, The standard traffic policy,
-  SR-04 measurements, Gates, Decisions; "The standard traffic policy" added 2026-12-07, W85). Every test of plans 1 to 3 whose expectation changes, and every test deleted, is listed under "Changed
-  expectations" (test id, old, new, cause as a task number and a design or companion item). None is expected.
+- Task 51 creates `specs/research/2026-12-02-warehouse-4-acceptance.md` (headings: Result, Changed expectations, Demand
+  across interpreters, Reference policies, Scenario runs, SR-03A under WaitOnly, The standard traffic policy, SR-04
+  measurements, Gates, Decisions; "The standard traffic policy" added 2026-12-07, W85). Every test of plans 1 to 3 whose
+  expectation changes, and every test deleted, is listed under "Changed expectations" (test id, old, new, cause as a
+  task number and a design or companion item). None is expected.
 - Additive only (W2): the generator and the policies live in new modules, and every member of an earlier plan they
   need is already there (the list below); no plan 3 test is rewritten to use them. If this plan stopped after any
   task, plans 1 to 3 and 5 would ship unchanged. Amended 2026-12-07: two test-support refactorings that change no
@@ -273,39 +278,39 @@ plans build and were folded into them.
   decided by Davide on 2026-12-02).** `ByAppointmentNearestVehicle` and `ByAssignmentNearestVehicle` never assign a
   mission whose staging-side position (a B destination, a C origin) lies in a row held for the chosen vehicle:
   `view.row_of(position) in view.held_rows(agv)` (W83, amended 2026-12-07). The view holds a row for a vehicle while
-  another vehicle is in it (`view.vehicle_row`, by the node its motion goes to, so a vehicle that departs out of the
-  row is out of it at the instant of `ROW_LEFT`) or another vehicle's mission, confirmed and not concluded, in
-  progress or queued, has its staging-side position there. The two kinds release a row at different instants: a B
-  mission holds its row until it concludes at the end of its drop-off, and its vehicle then holds it until it departs
-  (`ROW_LEFT`); a C mission holds its row through its loaded travel until it concludes at the truck, after its
-  vehicle's `ROW_LEFT`. A C conclusion raises `VEHICLE_IDLE` only when the vehicle has no queued mission (with a
-  queued follower it raises `VEHICLE_READY`, which neither mission set holds, `plant/control.py`); the reference
-  policies queue none, so the release of a C row is asked about through that `VEHICLE_IDLE`, never through
-  `ROW_LEFT`, and no text of this plan relies on `ROW_LEFT` to free a C row. An aisle is released at other instants
-  again: a B mission frees its aisle at its pick-up, and its vehicle frees it at its departure (`AISLE_LEFT`). At most one active
-  mission is in a row at a time, so no vehicle of these policies waits at a row's junction and the residual cycle of
-  P3-D1 is unreachable from them; three vehicles still work in one area at once. With every usable row held the
-  policy answers None and is asked again on `MISSION_REVOKED`, `VEHICLE_IDLE` (a mission concluded) and `ROW_LEFT`
-  (a vehicle leaving a row), which both mission trigger sets hold; `ROW_LEFT` and the hook it is raised from were
-  folded into plan 3, Task 42 and plan 1, Task 9. It is a rule of these policies, not of the plant: a user policy may
-  queue vehicles for a row, and a deadlock that follows is a result about that policy (plan 3, Task 37 keeps the
-  test). Without it, with one staging area per dock, two C vehicles can deadlock at the dock node (W83, G-34; pinned
-  in `tests/intralogistics/plant/test_rows.py`). Amended 2026-12-07 (W85): Task 57's survey of SR-03A under `WaitOnly`
-  is evidence with a stated gate, not a zero: over the survey no failure of a shape other than W71's first residual
-  (four vehicles head-on across two two-place nodes, each pair asking for the other node, on a backbone or between a
-  backbone node and a cross-aisle access, W73, W85), and a failure rate of at most 5 %; a failure of another shape, or
-  a higher rate, stops the task with the trace for the coordinator. Neither the network nor `WaitOnly` is changed, and
-  no other traffic policy stands in for AC-53.
-  Amended 2026-12-06 (W72, W75). Each rack aisle of the plant is one zone of capacity 1 with hold-back, with no corridor over it, and the end aisles of a
-  transverse warehouse are two-lane (companion G-38, G-36), built in plan 3b's closing work, so a vehicle of these policies
-  does not wait on a node of a rack aisle and the three mechanisms of the aisle deadlocks of SR-03A,
-  SR-01 and SR-04 are in the network and not in the policies. W72's second half, that these policies keep at most one active
-  mission per rack aisle (a mission whose pick-up or drop-off is a slot of that aisle), was suspended and is now in force
-  (W77, P4-D18). A deadlock of SR-04 under `WaitOnly` with the named
-  policies is a defect of F-34's row rule or of W72's zones, not a limit to record, and W72's fallback applies: the gate is
-  not weakened, no further rule is stacked, and work stops with the trace. For SR-03A-D this sentence is replaced by
-  W85's gate above (amended 2026-12-07): a failure of W71's first residual counts toward the stated rate; any other
-  shape stops the work as written here.
+  another vehicle is in it (`view.vehicle_row`, by the node its motion goes to, so a vehicle that departs out of the row
+  is out of it at the instant of `ROW_LEFT`) or another vehicle's mission, confirmed and not concluded, in progress or
+  queued, has its staging-side position there. The two kinds release a row at different instants: a B mission holds its
+  row until it concludes at the end of its drop-off, and its vehicle then holds it until it departs (`ROW_LEFT`); a C
+  mission holds its row through its loaded travel until it concludes at the truck, after its vehicle's `ROW_LEFT`. A C
+  conclusion raises `VEHICLE_IDLE` only when the vehicle has no queued mission (with a queued follower it raises
+  `VEHICLE_READY`, which neither mission set holds, `plant/control.py`); the reference policies queue none, so the
+  release of a C row is asked about through that `VEHICLE_IDLE`, never through `ROW_LEFT`, and no text of this plan
+  relies on `ROW_LEFT` to free a C row. An aisle is released at other instants again: a B mission frees its aisle at its
+  pick-up, and its vehicle frees it at its departure (`AISLE_LEFT`). At most one active mission is in a row at a time,
+  so no vehicle of these policies waits at a row's junction and the residual cycle of P3-D1 is unreachable from them;
+  three vehicles still work in one area at once. With every usable row held the policy answers None and is asked again
+  on `MISSION_REVOKED`, `VEHICLE_IDLE` (a mission concluded) and `ROW_LEFT` (a vehicle leaving a row), which both
+  mission trigger sets hold; `ROW_LEFT` and the hook it is raised from were folded into plan 3, Task 42 and plan 1,
+  Task 9. It is a rule of these policies, not of the plant: a user policy may queue vehicles for a row, and a deadlock
+  that follows is a result about that policy (plan 3, Task 37 keeps the test). Without it, with one staging area per
+  dock, two C vehicles can deadlock at the dock node (W83, G-34; pinned in `tests/intralogistics/plant/test_rows.py`).
+  Amended 2026-12-07 (W85): Task 57's survey of SR-03A under `WaitOnly` is evidence with a stated gate, not a zero: over
+  both parts of the survey no failure of a shape other than W71's first residual (four vehicles head-on across two
+  two-place nodes, each pair asking for the other node, on a backbone or between a backbone node and a cross-aisle
+  access, W73, W85), and each part within 5 % (at most 10 of 201 and 10 of 200); a failure of another shape, or a higher
+  rate, stops the task with the trace for the coordinator. Neither the network nor `WaitOnly` is changed, and no other
+  traffic policy stands in for AC-53. Amended 2026-12-06 (W72, W75). Each rack aisle of the plant is one zone of
+  capacity 1 with hold-back, with no corridor over it, and the end aisles of a transverse warehouse are two-lane
+  (companion G-38, G-36), built in plan 3b's closing work, so a vehicle of these policies does not wait on a node of a
+  rack aisle and the three mechanisms of the aisle deadlocks of SR-03A, SR-01 and SR-04 are in the network and not in
+  the policies. W72's second half, that these policies keep at most one active mission per rack aisle (a mission whose
+  pick-up or drop-off is a slot of that aisle), was suspended and is now in force (W77, P4-D18). A deadlock of SR-04
+  under `WaitOnly` with the named policies is a defect of F-34's row rule or of W72's zones, not a limit to record, and
+  W72's fallback applies: the gate is not weakened, no further rule is stacked, and work stops with the trace. For
+  SR-03A-D this sentence is replaced by W85's gate above (amended 2026-12-07): a failure of W71's first residual counts
+  toward the 5 % of its part of the survey (or of the three SR-03A families of P4-D18's 450 runs); any other shape stops
+  the work as written here.
 - **P4-D17 (no index in reference policies).** Policies scan the view's queries linearly; SR-04 measures the cost
   (§16.4). An index, if one is wanted later, must pass the comparison against the linear version that §16.4 requires.
 - **P4-D18 (one active mission per rack aisle and the order of service; W77, W78, decided by the coordinator on
@@ -336,9 +341,11 @@ plans build and were folded into them.
   queues vehicles for one aisle meets W71's limit under `WaitOnly`. Measurement and stop condition (amended
   2026-12-07, W85, read as W78's annotation in the design says): Task 57 runs the rule with this order of service on
   the 450 runs of the aisle investigation's nine families (`specs/research/2026-12-02-warehouse-aisle-deadlock.md`)
-  under `WaitOnly`; the rule is kept when no run fails with a shape other than W71's first residual and no family
-  fails in more than 5 % of its runs (2 of 50); otherwise the task stops with the trace of the first such failure for
-  the coordinator (no further rule is stacked). The 450 runs are the investigation's seeds, and the record says so.
+  under `WaitOnly`; the rule is kept when in the six families of SR-01 and SR-04 no run fails (W78; W85 expects
+  none), and in the three SR-03A families no run fails with a shape other than W71's first residual and the failures
+  of that shape are at most 5 % of their 150 runs (7); otherwise the task stops with the trace of the first such
+  failure for the coordinator (no further rule is stacked). The 450 runs are the investigation's seeds, and the record
+  says so.
 
 ## Interfaces of plans 1 to 3 that this plan consumes
 
@@ -705,35 +712,33 @@ class BuiltinDemand:  # a DemandFactory
 def builtin_demand(*, composer: Composer | None = None) -> BuiltinDemand: ...
 ```
 
-Rules fixed here. Three components on three streams of `DemandContext.stream` (D-04, R-02): `interarrival`
-(`issue_n = issue_(n−1) + Δ_n`, `issue_0 = 0`, D-10), `composition` (the `ProfileComposer` or the composer), and
-`lead_time` and `deviation` (D-11); per order the four are drawn in that order, each from its own stream, so that
-replacing the composer changes no other draw. `appointment = issue + L` is the float sum of the issue and the drawn
-lead time, computed so and in no other form, and `deadline = appointment + loading_time_allowance` (D-11). The
-intake checks D-02 in that form (W79, amended 2026-12-07: `appointment >= issue + k` and `appointment >= issue -
-deviation`, `plant/demand.py`, `check_order`), which accepts `fl(issue + L)` for every `L >= k` and every deviation
-`>= -L`; before W79 the check refused such orders for about half of the drawn issues when `L = k`, as SR-01 has. The
-order's `profile` is z, or None with a composer. A composer's output: a mapping is read in its order, a sequence as
-pairs; the generator makes the composition a tuple, and each entry that is a list or a tuple a tuple, since the
-intake wants a tuple of 2-tuples (`check_order`; `FixedComposer` returns lists); entries of two items whose quantity
-is the integer 0 (`type(q) is int`) are removed without reordering; everything else goes into the `Order` unchanged
-(P4-D5), so the intake reports it; any other output raises `DemandError(name, sequence, repr(output), "a sequence of
-(SKU, quantity) pairs or a mapping")`. `check` (called by `build_plant` before anything is built): a composition is
-present (P3-D6); `Profiles`: every profile has an `alpha`, automatic mode has a construction record (D-49), simplified
-mode a calibration whose fingerprint matches (D-48), and no composer is given; `CustomComposer`: a composer is given
-and its identity and version equal the record's. Amended 2026-12-07 (the review's point 11): `validate` reads the
-saved profiles only in manual mode (`plant/validation.py`, `_Validator.profiles`: a mode not chosen is not read,
-X-13), so in automatic mode `check` validates the saved profiles itself, with the checks of
-`_Validator.manual_profiles` called on them (supports of known, distinct SKUs, positive weights, probabilities that
-sum to 1, an `alpha` above 0 in advanced mode), not a copy of those checks; a `ConfigError` lists every problem. A new generator per call (D-03).
-`prepare_demand`: for `Profiles`,
-constructs when automatic and unsaved (Task 53), calibrates (Task 52), computes the expected summary, ranking,
-notices, and deviations from the construction's targets with a warning for each `lost` share (D-48); nothing is
-rebalanced; the returned configuration records profiles, construction and calibration with origin `computed`. For a
-composer it returns the configuration unchanged and a report whose expected summary is empty with a notice (D-32: only
-observed absence is reported). `demand_shares` is `exact_shares` of the saved profiles (D-33), or the composer's
-declared shares normalised exactly, or None. Plan 3's intake passes `getattr(generator, "quantity", None)` as `Q`
-(plan 3, Task 38).
+Rules fixed here. Three components on three streams of `DemandContext.stream` (D-04, R-02): `interarrival` (`issue_n =
+issue_(n−1) + Δ_n`, `issue_0 = 0`, D-10), `composition` (the `ProfileComposer` or the composer), and `lead_time` and
+`deviation` (D-11); per order the four are drawn in that order, each from its own stream, so that replacing the composer
+changes no other draw. `appointment = issue + L` is the float sum of the issue and the drawn lead time, computed so and
+in no other form, and `deadline = appointment + loading_time_allowance` (D-11). The intake checks D-02 in that form
+(W79, amended 2026-12-07: `appointment >= issue + k` and `appointment >= issue - deviation`, `plant/demand.py`,
+`check_order`), which accepts `fl(issue + L)` for every `L >= k` and every deviation `>= -L`; before W79 the check
+refused such orders for about half of the drawn issues when `L = k`, as SR-01 has. The order's `profile` is z, or None
+with a composer. A composer's output: a mapping is read in its order, a sequence as pairs; the generator makes the
+composition a tuple, and each entry that is a list or a tuple a tuple, since the intake wants a tuple of 2-tuples
+(`check_order`; `FixedComposer` returns lists); entries of two items whose quantity is the integer 0 (`type(q) is int`)
+are removed without reordering; everything else goes into the `Order` unchanged (P4-D5), so the intake reports it; any
+other output raises `DemandError(name, sequence, repr(output), "a sequence of (SKU, quantity) pairs or a mapping")`.
+`check` (called by `build_plant` before anything is built): a composition is present (P3-D6); `Profiles`: every profile
+has an `alpha`, automatic mode has a construction record (D-49), simplified mode a calibration whose fingerprint matches
+(D-48), and no composer is given; `CustomComposer`: a composer is given and its identity and version equal the record's.
+Amended 2026-12-07 (the review's point 11): `validate` reads the saved profiles only in manual mode
+(`plant/validation.py`, `_Validator.profiles`: a mode not chosen is not read, X-13), so in automatic mode `check`
+validates the saved profiles itself, with the checks of `_Validator.manual_profiles` called on them (supports of known,
+distinct SKUs, positive weights, probabilities that sum to 1, an `alpha` above 0 in advanced mode), not a copy of those
+checks; a `ConfigError` lists every problem. A new generator per call (D-03). `prepare_demand`: for `Profiles`,
+constructs when automatic and unsaved (Task 53), calibrates (Task 52), computes the expected summary, ranking, notices,
+and deviations from the construction's targets with a warning for each `lost` share (D-48); nothing is rebalanced; the
+returned configuration records profiles, construction and calibration with origin `computed`. For a composer it returns
+the configuration unchanged and a report whose expected summary is empty with a notice (D-32: only observed absence is
+reported). `demand_shares` is `exact_shares` of the saved profiles (D-33), or the composer's declared shares normalised
+exactly, or None. Plan 3's intake passes `getattr(generator, "quantity", None)` as `Q` (plan 3, Task 38).
 
 - [ ] Tests (`test_generator.py`): AC-42: `test_ac42_sr01_demand_from_the_builtin_generator` (SR-01 with
   `builtin_demand(composer=FixedComposer())` and `idle_controller()`: `order.issued` at 600, 1200, 1800, 2400, 3000
@@ -846,7 +851,7 @@ depend on the questions asked and not on the state the candidates come from. The
   pallet without a route left out; () when the destination is None.
 
 The helpers are asked only by a missions slot, and the reference missions slot asks a helper only once it has a free
-vehicle for the request (Task 56), so that no draw is spent on a request it cannot serve.
+vehicle for the request (Task 56), so that no draw is spent without a free vehicle.
 
 - [ ] Tests: on SR-01 with plan 3's `test_controller(config, area_assignment=AssignAtRelease())`: `AssignAtRelease`
   assigns order 1 at 600 to `area-0.0` and order 2 at 1200 to `area-0.1`, answers None for order 3 at 1800 with both
@@ -964,12 +969,14 @@ index), ties within 1e-9 m (P4-D11, P4-D12); a vehicle at infinite distance is n
   Under shared management A and B requests draw on the one AB fleet, so a request passed over for a row or an aisle
   lets a later request of either kind go to another AB vehicle. A request passed over keeps its place: its key is read
   again from the view at the next question.
-- `ByAssignmentNearestVehicle`: orders whose truck is at its dock, by assignment sequence; for the first with a pallet
-  in `view.pick_pallets(order)` (decreasing row) and a `truck_position`: for each pallet of `pick_pallets(order)` in
-  its order, the nearest free C vehicle, restricted under dedicated management to the truck's dedicated vehicle when
-  it has one and otherwise to vehicles dedicated to no truck (F-03); a pallet whose row is held for that vehicle
-  (`view.row_of(position) in view.held_rows(agv)`, F-34, W83) is skipped for the next pallet; `Assign(pallet,
-  truck_position, agv)`; else None. A C mission holds its row until it concludes at the truck (P4-D16).
+- `ByAssignmentNearestVehicle`: orders whose truck is at its dock, by assignment sequence; for each such order in that
+  order with a `truck_position`, each pallet of `view.pick_pallets(order)` (decreasing row) in its order, with the
+  nearest free C vehicle, restricted under dedicated management to the truck's dedicated vehicle when it has one and
+  otherwise to vehicles dedicated to no truck (F-03); a pallet whose row is held for that vehicle
+  (`view.row_of(position) in view.held_rows(agv)`, F-34, W83) is skipped for the next pallet, and an order with no
+  pallet that can be given for the next order; the first pallet that can be given is given, `Assign(pallet,
+  truck_position, agv)` (amended 2026-12-07, as companion §15's row and `RowRule` of `test_rows.py`); else None. A C
+  mission holds its row until it concludes at the truck (P4-D16).
 - `ThresholdThenFull` and `EnergyAware` are plan 1's, with its guards (plan 1, Task 11, P4-D9) and station choice
   (P4-D10).
 
@@ -1029,28 +1036,32 @@ is asked about at the next trigger the slot listens to, as the view's docstrings
   helper's first slot in an aisle held for the vehicle and its second in another aisle: the A mission takes the
   second, one storage draw spent; a request with a free vehicle asks its helper once per question.
 - [ ] Tests (`test_reference_missions.py`), the row rule (F-34, P4-D16, W83), under `WaitOnly`:
-  `test_a_held_row_is_never_assigned` (separate management; one vehicle in a row of the column: the next pallet of
-  that column goes to another row or the policy answers None, never to the same row; C: two C vehicles, the first
-  picking in row 3 of the current column, the second is given the pallet of row 2; B, amended 2026-12-07: the
-  `drop_position` in a row where a B vehicle stands after its drop-off gives None, and the B mission is confirmed at
-  the instant of that vehicle's `ROW_LEFT`; the `drop_position` in a row whose pallet a C mission has picked up gives
-  None until that C mission concludes at the truck: none at its vehicle's `ROW_LEFT`, and the B mission confirmed at
-  the instant of the C mission's `mission.concluded`, through its `VEHICLE_IDLE`; a held row freed by a revocation:
-  confirmed at `MISSION_REVOKED`; in every case no `traffic.wait_started` whose needed resources include a lane
-  zone); `test_three_rows_of_a_column_at_once` (SR-03A,
-  three free AB vehicles and three pallets for column 11: three missions to rows 3, 2 and 1, the three vehicles inside
-  the area at one instant, no wait for a lane zone); `test_the_row_rule_under_shared_management` (SR-03A, four AB
-  vehicles: an AB vehicle still in its row after a drop-off holds it; the B request into that row waits while an A
-  request is served by another AB vehicle; the B mission is confirmed at `ROW_LEFT`).
-  Added 2026-12-07 (W83, the controller's additions to the fix round's Task 12): `test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock`
-  runs the named policies on the two dock cases that `tests/intralogistics/plant/test_rows.py` pins as deadlocks
-  without the row rule: SR-03A with three vehicles a fleet and the orders of `SEED_7144` (fleet C ordered by
-  decreasing row, as `ByAssignmentNearestVehicle` orders it), and SR-03A's own fleets with the orders of `SEED_7125`;
-  each runs to 3600 s with no failure and no wait for a lane zone. The evidence that the rule is needed for fleet C is
-  `test_rows.py`'s two failures without it, of three C vehicles in the decreasing-row order and of two in the
-  nearest-pallet order. A case of two C vehicles in the decreasing-row order is not evidence of necessity: without
-  the rule it deadlocked in 0 of 50 runs (`test_rows.py`, and the guide's known limits). The named policies have no
-  switch to turn the rule off, so no test of this plan runs them without it.
+  `test_a_held_row_is_never_assigned` (separate management; one vehicle in a row of the column: the next pallet of that
+  column goes to another row or the policy answers None, never to the same row; C: two C vehicles, the first picking in
+  row 3 of the current column, the second is given the pallet of row 2; B, amended 2026-12-07: two B vehicles, the one
+  standing in the row after its drop-off not free or not the nearest free B vehicle to the pallet, so that the row is
+  held for the vehicle the policy would choose (`held_rows` leaves out the vehicle itself): the `drop_position` in that
+  row gives None, and the B mission is confirmed at the instant of the standing vehicle's `ROW_LEFT`; the
+  `drop_position` in a row whose pallet a C mission has picked up gives None until that C mission concludes at the
+  truck: none at its vehicle's `ROW_LEFT`, and the B mission confirmed at the instant of the C mission's
+  `mission.concluded`, through its `VEHICLE_IDLE`; a held row freed by a revocation: confirmed at `MISSION_REVOKED`; in
+  every case no `traffic.wait_started` whose needed resources include a lane zone);
+  `test_three_rows_of_a_column_at_once` (SR-03A, three free AB vehicles and three pallets for column 11: three missions
+  to rows 3, 2 and 1, the three vehicles inside the area at one instant, no wait for a lane zone);
+  `test_the_row_rule_under_shared_management` (SR-03A, four AB vehicles: an AB vehicle still in its row after a drop-off
+  holds it; the B request into that row waits while an A request is served by another AB vehicle; the B mission is
+  confirmed at `ROW_LEFT`). Added 2026-12-07 (W83, the controller's additions to the fix round's Task 12):
+  `test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock` runs the named policies on the two dock cases that
+  `tests/intralogistics/plant/test_rows.py` pins as deadlocks without the row rule: SR-03A with three vehicles a fleet
+  and the orders of `SEED_7144` (fleet C ordered by decreasing row, as `ByAssignmentNearestVehicle` orders it), and
+  SR-03A's own fleets with the orders of `SEED_7125`; the evidence about the row rule is that no run fails with a
+  deadlock whose diagnosis names a lane zone or `D1` and that no wait for a lane zone starts; a run that fails with
+  W71's first residual is not evidence about the row rule and goes to the coordinator with its trace (a run that fails
+  otherwise stops the task, P4-D16). The evidence that the rule is needed for fleet C is `test_rows.py`'s two failures
+  without it, of three C vehicles in the decreasing-row order and of two in the nearest-pallet order. A case of two C
+  vehicles in the decreasing-row order is not evidence of necessity: without the rule it deadlocked in 0 of 50 runs
+  (`test_rows.py`, and the guide's known limits). The named policies have no switch to turn the rule off, so no test of
+  this plan runs them without it.
 - [ ] Tests (`test_reference_missions.py`), the aisle rule (W77, W78, P4-D18), under `WaitOnly`:
   `test_a_held_aisle_is_never_assigned` (every answer of a run of SR-01 and SR-03A names no rack slot in an aisle held
   for its vehicle, checked at each answer as plan 3b's `test_aisles.py` does); `test_a_request_passed_over_is_confirmed_at_aisle_left`
@@ -1094,10 +1105,14 @@ is asked about at the next trigger the slot listens to, as the view's docstrings
   station is reached, E-09) are allowed and counted by traffic, charging and rest policy; each failure's seed and diagnosis
   printed by the test on failure. Amended 2026-12-07: a world with the battery active and two or more vehicles in a
   fleet can meet the parking and station swap under `WaitOnly` (W84, G-35, pinned in `test_swap.py`), which is
-  counted as its own shape beside W71's first residual and the others; a run that reaches its horizon with a stuck
-  wait open (`fleet-<key>/stuck_waits` above 0 and `coordinator/traffic_wait_open_max` above 0, W82) is counted
+  counted as its own shape beside W71's first residual and the others. A run that reaches its horizon is counted
   apart as standing still, not as a run that completed (W82: a standstill is not a failure, and it is read before it
-  counts).
+  counts), by both rules of the guide's "A standstill is not a failure" (`docs/guides/plant.md`, `stood_still`): a
+  stuck wait reported (`fleet-<key>/stuck_waits` above 0 in any fleet) and a wait open at the end
+  (`coordinator/traffic_wait_open_max` above 0); or a wait open, or no mission concluded, for at least the last
+  `limit` seconds (`traffic_wait_open_max` or `coordinator/time_since_last_mission` at least `limit`), with `limit`
+  600 s as in the guide's block, a value not measured, which the record states. Every survey and measurement of
+  Tasks 57 and 58 lists standing-still runs by these two rules.
 - [ ] `benchmarks/plant_policy_safety.py --worlds N --first SEED` runs the same worlds (and exits 1 on an
   `invalid_decision` or `stalled`), printing failures by kind and shape and the runs that stood still; a smoke test
   with two worlds.
@@ -1129,6 +1144,54 @@ SR-03A run whose family does not define its demand (the investigation's and the 
 `demand.order_interarrival_time` to constant 300 s, under which the generator issues eleven orders, from 300 to
 3300 s.
 
+The families of the measurements (added 2026-12-07; copied from the scripts that defined them, the investigation's
+`/tmp/sim-aisle/batch.py` and `probe.py` and the review's `/tmp/sim-s5r/harness.py`, which were not kept in the
+repository: this table is now their definition). Every family here runs with the named policies
+(`named_controller(config)`, so `ThresholdThenFull` where the battery is active), with `PlantInvariants`, under
+`WaitOnly` or, with `--traffic standard`, `StandardTrafficPolicy`. "Rows" demand is `fixed_demand(orders_of(config,
+*rows))` (`support.py`): the rows' issues with the configuration's lead time, deviation and allowance (SR-01's 1200 s,
+0 s and 600 s), composition `(("S1", 4), ("S2", 2))` unless drawn. "Probe-drawn" rows are drawn before the run as the
+investigation's probe drew them: `rng = random.Random(i)`; repeat `t = float(int(t + rng.expovariate(1 / m)) + 1)`
+(whole seconds) while `t < 3600`, then `first = rng.randint(0, 6)` and the composition `(("S1", first), ("S2", 6 -
+first))` with a zero left out. `DrawnDemand` is the test support's factory (`support.py`, `DrawnGenerator`): each
+order an interarrival of the configuration's law after the previous one (`demand.interarrival`), its lead time of the
+configuration's law (`demand.lead_time`), `randint(0, Q)` pallets of the first SKU and the rest of the second
+(`demand.composition`), drawn from the environment's streams, so its seed is the environment's. The draws of both
+hold on one interpreter only (W53); the record names it. Not `builtin_demand(composer=FixedComposer())`, whose
+composition is fixed. The review's families run with `run.warm_up` 0 and `run.observation_duration` equal to the
+horizon, as its harness set them. "Lead near" is `demand.order_lead_time` uniform(7200, 14400). "Parking n" sets
+`network.parking_capacity.A`, `.B` and `.C` to n. The wall limit is per run (Global Constraints); a family whose runs
+are mostly cut by it is recorded as not measured and reported to the coordinator, and is not run again with a larger
+limit.
+
+| Family | Base | Overrides | Demand | Seeds (environment) | Runs | Horizon | Wall limit |
+|---|---|---|---|---|---|---|---|
+| Investigation, `sr01-fixed` (SR-01 as specified, by spacings) | `sr01_config()` | none | rows every `s` s, `s` = 300, 310, ..., 790, `int(3600 // s) + 1` rows | 20261129 | 50 | 3600 s, 400,000 steps | 900 s |
+| Investigation, `sr01_nb2-fixed` | `sr01_config()` | `fleets.N_B` 2, `network.parking_capacity.B` 2 | as `sr01-fixed` | 20261129 | 50 | 3600 s, 400,000 steps | 900 s |
+| Investigation, `sr01_nb2-random` | `sr01_config()` | as `sr01_nb2-fixed` | probe-drawn rows, `m` = 600, `random.Random(i)`, `i` = 0 to 49 | 20261129 | 50 | 3600 s, 400,000 steps | 900 s |
+| Investigation, `sr01_shared-fixed` | `sr01_config()` | `fleets.management_AB` shared | as `sr01-fixed` | 20261129 | 50 | 3600 s, 400,000 steps | 900 s |
+| Investigation, `sr01_shared-random` | `sr01_config()` | as `sr01_shared-fixed` | probe-drawn rows, `m` = 600, `i` = 0 to 49 | 20261129 | 50 | 3600 s, 400,000 steps | 900 s |
+| Investigation, `sr03a-fixed` (by spacings) | `sr03a_config()` | none | 10 rows every `s` s, `s` = 150, 160, ..., 640 | 20261129 | 50 | 3600 s, 400,000 steps | 900 s |
+| Investigation, `sr03a-seed` (by seeds) | `sr03a_config()` | none | 10 rows every 300 s | 9960200 to 9960249 | 50 | 3600 s, 400,000 steps | 900 s |
+| Investigation, `sr03a-random` | `sr03a_config()` | none | probe-drawn rows, `m` = 300, `i` = 0 to 49 | 20261129 | 50 | 3600 s, 400,000 steps | 900 s |
+| Investigation, `sr04` (five days) | `sr04_config()` | `run.seed` the run's seed | rows drawn before the run: `rng = random.Random(seed)`, `t += rng.expovariate(1 / 3600)` while `t < 3196800`, appointment `t + rng.uniform(172800, 345600)`, composition `(("S1", 22), ("S2", 11))`, deviation 0, deadline appointment + 7200 | 20261129 to 20261178 | 50 | run cut at 432,000 s (`checked_run(..., until=432000)`), 8,000,000 steps | 900 s |
+| Review, `sr03a-drawn` (the survey's random part uses its form) | `sr03a_config()` | interarrival exponential(300) | `DrawnDemand` | 7100 to 7149 | 50 | 3600 s | 900 s |
+| Review, `sr01x-drawn` (two a fleet) | `sr01_config()` | `fleets.N_A`, `N_B`, `N_C` 2, `production.N_lines` 2, parking 2, interarrival exponential(300) | `DrawnDemand` | 7100 to 7149 | 50 | 7200 s | 900 s |
+| Review, `sr01y-drawn` (three a fleet) | `sr01_config()` | `N_A`, `N_B`, `N_C` 3, `N_lines` 2, parking 3, interarrival exponential(240) | `DrawnDemand` | 7100 to 7149 | 50 | 7200 s | 200 s |
+| Review, `sr01c-drawn` (4 x 2 modules, one cross aisle) | `sr01_config()` | `warehouse.N_x` 4, `N_y` 2, `n_cross_aisles` 1, `N_A` 2, `N_B` 2, `N_lines` 2, `parking_capacity.A` and `.B` 2, interarrival exponential(600) | `DrawnDemand` | 7100 to 7149 | 50 | 7200 s | 900 s |
+| Review, `sr03ac-drawn` (3 x 2 modules, two cross aisles) | `sr03a_config()` | `warehouse.N_y` 3, `n_cross_aisles` 2, interarrival exponential(300) | `DrawnDemand` | 7100 to 7149 | 50 | 7200 s | 900 s |
+| Review, `sr03ax-drawn` (three a fleet) | `sr03a_config()` | `N_A`, `N_B`, `N_C` 3, parking 3, interarrival exponential(200) | `DrawnDemand` | 7100 to 7149 | 50 | 7200 s | 900 s |
+| Review, `sr03az-drawn` (four a fleet) | `sr03a_config()` | `N_A`, `N_B`, `N_C` 4, `N_lines` 3, parking 4, interarrival exponential(150) | `DrawnDemand` | 7100 to 7149 | 50 | 7200 s | 200 s |
+| Review, `sr04c-drawn` (two internal cross aisles) | `sr04_config()` | `warehouse.n_cross_aisles` 2, lead near | `DrawnDemand` (SR-04's interarrival exponential(3600)) | 7100 to 7129 | 30 | 172,800 s | 900 s |
+| Review, `sr04y-drawn` (three a fleet) | `sr04_config()` | `N_A`, `N_B`, `N_C` 3, parking 3, lead near, interarrival exponential(1200) | `DrawnDemand` | 7100 to 7119 | 20 | 86,400 s | 600 s |
+| Review, `sr04-shared` (shared A and B) | `sr04_config()` | `fleets.management_AB` shared, lead near | `DrawnDemand` | 7100 to 7129 | 30 | 172,800 s | 900 s |
+| Review, `sr04x-drawn` (four a fleet, six docks) | `sr04_config()` | `N_A`, `N_B`, `N_C` 4, `N_lines` 3, `docks.N_docks` 6, parking 4, lead near, interarrival exponential(900) | `DrawnDemand` | 7100 to 7129 | 30 | 172,800 s | 900 s |
+| Review, `sr04-battery` (a fleet that charges) | `sr04_config()` | `energy.battery` active, `E_max` 0.1, `consumption_by_meter` 0.0001, `charging_rate` 0.001, `initial_charge` 1, lead near | `DrawnDemand` | 7100 to 7129 | 30 | 172,800 s | 900 s |
+| The swap's minimal case (W84) | as `test_swap.py` builds it (SR-01, `N_B` 2, battery active) | as the test | as the test | as the test | 3 (the second vehicle sent 0, 1 and 2 s after the first) | as the test | 900 s |
+
+The constant part of this task's survey is `sr03a-seed` widened to the seeds 20261129 and 9960200 to 9960399 (201
+runs); its random part is the review's `sr03a-drawn` on the seeds 9960400 to 9960599 (200 runs).
+
 - [ ] Refactoring first (added 2026-12-07, the review's point 8; no expectation of plan 3 changes): `run_sr01`
   (`test_sr01.py`) fixes `test_controller` and SR-01's fixed demand; it gains `controller=` and `demand=` (defaulting
   to what it builds today), so that a run with `named_controller(config)` and `builtin_demand(composer=FixedComposer())`
@@ -1157,14 +1220,16 @@ SR-03A run whose family does not define its demand (the investigation's and the 
   trigger actually raised at its release (for a C row, the `VEHICLE_IDLE` of the conclusion, never `ROW_LEFT`), or,
   where no trigger is raised there, from the next trigger the slot listens to.
 - [ ] The aisle rule with W86's order of service (P4-D18): the 450 runs of the aisle investigation's nine families
-  (SR-01 as specified, with `N_B = 2` and shared, by spacings; SR-03A by spacings, by seeds and with random demand;
-  SR-04 over five days, as `specs/research/2026-12-02-warehouse-aisle-deadlock.md` defines them) with the named
+  (SR-01 as specified by spacings; SR-01 with `N_B = 2` and SR-01 shared, each by spacings and with random demand;
+  SR-03A by spacings, by seeds and with random demand; SR-04 over five days; the table above, as
+  `specs/research/2026-12-02-warehouse-aisle-deadlock.md` ran them) with the named
   policies under `WaitOnly`, recorded per family as runs, runs to the horizon, failures by kind and shape, runs that
   stood still (W82), orders completed, mission times, traffic waits and stuck waits (count KPIs are 0 when absent,
-  W81, so their means are over every completed run). Gate (amended 2026-12-07, W85): the rule is kept when no run
-  fails with a shape other than W71's first residual and no family fails in more than 2 of its 50 runs; otherwise the
-  task stops and reports the trace of the first such failure to the coordinator, and nothing is changed to pass. The
-  record says that the 450 runs are the investigation's seeds.
+  W81, so their means are over every completed run). Gate (amended 2026-12-07, W85): in the six families of SR-01
+  and SR-04 no run fails (W78; W85 expects none); in the three SR-03A families no run fails with a shape other than
+  W71's first residual, and the failures of that shape are at most 5 % of their 150 runs (7); otherwise the task stops
+  with the trace of the first such failure for the coordinator, and nothing is changed to pass. The record says that
+  the 450 runs are the investigation's seeds.
 - [ ] `test_sr02_runs_to_its_horizon_with_named_policies`: no failure; AC-48's facts again (each vehicle sent to the
   station of its interface at 0, 11 m, 0.1989 kWh, 801.1 s, no mission before `charging.left`); Review Focus 4: the
   A mission of order 1's first pallet confirmed at A-1's `charging.left` (814.1 s).
@@ -1176,32 +1241,32 @@ SR-03A run whose family does not define its demand (the investigation's and the 
   not amend, so the task stops and reports the trace to the coordinator, naming the failure's shape (W71's first
   residual, or another, which P4-D16 calls a defect of F-34's row rule or of W72's aisle zones); nothing in the
   scenario, the network or a policy is changed to pass it, no further rule is stacked (W72's fallback), and no other
-  traffic policy stands in.
+  traffic policy stands in. Seed 20261129 is also the first seed of the survey below, which runs the same set-up: a
+  failure there stops the task under AC-53 even when it is of W71's first residual and the survey's rate holds, and
+  the coordinator rules on it; the survey's gate does not override AC-53.
 - [ ] `benchmarks/plant_deadlock_survey.py --seeds 20261129 9960200:9960400`: SR-03A with the named policies under
-  `WaitOnly` for each seed (201 runs, constant demand every 300 s), and `--random 9960400:9960600` (amended
-  2026-12-07, W85): 200 runs of SR-03A under random demand, interarrival exponential of mean 300 s, the review's
-  family (`specs/research/2026-12-02-warehouse-stage-5-review.md`, section 3), with `builtin_demand(composer=
-  FixedComposer())`. Each run is one process with a wall-clock limit and a horizon of 3600 s. The script prints, per
-  seed, the outcome and for each `RunFailure("deadlock")` its instant, vehicles, nodes and held and requested
-  resources and its shape: W71's first residual when two nodes of capacity 2 are each held by two vehicles that
-  request the other node (on a backbone, or a backbone node and a cross-aisle access such as `B:5` and `H1:out`, W73,
-  W85), else "other"; and, per run, `fleet-<key>/stuck_waits`, `coordinator/traffic_wait_open_max` and
-  `coordinator/time_since_last_mission` (W82), listing apart a run that reaches its horizon with a stuck wait open.
-  A smoke test with two seeds. Record under "SR-03A under WaitOnly": the seeds, the runs, the failures by shape and
-  the rate of each part, the runs that stood still, and that the constant part varies only line choices and storage
-  draws while the random part also varies the demand (whose draws hold on one interpreter only, W53: the record names
-  it). Gate (W85, P4-D16): over the survey (both parts) no failure of a shape other than W71's first residual, and a
-  failure rate of at most 5 %; a failure of another shape, or a higher rate, stops the task with its seed, diagnosis
-  and trace for the coordinator. A run that stood still is read before it counts as a run to the horizon (W82), and
-  one whose standstill is not explained goes to the coordinator with its trace.
+  `WaitOnly` for each seed (201 runs, constant demand every 300 s), and `--random 9960400:9960600` (amended 2026-12-07,
+  W85): 200 runs of SR-03A under the review's random demand, `DrawnDemand` with interarrival exponential of mean 300 s
+  and a drawn split of each order's pallets (the review's `sr03a-drawn` in the table above,
+  `specs/research/2026-12-02-warehouse-stage-5-review.md`, section 3). Each run is one process with a wall-clock limit
+  of 900 s and a horizon of 3600 s. The script prints, per seed, the outcome and for each `RunFailure("deadlock")` its
+  instant, vehicles, nodes and held and requested resources and its shape: W71's first residual when two nodes of
+  capacity 2 are each held by two vehicles that request the other node (on a backbone, or a backbone node and a
+  cross-aisle access such as `B:5` and `H1:out`, W73, W85), else "other"; and, per run, `fleet-<key>/stuck_waits`,
+  `coordinator/traffic_wait_open_max` and `coordinator/time_since_last_mission` (W82), listing apart a run that stood
+  still by the two rules of Task 56. A smoke test with two seeds. Record under "SR-03A under WaitOnly": the seeds, the
+  runs, the failures by shape and the rate of each part, the runs that stood still, and that the constant part varies
+  only line choices and storage draws while the random part also varies the demand (whose draws hold on one interpreter
+  only, W53: the record names it). Gate (W85, P4-D16): over both parts no failure of a shape other than W71's first
+  residual, and each part within 5 % (at most 10 of 201 and 10 of 200); a failure of another shape, or a higher rate,
+  stops the task with its seed, diagnosis and trace for the coordinator. A run that stood still is read before it counts
+  as a run to the horizon (W82), and one whose standstill is not explained goes to the coordinator with its trace.
 - [ ] `StandardTrafficPolicy` measured (added 2026-12-07, W85): `plant_deadlock_survey.py --traffic standard --family
   <name>` runs, with the named policies (both rules, W77 and F-34) and the aisle zones, under `StandardTrafficPolicy`:
-  the investigation's nine families (450 runs, its seeds); the review's larger fleets, with the review's seeds 7100 to
-  7149 and run counts and horizons as its section 3 gives them (SR-01 with two and with three vehicles a fleet; SR-01
-  of 4 x 2 modules with one cross aisle and two A and two B vehicles; SR-03A of 3 x 2 modules with two cross aisles;
-  SR-03A with three and with four vehicles a fleet; SR-04 with two internal cross aisles, with three vehicles a fleet,
-  with shared A and B, and with four vehicles a fleet and six docks); and the fleets that charge: the parking and
-  station swap's minimal case of `test_swap.py` (W84) and SR-04 with a battery of 0.1 kWh over two days. SR-04's own
+  every family of the table above: the investigation's nine (450 runs, its seeds); the review's larger fleets
+  (`sr01x`, `sr01y`, `sr01c`, `sr03ac`, `sr03ax`, `sr03az`, `sr04c`, `sr04y`, `sr04-shared` and `sr04x`) and its
+  `sr03a-drawn`; and the fleets that charge, the parking and station swap's minimal case of `test_swap.py` (W84) and
+  `sr04-battery`. SR-04's own
   horizon is Task 58's. Record under "The standard traffic policy", per family: runs, runs to the horizon, failures
   by kind and shape, runs that stood still, orders completed, deadlocks resolved, stuck waits, give-ups and mission
   times, beside the `WaitOnly` counts of the same family where this plan or the review has them (the review's ran
@@ -1218,8 +1283,10 @@ SR-03A run whose family does not define its demand (the investigation's and the 
 - [ ] Commit `test(plant): the reference scenarios with named policies, and SR-03A surveyed under WaitOnly`.
 
 **Acceptance (gate):** design §11 row 4 for SR-01 to SR-03: each runs to its horizon with named policies only; the
-survey within W85's gate (no failure but W71's first residual, a rate of at most 5 %, P4-D16); the 450 runs within
-P4-D18's gate; `StandardTrafficPolicy` measured on the families of W85 and recorded.
+survey within W85's gate (no failure but W71's first residual, each part within 5 %: at most 10 of 201 and 10 of 200,
+P4-D16); the 450 runs within P4-D18's gate (no failure in the six families of SR-01 and SR-04; in the three SR-03A
+families only W71's first residual, at most 7 of 150); `StandardTrafficPolicy` measured on the families of W85 and
+recorded.
 
 ### Task 58 — SR-04 under load (AC-54, §16.4, P4-D17)
 
@@ -1227,18 +1294,17 @@ P4-D18's gate; `StandardTrafficPolicy` measured on the families of W85 and recor
 **Modify:** `benchmarks/README.md`, `specs/research/2026-12-02-warehouse-4-acceptance.md` (SR-04 measurements).
 
 - [ ] `benchmarks/plant_load.py --seeds 20261129 20261130 20261131 [--trace] [--profile] [--horizon H] [--traffic
-  standard]`: SR-04
-  (plan 3's `sr04_config()`, `builtin_demand(composer=FixedComposer())` with [(S1, 22), (S2, 11)], `SR01_POLICIES`),
-  one process per run, each run to `t_1 = 3196800` unless `--horizon` cuts it. It reports §16.4's measurements: wall
-  seconds, events processed, peak memory (`ru_maxrss` of the child), bytes written by kind (events trace and demand
-  trace), pallets created and missions concluded per type, events per second, simulated over wall time, the final
-  state (backlog past and not past deadline, trucks in the yard, ready pallets waiting, rack occupancy), the plant
-  KPIs of the window (count KPIs 0 when absent, W81; with `traffic_wait_open_max`, `time_since_last_mission` and each
-  fleet's `stuck_waits`, W82, a run that reaches its horizon with a stuck wait open being reported as standing still),
-  and the machine, operating system, interpreter and package versions. Mission times come from `PlantKPIs`, which
-  splits them by mission phase; `FleetKPIs` counts the time on a truck bed as service time (W87, M-10). With `--profile` a
-  separate run under `cProfile` reports the shares of time in the reference policies (`decide` and `choose`), in
-  routing and traffic, and in recording, with the method and its overhead stated.
+  standard]`: SR-04 (plan 3's `sr04_config()`, `builtin_demand(composer=FixedComposer())` with [(S1, 22), (S2, 11)],
+  `SR01_POLICIES`), one process per run, each run to `t_1 = 3196800` unless `--horizon` cuts it. It reports §16.4's
+  measurements: wall seconds, events processed, peak memory (`ru_maxrss` of the child), bytes written by kind (events
+  trace and demand trace), pallets created and missions concluded per type, events per second, simulated over wall time,
+  the final state (backlog past and not past deadline, trucks in the yard, ready pallets waiting, rack occupancy), the
+  plant KPIs of the window (count KPIs 0 when absent, W81; with `traffic_wait_open_max`, `time_since_last_mission` and
+  each fleet's `stuck_waits`, W82, a run that stood still by the two rules of Task 56 being reported as standing still),
+  and the machine, operating system, interpreter and package versions. Mission times come from `PlantKPIs`, which splits
+  them by mission phase; `FleetKPIs` counts the time on a truck bed as service time (W87, M-10). With `--profile` a
+  separate run under `cProfile` reports the shares of time in the reference policies (`decide` and `choose`), in routing
+  and traffic, and in recording, with the method and its overhead stated.
 - [ ] Smoke test (`test_plant_benchmarks.py`): `--seeds 20261129 --horizon 172800` (two days, warm-up 0) and the same
   with `--trace` complete with a well-formed report; `PlantInvariants` hold through the two days.
 - [ ] AC-54: run the three seeds with and without `--trace`, and once with `--profile`, one run at a time on one quiet
@@ -1250,7 +1316,7 @@ P4-D18's gate; `StandardTrafficPolicy` measured on the families of W85 and recor
   20261129) deadlocked under `WaitOnly` through a rack aisle before the zones. A run that still deadlocks is not recorded as a
   measurement and not worked around: W72's fallback stops the work with the trace for the coordinator. Amended
   2026-12-07 (W85): none is expected in SR-04 as given (0 of 50 runs over five days in the review of stage 5), so this
-  stop stands for SR-04 under `WaitOnly`.
+  stop stands for SR-04 under `WaitOnly`, as it does for the SR-04 family of P4-D18's 450 runs (no run fails).
 - [ ] `StandardTrafficPolicy` on SR-04's horizon (added 2026-12-07, W85): the three seeds once more with `--traffic
   standard` (with the named policies, both rules and the aisle zones), recorded under "The standard traffic policy"
   beside the `WaitOnly` runs: outcome, orders completed, deadlocks resolved, stuck waits, give-ups, mission times and
@@ -1271,11 +1337,11 @@ policies), `docs/api/intralogistics.md` (the new modules of the `plant` subpacka
 `skills/simulatte-intralogistics/SKILL.md` and `references/api-reference.md`, `skills/simulatte-dev/` where it lists
 intralogistics features, `CHANGELOG.md`, `tests/intralogistics/test_examples.py` (pinned lines),
 `tests/test_docs_run_blocks.py` (`INTRALOGISTICS_BLOCKS` gains the two scripts; the tutorial check; and, amended
-2026-12-07, `FLEET_LAYER_GUIDES`, which pins the `{ .run }` blocks of `plant.md` at 4 and of `decisions.md` at 2:
-each block this task adds or removes there changes its count),
-`tests/core/test_public_api.py` (the plant's exports, if plan 3 lists them there). `tests/intralogistics/plant/test_guide.py`
-cuts code out of the guide by markers (`class AssignWhenReleasable` and the others it names) and runs it: a change
-to those blocks keeps their markers and passes it (added 2026-12-07).
+2026-12-07, `FLEET_LAYER_GUIDES`, which pins the `{ .run }` blocks of `plant.md` at 4 and of `decisions.md` at 2: each
+block this task adds or removes there changes its count), `tests/core/test_public_api.py` (the plant's exports, if plan
+3 lists them there). `tests/intralogistics/plant/test_guide.py` cuts code out of the guide by markers (`class
+AssignWhenReleasable` and the others it names) and runs it: a change to those blocks keeps their markers and passes it
+(added 2026-12-07).
 
 - [ ] `examples/plant_reference.py`: SR-01's plant with automatic profiles (12 SKUs, code shares 0.2, 0.3, 0.5, pallet
   shares 0.5, 0.3, 0.2, `profile_count` 4, degrees 1 to 2, simplified 45 %, `Q` 6), `prepare_demand` with its report
