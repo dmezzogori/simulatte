@@ -25,7 +25,7 @@ from typing import Any
 import pytest
 
 from simulatte.failures import RunFailure
-from simulatte.intralogistics.events import ChargingEnded, ChargingStarted
+from simulatte.intralogistics.events import ChargingEnded, ChargingStarted, TrafficDeadlock
 from simulatte.intralogistics.plant import build_plant, plant_environment
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly
 from tests.intralogistics.plant.policies import test_controller
@@ -48,11 +48,14 @@ class Swap:
     """Each vehicle's node at the end of the run."""
     charges_started: list[str] = field(default_factory=list)
     """The vehicles that began a charge, in order."""
+    deadlocks: list[tuple[float, tuple[str, ...], str | None, str]] = field(default_factory=list)
+    """Each ``traffic.deadlock`` the controller detected: instant, the vehicles, the victim and its reaction."""
 
 
 def swap(traffic: Any, delay: float) -> Swap:
-    """B-2 charges from 1 s; at its charge's end B-1 is sent to the same station `delay` seconds later (B-2 is then
-    sent to park by the rest slot)."""
+    """B-2 charges from 1 s; at its charge's end B-1 is sent to the same station `delay` seconds later. B-2's trip
+    from the station to the parking area is not scripted: the stock rest slot ``NearestParking`` decides it when the
+    charge ends, and the resources B-2 is seen to ask for (``B:park``, ``PB``) show it."""
     config = sr01_config().with_overrides(
         {
             "fleets.N_B": 2,
@@ -83,8 +86,10 @@ def swap(traffic: Any, delay: float) -> Swap:
             env.process(send_second())
         elif isinstance(event, ChargingStarted):
             result.charges_started.append(event.agv)
+        elif isinstance(event, TrafficDeadlock):
+            result.deadlocks.append((event.t, event.agvs, event.victim, event.action))
 
-    env.bus.subscribe(on_event, (ChargingEnded, ChargingStarted))
+    env.bus.subscribe(on_event, (ChargingEnded, ChargingStarted, TrafficDeadlock))
 
     def start() -> Generator[Any, Any, None]:
         yield env.timeout(1.0)
@@ -137,6 +142,7 @@ def test_the_swap_deadlocks_under_wait_only(delay: float) -> None:
         "PB",
     )
     assert result.parked == {"B-1": "B:base-", "B-2": "B:base+"}
+    assert result.deadlocks == [(pytest.approx(DEADLOCK, abs=1e-6), ("B-1", "B-2"), None, "unresolved")]
     assert result.charges_started == ["B-2"]
 
 
@@ -156,6 +162,7 @@ def test_standard_traffic_policy_resolves_the_swap() -> None:
     vehicle waits on its branch for the other's) and the policy's reviews resolve it, B-2 moving on to ``B:0``; the run
     ends at the horizon with both vehicles in the parking area, B-1 having charged."""
     result = swap(StandardTrafficPolicy(), 0.0)
+    assert result.deadlocks == [(pytest.approx(DEADLOCK, abs=1e-6), ("B-1", "B-2"), "B-2", "step_aside")]
     assert result.failure is None
     assert result.end == pytest.approx(HORIZON, abs=1e-6)
     assert result.charges_started == ["B-2", "B-1"]
