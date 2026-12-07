@@ -205,21 +205,27 @@ position are fanned out by a pixel offset in natural id order.
 ### Label placement
 
 Facility names, facility counts and node ids are placed by `placeLabels` in `draw/labels.ts`, a pure function in
-screen pixels with no dependency on Pixi: requests in priority order, each with candidate anchors (or a place beside a
-label placed before it), an owner id and a width from a `measure(content, bold, size)` function; obstacles are screen
-rectangles with an owner. A request takes its first candidate that overlaps no placed label and, unless it ignores
-obstacles, no obstacle of another owner; otherwise it is hidden, or shown at its first candidate when forced.
-`draw/map-labels.ts` (`mapLabels`) builds the requests and obstacles from the map: the candidates come from
-`facilityLabels` through `facilityLabelCandidates`, the obstacles are each facility's box (grown by the selection
-outline when it carries one), its bay squares and a line's output square, and the order and the exceptions are those
-of the guide (the selected node's id and the selected facility's name are forced; node ids ignore obstacles; vehicle
-labels are not placed and are not obstacles, since they move every frame). In the scene `measure` is Pixi's
-`CanvasTextMetrics.measureText`, cached by weight, size and content; tests pass `estimateWidth`. Collisions are looked
-up in a uniform grid of 64 px cells over the canvas and a margin around it, and only requests whose first anchor lies
-within 128 px of the canvas enter, so a frame costs time linear in the labels on screen. The placement is a drawing
-concern: `MapModel` does not change. `test/label-placer.test.ts` checks the rule as data and the grid against a scan
-of every pair; `test/map-labels.test.ts` checks the fixtures at the harness's views. `draw/fit.ts` holds the fit of
-`Scene.fit`, which those tests share.
+pixels with no dependency on Pixi: requests in priority order, each with candidate anchors (or a place beside a label
+placed before it), an owner id and a width from a `measure(content, bold, size)` function; obstacles are rectangles
+with an owner. A request takes its first candidate that overlaps no placed label and, unless it ignores obstacles, no
+obstacle of another owner; otherwise it is hidden, or shown at its first candidate when forced. `draw/map-labels.ts`
+(`mapLabels`) builds the requests and obstacles of the whole map in pixels from the world's origin at the current
+scale, so the result does not depend on where the camera looks: the candidates come from `facilityLabels` through
+`facilityLabelCandidates`, the obstacles are each facility's box (grown by the selection outline when it carries one),
+its bay squares and a line's output square, and the order and the exceptions are those of the guide (the selected
+node's id and the selected facility's name are forced; node ids ignore obstacles; vehicle labels are not placed and are
+not obstacles, since they move every frame; facilities drawn as plain glyphs keep their unplaced labels). The scene
+keeps the result in a `MapLabelCache` while the scale, the level of detail, the selection, `staticGeneration`, the
+number of labelled nodes and every facility's label, count and box are unchanged, and draws only the texts on the
+canvas (`onCanvas`). In the scene `measure` is Pixi's `CanvasTextMetrics.measureText`, cached by weight, size and
+content; tests pass `estimateWidth`. Collisions are looked up in a hashed grid of 64 px cells; a rectangle that covers
+more than 64 cells (a long rack at a high zoom) is kept in a list that every query scans. Placing a whole map at true
+size, measured in Node on bigboss with the cache cold (boxes included, median of 15): 0.4 to 0.7 ms for `plant100`
+(554 nodes), 0.8 to 0.9 ms for `lanes1000` (100 nodes, 200 buffers) and 1.8 to 2.0 ms for the world of
+`benchmarks/large_fleet.py` (2,562 nodes), at 30 and 120 px/m. The placement is a drawing concern: `MapModel` does not
+change. `test/label-placer.test.ts` checks the rule as data and the grid against a scan of every pair;
+`test/map-labels.test.ts` checks the fixtures at the harness's views, the obstacles of a facility, and that a sweep of
+pans changes no text's place. `draw/fit.ts` holds the fit of `Scene.fit`, which those tests share.
 
 ### The per-layout cache
 

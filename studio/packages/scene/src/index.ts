@@ -16,7 +16,7 @@ import { drawNode } from "./draw/node";
 import { PALETTE } from "./draw/palette";
 import { SCALE_BAR_TEXT, drawScaleBar } from "./draw/scale-bar";
 import { DRAWN, boundToSprite, drawBayLines, drawFacility, facilityBox, lineMark, type FacilityBox } from "./draw/facility";
-import { mapLabels } from "./draw/map-labels";
+import { MapLabelCache, onCanvas } from "./draw/map-labels";
 import { fitCamera } from "./draw/fit";
 import { drawOutlinedFill, drawOutlinedFrame, outlinedSignature, truckBox } from "./draw/holders";
 import { LABEL, drawVehicle, ringPx, vehicleFrame, vehicleText } from "./draw/vehicle";
@@ -661,7 +661,6 @@ export class Scene {
       if (outlined.has(facility.id)) outlineBays(dynamic, facility, nodesById, scale, detail);
     }
     const px = 1 / scale;
-    const labelled: MapNode[] = [];
     for (const port of projection.ports) dynamic.circle(port.x, port.y, 3 / scale).fill(PALETTE.port);
     if (this.#renderers.has("node"))
       for (const item of nodes) {
@@ -674,15 +673,18 @@ export class Scene {
         if ((detail !== "true" && !selected) || !onScreen(node)) continue;
         // a node bound to a facility is drawn as its bay or inside it (spec section 5.4); its id stays
         if (selected || !covered.has(node.id)) drawNode(dynamic, node, scale, selected);
-        labelled.push(node);
       }
-    // Facility names and counts and node ids yield to one another and to the facilities' boxes (`draw/map-labels.ts`).
-    if (this.labels)
-      for (const text of mapLabels({
+    // Facility names and counts and node ids yield to one another and to the facilities' boxes (`draw/map-labels.ts`):
+    // placed over the whole map for this scale, kept while their inputs are unchanged, and drawn when on the canvas.
+    if (this.labels) {
+      const labelled: readonly MapNode[] = this.#renderers.has("node")
+        ? []
+        : detail === "true"
+          ? map.nodes
+          : map.nodes.filter((node) => node.id === this.#selected);
+      const texts = this.#mapLabels.place({
         map,
-        camera: this.#camera,
-        width,
-        height,
+        scale,
         detail,
         facilities: spriteFacilities,
         boxes,
@@ -691,11 +693,14 @@ export class Scene {
         outlined,
         nodes: labelled,
         measure: this.#measure,
-      }))
-        this.#text(visible, text.key, text.content, text.x, text.y, text.kind === "node" ? PALETTE.nodeText : PALETTE.text, {
-          anchorY: text.anchorY,
-          bold: text.bold,
-        });
+      });
+      for (const text of texts)
+        if (onCanvas(text, this.#camera, width, height))
+          this.#text(visible, text.key, text.content, text.x, text.y, text.kind === "node" ? PALETTE.nodeText : PALETTE.text, {
+            anchorY: text.anchorY,
+            bold: text.bold,
+          });
+    }
     const context: OverlayContext = {
       map,
       scale,
@@ -783,6 +788,7 @@ export class Scene {
     text.scale.set(1 / this.#camera.scale, -1 / this.#camera.scale);
     text.visible = true;
   }
+  readonly #mapLabels = new MapLabelCache();
   readonly #widths = new Map<string, number>();
   readonly #styles = new Map<string, TextStyle>();
   /** The width of a text as `#text` draws it, cached by weight, size and content. */

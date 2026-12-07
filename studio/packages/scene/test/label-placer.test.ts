@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   LABEL_PAD_PX,
   RectGrid,
-  clip,
   estimateWidth,
   lineHeight,
   overlaps,
@@ -16,7 +15,7 @@ import {
 
 const W = 1200,
   H = 500;
-const options = { measure: estimateWidth, width: W, height: H };
+const options = { measure: estimateWidth };
 const request = (key: string, candidates: Candidate[], extra: Partial<LabelRequest> = {}): LabelRequest => ({
   key,
   content: key,
@@ -108,9 +107,16 @@ describe("the label placer", () => {
     expect(keys(placeLabels([hidden, count], [obstacle("x", 0, 0, 300, 300)], options))).toEqual([]);
   });
 
-  it("leaves out a request whose first anchor lies beyond the margin around the canvas", () => {
-    const placed = placeLabels([request("far", [at(-500, 100)]), request("near", [at(-100, 100)])], [], options);
-    expect(keys(placed)).toEqual(["near@0"]);
+  it("places every request wherever it lies, and the same way wherever the origin is", () => {
+    const requests = [request("far", [at(-50_000, 100)]), request("near", [at(100, 100)]), request("by", [at(104, 100), at(-50_000, 100), at(-50_000, 130)])];
+    const placed = placeLabels(requests, [], options);
+    expect(keys(placed)).toEqual(["far@0", "near@0", "by@2"]);
+    const moved = placeLabels(
+      requests.map((r) => ({ ...r, candidates: r.candidates.map((c) => ("beside" in c ? c : at(c.x + 7_777, c.y - 333, c.anchorY))) })),
+      [],
+      options,
+    );
+    expect(moved.map((p) => [p.key, p.candidate, p.x - 7_777, p.y + 333])).toEqual(placed.map((p) => [p.key, p.candidate, p.x, p.y]));
   });
 
   it("gives the same placement for the same input", () => {
@@ -133,30 +139,29 @@ describe("the label placer", () => {
 });
 
 describe("the grid of the placer", () => {
-  const region: Box = { left: -100, top: -100, right: 900, bottom: 600 };
-  /** A rectangle that may reach beyond the region; one in twenty is large. */
-  const rect = (next: () => number): Box => {
-    const x = next() * 1200 - 200,
-      y = next() * 900 - 200,
+  /** A rectangle anywhere in a wide plane, some far out; one in twenty is large enough to be kept aside. */
+  const rect = (next: () => number, id: number): Box & { id: number } => {
+    const x = next() * 2400 - 1200,
+      y = next() * 1800 - 900,
       big = next() < 0.05;
-    return { left: x, top: y, right: x + next() * (big ? 600 : 90), bottom: y + next() * (big ? 400 : 40) };
+    return { id, left: x, top: y, right: x + next() * (big ? 2000 : 90), bottom: y + next() * (big ? 1200 : 40) };
   };
 
   it("finds the rectangles that a scan of every pair finds", () => {
     const next = random(42);
-    const grid = new RectGrid(region, 64);
-    const inserted: Box[] = [];
-    for (let i = 0; i < 300; i++) {
-      const r = rect(next);
-      grid.insert(r);
-      if (overlaps(clip(r, region), region)) inserted.push(r);
-    }
-    expect(grid.items).toEqual(inserted);
+    const grid = new RectGrid<Box & { id: number }>(64);
+    const inserted = Array.from({ length: 300 }, (_, i) => rect(next, i));
+    for (const r of inserted) grid.insert(r);
     let found = 0;
     for (let q = 0; q < 300; q++) {
-      const box = rect(next);
-      const scan = inserted.flatMap((r, i) => (overlaps(clip(r, region), clip(box, region)) ? [i] : []));
-      expect(grid.query(box)).toEqual(scan);
+      const box = rect(next, -1);
+      const scan = inserted.filter((r) => overlaps(r, box)).map((r) => r.id);
+      const seen: number[] = [];
+      grid.hits(box, (item) => {
+        seen.push(item.id);
+        return false;
+      });
+      expect(seen.sort((a, b) => a - b)).toEqual(scan);
       expect(grid.hits(box, () => true)).toBe(scan.length > 0);
       found += scan.length;
     }
