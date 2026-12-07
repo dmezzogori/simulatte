@@ -68,6 +68,7 @@ describe('results table', () => {
     expect(markup).toContain('<summary>vehicles AB-3, AB-4</summary>');
     expect(markup).toContain('&quot;time&quot;: 443.43');
     expect(markup).not.toContain('<img');
+    expect(html({...report, missing: [{...report.missing[0]!, failure_kind: '', stopped_at: 1}]})).toContain('<td>—</td>');
     for (const value of ['text', 7, ['a'], null]) expect(html({...report, missing: [{...report.missing[0]!, diagnosis: value as never}]})).not.toContain('<details><summary>');
   });
 });

@@ -19,7 +19,7 @@ const cells = (estimate: Estimate) => <><td>{number(estimate.mean)}</td>
   <td>{estimate.half_width === null || estimate.state === 'insufficient' ? '—' : `± ${number(estimate.half_width)}`}</td></>;
 
 /** A failed replication's kind and instant, or a dash. */
-const failure = (item: MissingReplication) => typeof item.failure_kind === 'string'
+const failure = (item: MissingReplication) => typeof item.failure_kind === 'string' && item.failure_kind
   ? `${item.failure_kind}${typeof item.stopped_at === 'number' ? ` at ${number(item.stopped_at)} s` : ''}` : '—';
 const DIAGNOSIS_FIELDS = ['rule', 'slot', 'decision', 'vehicles', 'missions', 'positions'] as const;
 /** The named parts of a diagnosis in one line (its full text is under it), or a dash; a malformed one is a dash. */
