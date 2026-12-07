@@ -363,8 +363,8 @@ class DrawnGenerator:
     drawn from ``demand.interarrival``; its appointment is a lead time later (``demand.lead_time``; the float sum), its
     deviation is drawn from ``demand.deviation`` and its deadline is ``loading_time_allowance`` after the appointment;
     its composition is ``randint(0, Q)`` pallets of the first SKU drawn from ``demand.composition`` and the rest of
-    ``Q`` of the second, a SKU with no pallet left out. A constant law draws
-    nothing. It declares ``quantity = Q`` (D-02)."""
+    ``Q`` of the second, a SKU with no pallet left out. A constant law draws nothing. It declares ``quantity = Q``
+    (D-02)."""
 
     name: str
     context: DemandContext

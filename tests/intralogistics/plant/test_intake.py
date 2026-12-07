@@ -343,6 +343,16 @@ def test_the_boundary_of_d02() -> None:
     assert check_order(early, previous=None, skus=skus, k=k, Q=6) is None
     earlier = check_order(dataclasses.replace(early, deviation=-(k + 1.0)), previous=None, skus=skus, k=k, Q=6)
     assert earlier is not None and earlier.startswith("actual_arrival >= issue")
+    # the second constraint alone: k = 600 leaves the first satisfied, and the float below issue - deviation is refused
+    lead = 1200.0
+    below = dataclasses.replace(ok, appointment=math.nextafter(issue + lead, 0.0), deviation=-lead)
+    assert below.appointment >= issue + 600.0
+    refused = check_order(below, previous=None, skus=skus, k=600.0, Q=6)
+    assert refused is not None and refused.startswith("actual_arrival >= issue")
+    assert (
+        check_order(dataclasses.replace(below, appointment=issue + lead), previous=None, skus=skus, k=600.0, Q=6)
+        is None
+    )
 
 
 def test_check_order() -> None:

@@ -347,7 +347,7 @@ short = replace(order, appointment=math.nextafter(order.appointment, 0.0))
 print(check_order(short, previous=None, skus=skus, k=1200.0, Q=6))  # names both sides
 ```
 
-The first line prints `True None`: the order is on the boundary and violates no constraint. The second prints the violated constraint with both sides of the comparison.
+The last two lines are the boundary: the first prints `True None`, the order is on the boundary and violates no constraint; the second prints the violated constraint with both sides of the comparison.
 
 A factory such as `Steady` is passed as `demand=Steady` to `build_plant`; the plant calls it once with the real context.
 

@@ -180,8 +180,8 @@ def check_order(order: Order, *, previous: Order | None, skus: Collection[str], 
     The two time constraints are tested in the form in which a generator computes the time, since a float sum is
     monotone in each operand: ``issue + k`` is at most ``fl(issue + L)`` for every lead time ``L >= k``, and
     ``issue - deviation`` is at most ``fl(issue + L)`` for every deviation ``>= -L``. The difference
-    ``appointment - issue`` and the sum ``appointment + deviation`` can fall one unit in the last place short of ``k``
-    and of ``issue`` for an order that D-11's own formula yields (W79)."""
+    ``appointment - issue`` and the sum ``appointment + deviation`` can fall short of ``k`` and of ``issue``, by at most
+    half a unit in the last place of the appointment, for an order that D-11's own formula yields (W79)."""
     problem = issue_problem(order, previous)
     if problem is not None:
         return problem

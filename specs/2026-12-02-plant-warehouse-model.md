@@ -25,9 +25,9 @@
   that another vehicle holds. W72 to W76 are rulings of the evening of 2026-12-06 that the coordinator took on Davide's
   delegation (design §4): they amend G-36, add G-38, and word D-72, F-22 and the note on `StayInPlace` in §15. W77 and
   W78, taken later that evening, put the second half of W72 in force for the reference policies in F-34's
-  neighbourhood, with W78's order of service. W79, W85 and W87, rulings of 2026-12-07 on the review of stage 5 on the same
-  delegation, word the check of D-02 as the generator computes it, state the measured rates of deadlock (G-36, G-38)
-  and amend M-10 to what is built. The last task of plan 3 checked every amended rule against what was
+  neighbourhood, with W78's order of service. W79, W85 and W87, rulings of 2026-12-07 on the review of stage 5 on
+  the same delegation, word the check of D-02 as the generator computes it, state the measured rates of deadlock
+  (G-36, G-38) and amend M-10 to what is built. The last task of plan 3 checked every amended rule against what was
   built; its corrections (X-12, F-13, F-24, F-33, §15, R-06, R-08, M-10) are marked where they stand and gathered,
   each with its reason, in "Amendments from plan 3".
 
@@ -1841,13 +1841,16 @@ Each was contradicted by what was built, and is corrected where it stands, with 
   answers `Wait` adds the timer to its own triggers.
 - **D-02: the check of the times (W79, 2026-12-07).** The intake first tested `appointment - issue >= k` and
   `appointment + deviation >= issue` as differences and sums in floats. D-11 computes `appointment = issue + L`; for
-  `L = k` (SR-01: lead 1200 s, `k` 1200 s) `fl(issue + L) - issue` falls one unit in the last place short of `k` for
-  some issue times (637 of 5,951 orders of 1,000 seeded one-hour runs, and 464 of those runs hold one), and for a deviation equal to minus the lead
-  `fl(fl(issue + L) + deviation)` falls below `issue` in the same way, so the intake refused orders that D-11's own
-  formula yields. It now tests `appointment >= issue + k` and `appointment >= issue - deviation`: a float sum is
-  monotone in each operand, so `fl(issue + L)` passes both for every `L >= k` and every deviation `>= -L`. An order
-  whose time passes by that rounding (an `actual_arrival` one unit in the last place below its `issue`) is carried
-  out unchanged: its truck arrives at the issue.
+  `L = k` (SR-01: lead 1200 s, `k` 1200 s) `fl(issue + L) - issue` falls short of `k` by the rounding of the sum for
+  some issue times (637 of 5,951 orders of 1,000 seeded one-hour runs, and 464 of those runs hold one), and for a
+  deviation equal to minus the lead `fl(fl(issue + L) + deviation)` falls below `issue` in the same way, so the intake
+  refused orders that D-11's own formula yields. It now tests `appointment >= issue + k` and
+  `appointment >= issue - deviation`: a float sum is monotone in each operand, so `fl(issue + L)` passes both for every
+  `L >= k` and every deviation `>= -L`. An order that passes by that rounding has an `actual_arrival` below its `issue`
+  by at most half a unit in the last place of its appointment (a few units in the last place of the issue when the
+  issue is small), and is carried out unchanged: its truck arrives at the issue. Likewise `release = appointment - k`
+  can fall below `issue` by the same rounding; the coordinator releases such an order at once, so `OrderReleased.release`
+  can be below the instant of the event.
 - **R-08: the window of a failed replication** is `[t_0, t_stop]`, closed, not `[t_0, min(t_stop, t_1))`: the events
   at the failure's instant belong to the run.
 
