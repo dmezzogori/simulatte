@@ -613,7 +613,9 @@ seed)` and an entry of `WORKLOADS` in `studio/bench/glyphs.py` (name to function
 **Create:** `studio/fixtures/map/plant.json`, `studio/packages/scene/test/plant.test.ts`,
 `studio/browser/map.spec.ts-snapshots/plant-fit-chromium-linux.png`.
 
-The kinds of plan 3 are drawn by Tasks 63 to 66 from plan 3's recorded state; this task only records the plant. Plan
+The kinds of plan 3 are drawn by Tasks 63 to 66 from plan 3's recorded state; this task records the plant, and one
+drawing rule moves with it (item 11 of the amendment below: a rack's cells where its verticals stand closer than its
+bay, with `studio/packages/scene/src/draw/holders.ts`, `test/holders-draw.test.ts` and `test/fixtures.test.ts`). Plan
 3b's recorded state of `production_line` equals the section "Recorded state of a production line" field by field
 (`production.py`: `state`, `batch` with `id`, `order`, `sku`, `quantity`, `produced`, `since`, `until`, constants
 `stand` and `index`), so the hand-built fixture stays and nothing it draws moves.
@@ -635,8 +637,8 @@ fleet's base.
   with one pallet in the rack and one in the truck, a poor frame for a fill. `check_plant` asserts the facts and that
   the kinds `production_line`, `stand`, `rack`, `staging_area`, `dock`, `truck`, `parking_area` and
   `charging_station` are in the state. The generator stays within the 120 s of `tests/core/test_map_frame_fixtures.py`
-  (its time with the plant is measured and recorded); if it cannot, the test's timeout is raised and the change
-  listed.
+  (its time with the plant is measured and recorded; the bound that applies is the project's pytest timeout of 60 s,
+  `pyproject.toml`, below the 120 s of the subprocess); if it cannot, the test's timeout is raised and the change listed.
 - [ ] `plant.test.ts`: every entity of a facility kind (`FacilityKind`) with a placement is a map item, apart from the
   line's stand, which is in `parts` with the line as its owner (P11); the truck at the dock is the dock's `truck`
   (P8); every vehicle is a vehicle item; the Overview has one line per facility; the frame projects in the same model
@@ -727,7 +729,8 @@ and plan 3 (3a to 3c) are built, and this plan was read again against that code.
    `producing` from the batch's assignment); the map, the Overview and the detail do not read `until`, so nothing
    moves. The hand-built fixture is not regenerated.
 7. **New layout facts (W72).** Each rack aisle is one capacity-1 hold-back zone `aisle:W<k>` with no corridor over it,
-   and the end aisles of a transverse warehouse have two lanes (capacity-2 nodes, two-way strips). The map reads strips
+   and the end aisles of a transverse warehouse have two lanes (nodes of capacity `network.cross_aisle_capacity`, 2 by
+   default, and two-way strips). The map reads strips
    and zone holds from the recorded state as for a staging row (`row:<r>` in the fixtures, `lane:...` in the plant), so
    nothing is drawn differently. `production_line` is a registered layout kind (`placement="beside"`,
    `plant/production.py`) beside the nine of plan 2; `CLAUDE.md`'s list of kinds gains it in Task 70's part of stage 7b.
@@ -743,4 +746,11 @@ and plan 3 (3a to 3c) are built, and this plan was read again against that code.
     guide, the development page, the design's status line, the Studio map design's amendment, the acceptance record
     and `CHANGELOG.md` by stage 7b once Task 69 is built; design §10 "Studio shows the plant" and §11 row 5 are
     recorded as met there.
-
+11. **A rack's cells (found by the renders of Task 69).** The plant's rack records `bay_width` 1.2 m, which pads its
+    outline by half a bay at each end (`rack.py`'s `_outline`), while the verticals of a span stand 0.9 m apart and two
+    spans 1.1 m. Task 64's rule, a cell `bay_width` long centred on its aisle node, drew overlapping cells. A cell is now
+    a bay centred on its aisle node cut at the midpoint to the nearest placed vertical on either side that is closer
+    than a bay, and the merge factor takes the smallest gap between aisle nodes when it is clearly shorter than the bay
+    (`draw/holders.ts`, `cellsAlong`, `mergeFactor`). For racks whose verticals stand a bay apart (the components
+    example, `warehouse-sprites`, `plant100`) both rules give the same figures, so no stored image other than
+    `plant-fit` moves.
