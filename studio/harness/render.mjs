@@ -51,6 +51,9 @@ const SHOTS = [
   // the components example at 1340 s, whole and at the rack (the rack's placement is (-4, 6.125))
   { name: "components-fit", frame: "components" },
   { name: "components-true", frame: "components", scale: 30, x: -4, y: 6.125 },
+  // the reference plant at 1912 s, whole and at the rack (the rack's placement is (7.95, 2.8))
+  { name: "plant-fit", frame: "plant" },
+  { name: "plant-true", frame: "plant", scale: 30, x: 7.95, y: 2.8 },
   { name: "production", frame: "production" },
   { name: "no-layout", frame: "no-layout" },
   // a frame recorded by 0.18.0: its warehouses and orders are not drawn

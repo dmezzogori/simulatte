@@ -4,22 +4,25 @@ Each fixture is one JSON file ``{time, cursor, state, initialState, layout}``, t
 come from a recording. The TypeScript tests (``studio/packages/scene/test/fixtures.ts``) and the render harness
 (``studio/harness``) load them, so the map is developed and looked at without a simulation run.
 
-The intralogistics examples (``examples/``) are recorded as ``generate.record_example`` records them (the corridor
-with seed 19, the advanced one with its own seed 42 and ``main(plot=False)``, the simple and the intermediate one with
-seed 0, the model with a stand, a rack, a staging area and a dock with seed 19). The state is the trace's
-``state_at`` and the layout is the trace's bundle, cut down to what the scene reads: ``schema_version``,
+The intralogistics examples (``examples/``) are recorded as ``generate.record_example`` records them (the corridor with
+seed 19, the advanced one with its own seed 42 and ``main(plot=False)``, the simple and the intermediate one with seed
+0, the model with a stand, a rack, a staging area and a dock with seed 19, and the plant warehouse,
+``examples/plant_warehouse.py``, with seed 19, the seed of the ``example_plant`` trace fixture). The state is the
+trace's ``state_at`` and the layout is the trace's bundle, cut down to what the scene reads: ``schema_version``,
 ``resolved``, ``network.graph``, ``bindings`` and ``targets``. Every other key of the bundle (hashes, layers, leaves,
-dependencies, auto, aliases, algorithms, stages, topology, diagnostics, required_paths, the other ``network`` keys)
-is dropped.
+dependencies, auto, aliases, algorithms, stages, topology, diagnostics, required_paths, the other ``network`` keys) is
+dropped.
 
 Everything the map reads (spec §6: the vehicle size, the facilities' ``node_ids`` and positions, ``wait``, ``route``,
 the capacities, the fleet counters, a buffer's ``pallets`` and a vehicle's ``pallet`` and ``mission``) is recorded;
 nothing is added by hand except in ``two-fleets`` (a second fleet), ``sprites`` and ``warehouse-sprites``, which are
 built by hand. The generator fails when an example no longer gives the measured facts the tests rely on
-(:func:`check_corridor`, :func:`check_advanced`, :func:`check_moving`, :func:`check_components`). ``bare-layout``
-stands for a trace recorded before Stage 2: the corridor example is recorded for it once more with the facilities'
-``node_ids`` withheld (:func:`without_node_ids`, which leaves them in the grid), and the vehicle size, ``wait``,
-``route``, capacities and counters it records are deleted from it (:func:`unsized`, :func:`unrouted`,
+(:func:`check_corridor`, :func:`check_advanced`, :func:`check_moving`, :func:`check_components`, :func:`check_plant`).
+``plant`` is the plant at the first whole second at which its line is not free, a truck at its dock holds at least two
+pallets with a vehicle inside it, the rack at least four and both staging areas hold pallets (:func:`plant_frame`).
+``bare-layout`` stands for a trace recorded before Stage 2: the corridor example is recorded for it once more with the
+facilities' ``node_ids`` withheld (:func:`without_node_ids`, which leaves them in the grid), and the vehicle size,
+``wait``, ``route``, capacities and counters it records are deleted from it (:func:`unsized`, :func:`unrouted`,
 :func:`uncounted`).
 
 A recording of 0.18.0, with ``warehouse`` and ``order`` entities, is not written here: its frame is frozen in
@@ -304,6 +307,54 @@ def check_components(frame: Plain) -> None:
     assert len(held) >= 2, held  # the fill of a vertical is told apart from the rack's only when two verticals hold one
     working = {fields["fleet"] for fields in state.values() if fields["$kind"] == "agv" and fields["state"] != "IDLE"}
     assert working == {"A", "B", "C"}, working
+
+
+PLANT_KINDS = {"production_line", "stand", "rack", "staging_area", "dock", "truck", "parking_area", "charging_station"}
+"""The kinds of the plant that the map draws as facilities, a truck as the shape of its dock."""
+
+
+def plant_filled(state: Plain) -> bool:
+    """The line is not free, a truck at the dock holds at least two pallets with a vehicle inside it, the rack holds at
+    least four pallets and both staging areas hold pallets."""
+    truck = state.get(state["dock-D0"]["truck"] or "")
+    return (
+        state["line-L1"]["state"] != "free"
+        and truck is not None
+        and len(truck["pallets"]) >= 2
+        and truck["inside"] is not None
+        and len(state["rack-W0"]["pallets"]) >= 4
+        and all(state[area]["pallets"] for area in ("area-0.0", "area-0.1"))
+    )
+
+
+def plant_frame(recording: Recording) -> Plain:
+    """The frame of the plant at the first whole second at which :func:`plant_filled` holds."""
+    bounds = recording.trace.cursor_range
+    assert bounds is not None
+    for second in range(math.floor(bounds[1][0]) + 1):
+        if plant_filled(recording.state((float(second), LARGE_SEQ))):
+            return frame_of(recording, float(second))
+    raise SystemExit("no whole second of the plant's run has the line busy, a truck loading and the holders filled")
+
+
+def check_plant(frame: Plain) -> None:
+    """At 1912 s the line awaits pick-up, the first truck holds 2 pallets with C-1 inside it, the rack 4 of 24 and the
+    staging areas 3 and 6 of 33; every kind of the plant is in the state."""
+    state = frame["state"]
+    assert frame["time"] == 1912.0, frame["time"]
+    kinds = {fields["$kind"] for fields in state.values()}
+    assert kinds >= PLANT_KINDS, kinds
+    line = state["line-L1"]
+    assert (line["state"], line["stand"]) == ("awaiting_pickup", "stand-L1"), line
+    assert state["dock-D0"]["truck"] == "truck-order-1", state["dock-D0"]
+    truck = state["truck-order-1"]
+    assert (len(truck["pallets"]), truck["inside"]) == (2, "C-1"), truck
+    rack = state["rack-W0"]
+    assert (len(rack["pallets"]), rack["capacity"]) == (4, 24), rack
+    areas = [state[area] for area in ("area-0.0", "area-0.1")]
+    assert [(len(area["pallets"]), area["capacity"]) for area in areas] == [(3, 33), (6, 33)], areas
+    vehicles = sorted(k for k, fields in state.items() if fields["$kind"] == "agv")
+    assert vehicles == ["A-1", "B-1", "C-1"], vehicles
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -967,6 +1018,7 @@ def main(argv: list[str] | None = None) -> int:
         simple = Path(tmp) / "simple.simtrace"
         intermediate = Path(tmp) / "intermediate.simtrace"
         components = Path(tmp) / "components.simtrace"
+        plant = Path(tmp) / "plant.simtrace"
         record_main(corridor, "intralogistics_traffic", seed=19)
         with without_node_ids():
             record_main(bare, "intralogistics_traffic", seed=19)
@@ -974,6 +1026,7 @@ def main(argv: list[str] | None = None) -> int:
         record_main(simple, "intralogistics_simple", seed=0)
         record_main(intermediate, "intralogistics_intermediate", seed=0, plot=False)
         record_main(components, "intralogistics_components", seed=19)
+        record_main(plant, "plant_warehouse", seed=19)
         sys.path.insert(0, str(generate.EXAMPLES))
         import studio_recording
 
@@ -1033,6 +1086,11 @@ def main(argv: list[str] | None = None) -> int:
         components_frame = frame_of(Recording(components), 1340.0)
         check_components(components_frame)
         frames["components"] = components_frame
+        # the reference plant with every holder filled (plan 5, Task 69)
+        plant_warehouse = plant_frame(Recording(plant))
+        print(f"plant: t = {plant_warehouse['time']}")
+        check_plant(plant_warehouse)
+        frames["plant"] = plant_warehouse
 
         for name in ("corridor-wait", "corridor-idle"):
             for vid, fields in sorted(frames[name]["state"].items()):

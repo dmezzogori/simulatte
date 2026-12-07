@@ -231,10 +231,10 @@ The page also takes query parameters (`frame`, `scale`, `x`, `y`, `select`, `lab
 
 ### The screenshot comparison
 
-`studio/browser/map.spec.ts` opens the harness for eleven shots with labels hidden (the corridor at symbol level
+`studio/browser/map.spec.ts` opens the harness for twelve shots with labels hidden (the corridor at symbol level
 and at true size, a selection, the advanced example, a recording without a layout, a production model, the
 sprite row, and for the warehouse kinds the hand-built row at symbol level, a rack at true size, a selected
-vehicle and the components example). Every browser checks that the canvas holds at least 20 pixels of each palette colour the shot
+vehicle, the components example and the reference plant). Every browser checks that the canvas holds at least 20 pixels of each palette colour the shot
 must show. On Chromium on Linux the canvas is also compared with a stored image in
 `studio/browser/map.spec.ts-snapshots/`, with `maxDiffPixels: 300`, which is fewer than one vehicle symbol, so a
 missing sprite fails and antialiasing does not. When the stored image is absent the comparison is skipped with a
@@ -316,11 +316,13 @@ sprite, and a kind that is not in it keeps the plain glyph.
 `warehouse-sprites` is a hand-built frame (`warehouse_sprites_frame()` in `tests/fixtures/traces/generate_map_frames.py`;
 no simulation): two racks, a staging area, two docks with one truck, two stands, a buffer, three lines with their
 stands and eight vehicles, with a hostile label on the second rack. `components` is the recorded frame of the components
-example at 1,340 s and holds one of each kind. A `plant` fixture, the recorded plant, follows plan 3 and is not built
-yet. The harness shots are `warehouse-symbol`, `warehouse-true-rack`, `warehouse-true-dock`,
-`warehouse-select-vehicle`, `components-fit` and `components-true`; the first, second, fourth and fifth are among the
-eleven compared canvases of `browser/map.spec.ts`, and `docs/assets/studio-map-warehouse.png` is the `warehouse-symbol`
-render with labels on.
+example at 1,340 s and holds one of each kind. `plant` is the recorded frame of the reference plant
+(`examples/plant_warehouse.py`, seed 19) at 1,912 s, the first whole second at which its line is not free, a truck at
+its dock holds at least two pallets with a vehicle inside it, the rack at least four and both staging areas hold
+pallets. The harness shots are `warehouse-symbol`, `warehouse-true-rack`, `warehouse-true-dock`,
+`warehouse-select-vehicle`, `components-fit`, `components-true`, `plant-fit` and `plant-true`; the first, second,
+fourth, fifth and seventh are among the twelve compared canvases of `browser/map.spec.ts`, and
+`docs/assets/studio-map-warehouse.png` is the `warehouse-symbol` render with labels on.
 
 ### The `plant100` bench
 
