@@ -1,6 +1,6 @@
 """The plant warehouse model: configuration, sizing, geometry, network, the builder, the demand intake, the demand
-profiles and their automatic construction, the built-in demand generator and its report, the reference policies of area
-assignment, storage and retrieval, and the KPIs (specs/2026-12-02-plant-warehouse-model.md).
+profiles and their automatic construction, the built-in demand generator and its report, the reference policies of
+every slot with their registry and ``plant_controller``, and the KPIs (specs/2026-12-02-plant-warehouse-model.md).
 
 Nothing outside this package imports it: ``import simulatte`` and ``import simulatte.intralogistics`` leave it unloaded.
 """
@@ -131,13 +131,18 @@ from simulatte.intralogistics.plant.profiles import (
     observed_summary,
 )
 from simulatte.intralogistics.plant.reference import (
+    REFERENCE_POLICIES,
     AssignAtRelease,
+    ByAppointmentNearestVehicle,
+    ByAssignmentNearestVehicle,
     FarthestPallet,
     FifoPallet,
     NearestPallet,
     RandomFreeSlot,
     RandomNearestSlot,
     RandomPallet,
+    plant_controller,
+    policy,
 )
 from simulatte.intralogistics.plant.rules import MissionType, PlantRules, mission_type
 from simulatte.intralogistics.plant.sizing import (
@@ -161,6 +166,7 @@ __all__ = [
     "PERMITTED",
     "PLANT_RULES",
     "PLANT_RULE_IDS",
+    "REFERENCE_POLICIES",
     "REST_TRIGGERS",
     "SLOT_NAMES",
     "TRACE_FILE",
@@ -179,6 +185,8 @@ __all__ = [
     "Box",
     "BuiltinDemand",
     "BuiltinGenerator",
+    "ByAppointmentNearestVehicle",
+    "ByAssignmentNearestVehicle",
     "CalibrationRecord",
     "Candidate",
     "ColumnDone",
@@ -280,7 +288,9 @@ __all__ = [
     "observed_summary",
     "plant_environment",
     "plant_geometry",
+    "plant_controller",
     "plant_network",
+    "policy",
     "preflight",
     "prepare_demand",
     "sampler",

@@ -17,7 +17,125 @@ To be written (Task 60).
 
 ## Reference policies
 
-To be written (Tasks 55 and 56).
+Task 56 (`plant/reference.py`; Task 55's area assignment, storage and retrieval policies are in the same module and
+the registry). Recorded on 2026-12-07.
+
+### The registry
+
+`REFERENCE_POLICIES`, read-only, by slot in the order of the plant's slots; a name is the class name (P4-D13).
+`policy(slot, name, **params)` builds one; `plant_controller(...)` takes a name or an object per slot and fills no
+slot it is not given (W7).
+
+| Slot | Names |
+|---|---|
+| `area_assignment` | `AssignAtRelease` |
+| `storage` | `RandomFreeSlot`, `RandomNearestSlot` |
+| `retrieval` | `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet` |
+| `missions_ab` | `ByAppointmentNearestVehicle` |
+| `missions_c` | `ByAssignmentNearestVehicle` |
+| `rest` | `NearestParking` (not `StayInPlace`, W75) |
+| `charging` | `ThresholdThenFull`, `EnergyAware` |
+| `traffic` | `WaitOnly`, `StandardTrafficPolicy` |
+| `routing` | `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter` |
+
+`ByAppointmentNearestVehicle` carries W88's reservation in one method, `reserve`; `AsFirstWorded`
+(`tests/intralogistics/plant/named.py`, not in the registry) turns it off for the measurements of Tasks 57 and 58.
+
+### The legality argument, with the test that checks each line
+
+| Line | Test |
+|---|---|
+| An A answer names a free vehicle of the right fleet (F-02, F-15) | `test_with_no_free_a_vehicle_a_b_request_is_served`, `test_a_charged_vehicle_is_free_when_it_leaves_its_station`, `test_reference_policies_never_decide_illegally` |
+| ... a pallet on a stand without exit reservation (C-03) | `test_two_a_requests_ready_at_one_instant_go_by_ordinal` (a pallet whose A mission is confirmed is skipped) |
+| ... a slot validated by the storage helper (K-06) | `test_the_storage_helpers_second_slot_when_the_first_is_in_a_held_aisle`; `PlantView.storage` validates every answer |
+| ... finite routes (the network is strongly connected, plan 3 Task 37) | `test_network.py::test_generated_networks_are_sound`; a vehicle at infinite distance is no candidate (`_nearest`) |
+| A B answer names an assigned order with residual (C-04), the position A-31 allows, an available pallet validated by the retrieval helper, and a row path the column rules keep free (A-21) | `test_two_b_requests_go_by_sequence_then_position`, `test_a_b_request_without_stock_gives_way_to_the_next_sku`, `test_reference_policies_never_decide_illegally` |
+| A C answer names an order whose truck is at the dock, a pallet of its pick column without exit reservation (A-33), its truck's first free position (T-04), a row path A-33 keeps free, and respects dedication (F-03) | `test_the_c_slot_by_decreasing_row`, `test_the_c_slot_by_assignment_and_dedication` |
+| No B or C answer names a position in a row held for its vehicle (F-34), so no vehicle of these policies waits for a row | `test_a_held_row_is_never_assigned` and its three scripted cases, `test_three_rows_of_a_column_at_once`, `test_the_row_rule_under_shared_management`, `test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock`; every answer checked when made |
+| No A or B answer names a slot in an aisle held for its vehicle (W77); the oldest request is served (W78, W86, W88) | `test_a_held_aisle_is_never_assigned`, `test_a_request_passed_over_is_confirmed_at_aisle_left`, `test_the_oldest_request_first_across_fleets`, `test_a_passed_over_request_keeps_its_place`, `test_w88_the_reservation`, `test_as_first_worded_reserves_nothing` |
+| `AssignAtRelease` names an eligible order and a free area (A-11) and waits only to a later instant | Task 55's `test_reference_helpers.py` |
+| `NearestParking` sends a vehicle to an area with an available place counting reservations (F-16), and in a valid plant never falls back: each fleet's parking capacity is at least its number of vehicles (G-35, X-12) | the legality worlds set `parking_capacity` to the fleet's count; `test_reference_policies_never_decide_illegally` |
+| The charging guards (E-05; plan 1, Task 11, P4-D9) | the worlds with an active battery draw `ThresholdThenFull` or `EnergyAware`; no `invalid_decision` |
+| `WaitOnly` and the routers take no barrier decision | by construction |
+
+`StayInPlace` is plan 1's stock rest slot and is not a named rest policy of the plant (W75 as corrected): it does not
+fail by construction; under `congestion` it sends a vehicle that ends a mission on a service node to the standard
+search's node, so it behaves as a parking policy whose area can differ from `NearestParking`'s; under free flow it
+leaves vehicles on service nodes, which with the aisle rule stops retrieval, and the plant stands still with no failure
+and no warning. The registry has no row for it; the legality test and the benchmark draw rest policies from the
+registry only.
+
+### A wait for a lane zone
+
+Read as a wait whose resources include a lane zone that another vehicle holds when the wait starts (the reservation
+controller's ledger). A lane zone is claimed together with the leg onto its junction (G-34), so a vehicle that waits for
+the junction's capacity, the zone free, also names it. In `test_rows.py`'s three-vehicle dock case (seed 7144) with the
+named policies, C-3 twice waits on `C:0` for `C:1`, where C-1 and C-2 pass on their way to rows 3 and 2; the wait's
+resources name `lane:SA0.0:1`, which nobody holds. Those two waits are pinned by
+`test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock[three]` and are not waits for a row.
+
+### The legality worlds and the benchmark
+
+The suite runs the 40 worlds of seeds 9960000 to 9960039 (`test_reference_policies_never_decide_illegally`, one test
+per seed, each within a timeout of 180 s; measured at most 29.5 s a world without coverage, four workers): all 40 pass.
+
+A world: the network drawn by plan 3's `test_network.random_config(seed)`; then, from `random.Random(f"{seed}/legality")`,
+1 to 3 vehicles per fleet with the parking capacity of each fleet equal to its count, the management of A and B
+(separate or shared) and of C (shared or dedicated), `congestion`, `Q` from 1 to 33, automatic profiles over 6 SKUs
+(code shares 0.2, 0.3, 0.5, pallet shares 0.5, 0.3, 0.2, 1 to 4 profiles, degrees 1 to 1 or 2, `profile_seed` the
+seed) with the stage's mono-SKU target (100 % for `Q` 1 or one-SKU profiles, else 45 % inside D-52's theoretical
+interval, else its midpoint), a target utilisation `u` uniform in [0.3, 0.7) and the exponential mean interarrival `T`
+that makes S-41's largest nominal fleet utilisation `u`, `k` the ceiling of `k_reference` with a constant lead time
+of `k`, the battery inactive or active (`E_max` 1.8 kWh, 1.25 times the consumption of 4 hours at 1 m/s, 0.0001 kWh/m,
+charging 0.001 kWh/s, initial charge uniform in [0.25, 1]), and one registry name per slot drawn uniformly (charging
+only with an active battery). It runs 4 simulated hours (`run.warm_up` 0) with `PlantInvariants` and the plant's KPIs.
+
+**The gate.** `uv run --all-extras python benchmarks/plant_policy_safety.py --worlds 1000 --first 9961000 --jobs 4
+--limit 600`, under `timeout 7200`: exit status 0, 2743 s, median 7.9 s a world and at most 106.1 s, with invariants,
+4 worker processes (`uptime` before: load averages 1.26 2.30 2.26; after: 3.84 4.40 4.45).
+
+| Outcome | Worlds |
+|---|---|
+| completed | 811 |
+| stood still (W82, `limit` 600 s, a value not measured) | 175 |
+| `deadlock` | 5 |
+| `battery_depleted` | 9 |
+| `invalid_decision`, `stalled` | 0 |
+| a wait for a lane zone, a deadlock naming one | 0 |
+| cut by the wall-clock limit, raised | 0, 0 |
+
+By policy: traffic `StandardTrafficPolicy` 506 worlds (0 deadlocks, 4 depletions), `WaitOnly` 494 (5 deadlocks, 5
+depletions); charging `EnergyAware` 278 (0 deadlocks, 9 depletions), `ThresholdThenFull` 268 (4 deadlocks, 0
+depletions), none (battery inactive) 454 (1 deadlock); rest `NearestParking` 1000 (5 deadlocks, 9 depletions). The
+battery is active in 546 worlds.
+
+No deadlock under `StandardTrafficPolicy`. The five under `WaitOnly`, with their diagnoses:
+
+- Three of W71's first residual (four vehicles head-on across two two-place nodes): seed 9961490 at 14295.221
+  (AB-1 and AB-2 hold `H0:0`, AB-3 and AB-4 `H0:1`, each pair asking for the other node; a cross aisle), seed 9961527
+  at 1594.713 (AB-1 and AB-4 hold `B:5`, AB-3 and AB-5 `B:4`), seed 9961776 at 7762.171 (AB-2 and AB-3 hold `B:5`,
+  AB-1 and AB-4 `B:4`); in the two on backbone B, the vehicles on `B:4` ask for `aisle:W0` with `B:5`.
+- Two of one other shape, seed 9961007 at 2416.168 and seed 9961508 at 5009.212: a vehicle in a line's dead-end
+  branch and a vehicle crossing a rack aisle. In 9961007, AB-2, on a rest move after a drop-off in staging, is routed
+  from `W2:out` through rack aisle `W2` (by the cross aisles `X1:2` and `X0:2`) towards its parking and holds
+  `aisle:W2`; AB-3, whose A mission into `W2` was confirmed before, has picked its pallet on the line node `L1` and
+  waits there for `aisle:W2`; AB-2, free on its rest move, is then given the next pallet of `L1` (2396.9) and waits on
+  `W2:in` for `A:3`, `L1` (the dead-end claim). Held: AB-2 `aisle:W2`, `W2:in`; AB-3 `L1`. Requested: AB-2
+  `A:3~W2:in`, `A:3`, `A:3~L1`, `L1`; AB-3 `aisle:W2`, `A:3~L1`, `A:3`. 9961508 has the same diagnosis with AB-4 in
+  place of AB-2 (its events were not traced). The
+  aisle rule counts a vehicle crossing an aisle as in it, but cannot keep it out: the crossing begins after the A
+  mission into the aisle was confirmed and before that vehicle claims the aisle. Neither names a lane zone.
+
+The nine depletions are all under `EnergyAware` (the default reserve 0 covers no rest or make-way move; plan 1's
+docstring), seeds 9961106, 9961367, 9961512, 9961532, 9961546, 9961587, 9961798, 9961885, 9961990.
+
+The 175 runs that stood still: none had a wait open at its end or a stuck wait, so each stood still by the second rule
+(no mission concluded for at least the last 600 s). In 154 every pallet made had been delivered (A, B and C missions
+equal, no wait): a lull in demand. In the other 21 pallets wait in the racks or in staging: in some the racks are full
+of SKUs that the order holding the only area does not need, so the lines cannot store and the plant has nothing to do
+(the drawn warehouse is small for the drawn demand), in others a vehicle charges with its next mission queued, or the
+staged pallets wait for their truck. At the end of each of the 21, `ByAppointmentNearestVehicle` and
+`ByAssignmentNearestVehicle`, asked once more, answer None: no change went unasked.
 
 ## Scenario runs
 
