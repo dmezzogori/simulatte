@@ -28,6 +28,8 @@ from simulatte.intralogistics.plant import (
     plant_environment,
 )
 from simulatte.intralogistics.plant.config import PlantConfig
+from simulatte.intralogistics.plant.control import PlantController
+from simulatte.intralogistics.plant.demand import DemandFactory
 from simulatte.trace import Trace, TraceRecorder
 from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.support import (
@@ -68,15 +70,21 @@ def run_sr01(
     kpis: bool = False,
     digest: bool = False,
     config: PlantConfig | None = None,
+    controller: PlantController | None = None,
+    demand: DemandFactory | None = None,
 ) -> Recorded:
-    """SR-01 (or `config`, SR-01 with some values changed) with ``test_controller`` (W77's aisle rule on unless
-    `aisle_rule` is false) and the fixed demand of §16.1, ``PlantInvariants`` after every event, to the horizon,
-    bounded by :data:`STEPS`; with `trace`, a full trace recorded there and closed; with `kpis`, the plant's KPIs
-    attached (``Plant.attach_kpis``); with `digest`, the semantic digest enabled."""
+    """SR-01 (or `config`, SR-01 with some values changed) with `controller` (by default ``test_controller``, W77's
+    aisle rule on unless `aisle_rule` is false) and `demand` (by default the fixed demand of §16.1),
+    ``PlantInvariants`` after every event, to the horizon, bounded by :data:`STEPS`; with `trace`, a full trace
+    recorded there and closed; with `kpis`, the plant's KPIs attached (``Plant.attach_kpis``); with `digest`, the
+    semantic digest enabled."""
     config = sr01_config() if config is None else config
     env = plant_environment(config)
-    controller = test_controller(config, aisle_rule=aisle_rule)
-    plant = build_plant(env, config, controller=controller, demand=fixed_demand(orders_of(config, *SR01_ROWS)))
+    if controller is None:
+        controller = test_controller(config, aisle_rule=aisle_rule)
+    if demand is None:
+        demand = fixed_demand(orders_of(config, *SR01_ROWS))
+    plant = build_plant(env, config, controller=controller, demand=demand)
     if digest:
         env.enable_digest()
     if trace is not None:
