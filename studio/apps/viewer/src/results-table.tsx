@@ -36,13 +36,15 @@ function Diagnosis({value}: {value: unknown}) {
 }
 
 const ERROR_SUMMARY_LENGTH = 80;
-/** The message a replication ended with: its first line in the cell (cut when long), the whole text under it when
- * there is more; a dash when it has none (null, absent from an older server, empty or not text). */
+/** The message a replication ended with: its first line in the cell (cut after 80 code points when long, so no
+ * character is split), the whole text under it when there is more; a dash when it has none (null, absent from an
+ * older server, empty or not text). */
 function ErrorMessage({value}: {value: unknown}) {
   if (typeof value !== 'string' || !value.trim()) return <>—</>;
   const text = value.trim();
   const first = text.split('\n', 1)[0]!.trim();
-  const summary = first.length > ERROR_SUMMARY_LENGTH ? `${first.slice(0, ERROR_SUMMARY_LENGTH)}…` : first;
+  const chars = [...first];
+  const summary = chars.length > ERROR_SUMMARY_LENGTH ? `${chars.slice(0, ERROR_SUMMARY_LENGTH).join('')}…` : first;
   if (summary === text) return <>{text}</>;
   return <details><summary>{summary}</summary><pre>{text}</pre></details>;
 }

@@ -75,10 +75,14 @@ describe('results table', () => {
     const one = (error: unknown) => html({...report, missing: [{...report.missing[0]!, error: error as never}]});
     expect(one('ValueError: no route')).toContain('<td>ValueError: no route</td></tr>');
     expect(one('<img src=x>')).not.toContain('<img');
-    const trace = one('Traceback (most recent call last):\n  File "model.py", line 3\nValueError: <b>bad</b>');
-    expect(trace).toContain('<summary>Traceback (most recent call last):</summary>');
-    expect(trace).toContain('ValueError: &lt;b&gt;bad&lt;/b&gt;');
+    // the server sends `str(error)[:4096]`, the exception's message, which may run over several lines
+    const lines = one('no route from n1 to n7 for pallet-3\nblocked: <b>aisle W0</b>');
+    expect(lines).toContain('<summary>no route from n1 to n7 for pallet-3</summary>');
+    expect(lines).toContain('blocked: &lt;b&gt;aisle W0&lt;/b&gt;');
     expect(one('x'.repeat(200))).toContain(`<summary>${'x'.repeat(80)}…</summary><pre>${'x'.repeat(200)}</pre>`);
+    // the cut counts code points: a character outside the basic plane at the 80th place is kept whole
+    const wide = `${'x'.repeat(79)}${'\u{1F69A}'.repeat(3)}`;
+    expect(one(wide)).toContain(`<summary>${'x'.repeat(79)}\u{1F69A}…</summary>`);
     for (const value of [null, '', '  \n', 7]) expect(one(value)).toContain('<td>—</td></tr>');
   });
 });
