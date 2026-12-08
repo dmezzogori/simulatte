@@ -496,7 +496,9 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   aisle's zone, while a vehicle whose A mission into that aisle had been confirmed before waited for the zone, loaded,
   on the one-place line node; the crossing vehicle, free on its rest move, was then given the next pallet of that
   line and waited at the aisle's entrance for the line node. Under `WaitOnly` the two deadlock (the shape
-  `aisle_crossing`, 2 of the 266 congested `WaitOnly` worlds of 1,000; none under `StandardTrafficPolicy`); the
+  `aisle_crossing`, 2 of the 266 congested `WaitOnly` worlds of 1,000; no deadlock in the 258 congested worlds drawn
+  under `StandardTrafficPolicy`, but the two worlds were not run again under it, so the shape is not shown
+  resolved there); the
   reference policies' aisle rule looks only at the aisle of the slot a mission serves and cannot keep the crossing
   out, and no rule is added for it in 0.19.0. Under shared management with four AB vehicles in a longitudinal
   warehouse its relative forms with three vehicles, two waiting on a backbone node that the aisle's occupant needs
@@ -827,7 +829,13 @@ P(mono)              = Σ_z w_z × P(mono | z)
 - **D-47.** Diagnostics, before use: the profiles; the summaries of D-30; the ranking of SKUs by expected pallet
   share with their classes; and, for every pair of non-empty classes A–B, B–C and A–C, a notice when the minimum
   share of the preceding class is not greater than the maximum of the following one (ties included). Notices are
-  information, not errors, and nothing is corrected.
+  information, not errors, and nothing is corrected. (Amended by plan 4, as built, with M1 and M2 of its acceptance
+  review.) The report computes the ranking and the notices from the exact shares of the saved profiles (D-33's
+  `exact_shares`), recomputed after every edit (D-48). The ranking orders the SKUs by decreasing exact share; a share
+  within X-06's tolerance (1e-12, absolute and relative) of the one ranked before it is tied with it, and each run of
+  tied shares keeps master order. A notice treats two shares within that tolerance as tied. The saved weights are the
+  decimal text of floats, so a tie of the construction's exact targets may be broken by a rounding in either
+  direction; the tolerance keeps it a tie, and the floats of the summary never order the ranking.
 - **D-48.** After construction the user may edit supports, weights, probabilities and concentrations. Each edit is
   validated, and the summaries, class shares, ranking and notices are recomputed; the report shows the deviation of
   each SKU's and class's share from its initial target, and warns for every SKU whose initial target was positive
@@ -838,6 +846,12 @@ P(mono)              = Σ_z w_z × P(mono | z)
   refuses before the plant is built, naming D-48, a simplified-mode calibration whose fingerprint is not that of the
   current profiles and `Q`, whose target is not the current `mono_sku_percentage / 100`, or whose concentrations are
   not the saved ones (an edited `alpha`). Nothing is recalibrated implicitly: `prepare_demand` calibrates again.
+  (Amended after plan 4's acceptance review, finding I1.) In simplified mode the fingerprint also covers the
+  parameters the calibration depends on besides its target: `base_alpha_min`, `base_alpha_max`, `scale_alpha_min`,
+  `scale_alpha_max`, `max_iterations_alpha` and `mono_tolerance`, each as the exact decimal text of its value, or of
+  its default when it is absent. An edit of any of them makes the calibration stale. Staleness is tested through the
+  fingerprint and not by computing the bases again, which would compare results of `pow` across platforms. In
+  advanced mode the fingerprint covers the profiles and `Q` only, as no search runs.
 - **D-49.** The scenario saves the master order, classes and ranks, the initial targets, the profile indices, the
   parameters, the seed, the number of attempts and the final profiles. Replications use the saved profiles and do
   not rebuild them. (Amended by plan 4, P4-D3, as built.) The saved values are the configuration's own fields: the
@@ -850,7 +864,18 @@ P(mono)              = Σ_z w_z × P(mono | z)
   checks the saved profiles as validation checks manual ones, since validation reads them only in manual mode
   (X-13). `prepare_demand(config)` constructs when nothing is saved, calibrates, reports, and returns the
   configuration with the computed values marked `computed` (X-10); nothing is constructed or calibrated when a plant
-  is built.
+  is built. (Amended after plan 4's acceptance review, finding I1.) Saved profiles belong to the parameters they were
+  constructed under. The built-in generator's check and `prepare_demand` both compare the record with the current
+  configuration and refuse a stale construction, naming D-49 and the parameter: `seed` against `profile_seed`;
+  `requested_code_shares` against `code_shares`, as exact values; the classes against those D-40 and D-43 give the
+  current master order (an edit of the SKUs or of their number); the initial targets against D-42's for the current
+  `pallet_shares` and `class_share_ratio`, each class's total against its pallet share first; the number of saved
+  profiles against `profile_count`; each degree against `profiles_per_sku_min` and `profiles_per_sku_max`; and
+  `attempts` against `max_profile_attempts` (exactly, since a construction keeps the first attempt that succeeds).
+  Not checked, since the record holds no value for them: `share_split_concentration`, and a change of the per-SKU
+  bounds that keeps every recorded degree within them; both change what a new construction would draw. Given a stale
+  construction, `prepare_demand` raises instead of keeping the old profiles; the user replaces `profiles`,
+  `construction` and `calibration` with nothing and prepares again, which constructs anew.
 
 ### 5.6 Share of mono-SKU orders
 
@@ -1908,7 +1933,10 @@ there; each row says when Davide confirmed it.
 | D-22, D-44, D-45 | This document as first written: the methods named, with no rule on sums, on `sample`'s population or on the order of the subset | The methods of the stream and no other; every sum of floats `math.fsum`; `sample` over the indices 1 to Z, the subset in increasing index; D-45's X-06 check on each profile's weights and on the probabilities; weights saved as decimal text | Plan 4, P4-D1 (W53); D-45's check added after the review of Task 53 |
 | D-43 | This document as first written: silent on a class given in `skus` in automatic mode | A class that differs from this rule's is a configuration error naming both; nothing is reassigned | Plan 4, P4-D7 |
 | §2.2, D-48, D-49 | This document as first written: what is saved listed, not where; "an edit requires a new calibration" without a test of staleness | The saved profiles, the construction record and the calibration record are fields of the configuration with origin `computed`, written by `prepare_demand`; a calibration carries a fingerprint and the generator refuses one that is stale, a changed target or an edited concentration | Plan 4, P4-D3; the refusal of a changed target or concentration ruled at the review of Task 54 (D-48 and D-50 bind) |
-| D-51 | This document as first written: popularity in floats, ties by index | Popularity computed exactly from decimal text, so that a tie is exact | Ruled at the review of Task 52 (the companion's "ties by profile index" binds) |
+| D-51 | This document as first written: popularity `Σ_i p_zi × pallet_share_i`, ties by profile index, silent on how the popularity is computed | Popularity computed exactly from decimal text, so that a tie is exact | Ruled at the review of Task 52 (the companion's "ties by profile index" binds) |
+| D-47 | This document as first written: the ranking "by expected pallet share" and notices "ties included", silent on how the shares are computed | The ranking and the notices over the exact shares of the saved profiles; shares within X-06's tolerance (1e-12) tied, each run of ties in master order; never ordered by the floats of the summary | Plan 4, as built (the notices' tolerance); findings M1 and M2 of plan 4's acceptance review (the ranking, this line) |
+| D-48 | Plan 4 as built: the calibration's fingerprint over `Q` and the profiles only, so an edit of `base_alpha_min` and the search's parameters went unseen | In simplified mode the fingerprint also covers `base_alpha_min`, `base_alpha_max`, `scale_alpha_min`, `scale_alpha_max`, `max_iterations_alpha` and `mono_tolerance`, defaults filled; staleness tested through the fingerprint, not by recomputing | Finding I1 of plan 4's acceptance review, with the controller's ruling (2026-12-08) |
+| D-49 | Plan 4 as built: the construction record not compared with the configuration, so an edit of `profile_seed`, the shares or the construction's bounds kept the old profiles | The record compared with `profile_seed`, `code_shares`, the master order, `pallet_shares`, `class_share_ratio`, `profile_count`, the per-SKU bounds and `max_profile_attempts`; a stale construction refused by the check and by `prepare_demand`; `share_split_concentration` and bounds that keep every degree not checked | Finding I1 of plan 4's acceptance review, with the controller's ruling (2026-12-08) |
 | D-52 to D-54 | This document as first written: the search and its record without an order of the end checks or a record for no search | The ends evaluated first, an end within tolerance accepted (lower first), bisection as P4-D6; the record's interval, ends and steps where no search runs | Plan 4, P4-D6; the record without a search ruled at the start of plan 4's stage 6 |
 | D-60 | This document as first written: a composer "supplied", its output checked "as in D-02" | Passed to `builtin_demand`, identity and version equal to the record's, no registry, declared shares for the sizer; `q = Q` checked by the intake; only an integer zero removed; malformed output raised by the generator | Plan 4, P4-D4 and P4-D5 |
 | §15 | This document as first written: "route distance" and "the smaller index" undefined; storage and retrieval answering one candidate; the registry as the table | Distances are lengths, ties within 1e-9; indices by fleet position, creation ordinal, query order, (dock, area), never id text, plan 1's stock slots excepted; helpers answer every candidate and draw once per question; the registry's seventeen names in nine slots | Plan 4, P4-D11 to P4-D14 and the ruling on helpers of 2026-12-07 |
@@ -2136,14 +2164,34 @@ reference policies, under `WaitOnly` and the aisle zones (the acceptance record 
 - More vehicles: SR-04 with four vehicles in each fleet, three lines and six docks fails in 30 of 30 runs, every one
   W71's first residual on backbone C beside a dock or on backbone A; four AB vehicles under shared management in
   SR-04 fail in 4 of 30 (one residual, three of the `aisle_crossing` relative of G-38); SR-04 with a battery of
-  0.1 kWh, 1 of 30 (the swap of G-35). Under `StandardTrafficPolicy` none of these 943 runs, nor any other of the
-  families measured, fails.
+  0.1 kWh, 1 of 30 (the swap of G-35). Under `StandardTrafficPolicy` none of the runs of these three families fails,
+  nor any of the 943 runs of the 22 families measured under it.
 - The legality worlds (drawn plants of 1 to 3 vehicles a fleet, 4 hours): of the 266 with `congestion` under
   `WaitOnly`, 5 deadlock (three of W71's first residual, two `aisle_crossing`); of the 258 under
   `StandardTrafficPolicy`, none.
 
 `WaitOnly` stays the reference traffic policy of SR-01 to SR-04 (W85); a failed replication is reported apart and
 never averaged.
+
+### After the acceptance review
+
+The fix after plan 4's acceptance review (2026-12-08) amended three rules where they stand, each with its line in
+Appendix A:
+
+- **D-48.** A prepared configuration ignored later edits of `base_alpha_min`, `base_alpha_max` and the search's
+  parameters: the factory's check accepted them and the run drew demand from the old concentrations. The fingerprint
+  now covers them in simplified mode, so the check refuses the calibration and `prepare_demand` calibrates again
+  (`test_generator.py::test_check_refuses_a_calibration_made_under_other_parameters`).
+- **D-49.** It ignored later edits of `profile_seed`, the code and pallet shares, `class_share_ratio` and the
+  construction's bounds, and `prepare_demand` kept the old profiles and measured deviations against the old targets.
+  The record is now compared with the configuration and a stale construction is refused by both
+  (`::test_check_refuses_a_construction_made_under_other_parameters`,
+  `::test_prepare_demand_refuses_a_stale_construction`). `share_split_concentration` is not checked, nor a change of
+  the per-SKU bounds that keeps every recorded degree: the record holds no value for them, and plan 3's
+  `ConstructionRecord` is not extended in 0.19.0.
+- **D-47.** The ranking was ordered by the summary's floats, so a tie of the targets was ordered by rounding; it is
+  now ordered by exact shares with ties in master order (`::test_d47_the_ranking_keeps_master_order_in_a_tie`,
+  `test_demand_report.py::test_d47_the_ranking_orders_a_tie_by_master_order`).
 
 ### Open, and for whom
 

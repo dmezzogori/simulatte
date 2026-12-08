@@ -586,7 +586,10 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   next_order()`; or a `DemandTrace`. `prepare_demand(config)` constructs automatic profiles from the shares of three SKU
   classes (`profile_mode="automatic"`), calibrates the share of mono-SKU orders (`mono_sku_percentage`, simplified mode, or
   an `alpha` per profile in advanced mode) **once** and returns `PreparedDemand(config, report)`; a run uses the saved
-  profiles, and `build_plant` refuses unsaved profiles or a stale calibration. `report` is a `DemandReport`
+  profiles, and `build_plant` refuses unsaved profiles, a stale calibration (profiles, `Q`, target or a parameter of the
+  bases or the search edited, D-48) or a stale construction (`profile_seed`, the shares, `class_share_ratio`, the SKUs,
+  `profile_count`, a bound a degree breaks, D-49; `prepare_demand` refuses it too: replace `profiles`, `construction`
+  and `calibration` with None and prepare again). `report` is a `DemandReport`
   (`expected`, `ranking`, `notices`, `warnings`, `deviations`, `construction`, `calibration`; `report.versus(observed)`,
   `observed_summary(orders, skus, classes)`); `demand_shares(config)` gives the sizer the pallet shares. A custom composer
   (`identity`, `version`, `compose(*, skus, Q, sequence, issue, parameters, rng)`) goes to `builtin_demand(composer=)`
@@ -620,7 +623,9 @@ staging row meets it (the reference policies keep one active mission per aisle a
 without the row rule two C vehicles deadlock on the dock node of a dock with one staging area, the node before row 2's
 junction); two vehicles of one fleet with an active battery can deadlock under `WaitOnly` where one leaves its station
 to park while the other leaves the parking area to charge (the swap, W84; resolved under `StandardTrafficPolicy` in the
-minimal case, pinned in `tests/intralogistics/plant/test_swap.py`); positive `vehicle_length` is not checked against the
+minimal case, pinned in `tests/intralogistics/plant/test_swap.py`); a route that crosses a rack aisle can deadlock
+under `WaitOnly` with a vehicle waiting for that aisle (`aisle_crossing`, G-38: 2 of 266 congested legality worlds, 3 of
+30 runs of SR-04 with four shared AB vehicles; no rule added); positive `vehicle_length` is not checked against the
 rows' junctions and last legs; `cross_aisle_capacity` 1 in a transverse warehouse reopens a deadlock; `build_plant`
 refuses an environment whose warm-up is not `run.warm_up`; the plant uses the environment's seed, not `run.seed`; a
 model for experiments declares the warm-up on `@simulatte.model(warmup=...)` and calls no `configure_kpis`.

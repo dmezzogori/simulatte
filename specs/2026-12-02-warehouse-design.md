@@ -1018,7 +1018,7 @@ The decisions taken while the plans were written that plan 4 builds or consumes,
 | W57 | Holds: a registry name is its class name, one per class |
 | W59 | Holds in both reference mission policies, for fleets B and C (W83); no wait for a row in any run of plan 4. Read as built: a vehicle that waits for a row's junction names the free zone in its wait, since the zone is claimed with the leg onto the junction, and that is not a wait for the row (the record's "A wait for a lane zone") |
 | W72, W73 | Hold. With the named policies the rates of W85 were measured again (below); W72's fallback did not apply: SR-04 as given meets no deadlock |
-| W74 | Holds as recorded |
+| W74 | Holds as recorded, and is exercised by the named policies: AC-55's re-run (`test_named_scenarios.py::test_ac55_sr01_order_1_with_named_policies`) pins `B-1`'s five interrupted rest moves, B2 to B6 each starting on the node that the hand derivation gives for the move's rest (the acceptance record's "The interrupted rest moves of `B-1`") |
 | W75 | Holds: `StayInPlace` is not in the registry |
 | W76, W80 | Hold: the reference policies read only the view's listed queries and documented fields, checked by the `ast` test |
 | W77, W78, W86 | Hold: one active mission per rack aisle, one queue by opening time with W86's key built afresh at each question. In the legality benchmark a new `WaitOnly` shape, `aisle_crossing`: a route crossing a rack aisle meets a waiter for that aisle on a one-place line node (2 of 266 congested `WaitOnly` worlds); recorded by the coordinator as a `WaitOnly` limit of aisles that routes cross, no rule added (companion G-38) |

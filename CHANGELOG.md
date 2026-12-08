@@ -189,10 +189,12 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   without the row rule two C vehicles deadlock on the dock node of a dock with one staging area, W83); the parking and
   station swap (two vehicles of one fleet with an active battery, one leaving its station to park while the other leaves
   the parking area to charge) deadlocks under `WaitOnly` at a low rate per charge and is resolved under
-  `StandardTrafficPolicy` (W84, pinned); `StayInPlace` is not among the plant's named rest policies (every plant mission
-  ends on a service node, where a `Stay` is invalid under congestion; the stock slot sends the vehicle to the standard
-  search's node instead, and under free flow the rule is not checked); the length of a vehicle against the rows'
-  junctions and last legs is not checked.
+  `StandardTrafficPolicy` (W84, pinned); a route that crosses a rack aisle can deadlock under `WaitOnly` with a vehicle
+  waiting for that aisle (`aisle_crossing`: 2 of 266 congested `WaitOnly` worlds of the legality benchmark, 3 of 30
+  two-day runs of SR-04 with four shared AB vehicles; no rule is added for it); `StayInPlace` is not among the plant's
+  named rest policies (every plant mission ends on a service node, where a `Stay` is invalid under congestion; the
+  stock slot sends the vehicle to the standard search's node instead, and under free flow the rule is not checked);
+  the length of a vehicle against the rows' junctions and last legs is not checked.
 - The plant's built-in demand generator: orders composed from weighted SKU profiles with a concentration per profile,
   profiles constructed from the shares of three SKU classes, the share of mono-SKU orders calibrated, and expected and
   observed summaries (`builtin_demand`, `prepare_demand`, `demand_shares`, `DemandReport`).
@@ -201,6 +203,15 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   interpreter version and platform, not guaranteed equal between interpreter versions or platforms. To compare runs
   across interpreters or machines, record a demand trace and replay it.
 - Named reference policies for every plant slot (`REFERENCE_POLICIES`, `policy`, `plant_controller`); no slot has a default.
+  - `WaitOnly` stays the reference traffic policy of SR-01 to SR-04; name `StandardTrafficPolicy` for larger fleets and
+    for fleets that charge: over 943 measured runs it failed none, where `WaitOnly` failed 38 (four vehicles in each
+    fleet, four shared AB vehicles, a small battery).
+  - The order of service reserves, within one question, the aisles of a request passed over for the aisle rule against
+    younger requests (W88): SR-01's single line waits about 77 % longer for a pick-up (1529.3 s against 865.9 s over 50
+    runs) while completing slightly more orders; it costs nothing measurable on SR-04.
+  - `EnergyAware` at its default reserve of 0 keeps no energy for rest and make-way moves: it emptied a battery in 9 of
+    the 278 legality worlds that drew it, where `ThresholdThenFull` emptied none of 268. Give it a reserve when
+    vehicles make rest or make-way moves between charges.
 - Examples `plant_reference.py` and `plant_user_policy.py`, and the plant tutorial.
 - **Documentation.** Two guides, [Pallets, positions and missions](docs/guides/pallets-and-missions.md) and
   [Decision slots, the coordinator and the controller](docs/guides/decisions.md), the intralogistics guide and API
