@@ -156,8 +156,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   another and to the facilities' boxes and are hidden rather than overprinted, and vehicle labels give way to them,
   to one another and to the vehicles, keep their place while a vehicle moves as long as that place is free (or, with
   none free, as long as it is still the best left), and are never hidden. A parking area and a charging station count
-  the places held, taken or reserved for a vehicle on its way, on the map and in the Overview; their Overview line and
-  click detail name the reserved places and a station's queued requests.
+  the places held, taken or reserved for a vehicle on its way, on the map and in the Overview; their Overview line gives
+  the count of reserved places and the click detail names the vehicles that hold them and a station's queued requests.
 - **The plant warehouse model** (`simulatte.intralogistics.plant`; neither `import simulatte` nor `import simulatte.intralogistics`
   loads it). The finished-goods warehouse of a production plant, built from one configuration, run with the policies you
   write, and measured by one set of KPIs: production lines, a block of multi-level racks, staging areas whose rows are
@@ -213,25 +213,6 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   named rest policies (every plant mission ends on a service node, where a `Stay` is invalid under congestion; the
   stock slot sends the vehicle to the standard search's node instead, and under free flow the rule is not checked);
   the length of a vehicle against the rows' junctions and last legs is not checked.
-- Known limits of this release, deferred to the one after it:
-  - Studio's map draws a vehicle at rest like a moving one, has no legend for pallets, reservations, held floor and fleet
-    stripes, and at true size covers the staging cells with node ids and chevrons, prints a line's `L1` inside its output
-    square and sets a parking area's `P` on its corner (fitted to the window, the plant reads well).
-  - Studio's results panel shows neither `failures_by_kind` nor `removed_by_failure`, and its "Missing pairs (n)" counts
-    replications; the Overview shows no order (neither the order an area holds nor its truck nor the yard); the Events
-    panel does not follow the cursor; every `simulatte studio` start runs the model again; `simulatte view` prints its
-    link block-buffered when its output is piped.
-  - A stuck wait that lasts to the horizon is not a `stalled` failure, and M6's triggers are not reviewed: no measured
-    criterion tells a stuck wait that would clear from one that would not (W82).
-  - `benchmarks/layout_safety.py` reports 163 of 600 reservation runs of the generic random worlds in an unresolved
-    deadlock under `StandardTrafficPolicy`, as in plan 2; "resolved in every run" is the plant's result only.
-  - SR-04 is at its ceiling of service, so the named policies differ there on the line's wait for a pick-up, vehicle time,
-    yard wait and energy and not on the orders completed; a loaded variant is not added.
-  - The `stood_still` label of `plant_deadlock_survey.py`, `plant_policy_safety.py` and `plant_load.py` follows W82's
-    standstill rule as first written and labels demand lulls (71 of the 72 labelled runs of the survey); only the
-    guide's filter and `plant_reference_table.py` use the amended rule.
-  - `plant_reference_table.py` shows each run's demand trace hash and does not write the traces, so a user on another
-    platform cannot replay the table's demand; SR-04's drawn demand may differ there (W91).
 - The plant's built-in demand generator: orders composed from weighted SKU profiles with a concentration per profile,
   profiles constructed from the shares of three SKU classes, the share of mono-SKU orders calibrated, and expected and
   observed summaries (`builtin_demand`, `prepare_demand`, `demand_shares`, `DemandReport`).
@@ -260,6 +241,25 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   energy, printed by `benchmarks/plant_reference_table.py` (twelve runs in a fresh process each, at most three at once,
   135 s; SR-04 to 1,209,600 s, the companion's warm-up and a window of seven days, `--sr04-observation 2592000` for its
   window) so that it can be regenerated.
+- Known limits of this release, deferred to the one after it:
+  - Studio's map draws a vehicle at rest like a moving one, has no legend for pallets, reservations, held floor and fleet
+    stripes, and at true size covers the staging cells with node ids and chevrons, prints a line's `L1` inside its output
+    square and sets a parking area's `P` on its corner (fitted to the window, the plant reads well).
+  - Studio's results panel shows neither `failures_by_kind` nor `removed_by_failure`, and its "Missing pairs (n)" counts
+    replications; the Overview shows no order (neither the order an area holds nor its truck nor the yard); the Events
+    panel does not follow the cursor; every `simulatte studio` start runs the model again; `simulatte view` prints its
+    link block-buffered when its output is piped.
+  - A stuck wait that lasts to the horizon is not a `stalled` failure, and M6's triggers are not reviewed: no measured
+    criterion tells a stuck wait that would clear from one that would not (W82).
+  - `benchmarks/layout_safety.py` reports 163 of 600 reservation runs of the generic random worlds in an unresolved
+    deadlock under `StandardTrafficPolicy`, as in plan 2; "resolved in every run" is the plant's result only.
+  - SR-04 is at its ceiling of service, so the named policies differ there on the line's wait for a pick-up, vehicle time
+    and yard wait and not on the orders completed; a loaded variant is not added.
+  - The `stood_still` label of `plant_deadlock_survey.py`, `plant_policy_safety.py` and `plant_load.py` follows W82's
+    standstill rule as first written and labels demand lulls (71 of the 72 labelled runs of the survey); only the
+    guide's filter and `plant_reference_table.py` use the amended rule.
+  - `plant_reference_table.py` shows each run's demand trace hash and does not write the traces, so a user on another
+    platform cannot replay the table's demand; SR-04's drawn demand may differ there (W91).
 - **Documentation.** Two guides, [Pallets, positions and missions](docs/guides/pallets-and-missions.md) and
   [Decision slots, the coordinator and the controller](docs/guides/decisions.md), the intralogistics guide and API
   revised, the four examples, the building tutorial and both agent skills rewritten for the new layer; the guides
