@@ -3,8 +3,9 @@
 - **Status:** draft, 2026-12-02. Companion of the [warehouse design](2026-12-02-warehouse-design.md): the design
   decides the architecture; this document is the normative reference for the rules of the plant model. Plan 3 (the
   configuration, the sizer, the builder, the plant's rules and slots, the demand trace, the KPIs and the failures)
-  implements it on `feature/warehouse`; the built-in demand generator and the named reference policies are plan 4's
-  and are not implemented. What the building corrected in this document is in "Amendments from plan 3", at the end.
+  implements it on `feature/warehouse`, and plan 4 the built-in demand generator and the named reference policies.
+  What the building corrected or added in this document is in "Amendments from plan 3" and "Amendments from plan 4",
+  at the end.
 - **Scope:** the plant layer, `simulatte.intralogistics.plant` (design W21): geometry and network, sizing formulas,
   parameters and defaults, demand, production, storage, staging, trucks, fleets, energy, measures, reference
   policies, reference scenarios with worked numbers, and acceptance cases.
@@ -31,9 +32,12 @@
   wait and the time since the last mission (W82; M-13), give the view its row queries and state the one-place node
   before a junction at a dock (W83; F-34, G-34, G-38), state the measured rates of deadlock (G-36, G-38), state the
   parking and station swap as a known limit (G-35), break the ties of W78's order of service by a key read from the view
-  (§15, F-34) and amend M-10 to what is built. The last task of plan 3 checked every amended rule against what was
-  built; its corrections (X-12, F-13, F-24, F-33, §15, R-06, R-08, M-10) are marked where they stand and gathered, each
-  with its reason, in "Amendments from plan 3".
+  (§15, F-34) and amend M-10 to what is built. W88, a ruling of the same day and delegation, adds to W78's order of
+  service a reservation within one question of the slot (§15). The last task of plan 3 checked every amended rule
+  against what was built; its corrections (X-12, F-13, F-24, F-33, §15, R-06, R-08, M-10) are marked where they stand
+  and gathered, each with its reason, in "Amendments from plan 3". The last task of plan 4 checked them again against
+  the generator and the reference policies; its additions (X-24, §2.2, D-22, D-43 to D-45, D-48, D-49, D-51 to D-54,
+  D-60, §15, F-34, G-38, §16.3) are marked where they stand and gathered in "Amendments from plan 4".
 
 ## 1. Conventions
 
@@ -162,6 +166,16 @@ the admissible demand parameters:
 | `max_iterations_alpha` | P | int | > 0 | 100 |
 | `mono_tolerance` | P | real, probability | > 0 | 10⁻⁸ |
 
+Computed values of the composition (added by plan 4, P4-D3; D-48, D-49, D-54). They are stored in the configuration
+with origin `computed`, written by `prepare_demand` and never by the builder:
+
+| Parameter | Kind | Type | When |
+|---|---|---|---|
+| saved profiles (`profiles` in automatic mode) | C | as the manual profiles, with `alpha` once calibrated | automatic mode, after construction (D-49) |
+| `construction` | C | record: classes, ranks, initial targets, requested and effective code shares, degrees, attempts, seed | automatic mode, after construction (D-49) |
+| `alpha_z` | C (simplified) | real, the decimal text of `sigma × b_z` | simplified mode, after calibration (D-51) |
+| `calibration` | C | record: mode, target, bases, interval, ends, steps, `sigma`, error, expected mono-SKU share, fingerprint | after calibration, in both modes (D-48, D-54) |
+
 ### 2.3 Production and lead parameters
 
 | Parameter | Kind | Type and unit | Range | Default |
@@ -278,6 +292,14 @@ The charging threshold is a parameter of the charging policy, not of the plant (
 
 - **X-23.** The lower bound of a support is the value of a `constant` and the `min` of a `uniform` or a
   `triangular`.
+- **X-24.** (Added by plan 4, P4-D2, as built in `plant/draws.py`.) The built-in generator draws each form from its
+  stream with one method of `random.Random`: `constant` draws nothing; `exponential(mean)` is `expovariate(1 / mean)`;
+  `uniform(min, max)` is `uniform(min, max)`; `triangular(min, mode, max)` is `triangular(min, max, mode)`, the
+  standard library's order of arguments; `gamma(shape, scale)` is `gammavariate(shape, scale)`. The parameters are
+  converted from their decimal text to floats once, when the draw is set up. A reference policy that chooses among `n`
+  candidates draws P-04's index `floor(random() × n)`, one `random()` per question whatever `n`, also when there is
+  no candidate (the draw is then made and not used). What these draws give for a seed holds on one interpreter
+  version and platform (D-04).
 
 ## 3. Geometry and network
 
@@ -438,7 +460,8 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   `WaitOnly`. (Amended by W73's addition and W85, 2026-12-07: the first example also forms between a backbone node and
   the access of an internal cross aisle, `B:5` and `H1:out` or `H1:out` and `X0:1` in SR-03A, where that access is the
   gate between the warehouse and the staging rows. Its measured rate is in "Amendments from plan 3", under G-36: about 1
-  in 50 one-hour runs of SR-03A under random demand, and more with more vehicles through one gate.) A user policy that
+  in 50 one-hour runs of SR-03A under random demand, and more with more vehicles through one gate. Measured again by
+  plan 4 with the named reference policies: "Amendments from plan 4", under G-36.) A user policy that
   sends a vehicle to a row another vehicle holds answers for what follows; the reference policies never do (F-34, W59).
   Waiters for a rack aisle (G-38) stand on the node before the aisle's junction, mostly a backbone or cross-aisle node,
   where the first two cases apply. W72 removed the third as a deadlock: its shape needs a single-place neighbour of a
@@ -467,7 +490,17 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   deadlock in the investigation's counts) has this shape. The node before a junction can be a one-place service node,
   not only `L1` but the dock node when a dock has one area (G-34, W83). Where a row's junction is also an aisle's
   junction, a vehicle leaving the row may wait for the aisle on the row's access node and so hold the row (reasoned
-  from the claim rules, not run; the same shape existed under the corridor; SR-03A and SR-04 have no such node). This
+  from the claim rules, not run; the same shape existed under the corridor; SR-03A and SR-04 have no such node).
+  (Added by plan 4, from its legality benchmark.) A route may cross a rack aisle: in a drawn plant of the benchmark a
+  vehicle on a rest move after a drop-off in staging was routed through a rack aisle towards its parking and held the
+  aisle's zone, while a vehicle whose A mission into that aisle had been confirmed before waited for the zone, loaded,
+  on the one-place line node; the crossing vehicle, free on its rest move, was then given the next pallet of that
+  line and waited at the aisle's entrance for the line node. Under `WaitOnly` the two deadlock (the shape
+  `aisle_crossing`, 2 of the 266 congested `WaitOnly` worlds of 1,000; none under `StandardTrafficPolicy`); the
+  reference policies' aisle rule looks only at the aisle of the slot a mission serves and cannot keep the crossing
+  out, and no rule is added for it in 0.19.0. Under shared management with four AB vehicles in a longitudinal
+  warehouse its relative forms with three vehicles, two waiting on a backbone node that the aisle's occupant needs
+  (3 of 30 runs of the review's `sr04-shared` family under `WaitOnly`, none under the standard policy). This
   is infrastructure, not a rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock
   two vehicles inside an aisle, and `PlantInvariants` checks that no two vehicles are on the nodes of one aisle zone.
   `WaitOnly` stays the reference traffic policy (§15, W85); it does not make the plant free of deadlock, and the
@@ -705,6 +738,13 @@ fail if the limit is reached
   3. With `n = Q` and `m = 1`, for each SKU i of `S_z` except the last, in order: `x_i = binomialvariate(n,
      min(1, max(0, theta_i / m)))`, `n = n − x_i`, `m = m − theta_i`; stop drawing when `n = 0`. The last SKU gets
      the remaining `n`.
+
+  (Amended by plan 4, P4-D1, as built in `plant/profiles.py`.) The draws are the methods of the stream named here,
+  `random`, `gammavariate` and `binomialvariate`, and no other; nothing re-implements them. Every sum of floats is
+  `math.fsum`: the prefix sums of step 1, computed once for the generator, and the normaliser of step 2. A profile of
+  one SKU gives `Q` pallets of it after the draw of step 1, with no other draw (D-21). A SKU whose `a_i` is 0 in floats
+  (a weight that underflows) is drawn as the others and gets `theta_i = 0`. The probability of step 3 is 0 when `m` is
+  not positive.
 - **D-23.** Profiles, weights, probabilities and concentrations are scenario configuration: fixed across
   replications and through the warm-up, independent of the time, of earlier orders and of the operational state.
   Concentrations are not redrawn per order. Observed frequencies may differ from the probabilities; nothing
@@ -757,7 +797,9 @@ P(mono)              = Σ_z w_z × P(mono | z)
 - **D-43.** Classes and ranks: in the master order of `skus`, the first `n_A` SKUs are class A, the next `n_B`
   class B, the rest class C; the rank within a class is the position in the master order. Ids are compared by
   this order, never lexicographically. Classes assigned here are never reassigned from expected or observed sales,
-  and an A SKU need not outsell a B SKU.
+  and an A SKU need not outsell a B SKU. (Amended by plan 4, P4-D7.) In automatic mode a SKU record of `skus` that
+  names a class other than the one this rule gives it is a configuration error, reported before any draw and naming
+  the SKU, the class given and the class derived; nothing is reassigned.
 - **D-44.** Supports, with the stream `random.Random(derive_seed(profile_seed, "demand.profiles"))`, kept across
   attempts. Before any attempt: at least one active SKU, and `active SKUs × profiles_per_sku_max ≥ profile_count`;
   otherwise the incompatibility is reported. Per attempt, for each active SKU in master order: its degree is
@@ -765,13 +807,21 @@ P(mono)              = Σ_z w_z × P(mono | z)
   replacement (`sample`). When every SKU has its subset, an attempt in which some profile is empty is discarded and
   the next attempt starts. After `max_profile_attempts` discarded attempts the construction fails, reporting the
   attempts; this is not a proof that no construction exists. Supports need not be distinct, need not hold two SKUs,
-  and a SKU need not be excluded from any profile. `profile_count ≤ sku_count` is not required.
+  and a SKU need not be excluded from any profile. `profile_count ≤ sku_count` is not required. (Amended by plan 4,
+  P4-D1.) `randint` and `sample` are the methods of the stream; the population of `sample` is the profile indices 1
+  to Z in increasing order (`range(1, Z + 1)`), and the subset drawn is taken in increasing index. Every problem found
+  before the first draw (D-41, D-43, this rule's precondition) is reported at once.
 - **D-45.** Weights: for each active SKU i in master order, its target share `p_i` is split over its profiles,
   taken in increasing index, by a symmetric Dirichlet with parameter `share_split_concentration` (normalised
   `gammavariate(share_split_concentration, 1)` draws); with one profile it takes the whole share without a draw.
   With `J_zi = p_i × a_zi`: `w_z = Σ_i J_zi` and `p_zi = J_zi / w_z`, which preserves `Σ_z w_z × p_zi = p_i`. The
   construction checks the shares (X-06), finiteness and positivity; a numerical zero fails the construction rather
-  than deactivating a SKU.
+  than deactivating a SKU. (Amended by plan 4, P4-D1, as built.) The draws are one
+  `gammavariate(share_split_concentration, 1)` of the stream for each profile of the SKU, in increasing index,
+  normalised by their `math.fsum`; `w_z` is the `math.fsum` of the profile's `J_zi` in master order. The check of
+  X-06 is made on the weights of each profile and on the probabilities, each of which must sum to 1 within X-06's
+  absolute and relative tolerance of 1e-12; a failure names what does not sum to 1 and its sum. Weights and
+  probabilities are saved as the decimal text of their floats (S-02), with no concentration.
 - **D-46.** The ordered support of a profile is its SKUs in master order. This order is the batch order of the
   orders it composes (D-01).
 - **D-47.** Diagnostics, before use: the profiles; the summaries of D-30; the ranking of SKUs by expected pallet
@@ -782,10 +832,25 @@ P(mono)              = Σ_z w_z × P(mono | z)
   validated, and the summaries, class shares, ranking and notices are recomputed; the report shows the deviation of
   each SKU's and class's share from its initial target, and warns for every SKU whose initial target was positive
   and whose expected share the edit made zero. Nothing is rebalanced. An edit requires a new calibration in
-  simplified mode (D-50) or new summaries in advanced mode.
+  simplified mode (D-50) or new summaries in advanced mode. (Amended by plan 4, P4-D3, as built.) A calibration
+  belongs to the profiles and `Q` it was made for: its record carries a fingerprint, `sha256:` over `Q` and each
+  profile's SKUs, weights and probability as exact decimal text, the concentrations excluded. The built-in generator
+  refuses before the plant is built, naming D-48, a simplified-mode calibration whose fingerprint is not that of the
+  current profiles and `Q`, whose target is not the current `mono_sku_percentage / 100`, or whose concentrations are
+  not the saved ones (an edited `alpha`). Nothing is recalibrated implicitly: `prepare_demand` calibrates again.
 - **D-49.** The scenario saves the master order, classes and ranks, the initial targets, the profile indices, the
   parameters, the seed, the number of attempts and the final profiles. Replications use the saved profiles and do
-  not rebuild them.
+  not rebuild them. (Amended by plan 4, P4-D3, as built.) The saved values are the configuration's own fields: the
+  master order is `skus`, the parameters and the seed are the composition's, the final profiles are `profiles` (each
+  with its id `P1` … `PZ`, its support in master order, its weights and probability as decimal text and, once
+  calibrated, its `alpha`), and the record of the construction, `construction`, holds the classes, the ranks within
+  their class, the initial targets as exact decimal text, the requested and the effective code shares (D-41), each
+  active SKU's degree, the number of attempts and `profile_seed`. In automatic mode the built-in generator uses only
+  saved profiles with their record and refuses, before the plant is built, a configuration that lacks either; it
+  checks the saved profiles as validation checks manual ones, since validation reads them only in manual mode
+  (X-13). `prepare_demand(config)` constructs when nothing is saved, calibrates, reports, and returns the
+  configuration with the computed values marked `computed` (X-10); nothing is constructed or calibrated when a plant
+  is built.
 
 ### 5.6 Share of mono-SKU orders
 
@@ -796,7 +861,9 @@ P(mono)              = Σ_z w_z × P(mono | z)
 - **D-51.** Bases: rank the profiles by popularity `Σ_i p_zi × pallet_share_i`, descending, ties by profile index;
   the profile of rank r gets `b_r = base_alpha_min × (base_alpha_max / base_alpha_min)^((r − 1) / (Z − 1))`, and
   `b = base_alpha_min` when Z = 1. No random factor. The concentrations are `alpha_z = sigma × b_z` with one common
-  scale `sigma > 0`.
+  scale `sigma > 0`. (Amended by plan 4, as built.) The popularity is computed exactly, from the decimal text of the
+  saved weights and of the exact pallet shares of D-33, so that a tie is a tie of the exact values and float rounding
+  never decides one. A concentration is saved as the decimal text of the float product `sigma × b_z` (S-02).
 - **D-52.** Calibration: `P(mono)` of D-30 does not increase with `sigma`. Over
   `[scale_alpha_min, scale_alpha_max]`, if `P(mono)` at the lower end is below the target, or at the upper end
   above it, by more than `mono_tolerance`, the target is not reachable in the search interval. Otherwise bisect on
@@ -811,6 +878,19 @@ P(mono)              = Σ_z w_z × P(mono | z)
   The target is not changed. The report gives the mode, the target, the bases, the search interval, the
   iterations, the final error, the concentrations, the expected mono-SKU share and the observed one.
 
+  (Amended by plan 4, P4-D6, as built in `plant/profiles.py`.) D-52's search evaluates `P(mono)` at the two ends of
+  the search interval first, and accepts an end within `mono_tolerance` of the target, the lower end first; then it
+  declares the target unreachable when the lower end's value is below it or the upper end's above it; then it
+  bisects, the midpoint being `exp((log lo + log hi) / 2)`, and a value above the target moves the lower bound up.
+  D-53's degenerate case admits only a `mono_sku_percentage` equal to 100 as an exact decimal. The calibration's
+  record (`calibration`, D-48) holds the mode, the target, the bases, the search interval, the values at its ends,
+  each step of the search as (`sigma`, `P(mono)`), `sigma`, the final error, the expected mono-SKU share and the
+  fingerprint. Where no search runs, the interval is the configured (`scale_alpha_min`, `scale_alpha_max`), the ends
+  are the values at the two ends where they were computed and the expected share twice where they were not, and the
+  steps are empty: in advanced mode (no target, bases, `sigma` or error), in D-53's case (`sigma` absent, each
+  `alpha_z = b_z`), and when an end is accepted. The observed mono-SKU share is the report's comparison with a run's
+  orders (D-31), not part of the record.
+
 ### 5.7 Custom composer
 
 - **D-60.** With `composition = custom` the user supplies a composer: it receives the SKU list, `Q`, the order's
@@ -818,6 +898,20 @@ P(mono)              = Σ_z w_z × P(mono | z)
   sequence of (SKU, quantity) pairs or an ordered mapping: no duplicate SKUs, non-negative integer quantities
   summing to `Q`. Zeros are removed without reordering. An invalid output stops the run as in D-02. The class,
   profile and mono-SKU rules of §5.3 to §5.6 do not apply to it.
+
+  (Amended by plan 4, P4-D4 and P4-D5, as built in `plant/generator.py`.) A composer is an object passed to
+  `builtin_demand(composer=...)`, with `identity`, `version` and a method `compose(skus, Q, sequence, issue,
+  parameters, rng)`; its identity and version must equal those of the configuration's custom record, which supplies
+  its parameters, and the factory's check refuses before the plant is built a composer that is missing or not the
+  record's, or one given with a composition by profiles. There is no registry of composers. A composer may declare
+  `pallet_shares` as decimal text, which `demand_shares` normalises exactly and hands to the sizer (S-04). The
+  generator declares `Q` as its order size, so the intake checks `q = Q` at each issue with the other checks of D-02.
+  Only an entry of two items whose quantity is the integer 0 is removed (a quantity `False` is not a zero); every
+  other output goes into the order unchanged and is reported by the intake at the issue, naming the generator
+  `custom:<identity>@<version>`. An output that is neither a sequence of pairs nor a mapping is reported by the
+  generator itself, as a demand error, when it draws the order, one interarrival before the issue. The composer
+  draws only from the stream it is given, so replacing it changes no draw of the arrival process or the truck
+  times (D-04).
 
 ### 5.8 Trace and visibility
 
@@ -1320,7 +1414,7 @@ area, station or parking area).
 | Retrieval | `RandomPallet` | Uniform among the available pallets of the SKU |
 | Retrieval | `FifoPallet` | The available pallet of the SKU with the earliest warehouse entry |
 | Retrieval | `NearestPallet`, `FarthestPallet` | The available pallet of the SKU whose node has the shortest, or the longest, route distance to the destination position |
-| Missions A and B | `ByAppointmentNearestVehicle` | A requests (pallets ready on lines) and B requests (assigned orders' SKUs with positive residual; destination per A-31) in one queue by the request's opening time (W78): an A request opens when its pallet is ready (`PlantView.ready_at(pallet)`), a B request, one per SKU of the order's composition with a positive residual, when its order is assigned its area (`ShippingOrder.assigned_at`); ties go to retrieval first (it feeds a truck with an appointment), then by pallet id for A (its number, `PlantView.ordinal`, never the text of the id) and by order id and position for B (the order's sequence, then the SKU's position in its composition): a stateless key read from the view, no counter (W86, replacing W78's ties by request id, since the plant has no request id). The order by appointment is not a key of the queue; it agrees with it wherever production and area assignment follow the appointments (as written first, A requests by appointment went before B requests by appointment; W78 replaced that). For the first request that can be served: the free vehicle of the right fleet nearest by route distance to the pallet, the slot from the storage slot or the pallet from the retrieval slot; a B request whose destination lies in a held row cannot be served (F-34), and a request whose rack slot lies in an aisle held for the vehicle is passed over and keeps its place (W77); one mission per answer, no queues |
+| Missions A and B | `ByAppointmentNearestVehicle` | A requests (pallets ready on lines) and B requests (assigned orders' SKUs with positive residual; destination per A-31) in one queue by the request's opening time (W78): an A request opens when its pallet is ready (`PlantView.ready_at(pallet)`), a B request, one per SKU of the order's composition with a positive residual, when its order is assigned its area (`ShippingOrder.assigned_at`); ties go to retrieval first (it feeds a truck with an appointment), then by pallet id for A (its number, `PlantView.ordinal`, never the text of the id) and by order id and position for B (the order's sequence, then the SKU's position in its composition): a stateless key read from the view, no counter (W86, replacing W78's ties by request id, since the plant has no request id). The order by appointment is not a key of the queue; it agrees with it wherever production and area assignment follow the appointments (as written first, A requests by appointment went before B requests by appointment; W78 replaced that). For the first request that can be served: the free vehicle of the right fleet nearest by route distance to the pallet, the slot from the storage slot or the pallet from the retrieval slot; a B request whose destination lies in a held row cannot be served (F-34), and a request whose rack slot lies in an aisle held for the vehicle is passed over and keeps its place (W77); within one question a request passed over for the aisle rule reserves the aisles that blocked it against every younger request (W88, below the table); one mission per answer, no queues |
 | Missions C | `ByAssignmentNearestVehicle` | Trucks at docks by assignment sequence number; pallets of the current column by decreasing row, skipping those in a held row (F-34); the free C vehicle nearest by route distance, restricted by dedication; one mission per answer, no queues |
 | Rest | `NearestParking` | The nearest compatible parking area by route distance with a free place |
 | Charging | `ThresholdThenFull(threshold=0.20)` | At a decision point, for an idle or ready vehicle whose level is below the target, if `level / E_max ≤ threshold`: charge to 1, at the compatible station of least route cost among those whose energy the level covers, or else at the compatible station of least route cost; a full station queues the vehicle (E-07) (W54) |
@@ -1329,6 +1423,46 @@ area, station or parking area).
 
 A free vehicle has no mission in progress and none queued, is not destined to charge, and is idle or on a move of
 F-14.
+
+(Amended by plan 4, as built in `plant/reference.py`; P4-D11 to P4-D14, W88.)
+
+- **Distances and ties (P4-D11).** "Route distance" is a length, whatever the router. For storage and retrieval it is
+  `PlantView.distance(origin, destination, loaded=)`, the shortest length over the plant's network composed with
+  in-row paths, ignoring vehicles; `RandomNearestSlot`'s nominal time is that loaded distance from the pallet's
+  position over `v_loaded_A` plus `level_height / v_lift_loaded_A`. For the choice of a vehicle it is
+  `PlantView.route_length`, the length of the route the fleet's router gives that vehicle from where a mission that
+  picks up at the origin would start (`start_node(agv, pick_up=origin)`, W69). A candidate without a route is left
+  out. Two distances, in metres, or nominal times, in seconds, within 1e-9 of each other are a tie (X-06's geometric
+  tolerance): a group holds the least value left and every value within 1e-9 of it.
+- **Indices (P4-D12).** The "smaller index" is, for a vehicle, its position in its fleet; for a pallet, its creation
+  ordinal (`PlantView.ordinal`); for a slot or a position, its order in the view's query; for an area, (dock, area).
+  Never the text of an id (`AB-10` comes after `AB-9`). Plan 1's stock slots that the registry names
+  (`NearestParking`, `ThresholdThenFull`, `EnergyAware`) are generic and break their ties by the text of the vehicle's
+  id, so from ten vehicles in a fleet `AB-10` precedes `AB-2` there; no reference scenario has ten vehicles in a fleet.
+- **Helpers.** A storage or retrieval policy answers every candidate, best first, so that a missions slot that passes
+  over the first takes the next. A policy that draws (`RandomFreeSlot`, `RandomNearestSlot`, `RandomPallet`) puts the
+  drawn candidate first, then the others of its group and then the rest in the order above, and draws once per
+  question by X-24, from the stream `attach` gave it (`policy.storage` or `policy.retrieval`, R-02); a second
+  `attach` is refused, so that one instance serves one plant (P4-D14). `FifoPallet`'s warehouse entry is the end of
+  the pallet's drop-off into its rack slot, or its creation for a pallet that never entered a slot by a drop-off.
+- **The order of service of `ByAppointmentNearestVehicle` within a question (W88).** The queue is walked by its key
+  at each question (one call of the slot's `decide`). A request passed over because of the aisle rule (W77: a
+  candidate's slot or pallet in an aisle held for its vehicle, or already reserved) reserves the aisles that blocked it
+  against every younger request of either kind: no slot and no pallet in a reserved aisle is given to them. A
+  candidate refused for its aisle reserves that aisle also when it was refused for its row too; a request offered no
+  candidate (no free vehicle, no stock, no free slot, no destination, its row held for every free vehicle) reserves
+  nothing. Nothing is kept from one question to the next, so a later question of the same round starts with no
+  reservation. A B request whose destination's row is held for every free B vehicle is passed over without asking
+  the retrieval slot; otherwise each pallet the retrieval slot answers is offered, in its order, to its nearest free
+  vehicle. The storage and retrieval slots are asked only for a request with a free vehicle, once per request and
+  question. The cost in a single-aisle plant: the A vehicle leaves the aisle and parks between its missions (in
+  SR-01's first order, by hand, the sixth A mission concludes at 936.8 s against 756.9 s without the reservation, the
+  sixth B mission at 994.9 s against 1101.0 s).
+- **The registry (P4-D13, W57).** `REFERENCE_POLICIES` names, by slot, every class of the table and also
+  `EnergyAware` (charging), `StandardTrafficPolicy` (traffic), `FastestRouter` and `CongestionAwareRouter` (routing):
+  seventeen names in nine slots, each the class name, one per class. `policy(slot, name, **params)` builds one, and
+  `plant_controller` takes a name or an object per slot and fills no slot it is not given (W7). `StayInPlace` is not
+  in it (W75).
 
 - **F-34.** Rows and the reference mission policies (W59). A staging row is held, for a vehicle v, while another
   mission that is confirmed and not concluded has its staging-side position in the row (the destination of a B
@@ -1358,7 +1492,20 @@ F-14.
   by the request's opening time (W78), ties to retrieval first, then by pallet id for A and by order id and position for
   B, a stateless key read from the view (W86): serving A first starves retrieval in a single-aisle plant.
   Like F-34 it is a rule of the reference policies and not a check of the plant: a user's policy that queues vehicles
-  for one aisle meets W71's limit (G-36) under `WaitOnly`.
+  for one aisle meets W71's limit (G-36) under `WaitOnly`. (Amended by plan 4, P4-D16 and the rulings of its Task 56,
+  as built.) The rows release at different instants: a B mission holds its row until it concludes at the end of its
+  drop-off and its vehicle then until it departs (`ROW_LEFT`); a C mission holds its row through its loaded travel
+  until it concludes at the truck. The reference policies queue no mission, so a C conclusion leaves its vehicle idle
+  and raises `VEHICLE_IDLE`, at which the freed row is asked about (with a queued follower it would raise
+  `VEHICLE_READY`, which neither mission slot listens to); no rule relies on `ROW_LEFT` to free a C row. An aisle is
+  freed for B at the mission's pick-up and by its vehicle at its departure (`AISLE_LEFT`). "No vehicle of these
+  policies waits for a row" is read as: no vehicle waits while another holds the row's zone, or behind a vehicle whose
+  earlier pending claim on the zone gates it. A lane zone is claimed with the leg onto its junction (G-34), so a
+  vehicle that waits for the junction's capacity names the zone in its wait, the zone free and asked for by no one
+  before; that is a wait for the junction, not for the row. Likewise a deadlock bears on F-34 only when a vehicle of
+  its cycle holds a lane zone, not when a waiter's request merely names the row it is about to enter. The aisle rule
+  looks at the aisle of the slot a mission serves, not at the aisles a route crosses; a rest move routed through a
+  rack aisle can meet a waiter for that aisle on a one-place line node (G-38's known limits).
 
 A `Stay` for a vehicle on a service node is invalid (F-13). The stock rest policy `StayInPlace` of the design is not
 among the plant's named rest policies in 0.19.0 (W75). Every plant mission ends on a service node (a rack's aisle
@@ -1497,8 +1644,10 @@ the capacity stays 48: no rack is added. SR-03B-S exercises the other direction 
 **SR-03A-D** runs SR-03A with the policies of SR-01. Under shared management `ByAppointmentNearestVehicle` takes the A
 and B requests in one queue by opening time (W78), ties to retrieval first, then by pallet id for A and by order id and
 position for B (W86), and gives each to the nearest free AB vehicle,
-one mission per answer, without queues, never into an aisle held for that vehicle (W77).
-The static and the dynamic parts are judged separately.
+one mission per answer, without queues, never into an aisle held for that vehicle (W77), with W88's reservation within
+a question (§15). The static and the dynamic parts are judged separately. (Amended by plan 4.) SR-03A inherits SR-01's
+interarrival of 600 s; AC-53 and plan 4's survey run SR-03A-D with a constant interarrival of 300 s, under which the
+built-in generator issues eleven orders, from 300 to 3300 s.
 
 ### 16.4 SR-04: load
 
@@ -1754,6 +1903,19 @@ there; each row says when Davide confirmed it.
 | D-72, F-22 | W76 as first ruled: a slot reads the demand's laws and never a realisation, a rule kept by convention only | What a policy may read is the view's listed queries and the listed fields of the objects they return, anything else being outside the benchmark; the links of the plant's holders, a fleet and the plant's rules to the coordinator or production are private; the demand trace keeps recording an order's deviation at its issue | W80, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding I2) |
 | M-13 | This document as first written: no measure of a standstill; a run that stands still to its horizon is reported as a completed run | M-13: the age of the oldest traffic wait open at the window's end and the time since the last mission concluded; a stuck wait to the horizon is not a `stalled` failure in 0.19.0 and is listed for the release after, with the measurement it needs | W82, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding I6) |
 | R-08, AC-34 | This document as first written: a run that fails before `t_0` has an empty window "with every count 0" | The counts of `PlantKPIs` are 0; `FleetKPIs` and `TrafficKPIs` report nothing, since the window was not observed (a count of a window that was observed is 0, W81) | W81, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding I3) |
+| G-35 | This document as first written: silent on two vehicles of one fleet moving between the parking area and the station | The parking and station swap is a known limit under `WaitOnly`, pinned, with its rate and `StandardTrafficPolicy` as what resolves it; the generic claim rule for a dead-end branch is not changed in 0.19.0 | W84, the coordinator on Davide's delegation, 2026-12-07 (review of stage 5, finding T2); the line added by plan 4, Task 60 |
+| X-24 | This document as first written: X-20 gives the forms and their parameters, not how a form is drawn | The method of `random.Random` that draws each form, the order of `triangular`'s arguments, one conversion of the parameters; a policy's index `floor(random() × n)`, one draw per question | Plan 4, P4-D2 and the ruling on helpers of 2026-12-07 ("Amendments from plan 4") |
+| D-22, D-44, D-45 | This document as first written: the methods named, with no rule on sums, on `sample`'s population or on the order of the subset | The methods of the stream and no other; every sum of floats `math.fsum`; `sample` over the indices 1 to Z, the subset in increasing index; D-45's X-06 check on each profile's weights and on the probabilities; weights saved as decimal text | Plan 4, P4-D1 (W53); D-45's check added after the review of Task 53 |
+| D-43 | This document as first written: silent on a class given in `skus` in automatic mode | A class that differs from this rule's is a configuration error naming both; nothing is reassigned | Plan 4, P4-D7 |
+| §2.2, D-48, D-49 | This document as first written: what is saved listed, not where; "an edit requires a new calibration" without a test of staleness | The saved profiles, the construction record and the calibration record are fields of the configuration with origin `computed`, written by `prepare_demand`; a calibration carries a fingerprint and the generator refuses one that is stale, a changed target or an edited concentration | Plan 4, P4-D3; the refusal of a changed target or concentration ruled at the review of Task 54 (D-48 and D-50 bind) |
+| D-51 | This document as first written: popularity in floats, ties by index | Popularity computed exactly from decimal text, so that a tie is exact | Ruled at the review of Task 52 (the companion's "ties by profile index" binds) |
+| D-52 to D-54 | This document as first written: the search and its record without an order of the end checks or a record for no search | The ends evaluated first, an end within tolerance accepted (lower first), bisection as P4-D6; the record's interval, ends and steps where no search runs | Plan 4, P4-D6; the record without a search ruled at the start of plan 4's stage 6 |
+| D-60 | This document as first written: a composer "supplied", its output checked "as in D-02" | Passed to `builtin_demand`, identity and version equal to the record's, no registry, declared shares for the sizer; `q = Q` checked by the intake; only an integer zero removed; malformed output raised by the generator | Plan 4, P4-D4 and P4-D5 |
+| §15 | This document as first written: "route distance" and "the smaller index" undefined; storage and retrieval answering one candidate; the registry as the table | Distances are lengths, ties within 1e-9; indices by fleet position, creation ordinal, query order, (dock, area), never id text, plan 1's stock slots excepted; helpers answer every candidate and draw once per question; the registry's seventeen names in nine slots | Plan 4, P4-D11 to P4-D14 and the ruling on helpers of 2026-12-07 |
+| §15, §16.3 | W78 with W86: the first request that can be served is served | Within one question a request passed over for the aisle rule reserves the aisles that blocked it against younger requests; nothing kept between questions | W88, the coordinator on Davide's delegation, 2026-12-07, with the coordinator's rulings on its scope at the review of Task 56 |
+| F-34 | W59 and W83: rows held, "no vehicle waits for a row" | When B and C rows and the aisles are released and which trigger asks again; a wait for the junction that names a free zone is not a wait for the row; a deadlock bears on F-34 only when a vehicle of its cycle holds a lane zone | Plan 4, P4-D16; the coordinator's rulings at the review of Task 56; the classifier corrected at the review of Task 57 |
+| G-38 | The known limits of an aisle zone as plan 3 measured them | A route that crosses a rack aisle (`aisle_crossing`) can deadlock under `WaitOnly` with a waiter for that aisle; no rule added in 0.19.0 | Plan 4, Task 56 (its legality benchmark); recorded as a `WaitOnly` limit by the coordinator, 2026-12-07 |
+| G-36, G-38 | The rates measured with plan 3b's test policies (W85) | Measured again with the named policies: none in 401 runs of SR-03A-D, in the 450 runs and on SR-04 as given; failures with more vehicles a fleet, all resolved under `StandardTrafficPolicy` | Plan 4, Task 57 ("Amendments from plan 4") |
 
 ## Amendments from plan 3
 
@@ -1923,3 +2085,75 @@ keyword `no_corridor` of `ReservationController`, W72, and the diagnosis kept in
 - **M-10.** Plan 1's `FleetKPIs` counts the travel inside a truck in `time_service`, since the vehicle's state stays
   `service` through the phases of a truck service. `PlantKPIs` follows M-10 for a mission's service time and distances.
   (Settled by W87, 2026-12-07: M-10 is amended to what is built, and this is no longer a deviation.)
+
+## Amendments from plan 4
+
+Written on 2026-12-08 by the last task of plan 4 (Task 60), on the code of `dd9ed5a2`. Plan 4 built the built-in
+demand generator (§5.2 to §5.7: `plant/draws.py`, `profiles.py`, `construction.py` and `generator.py`) and the named
+reference policies of §15 with their registry (`plant/reference.py`), and ran the reference scenarios with named
+policies only (the acceptance record of plan 4, `specs/research/2026-12-02-warehouse-4-acceptance.md`). Each addition
+and each correction is marked where it stands, "(Amended by plan 4 …)" or "(Added by plan 4 …)", and has a line in
+Appendix A. No rule of plans 1 to 3 changed its content: what plan 4 adds states what the plan's decisions (P4-D1 to
+P4-D18) and the rulings of its building fixed and the companion left open.
+
+### What was checked
+
+The rules amended while the plans were written and by the rulings of 2026-12-06 and 2026-12-07, each against the code
+of plan 4 and its tests (paths under `tests/intralogistics/plant/`):
+
+| Rule | Amended by | As built |
+|---|---|---|
+| D-04, R-05 | W53 (P4-D1), ruled by Davide on 2026-12-02 | Holds. The generator and the construction draw with the methods of `random.Random` that D-22, D-44 and D-45 name, from their streams, and re-implement none; every sum of floats is `math.fsum`. An `ast` check holds the five modules to it (`test_draws.py`: no module-level function of `random`, no `env.rng`, a `random.Random` constructed only by `construction.py`, no built-in `sum` of floats). No test pins a draw across interpreters: the pinned digests of SR-01, SR-02 and SR-03A come from fixed demand, and the drawn run is compared only within one process and across hash seeds (`test_named_scenarios.py::test_r05_*`). Observed once on bigboss (the record's "Demand across interpreters"): AC-31's plant (SR-01 with automatic profiles, interarrival exponential(600)), `run.seed` 20261129, gave the same saved profiles and the same demand trace, `sha256:99395afe…`, on CPython 3.12.8, 3.14.3 and 3.15.2 and PyPy 3.12.15; one seed and five orders, which is no guarantee for another seed or plant |
+| R-02 | Plan 3 (streams), plan 4 (P4-D14) | Holds. The generator's four streams are `demand.interarrival`, `demand.composition`, `demand.lead_time` and `demand.deviation`, reached through `DemandContext.stream`; `build_plant` gives each slot that defines `attach` its stream `policy.<slot>` once (`test_registry.py::test_build_plant_attaches_the_policy_streams`), and a second `attach` raises (P4-D14). The states of the demand streams are equal at the end of runs under two controllers (`test_generator.py`) |
+| F-24 | W55 (P4-D8), W59 (P4-D16), W77 | Holds: the mission trigger sets hold `PLACE_FREED`, `ROW_LEFT` and, for A and B, `AISLE_LEFT`, and C holds `MISSION_REVOKED`; the reference mission policies listen to them. In SR-02 the first A mission is confirmed at 814.1 s, the instant `A-1` leaves its station (`test_named_scenarios.py::test_sr02_runs_to_its_horizon_with_named_policies`, Review Focus 4) |
+| §15, charging row | W54 (P4-D9, P4-D10) | Holds: the registry's `ThresholdThenFull` and `EnergyAware` are plan 1's classes, unchanged |
+| §15, §16.1, routing name | W57 (P4-D13) | Holds: every registry name is its class name, one per class; the routing reference is `ShortestDistanceRouter` (`test_registry.py::test_every_name_of_the_registry_resolves_to_its_class`) |
+| F-34 | W59 (P4-D16), W83 | Holds: both mission policies never assign a staging-side position in a row held for the chosen vehicle (`view.row_of`, `view.held_rows`), `ByAssignmentNearestVehicle` for fleet C as `ByAppointmentNearestVehicle` for fleet B; the pinned C deadlock at a dock with one area does not form with the rule (`test_reference_missions.py::test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock`). No wait for a row (`held` or `gated`) in the suite's 40 legality worlds, the benchmark's 1,000, the 450 runs of P4-D18 and the 401 of the SR-03A survey. Added: when each kind of row is released, and what "waits for a row" counts (F-34, amended) |
+| F-34's neighbourhood, §15 | W72's second half as W77, W78, W86, W88 | Holds as `ByAppointmentNearestVehicle`: one queue by the key `(opening time, 0, sequence, position)` for B and `(opening time, 1, ordinal)` for A, built afresh at each question; a slot or pallet in an aisle held for the vehicle is passed over; W88's reservation within a question (`test_reference_missions.py::test_w88_the_reservation`, `::test_a_reserved_aisle_refuses_a_younger_b_request`, `::test_a_refusal_for_the_row_alone_reserves_nothing`). SR-01's first order matches its hand chronology under W88, 165 events with no difference (`test_named_scenarios.py::test_ac55_sr01_order_1_with_named_policies`). Added to §15: W88 and the readings of its building |
+| §15, `StayInPlace` | W75 | Holds: not in the registry; a user may pass it as an object |
+| D-72, F-22 | W76, W80 | Holds: the reference policies read only the view's listed queries and the documented fields of what they return (the `ast` check of `test_draws.py::test_w80_the_policy_modules_read_only_the_view_and_draw_by_random`); `RandomNearestSlot` reads fleet A's speeds from `view.config` (W76) |
+| D-02 | W79 | Holds: the generator computes `appointment = issue + L` as the float sum and nothing else, so the intake accepts every lead `L ≥ k` (`test_generator.py::test_w79_a_lead_equal_to_k_never_breaks_d02`); SR-01's drawn runs, lead 1200 s equal to `k`, issued every order |
+| M-13 | W82 | Holds: every measurement of plan 4 records `traffic_wait_open_max` and `time_since_last_mission`, and the runs that stood still are read one by one (the record: none a standstill of the plant; lulls of the drawn demand, plants too small for their demand) |
+| G-34, G-38 | W83 | Hold: the one-place dock node before row 2's junction is where the pinned C deadlock forms; the named C policy keeps the row rule |
+| G-35 | W84 | Holds: the swap's minimal case deadlocks under `WaitOnly` in each of its three delays and is resolved under `StandardTrafficPolicy` (one deadlock, victim `B-2`); in the review's `sr04-battery` family 1 of 30 runs under `WaitOnly` is the swap, none under the standard policy. Appendix A gains the line this rule lacked |
+| G-36, G-38, rates | W73, W85 | Measured again with the named policies (below) |
+| §15, F-34, §16.3 | W86 | Holds: the key above, read from the view; no request object, id or counter |
+| M-10 | W87 | Holds: SR-04's mission times are `PlantKPIs`' (the record's "SR-04 measurements") |
+| §16.4 | P4-D17 | Holds: the reference policies scan the view's queries linearly; SR-04 measured to `t_1` on three seeds, with and without a trace, under both traffic policies and under the profiler; the policies' `decide` is 18.8 % of a profiled traced run (the record) |
+
+### G-36 and G-38: the rates with the named reference policies
+
+The rates of "Amendments from plan 3", under G-36, were measured with plan 3b's test policies. With the named
+reference policies, under `WaitOnly` and the aisle zones (the acceptance record of plan 4):
+
+- SR-03A-D: 0 failures in 201 runs at a constant interarrival of 300 s and 0 in 200 runs under random demand
+  (interarrival exponential(300); seeds 9960200 to 9960599 and AC-53's 20261129). It would occur with probability
+  about 1.8 % if the named policies failed 1 run in 50, so their rate is likely below W85's figure, which stays the
+  reading of the test policies; a one-sided 95 % upper bound on it is about 1.5 %. The review's 50 seeds of SR-03A
+  under random demand give none either.
+- The aisle investigation's nine families, 450 runs (its seeds): none fails. SR-04 as given, three seeds to `t_1`:
+  none fails and no deadlock is met.
+- More vehicles: SR-04 with four vehicles in each fleet, three lines and six docks fails in 30 of 30 runs, every one
+  W71's first residual on backbone C beside a dock or on backbone A; four AB vehicles under shared management in
+  SR-04 fail in 4 of 30 (one residual, three of the `aisle_crossing` relative of G-38); SR-04 with a battery of
+  0.1 kWh, 1 of 30 (the swap of G-35). Under `StandardTrafficPolicy` none of these 943 runs, nor any other of the
+  families measured, fails.
+- The legality worlds (drawn plants of 1 to 3 vehicles a fleet, 4 hours): of the 266 with `congestion` under
+  `WaitOnly`, 5 deadlock (three of W71's first residual, two `aisle_crossing`); of the 258 under
+  `StandardTrafficPolicy`, none.
+
+`WaitOnly` stays the reference traffic policy of SR-01 to SR-04 (W85); a failed replication is reported apart and
+never averaged.
+
+### Open, and for whom
+
+- **Davide.** P4-D5 deserved his ruling and has none of its own; it stands as built. W88 and the rulings of the
+  stage that built plan 4 (the acceptance record's Decisions) were taken by the coordinator on his delegation or by
+  the stage's controller and are his to overturn.
+- **A later release.** An index in the reference policies (P4-D17): the storage scan of `RandomNearestSlot` and the
+  view's scan of every issued order in `PlantView.orders()`, whose cost grows with the horizon; either must keep its
+  choices and ties and pass a comparison against the linear version (§16.4). A rule for routes that cross a rack aisle
+  (G-38's `aisle_crossing`). The swap of G-35.
+- **Not verified.** Whether drawn demand agrees or differs between interpreter versions in general: the record holds
+  one observation, in which it agreed (D-04 above); D-04's statement stands as written. Plant runs with vehicles of
+  positive length.

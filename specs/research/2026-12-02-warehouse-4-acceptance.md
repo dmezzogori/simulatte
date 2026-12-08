@@ -5,15 +5,122 @@ Each task of plan 4 that changes or deletes a test, or runs a gate, adds to this
 
 ## Result
 
-To be written by Task 60.
+Plan 4, the built-in demand generator and the named reference policies (Tasks 51 to 60), is accepted on the code of
+`dd9ed5a2`, the head of stage 6 after the fix rounds of its reviews. Task 60 completed this record on 2026-12-08 and
+changed no code: it ran the release gates, checked the companion and the design against what was built and amended
+them, and filled Evidence and Decisions.
+
+- **What is built.** In `simulatte.intralogistics.plant`: `draws.py` (the draw of each distribution form and P-04's
+  index), `profiles.py` (profiles, the composer of D-22, the summaries, the mono-SKU calibration), `construction.py`
+  (the automatic construction of profiles from three SKU classes), `generator.py` (`builtin_demand`, custom composers,
+  `prepare_demand`, `demand_shares` and the demand report) and `reference.py` (a reference policy for every slot,
+  `REFERENCE_POLICIES`, `policy` and `plant_controller`); three benchmarks (`plant_policy_safety.py`,
+  `plant_deadlock_survey.py`, `plant_load.py`); two examples, a tutorial, the guide's sections, API pages, skills and
+  the changelog (Task 59). Everything is additive (W2): no interface of plans 1 to 3 changed.
+- **The gate of design §11, row 4.** The reference scenarios run with named policies only. SR-01's first order matches
+  the chronology derived by hand under W88 before any run, 165 events with no difference (AC-55's re-run); SR-02
+  charges as AC-48 says and confirms the first A mission at 814.1 s through `PLACE_FREED`; SR-03A-D holds AC-53 for its
+  seed; SR-04 runs to `t_1` on its three seeds under `WaitOnly` with no failure and no deadlock (AC-54, measured).
+- **Deadlocks under `WaitOnly` with the named policies** (W85's gate). None in P4-D18's 450 runs; none in 201 runs of
+  SR-03A-D at constant demand and none in 200 under random demand (the gate allowed 10 of each, of W71's first residual
+  only). `StandardTrafficPolicy` failed none of 943 runs over 22 families, resolving every deadlock that `WaitOnly` met
+  with more vehicles a fleet (four families, 38 failures under `WaitOnly`); the guide names it for larger fleets and
+  fleets that charge. W88 makes SR-01's single line wait about 77 % longer for a pick-up (1529.3 s against 865.9 s
+  over 50 runs) while completing slightly more orders, and costs nothing on SR-04.
+- **Legality.** No `invalid_decision`, `stalled` or wait for a row in the suite's 40 drawn worlds and the benchmark's
+  1,000 (Gates: the benchmark's 1,000 worlds again on `dd9ed5a2`, every count equal to Task 56's).
+- **Acceptance cases** (Evidence). The ten cases plan 4 owns have their tests or record and pass, and its three
+  regressions too; with plan 3's table every case of §17 has its test.
+- **Release gates** (Gates). All pass on `dd9ed5a2`: the whole suite, 9,049 passed with coverage 99.41 %; lint, format
+  and types clean; the documentation builds; the no-subscriber overhead on CPython 3.14.3 within both limits (at worst
+  +6.9 % against a limit of +12.5 %), at a load below 2; the legality benchmark's 1,000 worlds exit 0 with every count
+  equal to Task 56's; the PyPy lane, 8,914 passed on its first run.
+- **Demand across interpreters.** One observation, AC-31's plant on seed 20261129: the same profiles and the same
+  demand trace hash on CPython 3.12.8, 3.14.3 and 3.15.2 and PyPy 3.12.15. It shows no difference where one could have
+  appeared; it is not a guarantee, and W53 stands.
+- **Changed expectations.** No expectation about the library changed. Three tests of plans 1 to 3 pin more because
+  plan 4 added to what they enumerate (the docs' run blocks and the plant package's exports), listed with the
+  refactorings that changed none.
+- **Amendments.** Companion, "Amendments from plan 4": X-24 (the draw of each form), §2.2's computed values, D-22 and
+  D-43 to D-45 (the draws and the checks as built), D-48 and D-49 (what is saved and when a calibration is stale),
+  D-51 to D-54 (exact ties, the search and its record), D-60 (composers), §15 (distances, ties, indices, helpers, W88,
+  the registry), F-34 (when rows are released, what a wait for a row is), G-38 (`aisle_crossing`), §16.3, the rates of
+  G-36 measured again, and the Appendix A line G-35 lacked (W84). Design, "Amendment at the end of plan 4": every
+  decision of plan 4 checked, §6.4 and §6.5 as built, §10 and §11 row 4, and the status line.
+
+Open, and for whom:
+
+- **Davide.** W88 and the rulings of the stage (Decisions) were taken on his delegation or by the stage's controller
+  and are his to overturn. P4-D5, which the plan named as deserving his ruling, has none and stands as built.
+- **A later release.** An index for the reference policies' storage scan and for `PlantView.orders()` (P4-D17); a rule
+  for routes that cross a rack aisle (`aisle_crossing`); the swap of W84; a stuck wait to the horizon as a failure
+  (W82).
+- **Plan 5.** The plant drawn in Studio.
+- **Not verified.** Drawn demand across interpreters beyond the one observation; CPython 3.13 and the browser specs on
+  the final tree; plant runs with vehicles of positive length; `aisle_crossing` under `StandardTrafficPolicy` (its two
+  worlds were `WaitOnly` worlds and were not rerun); the CI workflows on this branch (nothing was pushed).
 
 ## Changed expectations
 
-None so far. Every test of plans 1 to 3 whose expectation changes, and every test deleted, is listed here with its test id, the old and the new expectation, and the cause as a task number and a design or companion item.
+Checked by Task 60 with `git diff 7cf385da..HEAD -- tests/` (`7cf385da` is the base of stage 6, the code plan 4 started
+from): seven test files of plans 1 to 3 changed, and no test of plans 1 to 3 was deleted. No expectation about the
+library's behaviour changed. Three tests changed what they pin because plan 4 added to what they enumerate; the other
+changes refactor tests (the two refactorings the plan allows among them) or add tests, and change no expectation.
+
+| Test | Old | New | Cause |
+|---|---|---|---|
+| `tests/test_docs_run_blocks.py::test_intralogistics_run_blocks_match_example_files` | the examples page embeds six scripts, `intralogistics_simple.py` to `plant_warehouse.py` | eight: the two new plant examples, `plant_reference.py` and `plant_user_policy.py`, follow in document order | Task 59 (`01e299d2`), design §8 |
+| `tests/test_docs_run_blocks.py::test_the_run_blocks_of_the_fleet_layer_guides_execute` | `plant.md` has 4 `{ .run }` blocks (the count is the escape guard) | 6 | Task 59 (`01e299d2`), design §8: the guide's sections on the generator and the reference policies |
+| `tests/core/test_public_api.py::test_the_plant_package_exports_its_configuration_and_its_entry_points` | the expected subset of `plant.__all__` | the same subset and `builtin_demand`, `prepare_demand`, `demand_shares`, `DemandReport`, `Composer`, `REFERENCE_POLICIES`, `policy` and `plant_controller` (every name asserted before is still asserted) | Tasks 54 to 56, added by Task 59 (`01e299d2`), design §6.4 and §6.5 |
+
+The other changes, with no expectation changed:
+
+- `tests/intralogistics/plant/test_sr01.py` and `test_chronology.py` (`43536d63`, Task 57's commit of its own):
+  `run_sr01` gained `controller=` and `demand=` with plan 3's defaults, and plan 3's AC-55 comparison became the
+  function `compare(fixture, recorded, by_vertical=False)` with `expected_kpis`, `assert_run_kpis` and
+  `assert_window_kpis`. The values that `test_ac55_sr01_order_1_matches_its_chronology` pins (171 events, `env.now`
+  3600, order 1's deadline 2400, arrival 1800, lateness and yard wait 0, dock stay 252.3, C time 42.05) are pinned as
+  before; removed lines are lines moved into the shared functions.
+- `tests/intralogistics/plant/test_sizing.py` (`4ade5f14`, Task 54's fix round): `test_sr01_worked_sizing`'s
+  dictionary of expected values moved to the module constant `SR01_SIZING`, unchanged, so that AC-42 reuses it.
+- `tests/intralogistics/plant/support.py` (`0336f8c3` and `3e437d74`, Tasks 54 and 56): it re-exports `FixedComposer`,
+  `SR01_POLICIES`, `named_controller` and `AsFirstWorded` from `named.py`; no helper of plan 3 changed.
+- `tests/intralogistics/test_examples.py` (`01e299d2`, Task 59): three tests added for the two new examples; no test
+  of the earlier examples changed.
+
+Plan 4's own tests whose expectations moved during the stage (fix rounds after reviews) are in the task reports and
+the "Reference policies" and "Scenario runs" sections above: the legality counts split by congestion (Task 56), and
+`shape_of`'s lane rule (Task 57, `827c1fd0`, which relabelled 5 rows of `sr04x-drawn` and 1 of `sr04-shared` from
+`lane` to `residual`).
 
 ## Demand across interpreters
 
-To be written (Task 60).
+Task 60, 2026-12-08, recorded as documentation and not as a gate (W53, companion D-04). One observation: the plant of
+the fourth determinism run, AC-31's plant and that of `examples/plant_reference.py`
+(`test_named_scenarios.drawn_config()`: `prepare_demand(test_generator.ac31_config()).config`, SR-01 with 12 SKUs,
+code shares 0.2, 0.3, 0.5, pallet shares 0.5, 0.3, 0.2, four profiles, degrees 1 to 2, simplified mode at 45 %, `Q` 6,
+interarrival exponential(600), lead 1200 s equal to `k`, `profile_seed` 9960710), one seed (`run.seed` 20261129), the
+named policies (`named_controller(config)`), the built-in demand (`builtin_demand()`), run to 3600 s. On bigboss (Apple
+M4 Pro, macOS 27.2.1, arm64), code of `dd9ed5a2`, each interpreter in its own environment made outside the worktree
+(`UV_PROJECT_ENVIRONMENT=/tmp/t60bench/venv-<python> uv sync --dev --python <python> --frozen`, the project installed
+editable from the worktree), by a scratch script run with `uv run --frozen --python <python>` (kept under the stage's
+git-ignored `scratch60/interp/`, with its outputs), load averages 2.65 before and 2.60 after.
+
+| Interpreter | Construction (attempts; saved profiles' hash) | `sigma` | Orders issued | Run | `demand_trace.sha256` |
+|---|---|---|---|---|---|
+| CPython 3.12.8 | 1; `44e9745e6292b08d…` | 0.38494153156599814 | 5 | to 3600, no failure, 4,055 steps | `sha256:99395afec5c2f53c48c7f63e6e84db599c3d78c92a5fa680309a7d16404114ce` |
+| CPython 3.14.3 (the project environment) | 1; `44e9745e6292b08d…` | 0.38494153156599814 | 5 | to 3600, no failure, 4,055 steps | the same |
+| CPython 3.15.2 | 1; `44e9745e6292b08d…` | 0.38494153156599814 | 5 | to 3600, no failure, 4,055 steps | the same |
+| PyPy 3.12.15 (8.0.1) | 1; `44e9745e6292b08d…` | 0.38494153156599814 | 5 | to 3600, no failure, 4,055 steps | the same |
+
+**They agree.** The four interpreters constructed the same profiles (D-44's `randint` and `sample` and D-45's
+`gammavariate` from `profile_seed`; the degrees drawn were 1 and 2), calibrated the same `sigma`, and drew the same five
+orders: issues 678.03, 910.75, 1176.26, 2822.95 and 3534.81 s, four orders of six pallets of SKU `1` and one of
+`[("6", 1), ("11", 5)]`, which exercised D-22's Dirichlet and one `binomialvariate`. Every field the script printed is
+equal but the interpreter's name. This is one seed and five orders: it shows no difference where one could have
+appeared (`randint` was rewritten in 3.14, `sample` in 3.13, `binomialvariate` changed in 3.15, PyPy's samplers are its
+own), and it is not evidence that drawn demand agrees across interpreters for other seeds or plants. Nothing is
+changed: D-04 and W53 stand as written, and identical demand across interpreters still comes from a recorded trace.
 
 ## Reference policies
 
@@ -126,7 +233,7 @@ The counts below are the rerun's.
 | `deadlock` | 5 |
 | `battery_depleted` | 9 |
 | `invalid_decision`, `stalled` | 0 |
-| a wait for a row (`held` 0, `gated` 0), a deadlock naming a lane zone | 0 |
+| a wait for a row (`held` 0, `gated` 0), a deadlock in which a vehicle of the cycle holds a lane zone | 0 |
 | cut by the wall-clock limit, raised | 0, 0 |
 
 By congestion and traffic policy: with `congestion`, 524 worlds, `StandardTrafficPolicy` 258 (0 deadlocks, 2
@@ -809,13 +916,158 @@ run, under a load of about 40, before the script sampled the load during a run),
 `.out.txt`; `uv run --all-extras python benchmarks/plant_load.py --summary <files>` prints them again, with each
 profile's overhead.
 
+## Evidence
+
+The acceptance cases of companion §17 that plan 4 owns, and its regressions of cases plan 3 owns (plan 3, Task 50's
+table), each with its test and the commit that added it. A path without a directory is under
+`tests/intralogistics/plant/`. Every test listed passes on `dd9ed5a2` (Gates, the whole suite).
+
+| Case | Owner | Test | Added by |
+|---|---|---|---|
+| AC-15 | plan 4, Task 52 | `test_calibration.py::test_ac15_unreachable_and_degenerate_targets` | `fffca55b` |
+| AC-27 | plan 4, Task 53 | `test_construction.py::test_ac27_class_counts_and_their_failures` | `6a7d9a24` |
+| AC-28 | plan 4, Task 54 | `test_demand_report.py::test_ac28_zero_and_absent_skus` | `0336f8c3` |
+| AC-29 | plan 4, Task 54 | `test_generator.py::test_ac29_custom_composer_outputs`, `test_generator.py::test_ac29_a_valid_output_keeps_its_order_and_the_times_of_another_composer` | `0336f8c3` |
+| AC-31 | plan 4, Task 54 | `test_generator.py::test_ac31_constructed_shares_replications_and_an_edit` | `0336f8c3` |
+| AC-35 | plan 4, Task 54 | `test_generator.py::test_ac35_arrivals_start_after_the_first_gap` | `0336f8c3` |
+| AC-39 | plan 4, Task 54 | `test_generator.py::test_ac39_construction_is_reproducible` | `0336f8c3` |
+| AC-42 | plan 4, Task 54 | `test_generator.py::test_ac42_sr01_demand_from_the_builtin_generator` (sizing half: plan 3's `test_sizing.py::test_sr01_worked_sizing`) | `0336f8c3` |
+| AC-53 | plan 4, Task 57 | `test_named_scenarios.py::test_ac53_sr03a_d_with_named_policies` | `e24959bc` |
+| AC-54 | plan 4, Task 58 | `benchmarks/plant_load.py`, recorded under "SR-04 measurements" (three seeds to `t_1`); its smoke tests `test_plant_benchmarks.py::test_plant_load_runs_sr04_without_a_trace` and `::test_plant_load_runs_sr04_with_a_trace`; sizing half: plan 3's `test_sizing.py::test_sr04_nominal_values` | `c20238cd` |
+| AC-55, re-run | plan 3, Task 47 (owner); plan 4, Task 57 (regression) | `test_named_scenarios.py::test_ac55_sr01_order_1_with_named_policies` (plan 3's `test_chronology.py::test_ac55_sr01_order_1_matches_its_chronology` passes unchanged) | `e24959bc` |
+| AC-48, re-run | plan 3, Task 44 (owner); plan 4, Task 57 (regression) | `test_named_scenarios.py::test_sr02_runs_to_its_horizon_with_named_policies` | `e24959bc` |
+| AC-14, re-run | plan 3, Task 45 (owner); plan 4, Task 56 (regression) | `test_registry.py::test_an_experiment_by_policy_name` (experiments by policy name: equal replication indices draw the same demand under `FifoPallet` and `NearestPallet`) | `3e437d74` |
+
+Counts: plan 4 owns 10 cases, AC-15, AC-27, AC-28, AC-29, AC-31, AC-35, AC-39, AC-42, AC-53 and AC-54, all landed
+(AC-54 as a recorded measurement with its smoke tests, as plan 3's table set it); its three regressions, of AC-14,
+AC-48 and AC-55, are landed. With plan 3's table, every one of the 55 cases of §17 has its test.
+
 ## Gates
 
-To be written (Task 60).
+### Release gates on `dd9ed5a2` (Task 60)
+
+Run by Task 60 on 2026-12-08 on bigboss (Apple M4 Pro, 12 cores, 48 GB, macOS 27.2.1, arm64) with CPython 3.14.3 in
+the project environment (uv 0.13.13, ruff 0.17.6, ty 0.0.112, zensical 0.1.4). The code is that of `dd9ed5a2`: the
+working tree differed from it only by this task's edits to this record, the design and the companion, which no test,
+benchmark or build reads. Each gate ran alone, with at most four worker processes and under a `timeout`; before and
+after each, no process of the task was left and none of another session's was seen running a test or a benchmark.
+The outputs are kept, git-ignored, under `.superpowers/sdd/2026-12-02-warehouse-4-demand-and-policies/scratch60/`.
+
+| Gate | Command | Load average (1 min), start to end; time | Outcome |
+|---|---|---|---|
+| Overhead with no subscriber, CPython 3.14.3, against both baselines | the steps of CI's `bench` job, "Mode none against released and stripped 0.12.0 (gate)": `run.py --mode none --warmup 1 --repeat 5 --processes 3` on `jobshop10-u90-5k` and `jobshop10-u95-5k` for the released `simulatte==0.12.0`, its copy without `env.debug` calls (`strip_debug.py`) and the head, then `compare.py` with `--budget 0.03 --noise 0.02` and `--budget 0.105 --noise 0.02` (script `scratch60/bench/overhead.sh`; head the project environment, an editable install of `dd9ed5a2`; base and stripped environments those built for plan 3's gate after Task 48, whose dependency versions `uv.lock` has not changed since) | 1.58 to 1.70, 02:45 to 02:46, the first gate run, while the load was low | **Pass**, exit 0. u90: -24.9 % against the released 0.12.0 (limit +5.0 %), +6.9 % against the copy without `env.debug` calls (limit +12.5 %); u95: -23.9 % and +6.5 %. Head medians 0.477 s (u90) and 0.515 s (u95), IQR 0.003 and 0.005 s; released 0.635 and 0.677 s; stripped 0.446 and 0.484 s |
+| Whole suite with coverage | `timeout 1800 uv run --all-extras pytest -n 4 -p no:cacheprovider -q` | 1.99 to 2.78, 02:46 to 02:56 | **Pass**, exit 0: `Required test coverage of 99% reached. Total coverage: 99.41%`; `9049 passed, 1 skipped, 12 warnings in 614.59s (0:10:14)`. The 12 warnings are the deprecation warnings of `starlette`, `websockets` and `uvicorn` that the base has |
+| Lint, format, types | `uv run --all-extras ruff check`; `uv run --all-extras ruff format --check`; `uv run --all-extras ty check src` (the first two with no path, the whole repository, as CI's lint step) | 2.88 | **Pass**, exit 0 each: `All checks passed!`; `704 files already formatted`; `All checks passed!` |
+| Documentation | `uv run --all-extras zensical build` | 2.89 | **Pass**, exit 0: `No issues found` |
+| Legality of the reference policies, 1,000 worlds | `timeout 7200 uv run --all-extras python benchmarks/plant_policy_safety.py --worlds 1000 --first 9961000 --jobs 4 --limit 600` | 2.28 to 4.53, 02:57 to 03:42 | **Pass**, exit 0, 2,744 s, median 7.8 s and at most 104.8 s a world, invariants on, 4 worker processes. **Every count equals the record's** (Task 56's rerun, "Reference policies"): completed 811, stood still 175, `deadlock` 5 (three of W71's first residual, seeds 9961490, 9961527, 9961776; two `aisle_crossing`, 9961007 and 9961508, at the same instants with the same diagnoses), `battery_depleted` 9 (the same nine seeds), `invalid_decision` and `stalled` 0, waits for a row 0 (`held` 0, `gated` 0), a deadlock holding a lane zone 0, cut 0, raised 0; with `congestion` 524 (`StandardTrafficPolicy` 258, no deadlock, 2 depletions; `WaitOnly` 266, 5 deadlocks, 2 depletions), free flow 476 (5 depletions); by charging `EnergyAware` 278 (9 depletions), `ThresholdThenFull` 268 (4 deadlocks), none 454 (1 deadlock); `bundled` waits 798; battery active in 546 |
+| PyPy lane | `UV_PROJECT_ENVIRONMENT=/tmp/t60bench/venv-pypy-3.12 uv sync --dev --python pypy-3.12 --frozen` (an environment outside the worktree), then with the same environment `MPLBACKEND=Agg timeout 3600 uv run --frozen --python pypy-3.12 pytest tests/core tests/execution tests/intralogistics tests/layout -o addopts="-q -p no:cacheprovider" -rs` (serial, as CI's lane and as plan 1, Task 20 and plan 3, Task 50 ran it; `tests/intralogistics` holds `plant/`, plan 4's tests included) | 4.17 to 1.67, 03:43 to 04:14 | **Pass on its first run**, exit 0 (PyPy 3.12.15, 8.0.1): `8914 passed, 24 skipped, 8 warnings in 1878.10s (0:31:18)`; no failure, so the race of `test_kpi.py::test_writer_failure_propagates_on_samples` that plan 3 recorded did not show. Plan 3's run passed 8,583; the 331 more are plan 4's tests, every one passing on PyPy within its timeout (the smoke tests of the three benchmarks, whose timeouts were sized on CPython, included). The 24 skips and 8 warnings are those of plans 1 and 3's records: tests of extras the lane does not install (`starlette`, `watchfiles`, `gymnasium`, `numpy`), `test_entities.py` (every PyPy object supports weak references) and `test_windows_job.py`; the deprecation warning of PyPy's `itertools` under `copy` and `pickle` |
+| Demand across interpreters | the scratch script of "Demand across interpreters", under `uv run --frozen --python 3.12`, `3.15`, `pypy-3.12` and the project's 3.14 | 2.65 to 2.60, 02:56 to 02:57 | Documentation, not a gate: the four agree (above) |
+
+The two benchmarks of plan 4 that are not gates, `plant_deadlock_survey.py` and `plant_load.py`, were not run again:
+their results are Tasks 57 and 58's, on the same library code (`git diff d945c01d..dd9ed5a2 -- src/` is empty: nothing
+under `src/` changed after the commit Task 57's campaign ran on), and their smoke tests passed in the whole suite above.
+The generic safety benchmarks (`layout_safety.py`, `lane_safety.py`) were not run: plan 4 changed no generic code
+(`git diff 7cf385da..dd9ed5a2 -- src/` touches only six files of `src/simulatte/intralogistics/plant/`, five of them
+new). The Studio workspace was not run: plan 4 changed nothing under `studio/`.
 
 ## Decisions
 
-To be copied from the plan's "Decisions this plan takes" by Task 60.
+### P4-D1 to P4-D18, with the rulings given
+
+The decisions the plan took before it was built ("Decisions this plan takes"), each with what was ruled on it and how
+it stands. The plan named P4-D5 as deserving the maintainer's ruling; Davide confirmed P4-D8 to P4-D10 (W54, W55),
+ruled on P4-D1 (W53) and decided P4-D16 (W59) on 2026-12-02. W ids are the design's (§4).
+
+| Decision | What it decides | Ruling | As built |
+|---|---|---|---|
+| P4-D1 | Draws with the methods of `random.Random`, sums with `math.fsum`; generated demand reproducible on one interpreter version and platform (companion D-04) | Ruled by Davide on 2026-12-02 (W53), replacing a first version that re-implemented the samplers | Built (Tasks 51 to 54), held by the `ast` check of `test_draws.py`; one observation across four interpreters agreed ("Demand across interpreters") |
+| P4-D2 | The draw of each distribution form | No ruling of its own | Built (Task 51, `draws.sampler`); companion X-24 |
+| P4-D3 | The composition's configuration: saved profiles and records, `prepare_demand`, nothing constructed at build time | No ruling of its own; the stage's controller ruled at Task 54's review that D-48 and D-50 bind over the brief's fingerprint-only wording, so a stale target or an edited concentration is refused too | Built (Tasks 52 to 54); companion §2.2, D-48, D-49 |
+| P4-D4 | Custom composers passed to `builtin_demand`, identity and version equal to the record's, no registry | No ruling of its own | Built (Task 54); companion D-60 |
+| P4-D5 | Where the built-in generator's orders are checked (the intake, with the generator's `quantity`) | Deserved the maintainer's ruling; none was given. Built by plan 3, Task 38 | Used as built (Task 54: the generator declares `quantity = Q`); stands, his to overturn |
+| P4-D6 | Calibration details | No ruling of its own; the stage-6 amendment ruled the record of a calibration without a search (interval the configured bounds, ends where computed, steps empty, `sigma` None in advanced mode and under D-53) | Built (Task 52); companion D-54 |
+| P4-D7 | A class given in `skus` in automatic mode is an error | No ruling of its own | Built (Task 53); companion D-43 |
+| P4-D8 | A charged vehicle is free when it leaves its station (`PLACE_FREED`) | Confirmed by Davide on 2026-12-02 (W55); built by plan 3, Task 41 | The reference mission policies listen to it; Review Focus 4 holds in SR-02 (814.1 s) |
+| P4-D9 | Stock charging slots never answer an illegal charge | Confirmed by Davide on 2026-12-02 (W54); built by plan 1, Task 11 | Used unchanged; no `invalid_decision` in the legality worlds with a battery |
+| P4-D10 | The reference charging policy keeps plan 1's station choice | Confirmed by Davide on 2026-12-02 (W54) | Used unchanged |
+| P4-D11 | Distances are lengths; ties within 1e-9 | No ruling of its own; the stage's controller kept, at Task 55's review, `RandomNearestSlot`'s grouping within 1e-9 for every group of its answer | Built (Tasks 55, 56); companion §15 |
+| P4-D12 | Tie-break indices, never id text; plan 1's stock slots excepted | No ruling of its own | Built (Tasks 55, 56); companion §15 |
+| P4-D13 | Registry names are class names; `plant_controller` fills no slot it is not given | Confirmed by Davide on 2026-12-05 (W57, blanket confirmation) | Built (Task 56): seventeen names in nine slots |
+| P4-D14 | One plant per drawing policy; a second `attach` raises | No ruling of its own | Built (Task 55) |
+| P4-D15 | AC-55 with named policies compares rack positions by (rack, vertical, level) | Amended 2026-12-06 (W77, W78): compared with a chronology derived by hand for the named policies | Built (Task 57): 165 events, no difference; `RandomNearestSlot` drew the other side for A1, as P4-D15 allows |
+| P4-D16 | The row rule of the reference mission policies (F-34) | Decided by Davide on 2026-12-02 (W59); amended by W72, W75, W83 and W85 | Built (Task 56), for fleets B and C; no wait for a row in any run; the gate of W85 holds (SR-03A under `WaitOnly`) |
+| P4-D17 | No index in reference policies; SR-04 measures the cost | No ruling of its own | Measured (Task 58): the policies' `decide` 18.8 % of a profiled traced run; the storage scan and `PlantView.orders()` named as the scans an index would serve |
+| P4-D18 | One active mission per rack aisle and the order of service (W77, W78, W86) | Decided by the coordinator on Davide's delegation, 2026-12-06; amended by W85 and W86 (2026-12-07) and by W88 (below) | Built (Task 56); P4-D18's 450 runs, none failed (Task 57) |
+
+### W88 and the rulings of the work
+
+- **W88** (the coordinator, on Davide's delegation, 2026-12-07, after Task 55): within one round of decisions a request
+  passed over because of the aisle rule reserves the aisles that blocked it against every younger request; nothing
+  is kept between rounds. Found by the hand derivation of SR-01's first order, which showed that P4-D18 as worded
+  changed no decision of that order. Built (Task 56) in one method, `reserve`, of `ByAppointmentNearestVehicle`;
+  `AsFirstWorded` (`tests/intralogistics/plant/named.py`) turns it off for the measurements. Its cost, measured: SR-01's
+  line waits 1529.3 s against 865.9 s (orders 3.72 against 3.58); SR-04, no cost (Tasks 57 and 58, above).
+- **W88's scope is one question** (the coordinator, at Task 56's review): one call of the slot's `decide`, as the
+  derivation took it and as "the policy keeps no memory" requires; the coordinator annotated W88's row (`62a4551b`).
+  Cost if wrong: an older request that lost its free vehicle within the same round does not hold its aisle at the next
+  question of that round.
+- **A candidate refused for its aisle reserves the aisle also when it was refused for its row too; one refused for
+  its row alone reserves nothing** (the coordinator, Task 56's review).
+- **`uses_helpers=False` raises only for `ByAppointmentNearestVehicle`**, which asks the helpers (the coordinator,
+  Task 56's review).
+- **"A wait for a lane zone" is a wait in which the blocker holds the zone (`held`), or whose blocker's earlier
+  pending claim on it gates the wait (`gated`)**; a `bundled` wait, which names a free zone claimed with the leg onto
+  its junction, is a wait for the junction (the coordinator ratified the reading at Task 56's review and asked for
+  `gated` to be counted).
+- **`aisle_crossing` is a `WaitOnly` limit of aisles that routes cross; no rule is added**; it becomes a stop only if
+  it appears in the gates of SR-03A or SR-04 (the coordinator, Task 56's review). It did not appear there.
+- **A deadlock's shape is `lane` only when a vehicle of the cycle holds a lane zone** (the review of Task 57: the
+  classifier had labelled six of W71's first residuals `lane` because a waiter's request named the row it was about to
+  enter; corrected in `827c1fd0`). The gate's line of the legality table is worded so since Task 60.
+- **D-51's ties by exact popularity** (the stage's controller, Task 52's review): the profiles are ranked by
+  popularity computed exactly from decimal text, ties by index, as the companion says; the brief's float signature was
+  an argument. Cost if wrong: one function.
+- **D-48 and D-50 bind** (the stage's controller, Task 54's review): the factory's `check` refuses a calibration made
+  for another target and a saved concentration that the calibration does not give, besides a stale fingerprint. Cost
+  if wrong: an extra refusal on hand edits.
+- **D-45's X-06 check in the construction** (Task 53's review found it missing; fixed in `3e80ea45`): each profile's
+  weights and the probabilities must sum to 1 within X-06's tolerance, and code shares that do not sum to 1 are
+  refused.
+- **`RandomNearestSlot` groups every group of its answer within 1e-9** (the stage's controller, Task 55's review;
+  P4-D11).
+- **The helpers answer every candidate, one draw per question** (the coordinator's ruling on the review of stage 5,
+  point 6, in the plan's amendment of 2026-12-07; built in Task 55).
+- **A C row is released at the `VEHICLE_IDLE` of its mission's conclusion** (the plan's amendment of 2026-12-07,
+  W83, P4-D16): the reference policies queue nothing, so the conclusion raises `VEHICLE_IDLE`; no text relies on
+  `ROW_LEFT` to free a C row.
+- **The generic helper names stay exported** (`index`, `sampler`, `bases`, `calibrate`, `fingerprint`,
+  `class_counts`, `target_shares`; the stage's controller at Task 59's review: the API is unstable).
+- **Readings of Task 57 accepted by the coordinator**: the spacing families issue rows at `s`, `2s`, …; no step cap
+  where the table gives none (the wall limit bounds those runs); the fourth determinism run takes its plant from
+  `test_generator.ac31_config()`, which `examples/plant_reference.py` then reproduces
+  (`test_examples.py::test_the_two_plant_examples_share_one_plant_and_one_set_of_policies`).
+- **The rulings of the plan's "Amendment at the start of stage 6"** (the implementer session of stage 6, from its
+  audit of the plan at `7cf385da`): the `sr04` family with `run.warm_up` 0 and its rows built as `Order`s; Task 58's
+  smoke test to 200,000 s; the experiment's labels; stream states in place of draw counts in debug mode; the survey's
+  constant part with `FixedComposer` at 300 s; test timeouts; the shared chronology comparison; the calibration record
+  without a search (P4-D6 above); `test_three_rows_of_a_column_at_once` under the aisle rule; the parameters of the
+  automatic profiles of the fourth determinism run, the observation across interpreters and the legality worlds;
+  `PlantInvariants` off on the SR-04 families; the swap's minimal case as `test_swap.py` builds it; the files of the
+  benchmarks and the `CLAUDE.md` line; the pinned lines of the examples; Review Focus 3's order; the factory's
+  `check`; "the nearest-pallet order"; W88 (above); the full suite after each task with four workers.
+
+### Deferred minors that bear on the companion or the design
+
+Recorded in the stage's ledger, not fixed; none changes a rule or a result:
+
+- A weight that underflows to 0.0 in floats gets no D-32 notice (Task 52); D-22, as amended, says such a SKU gets
+  `theta_i = 0`.
+- The construction's tolerance constant duplicates validation's X-06 constant (Task 53).
+- `PlantView.orders()` filters every issued order at each call, so its cost grows with the horizon (Task 58; P4-D17).
+- `plant_load.py` copies the survey's run set-up and reads `env._seq` for the events emitted (Task 58); the smoke
+  tests' timeouts were sized on bigboss only (the PyPy lane, Gates, is their first run on PyPy).
+- Re-preparing a prepared configuration adds `origins` entries with equal values (Task 54).
+- The suite's tests of Task 55 use seeds 9960040 to 9960100, which the plan's seed ranges did not allot (Task 55).
 
 ## SR-01 order 1 chronology with named policies, reading R (reservation)
 

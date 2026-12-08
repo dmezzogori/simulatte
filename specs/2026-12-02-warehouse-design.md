@@ -9,7 +9,11 @@
   run on the final tree. Plan 3 implemented on `feature/warehouse`: its code is that of `f592cf7d` (the head of stage
   5c, after the fix wave of its final review); the commit that follows holds the amendments to this document and to
   the companion and the acceptance record, `specs/research/2026-12-02-warehouse-3-acceptance.md`, whose release gates
-  were run on that code. Plans 4 and 5 are not implemented.
+  were run on that code. Plan 4 implemented on `feature/warehouse`: its code is that of `dd9ed5a2` (the head of stage
+  6, Tasks 51 to 59 with the fix rounds of their reviews); the commit that follows holds the amendments to this
+  document and to the companion and the completed acceptance record,
+  `specs/research/2026-12-02-warehouse-4-acceptance.md`, whose gates were run on that code. Plan 5 is not
+  implemented.
 - **Baseline:** `main` at `814bde89` (version 0.18.0 released, plus CI and dependency commits; the PyPy lanes
   run PyPy 3.12).
 - **Branch:** `feature/warehouse`, from `main`. This work is the 0.19.0 release.
@@ -607,6 +611,15 @@ in the library and a user may pass it. The reference mission policies keep at mo
 (W77, W72's second half), and give a held aisle to the oldest open request whatever its fleet (W78); a user's policy
 that queues vehicles for one aisle meets W71's limit under `WaitOnly`.
 
+As built by plan 4 (`simulatte.intralogistics.plant.reference`): the missions A and B policy serves A and B requests
+in one queue by opening time (W78, W86), with W88's reservation within one question; the reference mission policies
+keep the row rule for fleets B and C (W59, W83). `REFERENCE_POLICIES` is the registry, read-only, by slot in the order
+of the plant's slots: seventeen class names in nine slots, the policies above with `EnergyAware`,
+`StandardTrafficPolicy`, `FastestRouter` and `CongestionAwareRouter`, one name per class (W57). `policy(slot, name,
+**params)` builds one, and `plant_controller(...)` takes a name or an object for each slot and fills no slot it is not
+given, so a controller that leaves a required slot empty is refused by the builder's preflight (W7). A reference policy that
+draws keeps the stream `policy.<slot>` that `build_plant` attaches to it, and serves one plant.
+
 ### 6.5 Demand
 
 A `DemandGenerator` yields `Order` records as the simulation asks for the next one: issue time, pallets per SKU
@@ -626,6 +639,18 @@ interpreter versions (the standard library's `binomialvariate` changed in CPytho
 in earlier releases, and PyPy 3.12 can differ) or between platforms' maths libraries. To give two runs identical
 demand across interpreters or machines, a demand trace recorded on one is replayed on the other; a replayed trace
 calls no generator.
+
+As built by plan 4: `builtin_demand(composer=None)` is the built-in demand factory, with a user composer for a custom
+composition (no registry of composers); its `check` refuses, before the plant is built, profiles that were not
+prepared or whose calibration is stale, and a composer that is not the configuration's. `prepare_demand(config)`
+constructs the profiles in automatic mode when none are saved, calibrates the concentrations, reports the expected
+summaries with their notices and warnings, and returns the configuration with the computed values marked
+`computed`; nothing is constructed or calibrated when a plant is built, and replications use the saved profiles.
+`demand_shares(config)` gives the sizer the exact pallet shares of the saved profiles or a composer's declared ones.
+What generated demand reproduces: for one seed, the same orders on one interpreter version and platform; between
+interpreters, nothing is promised, and a recorded demand trace gives identical demand anywhere (W53). The saved
+profiles of an automatic construction carry the profiles to another interpreter as data, so the construction's own
+draws need not be repeated there.
 
 ### 6.6 KPIs
 
@@ -969,3 +994,66 @@ The decisions taken while the plans were written that plan 3 builds or consumes,
   (companion F-22); `StayInPlace` out of the named registry (W75 as corrected); the acceptance cases it owns.
 - **Davide:** the rulings W72 to W78, W79 to W87 (2026-12-07) and the decision on `Missing.diagnosis` were taken on his delegation or by the
   stage's controller and are his to overturn.
+
+## Amendment at the end of plan 4 (2026-12-08)
+
+Plan 4 (Tasks 51 to 60) builds the plant's built-in demand generator (the draws of the distribution forms, the profiles
+and their composer, the summaries, the mono-SKU calibration, the automatic construction of profiles, custom composers
+and the demand report) and a named reference policy for every plant slot with the registry and `plant_controller`,
+and runs the reference scenarios with named policies only. Its code is that of `dd9ed5a2`. The
+[acceptance record](research/2026-12-02-warehouse-4-acceptance.md) holds the evidence, the scenario runs and
+measurements, the gates and the decisions (P4-D1 to P4-D18, W88 and the rulings of the work); the companion's
+"Amendments from plan 4" holds what the building added to the rules.
+
+### What was checked
+
+The decisions taken while the plans were written that plan 4 builds or consumes, and the rulings of 2026-12-06 and
+2026-12-07, each against the code and its tests:
+
+| Decision | As built |
+|---|---|
+| W53 | Holds. The five modules of plan 4 draw only with the methods of the `random.Random` streams they are given, call no module-level function of `random` and never `env.rng`, construct a `random.Random` only in `construction.py` (D-44's stream), and sum floats only with `math.fsum`, as an `ast` check of the suite asserts. No test pins a draw across interpreters. Observed once (the acceptance record, "Demand across interpreters"): AC-31's plant, `run.seed` 20261129, gave the same saved profiles and the same demand trace hash on CPython 3.12.8, 3.14.3 and 3.15.2 and PyPy 3.12.15; one seed and five orders, so W53's statement stands as written |
+| W54 | Holds: the registry's charging policies are plan 1's `ThresholdThenFull` and `EnergyAware`, unchanged; the legality worlds with an active battery end with no `invalid_decision` |
+| W55 | Holds: the reference mission policies listen to `PLACE_FREED`; in SR-02 the first A mission is confirmed at the instant `A-1` leaves its station, 814.1 s |
+| W57 | Holds: a registry name is its class name, one per class |
+| W59 | Holds in both reference mission policies, for fleets B and C (W83); no wait for a row in any run of plan 4. Read as built: a vehicle that waits for a row's junction names the free zone in its wait, since the zone is claimed with the leg onto the junction, and that is not a wait for the row (the record's "A wait for a lane zone") |
+| W72, W73 | Hold. With the named policies the rates of W85 were measured again (below); W72's fallback did not apply: SR-04 as given meets no deadlock |
+| W74 | Holds as recorded |
+| W75 | Holds: `StayInPlace` is not in the registry |
+| W76, W80 | Hold: the reference policies read only the view's listed queries and documented fields, checked by the `ast` test |
+| W77, W78, W86 | Hold: one active mission per rack aisle, one queue by opening time with W86's key built afresh at each question. In the legality benchmark a new `WaitOnly` shape, `aisle_crossing`: a route crossing a rack aisle meets a waiter for that aisle on a one-place line node (2 of 266 congested `WaitOnly` worlds); recorded by the coordinator as a `WaitOnly` limit of aisles that routes cross, no rule added (companion G-38) |
+| W79 | Holds: the generator computes the appointment as the float sum `issue + L`, which the intake accepts for every `L ≥ k` |
+| W81, W82 | Hold: every measurement records the counts as 0 where none occurred and the two standstill measures; no run that stood still was a standstill of the plant |
+| W83 | Holds: the named C policy keeps the row rule, and the pinned C deadlock at a dock with one area does not form with it |
+| W84 | Holds: the swap's minimal case deadlocks under `WaitOnly` and is resolved under `StandardTrafficPolicy`; companion Appendix A gains the line G-35 lacked |
+| W85 | Measured. Under `WaitOnly` with the named policies: SR-03A-D 0 of 201 runs at constant demand and 0 of 200 under random demand (gate at most 10 of each); the 450 runs of P4-D18, none; SR-04 as given, three seeds to `t_1`, none. `StandardTrafficPolicy` failed none of 943 runs over 22 families (the nine, the review's larger fleets, `sr04-battery` and the swap), resolving every deadlock that `WaitOnly` met in four of them (38 failures under `WaitOnly`), and gave the same run as `WaitOnly` on SR-04 as given; the guide names it for larger fleets and fleets that charge |
+| W87 | Holds: mission times are taken from `PlantKPIs` |
+| W88 | Built as its annotation says, one question of the slot. Measured against the reading as first worded: in SR-01 (`sr01-fixed`, 50 runs) the line waits for a pick-up 1529.3 s against 865.9 s, longer in every run, and orders completed 3.72 against 3.58 (more in 7 runs, fewer in none); in SR-04 (three seeds to `t_1`) the orders completed are equal and the lines wait 0.2 to 0.3 % less under W88. So W88 holds production back noticeably in SR-01's single aisle and not in SR-04 |
+
+### §6.4, §6.5 and §10
+
+- **§6.4.** The registry and `plant_controller` as built are added to the section ("As built by plan 4"). The
+  sentence "missions by order of appointment" names the reference policy of the first version of the design; the
+  order of service is W78's, with W86's key and W88's reservation.
+- **§6.5.** `builtin_demand`, `prepare_demand` and `demand_shares` as built, and what generated demand reproduces,
+  are added to the section.
+- **§10, as plan 4 leaves it.** A plant built from SR-01 runs to its horizon with reference policies chosen by name and
+  matches an independently derived chronology of its first order (AC-55's re-run with the named policies: 165 events
+  derived by hand under W88, no difference); a run given the demand trace of another with a different retrieval
+  policy consumes identical demand, now also with the built-in generator and policies chosen by name in an experiment
+  (`test_registry.py::test_an_experiment_by_policy_name`). Studio showing the plant with fill states is plan 5's.
+
+### §11, row 4
+
+Met: the reference scenarios SR-01 to SR-04 run with named policies only (AC-55's re-run, SR-02, AC-53, AC-54), and the
+generator's acceptance cases AC-15, AC-27 to AC-29, AC-31, AC-35, AC-39 and AC-42 pass (the record's Evidence).
+
+### Left open, and for whom
+
+- **Davide:** W88 (2026-12-07) and the rulings of stage 6 listed in the record's Decisions were taken on his
+  delegation or by the stage's controller and are his to overturn; P4-D5, which the plan named as deserving his
+  ruling, has none of its own and stands as built.
+- **A later release:** an index in the reference policies and in `PlantView.orders()` (P4-D17, measured on SR-04); a
+  rule for routes that cross a rack aisle (`aisle_crossing`); the swap of W84; a stuck wait to the horizon as a
+  `stalled` failure (W82, as recorded at the end of plan 3).
+- **Plan 5:** the plant drawn in Studio.
