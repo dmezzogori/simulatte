@@ -291,6 +291,9 @@ def test_an_experiment_by_policy_name(tmp_path: Path) -> None:
         assert sorted(traces) == [(0, 0), (0, 1), (1, 0), (1, 1)]
         assert traces[(0, 0)] == traces[(1, 0)] and traces[(0, 1)] == traces[(1, 1)]
         assert traces[(0, 0)] != traces[(0, 1)]
+        # W91: the results name each replication's demand trace by the trace's own hash.
+        listed = report.to_dict()["replications"]
+        assert {(item["configuration"], item["index"]): item["artifacts"][TRACE_FILE] for item in listed} == traces
         paired = report.paired("FifoPallet/base", 0.95)
         rows = {(row.label, row.kpi): row for row in paired}
         completed = rows["NearestPallet/base", "coordinator/orders_completed"]

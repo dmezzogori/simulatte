@@ -776,7 +776,8 @@ class RunStore:
         ``failure_diagnosis`` (the failure's diagnosis as the child stored it), read from the attempt's details; they
         are None for every other replication, and for an attempt written before the child reported them.
         ``error`` is the message the attempt ended with (a run failure's, or the text of an exception in the model),
-        None for an attempt that has none.
+        None for an attempt that has none; ``exception`` is the name of the type of the exception that ended it, None
+        for an attempt whose child did not report one (a lost worker, a store written before it was kept).
         """
         with self._transaction() as db:
             rows = db.execute(
@@ -804,6 +805,7 @@ class RunStore:
                     "stopped_at": failure.get("time") if reported else None,
                     "failure_diagnosis": failure.get("diagnosis") if reported else None,
                     "error": details.get("message") if isinstance(details, dict) else None,
+                    "exception": details.get("exception") if isinstance(details, dict) else None,
                 }
             )
         return replications
@@ -820,6 +822,21 @@ class RunStore:
         for configuration, index, name, value in rows:
             scalars.setdefault((configuration, index), {})[name] = _read(value)
         return scalars
+
+    def replication_artifacts(self, run_id: str) -> dict[tuple[int, int], dict[str, str]]:
+        """The published artifacts of the succeeded and reused replications, ``{path: sha256}`` (the hexadecimal
+        SHA-256 of the file's bytes) by ``(configuration, index)``; a replication that published none is absent."""
+        with self._transaction() as db:
+            rows = db.execute(
+                "SELECT r.configuration,r.idx,f.path,f.sha256 FROM replications r "
+                "JOIN artifacts f ON f.attempt=r.attempt WHERE r.run=? AND r.status IN ('succeeded','reused') "
+                "ORDER BY f.path",
+                (run_id,),
+            ).fetchall()
+        artifacts: dict[tuple[int, int], dict[str, str]] = {}
+        for configuration, index, path, digest in rows:
+            artifacts.setdefault((configuration, index), {})[path] = digest
+        return artifacts
 
     def _replication(self, db, run_id, configuration, index):
         row = db.execute(

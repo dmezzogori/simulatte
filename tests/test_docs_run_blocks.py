@@ -169,6 +169,11 @@ def test_the_plant_tutorials_files_run_as_the_tutorial_says(tmp_path: Path) -> N
         report = ExperimentReport(store, summary["run_id"])
         assert report.missing() == []
         paired = report.paired("FifoPallet/base", 0.95)
+        # W91: at each replication index the three configurations faced one demand, as the results show.
+        hashes: dict[int, set[str]] = {}
+        for item in report.to_dict()["replications"]:
+            hashes.setdefault(item["index"], set()).add(item["artifacts"]["demand-trace.jsonl"])
+        assert sorted(hashes) == list(range(10)) and all(len(found) == 1 for found in hashes.values())
     rows = {(row.label, row.kpi): row for row in paired}
     for label in ("NearestPallet/base", "LowestLevelPallet/base"):
         for kpi in experiment["kpis"]:

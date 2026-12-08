@@ -321,6 +321,16 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   of <project>; replay takes the request id of a replication`, and names the request when the id is an attempt id,
   where it printed the bare id (`simulatte run --reproduce` says the same). A replication that ended in an error shows
   the exception's text: `Missing.error`, `error` in `--json`, and an `errors:` section of the text output.
+- **`simulatte experiment results` shows each replication's artifacts by hash and reads a failed replication
+  plainly (W91).** Each entry of `replications` in `--json` carries `artifacts`, the SHA-256 of every file the
+  replication published (`{"demand-trace.jsonl": "sha256:..."}`, the form of `DemandTrace.sha256`, so a plant's demand
+  trace names the demand it faced), and `artifacts_total`; the text output lists the hashes by replication index with a
+  line per artifact that says whether the configurations agree at each index. The text names the configuration of a
+  replication without a result and of an error by its label, where it printed its index; an error keeps its type
+  (`KeyError: 'my bug on order order-6'`, where it printed `'my bug on order order-6'`; `Missing.exception`,
+  `exception` in `--json`); the paired table's `missing` column holds the number of missing indices, as Studio shows,
+  where it held the indices (still listed in `--json`), and a `removed_by_failure` column follows it; and a line under
+  the first table says when its rows are over different replications (`same_replications` false in `--json`).
   `build_plant`'s message for a warm-up that differs from `run.warm_up` also says what to set in an experiment.
 
 ### Removed

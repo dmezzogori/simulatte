@@ -146,6 +146,7 @@ def serve(config, connection) -> int:
             "phase": control.phase,
             "code": code,
             "message": str(error)[:4096],
+            "exception": type(error).__name__,  # str(KeyError("x")) is "'x'": the type makes it readable
             "traceback": "".join(traceback.format_exception(error))
             .encode("utf-8")[-65536:]
             .decode("utf-8", errors="ignore"),

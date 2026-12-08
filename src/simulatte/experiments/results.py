@@ -2,7 +2,9 @@
 
 Observations are the replication-level KPI scalars of succeeded or reused replications;
 samples inside a run are never read. Configuration labels, counts and the
-``mixed_runtime`` flags come from :func:`simulatte.execution.scheduler.report`.
+``mixed_runtime`` flags come from :func:`simulatte.execution.scheduler.report`. Each listed
+replication with a result also names the SHA-256 of every artifact it published (W91): the
+demand trace of a plant, for one, whose hash is the identity of the demand it faced.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ from simulatte.statistics import Estimate, Paired, bonferroni, paired, summarize
 
 # Longest ``missing`` and ``replications`` lists a rendered document carries; ``*_total`` give the full counts.
 MAX_LISTED = 1000
+# Most artifacts a listed replication names, by path; its ``artifacts_total`` gives the full count.
+MAX_ARTIFACTS = 100
 _SUCCESS = ("succeeded", "reused")
 
 
@@ -74,7 +78,8 @@ class Missing:
     kept. ``kpis`` holds the finite numbers only: a KPI that is infinite or NaN at the failure (a mean over an empty
     window, for example) is left out, so that the report stays plain JSON. ``error`` is the message its last attempt
     ended with, the failure's or the text of an exception in the model (None when the attempt kept none), so that a
-    replication in error can be read.
+    replication in error can be read; ``exception`` is the name of that exception's type (``KeyError``), None when
+    the attempt did not report one.
     """
 
     configuration: int
@@ -86,6 +91,7 @@ class Missing:
     kpis: Mapping[str, float] | None
     diagnosis: Mapping[str, Any] | None = None
     error: str | None = None
+    exception: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -98,6 +104,7 @@ class Missing:
             "kpis": None if self.kpis is None else dict(self.kpis),
             "diagnosis": None if self.diagnosis is None else dict(self.diagnosis),
             "error": self.error,
+            "exception": self.exception,
         }
 
 
@@ -125,6 +132,7 @@ class ExperimentReport:
         self._summary = scheduler.report(store, run_id)
         self._replications = store.replications(run_id)
         scalars = store.replication_kpis(run_id)
+        self._artifacts = store.replication_artifacts(run_id)
         self._kpis = sorted({name for values in scalars.values() for name in values})
         # observations[configuration][kpi][index]: a KPI a replication did not report is simply absent.
         self._observations: list[dict[str, dict[int, float]]] = [{} for _ in self._summary["configurations"]]
@@ -133,10 +141,13 @@ class ExperimentReport:
                 if _scalar(value):
                     self._observations[configuration].setdefault(name, {})[index] = float(value)
         self._succeeded = [0] * len(self._observations)
-        # The replication indices of each configuration that ended with a RunFailure.
+        # The replication indices of each configuration that have a result, and those that ended with a RunFailure.
+        self._with_result: list[set[int]] = [set() for _ in self._observations]
         self._run_failed: list[set[int]] = [set() for _ in self._observations]
         for item in self._replications:
             self._succeeded[item["configuration"]] += item["status"] in _SUCCESS
+            if item["status"] in _SUCCESS:
+                self._with_result[item["configuration"]].add(item["index"])
             if _run_failure(item):
                 self._run_failed[item["configuration"]].add(item["index"])
 
@@ -196,10 +207,21 @@ class ExperimentReport:
                 _finite(item["failure_kpis"]),
                 item["failure_diagnosis"],
                 item.get("error"),
+                item.get("exception"),
             )
             for item in self._replications
             if item["status"] not in _SUCCESS
         ]
+
+    def same_replications(self) -> bool:
+        """Whether every configuration has a result at the same replication indices, so that its pointwise rows are
+        over the same replications as every other's (a KPI that a replication did not report aside)."""
+        return all(indices == self._with_result[0] for indices in self._with_result)
+
+    def artifacts(self, configuration: int, index: int) -> dict[str, str]:
+        """The artifacts a replication with a result published, ``{path: "sha256:<hex>"}`` by path, the form of
+        ``DemandTrace.sha256``; empty for a replication without a result or that published none."""
+        return {path: "sha256:" + digest for path, digest in self._artifacts.get((configuration, index), {}).items()}
 
     def failures(self) -> dict[str, int]:
         """The count of replications that failed with a RunFailure, by kind (kinds sorted).
@@ -239,6 +261,15 @@ class ExperimentReport:
         listed = [
             item for item in self._replications if configuration is None or item["configuration"] == configuration
         ]
+
+        def entry(item: Mapping[str, Any]) -> dict[str, Any]:
+            artifacts = self.artifacts(item["configuration"], item["index"])
+            return {
+                **{key: item[key] for key in ("configuration", "index", "status", "attempt")},
+                "artifacts": dict(list(artifacts.items())[:MAX_ARTIFACTS]),
+                "artifacts_total": len(artifacts),
+            }
+
         document: dict[str, Any] = {
             "run_id": self.run_id,
             "name": self._summary["name"],
@@ -252,11 +283,10 @@ class ExperimentReport:
             "missing": [item.to_dict() for item in missing[:MAX_LISTED]],
             "missing_total": len(missing),
             "failures_by_kind": self.failures(),
-            # Dispatch order with attempt ids, so a client can open any committed replication.
-            "replications": [
-                {key: item[key] for key in ("configuration", "index", "status", "attempt")}
-                for item in listed[:MAX_LISTED]
-            ],
+            "same_replications": self.same_replications(),
+            # Dispatch order with attempt ids, so a client can open any committed replication, and the hashes of the
+            # artifacts each published, so that a reader can check that two configurations faced the same demand.
+            "replications": [entry(item) for item in listed[:MAX_LISTED]],
             "replications_total": len(listed),
         }
         if baseline is not None:

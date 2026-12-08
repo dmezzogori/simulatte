@@ -1,5 +1,6 @@
 """Headless `simulatte experiment` and `store prune` commands: one JSON envelope, SP4 exit codes, core install."""
 
+import hashlib
 import json
 import sys
 from unittest.mock import patch
@@ -10,7 +11,7 @@ from simulatte.execution.slots import SlotConfig
 from simulatte.execution.store import RunStore, _blob
 from simulatte.experiments import load_experiment
 from tests.execution.test_coordinator import project
-from tests.execution.test_scheduler import SLOW, attempts, until, write_experiment
+from tests.execution.test_scheduler import FAILING, SLOW, attempts, until, write_experiment
 from tests.execution.test_store_slots import DEFINITION, configurations, replications
 
 NO_WEB = {"starlette": None, "uvicorn": None, "watchfiles": None, "websockets": None}
@@ -177,23 +178,65 @@ def test_failure_envelopes(tmp_path, capsys):
     assert "Another coordinator" in capsys.readouterr().err
 
 
+# FAILING with its error a KeyError at seed 2, so two configurations each lose a different replication, and an
+# artifact whose bytes depend on the seed alone, the shape of a plant's demand trace.
+TWO_FAILURES = (
+    FAILING.replace('raise ValueError("model error")', "pass")
+    .replace(
+        "    env.process(process())\n",
+        "    env.process(process())\n    (env.artifacts_dir / 'demand.txt').write_text(str(env.seed))\n",
+    )
+    .replace(
+        "            if env.seed == 1 and env.now == 30:\n",
+        "            if env.seed == 2 and env.now == 30 and params.mode == 'error':\n"
+        "                raise KeyError('model error on order 6')\n"
+        "            if env.seed == 1 and env.now == 30:\n",
+    )
+)
+
+
 def test_the_results_text_shows_the_kind_and_instant_of_each_failure_and_the_count_by_kind(tmp_path, capsys):
+    """I5 and W91: the replications without a result and the errors name the configuration by its label and keep the
+    exception's type; the paired table counts the missing indices and those removed by a failure; a line says that
+    the pointwise rows are over different replications; and each artifact's sha256 is listed by replication index."""
     from simulatte.execution.slots import SlotConfig
     from simulatte.experiments import run
-    from tests.execution.test_scheduler import FAILING
 
-    spec = project(tmp_path, FAILING)
+    spec = project(tmp_path, TWO_FAILURES)
     path = write_experiment(spec.root, configurations={"grid": {"mode": ["ok", "deadlock", "error"]}})
     summary = run(path, project=spec.root, slots=SlotConfig(local=2), timeout=60)
-    assert main(["experiment", "results", summary["run_id"], "--project", str(spec.root)]) == 0
+    root = str(spec.root)
+    assert main(["experiment", "results", summary["run_id"], "--project", root, "--baseline", "mode=ok/base"]) == 0
     text = capsys.readouterr().out
+    pointwise, rest = text.split("\n\npaired differences", 1)
+    assert pointwise.splitlines()[-1] == (
+        "the rows are over different replications: mode=ok/base n 3, mode=deadlock/base n 2, mode=error/base n 2; "
+        "compare the configurations through the paired rows"
+    )
+    head, rule, *paired = rest.split("\n\n")[0].splitlines()[1:]
+    assert head.split()[-2:] == ["missing", "removed_by_failure"]
+    assert [row.split()[0] + " " + " ".join(row.split()[-2:]) for row in paired] == [
+        "mode=deadlock/base 1 1",  # index 1 is missing on one side, removed by the deadlock
+        "mode=error/base 1 0",  # index 2 is missing on one side, by an error that is not a run failure
+    ]
+    artifacts = text.split("artifacts by replication index, sha256 of each file:\n")[1].split("\n\n")[0].splitlines()
+    digests = {index: "sha256:" + hashlib.sha256(str(index).encode()).hexdigest() for index in range(3)}
+    assert [row.split() for row in artifacts[2:5]] == [
+        ["0", "demand.txt", digests[0], "all"],
+        ["1", "demand.txt", digests[1], "mode=ok/base,", "mode=error/base"],
+        ["2", "demand.txt", digests[2], "mode=ok/base,", "mode=deadlock/base"],
+    ]
+    assert artifacts[5:] == ["demand.txt: the same in every configuration at each index"]
     assert "failures by kind: deadlock 1" in text
     head, *rows = text.split("replications without a result (2):\n")[1].splitlines()
     assert head.split() == ["configuration", "index", "status", "attempt", "failure", "stopped_at"]
     deadlock, error = (row.split() for row in rows[1:3])  # the first row is the table's rule
-    assert deadlock[:3] == ["1", "1", "failed"] and deadlock[4:] == ["deadlock", "30"]
-    assert error[:3] == ["2", "1", "failed"] and error[4:] == ["-", "-"]
-    assert "errors:\n" in text and "configuration 2, replication 1: " in text and "model error" in text
-    assert main(["experiment", "results", summary["run_id"], "--project", str(spec.root), "--json"]) == 0
-    missing = envelope(capsys)["missing"]
-    assert [bool(item["error"]) for item in missing] == [True, True]  # the deadlock's message and the error's
+    assert deadlock[:3] == ["mode=deadlock/base", "1", "failed"] and deadlock[4:] == ["deadlock", "30"]
+    assert error[:3] == ["mode=error/base", "2", "failed"] and error[4:] == ["-", "-"]
+    assert text.endswith("errors:\nmode=error/base, replication 2: KeyError: 'model error on order 6'\n")
+    assert main(["experiment", "results", summary["run_id"], "--project", root, "--json"]) == 0
+    document = envelope(capsys)
+    assert [bool(item["error"]) for item in document["missing"]] == [True, True]  # the deadlock's message, the error's
+    assert document["missing"][1]["exception"] == "KeyError" and document["same_replications"] is False
+    listed = {(item["configuration"], item["index"]): item["artifacts"] for item in document["replications"]}
+    assert listed[0, 1] == listed[2, 1] == {"demand.txt": digests[1]} and listed[1, 1] == {}

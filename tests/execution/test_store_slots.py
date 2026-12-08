@@ -373,6 +373,7 @@ def test_experiment_rows_round_trip(tmp_path):
             "stopped_at": None,
             "failure_diagnosis": None,
             "error": None,
+            "exception": None,
         }
         assert store.replications(run, status="succeeded") == []
         with pytest.raises(KeyError):

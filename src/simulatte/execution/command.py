@@ -348,9 +348,17 @@ def _results_text(document):
             f"({percent} each, {document['m']} intervals)"
         )
     interval = ["n", "mean", "half-width", "lower", "upper", "state"]
+    labels = [item["label"] for item in document["configurations"]]
     lines = [f"{document['name']} {document['run_id']} {document['status']}", label]
     rows = [[item["label"], item["kpi"], item["n_succeeded"], *cells(item)] for item in document["rows"]]
     lines.append(tabulate(rows, ["configuration", "kpi", "succeeded", *interval], tablefmt="simple"))
+    if rows and not document.get("same_replications", True):
+        # A pointwise row is over the replications its configuration completed; a paired row over common indices.
+        counts = [item["counts"]["succeeded"] + item["counts"]["reused"] for item in document["configurations"]]
+        listed = ", ".join(f"{name} n {count}" for name, count in zip(labels, counts))
+        lines.append(
+            f"the rows are over different replications: {listed}; compare the configurations through the paired rows"
+        )
     if "paired" in document:
         percent = f"{document['paired_effective_level'] * 100:.4g} %"
         kind = "pointwise" if document["pointwise"] else f"Bonferroni-adjusted ({document['paired_m']} comparisons)"
@@ -358,11 +366,15 @@ def _results_text(document):
             "",
             f"paired differences, configuration - {document['baseline']}: {kind} {percent} t intervals",
         ]
+        # missing: how many indices have a result on one side only (the indices are in --json); removed_by_failure:
+        # how many indices a run failure on either side removed.
         rows = [
-            [item["label"], item["kpi"], *cells(item), ",".join(map(str, item["missing"]))]
+            [item["label"], item["kpi"], *cells(item), len(item["missing"]), item["removed_by_failure"]]
             for item in document["paired"]
         ]
-        lines.append(tabulate(rows, ["configuration", "kpi", *interval, "missing"], tablefmt="simple"))
+        header = ["configuration", "kpi", *interval, "missing", "removed_by_failure"]
+        lines.append(tabulate(rows, header, tablefmt="simple"))
+    lines += _artifacts_text(document, labels)
     if document["missing"]:
         lines.append("")
         if document["failures_by_kind"]:
@@ -371,7 +383,7 @@ def _results_text(document):
         lines.append(f"replications without a result ({document['missing_total']}):")
         rows = [
             [
-                item["configuration"],
+                labels[item["configuration"]],
                 item["index"],
                 item["status"],
                 item["attempt"] or "-",
@@ -385,13 +397,48 @@ def _results_text(document):
         errors = [item for item in document["missing"] if item["error"] and item["failure_kind"] is None]
         if errors:  # a replication in error: the exception's text; a run failure's message is its kind and diagnosis
             lines += ["", "errors:"]
-            lines += [
-                f"configuration {item['configuration']}, replication {item['index']}: {item['error']}".replace(
-                    "\n", " "
+            for item in errors:
+                error = item["error"] if item.get("exception") is None else f"{item['exception']}: {item['error']}"
+                lines.append(
+                    f"{labels[item['configuration']]}, replication {item['index']}: {error}".replace("\n", " ")
                 )
-                for item in errors
-            ]
     return "\n".join(lines)
+
+
+def _artifacts_text(document, labels):
+    """The sha256 of each replication's artifacts by index (W91): one row per distinct hash, naming the configurations
+    that published it, so that a plant's demand traces show whether the configurations faced the same demand."""
+    from tabulate import tabulate
+
+    found: dict[tuple[int, str], dict[str, list[str]]] = {}
+    truncated = False
+    for item in document["replications"]:
+        truncated |= item["artifacts_total"] > len(item["artifacts"])
+        for path, digest in item["artifacts"].items():
+            found.setdefault((item["index"], path), {}).setdefault(digest, []).append(labels[item["configuration"]])
+    if not found:
+        return []
+    rows = []
+    differ: dict[str, list[int]] = {}
+    for (index, path), digests in sorted(found.items()):
+        differ.setdefault(path, [])
+        if len(digests) > 1:
+            differ[path].append(index)
+        for digest, names in digests.items():
+            names = sorted(names, key=labels.index)
+            rows.append([index, path, digest, "all" if len(names) == len(labels) else ", ".join(names)])
+    lines = ["", "artifacts by replication index, sha256 of each file:"]
+    lines.append(tabulate(rows, ["index", "artifact", "sha256", "configurations"], tablefmt="simple"))
+    for path, indices in differ.items():
+        if indices:
+            lines.append(f"{path}: differs between configurations at index {', '.join(map(str, indices))}")
+        else:
+            lines.append(f"{path}: the same in every configuration at each index")
+    if truncated:
+        lines.append(
+            "(a replication lists only its first artifacts by path; artifacts_total in --json counts them all)"
+        )
+    return lines
 
 
 def _emit_result(args, code, envelope, text):

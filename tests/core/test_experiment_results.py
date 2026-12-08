@@ -44,10 +44,11 @@ def failure(kind="deadlock", time=30.0, kpis=None):
     }
 
 
-def build(store, outcomes=OUTCOMES, hashes=None, details=None):
+def build(store, outcomes=OUTCOMES, hashes=None, details=None, artifacts=None):
     """A run whose replications end as ``outcomes`` says; returns ``(run_id, attempts by replication)``.
 
-    ``details`` maps a failed replication to the details of its attempt."""
+    ``details`` maps a failed replication to the details of its attempt, ``artifacts`` a succeeded one to the
+    ``{path: sha256}`` of its published artifacts."""
     configurations = [
         {"label": label, "parameters": {"x": float(x)}, "layout_hash": "c" * 64, "layout_ref": None}
         for x, label in enumerate(LABELS, start=1)
@@ -79,6 +80,8 @@ def build(store, outcomes=OUTCOMES, hashes=None, details=None):
             assert isinstance(outcome, dict)
             for name, value in outcome.items():
                 db.execute("INSERT INTO kpis VALUES (?,?,?)", (key.attempt_id, name, _blob(value)))
+            for path, digest in (artifacts or {}).get((c, i), {}).items():
+                db.execute("INSERT INTO artifacts VALUES (?,?,?,?)", (key.attempt_id, path, 1, digest))
             db.execute("UPDATE attempts SET status='succeeded' WHERE id=?", (key.attempt_id,))
             db.execute("UPDATE slots SET active=NULL WHERE active=?", (key.attempt_id,))
         store.set_replication_status(run, c, i, "succeeded", attempt=key.attempt_id)
@@ -175,6 +178,7 @@ def test_to_dict_is_bounded_json_with_runtime_flags(store):
             "kpis": None,
             "diagnosis": None,
             "error": None,
+            "exception": None,
         },
         {
             "configuration": 1,
@@ -186,13 +190,29 @@ def test_to_dict_is_bounded_json_with_runtime_flags(store):
             "kpis": None,
             "diagnosis": None,
             "error": None,
+            "exception": None,
         },
     ]
     assert document["failures_by_kind"] == {}
     assert document["missing_total"] == 2
+    assert document["same_replications"] is False  # configuration 1 has a result at 0 and 2, configuration 0 at 0 to 2
     assert document["replications"][:2] == [
-        {"configuration": 0, "index": 0, "status": "succeeded", "attempt": attempts[0, 0]},
-        {"configuration": 1, "index": 0, "status": "succeeded", "attempt": attempts[1, 0]},
+        {
+            "configuration": 0,
+            "index": 0,
+            "status": "succeeded",
+            "attempt": attempts[0, 0],
+            "artifacts": {},
+            "artifacts_total": 0,
+        },
+        {
+            "configuration": 1,
+            "index": 0,
+            "status": "succeeded",
+            "attempt": attempts[1, 0],
+            "artifacts": {},
+            "artifacts_total": 0,
+        },
     ]
     assert len(document["replications"]) == document["replications_total"] == len(OUTCOMES)
     assert [item["mixed_runtime"] for item in document["configurations"]] == [False, False]
@@ -367,3 +387,65 @@ def test_an_old_store_without_failure_details_reads_none(store):
     assert [item.diagnosis for item in report.missing()] == [None, None]
     assert report.failures() == {}
     assert report.to_dict()["failures_by_kind"] == {}
+
+
+def test_each_replication_lists_the_sha256_of_its_published_artifacts(store):
+    """W91: a replication with a result lists its artifacts with their ``sha256:`` hashes, the form of
+    ``DemandTrace.sha256``; one without a result lists none."""
+    trace, other = "a" * 64, "b" * 64
+    outcomes = {(0, 0): {"shop/wip": 1.0}, (1, 0): {"shop/wip": 2.0}, (0, 1): {"shop/wip": 3.0}, (1, 1): "failed"}
+    artifacts = {
+        (0, 0): {"demand-trace.jsonl": trace, "out/log.txt": other},
+        (1, 0): {"demand-trace.jsonl": trace},
+        (0, 1): {"demand-trace.jsonl": other},
+    }
+    run, _ = build(store, outcomes, artifacts=artifacts)
+    listed = {
+        (item["configuration"], item["index"]): item["artifacts"]
+        for item in ExperimentReport(store, run).to_dict()["replications"]
+    }
+    assert listed == {
+        (0, 0): {"demand-trace.jsonl": "sha256:" + trace, "out/log.txt": "sha256:" + other},
+        (1, 0): {"demand-trace.jsonl": "sha256:" + trace},
+        (0, 1): {"demand-trace.jsonl": "sha256:" + other},
+        (1, 1): {},
+    }
+
+
+def test_same_replications_says_whether_every_configuration_has_a_result_at_the_same_indices(store):
+    run, _ = build(store, {(0, 0): {"shop/wip": 1.0}, (1, 0): {"shop/wip": 2.0}, (0, 1): "failed", (1, 1): "failed"})
+    assert ExperimentReport(store, run).to_dict()["same_replications"] is True
+    run, _ = build(store, {(0, 2): {"shop/wip": 1.0}, (1, 2): {"shop/wip": 2.0}, (0, 3): "failed", (1, 3): {}})
+    assert ExperimentReport(store, run).to_dict()["same_replications"] is False
+
+
+def test_a_replication_in_error_keeps_its_exception_type(store):
+    """The child records the type of the exception a replication ended with; a store written before reads None."""
+    details = {
+        (0, 0): {"code": "child_error", "message": "'my bug on order order-6'", "exception": "KeyError"},
+        (0, 1): {"code": "child_error", "message": "boom"},
+    }
+    run, _ = build(store, {(0, 0): "failed", (0, 1): "failed"}, details=details)
+    assert [item["exception"] for item in store.replications(run)] == ["KeyError", None]
+    report = ExperimentReport(store, run)
+    assert [(item.error, item.exception) for item in report.missing()] == [
+        ("'my bug on order order-6'", "KeyError"),
+        ("boom", None),
+    ]
+    assert [item["exception"] for item in report.to_dict()["missing"]] == ["KeyError", None]
+
+
+def test_the_artifacts_of_a_replication_are_bounded(store, monkeypatch):
+    from simulatte.execution.command import _results_text
+    from simulatte.experiments import results
+
+    monkeypatch.setattr(results, "MAX_ARTIFACTS", 1)
+    run, _ = build(store, {(0, 0): {"shop/wip": 1.0}}, artifacts={(0, 0): {"b.txt": "b" * 64, "a.txt": "a" * 64}})
+    document = ExperimentReport(store, run).to_dict()
+    (item,) = document["replications"]
+    assert item["artifacts"] == {"a.txt": "sha256:" + "a" * 64} and item["artifacts_total"] == 2
+    text = _results_text(document)
+    assert "a.txt: the same in every configuration at each index" in text and "b.txt" not in text
+    assert "artifacts_total in --json counts them all" in text
+    run, _ = build(store, {(1, 0): {"shop/wip": 1.0}})  # a model that publishes nothing: no section
+    assert "artifacts by replication index" not in _results_text(ExperimentReport(store, run).to_dict())
