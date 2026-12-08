@@ -522,19 +522,21 @@ and the second follows it:
 
 ```text
 paired differences, configuration - FifoPallet/base: pointwise 95 % t intervals
-configuration           kpi                                n        mean    half-width      lower       upper  state       missing
-----------------------  -------------------------------  ---  ----------  ------------  ---------  ----------  ----------  ----------
-NearestPallet/base      coordinator/b_mission_time_mean   10  -0.405688       0.244061  -0.649749  -0.161628   ok
-NearestPallet/base      coordinator/lateness_mean         10  -1.68234        3.20945   -4.89178    1.52711    ok
-NearestPallet/base      coordinator/orders_completed      10   0              0          0          0          degenerate
-LowestLevelPallet/base  coordinator/b_mission_time_mean   10  -0.0980265      0.120459  -0.218485   0.0224324  ok
-LowestLevelPallet/base  coordinator/lateness_mean         10  -1.49327        3.02406   -4.51733    1.53079    ok
-LowestLevelPallet/base  coordinator/orders_completed      10   0              0          0          0          degenerate
+configuration           kpi                                n        mean    half-width      lower       upper  state         missing    removed_by_failure
+----------------------  -------------------------------  ---  ----------  ------------  ---------  ----------  ----------  ---------  --------------------
+NearestPallet/base      coordinator/b_mission_time_mean   10  -0.405688       0.244061  -0.649749  -0.161628   ok                  0                     0
+NearestPallet/base      coordinator/lateness_mean         10  -1.68234        3.20945   -4.89178    1.52711    ok                  0                     0
+NearestPallet/base      coordinator/orders_completed      10   0              0          0          0          degenerate          0                     0
+LowestLevelPallet/base  coordinator/b_mission_time_mean   10  -0.0980265      0.120459  -0.218485   0.0224324  ok                  0                     0
+LowestLevelPallet/base  coordinator/lateness_mean         10  -1.49327        3.02406   -4.51733    1.53079    ok                  0                     0
+LowestLevelPallet/base  coordinator/orders_completed      10   0              0          0          0          degenerate          0                     0
 ```
+
+After the two tables come the hashes of each replication's demand trace by replication index, ended by the line `demand-trace.jsonl: the same in every configuration at each index`: the three policies faced the same orders at each index, which is what makes the pairs comparable (the guide's [Experiments with a plant](../guides/plant.md#experiments-with-a-plant) says how to check it and why a published comparison names those hashes).
 
 (The numbers of this table are the ones of one machine and come from the drawn demand; yours differ, and so may the verdicts. The shapes do not: three configurations, three KPIs, ten pairs each.) A read of this table: the two other policies shorten the mean B mission by 0.4 s (nearest) and 0.1 s (lowest level) against FIFO, and the interval of the first excludes 0 while the second's does not; no policy changes the mean lateness beyond its interval; and `orders_completed` is the same in every pair, so its difference is exactly 0 and the row is marked `degenerate` instead of given an interval. A mean over no observation (`lateness_mean` of a replication in which no order completed) is absent from that replication, and a count is 0 and never absent: the plant's `orders_completed` and the other counts of `PlantKPIs`, the fleets' `missions` and `charges` and their traffic counts (W81). The KPI names are those of the guide's [table of the KPIs](../guides/plant.md#the-kpis); list others under `"kpis"` in the experiment file.
 
-**Read a replication that stood still before you average it.** A run that stops for good with no failure, a vehicle that waits behind another that nothing will move for instance, is not a failed replication and is averaged with the good ones. Three KPIs show it (`coordinator/traffic_wait_open_max`, `coordinator/time_since_last_mission` and the fleets' `stuck_waits`); the guide's [Failures](../guides/plant.md#failures) shows how to select such replications and exclude them. A replication that does fail (`deadlock` and the other kinds) is listed apart with its kind and instant, never averaged and never replaced.
+**Read a replication that stood still before you average it.** A run that stops for good with no failure, a vehicle that waits behind another that nothing will move for instance, is not a failed replication and is averaged with the good ones. Three KPIs show it (`coordinator/traffic_wait_open_max`, `coordinator/time_since_last_mission` and the fleets' `stuck_waits`); the guide's [Failures](../guides/plant.md#failures) shows how to select such replications and exclude them. A replication that does fail (`deadlock` and the other kinds) is listed apart with its kind and instant, never averaged and never replaced. With a failed replication, compare the policies through the paired rows: each pointwise row is over the replications that its configuration completed, so two of them can be over different replications (the results then say so under the first table), while a paired row is over the indices that both completed.
 
 ## 9. What to trust, and what is known to fail
 
