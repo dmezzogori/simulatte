@@ -404,7 +404,7 @@ B loaded distance, mean (m)                 23.0          23.1
 rack occupancy, mean (pallets)               6.8           6.9
 ```
 
-The runs last three hours here: in the first hour of SR-01 the racks hold a pallet or two of each SKU and no retrieval policy has anything to choose. The two hashes are equal, which says that the second run's orders are the first's. The numbers of the table come from the orders of this machine (the counts and means differ on another), but what the table shows does not: a difference between the columns is the effect of the policy and of nothing in the demand. A trace recorded on one machine and replayed on another gives two runs identical demand, which a generator cannot promise across interpreter versions and platforms, because it draws with the methods of Python's `random.Random`, some of which changed between releases.
+The runs last three hours here: in the first hour of SR-01 the racks hold a pallet or two of each SKU and no retrieval policy has anything to choose. The two hashes are equal, which says that the second run's orders are the first's. The numbers of the table come from the orders of this machine (the counts and means differ on another), but what the table shows does not: a difference between the columns is the effect of the policy and of nothing in the demand. A trace recorded on one machine and replayed on another gives two runs identical demand, which a generator does not guarantee across platforms: it draws with the methods of Python's `random.Random`, and a maths library can differ in the last place of a `log` (step 10).
 
 One run of each policy is one sample. The two columns differ in mean lateness by 1.6 s, which one run cannot tell from a difference due to chance. Step 8 repeats the comparison.
 
@@ -546,7 +546,7 @@ After the two tables come the hashes of each replication's demand trace by repli
 
 The replications of step 8 recorded their KPIs and a digest, not their events (the experiment's level is `kpi`), so there is nothing to watch in them yet. `simulatte replay` runs one replication again at `full` level, compares it with the original and keeps its trace, and `simulatte view` opens that trace in the viewer.
 
-The replay takes the replication's **request id**, which is neither the run id nor the attempt id that `results` shows. Read it from the store, once the experiment has ended (one process owns the store at a time); `RUN_ID` is the one of step 8, and the three numbers on each line are the configuration, the replication index and the request id:
+The replay takes the replication's **request id**, which is neither the run id nor the attempt id that `results` shows. Read it from the store, once the experiment has ended (one process owns the store at a time); `RUN_ID` is the one of step 8, and the three values on each line are the configuration, the replication index and the request id:
 
 ```bash
 uv run python -c "

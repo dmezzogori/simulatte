@@ -420,7 +420,7 @@ print(json.dumps(digests(sys.argv[1:])))
 def test_r05_the_digest_is_equal_across_hash_seeds(name: str) -> None:
     """R-05 (design §9, W53): the scenario `name` with the named policies, run in two fresh processes with
     ``PYTHONHASHSEED`` 0 and 1, gives the digest of this process's run; for the three runs of fixed demand it is the
-    pinned one. The drawn run's digest holds on this interpreter only (its demand is drawn) and is not pinned."""
+    pinned one. The drawn run's digest holds on this platform only (its demand is drawn; W91) and is not pinned."""
     found = []
     for hash_seed in ("0", "1"):
         completed = subprocess.run(

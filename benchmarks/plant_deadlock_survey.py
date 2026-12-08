@@ -15,15 +15,16 @@ What runs. ``--seeds`` (seeds or half-open ranges ``a:b``) runs the survey's con
 set-up, SR-03A with an order every 300 s by ``builtin_demand(composer=FixedComposer())`` (eleven orders, 300 to 3300 s),
 ``run.seed`` the run's seed. ``--random`` runs the survey's random part on the seeds given, family ``sr03a-drawn``: the
 review's SR-03A with interarrival exponential(300) and ``DrawnDemand`` (``tests/intralogistics/plant/support.py``; its
-draws hold on one interpreter only, W53, and each line names the interpreter). ``--family NAME`` runs a family of
-Task 57's table with its own runs (:data:`FAMILIES`: the investigation's nine, the review's eleven, ``sr04-battery`` and
-``swap``); ``--first N`` keeps its first N runs. Every run uses the named policies (``named_controller(config)``,
-``ThresholdThenFull`` where the battery is active) with ``PlantInvariants`` after every event (``--invariants off``
-leaves them out; the SR-04 families run without them by default, as the investigation ran SR-04), under ``WaitOnly``
-or, with ``--traffic standard``, ``StandardTrafficPolicy``. ``--policy as-first-worded`` replaces the missions A and B
-slot by ``tests/intralogistics/plant/named.py``'s ``AsFirstWorded`` (W88's reservation off), for the W88 comparison.
-The ``swap`` family is ``tests/intralogistics/plant/test_swap.py``'s ``swap(traffic, delay)`` for the delays 0, 1 and
-2 s, run as that test builds it (its controller, no orders); ``--policy`` does not apply to it.
+draws are not guaranteed across platforms, W53 and W91, and each line names the interpreter). ``--family NAME`` runs a
+family of Task 57's table with its own runs (:data:`FAMILIES`: the investigation's nine, the review's eleven,
+``sr04-battery`` and ``swap``); ``--first N`` keeps its first N runs. Every run uses the named policies
+(``named_controller(config)``, ``ThresholdThenFull`` where the battery is active) with ``PlantInvariants`` after every
+event (``--invariants off`` leaves them out; the SR-04 families run without them by default, as the investigation ran
+SR-04), under ``WaitOnly`` or, with ``--traffic standard``, ``StandardTrafficPolicy``. ``--policy as-first-worded``
+replaces the missions A and B slot by ``tests/intralogistics/plant/named.py``'s ``AsFirstWorded`` (W88's reservation
+off), for the W88 comparison. The ``swap`` family is ``tests/intralogistics/plant/test_swap.py``'s ``swap(traffic,
+delay)`` for the delays 0, 1 and 2 s, run as that test builds it (its controller, no orders); ``--policy`` does not
+apply to it.
 
 Processes. Each run is one fresh worker process (a ``ProcessPoolExecutor`` with the ``spawn`` start method and
 ``max_tasks_per_child=1``), at most ``--jobs`` (4) at once, with a wall-clock limit per run (``--limit``, by default

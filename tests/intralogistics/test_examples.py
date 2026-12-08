@@ -186,7 +186,8 @@ def test_the_plant_guide_builds_the_configuration_of_the_example() -> None:
 
 def test_plant_reference_example_runs(capsys) -> None:
     """The lines that do not depend on the draws (W53): the example's orders, and the numbers computed from them, are
-    reproducible on one interpreter version and platform only, and CI runs five interpreters."""
+    measured equal across CPython 3.12 to 3.15 and PyPy 3.12 on one platform and not guaranteed across platforms
+    (W91), and CI runs five interpreters."""
     example = Path(__file__).resolve().parents[2] / "examples" / "plant_reference.py"
     runpy.run_path(str(example), run_name="__main__")
     output = capsys.readouterr().out

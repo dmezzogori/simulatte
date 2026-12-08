@@ -640,9 +640,8 @@ closed-form checks. It draws with the methods of `random.Random` from its named 
 generates for a seed was measured equal across CPython 3.12 to 3.15 and PyPy 3.12 on one platform (macOS arm64) and
 differs between macOS and Linux for about one stream in 14 of 400 orders, from one order on, because `math.log` differs
 in the last place between the two maths libraries (W91). It is therefore reproducible across interpreters on one
-platform and not guaranteed across platforms; a change of interpreter version is not promised either (the standard
-library's `binomialvariate` changed in CPython 3.15 and `randint` and `sample` in earlier releases, and no difference
-showed in the measurement). To give two runs identical demand across platforms, a demand trace recorded on one is
+platform and not guaranteed across platforms; a change of interpreter version is not promised either (Python
+guarantees only `random()` across versions, and no difference showed in the measurement). To give two runs identical demand across platforms, a demand trace recorded on one is
 replayed on the other; a replayed trace calls no generator, and the trace's hash is the identity of a demand (W91).
 
 As built by plan 4: `builtin_demand(composer=None)` is the built-in demand factory, with a user composer for a custom

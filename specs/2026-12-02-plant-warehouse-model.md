@@ -702,15 +702,14 @@ fail if the limit is reached
   (D-10), the composition (D-20 or a user composer, D-60) and the truck times (D-11). Replacing the composer does
   not change the draws of the other two. The generator and the profile construction (D-44, D-45) draw with the
   methods of `random.Random` named in these rules, from their streams (design W53). For a seed, the orders they
-  produce are reproducible for a seed across interpreters on one platform and are not guaranteed equal across
-  platforms (W91). Measured on 2026-12-08, two configurations of 21 seeds of 400 orders each: on macOS arm64 byte-equal
+  produce were measured equal across interpreters on one platform and are not guaranteed
+  equal across platforms (W91). Measured on 2026-12-08, two configurations of 21 seeds of 400 orders each: on macOS arm64 byte-equal
   on CPython 3.12.8, 3.13.9, 3.14.3 and 3.15.2 and PyPy 3.12.15; on Linux (glibc 2.36, CPython 3.14.2) 3 of the 42
   streams differ from macOS, from one order on and with nothing shared afterwards. The cause is `math.log`, which
   differs in the last place between the two maths libraries (6 of 6,004 probes); one such difference flips an
   acceptance inside `gammavariate`. That is about one divergence per 5,000 orders: rare in an hour of SR-01, likely in
-  an SR-04 run of 880 orders (about one run in six). A change of interpreter version is not promised either (the
-  standard library's `binomialvariate` changed in CPython 3.15; `randint` and `sample` changed in earlier releases),
-  though no difference showed in the measurement. Identical demand across platforms comes from a demand trace
+  an SR-04 run of 880 orders (about one run in six). A change of interpreter version is not promised either (Python
+  guarantees only `random()` across versions), though no difference showed in the measurement. Identical demand across platforms comes from a demand trace
   recorded on one and replayed on the other (D-71), whose `sha256` is the identity of a demand, and identical
   profiles from the saved profiles (D-49). A published comparison names the hashes of its demand traces.
 

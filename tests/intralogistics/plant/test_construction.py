@@ -85,7 +85,7 @@ def failure(config: PlantConfig) -> ConfigError:
 
 def search(config_of: Callable[[int], PlantConfig], first: int, rule: str) -> tuple[int, ConfigError]:
     """The first seed from ``first`` (at most 100) whose construction fails with ``rule``: found at run time, so that
-    no seed is tied to one interpreter's draws (W53)."""
+    no seed is tied to one platform's draws (W53, W91)."""
     for seed in range(first, first + 100):
         try:
             construct_profiles(config_of(seed))
@@ -496,7 +496,7 @@ def test_d47_notices_for_each_pair_ties_included() -> None:
 
 
 def test_same_seed_same_construction_and_another_seed_draws_again() -> None:
-    """Within one interpreter a seed gives one construction (W53: nothing is compared across interpreters)."""
+    """Within one interpreter a seed gives one construction (W53, W91: nothing is compared across platforms)."""
     first = construct_profiles(automatic(12, profile_count=4, lo=1, hi=3))
     assert construct_profiles(automatic(12, profile_count=4, lo=1, hi=3)) == first
     others = {

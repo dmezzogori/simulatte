@@ -3,7 +3,8 @@ P4-D2).
 
 Nothing here re-implements a method of ``random.Random``: each form is drawn with the method the decision names, from
 the stream the caller gives. Python guarantees only ``random()`` across interpreter versions, so the values drawn are
-reproducible for a seed on one interpreter version and platform only (W53).
+measured equal for a seed across CPython 3.12 to 3.15 and PyPy 3.12 on one platform and not guaranteed across
+platforms (W53, W91).
 """
 
 from __future__ import annotations

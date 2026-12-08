@@ -70,7 +70,7 @@ The library provides ready-to-use components for common manufacturing scenarios 
 - Traffic control: free flow by default, or `ReservationController` with claims on nodes, lane segments, zones and corridors, deadlock detection and resolution (`StandardTrafficPolicy`) or none (`WaitOnly`), give-ups with retry delays, and vehicles that pass nodes at speed
 - Routers by distance (default), by travel time (`FastestRouter`) or by congestion (`CongestionAwareRouter`, a heuristic)
 - Window-aware KPIs (`FleetKPIs`, `TrafficKPIs`: time by vehicle state, missions, mission times, energy, waits and deadlocks) and time series with `plot_fleet_utilization()`, `plot_throughput()`, `plot_open_requests()` and `plot_buffer_fill()`
-- Eight progressive [examples](https://github.com/dmezzogori/simulatte/tree/main/examples): simple setup, manufacturing plant floor, multi-buffer distribution hub, traffic control on a two-way corridor, a stand, a rack, a staging area and a dock with trucks, and three plant warehouse examples
+- Eight progressive [examples](https://github.com/dmezzogori/simulatte/tree/main/examples): simple setup, manufacturing plant floor, multi-buffer distribution hub, traffic control on a two-way corridor, holder components (a stand, a rack, a staging area and a dock with trucks), and three plant warehouse examples
 
 ### Plant warehouse
 The finished-goods warehouse of a production plant, built on the layers above: production lines that deliver pallets, a block of racks, staging areas, docks with trucks and three fleets of AGVs, with a built-in demand generator, named reference policies for every decision slot (area assignment, storage, retrieval, missions, rest, charging and traffic) and the plant's own KPIs. It is a first version of a benchmark: it exists to compare the policies that fill those slots, the reference ones or your own, on the same plant, the same demand and the same seeds, and to report the comparison as replication-level KPIs with confidence intervals and paired differences. Start with the [tutorial](https://simulatte.dev/tutorials/plant-warehouse/), which takes it from a configuration to a compared experiment; `import simulatte` does not load it.
@@ -191,10 +191,10 @@ If you use Simulatte in your research, please cite it via its [Zenodo record](ht
 
 ## Contributing
 
-Contributions are welcome — please read [CONTRIBUTING.md](CONTRIBUTING.md) for the workflow (branching, PR requirements, merge process).
+Contributions are welcome — please read [CONTRIBUTING.md](https://github.com/dmezzogori/simulatte/blob/main/CONTRIBUTING.md) for the workflow (branching, PR requirements, merge process).
 
 ---
 
 ## License
 
-Simulatte is released under the [MIT License](LICENSE).
+Simulatte is released under the [MIT License](https://github.com/dmezzogori/simulatte/blob/main/LICENSE).
