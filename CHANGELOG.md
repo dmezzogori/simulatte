@@ -187,8 +187,10 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   that `issue + L` with `L = k` always passes) or a `DemandTrace`, a canonical JSON Lines file whose SHA-256 identifies it, which a run
   writes as it issues orders (under `env.artifacts_dir`) and another run replays with no generator. `Plant.attach_kpis()`
   attaches `PlantKPIs` (orders and lateness, yard waits and dock stays, throughput, utilisation of docks, racks and
-  staging areas, missions by type, occupancy of the fleets, and, to show a plant that stopped, the age of the oldest
-  traffic wait open at the window's end and the time since the last mission concluded, W82) with `FleetKPIs` and
+  staging areas, missions by type, occupancy of the fleets, the time each production line waits for a pick-up as a share
+  of the window, `<line id>:pickup_wait_share`, and their mean over the lines, `pickup_wait_share` (W92), and, to show a
+  plant that stopped, the age of the oldest traffic wait open at the window's end and the time since the last mission
+  concluded, W82) with `FleetKPIs` and
   `TrafficKPIs` of each fleet; a run that fails reports its KPIs over the window up to the failure, and an experiment
   counts it apart by kind and keeps it out of every mean. A run that stands still to its horizon is not a failure in this
   release: the guide shows how to find such replications and exclude them before averaging. Events: `order.*`, `batch.*`, `production.*`, `column.*`, `area.freed`, `commitment.*`, `truck.yard_arrived`,
@@ -219,7 +221,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     fleet, four shared AB vehicles, a small battery).
   - The order of service reserves, within one question, the aisles of a request passed over for the aisle rule against
     younger requests (W88): SR-01's single line waits about 77 % longer for a pick-up (1529.3 s against 865.9 s over 50
-    runs) while completing slightly more orders; it costs nothing measurable on SR-04.
+    runs; `coordinator/line-L1:pickup_wait_share` 0.425 against 0.241) while completing slightly more orders; it costs
+    nothing measurable on SR-04.
   - `EnergyAware` at its default reserve of 0 keeps no energy for rest and make-way moves: it emptied a battery in 9 of
     the 278 legality worlds that drew it, where `ThresholdThenFull` emptied none of 268. Give it a reserve when
     vehicles make rest or make-way moves between charges.

@@ -1231,7 +1231,9 @@ is what `Plant.attach_kpis()` returns. Names: `planned_duration`, `observed_dura
 `overdue_delay_max`, `backlog_past_deadline`, `backlog_not_past_deadline`, `yard_wait_*` and `dock_stay_*` (`count`, `mean`,
 `open_count`, `open_mean`), `truck_throughput`, `pallet_throughput`, `dock_utilization`, `rack_occupancy_mean`, `rack_occupancy_max`,
 `rack_occupancy_relative`, `rack_free_mean`, `rack_reserved_mean`, `staging_pallets_mean`, `staging_assigned_share`,
-`staging_assigned_empty_share`, `<area id>:pallets_mean`, `:assigned_share`, `:assigned_empty_share`, for `t` in `a`, `b`, `c`
+`staging_assigned_empty_share`, `<area id>:pallets_mean`, `:assigned_share`, `:assigned_empty_share`, `pickup_wait_share`
+and per line `<line id>:pickup_wait_share` (the share of the window in which a finished pallet waits on the line's stand
+for its pick-up, and its mean over the lines; W92), for `t` in `a`, `b`, `c`
 `<t>_missions`, `<t>_mission_time_mean`, `<t>_active_time_mean`, `<t>_loaded_distance_mean`, `<t>_unloaded_distance_mean`,
 `<t>_service_time_mean` (without the travel inside a truck), `<t>_open_missions`, `<t>_open_partial_mean`,
 `operational_occupancy`, `productive_activity` and per fleet key `<key>:operational_occupancy`, `<key>:productive_activity`,
