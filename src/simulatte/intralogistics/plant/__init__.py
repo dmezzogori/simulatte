@@ -154,7 +154,7 @@ from simulatte.intralogistics.plant.sizing import (
     size,
 )
 from simulatte.intralogistics.plant.validation import ConfigError, Problem, Severity, validate
-from simulatte.intralogistics.plant.view import COMMITMENT_STATES, CommitmentState, PlantView
+from simulatte.intralogistics.plant.view import COMMITMENT_STATES, CommitmentState, PlantView, forbidden_reads
 
 __all__ = [
     "AREA_ASSIGNMENT_TRIGGERS",
@@ -282,6 +282,7 @@ __all__ = [
     "exact_shares",
     "expected_summary",
     "fingerprint",
+    "forbidden_reads",
     "index",
     "mission_type",
     "mono_probability",

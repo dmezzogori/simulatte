@@ -8,6 +8,7 @@ reservation (F-22): the answers of the storage and retrieval slots, asked throug
 
 from __future__ import annotations
 
+import ast
 import math
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Literal, cast
@@ -36,7 +37,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.plant.production import Batch, ProductionLine
     from simulatte.intralogistics.sku import SKU
 
-__all__ = ["COMMITMENT_STATES", "CommitmentState", "PlantView"]
+__all__ = ["COMMITMENT_STATES", "CommitmentState", "PlantView", "forbidden_reads"]
 
 _A_DONE = frozenset({MissionState.CONCLUDED, MissionState.REVOKED})
 """The states in which an A mission no longer holds its aisle (W77)."""
@@ -590,3 +591,46 @@ class PlantView(View):
 def _shown(value: object) -> str:
     ident = getattr(value, "id", None)
     return repr(ident if isinstance(ident, str) else value)
+
+
+_FORBIDDEN = frozenset({"env", "coordinator"})
+_REFLECTION = frozenset({"vars", "attrgetter", "methodcaller", "__import__", "eval", "exec", "globals", "locals"})
+
+
+def forbidden_reads(source: str) -> list[str]:
+    """The reads in `source`, the Python text of a policy module, that W80 puts outside the benchmark, each as
+    ``"line <n>: <what>"``: an attribute ``env`` or ``coordinator`` (every holder the view returns has a public
+    ``env``, and ``view.areas()[0].env.rng("demand.deviation")`` is the stream of the arrival deviations); an
+    attribute whose name starts with ``_``, but on ``self``, ``super()`` or ``type(self)``; a ``getattr`` of such a
+    name or of a computed one; and a name that reads attributes by a computed name (``vars``, ``attrgetter``,
+    ``eval`` and the like). It sees direct forms only: ``self`` is exempt by its name, and what a helper of another
+    module or a method of a returned object reads is not seen, so an empty list is no proof. The reference policies
+    pass it."""
+    found: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr":
+            name = node.args[1] if len(node.args) >= 2 else None
+            if not (isinstance(name, ast.Constant) and isinstance(name.value, str)):
+                found.append(f"line {node.lineno}: getattr with a computed name")
+            elif name.value.startswith("_") or name.value in _FORBIDDEN:
+                found.append(f"line {node.lineno}: getattr(..., {name.value!r})")
+        elif isinstance(node, ast.Name) and node.id in _REFLECTION:
+            found.append(f"line {node.lineno}: {node.id}")
+        elif isinstance(node, ast.Attribute):
+            if node.attr in _FORBIDDEN or node.attr in _REFLECTION:
+                found.append(f"line {node.lineno}: attribute {node.attr}")
+            elif node.attr.startswith("_") and not _own(node.value):
+                found.append(f"line {node.lineno}: attribute {node.attr} of {ast.unparse(node.value)}")
+    return found
+
+
+def _own(owner: ast.expr) -> bool:
+    """``self``, ``super()`` and ``type(self)``: the policy's own object and class."""
+    if isinstance(owner, ast.Name):
+        return owner.id == "self"
+    if isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name):
+        if owner.func.id == "super":
+            return not owner.args
+        if owner.func.id == "type":
+            return len(owner.args) == 1 and isinstance(owner.args[0], ast.Name) and owner.args[0].id == "self"
+    return False

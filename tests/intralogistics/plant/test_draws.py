@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 
 import simulatte.intralogistics.plant as plant_package
-from simulatte.intralogistics.plant import Dist
+from simulatte.intralogistics.plant import Dist, forbidden_reads
 from simulatte.intralogistics.plant.draws import index, sampler
 
 PLANT_DIR = Path(plant_package.__file__).parent
@@ -30,12 +30,9 @@ DRAW_MODULES = ("draws.py", "profiles.py", "construction.py", "generator.py", "r
 # The only module that may construct a ``random.Random`` (D-44's stream).
 CONSTRUCTION_MODULE = "construction.py"
 
-# The modules of the reference policies, held besides to W80 (what a policy reads) and to P-04's draws by ``random()``
-# alone (``policy_violations``).
+# The modules of the reference policies, held besides to W80 (what a policy reads, the public ``forbidden_reads``) and
+# to P-04's draws by ``random()`` alone (``policy_violations``).
 POLICY_MODULES = ("reference.py",)
-FORBIDDEN_ATTRIBUTES = frozenset({"env", "coordinator"})
-# Names a policy module does not use: each reaches attributes by a computed name, past the attribute checks.
-REFLECTION = frozenset({"vars", "attrgetter", "methodcaller", "__import__", "eval", "exec", "globals", "locals"})
 # The drawing methods of ``random.Random`` other than ``random()``, which a policy does not call (P-04).
 OTHER_DRAWS = frozenset(
     name for name in dir(random.Random) if not name.startswith("_") and callable(getattr(random.Random, name))
@@ -133,49 +130,21 @@ def rule_violations(source: str, module: str) -> list[str]:
     return found
 
 
-def _exempt_owner(owner: ast.expr) -> bool:
-    """``self``, ``super()`` and ``type(self)``: the policy's own object and class."""
-    if isinstance(owner, ast.Name):
-        return owner.id == "self"
-    if isinstance(owner, ast.Call) and isinstance(owner.func, ast.Name):
-        if owner.func.id == "super":
-            return not owner.args
-        if owner.func.id == "type":
-            return len(owner.args) == 1 and isinstance(owner.args[0], ast.Name) and owner.args[0].id == "self"
-    return False
-
-
 def policy_violations(source: str) -> list[str]:
-    """What a reference policy reads and draws (W80, P-04), broken by `source`: an attribute whose name starts with
-    ``_`` on anything but ``self``, ``super()`` or ``type(self)``; an attribute ``env`` or ``coordinator``; a
-    ``getattr`` whose name is one of these or is not a constant; a name of :data:`REFLECTION` (``vars``,
-    ``operator.attrgetter`` and the like); and a call of a drawing method of ``random.Random`` other than ``random()``
+    """What a reference policy reads and draws (W80, P-04), broken by `source`: what the public
+    :func:`~simulatte.intralogistics.plant.forbidden_reads` finds (an attribute whose name starts with ``_`` on
+    anything but ``self``, ``super()`` or ``type(self)``; an attribute ``env`` or ``coordinator``; a ``getattr`` whose
+    name is one of these or is not a constant; a name that reads attributes by a computed name, ``vars``,
+    ``operator.attrgetter`` and the like), and a call of a drawing method of ``random.Random`` other than ``random()``
     (:data:`OTHER_DRAWS`, by its name whatever it is called on).
 
     Direct forms only: ``self`` is exempt by its name (a method whose first parameter has another name, or a local
     named ``self``, is not checked), and an object reached through a helper of another module, or an attribute read by
     a method of a returned object, is not seen."""
-    found: list[str] = []
+    found = [f"{read} (W80)" for read in forbidden_reads(source)]
     for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Call):
-            func = node.func
-            if isinstance(func, ast.Name) and func.id == "getattr" and len(node.args) >= 2:
-                text = _constant_name(node)
-                if text is None:
-                    found.append(f"line {node.lineno}: getattr with a computed name (W80)")
-                elif text.startswith("_") or text in FORBIDDEN_ATTRIBUTES:
-                    found.append(f"line {node.lineno}: getattr(..., {text!r}) (W80)")
-            if isinstance(func, ast.Attribute) and func.attr in OTHER_DRAWS:
-                found.append(f"line {node.lineno}: draw by {func.attr}(), not random() (P-04)")
-        if isinstance(node, ast.Name) and node.id in REFLECTION:
-            found.append(f"line {node.lineno}: {node.id} (W80)")
-        if isinstance(node, ast.Attribute):
-            if node.attr in FORBIDDEN_ATTRIBUTES:
-                found.append(f"line {node.lineno}: attribute {node.attr} (W80)")
-            if node.attr in REFLECTION:
-                found.append(f"line {node.lineno}: {node.attr} (W80)")
-            if node.attr.startswith("_") and not _exempt_owner(node.value):
-                found.append(f"line {node.lineno}: attribute {node.attr} of {ast.unparse(node.value)} (W80)")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in OTHER_DRAWS:
+            found.append(f"line {node.lineno}: draw by {node.func.attr}(), not random() (P-04)")
     return found
 
 
@@ -205,6 +174,20 @@ def test_w80_the_policy_modules_read_only_the_view_and_draw_by_random() -> None:
         path = PLANT_DIR / name
         assert path.exists(), f"{name} is listed in POLICY_MODULES and does not exist"
         assert policy_violations(path.read_text()) == [], name
+
+
+def test_forbidden_reads_finds_an_environment_reached_through_a_holder() -> None:
+    """C2 of the final review: any holder the view returns has a public ``env``, through which
+    ``env.rng("demand.deviation")`` is the stream of the arrival deviations. The public ``forbidden_reads``, the part of
+    this check a user can run on a policy module, finds that read, with its line; the plant examples' policies pass."""
+    probe = "def decide(self, view):\n    stream = view.areas()[0].env.rng('demand.deviation')\n    return None\n"
+    assert forbidden_reads(probe) == ["line 2: attribute env"]
+    assert forbidden_reads("def decide(self, view):\n    return getattr(view.areas()[0], 'env')") == [
+        "line 2: getattr(..., 'env')"
+    ]
+    examples = Path(__file__).resolve().parents[3] / "examples"
+    for name in ("plant_warehouse.py", "plant_reference.py", "plant_user_policy.py"):
+        assert forbidden_reads((examples / name).read_text()) == [], name
 
 
 def test_the_draw_modules_that_exist() -> None:

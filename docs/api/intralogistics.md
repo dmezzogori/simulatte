@@ -986,6 +986,10 @@ The plant's slots are area assignment, storage, retrieval, missions A and B, mis
       members: null
       filters: ["!^_"]
 
+::: simulatte.intralogistics.plant.forbidden_reads
+    options:
+      heading_level: 3
+
 ::: simulatte.intralogistics.plant.AreaAssignment
     options:
       heading_level: 3
