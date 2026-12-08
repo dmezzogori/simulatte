@@ -106,7 +106,8 @@ def test_blocked_preview_fences_changes_and_cleans_worker(tmp_path, action):
         "    server =",
         "    child = __import__('subprocess').Popen([__import__('sys').executable, "
         "'-c', 'import time; time.sleep(30)'])\n"
-        f"    Path({str(marker)!r}).write_text(str(os.getpid()) + ',' + str(child.pid))\n"
+        f"    Path({str(marker) + '.tmp'!r}).write_text(str(os.getpid()) + ',' + str(child.pid))\n"
+        f"    os.replace({str(marker) + '.tmp'!r}, {str(marker)!r})\n"
         "    __import__('time').sleep(30)\n    server =",
     )
     with Coordinator(project(tmp_path, model)) as coordinator:
