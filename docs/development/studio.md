@@ -208,14 +208,17 @@ Facility names, facility counts and node ids are placed by `placeLabels` in `dra
 pixels with no dependency on Pixi: requests in priority order, each with candidate anchors (or a place beside a label
 placed before it), an owner id and a width from a `measure(content, bold, size)` function; obstacles are rectangles
 with an owner. A request takes its first candidate that overlaps no placed label and, unless it ignores obstacles, no
-obstacle of another owner; otherwise it is hidden, or shown at its first candidate when forced. `draw/map-labels.ts`
+obstacle of another owner and none that holds its `inside` point more than `INSIDE_PX` (1 px) inside its edges;
+otherwise it is hidden, or shown at its first candidate when forced. `placeLabels` places into a `LabelField`, the
+obstacles and the labels placed so far; a field may lie over a `base` field that its requests avoid too and that it
+never changes, and `add` puts obstacles into a field after its labels are placed. `draw/map-labels.ts`
 (`mapLabels`) builds the requests and obstacles of the whole map in pixels from the world's origin at the current
 scale, so the result does not depend on where the camera looks: the candidates come from `facilityLabels` through
 `facilityLabelCandidates`, the obstacles are each facility's box (grown by the selection outline when it carries one),
 its bay squares and a line's output square, and the order and the exceptions are those of the guide (the selected
-node's id and the selected facility's name are forced; node ids ignore obstacles; vehicle labels are not placed and are
-not obstacles, since they move every frame; facilities drawn as plain glyphs keep their unplaced labels). The scene
-keeps the result in a `MapLabelCache` while the scale, the level of detail, the selection and its outlined set
+node's id and the selected facility's name are forced; node ids ignore obstacles; facilities drawn as plain glyphs keep
+their unplaced labels). The scene keeps the result, and its field, in a `MapLabelCache` while the scale, the level of
+detail, the selection and its outlined set
 (the selected facility and its related vehicles), `staticGeneration`, the
 number of labelled nodes and every facility's label, count and box are unchanged, and draws only the texts on the
 canvas (`onCanvas`). In the scene `measure` is Pixi's `CanvasTextMetrics.measureText`, cached by weight, size and
@@ -223,10 +226,28 @@ content; tests pass `estimateWidth`. Collisions are looked up in a hashed grid o
 more than 64 cells (a long rack at a high zoom) is kept in a list that every query scans. Placing a whole map at true
 size, measured in Node on bigboss with the cache cold (boxes included, median of 15): 0.4 to 0.7 ms for `plant100`
 (554 nodes), 0.8 to 0.9 ms for `lanes1000` (100 nodes, 200 buffers) and 1.8 to 2.0 ms for the world of
-`benchmarks/large_fleet.py` (2,562 nodes), at 30 and 120 px/m. The placement is a drawing concern: `MapModel` does not
-change. `test/label-placer.test.ts` checks the rule as data and the grid against a scan of every pair;
-`test/map-labels.test.ts` checks the fixtures at the harness's views, the obstacles of a facility, and that a sweep of
-pans changes no text's place. `draw/fit.ts` holds the fit of `Scene.fit`, which those tests share.
+`benchmarks/large_fleet.py` (2,562 nodes), at 30 and 120 px/m.
+
+Vehicle labels are placed on every frame by `vehicleLabels`, after the map's texts: the cache's field gets the marks
+of parking areas and charging stations (`markObstacles`) once its texts are placed, and each frame places the labels
+of the vehicles drawn (within the scene's margin of the canvas) in a fresh field over it, so a vehicle label never moves
+or hides a facility text and the cached placement is not touched. The order is the selected vehicle, then the others
+in model order (natural id order). A vehicle's candidates are its old place (below the symbol, 1 px past its reach;
+above the vehicle at true size, 2 px past it), the other side, then right and left of it on its line; its obstacles are
+the facility texts, the facilities' obstacles and marks, the vehicle labels placed before it, and the vehicles' bodies
+(each body's axis-aligned box, not a waiting vehicle's ring); its `inside` point is its centre, so it may cover what
+it stands in (a rack whose aisle it is in, a staging area, a dock it is inside, a parking area), but a vehicle on a
+box's edge, as at a dock's mouth, stands outside it. Every vehicle label is forced: with no free place it is drawn at
+its old place, since hiding it would make it blink as vehicles pass one another and its text has no other place on
+the map. Placing the labels of 100 vehicles, measured in Node on bigboss (`estimateWidth` behind a cache, four frames
+of each recording in turn, median of 50 after 10 warm-up, all vehicles placed, load 1.1 to 1.6): 0.14 to 0.18 ms for
+`plant100` and `fleet100` at 8, 30 and 120 px/m, and 1.2 to 1.7 ms for the 1,000 vehicles of `lanes1000`.
+
+The placement is a drawing concern: `MapModel` does not change. `test/label-placer.test.ts` checks the rule as data,
+the field over a base and the `inside` point, and the grid against a scan of every pair; `test/map-labels.test.ts`
+checks the fixtures at the harness's views, the obstacles of a facility, that a sweep of pans changes no text's place,
+and the vehicle labels on the plant, the components and the warehouse row. `draw/fit.ts` holds the fit of
+`Scene.fit`, which those tests share.
 
 ### The per-layout cache
 
