@@ -3,6 +3,7 @@ plan 3a Task 38, Review Focus 5)."""
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -149,6 +150,66 @@ def test_the_controller_must_be_a_plant_controller() -> None:
 
     with pytest.raises(TypeError, match="PlantController"):
         preflight(sr01_config(), Controller())  # type: ignore[arg-type]
+
+
+class NoListens:
+    """The review's probe of finding I8: a decision slot without ``listens``."""
+
+    def decide(self, view: Any) -> None:
+        return None
+
+
+class NoChoose:
+    """A decision slot given for a helper slot: it has ``listens`` and ``decide`` and no ``choose``."""
+
+    listens = frozenset()
+
+    def decide(self, view: Any) -> None:
+        return None
+
+
+@pytest.mark.parametrize(
+    ("slot", "value", "expected"),
+    [
+        (
+            "missions_ab",
+            NoListens(),
+            "the slot missions_ab is an instance of NoListens, which has no listens (a decision slot has listens and "
+            "decide)",
+        ),
+        ("missions_ab", NoListens, "the slot missions_ab is the class NoListens (give an instance)"),
+        (
+            "retrieval",
+            NoChoose(),
+            "the slot retrieval is an instance of NoChoose, which has no choose (a helper slot has choose)",
+        ),
+        ("retrieval", NoChoose, "the slot retrieval is the class NoChoose (give an instance)"),
+        ("traffic", WaitOnly, "the slot traffic is the class WaitOnly (give an instance)"),
+        ("routing", object(), "the slot routing is an instance of object, which has no route (a router has route)"),
+    ],
+)
+def test_a_slot_object_that_is_not_a_slot_builds_nothing(slot: str, value: object, expected: str) -> None:
+    """Finding I8 (F-20): an object without the slot's interface (``listens`` and ``decide`` for a decision slot,
+    ``choose`` for a helper, a traffic policy's or a router's methods), or a class given for an instance, is refused
+    by ``preflight`` and so by ``build_plant`` with a ``TypeError`` naming the slot, before anything is built; before,
+    the run failed later with an ``AttributeError`` that named no slot."""
+    config = sr01_config()
+    with pytest.raises(TypeError, match=re.escape(expected)):
+        preflight(config, idle_controller(**{slot: value}))
+    env = plant_environment(config)
+    with pytest.raises(TypeError, match=re.escape(expected)):
+        build(config, env, **{slot: value})
+    assert live_ids(env) == [] and declarations(env) == ([], frozenset()) and Coordinator.of(env) is None
+
+
+def test_every_slot_object_that_is_not_a_slot_is_named_in_slot_order() -> None:
+    controller = idle_controller(routing=ShortestDistanceRouter, storage=NoListens(), missions_c=NoListens)
+    with pytest.raises(TypeError) as caught:
+        preflight(sr01_config(), controller)
+    message = str(caught.value)
+    assert message.index("storage") < message.index("missions_c") < message.index("routing")
+    assert "which has no choose" in message and "the class NoListens" in message
+    assert "the class ShortestDistanceRouter" in message
 
 
 # --- what the builder refuses before it builds -------------------------------------------------------------------

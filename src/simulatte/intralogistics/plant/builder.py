@@ -86,6 +86,24 @@ SLOT_NAMES = (
 )
 """The plant's slots (F-20), in the order the preflight lists them."""
 
+_DECISION_SLOT = ("a decision slot", ("listens", "decide"))
+_HELPER_SLOT = ("a helper slot", ("choose",))
+_SLOT_INTERFACES: Mapping[str, tuple[str, tuple[str, ...]]] = MappingProxyType(
+    {
+        "area_assignment": _DECISION_SLOT,
+        "storage": _HELPER_SLOT,
+        "retrieval": _HELPER_SLOT,
+        "missions_ab": _DECISION_SLOT,
+        "missions_c": _DECISION_SLOT,
+        "rest": _DECISION_SLOT,
+        "charging": _DECISION_SLOT,
+        "traffic": ("a traffic policy", ("on_blocked", "on_deadlock", "make_way_target")),
+        "routing": ("a router", ("route",)),
+    }
+)
+"""What the preflight requires of the object of each slot (I8), with the slot's kind: ``listens`` and the method
+``decide`` of a decision slot, the method ``choose`` of a helper, the methods of a traffic policy and of a router."""
+
 _INTERFACES = ("A", "B", "C")
 
 
@@ -125,9 +143,15 @@ def preflight(config: PlantConfig, controller: PlantController) -> Preflight:
     Required: area assignment, missions A and B, missions C, rest, traffic and routing; charging when the battery is
     active (E-01); storage and retrieval unless ``controller.uses_helpers`` is false. A joint controller (one that
     overrides ``decide``) decides for the five barrier slots itself and is required only traffic and routing.
-    ``TypeError`` for a controller that is not a :class:`PlantController`."""
+    ``TypeError`` for a controller that is not a :class:`PlantController`, and ``TypeError`` naming, in
+    :data:`SLOT_NAMES` order, every slot given a class instead of an instance or an object without the slot's
+    interface: ``listens`` and ``decide`` for a decision slot, ``choose`` for storage and retrieval, ``on_blocked``,
+    ``on_deadlock`` and ``make_way_target`` for traffic, ``route`` for routing (I8). An empty slot is not checked."""
     if not isinstance(controller, PlantController):
         raise TypeError(f"preflight: the controller of a plant is a PlantController, got {type(controller).__name__}")
+    refused = [problem for name in SLOT_NAMES if (problem := _slot_problem(name, getattr(controller, name)))]
+    if refused:
+        raise TypeError(f"preflight: {'; '.join(refused)} (F-20); nothing was built")
     if controller.joint:
         required: tuple[str, ...] = ("traffic", "routing")
     else:
@@ -138,6 +162,30 @@ def preflight(config: PlantConfig, controller: PlantController) -> Preflight:
         required = tuple(name for name in SLOT_NAMES if name not in skipped)
     missing = tuple(name for name in required if getattr(controller, name) is None)
     return Preflight(required, missing)
+
+
+def _slot_problem(name: str, value: object) -> str | None:
+    """Why `value` is not an object of the slot `name` (I8), or None for an empty slot or one with its interface."""
+    if value is None:
+        return None
+    if isinstance(value, type):
+        return f"the slot {name} is the class {value.__name__} (give an instance)"
+    kind, interface = _SLOT_INTERFACES[name]
+    lacking = [
+        member
+        for member in interface
+        if not hasattr(value, member) or (member != "listens" and not callable(getattr(value, member)))
+    ]
+    if not lacking:
+        return None
+    return (
+        f"the slot {name} is an instance of {type(value).__name__}, which has no {' and no '.join(lacking)} ({kind} "
+        f"has {_listed(interface)})"
+    )
+
+
+def _listed(names: Sequence[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
 
 
 def plant_environment(config: PlantConfig, **kwargs: Any) -> Environment:
@@ -263,7 +311,8 @@ def build_plant(
     :class:`~simulatte.intralogistics.plant.demand.DemandTrace` (design §6.1, D-71).
 
     Before it declares or creates anything it raises, in this order: ``ConfigError`` with the error problems of
-    ``validate(config)``; :class:`PreflightError` for a controller that leaves required slots empty (F-20, W7);
+    ``validate(config)``; ``TypeError`` from :func:`preflight` for a slot given a class or an object without the
+    slot's interface (I8); :class:`PreflightError` for a controller that leaves required slots empty (F-20, W7);
     ``ValueError`` when `env` has a coordinator; ``RuntimeError`` when `env` is activated; ``LayoutError`` (a
     ``ValueError``) when a network is declared on its layout; ``ValueError`` when ``env.warmup`` differs from
     ``run.warm_up`` (P3-D14); for a trace, ``ValueError`` when its SKUs are not the configuration's in master order

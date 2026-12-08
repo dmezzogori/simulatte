@@ -47,6 +47,7 @@ from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.support import (
     SR01_ROWS,
     SR03A_ROWS,
+    IdleHelper,
     IdleSlot,
     PlantInvariants,
     approx,
@@ -357,7 +358,7 @@ def test_random_free_slot_on_sr01() -> None:
 def test_a_question_without_candidates_costs_one_draw() -> None:
     """P-04 (amended 2026-12-07): ``RandomPallet`` asked for a SKU with no stock, and ``RandomFreeSlot`` asked when
     every rack slot is taken, answer () after one draw each, made and unused."""
-    plant, invariants, pallet = first_pallet(sr01_config(), storage=IdleSlot())
+    plant, invariants, pallet = first_pallet(sr01_config(), storage=IdleHelper())
     view = plant.coordinator.view
     (order,) = plant.orders()
     s1, s2 = plant.coordinator.skus["S1"], plant.coordinator.skus["S2"]
@@ -386,7 +387,7 @@ def test_random_nearest_slot_ties_and_routes() -> None:
     order, come in the view's order. A pallet that is not at a position has no candidate: the answer is (), after one
     draw."""
     config = sr01_config()
-    plant, invariants, pallet = first_pallet(config, storage=IdleSlot())
+    plant, invariants, pallet = first_pallet(config, storage=IdleHelper())
     view = plant.coordinator.view
     slots = view.free_slots()
     stand = pallet.holder
