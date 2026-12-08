@@ -643,8 +643,8 @@ The state of each fleet also counts its traffic from the start of the run, with 
 
 | KPI | Meaning |
 |---|---|
-| `time_idle`, `time_unloaded_travel`, `time_loaded_travel`, `time_service`, `time_traffic_wait`, `time_operational_wait`, `time_charging_wait`, `time_charging` | the share of the fleet's vehicles in each of the eight states; over a non-empty window they sum to 1 |
-| `utilization` | the share of the vehicles in a busy state (`BUSY_STATES`) |
+| `time_idle`, `time_unloaded_travel`, `time_loaded_travel`, `time_service`, `time_traffic_wait`, `time_operational_wait`, `time_charging_wait`, `time_charging` | a share (a number from 0 to 1, no unit) of the fleet's vehicle-time in each of the eight states; over a non-empty window they sum to 1 |
+| `utilization` | a share (0 to 1, no unit) of the vehicles in a busy state (`BUSY_STATES`) |
 | `missions` | missions concluded in the window |
 | `throughput` | `missions` divided by the length of the window |
 | `mission_time` | mean time from `mission.confirmed` to the conclusion |
@@ -702,9 +702,9 @@ Two limits of the route: a give-up and a one-node route clear it at the next `ag
 
 ## Examples
 
-Six runnable examples in the [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) folder provide a progressive learning path:
+Eight runnable examples in the [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) folder provide a progressive learning path:
 
-- [Examples walkthrough](../examples/intralogistics.md): layout diagrams, feature progression, and annotated output for all six examples, including traffic control on a two-way corridor, a model with a stand, a rack, a staging area and a dock, and the plant warehouse model with a policy of your own for every slot.
+- [Examples walkthrough](../examples/intralogistics.md): layout diagrams, feature progression, and annotated output for all eight examples, including traffic control on a two-way corridor, a model with a stand, a rack, a staging area and a dock, and the plant warehouse model with a policy of your own for every slot.
 
 ## Next
 

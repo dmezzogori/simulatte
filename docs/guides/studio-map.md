@@ -177,4 +177,5 @@ Known limits of the rule:
 - Lane width is nominal.
 - A vehicle moves on the straight line between two node positions, as before.
 - A wait line goes to the blockers known when the wait started.
+- At true size, in a crowd of vehicles that stand closer together than their labels are long, the labels overlap one another or a vehicle where no place around them is free (a known limit); the Overview panel carries their text.
 - At 100 vehicles the labels of vehicles that wait close together overlap where no place around them is free; the Overview panel carries their text.

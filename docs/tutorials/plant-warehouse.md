@@ -15,8 +15,10 @@ You need Python 3.12 or later and [uv](https://docs.astral.sh/uv/). The plant is
 ```bash
 mkdir plant-tutorial
 cd plant-tutorial
-uv init --bare
+uv init --bare --python 3.12
 ```
+
+Current uv writes the interpreter it finds newest into `requires-python` (`>=3.15` with uv 0.13), and every `uv run` then warns that the interpreter in use does not satisfy it; `--python 3.12` writes `requires-python = ">=3.12"`, which is what Simulatte needs. If your project already has the wrong value, edit that line of `pyproject.toml`.
 
 **From a release** (0.19.0 or later), install it into the project:
 
@@ -487,7 +489,7 @@ include = ["model.py", "plant_reference.py", "plant_user_policy.py"]
 uv run simulatte experiment run plant.experiment.json
 ```
 
-The 30 replications run on the local slots and take about twenty seconds on a workstation. It prints the run's id and a count of replications by configuration; copy the id, which is the second word of the first line:
+The 30 replications run on the local slots, which start up to four worker processes at a time (fewer on a machine with few cores; `--local-slots` sets the number), and take about twenty seconds on a workstation. It prints the run's id and a count of replications by configuration; copy the id, which is the second word of the first line:
 
 ```text
 plant-retrieval 030646cd6ae6ef6a7aca321dc95b5f932c163ef5bd603cad7353024cc70c08f7 completed
@@ -534,7 +536,7 @@ LowestLevelPallet/base  coordinator/orders_completed      10   0              0 
 
 After the two tables come the hashes of each replication's demand trace by replication index, ended by the line `demand-trace.jsonl: the same in every configuration at each index`: the three policies faced the same orders at each index, which is what makes the pairs comparable (the guide's [Experiments with a plant](../guides/plant.md#experiments-with-a-plant) says how to check it and why a published comparison names those hashes).
 
-(The numbers of this table are the ones of one machine and come from the drawn demand; yours differ, and so may the verdicts. The shapes do not: three configurations, three KPIs, ten pairs each.) A read of this table: the two other policies shorten the mean B mission by 0.4 s (nearest) and 0.1 s (lowest level) against FIFO, and the interval of the first excludes 0 while the second's does not; no policy changes the mean lateness beyond its interval; and `orders_completed` is the same in every pair, so its difference is exactly 0 and the row is marked `degenerate` instead of given an interval. A mean over no observation (`lateness_mean` of a replication in which no order completed) is absent from that replication, and a count is 0 and never absent: the plant's `orders_completed` and the other counts of `PlantKPIs`, the fleets' `missions` and `charges` and their traffic counts (W81). The KPI names are those of the guide's [table of the KPIs](../guides/plant.md#the-kpis); list others under `"kpis"` in the experiment file.
+(The numbers of this table are the ones of one machine and come from the drawn demand; yours differ, and so may the verdicts. The shapes do not: three configurations, three KPIs, ten pairs each.) A read of this table: the two other policies shorten the mean B mission by 0.4 s (nearest) and 0.1 s (lowest level) against FIFO, and the interval of the first excludes 0 while the second's does not; no policy changes the mean lateness beyond its interval (`lateness_mean` is a mean over the orders that completed, `max(0, loading_end - deadline)` for each, so a configuration or a difference can still have an interval that reaches below 0, as the paired table shows: the interval is on the replication means and is not clipped); and `orders_completed` is the same in every pair, so its difference is exactly 0 and the row is marked `degenerate` instead of given an interval. A mean over no observation (`lateness_mean` of a replication in which no order completed) is absent from that replication, and a count is 0 and never absent: the plant's `orders_completed` and the other counts of `PlantKPIs`, the fleets' `missions` and `charges` and their traffic counts (W81). The KPI names are those of the guide's [table of the KPIs](../guides/plant.md#the-kpis); list others under `"kpis"` in the experiment file.
 
 **Read a replication that stood still before you average it.** A run that stops for good with no failure, a vehicle that waits behind another that nothing will move for instance, is not a failed replication and is averaged with the good ones. Three KPIs show it (`coordinator/traffic_wait_open_max`, `coordinator/time_since_last_mission` and the fleets' `stuck_waits`); the guide's [Failures](../guides/plant.md#failures) shows how to select such replications and exclude them (a long `time_since_last_mission` alone marks a lull of the demand, so the guide's filter reads it only while work is pending). A replication that does fail (`deadlock` and the other kinds) is listed apart with its kind and instant, never averaged and never replaced. With a failed replication, compare the policies through the paired rows: each pointwise row is over the replications that its configuration completed, so two of them can be over different replications (the results then say so under the first table), while a paired row is over the indices that both completed.
 
