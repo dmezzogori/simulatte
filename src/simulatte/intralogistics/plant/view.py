@@ -604,8 +604,10 @@ def forbidden_reads(source: str) -> list[str]:
     attribute whose name starts with ``_``, but on ``self``, ``super()`` or ``type(self)``; a ``getattr`` of such a
     name or of a computed one; and a name that reads attributes by a computed name (``vars``, ``attrgetter``,
     ``eval`` and the like). It sees direct forms only: ``self`` is exempt by its name, and what a helper of another
-    module or a method of a returned object reads is not seen, so an empty list is no proof. The reference policies
-    pass it."""
+    module or a method of a returned object reads is not seen, nor an environment or coordinator the policy was given
+    and keeps under another name (``self._env.rng(...)``), an alias of ``getattr`` or of ``operator.attrgetter``,
+    ``inspect.getattr_static`` or a ``match`` class pattern, so an empty list is no proof. Text that does not parse
+    raises ``SyntaxError``. The reference policies pass it."""
     found: list[str] = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "getattr":

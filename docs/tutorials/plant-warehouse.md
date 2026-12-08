@@ -18,7 +18,7 @@ cd plant-tutorial
 uv init --bare --python 3.12
 ```
 
-Current uv writes the interpreter it finds newest into `requires-python` (`>=3.15` with uv 0.13), and every `uv run` then warns that the interpreter in use does not satisfy it; `--python 3.12` writes `requires-python = ">=3.12"`, which is what Simulatte needs. If your project already has the wrong value, edit that line of `pyproject.toml`.
+Current uv writes the interpreter it selects into `requires-python` (`>=3.15` with uv 0.13), and every `uv run` then warns that the interpreter in use does not satisfy it; `--python 3.12` writes `requires-python = ">=3.12"`, which is what Simulatte needs. If your project already has the wrong value, edit that line of `pyproject.toml`.
 
 **From a release** (0.19.0 or later), install it into the project:
 

@@ -643,8 +643,8 @@ The state of each fleet also counts its traffic from the start of the run, with 
 
 | KPI | Meaning |
 |---|---|
-| `time_idle`, `time_unloaded_travel`, `time_loaded_travel`, `time_service`, `time_traffic_wait`, `time_operational_wait`, `time_charging_wait`, `time_charging` | a share (a number from 0 to 1, no unit) of the fleet's vehicle-time in each of the eight states; over a non-empty window they sum to 1 |
-| `utilization` | a share (0 to 1, no unit) of the vehicles in a busy state (`BUSY_STATES`) |
+| `time_idle`, `time_unloaded_travel`, `time_loaded_travel`, `time_service`, `time_traffic_wait`, `time_operational_wait`, `time_charging_wait`, `time_charging` | a share (a fraction, 0 to 1) of the fleet's vehicle-time in each of the eight states; over a non-empty window they sum to 1 |
+| `utilization` | a share (a fraction, 0 to 1) of the vehicles in a busy state (`BUSY_STATES`) |
 | `missions` | missions concluded in the window |
 | `throughput` | `missions` divided by the length of the window |
 | `mission_time` | mean time from `mission.confirmed` to the conclusion |

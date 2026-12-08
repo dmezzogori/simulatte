@@ -1176,7 +1176,8 @@ deviation (`demand.lead_time`, `demand.deviation`); `appointment = issue + L`. A
 `profile_count`, `code_shares`, `pallet_shares`, `profiles_per_sku_min`, `profiles_per_sku_max`, `class_share_ratio`, `profile_seed`)
 are constructed by `prepare_demand`, never at build time, and replications use the saved profiles; in simplified mode
 `mono_sku_percentage` (45) calibrates every `alpha`, in advanced mode each profile gives its own. The draws are the methods of
-`random.Random`: a seed's orders are reproducible on one interpreter version and platform only; a `DemandTrace` is portable.
+`random.Random`: a seed's orders were measured equal across interpreters on one platform and are not guaranteed equal
+across platforms (W91); a `DemandTrace` is portable, and its hash is the identity of a demand.
 
 ### Reference policies
 

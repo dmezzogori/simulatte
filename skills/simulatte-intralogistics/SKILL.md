@@ -596,8 +596,9 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   `observed_summary(orders, skus, classes)`); `demand_shares(config)` gives the sizer the pallet shares. A custom composer
   (`identity`, `version`, `compose(*, skus, Q, sequence, issue, parameters, rng)`) goes to `builtin_demand(composer=)`
   with a `CustomComposer` record in the configuration, and the arrival and truck-time draws do not change with it. The
-  generator draws with the methods of `random.Random`: a seed's orders are reproducible on one interpreter version and
-  platform only, so to compare runs across machines record the demand trace and replay it. An order that breaks D-02
+  generator draws with the methods of `random.Random`: a seed's orders were measured equal across CPython 3.12 to 3.15
+  and PyPy 3.12 on one platform, and are not guaranteed equal across platforms (`math.log` differs in the last place, W91),
+  so to compare runs across machines record the demand trace and replay it; the trace's hash is the identity of a demand. An order that breaks D-02
   raises `DemandError`, which is not a `RunFailure`. The trace is canonical (`sha256`, `until(horizon)`, `TRACE_FILE` under
   `env.artifacts_dir`); a trace replayed gives the same orders and calls no generator.
 - **Reference policies, by name.** `REFERENCE_POLICIES` (17 policies in 9 slots, each under its class name: `AssignAtRelease`;

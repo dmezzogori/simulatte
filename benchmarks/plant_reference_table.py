@@ -18,7 +18,7 @@ policies of SR-01 (``tests/intralogistics/plant/named.py``'s ``named_controller(
   SR-03B is not run by the companion and is not here.
 - SR-04 (§16.4), its warm-up of 604,800 s and an observation window of ``--sr04-observation`` seconds, 604,800 s (seven
   days) by default, so that the script takes a few minutes: the companion's window is 2,592,000 s
-  (``--sr04-observation 2592000``, 350 to 420 s a run on a workstation). The demand is drawn (exponential
+  (``--sr04-observation 2592000``, 351 to 379 s a run on a workstation). The demand is drawn (exponential
   interarrival with a mean of 3,600 s, uniform lead time), so its orders depend on the seed and, across platforms, on
   the maths library (W91).
 
