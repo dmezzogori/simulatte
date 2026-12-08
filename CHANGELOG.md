@@ -154,7 +154,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   replications shows a failed replication's kind, instant and diagnosis, and the message a replication in error ended
   with. The map's texts are placed so that they do not overlap: facility names, counts and node ids give way to one
   another and to the facilities' boxes and are hidden rather than overprinted, and vehicle labels give way to them,
-  to one another and to the vehicles, keep their place while a vehicle moves, and are never hidden.
+  to one another and to the vehicles, keep their place while a vehicle moves as long as that place is free (or, with
+  none free, as long as it is still the best left), and are never hidden.
 - **The plant warehouse model** (`simulatte.intralogistics.plant`; neither `import simulatte` nor `import simulatte.intralogistics`
   loads it). The finished-goods warehouse of a production plant, built from one configuration, run with the policies you
   write, and measured by one set of KPIs: production lines, a block of multi-level racks, staging areas whose rows are

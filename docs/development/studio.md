@@ -245,13 +245,19 @@ Two rules keep the labels steady and off texts. Hysteresis: the scene keeps the 
 on the last frame (`VehicleText.candidate`, by vehicle id, only the vehicles labelled on that frame) and passes it as
 `held`; a request's `prefer` candidate is tried first and kept while it is free, else the candidates go in order. The
 memory is dropped when the level of detail changes (the places above and below swap order) and kept across a change
-of scale; `vehicleLabels` stays pure, and a still or an export starts with none (an export builds its own scene).
-Sweeping one vehicle 900 px along x, one pixel a frame, over the plant (`A-1`, `C-1`) and the components (`C-2`) with
-`estimateWidth`, the label changed place 24 times without memory and 14 with it (0.89 and 0.52 per 100 px), and stays
-shorter than 16 px fell from 7 to 1. No fit: every vehicle label is forced with `clearOfLabels`, so with no free place
-it takes the first candidate that meets no placed label (over a footprint or a body), and only when every candidate
-meets a label its first; hiding it would make it blink as vehicles pass one another, and its text has no other place
-on the map. Placing the labels of 100 vehicles, measured in Node on bigboss (`estimateWidth` behind a cache, four
+of scale and across a seek, so the same instant can show a label on another side after a seek than when played up to,
+and an export, which builds its own scene and starts with no memory, can differ from the viewer by a label's side.
+`vehicleLabels` stays pure. No fit: every vehicle label is forced with `clearOfLabels`, so with no free place it
+takes a candidate that meets no placed label (the held one first, then in order), over a footprint, a mark or a body,
+and only when every candidate meets a label its held candidate, else its first; hiding it would make it blink as
+vehicles pass one another, and its text has no other place on the map. Labels still change side as a vehicle moves,
+whenever the held place stops being free. Sweeping one vehicle 900 px along x, one pixel a frame, with
+`estimateWidth`, on six chosen strips (fitted: the plant's `A-1` and `C-1`, the components' `C-2`; at 30 px/m: the
+plant's `A-1`, the components' `C-2` and `A-1`), the label changed place 39 times without memory and 22 with it (24 to
+14 on the fitted three, 15 to 8 at 30 px/m), and stays shorter than 16 px fell from 9 to 1. These are not worst cases:
+a wider sweep by the reviewer, before the held place was also preferred in the fallbacks, counted 139 changes
+without memory and 119 with it on the components at 30 px/m.
+Placing the labels of 100 vehicles, measured in Node on bigboss (`estimateWidth` behind a cache, four
 frames of each recording in turn, median of 50 after 10 warm-up, all vehicles placed, 1-minute load 1.13 to 1.16):
 0.14 to 0.18 ms for `plant100` and `fleet100` at 8, 30 and 120 px/m, and 1.2 to 1.7 ms for the 1,000 vehicles of
 `lanes1000`.
