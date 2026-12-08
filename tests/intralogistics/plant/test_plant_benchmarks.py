@@ -6,6 +6,8 @@ reports it. The measurements themselves are not tests.
 process, and its summary; the families' rows checked against the test support's.
 ``benchmarks/plant_load.py`` (Task 58): SR-04 on seed 20261129 to 200,000 s, with and without a trace, each in a fresh
 worker process with ``PlantInvariants``, and its report.
+``benchmarks/plant_reference_table.py`` (Task 10 of the final fix round, W93): SR-01 and SR-02 on one seed in fresh
+worker processes, and the table's format from rows made by hand.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from typing import Any
 
 import pytest
 
-from benchmarks import plant_deadlock_survey, plant_load, plant_policy_safety
+from benchmarks import plant_deadlock_survey, plant_load, plant_policy_safety, plant_reference_table
 from simulatte.intralogistics.events import TrafficDeadlock
 from simulatte.trace import Trace
 from tests.intralogistics.plant.support import SR01_ROWS, SR03A_ROWS, plant_with, sr01_config
@@ -403,3 +405,105 @@ def test_plant_load_reports_failures_and_profiles(capsys: pytest.CaptureFixture[
     assert "profile of seed 2: 30.000 s profiled, wall 25.0 s against 10.0 s unprofiled (x2.50)" in out
     assert "routing 20.0 %" in out and "reference decide 30.0 %" in out and "reference.py:choose" in out
     assert "DEFECT seed 4: stalled" in out
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
+@pytest.mark.timeout(60)  # measured: 2 s with its two fresh worker processes
+def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """SR-01 and SR-02 on seed 20261129, each in a fresh worker process: the table goes to standard output and to
+    ``--out`` equal, in three parts, with the demand trace's hash, the platform and the interpreter of the worker, and
+    ``--json`` holds one record per run."""
+    out, runs = tmp_path / "table.md", tmp_path / "runs.jsonl"
+    argv = [
+        "--scenarios",
+        "SR-01",
+        "SR-02",
+        "--seeds",
+        "20261129",
+        "--jobs",
+        "2",
+        "--out",
+        str(out),
+        "--json",
+        str(runs),
+    ]
+    assert plant_reference_table.main(argv) == 0
+    captured = capsys.readouterr()
+    assert captured.out == out.read_text() and "exit status 0" in captured.err
+    for heading in ("**Runs**", "**Orders, missions and the lines' wait**", "**Fleets and traffic**"):
+        assert heading in captured.out
+    rows = [json.loads(line) for line in runs.read_text().splitlines()]
+    assert [(row["scenario"], row["outcome"], row["end"]) for row in rows] == [
+        ("SR-01", "completed", 3600.0),
+        ("SR-02", "completed", 3600.0),
+    ]
+    for row in rows:
+        assert row["demand_trace"] in captured.out and row["demand_trace"].startswith("sha256:")
+        assert row["interpreter"] in captured.out and row["platform"] in captured.out
+        assert "coordinator/pickup_wait_share" in row["kpis"]
+    # SR-01 has no battery and no energy; SR-02 charges its three vehicles
+    sr01, sr02 = (
+        line
+        for line in captured.out.splitlines()
+        if line.startswith(("| SR-01 | 20261129 | A ", "| SR-02 | 20261129 | A "))
+    )
+    assert sr01.endswith("| 0 / 0 | - |") and not sr02.endswith("| - |")
+
+
+def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
+    """The table is a pure function of the rows: it orders them by scenario and seed, writes ``-`` for a KPI that is
+    absent, sums the traffic counts over the fleets and lists a run that did not complete; the guide's filter of a
+    standstill reads the idle rule only while work is pending."""
+    kpis = {
+        "coordinator/observed_duration": 3600.0,
+        "coordinator/orders_due": 2.0,
+        "coordinator/orders_completed": 2.0,
+        "coordinator/a_mission_time_mean": 26.04,
+        "coordinator/pickup_wait_share": 0.2593,
+        "fleet-A/utilization": 0.25,
+        "fleet-B/utilization": 0.5,
+        "fleet-A/waits": 3.0,
+        "fleet-B/waits": 4.0,
+        "fleet-A/stuck_waits": 0.0,
+        "fleet-B/stuck_waits": 0.0,
+    }
+    base = {"outcome": "completed", "platform": "P", "interpreter": "I", "end": 3600.0, "demand_trace": "sha256:ab"}
+    rows = [
+        {**base, "scenario": "SR-04", "seed": 2, "kpis": kpis, "deadlocks_resolved": 1, "deadlocks_unresolved": 0},
+        {**base, "scenario": "SR-01", "seed": 9, "kpis": kpis, "deadlocks_resolved": 0, "deadlocks_unresolved": 0},
+        {
+            "scenario": "SR-01",
+            "seed": 1,
+            "outcome": "raised",
+            "raised": "x\nValueError: no",
+            "platform": "P",
+            "interpreter": "I",
+        },
+    ]
+    text = plant_reference_table.table(rows)
+    lines = [line for line in text.splitlines() if line.startswith("| SR-")]
+    assert [line.split("|")[1:3] for line in lines[:3]] == [[" SR-01 ", " 1 "], [" SR-01 ", " 9 "], [" SR-04 ", " 2 "]]
+    assert "| SR-01 | 9 | 3600 | 3600 | completed | `sha256:ab` | P | I |" in text
+    assert "| SR-01 | 1 | - | - | raised | - | P | I |" in text
+    assert "| SR-01 | 9 | 2 | 2 | - | - | - | 26.0 / - / - | - | 0.259 |" in text
+    assert (
+        "| SR-01 | 9 | A 0.250 / B 0.500 | 7 | 0 | 0 / 0 | - |" in text
+        and "| SR-04 | 2 | A 0.250 / B 0.500 | 7 | 0 | 1 / 0 | - |" in text
+    )
+    assert plant_reference_table.problems(rows) == ["SR-01 seed 1: raised: ValueError: no"]
+    lull = {"coordinator/time_since_last_mission": 700.0}
+    assert not plant_reference_table.stood_still(lull)
+    assert plant_reference_table.stood_still(lull | {"coordinator/orders_incomplete": 1.0})
+    assert plant_reference_table.stood_still({"coordinator/traffic_wait_open_max": 600.0})
+    assert plant_reference_table.stood_still({"coordinator/traffic_wait_open_max": 5.0, "fleet-A/stuck_waits": 1.0})
+
+
+def test_plant_reference_table_arguments(capsys: pytest.CaptureFixture[str]) -> None:
+    """At most three worker processes; the runs come longest first (SR-04), one per scenario and seed."""
+    with pytest.raises(SystemExit):
+        plant_reference_table.parser().parse_args(["--jobs", "4"])
+    capsys.readouterr()
+    args = plant_reference_table.parser().parse_args(["--seeds", "1", "2"])
+    specs = plant_reference_table.specs_of(args)
+    assert [(spec.scenario, spec.seed) for spec in specs][:3] == [("SR-04", 1), ("SR-04", 2), ("SR-03A-D", 1)]
+    assert len(specs) == 8 and args.jobs == 3 and args.sr04_observation == plant_reference_table.SR04_OBSERVATION
