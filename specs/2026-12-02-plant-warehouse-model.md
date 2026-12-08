@@ -860,8 +860,10 @@ P(mono)              = Σ_z w_z × P(mono | z)
   master order is `skus`, the parameters and the seed are the composition's, the final profiles are `profiles` (each
   with its id `P1` … `PZ`, its support in master order, its weights and probability as decimal text and, once
   calibrated, its `alpha`), and the record of the construction, `construction`, holds the classes, the ranks within
-  their class, the initial targets as exact decimal text, the requested and the effective code shares (D-41), each
-  active SKU's degree, the number of attempts and `profile_seed`. In automatic mode the built-in generator uses only
+  their class, the initial targets and the requested and the effective code shares (D-41) as exact text (the decimal
+  when it terminates, `"0.25"`, else the ratio in lowest terms, `"1/3"`, which has no finite decimal; both read back
+  exactly), each active SKU's degree, the number of attempts and `profile_seed`. (Amended after the final review,
+  finding C3: first worded "as exact decimal text".) In automatic mode the built-in generator uses only
   saved profiles with their record and refuses, before the plant is built, a configuration that lacks either; it
   checks the saved profiles as validation checks manual ones, since validation reads them only in manual mode
   (X-13). `prepare_demand(config)` constructs when nothing is saved, calibrates, reports, and returns the
@@ -1954,6 +1956,7 @@ there; each row says when Davide confirmed it.
 | F-34 | W59 and W83: rows held, "no vehicle waits for a row" | When B and C rows and the aisles are released and which trigger asks again; a wait for the junction that names a free zone is not a wait for the row; a deadlock bears on F-34 only when a vehicle of its cycle holds a lane zone | Plan 4, P4-D16; the coordinator's rulings at the review of Task 56; the classifier corrected at the review of Task 57 |
 | G-38 | The known limits of an aisle zone as plan 3 measured them | A route that crosses a rack aisle (`aisle_crossing`) can deadlock under `WaitOnly` with a waiter for that aisle; no rule added in 0.19.0 | Plan 4, Task 56 (its legality benchmark); recorded as a `WaitOnly` limit by the coordinator, 2026-12-07 |
 | G-36, G-38 | The rates measured with plan 3b's test policies (W85) | Measured again with the named policies: none in 401 runs of SR-03A-D, in the 450 runs and on SR-04 as given; failures with more vehicles a fleet, all resolved under `StandardTrafficPolicy` | Plan 4, Task 57 ("Amendments from plan 4") |
+| D-49 | This document as first written: the initial targets "as exact decimal text" | The targets and the code shares as the decimal when it terminates, else as the ratio `p/q` in lowest terms (a target of 1/3 has no finite decimal, and a rounded one would not equal D-42's target, which the check of a stale construction compares exactly); the record as plan 4 built it, unchanged | Final review, finding C3 (2026-12-08) |
 | M-14 | This document as first written: no measure of the production lines; the time a line waits for a pick-up computed only by a benchmark | M-14: per line, the fraction of W in which a finished pallet waits on the line's stand for its pick-up, and its mean over the lines (`PlantKPIs`' `<line id>:pickup_wait_share` and `pickup_wait_share`) | W92, the coordinator on Davide's delegation, 2026-12-08 (final review, finding I4) |
 
 ## Amendments from plan 3

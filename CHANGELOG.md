@@ -170,7 +170,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `plant_geometry` and `plant_network` give the geometry and the network by one procedure for both orientations (node ids with `:`,
   two-lane backbones, each staging row a lane zone and each rack aisle one capacity-1 hold-back zone with no corridor
   over it, every aisle node a service node). `build_plant(env, config, controller=, demand=)` runs a preflight that
-  lists every required slot the controller leaves empty (`PreflightError`), builds the components, the fleets and the
+  refuses, naming the slot, a class given instead of an instance and an object without the slot's interface
+  (`TypeError`), lists every required slot the controller leaves empty (`PreflightError`), builds the components, the fleets and the
   plant coordinator, and returns a `Plant`; it uses the environment's seed, and `plant_environment(config)` makes an
   environment with the configuration's seed and warm-up. The plant applies the fixed rules (production of each batch on a
   free line chosen at random, the columns of a staging area, the yard and the dock's admission in the order of
@@ -179,10 +180,12 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   and B, missions C, rest, charging, traffic (a policy of the traffic controller) and routing (a router); the round asks area
   assignment, charging, missions A and B, missions C and rest, in that order, each slot sees `PlantView`, may read the demand's laws from
   `view.config` and never a realisation before its event, and an invalid decision fails the run with the plant's inputs in
-  its diagnosis. A policy reads only the view's listed queries and the documented fields of what they return; the
+  its diagnosis (a storage or retrieval helper's refused answer is shown as the ids it answered). A policy reads only the view's listed queries and the documented fields of what they return; the
   environment, other attributes reached through them and state-changing calls outside an answer are outside the
   benchmark, and the links of the plant's racks, staging areas and line stands, of a fleet and of the plant's rules to
-  the coordinator or the production are private (W80). Demand is a factory (`DemandGenerator`, `DemandContext`, `check_order`; a violation is a `DemandError`,
+  the coordinator or the production are private (W80); `forbidden_reads(source)` lists the direct forms of the reads
+  W80 forbids in the text of a policy module (an attribute `env` or `coordinator`, another object's private attribute,
+  a `getattr` by a computed name), the check the suite holds the reference policies to. Demand is a factory (`DemandGenerator`, `DemandContext`, `check_order`; a violation is a `DemandError`,
   which is not a `RunFailure`; the times are checked as a generator computes them, `appointment >= issue + k`, so
   that `issue + L` with `L = k` always passes) or a `DemandTrace`, a canonical JSON Lines file whose SHA-256 identifies it, which a run
   writes as it issues orders (under `env.artifacts_dir`) and another run replays with no generator. `Plant.attach_kpis()`
@@ -299,10 +302,11 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
 - **Layout bundles.** A bundle whose targets include a `buffer` with `node_ids` is named `layered-v2` as one with a
   warehouse was; other bundles keep `layered-v1`, with the same hashes. A bundle with a stand, rack, staging area or dock
   is schema 1.2 and `layered-v3` (see "Added").
-- **The Python reader refuses what 0.18.0 wrote with a warehouse.** `LayoutBundle.from_dict` raises `LayoutError` naming
-  the kind `warehouse` for a bundle whose targets have a `warehouse` with `node_ids`, and `Trace.open` raises
-  `TraceCorrupted` wrapping it for a trace of 0.18.0 that has one. Studio's TypeScript reader still opens such traces, draws
-  their network, vehicles and facilities, and skips the warehouses and the orders without an error.
+- **The Python reader refuses what 0.18.0 wrote with a warehouse.** `LayoutBundle.from_dict` raises `LayoutError` (code
+  `legacy-warehouse`) naming the kind `warehouse` for a bundle whose targets have a `warehouse` with `node_ids`, and
+  `Trace.open` raises `TraceCorrupted` wrapping it for a trace of 0.18.0 that has one; both messages say that simulatte
+  0.18.0 wrote the file, that this version does not read it, and what opens it. Studio's TypeScript reader still opens
+  such traces, draws their network, vehicles and facilities, and skips the warehouses and the orders without an error.
 - `build_simple_system` takes `source_capacity` and `sink_capacity` where it took inventories and capacities of
   warehouses; the default `Controller` of its coordinator charges at 60 % (a vehicle of the default 100-unit battery fails
   the run after four deliveries with the default threshold of `ThresholdThenFull()`, 0.2).

@@ -263,7 +263,9 @@ class CalibrationRecord(_Node):
 
 @dataclass(frozen=True)
 class ConstructionRecord(_Node):
-    """The record of an automatic construction of profiles (D-49); computed by the generator, only stored here."""
+    """The record of an automatic construction of profiles (D-49); computed by the generator, only stored here. The
+    targets and the code shares are exact text: the decimal when it terminates (``"0.25"``), else the ratio in lowest
+    terms (``"1/3"``)."""
 
     classes: Mapping[str, str]
     ranks: Mapping[str, int]
