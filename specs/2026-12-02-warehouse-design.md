@@ -16,7 +16,10 @@
   `feature/warehouse-studio`, whose head when its documentation was written is `eec58a4b`; its acceptance record is
   `specs/research/2026-12-02-warehouse-5-acceptance.md`. Its Task 69 (the plant frame) was built after the rebase onto
   plan 3 by stage 7b (`specs/research/2026-12-02-warehouse-stage-7b-result.md`), which meets §10 "Studio shows the
-  plant" and §11 row 5.
+  plant" and §11 row 5. All five plans are implemented on `feature/warehouse`; the final review of the whole branch
+  (`specs/research/2026-12-02-warehouse-final-review.md`) and the fix round that answered it (2026-12-08, W89 to W93)
+  leave no task of plans 1 to 5 open. What the round deferred is listed, for the release after 0.19.0, under "Left open,
+  and for whom" at the end of plan 4's amendment and in the changelog's known limits.
 - **Baseline:** `main` at `814bde89` (version 0.18.0 released, plus CI and dependency commits; the PyPy lanes
   run PyPy 3.12).
 - **Branch:** `feature/warehouse`, from `main`. This work is the 0.19.0 release.
@@ -31,9 +34,10 @@
 - **Plans:** nine files, listed in §11 with their task ranges: `plans/2026-12-02-warehouse-1a-groundwork.md`,
   `-1b-fleet-layer.md`, `-1c-migration.md`, `-2-components.md`, `-3a-configuration-and-builder.md`,
   `-3b-rules-and-slots.md`, `-3c-trace-kpis-failures.md`, `-4-demand-and-policies.md`, `-5-studio.md`. Plans 1 (its
-  three files), 2, 3 (its three files), 4 and 5 are implemented (see the status).
-- **Decision ids:** `W1` to `W87` (W66 closed by W68; W70 and W71 are Davide's rulings of 2026-12-06 at the gate of plan 3a, Task 37; W72 to W78 are
-  rulings of the evening of the same day, taken by the coordinator on Davide's delegation, §4; W79 to W87 are the coordinator's rulings of 2026-12-07 on the review of stage 5, on the same delegation, measured by the fact that 0.19.0 is a first version of a warehouse benchmark simulation environment), recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
+  three files), 2, 3 (its three files), 4 and 5 are implemented (see the status); the fix round that follows the final
+  review (2026-12-08) is recorded in `research/2026-12-02-warehouse-final-fixes-result.md` and in W89 to W93.
+- **Decision ids:** `W1` to `W93` (W66 closed by W68; W70 and W71 are Davide's rulings of 2026-12-06 at the gate of plan 3a, Task 37; W72 to W78 are
+  rulings of the evening of the same day, taken by the coordinator on Davide's delegation, §4; W79 to W87 are the coordinator's rulings of 2026-12-07 on the review of stage 5, on the same delegation, measured by the fact that 0.19.0 is a first version of a warehouse benchmark simulation environment; W88 is the coordinator's ruling of 2026-12-07 on the order of service; W89 to W93 are the coordinator's rulings of 2026-12-08, on the same delegation: W89 confirms plan 4's P4-D5 on what a generator may declare, W90 renames the named policy of missions A and B, and W91 to W93 follow the final review of the whole branch, `research/2026-12-02-warehouse-final-review.md` (W91, a seed's demand across interpreters and platforms, with the trace's hash as the identity of a demand; W92, the time a line waits for a pick-up as a KPI of `PlantKPIs`; W93, the reference table of the named policies), and W82 is amended on the same day (the standstill filter)), recorded in §4 of this document only. `W1` to `W32` are approved; `W33` to `W58`
   were taken while the plans were written. Of those, Davide confirmed W36, W37, W46 to W50, W54 and W55 and ruled on
   W53 on 2026-12-02; he confirmed the others as a whole on 2026-12-05. W60 and W61 are his rulings of 2026-12-03 on the two points the
   review of stage 1 left open; W62 is his confirmation of the same day of a ruling of stage 2, and W63 his ruling of
@@ -762,7 +766,7 @@ default); how the migrated tests are grouped into commits.
 2. W14: pallets and missions as plain objects rather than registry entities.
 3. W21: the name `simulatte.intralogistics.plant`.
 4. W33 to W35, W38, W40 to W45, W51, W52 and W56 to W58, taken while the plans were written, were confirmed by Davide as
-   a whole on 2026-12-05; no decision of W33 to W71 awaits him (W69, taken after that confirmation, is confirmed by W74). W72 to W87
+   a whole on 2026-12-05; no decision of W33 to W71 awaits him (W69, taken after that confirmation, is confirmed by W74). W72 to W93
    are the coordinator's rulings on his delegation, which he may overturn. The Studio drawing decisions P1, P2, P5 and P11 of plan 5 stand
    as built for 0.19.0 (ruling of 2026-12-06); his small remarks on the renders are taken after the release work. W36, W37, W39, W46 to
    W50, W54 and W55 were confirmed and W53 ruled by Davide on 2026-12-02.
@@ -984,7 +988,8 @@ The decisions taken while the plans were written that plan 3 builds or consumes,
   W80 made private (it was `Fleet.coordinator`; the generic layer reads it in `coordinator.py`, `mission.py` and
   `metrics.py`, and three test files assign it to a stub: `test_missions.py`, `test_places.py`, `test_fleet_commands.py`), is not read by the plant. A fleet's coordinator is read through
   `Coordinator.of(env)`, the public query for the coordinator of an environment.
-- **The release after 0.19.0:** a stuck wait that lasts to the horizon as a `stalled` failure (W82). It needs a
+- **The release after 0.19.0:** a stuck wait that lasts to the horizon as a `stalled` failure (W82; deferred again by the
+  final review's C17, together with the review of M6's triggers). It needs a
   measured criterion that tells a stuck wait that would clear from one that would not, so that no good replication
   fails: over the reference scenarios and random plants under their reference and named policies, run to the horizon,
   the distribution of the duration of every stuck wait that cleared (from its `traffic.wait_stuck` to its
@@ -995,8 +1000,9 @@ The decisions taken while the plans were written that plan 3 builds or consumes,
   its runs was 38.7 s (its §3), and its batch records, which are not kept in the repository, count 26 runs to the
   horizon with a stuck wait among 1,578, 9 of them with no wait open at the end. No threshold is measured; the 600 s
   of the guide's example is a user's choice.
-- **Plan 4:** the named policies with W77 and W78 and their chronology; the view's occupancy of rows and nodes
-  (companion F-22); `StayInPlace` out of the named registry (W75 as corrected); the acceptance cases it owns.
+- **Plan 4 (settled, 2026-12-08):** the named policies with W77 and W78 and their chronology; the view's occupancy of
+  rows and nodes (companion F-22); `StayInPlace` out of the named registry (W75 as corrected); the acceptance cases it
+  owns. All built; see the amendment at the end of plan 4.
 - **Davide:** the rulings W72 to W78, W79 to W87 (2026-12-07) and the decision on `Missing.diagnosis` were taken on his delegation or by the
   stage's controller and are his to overturn.
 
@@ -1066,4 +1072,25 @@ generator's acceptance cases AC-15, AC-27 to AC-29, AC-31, AC-35, AC-39 and AC-4
 - **A later release:** an index in the reference policies and in `PlantView.orders()` (P4-D17, measured on SR-04); a
   rule for routes that cross a rack aisle (`aisle_crossing`); the swap of W84; a stuck wait to the horizon as a
   `stalled` failure (W82, as recorded at the end of plan 3).
-- **Plan 5:** the plant drawn in Studio.
+- **Plan 5 (settled):** the plant drawn in Studio, built by plan 5 and its Task 69 (stage 7b); it is not open.
+- **The release after 0.19.0, deferred by the final fix round (2026-12-08, review findings C6 to C18):**
+  - Studio's map: a vehicle at rest is drawn like a moving one (C6); there is no legend for pallets, reservations, held
+    floor and fleet stripes (C8); at true size the node ids and chevrons cover the staging cells, `L1` is printed inside
+    the line's output square and the parking areas' `P` sits on their corner (C9); three label rules and the scene's
+    label memory have no test that fails without them (C10, internal).
+  - Studio's panels: the results panel shows neither `failures_by_kind` nor `removed_by_failure` and its "Missing pairs
+    (n)" counts replications (C11); the Overview shows no order, neither the order an area holds nor its truck nor the
+    yard (C12); the Events panel does not follow the cursor; `simulatte view` prints its link block-buffered when piped;
+    every `simulatte studio` start runs the model again (C14).
+  - W82's `stalled` criterion and M6's triggers (C17), as above.
+  - `benchmarks/layout_safety.py`: 163 of 600 reservation runs of the generic random worlds end in an unresolved deadlock
+    under `StandardTrafficPolicy`, equal to plan 2's values; "resolved in every run" is the plant's result (C18).
+  - A loaded variant of SR-04, in which the orders completed are below their ceiling, so that policies can be told apart
+    on service as well as on the line's wait for a pick-up (I13); a scenario is not added in 0.19.0.
+  - The benchmarks' own `stood_still` label (`plant_deadlock_survey.py`, `plant_policy_safety.py`, `plant_load.py`)
+    follows W82's rule as first written and labels demand lulls (71 of the 72 labelled runs of the survey);
+    `benchmarks/plant_reference_table.py` reads the amended filter.
+  - `benchmarks/plant_reference_table.py` prints each run's demand trace hash and does not write the traces, so a user on
+    another platform cannot replay the table's demand.
+  - CI lanes on the runner's cores, and the Windows runs of the new execution tests if CI shows them failing in a way
+    that needs a redesign.
