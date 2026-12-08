@@ -473,6 +473,123 @@ def test_saved_profiles_without_their_record_are_refused_not_rebuilt(monkeypatch
     assert [(p.path, p.rule) for p in caught.value.problems] == [("demand.composition.construction", "D-49")]
 
 
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("base_alpha_min", Decimal(3)),
+        ("base_alpha_max", Decimal(20)),
+        ("scale_alpha_min", Decimal("0.00001")),
+        ("scale_alpha_max", Decimal(1000)),
+        ("max_iterations_alpha", 50),
+        ("mono_tolerance", Decimal("1E-9")),
+    ],
+)
+def test_check_refuses_a_calibration_made_under_other_parameters(name: str, value: Any) -> None:
+    """D-48, amended after plan 4's acceptance review: an edit of a parameter of the bases or of the search makes the
+    calibration stale, since its fingerprint covers them; ``prepare_demand`` calibrates again under the edit."""
+    base = "demand.composition"
+    edited = prepare_demand(ac31_config()).config.replace(f"{base}.{name}", value)
+    assert problems_of(edited) == [(f"{base}.calibration", "D-48")]
+    BuiltinDemand().check(prepare_demand(edited).config)
+
+
+def test_the_reported_edit_of_base_alpha_min_changes_the_concentrations() -> None:
+    """The review's case: ``base_alpha_min`` 3 on AC-31's prepared plant was accepted with the old concentrations; it
+    is refused now, and preparing again gives other concentrations."""
+    path = "demand.composition.base_alpha_min"
+    prepared = prepare_demand(ac31_config()).config
+    edited = prepared.replace(path, Decimal(3))
+    assert problems_of(edited) == [("demand.composition.calibration", "D-48")]
+    again = prepare_demand(edited).config
+    before, after = (c.demand.composition.profiles for c in (prepared, again))  # type: ignore[union-attr]
+    assert before is not None and after is not None
+    assert [spec.alpha for spec in before] != [spec.alpha for spec in after]
+
+
+def stale_cases(prepared: PlantConfig) -> list[tuple[PlantConfig, str]]:
+    """AC-31's prepared configuration with one construction parameter edited, each with the path refused (D-49)."""
+    base = "demand.composition"
+    record = prepared.demand.composition.construction  # type: ignore[union-attr]
+    assert record is not None
+    high = max(record.degrees.values())
+    cases = [
+        (prepared.replace(f"{base}.profile_seed", 9960711), f"{base}.profile_seed"),
+        (
+            prepared.replace(f"{base}.code_shares", {"A": Decimal("0.25"), "B": Decimal("0.25"), "C": Decimal("0.5")}),
+            f"{base}.code_shares",
+        ),
+        (
+            prepared.replace(f"{base}.pallet_shares", {"A": Decimal("0.4"), "B": Decimal("0.4"), "C": Decimal("0.2")}),
+            f"{base}.pallet_shares",
+        ),
+        (prepared.replace(f"{base}.class_share_ratio", Decimal(3)), f"{base}.class_share_ratio"),
+        (prepared.replace(f"{base}.profile_count", 5), f"{base}.profile_count"),
+        (
+            prepared.replace(f"{base}.profiles_per_sku_min", high + 1).replace(
+                f"{base}.profiles_per_sku_max", high + 1
+            ),
+            f"{base}.profiles_per_sku_min",
+        ),
+        # a construction that took more attempts than the current limit admits (AC-31's took one, the least limit)
+        (prepared.replace(f"{base}.construction.attempts", 501), f"{base}.max_profile_attempts"),
+        (prepared.replace("demand.sku_count", 13), "demand.skus"),
+    ]
+    if high > 1:
+        cases.append((prepared.replace(f"{base}.profiles_per_sku_max", high - 1), f"{base}.profiles_per_sku_max"))
+    return cases
+
+
+def test_check_refuses_a_construction_made_under_other_parameters() -> None:
+    """D-49, amended after plan 4's acceptance review: the construction record is compared with the current
+    parameters, and an edit of one the saved profiles were constructed under is refused by ``check``, naming it. Not
+    recorded and so not checked: ``share_split_concentration``, and bounds per SKU that keep every degree."""
+    prepared = prepare_demand(ac31_config()).config
+    for config, path in stale_cases(prepared):
+        assert problems_of(config) == [(path, "D-49")], path
+    base = "demand.composition"
+    BuiltinDemand().check(prepared.replace(f"{base}.share_split_concentration", Decimal(5)))
+    BuiltinDemand().check(prepared.replace(f"{base}.profiles_per_sku_max", 4))
+    BuiltinDemand().check(prepared.replace(f"{base}.max_profile_attempts", 1))
+    BuiltinDemand().check(prepared.replace(f"{base}.class_share_ratio", Decimal("2.0")))  # the same value
+    # values that do not validate are validate's to report, not compared with the record
+    half = Decimal("0.5")
+    for name, value in (
+        ("code_shares", None),
+        ("code_shares", {"A": half, "B": half, "C": half}),
+        ("pallet_shares", {"A": half, "B": half}),
+    ):
+        BuiltinDemand().check(prepared.replace(f"{base}.{name}", value))
+
+
+def test_prepare_demand_refuses_a_stale_construction(monkeypatch: pytest.MonkeyPatch) -> None:
+    """D-49: given a stale construction, ``prepare_demand`` raises the problem ``check`` gives, keeps nothing and
+    constructs nothing; with the profiles, the construction and the calibration removed it constructs anew, and the
+    deviations are measured against the new targets."""
+    base = "demand.composition"
+    prepared = prepare_demand(ac31_config()).config
+    real = generator_module.construct_profiles
+
+    def refuse(config: PlantConfig) -> Any:
+        raise AssertionError("profiles constructed again")
+
+    monkeypatch.setattr(generator_module, "construct_profiles", refuse)
+    for config, path in stale_cases(prepared):
+        with pytest.raises(ConfigError) as caught:
+            prepare_demand(config)
+        assert [(p.path, p.rule) for p in caught.value.problems] == [(path, "D-49")], path
+        assert "replace demand.composition.profiles" in caught.value.problems[0].constraint
+    monkeypatch.setattr(generator_module, "construct_profiles", real)
+    shares = {"A": Decimal("0.4"), "B": Decimal("0.4"), "C": Decimal("0.2")}
+    edited = prepared.replace(f"{base}.pallet_shares", shares)
+    for name in ("profiles", "construction", "calibration"):
+        edited = edited.replace(f"{base}.{name}", None)
+    again = prepare_demand(edited)
+    BuiltinDemand().check(again.config)
+    deviations = {d.key: d for d in again.report.deviations}
+    for c, share in shares.items():
+        assert deviations[f"class:{c}"].target == Fraction(share)
+
+
 def test_d47_a_tie_of_the_targets_stays_a_tie() -> None:
     """D-47 counts ties: with ``class_share_ratio`` 1 and classes A and B of equal pallet shares and counts, every
     target of A equals every target of B, and the construction notices it. The saved weights are the decimal text of
@@ -500,6 +617,26 @@ def test_d47_a_tie_of_the_targets_stays_a_tie() -> None:
         pytest.skip("no seed of 9960700 to 9960799 rounds the saved weights so that the tie breaks upwards here (W53)")
     notices = [p for p in prepare_demand(found).report.notices if p.rule == "D-47"]
     assert any("class A" in p.constraint and "class B" in p.constraint for p in notices)
+
+
+def test_d47_the_ranking_keeps_master_order_in_a_tie() -> None:
+    """D-47, M1 of plan 4's acceptance review: with ``class_share_ratio`` 1 every SKU of a class has the same target,
+    and the floats of the expected summary order a class by their rounding. The ranking is by exact share with ties
+    within X-06 in master order, so it is AC-31's master order (classes A, B and C of decreasing target). A seed whose
+    float order differs is searched at run time (W53); ``test_demand_report.py`` checks the rule without draws."""
+    for seed in range(9960700, 9960800):
+        config = ac31_config().with_overrides(
+            {"demand.composition.class_share_ratio": Decimal(1), "demand.composition.profile_seed": seed}
+        )
+        report = prepare_demand(config).report
+        order = {line.sku: i for i, line in enumerate(report.expected.skus)}
+        floats = [line.sku for line in sorted(report.expected.skus, key=lambda line: (-line.share, order[line.sku]))]
+        if floats != list(order):
+            break
+    else:
+        pytest.skip("no seed of 9960700 to 9960799 orders a class by rounding here (W53)")
+    assert [sku for sku, _, _ in report.ranking] == [str(i) for i in range(1, 13)]
+    assert [c for _, c, _ in report.ranking] == ["A"] * 2 + ["B"] * 4 + ["C"] * 6
 
 
 def test_prepare_demand_in_advanced_mode_needs_every_alpha() -> None:
@@ -628,7 +765,7 @@ def test_ac31_constructed_shares_replications_and_an_edit() -> None:
         assert class_shares(composition.profiles, classes)[c] == pytest.approx(target, abs=1e-12, rel=1e-12)
         assert prepared.report.expected.class_shares[c] == pytest.approx(target, abs=1e-12, rel=1e-12)
     assert composition.calibration is not None
-    assert composition.calibration.fingerprint == fingerprint(composition.profiles, 6)
+    assert composition.calibration.fingerprint == fingerprint(composition.profiles, 6, composition)
     assert all(spec.alpha is not None for spec in composition.profiles)
     assert prepared.report.calibration == composition.calibration
     assert prepared.report.construction == composition.construction
@@ -660,7 +797,7 @@ def test_ac31_constructed_shares_replications_and_an_edit() -> None:
     after = again.config.demand.composition
     assert isinstance(after, Profiles) and after.profiles is not None and after.calibration is not None
     BuiltinDemand().check(again.config)
-    assert after.calibration.fingerprint == fingerprint(after.profiles, 6) != composition.calibration.fingerprint
+    assert after.calibration.fingerprint == fingerprint(after.profiles, 6, after) != composition.calibration.fingerprint
     assert after.profiles[z].weights[0] == old * 3
     for y, (before_spec, after_spec) in enumerate(zip(composition.profiles, after.profiles, strict=True)):
         assert after_spec.skus == before_spec.skus and after_spec.probability == before_spec.probability

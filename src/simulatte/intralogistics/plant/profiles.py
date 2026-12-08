@@ -387,11 +387,26 @@ def bases(
     return tuple(result)
 
 
-def fingerprint(specs: Sequence[ProfileSpec], Q: int) -> str:
+_SEARCH = (
+    "base_alpha_min",
+    "base_alpha_max",
+    "scale_alpha_min",
+    "scale_alpha_max",
+    "max_iterations_alpha",
+    "mono_tolerance",
+)
+"""The parameters a simplified-mode calibration depends on besides the profiles, ``Q`` and its target (D-48)."""
+
+
+def fingerprint(specs: Sequence[ProfileSpec], Q: int, settings: Profiles | None = None) -> str:
     """``"sha256:"`` and the hex digest of ``Q`` and each profile's SKUs, weights and probability, the numbers as
-    exact decimal text so that equal values give equal fingerprints. A calibration is stale when the fingerprint of
-    the current profiles differs from its record's (D-48); the concentrations are not part of it."""
-    payload = {
+    exact decimal text so that equal values give equal fingerprints. Given `settings` in simplified mode, it also
+    covers the parameters of the bases and of the search (``base_alpha_min``, ``base_alpha_max``,
+    ``scale_alpha_min``, ``scale_alpha_max``, ``max_iterations_alpha``, ``mono_tolerance``), each as the exact
+    decimal text of its value or, when absent, of its default; in advanced mode, or without `settings`, none. A
+    calibration is stale when the fingerprint of the current profiles and parameters differs from its record's (D-48);
+    the concentrations and the target are not part of it (the target is checked apart)."""
+    payload: dict[str, Any] = {
         "Q": Q,
         "profiles": [
             {
@@ -402,6 +417,8 @@ def fingerprint(specs: Sequence[ProfileSpec], Q: int) -> str:
             for spec in specs
         ],
     }
+    if settings is not None and settings.concentration_mode == "simplified":
+        payload["parameters"] = {name: decimal_text(exact(_setting(settings, name))) for name in _SEARCH}
     text = json.dumps(payload, separators=(",", ":"), sort_keys=True)
     return "sha256:" + hashlib.sha256(text.encode()).hexdigest()
 
@@ -465,7 +482,7 @@ def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> Calib
     if mode not in ("simplified", "advanced"):
         raise ValueError(f"calibrate: concentration_mode must be 'simplified' or 'advanced', got {mode!r}")
     interval: tuple[Decimal, Decimal] = (_setting(settings, "scale_alpha_min"), _setting(settings, "scale_alpha_max"))
-    stamp = fingerprint(specs, Q)
+    stamp = fingerprint(specs, Q, settings)
     if mode == "advanced":
         profiles = tuple(Profile.from_spec(spec, z) for z, spec in enumerate(specs, start=1))
         mono = _dec(mono_probability(profiles, Q))

@@ -158,6 +158,23 @@ def test_d47_shares_within_x06_are_tied() -> None:
         assert [p.rule for p in report.notices] == ["D-47"] * notices
 
 
+def test_d47_the_ranking_orders_a_tie_by_master_order() -> None:
+    """D-47: the ranking is by exact expected share, and two shares within X-06's tolerance are tied and keep master
+    order: S2 above S1 by about 5e-14 ranks after it; by 1e-6, before it. No draw is made."""
+    for weight, ranked in (("1.0000000000001", ["S1", "S2"]), ("1.000001", ["S2", "S1"])):
+        composition = Profiles(
+            profile_count=1,
+            profile_mode="manual",
+            profiles=(ProfileSpec("P1", ("S1", "S2"), (Decimal(1), Decimal(weight)), Decimal(1), Decimal(1)),),
+            concentration_mode="advanced",
+        )
+        skus = (SkuRecord("S1", sku_class="A"), SkuRecord("S2", sku_class="A"))
+        config = sr01_config().with_overrides({"demand.skus": skus, "demand.composition": composition})
+        report = prepare_demand(config).report
+        assert report.expected.skus[1].share > report.expected.skus[0].share
+        assert [sku for sku, _, _ in report.ranking] == ranked
+
+
 def test_prepare_demand_refuses_what_it_cannot_prepare() -> None:
     from simulatte.intralogistics.plant import ConfigError
 

@@ -91,7 +91,7 @@ def test_a_two_sku_profile_calibrates_to_alpha_one() -> None:
     assert record.iterations[-1] == (record.sigma, record.expected_mono)
     lo, hi = (float(e) for e in record.ends)
     assert lo > 0.75 > hi
-    assert record.fingerprint == fingerprint(TWO, 2)
+    assert record.fingerprint == fingerprint(TWO, 2, settings(percentage="75"))
     assert record.fingerprint.startswith("sha256:") and len(record.fingerprint) == len("sha256:") + 64
 
 
@@ -262,6 +262,31 @@ def test_the_fingerprint_follows_the_profiles() -> None:
     assert fingerprint((spec("P1", ("S1", "S2"), (1, 1), 1, "5"),), 2) == base
     assert fingerprint((spec("P1", ("S2", "S1"), (1, 1), 1),), 2) != base
     assert fingerprint((spec("P1", ("S1", "S2"), (1, 2), 1),), 2) != base
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("base_alpha_min", Decimal(3)),
+        ("base_alpha_max", Decimal(20)),
+        ("scale_alpha_min", Decimal("0.00001")),
+        ("scale_alpha_max", Decimal(1000)),
+        ("max_iterations_alpha", 50),
+        ("mono_tolerance", Decimal("1E-9")),
+    ],
+)
+def test_the_fingerprint_follows_the_calibration_parameters(name: str, value: object) -> None:
+    """D-48, amended after plan 4's acceptance review: in simplified mode the fingerprint also covers the parameters
+    of the bases and of the search, by value with the defaults filled (an absent parameter is its default); in advanced
+    mode, as without settings, it covers none of them. The target is checked apart and is not part of it."""
+    simplified = fingerprint(TWO, 2, settings())
+    assert simplified != fingerprint(TWO, 2)
+    assert fingerprint(TWO, 2, settings(**{name: value})) != simplified
+    absent = Profiles(profile_mode="manual", concentration_mode="simplified", mono_sku_percentage=Decimal(45))
+    assert fingerprint(TWO, 2, absent) == simplified
+    assert fingerprint(TWO, 2, settings(percentage="80")) == simplified
+    advanced = fingerprint(TWO, 2, settings("advanced"))
+    assert advanced == fingerprint(TWO, 2) == fingerprint(TWO, 2, settings("advanced", **{name: value}))
 
 
 def test_simplified_mode_needs_its_target() -> None:

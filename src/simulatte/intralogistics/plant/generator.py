@@ -31,7 +31,7 @@ from simulatte.intralogistics.plant.config import (
     Profiles,
     ProfileSpec,
 )
-from simulatte.intralogistics.plant.construction import construct_profiles
+from simulatte.intralogistics.plant.construction import _classes, class_counts, construct_profiles, target_shares
 from simulatte.intralogistics.plant.demand import DemandContext, DemandError, Order
 from simulatte.intralogistics.plant.draws import sampler
 from simulatte.intralogistics.plant.exact import decimal_text, exact
@@ -259,8 +259,9 @@ def _composer_problems(composition: CustomComposer, composer: Composer | None) -
 
 def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...], Q: Any) -> list[Problem]:
     """D-48, D-50: simplified mode needs the calibration of the configuration as it is: a simplified calibration whose
-    fingerprint is that of the current profiles and ``Q``, whose target is ``mono_sku_percentage / 100`` (as the record
-    stores it, its exact decimal text), and whose concentrations are the saved ones (``calibrated_specs``)."""
+    fingerprint is that of the current profiles, ``Q`` and calibration parameters (the bases' and the search's, defaults
+    filled), whose target is ``mono_sku_percentage / 100`` (as the record stores it, its exact decimal text), and whose
+    concentrations are the saved ones (``calibrated_specs``)."""
     calibration = composition.calibration
     path = f"{_BASE}.calibration"
     if calibration is None:
@@ -273,7 +274,7 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
             )
         ]
     try:
-        current = fingerprint(specs, Q)
+        current = fingerprint(specs, Q, composition)
     except (TypeError, ValueError):  # profiles that do not validate are reported with their own problems
         current = None
     if calibration.mode != "simplified" or calibration.fingerprint != current:
@@ -281,9 +282,10 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
             _problem(
                 path,
                 calibration.fingerprint,
-                f"the calibration is stale: it was made for the profiles and Q of fingerprint "
+                f"the calibration is stale: it was made for the profiles, Q and calibration parameters of fingerprint "
                 f"{calibration.fingerprint} (mode {calibration.mode}), and the current ones have {current}; an edit of "
-                "the supports, weights, probabilities or Q requires a new calibration (prepare_demand)",
+                "the supports, weights, probabilities, Q, base_alpha_min, base_alpha_max, scale_alpha_min, "
+                "scale_alpha_max, max_iterations_alpha or mono_tolerance requires a new calibration (prepare_demand)",
                 "D-48",
             )
         ]
@@ -323,6 +325,102 @@ def _calibration_problems(composition: Profiles, specs: tuple[ProfileSpec, ...],
                     "D-48",
                 )
             )
+    return problems
+
+
+_REMOVE = (
+    "the saved profiles were constructed under other parameters, and nothing is constructed again implicitly: remove "
+    "the profiles, the construction and the calibration (replace demand.composition.profiles, "
+    "demand.composition.construction and demand.composition.calibration with None) and call prepare_demand, which "
+    "constructs and calibrates anew"
+)
+
+
+def _exact_map(values: Mapping[str, Any]) -> dict[str, Fraction]:
+    return {key: exact(value) for key, value in values.items()}
+
+
+def _construction_problems(
+    composition: Profiles, specs: tuple[ProfileSpec, ...], record: ConstructionRecord, skus: Sequence[str]
+) -> list[Problem]:
+    """D-49: the saved profiles of automatic mode belong to the parameters their construction was made under. The
+    record is compared with the current configuration (`composition` with its defaults filled, `skus` the master
+    order): ``seed`` with ``profile_seed``; ``requested_code_shares`` with ``code_shares``; the classes with those of
+    D-40 and D-43 for the current master order; the initial targets with D-42's for the current ``pallet_shares`` and
+    ``class_share_ratio`` (each class's total with its pallet share first); the number of saved profiles with
+    ``profile_count``; each degree with ``profiles_per_sku_min`` and ``profiles_per_sku_max``; ``attempts`` with
+    ``max_profile_attempts``. ``share_split_concentration`` is not recorded and not checked, and a change of the
+    per-SKU bounds that keeps every recorded degree within them is not seen. A value that does not validate is
+    ``validate``'s to report and is skipped here."""
+    problems: list[Problem] = []
+
+    def stale(path: str, value: str, what: str) -> None:
+        problems.append(_problem(path, value, f"the construction is stale: {what}; {_REMOVE}", "D-49"))
+
+    seed, count = composition.profile_seed, composition.profile_count
+    if isinstance(seed, int) and record.seed != seed:
+        stale(
+            f"{_BASE}.profile_seed",
+            repr(seed),
+            f"it was made with profile_seed {record.seed}, and the current is {seed}",
+        )
+    if isinstance(count, int) and count != len(specs):
+        stale(f"{_BASE}.profile_count", repr(count), f"it made {len(specs)} profiles, and profile_count is {count}")
+    lo, hi, limit = composition.profiles_per_sku_min, composition.profiles_per_sku_max, composition.max_profile_attempts
+    if isinstance(lo, int) and any(degree < lo for degree in record.degrees.values()):
+        stale(f"{_BASE}.profiles_per_sku_min", repr(lo), f"a recorded degree is below profiles_per_sku_min {lo}")
+    if isinstance(hi, int) and any(degree > hi for degree in record.degrees.values()):
+        stale(f"{_BASE}.profiles_per_sku_max", repr(hi), f"a recorded degree is above profiles_per_sku_max {hi}")
+    if isinstance(limit, int) and record.attempts > limit:
+        stale(
+            f"{_BASE}.max_profile_attempts",
+            repr(limit),
+            f"it took {record.attempts} attempts, more than max_profile_attempts {limit} admits",
+        )
+    ratio = composition.class_share_ratio
+    if composition.code_shares is None or composition.pallet_shares is None or ratio is None:
+        return problems
+    try:
+        code: dict[str, Any] = dict(composition.code_shares)
+        pallet: dict[str, Any] = dict(composition.pallet_shares)
+        requested, current = _exact_map(record.requested_code_shares), _exact_map(code)
+        counts = class_counts(len(skus), code)
+    except (TypeError, ValueError):  # code shares that do not validate
+        return problems
+    if requested != current:
+        shown = ", ".join(f"{c} {text}" for c, text in record.requested_code_shares.items())
+        stale(
+            f"{_BASE}.code_shares", "edited", f"it was made with the code shares {shown}, and the current ones differ"
+        )
+        return problems
+    classes = _classes(skus, counts)
+    if classes != dict(record.classes):
+        stale(
+            "demand.skus",
+            f"{len(skus)} SKUs",
+            f"its classes are not those that D-40 and D-43 give the current master order of {len(skus)} SKUs: the "
+            "SKUs or their number changed",
+        )
+        return problems
+    try:
+        targets = target_shares(skus, counts, pallet, ratio)
+        totals = {c: _total([exact(t) for sku, t in record.targets.items() if classes[sku] == c]) for c in pallet}
+        same_pallet = all(totals[c] == exact(pallet[c]) for c in pallet)
+        same_targets = _exact_map(record.targets) == targets
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):  # shares or a ratio that do not validate
+        return problems
+    if not same_pallet:
+        stale(
+            f"{_BASE}.pallet_shares",
+            "edited",
+            "its initial targets add up, by class, to other pallet shares than the current ones",
+        )
+    elif not same_targets:
+        stale(
+            f"{_BASE}.class_share_ratio",
+            repr(ratio),
+            "its initial targets are not those of D-42 for the current pallet shares and class_share_ratio",
+        )
     return problems
 
 
@@ -375,6 +473,9 @@ def _profiles_problems(config: PlantConfig, composition: Profiles) -> list[Probl
                         "D-50",
                     )
                 )
+        if composition.construction is not None and isinstance(demand.skus, tuple):
+            skus = [record.id for record in demand.skus]
+            problems.extend(_construction_problems(composition, specs, composition.construction, skus))
     if composition.concentration_mode == "simplified" and all(isinstance(spec, ProfileSpec) for spec in specs):
         problems.extend(_calibration_problems(composition, specs, demand.Q))
     return problems
@@ -424,9 +525,10 @@ class BuiltinDemand:
         for profiles, a composer given (D-60), automatic mode without its saved profiles and construction record
         (D-49), saved profiles of automatic mode that break the checks of manual profiles (supports of known, distinct
         SKUs, positive weights, probabilities that sum to 1, an ``alpha`` above 0 in advanced mode; ``validate`` reads
-        them only in manual mode, X-13), a profile without ``alpha`` (D-50), and in simplified mode a missing or stale
-        calibration (D-48); for a custom composition, no composer, or one whose identity or version is not the
-        record's (D-60, P4-D4). The rest of the configuration is ``validate``'s."""
+        them only in manual mode, X-13) or whose construction record is not that of the current parameters (D-49), a
+        profile without ``alpha`` (D-50), and in simplified mode a missing or stale calibration (D-48); for a custom
+        composition, no composer, or one whose identity or version is not the record's (D-60, P4-D4). The rest of the
+        configuration is ``validate``'s."""
         problems = _problems(config, self.composer)
         if problems:
             raise ConfigError(problems)
@@ -481,11 +583,11 @@ def _number(value: float) -> float | None:
 @dataclass(frozen=True)
 class DemandReport:
     """The demand of a configuration before the run (D-31, D-47, D-48, D-54): the `expected` summary of the prepared
-    profiles (empty for a custom composer, D-32); the `ranking` of the SKUs by decreasing expected share, ties in
-    master order, with their classes (D-47); `notices` (D-47's class overlaps and D-32's SKUs without expected demand,
-    or the absence of expected values for a composer); `warnings` (D-48's lost shares); the `deviations` from the
-    construction's targets (D-48, empty without a construction record); and the construction and calibration
-    records."""
+    profiles (empty for a custom composer, D-32); the `ranking` of the SKUs by decreasing exact expected share, shares
+    within X-06's tolerance tied and ties in master order, with their classes and float shares (D-47); `notices`
+    (D-47's class overlaps and D-32's SKUs without expected demand, or the absence of expected values for a composer);
+    `warnings` (D-48's lost shares); the `deviations` from the construction's targets (D-48, empty without a
+    construction record); and the construction and calibration records."""
 
     expected: Summary
     ranking: tuple[tuple[str, str | None, float], ...]
@@ -587,8 +689,33 @@ def _not_greater(low: Fraction, high: Fraction) -> bool:
     """``low <= high``, with values within X-06's tolerance (1e-12, absolute and relative) taken as tied: the saved
     weights are the decimal text of floats, so a tie of the construction's exact targets may be broken by a rounding
     in either direction (D-47 counts ties)."""
-    tolerance = max(_X06 * max(abs(low), abs(high)), _X06)
-    return low <= high or abs(low - high) <= tolerance
+    return low <= high or _tied(low, high)
+
+
+def _tied(a: Fraction, b: Fraction) -> bool:
+    """Whether `a` and `b` are within X-06's tolerance (1e-12, absolute and relative) of each other."""
+    return abs(a - b) <= max(_X06 * max(abs(a), abs(b)), _X06)
+
+
+def _ranking(lines: Sequence[SkuSummary], shares: Mapping[str, Fraction]) -> tuple[tuple[str, str | None, float], ...]:
+    """D-47's ranking: the SKUs (`lines` in master order) by decreasing exact expected share, ties in master order. A
+    share within X-06's tolerance of the one ranked before it is tied with it, so that a tie of the construction's
+    targets, which the saved decimal text of floats may break by a rounding, is not ordered by that rounding: each run
+    of tied shares keeps master order."""
+    order = {line.sku: i for i, line in enumerate(lines)}
+    exact_of = {line.sku: shares.get(line.sku, Fraction(0)) for line in lines}
+    ranked = sorted(lines, key=lambda line: (-exact_of[line.sku], order[line.sku]))
+    groups: list[list[SkuSummary]] = []
+    for line in ranked:
+        if groups and _tied(exact_of[groups[-1][-1].sku], exact_of[line.sku]):
+            groups[-1].append(line)
+        else:
+            groups.append([line])
+    return tuple(
+        (line.sku, line.sku_class, line.share)
+        for group in groups
+        for line in sorted(group, key=lambda line: order[line.sku])
+    )
 
 
 def _deviations(
@@ -643,12 +770,13 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
     The validation errors of the composition and of the SKUs and ``Q`` it reads are raised first (``ConfigError``).
     For profiles: in automatic mode without saved profiles and construction record, the profiles are constructed
     (:func:`~simulatte.intralogistics.plant.construction.construct_profiles`, D-44 to D-49); saved ones are used as
-    they are, checked as manual profiles. Then the calibration (D-50 to D-54; in simplified mode each ``alpha`` is
-    computed, in advanced mode every profile must have one, D-50), the expected summary with the D-32 notices, the
-    ranking and D-47's notices over the expected shares, and, with a construction record, the deviations from its
-    targets with a warning for every lost share (D-48). Nothing is rebalanced. The returned configuration holds the
-    computed values with origin ``computed``: the profiles and the construction record when they were constructed here,
-    else only the computed ``alpha`` of each profile, and the calibration record.
+    they are, checked as manual profiles and against their construction record, a construction made under other
+    parameters than the current ones being refused (D-49) rather than kept. Then the calibration (D-50 to D-54; in
+    simplified mode each ``alpha`` is computed, in advanced mode every profile must have one, D-50), the expected
+    summary with the D-32 notices, the ranking and D-47's notices over the expected shares, and, with a construction
+    record, the deviations from its targets with a warning for every lost share (D-48). Nothing is rebalanced. The
+    returned configuration holds the computed values with origin ``computed``: the profiles and the construction record
+    when they were constructed here, else only the computed ``alpha`` of each profile, and the calibration record.
 
     For a custom composition (D-60) the configuration is returned unchanged with a report that has no expected values
     and a notice (D-32); the composer must be the record's (P4-D4). An unreachable or non-converging calibration
@@ -693,12 +821,14 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
             specs, record, constructed = construction.profiles, construction.record, True
         else:
             specs, record = composition.profiles, composition.construction
+            assert record is not None
             checker = _Validator(c, True)
             checker.manual_profiles(
                 specs, {r.id for r in records}, advanced=composition.concentration_mode == "advanced"
             )
-            if checker.problems:
-                raise ConfigError(checker.problems)
+            stale = _construction_problems(composition, specs, record, [r.id for r in records])
+            if checker.problems or stale:
+                raise ConfigError([*checker.problems, *stale])
     else:
         assert composition.profiles is not None
         specs = composition.profiles
@@ -722,12 +852,8 @@ def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> 
     classes = None if record is None else dict(record.classes)
     profiles = tuple(Profile.from_spec(spec, z) for z, spec in enumerate(prepared, start=1))
     expected = expected_summary(profiles, Q, records, classes)
-    order = {line.sku: i for i, line in enumerate(expected.skus)}
-    ranking = tuple(
-        (line.sku, line.sku_class, line.share)
-        for line in sorted(expected.skus, key=lambda line: (-line.share, order[line.sku]))
-    )
     shares = exact_shares(prepared)
+    ranking = _ranking(expected.skus, shares)
     deviations: tuple[ShareDeviation, ...] = ()
     warnings: tuple[Problem, ...] = ()
     if record is not None:
