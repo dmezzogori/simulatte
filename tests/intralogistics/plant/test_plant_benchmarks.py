@@ -4,6 +4,8 @@ reports it. The measurements themselves are not tests.
 ``benchmarks/plant_policy_safety.py`` (Task 56): two worlds of the legality benchmark, run in this process.
 ``benchmarks/plant_deadlock_survey.py`` (Task 57): one seed of each part of the SR-03A survey, each in a fresh worker
 process, and its summary; the families' rows checked against the test support's.
+``benchmarks/plant_load.py`` (Task 58): SR-04 on seed 20261129 to 200,000 s, with and without a trace, each in a fresh
+worker process with ``PlantInvariants``, and its report.
 """
 
 from __future__ import annotations
@@ -17,7 +19,7 @@ from typing import Any
 
 import pytest
 
-from benchmarks import plant_deadlock_survey, plant_policy_safety
+from benchmarks import plant_deadlock_survey, plant_load, plant_policy_safety
 from simulatte.intralogistics.events import TrafficDeadlock
 from simulatte.trace import Trace
 from tests.intralogistics.plant.support import SR01_ROWS, SR03A_ROWS, plant_with, sr01_config
@@ -253,3 +255,111 @@ def test_the_swap_runs_in_this_process_and_keeps_the_callers_timer(capsys: pytes
     assert out.count("completed at 1200.000") == 3 and "in this process" in out
     assert "family swap (part -, traffic standard, policy test_swap, invariants False; commit " in out
     assert "traffic waits -, stuck waits -, give-ups - (summed over fleets); deadlocks resolved 1.000" in out
+
+
+def _load_row(tmp_path: Path, capsys: pytest.CaptureFixture[str], *flags: str) -> dict[str, Any]:
+    """SR-04 on seed 20261129 to 200,000 s (the stage-6 amendment: the first order is released at 187,356 s), in a
+    fresh worker process with ``PlantInvariants`` after every event: the run's one JSON line, after checking what both
+    smoke tests check."""
+    out = tmp_path / "load.jsonl"
+    argv = ["--seeds", "20261129", "--horizon", "200000", "--invariants", "on", "--limit", "200", "--out", str(out)]
+    assert plant_load.main([*argv, *flags]) == 0
+    printed = capsys.readouterr().out
+    assert "a fresh process per run" in printed and printed.rstrip().endswith("exit status 0")
+    (row,) = [json.loads(line) for line in out.read_text().splitlines()]
+    assert (row["seed"], row["outcome"], row["end"], row["invariants"]) == (20261129, "completed", 200000.0, True)
+    assert row["horizon"] == 200000.0 and row["window"] == 200000.0 and row["traffic"] == "wait-only"
+    assert row["standstill"] == {"stuck_and_open": False, "open_or_idle": False}
+    # the measurements of §16.4
+    assert row["wall"] > 0 and row["steps"] > 0 and row["events_emitted"] > 0 and row["max_rss_bytes"] > 0
+    assert row["steps_per_second"] > 0 and row["simulated_per_wall"] > 0
+    assert row["bytes"]["demand_trace"] > 0
+    assert row["pallets_created"] > 0 and row["pallets_created_in_window"] == row["pallets_created"]
+    assert row["missions_concluded"] > 0
+    assert sum(row["missions_by_type"].values()) == row["missions_concluded"]  # the window is the run
+    final = row["final"]
+    for name in ("backlog_past_deadline", "backlog_not_past_deadline", "trucks_in_yard", "trucks_at_docks"):
+        assert final[name] >= 0, name
+    assert final["ready_pallets_waiting"] >= 0 and final["rack_slots"] == 960
+    assert 0 <= final["rack_occupied"] <= final["rack_slots"]
+    kpis = row["kpis"]
+    for name in (
+        "coordinator/orders_completed",
+        "coordinator/a_mission_time_mean",
+        "coordinator/traffic_wait_open_max",
+        "coordinator/time_since_last_mission",
+        "fleet-A/stuck_waits",
+        "fleet-C/stuck_waits",
+    ):
+        assert name in kpis, name
+    assert sorted(row["line_wait"]) == ["stand-L1", "stand-L2"]
+    assert all(0.0 <= share <= 1.0 for share in row["line_wait_share"].values())
+    assert row["orders_issued"] > 0 and row["demand_trace"].startswith("sha256:") and row["commit"]
+    machine = row["machine"]
+    assert machine["interpreter"].startswith(("CPython", "PyPy")) and machine["packages"]["simulatte"]
+    assert len(row["load_before"]) == 3 and len(row["load_after"]) == 3
+    return row
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
+@pytest.mark.timeout(120)  # measured: 22.5 s with its fresh worker process and PlantInvariants
+def test_plant_load_runs_sr04_without_a_trace(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """``--seeds 20261129 --horizon 200000``: a well-formed report with pallets created and missions concluded, and no
+    events trace written."""
+    row = _load_row(tmp_path, capsys)
+    assert row["trace"] is False and row["bytes"]["events_trace"] is None and "kept" not in row
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
+@pytest.mark.timeout(120)  # measured: 24.3 s with its fresh worker process and PlantInvariants
+def test_plant_load_runs_sr04_with_a_trace(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """The same with ``--trace``: the events trace's bytes are reported, and the trace kept with ``--keep`` opens and
+    holds the run's fingerprint; ``--summary`` reads the line back."""
+    keep = tmp_path / "kept"
+    row = _load_row(tmp_path, capsys, "--trace", "--keep", str(keep))
+    assert row["trace"] is True and row["bytes"]["events_trace"] > 0
+    trace = Trace.open(row["kept"]["events_trace"])
+    assert Path(row["kept"]["events_trace"]).stat().st_size == row["bytes"]["events_trace"]
+    assert trace.fingerprint is not None and trace.outcome == "completed"
+    assert plant_load.main(["--summary", str(tmp_path / "load.jsonl")]) == 0
+    summary = capsys.readouterr().out
+    assert "seed 20261129 (wait-only, named, trace, invariants on): completed at 200000.000" in summary
+
+
+def test_plant_load_reports_failures_and_profiles(capsys: pytest.CaptureFixture[str]) -> None:
+    """The report of rows given by hand: a deadlock with its diagnosis, a run that stood still, a cut run, and a
+    profile's shares with its overhead against the unprofiled run of the same seed; the status is 1 for a
+    ``stalled``."""
+    base = {
+        "seed": 1,
+        "traffic": "wait-only",
+        "policy": "named",
+        "trace": False,
+        "profile": False,
+        "invariants": False,
+        "wall": 10.0,
+        "load_before": [0.5, 0.5, 0.5],
+        "load_after": [0.6, 0.5, 0.5],
+    }
+    failure = {"kind": "deadlock", "shape": "residual", "time": 5.0, "vehicles": ["C-1"], "diagnosis": "d"}
+    profile = {
+        "total": 30.0,
+        "own": {"reference policies": 3.0, "routing": 6.0},
+        "cumulative": {"reference decide": 9.0},
+        "top": [{"function": "reference.py:choose", "own": 2.0, "cumulative": 2.5, "calls": 7}],
+    }
+    rows = [
+        {**base, "outcome": "deadlock", "failure": failure, "end": 5.0},
+        {**base, "seed": 2, "outcome": "stood_still", "standstill": {"stuck_and_open": True, "open_or_idle": False}},
+        {**base, "seed": 3, "outcome": "cut"},
+        {**base, "seed": 2, "profile": True, "outcome": "completed", "wall": 25.0, "profiled": profile},
+        {**base, "seed": 4, "outcome": "stalled", "failure": {**failure, "kind": "stalled", "shape": None}},
+    ]
+    assert plant_load.summarize(rows) == 1
+    out = capsys.readouterr().out
+    assert "seed 1 (wait-only, named, no trace, invariants off): deadlock at 5.000" in out
+    assert "FAILURE deadlock residual at 5.000: vehicles ['C-1']; d" in out
+    assert "STOOD STILL by stuck_and_open" in out and "seed 3 (wait-only, named, no trace, invariants off): cut" in out
+    assert "profile of seed 2: 30.000 s profiled, wall 25.0 s against 10.0 s unprofiled (x2.50)" in out
+    assert "routing 20.0 %" in out and "reference decide 30.0 %" in out and "reference.py:choose" in out
+    assert "DEFECT seed 4: stalled" in out

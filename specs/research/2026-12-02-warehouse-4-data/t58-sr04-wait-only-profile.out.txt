@@ -1,0 +1,78 @@
+seed 20261129: completed at 3196800.000, orders 777, wall 1782.4 s, load 1.84 2.43 2.61 -> 20.36 53.20 31.03
+seed 20261129 (wait-only, named, trace, profiled, invariants off): completed at 3196800.000
+  load averages before 1.84 2.43 2.61, after 20.36 53.20 31.03; 1-minute load during the run: 178 samples, mean 19.60, most 239.60
+  wall 1782.4 s (build 2.1 s); steps 7,237,991, events emitted 18,012,531; 4,061 steps/s; simulated/wall 1,794; peak memory 152 MiB (before the build 55 MiB); bytes: events trace 528,192,054, demand trace 143,685
+  pallets created 25,674 (22,506 in the window); missions concluded 77,009, in the window A 22506, B 22510, C 22559
+  orders issued 834, completed 777 (window: due 684, completed 684); final state: backlog past deadline 0, not past 57; trucks in the yard 0, at docks 1; ready pallets waiting 0; rack 0 of 960 (0.000); staging 12
+  mission time A / B / C 36.0 / 102.0 / 56.7 s (PlantKPIs); lateness mean 0.0 s, late share 0.000; yard wait mean 51.5 s; rack occupancy mean 13.7
+  traffic waits 10559, stuck waits 0, give-ups 0 (summed over fleets); deadlocks resolved 0, unresolved 0 (each once); traffic_wait_open_max 0.0 s, time_since_last_mission 16.8 s
+  lines' wait for a pick-up (W88): stand-L1 292364.0 s (0.1128), stand-L2 312800.7 s (0.1207)
+profile of seed 20261129: 1707.882 s profiled, wall 1782.4 s (no unprofiled run of this seed and mode in these rows)
+  own time by part (cProfile's tottime summed by the file of each function, a builtin's given to its callers; a partition): traffic 22.5 %, other intralogistics 14.9 %, event bus and entities 14.0 %, recording 12.6 %, travel and motion 10.1 %, plant view 7.0 %, plant control, rules and model 4.4 %, standard library and builtins 4.0 %, KPIs 4.0 %, reference policies 3.2 %, other simulatte 1.8 %, stock slots and view 0.9 %, routing 0.5 %, layout 0.1 %
+  cumulative time of entry points (overlapping): reference decide 20.2 %, reference choose 8.2 %, routers' route 0.5 %, decision rounds 23.6 %
+  functions of most own time:
+    ~:0:<built-in method builtins.hash>: own 5.7 %, cumulative 8.3 %, 1,234,333,004 calls
+    simulatte/digest.py:301:_on_event: own 5.1 %, cumulative 11.3 %, 18,012,531 calls
+    simulatte/intralogistics/graph.py:39:__hash__: own 4.9 %, cumulative 7.3 %, 928,329,287 calls
+    ~:0:<method 'get' of 'dict' objects>: own 3.9 %, cumulative 6.3 %, 540,462,754 calls
+    simulatte/intralogistics/network.py:316:_containers: own 2.9 %, cumulative 6.2 %, 72,558,747 calls
+    simulatte/trace/writer.py:351:_on_event: own 2.5 %, cumulative 3.7 %, 18,012,531 calls
+    simulatte/intralogistics/traffic_holdings.py:228:_settle: own 2.3 %, cumulative 8.2 %, 6,479,758 calls
+    ~:0:<built-in method builtins.isinstance>: own 2.0 %, cumulative 2.1 %, 522,703,087 calls
+    simulatte/intralogistics/traffic_holdings.py:366:drop: own 2.0 %, cumulative 11.4 %, 6,311,724 calls
+    simulatte/intralogistics/plant/orders.py:75:completed: own 1.9 %, cumulative 1.9 %, 319,897,364 calls
+    ~:0:<method 'update' of '_blake2.blake2b' objects>: own 1.5 %, cumulative 1.6 %, 36,023,602 calls
+    simulatte/intralogistics/travel.py:1398:_move: own 1.5 %, cumulative 38.2 %, 6,309,909 calls
+    simulatte/intralogistics/plant/view.py:457:distance: own 1.4 %, cumulative 3.8 %, 24,079,466 calls
+    simulatte/_wire.py:458:_prepare: own 1.3 %, cumulative 2.2 %, 46,302,577 calls
+    simulatte/events.py:152:apply_deltas: own 1.2 %, cumulative 2.5 %, 18,011,800 calls
+    simulatte/intralogistics/traffic_holdings.py:315:take: own 1.2 %, cumulative 6.3 %, 3,065,104 calls
+    simulatte/events.py:792:_dispatch: own 1.2 %, cumulative 21.4 %, 18,012,531 calls
+    simulatte/environment.py:197:emit: own 1.2 %, cumulative 23.4 %, 18,012,531 calls
+    simulatte/intralogistics/plant/view.py:108:<genexpr>: own 1.1 %, cumulative 3.0 %, 47,799,626 calls
+    simulatte/intralogistics/plant/view.py:518:storage: own 1.1 %, cumulative 8.4 %, 25,794 calls
+    ~:0:<method 'append' of 'list' objects>: own 1.0 %, cumulative 1.0 %, 210,324,625 calls
+    simulatte/_wire.py:106:freeze: own 1.0 %, cumulative 1.5 %, 63,330,577 calls
+    ~:0:<built-in method builtins.len>: own 0.9 %, cumulative 0.9 %, 231,747,413 calls
+    simulatte/intralogistics/network.py:329:_leg_items: own 0.9 %, cumulative 2.5 %, 6,313,908 calls
+    simulatte/intralogistics/traffic_holdings.py:205:releasing: own 0.8 %, cumulative 10.6 %, 6,309,909 calls
+1 runs, jobs 1 (a fresh process per run), 1783 s; commit a2a125c7c85b7bda8e51bd1263e0759a10625125+dirty; exit status 0
+seed 20261129: completed at 3196800.000, orders 777, wall 1699.3 s, load 1.79 1.98 3.06 -> 1.49 1.58 1.86
+seed 20261129 (wait-only, named, trace, profiled, invariants off): completed at 3196800.000
+  load averages before 1.79 1.98 3.06, after 1.49 1.58 1.86; 1-minute load during the run: 169 samples, mean 1.86, most 2.85
+  wall 1699.3 s (build 2.2 s); steps 7,237,991, events emitted 18,012,531; 4,259 steps/s; simulated/wall 1,881; peak memory 362 MiB (before the build 55 MiB); bytes: events trace 527,911,130, demand trace 143,685
+  pallets created 25,674 (22,506 in the window); missions concluded 77,009, in the window A 22506, B 22510, C 22559
+  orders issued 834, completed 777 (window: due 684, completed 684); final state: backlog past deadline 0, not past 57; trucks in the yard 0, at docks 1; ready pallets waiting 0; rack 0 of 960 (0.000); staging 12
+  mission time A / B / C 36.0 / 102.0 / 56.7 s (PlantKPIs); lateness mean 0.0 s, late share 0.000; yard wait mean 51.5 s; rack occupancy mean 13.7
+  traffic waits 10559, stuck waits 0, give-ups 0 (summed over fleets); deadlocks resolved 0, unresolved 0 (each once); traffic_wait_open_max 0.0 s, time_since_last_mission 16.8 s
+  lines' wait for a pick-up (W88): stand-L1 292364.0 s (0.1128), stand-L2 312800.7 s (0.1207)
+profile of seed 20261129: 1627.859 s profiled, wall 1699.3 s (no unprofiled run of this seed and mode in these rows)
+  own time by part (cProfile's tottime summed by the file of each function, a builtin's given to its callers; a partition): traffic 22.5 %, other intralogistics 14.9 %, event bus and entities 13.9 %, recording 13.0 %, travel and motion 10.2 %, plant view 7.1 %, standard library and builtins 4.3 %, KPIs 3.9 %, plant control, rules and model 3.8 %, reference policies 3.1 %, other simulatte 1.8 %, stock slots and view 0.9 %, routing 0.5 %, layout 0.1 %
+  cumulative time of entry points (overlapping): reference decide 18.8 %, reference choose 8.3 %, routers' route 0.5 %, decision rounds 21.7 %
+  functions of most own time:
+    ~:0:<built-in method builtins.hash>: own 5.7 %, cumulative 8.3 %, 1,234,333,004 calls
+    simulatte/digest.py:301:_on_event: own 5.0 %, cumulative 10.8 %, 18,012,531 calls
+    simulatte/intralogistics/graph.py:39:__hash__: own 5.0 %, cumulative 7.4 %, 928,329,287 calls
+    ~:0:<method 'get' of 'dict' objects>: own 3.8 %, cumulative 6.3 %, 540,462,754 calls
+    simulatte/intralogistics/network.py:316:_containers: own 2.9 %, cumulative 6.3 %, 72,558,747 calls
+    simulatte/trace/writer.py:351:_on_event: own 2.6 %, cumulative 4.6 %, 18,012,531 calls
+    simulatte/intralogistics/traffic_holdings.py:228:_settle: own 2.3 %, cumulative 8.3 %, 6,479,758 calls
+    ~:0:<built-in method builtins.isinstance>: own 2.0 %, cumulative 2.1 %, 522,657,484 calls
+    simulatte/intralogistics/traffic_holdings.py:366:drop: own 1.9 %, cumulative 11.6 %, 6,311,724 calls
+    simulatte/intralogistics/travel.py:1398:_move: own 1.5 %, cumulative 39.1 %, 6,309,909 calls
+    simulatte/intralogistics/plant/orders.py:75:completed: own 1.4 %, cumulative 1.4 %, 319,897,364 calls
+    ~:0:<method 'update' of '_blake2.blake2b' objects>: own 1.4 %, cumulative 1.4 %, 36,023,602 calls
+    simulatte/intralogistics/plant/view.py:457:distance: own 1.4 %, cumulative 3.8 %, 24,079,466 calls
+    simulatte/_wire.py:458:_prepare: own 1.3 %, cumulative 2.2 %, 46,172,949 calls
+    simulatte/events.py:152:apply_deltas: own 1.2 %, cumulative 2.2 %, 18,011,800 calls
+    simulatte/events.py:792:_dispatch: own 1.2 %, cumulative 22.9 %, 18,012,531 calls
+    simulatte/intralogistics/traffic_holdings.py:315:take: own 1.2 %, cumulative 6.5 %, 3,065,104 calls
+    simulatte/environment.py:197:emit: own 1.2 %, cumulative 25.3 %, 18,012,531 calls
+    simulatte/intralogistics/plant/view.py:518:storage: own 1.1 %, cumulative 10.0 %, 25,794 calls
+    simulatte/intralogistics/plant/view.py:108:<genexpr>: own 1.0 %, cumulative 2.4 %, 47,799,626 calls
+    ~:0:<method 'append' of 'list' objects>: own 1.0 %, cumulative 1.0 %, 210,324,325 calls
+    simulatte/_wire.py:106:freeze: own 1.0 %, cumulative 1.5 %, 63,330,577 calls
+    ~:0:<built-in method builtins.len>: own 0.9 %, cumulative 0.9 %, 231,749,089 calls
+    simulatte/intralogistics/network.py:329:_leg_items: own 0.9 %, cumulative 2.5 %, 6,313,908 calls
+    simulatte/intralogistics/traffic_holdings.py:205:releasing: own 0.9 %, cumulative 10.8 %, 6,309,909 calls
+1 runs, jobs 1 (a fresh process per run), 1700 s; commit a2a125c7c85b7bda8e51bd1263e0759a10625125+dirty; exit status 0

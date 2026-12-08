@@ -623,9 +623,165 @@ Data (`specs/research/2026-12-02-warehouse-4-data/`): `t57-c-<family>-standard.j
 standard policy (the nine's 450 runs included), `t57-c-<family>-wait-only.jsonl` for the review's families,
 `sr04-battery` and the swap under `WaitOnly`, each with the batch's printed output as `.out.txt`.
 
+**SR-04 to `t_1`** (Task 58, W85): SR-04 as given (built-in demand with `FixedComposer`, seeds 20261129, 20261130 and
+20261131, warm-up 604,800 s, window 2,592,000 s), the named policies and the aisle zones, without `PlantInvariants`,
+`benchmarks/plant_load.py --seeds <seed> [--traffic standard]`, one run at a time (details and machine under "SR-04
+measurements"). Wall times are the quiet runs (mean 1-minute load during the run, its own process included, in
+brackets); the first standard run of 20261129 (468.6 s at a mean load of 110.5) was repeated.
+
+| Seed | Policy | Outcome | Orders completed (O_W) | Deadlocks resolved | Stuck waits | Give-ups | Traffic waits | A / B / C mission (s) | Wall (s) |
+|---|---|---|---|---|---|---|---|---|---|
+| 20261129 | standard | to `t_1` | 777 (684) | 0 | 0 | 0 | 10,559 | 35.98 / 101.99 / 56.68 | 361.0 (1.91) |
+| 20261129 | WaitOnly | to `t_1` | 777 (684) | 0 | 0 | 0 | 10,559 | 35.98 / 101.99 / 56.68 | 357.6 (1.76) |
+| 20261130 | standard | to `t_1` | 814 (702) | 0 | 0 | 0 | 10,791 | 35.98 / 101.91 / 56.75 | 378.4 (1.81) |
+| 20261130 | WaitOnly | to `t_1` | 814 (702) | 0 | 0 | 0 | 10,791 | 35.98 / 101.91 / 56.75 | 378.6 (1.76) |
+| 20261131 | standard | to `t_1` | 762 (672) | 0 | 0 | 0 | 10,253 | 36.31 / 101.99 / 56.71 | 350.0 (1.73) |
+| 20261131 | WaitOnly | to `t_1` | 762 (672) | 0 | 0 | 0 | 10,253 | 36.31 / 101.99 / 56.71 | 351.2 (1.87) |
+
+The two policies give the same run on each seed: every KPI, the SimPy steps and the lines' waits are equal, and the
+standard policy reroutes no vehicle, makes no way and gives up no travel (each fleet's `reroutes`, `make_way_moves`,
+`give_ups` and `deadlocks_resolved` are 0), so on SR-04 as given it costs nothing measurable (wall times within 1 %).
+Data: `t58-sr04-standard.jsonl` and `t58-sr04-wait-only.jsonl`.
+
 ## SR-04 measurements
 
-To be written (Task 58).
+Task 58 (2026-12-07 and 08), AC-54, companion §16.4, P4-D17. `benchmarks/plant_load.py`: SR-04 (`sr04_config()`,
+`run.seed` the seed) with the built-in demand and `FixedComposer` (every order [(S1, 22), (S2, 11)]), the named
+policies (`named_controller(config)`: W77, W86, W88, F-34) and the aisle zones (W72), to `t_1` = 3,196,800 s (warm-up
+604,800 s, window 2,592,000 s), one fresh worker process per run, one run at a time for every timing, without
+`PlantInvariants` (stage-6 amendment: they cost about eighteen times the run), with `Plant.attach_kpis()`, the lines'
+wait counter and the deadlock counter subscribed in every run (they are part of what is timed).
+
+```
+uv run --all-extras python benchmarks/plant_load.py --seeds <seed> --out t58-sr04-wait-only.jsonl
+uv run --all-extras python benchmarks/plant_load.py --seeds <seed> --trace --out t58-sr04-wait-only-trace.jsonl
+uv run --all-extras python benchmarks/plant_load.py --seeds 20261129 --trace --profile --out t58-sr04-wait-only-profile.jsonl
+uv run --all-extras python benchmarks/plant_load.py --seeds <seed> --traffic standard --out t58-sr04-standard.jsonl
+uv run --all-extras python benchmarks/plant_load.py --seeds 20261129 20261130 20261131 --policy as-first-worded --jobs 3 --out t58-sr04-wait-only-as-first-worded.jsonl
+```
+
+**Machine.** Apple M4 Pro (12 cores), macOS 27.2.1 (arm64), CPython 3.14.3; simulatte 0.18.0 (this branch, library
+sources at commit `a2a125c7`; the rows say `a2a125c7+dirty` because the script and its tests were not yet committed,
+and nothing under `src/` differed), simpy 4.1.2, msgpack 1.2.4. Other work ran on the machine (a virtual machine and
+another session's test runs), so every timing row carries the 1-, 5- and 15-minute load averages before and after the
+run and the 1-minute load sampled every 10 s during it; that sample includes the run's own process (about 1). A timing
+was repeated when the mean load during the run was above about 2; the rows taken under load are kept in the data and
+not used below.
+
+**Sizing (the static half of AC-54).** `tests/intralogistics/plant/test_sizing.py::test_sr04_nominal_values` pins
+§16.4's nominal values exactly: capacity 960 ≥ `required_capacity` 83, `k_reference` = 32013/10 = 3201.3 s,
+`k_estimated` = 3202 s, the six nominal utilisations below 0.65.
+
+**Outcome.** Every run of the three seeds reached `t_1` under `WaitOnly`, with and without a trace, under the profiler
+and under `StandardTrafficPolicy`: no failure, no deadlock met, no stuck wait, no give-up, no run that stood still
+(no wait open at the end; the last mission concluded 16.8, 6.4 and 24.4 s before `t_1`), none cut. W72's stop did not
+apply. The trace subscriber, the profiler and the standard policy change no result: for each seed, every KPI, the SimPy
+steps, the orders and the lines' waits are equal in all its runs (R-05), and the runs repeated for timing equal their
+first runs.
+
+**Time, events, memory and bytes** (the quiet runs; wall seconds from creating the environment to closing it, the
+build 0.3 s untraced and 0.6 s traced; steps are SimPy steps; events emitted are the bus's sequence counter, the
+domain and observer events that had a subscriber; peak memory is the worker's `ru_maxrss`, 55 MiB of it the
+interpreter and the imports before the build):
+
+| Seed | Trace | Wall (s) | Load during (mean / most) | Steps | Events emitted | Steps per s | Simulated / wall | Peak memory (MiB) | Events trace (bytes) | Demand trace (bytes) |
+|---|---|---:|---|---:|---:|---:|---:|---:|---:|---:|
+| 20261129 | no | 357.6 | 1.76 / 2.28 | 7,237,991 | 8,240,273 | 20,240 | 8,939 | 89 | - | 143,685 |
+| 20261130 | no | 378.6 | 1.76 / 2.62 | 7,587,277 | 8,636,199 | 20,042 | 8,445 | 90 | - | 153,009 |
+| 20261131 | no | 351.2 | 1.87 / 2.29 | 7,094,230 | 8,076,696 | 20,199 | 9,102 | 89 | - | 142,043 |
+| 20261129 | full | 617.7 | 1.91 / 2.92 | 7,237,991 | 18,012,531 | 11,717 | 5,175 | 359 | 527,911,130 | 143,685 |
+| 20261130 | full | 651.4 | 2.10 / 3.13 | 7,587,277 | 18,879,075 | 11,647 | 4,907 | 364 | 554,864,634 | 153,009 |
+| 20261131 | full | 604.7 | 2.23 / 3.46 | 7,094,230 | 17,653,541 | 11,732 | 5,287 | 361 | 518,343,569 | 142,043 |
+
+A full trace costs about 72 % more wall time (x1.727, x1.721, x1.722 by seed), about 270 MiB more peak memory and
+about 0.53 GB on disk, about 29 bytes per event emitted. The timings are steady: the first traced run of 20261130,
+under a mean load of 2.58, took 652.0 s against 651.4 s. Runs under load, kept and not used: untraced 20261129 at
+495.2 s (load from 1.9 to about 40, not sampled), 369.2 s (mean 2.92) and 20261130 at 399.4 s (mean 2.72); traced
+20261129 at 624.4 s (mean 3.38); the profiled run below at 1782.4 s (mean 19.6, most 239.6). On macOS `ru_maxrss` is
+resident memory: the runs under heavy load report less (81 to 82 MiB untraced, 152 MiB profiled with a trace), read as
+pages compressed by the system under pressure, not as a smaller run.
+
+**Pallets, missions and the final state** (the same in every run of a seed; orders completed by `t_1`, and the KPI
+over the window's due orders, O_W):
+
+| Seed | Pallets created (in the window) | Missions concluded (A / B / C in the window) | Orders issued / completed (O_W due / completed) | Backlog past / not past its deadline | Trucks in the yard / at docks | Ready pallets waiting | Rack slots occupied (mean, most over the window) | Staging pallets |
+|---|---|---|---|---|---|---|---|---|
+| 20261129 | 25,674 (22,506) | 77,009 (22,506 / 22,510 / 22,559) | 834 / 777 (684 / 684) | 0 / 57 | 0 / 1 | 0 | 0 of 960 (13.74, 119) | 12 |
+| 20261130 | 26,913 (23,057) | 80,690 (23,056 / 23,067 / 23,154) | 888 / 814 (702 / 702) | 0 / 74 | 0 / 1 | 2 | 12 of 960 (14.66, 134) | 13 |
+| 20261131 | 25,212 (22,047) | 75,546 (22,048 / 22,070 / 22,112) | 824 / 762 (672 / 672) | 0 / 62 | 0 / 0 | 0 | 24 of 960 (15.24, 166) | 42 |
+
+Every order due in the window completed, none late (`late_share` 0, `lateness_mean` 0), and no order of the backlog
+is past its deadline; §16.4 expects 23,760 pallets requested in the window, and 22,047 to 23,057 were created in it
+(the rest of the requested pallets belong to orders not yet released by `t_1`). Mean yard wait 51.5, 59.0 and 89.4 s.
+
+**KPIs of the window** (W81: count KPIs 0 when absent; mission times from `PlantKPIs`, which splits them by phase,
+W87; `FleetKPIs` utilisation counts the time on a truck bed as service):
+
+| Seed | Mission time A / B / C (s) | Service time A / B / C (s) | Traffic waits (summed over fleets) | Stuck waits | `traffic_wait_open_max` (s) | `time_since_last_mission` (s) | Utilisation A / B / C (`FleetKPIs`) | Dock utilisation |
+|---|---|---|---|---|---|---|---|---|
+| 20261129 | 35.98 / 101.99 / 56.68 | 9.26 / 9.26 / 8.00 | 10,559 | 0 | 0.0 | 16.8 | 0.177 / 0.470 / 0.251 | 0.137 |
+| 20261130 | 35.98 / 101.91 / 56.75 | 9.29 / 9.29 / 8.00 | 10,791 | 0 | 0.0 | 6.4 | 0.181 / 0.481 / 0.258 | 0.141 |
+| 20261131 | 36.31 / 101.99 / 56.71 | 9.40 / 9.40 / 8.00 | 10,253 | 0 | 0.0 | 24.4 | 0.174 / 0.459 / 0.246 | 0.135 |
+
+Beside the nominal values of §16.4 (`t_mission_A` 2167/30 ≈ 72.2 s, `t_mission_B` 515/6 ≈ 85.8 s, `t_mission_C`
+170/3 ≈ 56.7 s; utilisations A 0.331, B 0.393, C 0.260): the C missions take their nominal time, the B missions about
+16 s longer and the A missions about half the nominal time (not broken down here; `RandomNearestSlot` stores each
+pallet in a free slot of least nominal time, in a rack that holds 14 to 15 of its 960 slots on average). Fleet B's
+utilisation is above its nominal value, fleets A and C below.
+
+**Profile** (seed 20261129 with a full trace, under `cProfile`'s default wall-clock timer, at a mean load of 1.86;
+1627.9 s profiled, a wall of 1699.3 s against 617.7 s unprofiled with a trace, x2.75: the profiler slows the many small
+calls more than the few long ones, so the shares lean toward call-heavy code). Own time by part of the code (a
+partition: the own time of each function summed by its file; the own time of a builtin or of the standard library is
+given to its callers' parts in proportion to cProfile's per-caller time): traffic 22.5 % (`network.py`,
+`reservation.py`, `traffic_holdings.py`), other intralogistics 14.9 % (missions, fleet, coordinator, pallets, the
+graph's node hash), the event bus and entities 13.9 %, recording 13.0 % (the digest 5.0 % own and the trace writer 2.6
+% own among them), travel and motion 10.2 %, the plant's view 7.1 %, KPIs 3.9 %, the rest of the plant (coordinator,
+rules, production, orders) 3.8 %, the reference policies 3.1 %, standard library and builtins not attributed 4.3 %,
+stock slots 0.9 %, routing 0.5 %, layout 0.1 %. Cumulative time of entry points (overlapping): the reference policies'
+`decide` 18.8 % (their `choose` 8.3 % of it; it includes the view's queries and the distances they ask), the decision
+rounds 21.7 %, the routers' `route` 0.5 %. A profile of the
+same run under load (mean 19.6) gave the same shares within 1.5 points.
+
+**P4-D17: the linear scans do not dominate.** Everything the reference policies do, their view queries included, is
+about a fifth of the profiled time (`decide` 18.8 % cumulative); the run's time goes mostly to traffic control (22.5
+%), the event bus and recording (26.9 % with a trace) and travel (10.2 %). The largest scan is the storage choice:
+`RandomNearestSlot.choose`, asked through `PlantView.storage` (10.0 % cumulative with the view's check of the answer,
+25,794 calls, about 6.3 ms a call), asks a loaded distance for every free rack slot, about 930 a pallet (24.1 million
+`PlantView.distance` calls, 3.8 % cumulative). A second scan is the view's, not a policy's: `PlantView.orders()`
+filters every issued order, completed ones included, at each call (`ShippingOrder.completed` is called 319.9 million
+times, 1.4 % own, 2.4 % with its generator), so its cost grows with the run's length and its share with the horizon.
+An index (of the free slots by distance, of the open orders) is a follow-up (P4-D17); per §16.4 an index in a
+reference policy must keep its choices and ties and pass a comparison against the linear version.
+
+**W88 against the order of service as first worded, on SR-04.** The three seeds to `t_1` under `WaitOnly`, the named
+policies (W88's reservation) against `AsFirstWorded` in the missions A and B slot (`--policy as-first-worded`, three
+workers at once: these rows' timings are not measurements). The lines' wait for a pick-up is the survey's measure (each
+finished pallet's time on its stand, from its `pallet.created` to the `pallet.moved` that takes it off, clipped to the
+window, summed per line); the share is over the 2,592,000 s window.
+
+| Seed | Reading | Orders completed (O_W) | Line L1 wait, s (share) | Line L2 wait, s (share) | Both lines, s | A / B / C mission (s) |
+|---|---|---|---|---|---:|---|
+| 20261129 | W88 | 777 (684) | 292,364.0 (0.1128) | 312,800.7 (0.1207) | 605,164.6 | 35.98 / 101.99 / 56.68 |
+| 20261129 | As first worded | 777 (684) | 293,944.7 (0.1134) | 312,572.3 (0.1206) | 606,517.0 | 36.08 / 101.95 / 56.68 |
+| 20261130 | W88 | 814 (702) | 298,514.0 (0.1152) | 320,153.1 (0.1235) | 618,667.1 | 35.98 / 101.91 / 56.75 |
+| 20261130 | As first worded | 814 (702) | 299,613.4 (0.1156) | 320,630.6 (0.1237) | 620,244.0 | 36.05 / 101.78 / 56.74 |
+| 20261131 | W88 | 762 (672) | 290,600.7 (0.1121) | 309,968.1 (0.1196) | 600,568.8 | 36.31 / 101.99 / 56.71 |
+| 20261131 | As first worded | 762 (672) | 292,281.5 (0.1128) | 310,292.9 (0.1197) | 602,574.4 | 36.38 / 101.89 / 56.70 |
+
+In SR-04 W88 lowers no seed's orders completed and does not block production: the orders are equal seed by seed, and
+the lines wait slightly less under W88 (by 1,352.4, 1,576.9 and 2,005.6 s over the window, 0.2 to 0.3 %); the two
+readings decide differently (their step counts differ by up to 7,329) but the effect is small. This is unlike SR-01,
+where W88 makes the single line wait about 77 % longer ("W88 against the order of service as first worded" under
+"Scenario runs"): a likely reason, not measured, is that SR-04 has two A and two B vehicles and four rack aisles,
+so a request passed over for its aisle seldom holds back the vehicle that would serve the next one.
+
+Data (`specs/research/2026-12-02-warehouse-4-data/`): `t58-sr04-wait-only.jsonl` (the untraced runs, the repeats
+appended after the first runs), `t58-sr04-wait-only-trace.jsonl`, `t58-sr04-wait-only-profile.jsonl` (both profiles),
+`t58-sr04-standard.jsonl`, `t58-sr04-wait-only-as-first-worded.jsonl` and `t58-sr04-wait-only-loaded.jsonl` (the first
+run, under a load of about 40, before the script sampled the load during a run), each with its printed output as
+`.out.txt`; `uv run --all-extras python benchmarks/plant_load.py --summary <files>` prints them again, with each
+profile's overhead.
 
 ## Gates
 
