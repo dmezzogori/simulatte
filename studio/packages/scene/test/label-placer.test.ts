@@ -209,6 +209,38 @@ describe("a forced label clear of labels, and a preferred place", () => {
     // an index out of range is ignored
     expect(keys(placeLabels([v(7)], [], options))).toEqual(["v@0"]);
   });
+
+  it("tries the preferred candidate first among those clear of labels", () => {
+    // every candidate meets an obstacle; the first and the third meet no label: the preferred third is kept
+    const box = obstacle("x", 0, 0, 300, 400);
+    const v = (prefer?: number) =>
+      request("v", [at(100, 100), at(100, 200), at(100, 300)], {
+        force: true,
+        clearOfLabels: true,
+        ...(prefer === undefined ? {} : { prefer }),
+      });
+    const text = request("t", [at(100, 200)], { obstacles: false });
+    expect(keys(placeLabels([text, v()], [box], options))).toEqual(["t@0", "v@0"]);
+    expect(keys(placeLabels([text, v(2)], [box], options))).toEqual(["t@0", "v@2"]);
+    // the preferred one meets a label: the first clear of labels
+    expect(keys(placeLabels([text, v(1)], [box], options))).toEqual(["t@0", "v@0"]);
+  });
+
+  it("falls back to the preferred candidate, not the first, when every candidate meets a label", () => {
+    const texts = [100, 200, 300].map((y) => request(`t${y}`, [at(100, y)]));
+    const v = (prefer?: number) =>
+      request("v", [at(100, 100), at(100, 200), at(100, 300)], {
+        force: true,
+        clearOfLabels: true,
+        ...(prefer === undefined ? {} : { prefer }),
+      });
+    expect(keys(placeLabels([...texts, v()], [], options)).at(-1)).toBe("v@0");
+    expect(keys(placeLabels([...texts, v(2)], [], options)).at(-1)).toBe("v@2");
+    // without clearOfLabels too
+    expect(keys(placeLabels([...texts, request("w", [at(100, 100), at(100, 300)], { force: true, prefer: 1 })], [], options)).at(-1)).toBe("w@1");
+    // a preferred index out of range: the first
+    expect(keys(placeLabels([...texts, v(9)], [], options)).at(-1)).toBe("v@0");
+  });
 });
 
 describe("the grid of the placer", () => {

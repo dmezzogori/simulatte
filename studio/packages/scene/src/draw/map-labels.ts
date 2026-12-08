@@ -306,8 +306,8 @@ export interface VehicleText {
  * counts, node ids, vehicle labels), no other vehicle's body, and no facility obstacle (`facilityObstacles`, and the
  * mark of a parking area or charging station, `markObstacles`) other than those that hold the vehicle's centre more
  * than a pixel inside their edges: what the vehicle stands in (a vehicle at a dock's mouth, on its edge, is outside).
- * When none is free it takes the first place that meets no text, over a footprint or a body, and when every place
- * meets a text, its first: a vehicle's label is never hidden. The texts are in metres; they are placed in pixels from
+ * When none is free it takes the place that meets no text (its held place first, then in order), over a footprint, a
+ * mark or a body, and when every place meets a text, its held place, else its first: a vehicle's label is never hidden. The texts are in metres; they are placed in pixels from
  * the world's origin like the map's.
  */
 export function vehicleLabels(input: VehicleLabelInput, field: LabelObstacles): VehicleText[] {

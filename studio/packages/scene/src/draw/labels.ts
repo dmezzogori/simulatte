@@ -52,16 +52,21 @@ export interface LabelRequest {
   candidates: readonly Candidate[];
   /** False: only labels placed before it are tested, not obstacles (a node's id, drawn inside what holds it). */
   obstacles: boolean;
-  /** Shown even when no candidate fits, at its first (or, with `clearOfLabels`, at the first that meets no label). */
+  /**
+   * Shown even when no candidate fits: at the first that meets no label with `clearOfLabels`, else at `prefer` when it
+   * is set, else at its first.
+   */
   force: boolean;
   /**
-   * Forced and with no candidate free: the first candidate that meets no placed label, obstacles aside, before the
-   * first candidate (a vehicle's label over a footprint rather than over a text).
+   * Forced and with no candidate free: the candidate that meets no placed label, obstacles aside (`prefer` first, then
+   * in order), before the last resort (a vehicle's label over a footprint rather than over a text).
    */
   clearOfLabels?: boolean;
   /**
-   * The index of a candidate tried before the others (the place a vehicle's label held on the previous frame), kept
-   * while it is free; else the candidates are tried in order. `Placed.candidate` is an index into `candidates`.
+   * The index of a candidate tried before the others (the place a vehicle's label held on the previous frame): kept
+   * while it is free; else the candidates are tried in order. With `clearOfLabels` it is also tried first among the
+   * candidates that meet no label, and a forced request falls back to it rather than to its first. `Placed.candidate`
+   * is an index into `candidates`.
    */
   prefer?: number;
   /**
@@ -240,12 +245,21 @@ export class LabelField implements LabelObstacles {
         const box = candidate === undefined ? null : rectOf(candidate);
         return box && !this.blocks(box, test) ? { key: request.key, candidate: index, ...box } : null;
       };
-      const n = request.candidates.length;
-      let taken: Placed | null = request.prefer === undefined ? null : free(request.prefer, request);
+      const n = request.candidates.length,
+        prefer = request.prefer;
+      let taken: Placed | null = prefer === undefined ? null : free(prefer, request);
       for (let index = 0; !taken && index < n; index++) taken = free(index, request);
-      if (request.force && request.clearOfLabels)
-        for (let index = 0; !taken && index < n; index++) taken = free(index, { owner: request.owner, obstacles: false });
-      if (!taken && request.force) taken = { key: request.key, candidate: 0, ...rectOf(first)! };
+      if (request.force && request.clearOfLabels) {
+        const labelsOnly = { owner: request.owner, obstacles: false };
+        if (!taken && prefer !== undefined) taken = free(prefer, labelsOnly);
+        for (let index = 0; !taken && index < n; index++) taken = free(index, labelsOnly);
+      }
+      if (!taken && request.force) {
+        // the last resort: the preferred candidate when it has a place, else the first
+        const held = prefer === undefined ? undefined : request.candidates[prefer],
+          box = held === undefined ? null : rectOf(held);
+        taken = box ? { key: request.key, candidate: prefer!, ...box } : { key: request.key, candidate: 0, ...rectOf(first)! };
+      }
       if (!taken) continue;
       placed.push(taken);
       byKey.set(request.key, taken);

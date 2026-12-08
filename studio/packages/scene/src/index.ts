@@ -10,7 +10,7 @@ import {
   type Projection,
   type Point,
 } from "./project";
-import { OUTLINED, detailAt, staticGeneration, type FacilityItem, type MapModel, type MapNode } from "./map/model";
+import { OUTLINED, detailAt, staticGeneration, type Detail, type FacilityItem, type MapModel, type MapNode } from "./map/model";
 import { drawFloor, drawGrid } from "./draw/floor";
 import { drawNode } from "./draw/node";
 import { PALETTE } from "./draw/palette";
@@ -810,7 +810,7 @@ export class Scene {
   readonly #mapLabels = new MapLabelCache();
   /** The place each vehicle's label took on the last frame drawn, at the level of detail `#heldDetail`. */
   #held: ReadonlyMap<string, number> = new Map();
-  #heldDetail: string | null = null;
+  #heldDetail: Detail | null = null;
   readonly #widths = new Map<string, number>();
   readonly #styles = new Map<string, TextStyle>();
   /** The width of a text as `#text` draws it, cached by weight, size and content. */
