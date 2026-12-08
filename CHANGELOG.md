@@ -193,6 +193,15 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   ends on a service node, where a `Stay` is invalid under congestion; the stock slot sends the vehicle to the standard
   search's node instead, and under free flow the rule is not checked); the length of a vehicle against the rows'
   junctions and last legs is not checked.
+- The plant's built-in demand generator: orders composed from weighted SKU profiles with a concentration per profile,
+  profiles constructed from the shares of three SKU classes, the share of mono-SKU orders calibrated, and expected and
+  observed summaries (`builtin_demand`, `prepare_demand`, `demand_shares`, `DemandReport`).
+- Custom composers for the built-in generator, with the arrival and truck-time draws unchanged when the composer changes.
+- The built-in generator draws with the methods of `random.Random`: its demand for a seed is reproducible on one
+  interpreter version and platform, not guaranteed equal between interpreter versions or platforms. To compare runs
+  across interpreters or machines, record a demand trace and replay it.
+- Named reference policies for every plant slot (`REFERENCE_POLICIES`, `policy`, `plant_controller`); no slot has a default.
+- Examples `plant_reference.py` and `plant_user_policy.py`, and the plant tutorial.
 - **Documentation.** Two guides, [Pallets, positions and missions](docs/guides/pallets-and-missions.md) and
   [Decision slots, the coordinator and the controller](docs/guides/decisions.md), the intralogistics guide and API
   revised, the four examples, the building tutorial and both agent skills rewritten for the new layer; the guides

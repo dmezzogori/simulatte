@@ -184,6 +184,61 @@ def test_the_plant_guide_builds_the_configuration_of_the_example() -> None:
     assert forms[0] == forms[1]
 
 
+def test_plant_reference_example_runs(capsys) -> None:
+    """The lines that do not depend on the draws (W53): the example's orders, and the numbers computed from them, are
+    reproducible on one interpreter version and platform only, and CI runs five interpreters."""
+    example = Path(__file__).resolve().parents[2] / "examples" / "plant_reference.py"
+    runpy.run_path(str(example), run_name="__main__")
+    output = capsys.readouterr().out
+    assert "SR-01 with the built-in demand generator" in output
+    assert "Registry: 17 policies in 9 slots" in output
+    assert "Profiles: 4 constructed in " in output
+    assert "Calibration: simplified mode, target mono-SKU share 0.450, expected 0.450" in output
+    assert "Expected class shares: A 0.500, B 0.300, C 0.200" in output
+    assert "Sizer: the counts it computes equal SR-01's: True" in output
+    assert (
+        "Without a rest policy: build_plant: the controller leaves the required slots empty: rest (F-20); "
+        "nothing was built" in output
+    )
+    assert "Demand, expected against observed over 2000 orders drawn alone:" in output
+    assert "  orders of one SKU: 0.450 against " in output
+    assert "Demand trace: " in output
+    assert "Failures: none" in output
+
+
+def test_plant_user_policy_example_runs(capsys) -> None:
+    example = Path(__file__).resolve().parents[2] / "examples" / "plant_user_policy.py"
+    runpy.run_path(str(example), run_name="__main__")
+    output = capsys.readouterr().out
+    assert "SR-01, retrieval by FifoPallet and by LowestLevelPallet, one demand" in output
+    assert "First run, FifoPallet, built-in demand: " in output
+    assert "Second run, LowestLevelPallet, the trace replayed: " in output
+    assert output.count("failures: none") == 2
+    assert "The two traces are equal: True" in output
+    hashes = re.findall(r"Trace hash, (?:first|second) run: +(sha256:[0-9a-f]{64})", output)
+    assert len(hashes) == 2 and hashes[0] == hashes[1]
+    assert "KPI over the window" in output
+    assert "orders completed" in output
+
+
+def test_the_two_plant_examples_share_one_plant_and_one_set_of_policies() -> None:
+    """``plant_user_policy.py`` repeats the configuration of ``plant_reference.py`` so that each runs alone and in the
+    browser; the copies must stay equal, and the plant is AC-31's, the fourth determinism run of the plant's tests."""
+    from tests.intralogistics.plant.named import SR01_POLICIES
+    from tests.intralogistics.plant.test_generator import ac31_config
+
+    root = Path(__file__).resolve().parents[2] / "examples"
+    reference = runpy.run_path(str(root / "plant_reference.py"), run_name="__headless__")
+    user = runpy.run_path(str(root / "plant_user_policy.py"), run_name="__headless__")
+    forms = [config.with_defaults().to_dict() for config in (reference["reference_plant"](), user["reference_plant"]())]
+    assert forms[0] == forms[1]
+    assert reference["SR01_POLICIES"] == user["SR01_POLICIES"] == dict(SR01_POLICIES)
+    expected = ac31_config().with_defaults().to_dict()
+    for form in (*forms, expected):
+        form.pop("origins")
+    assert forms[0] == expected
+
+
 def test_layout_intralogistics_example_runs(capsys) -> None:
     example = Path(__file__).resolve().parents[2] / "examples" / "layout_intralogistics.py"
     runpy.run_path(str(example), run_name="__main__")

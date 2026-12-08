@@ -1,0 +1,530 @@
+# Running the plant warehouse and comparing its policies
+
+This tutorial takes the finished-goods warehouse of a production plant from a configuration to a compared experiment. You will run the reference plant with its built-in demand and the named reference policies, read what the demand generator reports, replace one policy with a policy of your own, replay the demand of one run in another, and run replications of three retrieval policies to compare their KPIs with a baseline. The code excerpts are slices of two scripts that you copy first, [`plant_reference.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/plant_reference.py) and [`plant_user_policy.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/plant_user_policy.py); the project files of the last step are written out in full.
+
+The plant model is a first version of a benchmark and its APIs are unstable. The tutorial says where it is known to fail or has not been tested, in the steps where you will meet it and in the last one.
+
+See also: [The plant warehouse model](../guides/plant.md) (every rule, KPI and known limit) · [Decision slots](../guides/decisions.md) · [Experiments](../guides/experiments.md) · [Plant examples](../examples/intralogistics.md#plant-reference) · [Intralogistics API](../api/intralogistics.md#plant-warehouse)
+
+---
+
+## 0. Before you start
+
+You need Python 3.12 or later and [uv](https://docs.astral.sh/uv/). The plant is in Simulatte 0.19.0 and later, and 0.18.0 has none of it. Make a directory for the tutorial and work in it for every step; each command below is run from it.
+
+```bash
+mkdir plant-tutorial
+cd plant-tutorial
+uv init --bare
+```
+
+**From a release** (0.19.0 or later), install it into the project:
+
+```bash
+uv add simulatte
+```
+
+**From a checkout** of the repository, before the release, install it into the project's environment without recording it in the project (a path recorded in `pyproject.toml` makes every managed run of step 8 fail), and write `uv run --no-sync` wherever this tutorial writes `uv run`, because a plain `uv run` would replace the checkout with the release on PyPI. `<checkout>` is the path of your clone:
+
+```bash
+uv venv
+uv pip install --editable <checkout>
+```
+
+Copy the two scripts into the directory. From a checkout:
+
+```bash
+cp <checkout>/examples/plant_reference.py <checkout>/examples/plant_user_policy.py .
+```
+
+With a release, download them from the `examples/` directory of the [repository](https://github.com/dmezzogori/simulatte/tree/main/examples). Then run the first one, which takes a couple of seconds:
+
+```bash
+uv run python plant_reference.py
+```
+
+It prints about forty lines, and the rest of the tutorial reads them in pieces. The excerpts that follow are taken from the body of its `main()`, so a name that an excerpt uses (`config`, `report`, `plant`) is defined above it in the script. Some of the lines are the same on every machine and are shown exactly below. Others are computed from the orders that the generator drew, and **those orders are reproducible for a seed on one interpreter version and platform and not guaranteed to be equal on another**: the numbers you see on the draws can differ from the ones printed here, and nothing is wrong when they do. Step 7 shows how to give two runs the same orders across machines.
+
+## 1. The plant and its configuration
+
+SR-01 is the first reference scenario of the plant: one production line, a longitudinal block of racks with 24 slots, a dock with two staging areas and one vehicle in each of the three fleets (A from the lines into the racks, B from the racks into the staging areas, C from the staging areas into the trucks). A `PlantConfig` describes it completely: a frozen tree of `demand`, `production`, `docks`, `warehouse`, `network`, `fleets`, `energy` and `run`, with every count given by hand here. `config.write(path)` and `PlantConfig.read(path)` give its JSON form, which an experiment declares as an input file (step 8).
+
+What differs from the first plant example, `plant_warehouse.py`, is the demand. SR-01's five orders are no longer listed: they are drawn, from twelve SKUs in three classes, and this is the part of the configuration that says how. The excerpt stops at the end of the demand; the rest of `reference_plant`, from `production=` on, is SR-01's plant with every count given by hand.
+
+```python
+def reference_plant() -> PlantConfig:
+    """SR-01's plant (every count given by hand) with orders drawn from automatic profiles.
+
+    Twelve SKUs named "1" to "12" are ranked by share and split into classes A, B and C, by the shares of the classes in
+    the SKU codes (0.2, 0.3 and 0.5) and in the pallets (0.5, 0.3 and 0.2). Four profiles are built over them, each SKU
+    in one or two profiles; ``profile_seed`` is the seed of that construction. In simplified mode the concentration of
+    each profile is calibrated so that 45 % of the orders hold one SKU. An order draws six pallets in total: the
+    interarrival time is exponential with a mean of 600 s and the lead time is 1200 s, which is the production lead
+    ``k``."""
+    return PlantConfig(
+        demand=DemandConfig(
+            sku_count=12,
+            Q=6,
+            composition=Profiles(
+                profile_count=4,
+                profile_mode="automatic",
+                code_shares={"A": Decimal("0.2"), "B": Decimal("0.3"), "C": Decimal("0.5")},
+                pallet_shares={"A": Decimal("0.5"), "B": Decimal("0.3"), "C": Decimal("0.2")},
+                profiles_per_sku_min=1,
+                profiles_per_sku_max=2,
+                profile_seed=9960710,
+                concentration_mode="simplified",
+                mono_sku_percentage=45,
+            ),
+            order_interarrival_time=Dist.exponential(600),
+            order_lead_time=Dist.constant(1200),
+            arrival_deviation=Dist.constant(0),
+            loading_time_allowance=600,
+        ),
+```
+
+The SKUs are named `"1"` to `"12"`. Their codes are split 0.2, 0.3 and 0.5 between the classes A, B and C and their pallets 0.5, 0.3 and 0.2, so that two SKUs of class A carry half of the pallets and six SKUs of class C a fifth. Four **profiles** are constructed over them, each SKU in one or two of them. An order picks a profile and then splits its six pallets over the profile's SKUs, with a concentration that makes 45 % of the orders (`mono_sku_percentage`) hold a single SKU. Orders arrive with exponential gaps of mean 600 s, and the lead time of 1200 s is the production lead `k`. The guide's [built-in demand generator](../guides/plant.md#the-built-in-demand-generator) has the rules.
+
+## 2. The demand: profiles, construction, calibration and the report
+
+Nothing is constructed when the plant is built. `prepare_demand(config)` constructs the profiles and calibrates their concentrations once, and returns the configuration with them saved and a report of what it did. Every run, and every replication of an experiment, then uses the saved profiles and never builds them again.
+
+```python
+# The profiles are constructed and calibrated once. The result is a configuration with them saved (origin
+# "computed"), and a report of what the construction and the calibration did.
+prepared = prepare_demand(config)
+report = prepared.report
+config = prepared.config
+construction, calibration = report.construction, report.calibration
+assert construction is not None and calibration is not None
+print(f"Profiles: {len(config.demand.composition.profiles)} constructed in {construction.attempts} attempt(s)")
+print(
+    f"Calibration: {calibration.mode} mode, target mono-SKU share {float(calibration.target):.3f}, "
+    f"expected {float(calibration.expected_mono):.3f}"
+)
+print(f"Notices: {len(report.notices)}; warnings: {len(report.warnings)}")
+expected = report.expected.class_shares
+print("Expected class shares: " + ", ".join(f"{name} {expected[name]:.3f}" for name in "ABC"))
+```
+
+It prints the lines below. The first four are the report's summary of the construction and the calibration; the class shares are what the profiles lead one to expect, and they are the same on every machine, because the construction fits the shares of the SKUs to the targets that the configuration gives:
+
+```text
+Profiles: 4 constructed in 1 attempt(s)
+Calibration: simplified mode, target mono-SKU share 0.450, expected 0.450
+Notices: 0; warnings: 0
+Expected class shares: A 0.500, B 0.300, C 0.200
+```
+
+The attempts, which draw the supports of the profiles, are among the numbers that can differ on another machine. `report.construction` holds the whole record (the classes and ranks of the SKUs, their target shares, the degrees, the seed `profile_seed`); `report.calibration` holds the calibration (`sigma`, the bases, the iterations of its search); `report.ranking` lists the SKUs by decreasing expected share; `report.notices` lists the overlaps of classes (a notice says that the smallest share of class A is not greater than the largest of class B, and nothing is corrected); and `report.warnings` lists the SKUs whose share an edit of the profiles made zero. A configuration that cannot be constructed, or a target that no concentration reaches, is refused before any order is drawn, with a `ConfigError` that names the rule: [the guide](../guides/plant.md#the-built-in-demand-generator) runs two examples.
+
+The sizer reads the demand through the pallet shares of the saved profiles. `demand_shares(config)` computes them exactly, and `size` computes the counts and the production lead that a configuration leaves out. Here every count is given and the sizer is asked to compute them again as a check:
+
+```python
+# The sizer reads the demand through the pallet shares of the saved profiles.
+shares = demand_shares(config)
+assert shares is not None
+counts = ("production.N_lines", "docks.N_docks", "warehouse.N_x", "warehouse.N_y", "fleets.N_A", "fleets.N_B")
+base = config.with_overrides(dict.fromkeys((*counts, "fleets.N_C"), None))
+sizing = size(DemandSummary.from_config(base, pallet_shares=shares), Targets.from_config(base), base)
+assert sizing.ok and sizing.config is not None
+same = all(sizing.config.get(path) == config.get(path) for path in (*counts, "fleets.N_C"))
+print(f"Sizer: the counts it computes equal SR-01's: {same}")
+```
+
+```text
+Sizer: the counts it computes equal SR-01's: True
+```
+
+## 3. A composer of your own
+
+The profiles are the generator's own way of composing an order. A **composer** replaces them: an object with an `identity`, a `version` and a `compose` method, which receives the SKUs, `Q`, the order's number and issue time and the stream `demand.composition`, and returns the order's pallets by SKU. The configuration holds a `CustomComposer` record with its identity and version, and the composer itself goes to `builtin_demand(composer=...)`. This one composes orders of six pallets of one SKU, drawn uniformly. Save it as `composer.py`:
+
+```python
+# file: composer.py
+from plant_reference import controller, reference_plant
+from simulatte.environment import Environment
+from simulatte.intralogistics.plant import (
+    CustomComposer,
+    DemandContext,
+    build_plant,
+    builtin_demand,
+    plant_environment,
+    prepare_demand,
+)
+
+
+class OneSkuPerOrder:
+    """A composer: every order is the six pallets of one SKU, drawn uniformly from the stream it is given."""
+
+    identity = "one-sku"
+    version = "1"
+
+    def compose(self, *, skus, Q, sequence, issue, parameters, rng):
+        return [(skus[int(rng.random() * len(skus))], Q)]
+
+
+def first_orders(config, composer=None, count=5):
+    """The first orders of the built-in generator on the seed 7, without a plant."""
+    demand = config.with_defaults().demand
+    ids = tuple(record.id for record in demand.skus)
+    context = DemandContext(ids, demand.Q, demand, float(config.production.k), Environment(seed=7))
+    generator = builtin_demand(composer=composer)(context)
+    return [generator.next_order() for _ in range(count)]
+
+
+own = reference_plant().replace("demand.composition", CustomComposer("one-sku", "1", {}))
+by_profiles = first_orders(prepare_demand(reference_plant()).config)
+by_composer = first_orders(own, OneSkuPerOrder())
+print("The first order, by the profiles and by the composer:", by_profiles[0].composition, by_composer[0].composition)
+print("Same issue times:", [o.issue for o in by_profiles] == [o.issue for o in by_composer])
+print("Same appointments:", [o.appointment for o in by_profiles] == [o.appointment for o in by_composer])
+
+plant = build_plant(
+    plant_environment(own), own, controller=controller(), demand=builtin_demand(composer=OneSkuPerOrder())
+)
+plant.run()
+print("Orders of one SKU in the run:", all(len(order.composition) == 1 for order in plant.demand_trace.orders))
+```
+
+```bash
+uv run python composer.py
+```
+
+```text
+The first order, by the profiles and by the composer: (('1', 6),) (('2', 6),)
+Same issue times: True
+Same appointments: True
+Orders of one SKU in the run: True
+```
+
+The two lines `Same ...: True` are the point: the arrival and truck-time draws have streams of their own, so replacing the composition moves none of them, and a comparison of two compositions is a comparison on the same arrivals. (The compositions on the first line come from the draws and can differ on another machine.) The last line says that the whole plant ran to its horizon on these orders.
+
+## 4. Policies by name, and no defaults
+
+A plant needs a policy for every slot: area assignment, storage and retrieval (the two helpers), the missions of fleets A and B and of fleet C, rest, charging when the battery is active, traffic and routing. The library selects none. `REFERENCE_POLICIES` is the registry of the named reference policies, 17 of them in 9 slots, each under its class name, and `plant_controller` builds a controller from names and objects. SR-01's set is a name for each slot it needs:
+
+```python
+SR01_POLICIES = {
+    "area_assignment": "AssignAtRelease",
+    "storage": "RandomNearestSlot",
+    "retrieval": "FifoPallet",
+    "missions_ab": "ByAppointmentNearestVehicle",
+    "missions_c": "ByAssignmentNearestVehicle",
+    "rest": "NearestParking",
+    "traffic": "WaitOnly",
+    "routing": "ShortestDistanceRouter",
+}
+"""One registry name for each slot SR-01 needs; charging is left out because its battery is inactive."""
+
+
+def controller(**slots: object) -> PlantController:
+    """The controller of SR-01's named policies; a slot given here replaces its name, by another name or an object."""
+    return plant_controller(**(SR01_POLICIES | slots))
+```
+
+A slot that is not given stays empty, and `build_plant` refuses the controller before it builds anything, listing what is missing (W7). The script shows it once, with `controller(rest=None)`:
+
+```python
+# No slot has a default: a controller that leaves one empty is refused before anything is built.
+try:
+    build_plant(plant_environment(config), config, controller=controller(rest=None), demand=builtin_demand())
+except PreflightError as error:
+    print(f"Without a rest policy: {error}")
+```
+
+```text
+Without a rest policy: build_plant: the controller leaves the required slots empty: rest (F-20); nothing was built
+```
+
+Each name is a rule you can read in the guide's [registry table](../guides/plant.md#reference-policies): `FifoPallet` retrieves the pallet that entered the warehouse first, `RandomNearestSlot` stores a pallet in one of the nearest free slots at random (from the stream `policy.storage`), `ByAppointmentNearestVehicle` serves the oldest open request with the nearest free vehicle, and `WaitOnly` is the reference traffic policy: a blocked vehicle waits. A name is built without parameters; `policy("charging", "ThresholdThenFull", threshold=0.3)` builds one with.
+
+## 5. Running with KPIs
+
+`plant_environment(config)` makes the environment (the configuration's seed and warm-up), `build_plant` builds the plant, `attach_kpis()` attaches the plant's collectors before the run, and `run()` goes to the horizon, 3600 s:
+
+```python
+env = plant_environment(config)
+plant = build_plant(env, config, controller=controller(), demand=builtin_demand())
+collectors = plant.attach_kpis()
+try:
+    plant.run()
+    failure = "none"
+except RunFailure as error:
+    failure = f"{error.kind} at t = {error.diagnosis.time:.1f} s"
+kpis = collectors.plant.scalars()
+
+orders = plant.orders()
+done = [order for order in orders if order.completed]
+print(f"Horizon {env.now:.0f} s; orders issued {len(orders)}, completed {len(done)}")
+```
+
+A run that fails raises a `RunFailure` of one kind (`deadlock`, `battery_depleted`, `invalid_decision` or `stalled`), which the script catches and reports as its last line. The KPIs are the plant's own, `coordinator/<name>`, over the window `[warm_up, warm_up + observation_duration)`. A first run prints, at the end:
+
+```text
+Horizon 3600 s; orders issued 5, completed 3
+...
+Order 1: loading end 2130.3 s, deadline 2478.0 s
+Lateness of order 1: 0.0 s
+A missions: 25 concluded, mean 26.5 s from confirmation
+B missions: 24 concluded, mean 56.9 s from confirmation
+C missions: 18 concluded, mean 41.8 s from confirmation
+Demand trace: 5 orders, sha256:99395afec5c2f53c48c7f63e6e84db599c3d78c92a5fa680309a7d16404114ce
+Failures: none
+```
+
+Five orders arrive in the hour and three of them are complete by its end, as in the hand-listed SR-01. The trace hash is the identity of the five orders, and is the hash of this machine's draws. Only `Failures: none` and the shape of the lines are the same everywhere.
+
+**What the orders show against what the profiles expect.** The generator knows the shares its profiles lead one to expect, and `report.versus(observed)` sets them beside the shares of the orders that a run issued:
+
+```python
+# What the profiles lead one to expect, beside what the orders of this run show: five orders say little.
+demand = config.with_defaults().demand
+skus, classes = demand.skus, dict(construction.classes)
+drawn = plant.demand_trace.orders
+show(report.versus(observed_summary(drawn, skus, classes)), f"the {len(drawn)} orders of the run")
+
+# The same comparison over orders drawn from the generator alone, which a run of an hour could not give.
+ids = tuple(r.id for r in skus)
+context = DemandContext(ids, demand.Q, demand, float(config.production.k), Environment(seed=1))
+generator = builtin_demand()(context)
+many = tuple(generator.next_order() for _ in range(2000))
+show(report.versus(observed_summary(many, skus, classes)), f"{len(many)} orders drawn alone", every_sku=True)
+```
+
+`show` is a helper of the script that prints the rows of the report. The first comparison, over the five orders of the run, is noisy: on this machine class B holds 0.300 of the expected pallets and 0.033 of the observed ones, since five orders can miss a whole class. The second, over 2000 orders drawn from the generator alone, shows the profiles at work: on the machine of these figures, each SKU's share of the pallets and its presence in the orders is within a few hundredths of the expected one, and so are the class shares and the share of orders of one SKU (0.450 expected, 0.436 observed):
+
+```text
+Demand, expected against observed over 2000 orders drawn alone:
+  SKU  1 (A): share 0.333 against 0.314, in 0.41 of the orders against 0.38
+  SKU  2 (A): share 0.167 against 0.164, in 0.27 of the orders against 0.27
+  ...
+  class A: share 0.500 against 0.477
+  class B: share 0.300 against 0.317
+  class C: share 0.200 against 0.205
+  orders of one SKU: 0.450 against 0.436
+```
+
+An hour of SR-01 is a smoke test, not an experiment: step 8 runs three hours and ten replications.
+
+## 6. Replacing one policy with your own
+
+The second script runs the same plant and demand with one slot replaced. `LowestLevelPallet` is a retrieval policy: of the available pallets of a SKU, the one on the lowest level, ties by the time it entered the warehouse. It has a `choose(view, order, sku)` method that returns the pallets best first, and it reads the plant only through the view:
+
+```python
+class LowestLevelPallet:
+    """Retrieval: the available pallets of a SKU, the one on the lowest level first, ties by warehouse entry time, then
+    by creation order. It reads only the view: ``stock`` (the pallets a mission may take), ``level_height`` of a rack
+    slot, ``entered_at`` and ``ordinal`` of a pallet. Every answer is a pallet of ``view.stock(sku)``, given once, which
+    is what the plant checks; the first is the one its missions slot takes unless that mission is refused for a reason
+    of its own (a held aisle or row), when it takes the next."""
+
+    def choose(self, view: PlantView, order: ShippingOrder, sku: SKU) -> list[Pallet]:
+        def key(pallet: Pallet) -> tuple[float, float, int]:
+            entered = view.entered_at(pallet)
+            return (
+                view.level_height(pallet.holder),
+                float(pallet.created_at) if entered is None else entered,
+                view.ordinal(pallet),
+            )
+
+        return sorted(view.stock(sku), key=key)
+```
+
+`view.stock(sku)` lists the pallets that a mission may take, `view.level_height(position)` is the height of a rack slot, `view.entered_at(pallet)` the time the pallet entered the warehouse (or `None`), and `view.ordinal(pallet)` its creation order, the last tie-break, because the text of an id sorts `pallet-10` before `pallet-2`. A policy may read the view's queries and the documented fields of what they return, such as `pallet.created_at`, and nothing else: not the environment, not another object's private attributes, not a realisation of the demand before its event ([What a policy may read](../guides/plant.md#what-a-slot-sees-plantview)). The plant checks every answer. A pallet that is not available, or that is given twice, fails the run with `invalid_decision` and a diagnosis that names the slot and the rule; it is never corrected. The policy replaces one name and the other slots keep theirs, `controller(retrieval=LowestLevelPallet())`; an object given for a slot is used as it is, and a reference policy given for another slot is refused with a `TypeError` that names its slot.
+
+## 7. Replaying the demand trace
+
+A fair comparison gives both policies the same orders. Every run writes the orders it issued to a **demand trace**, `plant.demand_trace`, a canonical JSON Lines file whose SHA-256 is its identity, and a trace given back as the `demand` of another run makes that run issue exactly those orders and call no generator. The script's `run` builds a plant from a configuration, a controller and a demand, runs it and returns the demand trace, the KPIs and what ended the run:
+
+```python
+def run(
+    config: PlantConfig, controller: PlantController, demand: DemandFactory | DemandTrace
+) -> tuple[DemandTrace, dict[str, float], str]:
+    """One run to the horizon: the demand trace of its orders, the plant's KPIs and what ended it."""
+    plant = build_plant(plant_environment(config), config, controller=controller, demand=demand)
+    collectors = plant.attach_kpis()
+    try:
+        plant.run()
+        failure = "none"
+    except RunFailure as error:
+        failure = f"{error.kind} at t = {error.diagnosis.time:.1f} s"
+    return plant.demand_trace, collectors.plant.scalars(), failure
+```
+
+The first run uses the generator and writes its trace; the second replays it:
+
+```python
+with tempfile.TemporaryDirectory() as directory:
+    first, kpis, failure = run(config, controller(), builtin_demand())
+    written = Path(directory) / "demand-trace.jsonl"
+    first.write(written)
+    print(f"First run, FifoPallet, built-in demand: {len(first.orders)} orders, failures: {failure}")
+
+    replayed, other, failure = run(config, controller(retrieval=LowestLevelPallet()), DemandTrace.read(written))
+    print(f"Second run, LowestLevelPallet, the trace replayed: {len(replayed.orders)} orders, failures: {failure}")
+print(f"Trace hash, first run:  {first.sha256}")
+print(f"Trace hash, second run: {replayed.sha256}")
+print(f"The two traces are equal: {first.sha256 == replayed.sha256}")
+```
+
+```bash
+uv run python plant_user_policy.py
+```
+
+```text
+SR-01, retrieval by FifoPallet and by LowestLevelPallet, one demand
+First run, FifoPallet, built-in demand: 24 orders, failures: none
+Second run, LowestLevelPallet, the trace replayed: 24 orders, failures: none
+Trace hash, first run:  sha256:fdf8658fcc897912697cbf778ee396ee9f5c65f3a4eb5e9e5a1bbeee3904bf49
+Trace hash, second run: sha256:fdf8658fcc897912697cbf778ee396ee9f5c65f3a4eb5e9e5a1bbeee3904bf49
+The two traces are equal: True
+KPI over the window                   FifoPallet   LowestLevel
+orders due                                  17.0          17.0
+orders completed                            17.0          17.0
+mean lateness (s)                            6.6           8.2
+A missions                                 126.0         126.0
+B missions                                 111.0         111.0
+C missions                                 108.0         108.0
+A mission time, mean (s)                    28.5          28.2
+B mission time, mean (s)                    54.3          54.5
+C mission time, mean (s)                    42.1          42.1
+B loaded distance, mean (m)                 23.0          23.1
+rack occupancy, mean (pallets)               6.8           6.9
+```
+
+The runs last three hours here: in the first hour of SR-01 the racks hold a pallet or two of each SKU and no retrieval policy has anything to choose. The two hashes are equal, which says that the second run's orders are the first's. The numbers of the table come from the orders of this machine (the counts and means differ on another), but what the table shows does not: a difference between the columns is the effect of the policy and of nothing in the demand. A trace recorded on one machine and replayed on another gives two runs identical demand, which a generator cannot promise across interpreter versions and platforms, because it draws with the methods of Python's `random.Random`, some of which changed between releases.
+
+One run of each policy is one sample. The orders of this hour differ in lateness by 1.6 s, which one run cannot tell from the luck of the draw. Step 8 repeats the comparison.
+
+## 8. Replications with policy names as parameters
+
+An experiment runs a model over several configurations, each with several replications, and reports intervals and paired differences. Replication *i* of every configuration uses the seed `base_seed + i`, the environment's seed, so the same replication draws the same demand in every configuration, and the comparison is paired by replication index. The model reads the plant's configuration from a declared input file and takes the retrieval policy's name as its parameter.
+
+The input file holds the prepared configuration, with its profiles saved, for three hours. Save the script below as `make_plant_json.py` and run it:
+
+```python
+# file: make_plant_json.py
+from plant_reference import reference_plant
+from simulatte.intralogistics.plant import prepare_demand
+
+config = prepare_demand(reference_plant()).config  # the profiles are constructed and saved once
+config.replace("run.observation_duration", 10800).write("plant.json")  # three hours, no warm-up
+print("plant.json written")
+```
+
+```bash
+uv run python make_plant_json.py
+```
+
+It writes `plant.json`. The model, `model.py`, builds the plant of that file with the policy that `params.retrieval` names (the name of your own policy selects your own object), the built-in demand, and attaches the plant's KPIs; the warm-up and the horizon are declared on the decorator and equal those of the file:
+
+```python
+# file: model.py
+from dataclasses import dataclass
+from pathlib import Path
+
+import simulatte
+from plant_reference import controller
+from plant_user_policy import LowestLevelPallet
+from simulatte.intralogistics.plant import PlantConfig, build_plant, builtin_demand
+
+
+@dataclass(frozen=True)
+class Params:
+    retrieval: str = "FifoPallet"  # a name of the registry, or "LowestLevelPallet", the policy of plant_user_policy.py
+
+
+@simulatte.model(params=Params, horizon=10800.0, warmup=0.0, inputs=("plant.json",))
+def build(env, layout, params):
+    config = PlantConfig.read(Path(__file__).with_name("plant.json"))
+    retrieval = LowestLevelPallet() if params.retrieval == "LowestLevelPallet" else params.retrieval
+    plant = build_plant(env, config, controller=controller(retrieval=retrieval), demand=builtin_demand())
+    plant.attach_kpis()
+```
+
+Replace the contents of `pyproject.toml` with the following. It lists the dependency and says which files the run captures: the child process of a replication imports only the project's snapshot and the runtime, so the two scripts, which `model.py` imports, must be in `include`.
+
+```toml
+# file: pyproject.toml
+[project]
+name = "plant-tutorial"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["simulatte"]
+
+[tool.simulatte.bundle]
+include = ["model.py", "plant_reference.py", "plant_user_policy.py"]
+```
+
+(From a checkout, `uv run --no-sync` leaves your editable install in place; do not run a plain `uv run` in this project.) Then the experiment, `plant.experiment.json`: three configurations of the retrieval policy, `FifoPallet` as the baseline, ten replications each, and the KPIs to report:
+
+```json
+{
+  "schema": 1,
+  "name": "plant-retrieval",
+  "model": "model.py:build",
+  "replications": {"count": 10, "base_seed": 1},
+  "configurations": {
+    "explicit": [
+      {"label": "FifoPallet", "parameters": {"retrieval": "FifoPallet"}},
+      {"label": "NearestPallet", "parameters": {"retrieval": "NearestPallet"}},
+      {"label": "LowestLevelPallet", "parameters": {"retrieval": "LowestLevelPallet"}}
+    ]
+  },
+  "kpis": ["coordinator/orders_completed", "coordinator/lateness_mean", "coordinator/b_mission_time_mean"]
+}
+```
+
+```bash
+uv run simulatte experiment run plant.experiment.json
+```
+
+The 30 replications run on the local slots and take about twenty seconds on a workstation. It prints the run's id and a count of replications by configuration; copy the id, which is the second word of the first line:
+
+```text
+plant-retrieval 030646cd6ae6ef6a7aca321dc95b5f932c163ef5bd603cad7353024cc70c08f7 completed
+configuration	pending	dispatched	succeeded	failed	lost	cancelled	reused
+FifoPallet/base	0	0	10	0	0	0	0
+NearestPallet/base	0	0	10	0	0	0	0
+LowestLevelPallet/base	0	0	10	0	0	0	0
+```
+
+```bash
+uv run simulatte experiment results RUN_ID --baseline "FifoPallet/base"
+```
+
+Write the id for `RUN_ID`. The labels of the configurations are the experiment's labels with `/base` (the layout label) after them. The command prints two tables, a pointwise interval for each configuration and KPI, and the paired differences from the baseline, configuration minus `FifoPallet`:
+
+```text
+paired differences, configuration - FifoPallet/base: pointwise 95 % t intervals
+configuration           kpi                                n        mean    half-width      lower       upper  state       missing
+----------------------  -------------------------------  ---  ----------  ------------  ---------  ----------  ----------  ----------
+NearestPallet/base      coordinator/b_mission_time_mean   10  -0.405688       0.244061  -0.649749  -0.161628   ok
+NearestPallet/base      coordinator/lateness_mean         10  -1.68234        3.20945   -4.89178    1.52711    ok
+NearestPallet/base      coordinator/orders_completed      10   0              0          0          0          degenerate
+LowestLevelPallet/base  coordinator/b_mission_time_mean   10  -0.0980265      0.120459  -0.218485   0.0224324  ok
+LowestLevelPallet/base  coordinator/lateness_mean         10  -1.49327        3.02406   -4.51733    1.53079    ok
+LowestLevelPallet/base  coordinator/orders_completed      10   0              0          0          0          degenerate
+```
+
+(The numbers of this table are the ones of one machine and come from the drawn demand; yours differ, and so may the verdicts. The shapes do not: three configurations, three KPIs, ten pairs each.) A read of this table: the two other policies shorten the mean B mission by 0.4 s (nearest) and 0.1 s (lowest level) against FIFO, and the interval of the first excludes 0 while the second's does not; no policy changes the mean lateness beyond its interval; and `orders_completed` is the same in every pair, so its difference is exactly 0 and the row is marked `degenerate` instead of given an interval. A KPI that a replication lacks is absent and never 0, except the counts of the traffic KPIs, which are 0 when nothing happened (W81).
+
+**Read a replication that stood still before you average it.** A run that stops for good with no failure, a vehicle that waits behind another that nothing will move for instance, is not a failed replication and is averaged with the good ones. Three KPIs show it (`coordinator/traffic_wait_open_max`, `coordinator/time_since_last_mission` and the fleets' `stuck_waits`); the guide's [Failures](../guides/plant.md#failures) shows how to select such replications and exclude them. A replication that does fail (`deadlock` and the other kinds) is listed apart with its kind and instant, never averaged and never replaced.
+
+## 9. What to trust, and what is known to fail
+
+- **The demand is not portable, the trace is.** The orders of a seed are reproducible on one interpreter version and platform only. Compare policies on one trace or on one machine, and record the trace of a result you publish.
+- **`WaitOnly` is the reference traffic policy of SR-01 to SR-04 and a rate, not a guarantee.** With the named policies none of the 450 runs of the aisle investigation's families failed, and none of 201 runs of SR-03A (whose four AB vehicles share a backbone) with a constant demand or of 200 under random demand. The review that preceded this release measured about 1 run in 50 of SR-03A under random demand with its own test policies, and that is not reproduced with the named ones; their rate is likely lower and a count of 0 in 200 does not show the failure absent. More vehicles through one gate fail more often: with four vehicles a fleet, `WaitOnly` failed 30 of 30 runs of the review's larger fleets.
+- **Use `StandardTrafficPolicy` for larger fleets and for fleets that charge.** Of 943 runs of the families measured it failed none, where `WaitOnly` failed 38 (larger fleets, four AB vehicles sharing aisles, and the parking and station swap of two vehicles of a fleet with a battery). It costs time where it acts (the 30 two-day runs of the larger fleets took a median of 506 s each) and changes nothing on SR-04 as given, where the two policies give the same run. To use it, name it: `controller(traffic="StandardTrafficPolicy")`.
+- **The reference policies are baselines.** The retrieval, storage and mission policies are plain rules with plain ties. `ByAppointmentNearestVehicle` serves the oldest open request and reserves an aisle for the request that was passed over (W88), which in SR-01 makes the production line wait about 77 % longer for a pick-up (1529.3 s of the hour against 865.9 s) and completes 3.72 orders a run against 3.58; in SR-04 it changes no completed order. `StayInPlace` is not a named rest policy. `EnergyAware` with its default reserve of 0 covers no rest or make-way move, and emptied batteries in 9 of the 1,000 random worlds that the policies were run in.
+- **A policy of your own meets the limits of the rules it does not keep.** The reference policies keep one active mission per staging row (for fleet C as for fleet B) and per rack aisle; a policy that queues several vehicles for one row or aisle can deadlock under `WaitOnly`, and two C vehicles deadlock at a dock with one staging area without the row rule.
+- **A standstill is not a failure.** Read a replication with a stuck wait open at its end, or no mission concluded for a long time, before averaging it (step 8).
+
+The guide's [Known limits of traffic](../guides/plant.md#known-limits-of-traffic) and [Reference policies](../guides/plant.md#reference-policies) give the measurements behind each line, and the benchmarks `benchmarks/plant_policy_safety.py`, `plant_deadlock_survey.py` and `plant_load.py` rerun them.
+
+## Next
+
+- [The plant warehouse model](../guides/plant.md)
+- [Experiments](../guides/experiments.md)
+- [Plant examples](../examples/intralogistics.md#plant-reference)

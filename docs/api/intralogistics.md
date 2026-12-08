@@ -217,6 +217,8 @@ A stock is individual pallets in the positions of holders; see [Pallets, positio
       heading_level: 3
       members: false
 
+A pallet's documented fields are `id`, `sku`, `created_at` (the simulated time at which `create_pallet` made it, in seconds, which the plant's `FifoPallet` reads for a pallet that never entered a rack slot by a drop-off), `tags`, `holder` (the `Position` or the vehicle that holds it, `None` once removed) and `request` (its open transport request).
+
 ::: simulatte.intralogistics.Position
     options:
       heading_level: 3
@@ -820,6 +822,154 @@ A `PlantConfig` is a frozen tree of the dataclasses below, read from and written
       members: null
       filters: ["!^_"]
 
+### The built-in demand generator
+
+`builtin_demand(composer=None)` is a `DemandFactory` that draws orders from the profiles of the configuration, or from a composer of your own; `prepare_demand(config)` constructs and calibrates the profiles once and reports them, and `demand_shares(config)` gives the sizer the exact pallet shares of the saved profiles. The generator draws with the methods of `random.Random` from the streams `demand.interarrival`, `demand.composition`, `demand.lead_time` and `demand.deviation`: its demand for a seed is reproducible on one interpreter version and platform and not guaranteed equal between interpreter versions or platforms; a demand trace is. See [The built-in demand generator](../guides/plant.md#the-built-in-demand-generator).
+
+::: simulatte.intralogistics.plant.builtin_demand
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.BuiltinDemand
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.BuiltinGenerator
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Composer
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.prepare_demand
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.PreparedDemand
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.DemandReport
+    options:
+      heading_level: 3
+      members: null
+      filters: ["!^_"]
+
+::: simulatte.intralogistics.plant.ShareDeviation
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.demand_shares
+    options:
+      heading_level: 3
+      members: false
+
+### Profiles, summaries and calibration
+
+A `Profile` is a saved `ProfileSpec` read in floats, and a `ProfileComposer` draws an order's composition from profiles. `expected_summary` computes, from profiles, a `Summary` of the shares, presences and mean quantities of the SKUs, the share of orders of one SKU and the class shares; `observed_summary` computes the same from orders. `exact_shares` gives the pallet shares in exact fractions, `bases`, `calibrate`, `calibrated_specs`, `fingerprint` and `mono_probability` are the steps of the mono-SKU calibration.
+
+::: simulatte.intralogistics.plant.Profile
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.ProfileComposer
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Summary
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.SkuSummary
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.expected_summary
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.observed_summary
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.exact_shares
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.bases
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.calibrate
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.calibrated_specs
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.fingerprint
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.mono_probability
+    options:
+      heading_level: 3
+      members: false
+
+### Automatic construction
+
+`construct_profiles(config)` builds profiles from the shares of three SKU classes (D-40 to D-49) and returns a `Construction`; `class_counts` and `target_shares` are its first two steps. The draws of the generator and of the construction are the methods of `random.Random` that `sampler` (one value of a `Dist` from a stream) and `index` (the index rule of a policy's choice, `floor(u * n)`) name.
+
+::: simulatte.intralogistics.plant.construct_profiles
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.Construction
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.class_counts
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.target_shares
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.sampler
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.index
+    options:
+      heading_level: 3
+      members: false
+
 ### Controller, slots and the view
 
 The plant's slots are area assignment, storage, retrieval, missions A and B, missions C, rest, charging, traffic and routing; the first five are the protocols below, rest and charging are the [fleet layer's](#slots), traffic a `TrafficPolicy` and routing a `Router`. `PERMITTED` gives the decisions each slot may answer, `PLANT_RULES` the names of the plant's own refusals and `PLANT_RULE_IDS` the companion id of every rule name the plant can meet. The trigger sets of the slots are `AREA_ASSIGNMENT_TRIGGERS`, `MISSIONS_AB_TRIGGERS`, `MISSIONS_C_TRIGGERS`, `REST_TRIGGERS` and `CHARGING_TRIGGERS`, and `BARRIER_SLOTS` the order in which the round asks them.
@@ -877,6 +1027,65 @@ The plant's slots are area assignment, storage, retrieval, missions A and B, mis
       members: false
 
 ::: simulatte.intralogistics.plant.CommitmentState
+    options:
+      heading_level: 3
+      members: false
+
+### Reference policies
+
+`REFERENCE_POLICIES` is the read-only registry of the named reference policies, by slot in the order of the plant's slots, each under its class name: area assignment `AssignAtRelease`; storage `RandomFreeSlot`, `RandomNearestSlot`; retrieval `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet`; missions A and B `ByAppointmentNearestVehicle`; missions C `ByAssignmentNearestVehicle`; rest `NearestParking`; charging `ThresholdThenFull`, `EnergyAware`; traffic `WaitOnly`, `StandardTrafficPolicy`; routing `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`. `policy(slot, name, **params)` builds one and `plant_controller(...)` builds a `PlantController` from names and objects; a slot that is not given stays empty, and no slot has a default. The rest, charging, traffic and routing classes are the [fleet layer's](#slots). `StayInPlace` is not a named rest policy of the plant. See [Reference policies](../guides/plant.md#reference-policies).
+
+::: simulatte.intralogistics.plant.policy
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.plant_controller
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.AssignAtRelease
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.RandomFreeSlot
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.RandomNearestSlot
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.RandomPallet
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.FifoPallet
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.NearestPallet
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.FarthestPallet
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.ByAppointmentNearestVehicle
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.ByAssignmentNearestVehicle
     options:
       heading_level: 3
       members: false

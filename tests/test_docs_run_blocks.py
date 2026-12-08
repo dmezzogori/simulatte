@@ -1,7 +1,14 @@
 from __future__ import annotations
 
+import json
 import re
+import shutil
+import subprocess
+import sys
+import textwrap
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs" / "examples"
@@ -37,7 +44,7 @@ def test_pairs_cover_all_gallery_scripts() -> None:
     assert sorted(PAIRS.values()) == scripts
 
 
-# intralogistics.md embeds six scripts, in document order.
+# intralogistics.md embeds eight scripts, in document order.
 INTRALOGISTICS_BLOCKS = [
     "intralogistics_simple.py",
     "intralogistics_intermediate.py",
@@ -45,6 +52,8 @@ INTRALOGISTICS_BLOCKS = [
     "intralogistics_traffic.py",
     "intralogistics_components.py",
     "plant_warehouse.py",
+    "plant_reference.py",
+    "plant_user_policy.py",
 ]
 
 
@@ -62,7 +71,7 @@ def test_intralogistics_run_blocks_match_example_files() -> None:
 
 # The guides of the fleet layer and of the plant: every { .run } block executes, as the layout guide's do
 # (tests/layout/test_acceptance.py). The counts are the escape guard.
-FLEET_LAYER_GUIDES = {"pallets-and-missions.md": 4, "decisions.md": 2, "plant.md": 4}
+FLEET_LAYER_GUIDES = {"pallets-and-missions.md": 4, "decisions.md": 2, "plant.md": 6}
 
 
 def test_the_run_blocks_of_the_fleet_layer_guides_execute() -> None:
@@ -72,3 +81,95 @@ def test_the_run_blocks_of_the_fleet_layer_guides_execute() -> None:
         assert len(blocks) == count, f"{name}: expected {count} run blocks, found {len(blocks)}"
         for index, block in enumerate(blocks):
             exec(compile(block, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
+
+
+# The plant tutorial: its code excerpts are slices of the two example scripts it is written around, and the files it
+# tells the reader to write run as written.
+TUTORIAL = ROOT / "docs" / "tutorials" / "plant-warehouse.md"
+TUTORIAL_SCRIPTS = ("plant_reference.py", "plant_user_policy.py")
+FENCE = re.compile(r"```(\w+)\n(.*?)\n```", re.DOTALL)
+FILE_HEADER = re.compile(r"# file: (\S+)\n")
+
+
+def is_slice(excerpt: str, script: str) -> bool:
+    """Whether `excerpt` is a run of consecutive lines of `script`, as written once the common indent of both is
+    removed (an excerpt of a function's body is shown at the left margin)."""
+    wanted = textwrap.dedent(excerpt).splitlines()
+    lines = script.splitlines()
+    return any(
+        textwrap.dedent("\n".join(lines[start : start + len(wanted)])).splitlines() == wanted
+        for start in range(len(lines) - len(wanted) + 1)
+    )
+
+
+def tutorial_files() -> dict[str, str]:
+    """The files that the tutorial has its reader write: a python or toml block whose first line is ``# file: NAME``,
+    and the experiment's json."""
+    files: dict[str, str] = {}
+    for language, text in FENCE.findall(TUTORIAL.read_text()):
+        header = FILE_HEADER.match(text)
+        if language in ("python", "toml") and header is not None:
+            files[header.group(1)] = text + "\n"
+        elif language == "json" and '"model": "model.py:build"' in text:
+            files["plant.experiment.json"] = text + "\n"
+    return files
+
+
+def test_the_plant_tutorials_excerpts_are_slices_of_its_two_scripts() -> None:
+    scripts = [(EXAMPLES / name).read_text() for name in TUTORIAL_SCRIPTS]
+    excerpts = [
+        text
+        for language, text in FENCE.findall(TUTORIAL.read_text())
+        if language == "python" and FILE_HEADER.match(text) is None
+    ]
+    assert len(excerpts) == 10, "the tutorial's excerpts changed: check each against its script, then change the count"
+    for text in excerpts:
+        assert any(is_slice(text, script) for script in scripts), f"not a slice of either script:\n{text}"
+    assert sorted(tutorial_files()) == [
+        "composer.py",
+        "make_plant_json.py",
+        "model.py",
+        "plant.experiment.json",
+        "pyproject.toml",
+    ]
+
+
+@pytest.mark.timeout(600)
+def test_the_plant_tutorials_files_run_as_the_tutorial_says(tmp_path: Path) -> None:
+    """The tutorial's last two steps in a directory of their own: the composer script prints what the tutorial prints,
+    the input file is written, and the experiment runs its 30 replications of three retrieval policies to the end."""
+    from simulatte.execution.slots import SlotConfig
+    from simulatte.execution.store import RunStore
+    from simulatte.experiments import run
+    from simulatte.experiments.results import ExperimentReport
+
+    root = tmp_path / "plant-tutorial"
+    root.mkdir()
+    for name in TUTORIAL_SCRIPTS:
+        shutil.copyfile(EXAMPLES / name, root / name)
+    for name, text in tutorial_files().items():
+        (root / name).write_text(text)
+
+    def script(name: str) -> str:
+        done = subprocess.run([sys.executable, name], cwd=root, capture_output=True, text=True, check=True, timeout=300)
+        return done.stdout
+
+    composer = script("composer.py").splitlines()
+    shown = TUTORIAL.read_text()
+    assert composer[1:] == ["Same issue times: True", "Same appointments: True", "Orders of one SKU in the run: True"]
+    assert all(line in shown for line in composer[1:]), "the tutorial shows the output of the composer script"
+    assert script("make_plant_json.py") == "plant.json written\n"
+
+    experiment = json.loads((root / "plant.experiment.json").read_text())
+    summary = run(root / "plant.experiment.json", project=root, slots=SlotConfig(local=2), timeout=500)
+    assert summary["status"] == "completed"
+    labels = [f"{item['label']}/base" for item in experiment["configurations"]["explicit"]]
+    assert [item["label"] for item in summary["configurations"]] == labels
+    with RunStore.open(root / ".simulatte") as store:
+        report = ExperimentReport(store, summary["run_id"])
+        assert report.missing() == []
+        paired = report.paired("FifoPallet/base", 0.95)
+    rows = {(row.label, row.kpi): row for row in paired}
+    for label in ("NearestPallet/base", "LowestLevelPallet/base"):
+        for kpi in experiment["kpis"]:
+            assert rows[label, kpi].paired.n == 10

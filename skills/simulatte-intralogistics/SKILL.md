@@ -6,7 +6,8 @@ description: >
   `simulatte.intralogistics`, references intralogistics classes
   (Fleet, Coordinator, Controller, AGV, Buffer, Stand, Rack, StagingArea, Dock,
   Truck, Pallet, Mission, LayoutGraph, ChargingStation, ParkingArea), or code imports from
-  `simulatte.intralogistics.plant` (PlantConfig, build_plant, size, PlantController, DemandTrace, PlantKPIs), or the
+  `simulatte.intralogistics.plant` (PlantConfig, build_plant, size, PlantController, DemandTrace, PlantKPIs,
+  builtin_demand, prepare_demand, plant_controller, REFERENCE_POLICIES), or the
   user asks about pallet transport,
   AGV fleet management, material transport, or layout design in a Python
   project. Also trigger when the user mentions decision slots (dispatch, rest,
@@ -518,7 +519,9 @@ lines, a rack block, staging areas of three lane rows, docks with trucks, three 
 B from the racks into staging, C from staging into the trucks), parking areas and stations below. `import simulatte` and
 `import simulatte.intralogistics` do not load it. The library fixes the physical rules and the network; every decision they
 leave open is a slot you fill. Guide: `docs/guides/plant.md`; reference: `specs/2026-12-02-plant-warehouse-model.md`; example:
-`examples/plant_warehouse.py` (SR-01 with a policy of your own for every slot).
+`examples/plant_warehouse.py` (SR-01 with a policy of your own for every slot), `examples/plant_reference.py` (the built-in
+demand generator and the named reference policies) and `examples/plant_user_policy.py` (one slot of your own among
+named ones, a demand trace replayed); tutorial: `docs/tutorials/plant-warehouse.md`.
 
 ```python
 from simulatte.intralogistics.plant import (
@@ -537,6 +540,13 @@ from simulatte.intralogistics.plant import (
     DemandTrace,
     Order,
     DemandError,  # demand
+    builtin_demand,
+    prepare_demand,
+    demand_shares,
+    DemandReport,  # the built-in generator
+    REFERENCE_POLICIES,
+    policy,
+    plant_controller,  # the registry of named policies
 )
 
 config = PlantConfig.read("plant.json")  # frozen tree; origins given / default / computed; JSON with decimal text
@@ -570,17 +580,41 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   (where every plant mission ends) fails the run (`stay_on_service_node`); under free flow F-13 is not checked and a
   `Stay` there leaves the vehicle holding that aisle or row for good. The stock `StayInPlace` does not answer `Stay` on
   a service node (it sends the vehicle to the standard search's node) and is not among the plant's named rest policies.
-- **Demand.** A factory `(DemandContext) -> generator with next_order()` or a `DemandTrace`; an order that breaks D-02 raises
-  `DemandError`, which is not a `RunFailure`. The trace is canonical (`sha256`, `until(horizon)`, `TRACE_FILE` under
+- **Demand.** The built-in generator, `builtin_demand(composer=None)`, a factory that draws each order from the
+  configuration's profiles (weighted SKU supports with a concentration per profile) on the streams `demand.interarrival`,
+  `demand.composition`, `demand.lead_time` and `demand.deviation`; or a factory of your own `(DemandContext) -> generator with
+  next_order()`; or a `DemandTrace`. `prepare_demand(config)` constructs automatic profiles from the shares of three SKU
+  classes (`profile_mode="automatic"`), calibrates the share of mono-SKU orders (`mono_sku_percentage`, simplified mode, or
+  an `alpha` per profile in advanced mode) **once** and returns `PreparedDemand(config, report)`; a run uses the saved
+  profiles, and `build_plant` refuses unsaved profiles or a stale calibration. `report` is a `DemandReport`
+  (`expected`, `ranking`, `notices`, `warnings`, `deviations`, `construction`, `calibration`; `report.versus(observed)`,
+  `observed_summary(orders, skus, classes)`); `demand_shares(config)` gives the sizer the pallet shares. A custom composer
+  (`identity`, `version`, `compose(*, skus, Q, sequence, issue, parameters, rng)`) goes to `builtin_demand(composer=)`
+  with a `CustomComposer` record in the configuration, and the arrival and truck-time draws do not change with it. The
+  generator draws with the methods of `random.Random`: a seed's orders are reproducible on one interpreter version and
+  platform only, so to compare runs across machines record the demand trace and replay it. An order that breaks D-02
+  raises `DemandError`, which is not a `RunFailure`. The trace is canonical (`sha256`, `until(horizon)`, `TRACE_FILE` under
   `env.artifacts_dir`); a trace replayed gives the same orders and calls no generator.
+- **Reference policies, by name.** `REFERENCE_POLICIES` (17 policies in 9 slots, each under its class name: `AssignAtRelease`;
+  `RandomFreeSlot`, `RandomNearestSlot`; `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet`;
+  `ByAppointmentNearestVehicle`; `ByAssignmentNearestVehicle`; `NearestParking`; `ThresholdThenFull`, `EnergyAware`;
+  `WaitOnly`, `StandardTrafficPolicy`; `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`),
+  `policy(slot, name, **params)` and `plant_controller(area_assignment=, ...)` taking a name or an object per slot, so a
+  policy of your own replaces one slot and the others stay names (`plant_controller(**names, retrieval=MyPolicy())`).
+  **No slot has a default**: one not given stays empty and `build_plant` raises `PreflightError`. `StayInPlace` is not in
+  the registry. The missions policies keep one active mission per row and per aisle and serve the oldest open request
+  (W88 reserves the aisle of a request passed over). The stock rest and charging slots break ties by the text of the
+  vehicle's id. `WaitOnly` is the reference traffic policy; use `StandardTrafficPolicy` for larger fleets and fleets that
+  charge (0 of 943 measured runs failed, `WaitOnly` 38).
 - **Failures.** `RunFailure` with the kinds above, diagnosis `inputs` with `rule_id`, `type`, `order`, `area`, `dedication` and
   the order's `residual`, columns, `drop_position`, `truck`, `dock`. KPIs of a failed run cover the window up to the failure
   (`observed_duration` absent before the warm-up); experiments keep it out of means (`failures()`, `missing()`,
   `removed_by_failure`). An exception in a slot has no kind.
 
 Pitfalls: three or four vehicles on one backbone can deadlock under `WaitOnly` (none expected in SR-01, SR-02 and SR-04
-as given; about 1 run in 50 of one hour of SR-03A under random demand, more with more vehicles through one gate; a
-failed replication is reported apart, never averaged), and a policy that sends several vehicles to one rack aisle or
+as given; none in 401 runs of SR-03A with the named policies, against about 1 run in 50 of one hour under random demand
+with the older test policies; more with more vehicles through one gate; a failed replication is reported apart, never
+averaged), and a policy that sends several vehicles to one rack aisle or
 staging row meets it (the reference policies keep one active mission per aisle and per row, for fleet C too:
 `view.held_aisles(agv)` with `aisle_of(slot)`, `view.held_rows(agv)` with `row_of(position)` and `vehicle_row(agv)`;
 without the row rule two C vehicles deadlock on the dock node of a dock with one staging area, the node before row 2's
@@ -699,7 +733,7 @@ it.
 
 ## Examples
 
-Six progressive examples in `examples/`:
+Eight progressive examples in `examples/`:
 
 - `intralogistics_simple.py`: `build_simple_system`, 2 AGVs, four transfers, text output
 - `intralogistics_intermediate.py`: 10-node custom layout, 3 AGVs, 3 SKUs, staggered batches, `FleetTimeSeries`
@@ -707,3 +741,5 @@ Six progressive examples in `examples/`:
 - `intralogistics_traffic.py`: two-way corridor with a siding, 3 AGVs, `ReservationController`, `FastestRouter`, `TrafficKPIs`
 - `intralogistics_components.py`: a stand, a rack, a staging area whose rows are lanes and a dock with trucks, three fleets, one dispatch slot for each, `WaitOnly`
 - `plant_warehouse.py`: the plant model, SR-01: `PlantConfig` through a JSON file, `size`, a policy of your own for every plant slot, five orders as a `DemandTrace`, `attach_kpis()`, `WaitOnly`
+- `plant_reference.py`: SR-01 with twelve SKUs, automatic profiles, `prepare_demand` and its report, `plant_controller` with registry names, `builtin_demand()`, expected against observed demand
+- `plant_user_policy.py`: the same plant with a retrieval policy of your own among named ones; the demand trace of the first run replayed in the second

@@ -419,6 +419,14 @@ def test_the_plant_package_exports_its_configuration_and_its_entry_points() -> N
         "DemandError",
         "AssignArea",
         "PlantTrigger",
+        "builtin_demand",
+        "prepare_demand",
+        "demand_shares",
+        "DemandReport",
+        "Composer",
+        "REFERENCE_POLICIES",
+        "policy",
+        "plant_controller",
     }
     assert expected <= set(plant.__all__)
     assert plant.PlantConfig.__module__ == "simulatte.intralogistics.plant.config"

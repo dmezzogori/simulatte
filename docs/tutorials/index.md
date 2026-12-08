@@ -8,6 +8,7 @@ This section walks through the core building blocks of a Simulatte simulation â€
 - [Release control and dispatching](release-control-and-dispatching.md): pre-shop pool, release policies, dispatching rules, and composable triggers.
 - [Comparing release policies](comparing-release-policies.md): run Immediate Release, LumsCor, and SLAR side by side and read a performance table.
 - [Building an AGV system](building-an-agv-system.md): assemble a layout graph, buffers, an AGV fleet and a coordinator with its decision slots from scratch.
+- [The plant warehouse](plant-warehouse.md): run the reference plant with its built-in demand and named policies, replace one policy with your own, replay a demand trace and compare retrieval policies over replications.
 - [Gymnasium wrapper](gymnasium-wrapper.md): wrap a simulation as a Gymnasium RL environment.
 - [ShopFloor extensibility](shopfloor-extensibility.md): add hooks, swap WIP strategies, customize metrics.
 - [Multi-run experiments](multi-run-experiments.md): repeat runs across random seeds with `Runner`.

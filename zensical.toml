@@ -41,6 +41,7 @@ nav = [
     { "Gymnasium wrapper (RL)" = "tutorials/gymnasium-wrapper.md" },
     { "Comparing release policies" = "tutorials/comparing-release-policies.md" },
     { "Building an AGV system" = "tutorials/building-an-agv-system.md" },
+    { "The plant warehouse" = "tutorials/plant-warehouse.md" },
   ]},
   { "Examples" = [
     { "Overview" = "examples/index.md" },

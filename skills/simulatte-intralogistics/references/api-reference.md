@@ -1087,6 +1087,142 @@ class DemandTrace:
 With `env.artifacts_dir` set the plant writes the trace to `TRACE_FILE` (`demand-trace.jsonl`) as orders are issued. `check_order`
 checks one order (D-02).
 
+### The built-in demand generator
+
+```python
+# a DemandFactory; .check(config) raises ConfigError
+def builtin_demand(*, composer: Composer | None = None) -> BuiltinDemand: ...
+# constructs and calibrates once
+def prepare_demand(config: PlantConfig, *, composer: Composer | None = None) -> PreparedDemand: ...
+# the sizer's exact pallet shares, None where there are none
+def demand_shares(config: PlantConfig, *, composer: Composer | None = None) -> dict[str, Fraction] | None: ...
+
+
+@dataclass(frozen=True)
+class PreparedDemand:
+    config: PlantConfig  # holds the profiles, construction and calibration, with origin "computed"
+    report: DemandReport
+
+
+@dataclass(frozen=True)
+class DemandReport:
+    expected: Summary
+    ranking: tuple[tuple[str, str | None, float], ...]  # (SKU, class, expected share), decreasing
+    notices: tuple[Problem, ...]
+    warnings: tuple[Problem, ...]
+    deviations: tuple[ShareDeviation, ...]
+    construction: ConstructionRecord | None
+    calibration: CalibrationRecord | None
+
+    def versus(self, observed: Summary) -> tuple[dict, ...]: ...  # rows "sku", "class", "mono"
+    def to_dict(self) -> dict: ...
+
+
+class Composer(Protocol):
+    identity: str  # identity and version equal the CustomComposer record's
+    version: str
+
+    # draws only from rng, the stream demand.composition; an optional attribute pallet_shares maps a SKU id to text
+    def compose(
+        self,
+        *,
+        skus: tuple[str, ...],
+        Q: int,
+        sequence: int,
+        issue: float,
+        parameters: Mapping[str, Any],
+        rng: random.Random,
+    ) -> Sequence[tuple[str, int]] | Mapping[str, int]: ...
+
+
+def observed_summary(
+    orders: Iterable[Order], skus: Sequence[SkuRecord], classes: Mapping[str, str] | None = None
+) -> Summary: ...
+def expected_summary(profiles: Sequence[Profile], Q: int, skus: Sequence[SkuRecord], classes=None) -> Summary: ...
+
+
+@dataclass(frozen=True)
+class Summary:
+    skus: tuple[SkuSummary, ...]
+    mono_share: float
+    class_shares: Mapping[str, float]
+    orders: int | None
+    notices: tuple[Problem, ...]
+
+
+@dataclass(frozen=True)
+class SkuSummary:
+    sku: str
+    sku_class: str | None
+    share: float
+    presence: float
+    mean_when_present: float | None
+    count: int | None
+
+
+# profiles, record (ConstructionRecord), ranking, notices
+def construct_profiles(config: PlantConfig) -> Construction: ...
+# ConfigError: an unreachable target (D-52), no convergence (D-54)
+def calibrate(specs: Sequence[ProfileSpec], Q: int, settings: Profiles) -> CalibrationRecord: ...
+# one value of a Dist from a stream; constant draws nothing
+def sampler(dist: Dist, rng: random.Random) -> Callable[[], float]: ...
+# floor(rng.random() * n): one draw also when n is 1
+def index(rng: random.Random, n: int) -> int: ...
+```
+
+The generator draws, per order and in this order, the interarrival time (`demand.interarrival`), the composition (`demand.composition`:
+a profile by its probability, then a Dirichlet-multinomial split of `Q` with the profile's concentration `alpha`) and the lead time and
+deviation (`demand.lead_time`, `demand.deviation`); `appointment = issue + L`. Automatic profiles (`Profiles(profile_mode="automatic")`:
+`profile_count`, `code_shares`, `pallet_shares`, `profiles_per_sku_min`, `profiles_per_sku_max`, `class_share_ratio`, `profile_seed`)
+are constructed by `prepare_demand`, never at build time, and replications use the saved profiles; in simplified mode
+`mono_sku_percentage` (45) calibrates every `alpha`, in advanced mode each profile gives its own. The draws are the methods of
+`random.Random`: a seed's orders are reproducible on one interpreter version and platform only; a `DemandTrace` is portable.
+
+### Reference policies
+
+```python
+# read-only: slot -> class name -> class; 17 policies in 9 slots
+REFERENCE_POLICIES: Mapping[str, Mapping[str, type]]
+
+
+# KeyError listing the slots, or the slot's names
+def policy(slot: str, name: str, /, **params) -> object: ...
+def plant_controller(
+    *,
+    area_assignment=None,
+    storage=None,
+    retrieval=None,
+    missions_ab=None,
+    missions_c=None,
+    rest=None,
+    charging=None,
+    traffic=None,
+    routing=None,
+    uses_helpers: bool = True,
+) -> PlantController: ...
+```
+
+A slot of `plant_controller` takes a registry name (built without parameters), an object (used as given) or `None` (empty: nothing is
+filled by default, and `build_plant` raises `PreflightError`). A reference policy, or its class, given for another slot raises
+`TypeError` naming its slot; a reference class for its own slot raises `TypeError` (give an instance or the name);
+`ByAppointmentNearestVehicle` with `uses_helpers=False` raises `ValueError`. The registry:
+
+| Slot | Names |
+|---|---|
+| `area_assignment` | `AssignAtRelease` |
+| `storage` | `RandomFreeSlot`, `RandomNearestSlot` (stream `policy.storage`) |
+| `retrieval` | `RandomPallet` (stream `policy.retrieval`), `FifoPallet`, `NearestPallet`, `FarthestPallet` |
+| `missions_ab` | `ByAppointmentNearestVehicle` (one active mission per aisle and per row, oldest open request first, W88's reservation) |
+| `missions_c` | `ByAssignmentNearestVehicle` (one active mission per row) |
+| `rest` | `NearestParking` (not `StayInPlace`, W75) |
+| `charging` | `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(reserve=0.0, until=1.0)` |
+| `traffic` | `WaitOnly`, `StandardTrafficPolicy` |
+| `routing` | `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter` |
+
+A policy that draws draws from the stream `attach(rng)` gave it, one `random()` per question (`floor(u * n)`), and serves one plant only.
+Ties are broken by an index (a vehicle's place in its fleet, a pallet's `view.ordinal`, a slot's order in the view), never by the text of
+an id, except in the fleet layer's stock rest and charging slots, which use the vehicle's id text.
+
 ### KPIs
 
 `PlantKPIs(plant)` is a `Collector` scoped to the coordinator: keys `coordinator/<name>`. `PlantCollectors(plant, fleets, traffic)`

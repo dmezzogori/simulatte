@@ -426,6 +426,8 @@ station of least route cost; a full station queues the vehicle; a vehicle for wh
 Vehicles do no energy planning of their own: a travel runs to its claim horizon whatever the battery. An energy rule that
 cannot be met shows as a failure (below), not as a diversion.
 
+The plant warehouse model (`simulatte.intralogistics.plant`) names `NearestParking`, `ThresholdThenFull`, `EnergyAware`, both traffic policies and the routers in a registry of reference policies beside its own slots, and takes them by name through `plant_controller`; in the plant `StayInPlace` is not a named rest policy, and `EnergyAware` keeps its default reserve of 0, which fails runs whose rest and make-way moves the margin does not cover. See [Reference policies](plant.md#reference-policies).
+
 ## The service-node rule
 
 A vehicle may not rest on a service node: a node a holder serves from (a buffer's node), or the node of a charging station.

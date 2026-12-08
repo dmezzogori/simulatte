@@ -29,7 +29,8 @@ exact constructor signatures, parameter types, or configuration structures.
 > `simulatte-intralogistics` skill. Use that skill for layouts, fleets, the
 > coordinator's decision slots, and traffic control. The plant warehouse model
 > (`simulatte.intralogistics.plant`: a configuration, the sizer, a warehouse of
-> lines, racks, staging areas and docks, a demand trace and the plant's KPIs) is
+> lines, racks, staging areas and docks, a built-in demand generator or a demand
+> trace, named reference policies for every slot and the plant's KPIs) is
 > covered there too.
 
 ## Understanding the request
