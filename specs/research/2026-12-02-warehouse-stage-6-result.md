@@ -142,3 +142,15 @@ What was not verified:
 - `publish.yml`;
 - the overhead gate's 8-hour large-fleet run;
 - the demand across interpreters beyond one seed (W53 stands).
+
+## After the coordinator's rulings of 2026-12-08
+
+- W88 stands as built: in SR-01 it completes more orders (3.72 against 3.58), in SR-04 the same number, and the guide
+  states the longer wait of the line in SR-01 with both figures.
+- W89: P4-D5 is confirmed as built.
+- W90: `ByAppointmentNearestVehicle` is renamed `OldestRequestNearestVehicle` (class, registry key, documents, tutorial,
+  examples, tests, skill, the companion's current text; no alias), `978bab32`. Dated amendments, plans and research
+  records, this note's earlier sections included, keep the old name.
+- Whole suite on `978bab32`, with only the design's two new rows uncommitted: `Total coverage: 99.41%`; `9066 passed,
+  1 skipped, 12 warnings in 641.43s`; load 2.16 at the end. `ruff check`, `ruff format --check` and `ty check src`:
+  `All checks passed!`, `705 files already formatted`, `All checks passed!`; `zensical build`: `No issues found`.
