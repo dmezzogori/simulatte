@@ -21,7 +21,8 @@
   each under "planning". Davide confirmed W37, W39, W50, W54 and W55 on 2026-12-02, and the others (W45, W52, W57)
   on 2026-12-05 with every decision that still awaited him (design §4). D-04 and R-05 state what Davide ruled on W53
   on 2026-12-02: the built-in generator draws with the
-  methods of `random.Random`, and the demand it generates is reproducible on one interpreter version and platform.
+  methods of `random.Random`, and the demand it generates is reproducible on one interpreter version and platform
+  (W91 words what was measured: across interpreters on one platform, not guaranteed across platforms).
   F-34 states his decision W59 of the same day: the reference mission policies never send a vehicle to a staging row
   that another vehicle holds. W72 to W76 are rulings of the evening of 2026-12-06 that the coordinator took on Davide's
   delegation (design §4): they amend G-36, add G-38, and word D-72, F-22 and the note on `StayInPlace` in §15. W77 and
@@ -300,8 +301,8 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   standard library's order of arguments; `gamma(shape, scale)` is `gammavariate(shape, scale)`. The parameters are
   converted from their decimal text to floats once, when the draw is set up. A reference policy that chooses among `n`
   candidates draws P-04's index `floor(random() × n)`, one `random()` per question whatever `n`, also when there is
-  no candidate (the draw is then made and not used). What these draws give for a seed holds on one interpreter
-  version and platform (D-04).
+  no candidate (the draw is then made and not used). What these draws give for a seed holds across interpreters on one
+  platform and is not guaranteed across platforms (D-04, W91).
 
 ## 3. Geometry and network
 
@@ -701,11 +702,17 @@ fail if the limit is reached
   (D-10), the composition (D-20 or a user composer, D-60) and the truck times (D-11). Replacing the composer does
   not change the draws of the other two. The generator and the profile construction (D-44, D-45) draw with the
   methods of `random.Random` named in these rules, from their streams (design W53). For a seed, the orders they
-  produce are reproducible on one interpreter version and platform, and are not guaranteed equal between interpreter
-  versions (the standard library's `binomialvariate` changed in CPython 3.15; `randint` and `sample` changed in
-  earlier releases; PyPy 3.12 can differ) or between platforms' maths libraries. Identical demand across interpreters
-  or machines comes from a demand trace recorded on one and replayed on the other (D-71), and identical profiles from
-  the saved profiles (D-49).
+  produce are reproducible for a seed across interpreters on one platform and are not guaranteed equal across
+  platforms (W91). Measured on 2026-12-08, two configurations of 21 seeds of 400 orders each: on macOS arm64 byte-equal
+  on CPython 3.12.8, 3.13.9, 3.14.3 and 3.15.2 and PyPy 3.12.15; on Linux (glibc 2.36, CPython 3.14.2) 3 of the 42
+  streams differ from macOS, from one order on and with nothing shared afterwards. The cause is `math.log`, which
+  differs in the last place between the two maths libraries (6 of 6,004 probes); one such difference flips an
+  acceptance inside `gammavariate`. That is about one divergence per 5,000 orders: rare in an hour of SR-01, likely in
+  an SR-04 run of 880 orders (about one run in six). A change of interpreter version is not promised either (the
+  standard library's `binomialvariate` changed in CPython 3.15; `randint` and `sample` changed in earlier releases),
+  though no difference showed in the measurement. Identical demand across platforms comes from a demand trace
+  recorded on one and replayed on the other (D-71), whose `sha256` is the identity of a demand, and identical
+  profiles from the saved profiles (D-49). A published comparison names the hashes of its demand traces.
 
 ### 5.2 Arrival process and truck times
 
@@ -1342,7 +1349,8 @@ P(mono)              = Σ_z w_z × P(mono | z)
   Line choices and trajectories may differ between them.
 - **R-05.** Records use Simulatte's events, traces and digests. The same configuration, demand trace, controller and
   seed give the same digest on every supported interpreter; subscribers change nothing (design §9). Demand drawn by
-  the built-in generator is reproducible for a seed on one interpreter version and platform only (D-04, design W53).
+  the built-in generator is reproducible for a seed across interpreters on one platform and not guaranteed across
+  platforms (D-04, design W53, W91).
 - **R-06.** A run fails with a `RunFailure` of one kind: `invalid_decision` (F-25), `deadlock` (F-30),
   `battery_depleted` (E-03) or `stalled` (settling repeats without a change of state, design §5.5). A failure has one
   terminal event; repeated reports of one cause are not counted twice. Resources are left as they were. A deadlock
@@ -2017,7 +2025,7 @@ The rules amended while the plans were written, each against the code and its te
   and calls no generator and no factory. Its own trace at the end equals the given trace cut at its horizon, byte for
   byte. A trace keeps no horizon: a replay to a longer horizon issues only the recorded orders.
 - **Draws.** The pinned bytes are those of SR-01's fixed demand; a demand drawn through `random.Random` is not pinned
-  across interpreters (D-04).
+  across interpreters or platforms (D-04, W91).
 
 ### F-14 and E-07: rules of the generic layer
 
@@ -2145,7 +2153,7 @@ of plan 4 and its tests (paths under `tests/intralogistics/plant/`):
 
 | Rule | Amended by | As built |
 |---|---|---|
-| D-04, R-05 | W53 (P4-D1), ruled by Davide on 2026-12-02 | Holds. The generator and the construction draw with the methods of `random.Random` that D-22, D-44 and D-45 name, from their streams, and re-implement none; every sum of floats is `math.fsum`. An `ast` check holds the five modules to it (`test_draws.py`: no module-level function of `random`, no `env.rng`, a `random.Random` constructed only by `construction.py`, no built-in `sum` of floats). No test pins a draw across interpreters: the pinned digests of SR-01, SR-02 and SR-03A come from fixed demand, and the drawn run is compared only within one process and across hash seeds (`test_named_scenarios.py::test_r05_*`). Observed once on bigboss (the record's "Demand across interpreters"): AC-31's plant (SR-01 with automatic profiles, interarrival exponential(600)), `run.seed` 20261129, gave the same saved profiles and the same demand trace, `sha256:99395afe…`, on CPython 3.12.8, 3.14.3 and 3.15.2 and PyPy 3.12.15; one seed and five orders, which is no guarantee for another seed or plant |
+| D-04, R-05 | W53 (P4-D1), ruled by Davide on 2026-12-02 | Holds, and worded by what was measured in W91 (2026-12-08). The generator and the construction draw with the methods of `random.Random` that D-22, D-44 and D-45 name, from their streams, and re-implement none; every sum of floats is `math.fsum`. An `ast` check holds the five modules to it (`test_draws.py`: no module-level function of `random`, no `env.rng`, a `random.Random` constructed only by `construction.py`, no built-in `sum` of floats). No test pins a draw across interpreters: the pinned digests of SR-01, SR-02 and SR-03A come from fixed demand, and the drawn run is compared only within one process and across hash seeds (`test_named_scenarios.py::test_r05_*`). Observed once on bigboss (the record's "Demand across interpreters"): AC-31's plant (SR-01 with automatic profiles, interarrival exponential(600)), `run.seed` 20261129, gave the same saved profiles and the same demand trace, `sha256:99395afe…`, on CPython 3.12.8, 3.14.3 and 3.15.2 and PyPy 3.12.15; one seed and five orders, which is no guarantee for another seed or plant |
 | R-02 | Plan 3 (streams), plan 4 (P4-D14) | Holds. The generator's four streams are `demand.interarrival`, `demand.composition`, `demand.lead_time` and `demand.deviation`, reached through `DemandContext.stream`; `build_plant` gives each slot that defines `attach` its stream `policy.<slot>` once (`test_registry.py::test_build_plant_attaches_the_policy_streams`), and a second `attach` raises (P4-D14). The states of the demand streams are equal at the end of runs under two controllers (`test_generator.py`) |
 | F-24 | W55 (P4-D8), W59 (P4-D16), W77 | Holds: the mission trigger sets hold `PLACE_FREED`, `ROW_LEFT` and, for A and B, `AISLE_LEFT`, and C holds `MISSION_REVOKED`; the reference mission policies listen to them. In SR-02 the first A mission is confirmed at 814.1 s, the instant `A-1` leaves its station (`test_named_scenarios.py::test_sr02_runs_to_its_horizon_with_named_policies`, Review Focus 4) |
 | §15, charging row | W54 (P4-D9, P4-D10) | Holds: the registry's `ThresholdThenFull` and `EnergyAware` are plan 1's classes, unchanged |
@@ -2217,5 +2225,6 @@ Appendix A:
   choices and ties and pass a comparison against the linear version (§16.4). A rule for routes that cross a rack aisle
   (G-38's `aisle_crossing`). The swap of G-35.
 - **Not verified.** Whether drawn demand agrees or differs between interpreter versions in general: the record holds
-  one observation, in which it agreed (D-04 above); D-04's statement stands as written. Plant runs with vehicles of
+  one observation, in which it agreed (D-04 above), and W91's measurement of 21 seeds of two configurations, equal on
+  five interpreters of one platform and different between two platforms; D-04's statement stands. Plant runs with vehicles of
   positive length.

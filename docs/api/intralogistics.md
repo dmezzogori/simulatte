@@ -824,7 +824,7 @@ A `PlantConfig` is a frozen tree of the dataclasses below, read from and written
 
 ### The built-in demand generator
 
-`builtin_demand(composer=None)` is a `DemandFactory` that draws orders from the profiles of the configuration, or from a composer of your own; `prepare_demand(config)` constructs and calibrates the profiles once and reports them, and `demand_shares(config)` gives the sizer the exact pallet shares of the saved profiles. The generator draws with the methods of `random.Random` from the streams `demand.interarrival`, `demand.composition`, `demand.lead_time` and `demand.deviation`: its demand for a seed is reproducible on one interpreter version and platform and not guaranteed equal between interpreter versions or platforms; a demand trace is. See [The built-in demand generator](../guides/plant.md#the-built-in-demand-generator).
+`builtin_demand(composer=None)` is a `DemandFactory` that draws orders from the profiles of the configuration, or from a composer of your own; `prepare_demand(config)` constructs and calibrates the profiles once and reports them, and `demand_shares(config)` gives the sizer the exact pallet shares of the saved profiles. The generator draws with the methods of `random.Random` from the streams `demand.interarrival`, `demand.composition`, `demand.lead_time` and `demand.deviation`: its demand for a seed is equal across the interpreters measured on one platform and not guaranteed equal across platforms (the maths library, W91); a demand trace is, and its hash identifies a demand. See [The built-in demand generator](../guides/plant.md#the-built-in-demand-generator).
 
 ::: simulatte.intralogistics.plant.builtin_demand
     options:

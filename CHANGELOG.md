@@ -217,9 +217,12 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   profiles constructed from the shares of three SKU classes, the share of mono-SKU orders calibrated, and expected and
   observed summaries (`builtin_demand`, `prepare_demand`, `demand_shares`, `DemandReport`).
 - Custom composers for the built-in generator, with the arrival and truck-time draws unchanged when the composer changes.
-- The built-in generator draws with the methods of `random.Random`: its demand for a seed is reproducible on one
-  interpreter version and platform, not guaranteed equal between interpreter versions or platforms. To compare runs
-  across interpreters or machines, record a demand trace and replay it.
+- The built-in generator draws with the methods of `random.Random`: its demand for a seed was measured equal on CPython
+  3.12 to 3.15 and PyPy 3.12 on one platform (macOS arm64) and differs between macOS and Linux in about one stream in 14
+  of 400 orders, from one order on, because `math.log` differs in the last place between their maths libraries (W91).
+  It is not guaranteed equal across platforms, and a change of interpreter version is not promised either. To compare
+  runs across machines, record a demand trace and replay it, and name its hash (`sha256`, which `experiment results`
+  lists for each replication) in a published comparison.
 - Named reference policies for every plant slot (`REFERENCE_POLICIES`, `policy`, `plant_controller`); no slot has a default.
   - `WaitOnly` stays the reference traffic policy of SR-01 to SR-04; name `StandardTrafficPolicy` for larger fleets and
     for fleets that charge: over 943 measured runs it failed none, where `WaitOnly` failed 38 (four vehicles in each

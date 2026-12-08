@@ -2179,7 +2179,7 @@ Demand trace: 5 orders, sha256:99395afec5c2f53c48c7f63e6e84db599c3d78c92a5fa6803
 Failures: none
 ```
 
-The orders are drawn with the methods of `random.Random`: for a seed they are the same on one interpreter version and platform and are not guaranteed to be the same on another, so the numbers computed from them (the observed shares, the missions, the trace hash) can differ on your machine. The expected class shares, the calibration's target, the result of the sizer, the refusal of a controller without a rest policy and `Failures: none` do not depend on the draws; the number of attempts of the construction is a draw too.
+The orders are drawn with the methods of `random.Random`: for a seed they were the same on every CPython from 3.12 to 3.15 and on PyPy 3.12 on one platform and are not guaranteed to be the same on another platform (the maths library can differ in the last place of a `log`), so the numbers computed from them (the observed shares, the missions, the trace hash) can differ on your machine. The expected class shares, the calibration's target, the result of the sizer, the refusal of a controller without a rest policy and `Failures: none` do not depend on the draws; the number of attempts of the construction is a draw too.
 
 **Run it:**
 
@@ -2207,10 +2207,12 @@ every 600 s. Nothing in the script is a policy of yours: every slot is filled by
 4. ``builtin_demand()`` is the demand of the run. The plant's KPIs are attached before it, and the run stops at 3600 s.
 5. The orders that the run issued are summarised and printed beside what the profiles lead one to expect.
 
-The orders are drawn with the methods of ``random.Random`` from streams of the run's seed. For one seed they are the
-same on one interpreter version and platform, and they are not guaranteed to be the same on another: the numbers this
-script prints for the drawn orders can differ between machines. To give two runs the same orders on any machine, record
-the demand trace of one (``plant.demand_trace``) and replay it in the other (``examples/plant_user_policy.py``).
+The orders are drawn with the methods of ``random.Random`` from streams of the run's seed. For one seed they were the
+same on every CPython from 3.12 to 3.15 and on PyPy 3.12 on one platform, and they are not guaranteed to be the same on
+another platform (the maths library can differ in the last place of a ``log``): the numbers this script prints for the
+drawn orders can differ between machines. To give two runs the same orders on any machine, record the demand trace of
+one (``plant.demand_trace``) and replay it in the other (``examples/plant_user_policy.py``); the trace's hash is the
+identity of a demand.
 """
 
 from __future__ import annotations
