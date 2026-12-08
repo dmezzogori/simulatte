@@ -35,6 +35,18 @@ function Diagnosis({value}: {value: unknown}) {
   return <details><summary>{parts.length ? parts.join(' · ') : 'diagnosis'}</summary><pre>{JSON.stringify(fields, null, 2)}</pre></details>;
 }
 
+const ERROR_SUMMARY_LENGTH = 80;
+/** The message a replication ended with: its first line in the cell (cut when long), the whole text under it when
+ * there is more; a dash when it has none (null, absent from an older server, empty or not text). */
+function ErrorMessage({value}: {value: unknown}) {
+  if (typeof value !== 'string' || !value.trim()) return <>—</>;
+  const text = value.trim();
+  const first = text.split('\n', 1)[0]!.trim();
+  const summary = first.length > ERROR_SUMMARY_LENGTH ? `${first.slice(0, ERROR_SUMMARY_LENGTH)}…` : first;
+  if (summary === text) return <>{text}</>;
+  return <details><summary>{summary}</summary><pre>{text}</pre></details>;
+}
+
 /** Configuration × KPI estimates with paired differences against a chosen baseline (design 5). */
 export function ResultsTable({report, options, onOptions, busy = false}: {report: ExperimentReport; options: ResultsOptions; onOptions(options: ResultsOptions): void; busy?: boolean}) {
   const [level, setLevel] = useState(String(options.level));
@@ -73,10 +85,10 @@ export function ResultsTable({report, options, onOptions, busy = false}: {report
     {report.rows.length === 0 && <p>No replication has reported a KPI yet.</p>}
     <details open={report.missing_total > 0}><summary>Missing pairs ({report.missing_total})</summary>
       <p>Replications without a result are excluded from every interval and difference.</p>
-      <table><thead><tr><th>Configuration</th><th>Replication</th><th>Status</th><th>Failure</th><th>Diagnosis</th></tr></thead>
+      <table><thead><tr><th>Configuration</th><th>Replication</th><th>Status</th><th>Failure</th><th>Diagnosis</th><th>Error</th></tr></thead>
         <tbody>{report.missing.map(item => <tr key={`${item.configuration}\u0000${item.index}`}>
           <td>{labels[item.configuration] ?? item.configuration}</td><td>{item.index}</td><td>{item.status}</td>
-          <td>{failure(item)}</td><td><Diagnosis value={item.diagnosis} /></td></tr>)}</tbody></table>
+          <td>{failure(item)}</td><td><Diagnosis value={item.diagnosis} /></td><td><ErrorMessage value={item.error} /></td></tr>)}</tbody></table>
       {report.missing.length < report.missing_total && <small>Showing the first {report.missing.length} of {report.missing_total}.</small>}
     </details>
   </div>;

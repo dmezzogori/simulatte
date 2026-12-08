@@ -57,7 +57,7 @@ describe('results table', () => {
     expect(markup).toContain('0.75');
     expect(markup).toContain('Missing pairs (1)');
     expect(markup).toMatch(/n=4\/base[^<]*<\/td><td>2<\/td><td>failed/);
-    expect(markup).toContain('<td>—</td><td>—</td>');  // no failure fields: an older server
+    expect(markup).toContain('<td>—</td><td>—</td><td>—</td></tr>');  // no failure or error fields: an older server
   });
   it('shows a failed replication\'s kind, instant and diagnosis', () => {
     const diagnosis = {time: 443.43, vehicles: ['AB-3', 'AB-4'], missions: [], positions: [], held: [], requested: [],
@@ -70,5 +70,15 @@ describe('results table', () => {
     expect(markup).not.toContain('<img');
     expect(html({...report, missing: [{...report.missing[0]!, failure_kind: '', stopped_at: 1}]})).toContain('<td>—</td>');
     for (const value of ['text', 7, ['a'], null]) expect(html({...report, missing: [{...report.missing[0]!, diagnosis: value as never}]})).not.toContain('<details><summary>');
+  });
+  it('shows the message of a replication in error, cut to its first line when it is long', () => {
+    const one = (error: unknown) => html({...report, missing: [{...report.missing[0]!, error: error as never}]});
+    expect(one('ValueError: no route')).toContain('<td>ValueError: no route</td></tr>');
+    expect(one('<img src=x>')).not.toContain('<img');
+    const trace = one('Traceback (most recent call last):\n  File "model.py", line 3\nValueError: <b>bad</b>');
+    expect(trace).toContain('<summary>Traceback (most recent call last):</summary>');
+    expect(trace).toContain('ValueError: &lt;b&gt;bad&lt;/b&gt;');
+    expect(one('x'.repeat(200))).toContain(`<summary>${'x'.repeat(80)}…</summary><pre>${'x'.repeat(200)}</pre>`);
+    for (const value of [null, '', '  \n', 7]) expect(one(value)).toContain('<td>—</td></tr>');
   });
 });
