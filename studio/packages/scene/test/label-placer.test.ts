@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  INSIDE_PX,
   LABEL_PAD_PX,
+  LabelField,
   RectGrid,
   estimateWidth,
   lineHeight,
@@ -135,6 +137,47 @@ describe("the label placer", () => {
     const placed = placeLabels(requests, obstacles, options);
     expect(placed.length).toBeGreaterThan(20);
     expect(placeLabels(requests, obstacles, options)).toEqual(placed);
+  });
+});
+
+describe("a field over a base", () => {
+  it("avoids the base's labels and obstacles and leaves the base unchanged", () => {
+    const base = new LabelField([obstacle("box", 200, 90, 260, 130)]);
+    expect(keys(base.place([request("name", [at(100, 100)])], estimateWidth))).toEqual(["name@0"]);
+    const over = () => new LabelField([], base);
+    // the name's place, the box, then a free place
+    const label = request("v", [at(100, 104), at(230, 100), at(100, 140)]);
+    expect(keys(over().place([label], estimateWidth))).toEqual(["v@2"]);
+    // a second field over the same base sees what the first saw: the first added nothing to the base
+    expect(keys(over().place([label], estimateWidth))).toEqual(["v@2"]);
+    expect(base.blocks({ left: 90, top: 140, right: 110, bottom: 150 }, label)).toBe(false);
+  });
+
+  it("places the labels of the field against one another", () => {
+    const field = new LabelField([], new LabelField());
+    const placed = field.place([request("a", [at(100, 100)]), request("b", [at(100, 100), at(100, 114)])], estimateWidth);
+    expect(keys(placed)).toEqual(["a@0", "b@1"]);
+  });
+
+  it("adds obstacles that later requests avoid and placed labels do not", () => {
+    const field = new LabelField();
+    expect(keys(field.place([request("a", [at(100, 100)])], estimateWidth))).toEqual(["a@0"]);
+    field.add([obstacle("x", 0, 0, 300, 300)]);
+    expect(keys(field.place([request("b", [at(100, 200)])], estimateWidth))).toEqual([]);
+    expect(keys(placeLabels([request("b", [at(100, 200)])], [obstacle("x", 0, 0, 300, 300)], options))).toEqual([]);
+  });
+
+  it("lets a label cover the obstacles that hold its inside point, not one that holds it on an edge", () => {
+    const box = obstacle("dock", 100, 100, 200, 140);
+    const at120 = (x: number) => request("v", [at(150, 110)], { inside: { x, y: 120 } });
+    expect(keys(placeLabels([at120(150)], [box], options))).toEqual(["v@0"]);
+    expect(keys(placeLabels([at120(100 + INSIDE_PX + 0.5)], [box], options))).toEqual(["v@0"]);
+    expect(keys(placeLabels([at120(100)], [box], options))).toEqual([]);
+    expect(keys(placeLabels([at120(100 + INSIDE_PX)], [box], options))).toEqual([]);
+    // another obstacle beside it still blocks, and so does a placed label inside it
+    const other = obstacle("line", 140, 100, 160, 115);
+    expect(keys(placeLabels([at120(150)], [box, other], options))).toEqual([]);
+    expect(keys(placeLabels([request("t", [at(150, 112)], { obstacles: false }), at120(150)], [box], options))).toEqual(["t@0"]);
   });
 });
 

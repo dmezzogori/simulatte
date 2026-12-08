@@ -4,7 +4,18 @@ import { detailAt, type MapNode } from "../src/map/model";
 import { BAY_PX, DRAWN, facilityBox, outputBox } from "../src/draw/facility";
 import { fitCamera } from "../src/draw/fit";
 import { estimateWidth, lineHeight, overlaps, type Box } from "../src/draw/labels";
-import { MapLabelCache, facilityObstacles, mapLabels, onCanvas, screenBox, type MapText } from "../src/draw/map-labels";
+import {
+  MapLabelCache,
+  facilityObstacles,
+  mapLabels,
+  markObstacles,
+  onCanvas,
+  screenBox,
+  vehicleLabels,
+  type MapText,
+  type VehicleText,
+} from "../src/draw/map-labels";
+import { vehicleFrame } from "../src/draw/vehicle";
 import { OUTLINE_REACH_PX } from "../src/draw/overlay";
 import type { MapCamera } from "../src/draw/pick";
 import { loadFrame } from "./fixtures";
@@ -45,7 +56,7 @@ function labelsOf(name: string, view: View = {}) {
   const boxes = facilities.map((f) => facilityBox(f, map, nodesById, camera.scale, detail));
   const selected = view.selected ?? null;
   const nodes = map.nodes.filter((n) => detail === "true" || n.id === selected);
-  const placed = mapLabels({
+  const input = {
     map,
     scale: camera.scale,
     detail,
@@ -53,10 +64,11 @@ function labelsOf(name: string, view: View = {}) {
     boxes,
     nodesById,
     selected,
-    outlined: new Set(selected && facilities.some((f) => f.id === selected) ? [selected] : []),
+    outlined: new Set(selected && (facilities.some((f) => f.id === selected) || map.vehicles.some((v) => v.id === selected)) ? [selected] : []),
     nodes,
     measure: estimateWidth,
-  });
+  };
+  const placed = mapLabels(input);
   const texts = placed.filter((t) => onCanvas(t, camera, W, H));
   /** The canvas rectangle of a text, as the estimator measures it. */
   const rect = (t: MapText): Box => {
@@ -72,7 +84,7 @@ function labelsOf(name: string, view: View = {}) {
       sy = camera.y - n.y * camera.scale;
     return sx >= 0 && sy >= 0 && sx <= W && sy <= H;
   };
-  return { map, camera, detail, texts, rect, footprints, nodes: nodes.filter(nodeOnCanvas), facilities, boxes, nodesById };
+  return { map, camera, detail, texts, rect, footprints, nodes: nodes.filter(nodeOnCanvas), facilities, boxes, nodesById, input };
 }
 
 const owner = (t: MapText): string => t.key.split("\u0000")[0]!;
@@ -320,3 +332,140 @@ describe("the cache of map labels", () => {
   });
 });
 
+
+describe("vehicle labels", () => {
+  /**
+   * The map's texts and the vehicle labels as the scene places them for a view: the map placed through a cache, then
+   * the vehicles drawn (within the scene's margin of the canvas) placed against its field.
+   */
+  function vehiclesOf(name: string, view: View = {}) {
+    const base = labelsOf(name, view);
+    const { camera, map, detail } = base;
+    const cache = new MapLabelCache();
+    const mapTexts = cache.place(base.input);
+    const vehicles = map.vehicles.filter((v) => {
+      const frame = vehicleFrame(v, camera.scale, detail),
+        sx = camera.x + frame.x * camera.scale,
+        sy = camera.y - frame.y * camera.scale;
+      return sx >= -200 && sy >= -100 && sx <= W + 200 && sy <= H + 100;
+    });
+    const input = {
+      scale: camera.scale,
+      detail,
+      vehicles,
+      selected: base.input.selected,
+      outlined: base.input.outlined,
+      measure: estimateWidth,
+    };
+    const labels = vehicleLabels(input, cache.field);
+    /** The canvas rectangle of a vehicle label, as the estimator measures it. */
+    const labelRect = (t: VehicleText): Box => {
+      const w = estimateWidth(t.content, true, 12),
+        h = lineHeight(12),
+        sx = camera.x + t.x * camera.scale,
+        top = camera.y - t.y * camera.scale - t.anchorY * h;
+      return { left: sx - w / 2, right: sx + w / 2, top, bottom: top + h };
+    };
+    /** A vehicle's body on the canvas, as the map draws it. */
+    const body = (id: string): Box => {
+      const frame = vehicleFrame(map.vehicles.find((v) => v.id === id)!, camera.scale, detail);
+      return screenBox({ x: frame.x, y: frame.y, hw: frame.length / 2, hh: frame.width / 2, rotation: frame.heading }, camera);
+    };
+    const label = (id: string) => labels.find((t) => t.vehicle === id)!;
+    return { ...base, cache, mapTexts, vehicles, vehicleInput: input, labels, labelRect, body, label };
+  }
+  type Vehicles = ReturnType<typeof vehiclesOf>;
+  /** Vehicle labels that overlap a facility text, another vehicle label, or a footprint that does not hold the vehicle. */
+  function collisions(view: Vehicles): string[] {
+    const found: string[] = [];
+    view.labels.forEach((t, i) => {
+      const box = view.labelRect(t),
+        centre = view.body(t.vehicle),
+        cx = (centre.left + centre.right) / 2,
+        cy = (centre.top + centre.bottom) / 2;
+      for (const text of view.texts) if (overlaps(box, view.rect(text))) found.push(`${t.vehicle} on ${text.key}`);
+      for (const other of view.labels.slice(i + 1))
+        if (overlaps(box, view.labelRect(other))) found.push(`${t.vehicle} on ${other.vehicle}'s label`);
+      for (const f of view.footprints) {
+        const holds = f.box.left < cx && cx < f.box.right && f.box.top < cy && cy < f.box.bottom;
+        if (!holds && overlaps(box, f.box)) found.push(`${t.vehicle} on ${f.id}`);
+      }
+    });
+    return found;
+  }
+
+  it("on the plant fitted, C-1 at the dock's mouth reads beside it, clear of the dock, and B-1 clear of station-B", () => {
+    const view = vehiclesOf("plant");
+    expect(collisions(view)).toEqual([]);
+    const dock = view.footprints.find((f) => f.id === "dock-D0")!.box;
+    const c1 = view.labelRect(view.label("C-1")),
+      body = view.body("C-1");
+    // the vehicle stands on the dock's edge: its label is on its line, left of it and of the dock
+    expect(body.right).toBeGreaterThan(dock.left);
+    expect(c1.right).toBeLessThanOrEqual(Math.min(body.left, dock.left));
+    expect((c1.top + c1.bottom) / 2).toBeCloseTo((body.top + body.bottom) / 2);
+    // B-1 rests in parking-B: its label stays in the area, clear of the "P" and of station-B's name below
+    const b1 = view.labelRect(view.label("B-1"));
+    const i = view.facilities.findIndex((f) => f.id === "parking-B");
+    const mark = markObstacles(view.facilities[i]!, view.boxes[i]!, view.camera.scale)[0]!;
+    const shift = (b: Box): Box => ({
+      left: b.left + view.camera.x,
+      right: b.right + view.camera.x,
+      top: b.top + view.camera.y,
+      bottom: b.bottom + view.camera.y,
+    });
+    expect(overlaps(b1, shift(mark))).toBe(false);
+    expect(b1.left).toBeGreaterThanOrEqual(view.body("B-1").right);
+  });
+
+  it("on the components fitted, B-1 in the rack's aisle reads clear of the rack's name", () => {
+    const view = vehiclesOf("components");
+    const name = view.texts.find((t) => t.key === "Rack\u0000name")!;
+    expect(overlaps(view.labelRect(view.label("B-1")), view.rect(name))).toBe(false);
+    // with the tests' estimator, wider than Pixi's measure, A-1 and C-1 find no free place and are drawn at their first
+    // (in the harness's render C-1 takes the place above it)
+    expect(collisions(view)).toEqual(["A-1 on Parking A", "C-1 on Dock"]);
+    // B-1 stands inside the rack's box, so its label may lie over it: above the vehicle, in the aisle
+    const b1 = view.labelRect(view.label("B-1"));
+    expect(b1.bottom).toBeLessThanOrEqual(view.body("B-1").top);
+  });
+
+  it("never hides a label: in a crowd with no free place a label is drawn at its first place", () => {
+    const view = vehiclesOf("warehouse-sprites", { scale: 8, x: 29, y: -2 });
+    expect(view.labels.map((t) => t.vehicle).sort()).toEqual(view.vehicles.filter((v) => v.short).map((v) => v.id).sort());
+    // A13 to A16 stand 10 px apart: A15's label is below its symbol (its first place) over A14's
+    const a15 = view.labelRect(view.label("A15")),
+      a14 = view.labelRect(view.label("A14"));
+    expect(overlaps(a15, a14)).toBe(true);
+    expect(a15.top).toBeGreaterThan(view.body("A15").bottom);
+    expect(view.label("A15").anchorY).toBe(0);
+  });
+
+  it("places the selected vehicle first, and the others in natural id order", () => {
+    const view = vehiclesOf("warehouse-sprites", { scale: 8, x: 29, y: -2, selected: "A15" });
+    expect(view.labels[0]!.vehicle).toBe("A15");
+    const rest = view.labels.slice(1).map((t) => t.vehicle);
+    expect(rest).toEqual(view.vehicles.filter((v) => v.short && v.id !== "A15").map((v) => v.id));
+    // first, the selected vehicle's label takes a free place, and A14's gives way
+    const a15 = view.labelRect(view.label("A15"));
+    expect(view.labels.slice(1).some((t) => overlaps(view.labelRect(t), a15))).toBe(false);
+  });
+
+  it("leaves the map's texts and its field as they were, and gives the same labels for the same input", () => {
+    for (const name of ["plant", "components", "corridor-wait", "advanced-charging"]) {
+      const view = vehiclesOf(name);
+      expect(view.cache.place(view.input)).toBe(view.mapTexts);
+      expect(view.mapTexts).toEqual(mapLabels(view.input));
+      expect(vehicleLabels(view.vehicleInput, view.cache.field)).toEqual(view.labels);
+      expect(view.labels.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("at true size, a label goes above its vehicle unless that place is taken", () => {
+    const view = vehiclesOf("components", { scale: 30, x: -4, y: 6.125 });
+    expect(view.detail).toBe("true");
+    const above = view.labels.filter((t) => t.anchorY === 1);
+    expect(above.length).toBeGreaterThan(0);
+    for (const t of above) expect(view.labelRect(t).bottom).toBeLessThanOrEqual(view.body(t.vehicle).top + 1e-6);
+  });
+});
