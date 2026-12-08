@@ -1139,16 +1139,17 @@ The first two configurations complete their three replications. The third fails 
 
 ```python
 from simulatte.execution.store import RunStore
-from simulatte.experiments.results import ExperimentReport
 
 with RunStore.open(".simulatte") as store:
-    document = ExperimentReport(store, "RUN_ID").to_dict()
+    published = store.replication_artifacts("RUN_ID")  # every replication with a result, uncapped
 demands = {}  # replication index -> the hashes of the demand traces of the configurations with a result
-for item in document["replications"]:
-    if "demand-trace.jsonl" in item["artifacts"]:
-        demands.setdefault(item["index"], set()).add(item["artifacts"]["demand-trace.jsonl"])
-print(all(len(hashes) == 1 for hashes in demands.values()))  # True: one demand at each index
+for (configuration, index), files in published.items():
+    if "demand-trace.jsonl" in files:
+        demands.setdefault(index, set()).add(files["demand-trace.jsonl"])
+print(bool(demands) and all(len(hashes) == 1 for hashes in demands.values()))  # True: one demand at each index
 ```
+
+`replication_artifacts` gives the bare hexadecimal digest, without the `sha256:` of the results; it reads every replication, where `--json` and `to_dict()` list the first 1,000 (`replications_total` counts them all) and the text's verdict then says "at each listed index".
 
 A comparison that you publish names the hashes of its demand traces, by replication index, so that a reader can check that a rerun faced the same demand and can replay it from the trace (`DemandTrace.read` on the published file).
 
