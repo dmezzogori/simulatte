@@ -272,6 +272,8 @@ def _load_row(tmp_path: Path, capsys: pytest.CaptureFixture[str], *flags: str) -
     assert row["standstill"] == {"stuck_and_open": False, "open_or_idle": False}
     # the measurements of §16.4
     assert row["wall"] > 0 and row["steps"] > 0 and row["events_emitted"] > 0 and row["max_rss_bytes"] > 0
+    assert row["step_cap"] == plant_load.STEPS and row["steps"] < row["step_cap"]
+    assert row["invariants_checked"] > 0  # PlantInvariants looked at every domain event
     assert row["steps_per_second"] > 0 and row["simulated_per_wall"] > 0
     assert row["bytes"]["demand_trace"] > 0
     assert row["pallets_created"] > 0 and row["pallets_created_in_window"] == row["pallets_created"]
@@ -308,6 +310,7 @@ def test_plant_load_runs_sr04_without_a_trace(tmp_path: Path, capsys: pytest.Cap
     events trace written."""
     row = _load_row(tmp_path, capsys)
     assert row["trace"] is False and row["bytes"]["events_trace"] is None and "kept" not in row
+    assert row["digest"] is None  # no digest is computed without a trace recorder
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
@@ -321,15 +324,50 @@ def test_plant_load_runs_sr04_with_a_trace(tmp_path: Path, capsys: pytest.Captur
     trace = Trace.open(row["kept"]["events_trace"])
     assert Path(row["kept"]["events_trace"]).stat().st_size == row["bytes"]["events_trace"]
     assert trace.fingerprint is not None and trace.outcome == "completed"
+    assert row["digest"] == trace.fingerprint.digest and len(row["digest"]) > 0  # the run's identity in one field
     assert plant_load.main(["--summary", str(tmp_path / "load.jsonl")]) == 0
     summary = capsys.readouterr().out
     assert "seed 20261129 (wait-only, named, trace, invariants on): completed at 200000.000" in summary
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
+@pytest.mark.timeout(60)  # measured: 3.3 s with its fresh worker process
+def test_plant_load_records_a_cut_run(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """``--limit 3`` cuts SR-04 on its way to ``t_1``: the row says ``cut`` with the steps the run took (not the
+    cap) and the instant it reached, and both the batch's report and ``--summary`` print it."""
+    out = tmp_path / "cut.jsonl"
+    assert plant_load.main(["--seeds", "20261129", "--limit", "3", "--out", str(out)]) == 0
+    (row,) = [json.loads(line) for line in out.read_text().splitlines()]
+    assert row["outcome"] == "cut" and row["step_cap"] == plant_load.STEPS
+    assert 0 < row["steps"] < row["step_cap"] and 0.0 < row["end"] < row["horizon"] == plant_load.T_1
+    assert row["steps_per_second"] == pytest.approx(row["steps"] / row["wall"], rel=1e-12)
+    assert "standstill" not in row and row["kpis"]
+    printed = capsys.readouterr().out
+    assert f"seed 20261129 (wait-only, named, no trace, invariants off): cut at {row['end']:.3f}" in printed
+    assert plant_load.main(["--summary", str(out)]) == 0
+    assert f"steps {row['steps']:,}," in capsys.readouterr().out
+
+
+def test_the_profile_parts_are_read_from_the_checkout_and_site_packages() -> None:
+    """A function's part comes from its path inside this checkout (``src/`` left out) or after ``site-packages/``,
+    never from a ``simulatte/`` anywhere in the path: the checkout's own path may contain one."""
+    root = plant_load.ROOT
+    venv = root / ".venv" / "lib" / "python3.14" / "site-packages"
+    assert plant_load.part_of(str(root / "src/simulatte/intralogistics/plant/reference.py")) == "reference policies"
+    assert plant_load.part_of(str(root / "src/simulatte/intralogistics/plant/kpis.py")) == "KPIs"
+    assert plant_load.part_of(str(root / "src/simulatte/runner.py")) == "other simulatte"
+    assert plant_load.part_of(str(venv / "simpy" / "core.py")) == "SimPy"
+    assert plant_load.part_of(str(venv / "simulatte" / "kpi.py")) == "KPIs"  # an installed simulatte
+    assert plant_load.part_of(str(root / "benchmarks" / "plant_load.py")) == "benchmark and tests"
+    assert plant_load.part_of(str(root / "tests" / "intralogistics" / "plant" / "support.py")) == "benchmark and tests"
+    for outside in ("/opt/simulatte/lib/python3.14/heapq.py", "~", "/srv/simulatte/simpy/core.py"):
+        assert plant_load.part_of(outside) == plant_load.OTHER, outside
+
+
 def test_plant_load_reports_failures_and_profiles(capsys: pytest.CaptureFixture[str]) -> None:
-    """The report of rows given by hand: a deadlock with its diagnosis, a run that stood still, a cut run, and a
-    profile's shares with its overhead against the unprofiled run of the same seed; the status is 1 for a
-    ``stalled``."""
+    """The report of rows given by hand: a deadlock with its diagnosis, a run that stood still, a run that raised
+    before measuring anything, and a profile's shares with its overhead against the unprofiled run of the same seed;
+    the status is 1 for a ``stalled`` and for a raised run."""
     base = {
         "seed": 1,
         "traffic": "wait-only",
@@ -351,7 +389,7 @@ def test_plant_load_reports_failures_and_profiles(capsys: pytest.CaptureFixture[
     rows = [
         {**base, "outcome": "deadlock", "failure": failure, "end": 5.0},
         {**base, "seed": 2, "outcome": "stood_still", "standstill": {"stuck_and_open": True, "open_or_idle": False}},
-        {**base, "seed": 3, "outcome": "cut"},
+        {**base, "seed": 3, "outcome": "raised", "raised": "Traceback ...\nValueError: bad log level"},
         {**base, "seed": 2, "profile": True, "outcome": "completed", "wall": 25.0, "profiled": profile},
         {**base, "seed": 4, "outcome": "stalled", "failure": {**failure, "kind": "stalled", "shape": None}},
     ]
@@ -359,7 +397,9 @@ def test_plant_load_reports_failures_and_profiles(capsys: pytest.CaptureFixture[
     out = capsys.readouterr().out
     assert "seed 1 (wait-only, named, no trace, invariants off): deadlock at 5.000" in out
     assert "FAILURE deadlock residual at 5.000: vehicles ['C-1']; d" in out
-    assert "STOOD STILL by stuck_and_open" in out and "seed 3 (wait-only, named, no trace, invariants off): cut" in out
+    assert "STOOD STILL by stuck_and_open" in out
+    assert "seed 3 (wait-only, named, no trace, invariants off): raised" in out and "RAISED ValueError: bad log" in out
+    assert "DEFECT seed 3: raised" in out
     assert "profile of seed 2: 30.000 s profiled, wall 25.0 s against 10.0 s unprofiled (x2.50)" in out
     assert "routing 20.0 %" in out and "reference decide 30.0 %" in out and "reference.py:choose" in out
     assert "DEFECT seed 4: stalled" in out

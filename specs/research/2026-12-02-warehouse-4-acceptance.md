@@ -665,8 +665,12 @@ sources at commit `a2a125c7`; the rows say `a2a125c7+dirty` because the script a
 and nothing under `src/` differed), simpy 4.1.2, msgpack 1.2.4. Other work ran on the machine (a virtual machine and
 another session's test runs), so every timing row carries the 1-, 5- and 15-minute load averages before and after the
 run and the 1-minute load sampled every 10 s during it; that sample includes the run's own process (about 1). A timing
-was repeated when the mean load during the run was above about 2; the rows taken under load are kept in the data and
-not used below.
+was repeated when the mean load during the run was clearly above 2 (2.58 and up); the rows taken under load are kept in
+the data and not used below. Two of the traced timings used are above 2 (20261130 at a mean of 2.10, 20261131 at
+2.23, both including the run itself). So these are not runs on a quiet core: they ran on the maintainer's workstation
+at a mean load of 1.7 to 2.2 with the run itself, and the repeats agree with the first runs within 0.5 % where both
+were taken at loads up to 2.6 (traced 20261130: 652.0 and 651.4 s); a reviewer's rerun of untraced 20261131 from the
+committed script took 348.6 s at a load of 1.83, against 351.2 s here.
 
 **Sizing (the static half of AC-54).** `tests/intralogistics/plant/test_sizing.py::test_sr04_nominal_values` pins
 §16.4's nominal values exactly: capacity 960 ≥ `required_capacity` 83, `k_reference` = 32013/10 = 3201.3 s,
@@ -696,10 +700,12 @@ interpreter and the imports before the build):
 A full trace costs about 72 % more wall time (x1.727, x1.721, x1.722 by seed), about 270 MiB more peak memory and
 about 0.53 GB on disk, about 29 bytes per event emitted. The timings are steady: the first traced run of 20261130,
 under a mean load of 2.58, took 652.0 s against 651.4 s. Runs under load, kept and not used: untraced 20261129 at
-495.2 s (load from 1.9 to about 40, not sampled), 369.2 s (mean 2.92) and 20261130 at 399.4 s (mean 2.72); traced
+495.2 s (1-minute load 1.86 before and 8.78 after, 5-minute 37.34 after; the load during the run was not sampled), 369.2 s (mean 2.92) and 20261130 at 399.4 s (mean 2.72); traced
 20261129 at 624.4 s (mean 3.38); the profiled run below at 1782.4 s (mean 19.6, most 239.6). On macOS `ru_maxrss` is
 resident memory: the runs under heavy load report less (81 to 82 MiB untraced, 152 MiB profiled with a trace), read as
-pages compressed by the system under pressure, not as a smaller run.
+pages compressed by the system under pressure, not as a smaller run. The bytes of an events trace are not a pure
+function of the run: the writer seals a chunk when its wall-clock latency limit passes, so the same run of 20261129
+wrote 528,192,054 bytes under the profiler and 527,911,130 bytes without it.
 
 **Pallets, missions and the final state** (the same in every run of a seed; orders completed by `t_1`, and the KPI
 over the window's due orders, O_W):
@@ -711,8 +717,10 @@ over the window's due orders, O_W):
 | 20261131 | 25,212 (22,047) | 75,546 (22,048 / 22,070 / 22,112) | 824 / 762 (672 / 672) | 0 / 62 | 0 / 0 | 0 | 24 of 960 (15.24, 166) | 42 |
 
 Every order due in the window completed, none late (`late_share` 0, `lateness_mean` 0), and no order of the backlog
-is past its deadline; §16.4 expects 23,760 pallets requested in the window, and 22,047 to 23,057 were created in it
-(the rest of the requested pallets belong to orders not yet released by `t_1`). Mean yard wait 51.5, 59.0 and 89.4 s.
+is past its deadline; §16.4 expects 23,760 pallets requested in the window, and 22,047 to 23,057 were created in it.
+The shortfall follows the realised arrivals: 684, 702 and 672 orders are due in the window against 720 expected
+(2,592,000 s at a mean interarrival of 3600 s), and 834, 888 and 824 were issued by `t_1` against 888 expected. Mean
+yard wait 51.5, 59.0 and 89.4 s.
 
 **KPIs of the window** (W81: count KPIs 0 when absent; mission times from `PlantKPIs`, which splits them by phase,
 W87; `FleetKPIs` utilisation counts the time on a truck bed as service):
@@ -725,8 +733,9 @@ W87; `FleetKPIs` utilisation counts the time on a truck bed as service):
 
 Beside the nominal values of §16.4 (`t_mission_A` 2167/30 ≈ 72.2 s, `t_mission_B` 515/6 ≈ 85.8 s, `t_mission_C`
 170/3 ≈ 56.7 s; utilisations A 0.331, B 0.393, C 0.260): the C missions take their nominal time, the B missions about
-16 s longer and the A missions about half the nominal time (not broken down here; `RandomNearestSlot` stores each
-pallet in a free slot of least nominal time, in a rack that holds 14 to 15 of its 960 slots on average). Fleet B's
+16 s longer and the A missions about half the nominal time. The reason is not measured; a reading is that
+`RandomNearestSlot` stores each pallet in a free slot of least nominal time, in a rack that holds 14 to 15 of its 960
+slots on average, while the nominal time is the sizer's. Fleet B's
 utilisation is above its nominal value, fleets A and C below.
 
 **Profile** (seed 20261129 with a full trace, under `cProfile`'s default wall-clock timer, at a mean load of 1.86;
@@ -738,14 +747,24 @@ given to its callers' parts in proportion to cProfile's per-caller time): traffi
 graph's node hash), the event bus and entities 13.9 %, recording 13.0 % (the digest 5.0 % own and the trace writer 2.6
 % own among them), travel and motion 10.2 %, the plant's view 7.1 %, KPIs 3.9 %, the rest of the plant (coordinator,
 rules, production, orders) 3.8 %, the reference policies 3.1 %, standard library and builtins not attributed 4.3 %,
-stock slots 0.9 %, routing 0.5 %, layout 0.1 %. Cumulative time of entry points (overlapping): the reference policies'
-`decide` 18.8 % (their `choose` 8.3 % of it; it includes the view's queries and the distances they ask), the decision
-rounds 21.7 %, the routers' `route` 0.5 %. A profile of the
-same run under load (mean 19.6) gave the same shares within 1.5 points.
+"other simulatte" 1.8 %, stock slots 0.9 %, routing 0.5 %, layout 0.1 % (sum 100 %). "Other simulatte" holds, besides
+the modules of `src/simulatte` outside the named parts, SimPy, the script's subscribers and the test support: the
+script matched "simulatte/" anywhere in a path, and the checkout's own path contains it, so SimPy (in the checkout's
+`.venv`), `benchmarks/` and `tests/` fell there and not in their own parts. The script now classifies a path by where
+it lies inside the checkout or after `site-packages/`; the saved rows hold the shares by part and the top functions,
+not the whole profile, so this split is not re-derived and the run was not profiled again. Cumulative time of entry
+points (overlapping): the reference policies' `decide` 18.8 % of the profiled total (it includes the view's queries
+and the distances they ask), their `choose` 8.3 % of the profiled total (inside `decide`), the decision rounds 21.7 %,
+the routers' `route` 0.5 %. A profile of the same run under load (mean 19.6) gave own-time shares within 0.53 points
+of these; its cumulative shares differ more (decision rounds 23.6 % against 21.7 %, `decide` 20.2 % against 18.8 %).
 
 **P4-D17: the linear scans do not dominate.** Everything the reference policies do, their view queries included, is
 about a fifth of the profiled time (`decide` 18.8 % cumulative); the run's time goes mostly to traffic control (22.5
-%), the event bus and recording (26.9 % with a trace) and travel (10.2 %). The largest scan is the storage choice:
+%), the event bus and recording (26.9 % with a trace) and travel (10.2 %). The profile is of a traced run, and tracing
+is about 42 % of a traced run's unprofiled wall (617.7 s against 357.6 s untraced). In an untraced run the policies'
+share lies between 19 % and about 33 % (the latter if all the time tracing adds came out and the policies' time
+stayed), the storage scan below about 17 %; traffic control scales the same way (to about 39 %), so the conclusion
+holds. The largest scan is the storage choice:
 `RandomNearestSlot.choose`, asked through `PlantView.storage` (10.0 % cumulative with the view's check of the answer,
 25,794 calls, about 6.3 ms a call), asks a loaded distance for every free rack slot, about 930 a pallet (24.1 million
 `PlantView.distance` calls, 3.8 % cumulative). A second scan is the view's, not a policy's: `PlantView.orders()`
@@ -775,6 +794,13 @@ readings decide differently (their step counts differ by up to 7,329) but the ef
 where W88 makes the single line wait about 77 % longer ("W88 against the order of service as first worded" under
 "Scenario runs"): a likely reason, not measured, is that SR-04 has two A and two B vehicles and four rack aisles,
 so a request passed over for its aisle seldom holds back the vehicle that would serve the next one.
+
+**Run identity and the standstill rule.** The rows of these measurements carry no digest (the script adds one now, for
+traced runs, where the trace recorder computes it): that the two traffic policies, and the runs with and without a
+trace, gave the same run on each seed is shown by equal SimPy steps, equal events emitted (per recording mode) and
+146 bit-equal KPIs, not by a digest. The standstill rule `open_or_idle` flags a run with no mission concluded in its
+last 600 s; SR-04's mean interarrival is 3600 s, so a lull of the demand could raise it without a standstill (none did
+here: the last mission concluded at most 24.4 s before `t_1`).
 
 Data (`specs/research/2026-12-02-warehouse-4-data/`): `t58-sr04-wait-only.jsonl` (the untraced runs, the repeats
 appended after the first runs), `t58-sr04-wait-only-trace.jsonl`, `t58-sr04-wait-only-profile.jsonl` (both profiles),

@@ -24,29 +24,31 @@ under ``cProfile`` instead (a separate run: its wall time is not a measurement o
 Processes. Each run is one fresh worker process (a ``ProcessPoolExecutor`` with the ``spawn`` start method and
 ``max_tasks_per_child=1``), at most ``--jobs`` at once (1 by default, so that timings are taken one run at a time; at
 most 4), with a wall-clock limit per run (``--limit``, by ``SIGALRM``: POSIX only) and a cap of ``--steps`` SimPy
-steps; a run cut by either is counted apart (``cut``, ``step_cap``) and never as reaching its horizon.
+steps (``step_cap`` in the row; ``steps`` is the count taken); a run cut by either is counted apart (``cut``,
+``step_cap``), with the steps it took and the instant it reached, and never as reaching its horizon.
 
-What each run records, one JSON line appended to ``--out`` (and printed): the spec; the commit (``+dirty`` when the
-tree has changes), the machine (architecture, processor, cores, memory, operating system), the interpreter and the
-package versions; the 1-, 5- and 15-minute load averages before and after the run, and the 1-minute load average
-sampled by the parent every 10 s while the run is under way (count, mean, most); the outcome (``completed``,
-``stood_still`` by the guide's two rules, W82, a ``RunFailure`` kind with its diagnosis and, for a deadlock, its
-shape, ``cut``, ``step_cap``, ``raised``); the wall seconds from creating the environment to closing it (the trace
-flushed), of which the build; the SimPy steps processed (events processed) and the events emitted on the bus (domain
-and observer events with a subscriber, ``env``'s sequence counter); peak memory (``ru_maxrss`` of the worker, in
-bytes, and its value before the build: the interpreter and the imports); bytes written by kind (the events trace, the
-demand trace under ``env.artifacts_dir``); steps per wall second and simulated over wall seconds; the pallets created
-(in the run and in the window), the missions concluded in the run and by type in the window (``PlantKPIs``); the
-final state (orders issued and completed, backlog past and not past its deadline, trucks in the yard and at the docks,
-ready pallets waiting on the lines' stands, rack slots occupied, pallets in staging); every KPI of
-``Plant.attach_kpis`` (mission times from ``PlantKPIs``, which splits them by mission phase: ``FleetKPIs`` counts the
+What each run records, one JSON line appended to ``--out`` (and printed): the spec; the commit (``+dirty`` when the tree
+has changes), the machine (architecture, processor, cores, memory, operating system), the interpreter and the package
+versions; the 1-, 5- and 15-minute load averages before and after the run, and the 1-minute load average sampled by the
+parent every 10 s while the run is under way (count, mean, most); the outcome (``completed``, ``stood_still`` by the
+guide's two rules, W82, a ``RunFailure`` kind with its diagnosis and, for a deadlock, its shape, ``cut``, ``step_cap``,
+``raised``); the wall seconds from creating the environment to closing it (the trace flushed), of which the build; the
+SimPy steps processed (events processed) and the events emitted on the bus (domain and observer events with a
+subscriber, ``env``'s sequence counter); peak memory (``ru_maxrss`` of the worker, in bytes, and its value before the
+build: the interpreter and the imports); bytes written by kind (the events trace, the demand trace under
+``env.artifacts_dir``); steps per wall second and simulated over wall seconds; the pallets created (in the run and in
+the window), the missions concluded in the run and by type in the window (``PlantKPIs``); the semantic digest where the
+run computes one (a traced run: the trace recorder enables it); the count of ``PlantInvariants`` checks with
+``--invariants on``; the final state (orders issued and completed, backlog past and not past its deadline, trucks in the
+yard and at the docks, ready pallets waiting on the lines' stands, rack slots occupied, pallets in staging); every KPI
+of ``Plant.attach_kpis`` (mission times from ``PlantKPIs``, which splits them by mission phase: ``FleetKPIs`` counts the
 time on a truck bed as service time, W87); the deadlocks resolved and unresolved, each counted once; and the time the
-production lines wait for a pick-up (W88), as ``plant_deadlock_survey.py`` measures it. With ``--profile``, the
-profile: the own time of the functions of each part of the code (a partition: reference policies, the plant's view,
-the rest of the plant, stock slots, routing, traffic, travel and motion, recording, KPIs, the event bus, the layout,
-SimPy, the standard library; a builtin's or the standard library's own time goes to its callers' parts) and the
-cumulative time of entry points (the reference policies' ``decide`` and ``choose``, the routers' ``route``, the
-decision round), which overlap one another, with the functions of most own time.
+production lines wait for a pick-up (W88), as ``plant_deadlock_survey.py`` measures it. With ``--profile``, the profile:
+the own time of the functions of each part of the code (a partition: reference policies, the plant's view, the rest of
+the plant, stock slots, routing, traffic, travel and motion, recording, KPIs, the event bus, the layout, SimPy, the
+standard library; a builtin's or the standard library's own time goes to its callers' parts) and the cumulative time of
+entry points (the reference policies' ``decide`` and ``choose``, the routers' ``route``, the decision round), which
+overlap one another, with the functions of most own time.
 
 ``--summary FILE ...`` prints the rows again, with each profile's overhead against the unprofiled run of the same
 seed and mode. The exit status is 1 when a run ended ``invalid_decision`` or ``stalled`` (a defect) or raised, else 0.
@@ -100,9 +102,9 @@ from simulatte.intralogistics.events import MissionConcluded, PalletCreated, Tra
 from simulatte.intralogistics.plant import TRACE_FILE, Plant, build_plant, builtin_demand, plant_environment  # noqa: E402
 from simulatte.intralogistics.plant.config import PlantConfig  # noqa: E402
 from simulatte.trace import TraceRecorder  # noqa: E402
-from tests.intralogistics.lane_worlds import StepLimit  # noqa: E402
+from tests.intralogistics.lane_worlds import StepLimit, bounded  # noqa: E402
 from tests.intralogistics.plant.named import AsFirstWorded, FixedComposer, named_controller  # noqa: E402
-from tests.intralogistics.plant.support import PlantInvariants, checked_run, sr04_config  # noqa: E402
+from tests.intralogistics.plant.support import PlantInvariants, sr04_config  # noqa: E402
 
 SEEDS = (20261129, 20261130, 20261131)
 """AC-54's three replications (§16.4)."""
@@ -138,7 +140,7 @@ class LoadSpec:
     profile: bool = False
     keep: str | None = None
     limit: float = LIMIT
-    steps: int = STEPS
+    step_cap: int = STEPS
     log_level: str = "ERROR"
     commit: str | None = None
 
@@ -257,8 +259,9 @@ PARTS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("SimPy", ("simpy/",)),
     ("benchmark and tests", ("benchmarks/", "tests/")),
 )
-"""The parts of the code, first match wins (the plant's KPIs, ``plant/kpis.py``, fall in "plant control, rules and
-model" unless matched first: they are moved to "KPIs" by :func:`part_of`)."""
+"""The parts of the code by the prefix of a function's :func:`module_path`, first match wins (the plant's KPIs,
+``plant/kpis.py``, fall in "plant control, rules and model" unless matched first: they are moved to "KPIs" by
+:func:`part_of`)."""
 
 ENTRIES: tuple[tuple[str, str, str], ...] = (
     ("reference decide", "simulatte/intralogistics/plant/reference.py", "decide"),
@@ -266,7 +269,8 @@ ENTRIES: tuple[tuple[str, str, str], ...] = (
     ("routers' route", "simulatte/intralogistics/routing.py", "route"),
     ("decision rounds", "simulatte/intralogistics/coordinator.py", "_decide"),
 )
-"""The entry points whose cumulative time the profile reports: the label, the file and the function name; every
+"""The entry points whose cumulative time the profile reports: the label, the :func:`module_path` and the function
+name; every
 function of that name in that file is summed (``choose`` runs inside ``decide``, and both inside the rounds)."""
 
 
@@ -274,14 +278,30 @@ OTHER = "standard library and builtins"
 """The part of the functions outside the parts of :data:`PARTS`, for the own time not attributed to a caller."""
 
 
-def part_of(filename: str) -> str:
-    """The part of the code `filename` belongs to (:data:`PARTS`); :data:`OTHER` for the standard library and
-    builtins."""
+def module_path(filename: str) -> str | None:
+    """`filename` as a path inside a package root: after ``site-packages/`` for an installed package
+    (``simpy/core.py``), else relative to this checkout with ``src/`` left out (``simulatte/kpi.py``,
+    ``benchmarks/plant_load.py``, ``tests/...``); None for any other file (the standard library) and for builtins. The
+    checkout's own path may contain ``simulatte/``, so nothing is matched before this."""
     name = filename.replace(os.sep, "/")
-    if name.endswith("simulatte/intralogistics/plant/kpis.py"):
+    if "site-packages/" in name:  # first: the project's virtual environment lies inside the checkout
+        return name.rsplit("site-packages/", 1)[1]
+    root = ROOT.as_posix() + "/"
+    if name.startswith(root):
+        return name[len(root) :].removeprefix("src/")
+    return None
+
+
+def part_of(filename: str) -> str:
+    """The part of the code `filename` belongs to (:data:`PARTS`, by the prefix of its :func:`module_path`);
+    :data:`OTHER` for the standard library and builtins."""
+    path = module_path(filename)
+    if path is None:
+        return OTHER
+    if path == "simulatte/intralogistics/plant/kpis.py":
         return "KPIs"
     for label, prefixes in PARTS:
-        if any(prefix in name for prefix in prefixes):
+        if any(path.startswith(prefix) for prefix in prefixes):
             return label
     return OTHER
 
@@ -305,15 +325,14 @@ def profile_of(stats: pstats.Stats, top: int = 25) -> dict[str, Any]:
                 own.setdefault(caller_part, []).append(tottime * share / called)
         else:
             own.setdefault(part, []).append(tottime)
-        name = filename.replace(os.sep, "/")
-        for label, suffix, wanted in ENTRIES:
-            if function == wanted and name.endswith(suffix):
+        path = module_path(filename)
+        for label, wanted_path, wanted in ENTRIES:
+            if function == wanted and path == wanted_path:
                 cumulative[label].append(cumtime)
     ranked = sorted(table.items(), key=lambda item: -item[1][2])[:top]
 
     def short(filename: str) -> str:
-        name = filename.replace(os.sep, "/")
-        return name.split("/src/")[-1].split("site-packages/")[-1]
+        return module_path(filename) or filename.replace(os.sep, "/")
 
     return {
         "total": math.fsum(math.fsum(values) for values in own.values()),
@@ -381,8 +400,7 @@ def _plant_run(spec: LoadSpec, directory: Path, row: dict[str, Any]) -> None:
         env, config, controller=named_controller(config, **slots), demand=builtin_demand(composer=FixedComposer())
     )
     collectors = plant.attach_kpis()
-    if spec.invariants:
-        PlantInvariants(plant)
+    monitor = PlantInvariants(plant) if spec.invariants else None
     warm_up = config.with_defaults().run.warm_up
     start = 0.0 if warm_up is None else float(warm_up)
     waits = LineWaits(plant, start)
@@ -393,11 +411,12 @@ def _plant_run(spec: LoadSpec, directory: Path, row: dict[str, Any]) -> None:
     if spec.trace:
         TraceRecorder(env, trace)  # level "full"
     row["horizon"] = plant.horizon
-    run = checked_run(plant, steps=spec.steps)
+    env.activate()
+    counted = bounded(env, spec.step_cap)  # the SimPy steps, StepLimit past the cap (as checked_run counts them)
     row["build_wall"] = time.perf_counter() - started
     try:
         try:
-            row["steps"] = run()
+            plant.run()
             row["outcome"] = "completed"
         except RunFailure as failure:
             nodes = {
@@ -409,12 +428,17 @@ def _plant_run(spec: LoadSpec, directory: Path, row: dict[str, Any]) -> None:
             row["failure"] = _failure(failure, nodes)
         except StepLimit:
             row["outcome"] = "step_cap"
+        except _Cut:  # the wall-clock limit ran out during the run: what the run did up to there is recorded
+            row["outcome"] = "cut"
     finally:
         env.close()  # the trace flushed, the demand trace's file closed
     row["wall"] = time.perf_counter() - started
     end = float(env.now)
     row["end"] = end
-    row["steps"] = row.get("steps", spec.steps)
+    row["steps"] = min(counted[0], spec.step_cap)  # the step past the cap raised before it ran
+    row["invariants_checked"] = None if monitor is None else monitor.checked
+    # the run's identity in one field where the run computes it: the semantic digest a trace recorder enables
+    row["digest"] = env.fingerprint().digest
     row["events_emitted"] = env._seq  # the bus's sequence counter: every event emitted, domain and observer
     demand_file = directory / TRACE_FILE
     row["bytes"] = {
@@ -555,7 +579,7 @@ def _print_row(row: Mapping[str, Any]) -> None:
         print(f"  STOOD STILL by {', '.join(rules)}")
     if row["outcome"] == "raised":
         print(f"  RAISED {row['raised'].splitlines()[-1]}")
-    if "steps" not in row:
+    if "bytes" not in row:  # cut before the run started, or raised: no measurement
         return
     sizes = row["bytes"]
     events_trace = "-" if sizes["events_trace"] is None else f"{sizes['events_trace']:,}"
@@ -699,7 +723,7 @@ def main(argv: list[str] | None = None) -> int:
             profile=args.profile,
             keep=None if args.keep is None else str(args.keep),
             limit=args.limit,
-            steps=args.steps,
+            step_cap=args.steps,
             log_level=args.log_level,
             commit=commit,
         )
