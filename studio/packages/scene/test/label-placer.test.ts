@@ -170,14 +170,44 @@ describe("a field over a base", () => {
   it("lets a label cover the obstacles that hold its inside point, not one that holds it on an edge", () => {
     const box = obstacle("dock", 100, 100, 200, 140);
     const at120 = (x: number) => request("v", [at(150, 110)], { inside: { x, y: 120 } });
+    expect(INSIDE_PX).toBe(1);
     expect(keys(placeLabels([at120(150)], [box], options))).toEqual(["v@0"]);
-    expect(keys(placeLabels([at120(100 + INSIDE_PX + 0.5)], [box], options))).toEqual(["v@0"]);
+    expect(keys(placeLabels([at120(101.5)], [box], options))).toEqual(["v@0"]);
+    expect(keys(placeLabels([at120(198.5)], [box], options))).toEqual(["v@0"]);
+    // on the edge, or less than a pixel inside it, the point is outside
     expect(keys(placeLabels([at120(100)], [box], options))).toEqual([]);
-    expect(keys(placeLabels([at120(100 + INSIDE_PX)], [box], options))).toEqual([]);
+    expect(keys(placeLabels([at120(100.5)], [box], options))).toEqual([]);
+    expect(keys(placeLabels([at120(199.5)], [box], options))).toEqual([]);
     // another obstacle beside it still blocks, and so does a placed label inside it
     const other = obstacle("line", 140, 100, 160, 115);
     expect(keys(placeLabels([at120(150)], [box, other], options))).toEqual([]);
     expect(keys(placeLabels([request("t", [at(150, 112)], { obstacles: false }), at120(150)], [box], options))).toEqual(["t@0"]);
+  });
+});
+
+describe("a forced label clear of labels, and a preferred place", () => {
+  it("takes the first candidate that meets no label before its first, only when asked", () => {
+    const text = request("text", [at(100, 100)]);
+    const box = obstacle("x", 0, 130, 300, 160);
+    // first: on the text; second: on the box; third: on the box too
+    const v = (extra: Partial<LabelRequest>) => request("v", [at(100, 104), at(100, 135), at(100, 140)], { force: true, ...extra });
+    expect(keys(placeLabels([text, v({})], [box], options))).toEqual(["text@0", "v@0"]);
+    expect(keys(placeLabels([text, v({ clearOfLabels: true })], [box], options))).toEqual(["text@0", "v@1"]);
+    // with every candidate on a label it falls back to its first
+    expect(keys(placeLabels([text, request("w", [at(100, 104), at(102, 100)], { force: true, clearOfLabels: true })], [], options))).toEqual(["text@0", "w@0"]);
+    // a request that is not forced is still hidden
+    expect(keys(placeLabels([text, v({ clearOfLabels: true, force: false })], [box], options))).toEqual(["text@0"]);
+  });
+
+  it("keeps a preferred candidate while it is free, else follows the order", () => {
+    const v = (prefer: number) => request("v", [at(100, 100), at(100, 200), at(100, 300)], { prefer });
+    expect(keys(placeLabels([v(2)], [], options))).toEqual(["v@2"]);
+    expect(keys(placeLabels([v(1)], [], options))).toEqual(["v@1"]);
+    // the preferred place is blocked: the first free one in order, not the preferred
+    expect(keys(placeLabels([v(2)], [obstacle("x", 0, 290, 300, 320)], options))).toEqual(["v@0"]);
+    expect(keys(placeLabels([v(2)], [obstacle("x", 0, 90, 300, 120), obstacle("x", 0, 290, 300, 320)], options))).toEqual(["v@1"]);
+    // an index out of range is ignored
+    expect(keys(placeLabels([v(7)], [], options))).toEqual(["v@0"]);
   });
 });
 

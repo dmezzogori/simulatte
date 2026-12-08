@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Projector } from "../src/project";
-import { detailAt, type MapNode } from "../src/map/model";
+import { detailAt, type MapNode, type VehicleItem } from "../src/map/model";
 import { BAY_PX, DRAWN, facilityBox, outputBox } from "../src/draw/facility";
 import { fitCamera } from "../src/draw/fit";
 import { estimateWidth, lineHeight, overlaps, type Box } from "../src/draw/labels";
@@ -375,7 +375,10 @@ describe("vehicle labels", () => {
     return { ...base, cache, mapTexts, vehicles, vehicleInput: input, labels, labelRect, body, label };
   }
   type Vehicles = ReturnType<typeof vehiclesOf>;
-  /** Vehicle labels that overlap a facility text, another vehicle label, or a footprint that does not hold the vehicle. */
+  /**
+   * Vehicle labels that overlap a facility text, another vehicle label, another vehicle's body, or a footprint that does
+   * not hold the vehicle.
+   */
   function collisions(view: Vehicles): string[] {
     const found: string[] = [];
     view.labels.forEach((t, i) => {
@@ -386,6 +389,8 @@ describe("vehicle labels", () => {
       for (const text of view.texts) if (overlaps(box, view.rect(text))) found.push(`${t.vehicle} on ${text.key}`);
       for (const other of view.labels.slice(i + 1))
         if (overlaps(box, view.labelRect(other))) found.push(`${t.vehicle} on ${other.vehicle}'s label`);
+      for (const other of view.vehicles)
+        if (other.id !== t.vehicle && overlaps(box, view.body(other.id))) found.push(`${t.vehicle} on ${other.id}`);
       for (const f of view.footprints) {
         const holds = f.box.left < cx && cx < f.box.right && f.box.top < cy && cy < f.box.bottom;
         if (!holds && overlaps(box, f.box)) found.push(`${t.vehicle} on ${f.id}`);
@@ -422,23 +427,22 @@ describe("vehicle labels", () => {
     const view = vehiclesOf("components");
     const name = view.texts.find((t) => t.key === "Rack\u0000name")!;
     expect(overlaps(view.labelRect(view.label("B-1")), view.rect(name))).toBe(false);
-    // with the tests' estimator, wider than Pixi's measure, A-1 and C-1 find no free place and are drawn at their first
-    // (in the harness's render C-1 takes the place above it)
-    expect(collisions(view)).toEqual(["A-1 on Parking A", "C-1 on Dock"]);
+    // with the tests' estimator, wider than Pixi's measure, A-1 and C-1 find no free place; their first places meet no
+    // text, so they are drawn there, over a footprint and a body (in the harness's render C-1 takes the place above)
+    expect(collisions(view)).toEqual(["A-1 on A-2", "A-1 on Parking A", "C-1 on Dock"]);
+    expect(view.labels.filter((t) => ["A-1", "C-1"].includes(t.vehicle)).map((t) => t.candidate)).toEqual([0, 0]);
     // B-1 stands inside the rack's box, so its label may lie over it: above the vehicle, in the aisle
     const b1 = view.labelRect(view.label("B-1"));
     expect(b1.bottom).toBeLessThanOrEqual(view.body("B-1").top);
   });
 
-  it("never hides a label: in a crowd with no free place a label is drawn at its first place", () => {
+  it("never hides a label: with no free place it takes the first place clear of texts, over a footprint or a body", () => {
     const view = vehiclesOf("warehouse-sprites", { scale: 8, x: 29, y: -2 });
     expect(view.labels.map((t) => t.vehicle).sort()).toEqual(view.vehicles.filter((v) => v.short).map((v) => v.id).sort());
-    // A13 to A16 stand 10 px apart: A15's label is below its symbol (its first place) over A14's
-    const a15 = view.labelRect(view.label("A15")),
-      a14 = view.labelRect(view.label("A14"));
-    expect(overlaps(a15, a14)).toBe(true);
-    expect(a15.top).toBeGreaterThan(view.body("A15").bottom);
-    expect(view.label("A15").anchorY).toBe(0);
+    // A13 to A16 stand 10 px apart: A14's label is below its symbol over B1's box, A15's right of it over A16's body;
+    // no vehicle label lies over a text or another label
+    expect(collisions(view)).toEqual(["A10 on D1", "A14 on B1", "A15 on A16"]);
+    expect([view.label("A14").candidate, view.label("A15").candidate]).toEqual([0, 2]);
   });
 
   it("places the selected vehicle first, and the others in natural id order", () => {
@@ -457,15 +461,89 @@ describe("vehicle labels", () => {
       expect(view.cache.place(view.input)).toBe(view.mapTexts);
       expect(view.mapTexts).toEqual(mapLabels(view.input));
       expect(vehicleLabels(view.vehicleInput, view.cache.field)).toEqual(view.labels);
+      // the cache hands out a view that answers `blocks` only
+      expect(Object.keys(view.cache.field)).toEqual(["blocks"]);
       expect(view.labels.length).toBeGreaterThan(0);
     }
   });
 
-  it("at true size, a label goes above its vehicle unless that place is taken", () => {
+  it("at true size, a label goes above its vehicle unless that place is taken, and then not onto a text", () => {
     const view = vehiclesOf("components", { scale: 30, x: -4, y: 6.125 });
     expect(view.detail).toBe("true");
-    const above = view.labels.filter((t) => t.anchorY === 1);
-    expect(above.length).toBeGreaterThan(0);
-    for (const t of above) expect(view.labelRect(t).bottom).toBeLessThanOrEqual(view.body(t.vehicle).top + 1e-6);
+    // A-1's place above meets the name Parking A and no place is free: it takes the first clear of texts, below; A-2's
+    // place above meets A-1's body; B-2 and C-1 stand where the places above meet texts
+    expect(Object.fromEntries(view.labels.map((t) => [t.vehicle, t.candidate]))).toEqual({
+      "A-1": 1,
+      "A-2": 3,
+      "B-1": 0,
+      "B-2": 1,
+      "C-1": 1,
+      "C-2": 0,
+    });
+    for (const t of view.labels.filter((t) => t.candidate === 0)) {
+      expect(t.anchorY).toBe(1);
+      expect(view.labelRect(t).bottom).toBeLessThanOrEqual(view.body(t.vehicle).top + 1e-6);
+    }
+    expect(collisions(view).filter((c) => c.includes("\u0000"))).toEqual([]);
+  });
+
+  it("keeps a moving vehicle's label where it was while that place is free", () => {
+    /** Moves one vehicle 900 px along x, one pixel a frame, and counts the changes of its label's place. */
+    function sweep(name: string, id: string, memory: boolean): { changes: number; short: number } {
+      const view = vehiclesOf(name);
+      const start = view.map.vehicles.find((v) => v.id === id)!,
+        scale = view.camera.scale;
+      let held = new Map<string, number>(),
+        last = -1,
+        run = 0,
+        changes = 0,
+        short = 0;
+      for (let d = -300; d < 600; d++) {
+        const moved: VehicleItem = { ...start, x: start.x + d / scale };
+        const vehicles = view.map.vehicles.map((v) => (v.id === id ? moved : v));
+        const placed = vehicleLabels({ ...view.vehicleInput, vehicles, ...(memory ? { held } : {}) }, view.cache.field);
+        held = new Map(placed.map((t) => [t.vehicle, t.candidate]));
+        const now = placed.find((t) => t.vehicle === id)!.candidate;
+        if (last >= 0 && now !== last) {
+          changes++;
+          if (run < 16) short++;
+          run = 0;
+        }
+        run++;
+        last = now;
+      }
+      return { changes, short };
+    }
+    const runs = [
+      ["plant", "A-1"],
+      ["plant", "C-1"],
+      ["components", "C-2"],
+    ] as const;
+    const without = runs.map(([name, id]) => sweep(name, id, false)),
+      held = runs.map(([name, id]) => sweep(name, id, true));
+    const total = (r: { changes: number }[]) => r.reduce((sum, x) => sum + x.changes, 0),
+      shortStays = (r: { short: number }[]) => r.reduce((sum, x) => sum + x.short, 0);
+    // 24 changes without memory, 14 with; 7 stays shorter than 16 px without, 1 with
+    expect(total(without)).toBeGreaterThanOrEqual(20);
+    expect(total(held)).toBeLessThanOrEqual(0.6 * total(without));
+    expect(shortStays(held)).toBeLessThan(shortStays(without));
+    expect(shortStays(held)).toBeLessThanOrEqual(1);
+  });
+
+  it("gives up a held place when it is blocked, and ignores one for a vehicle not held", () => {
+    const view = vehiclesOf("plant");
+    // C-1's places: below meets the dock, above too, right too; left (3) is free. Held on 3, it stays; held on 0,
+    // which is blocked, it takes the rule's place
+    const place = (held: Map<string, number>) =>
+      vehicleLabels({ ...view.vehicleInput, held }, view.cache.field).find((t) => t.vehicle === "C-1")!.candidate;
+    expect(place(new Map())).toBe(3);
+    expect(place(new Map([["C-1", 3]]))).toBe(3);
+    expect(place(new Map([["C-1", 0]]))).toBe(3);
+    // B-1's rule place is right (2); held on left (3), which is free too, it keeps left
+    const b1 = (held: Map<string, number>) =>
+      vehicleLabels({ ...view.vehicleInput, held }, view.cache.field).find((t) => t.vehicle === "B-1")!.candidate;
+    expect(b1(new Map())).toBe(2);
+    expect(b1(new Map([["B-1", 3]]))).toBe(3);
+    expect(b1(new Map([["C-1", 3]]))).toBe(2);
   });
 });
