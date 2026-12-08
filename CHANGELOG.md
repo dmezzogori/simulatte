@@ -235,6 +235,12 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     the 278 legality worlds that drew it, where `ThresholdThenFull` emptied none of 268. Give it a reserve when
     vehicles make rest or make-way moves between charges.
 - Examples `plant_reference.py` and `plant_user_policy.py`, and the plant tutorial.
+- A reference table of the named policies in the plant guide (W93): SR-01, SR-02, SR-03A-D and SR-04 on the three seeds of
+  the companion, with each run's demand trace `sha256`, platform and interpreter, the orders and lateness, the missions'
+  times, the production line's wait for a pick-up, the fleets' utilisation, the traffic waits and deadlocks and the
+  energy, printed by `benchmarks/plant_reference_table.py` (twelve runs in a fresh process each, at most three at once,
+  135 s; SR-04 to 1,209,600 s, the companion's warm-up and a window of seven days, `--sr04-observation 2592000` for its
+  window) so that it can be regenerated.
 - **Documentation.** Two guides, [Pallets, positions and missions](docs/guides/pallets-and-missions.md) and
   [Decision slots, the coordinator and the controller](docs/guides/decisions.md), the intralogistics guide and API
   revised, the four examples, the building tutorial and both agent skills rewritten for the new layer; the guides
