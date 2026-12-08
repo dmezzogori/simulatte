@@ -155,7 +155,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   with. The map's texts are placed so that they do not overlap: facility names, counts and node ids give way to one
   another and to the facilities' boxes and are hidden rather than overprinted, and vehicle labels give way to them,
   to one another and to the vehicles, keep their place while a vehicle moves as long as that place is free (or, with
-  none free, as long as it is still the best left), and are never hidden.
+  none free, as long as it is still the best left), and are never hidden. A parking area and a charging station count
+  the places held, taken or reserved for a vehicle on its way, on the map and in the Overview; their Overview line and
+  click detail name the reserved places and a station's queued requests.
 - **The plant warehouse model** (`simulatte.intralogistics.plant`; neither `import simulatte` nor `import simulatte.intralogistics`
   loads it). The finished-goods warehouse of a production plant, built from one configuration, run with the policies you
   write, and measured by one set of KPIs: production lines, a block of multi-level racks, staging areas whose rows are
