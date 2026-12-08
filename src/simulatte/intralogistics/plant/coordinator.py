@@ -700,6 +700,15 @@ class PlantCoordinator(Coordinator):
         shown = [getattr(answer, "id", repr(answer)) for answer in answers]
         self._helpers.append({"slot": slot, "subject": subject, "answers": shown})
 
+    def _answer(self, item: object, error: InvalidDecision) -> str:
+        """A helper's refused answer as the ids of its items (I9): the last answer recorded for the helper slot the
+        error names, when the error was raised while a slot was asked; else the decision's ``repr``."""
+        if item is None and error.slot in ("storage", "retrieval") and self._helpers:
+            asked = self._helpers[-1]
+            if asked["slot"] == error.slot:
+                return f"[{', '.join(map(str, asked['answers']))}]"
+        return super()._answer(item, error)
+
     def _invalid(self, item: object, error: InvalidDecision) -> NoReturn:
         """The generic failure of an invalid decision, with the error kept while :meth:`inputs` reads it. The round's
         end check of F-13 names the slot ``rest``; under a joint controller, which decides rest itself (F-20), the

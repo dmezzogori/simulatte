@@ -574,7 +574,7 @@ class PlantView(View):
             if answer.sku != sku:
                 raise InvalidDecision(
                     "wrong_sku",
-                    f"the retrieval slot answered {answer.id} of {answer.sku.id} for {sku.id}",
+                    f"the retrieval slot answered {answer.id} of SKU {answer.sku.id} for SKU {sku.id}",
                     slot="retrieval",
                 )
             seen.add(id(answer))

@@ -362,7 +362,7 @@ def test_retrieval_answers_are_checked() -> None:
         ((lambda plant: plant.stands[0].position.pallet,), "pallet_not_available", "available"),
         ((lambda plant: plant.racks[0].positions[0],), "pallet_not_available", "available"),
         ((first, first), "pallet_not_available", "twice"),
-        ((lambda plant: plant.racks[0].positions[2].pallet,), "wrong_sku", "of S2"),
+        ((lambda plant: plant.racks[0].positions[2].pallet,), "wrong_sku", "of SKU S2 for SKU S1"),
     ):
         plant, order = answering(*answers)
         with pytest.raises(InvalidDecision, match=words) as caught:
@@ -410,6 +410,10 @@ def test_an_invalid_retrieval_answer_fails_the_round_as_the_retrieval_slots() ->
         approx(600.0),
     )
     assert diagnosis.decision is None
+    assert str(failed.value) == (  # finding I9: what the helper answered, not None, and the SKUs named as SKUs
+        f"invalid_decision: the slot retrieval answered [{other.id}]: wrong_sku: the retrieval slot answered "
+        f"{other.id} of SKU S2 for SKU S1"
+    )
     inputs = dict(diagnosis.inputs or {})
     assert inputs["rule_id"] == "C-05"
     assert [dict(asked) for asked in inputs["helpers"]] == [

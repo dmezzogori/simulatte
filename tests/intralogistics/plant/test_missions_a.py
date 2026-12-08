@@ -335,6 +335,10 @@ def test_a_storage_answer_reserved_in_the_same_round_fails_as_the_storage_slots(
         approx(605.0),
     )
     assert diagnosis.decision is None
+    assert str(failed.value) == (  # finding I9: what the helper answered, not None
+        "invalid_decision: the slot storage answered [rack-W0/0]: not_a_free_slot: the storage slot answered "
+        "rack-W0/0, which is reserved"
+    )
     inputs = dict(diagnosis.inputs or {})
     assert inputs["rule_id"] == "F-24"
     assert [dict(asked) for asked in inputs["helpers"]] == [

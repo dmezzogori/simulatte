@@ -656,7 +656,12 @@ class Coordinator(Entity, kind="coordinator"):
             decision=None if item is None else repr(item),
             rule=error.rule,
         )
-        fail(self.env, "invalid_decision", f"the slot {slot} answered {item!r}: {error}", diagnosis)
+        fail(self.env, "invalid_decision", f"the slot {slot} answered {self._answer(item, error)}: {error}", diagnosis)
+
+    def _answer(self, item: object, error: InvalidDecision) -> str:
+        """The answer the failure's message shows: the decision's ``repr``. A layer above whose helper slots are asked
+        through the view shows a helper's answer when `error` was raised while a slot was asked (`item` None)."""
+        return repr(item)
 
     def _stalled(self, count: int) -> NoReturn:
         diagnosis = Diagnosis(
