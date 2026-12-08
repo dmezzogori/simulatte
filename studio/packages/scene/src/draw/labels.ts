@@ -52,8 +52,18 @@ export interface LabelRequest {
   candidates: readonly Candidate[];
   /** False: only labels placed before it are tested, not obstacles (a node's id, drawn inside what holds it). */
   obstacles: boolean;
-  /** Shown even when no candidate fits, at its first. */
+  /** Shown even when no candidate fits, at its first (or, with `clearOfLabels`, at the first that meets no label). */
   force: boolean;
+  /**
+   * Forced and with no candidate free: the first candidate that meets no placed label, obstacles aside, before the
+   * first candidate (a vehicle's label over a footprint rather than over a text).
+   */
+  clearOfLabels?: boolean;
+  /**
+   * The index of a candidate tried before the others (the place a vehicle's label held on the previous frame), kept
+   * while it is free; else the candidates are tried in order. `Placed.candidate` is an index into `candidates`.
+   */
+  prefer?: number;
   /**
    * A point: the label may cover the obstacles that hold it more than `INSIDE_PX` inside their edges (what a vehicle
    * stands in; a vehicle on an edge, at a dock's mouth, stands outside).
@@ -163,16 +173,23 @@ interface Entry extends Box {
   owner: string | null;
 }
 
+/** What a field answers to the fields over it: whether a box is blocked for a request. Nothing can be added through it. */
+export interface LabelObstacles {
+  blocks(box: Box, request: Pick<LabelRequest, "owner" | "obstacles" | "inside">): boolean;
+}
+
 /**
  * The obstacles and the labels placed so far, against which further requests are placed. A field may lie over a
- * `base` field, which its requests avoid as well but which it never changes: the scene keeps the field of a map's
- * placement and places the vehicle labels of each frame in a fresh field over it.
+ * `base`, which its requests avoid as well but which it never changes: the scene keeps the field of a map's placement
+ * and places the vehicle labels of each frame in a fresh field over a read-only view of it (`view`).
  */
-export class LabelField {
+export class LabelField implements LabelObstacles {
   readonly #grid: RectGrid<Entry>;
+  /** A view of this field that answers `blocks` only. */
+  readonly view: LabelObstacles = { blocks: (box, request) => this.blocks(box, request) };
   constructor(
     obstacles: readonly Obstacle[] = [],
-    readonly base: LabelField | null = null,
+    readonly base: LabelObstacles | null = null,
     cell = 64,
   ) {
     this.#grid = new RectGrid<Entry>(cell);
@@ -218,14 +235,16 @@ export class LabelField {
         const top = candidate.y - candidate.anchorY * h;
         return { ...candidate, left: candidate.x - w / 2, right: candidate.x + w / 2, top, bottom: top + h };
       };
-      let taken: Placed | null = null;
-      for (const [index, candidate] of request.candidates.entries()) {
-        const box = rectOf(candidate);
-        if (box && !this.blocks(box, request)) {
-          taken = { key: request.key, candidate: index, ...box };
-          break;
-        }
-      }
+      const free = (index: number, test: Pick<LabelRequest, "owner" | "obstacles" | "inside">): Placed | null => {
+        const candidate = request.candidates[index];
+        const box = candidate === undefined ? null : rectOf(candidate);
+        return box && !this.blocks(box, test) ? { key: request.key, candidate: index, ...box } : null;
+      };
+      const n = request.candidates.length;
+      let taken: Placed | null = request.prefer === undefined ? null : free(request.prefer, request);
+      for (let index = 0; !taken && index < n; index++) taken = free(index, request);
+      if (request.force && request.clearOfLabels)
+        for (let index = 0; !taken && index < n; index++) taken = free(index, { owner: request.owner, obstacles: false });
       if (!taken && request.force) taken = { key: request.key, candidate: 0, ...rectOf(first)! };
       if (!taken) continue;
       placed.push(taken);

@@ -15,6 +15,7 @@ import {
   LABEL_PAD_PX,
   LabelField,
   lineHeight,
+  type LabelObstacles,
   type Box,
   type Candidate,
   type LabelRequest,
@@ -119,7 +120,12 @@ export function markObstacles(facility: FacilityItem, box: FacilityBox, scale: n
 }
 
 /** The text lies at least partly on a canvas of `width` by `height` pixels. */
-export function onCanvas(text: MapText, camera: LabelCamera, width: number, height: number): boolean {
+export function onCanvas(
+  text: Pick<MapText, "x" | "y" | "anchorY" | "width" | "height">,
+  camera: LabelCamera,
+  width: number,
+  height: number,
+): boolean {
   const x = camera.x + text.x * camera.scale,
     top = camera.y - text.y * camera.scale - text.anchorY * text.height;
   return x + text.width / 2 > 0 && x - text.width / 2 < width && top + text.height > 0 && top < height;
@@ -226,9 +232,12 @@ export class MapLabelCache {
   #signature: string | null = null;
   #texts: readonly MapText[] = [];
   #field = new LabelField();
-  /** The obstacles and texts of the last placement, which vehicle labels avoid (empty before the first). */
-  get field(): LabelField {
-    return this.#field;
+  /**
+   * The obstacles and texts of the last placement, which vehicle labels avoid (empty before the first), read only: a
+   * field placed over it cannot change it.
+   */
+  get field(): LabelObstacles {
+    return this.#field.view;
   }
   place(input: MapLabelInput): readonly MapText[] {
     const generation = staticGeneration(input.map);
@@ -262,12 +271,17 @@ export interface VehicleLabelInput {
   /** Pixels per metre. */
   scale: number;
   detail: Detail;
-  /** The vehicles whose labels are drawn (those on the canvas), in model order (natural id order). */
+  /** The vehicles whose labels are placed (those near the canvas), in model order (natural id order). */
   vehicles: readonly VehicleItem[];
   selected: string | null;
   /** The ids that carry a selection outline; a vehicle's label stands outside its outline. */
   outlined: ReadonlySet<string>;
   measure: Measure;
+  /**
+   * The place (`VehicleText.candidate`) each vehicle's label took on the previous frame, by vehicle id: kept while it
+   * is free. Absent or empty for a still or the first frame.
+   */
+  held?: ReadonlyMap<string, number>;
 }
 
 /** A vehicle's label as the scene draws it: centred on `x` in metres, above (`anchorY` 1) or below (0) `y`. */
@@ -278,20 +292,25 @@ export interface VehicleText {
   x: number;
   y: number;
   anchorY: number;
+  /** The place taken: 0 its old place, 1 the other side, 2 right, 3 left. */
+  candidate: number;
 }
 
 /**
  * The labels of the vehicles, placed after the map's texts (`mapLabels`) and against them, on every frame. `field` is
- * the field of the map's placement at the same scale (`MapLabelCache.field`), which this never changes. Order: the
- * selected vehicle, then the others in the order given. A label tries its place (above the vehicle at true size,
- * below its symbol otherwise), the other side, then right and left of the vehicle on its line. It takes the first that
- * meets no facility text, no vehicle label placed before it, no other vehicle's body, and no facility obstacle
- * (`facilityObstacles`, and the mark of a parking area or charging station, `markObstacles`) other than those that hold
- * the vehicle's centre more than a pixel inside their edges: what the vehicle stands in (a vehicle at a dock's mouth,
- * on its edge, is outside). When none is free it is drawn at its place anyway: a vehicle's label is never hidden. The
- * texts are in metres; they are placed in pixels from the world's origin like the map's.
+ * the field of the map's placement at the same scale (`MapLabelCache.field`), which this cannot change. Order: the
+ * selected vehicle, then the others in the order given. A label keeps the place it held on the previous frame
+ * (`held`) while that place is free, so a moving vehicle's label does not change side at every obstacle it meets;
+ * else it tries its place (above the vehicle at true size, below its symbol otherwise), the other side, then right
+ * and left of the vehicle on its line. A place is free when it meets no text placed before it (facility names and
+ * counts, node ids, vehicle labels), no other vehicle's body, and no facility obstacle (`facilityObstacles`, and the
+ * mark of a parking area or charging station, `markObstacles`) other than those that hold the vehicle's centre more
+ * than a pixel inside their edges: what the vehicle stands in (a vehicle at a dock's mouth, on its edge, is outside).
+ * When none is free it takes the first place that meets no text, over a footprint or a body, and when every place
+ * meets a text, its first: a vehicle's label is never hidden. The texts are in metres; they are placed in pixels from
+ * the world's origin like the map's.
  */
-export function vehicleLabels(input: VehicleLabelInput, field: LabelField): VehicleText[] {
+export function vehicleLabels(input: VehicleLabelInput, field: LabelObstacles): VehicleText[] {
   const { scale, detail, outlined, measure } = input;
   const selected = input.vehicles.filter((v) => v.id === input.selected),
     ordered = [...selected, ...input.vehicles.filter((v) => v.id !== input.selected)];
@@ -331,7 +350,10 @@ export function vehicleLabels(input: VehicleLabelInput, field: LabelField): Vehi
       ],
       obstacles: true,
       force: true,
+      clearOfLabels: true,
     });
+    const held = input.held?.get(vehicle.id);
+    if (held !== undefined) requests.at(-1)!.prefer = held;
   }
   return new LabelField(bodies, field).place(requests, measure).map((p) => ({
     key: p.key,
@@ -339,5 +361,6 @@ export function vehicleLabels(input: VehicleLabelInput, field: LabelField): Vehi
     x: p.x / scale,
     y: -p.y / scale,
     anchorY: p.anchorY,
+    candidate: p.candidate,
   }));
 }

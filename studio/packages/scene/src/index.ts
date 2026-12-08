@@ -17,6 +17,7 @@ import { PALETTE } from "./draw/palette";
 import { SCALE_BAR_TEXT, drawScaleBar } from "./draw/scale-bar";
 import { DRAWN, boundToSprite, drawBayLines, drawFacility, facilityBox, lineMark, type FacilityBox } from "./draw/facility";
 import { MapLabelCache, onCanvas, vehicleLabels } from "./draw/map-labels";
+import { lineHeight } from "./draw/labels";
 import { fitCamera } from "./draw/fit";
 import { drawOutlinedFill, drawOutlinedFrame, outlinedSignature, truckBox } from "./draw/holders";
 import { LABEL, drawVehicle, vehicleFrame } from "./draw/vehicle";
@@ -87,6 +88,11 @@ export interface EditorPointer {
 }
 /** The kinds of the map's facilities (a 0.18.0 `warehouse` is not one: it is drawn as any other glyph). */
 const FACILITIES = new Set(["buffer", "parking_area", "charging_station"]);
+/**
+ * Pixels beyond the canvas within which a vehicle's label is placed: the drawing margin of a vehicle (200 by 100)
+ * plus a label beside it, up to 32 bold characters (about 250 px), or above or below a large vehicle at true size.
+ */
+const LABEL_MARGIN_PX = { x: 480, y: 220 };
 // Viewer, editor and export scenes can coexist. Pixi's boolean destroy(true)
 // also clears global pools; only the last scene may release shared resources.
 let liveScenes = 0;
@@ -718,21 +724,38 @@ export class Scene {
       this.glyph(dynamic, item, scale);
       label(item);
     }
-    const drawnVehicles = spriteVehicles.filter((vehicle) => onScreen(vehicleFrame(vehicle, scale, detail)));
-    for (const vehicle of drawnVehicles) drawVehicle(dynamic, vehicle, scale, detail);
+    for (const vehicle of spriteVehicles)
+      if (onScreen(vehicleFrame(vehicle, scale, detail))) drawVehicle(dynamic, vehicle, scale, detail);
     // Vehicle labels are placed on every frame after the map's texts, against them, the facilities' boxes and one
-    // another (`vehicleLabels`); the map's placement is not changed by them.
+    // another (`vehicleLabels`); the map's placement is not changed by them. A label keeps the place it held on the
+    // previous frame while that place is free; the memory is dropped when the level of detail changes (the places
+    // above and below swap order) and holds only the vehicles labelled on this frame. The vehicles labelled are those
+    // within a wider margin than those drawn, as a label beside its vehicle reaches further than the vehicle.
     if (this.labels) {
-      const shown = new Map(drawnVehicles.map((vehicle) => [vehicle.id, vehicle.shown]));
+      if (detail !== this.#heldDetail) {
+        this.#held = new Map();
+        this.#heldDetail = detail;
+      }
+      const labelled = spriteVehicles.filter((vehicle) => {
+        const frame = vehicleFrame(vehicle, scale, detail),
+          sx = x + frame.x * scale,
+          sy = y - frame.y * scale;
+        return sx >= -LABEL_MARGIN_PX.x && sy >= -LABEL_MARGIN_PX.y && sx <= width + LABEL_MARGIN_PX.x && sy <= height + LABEL_MARGIN_PX.y;
+      });
+      const shown = new Map(labelled.map((vehicle) => [vehicle.id, vehicle.shown]));
       const texts = vehicleLabels(
-        { scale, detail, vehicles: drawnVehicles, selected: this.#selected, outlined, measure: this.#measure },
+        { scale, detail, vehicles: labelled, selected: this.#selected, outlined, measure: this.#measure, held: this.#held },
         this.#mapLabels.field,
       );
-      for (const text of texts)
-        this.#text(visible, text.key, text.content, text.x, text.y, LABEL[shown.get(text.vehicle)!], {
-          anchorY: text.anchorY,
-          bold: true,
-        });
+      this.#held = new Map(texts.map((text) => [text.vehicle, text.candidate]));
+      for (const text of texts) {
+        const box = { ...text, width: this.#measure(text.content, true, 12), height: lineHeight(12) };
+        if (onCanvas(box, this.#camera, width, height))
+          this.#text(visible, text.key, text.content, text.x, text.y, LABEL[shown.get(text.vehicle)!], {
+            anchorY: text.anchorY,
+            bold: true,
+          });
+      }
     }
     // Wait lines; the selected vehicle's is drawn thicker with the overlay.
     for (const line of map.waitLines)
@@ -785,6 +808,9 @@ export class Scene {
     text.visible = true;
   }
   readonly #mapLabels = new MapLabelCache();
+  /** The place each vehicle's label took on the last frame drawn, at the level of detail `#heldDetail`. */
+  #held: ReadonlyMap<string, number> = new Map();
+  #heldDetail: string | null = null;
   readonly #widths = new Map<string, number>();
   readonly #styles = new Map<string, TextStyle>();
   /** The width of a text as `#text` draws it, cached by weight, size and content. */
