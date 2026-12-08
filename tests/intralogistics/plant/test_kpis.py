@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 import simpy
 
+from simulatte._wire import FrozenMap
 from simulatte.events import DomainEvent
 from simulatte.failures import Diagnosis, RunFailure, fail
 from simulatte.intralogistics.agv import AGVState
@@ -416,7 +417,66 @@ def test_w82_the_oldest_open_wait_and_the_time_since_the_last_mission() -> None:
     assert [kpis[name] for name in measured] == [7.0, 5.0, 3.0]
 
 
-# --- AC-34 and Review Focus 3 and 5 ----------------------------------------------------------------------------------
+def test_w92_the_lines_wait_for_a_pick_up() -> None:
+    """W92: W = [10, 20) in SR-01 with two lines. A script emits the pallets created on the lines' stands and the
+    ``pallet.moved`` that takes each onto a vehicle (the collector reads each event alone). Line 1's pallet created at
+    4, before ``t_0``, is picked up at 13: clipped, it waits 3, not 9; its next pallet, created at 15, is still on the
+    stand at the end and waits 5. Line 2's pallet from 1 to 3 waited before the window; its next from 11 to 12 waits
+    1. So the shares are 8 / 10 and 1 / 10, and ``pickup_wait_share`` is their mean. A pallet created in a rack and
+    moved onto a vehicle counts nowhere. In a second run the script fails the run at 17 (R-08, W = [10, 17]) with
+    line 1's second pallet still waiting: it waits 2 up to the failure, so line 1's share is 5 / 7, line 2's 1 / 7."""
+    config = sr01_config().with_overrides({"run.warm_up": 10, "run.observation_duration": 10, "production.N_lines": 2})
+
+    def created(pallet: str, line: int) -> PalletCreated:
+        return PalletCreated(
+            pallet=pallet, sku="S1", holder=f"stand-L{line}", position=f"stand-L{line}/0", tags=FrozenMap({})
+        )
+
+    def picked(pallet: str, line: int) -> PalletMoved:
+        return PalletMoved(pallet=pallet, source=f"stand-L{line}/0", target="A-1")
+
+    def script() -> list[tuple[float, DomainEvent]]:
+        return [
+            (1.0, created("pallet-1", 2)),
+            (3.0, picked("pallet-1", 2)),
+            (4.0, created("pallet-2", 1)),
+            (11.0, created("pallet-3", 2)),
+            (12.0, picked("pallet-3", 2)),
+            (
+                12.0,
+                PalletCreated(pallet="pallet-9", sku="S1", holder="rack-W1", position="rack-W1/0", tags=FrozenMap({})),
+            ),
+            (13.0, picked("pallet-2", 1)),
+            (14.0, PalletMoved(pallet="pallet-9", source="rack-W1/0", target="A-1")),
+            (15.0, created("pallet-4", 1)),
+        ]
+
+    plant = empty_plant(config)
+    PlantKPIs(plant).attach(plant.env)
+    plant.env.process(emitting(plant.env, script()))
+    checked_run(plant, steps=STEPS)()
+    assert plant.env.now == 20.0
+    kpis = plant_kpis(plant)
+    shares = ("line-L1:pickup_wait_share", "line-L2:pickup_wait_share", "pickup_wait_share")
+    assert [kpis[name] for name in shares] == [approx(0.8), approx(0.1), approx(0.45)]
+
+    plant = empty_plant(config)
+    env = plant.env
+    PlantKPIs(plant).attach(env)
+
+    def failing() -> Iterator[simpy.Event]:
+        yield from emitting(env, script())
+        yield env.timeout(17.0 - env.now)
+        fail(env, "stalled", "a scripted failure", Diagnosis(time=float(env.now)))
+
+    env.process(failing())
+    with pytest.raises(RunFailure):
+        checked_run(plant, steps=STEPS)()
+    kpis = plant_kpis(plant)
+    assert [kpis[name] for name in shares] == [approx(5 / 7), approx(1 / 7), approx(3 / 7)]
+
+
+# --- AC-34 and Review Focus 3 and 5----------------------------------------------------------------------------------
 
 
 def test_ac34_no_order_due() -> None:
@@ -466,7 +526,7 @@ def test_kpis_attached_after_activation_are_refused() -> None:
     assert set(collectors.fleets) == set(collectors.traffic) == {"A", "B", "C"}
     assert all(isinstance(c, FleetKPIs) for c in collectors.fleets.values())
     assert all(isinstance(c, TrafficKPIs) for c in collectors.traffic.values())
-    with pytest.raises(ValueError, match="already produce 154 of these KPIs.*nothing was attached"):
+    with pytest.raises(ValueError, match="already produce 156 of these KPIs.*nothing was attached"):
         plant.attach_kpis()
     assert len(env.collectors) == 7
 
@@ -597,11 +657,15 @@ def expected_values(plant: Plant, events: list[DomainEvent]) -> dict[str, float]
     empty: dict[str, list[tuple[float, float]]] = defaultdict(list)
     counts: dict[str, float] = defaultdict(float)
     is_assigned: dict[str, float] = defaultdict(float)
+    stand_changes: dict[str, list[tuple[float, float]]] = defaultdict(list)
 
     def changed(holder: str, change: int, t: float) -> None:
         if holder.startswith("rack-"):
             counts["rack"] += change
             rack_changes.append((t, counts["rack"]))
+        elif holder.startswith("stand-"):
+            counts[holder] += change
+            stand_changes[holder].append((t, counts[holder]))
         elif holder.startswith("area-"):
             counts[holder] += change
             area_changes[holder].append((t, counts[holder]))
@@ -638,6 +702,11 @@ def expected_values(plant: Plant, events: list[DomainEvent]) -> dict[str, float]
         values[f"{area.id}:assigned_share"] = integral(assigned[area.id], start, end) / length
         values[f"{area.id}:assigned_empty_share"] = integral(empty[area.id], start, end) / length
     values["staging_pallets_mean"] = math.fsum(pallets)
+    waits = []  # W92: the time a finished pallet stands on its line's stand
+    for line in plant.lines:
+        waits.append(integral(stand_changes[line.stand.id], start, end) / length)
+        values[f"{line.id}:pickup_wait_share"] = waits[-1]
+    values["pickup_wait_share"] = math.fsum(waits) / len(waits)
 
     runs = missions_of(events)
     for t in ("a", "b", "c"):
@@ -721,6 +790,7 @@ def test_sr01_kpis_equal_the_values_of_the_events() -> None:
     assert {name: kpis.get(name) for name in expected} == {name: approx(value) for name, value in expected.items()}
     assert [kpis[f"{t}_missions"] for t in "abc"] == [6.0, 10.0, 6.0]
     assert [kpis[f"{t}_open_missions"] for t in "abc"] == [0.0] * 3 and "c_open_partial_mean" not in kpis
+    assert 0.0 < kpis["line-L1:pickup_wait_share"] == kpis["pickup_wait_share"] < 1.0  # W92: one line
     # W82: a run that does not stand still: no wait open at the end, the last mission concluded 36 s before it
     assert kpis["traffic_wait_open_max"] == 0.0 and 0.0 < kpis["time_since_last_mission"] < 900.0
     phases = [e for e in events if isinstance(e, ServicePhase) and e.distance and e.t >= 1500.0]

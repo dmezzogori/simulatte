@@ -1,13 +1,14 @@
-"""The plant's KPIs over the observation window (companion M-01 to M-13, R-05, R-08; design §6.6, W58, W82).
+"""The plant's KPIs over the observation window (companion M-01 to M-13, R-05, R-08; design §6.6, W58, W82, W92).
 
 :class:`PlantKPIs` is a :class:`~simulatte.kpi.Collector` scoped to the plant's coordinator: its scalars are keyed
-``"coordinator/<name>"``. It computes the measures of companion §14 that are the plant's (M-02 to M-09, M-11, M-13)
-from the events alone and from the static description of the plant taken when it is built (the docks, the racks and
-their slots, the staging areas, the holders of each mission type, the vehicles of each fleet and the arc lengths of the
-plant's network); it never reads state that a later event changes, so attaching it changes no digest, draw or decision
-(R-05). Vehicle time by exclusive state (M-10) and traffic and energy (M-12) are plan 1's ``FleetKPIs`` and
-``TrafficKPIs``, which :meth:`Plant.attach_kpis <simulatte.intralogistics.plant.builder.Plant.attach_kpis>` attaches
-for every fleet with this collector (:class:`PlantCollectors`).
+``"coordinator/<name>"``. It computes the measures of companion §14 that are the plant's (M-02 to M-09, M-11, M-13) and
+the lines' wait for a pick-up (W92) from the events alone and from the static description of the plant taken when it is
+built (the docks, the racks and their slots, the staging areas, the lines and their stands, the holders of each mission
+type, the vehicles of each fleet and the arc lengths of the plant's network); it never reads state that a later event
+changes, so attaching it changes no digest, draw or decision (R-05). Vehicle time by exclusive state (M-10) and traffic
+and energy (M-12) are plan 1's ``FleetKPIs`` and ``TrafficKPIs``, which
+:meth:`Plant.attach_kpis <simulatte.intralogistics.plant.builder.Plant.attach_kpis>` attaches for every fleet with this
+collector (:class:`PlantCollectors`).
 """
 
 from __future__ import annotations
@@ -221,6 +222,13 @@ _FIXED: tuple[KPI, ...] = (
         "fraction",
         "Mean over the staging areas of their share of time assigned and empty.",
     ),
+    # W92: the production lines' wait for a pick-up
+    _weighted(
+        "pickup_wait_share",
+        "fraction",
+        "Mean over the production lines of their share of time with a finished pallet on the stand waiting for its "
+        "pick-up (W92).",
+    ),
     # M-13 (W82): a standstill made visible
     _kpi(
         "traffic_wait_open_max",
@@ -378,6 +386,12 @@ class PlantKPIs(Collector):
       ``order.assigned`` to ``area.freed``) and ``<area id>:assigned_empty_share`` (assigned and holding no pallet);
       ``staging_pallets_mean`` the pallets of all areas, ``staging_assigned_share`` and
       ``staging_assigned_empty_share`` the means of the areas' shares.
+    - Production lines (W92): per line ``<line id>:pickup_wait_share``, the time a finished pallet stands on the line's
+      stand waiting for its pick-up, from its ``pallet.created`` there to the ``pallet.moved`` that takes it onto the
+      vehicle, clipped to the window, over `D` (a stand holds one pallet); ``pickup_wait_share`` the mean of the lines'
+      shares, the time summed over the lines over ``N_lines x D``. The time itself is the share times
+      ``observed_duration``. A pallet on the stand at the window's end counts up to the end, the failure's instant
+      after a failure.
     - Missions (M-09), for ``t`` in ``a``, ``b``, ``c`` (the origin a stand, a rack, a staging area), over the missions
       concluded in the window: ``<t>_missions``, ``<t>_mission_time_mean`` (confirmation to conclusion),
       ``<t>_active_time_mean`` (first start to conclusion), ``<t>_loaded_distance_mean`` and
@@ -415,7 +429,7 @@ class PlantKPIs(Collector):
         *(kpi for t in MISSION_TYPES for kpi in _mission_kpis(t)),
         *_occupancy_kpis("", "the plant"),
     )
-    """The KPIs whose names do not depend on the plant; an instance adds those of its staging areas and fleets."""
+    """The KPIs whose names do not depend on the plant; an instance adds those of its areas, fleets and lines."""
     subscribes: ClassVar = (
         OrderIssued,
         OrderCompleted,
@@ -468,6 +482,7 @@ class PlantKPIs(Collector):
             for target, _ in graph.outgoing(node)
         }
         self._area_ids = frozenset(self._areas)
+        self._lines = {line.stand.id: line.id for line in plant.lines}  # stand id -> its line's id (W92)
         rack_positions = [position for rack in plant.racks for position in rack.positions]
         self._values: dict[str, float] = {
             "rack:present": float(sum(p.pallet is not None for p in rack_positions)),
@@ -479,6 +494,8 @@ class PlantKPIs(Collector):
             self._values[f"area:{area.id}:pallets"] = float(len(area.pallets()))
             self._values[f"area:{area.id}:assigned"] = 0.0
             self._values[f"area:{area.id}:empty"] = 0.0
+        for line in plant.lines:
+            self._values[f"line:{line.id}:waiting"] = float(len(line.stand.pallets()))
         for key in self._fleets:
             self._values[f"occupied:{key}"] = 0.0
             self._values[f"productive:{key}"] = 0.0
@@ -517,6 +534,14 @@ class PlantKPIs(Collector):
                 )
             ),
             *(kpi for key in self._fleets for kpi in _occupancy_kpis(f"{key}:", f"fleet {key}")),
+            *(
+                _weighted(
+                    f"{line}:pickup_wait_share",
+                    "fraction",
+                    f"Share of time a finished pallet of {line} stands on its stand waiting for its pick-up (W92).",
+                )
+                for line in self._lines.values()
+            ),
         )
 
     def attach(self, env: Environment) -> PlantKPIs:
@@ -559,6 +584,8 @@ class PlantKPIs(Collector):
         elif holder in self._area_ids:
             self._add(f"area:{holder}:pallets", t, change)
             self._area_empty(holder, t)
+        elif holder in self._lines:
+            self._add(f"line:{self._lines[holder]}:waiting", t, change)
 
     def _area_empty(self, area: str, t: float) -> None:
         values = self._values
@@ -823,6 +850,11 @@ class PlantKPIs(Collector):
         values["staging_pallets_mean"] = math.fsum(means[f"area:{area}:pallets"] for area in self._areas)
         values["staging_assigned_share"] = math.fsum(shares) / len(shares)
         values["staging_assigned_empty_share"] = math.fsum(empties) / len(empties)
+        waits = []
+        for line in self._lines.values():
+            waits.append(means[f"line:{line}:waiting"])
+            values[f"{line}:pickup_wait_share"] = waits[-1]
+        values["pickup_wait_share"] = math.fsum(waits) / len(waits)
         occupied, productive = [], []
         for key, size in self._fleets.items():
             occupied.append(means[f"occupied:{key}"])
