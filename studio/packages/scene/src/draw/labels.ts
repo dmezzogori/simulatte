@@ -2,10 +2,11 @@
  * The label placer of the map: pure, in pixels (x right, y down) of any origin, with no dependency on Pixi.
  *
  * Requests are placed greedily in the order given. A request takes the first of its candidates whose rectangle
- * overlaps no label placed before it and, unless it ignores obstacles, no obstacle other than its owner's; a request
- * with no such candidate is hidden, or, when forced, takes its first candidate anyway. Every request is placed: the
- * placement does not depend on what a canvas shows, so the scene places a whole map once in pixels relative to the
- * world's origin and only culls what it draws. Collisions are looked up in a hashed uniform grid, so the cost is
+ * overlaps no label placed before it and, unless it ignores obstacles, no obstacle other than its owner's or one that
+ * holds its `inside` point; a request with no such candidate is hidden, or, when forced, takes its first candidate
+ * anyway. Labels are placed into a `LabelField`, which may lie over a base field that it avoids and never changes.
+ * Every request is placed: the placement does not depend on what a canvas shows, so the scene places a whole map once
+ * in pixels relative to the world's origin and only culls what it draws. Collisions are looked up in a hashed uniform grid, so the cost is
  * linear in the labels and obstacles, except for rectangles of more than 64 cells, which every query scans (none in
  * today's models; quadratic in their number).
  */
@@ -53,6 +54,11 @@ export interface LabelRequest {
   obstacles: boolean;
   /** Shown even when no candidate fits, at its first. */
   force: boolean;
+  /**
+   * A point: the label may cover the obstacles that hold it more than `INSIDE_PX` inside their edges (what a vehicle
+   * stands in; a vehicle on an edge, at a dock's mouth, stands outside).
+   */
+  inside?: { x: number; y: number };
 }
 
 /** A placed label: its anchor and its rectangle, `LABEL_PAD_PX` wider on each side than its text. */
@@ -73,6 +79,9 @@ export interface PlaceOptions {
 
 /** Pixels by which two rectangles must overlap to count: texts placed a line apart only touch, up to rounding. */
 const OVERLAP_EPS = 1e-6;
+
+/** Pixels by which an obstacle must hold a request's `inside` point for the label to cover it. */
+export const INSIDE_PX = 1;
 
 /** Pixels added on each side of a label along its line: two ids that would only touch stay apart. */
 export const LABEL_PAD_PX = 2;
@@ -154,49 +163,86 @@ interface Entry extends Box {
   owner: string | null;
 }
 
+/**
+ * The obstacles and the labels placed so far, against which further requests are placed. A field may lie over a
+ * `base` field, which its requests avoid as well but which it never changes: the scene keeps the field of a map's
+ * placement and places the vehicle labels of each frame in a fresh field over it.
+ */
+export class LabelField {
+  readonly #grid: RectGrid<Entry>;
+  constructor(
+    obstacles: readonly Obstacle[] = [],
+    readonly base: LabelField | null = null,
+    cell = 64,
+  ) {
+    this.#grid = new RectGrid<Entry>(cell);
+    this.add(obstacles);
+  }
+  /** Adds obstacles; labels placed before are not moved. */
+  add(obstacles: readonly Obstacle[]): void {
+    for (const o of obstacles) this.#grid.insert({ left: o.left, top: o.top, right: o.right, bottom: o.bottom, owner: o.owner });
+  }
+  /**
+   * The box meets a placed label, or, unless `request` ignores obstacles, an obstacle that is not its owner's and does
+   * not hold its `inside` point (`LabelRequest.inside`).
+   */
+  blocks(box: Box, request: Pick<LabelRequest, "owner" | "obstacles" | "inside">): boolean {
+    const { inside } = request;
+    const holds = (e: Box): boolean =>
+      inside !== undefined &&
+      e.left + INSIDE_PX < inside.x &&
+      inside.x < e.right - INSIDE_PX &&
+      e.top + INSIDE_PX < inside.y &&
+      inside.y < e.bottom - INSIDE_PX;
+    return (
+      this.#grid.hits(box, (e) => e.owner === null || (request.obstacles && e.owner !== request.owner && !holds(e))) ||
+      (this.base?.blocks(box, request) ?? false)
+    );
+  }
+  /** Places `requests` in their order (module comment) and adds them to this field; the placed labels in order. */
+  place(requests: readonly LabelRequest[], measure: Measure): Placed[] {
+    const placed: Placed[] = [],
+      byKey = new Map<string, Placed>();
+    for (const request of requests) {
+      const first = request.candidates[0];
+      if (!first || "beside" in first) continue;
+      const w = measure(request.content, request.bold, request.size) + 2 * LABEL_PAD_PX,
+        h = lineHeight(request.size) * request.content.split("\n").length;
+      const rectOf = (candidate: Candidate): (Anchor & Box) | null => {
+        if ("beside" in candidate) {
+          const other = byKey.get(candidate.beside);
+          if (!other) return null;
+          const left = other.right + candidate.gap;
+          return { x: left + w / 2, y: other.y, anchorY: other.anchorY, left, right: left + w, top: other.top, bottom: other.top + h };
+        }
+        const top = candidate.y - candidate.anchorY * h;
+        return { ...candidate, left: candidate.x - w / 2, right: candidate.x + w / 2, top, bottom: top + h };
+      };
+      let taken: Placed | null = null;
+      for (const [index, candidate] of request.candidates.entries()) {
+        const box = rectOf(candidate);
+        if (box && !this.blocks(box, request)) {
+          taken = { key: request.key, candidate: index, ...box };
+          break;
+        }
+      }
+      if (!taken && request.force) taken = { key: request.key, candidate: 0, ...rectOf(first)! };
+      if (!taken) continue;
+      placed.push(taken);
+      byKey.set(request.key, taken);
+      this.#grid.insert({ left: taken.left, top: taken.top, right: taken.right, bottom: taken.bottom, owner: null });
+    }
+    return placed;
+  }
+}
+
 /** Places `requests` in their order around `obstacles` (module comment); the placed labels in request order. */
 export function placeLabels(
   requests: readonly LabelRequest[],
   obstacles: readonly Obstacle[],
   options: PlaceOptions,
 ): Placed[] {
-  const { measure } = options;
-  const grid = new RectGrid<Entry>(options.cell ?? 64);
-  for (const o of obstacles) grid.insert({ left: o.left, top: o.top, right: o.right, bottom: o.bottom, owner: o.owner });
-  const placed: Placed[] = [],
-    byKey = new Map<string, Placed>();
-  for (const request of requests) {
-    const first = request.candidates[0];
-    if (!first || "beside" in first) continue;
-    const w = measure(request.content, request.bold, request.size) + 2 * LABEL_PAD_PX,
-      h = lineHeight(request.size) * request.content.split("\n").length;
-    const rectOf = (candidate: Candidate): (Anchor & Box) | null => {
-      if ("beside" in candidate) {
-        const other = byKey.get(candidate.beside);
-        if (!other) return null;
-        const left = other.right + candidate.gap;
-        return { x: left + w / 2, y: other.y, anchorY: other.anchorY, left, right: left + w, top: other.top, bottom: other.top + h };
-      }
-      const top = candidate.y - candidate.anchorY * h;
-      return { ...candidate, left: candidate.x - w / 2, right: candidate.x + w / 2, top, bottom: top + h };
-    };
-    const blocked = (box: Box): boolean =>
-      grid.hits(box, (e) => e.owner === null || (request.obstacles && e.owner !== request.owner));
-    let taken: Placed | null = null;
-    for (const [index, candidate] of request.candidates.entries()) {
-      const box = rectOf(candidate);
-      if (box && !blocked(box)) {
-        taken = { key: request.key, candidate: index, ...box };
-        break;
-      }
-    }
-    if (!taken && request.force) taken = { key: request.key, candidate: 0, ...rectOf(first)! };
-    if (!taken) continue;
-    placed.push(taken);
-    byKey.set(request.key, taken);
-    grid.insert({ left: taken.left, top: taken.top, right: taken.right, bottom: taken.bottom, owner: null });
-  }
-  return placed;
+  return new LabelField(obstacles, null, options.cell ?? 64).place(requests, options.measure);
 }
 
 /** A deterministic width, for the tests: 0.6 of the size per character, 0.65 bold. */

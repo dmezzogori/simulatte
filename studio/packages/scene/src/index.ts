@@ -16,14 +16,13 @@ import { drawNode } from "./draw/node";
 import { PALETTE } from "./draw/palette";
 import { SCALE_BAR_TEXT, drawScaleBar } from "./draw/scale-bar";
 import { DRAWN, boundToSprite, drawBayLines, drawFacility, facilityBox, lineMark, type FacilityBox } from "./draw/facility";
-import { MapLabelCache, onCanvas } from "./draw/map-labels";
+import { MapLabelCache, onCanvas, vehicleLabels } from "./draw/map-labels";
 import { fitCamera } from "./draw/fit";
 import { drawOutlinedFill, drawOutlinedFrame, outlinedSignature, truckBox } from "./draw/holders";
-import { LABEL, drawVehicle, ringPx, vehicleFrame, vehicleText } from "./draw/vehicle";
+import { LABEL, drawVehicle, vehicleFrame } from "./draw/vehicle";
 import { onMap, pickMap } from "./draw/pick";
 import { drawHeld, drawWaitLine } from "./draw/traffic";
 import {
-  OUTLINE_REACH_PX,
   drawOverlay,
   drawRouteAhead,
   outlineBays,
@@ -660,7 +659,6 @@ export class Scene {
       drawFacility(dynamic, facility, box, nodesById, scale, detail);
       if (outlined.has(facility.id)) outlineBays(dynamic, facility, nodesById, scale, detail);
     }
-    const px = 1 / scale;
     for (const port of projection.ports) dynamic.circle(port.x, port.y, 3 / scale).fill(PALETTE.port);
     if (this.#renderers.has("node"))
       for (const item of nodes) {
@@ -720,21 +718,19 @@ export class Scene {
       this.glyph(dynamic, item, scale);
       label(item);
     }
-    for (const vehicle of spriteVehicles) {
-      const frame = vehicleFrame(vehicle, scale, detail);
-      if (!onScreen(frame)) continue;
-      drawVehicle(dynamic, vehicle, scale, detail);
-      const fill = LABEL[vehicle.shown],
-        reach =
-          (vehicle.shown === "waiting" ? ringPx(frame, scale) : (Math.hypot(frame.length, frame.width) / 2) * scale) +
-          (outlined.has(vehicle.id) ? OUTLINE_REACH_PX : 0);
-      if (detail === "true")
-        this.#text(visible, `${vehicle.id}\u0000line`, vehicleText(vehicle, detail), frame.x, frame.y + (reach + 2) * px, fill, {
-          anchorY: 1,
-          bold: true,
-        });
-      else if (vehicle.short)
-        this.#text(visible, `${vehicle.id}\u0000short`, vehicleText(vehicle, detail), frame.x, frame.y - (reach + 1) * px, fill, {
+    const drawnVehicles = spriteVehicles.filter((vehicle) => onScreen(vehicleFrame(vehicle, scale, detail)));
+    for (const vehicle of drawnVehicles) drawVehicle(dynamic, vehicle, scale, detail);
+    // Vehicle labels are placed on every frame after the map's texts, against them, the facilities' boxes and one
+    // another (`vehicleLabels`); the map's placement is not changed by them.
+    if (this.labels) {
+      const shown = new Map(drawnVehicles.map((vehicle) => [vehicle.id, vehicle.shown]));
+      const texts = vehicleLabels(
+        { scale, detail, vehicles: drawnVehicles, selected: this.#selected, outlined, measure: this.#measure },
+        this.#mapLabels.field,
+      );
+      for (const text of texts)
+        this.#text(visible, text.key, text.content, text.x, text.y, LABEL[shown.get(text.vehicle)!], {
+          anchorY: text.anchorY,
           bold: true,
         });
     }

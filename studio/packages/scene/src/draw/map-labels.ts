@@ -1,4 +1,4 @@
-import { staticGeneration, type Detail, type FacilityItem, type MapModel, type MapNode } from "../map/model";
+import { staticGeneration, type Detail, type FacilityItem, type MapModel, type MapNode, type VehicleItem } from "../map/model";
 import { ownerOf } from "../map/overlay";
 import {
   BAY_PX,
@@ -11,10 +11,19 @@ import {
   type Rect,
   type TextAnchor,
 } from "./facility";
-import { LABEL_PAD_PX, placeLabels, type Box, type Candidate, type LabelRequest, type Measure, type Obstacle } from "./labels";
+import {
+  LABEL_PAD_PX,
+  LabelField,
+  lineHeight,
+  type Box,
+  type Candidate,
+  type LabelRequest,
+  type Measure,
+  type Obstacle,
+} from "./labels";
 import { NODE_PX } from "./node";
-import { outlinedBox } from "./overlay";
-import { clipLabel } from "./vehicle";
+import { clipLabel, ringPx, vehicleFrame, vehicleText } from "./vehicle";
+import { OUTLINE_REACH_PX, outlinedBox } from "./overlay";
 
 /** Pixels between a facility's name and its count when the count goes beside it. */
 const BESIDE_GAP_PX = 6;
@@ -94,6 +103,21 @@ export function facilityObstacles(
   return found;
 }
 
+/**
+ * The "P" of a parking area or the bolt of a charging station, a square of the mark's height in pixels from the world's
+ * origin. A vehicle's label may cover the box of the facility it stands in, but not its mark, which does not hold it.
+ */
+export function markObstacles(facility: FacilityItem, box: FacilityBox, scale: number): Obstacle[] {
+  if (facility.kind !== "parking_area" && facility.kind !== "charging_station") return [];
+  const half = box.markSize / 2;
+  return [
+    {
+      ...screenBox({ x: box.mark.x, y: box.mark.y, hw: half, hh: half, rotation: 0 }, { x: 0, y: 0, scale }),
+      owner: facility.id,
+    },
+  ];
+}
+
 /** The text lies at least partly on a canvas of `width` by `height` pixels. */
 export function onCanvas(text: MapText, camera: LabelCamera, width: number, height: number): boolean {
   const x = camera.x + text.x * camera.scale,
@@ -111,9 +135,14 @@ const NAME = "\u0000name",
  * always shown); the names, then the counts, of the other facilities, in model order, which is natural id order; the
  * ids of the other nodes, in model order. Names and counts avoid placed labels and the boxes of the other facilities
  * (`facilityObstacles`); a node's id avoids placed labels only, since it is drawn inside what holds the node. Vehicle
- * labels are not placed: they move with every frame.
+ * labels are placed after these, on every frame, by `vehicleLabels`.
  */
 export function mapLabels(input: MapLabelInput): MapText[] {
+  return layoutMap(input).texts;
+}
+
+/** The texts of `mapLabels`, and the field of the facilities' obstacles and those texts that vehicle labels avoid. */
+function layoutMap(input: MapLabelInput): { texts: MapText[]; field: LabelField } {
   const { map, scale, facilities, boxes, outlined, selected } = input;
   const toPixels = (p: TextAnchor): TextAnchor => ({ x: p.x * scale, y: -p.y * scale, anchorY: p.anchorY });
   const obstacles = facilities.flatMap((facility, i) => facilityObstacles(facility, boxes[i]!, input));
@@ -174,7 +203,8 @@ export function mapLabels(input: MapLabelInput): MapText[] {
   }
   for (const node of input.nodes)
     if (node !== selectedNode) request(node.id, "node", clipLabel(node.id), null, [nodeAnchor(node)], { obstacles: false });
-  return placeLabels(requests, obstacles, { measure: input.measure }).map((p) => ({
+  const field = new LabelField(obstacles);
+  const texts = field.place(requests, input.measure).map((p) => ({
     ...contents.get(p.key)!,
     x: p.x / scale,
     y: -p.y / scale,
@@ -182,6 +212,9 @@ export function mapLabels(input: MapLabelInput): MapText[] {
     width: p.right - p.left - 2 * LABEL_PAD_PX,
     height: p.bottom - p.top,
   }));
+  // the marks are added after the facility texts are placed, which they do not move: only vehicle labels avoid them
+  field.add(facilities.flatMap((facility, i) => markObstacles(facility, boxes[i]!, scale)));
+  return { texts, field };
 }
 
 /**
@@ -192,6 +225,11 @@ export function mapLabels(input: MapLabelInput): MapText[] {
 export class MapLabelCache {
   #signature: string | null = null;
   #texts: readonly MapText[] = [];
+  #field = new LabelField();
+  /** The obstacles and texts of the last placement, which vehicle labels avoid (empty before the first). */
+  get field(): LabelField {
+    return this.#field;
+  }
   place(input: MapLabelInput): readonly MapText[] {
     const generation = staticGeneration(input.map);
     const signature =
@@ -210,9 +248,96 @@ export class MapLabelCache {
             }),
           ]);
     if (signature === null || signature !== this.#signature) {
-      this.#texts = mapLabels(input);
+      ({ texts: this.#texts, field: this.#field } = layoutMap(input));
       this.#signature = signature;
     }
     return this.#texts;
   }
+}
+
+/** Pixels between a vehicle's reach and its label: above or beside it at true size, below or beside it as a symbol. */
+const VEHICLE_GAP_PX = { true: 2, symbol: 1 } as const;
+
+export interface VehicleLabelInput {
+  /** Pixels per metre. */
+  scale: number;
+  detail: Detail;
+  /** The vehicles whose labels are drawn (those on the canvas), in model order (natural id order). */
+  vehicles: readonly VehicleItem[];
+  selected: string | null;
+  /** The ids that carry a selection outline; a vehicle's label stands outside its outline. */
+  outlined: ReadonlySet<string>;
+  measure: Measure;
+}
+
+/** A vehicle's label as the scene draws it: centred on `x` in metres, above (`anchorY` 1) or below (0) `y`. */
+export interface VehicleText {
+  key: string;
+  vehicle: string;
+  content: string;
+  x: number;
+  y: number;
+  anchorY: number;
+}
+
+/**
+ * The labels of the vehicles, placed after the map's texts (`mapLabels`) and against them, on every frame. `field` is
+ * the field of the map's placement at the same scale (`MapLabelCache.field`), which this never changes. Order: the
+ * selected vehicle, then the others in the order given. A label tries its place (above the vehicle at true size,
+ * below its symbol otherwise), the other side, then right and left of the vehicle on its line. It takes the first that
+ * meets no facility text, no vehicle label placed before it, no other vehicle's body, and no facility obstacle
+ * (`facilityObstacles`, and the mark of a parking area or charging station, `markObstacles`) other than those that hold
+ * the vehicle's centre more than a pixel inside their edges: what the vehicle stands in (a vehicle at a dock's mouth,
+ * on its edge, is outside). When none is free it is drawn at its place anyway: a vehicle's label is never hidden. The
+ * texts are in metres; they are placed in pixels from the world's origin like the map's.
+ */
+export function vehicleLabels(input: VehicleLabelInput, field: LabelField): VehicleText[] {
+  const { scale, detail, outlined, measure } = input;
+  const selected = input.vehicles.filter((v) => v.id === input.selected),
+    ordered = [...selected, ...input.vehicles.filter((v) => v.id !== input.selected)];
+  const requests: LabelRequest[] = [],
+    bodies: Obstacle[] = [],
+    content = new Map<string, { vehicle: string; content: string }>();
+  const h = lineHeight(SIZE),
+    gap = VEHICLE_GAP_PX[detail];
+  for (const vehicle of ordered) {
+    const frame = vehicleFrame(vehicle, scale, detail),
+      reach =
+        (vehicle.shown === "waiting" ? ringPx(frame, scale) : (Math.hypot(frame.length, frame.width) / 2) * scale) +
+        (outlined.has(vehicle.id) ? OUTLINE_REACH_PX : 0);
+    const x = frame.x * scale,
+      y = -frame.y * scale;
+    // the body's axis-aligned box (a waiting vehicle's ring is not an obstacle)
+    const body = { x: frame.x, y: frame.y, hw: frame.length / 2, hh: frame.width / 2, rotation: frame.heading };
+    bodies.push({ ...screenBox(body, { x: 0, y: 0, scale }), owner: vehicle.id });
+    const text = vehicleText(vehicle, detail);
+    if (!text) continue;
+    const side = reach + gap + measure(text, true, SIZE) / 2 + LABEL_PAD_PX;
+    const above = { x, y: y - reach - gap, anchorY: 1 },
+      below = { x, y: y + reach + gap, anchorY: 0 };
+    const key = `${vehicle.id}\u0000${detail === "true" ? "line" : "short"}`;
+    content.set(key, { vehicle: vehicle.id, content: text });
+    requests.push({
+      key,
+      content: text,
+      bold: true,
+      size: SIZE,
+      owner: vehicle.id,
+      inside: { x, y },
+      candidates: [
+        ...(detail === "true" ? [above, below] : [below, above]),
+        { x: x + side, y: y - h / 2, anchorY: 0 },
+        { x: x - side, y: y - h / 2, anchorY: 0 },
+      ],
+      obstacles: true,
+      force: true,
+    });
+  }
+  return new LabelField(bodies, field).place(requests, measure).map((p) => ({
+    key: p.key,
+    ...content.get(p.key)!,
+    x: p.x / scale,
+    y: -p.y / scale,
+    anchorY: p.anchorY,
+  }));
 }
