@@ -448,6 +448,10 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
         if line.startswith(("| SR-01 | 20261129 | A ", "| SR-02 | 20261129 | A "))
     )
     assert sr01.endswith("| 0 / 0 | - |") and not sr02.endswith("| - |")
+    # W93: the rows of the two KPI tables (no platform column; fixed demand) are the guide's reference table's
+    guide = Path(plant_reference_table.__file__).resolve().parents[1].joinpath("docs/guides/plant.md").read_text()
+    kpi_rows = [line for line in captured.out.split("**Orders, missions")[1].splitlines() if line.startswith("| SR-0")]
+    assert len(kpi_rows) == 4 and all(row in guide for row in kpi_rows)
 
 
 def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
