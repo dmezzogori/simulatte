@@ -1,5 +1,5 @@
-"""The plant's KPIs over the observation window (companion M-01 to M-13, R-05, R-08, AC-18, AC-19, AC-34; design §6.6;
-plan 3c Task 46; W82).
+"""The plant's KPIs over the observation window (companion M-01 to M-14, R-05, R-08, AC-18, AC-19, AC-34; design §6.6;
+plan 3c Task 46; W82, W92).
 
 The values of SR-01 are computed here from the run's events, independently of the collector: from the event payloads
 and the holders' id prefixes, never from the collector's tables.
@@ -444,10 +444,10 @@ def test_w92_the_lines_wait_for_a_pick_up() -> None:
             (12.0, picked("pallet-3", 2)),
             (
                 12.0,
-                PalletCreated(pallet="pallet-9", sku="S1", holder="rack-W1", position="rack-W1/0", tags=FrozenMap({})),
+                PalletCreated(pallet="pallet-9", sku="S1", holder="rack-W0", position="rack-W0/0", tags=FrozenMap({})),
             ),
             (13.0, picked("pallet-2", 1)),
-            (14.0, PalletMoved(pallet="pallet-9", source="rack-W1/0", target="A-1")),
+            (14.0, PalletMoved(pallet="pallet-9", source="rack-W0/0", target="A-1")),
             (15.0, created("pallet-4", 1)),
         ]
 
