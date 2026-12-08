@@ -23,8 +23,10 @@ Current uv writes the interpreter it finds newest into `requires-python` (`>=3.1
 **From a release** (0.19.0 or later), install it into the project:
 
 ```bash
-uv add simulatte
+uv add "simulatte[studio]"
 ```
+
+The `studio` extra holds the viewer that step 9 uses, and it belongs here and not later: an experiment records the installed runtime, the interpreter and every installed package with its version and files, in each replication, and adding or changing a package afterwards changes the identity of every replication. The same experiment file then runs all its replications again (`reused 0` instead of reusing the earlier results), and `simulatte replay` of a replication made before the change answers `Installed runtime changed after preparation` (the [experiments guide](../guides/experiments.md#replays) lists it).
 
 **From a checkout** of the repository, before the release. This is a different route, with two traps, so read this note first.
 
@@ -32,7 +34,7 @@ uv add simulatte
 >
 > ```bash
 > uv venv
-> uv pip install --editable <checkout>
+> uv pip install --editable "<checkout>[studio]"
 > export UV_NO_SYNC=1
 > ```
 
@@ -460,7 +462,7 @@ Replace the contents of `pyproject.toml` with the following. It lists the depend
 name = "plant-tutorial"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["simulatte"]
+dependencies = ["simulatte[studio]"]
 
 [tool.simulatte.bundle]
 include = ["model.py", "plant_reference.py", "plant_user_policy.py"]
@@ -540,7 +542,34 @@ After the two tables come the hashes of each replication's demand trace by repli
 
 **Read a replication that stood still before you average it.** A run that stops for good with no failure, a vehicle that waits behind another that nothing will move for instance, is not a failed replication and is averaged with the good ones. Three KPIs show it (`coordinator/traffic_wait_open_max`, `coordinator/time_since_last_mission` and the fleets' `stuck_waits`); the guide's [Failures](../guides/plant.md#failures) shows how to select such replications and exclude them (a long `time_since_last_mission` alone marks a lull of the demand, so the guide's filter reads it only while work is pending). The experiment file of step 8 lists three other KPIs, which the filter does not read: to use it on this experiment's replications, add to `"kpis"` the names it reads, `coordinator/traffic_wait_open_max`, `coordinator/time_since_last_mission`, `coordinator/orders_incomplete`, `coordinator/backlog_past_deadline`, `coordinator/yard_wait_open_count` and `fleet-A/stuck_waits`, `fleet-B/stuck_waits`, `fleet-C/stuck_waits`, or leave the list empty (the table is then long). A replication that does fail (`deadlock` and the other kinds) is listed apart with its kind and instant, never averaged and never replaced. With a failed replication, compare the policies through the paired rows: each pointwise row is over the replications that its configuration completed, so two of them can be over different replications (the results then say so under the first table), while a paired row is over the indices that both completed.
 
-## 9. What to trust, and what is known to fail
+## 9. See a run
+
+The replications of step 8 recorded their KPIs and a digest, not their events (the experiment's level is `kpi`), so there is nothing to watch in them yet. `simulatte replay` runs one replication again at `full` level, compares it with the original and keeps its trace, and `simulatte view` opens that trace in the viewer.
+
+The replay takes the replication's **request id**, which is neither the run id nor the attempt id that `results` shows. Read it from the store, once the experiment has ended (one process owns the store at a time); `RUN_ID` is the one of step 8, and the three numbers on each line are the configuration, the replication index and the request id:
+
+```bash
+uv run python -c "
+from simulatte.execution.store import RunStore
+with RunStore.open('.simulatte') as store:
+    for item in store.replications('RUN_ID'):
+        print(item['configuration'], item['index'], item['request_id'])
+"
+```
+
+```bash
+uv run simulatte replay REQUEST_ID
+```
+
+It reruns the replication, which takes a few seconds, and prints one line, `verified: replay <replay id> of <request id> attempt <attempt id> at <project>/.simulatte/results/<attempt id>`, with exit code 0: the replay reproduced the original's digest and KPIs. The trace is the file `run.simtrace` of that directory:
+
+```bash
+uv run simulatte view .simulatte/results/ATTEMPT_ID/run.simtrace
+```
+
+The viewer serves `127.0.0.1` until you stop it with Ctrl-C and opens your browser; `--no-browser` prints a one-use link instead, to paste into one. It draws the plant as a map, with its racks, staging areas, docks and trucks, the vehicles and the traffic waits, and a panel that lists them (the [Studio page](../development/studio.md) describes it). Without the `studio` extra the command stops with `Studio requires optional dependencies: pip install "simulatte[studio]"` (exit code 2), which is why step 0 installs it. From a checkout, whose package carries no built viewer, it stops with `Studio assets missing or stale. Run pnpm --dir studio build && uv run python studio/scripts/package_assets.py` (exit code 2); the release's wheel contains them.
+
+## 10. What to trust, and what is known to fail
 
 - **The demand is not portable across platforms, the trace is.** The orders of a seed were equal across CPython 3.12 to 3.15 and PyPy 3.12 on one platform (macOS arm64) and differed between macOS and Linux in 3 of 42 streams of 400 orders, from one order on. Compare policies on one trace or on one machine, and name the hashes of the traces of a result you publish (the results of step 8 list them).
 - **`WaitOnly` is the reference traffic policy of SR-01 to SR-04 and a rate, not a guarantee.** With the named policies none of 450 runs of SR-01, SR-03A and SR-04 families failed (the seeds of an earlier investigation of the plant's aisles, not a sample), and none of 201 runs of SR-03A (whose four AB vehicles share a backbone) with a constant demand or of 200 under random demand. An earlier review measured about 1 run in 50 of SR-03A under random demand with the plant's own test policies, written before the reference policies existed, and that is not reproduced with the named ones; their rate is likely lower and a count of 0 in 200 does not show the failure absent. More vehicles through one gate fail more often, as the next item says.
