@@ -34,9 +34,11 @@ step cap (where the table gives one: 400,000 for the investigation's one-hour fa
 ``step_cap``; neither is a run to the horizon.
 
 What each run records, one JSON line in ``--out`` (and a line on standard output): the family, part, label, seed,
-traffic, policy and invariants; the outcome (``completed``; ``stood_still`` by the guide's two rules, W82, limit 600 s,
-the test's ``stood_still``; a ``RunFailure`` kind; ``cut``; ``step_cap``; ``raised``); for a ``RunFailure`` its
-instant, vehicles, the node of each, held and requested resources, message and, for a deadlock, its shape
+traffic, policy and invariants; the outcome (``completed``; ``stood_still`` by the survey's own rule, the guide's filter
+as first written (W82's two rules, limit 600 s, the test's ``stood_still``; W82 as amended reads the idle rule only
+while work is pending, so a lull is labelled ``stood_still`` here); a ``RunFailure`` kind; ``cut``; ``step_cap``;
+``raised``); for a ``RunFailure`` its instant, vehicles, the node of each, held and requested resources, message and,
+for a deadlock, its shape
 (``test_policy_legality.shape_of``: ``residual`` is W71's first residual, ``swap``, ``aisle_crossing``, ``lane``,
 ``other``); the two standstill rules apart (``stuck_and_open``: a stuck wait reported and a wait open at the end;
 ``open_or_idle``: a wait open, or no mission concluded, for at least the last 600 s); the orders issued and completed
@@ -569,8 +571,10 @@ def _failure(failure: RunFailure, nodes: Mapping[str, str | None]) -> dict[str, 
 
 
 def standstill(kpis: Mapping[str, float], limit: float = LIMIT) -> dict[str, bool]:
-    """The guide's two rules of a standstill (W82), apart: ``stuck_and_open``, a stuck wait reported and a wait open at
-    the end; ``open_or_idle``, a wait open, or no mission concluded, for at least the last `limit` seconds."""
+    """The survey's own two rules of a standstill, the guide's filter as first written (W82), apart:
+    ``stuck_and_open``, a stuck wait reported and a wait open at the end; ``open_or_idle``, a wait open, or no mission
+    concluded, for at least the last `limit` seconds. W82 as amended reads the idle rule only while work is pending;
+    this one does not."""
     open_wait = kpis.get("coordinator/traffic_wait_open_max", 0.0)
     stuck = any(value > 0 for name, value in kpis.items() if name.endswith("/stuck_waits"))
     return {

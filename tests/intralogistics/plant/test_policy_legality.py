@@ -16,8 +16,9 @@ deadlock whose diagnosis names a lane zone (P4-D16). Only the worlds with ``cong
 controls occupancy) can wait or deadlock, so they alone are evidence of F-34. A ``deadlock``
 elsewhere (a limit of the network outside the rows) and a ``battery_depleted`` (a threshold does not guarantee that a
 station is reached, E-09) are outcomes, counted by ``benchmarks/plant_policy_safety.py`` by shape and by traffic,
-charging and rest policy; a run that reaches its horizon is a completed run, or one that stood still by the guide's two
-rules (W82, ``docs/guides/plant.md``, ``stood_still``, with its ``limit`` of 600 s, a value not measured).
+charging and rest policy; a run that reaches its horizon is a completed run, or one that stood still by this test's own
+rule, the guide's filter as first written (W82, ``stood_still``, with its ``limit`` of 600 s; W82 as amended reads the
+idle rule only while work is pending, ``docs/guides/plant.md``).
 """
 
 from __future__ import annotations
@@ -59,7 +60,7 @@ STEPS = 5_000_000
 """The cap of SimPy steps of one world."""
 
 LIMIT = 600.0
-"""The guide's ``limit`` of a standstill (W82), a value not measured."""
+"""The ``limit`` of a standstill (W82), 600 s, the guide's value; not tied to a horizon."""
 
 UTILISATION = 0.7
 """S-41's nominal utilisation of each fleet stays below this."""
@@ -301,8 +302,9 @@ def _lane_wait(plant: Plant, event: TrafficWaitStarted, outcome: Outcome) -> Non
 
 
 def stood_still(kpis: dict[str, float], limit: float = LIMIT) -> bool:
-    """The guide's two rules (W82): a stuck wait reported and a wait open at the end; or a wait open, or no mission
-    concluded, for at least the last `limit` seconds."""
+    """This test's own rule, the guide's filter as first written (W82): a stuck wait reported and a wait open at the
+    end; or a wait open, or no mission concluded, for at least the last `limit` seconds. W82 as amended reads the idle
+    rule only while work is pending; this one does not."""
     open_wait = kpis.get("coordinator/traffic_wait_open_max", 0.0)
     stuck = any(value > 0 for name, value in kpis.items() if name.endswith("/stuck_waits"))
     if stuck and open_wait > 0:

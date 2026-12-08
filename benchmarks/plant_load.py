@@ -31,8 +31,9 @@ What each run records, one JSON line appended to ``--out`` (and printed): the sp
 has changes), the machine (architecture, processor, cores, memory, operating system), the interpreter and the package
 versions; the 1-, 5- and 15-minute load averages before and after the run, and the 1-minute load average sampled by the
 parent every 10 s while the run is under way (count, mean, most); the outcome (``completed``, ``stood_still`` by the
-guide's two rules, W82, a ``RunFailure`` kind with its diagnosis and, for a deadlock, its shape, ``cut``, ``step_cap``,
-``raised``); the wall seconds from creating the environment to closing it (the trace flushed), of which the build; the
+survey's own rule, the guide's filter as first written (W82; as amended it reads the idle rule only while work is
+pending), a ``RunFailure`` kind with its diagnosis and, for a deadlock, its shape, ``cut``, ``step_cap``, ``raised``);
+the wall seconds from creating the environment to closing it (the trace flushed), of which the build; the
 SimPy steps processed (events processed) and the events emitted on the bus (domain and observer events with a
 subscriber, ``env``'s sequence counter); peak memory (``ru_maxrss`` of the worker, in bytes, and its value before the
 build: the interpreter and the imports); bytes written by kind (the events trace, the demand trace under

@@ -13,8 +13,9 @@ at most ``--jobs`` (4) worker processes of a ``ProcessPoolExecutor``, which reus
 next; every world builds its own environment and plant, so it shares nothing with the worlds before it but the
 interpreter's imports.
 
-The script prints the counts by outcome (``completed``; ``stood_still`` by the guide's two rules, W82, with ``limit``
-600 s, a value not measured; and the ``RunFailure`` kinds); the deadlocks by shape (``test_policy_legality.shape_of``:
+The script prints the counts by outcome (``completed``; ``stood_still`` by the benchmarks' own rule, the guide's filter
+as first written (W82's two rules, with ``limit`` 600 s; the guide, as amended, reads the idle rule only while work is
+pending); and the ``RunFailure`` kinds); the deadlocks by shape (``test_policy_legality.shape_of``:
 ``swap``, W84; ``residual``, W71's first residual; ``aisle_crossing``; ``other``; ``lane``, a defect); the worlds with
 ``congestion`` on, the only ones with a traffic controller that controls occupancy and so the only evidence of F-34,
 with their deadlocks and depletions by traffic policy, and the worlds under free flow apart (their traffic slot is
