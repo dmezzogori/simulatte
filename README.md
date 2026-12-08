@@ -70,7 +70,10 @@ The library provides ready-to-use components for common manufacturing scenarios 
 - Traffic control: free flow by default, or `ReservationController` with claims on nodes, lane segments, zones and corridors, deadlock detection and resolution (`StandardTrafficPolicy`) or none (`WaitOnly`), give-ups with retry delays, and vehicles that pass nodes at speed
 - Routers by distance (default), by travel time (`FastestRouter`) or by congestion (`CongestionAwareRouter`, a heuristic)
 - Window-aware KPIs (`FleetKPIs`, `TrafficKPIs`: time by vehicle state, missions, mission times, energy, waits and deadlocks) and time series with `plot_fleet_utilization()`, `plot_throughput()`, `plot_open_requests()` and `plot_buffer_fill()`
-- Four progressive [examples](https://github.com/dmezzogori/simulatte/tree/main/examples): simple setup, manufacturing plant floor, multi-buffer distribution hub, traffic control on a two-way corridor
+- Eight progressive [examples](https://github.com/dmezzogori/simulatte/tree/main/examples): simple setup, manufacturing plant floor, multi-buffer distribution hub, traffic control on a two-way corridor, a stand, a rack, a staging area and a dock with trucks, and three plant warehouse examples
+
+### Plant warehouse
+The finished-goods warehouse of a production plant, built on the layers above: production lines that deliver pallets, a block of racks, staging areas, docks with trucks and three fleets of AGVs, with a built-in demand generator, named reference policies for every decision slot (area assignment, storage, retrieval, missions, rest, charging and traffic) and the plant's own KPIs. It is a first version of a benchmark: it exists to compare the policies that fill those slots, the reference ones or your own, on the same plant, the same demand and the same seeds, and to report the comparison as replication-level KPIs with confidence intervals and paired differences. Start with the [tutorial](https://simulatte.dev/tutorials/plant-warehouse/), which takes it from a configuration to a compared experiment; `import simulatte` does not load it.
 
 ### Events, Traces and Logging
 - Typed events with state deltas for every component (Server, ShopFloor, Router, Buffer, pallets, missions, AGV, traffic, charging), delivered on a per-environment event bus
@@ -101,15 +104,16 @@ uv add simulatte
 ```
 
 The base install includes production and intralogistics simulation, collectors, traces, and `Runner`.
-Plotting and reinforcement learning are optional:
+Plotting, reinforcement learning and Studio are optional:
 
 ```bash
-pip install "simulatte[plot]"  # Collector plot_* methods and plotting examples
-pip install "simulatte[rl]"    # Experimental SimulatteEnv Gymnasium wrapper
-pip install "simulatte[all]"   # Both integrations
+pip install "simulatte[plot]"    # Collector plot_* methods and plotting examples
+pip install "simulatte[rl]"      # Experimental SimulatteEnv Gymnasium wrapper
+pip install "simulatte[studio]"  # Studio: the trace viewer (simulatte view) and the local server (simulatte studio)
+pip install "simulatte[all]"     # All three integrations
 ```
 
-With uv, use `uv add "simulatte[plot]"`, `uv add "simulatte[rl]"`, or `uv add "simulatte[all]"`.
+With uv, use `uv add "simulatte[plot]"`, `uv add "simulatte[rl]"`, `uv add "simulatte[studio]"`, or `uv add "simulatte[all]"`.
 Starting in 0.13, existing applications that plot or use `SimulatteEnv` must select the corresponding extra.
 Collecting time series and KPIs does not require plotting dependencies.
 
