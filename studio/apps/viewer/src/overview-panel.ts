@@ -65,9 +65,9 @@ function build(value: Overview, current: string | null, root: HTMLElement): HTML
     if (rest) vehicles.append(rest);
   }
   const goods = section("Goods");
-  // the missions under way, by mission state
+  // the missions under way, by mission state; a 0.18.0 recording records none, whatever its vehicles carry
   const states = Object.entries(value.goods.counts).map(([state, n]) => `${n} ${state.toLowerCase().replaceAll("_", " ")}`);
-  goods.append(el("p", states.length ? states.join(" · ") : "No missions under way", "ov-counts"));
+  goods.append(el("p", states.length ? states.join(" · ") : "No recorded missions under way", "ov-counts"));
   // the transport requests no vehicle has taken: not elements of the map, so plain text and not selectable lines
   for (const entry of value.goods.requests) goods.append(el("p", entry.text, "ov-request"));
   const traffic = section("Traffic");

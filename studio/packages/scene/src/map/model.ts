@@ -113,7 +113,7 @@ export interface VehicleItem extends Point {
   /** The map label at true-size level. */
   line: string;
 }
-/** The kinds of the map's facilities (a 0.18.0 `warehouse` is not one: it is drawn as any other glyph). */
+/** The kinds of the map's facilities (a 0.18.0 `warehouse` is not one: a map skips it, `UNPLACEABLE` in `draw/pick.ts`). */
 export type FacilityKind =
   | "buffer"
   | "stand"

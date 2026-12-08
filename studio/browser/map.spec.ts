@@ -123,7 +123,7 @@ test("a frame recorded by 0.18.0 draws its floor and vehicles without an error (
   const panel = await open(page, "frame=corridor-wait-0.18.0&panel=1");
   await expect(page.locator('#overview .ov-line[data-id="Siding"]')).toHaveCount(1);
   await expect(page.locator('#overview .ov-line[data-id="East"]')).toHaveCount(0);
-  await expect(page.locator("#overview")).toContainText("No missions under way");
+  await expect(page.locator("#overview")).toContainText("No recorded missions under way");
   const detail = await open(page, "frame=corridor-wait-0.18.0&detail=AGV-3");
   await expect(page.locator("#detail .detail-line").nth(1)).toHaveText("Load 1 crate");
   expect([...problems, ...panel, ...detail]).toEqual([]);

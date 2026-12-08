@@ -86,7 +86,7 @@ export type TrustedRenderer = (
 export interface EditorPointer {
   phase: 'start' | 'move' | 'end' | 'cancel'; point: Point; id: string | null; shift: boolean;
 }
-/** The kinds of the map's facilities (a 0.18.0 `warehouse` is not one: it is drawn as any other glyph). */
+/** The kinds of the map's facilities (a 0.18.0 `warehouse` is not one: a map skips it, `UNPLACEABLE` in `draw/pick.ts`). */
 const FACILITIES = new Set(["buffer", "parking_area", "charging_station"]);
 /**
  * Pixels beyond the canvas within which a vehicle's label is placed: the drawing margin of a vehicle (200 by 100)

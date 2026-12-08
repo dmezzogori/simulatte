@@ -14,7 +14,10 @@ import {
 } from "./model";
 import { finite, named, object, strings, text, type Fields } from "./read";
 
-/** The kinds drawn as facilities; any other kind (a 0.18.0 `warehouse` among them) is left to the glyphs. */
+/**
+ * The kinds drawn as facilities; any other kind is left to the glyphs, but for the kinds a map skips (`UNPLACEABLE` in
+ * `draw/pick.ts`, a 0.18.0 `warehouse` among them), which are neither drawn, labelled nor picked.
+ */
 const KINDS: readonly FacilityKind[] = [
   "buffer",
   "stand",
