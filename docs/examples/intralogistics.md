@@ -2179,7 +2179,7 @@ Demand trace: 5 orders, sha256:99395afec5c2f53c48c7f63e6e84db599c3d78c92a5fa6803
 Failures: none
 ```
 
-The orders are drawn with the methods of `random.Random`: for a seed they are the same on one interpreter version and platform and are not guaranteed to be the same on another, so the numbers computed from them (the observed shares, the missions, the trace hash) can differ on your machine. The first lines, the expected class shares, the calibration's target, the result of the sizer, the refusal of a controller without a rest policy and `Failures: none` do not depend on the draws.
+The orders are drawn with the methods of `random.Random`: for a seed they are the same on one interpreter version and platform and are not guaranteed to be the same on another, so the numbers computed from them (the observed shares, the missions, the trace hash) can differ on your machine. The expected class shares, the calibration's target, the result of the sizer, the refusal of a controller without a rest policy and `Failures: none` do not depend on the draws; the number of attempts of the construction is a draw too.
 
 **Run it:**
 

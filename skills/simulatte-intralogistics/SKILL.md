@@ -600,7 +600,7 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   `ByAppointmentNearestVehicle`; `ByAssignmentNearestVehicle`; `NearestParking`; `ThresholdThenFull`, `EnergyAware`;
   `WaitOnly`, `StandardTrafficPolicy`; `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`),
   `policy(slot, name, **params)` and `plant_controller(area_assignment=, ...)` taking a name or an object per slot, so a
-  policy of your own replaces one slot and the others stay names (`plant_controller(**names, retrieval=MyPolicy())`).
+  policy of your own replaces one slot and the others stay names (`plant_controller(**(names | {"retrieval": MyPolicy()}))`; a keyword given twice is a `TypeError`).
   **No slot has a default**: one not given stays empty and `build_plant` raises `PreflightError`. `StayInPlace` is not in
   the registry. The missions policies keep one active mission per row and per aisle and serve the oldest open request
   (W88 reserves the aisle of a request passed over). The stock rest and charging slots break ties by the text of the

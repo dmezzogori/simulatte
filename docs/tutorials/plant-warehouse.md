@@ -2,7 +2,7 @@
 
 This tutorial takes the finished-goods warehouse of a production plant from a configuration to a compared experiment. You will run the reference plant with its built-in demand and the named reference policies, read what the demand generator reports, replace one policy with a policy of your own, replay the demand of one run in another, and run replications of three retrieval policies to compare their KPIs with a baseline. The code excerpts are slices of two scripts that you copy first, [`plant_reference.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/plant_reference.py) and [`plant_user_policy.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/plant_user_policy.py); the project files of the last step are written out in full.
 
-The plant model is a first version of a benchmark and its APIs are unstable. The tutorial says where it is known to fail or has not been tested, in the steps where you will meet it and in the last one.
+The plant model is a first version of a benchmark and its APIs are unstable. The tutorial says where it is known to fail or has not been tested, in the steps where you will meet it and in the last one. A code such as `W88` is a row of the design's decision table (`specs/2026-12-02-warehouse-design.md`, section 4) and one such as `F-20` a rule of the companion specification (`specs/2026-12-02-plant-warehouse-model.md`); the [guide](../guides/plant.md) gives each in words where it matters, and the tutorial does not depend on them.
 
 See also: [The plant warehouse model](../guides/plant.md) (every rule, KPI and known limit) · [Decision slots](../guides/decisions.md) · [Experiments](../guides/experiments.md) · [Plant examples](../examples/intralogistics.md#plant-reference) · [Intralogistics API](../api/intralogistics.md#plant-warehouse)
 
@@ -24,12 +24,15 @@ uv init --bare
 uv add simulatte
 ```
 
-**From a checkout** of the repository, before the release, install it into the project's environment without recording it in the project (a path recorded in `pyproject.toml` makes every managed run of step 8 fail), and write `uv run --no-sync` wherever this tutorial writes `uv run`, because a plain `uv run` would replace the checkout with the release on PyPI. `<checkout>` is the path of your clone:
+**From a checkout** of the repository, before the release. This is a different route, with two traps, so read this note first.
 
-```bash
-uv venv
-uv pip install --editable <checkout>
-```
+> **Working from a checkout before 0.19.0.** The plant is in the checkout and not in any release on PyPI, and the checkout still reports its version as 0.18.0 (the version is changed when 0.19.0 is released), so `uv pip` will print `simulatte==0.18.0` for it: that is the right package. Install it into the project's environment without recording it in `pyproject.toml` (a path recorded there makes every managed run of step 8 fail), and tell uv once, in the shell you will use for the whole tutorial, never to sync the environment. Without that, any plain `uv run` in a project that depends on `simulatte` replaces your checkout with 0.18.0 from PyPI, and the scripts then stop with `ModuleNotFoundError: No module named 'simulatte.failures'`, which does not name the cause. With the variable set, every `uv run` in this tutorial works as written; without it, write `uv run --no-sync` for each. `<checkout>` is the path of your clone:
+>
+> ```bash
+> uv venv
+> uv pip install --editable <checkout>
+> export UV_NO_SYNC=1
+> ```
 
 Copy the two scripts into the directory. From a checkout:
 
@@ -107,7 +110,7 @@ expected = report.expected.class_shares
 print("Expected class shares: " + ", ".join(f"{name} {expected[name]:.3f}" for name in "ABC"))
 ```
 
-It prints the lines below. The first four are the report's summary of the construction and the calibration; the class shares are what the profiles lead one to expect, and they are the same on every machine, because the construction fits the shares of the SKUs to the targets that the configuration gives:
+It prints the four lines below. The first three are the report's summary of the construction and the calibration, and the fourth gives the class shares that the profiles lead one to expect. The shares are the same on every machine, because the construction fits the shares of the SKUs to the targets that the configuration gives; the number of attempts, which draw the supports of the profiles, is not:
 
 ```text
 Profiles: 4 constructed in 1 attempt(s)
@@ -116,7 +119,7 @@ Notices: 0; warnings: 0
 Expected class shares: A 0.500, B 0.300, C 0.200
 ```
 
-The attempts, which draw the supports of the profiles, are among the numbers that can differ on another machine. `report.construction` holds the whole record (the classes and ranks of the SKUs, their target shares, the degrees, the seed `profile_seed`); `report.calibration` holds the calibration (`sigma`, the bases, the iterations of its search); `report.ranking` lists the SKUs by decreasing expected share; `report.notices` lists the overlaps of classes (a notice says that the smallest share of class A is not greater than the largest of class B, and nothing is corrected); and `report.warnings` lists the SKUs whose share an edit of the profiles made zero. A configuration that cannot be constructed, or a target that no concentration reaches, is refused before any order is drawn, with a `ConfigError` that names the rule: [the guide](../guides/plant.md#the-built-in-demand-generator) runs two examples.
+`report.construction` holds the whole record (the classes and ranks of the SKUs, their target shares, the degrees, the seed `profile_seed`); `report.calibration` holds the calibration (`sigma`, the bases, the iterations of its search); `report.ranking` lists the SKUs by decreasing expected share; `report.notices` lists the overlaps of classes (a notice says that the smallest share of class A is not greater than the largest of class B, and nothing is corrected); and `report.warnings` lists the SKUs whose share an edit of the profiles made zero. A configuration that cannot be constructed, or a target that no concentration reaches, is refused before any order is drawn, with a `ConfigError` that names the rule: [the guide](../guides/plant.md#the-built-in-demand-generator) runs two examples.
 
 The sizer reads the demand through the pallet shares of the saved profiles. `demand_shares(config)` computes them exactly, and `size` computes the counts and the production lead that a configuration leaves out. Here every count is given and the sizer is asked to compute them again as a check:
 
@@ -305,11 +308,13 @@ Demand, expected against observed over 2000 orders drawn alone:
   orders of one SKU: 0.450 against 0.436
 ```
 
-An hour of SR-01 is a smoke test, not an experiment: step 8 runs three hours and ten replications.
+An hour of SR-01 shows that the pieces fit together and says little about a policy: step 8 runs three hours and ten replications.
 
 ## 6. Replacing one policy with your own
 
-The second script runs the same plant and demand with one slot replaced. `LowestLevelPallet` is a retrieval policy: of the available pallets of a SKU, the one on the lowest level, ties by the time it entered the warehouse. It has a `choose(view, order, sku)` method that returns the pallets best first, and it reads the plant only through the view:
+The second script runs the same plant and demand with one slot replaced. `LowestLevelPallet` is a retrieval policy: of the available pallets of a SKU, the one on the lowest level, ties by the time it entered the warehouse. It has a `choose(view, order, sku)` method that returns the pallets best first, and it reads the plant only through the view. The step has no command of its own: the next one runs the class inside `plant_user_policy.py`.
+
+
 
 ```python
 class LowestLevelPallet:
@@ -331,7 +336,7 @@ class LowestLevelPallet:
         return sorted(view.stock(sku), key=key)
 ```
 
-`view.stock(sku)` lists the pallets that a mission may take, `view.level_height(position)` is the height of a rack slot, `view.entered_at(pallet)` the time the pallet entered the warehouse (or `None`), and `view.ordinal(pallet)` its creation order, the last tie-break, because the text of an id sorts `pallet-10` before `pallet-2`. A policy may read the view's queries and the documented fields of what they return, such as `pallet.created_at`, and nothing else: not the environment, not another object's private attributes, not a realisation of the demand before its event ([What a policy may read](../guides/plant.md#what-a-slot-sees-plantview)). The plant checks every answer. A pallet that is not available, or that is given twice, fails the run with `invalid_decision` and a diagnosis that names the slot and the rule; it is never corrected. The policy replaces one name and the other slots keep theirs, `controller(retrieval=LowestLevelPallet())`; an object given for a slot is used as it is, and a reference policy given for another slot is refused with a `TypeError` that names its slot.
+`view.stock(sku)` lists the pallets that a mission may take, `view.level_height(position)` is the height of a rack slot, `view.entered_at(pallet)` the time the pallet entered the warehouse (or `None`), and `view.ordinal(pallet)` its creation order, the last tie-break, because the text of an id sorts `pallet-10` before `pallet-2`. A policy may read the view's queries and the documented fields of what they return, such as `pallet.created_at`, and nothing else: not the environment, not another object's private attributes, not a realisation of the demand before its event ([What a policy may read](../guides/plant.md#what-a-slot-sees-plantview)). The plant checks every answer. A pallet that is not available, or that is given twice, fails the run with `invalid_decision` and a diagnosis that names the slot and the rule; it is never corrected. The policy replaces one name and the other slots keep theirs, `controller(retrieval=LowestLevelPallet())`; an object given for a slot is used as it is, and a reference policy object given for another slot is refused with a `TypeError`, and a name given for another slot with a `KeyError`, each naming the slot it belongs to.
 
 ## 7. Replaying the demand trace
 
@@ -395,7 +400,7 @@ rack occupancy, mean (pallets)               6.8           6.9
 
 The runs last three hours here: in the first hour of SR-01 the racks hold a pallet or two of each SKU and no retrieval policy has anything to choose. The two hashes are equal, which says that the second run's orders are the first's. The numbers of the table come from the orders of this machine (the counts and means differ on another), but what the table shows does not: a difference between the columns is the effect of the policy and of nothing in the demand. A trace recorded on one machine and replayed on another gives two runs identical demand, which a generator cannot promise across interpreter versions and platforms, because it draws with the methods of Python's `random.Random`, some of which changed between releases.
 
-One run of each policy is one sample. The orders of this hour differ in lateness by 1.6 s, which one run cannot tell from the luck of the draw. Step 8 repeats the comparison.
+One run of each policy is one sample. The two columns differ in mean lateness by 1.6 s, which one run cannot tell from a difference due to chance. Step 8 repeats the comparison.
 
 ## 8. Replications with policy names as parameters
 
@@ -457,7 +462,7 @@ dependencies = ["simulatte"]
 include = ["model.py", "plant_reference.py", "plant_user_policy.py"]
 ```
 
-(From a checkout, `uv run --no-sync` leaves your editable install in place; do not run a plain `uv run` in this project.) Then the experiment, `plant.experiment.json`: three configurations of the retrieval policy, `FifoPallet` as the baseline, ten replications each, and the KPIs to report:
+(From a checkout, `UV_NO_SYNC=1` of step 0 leaves your editable install in place; without it, a plain `uv run` in this project, which depends on `simulatte`, replaces it with the release on PyPI.) Then the experiment, `plant.experiment.json`: three configurations of the retrieval policy, `FifoPallet` as the baseline, ten replications each, and the KPIs to report:
 
 ```json
 {
@@ -494,7 +499,24 @@ LowestLevelPallet/base	0	0	10	0	0	0	0
 uv run simulatte experiment results RUN_ID --baseline "FifoPallet/base"
 ```
 
-Write the id for `RUN_ID`. The labels of the configurations are the experiment's labels with `/base` (the layout label) after them. The command prints two tables, a pointwise interval for each configuration and KPI, and the paired differences from the baseline, configuration minus `FifoPallet`:
+Write the id for `RUN_ID`. The labels of the configurations are the experiment's labels with `/base` (the layout label) after them. The command prints two tables: a pointwise interval for each configuration and KPI (`n` is the number of replications used), and the paired differences from the baseline, configuration minus `FifoPallet`. The first begins at `pointwise 95 % t intervals`:
+
+```text
+pointwise 95 % t intervals
+configuration           kpi                                succeeded    n     mean    half-width     lower    upper  state
+----------------------  -------------------------------  -----------  ---  -------  ------------  --------  -------  -------
+FifoPallet/base         coordinator/b_mission_time_mean           10   10  55.9091      0.453352  55.4557   56.3624  ok
+FifoPallet/base         coordinator/lateness_mean                 10   10  11.7031     21.2328    -9.52968  32.9359  ok
+FifoPallet/base         coordinator/orders_completed              10   10  13           2.43175   10.5683   15.4317  ok
+NearestPallet/base      coordinator/b_mission_time_mean           10   10  55.5034      0.548527  54.9549   56.0519  ok
+NearestPallet/base      coordinator/lateness_mean                 10   10  10.0208     18.2078    -8.187    28.2285  ok
+NearestPallet/base      coordinator/orders_completed              10   10  13           2.43175   10.5683   15.4317  ok
+LowestLevelPallet/base  coordinator/b_mission_time_mean           10   10  55.8111      0.489075  55.322    56.3001  ok
+LowestLevelPallet/base  coordinator/lateness_mean                 10   10  10.2098     18.4618    -8.25197  28.6716  ok
+LowestLevelPallet/base  coordinator/orders_completed              10   10  13           2.43175   10.5683   15.4317  ok
+```
+
+and the second follows it:
 
 ```text
 paired differences, configuration - FifoPallet/base: pointwise 95 % t intervals
@@ -508,16 +530,22 @@ LowestLevelPallet/base  coordinator/lateness_mean         10  -1.49327        3.
 LowestLevelPallet/base  coordinator/orders_completed      10   0              0          0          0          degenerate
 ```
 
-(The numbers of this table are the ones of one machine and come from the drawn demand; yours differ, and so may the verdicts. The shapes do not: three configurations, three KPIs, ten pairs each.) A read of this table: the two other policies shorten the mean B mission by 0.4 s (nearest) and 0.1 s (lowest level) against FIFO, and the interval of the first excludes 0 while the second's does not; no policy changes the mean lateness beyond its interval; and `orders_completed` is the same in every pair, so its difference is exactly 0 and the row is marked `degenerate` instead of given an interval. A KPI that a replication lacks is absent and never 0, except the counts of the traffic KPIs, which are 0 when nothing happened (W81).
+(The numbers of this table are the ones of one machine and come from the drawn demand; yours differ, and so may the verdicts. The shapes do not: three configurations, three KPIs, ten pairs each.) A read of this table: the two other policies shorten the mean B mission by 0.4 s (nearest) and 0.1 s (lowest level) against FIFO, and the interval of the first excludes 0 while the second's does not; no policy changes the mean lateness beyond its interval; and `orders_completed` is the same in every pair, so its difference is exactly 0 and the row is marked `degenerate` instead of given an interval. A mean over no observation (`lateness_mean` of a replication in which no order completed) is absent from that replication, and a count is 0 and never absent: the plant's `orders_completed` and the other counts of `PlantKPIs`, the fleets' `missions` and `charges` and their traffic counts (W81). The KPI names are those of the guide's [table of the KPIs](../guides/plant.md#the-kpis); list others under `"kpis"` in the experiment file.
 
 **Read a replication that stood still before you average it.** A run that stops for good with no failure, a vehicle that waits behind another that nothing will move for instance, is not a failed replication and is averaged with the good ones. Three KPIs show it (`coordinator/traffic_wait_open_max`, `coordinator/time_since_last_mission` and the fleets' `stuck_waits`); the guide's [Failures](../guides/plant.md#failures) shows how to select such replications and exclude them. A replication that does fail (`deadlock` and the other kinds) is listed apart with its kind and instant, never averaged and never replaced.
 
 ## 9. What to trust, and what is known to fail
 
 - **The demand is not portable, the trace is.** The orders of a seed are reproducible on one interpreter version and platform only. Compare policies on one trace or on one machine, and record the trace of a result you publish.
-- **`WaitOnly` is the reference traffic policy of SR-01 to SR-04 and a rate, not a guarantee.** With the named policies none of the 450 runs of the aisle investigation's families failed, and none of 201 runs of SR-03A (whose four AB vehicles share a backbone) with a constant demand or of 200 under random demand. The review that preceded this release measured about 1 run in 50 of SR-03A under random demand with its own test policies, and that is not reproduced with the named ones; their rate is likely lower and a count of 0 in 200 does not show the failure absent. More vehicles through one gate fail more often: with four vehicles a fleet, `WaitOnly` failed 30 of 30 runs of the review's larger fleets.
-- **Use `StandardTrafficPolicy` for larger fleets and for fleets that charge.** Of 943 runs of the families measured it failed none, where `WaitOnly` failed 38 (larger fleets, four AB vehicles sharing aisles, and the parking and station swap of two vehicles of a fleet with a battery). It costs time where it acts (the 30 two-day runs of the larger fleets took a median of 506 s each) and changes nothing on SR-04 as given, where the two policies give the same run. To use it, name it: `controller(traffic="StandardTrafficPolicy")`.
-- **The reference policies are baselines.** The retrieval, storage and mission policies are plain rules with plain ties. `ByAppointmentNearestVehicle` serves the oldest open request and reserves an aisle for the request that was passed over (W88), which in SR-01 makes the production line wait about 77 % longer for a pick-up (1529.3 s of the hour against 865.9 s) and completes 3.72 orders a run against 3.58; in SR-04 it changes no completed order. `StayInPlace` is not a named rest policy. `EnergyAware` with its default reserve of 0 covers no rest or make-way move, and emptied batteries in 9 of the 1,000 random worlds that the policies were run in.
+- **`WaitOnly` is the reference traffic policy of SR-01 to SR-04 and a rate, not a guarantee.** With the named policies none of 450 runs of SR-01, SR-03A and SR-04 families failed (the seeds of an earlier investigation of the plant's aisles, not a sample), and none of 201 runs of SR-03A (whose four AB vehicles share a backbone) with a constant demand or of 200 under random demand. An earlier review measured about 1 run in 50 of SR-03A under random demand with the plant's own test policies, written before the reference policies existed, and that is not reproduced with the named ones; their rate is likely lower and a count of 0 in 200 does not show the failure absent. More vehicles through one gate fail more often, as the next item says.
+- **Use `StandardTrafficPolicy` for larger fleets and for fleets that charge.** "Larger" is not a count of vehicles: it means the cases that were measured. Each is the plant of SR-04 (a two-day run, `Q` of 33) changed by `config.with_overrides({...})`: four vehicles in each fleet on six docks (`fleets.N_A`, `fleets.N_B` and `fleets.N_C` 4, `production.N_lines` 3, `docks.N_docks` 6, `network.parking_capacity.A`, `.B` and `.C` 4: `WaitOnly` failed 30 of 30 runs, the standard policy none); four AB vehicles sharing the aisles (`fleets.management_AB` set to `"shared"`: 4 of 30 against none); and a fleet with a battery (`energy.battery` `"active"`, `energy.E_max` 0.1, `energy.consumption_by_meter` 0.0001, `energy.charging_rate` 0.001: 1 of 30 against none, a deadlock between a vehicle leaving its station to park and one leaving the parking area to charge, which also deadlocks at 123.1 s in SR-01 with two vehicles in fleet B and an active battery under `WaitOnly` and is resolved under the standard policy). Over the 943 runs of those and the other families, the standard policy failed none and `WaitOnly` 38. **The plant of this tutorial is not one of these cases**: SR-01 with one vehicle in each fleet, or with `fleets.N_B` 4, runs without failure under both policies, and so does SR-04 as given, where the two policies give the same run. To select the standard policy, name it, `controller(traffic="StandardTrafficPolicy")`; to compare the two in an experiment, give `Params` of step 8 a field `traffic: str = "WaitOnly"` and pass `traffic=params.traffic` to `controller(...)` in `model.py`, with `{"traffic": "StandardTrafficPolicy"}` in a configuration of the experiment file. The standard policy costs time where it acts (the 30 two-day runs of the larger fleets took a median of 506 s each). From a checkout, the survey that measured it reruns one family at a time, in about an hour on four processes for this one:
+
+```bash
+uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04x-drawn --jobs 4 --out waitonly.jsonl
+uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04x-drawn --traffic standard --jobs 4 --out standard.jsonl
+```
+
+- **The reference policies are baselines.** The retrieval, storage and mission policies are plain rules with plain ties. `ByAppointmentNearestVehicle` serves the oldest open request and reserves an aisle for the request that was passed over (W88), which in SR-01 makes the production line wait about 77 % longer for a pick-up (the mean over 50 runs of an hour with different order spacings) (1529.3 s of the hour against 865.9 s) and completes 3.72 orders a run against 3.58; in SR-04 it changes no completed order. `StayInPlace` is not a named rest policy. `EnergyAware` with its default reserve of 0 covers no rest or make-way move, and emptied batteries in 9 of the 1,000 random worlds that the policies were run in.
 - **A policy of your own meets the limits of the rules it does not keep.** The reference policies keep one active mission per staging row (for fleet C as for fleet B) and per rack aisle; a policy that queues several vehicles for one row or aisle can deadlock under `WaitOnly`, and two C vehicles deadlock at a dock with one staging area without the row rule.
 - **A standstill is not a failure.** Read a replication with a stuck wait open at its end, or no mission concluded for a long time, before averaging it (step 8).
 
