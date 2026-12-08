@@ -1,8 +1,8 @@
-"""The plant's KPIs over the observation window (companion M-01 to M-13, R-05, R-08; design §6.6, W58, W82, W92).
+"""The plant's KPIs over the observation window (companion M-01 to M-14, R-05, R-08; design §6.6, W58, W82, W92).
 
 :class:`PlantKPIs` is a :class:`~simulatte.kpi.Collector` scoped to the plant's coordinator: its scalars are keyed
 ``"coordinator/<name>"``. It computes the measures of companion §14 that are the plant's (M-02 to M-09, M-11, M-13) and
-the lines' wait for a pick-up (W92) from the events alone and from the static description of the plant taken when it is
+the lines' wait for a pick-up (M-14) from the events alone and from the static description of the plant taken when it is
 built (the docks, the racks and their slots, the staging areas, the lines and their stands, the holders of each mission
 type, the vehicles of each fleet and the arc lengths of the plant's network); it never reads state that a later event
 changes, so attaching it changes no digest, draw or decision (R-05). Vehicle time by exclusive state (M-10) and traffic
@@ -386,12 +386,12 @@ class PlantKPIs(Collector):
       ``order.assigned`` to ``area.freed``) and ``<area id>:assigned_empty_share`` (assigned and holding no pallet);
       ``staging_pallets_mean`` the pallets of all areas, ``staging_assigned_share`` and
       ``staging_assigned_empty_share`` the means of the areas' shares.
-    - Production lines (W92): per line ``<line id>:pickup_wait_share``, the time a finished pallet stands on the line's
-      stand waiting for its pick-up, from its ``pallet.created`` there to the ``pallet.moved`` that takes it onto the
-      vehicle, clipped to the window, over `D` (a stand holds one pallet); ``pickup_wait_share`` the mean of the lines'
-      shares, the time summed over the lines over ``N_lines x D``. The time itself is the share times
-      ``observed_duration``. A pallet on the stand at the window's end counts up to the end, the failure's instant
-      after a failure.
+    - Production lines (M-14, W92): per line ``<line id>:pickup_wait_share``, the time a finished pallet stands on the
+      line's stand waiting for its pick-up, from its ``pallet.created`` there to the ``pallet.moved`` that takes it onto
+      the vehicle, clipped to the window, over `D` (a stand holds one pallet); ``pickup_wait_share`` the mean of the
+      lines' shares, the time summed over the lines over ``N_lines x D``. The time itself is the share times
+      ``observed_duration``. A pallet on the stand at the window's end counts up to the end, the failure's instant after
+      a failure.
     - Missions (M-09), for ``t`` in ``a``, ``b``, ``c`` (the origin a stand, a rack, a staging area), over the missions
       concluded in the window: ``<t>_missions``, ``<t>_mission_time_mean`` (confirmation to conclusion),
       ``<t>_active_time_mean`` (first start to conclusion), ``<t>_loaded_distance_mean`` and

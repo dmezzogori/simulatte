@@ -37,7 +37,9 @@
   against what was built; its corrections (X-12, F-13, F-24, F-33, §15, R-06, R-08, M-10) are marked where they stand
   and gathered, each with its reason, in "Amendments from plan 3". The last task of plan 4 checked them again against
   the generator and the reference policies; its additions (X-24, §2.2, D-22, D-43 to D-45, D-48, D-49, D-51 to D-54,
-  D-60, §15, F-34, G-38, §16.3) are marked where they stand and gathered in "Amendments from plan 4".
+  D-60, §15, F-34, G-38, §16.3) are marked where they stand and gathered in "Amendments from plan 4". W92, a ruling of
+  2026-12-08 on the same delegation (finding I4 of the final review), adds the time the production lines wait for a
+  pick-up to the measures (M-14).
 
 ## 1. Conventions
 
@@ -1424,6 +1426,14 @@ P(mono)              = Σ_z w_z × P(mono | z)
   concluded in W. After a failure the window's end is `t_stop` (R-08); over a window of length 0 both are undefined.
   A stuck wait open at the window's end is not a failure: a replication with one is read before it is averaged.
   (Added by W82, 2026-12-07.)
+- **M-14.** Production lines, per line and in aggregate: the time a finished pallet stands on the line's stand waiting
+  for its pick-up, from its creation on the stand (P-05) to the end of its base pick-up (the pallet moved onto the
+  vehicle), its part inside W, an activity open at the window's end counted up to it (`t_stop` after a failure, R-08),
+  divided by D: the fraction of time the line waits for a pick-up (a stand holds one pallet). In aggregate the mean
+  of the lines' fractions, the time summed over the lines divided by `N_lines × D`. Over a window of length 0 both
+  are undefined. `PlantKPIs` reports them as `<line id>:pickup_wait_share` and `pickup_wait_share`. (Added by W92,
+  2026-12-08: the measure on which W88 was decided, and on which the mission policies differ in SR-04, was computed
+  only by a benchmark.)
 
 ## 15. Reference policies
 
@@ -1944,6 +1954,7 @@ there; each row says when Davide confirmed it.
 | F-34 | W59 and W83: rows held, "no vehicle waits for a row" | When B and C rows and the aisles are released and which trigger asks again; a wait for the junction that names a free zone is not a wait for the row; a deadlock bears on F-34 only when a vehicle of its cycle holds a lane zone | Plan 4, P4-D16; the coordinator's rulings at the review of Task 56; the classifier corrected at the review of Task 57 |
 | G-38 | The known limits of an aisle zone as plan 3 measured them | A route that crosses a rack aisle (`aisle_crossing`) can deadlock under `WaitOnly` with a waiter for that aisle; no rule added in 0.19.0 | Plan 4, Task 56 (its legality benchmark); recorded as a `WaitOnly` limit by the coordinator, 2026-12-07 |
 | G-36, G-38 | The rates measured with plan 3b's test policies (W85) | Measured again with the named policies: none in 401 runs of SR-03A-D, in the 450 runs and on SR-04 as given; failures with more vehicles a fleet, all resolved under `StandardTrafficPolicy` | Plan 4, Task 57 ("Amendments from plan 4") |
+| M-14 | This document as first written: no measure of the production lines; the time a line waits for a pick-up computed only by a benchmark | M-14: per line, the fraction of W in which a finished pallet waits on the line's stand for its pick-up, and its mean over the lines (`PlantKPIs`' `<line id>:pickup_wait_share` and `pickup_wait_share`) | W92, the coordinator on Davide's delegation, 2026-12-08 (final review, finding I4) |
 
 ## Amendments from plan 3
 

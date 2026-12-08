@@ -939,7 +939,7 @@ The reservation has a **cost**, which this guide states with its figures. In a p
 
 KPIs are measured over the window `W = [t_0, t_1)`, `t_0 = warm_up`, `t_1 = t_0 + observation_duration`; events at `t_0` are inside and events at `t_1` are not processed. Nothing is emptied or restarted at `t_0`. The part of an activity inside the window is clipped to it, and an activity still open at `t_1` is counted in a separate "open" KPI and not as complete. In `PlantKPIs`, a mean over no observation is **absent** from the scalars and its count is present and 0. A KPI is read as `collectors.plant.scalars()["coordinator/<name>"]`; the fleet collectors' keys are `fleet-<key>/<name>`.
 
-`PlantKPIs` (M-01 to M-09, M-11, M-13, W92):
+`PlantKPIs` (M-01 to M-09, M-11, M-13, M-14):
 
 | Read name | Unit | Population and size |
 |---|---|---|
