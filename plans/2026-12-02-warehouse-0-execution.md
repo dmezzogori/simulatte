@@ -43,7 +43,7 @@ the gates. A review's findings are fixed by a session the coordinator assigns be
 - Before a task is committed, the test files the task names, and the test files of every module the task
   touched, pass.
 - At every gate a plan names, and at the end of every stage, the whole suite is run with coverage
-  (`uv run --all-extras pytest -n auto`) and must pass under the coverage floor. Its last lines of output, the
+  (`uv run --all-extras pytest -n auto`; amended 2026-12-08: with at most four workers, `-n 4`, under the "Processes and memory" rule) and must pass under the coverage floor. Its last lines of output, the
   commit it ran on and the machine are recorded in the stage's result note. A stage is not reported as done on a
   suite that was not run on its final commit.
 - The reviewer of a stage runs the whole suite again on the stage's final commit.
@@ -54,6 +54,8 @@ An implementer or reviewer that needs Davide's input (a ruling a plan marks as h
 the plan does not cover, a measured result the plan sends to him, a permission) sends him a push notification
 that states the question in one or two sentences, and waits. It does not guess, and it does not ask the
 coordinator to decide in his place.
+Amended 2026-12-08: since 2026-12-06 Davide has delegated every decision of the release to the coordinator session,
+so a session that needs a ruling asks the coordinator in its final message and does not notify him.
 
 ## Result note
 

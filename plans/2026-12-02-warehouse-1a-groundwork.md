@@ -30,7 +30,7 @@ These hold for all three parts; parts B and C repeat only what they add.
 
 - Worktree `/Users/davide/Developer/simulatte/.worktrees/warehouse`, branch `feature/warehouse` from `main` at
   `814bde89`. One conventional commit per task with that task's files only, signed by the host key
-  (`~/.ssh/git_signing`), ending with the session trailer of the session that makes it. Linear history. No merge,
+  (`~/.ssh/git_signing`), ending with the session trailer of the session that makes it (amended 2026-12-08: a commit carries no attribution, co-author or session trailer). Linear history. No merge,
   tag, version change or push.
 - After Task 1: `requires-python = ">=3.12"`; CPython 3.12 to 3.15 and PyPy 3.12 must pass; no new runtime dependency.
 - After every task the full suite passes with branch coverage of at least 99 %: `uv run --all-extras pytest`.
