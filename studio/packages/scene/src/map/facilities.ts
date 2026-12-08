@@ -12,7 +12,7 @@ import {
   type Shape,
   type StaticMap,
 } from "./model";
-import { finite, named, object, text, type Fields } from "./read";
+import { finite, named, object, strings, text, type Fields } from "./read";
 
 /** The kinds drawn as facilities; any other kind (a 0.18.0 `warehouse` among them) is left to the glyphs. */
 const KINDS: readonly FacilityKind[] = [
@@ -61,7 +61,10 @@ function nodesOf(fields: FieldNodes): readonly string[] {
   return [...nodes];
 }
 
-/** What is shown under the name: the occupancy `<used> / <capacity>`; "" when it is not recorded. */
+/**
+ * What is shown under the name: the occupancy `<used> / <capacity>`; "" when it is not recorded. A parking area and a
+ * charging station count the places held, taken or reserved: a vehicle on its way holds its place (I6).
+ */
 function countOf(kind: FacilityKind, fields: Fields, fill: Fill | null, shape: Shape | null): string {
   if (HOLDERS.has(kind) && kind !== "stand") return fill === null ? "" : `${fill.occupied} / ${fill.capacity}`;
   if (shape?.kind === "dock") {
@@ -71,13 +74,13 @@ function countOf(kind: FacilityKind, fields: Fields, fill: Fill | null, shape: S
   if (kind !== "parking_area" && kind !== "charging_station") return "";
   const capacity = finite(kind === "parking_area" ? fields["capacity"] : fields["slots"]);
   if (capacity === null) return "";
-  const used =
+  const taken =
     kind === "parking_area"
       ? Array.isArray(fields["parked"])
         ? fields["parked"].length
         : 0
       : (finite(fields["slots_in_use"]) ?? 0);
-  return `${used} / ${capacity}`;
+  return `${taken + strings(fields["reserved"]).length} / ${capacity}`;
 }
 
 export interface FacilityInput {

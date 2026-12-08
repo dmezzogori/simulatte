@@ -138,7 +138,8 @@ describe("the static part of the map model", () => {
     expect(facility(0, "East")).toMatchObject({ count: "50 / 50", stock: { crate: 50 } });
     expect(facility(1, "East")).toMatchObject({ count: "50 / 50", stock: { crate: 50 } });
     expect(facility(0, "Siding").count).toBe("0 / 3");
-    expect(facility(1, "Siding").count).toBe("1 / 3");
+    // AGV-2 parked and AGV-1 on its way to a reserved place
+    expect(facility(1, "Siding").count).toBe("2 / 3");
   });
   it("is rebuilt for another layout object on a reused projector, equal or with a node moved", () => {
     const first = loadFrame("corridor-wait");

@@ -346,6 +346,12 @@ function facilityLines(
     const total = finite(fields["slots"]);
     lines.push(make(`Slots in use ${slots}${total !== null ? ` of ${total}` : ""}`));
   }
+  // the vehicles on their way to a place reserved for them, and a station's queued requests, oldest first (I6)
+  if (f.kind === "parking_area" || f.kind === "charging_station") {
+    const listed: [string, string[]][] = [["Reserved", strings(fields["reserved"])]];
+    if (f.kind === "charging_station") listed.push(["Queued", strings(fields["queue"])]);
+    for (const [name, ids] of listed) if (ids.length) lines.push(make(`${name} ${ids.length}: ${namesOf(model, ids).join(", ")}`, ids));
+  }
   if (f.nodes.length) {
     lines.push(make(`${f.nodes.length > 1 ? "Nodes" : "Node"} ${f.nodes.join(", ")}`, f.nodes));
     // a vehicle under way keeps the node it left as its recorded node: it is not at it

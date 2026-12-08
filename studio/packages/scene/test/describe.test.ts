@@ -3,6 +3,7 @@ import type { PreparedFrame } from "@simulatte/playback";
 import { Projector } from "../src/project";
 import type { MapModel } from "../src/map/model";
 import { describe as describeEntity, type DetailLine } from "../src/map/describe";
+import { overview } from "../src/map/overview";
 import { loadFrame, loadFrozen } from "./fixtures";
 
 const mapOf = (frame: PreparedFrame): MapModel => {
@@ -139,6 +140,25 @@ describe("the other kinds on corridor-wait", () => {
       "Node CHRG",
       "Vehicles at it: AGV-3",
     ]);
+  });
+  it("counts a charging station's reserved places and lists its queue (I6)", () => {
+    const frame = loadFrame("advanced-charging");
+    const state = { ...frame.state, Charger: { ...frame.state["Charger"]!, reserved: ["AGV-1"], queue: ["AGV-2", "AGV-4"] } };
+    const changed = { ...frame, state };
+    const map = mapOf(changed);
+    expect(map.facilities.find((f) => f.id === "Charger")!.count).toBe("2 / 2");
+    expect(overview(map, { filter: "", waitingOnly: false }, state).facilities.find((l) => l.id === "Charger")!.text).toBe(
+      "Charger · 2 / 2 · 1 reserved · 2 queued",
+    );
+    const lines = detail("advanced-charging", "Charger", changed);
+    expect(texts(lines).slice(0, 4)).toEqual([
+      "Charger · charging station",
+      "Slots in use 1 of 2",
+      "Reserved 1: AGV-1",
+      "Queued 2: AGV-2, AGV-4",
+    ]);
+    expect(line(lines, "Reserved").refs).toEqual(["AGV-1"]);
+    expect(line(lines, "Queued").refs).toEqual(["AGV-2", "AGV-4"]);
   });
   it("describes a node: who stands on it, who holds it, the facility bound to it", () => {
     const lines = detail("corridor-wait", "C")!;

@@ -1,6 +1,6 @@
 import { palletText, standHolds, statusWords } from "./describe";
 import { nameOf, naturalCompare, underWay, type FacilityItem, type MapModel, type Shown, type VehicleItem } from "./model";
-import type { Fields } from "./read";
+import { strings, type Fields } from "./read";
 
 /** One line of the panel: the id to select, the state mark of a vehicle (else null) and the text. */
 export interface OverviewLine {
@@ -79,7 +79,8 @@ function trafficText(model: MapModel): string {
 
 /**
  * The line of a facility. A rack and a staging area give their occupancy, a dock its truck, a stand its pallet and a
- * production line what it does; a part that is 0 is left out. Any other kind gives its label, its count and its stock.
+ * production line what it does; a part that is 0 is left out. Any other kind gives its label, its count and its stock,
+ * and a parking area or a charging station the places reserved in it and a station its queued requests.
  */
 function facilityText(model: MapModel, f: FacilityItem, state: Readonly<Record<string, Fields>>): string {
   const fill = f.fill,
@@ -107,7 +108,17 @@ function facilityText(model: MapModel, f: FacilityItem, state: Readonly<Record<s
     return held ? `${lead} · ${palletText(held)}` : lead;
   }
   const stock = Object.entries(f.stock ?? {}).sort(([a], [b]) => naturalCompare(a, b));
-  const parts = [f.label, ...(f.count ? [f.count] : []), ...(stock.length ? [stock.map(([sku, n]) => `${sku} ${n}`).join(", ")] : [])];
+  // a parking area's or station's count holds its reserved places; they and a station's queue are also named apart
+  const fields = f.kind === "parking_area" || f.kind === "charging_station" ? (state[f.id] ?? {}) : {};
+  const reserved = strings(fields["reserved"]).length,
+    queued = f.kind === "charging_station" ? strings(fields["queue"]).length : 0;
+  const parts = [
+    f.label,
+    ...(f.count ? [f.count] : []),
+    ...(stock.length ? [stock.map(([sku, n]) => `${sku} ${n}`).join(", ")] : []),
+    ...(reserved ? [`${reserved} reserved`] : []),
+    ...(queued ? [`${queued} queued`] : []),
+  ];
   return parts.join(" · ");
 }
 
