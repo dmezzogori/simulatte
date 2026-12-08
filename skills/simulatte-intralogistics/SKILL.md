@@ -600,7 +600,7 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   `env.artifacts_dir`); a trace replayed gives the same orders and calls no generator.
 - **Reference policies, by name.** `REFERENCE_POLICIES` (17 policies in 9 slots, each under its class name: `AssignAtRelease`;
   `RandomFreeSlot`, `RandomNearestSlot`; `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet`;
-  `ByAppointmentNearestVehicle`; `ByAssignmentNearestVehicle`; `NearestParking`; `ThresholdThenFull`, `EnergyAware`;
+  `OldestRequestNearestVehicle`; `ByAssignmentNearestVehicle`; `NearestParking`; `ThresholdThenFull`, `EnergyAware`;
   `WaitOnly`, `StandardTrafficPolicy`; `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`),
   `policy(slot, name, **params)` and `plant_controller(area_assignment=, ...)` taking a name or an object per slot, so a
   policy of your own replaces one slot and the others stay names (`plant_controller(**(names | {"retrieval": MyPolicy()}))`; a keyword given twice is a `TypeError`).

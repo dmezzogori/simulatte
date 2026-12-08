@@ -1439,7 +1439,7 @@ area, station or parking area).
 | Retrieval | `RandomPallet` | Uniform among the available pallets of the SKU |
 | Retrieval | `FifoPallet` | The available pallet of the SKU with the earliest warehouse entry |
 | Retrieval | `NearestPallet`, `FarthestPallet` | The available pallet of the SKU whose node has the shortest, or the longest, route distance to the destination position |
-| Missions A and B | `ByAppointmentNearestVehicle` | A requests (pallets ready on lines) and B requests (assigned orders' SKUs with positive residual; destination per A-31) in one queue by the request's opening time (W78): an A request opens when its pallet is ready (`PlantView.ready_at(pallet)`), a B request, one per SKU of the order's composition with a positive residual, when its order is assigned its area (`ShippingOrder.assigned_at`); ties go to retrieval first (it feeds a truck with an appointment), then by pallet id for A (its number, `PlantView.ordinal`, never the text of the id) and by order id and position for B (the order's sequence, then the SKU's position in its composition): a stateless key read from the view, no counter (W86, replacing W78's ties by request id, since the plant has no request id). The order by appointment is not a key of the queue; it agrees with it wherever production and area assignment follow the appointments (as written first, A requests by appointment went before B requests by appointment; W78 replaced that). For the first request that can be served: the free vehicle of the right fleet nearest by route distance to the pallet, the slot from the storage slot or the pallet from the retrieval slot; a B request whose destination lies in a held row cannot be served (F-34), and a request whose rack slot lies in an aisle held for the vehicle is passed over and keeps its place (W77); within one question a request passed over for the aisle rule reserves the aisles that blocked it against every younger request (W88, below the table); one mission per answer, no queues |
+| Missions A and B | `OldestRequestNearestVehicle` | A requests (pallets ready on lines) and B requests (assigned orders' SKUs with positive residual; destination per A-31) in one queue by the request's opening time (W78): an A request opens when its pallet is ready (`PlantView.ready_at(pallet)`), a B request, one per SKU of the order's composition with a positive residual, when its order is assigned its area (`ShippingOrder.assigned_at`); ties go to retrieval first (it feeds a truck with an appointment), then by pallet id for A (its number, `PlantView.ordinal`, never the text of the id) and by order id and position for B (the order's sequence, then the SKU's position in its composition): a stateless key read from the view, no counter (W86, replacing W78's ties by request id, since the plant has no request id). The order by appointment is not a key of the queue; it agrees with it wherever production and area assignment follow the appointments (as written first, A requests by appointment went before B requests by appointment; W78 replaced that). For the first request that can be served: the free vehicle of the right fleet nearest by route distance to the pallet, the slot from the storage slot or the pallet from the retrieval slot; a B request whose destination lies in a held row cannot be served (F-34), and a request whose rack slot lies in an aisle held for the vehicle is passed over and keeps its place (W77); within one question a request passed over for the aisle rule reserves the aisles that blocked it against every younger request (W88, below the table); one mission per answer, no queues |
 | Missions C | `ByAssignmentNearestVehicle` | Trucks at docks by assignment sequence number; pallets of the current column by decreasing row, skipping those in a held row (F-34); the free C vehicle nearest by route distance, restricted by dedication; one mission per answer, no queues |
 | Rest | `NearestParking` | The nearest compatible parking area by route distance with a free place |
 | Charging | `ThresholdThenFull(threshold=0.20)` | At a decision point, for an idle or ready vehicle whose level is below the target, if `level / E_max ≤ threshold`: charge to 1, at the compatible station of least route cost among those whose energy the level covers, or else at the compatible station of least route cost; a full station queues the vehicle (E-07) (W54) |
@@ -1470,7 +1470,7 @@ F-14.
   question by X-24, from the stream `attach` gave it (`policy.storage` or `policy.retrieval`, R-02); a second
   `attach` is refused, so that one instance serves one plant (P4-D14). `FifoPallet`'s warehouse entry is the end of
   the pallet's drop-off into its rack slot, or its creation for a pallet that never entered a slot by a drop-off.
-- **The order of service of `ByAppointmentNearestVehicle` within a question (W88).** The queue is walked by its key
+- **The order of service of `OldestRequestNearestVehicle` within a question (W88).** The queue is walked by its key
   at each question (one call of the slot's `decide`). A request passed over because of the aisle rule (W77: a
   candidate's slot or pallet in an aisle held for its vehicle, or already reserved) reserves the aisles that blocked it
   against every younger request of either kind: no slot and no pallet in a reserved aisle is given to them. A
@@ -1493,7 +1493,7 @@ F-14.
   mission that is confirmed and not concluded has its staging-side position in the row (the destination of a B
   mission, the origin of a C mission), or while a vehicle other than v stands on one of the row's nodes (G-34: its
   access nodes and positions), as a B vehicle does between the end of its drop-off, which concludes its mission, and
-  its exit. `ByAppointmentNearestVehicle`, under separate and shared management, and `ByAssignmentNearestVehicle`
+  its exit. `OldestRequestNearestVehicle`, under separate and shared management, and `ByAssignmentNearestVehicle`
   never assign v a mission whose staging-side position lies in a row held for v. At most one active mission is
   therefore in a row at a time, whichever side it enters by, and no vehicle of these policies waits for a row
   (A-22); with three rows per column up to three vehicles still work in one area at once (A-20). A B request whose
@@ -1504,7 +1504,7 @@ F-14.
   leaving a row by one of its access nodes (`ROW_LEFT`). The view answers `row_of(position)` (the row's lane zone),
   `vehicle_row(v)` and `held_rows(v)`, a vehicle counting as in a row by the node its motion goes to while it moves,
   so that it is out of the row at the instant of `ROW_LEFT` (W83). Both reference mission policies keep the rule,
-  `ByAssignmentNearestVehicle` for fleet C as `ByAppointmentNearestVehicle` for fleet B: without it two C vehicles can
+  `ByAssignmentNearestVehicle` for fleet C as `OldestRequestNearestVehicle` for fleet B: without it two C vehicles can
   deadlock at a dock that has one area (G-34, W83). F-34 is a rule of the reference policies, not a fixed rule
   of the plant: the plant does not check it, a user policy may send several vehicles to one row, and a deadlock that
   follows (G-36) is a result about that policy. W72's second half, in force as W77, adds a second rule of the same
@@ -1569,7 +1569,7 @@ are exact; decimals with "…" are for reading only.
 | Vertical, fleets A and B | the four lift and descent speeds 0.5 m/s |
 | Energy | inactive |
 | Network | `congestion` true; `node_capacity` 1; parking areas and stations with 1 place each |
-| Policies | `AssignAtRelease`, `RandomNearestSlot`, `FifoPallet`, `ByAppointmentNearestVehicle`, `ByAssignmentNearestVehicle`, `NearestParking`, `WaitOnly`, `ShortestDistanceRouter` |
+| Policies | `AssignAtRelease`, `RandomNearestSlot`, `FifoPallet`, `OldestRequestNearestVehicle`, `ByAssignmentNearestVehicle`, `NearestParking`, `WaitOnly`, `ShortestDistanceRouter` |
 
 **Demand.** Orders are issued at 600, 1200, 1800, 2400 and 3000 s; none at 3600 s, which is the end of the run.
 Appointments 1800, 2400, 3000, 3600, 4200 s; deadlines 2400, 3000, 3600, 4200, 4800 s; releases equal the issue
@@ -1666,7 +1666,7 @@ y of SR-03A moves up by 2, nodes and aisles included. For dock j = 0 … 8: area
 0.4 + 3.2 j, 1.2 + 3.2 j, 2 + 3.2 j; the last base is 25.6 and the last row 27.6. The x values do not change and
 the capacity stays 48: no rack is added. SR-03B-S exercises the other direction of centring and is not run.
 
-**SR-03A-D** runs SR-03A with the policies of SR-01. Under shared management `ByAppointmentNearestVehicle` takes the A
+**SR-03A-D** runs SR-03A with the policies of SR-01. Under shared management `OldestRequestNearestVehicle` takes the A
 and B requests in one queue by opening time (W78), ties to retrieval first, then by pallet id for A and by order id and
 position for B (W86), and gives each to the nearest free AB vehicle,
 one mission per answer, without queues, never into an aisle held for that vehicle (W77), with W88's reservation within

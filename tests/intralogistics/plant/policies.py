@@ -115,7 +115,7 @@ def _nearest(view: PlantView, vehicles: tuple[AGV, ...], origin: Position) -> AG
 
 
 class AppointmentNearest:
-    """Missions A and B (F-24; §15, ``ByAppointmentNearestVehicle`` without its row rule F-34), keeping at most one
+    """Missions A and B (F-24; §15, ``OldestRequestNearestVehicle`` without its row rule F-34), keeping at most one
     active mission per rack aisle (W72's second half, W77: a rule of the reference policies, ``view.held_aisles``;
     `aisle_rule` false switches it off, for the comparison with the hand-derived chronology of SR-01's first order).
 

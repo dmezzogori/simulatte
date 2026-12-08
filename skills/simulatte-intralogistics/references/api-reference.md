@@ -1205,14 +1205,14 @@ def plant_controller(
 A slot of `plant_controller` takes a registry name (built without parameters), an object (used as given) or `None` (empty: nothing is
 filled by default, and `build_plant` raises `PreflightError`). A reference policy, or its class, given for another slot raises
 `TypeError` naming its slot; a reference class for its own slot raises `TypeError` (give an instance or the name);
-`ByAppointmentNearestVehicle` with `uses_helpers=False` raises `ValueError`. The registry:
+`OldestRequestNearestVehicle` with `uses_helpers=False` raises `ValueError`. The registry:
 
 | Slot | Names |
 |---|---|
 | `area_assignment` | `AssignAtRelease` |
 | `storage` | `RandomFreeSlot`, `RandomNearestSlot` (stream `policy.storage`) |
 | `retrieval` | `RandomPallet` (stream `policy.retrieval`), `FifoPallet`, `NearestPallet`, `FarthestPallet` |
-| `missions_ab` | `ByAppointmentNearestVehicle` (one active mission per aisle and per row, oldest open request first, W88's reservation) |
+| `missions_ab` | `OldestRequestNearestVehicle` (one active mission per aisle and per row, oldest open request first, W88's reservation) |
 | `missions_c` | `ByAssignmentNearestVehicle` (one active mission per row) |
 | `rest` | `NearestParking` (not `StayInPlace`, W75) |
 | `charging` | `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(reserve=0.0, until=1.0)` |

@@ -14,7 +14,7 @@ from collections.abc import Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
 
-from simulatte.intralogistics.plant import ByAppointmentNearestVehicle, PlantConfig, PlantController, plant_controller
+from simulatte.intralogistics.plant import OldestRequestNearestVehicle, PlantConfig, PlantController, plant_controller
 
 __all__ = ["SR01_POLICIES", "AsFirstWorded", "FixedComposer", "named_controller"]
 
@@ -44,7 +44,7 @@ SR01_POLICIES: Mapping[str, str] = MappingProxyType(
         "area_assignment": "AssignAtRelease",
         "storage": "RandomNearestSlot",
         "retrieval": "FifoPallet",
-        "missions_ab": "ByAppointmentNearestVehicle",
+        "missions_ab": "OldestRequestNearestVehicle",
         "missions_c": "ByAssignmentNearestVehicle",
         "rest": "NearestParking",
         "traffic": "WaitOnly",
@@ -62,8 +62,8 @@ def named_controller(config: PlantConfig, **slots: Any) -> PlantController:
     return plant_controller(**(dict(SR01_POLICIES) | charging | slots))
 
 
-class AsFirstWorded(ByAppointmentNearestVehicle):
-    """``ByAppointmentNearestVehicle`` with the order of service as P4-D18 first worded it: the first request that can
+class AsFirstWorded(OldestRequestNearestVehicle):
+    """``OldestRequestNearestVehicle`` with the order of service as P4-D18 first worded it: the first request that can
     be served is served, and a request passed over for the aisle rule reserves nothing (W88's reservation off). Never in
     the registry; it serves the measurements of W88's cost only."""
 

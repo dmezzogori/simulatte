@@ -18,7 +18,7 @@ Each policy is chosen by name (design §6.4, W7); none is selected by default. W
   (P4-D12): a slot's order in ``free_slots()``, a pallet's creation ordinal (``PlantView.ordinal``), never the text of
   an id.
 
-The mission policies (``ByAppointmentNearestVehicle``, ``ByAssignmentNearestVehicle``) keep no memory between
+The mission policies (``OldestRequestNearestVehicle``, ``ByAssignmentNearestVehicle``) keep no memory between
 questions: what they decide is read from the view at each question. :data:`REFERENCE_POLICIES` names every reference
 policy of every slot, :func:`policy` builds one by name and :func:`plant_controller` a controller from names and
 objects.
@@ -61,11 +61,11 @@ __all__ = [
     "REFERENCE_POLICIES",
     "TIE_TOLERANCE",
     "AssignAtRelease",
-    "ByAppointmentNearestVehicle",
     "ByAssignmentNearestVehicle",
     "FarthestPallet",
     "FifoPallet",
     "NearestPallet",
+    "OldestRequestNearestVehicle",
     "RandomFreeSlot",
     "RandomNearestSlot",
     "RandomPallet",
@@ -346,7 +346,7 @@ def _requests(view: PlantView) -> list[_Request]:
     return found
 
 
-class ByAppointmentNearestVehicle:
+class OldestRequestNearestVehicle:
     """Missions A and B (§15, F-08 to F-11, F-14, F-15, F-24), no draw, one ``Assign`` per answer with no ``after``
     (it queues nothing), else None.
 
@@ -518,7 +518,7 @@ _BY_SLOT: tuple[tuple[str, tuple[tuple[str, type], ...]], ...] = (
             ("FarthestPallet", FarthestPallet),
         ),
     ),
-    ("missions_ab", (("ByAppointmentNearestVehicle", ByAppointmentNearestVehicle),)),
+    ("missions_ab", (("OldestRequestNearestVehicle", OldestRequestNearestVehicle),)),
     ("missions_c", (("ByAssignmentNearestVehicle", ByAssignmentNearestVehicle),)),
     ("rest", (("NearestParking", NearestParking),)),
     ("charging", (("ThresholdThenFull", ThresholdThenFull), ("EnergyAware", EnergyAware))),
@@ -539,7 +539,7 @@ REFERENCE_POLICIES: Mapping[str, Mapping[str, type]] = MappingProxyType(
 """The reference policies by slot, in the order of the plant's slots, each under its class name (P4-D13: one name per
 class, no alias), read-only: area assignment ``AssignAtRelease``; storage ``RandomFreeSlot``, ``RandomNearestSlot``;
 retrieval ``RandomPallet``, ``FifoPallet``, ``NearestPallet``, ``FarthestPallet``; missions A and B
-``ByAppointmentNearestVehicle``; missions C ``ByAssignmentNearestVehicle``; rest ``NearestParking``; charging
+``OldestRequestNearestVehicle``; missions C ``ByAssignmentNearestVehicle``; rest ``NearestParking``; charging
 ``ThresholdThenFull``, ``EnergyAware``; traffic ``WaitOnly``, ``StandardTrafficPolicy``; routing
 ``ShortestDistanceRouter``, ``FastestRouter``, ``CongestionAwareRouter``. ``StayInPlace`` is plan 1's stock rest slot
 and not a named rest policy of the plant (W75): under a traffic controller that controls occupancy it sends a vehicle
@@ -612,12 +612,12 @@ def plant_controller(
     parameters), except that a reference policy, or its class, given for another slot raises ``TypeError`` naming its
     slot, and a reference class given for its own slot raises ``TypeError`` (give an instance or the name). A slot not
     given stays empty: nothing is filled by default, and ``build_plant``'s preflight lists the required slots left
-    empty (W7, F-20). ``ByAppointmentNearestVehicle`` asks the storage and retrieval helpers, so with
+    empty (W7, F-20). ``OldestRequestNearestVehicle`` asks the storage and retrieval helpers, so with
     `uses_helpers` false it raises ``ValueError``."""
     ab = _slot("missions_ab", missions_ab)
-    if not uses_helpers and isinstance(ab, ByAppointmentNearestVehicle):
+    if not uses_helpers and isinstance(ab, OldestRequestNearestVehicle):
         raise ValueError(
-            "plant_controller: ByAppointmentNearestVehicle asks the storage and retrieval helpers; it cannot run with "
+            "plant_controller: OldestRequestNearestVehicle asks the storage and retrieval helpers; it cannot run with "
             "uses_helpers=False"
         )
     return PlantController(

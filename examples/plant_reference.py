@@ -142,7 +142,7 @@ SR01_POLICIES = {
     "area_assignment": "AssignAtRelease",
     "storage": "RandomNearestSlot",
     "retrieval": "FifoPallet",
-    "missions_ab": "ByAppointmentNearestVehicle",
+    "missions_ab": "OldestRequestNearestVehicle",
     "missions_c": "ByAssignmentNearestVehicle",
     "rest": "NearestParking",
     "traffic": "WaitOnly",

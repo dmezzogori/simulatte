@@ -20,11 +20,11 @@ import pytest
 from simulatte.intralogistics.plant import (
     REFERENCE_POLICIES,
     AssignAtRelease,
-    ByAppointmentNearestVehicle,
     ByAssignmentNearestVehicle,
     FarthestPallet,
     FifoPallet,
     NearestPallet,
+    OldestRequestNearestVehicle,
     PlantController,
     PreflightError,
     RandomFreeSlot,
@@ -60,7 +60,7 @@ REGISTRY = {
         "NearestPallet": NearestPallet,
         "FarthestPallet": FarthestPallet,
     },
-    "missions_ab": {"ByAppointmentNearestVehicle": ByAppointmentNearestVehicle},
+    "missions_ab": {"OldestRequestNearestVehicle": OldestRequestNearestVehicle},
     "missions_c": {"ByAssignmentNearestVehicle": ByAssignmentNearestVehicle},
     "rest": {"NearestParking": NearestParking},
     "charging": {"ThresholdThenFull": ThresholdThenFull, "EnergyAware": EnergyAware},
@@ -133,7 +133,7 @@ def test_sr01_by_name() -> None:
         "area_assignment": "AssignAtRelease",
         "storage": "RandomNearestSlot",
         "retrieval": "FifoPallet",
-        "missions_ab": "ByAppointmentNearestVehicle",
+        "missions_ab": "OldestRequestNearestVehicle",
         "missions_c": "ByAssignmentNearestVehicle",
         "rest": "NearestParking",
         "traffic": "WaitOnly",
@@ -179,7 +179,7 @@ def test_named_controller() -> None:
     """``named_controller(config, **slots)``: SR-01's names, ``ThresholdThenFull`` as charging when the battery is
     active, and a slot given replacing SR-01's."""
     sr01 = named_controller(sr01_config())
-    assert sr01.charging is None and isinstance(sr01.missions_ab, ByAppointmentNearestVehicle)
+    assert sr01.charging is None and isinstance(sr01.missions_ab, OldestRequestNearestVehicle)
     sr02 = named_controller(sr02_config())
     assert isinstance(sr02.charging, ThresholdThenFull)
     replaced = named_controller(sr02_config(), charging="EnergyAware", retrieval=NearestPallet())
@@ -216,12 +216,12 @@ def test_a_reference_class_given_for_another_slot_raises() -> None:
 
 
 def test_uses_helpers_false_with_the_reference_missions_slot_raises() -> None:
-    """``ByAppointmentNearestVehicle`` asks the storage and retrieval helpers, so ``uses_helpers=False`` with it raises
+    """``OldestRequestNearestVehicle`` asks the storage and retrieval helpers, so ``uses_helpers=False`` with it raises
     ``ValueError``; with a missions slot of the user's it is accepted."""
     with pytest.raises(ValueError, match="uses_helpers=False"):
-        plant_controller(missions_ab="ByAppointmentNearestVehicle", uses_helpers=False)
+        plant_controller(missions_ab="OldestRequestNearestVehicle", uses_helpers=False)
     with pytest.raises(ValueError, match="uses_helpers=False"):
-        plant_controller(missions_ab=ByAppointmentNearestVehicle(), uses_helpers=False)
+        plant_controller(missions_ab=OldestRequestNearestVehicle(), uses_helpers=False)
     controller = plant_controller(missions_c="ByAssignmentNearestVehicle", uses_helpers=False)
     assert controller.uses_helpers is False
 

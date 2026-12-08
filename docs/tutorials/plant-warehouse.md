@@ -214,7 +214,7 @@ SR01_POLICIES = {
     "area_assignment": "AssignAtRelease",
     "storage": "RandomNearestSlot",
     "retrieval": "FifoPallet",
-    "missions_ab": "ByAppointmentNearestVehicle",
+    "missions_ab": "OldestRequestNearestVehicle",
     "missions_c": "ByAssignmentNearestVehicle",
     "rest": "NearestParking",
     "traffic": "WaitOnly",
@@ -242,7 +242,7 @@ except PreflightError as error:
 Without a rest policy: build_plant: the controller leaves the required slots empty: rest (F-20); nothing was built
 ```
 
-Each name is a rule you can read in the guide's [registry table](../guides/plant.md#reference-policies): `FifoPallet` retrieves the pallet that entered the warehouse first, `RandomNearestSlot` stores a pallet in one of the nearest free slots at random (from the stream `policy.storage`), `ByAppointmentNearestVehicle` serves the oldest open request with the nearest free vehicle, and `WaitOnly` is the reference traffic policy: a blocked vehicle waits. A name is built without parameters; `policy("charging", "ThresholdThenFull", threshold=0.3)` builds one with.
+Each name is a rule you can read in the guide's [registry table](../guides/plant.md#reference-policies): `FifoPallet` retrieves the pallet that entered the warehouse first, `RandomNearestSlot` stores a pallet in one of the nearest free slots at random (from the stream `policy.storage`), `OldestRequestNearestVehicle` serves the oldest open request with the nearest free vehicle, and `WaitOnly` is the reference traffic policy: a blocked vehicle waits. A name is built without parameters; `policy("charging", "ThresholdThenFull", threshold=0.3)` builds one with.
 
 ## 5. Running with KPIs
 
@@ -547,7 +547,7 @@ uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04x-dr
 uv run --all-extras python benchmarks/plant_deadlock_survey.py --family sr04x-drawn --traffic standard --jobs 4 --out standard.jsonl
 ```
 
-- **The reference policies are baselines.** The retrieval, storage and mission policies are plain rules with plain ties. `ByAppointmentNearestVehicle` serves the oldest open request and reserves an aisle for the request that was passed over (W88), which in SR-01 makes the production line wait about 77 % longer for a pick-up (the mean over 50 runs of an hour with different order spacings) (1529.3 s of the hour against 865.9 s) and completes 3.72 orders a run against 3.58; in SR-04 it changes no completed order. `StayInPlace` is not a named rest policy. `EnergyAware` with its default reserve of 0 covers no rest or make-way move, and emptied batteries in 9 of the 1,000 random worlds that the policies were run in.
+- **The reference policies are baselines.** The retrieval, storage and mission policies are plain rules with plain ties. `OldestRequestNearestVehicle` serves the oldest open request and reserves an aisle for the request that was passed over (W88), which in SR-01 makes the production line wait about 77 % longer for a pick-up (the mean over 50 runs of an hour with different order spacings) (1529.3 s of the hour against 865.9 s) and completes 3.72 orders a run against 3.58; in SR-04 it changes no completed order. `StayInPlace` is not a named rest policy. `EnergyAware` with its default reserve of 0 covers no rest or make-way move, and emptied batteries in 9 of the 1,000 random worlds that the policies were run in.
 - **A policy of your own meets the limits of the rules it does not keep.** The reference policies keep one active mission per staging row (for fleet C as for fleet B) and per rack aisle; a policy that queues several vehicles for one row or aisle can deadlock under `WaitOnly`, and two C vehicles deadlock at a dock with one staging area without the row rule.
 - **A standstill is not a failure.** Read a replication with a stuck wait open at its end, or no mission concluded for a long time, before averaging it (step 8).
 

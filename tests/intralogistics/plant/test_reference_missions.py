@@ -1,5 +1,5 @@
 """The reference mission policies (companion §15, F-03, F-08 to F-16, F-24, F-34, A-31, A-33, T-04; design W77, W78,
-W83, W86, W88; plan 4's P4-D8, P4-D11, P4-D12, P4-D16, P4-D18; Task 56): ``ByAppointmentNearestVehicle`` for missions
+W83, W86, W88; plan 4's P4-D8, P4-D11, P4-D12, P4-D16, P4-D18; Task 56): ``OldestRequestNearestVehicle`` for missions
 A and B and ``ByAssignmentNearestVehicle`` for missions C.
 
 The states are SR-01's and SR-03A's, run with the named policies (``named_controller``) under ``WaitOnly``, some set by
@@ -36,8 +36,8 @@ from simulatte.intralogistics.pallet import Pallet, Position, create_pallet, liv
 from simulatte.intralogistics.plant import (
     MISSIONS_C_TRIGGERS,
     AssignArea,
-    ByAppointmentNearestVehicle,
     ByAssignmentNearestVehicle,
+    OldestRequestNearestVehicle,
     Plant,
     PlantTrigger,
     PlantView,
@@ -112,8 +112,8 @@ def check(view: PlantView, answer: Assign, broken: list[str]) -> None:
         broken.append(f"{view.now}: {answer!r} into the held row {view.row_of(position)}")
 
 
-class Checked(ByAppointmentNearestVehicle):
-    """``ByAppointmentNearestVehicle`` that records each question and checks each answer as it is made."""
+class Checked(OldestRequestNearestVehicle):
+    """``OldestRequestNearestVehicle`` that records each question and checks each answer as it is made."""
 
     def __init__(self) -> None:
         self.asked: list[Asked] = []
@@ -313,7 +313,7 @@ def test_the_a_and_b_requests_form_one_queue_by_opening_time(assigned: float | s
     else:
         assign_at(plant, float(assigned), 1, 0)
     answers: list[Any] = []
-    ask(plant, 606.0, ByAppointmentNearestVehicle(), answers)
+    ask(plant, 606.0, OldestRequestNearestVehicle(), answers)
     checked_run(plant, steps=STEPS, until=607.0)()
     view = plant.coordinator.view
     (order,) = plant.orders()
@@ -341,7 +341,7 @@ def test_two_a_requests_ready_at_one_instant_go_by_ordinal() -> None:
     plant = quiet(config, orders_of(config, SR03A_ROWS[0]), area_assignment=IdleSlot())
     view = plant.coordinator.view
     answers: list[Any] = []
-    policy = ByAppointmentNearestVehicle()
+    policy = OldestRequestNearestVehicle()
     ask(plant, 305.5, policy, answers)
 
     def confirm_first() -> None:
@@ -371,7 +371,7 @@ def test_two_b_requests_go_by_sequence_then_position() -> None:
         answers: list[Any] = []
         assign_at(plant, 601.0, 1, 0)
         assign_at(plant, 601.0, 2, 1)
-        ask(plant, 602.0, ByAppointmentNearestVehicle(), answers)
+        ask(plant, 602.0, OldestRequestNearestVehicle(), answers)
         checked_run(plant, steps=STEPS, until=603.0)()
         assert [order.assigned_at for order in plant.orders()] == [601.0, 601.0]
         (answer,) = answers
@@ -386,7 +386,7 @@ def test_a_b_request_without_stock_gives_way_to_the_next_sku() -> None:
     (held,) = stock(plant, "S2", (0, 23))
     answers: list[Any] = []
     assign_at(plant, 601.0, 1, 0)
-    ask(plant, 602.0, ByAppointmentNearestVehicle(), answers)
+    ask(plant, 602.0, OldestRequestNearestVehicle(), answers)
     checked_run(plant, steps=STEPS, until=603.0)()
     assert [described(answer) for answer in answers] == [(held.id, "area-0.0/32", "B-1")]
 
@@ -408,7 +408,7 @@ def test_the_nearest_vehicle_and_the_tie_by_index() -> None:
         vehicles = view.free_vehicles(view.fleet_of("A"))
         lengths.append([view.route_length(agv, view.start_node(agv, pick_up=origin), origin) for agv in vehicles])
 
-    ask(plant, 305.5, ByAppointmentNearestVehicle(), answers, before=measure)
+    ask(plant, 305.5, OldestRequestNearestVehicle(), answers, before=measure)
     checked_run(plant, steps=STEPS, until=306.0)()
     ((ab1, ab2, ab3, ab4),) = lengths
     assert ab1 == ab2 < min(ab3, ab4)
@@ -435,7 +435,7 @@ def test_with_no_free_a_vehicle_a_b_request_is_served() -> None:
         plant.fleets["A"].assign(pallet, slot, plant.fleets["A"].vehicles[0])
         assign_area(plant, 1, 0)
 
-    ask(plant, 306.0, ByAppointmentNearestVehicle(), answers, before=busy)
+    ask(plant, 306.0, OldestRequestNearestVehicle(), answers, before=busy)
     checked_run(plant, steps=STEPS, until=307.0)()
     waiting = [p for p in view.ready_pallets() if isinstance(p.holder, Position) and p.holder.exit_reserved_by is None]
     assert len(waiting) == 1 and view.ready_at(waiting[0]) == 305.0 < plant.orders()[0].assigned_at
@@ -478,7 +478,7 @@ def test_no_helper_draw_without_a_free_vehicle_and_one_ask_per_request() -> None
     found: list[tuple[bool, bool, bool, bool]] = []
     repeated: list[str] = []
 
-    class Watched(ByAppointmentNearestVehicle):
+    class Watched(OldestRequestNearestVehicle):
         def decide(self, view: PlantView) -> Assign | None:
             a_free = bool(view.free_vehicles(view.fleet_of("A")))
             b_free = bool(view.free_vehicles(view.fleet_of("B")))
@@ -833,7 +833,7 @@ def test_w88_the_reservation(
 
     def question() -> None:
         answers.append(
-            ByAppointmentNearestVehicle().decide(Holding(plant.coordinator.view, held=held, no_free=no_free))
+            OldestRequestNearestVehicle().decide(Holding(plant.coordinator.view, held=held, no_free=no_free))
         )
 
     at(plant.env, issue + 6, question)
@@ -1042,7 +1042,7 @@ class W1Slots:
 
 
 class Gated(Checked):
-    """``ByAppointmentNearestVehicle`` that answers None until it is opened (`open`): the scripted part of a state."""
+    """``OldestRequestNearestVehicle`` that answers None until it is opened (`open`): the scripted part of a state."""
 
     open = False
 
@@ -1160,7 +1160,7 @@ def test_a_vehicle_at_infinite_distance_is_no_candidate() -> None:
     assign_at(plant, 601.0, 1, 0)
     view = plant.coordinator.view
     answers: list[Any] = []
-    policy = ByAppointmentNearestVehicle()
+    policy = OldestRequestNearestVehicle()
     at(plant.env, 606.0, lambda: answers.append(policy.decide(Unreachable(view, ("A-1", "B-1")))))
     at(plant.env, 606.5, lambda: answers.append(policy.decide(Unreachable(view, ("B-1",)))))
     checked_run(plant, steps=STEPS, until=607.0)()
@@ -1233,7 +1233,7 @@ def test_retrieval_is_not_asked_when_the_row_is_held_for_every_free_b_vehicle() 
     assign_at(plant, 601.0, 1, 0)
     asks: list[int] = []
     answers: list[Any] = []
-    policy = ByAppointmentNearestVehicle()
+    policy = OldestRequestNearestVehicle()
     rows = {"B-1": frozenset({"lane:SA0.0:3"})}
 
     def question(held: bool) -> None:
@@ -1249,7 +1249,7 @@ def test_retrieval_is_not_asked_when_the_row_is_held_for_every_free_b_vehicle() 
     assert answers[0] is None and described(answers[1])[1:] == ("area-0.0/32", "B-1")
 
 
-@pytest.mark.parametrize(("policy", "served"), [(ByAppointmentNearestVehicle, None), (AsFirstWorded, "B-1")])
+@pytest.mark.parametrize(("policy", "served"), [(OldestRequestNearestVehicle, None), (AsFirstWorded, "B-1")])
 def test_a_reserved_aisle_refuses_a_younger_b_request(policy: type, served: str | None) -> None:
     """W88 for a younger request of the other kind: SR-01 with the A request of the line's first pallet (605) older than
     order 1's B request (its area assigned at 606, stock of S1 in ``rack-W0/23``), asked at 607 with ``aisle:W0`` held
@@ -1283,7 +1283,7 @@ def test_a_refusal_for_the_row_alone_reserves_nothing() -> None:
     at(
         plant.env,
         606.0,
-        lambda: answers.append(ByAppointmentNearestVehicle().decide(Holding(view, held={}, rows=rows))),
+        lambda: answers.append(OldestRequestNearestVehicle().decide(Holding(view, held={}, rows=rows))),
     )
     checked_run(plant, steps=STEPS, until=607.0)()
     (answer,) = answers
@@ -1315,7 +1315,7 @@ def test_the_distance_is_measured_from_where_a_mission_that_picks_up_there_start
     views: list[Recording] = []
 
     def question() -> None:
-        for policy in (ByAppointmentNearestVehicle(), AsFirstWorded()):
+        for policy in (OldestRequestNearestVehicle(), AsFirstWorded()):
             views.append(Recording(plant.coordinator.view))
             policy.decide(views[-1])
 
@@ -1350,7 +1350,7 @@ def test_two_distances_within_1e_9_are_a_tie(shift: float, chosen: str) -> None:
     at(
         plant.env,
         305.5,
-        lambda: answers.append(ByAppointmentNearestVehicle().decide(Shifted(plant.coordinator.view, {"AB-1": shift}))),
+        lambda: answers.append(OldestRequestNearestVehicle().decide(Shifted(plant.coordinator.view, {"AB-1": shift}))),
     )
     checked_run(plant, steps=STEPS, until=306.0)()
     (answer,) = answers
