@@ -353,6 +353,11 @@ def fixed_demand(orders: Iterable[Order], name: str = "fixed", *, quantity: int 
     return FixedDemand(list(orders), name, quantity)
 
 
+# The drawn values the plant tests pin (the orders of DrawnDemand below and of the built-in generator, for the seeds of
+# the configurations here and the tests' SEED constants) were measured on macOS and pass on Linux, where CI runs, by the
+# seeds chosen: a seed's demand can differ between macOS and Linux, whose maths libraries differ in the last place of
+# `math.log` for a few arguments, and one such difference changes every later draw of its stream. A seed pinned anew is
+# checked on both. See "What the draws reproduce" in docs/guides/plant.md.
 def _drawn(law: Dist, stream: random.Random) -> float:
     """A value of `law`: its value when constant, with no draw; an exponential by ``expovariate`` and a uniform by
     ``uniform`` from `stream`."""
