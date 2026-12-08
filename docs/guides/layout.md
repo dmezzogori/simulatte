@@ -598,7 +598,8 @@ Handle errors use `missing-handle` or `foreign-handle`; connector and reachabili
 `blocked-connector` and `unreachable-required-path`. Physical read errors use `physical-auto-read`,
 `undeclared-physical-read` or `non-prior-stage-read`. Frozen inputs use `frozen-layout-input`, graph edits
 after the barrier use `late-network-edit`, and preparation/activation misuse uses `lifecycle-error`.
-Invalid file data uses `schema-error`; other validation failures use `invalid-layout`.
+Invalid file data uses `schema-error`, and a target of kind `warehouse` bound to its nodes, which only simulatte
+0.18.0 wrote, uses `legacy-warehouse`; other validation failures use `invalid-layout`.
 Catch `LayoutError` and inspect these codes instead of parsing its human-readable message.
 Paths are tuples of intact keys (including keys containing `/`) and string list indices; an empty path
 means the whole layout. Required path diagnostics refer to `("required_paths", index)` in declaration order.

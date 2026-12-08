@@ -19,6 +19,7 @@ from typing import Any
 
 import pytest
 
+from simulatte.layout import LayoutError
 from simulatte.trace import Trace, TraceCorrupted
 
 TRACES = Path(__file__).resolve().parents[1] / "fixtures" / "traces"
@@ -108,12 +109,18 @@ def test_frozen_fixtures_cover_the_hard_cases() -> None:
 
 
 def test_a_trace_of_0_18_0_with_warehouses_is_refused_naming_the_kind(tmp_path: Path) -> None:
-    """Review Focus 4 (W12, W13): the Python reader of 0.19.0 refuses a trace recorded by 0.18.0 whose layout has a
-    warehouse bound to its nodes, with ``TraceCorrupted`` wrapping the ``LayoutError`` that names the kind. Studio's
-    reader still opens it (``studio/packages/trace/test/metadata.test.ts``)."""
+    """Review Focus 4 (W12, W13), finding I11: the Python reader of 0.19.0 refuses a trace recorded by 0.18.0 whose
+    layout has a warehouse bound to its nodes, with ``TraceCorrupted`` wrapping the ``LayoutError`` (code
+    ``legacy-warehouse``) that names the kind. The message says what the file is and what opens it, not that it is
+    malformed. Studio's reader still opens it (``studio/packages/trace/test/metadata.test.ts``)."""
     legacy = tmp_path / "example_traffic-0.18.0.simtrace"
     legacy.write_bytes(gzip.decompress(LEGACY.read_bytes()))
-    with pytest.raises(TraceCorrupted, match="warehouse") as refused:
+    with pytest.raises(TraceCorrupted) as refused:
         Trace.open(legacy)
-    assert "LayoutError" in str(refused.value) and "node_ids requires a buffer" in str(refused.value)
-    assert isinstance(refused.value.__cause__, ValueError) and "warehouse" in str(refused.value.__cause__)
+    assert str(refused.value) == (
+        "the trace was written by simulatte 0.18.0 with a warehouse in its layout; this version does not read it "
+        "(0.19.0 replaced warehouses with buffers). Studio or simulatte 0.18.0 opens it"
+    )
+    cause = refused.value.__cause__
+    assert isinstance(cause, LayoutError) and "kind 'warehouse'" in str(cause)
+    assert [diagnostic.code for diagnostic in cause.diagnostics] == ["legacy-warehouse"]

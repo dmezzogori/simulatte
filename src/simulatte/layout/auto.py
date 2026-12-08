@@ -84,6 +84,13 @@ class TargetMetadata:
                 raise LayoutError("size requires an agv target and a (length, width) pair")
             object.__setattr__(self, "size", tuple(number(value, "size", positive=True) for value in self.size))
         if self.node_ids is not None:
+            if self.kind == "warehouse":  # 0.18.0's warehouse bound to its nodes, which 0.19.0 replaced with buffers
+                raise LayoutError(
+                    "a target of kind 'warehouse' was written by simulatte 0.18.0; this version does not read it "
+                    "(0.19.0 replaced warehouses with buffers). simulatte 0.18.0 reads it, and Studio opens a trace "
+                    "that holds it",
+                    code="legacy-warehouse",
+                )
             if self.kind not in _BOUND_KINDS or not isinstance(self.node_ids, tuple) or not self.node_ids:
                 raise LayoutError(
                     f"node_ids requires a buffer, parking_area or charging_station target (or a kind of 0.19.0) and "
