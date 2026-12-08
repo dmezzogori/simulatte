@@ -449,3 +449,39 @@ def test_the_artifacts_of_a_replication_are_bounded(store, monkeypatch):
     assert "artifacts_total in --json counts them all" in text
     run, _ = build(store, {(1, 0): {"shop/wip": 1.0}})  # a model that publishes nothing: no section
     assert "artifacts by replication index" not in _results_text(ExperimentReport(store, run).to_dict())
+
+
+def test_the_text_names_the_indices_at_which_the_configurations_differ(store):
+    from simulatte.execution.command import _results_text
+
+    outcomes = {(0, 0): {"shop/wip": 1.0}, (1, 0): {"shop/wip": 2.0}, (0, 1): {"shop/wip": 1.0}, (1, 1): {}}
+    artifacts = {
+        (0, 0): {"demand-trace.jsonl": "a" * 64},
+        (1, 0): {"demand-trace.jsonl": "b" * 64},
+        (0, 1): {"demand-trace.jsonl": "c" * 64},
+        (1, 1): {"demand-trace.jsonl": "c" * 64},
+    }
+    run, _ = build(store, outcomes, artifacts=artifacts)
+    lines = _results_text(ExperimentReport(store, run).to_dict()).splitlines()
+    assert "demand-trace.jsonl: differs between configurations at index 0" in lines
+    assert [line.split()[:4] for line in lines if line.split()[:1] == ["0"]] == [
+        ["0", "demand-trace.jsonl", "sha256:" + "a" * 64, "x=1/base"],
+        ["0", "demand-trace.jsonl", "sha256:" + "b" * 64, "x=2/base"],
+    ]
+
+
+def test_the_verdict_over_a_cut_list_of_replications_says_so(store, monkeypatch):
+    """Above ``MAX_LISTED`` replications the document lists the first only: the verdict is over the listed indices
+    and a line says how many replications it covers."""
+    from simulatte.execution.command import _results_text
+    from simulatte.experiments import results
+
+    monkeypatch.setattr(results, "MAX_LISTED", 2)
+    outcomes = {(c, i): {"shop/wip": 1.0} for i in range(2) for c in range(2)}
+    artifacts = {(c, i): {"demand-trace.jsonl": f"{i}" * 64} for c, i in outcomes}
+    artifacts[1, 1] = {"demand-trace.jsonl": "f" * 64}  # differs at index 1, beyond the listed two
+    run, _ = build(store, outcomes, artifacts=artifacts)
+    text = _results_text(ExperimentReport(store, run).to_dict())
+    assert "demand-trace.jsonl: the same in every configuration at each listed index" in text
+    assert "the same in every configuration at each index" not in text
+    assert "(over the first 2 of 4 replications; store.replication_artifacts(run_id) reads them all)" in text

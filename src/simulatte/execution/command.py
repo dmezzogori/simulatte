@@ -427,13 +427,20 @@ def _artifacts_text(document, labels):
         for digest, names in digests.items():
             names = sorted(names, key=labels.index)
             rows.append([index, path, digest, "all" if len(names) == len(labels) else ", ".join(names)])
+    # The document lists at most MAX_LISTED replications, replication-major: the verdict is over those only.
+    listed, total = len(document["replications"]), document["replications_total"]
+    each = "each listed index" if total > listed else "each index"
     lines = ["", "artifacts by replication index, sha256 of each file:"]
     lines.append(tabulate(rows, ["index", "artifact", "sha256", "configurations"], tablefmt="simple"))
     for path, indices in differ.items():
         if indices:
             lines.append(f"{path}: differs between configurations at index {', '.join(map(str, indices))}")
         else:
-            lines.append(f"{path}: the same in every configuration at each index")
+            lines.append(f"{path}: the same in every configuration at {each}")
+    if total > listed:
+        lines.append(
+            f"(over the first {listed} of {total} replications; store.replication_artifacts(run_id) reads them all)"
+        )
     if truncated:
         lines.append(
             "(a replication lists only its first artifacts by path; artifacts_total in --json counts them all)"
