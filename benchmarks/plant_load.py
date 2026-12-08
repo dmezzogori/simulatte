@@ -43,12 +43,12 @@ run computes one (a traced run: the trace recorder enables it); the count of ``P
 yard and at the docks, ready pallets waiting on the lines' stands, rack slots occupied, pallets in staging); every KPI
 of ``Plant.attach_kpis`` (mission times from ``PlantKPIs``, which splits them by mission phase: ``FleetKPIs`` counts the
 time on a truck bed as service time, W87); the deadlocks resolved and unresolved, each counted once; and the time the
-production lines wait for a pick-up (W88), as ``plant_deadlock_survey.py`` measures it. With ``--profile``, the profile:
-the own time of the functions of each part of the code (a partition: reference policies, the plant's view, the rest of
-the plant, stock slots, routing, traffic, travel and motion, recording, KPIs, the event bus, the layout, SimPy, the
-standard library; a builtin's or the standard library's own time goes to its callers' parts) and the cumulative time of
-entry points (the reference policies' ``decide`` and ``choose``, the routers' ``route``, the decision round), which
-overlap one another, with the functions of most own time.
+production lines wait for a pick-up (W88), read from ``PlantKPIs`` (W92) as ``plant_deadlock_survey.py`` reads it. With
+``--profile``, the profile: the own time of the functions of each part of the code (a partition: reference policies, the
+plant's view, the rest of the plant, stock slots, routing, traffic, travel and motion, recording, KPIs, the event bus,
+the layout, SimPy, the standard library; a builtin's or the standard library's own time goes to its callers' parts) and
+the cumulative time of entry points (the reference policies' ``decide`` and ``choose``, the routers' ``route``, the
+decision round), which overlap one another, with the functions of most own time.
 
 ``--summary FILE ...`` prints the rows again, with each profile's overhead against the unprofiled run of the same
 seed and mode. The exit status is 1 when a run ended ``invalid_decision`` or ``stalled`` (a defect) or raised, else 0.
@@ -88,13 +88,13 @@ from benchmarks.plant_deadlock_survey import (  # noqa: E402
     DEFECTS,
     MAX_JOBS,
     DeadlockCount,
-    LineWaits,
     _alarm,
     _commit,
     _Cut,
     _failure,
     _jobs,
     _positive,
+    line_waits,
     standstill,
 )
 from simulatte.failures import RunFailure  # noqa: E402
@@ -403,7 +403,6 @@ def _plant_run(spec: LoadSpec, directory: Path, row: dict[str, Any]) -> None:
     monitor = PlantInvariants(plant) if spec.invariants else None
     warm_up = config.with_defaults().run.warm_up
     start = 0.0 if warm_up is None else float(warm_up)
-    waits = LineWaits(plant, start)
     deadlocks = DeadlockCount(start)
     env.bus.subscribe(deadlocks, (TrafficDeadlock,))
     counts = Counts(plant, start)
@@ -469,10 +468,8 @@ def _plant_run(spec: LoadSpec, directory: Path, row: dict[str, Any]) -> None:
     row["missions_by_type"] = {kind: kpis.get(f"coordinator/{kind}_missions", 0.0) for kind in "abc"}
     row["final"] = _final(plant, kpis)
     window = max(0.0, end - start)
-    totals = waits.totals(end)
     row["window"] = window
-    row["line_wait"] = totals
-    row["line_wait_share"] = {line: (total / window if window > 0 else 0.0) for line, total in totals.items()}
+    row["line_wait"], row["line_wait_share"] = line_waits(plant, kpis, window)
 
 
 def run_one(spec: LoadSpec) -> dict[str, Any]:

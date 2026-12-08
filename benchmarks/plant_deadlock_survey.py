@@ -48,9 +48,10 @@ them ``fleet-<key>/stuck_waits``, ``coordinator/traffic_wait_open_max``, ``coord
 per-fleet counts are not summed); the commit (``git rev-parse HEAD`` at the start of the batch, ``+dirty`` when the
 tree has changes), the interpreter and the demand trace's ``sha256``; with ``--trace LABEL|SEED ... --trace-dir DIR``,
 the path of the full trace recorded for those runs (``<family>_<label>_<traffic>_<policy>.simtrace``; not for
-``swap``); and the time the production lines wait for a pick-up (W88): for each line, the time each finished pallet
-spends on its stand from its ``pallet.created`` to its A pick-up (the ``pallet.moved`` off the stand), within the
-observation window and up to the run's end, summed, and that sum's share of the window. ``--out`` appends.
+``swap``); and the time the production lines wait for a pick-up (W88), read from ``PlantKPIs`` (W92): for each line's
+stand, the share of the window in which a finished pallet stood on it waiting for its A pick-up
+(``coordinator/<line id>:pickup_wait_share``), and that share times the window, the time summed over the line's pallets.
+``--out`` appends.
 
 ``--summary FILE ...`` reads such lines and prints, per family, part, traffic and policy: the commit; the runs, the
 runs to the horizon, cut, past the step cap and raised; the failures by kind and shape with their seeds and the rate;
@@ -91,7 +92,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from simulatte.failures import RunFailure  # noqa: E402
-from simulatte.intralogistics.events import PalletCreated, PalletMoved, TrafficDeadlock  # noqa: E402
+from simulatte.intralogistics.events import TrafficDeadlock  # noqa: E402
 from simulatte.intralogistics.plant import (  # noqa: E402
     Plant,
     build_plant,
@@ -496,37 +497,16 @@ def _alarm(signum: int, frame: Any) -> None:
     raise _Cut
 
 
-class LineWaits:
-    """The time each finished pallet spends on its production line's stand until its A pick-up (W88): from its
-    ``pallet.created`` on a stand to the ``pallet.moved`` off that stand's position, clipped to the observation window
-    that starts at `start`; :meth:`totals` closes the pallets still on a stand at the run's end."""
-
-    def __init__(self, plant: Plant, start: float) -> None:
-        self.start = start
-        self.lines = {stand.id for stand in plant.stands}
-        self.on_stand: dict[str, tuple[str, str, float]] = {}  # pallet -> line, position, since
-        self.waited: dict[str, float] = dict.fromkeys(sorted(self.lines), 0.0)
-        self.parts: dict[str, list[float]] = {line: [] for line in self.lines}
-        plant.env.bus.subscribe(self, (PalletCreated, PalletMoved))
-
-    def _add(self, line: str, since: float, until: float) -> None:
-        self.parts[line].append(max(0.0, until - max(since, self.start)))
-
-    def __call__(self, event: PalletCreated | PalletMoved) -> None:
-        if isinstance(event, PalletCreated):
-            if event.holder in self.lines:
-                self.on_stand[event.pallet] = (event.holder, event.position, float(event.t))
-        else:
-            found = self.on_stand.get(event.pallet)
-            if found is not None and event.source == found[1]:
-                del self.on_stand[event.pallet]
-                self._add(found[0], found[2], float(event.t))
-
-    def totals(self, end: float) -> dict[str, float]:
-        for line, _, since in self.on_stand.values():
-            self._add(line, since, end)
-        self.on_stand.clear()
-        return {line: math.fsum(self.parts[line]) for line in sorted(self.parts)}
+def line_waits(plant: Plant, kpis: Mapping[str, float], window: float) -> tuple[dict[str, float], dict[str, float]]:
+    """The time the production lines wait for a pick-up (W88), read from ``PlantKPIs`` (W92): by the id of each line's
+    stand, the time a finished pallet stood on it waiting for its A pick-up within the observation window (the share
+    times `window`) and the share ``coordinator/<line id>:pickup_wait_share``; both 0 for an empty window, where the
+    KPI is absent."""
+    shares = {
+        line.stand.id: kpis.get(f"coordinator/{line.id}:pickup_wait_share", 0.0)
+        for line in sorted(plant.lines, key=lambda line: line.stand.id)
+    }
+    return {stand: share * window for stand, share in shares.items()}, shares
 
 
 class DeadlockCount:
@@ -610,7 +590,6 @@ def _plant_run(spec: RunSpec, family: Family) -> dict[str, Any]:
     if spec.invariants:
         PlantInvariants(plant)
     start = float(config.with_defaults().run.warm_up)
-    waits = LineWaits(plant, start)
     deadlocks = DeadlockCount(start)
     env.bus.subscribe(deadlocks, (TrafficDeadlock,))
     row: dict[str, Any] = {}
@@ -656,10 +635,8 @@ def _plant_run(spec: RunSpec, family: Family) -> dict[str, Any]:
     row["orders_issued"] = len(orders)
     row["orders_completed"] = sum(order.completed for order in orders)
     window = max(0.0, end - start)
-    totals = waits.totals(end)
     row["window"] = window
-    row["line_wait"] = totals
-    row["line_wait_share"] = {line: (total / window if window > 0 else 0.0) for line, total in totals.items()}
+    row["line_wait"], row["line_wait_share"] = line_waits(plant, kpis, window)
     return row
 
 
