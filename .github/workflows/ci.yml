@@ -12,10 +12,12 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # Every lane took 16 to 26 minutes, setup included, on the first run with 3.12 and 3.13 without coverage (pull request
-    # #101: 3.12 23.3, 3.13 26.0, 3.14 23.6, 3.15 16.3), and one lane varies by up to 1.45 times between runs.
-    # The limit is the longest time and a half, rounded up to a multiple of 15, then raised by 15 for that variation.
-    timeout-minutes: 60
+    # Measured on CPython 3.14 under coverage, serially: 2,208 s on bigboss at 02f4e4a3 (9066 passed, 1 skipped), and
+    # 68 min 22 s for the test step of the manual publish.yml run 47997010932 on the same commit. CI ran about 1.6 times
+    # slower than bigboss on main at 814bde89 (1431.52 s in run 46880822469 against 883 s locally), and one lane varies
+    # by up to 1.45 times between runs. No lane uses xdist: three tests/execution tests fail intermittently under it on
+    # 3.12 and 3.13. The limit is 120 minutes.
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -81,9 +83,10 @@ jobs:
   test-pypy:
     name: test (pypy-3.12)
     runs-on: ubuntu-latest
-    # About 31 minutes (29.7 on the first run, plus the reused-id tests added since); the limit is the estimate and a
-    # half, rounded up to a multiple of 15.
-    timeout-minutes: 60
+    # 36 minutes in CI at 814bde89 (run 46880822469) for a lane that took about 23 minutes on bigboss; the branch adds
+    # tests (1,878 s serial on bigboss), so about 41 to 50 minutes plus set-up, and a lane varies by up to 1.45 times.
+    # The limit is 120 minutes, as for the test lanes.
+    timeout-minutes: 120
 
     steps:
       - uses: actions/checkout@v7

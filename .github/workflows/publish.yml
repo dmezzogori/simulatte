@@ -15,9 +15,9 @@ jobs:
   build-and-test:
     name: Build and test package
     runs-on: ubuntu-latest
-    # The suite under coverage on CPython 3.14 takes 18 to 27 minutes in CI (the `test (3.14)` lane; 3.12 under coverage
-    # took up to 63); the limit leaves room.
-    timeout-minutes: 90
+    # The manual run 47997010932 on 02f4e4a3 passed with its test step at 68 min 22 s, serial under coverage on CPython
+    # 3.14 (2,208 s on bigboss; CI about 1.6 times slower, a lane up to 1.45 times between runs). The limit is 120 minutes.
+    timeout-minutes: 120
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
