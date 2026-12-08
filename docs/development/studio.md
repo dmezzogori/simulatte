@@ -230,23 +230,37 @@ size, measured in Node on bigboss with the cache cold (boxes included, median of
 
 Vehicle labels are placed on every frame by `vehicleLabels`, after the map's texts: the cache's field gets the marks
 of parking areas and charging stations (`markObstacles`) once its texts are placed, and each frame places the labels
-of the vehicles drawn (within the scene's margin of the canvas) in a fresh field over it, so a vehicle label never moves
-or hides a facility text and the cached placement is not touched. The order is the selected vehicle, then the others
-in model order (natural id order). A vehicle's candidates are its old place (below the symbol, 1 px past its reach;
-above the vehicle at true size, 2 px past it), the other side, then right and left of it on its line; its obstacles are
-the facility texts, the facilities' obstacles and marks, the vehicle labels placed before it, and the vehicles' bodies
-(each body's axis-aligned box, not a waiting vehicle's ring); its `inside` point is its centre, so it may cover what
-it stands in (a rack whose aisle it is in, a staging area, a dock it is inside, a parking area), but a vehicle on a
-box's edge, as at a dock's mouth, stands outside it. Every vehicle label is forced: with no free place it is drawn at
-its old place, since hiding it would make it blink as vehicles pass one another and its text has no other place on
-the map. Placing the labels of 100 vehicles, measured in Node on bigboss (`estimateWidth` behind a cache, four frames
-of each recording in turn, median of 50 after 10 warm-up, all vehicles placed, load 1.1 to 1.6): 0.14 to 0.18 ms for
-`plant100` and `fleet100` at 8, 30 and 120 px/m, and 1.2 to 1.7 ms for the 1,000 vehicles of `lanes1000`.
+in a fresh field over a read-only view of it (`MapLabelCache.field` answers `blocks` only), so a vehicle label never
+moves or hides a facility text or node id and the cached placement is not touched. The vehicles labelled are those
+within 480 by 220 px of the canvas (wider than the 200 by 100 px within which vehicles are drawn, since a label beside
+its vehicle reaches about 250 px further), and only the labels on the canvas are drawn. The order is the selected
+vehicle, then the others in model order (natural id order). A vehicle's candidates are its old place (below the
+symbol, 1 px past its reach; above the vehicle at true size, 2 px past it), the other side, then right and left of it
+on its line; its obstacles are every text placed before it (facility names and counts, node ids, vehicle labels), the
+facilities' obstacles and marks, and the vehicles' bodies (each body's axis-aligned box, not a waiting vehicle's ring);
+its `inside` point is its centre, so it may cover what it stands in (a rack whose aisle it is in, a staging area, a
+dock it is inside, a parking area), but a vehicle on a box's edge, as at a dock's mouth, stands outside it.
+
+Two rules keep the labels steady and off texts. Hysteresis: the scene keeps the candidate each vehicle's label took
+on the last frame (`VehicleText.candidate`, by vehicle id, only the vehicles labelled on that frame) and passes it as
+`held`; a request's `prefer` candidate is tried first and kept while it is free, else the candidates go in order. The
+memory is dropped when the level of detail changes (the places above and below swap order) and kept across a change
+of scale; `vehicleLabels` stays pure, and a still or an export starts with none (an export builds its own scene).
+Sweeping one vehicle 900 px along x, one pixel a frame, over the plant (`A-1`, `C-1`) and the components (`C-2`) with
+`estimateWidth`, the label changed place 24 times without memory and 14 with it (0.89 and 0.52 per 100 px), and stays
+shorter than 16 px fell from 7 to 1. No fit: every vehicle label is forced with `clearOfLabels`, so with no free place
+it takes the first candidate that meets no placed label (over a footprint or a body), and only when every candidate
+meets a label its first; hiding it would make it blink as vehicles pass one another, and its text has no other place
+on the map. Placing the labels of 100 vehicles, measured in Node on bigboss (`estimateWidth` behind a cache, four
+frames of each recording in turn, median of 50 after 10 warm-up, all vehicles placed, 1-minute load 1.13 to 1.16):
+0.14 to 0.18 ms for `plant100` and `fleet100` at 8, 30 and 120 px/m, and 1.2 to 1.7 ms for the 1,000 vehicles of
+`lanes1000`.
 
 The placement is a drawing concern: `MapModel` does not change. `test/label-placer.test.ts` checks the rule as data,
-the field over a base and the `inside` point, and the grid against a scan of every pair; `test/map-labels.test.ts`
-checks the fixtures at the harness's views, the obstacles of a facility, that a sweep of pans changes no text's place,
-and the vehicle labels on the plant, the components and the warehouse row. `draw/fit.ts` holds the fit of
+the field over a base, the `inside` point, `clearOfLabels` and `prefer`, and the grid against a scan of every pair;
+`test/map-labels.test.ts` checks the fixtures at the harness's views, the obstacles of a facility, that a sweep of pans
+changes no text's place, the vehicle labels on the plant, the components and the warehouse row, and the sweep of a
+moving vehicle with and without memory. `draw/fit.ts` holds the fit of
 `Scene.fit`, which those tests share.
 
 ### The per-layout cache
@@ -376,7 +390,7 @@ fourth, fifth and seventh are among the twelve compared canvases of `browser/map
 `plant100` in `studio/bench/glyphs.py` is a plant of four racks (2,000 slots), four staging areas, four docks, eight
 stands (line outputs) and 100 vehicles on a network declared by `Explicit` under `ReservationController`, recorded
 for 1,800 s. Its scene p95 on bigboss (Apple M4 Pro, ANGLE on Metal) is 5.9 ms against the budget of 16.7 ms, and `fleet100` 4.4 to 4.5
-ms (with the label placement, `b4648aeb`; 5.8 to 5.9 and 4.5 to 4.7 before it); the figures and the shot are in the acceptance record, and the commands in `studio/bench/README.md`.
+ms (with the label placement, `78bef16e`; 5.8 to 5.9 and 4.5 to 4.7 before it); the figures and the shot are in the acceptance record, and the commands in `studio/bench/README.md`.
 
 ## Model metadata and stopping (0.16)
 

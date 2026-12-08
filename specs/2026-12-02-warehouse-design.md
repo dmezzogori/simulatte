@@ -13,7 +13,7 @@
   6, Tasks 51 to 59 with the fix rounds of their reviews); the commit that follows holds the amendments to this
   document and to the companion and the completed acceptance record,
   `specs/research/2026-12-02-warehouse-4-acceptance.md`, whose gates were run on that code. Plan 5 implemented on
-  `feature/warehouse-studio`, whose head when its documentation was written is `fdd41f4f`; its acceptance record is
+  `feature/warehouse-studio`, whose head when its documentation was written is `eec58a4b`; its acceptance record is
   `specs/research/2026-12-02-warehouse-5-acceptance.md`. Its Task 69 (the plant frame) was built after the rebase onto
   plan 3 by stage 7b (`specs/research/2026-12-02-warehouse-stage-7b-result.md`), which meets §10 "Studio shows the
   plant" and §11 row 5.
