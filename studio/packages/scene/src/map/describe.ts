@@ -2,6 +2,8 @@ import {
   holderOf,
   nameOf,
   naturalCompare,
+  rackBanded,
+  rackStriped,
   routeIndex,
   underWay,
   type DockShape,
@@ -190,18 +192,21 @@ const vehiclesAt = (model: MapModel, nodes: readonly string[], make: Make): Deta
 /** The most aisle nodes a rack's detail names. */
 const NODES_SHOWN = 6;
 
-/** The faces of a rack as the map draws them: one band on each side of its aisle that has slots; null without sides. */
+/** The faces of a rack as the map draws them: one band on each side of its aisle that has slots; null when it is not drawn in bands. */
 function rackFaces(shape: RackShape): string | null {
+  // a rack without its constants is drawn as its outline, not as bands
+  if (!rackBanded(shape)) return null;
   if (shape.sides.length >= 2) return "One rack, two faces: its slots left and right of one aisle, drawn as a band on each side of it";
   if (shape.sides.length === 1) return `One face: its slots ${shape.sides[0]} of its aisle, drawn as one band beside it`;
   return null;
 }
 
-/** The rows of a rack's band as the map draws them at true size: its levels, level 0 by the aisle; null without levels. */
+/** The rows of a rack's band as the map draws them at true size: its levels, level 0 by the aisle; null when its slots are not drawn one by one. */
 function rackRows(shape: RackShape): string | null {
   const levels = shape.levels,
     last = levels.length - 1;
-  if (levels.length === 0) return null;
+  // only a rack whose slots are drawn one by one shows its levels as rows
+  if (levels.length === 0 || !rackStriped(shape)) return null;
   if (levels.length === 1) return `At true size a band is its one level, ${one(levels[0]!)} m`;
   return `At true size a band's rows are its levels seen from above: level 0 (${one(levels[0]!)} m) by the aisle, level ${last} (${one(levels[last]!)} m) furthest out`;
 }

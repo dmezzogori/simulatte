@@ -340,6 +340,18 @@ export const staticGeneration = (model: MapModel): number => generations.get(mod
 /** Pixel sizes of the symbols and the thinnest strip at symbol level. */
 export const SYMBOL_PX = { vehicle: 22, facility: 36, buffer: 20, stand: 12, line: 36, strip: 10 } as const;
 
+/** The most slots of a rack drawn one by one at true size; a larger rack keeps its grouped fill at every zoom. */
+export const RACK_STRIPES_MAX = 200_000;
+/**
+ * The map draws the rack as a narrow band on each side of its aisle that has slots: its constants of P1 (`bay_width`,
+ * `depth`, `aisle_width`) are recorded and it has a side. Otherwise it is drawn as its outline, filled as a whole.
+ */
+export const rackBanded = (shape: RackShape): boolean =>
+  shape.bayWidth !== null && shape.depth !== null && shape.aisleWidth !== null && shape.sides.length > 0;
+/** At true size the map draws each slot of the rack on its own, its levels as the rows of its bands. */
+export const rackStriped = (shape: RackShape): boolean =>
+  rackBanded(shape) && shape.verticals * shape.sides.length * shape.levels.length <= RACK_STRIPES_MAX;
+
 /** True size begins at the threshold, so a symbol never jumps in size at the switch. */
 export const detailAt = (model: MapModel, scale: number): Detail =>
   scale >= model.threshold ? "true" : "symbol";

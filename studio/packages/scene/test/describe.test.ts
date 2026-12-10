@@ -424,6 +424,18 @@ describe("the holders of warehouse-sprites", () => {
     const rows = texts(detail("warehouse-sprites", "R1", { ...frame, state: { ...frame.state, R1: oneLevel } }));
     expect(rows).toContain("At true size a band is its one level, 0.0 m");
   });
+  it("claims no bands or level rows for a rack the map does not draw that way", () => {
+    // without its constants the rack is drawn as its outline, filled as a whole
+    const { bay_width: _b, depth: _d, aisle_width: _a, ...bare } = frame.state["R1"]! as Record<string, unknown>;
+    const outline = texts(detail("warehouse-sprites", "R1", { ...frame, state: { ...frame.state, R1: bare } } as PreparedFrame));
+    expect(outline.some((t) => /face|At true size/.test(t))).toBe(false);
+    expect(outline).toContain("4 verticals · 2 spans of 2 · sides left, right · levels 0.0, 1.5, 3.0 m");
+    // above RACK_STRIPES_MAX slots its levels are never drawn as rows, but it keeps its bands
+    const huge = { ...frame.state["R1"]!, verticals: 40_000 };
+    const banded = texts(detail("warehouse-sprites", "R1", { ...frame, state: { ...frame.state, R1: huge } }));
+    expect(banded).toContain("One rack, two faces: its slots left and right of one aisle, drawn as a band on each side of it");
+    expect(banded.some((t) => t.startsWith("At true size"))).toBe(false);
+  });
   it("names the first six aisle nodes of a rack and counts the others", () => {
     const aisle = Object.fromEntries(
       Array.from({ length: 50 }, (_, i) => [`R1:aisle/${i}`, { address: { id: `R1a${i}`, kind: "explicit" }, endpoint: `R1a${i}` }]),

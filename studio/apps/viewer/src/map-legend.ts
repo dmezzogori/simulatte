@@ -37,13 +37,21 @@ export interface MapLegend {
 }
 
 /**
- * The legend panel: a heading with a button that hides it, and the legend's entries, written when it is shown (a
- * hidden legend draws no swatch). `onChange` hears every change of `shown`, from `show` or from the panel's button.
+ * The legend panel: a heading with a button that hides it, and the legend's entries, written when it is shown and
+ * removed when it is hidden (a hidden legend holds no swatch canvas). `onChange` hears every change of `shown`, from
+ * `show`, from the panel's button or from Escape inside the panel; after those two, which hide the panel that holds
+ * the focus, `onDismiss` is called to give the focus back (to the toolbar's toggle).
  */
-export function createMapLegend(onChange: (shown: boolean) => void = () => {}, storage: Store | null = local()): MapLegend {
+export function createMapLegend(
+  onChange: (shown: boolean) => void = () => {},
+  storage: Store | null = local(),
+  onDismiss: () => void = () => {},
+): MapLegend {
   const element = document.createElement("aside");
   element.className = "map-legend";
   element.setAttribute("aria-label", "Map legend");
+  // the panel scrolls: it takes the focus so that the keyboard can scroll it
+  element.tabIndex = 0;
   const header = document.createElement("div");
   header.className = "map-legend-header";
   const title = document.createElement("h3");
@@ -61,6 +69,7 @@ export function createMapLegend(onChange: (shown: boolean) => void = () => {}, s
   const write = () => {
     element.hidden = !shown;
     if (shown) renderLegend(body, map);
+    else body.replaceChildren();
   };
   const legend: MapLegend = {
     element,
@@ -84,7 +93,16 @@ export function createMapLegend(onChange: (shown: boolean) => void = () => {}, s
       write();
     },
   };
-  close.onclick = () => legend.show(false);
+  const dismiss = () => {
+    legend.show(false);
+    onDismiss();
+  };
+  close.onclick = dismiss;
+  element.onkeydown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    dismiss();
+  };
   write();
   return legend;
 }
