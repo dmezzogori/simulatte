@@ -608,7 +608,9 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   `policy(slot, name, **params)` and `plant_controller(area_assignment=, ...)` taking a name or an object per slot, so a
   policy of your own replaces one slot and the others stay names (`plant_controller(**(names | {"retrieval": MyPolicy()}))`; a keyword given twice is a `TypeError`).
   **No slot has a default**: one not given stays empty and `build_plant` raises `PreflightError`. `StayInPlace` is not in
-  the registry. The missions policies keep one active mission per row and per aisle and serve the oldest open request
+  the registry. `EnergyAware` by its name (no `reserve`) takes the reserve `build_plant` derives from the network, the
+  energy of `4 x (D + 2 x L) + 13.6` m over `E_max` (W97; a reserve not below `until` raises `ValueError`); with
+  `reserve=` it is the plain class. The missions policies keep one active mission per row and per aisle and serve the oldest open request
   (W88 reserves the aisle of a request passed over). The stock rest and charging slots break ties by the text of the
   vehicle's id. `WaitOnly` is the reference traffic policy; use `StandardTrafficPolicy` for larger fleets and fleets that
   charge (0 of 943 measured runs failed, `WaitOnly` 38).

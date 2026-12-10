@@ -421,12 +421,14 @@ station of least route cost; a full station queues the vehicle; a vehicle for wh
   (with the pallet's weight) and from there to the nearest station, plus `reserve * capacity`; and an idle vehicle when its
   level is at most the energy to the nearest station plus the reserve. The reserve must cover the most energy a rest or
   make-way move of the model adds to the way to a station; with `0.0` a move away from the station after a mission can empty
-  the battery.
+  the battery. A mission given to a vehicle on a rest or make-way move starts where the move ends with no `VEHICLE_READY`,
+  so the ready rule does not see it either: the stock dispatch slots give missions to idle vehicles only, and a dispatch
+  slot of your own that gives them to moving vehicles needs a reserve that covers such a mission too.
 
 Vehicles do no energy planning of their own: a travel runs to its claim horizon whatever the battery. An energy rule that
 cannot be met shows as a failure (below), not as a diversion.
 
-The plant warehouse model (`simulatte.intralogistics.plant`) names `NearestParking`, `ThresholdThenFull`, `EnergyAware`, both traffic policies and the routers in a registry of reference policies beside its own slots, and takes them by name through `plant_controller`; in the plant `StayInPlace` is not a named rest policy, and `EnergyAware` keeps its default reserve of 0, which fails runs whose rest and make-way moves the margin does not cover. See [Reference policies](plant.md#reference-policies).
+The plant warehouse model (`simulatte.intralogistics.plant`) names `NearestParking`, `ThresholdThenFull`, `EnergyAware`, both traffic policies and the routers in a registry of reference policies beside its own slots, and takes them by name through `plant_controller`; in the plant `StayInPlace` is not a named rest policy, and `EnergyAware` by its name takes a reserve that `build_plant` derives from the plant's network, since the plant's missions slots give missions to vehicles on rest moves (W97). See [Reference policies](plant.md#reference-policies).
 
 ## The service-node rule
 

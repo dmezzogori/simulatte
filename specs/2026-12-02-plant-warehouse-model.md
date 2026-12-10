@@ -1311,7 +1311,9 @@ P(mono)              = Σ_z w_z × P(mono | z)
   start, after a mission with no queued successor, after a charge) and before a queued mission starts. It decides
   whether the vehicle charges now, at which station and to which level (W8). No policy interrupts a started
   mission: a level that falls during a mission does not stop it. Vehicles do no energy planning of their own and
-  the simulator estimates no energy.
+  the simulator estimates no energy. A mission confirmed for a vehicle on a rest or make-way move (F-14) is neither:
+  it starts where the move ends, with no decision point before it (read as built on 2026-12-10, W97; §15 says what
+  `EnergyAware` by its name does about it).
 - **E-05.** `charge(vehicle, station, until)`: the station must admit the vehicle's fleet (G-35) and be reachable,
   and `until` must lie in (current level / `E_max`, 1]. The vehicle moves to the station (purpose charging), takes
   its place on arrival, charges for `(until × E_max − E_arrival) / charging_rate` without interruption, and is then
@@ -1507,6 +1509,26 @@ F-14.
   seventeen names in nine slots, each the class name, one per class. `policy(slot, name, **params)` builds one, and
   `plant_controller` takes a name or an object per slot and fills no slot it is not given (W7). `StayInPlace` is not
   in it (W75).
+- **`EnergyAware` by its name (W97).** The missions slots give a mission to a free vehicle (F-14), and a vehicle on a
+  rest or make-way move is free: its mission starts where the move ends with no decision point of the charging slot
+  (E-04), so `EnergyAware`'s ready rule never sees it, nor the rest move that follows every mission. With the class's
+  default reserve of 0 a vehicle can end mission after mission just above its way to a station until it cannot reach
+  one (G10 of the interactive review: `battery_depleted` at 2750.7 s, the vehicle sent to charge from a staging row).
+  So `policy("charging", "EnergyAware")` with no `reserve`, and the name given to `plant_controller`, build an
+  `EnergyAware` whose reserve `build_plant` sets, before it builds anything, to the energy of
+  `4 × (D + 2 × L) + truck_bed_length` metres over `E_max`: D the longest of the shortest routes between two nodes of
+  the plant's network, L the length of its longest staging row, both by arc length. Between two decision points a
+  vehicle travels at most the rest of a rest or make-way move, a mission's unloaded and loaded travels and the way from
+  its destination to a station, each at most D plus a way out of a row and a way into one (a vehicle leaves a row by
+  the side it entered), and the bed inside a truck (E-02); so a vehicle the slot leaves uncharged still reaches a
+  station from the next decision point. What it guarantees: no battery empties on the routes of
+  `ShortestDistanceRouter` travelled as planned, which `WaitOnly` does. What it does not: a longer route (another
+  router, a reroute or a give-up of `StandardTrafficPolicy`, a make-way move during a mission's retry delay), a vehicle
+  moved off a service node while its request waits at a full station (E-07), and a battery too small for one mission
+  (E-09). A reserve not below the policy's `until` cannot keep the bound (a vehicle charged to `until` would need
+  another charge), and `build_plant` refuses it with `ValueError`; with an inactive battery the reserve is 0. One
+  instance serves one plant, as for a policy that draws: a second `build_plant` raises `RuntimeError`. With a
+  `reserve` given, `policy` builds the class itself, unchanged. (Added on 2026-12-10, W97.)
 
 - **F-34.** Rows and the reference mission policies (W59). A staging row is held, for a vehicle v, while another
   mission that is confirmed and not concluded has its staging-side position in the row (the destination of a B
@@ -2155,7 +2177,7 @@ of plan 4 and its tests (paths under `tests/intralogistics/plant/`):
 | D-04, R-05 | W53 (P4-D1), ruled by Davide on 2026-12-02 | Holds, and worded by what was measured in W91 (2026-12-08). The generator and the construction draw with the methods of `random.Random` that D-22, D-44 and D-45 name, from their streams, and re-implement none; every sum of floats is `math.fsum`. An `ast` check holds the five modules to it (`test_draws.py`: no module-level function of `random`, no `env.rng`, a `random.Random` constructed only by `construction.py`, no built-in `sum` of floats). No test pins a draw across interpreters: the pinned digests of SR-01, SR-02 and SR-03A come from fixed demand, and the drawn run is compared only within one process and across hash seeds (`test_named_scenarios.py::test_r05_*`). Observed once on bigboss (the record's "Demand across interpreters"): AC-31's plant (SR-01 with automatic profiles, interarrival exponential(600)), `run.seed` 20261129, gave the same saved profiles and the same demand trace, `sha256:99395afe…`, on CPython 3.12.8, 3.14.3 and 3.15.2 and PyPy 3.12.15; one seed and five orders, which is no guarantee for another seed or plant |
 | R-02 | Plan 3 (streams), plan 4 (P4-D14) | Holds. The generator's four streams are `demand.interarrival`, `demand.composition`, `demand.lead_time` and `demand.deviation`, reached through `DemandContext.stream`; `build_plant` gives each slot that defines `attach` its stream `policy.<slot>` once (`test_registry.py::test_build_plant_attaches_the_policy_streams`), and a second `attach` raises (P4-D14). The states of the demand streams are equal at the end of runs under two controllers (`test_generator.py`) |
 | F-24 | W55 (P4-D8), W59 (P4-D16), W77 | Holds: the mission trigger sets hold `PLACE_FREED`, `ROW_LEFT` and, for A and B, `AISLE_LEFT`, and C holds `MISSION_REVOKED`; the reference mission policies listen to them. In SR-02 the first A mission is confirmed at 814.1 s, the instant `A-1` leaves its station (`test_named_scenarios.py::test_sr02_runs_to_its_horizon_with_named_policies`, Review Focus 4) |
-| §15, charging row | W54 (P4-D9, P4-D10) | Holds: the registry's `ThresholdThenFull` and `EnergyAware` are plan 1's classes, unchanged |
+| §15, charging row | W54 (P4-D9, P4-D10) | Holds: the registry's `ThresholdThenFull` and `EnergyAware` are plan 1's classes, unchanged (on 2026-12-10, W97: `EnergyAware` by its name, with no reserve, takes a reserve that `build_plant` derives from the plant; the class is unchanged) |
 | §15, §16.1, routing name | W57 (P4-D13) | Holds: every registry name is its class name, one per class; the routing reference is `ShortestDistanceRouter` (`test_registry.py::test_every_name_of_the_registry_resolves_to_its_class`) |
 | F-34 | W59 (P4-D16), W83 | Holds: both mission policies never assign a staging-side position in a row held for the chosen vehicle (`view.row_of`, `view.held_rows`), `ByAssignmentNearestVehicle` for fleet C as `ByAppointmentNearestVehicle` for fleet B; the pinned C deadlock at a dock with one area does not form with the rule (`test_reference_missions.py::test_the_row_rule_keeps_fleet_c_out_of_the_dock_deadlock`). No wait for a row (`held` or `gated`) in the suite's 40 legality worlds, the benchmark's 1,000, the 450 runs of P4-D18 and the 401 of the SR-03A survey. Added: when each kind of row is released, and what "waits for a row" counts (F-34, amended) |
 | F-34's neighbourhood, §15 | W72's second half as W77, W78, W86, W88 | Holds as `ByAppointmentNearestVehicle`: one queue by the key `(opening time, 0, sequence, position)` for B and `(opening time, 1, ordinal)` for A, built afresh at each question; a slot or pallet in an aisle held for the vehicle is passed over; W88's reservation within a question (`test_reference_missions.py::test_w88_the_reservation`, `::test_a_reserved_aisle_refuses_a_younger_b_request`, `::test_a_refusal_for_the_row_alone_reserves_nothing`). SR-01's first order matches its hand chronology under W88, 165 events with no difference (`test_named_scenarios.py::test_ac55_sr01_order_1_with_named_policies`). Added to §15: W88 and the readings of its building |
