@@ -543,17 +543,17 @@ class TruckDeparted(DomainEvent):
 # --- the coordinator: transport requests and decisions -------------------------------------------------------
 
 
-@event_type("request.opened", touches={"coordinator": ("requests",)})
+@event_type("request.opened", touches={"coordinator": ("requests",), "plant_coordinator": ("requests",)})
 class RequestOpened(DomainEvent):
     """A transport request opened: `pallet` to `destination` (a position or a holder). The deltas append it to the
-    coordinator's ``requests``."""
+    coordinator's ``requests`` (kind ``coordinator``, or ``plant_coordinator`` for a plant's, W100)."""
 
     request: str
     pallet: str
     destination: str
 
 
-@event_type("request.closed", touches={"coordinator": ("requests",)})
+@event_type("request.closed", touches={"coordinator": ("requests",), "plant_coordinator": ("requests",)})
 class RequestClosed(DomainEvent):
     """A transport request closed for `reason`: ``"assigned"`` (served by `mission`) or ``"cancelled"`` (`mission`
     null). The deltas remove it from the coordinator's ``requests``."""

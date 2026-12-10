@@ -84,6 +84,8 @@ def observed(found: Recorded, labels: dict[str, str]) -> list[tuple[str, str, fl
         moves[(pallet, agv, mission.destination.id)] = ("mission.placed", label)
     waits = iter(found.waits)  # one entry per wait event, in the same order
     started = 0
+    # W100's order.staged and order.loaded are not in the derivation and are left out like every event not named
+    # below; each follows the pallet.moved of its drop-off at its instant, so the fixture's sequence is unchanged.
     for e in found.events:
         t = float(e.t)
         key: Key | None = None

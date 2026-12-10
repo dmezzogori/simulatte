@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
+from simulatte.intralogistics.dock import Truck
 from simulatte.intralogistics.plant.network import AISLE_ZONE_PREFIX
 from simulatte.intralogistics.rack import Rack
 from simulatte.intralogistics.staging import StagingArea
@@ -18,7 +19,16 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.pallet import Pallet, Position
 
-__all__ = ["DropOffListener", "LineStand", "PickUpListener", "ShippingArea", "StagingListener", "WarehouseRack"]
+__all__ = [
+    "DropOffListener",
+    "LineStand",
+    "LoadingListener",
+    "OrderTruck",
+    "PickUpListener",
+    "ShippingArea",
+    "StagingListener",
+    "WarehouseRack",
+]
 
 
 class PickUpListener(Protocol):
@@ -96,3 +106,22 @@ class ShippingArea(StagingArea):
     def picked_up(self, position: Position, pallet: Pallet) -> None:
         if self._listener is not None:
             self._listener.unstaged(position, pallet)
+
+
+class LoadingListener(Protocol):
+    """What an :class:`OrderTruck` forwards its drop-offs to: the plant's coordinator."""
+
+    def truck_loaded(self, truck: Truck, position: Position, pallet: Pallet) -> None: ...
+
+
+class OrderTruck(Truck):
+    """The truck of an order at its dock: the generic :class:`~simulatte.intralogistics.dock.Truck`, whose
+    ``dropped_off`` hook (the end of the base drop-off, just after its ``pallet.moved``, T-06) is forwarded to the
+    plant's coordinator, which counts the pallet among the order's pallets loaded (``order.loaded``, W100). Until a
+    coordinator listens (private, W80), it does nothing."""
+
+    _listener: LoadingListener | None = None
+
+    def dropped_off(self, position: Position, pallet: Pallet) -> None:
+        if self._listener is not None:
+            self._listener.truck_loaded(self, position, pallet)

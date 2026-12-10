@@ -111,12 +111,13 @@ SCENARIOS: dict[str, tuple[Callable[[], PlantConfig], Callable[[], DemandFactory
 (:func:`drawn_config`), each with the named policies."""
 
 DIGESTS = {
-    "SR-01": "9f0550387999cc8d31978c179835fdf09d71678db6bb3b02f3473003b2e322ed",
-    "SR-02": "3e20ea6245e8395775039a5933d1642441e795f45ace057fce44ea6f6c2cdf8b",
-    "SR-03A": "5b4e0fea2e0f2c14892ff7be89a4e988a8ca6511cbf0b536c37b19209a9343ce",
+    "SR-01": "fa06488ca1b8e0e40364ae10250e1fae92f18f4527dc211b2058ba3a6bb378a5",
+    "SR-02": "7fce1a8f14bdfa1e40288cb52e356cd93281b28d72d0b78b11b375c0f2d0700b",
+    "SR-03A": "49d11a0579e1de6745b0410c64e3e34dc0d9189e873bd0553fc7821ce75fee5c",
 }
-"""The digests of the three fixed-demand runs with the named policies, taken on CPython 3.14 (R-05: equal on every
-supported interpreter). The drawn run's is not pinned: its demand is drawn (W53)."""
+"""The digests of the three fixed-demand runs with the named policies, taken on CPython 3.14, again after W100's
+recorded yard and orders (R-05: equal on every supported interpreter). The drawn run's is not pinned: its demand is
+drawn (W53)."""
 
 
 @dataclass
