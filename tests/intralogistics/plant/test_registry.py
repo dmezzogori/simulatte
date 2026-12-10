@@ -104,10 +104,11 @@ def test_policy_takes_parameters() -> None:
 
 def test_w97_energy_aware_by_name_takes_the_plants_reserve() -> None:
     """W97: ``EnergyAware`` by its name takes the reserve ``build_plant`` derives from the plant, the energy of
-    ``4 * (D + 2 * L) + truck_bed_length`` metres over ``E_max``. In SR-02 D is 49.1 m (station A to station C), L
-    13.6 m and E_max 1 kWh at 0.0001 kWh a metre: 0.0001 * (4 * (49.1 + 27.2) + 13.6) = 0.03188. Asked before, or built
-    into a second plant, it raises; with a reserve given, ``policy`` builds the class itself, which keeps it; with an
-    inactive battery the reserve is 0."""
+    ``4 * (D + 2 * W) + truck_bed_length`` metres over ``E_max``. In SR-02 D, the longest shortest route outside the
+    rows, is 30.5 m (station A to station B; the C side is joined to them only through the rows), W 15.3 m (2.5 m from a
+    row's junction to its access node and 12.8 m from there to the farthest position), and E_max 1 kWh at 0.0001 kWh a
+    metre: 0.0001 * (4 * (30.5 + 30.6) + 13.6) = 0.0258. Asked before, or given to a second plant, it raises; with a
+    reserve given, ``policy`` builds the class itself, which keeps it; with an inactive battery the reserve is 0."""
     named = policy("charging", "EnergyAware", until=0.9)
     assert isinstance(named, EnergyAware) and named.until == 0.9
     with pytest.raises(RuntimeError, match="asked before build_plant set its reserve"):
@@ -117,7 +118,7 @@ def test_w97_energy_aware_by_name_takes_the_plants_reserve() -> None:
     build_plant(
         plant_environment(config), config, controller=controller, demand=builtin_demand(composer=FixedComposer())
     )
-    assert named.reserve == pytest.approx(0.03188, abs=1e-12)
+    assert named.reserve == pytest.approx(0.0258, abs=1e-12)
     with pytest.raises(RuntimeError, match="one instance serves one plant"):
         build_plant(
             plant_environment(config), config, controller=controller, demand=builtin_demand(composer=FixedComposer())
@@ -143,11 +144,11 @@ def test_w97_energy_aware_by_name_takes_the_plants_reserve() -> None:
 
 def test_w97_a_battery_too_small_for_the_reserve_is_refused() -> None:
     """W97: a reserve not below ``until`` cannot keep its bound (a vehicle charged to ``until`` would need another
-    charge), so ``build_plant`` refuses EnergyAware by its name, before it builds anything: SR-02 with 0.03 kWh needs
-    0.03188 / 0.03 = 1.063 of the capacity."""
-    config = sr02_config().with_overrides({"energy.E_max": Decimal("0.03")})
+    charge), so ``build_plant`` refuses EnergyAware by its name, before it builds anything: SR-02 with 0.025 kWh needs
+    0.0258 / 0.025 = 1.032 of the capacity."""
+    config = sr02_config().with_overrides({"energy.E_max": Decimal("0.025")})
     env = plant_environment(config)
-    with pytest.raises(ValueError, match=r"needs a reserve of 1\.063 of E_max .* not below its until=1\.0"):
+    with pytest.raises(ValueError, match=r"needs a reserve of 1\.032 of E_max .* not below its until=1\.0"):
         build_plant(
             env,
             config,

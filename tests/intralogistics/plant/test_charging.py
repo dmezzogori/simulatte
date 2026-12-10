@@ -35,12 +35,14 @@ from simulatte.intralogistics.events import (
     MissionStarted,
     ParkingLeft,
 )
+from simulatte.intralogistics.lanes import lane_route
 from simulatte.intralogistics.mission import Mission
 from simulatte.intralogistics.pallet import Pallet, create_pallet
 from simulatte.intralogistics.plant import (
     MISSIONS_AB_TRIGGERS,
     MISSIONS_C_TRIGGERS,
     REFERENCE_POLICIES,
+    CustomComposer,
     DedicationEnded,
     DedicationStarted,
     DemandConfig,
@@ -69,6 +71,8 @@ from simulatte.intralogistics.plant import (
     prepare_demand,
     size,
 )
+from simulatte.intralogistics.plant.builder import _travel_bound
+from simulatte.intralogistics.routing import RouteRequest
 from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.support import (
     SR01_POLICIES,
@@ -82,7 +86,13 @@ from tests.intralogistics.plant.support import (
     orders_of,
     plant_with,
     recorded,
+    FixedComposer,
+    named_controller,
+    sr01_config,
     sr02_config,
+    sr03a_config,
+    sr03b_config,
+    sr04_config,
     timed_order,
     until,
     until_done,
@@ -740,9 +750,11 @@ def test_w97_g10_energy_aware_by_name_does_not_empty_a_battery() -> None:
 @pytest.mark.parametrize("name", sorted(REFERENCE_POLICIES["charging"]))
 def test_w97_every_named_charging_policy_keeps_the_batteries(name: str) -> None:
     """W97's test: G10's plant with an active battery, run to its horizon of two hours under each named charging policy
-    of the registry, ends with no failure, and every fleet that spent more than the energy its vehicles started with
-    (each of the three) has charged."""
-    plant, collectors = run_truckload(2, name, "WaitOnly")
+    of the registry and ``StandardTrafficPolicy`` (the guide's traffic policy for fleets that charge: under ``WaitOnly``
+    the B vehicles of this plant meet the deadlock of charging traffic, as the guide's known limits say), ends with no
+    failure, and every fleet that spent more than the energy its vehicles started with (each of the three) has
+    charged."""
+    plant, collectors = run_truckload(2, name, "StandardTrafficPolicy")
     env = plant.env
     assert env.failure is None and env.now == plant.horizon == 7200.0
     needed = []
@@ -752,3 +764,55 @@ def test_w97_every_named_charging_policy_keeps_the_batteries(name: str) -> None:
             needed.append(key)
             assert scalars[f"fleet-{key}/charges"] >= 1, key
     assert needed == ["A", "B", "C"]
+
+
+@pytest.mark.timeout(120)  # measured: at most 6.4 s a network (SR-04), serially
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        pytest.param(sr01_config, id="SR-01-and-SR-02"),
+        pytest.param(sr03a_config, id="SR-03A"),
+        pytest.param(sr03b_config, id="SR-03B"),
+        pytest.param(sr04_config, id="SR-04"),
+        pytest.param(lambda: truckload_battery_config(1), id="G10"),
+    ],
+)
+def test_w97_no_travel_is_longer_than_the_bound(scenario: Callable[[], PlantConfig]) -> None:
+    """W97's bound, against the routes as the fleet layer composes them: on each reference network and G10's, every
+    travel ``lane_route`` composes with the fleet's ``ShortestDistanceRouter`` is at most ``D + 2 * W``
+    (``_travel_bound``), the term of each of the four travels in the named ``EnergyAware``'s reserve. The travels run
+    between every two of: the nodes outside the rows (no way out or in), and, for each row and side, the position
+    farthest from that side, with the way out of the row by that side or the way into it (its approach). A travel from
+    or to a nearer position of the row has the same route outside the rows and a shorter way in the row."""
+    config = scenario()
+    env = plant_environment(config)
+    composer = FixedComposer() if isinstance(config.demand.composition, CustomComposer) else None
+    plant = build_plant(env, config, controller=named_controller(config), demand=builtin_demand(composer=composer))
+    env.activate()
+    fleet = plant.fleets["C"]
+    lanes, graph, view = fleet.executor.lane_nodes, fleet.graph, fleet.traffic_controller.view
+    ends: list[tuple[tuple[Any, ...], tuple[Any, ...], Any]] = [
+        ((), (), node) for node in graph.nodes if node not in lanes
+    ]
+    for area in plant.areas:
+        farthest: dict[tuple[Any, str], tuple[Any, ...]] = {}
+        for position in area.positions:
+            for operation in ("drop_off", "pick_up"):
+                path = area.approach(position, operation)
+                known = farthest.get((path[0], operation))
+                if known is None or graph.path_length(path) > graph.path_length(known):
+                    farthest[(path[0], operation)] = path
+        ends += [(path[::-1], path, path[-1]) for path in farthest.values()]
+    bound, longest, composed = _travel_bound(plant.network), 0.0, 0
+    for head, _, origin in ends:
+        for _, tail, destination in ends:
+            if origin == destination:
+                continue
+            route = lane_route(
+                fleet.router, view, RouteRequest(None, origin, destination), lane_nodes=lanes, head=head, tail=tail
+            )
+            if route is not None:
+                composed += 1
+                longest = max(longest, graph.path_length(route.nodes))
+    assert composed > len(ends) and lanes
+    assert longest <= bound, (longest, bound)

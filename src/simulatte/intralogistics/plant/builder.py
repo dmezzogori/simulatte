@@ -324,9 +324,10 @@ def build_plant(
     it defines one; and ``ValueError`` naming every entity of `env` whose name is one the plant gives to a
     component, a node, or under ``congestion`` a zone or a segment (they share one namespace), or starts
     with ``truck-order-``, the prefix of the trucks the plant admits during the run (T-03); and, for the charging
-    slot ``EnergyAware`` by its registry name (built with no ``reserve``), ``ValueError`` when the reserve this plant
-    needs is not below the slot's ``until``, else the slot takes that reserve (W97, :func:`_named_reserve`; 0 with an
-    inactive battery). The environment's seed is used, never ``run.seed`` (W51).
+    slot ``EnergyAware`` by its registry name (built with no ``reserve``), ``RuntimeError`` when a plant has set its
+    reserve already and ``ValueError`` when the reserve this plant needs is not below the slot's ``until``; the slot
+    takes that reserve once the plant is built (W97, :func:`_named_reserve`; 0 with an inactive battery). The
+    environment's seed is used, never ``run.seed`` (W51).
 
     Then it declares the network (``plant_network(...).explicit()``) and builds, every component before activation:
 
@@ -404,17 +405,21 @@ def build_plant(
             "built"
         )
     charging = controller.charging
-    if isinstance(charging, _NamedEnergyAware):  # W97: EnergyAware by its name takes the plant's reserve
-        reserve = _named_reserve(builder.network, c) if c.energy.battery == "active" else 0.0
-        if not reserve < charging.until:
-            raise ValueError(
-                f"build_plant: EnergyAware by its name needs a reserve of {reserve:.4g} of E_max in this plant (W97), "
-                f"not below its until={charging.until}: the battery is too small for a move, a mission and the way to "
-                "a station over this network; give EnergyAware a reserve of your own or a larger E_max; nothing was "
-                "built"
-            )
-        charging._derive(reserve)
-    return builder.build()
+    if not isinstance(charging, _NamedEnergyAware):
+        return builder.build()
+    # W97: EnergyAware by its name takes the plant's reserve, checked before the build and taken once it succeeded
+    charging._check_unset()
+    reserve = _named_reserve(builder.network, c) if c.energy.battery == "active" else 0.0
+    if not reserve < charging.until:
+        raise ValueError(
+            f"build_plant: EnergyAware by its name needs a reserve of {reserve:.4g} of E_max in this plant (W97), "
+            f"not below its until={charging.until}: the battery is too small for a move, a mission and the way to "
+            "a station over this network; give EnergyAware a reserve of your own or a larger E_max; nothing was "
+            "built"
+        )
+    plant = builder.build()
+    charging._derive(reserve)
+    return plant
 
 
 class _Builder:
@@ -682,18 +687,47 @@ def _holder(item: Pallet | Position) -> object:
 
 def _named_reserve(network: PlantNetwork, c: PlantConfig) -> float:
     """The reserve of ``EnergyAware`` by its registry name in the plant of `network` (W97), a share of ``E_max``: the
-    energy of ``4 * (D + 2 * L) + truck_bed_length`` metres, D the longest of the shortest routes between two nodes of
-    the network and L the length of its longest staging row, both by arc length.
+    energy of ``4 * T + truck_bed_length`` metres, T :func:`_travel_bound`.
 
-    Between two decision points of the charging slot a vehicle travels at most the rest of a rest or make-way move, a
-    mission's unloaded and loaded travels (the ready rule does not see a mission given during a move, F-14) and then
-    the way from the destination to a station, and inside a truck its bed's length (E-02). Each of the four travels,
-    on the routes of ``ShortestDistanceRouter``, is at most D plus a way out of the row it starts in and a way into
-    the row it ends in (a vehicle leaves a row by the side it entered). So a vehicle the slot leaves uncharged with
-    more than the way to a station plus this reserve still has the way to a station at the next decision point."""
+    Between two decision points of the charging slot a vehicle makes at most four travels: the rest of a rest or
+    make-way move, a mission's unloaded and loaded travels (the ready rule does not see a mission given during a move,
+    F-14) and then the way from the destination to a station; and inside a truck it travels the bed's length (E-02).
+    So a vehicle the slot leaves uncharged with more than the way to a station plus this reserve still has the way to a
+    station at the next decision point."""
+    energy = c.energy
+    per_metre = float(exact(energy.consumption_by_meter))  # ty: ignore[invalid-argument-type]
+    capacity = float(exact(energy.E_max))  # ty: ignore[invalid-argument-type]
+    return per_metre * (4.0 * _travel_bound(network) + float(TRUCK_BED_LENGTH)) / capacity
+
+
+def _travel_bound(network: PlantNetwork) -> float:
+    """The longest travel of a vehicle over `network` on the routes of ``ShortestDistanceRouter`` (W97), in metres:
+    ``D + 2 * W``, by arc length.
+
+    A travel is composed by ``lane_route``: the way out of the row the vehicle stands in, by the side it entered, a
+    route outside the rows, which avoids every node of a row but the travel's own way out and way in, and the way into
+    the row of its destination's position. ``W`` is the longest way between a row's junction and a position of the row
+    entered from that side (the access node's arc to the junction and the in-row path to the farthest position), and
+    ``D`` the longest of the shortest routes between two nodes outside the rows over the network without the rows'
+    nodes: the route outside the rows runs from a junction, or the travel's origin, to a junction, or its destination,
+    and the router answers the shortest such route. A travel that neither starts nor ends in a row is at most ``D``."""
     graph = network.graph
-    diameter = 0.0
+    by_id = {node.id: node for node in graph.nodes}
+    rows = [
+        [by_id[member] for member in zone["members"] if isinstance(member, str)]
+        for zone_id, zone in network.zones.items()
+        if zone_id.startswith("lane:")
+    ]
+    in_rows = {node for row in rows for node in row}
+    way = 0.0
+    for row in rows:  # (access, positions..., access): from each access node to the position farthest from it
+        for path in (row[:-1], row[:0:-1]):
+            arc = next(arc for target, arc in graph.outgoing(path[0]) if target not in in_rows)  # to the junction
+            way = max(way, cast("float", arc.length) + graph.path_length(path))
+    outside = 0.0
     for source in graph.nodes:
+        if source in in_rows:
+            continue
         reached = {source: 0.0}
         heap: list[tuple[float, int, Node]] = [(0.0, 0, source)]
         pushed = 0
@@ -701,26 +735,14 @@ def _named_reserve(network: PlantNetwork, c: PlantConfig) -> float:
             length, _, node = heapq.heappop(heap)
             if length > reached[node]:
                 continue
-            diameter = max(diameter, length)
+            outside = max(outside, length)
             for target, arc in graph.outgoing(node):
                 further = length + cast("float", arc.length)
-                if further < reached.get(target, math.inf):
+                if target not in in_rows and further < reached.get(target, math.inf):
                     reached[target] = further
                     pushed += 1
                     heapq.heappush(heap, (further, pushed, target))
-    by_id = {node.id: node for node in graph.nodes}
-    row = max(
-        (
-            graph.path_length([by_id[member] for member in zone["members"] if isinstance(member, str)])
-            for zone_id, zone in network.zones.items()
-            if zone_id.startswith("lane:")
-        ),
-        default=0.0,
-    )
-    energy = c.energy
-    per_metre = float(exact(energy.consumption_by_meter))  # ty: ignore[invalid-argument-type]
-    capacity = float(exact(energy.E_max))  # ty: ignore[invalid-argument-type]
-    return per_metre * (4.0 * (diameter + 2.0 * row) + float(TRUCK_BED_LENGTH)) / capacity
+    return outside + 2.0 * way
 
 
 def _vehicle_type(key: str, vehicle: VehicleConfig, c: PlantConfig, *, lifts: bool) -> AGVType:

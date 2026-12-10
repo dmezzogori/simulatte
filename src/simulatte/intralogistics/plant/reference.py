@@ -511,23 +511,28 @@ class _NamedEnergyAware(EnergyAware):
 
     A mission that a missions slot gives to a vehicle on a rest or make-way move starts where the move ends with no
     ``VEHICLE_READY`` (F-14), so the ready rule does not see it: the reserve covers it. ``build_plant`` derives it as
-    the energy of ``4 * (D + 2 * L) + truck_bed_length`` metres over ``E_max``, D the longest of the shortest routes
-    between two nodes of the plant's network and L its longest staging row: the rest of a rest or make-way move, a
-    mission's unloaded and loaded travels and the way from its destination to a station, each at most D plus a way out
-    of a row and a way into one, and the travel inside a truck. Asked before ``build_plant`` set the reserve, or set a
-    second time, it raises ``RuntimeError``: one instance serves one plant."""
+    the energy of ``4 * (D + 2 * W) + truck_bed_length`` metres over ``E_max``: four travels between two decision
+    points (the rest of a rest or make-way move, a mission's unloaded and loaded travels, the way from its destination
+    to a station), each at most a way out of a row, a route outside the rows and a way into a row (W the longest way
+    between a row's junction and its farthest position, D the longest of the shortest routes outside the rows, over the
+    network without the rows' nodes), and the travel inside a truck. Asked before ``build_plant`` set the reserve, or
+    given to a second plant, it raises ``RuntimeError``: one instance serves one plant."""
 
     def __init__(self, until: float = 1.0) -> None:
         super().__init__(reserve=0.0, until=until)
         self._derived = False
 
-    def _derive(self, reserve: float) -> None:
-        """Take `reserve`, the share of ``E_max`` that ``build_plant`` derived from the plant (W97)."""
+    def _check_unset(self) -> None:
+        """Raise ``RuntimeError`` when a plant has set the reserve already (W97): one instance serves one plant."""
         if self._derived:
             raise RuntimeError(
                 "EnergyAware: a plant has set its reserve already; one instance serves one plant, so give each plant "
                 "its own (W97)"
             )
+
+    def _derive(self, reserve: float) -> None:
+        """Take `reserve`, the share of ``E_max`` that ``build_plant`` derived from the plant (W97)."""
+        self._check_unset()
         self.reserve = reserve
         self._derived = True
 
