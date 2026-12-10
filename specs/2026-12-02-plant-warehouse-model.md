@@ -524,8 +524,8 @@ The charging threshold is a parameter of the charging policy, not of the plant (
 
 - **S-01.** `size(demand, targets, base)` computes the counts the configuration does not give (`N_docks`; `N_x`
   and `N_y` together; `N_lines`; `N_A`; `N_B`; `N_C`) and an estimate of `k`, and reports every intermediate value
-  and warning (S-40). Each count is given by hand or computed, separately. The geometric and process parameters are
-  required in both cases. The order of computation is: demand, docks, warehouse, nominal times, lines and fleets,
+  and warning (S-40, S-42). Each count is given by hand or computed, separately. The geometric and process parameters
+  are required in both cases. The order of computation is: demand, docks, warehouse, nominal times, lines and fleets,
   placement, then `k`.
 - **S-02.** Exact arithmetic. The sizer reads every decimal input as the exact rational of its decimal text: `0.8`
   is 4/5. A `Decimal` or a decimal string is taken as written; a value read from a configuration file keeps its
@@ -677,9 +677,10 @@ fail if the limit is reached
 - **S-41.** The report also gives the nominal utilisations on the final counts:
   lines `lambda_p × t_line_occupancy / N_lines`; fleet f `lambda_p × t_mission_f / N_f`; docks
   `t_dock_nominal / (T × N_docks)`; staging areas `(k + Q × t_cycle_C) / (T × n_staging_areas)`. The last one
-  assumes that an area is held from the release of its order until the end of loading, as under the reference
-  policy `AssignAtRelease` (§15); the model itself frees an area at its last C pick-up (A-13). None of these values
-  guarantees stability or the absence of backlogs.
+  assumes that an area is held from the release of its order until the end of loading, as under the named policy
+  `AssignAtRelease` (§15); under `AssignAtRetrievalStart`, the reference set's area-assignment policy from W96, an area
+  is held from about `appointment − T_B(q)` and the value overstates the time it is held; the model itself frees an
+  area at its last C pick-up (A-13). None of these values guarantees stability or the absence of backlogs.
 - **S-42.** (Added by W99, 2026-12-10.) The report warns, with severity `warning`, for each nominal utilisation of S-41
   (`lines`, `A`, `B`, `C`, `docks`, `staging`) that is at or above 0.85 (the threshold, a constant of the sizer,
   `UTILIZATION_WARNING_THRESHOLD`; the comparison is exact, so a value equal to it is warned). The warning is a
@@ -1468,7 +1469,7 @@ area, station or parking area).
 | Slot | Name | Behaviour |
 |---|---|---|
 | Area assignment | `AssignAtRelease` | Eligible orders ordered by (appointment, sequence number); an order is assigned once `t ≥ appointment − k`, to the first free area by (dock, area) index; it answers `Wait(until=next release)` for orders not yet releasable. The use of `k` belongs to this policy, not to the model (S-34) |
-| Area assignment | `AssignAtRetrievalStart(margin=0)` | Eligible orders ordered by (appointment, sequence number), as `AssignAtRelease`; an order is assigned once `t ≥ start(o)`, the later of its release and the instant at which its retrieval must start, by a nominal estimate of fleet B's work, for its pallets to be staged by its appointment (W96, below the table), to the first free area by (dock, area) index; it answers `Wait(until=least start)` for orders not yet assignable. The reference set's area-assignment policy from W96 |
+| Area assignment | `AssignAtRetrievalStart(margin=0)` | Eligible orders ordered by (appointment, sequence number), as `AssignAtRelease`; an order is assigned once `t ≥ start(o)`, the later of its release and the instant at which its retrieval must start, by a nominal estimate of fleet B's work, aiming to have its pallets staged by its appointment, which it does not guarantee (W96, below the table), to the first free area by (dock, area) index; it answers `Wait(until=least start)` for orders not yet assignable. The reference set's area-assignment policy from W96 |
 | Storage | `RandomFreeSlot` | Uniform among all free, unreserved slots |
 | Storage | `RandomNearestSlot` | Uniform among the free, unreserved slots with the least nominal time from the pallet's line: route distance to the slot's node divided by `v_loaded_A`, plus `level_height / v_lift_loaded_A` |
 | Retrieval | `RandomPallet` | Uniform among the available pallets of the SKU |
@@ -1527,9 +1528,10 @@ F-14.
   each of its pallets out of the rack as soon as it is stored there, and the stock stands in the staging areas (G7 of
   the interactive review: in a plant the sizer computed for a truckload, the racks never held more than 6 of 96
   pallets). `AssignAtRetrievalStart` gives an order its area only when its retrieval must start, by a nominal estimate
-  of fleet B's work, for its pallets to be in the area when its truck is due, so that they wait in the rack until then.
-  It draws nothing and listens to `AREA_ASSIGNMENT_TRIGGERS` (an order issued, an area freed, a pallet stored, its
-  timer; F-24), as `AssignAtRelease` does. For an order `o` of `view.eligible()` (A-11):
+  of fleet B's work, aiming to have its pallets in the area when its truck is due, so that they wait in the rack until
+  then. How much they can wait there is bounded by `k`, under any area-assignment policy (below). It draws nothing and
+  listens to `AREA_ASSIGNMENT_TRIGGERS` (an order issued, an area freed, a pallet stored, its timer; F-24), as
+  `AssignAtRelease` does. For an order `o` of `view.eligible()` (A-11):
 
 ```text
 start(o)  = max(o.release, o.appointment − (T_B(o.quantity) + margin))
@@ -1545,69 +1547,100 @@ h_max     = the largest view.level_height(s), over every rack slot s
   Sources: `o.release` (`appointment − k`, D-01), `o.appointment` and `o.quantity` are fields of the `ShippingOrder`s
   that `view.eligible()` returns; `N_B` is `view.config.fleets.N_B`; `v_unloaded_B`, `v_loaded_B`, `t_pickup_base_B`,
   `v_lift_unloaded_B`, `v_descent_loaded_B` and `t_dropoff_base_B` are `view.config.fleets.B.v_unloaded`, `.v_loaded`,
-  `.t_pickup_base`, `.v_lift_unloaded`, `.v_descent_loaded` and `.t_dropoff_base`; the rack slots are the `positions`
-  of the racks of `view.racks()`, and the staging positions those of the areas of `view.areas()`; `view.distance` is
-  the length over the plant's network, ignoring vehicles (P4-D11), and a pair without a route is left out;
-  `view.level_height` is the height of the slot's level (K-02). `rounds(q)` is S-30's count of B missions made one
-  after another, with the order's `q` for `Q`: fleet B fills an order column by column (A-31), three rows to a column,
-  with at most `N_B` missions of a column at once. `t_B` is S-23's `t_mission_B` with each term at its largest: the
-  longest loaded route from a slot to a staging position, the longest unloaded route back, and the top level (K-04: a B
-  pick-up lifts unloaded and descends loaded; the drop-off in staging is at height 0). Under shared management `N_B` is
-  the part of the AB fleet that the sizer counts for B (S-30 sizes A and B apart too), and fleet B's parameters are
-  fleet A's (F-02).
+  `.t_pickup_base`, `.v_lift_unloaded`, `.v_descent_loaded` and `.t_dropoff_base`; the rack slots are the `positions` of
+  the racks of `view.racks()`, and the staging positions those of the areas of `view.areas()` (`Holder.positions`; the
+  building task adds `positions` to the documented members of `Rack` and `StagingArea` in `docs/api/intralogistics.md`,
+  so that W80 lists it, and no view query is added); `view.distance` is the length over the plant's network, ignoring
+  vehicles (P4-D11), and a pair without a route is left out. If every pair is left out, the maximum has no value and the
+  policy raises `ValueError` at the question, naming itself; the plant's generated networks join every slot to every
+  staging position (G-30, checked by `test_network.py`), so it does not arise in a plant built by `build_plant`.
+  `view.level_height` is the height of the slot's level (K-02). `rounds(q)` is S-30's count of B missions made one after
+  another, with the order's `q` for `Q`: fleet B fills an order column by column (A-31), three rows to a column, with at
+  most `N_B` missions of a column at once. `t_B` is S-23's `t_mission_B` with each term at its largest: the longest
+  loaded route from a slot to a staging position, the longest unloaded route back, and the top level (K-04: a B pick-up
+  lifts unloaded and descends loaded; the drop-off in staging is at height 0). Under shared management `N_B` is the part
+  of the AB fleet that the sizer counts for B (S-30 sizes A and B apart too), and fleet B's parameters are fleet A's
+  (F-02).
 
   Arithmetic: binary floats, as the view's lengths are. Each parameter is read once with `float(exact(value))`, the
   counts and `rounds(q)` are integers, and each line is evaluated as written, left to right. The network and the racks
   do not change during a run (W16), so `d_load`, `d_empty` and `h_max` are computed at the first question that needs
   them and kept, and `start(o)` is the same value at every question: the instant of a `Wait` compares equal to it. Every
-  comparison is exact (X-05): an order is assignable when `start(o) ≤ now`. The policy keeps the three values for the
-  plant whose view first asked it, and asked with the view of another plant it raises `RuntimeError` and answers
-  nothing: one instance serves one plant (P4-D14).
+  comparison is exact (X-05): an order is assignable when `start(o) ≤ now`. The kept values are keyed by the view that
+  asked (a plant's coordinator has one `PlantView` for its run), so a plant is told apart by its view object: an
+  instance given to a second plant computes that plant's values at its first question there and raises nothing. It draws
+  nothing and keeps nothing else, so, unlike a policy that draws (P4-D14), one instance may serve several plants.
 
   The answer at a question: with no free area, None, and the slot is asked again when an area is freed; otherwise the
   first eligible order by (`appointment`, `sequence`) whose `start(o) ≤ now` gets the first free area by (dock, area),
   as an `AssignArea`; otherwise, with eligible orders, `Wait(until=the least start(o))`, which is later than now (F-23);
   with no eligible order, None. An order whose start passes while every area is held gets an area at the first question
-  with a free area, in that order, as under `AssignAtRelease`, and its retrieval then begins after its start.
-  `start(o)` is never before the release: an order whose estimate reaches back to its release or earlier (`T_B(q) +
-  margin ≥ k`, a short production lead) is assignable from its release, as under `AssignAtRelease`, so the policy never
-  gives an area earlier than `AssignAtRelease` would. Since `release ≥ issue` (D-02), no order is assignable before it
-  is issued.
+  with a free area, in that order, as under `AssignAtRelease`, and its retrieval then begins after its start. `start(o)`
+  is never before the release: an order whose estimate reaches back to its release or earlier (`T_B(q) + margin ≥ k`, a
+  short production lead) is assignable from its release, as under `AssignAtRelease`. So no order is assigned before its
+  release, the earliest instant at which `AssignAtRelease` can assign it; in a run, though, an order may get its area
+  earlier than in the run of the same demand under `AssignAtRelease`, since areas are freed sooner (measured by the
+  review's prototype on G7's plant, 4 hours, seed 42: 4 of 15 orders assigned earlier; order 12, released at 8673.7 s,
+  got its area at 10181.1 s, against 10665.7 s under `AssignAtRelease`). Since `release ≥ issue` (D-02), no order is
+  assignable before it is issued.
 
-  `margin` is in seconds, a finite number ≥ 0 (`ValueError` at construction otherwise), default 0. The estimate already
-  takes every mission at its longest routes and at the top level; a margin for what it ignores is the user's to add.
+  `margin` is in seconds, default 0, converted once with `float(margin)` at construction: a bool or a value that is not
+  a real number (`None`, text) raises `TypeError`, and a negative or non-finite one `ValueError`. Each term of `t_B` is
+  an upper bound of a B mission's time in free conditions (no waits, longest routes, top level); the window `T_B(q)` is
+  not an upper bound of the time an order's staging takes, since it leaves out other orders' retrievals, the aisle rule
+  and the travel to the first pallet (below). The buffer that absorbs the excess is the allowance less the loading, the
+  time between a punctual truck's loading and its deadline; a margin is the user's to add.
 
   "On time" is a departure by the deadline (D-11, M-02); the start is counted back from the appointment, not from the
-  deadline, for this reason. A truck enters its dock only once its order holds an area of that dock (T-02, T-03), and
-  is loaded only once it is there; a slot expects it at its appointment, since it does not see the deviation before the
-  arrival (D-72). An order staged by its appointment lets a truck that arrives then enter and be loaded at once: in the
-  estimate it leaves at its arrival plus its loading, the earliest that any area assignment lets it leave, and so by its
+  deadline, for this reason. A truck enters its dock only once its order holds an area of that dock (T-02, T-03), and is
+  loaded only once it is there; a slot expects it at its appointment, since it does not see the deviation before the
+  arrival (D-72). In the estimate, an order staged by its appointment lets a truck that arrives then enter and be loaded
+  at once: it leaves at its arrival plus its loading, the earliest that any area assignment lets it leave, and so by its
   deadline whenever its loading fits in `loading_time_allowance`. A start counted back from the deadline (the deadline
   less the loading and `T_B`) would be later, keep a punctual truck in the yard and spend the allowance there, leaving
   none for the queues and traffic that the estimate ignores. Fleet C's loading and the dock therefore do not enter
-  `start(o)`.
+  `start(o)`. The appointment's start is the latest that does not delay a punctual truck in the estimate, and it gives
+  up `loading_time_allowance` less the loading of rack time for that. The deadline's start measured worse (the review's
+  prototype, SR-04, one seed, six days: 2 of 78 trucks late and a yard wait of 2800 s, against 66 s under the
+  appointment's start).
+
+  The window measured against `T_B(q)` (the review's prototype, from the assignment to the last B drop-off): SR-01 340 s
+  against 394.8 s, no order of 4 staged after its appointment; SR-03A at most 211 s against 331.2 s, none of 8; SR-04
+  over five days a mean of 2985 s and a maximum of 5473 s against 3278 s, 19 of 58 orders staged after their appointment
+  (the latest by 2195 s), and every truck still left by its deadline, the allowance less the loading absorbing the
+  excess. The building task measures SR-04's count to its horizon and records it.
 
   What the estimate ignores: a B vehicle's travel to its first pallet (from a parking area or from other work);
-  acceleration and deceleration (S-03); the B missions of other orders and, under shared management, the A missions;
-  traffic waits, and the reference policies' rules of one active mission per staging row and per rack aisle (F-34,
-  W77), under which B missions whose pallets share an aisle are made one after another (SR-01 has one aisle); pallets
-  not yet produced or stored at the start; a dock held by an earlier truck of its queue; charging; and the deviation. A
-  truck that arrives before its order's assignment waits in the yard until it, and one that arrives after it can enter
-  and be loaded while B still stages (T-03); for a deviation law whose lower bound (X-23) is negative, a `margin` of
-  minus that bound covers early trucks in the estimate.
+  acceleration and deceleration (S-03); the B missions of other orders; the A missions, which under shared management
+  take the same vehicles and under either management hold a rack aisle against B (W77, W78: in SR-01's single aisle,
+  storage and retrieval take turns); traffic waits, and the reference policies' rules of one active mission per staging
+  row and per rack aisle (F-34, W77), under which B missions whose pallets share an aisle are made one after another;
+  pallets not yet produced or stored at the start; a dock held by an earlier truck of its queue; charging; and the
+  deviation. A truck that arrives before its order's assignment waits in the yard until it, and one that arrives after
+  it can enter and be loaded while B still stages (T-03); for a deviation law whose lower bound (X-23) is negative, a
+  `margin` of minus that bound covers early trucks in the estimate.
 
-  What it guarantees: an order gets its area no earlier than under `AssignAtRelease`, and at its start when an area is
-  free then. What it does not: punctuality (S-03; the queues, traffic and production above), nor that the order's
+  What it guarantees: no order gets its area before its release, and an order gets it at its start when an area is free
+  then and no order before it by (`appointment`, `sequence`) takes it. What it does not: punctuality (S-03; the queues,
+  traffic and production above), that the order is staged by its appointment (the window above), nor that the order's
   pallets are in the rack at its start. The stock waits in the rack: each order's pallets from their storage until
-  `start(o)`, at most `k − T_B(q) − margin` after the release (production is released at `appointment − k`, P-01, so
-  the rack holds about the production lead less the retrieval window, not the order's lead time `L`). The racks hold
-  more and the areas are held for less time than under `AssignAtRelease`; the sizer's coverage `lambda_p × k` (S-20)
-  counts a pallet in the rack for up to `k`, and S-41's staging utilisation, which assumes `AssignAtRelease`, overstates
-  the time an area is held under this policy. B retrieves from a fuller rack, so the rack aisles see more traffic,
-  which is why W85's gate is measured again under it. Dock precedence follows the assignments (T-02): with orders of one
-  quantity (the built-in generator's `q = Q`, D-02) `start(o)` follows the appointments; with different quantities a
-  larger order due later can get its area before a smaller one due earlier and, at a dock they share, its truck goes
-  first (T-03).
+  `start(o)`, at most `k − T_B(q) − margin` after the release: about the production lead less the retrieval window, not
+  the order's lead time `L`. Production is released at `appointment − k` (P-01), so no area-assignment policy holds more
+  stock than `k` allows. With the sizer's default `safety_factor_k` of 1, `k` is about `T_production_A` plus S-30's
+  nominal `T_B` (`k_reference`); `T_B(q)` takes each term at its largest where S-30 takes nominal means, so it is at
+  least S-30's `T_B` for `q = Q`, and `k − T_B(q)` is at most about the time of the order's production and A transport.
+  In a plant sized at the default the rack therefore holds little under either policy; a larger `k` (`safety_factor_k`,
+  or `k` given, bounded by `L_min`, S-33) is what lets the rack hold stock. Measured by the review's prototype on one
+  seed (rack occupancy, maximum and mean in pallets, `AssignAtRelease` against `AssignAtRetrievalStart`; the building
+  task measures them again): G7's plant 6 and 1.4 against 17 and 3.9; SR-04 84 and 8.4 against 151 and 27.2; SR-01 6 and
+  1.6 against 12 and 6.7. The racks hold more and the areas are held for less time than under `AssignAtRelease`; the
+  sizer's coverage `lambda_p × k` (S-20) counts a pallet in the rack for up to `k`, and S-41's staging utilisation,
+  which assumes `AssignAtRelease`, overstates the time an area is held under this policy. B retrieves from a fuller
+  rack, so the rack aisles see more traffic, which is why W85's gate is measured again under it. Dock precedence follows
+  the assignments (T-02): with orders of one quantity (the built-in generator's `q = Q`, D-02) `start(o)` follows the
+  appointments; with different quantities, which only a custom composer, generator or trace gives, a larger order due
+  later can get its area before a smaller one due earlier, and at a dock they share the earlier-due truck then waits in
+  the yard until the later-due truck has been loaded and has left (T-03).
 
   Worked values, with the lengths measured on the built networks with `view.distance`. SR-01 (`q` 6, `N_B` 1, one
   aisle): `d_load` = `d_empty` = 25.5 m (from the aisle's first service node, x = 5.6, to a position of column 11 in an
@@ -1615,8 +1648,9 @@ h_max     = the largest view.level_height(s), over every rack slot s
   25.5 + 4 + 3.4 + 3.4 + 4 = 65.8 s; `rounds(6)` = 6; `T_B` = 394.8 s (394.79999999999995 in floats); order 1
   (appointment 1800 s, release 600 s) has its start at 1405.2 s, against 600 s under `AssignAtRelease`, and orders 2 to
   4 at 2005.2, 2605.2 and 3205.2 s. SR-03A (`q` 6, `N_B` 2): 34.0 m, 1.7 m, `t_B` = 82.8 s, `rounds(6)` = 4, `T_B` =
-  331.2 s. SR-04 (`q` 33, `N_B` 2): 60.3 m, 5.1 m, `t_B` = 149.0 s, `rounds(33)` = 22, `T_B` = 3278 s: an order gets
-  its area 3278 s before its appointment, against 7200 s (`k`) under `AssignAtRelease`.
+  331.2 s (82.80000000000001 and 331.20000000000005 in floats). SR-04 (`q` 33, `N_B` 2): 60.3 m, 5.1 m, `t_B` = 149.0 s,
+  `rounds(33)` = 22, `T_B` = 3278 s: an order's start is 3278 s before its appointment, against its release 7200 s (`k`)
+  before it under `AssignAtRelease`.
 
   The registry and the reference set: `REFERENCE_POLICIES` names it in the area-assignment slot, and
   `policy("area_assignment", "AssignAtRetrievalStart", margin=...)` builds one with a margin. It is the reference set's
@@ -1625,8 +1659,8 @@ h_max     = the largest view.level_height(s), over every rack slot s
   the policies they list (SR-01's include `AssignAtRelease`), and SR-01's chronology derived by hand (AC-55) and the
   pinned regressions of SR-01 to SR-04 name `AssignAtRelease` explicitly, so that no oracle derived by hand is set to a
   run. W85's gate is measured again under `AssignAtRetrievalStart`: SR-03A's survey with no failure of a shape other
-  than W71's first residual and a rate of at most 5 %, and SR-04 to its horizon; if it does not hold, the building
-  stops with the evidence. (Worded on 2026-12-10, W96, before it is built.)
+  than W71's first residual and a rate of at most 5 %, and SR-04 to its horizon; if it does not hold, the building stops
+  with the evidence. (Worded on 2026-12-10, W96, before it is built.)
 - **`EnergyAware` by its name (W97).** The missions slots give a mission to a free vehicle (F-14), and a vehicle on a
   rest or make-way move is free: its mission starts where the move ends with no decision point of the charging slot
   (E-04), so `EnergyAware`'s ready rule never sees it, nor the rest move that follows every mission. With the class's
