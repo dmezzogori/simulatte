@@ -1515,20 +1515,31 @@ F-14.
   default reserve of 0 a vehicle can end mission after mission just above its way to a station until it cannot reach
   one (G10 of the interactive review: `battery_depleted` at 2750.7 s, the vehicle sent to charge from a staging row).
   So `policy("charging", "EnergyAware")` with no `reserve`, and the name given to `plant_controller`, build an
-  `EnergyAware` whose reserve `build_plant` sets, before it builds anything, to the energy of
-  `4 × (D + 2 × L) + truck_bed_length` metres over `E_max`: D the longest of the shortest routes between two nodes of
-  the plant's network, L the length of its longest staging row, both by arc length. Between two decision points a
-  vehicle travels at most the rest of a rest or make-way move, a mission's unloaded and loaded travels and the way from
-  its destination to a station, each at most D plus a way out of a row and a way into one (a vehicle leaves a row by
-  the side it entered), and the bed inside a truck (E-02); so a vehicle the slot leaves uncharged still reaches a
-  station from the next decision point. What it guarantees: no battery empties on the routes of
-  `ShortestDistanceRouter` travelled as planned, which `WaitOnly` does. What it does not: a longer route (another
-  router, a reroute or a give-up of `StandardTrafficPolicy`, a make-way move during a mission's retry delay), a vehicle
-  moved off a service node while its request waits at a full station (E-07), and a battery too small for one mission
-  (E-09). A reserve not below the policy's `until` cannot keep the bound (a vehicle charged to `until` would need
-  another charge), and `build_plant` refuses it with `ValueError`; with an inactive battery the reserve is 0. One
-  instance serves one plant, as for a policy that draws: a second `build_plant` raises `RuntimeError`. With a
-  `reserve` given, `policy` builds the class itself, unchanged. (Added on 2026-12-10, W97.)
+  `EnergyAware` whose reserve `build_plant` sets to the energy of `4 × (D + 2 × W) + truck_bed_length` metres over
+  `E_max`, checked before the build and taken once the plant is built. Between two decision points a vehicle makes at
+  most four travels: the rest of a rest or make-way move, a mission's unloaded and loaded travels and the way from its
+  destination to a station; and a C vehicle travels the bed inside a truck (E-02). The fleet layer composes a travel
+  (`lane_route`) from the way out of the row the vehicle stands in, by the side it entered, a route outside the rows
+  that avoids every other row's nodes, and the way into the row of its destination by its approach. W is the longest
+  way between a row's junction and the position farthest from it (the access node's arc to the junction and the
+  in-row path; 15.3 m in the reference plants), D the longest of the shortest routes between two nodes outside the
+  rows over the network without the rows' nodes (pairs that no such route joins, such as the C side and the A and B
+  sides, joined only through the rows, are no travel's). With `ShortestDistanceRouter` the route outside the rows is
+  the shortest such route, so no travel is longer than D + 2 × W, and a vehicle the slot leaves uncharged still
+  reaches a station from the next decision point. `test_charging.py::test_w97_no_travel_is_longer_than_the_bound`
+  composes every travel between the nodes outside the rows and the farthest positions of every row and side on the
+  networks of SR-01 to SR-04 and G10 and finds none longer. In SR-02 D is 30.5 m and the reserve 0.0258 of 1 kWh.
+  What it guarantees: no battery empties on the routes of `ShortestDistanceRouter` travelled as planned, which
+  `WaitOnly` does. What it does not: a longer route (another router, a reroute or a give-up of
+  `StandardTrafficPolicy`, a make-way move during a mission's retry delay), a vehicle moved off a service node while
+  its request waits at a full station (E-07), and a battery too small for one mission (E-09). A large reserve keeps
+  the batteries by sending vehicles to charge often, and their traffic to and from the stations meets W84's swap under
+  `WaitOnly`. A reserve not below the policy's `until` cannot keep the bound (a vehicle charged to `until` would need
+  another charge), and `build_plant` refuses it with `ValueError`, building nothing: an error of the set-up, not a
+  result; with an inactive battery the reserve is 0. One instance serves one plant, as for a policy that draws: a
+  second `build_plant` raises `RuntimeError` before it builds anything. With a `reserve` given, `policy` builds the
+  class itself, unchanged; the object `EnergyAware()` keeps the reserve of 0 and is as unsafe in a plant as G10
+  showed. (Added on 2026-12-10, W97.)
 
 - **F-34.** Rows and the reference mission policies (W59). A staging row is held, for a vehicle v, while another
   mission that is confirmed and not concluded has its staging-side position in the row (the destination of a B

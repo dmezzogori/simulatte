@@ -231,8 +231,12 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     younger requests (W88): SR-01's single line waits about 77 % longer for a pick-up (1529.3 s against 865.9 s over 50
     runs; `coordinator/line-L1:pickup_wait_share` 0.425 against 0.241) while completing slightly more orders; it costs
     nothing measurable on SR-04.
-  - `EnergyAware` at its default reserve of 0 keeps no energy for rest and make-way moves: it emptied a battery in 9 of
-    the 278 legality worlds that drew it, where `ThresholdThenFull` emptied none of 268. Give it a reserve when
+  - `EnergyAware` by its registry name takes a reserve that `build_plant` derives from the plant's network (W97), the
+    energy of four travels between two charging decisions (a move, a mission's two travels, the way to a station), each
+    bounded on the network, with the truck's bed: a mission given to a vehicle on a rest move is not seen by its check
+    before a mission, and with the class's reserve of 0 it emptied a battery in 9 of the 278 legality worlds that drew
+    it, against none with the derived reserve. A battery too small for that reserve is refused by `build_plant`
+    (`ValueError`). `EnergyAware()` given as an object keeps the reserve of 0; give it a reserve of your own when
     vehicles make rest or make-way moves between charges.
 - Examples `plant_reference.py` and `plant_user_policy.py`, and the plant tutorial.
 - A reference table of the named policies in the plant guide (W93): SR-01, SR-02, SR-03A-D and SR-04 on the three seeds of
