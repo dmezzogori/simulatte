@@ -523,11 +523,11 @@ describe("vehicle labels", () => {
       held = runs.map(([name, id]) => sweep(name, id, true));
     const total = (r: { changes: number }[]) => r.reduce((sum, x) => sum + x.changes, 0),
       shortStays = (r: { short: number }[]) => r.reduce((sum, x) => sum + x.short, 0);
-    // measured: 25 changes without memory, 15 with; 6 stays shorter than 16 px without, 1 with (the plant's yard text,
+    // measured: 24 changes without memory, 14 with; 6 stays shorter than 16 px without, 1 with (the plant's yard text,
     // beyond its dock, is one of the texts C-1's label meets). The bound is on the count with memory, which is what
     // the memory is for; the count without it only shows that the sweeps meet obstacles.
     expect(total(without)).toBeGreaterThanOrEqual(20);
-    expect(total(held)).toBeLessThanOrEqual(15);
+    expect(total(held)).toBeLessThanOrEqual(14);
     expect(shortStays(held)).toBeLessThan(shortStays(without));
     expect(shortStays(held)).toBeLessThanOrEqual(1);
   });

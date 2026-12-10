@@ -1,17 +1,14 @@
 import type { Graphics } from "pixi.js";
 import type { Point } from "../project";
 import { SYMBOL_PX, type Detail, type Shown, type VehicleItem } from "../map/model";
+import { clipLabel } from "../map/read";
 import { PALETTE } from "./palette";
+
+// the clipping of a label for the map lives with the model, which clips the names in a dock's count
+export { MAP_LABEL_CHARS, clipLabel } from "../map/read";
 
 /** Pixels across a vehicle symbol: the mockup's proportions, 16 by 29, at `SYMBOL_PX.vehicle` long. */
 export const VEHICLE_SYMBOL_WIDTH = 12;
-/** Characters of a label shown on the map; a longer one ends in an ellipsis (the detail shows it whole). */
-export const MAP_LABEL_CHARS = 32;
-/** A label for the map: at most `MAP_LABEL_CHARS` characters, the last an ellipsis when it is cut. */
-export const clipLabel = (label: string): string => {
-  const chars = [...label];
-  return chars.length > MAP_LABEL_CHARS ? `${chars.slice(0, MAP_LABEL_CHARS - 1).join("")}…` : label;
-};
 /**
  * The text drawn beside a vehicle: its short label at symbol level, its one-line label at true size. Both are
  * clipped whole, as the line carries ids from the state (a goal, a blocker) as well as the label.

@@ -158,10 +158,31 @@ describe("the Overview's Yard and Orders", () => {
 });
 
 describe("the order a truck at a dock serves", () => {
-  it("is named in its dock's count, else the truck's label", () => {
-    expect(mapOf(loadFrame("plant-yard")).facilities.find((f) => f.id === "dock-D0")!.count).toBe("order-1 · 4 / 33");
+  it("is named in its dock's count with its progress, else the truck's label with the bed's fill", () => {
+    const dock = (frame: PreparedFrame) => mapOf(frame).facilities.find((f) => f.id === "dock-D0")!;
+    // order-1 has 4 of its 5 pallets loaded, as the Overview and the details say; the bed holds 4 of 33
+    expect(dock(loadFrame("plant-yard")).count).toBe("order-1 · 4 / 5");
+    expect(dock(beforeW100()).count).toBe("truck-order-1 · 2 / 33");
+    // without a recorded quantity, the loaded count alone
+    const frame = loadFrame("plant-yard");
+    const state = structuredClone(frame.state);
+    delete (state["coordinator"]!["orders"] as Record<string, Record<string, unknown>>)["order-1"]!["quantity"];
+    expect(dock({ ...frame, state }).count).toBe("order-1 · 4");
+  });
+
+  it("clips a long order or truck name in the dock's count as a label, keeping the numbers", () => {
+    const frame = loadFrame("plant-yard");
+    const state = structuredClone(frame.state);
+    const orders = state["coordinator"]!["orders"] as Record<string, Record<string, unknown>>;
+    const long = "order-" + "x".repeat(40);
+    orders[long] = orders["order-1"]!;
+    delete orders["order-1"];
+    const count = mapOf({ ...frame, state }).facilities.find((f) => f.id === "dock-D0")!.count;
+    expect(count).toBe(`${long.slice(0, 31)}… · 4 / 5`);
     const old = beforeW100();
-    expect(mapOf(old).facilities.find((f) => f.id === "dock-D0")!.count).toBe("truck-order-1 · 2 / 33");
+    const truck = structuredClone(old.state);
+    truck["truck-order-1"]!["label"] = "T".repeat(40);
+    expect(mapOf({ ...old, state: truck }).facilities.find((f) => f.id === "dock-D0")!.count).toBe(`${"T".repeat(31)}… · 2 / 33`);
   });
 
   it("is named in the truck's detail, with its progress; none when no order names the truck", () => {
@@ -299,6 +320,18 @@ describe("the yard on the map", () => {
       expect(box.left, `${width} x ${height}`).toBeGreaterThan(dock.right);
       expect(box.right, `${width} x ${height}`).toBeLessThanOrEqual(width - 8 + 1e-6);
       expect(box.left).toBeGreaterThanOrEqual(0);
+    }
+    // a narrow canvas: the widened margin is at most 0.3 of it, so the map keeps room inside (the text may be cut);
+    // uncapped, the margins would pass the canvas's width and the floor would shrink to a pixel
+    for (const width of [200, 234]) {
+      const projection = new Projector(loadFrame("plant").state).project(loadFrame("plant"));
+      const camera = fitCamera(projection, width, 500)!;
+      const xs = projection.map!.strips.flatMap((s) => [s.a.x, s.b.x]);
+      const left = camera.x + Math.min(...xs) * camera.scale,
+        right = camera.x + Math.max(...xs) * camera.scale;
+      expect(right - left, `${width}`).toBeGreaterThan(0.2 * width);
+      expect(left, `${width}`).toBeGreaterThan(0);
+      expect(right, `${width}`).toBeLessThan(width);
     }
     // the same plant recorded before W100 has no yard: its fit keeps the margin of 64 px and a larger scale
     const project = (f: PreparedFrame) => new Projector(f.initialState ?? f.state).project(f);

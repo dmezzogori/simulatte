@@ -74,7 +74,7 @@ describe("plant", () => {
     expect(item("rack-W0")).toMatchObject({ kind: "rack", count: "4 / 24" });
     expect(item("area-0.0")).toMatchObject({ kind: "staging_area", count: "3 / 33" });
     expect(item("area-0.1")).toMatchObject({ kind: "staging_area", count: "6 / 33" });
-    expect(item("dock-D0")).toMatchObject({ kind: "dock", count: "order-1 · 2 / 33", fill: null });
+    expect(item("dock-D0")).toMatchObject({ kind: "dock", count: "order-1 · 2 / 6", fill: null });
   });
 
   it("gives the dock the truck at it, with the vehicle inside", () => {
