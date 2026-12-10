@@ -1,4 +1,4 @@
-"""A realistic plant: 1,050 rack slots, 21 vehicles, four lines, six docks, trucks of 33 pallets, an active battery."""
+"""A realistic plant: 1,050 rack slots, 22 vehicles, four lines, six docks, trucks of 33 pallets, an active battery."""
 
 from simulatte.intralogistics.plant import (
     DemandConfig,
@@ -50,12 +50,12 @@ config = PlantConfig(
     docks=DockConfig(N_docks=6, staging_areas_by_dock=2),
     warehouse=WarehouseConfig(warehouse_layout="longitudinal", rack_span_positions=3, n_levels=5, search_radius=1),
     network=NetworkConfig(),
-    # Tuned by hand: 5, 8 and 8 vehicles against the sizer's 4, 5 and 4.
+    # Tuned by hand: 6, 8 and 8 vehicles against the sizer's 4, 5 and 4.
     fleets=FleetsConfig(
         A=VehicleConfig(**motion, **lift),
         B=VehicleConfig(**motion, **lift),
         C=VehicleConfig(**motion),
-        N_A=5,
+        N_A=6,
         N_B=8,
         N_C=8,
         management_AB="separate",

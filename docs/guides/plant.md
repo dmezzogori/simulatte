@@ -81,7 +81,7 @@ fleet B: utilisation 0.35
 fleet C: utilisation 0.24
 ```
 
-`orders_completed` counts the orders whose deadline falls in the window (`O_W`, [The KPIs](#the-kpis)), so the 11 orders issued include 2 that are not due by three hours and are not counted. The block has no Run button in the browser: the browser's Python cannot start the thread that writes the trace. The [examples page](../examples/intralogistics.md) continues with larger plants, up to [a realistic plant](../examples/intralogistics.md#plant-realistic) of 1,050 rack slots, four lines, six docks and 21 vehicles, with orders drawn from profiles, an active battery and `StandardTrafficPolicy`, tuned by hand from the sizer's plant until its trucks leave on time.
+`orders_completed` counts the orders whose deadline falls in the window (`O_W`, [The KPIs](#the-kpis)), so the 11 orders issued include 2 that are not due by three hours and are not counted. The block has no Run button in the browser: the browser's Python cannot start the thread that writes the trace. The [examples page](../examples/intralogistics.md) continues with larger plants, up to [a realistic plant](../examples/intralogistics.md#plant-realistic) of 1,050 rack slots, four lines, six docks and 22 vehicles, with orders drawn from profiles, an active battery and `StandardTrafficPolicy`, tuned by hand from the sizer's plant until none of its trucks was late over ten seeds of a day.
 
 ## The model in outline
 
