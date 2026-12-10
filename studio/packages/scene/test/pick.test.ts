@@ -383,6 +383,13 @@ describe("the holders drawn to scale (pick order)", () => {
       expect(pickAt(scale, { x: 29.1, y: -6.8 })).toBe("D2");
       expect(pickAt(scale, { x: 31, y: -6.8 })).toBeNull();
     });
+    it(`hits the truck on its cab at the dock's closed end, and an empty dock inside its bracket, at ${scale} px per metre`, () => {
+      // T1's cab is the lower 1.57 m of its 13.12 m (y -13.36 to -11.79); D1 has no truck
+      expect(pickAt(scale, { x: 28, y: -12.8 })).toBe("T1");
+      const d1 = map.facilities.find((f) => f.id === "D1")!;
+      expect(d1.shape).toMatchObject({ kind: "dock", truck: null });
+      expect(pickAt(scale, { x: d1.x, y: d1.y })).toBe("D1");
+    });
     it(`hits a rack on its band, and a vehicle standing in its aisle before it, at ${scale} px per metre`, () => {
       expect(pickAt(scale, { x: 1.0, y: 2.0 })).toBe("R1");
       const a12 = map.vehicles.find((v) => v.id === "A12")!;

@@ -288,6 +288,11 @@ function dockLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[] {
 
 function truckLines(model: MapModel, dock: FacilityItem, truck: TruckItem, make: Make): DetailLine[] {
   const lines = [make(`${truck.label} · truck at ${dock.label}`, [dock.id])];
+  // the order the truck serves (W100): the order whose truck it is
+  if (model.shipping) {
+    const order = model.shipping.orders.find((o) => o.truck === truck.id);
+    lines.push(make(`Order: ${order ? orderBrief(order) : "none"}`));
+  }
   const fill = truck.fill;
   const loaded = Object.entries(fill?.skus ?? {}).sort(([a], [b]) => naturalCompare(a, b));
   lines.push(make(`Loaded ${fill?.occupied ?? 0} of ${truck.capacity}: ${joined(loaded.map(([sku, n]) => `${sku} ${n}`), "none")}`));

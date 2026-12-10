@@ -55,7 +55,7 @@ describe("components", () => {
     expect(item("Line output")).toMatchObject({ kind: "stand", count: "", fill: { capacity: 1, occupied: 1 } });
     expect(item("Rack")).toMatchObject({ kind: "rack", count: "23 / 24" });
     expect(item("Staging")).toMatchObject({ kind: "staging_area", count: "1 / 12" });
-    expect(item("Dock")).toMatchObject({ kind: "dock", count: "4 / 6", fill: null });
+    expect(item("Dock")).toMatchObject({ kind: "dock", count: "truck-1 · 4 / 6", fill: null });
     expect(item("Dock").shape).toMatchObject({ kind: "dock", truck: { id: "truck-1", capacity: 6 } });
     expect(map!.facilities.some((f) => f.kind === ("truck" as string))).toBe(false);
     expect(map!.parts).toEqual([]);
