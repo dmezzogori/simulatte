@@ -381,7 +381,7 @@ The small kinds (buffer, stand, line) keep the rule of the 0.18 map: a symbol of
 the floor plan it is part of. Drawing is in `draw/holders.ts` (`rackBands`, `drawOutlinedFrame`, `drawOutlinedFill`,
 `truckBox`; `drawTruck` draws a truck in any rectangle, its front at the rectangle's +x end, and is shared by the
 truck at a dock, turned by `truckFrame` so that its cab is at the closed end, and the yard's mark; `drawBracket` is
-an empty dock; both are exported for a legend) and `draw/facility.ts` for the small kinds (`lineMark`, `outputBox`);
+an empty dock; both are drawn by the map's legend, `draw/legend.ts`, whose swatches the map's drawing functions draw on a 2D canvas through `draw/canvas-pen.ts`, the subset of Pixi's `Graphics` they call, and whose DOM is `map/legend-view.ts`, shared by the viewer and the offline player) and `draw/facility.ts` for the small kinds (`lineMark`, `outputBox`);
 `DRAWN` lists the kinds that have a sprite, and a kind that is not in it keeps the plain glyph.
 
 ### Fixtures and shots
