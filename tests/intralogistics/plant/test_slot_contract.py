@@ -45,6 +45,7 @@ from simulatte.intralogistics.plant import (
     MISSIONS_AB_TRIGGERS,
     MISSIONS_C_TRIGGERS,
     PLANT_RULE_IDS,
+    REFERENCE_POLICIES,
     REST_TRIGGERS,
     AssignArea,
     DemandTrace,
@@ -53,7 +54,6 @@ from simulatte.intralogistics.plant import (
     Plant,
     PlantConfig,
     PlantTrigger,
-    REFERENCE_POLICIES,
     PlantView,
     ShippingOrder,
     build_plant,
@@ -322,6 +322,36 @@ def test_ac41_each_named_area_assignment_changes_only_the_coordinator(name: str)
     assert changed(log[0]["before"], log[0]["after"]) == {"coordinator"}
     (order,) = plant.orders()
     assert log[0]["answer"].order is order and order.area is log[0]["answer"].area
+
+
+def test_ac41_an_area_assignment_admits_a_truck_waiting_in_the_yard() -> None:
+    """AC-41, F-21, T-03, W100: applying an area assignment checks the dock's admission at once (F-21; the
+    coordinator's ``_assign_area`` ends with ``admit()``), so when the order's truck already waits in the yard the
+    ``AssignArea`` changes the coordinator, the dock and the truck, which the fixed rule of admission creates and
+    admits within the decision's application. :data:`ROWS`' truck arrives at 650 s and ``AssignAtRetrievalStart``
+    assigns the order later, when its retrieval starts."""
+    log: list[dict[str, Any]] = []
+    slot = RecordedArea(policy("area_assignment", "AssignAtRetrievalStart"), log)
+    plant = plant_with(contract_config(SEED + 5), ROWS, area_assignment=slot)
+    stock(plant)
+    env = plant.env
+    slot.registry = env.entities
+    yard: list[int] = []
+
+    def applied(event: DecisionApplied) -> None:
+        if event.slot == "area_assignment":
+            assert log and "after" not in log[-1]
+            yard.append(len(log[-1]["before"]["coordinator"]["yard"]))
+            log[-1]["after"] = env.entities.snapshot()
+
+    env.bus.subscribe(applied, (DecisionApplied,))
+    checked_run(plant, steps=STEPS, until=2400.0)()
+    assert env.failure is None
+    assert len(log) == 1 and "after" in log[0]
+    (order,) = plant.orders()
+    assert yard == [1] and log[0]["answer"].order is order
+    assert order.dock is not None
+    assert changed(log[0]["before"], log[0]["after"]) == {"coordinator", order.dock.id, f"truck-{order.id}"}
 
 
 # --- AC-41: what each slot may not name -----------------------------------------------------------------------------
