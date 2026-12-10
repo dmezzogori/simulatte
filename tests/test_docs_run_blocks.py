@@ -124,6 +124,67 @@ def test_the_plant_guides_first_plant_runs_and_records_its_trace(
     assert recorded.verify()
 
 
+# The examples page's realistic plant is `examples/plant_realistic.py`, a plain `python` block (its run takes about 50 s
+# on bigboss, too long for a Run button). Its orders are drawn, so the numbers it prints depend on the platform (W91):
+# the test compares only what does not depend on the draws, the sizer's warning and the plant's counts.
+REALISTIC_PAGE = DOCS / "intralogistics.md"
+
+
+def realistic_blocks() -> list[str]:
+    return [
+        block
+        for block in PLAIN_BLOCK.findall(REALISTIC_PAGE.read_text(encoding="utf-8"))
+        if block.startswith('"""A realistic')
+    ]
+
+
+def test_the_realistic_plant_example_is_equal_on_the_examples_page() -> None:
+    script = (EXAMPLES / "plant_realistic.py").read_text(encoding="utf-8")
+    blocks = realistic_blocks()
+    assert len(blocks) == 1, f"expected one realistic plant block, found {len(blocks)}"
+    assert blocks[0].strip("\n") == script.strip("\n"), "the block has drifted from plant_realistic.py"
+
+
+@pytest.mark.timeout(600)
+def test_the_realistic_plant_runs_with_named_policies_and_prints_its_kpis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (block,) = realistic_blocks()
+    monkeypatch.chdir(tmp_path)
+    scope = {"__name__": "__main__"}
+    exec(compile(block, "intralogistics.md:plant-realistic", "exec"), scope)
+    output = capsys.readouterr().out.splitlines()
+    page = REALISTIC_PAGE.read_text(encoding="utf-8").splitlines()
+    assert output[:2] == [
+        "sizer, S-42: utilizations.staging = 2.2255",
+        "1050 rack slots, 4 lines, 6 docks, vehicles {'A': 5, 'B': 8, 'C': 8}",
+    ]
+    assert all(line in page for line in output[:2]), "the page shows the lines that do not depend on the draws"
+    assert re.fullmatch(r"t = 32400 s; \d+ orders due, \d+ completed", output[2])
+    assert [line.split(" ")[0] for line in output[3:6]] == ["late", "yard", "rack"]
+    assert [line.split(":")[0] for line in output[6:]] == ["fleet A", "fleet B", "fleet C"]
+    controller = scope["controller"]
+    names = {
+        "area_assignment": "AssignAtRetrievalStart",
+        "storage": "RandomNearestSlot",
+        "retrieval": "FifoPallet",
+        "missions_ab": "OldestRequestNearestVehicle",
+        "missions_c": "ByAssignmentNearestVehicle",
+        "rest": "NearestParking",
+        "charging": "EnergyAware",
+        "traffic": "StandardTrafficPolicy",
+        "routing": "ShortestDistanceRouter",
+    }
+    # EnergyAware by its registry name is a subclass that derives its reserve from the plant (W97).
+    assert {
+        slot: next(c.__name__ for c in type(getattr(controller, slot)).__mro__ if not c.__name__.startswith("_"))
+        for slot in names
+    } == names
+    assert controller.area_assignment.margin == 900
+    assert scope["config"].energy.battery == "active"
+    assert list(tmp_path.iterdir()) == [], "the script writes no file"
+
+
 # The plant tutorial: its code excerpts are slices of the two example scripts it is written around, and the files it
 # tells the reader to write run as written.
 TUTORIAL = ROOT / "docs" / "tutorials" / "plant-warehouse.md"
