@@ -255,7 +255,9 @@ vehicles pass one another, and its text has no other place on the map. Labels st
 whenever the held place stops being free. Sweeping one vehicle 900 px along x, one pixel a frame, with
 `estimateWidth`, on six chosen strips (fitted: the plant's `A-1` and `C-1`, the components' `C-2`; at 30 px/m: the
 plant's `A-1`, the components' `C-2` and `A-1`), the label changed place 39 times without memory and 22 with it (24 to
-14 on the fitted three, 15 to 8 at 30 px/m), and stays shorter than 16 px fell from 9 to 1. These are not worst cases:
+14 on the fitted three, 15 to 8 at 30 px/m), and stays shorter than 16 px fell from 9 to 1. Since the fit of a plant
+with a yard widens its margin for the yard's text and a dock's count names its order, the fitted three count 25 to 15
+(the test's bound). These are not worst cases:
 a wider sweep by the reviewer, before the held place was also preferred in the fallbacks, counted 139 changes
 without memory and 119 with it on the components at 30 px/m.
 Placing the labels of 100 vehicles, measured in Node on bigboss (`estimateWidth` behind a cache, four
@@ -268,7 +270,8 @@ the field over a base, the `inside` point, `clearOfLabels` and `prefer`, and the
 `test/map-labels.test.ts` checks the fixtures at the harness's views, the obstacles of a facility, that a sweep of pans
 changes no text's place, the vehicle labels on the plant, the components and the warehouse row, and the sweep of a
 moving vehicle with and without memory. `draw/fit.ts` holds the fit of
-`Scene.fit`, which those tests share.
+`Scene.fit`, which those tests share; on a map with a yard it widens the margin on the yard's side to what the yard's
+text reaches past the docks' closed end (`yardReach` in `draw/map-labels.ts`, measured with the scene's `measure`).
 
 ### The per-layout cache
 
@@ -376,8 +379,10 @@ The small kinds (buffer, stand, line) keep the rule of the 0.18 map: a symbol of
 (8 px), and at symbol level their inner cells are merged so that none is narrower than `CELL_MIN_PX` (3 px)
 (`mergeFactor`). The reason is that a rack of 60 m is far larger than any symbol, so a symbol of fixed size would hide
 the floor plan it is part of. Drawing is in `draw/holders.ts` (`rackBands`, `drawOutlinedFrame`, `drawOutlinedFill`,
-`truckBox`) and `draw/facility.ts` for the small kinds (`lineMark`, `outputBox`); `DRAWN` lists the kinds that have a
-sprite, and a kind that is not in it keeps the plain glyph.
+`truckBox`; `drawTruck` draws a truck in any rectangle, its front at the rectangle's +x end, and is shared by the
+truck at a dock, turned by `truckFrame` so that its cab is at the closed end, and the yard's mark; `drawBracket` is
+an empty dock; both are exported for a legend) and `draw/facility.ts` for the small kinds (`lineMark`, `outputBox`);
+`DRAWN` lists the kinds that have a sprite, and a kind that is not in it keeps the plain glyph.
 
 ### Fixtures and shots
 
