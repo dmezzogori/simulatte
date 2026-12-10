@@ -175,14 +175,10 @@ jobs:
   release-windows:
     name: release on Windows (${{ matrix.part }}, Python ${{ matrix.python }})
     runs-on: windows-latest
-    # Measured on CPython 3.14 with `--no-cov`, serially, on bigboss at 16f7bc1f plus the Windows changes of this lane
-    # (the load average was 3 to 7, another session was running tests): the whole set of 6,649 tests took 1,732 s,
-    # `tests/intralogistics/plant` 834 s (1,402 tests), `tests/layout` and `tests/test_docs_run_blocks.py` 47 s, so
-    # `tests/intralogistics` without `plant/` is about 850 s by difference and the longer part about 880 s. CI ran about
-    # 1.6 times slower than bigboss on Linux (see `test`) and one lane varies by up to 1.45 times, which makes 880 x 1.6
-    # x 1.45 = 2,040 s (34 minutes) on Linux. A Windows runner is slower than a Linux one in process starts and file
-    # work, and the lane has not run yet, so the margin is 2 times: 68 minutes, plus about 7 minutes of set-up and the
-    # examples. The limit is 90 minutes. Revise it when the lane has run.
+    # Measured on the first run of this lane (run 48551147037, commit 78c1fa4b), set-up included: `intralogistics` took
+    # 23 min on CPython 3.15 and 44 min on 3.14, `plant-layout-docs` 38 min on 3.15 and 46 min on 3.14. The limit is 90
+    # minutes, about twice the slowest part (46 min), and rests on that measurement. The per-test timeout of
+    # `pyproject.toml` ends the whole pytest process when one test passes it, so the slow tests carry their own marks.
     timeout-minutes: 90
     strategy:
       fail-fast: false
