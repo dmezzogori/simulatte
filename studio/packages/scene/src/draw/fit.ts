@@ -10,9 +10,9 @@ const FIT_MARGIN_PX = 64;
 const YARD_EDGE_PX = 8;
 /**
  * The most of the canvas's width (or height) a margin widened for the yard takes: a narrow canvas keeps room inside. A
- * third holds `yard · 2 trucks · 2 overdue` whole on a canvas 640 pixels wide.
+ * half holds `yard · 2 trucks · 2 past appointment` whole on a canvas 640 pixels wide.
  */
-const YARD_MARGIN_SHARE = 1 / 3;
+const YARD_MARGIN_SHARE = 1 / 2;
 
 /**
  * The camera that fits a projection on a canvas of `width` by `height` pixels, as `Scene.fit` sets it; null when

@@ -1,9 +1,9 @@
 import { test, expect, type Page } from "@playwright/test";
 import { existsSync } from "node:fs";
 
-// The map through the render harness (harness/, served on its own port by playwright.config.ts): twelve canvases with
+// The map through the render harness (harness/, served on its own port by playwright.config.ts): thirteen canvases with
 // labels hidden (three of them pin the scene without a map and the sprites, four draw racks, staging areas, docks and
-// trucks, one the reference plant), a frame recorded by 0.18.0, then the
+// trucks, one the reference plant, one the plant's yard at true size), a frame recorded by 0.18.0, then the
 // Overview panel and the click detail with hostile labels, and their updates in place. The harness sets
 // `document.title = "ready"` once the scene has drawn.
 const harness = "http://127.0.0.1:4174/";
@@ -24,6 +24,8 @@ const serverGlyph = 0xb7c9ad;
 const pallet = 0x92400e;
 const rackBand = 0xe3e8ee;
 const stagingCell = 0x94a3b8;
+// A truck's dark violet (its cab, and the outline of the yard's mark), `PALETTE.truckOutline`.
+const truckViolet = 0x5b21b6;
 
 interface Shot {
   name: string;
@@ -48,6 +50,10 @@ const SHOTS: Shot[] = [
   { name: "components-fit", query: "frame=components", colours: { pallet, rackBand, stagingCell } },
   // the reference plant at 1912 s, whole
   { name: "plant-fit", query: "frame=plant", colours: { pallet, rackBand, stagingCell } },
+  // the plant's yard at true size, centred on dock-D0 and the yard's mark: the trailer filled by its order's progress
+  // (pallet brown) and the cab (violet). With labels hidden the yard's text and its mark, and the amber of a count or
+  // a truck past its appointment, are not drawn, so the amber is not among the colours.
+  { name: "plant-yard-true", query: "frame=plant-yard&scale=30&x=44&y=2.8", colours: { pallet, truckViolet } },
 ];
 
 async function open(page: Page, query: string): Promise<string[]> {
