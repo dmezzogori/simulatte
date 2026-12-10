@@ -518,6 +518,7 @@ input[type="range"] {
 }
 .ov-counts,
 .ov-request,
+.ov-order,
 .ov-more,
 .ov-empty {
   color: #516158;

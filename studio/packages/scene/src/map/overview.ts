@@ -1,6 +1,7 @@
 import { palletText, standHolds, statusWords } from "./describe";
 import { nameOf, naturalCompare, underWay, type FacilityItem, type MapModel, type Shown, type VehicleItem } from "./model";
 import { strings, type Fields } from "./read";
+import { orderProgress, punctuality, seconds, stageWords, type OrderItem, type Shipping } from "./shipping";
 
 /** One line of the panel: the id to select, the state mark of a vehicle (else null) and the text. */
 export interface OverviewLine {
@@ -26,8 +27,20 @@ export interface Overview {
    * The coordinator records the ids only, so a line names the id and says that it waits.
    */
   goods: { counts: Readonly<Record<string, number>>; requests: readonly OverviewLine[] };
+  /**
+   * The plant's yard and open orders (W100): each a summary and one line per waiting truck or open order, capped as a
+   * group of vehicles is (`hidden` counts the lines that did not fit). Neither is an element of the map: a line's id
+   * is the order's. Null for a recording without them.
+   */
+  shipping: { yard: OverviewList; orders: OverviewList } | null;
   traffic: string;
   facilities: readonly OverviewLine[];
+}
+/** A summary and its lines, at most the cap of them; `hidden` lines did not fit. */
+export interface OverviewList {
+  text: string;
+  lines: readonly OverviewLine[];
+  hidden: number;
 }
 export interface OverviewOptions {
   /** A case-insensitive substring of the vehicle's text. */
@@ -122,6 +135,55 @@ function facilityText(model: MapModel, f: FacilityItem, state: Readonly<Record<s
   return parts.join(" · ");
 }
 
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * An open order's line: `<id> · <state> · appointment <t> s · <area>[ (freed)], <dock> · staged <s> / <q> · loaded
+ * <l> / <q> · late` (or `on time`); a part that is not recorded is left out, the area and dock until it is assigned.
+ */
+export function orderText(model: MapModel, o: OrderItem): string {
+  const where = [
+    ...(o.area !== null ? [`${nameOf(model, o.area)}${o.areaFreed ? " (freed)" : ""}`] : []),
+    ...(o.dock !== null ? [nameOf(model, o.dock)] : []),
+  ];
+  return [
+    o.id,
+    ...(o.state !== "" ? [stageWords(o.state)] : []),
+    ...(o.appointment !== null ? [`appointment ${seconds(o.appointment)}`] : []),
+    ...(where.length ? [where.join(", ")] : []),
+    orderProgress(o),
+    ...(punctuality(o) !== "" ? [punctuality(o)] : []),
+  ].join(" · ");
+}
+
+/** The Yard and Orders sections of the panel (W100), each capped at `cap` lines. */
+function shippingLists(model: MapModel, shipping: Shipping, cap: number): { yard: OverviewList; orders: OverviewList } {
+  const list = (text: string, lines: OverviewLine[]): OverviewList => ({
+    text,
+    lines: lines.slice(0, cap),
+    hidden: Math.max(0, lines.length - cap),
+  });
+  const n = shipping.yard.length;
+  const yard = list(
+    n === 0 ? "No truck waiting" : `${plural(n, "truck", "trucks")} waiting`,
+    shipping.yard.map((t) => ({
+      id: t.order,
+      shown: null,
+      text: `${t.order} · ${t.waited !== null ? `waiting ${t.waited} s` : "waiting"}`,
+    })),
+  );
+  const open = shipping.orders.length,
+    late = shipping.orders.filter((o) => o.late).length;
+  const parts = [`${open} open${late ? ` (${late} late)` : ""}`];
+  if (shipping.completed !== null)
+    parts.push(`${shipping.completed} completed${shipping.completedLate ? ` (${shipping.completedLate} late)` : ""}`);
+  const orders = list(
+    parts.join(" · "),
+    shipping.orders.map((o) => ({ id: o.id, shown: null, text: orderText(model, o) })),
+  );
+  return { yard, orders };
+}
+
 /**
  * The panel's content as data, built from the map model. Pure: nothing here touches the DOM. The `state` of the frame
  * gives what the model does not carry: the pallet on a stand.
@@ -154,6 +216,7 @@ export function overview(model: MapModel, options: OverviewOptions, state: Reado
   return {
     vehicles,
     goods: { counts: states, requests: model.requests.map((id): OverviewLine => ({ id, shown: null, text: `${id} · waiting for a vehicle` })) },
+    shipping: model.shipping ? shippingLists(model, model.shipping, cap) : null,
     traffic: trafficText(model),
     facilities,
   };

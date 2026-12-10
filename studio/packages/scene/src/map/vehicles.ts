@@ -15,6 +15,7 @@ import {
   type WaitLine,
 } from "./model";
 import { finite, named, object, quantitiesOf, strings, text, type Fields } from "./read";
+import { COORDINATORS } from "./shipping";
 
 const finiteTime = (t: number): number => (Number.isFinite(t) ? t : 0);
 
@@ -272,9 +273,6 @@ export function summarizeTraffic(vehicles: readonly VehicleItem[], state: Readon
     deadlocks: total("deadlocks"),
   };
 }
-
-/** The kinds of a coordinator: the generic one and, from W100, a plant's (a plant recorded before W100 has a `coordinator`). */
-const COORDINATORS = new Set(["coordinator", "plant_coordinator"]);
 
 /** The open transport requests of the frame (W64): the ids of the `requests` of every coordinator, each once, in natural order. */
 export function openRequests(state: Readonly<Record<string, Fields>>): string[] {

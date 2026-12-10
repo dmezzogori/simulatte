@@ -70,6 +70,15 @@ describe("the label placer", () => {
     expect(placed[1]).toMatchObject({ top: 114, bottom: 114 + lineHeight(12) });
   });
 
+  it("widens a label by its lead, centred on its anchor", () => {
+    const [plain] = placeLabels([request("yard", [at(100, 100)])], [], options);
+    const [led] = placeLabels([request("yard", [at(100, 100)], { lead: 22 })], [], options);
+    expect(led!.right - led!.left).toBe(plain!.right - plain!.left + 22);
+    expect((led!.left + led!.right) / 2).toBe(100);
+    // the lead counts as part of the label: an obstacle it alone meets hides it
+    expect(placeLabels([request("yard", [at(100, 100)], { lead: 22 })], [obstacle("x", plain!.left - 10, 100, plain!.left - 2, 110)], options)).toEqual([]);
+  });
+
   it("hides a label none of whose candidates fits", () => {
     const placed = placeLabels([request("a", [at(100, 100), at(100, 200)])], [obstacle("x", 0, 0, 300, 300)], options);
     expect(placed).toEqual([]);

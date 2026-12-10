@@ -141,5 +141,6 @@ export function buildFloor(input: FloorInput, cache?: StaticMap): MapModel | nul
     traffic: { waiting: 0, longestWait: 0, waits: null, stuckWaits: null, deadlocks: null },
     requests: [],
     parts: [],
+    shipping: null,
   };
 }

@@ -46,6 +46,8 @@ export interface LabelRequest {
   bold: boolean;
   /** The font size in pixels. */
   size: number;
+  /** Pixels reserved left of the text, inside the label's rectangle, for a mark drawn with it (the yard's truck). */
+  lead?: number;
   /** The id whose obstacles the label may cover (its own facility), or null. */
   owner: string | null;
   /** Tried in order; the first must be an `Anchor`, else the request is not placed. */
@@ -76,7 +78,7 @@ export interface LabelRequest {
   inside?: { x: number; y: number };
 }
 
-/** A placed label: its anchor and its rectangle, `LABEL_PAD_PX` wider on each side than its text. */
+/** A placed label: its anchor and its rectangle, `LABEL_PAD_PX` wider on each side than its text and its `lead`. */
 export interface Placed extends Anchor, Box {
   key: string;
   /** The index of the candidate taken. */
@@ -228,7 +230,7 @@ export class LabelField implements LabelObstacles {
     for (const request of requests) {
       const first = request.candidates[0];
       if (!first || "beside" in first) continue;
-      const w = measure(request.content, request.bold, request.size) + 2 * LABEL_PAD_PX,
+      const w = measure(request.content, request.bold, request.size) + 2 * LABEL_PAD_PX + (request.lead ?? 0),
         h = lineHeight(request.size) * request.content.split("\n").length;
       const rectOf = (candidate: Candidate): (Anchor & Box) | null => {
         if ("beside" in candidate) {

@@ -283,6 +283,39 @@ export function dockBracket(item: FacilityItem, node?: Point | null, box?: Rect)
   };
 }
 
+/** Pixels of the yard's truck mark (`drawYardMark`), and of the gap between it and the yard's text. */
+export const YARD_MARK_PX = { width: 18, height: 10, gap: 4 } as const;
+
+/**
+ * The yard's mark at true-size level (W100): a truck of fixed pixel size, its trailer and, to the right, its lower
+ * cab, centred on `centre` in metres, in the colours of a truck at a dock.
+ */
+export function drawYardMark(g: Graphics, centre: Point, scale: number): void {
+  const px = 1 / scale,
+    { width, height } = YARD_MARK_PX,
+    cab = 5,
+    left = centre.x - (width / 2) * px,
+    bottom = centre.y - (height / 2) * px;
+  g.rect(left, bottom, (width - cab - 1) * px, height * px)
+    .rect(left + (width - cab) * px, bottom, cab * px, (height * 0.7) * px)
+    .fill(PALETTE.truck)
+    .stroke({ color: PALETTE.truckOutline, width: EDGE_PX * px });
+}
+
+/**
+ * The outside of a dock: the middle of its closed end (the side of its bracket opposite the open one) and the unit
+ * vector from its centre toward it, in metres. Where a dock's trucks come from: the yard lies beyond it.
+ */
+export function dockOutside(item: FacilityItem, nodes: ReadonlyMap<string, MapNode> | undefined, box?: Rect): { end: Point; out: Point } {
+  const rect = box ?? { x: item.x, y: item.y, hw: item.width / 2, hh: item.depth / 2, rotation: item.rotation };
+  const path = dockBracket(item, nodeOf(item, nodes), rect).path;
+  const end = { x: (path[1]!.x + path[2]!.x) / 2, y: (path[1]!.y + path[2]!.y) / 2 };
+  const dx = end.x - rect.x,
+    dy = end.y - rect.y,
+    length = Math.hypot(dx, dy);
+  return { end, out: length > 0 ? { x: dx / length, y: dy / length } : { x: 1, y: 0 } };
+}
+
 /**
  * What of the outlined items the static layer's signature holds beside `staticGeneration`: their ids (an item that
  * enters or leaves the state under one layout), a dock's length and width, and the merge factor of each rack. Never
