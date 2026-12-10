@@ -171,7 +171,8 @@ function of the frame: it reads recorded state fields by name and never reduces 
 seek gives the same model as one reached by playing. It holds the floor strips, the nodes, the vehicles, the
 facilities, the wait lines, the open and closed orders, the zones and the traffic summary. Its pieces, one file
 each: `floor.ts` (strips, lane width, the level-of-detail threshold), `vehicles.ts` (shown state, heading,
-load, wait, route, what the vehicle is doing), `facilities.ts` (bays, stock, badge), `overlay.ts` (what a
+load, wait, route, what the vehicle is doing), `facilities.ts` (bays, stock, badge), `shipping.ts` (a plant's yard and
+open orders from its coordinator, W100, and the naming of an order for a dock or an area), `overlay.ts` (what a
 selection highlights), `overview.ts` (the lines of the Overview panel), `describe.ts` (the lines of the click
 detail) and `model.ts` (the types and the shared helpers). The Overview panel's DOM is
 `apps/viewer/src/overview-panel.ts`; the detail is written by `renderDetail` in `map/detail-view.ts`. The panel and
@@ -386,8 +387,12 @@ stands and eight vehicles, with a hostile label on the second rack. `components`
 example at 1,340 s and holds one of each kind. `plant` is the recorded frame of the reference plant
 (`examples/plant_warehouse.py`, seed 19) at 1,912 s, the first whole second at which its line is not free, a truck at
 its dock holds at least two pallets with a vehicle inside it, the rack at least four and both staging areas hold
-pallets. The harness shots are `warehouse-symbol`, `warehouse-true-rack`, `warehouse-true-dock`,
-`warehouse-select-vehicle`, `components-fit`, `components-true`, `plant-fit` and `plant-true`; the first, second,
+pallets. `plant-yard` is SR-01's plant with the tests' controller and three fixed orders (`record_yard()`, seed
+9,950,200) at 2,480 s: two trucks wait in the yard, a third is at the dock, two open orders are past their deadlines and
+one staging area was freed and holds the next order. The harness shots are `warehouse-symbol`, `warehouse-true-rack`,
+`warehouse-true-dock`, `warehouse-select-vehicle`, `components-fit`, `components-true`, `plant-fit`, `plant-true`,
+`plant-yard-fit`, `plant-yard-true`, `plant-yard-panel` and `plant-yard-dock-detail` (the last two with the Overview
+panel or the dock's detail beside the canvas, in a wider page); the first, second,
 fourth, fifth and seventh are among the twelve compared canvases of `browser/map.spec.ts`, and
 `docs/assets/studio-map-warehouse.png` is the `warehouse-symbol` render with labels on.
 
