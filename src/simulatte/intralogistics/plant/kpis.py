@@ -1,12 +1,12 @@
-"""The plant's KPIs over the observation window (companion M-01 to M-14, R-05, R-08; design §6.6, W58, W82, W92).
+"""The plant's KPIs over the observation window (companion M-01 to M-15, R-05, R-08; design §6.6, W58, W82, W92, W101).
 
 :class:`PlantKPIs` is a :class:`~simulatte.kpi.Collector` scoped to the plant's coordinator: its scalars are keyed
-``"coordinator/<name>"``. It computes the measures of companion §14 that are the plant's (M-02 to M-09, M-11, M-13) and
-the lines' wait for a pick-up (M-14) from the events alone and from the static description of the plant taken when it is
-built (the docks, the racks and their slots, the staging areas, the lines and their stands, the holders of each mission
-type, the vehicles of each fleet and the arc lengths of the plant's network); it never reads state that a later event
-changes, so attaching it changes no digest, draw or decision (R-05). Vehicle time by exclusive state (M-10) and traffic
-and energy (M-12) are plan 1's ``FleetKPIs`` and ``TrafficKPIs``, which
+``"coordinator/<name>"``. It computes the measures of companion §14 that are the plant's (M-02 to M-09, M-11, M-13,
+M-15) and the lines' wait for a pick-up (M-14) from the events alone and from the static description of the plant taken
+when it is built (the docks, the racks and their slots, the staging areas, the lines and their stands, the holders of
+each mission type, the vehicles of each fleet and the arc lengths of the plant's network); it never reads state that a
+later event changes, so attaching it changes no digest, draw or decision (R-05). Vehicle time by exclusive state (M-10)
+and traffic and energy (M-12) are plan 1's ``FleetKPIs`` and ``TrafficKPIs``, which
 :meth:`Plant.attach_kpis <simulatte.intralogistics.plant.builder.Plant.attach_kpis>` attaches for every fleet with this
 collector (:class:`PlantCollectors`).
 """
@@ -355,7 +355,8 @@ class _Vehicle:
 
 
 class PlantKPIs(Collector):
-    """The plant's KPIs over the observation window (M-01 to M-09, M-11, M-13, R-08), keyed ``"coordinator/<name>"``.
+    """The plant's KPIs over the observation window (M-01 to M-09, M-11, M-13 to M-15, R-08), keyed
+    ``"coordinator/<name>"``.
 
     The window is :func:`~simulatte.kpi.observation_window`: ``[t_0, t_1)`` after ``plant.run()``, ``[t_0, t_stop]``
     after a failure (R-08); `D` below is its length, the effective duration. With ``D <= 0`` every KPI divided by `D`

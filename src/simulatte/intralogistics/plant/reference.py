@@ -202,10 +202,11 @@ class AssignAtRetrievalStart:
     The network and the racks do not change during a run (W16), so ``N_B``, ``t_B`` and the distances behind it are
     computed at the first question a plant asks and kept, in a dict keyed by that plant's view (its coordinator's one
     ``PlantView``, compared by identity): one instance may serve several plants, and keeps a reference to each plant's
-    view for its own life. Every pair without a route raises ``ValueError`` at the question. It is asked again when an
-    order is issued, an area is freed, a pallet is stored, and at its timer
-    (:data:`~simulatte.intralogistics.plant.control.AREA_ASSIGNMENT_TRIGGERS`); its answers are legal by construction,
-    as :class:`AssignAtRelease`'s are."""
+    view for its own life. Each maximum leaves out the pairs without a route; a maximum that leaves out every pair has
+    no value and raises ``ValueError`` at the question (not in a plant built by ``build_plant``, whose networks join
+    every slot to every staging position). It is asked again when an order is issued, an area is freed, a pallet is
+    stored, and at its timer (:data:`~simulatte.intralogistics.plant.control.AREA_ASSIGNMENT_TRIGGERS`); its answers
+    are legal by construction, as :class:`AssignAtRelease`'s are."""
 
     listens: frozenset[StrEnum] = AREA_ASSIGNMENT_TRIGGERS
 
