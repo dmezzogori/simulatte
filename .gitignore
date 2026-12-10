@@ -188,3 +188,6 @@ studio/.build/
 
 # Local execution snapshots, attempts and result store
 .simulatte/
+
+# The trace that examples/plant_mini.py writes when run from the repository root
+/plant_mini.simtrace

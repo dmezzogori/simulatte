@@ -702,9 +702,9 @@ Two limits of the route: a give-up and a one-node route clear it at the next `ag
 
 ## Examples
 
-Eight runnable examples in the [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) folder provide a progressive learning path:
+Nine runnable examples in the [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) folder provide a progressive learning path:
 
-- [Examples walkthrough](../examples/intralogistics.md): layout diagrams, feature progression, and annotated output for all eight examples, including traffic control on a two-way corridor, a model with a stand, a rack, a staging area and a dock, and the plant warehouse model with a policy of your own for every slot.
+- [Examples walkthrough](../examples/intralogistics.md): layout diagrams, feature progression, and annotated output for all nine examples, including traffic control on a two-way corridor, a model with a stand, a rack, a staging area and a dock, and the plant warehouse model with a policy of your own for every slot.
 
 ## Next
 

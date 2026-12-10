@@ -2,7 +2,7 @@
 
 For generated lattices, lanes, ports and handles, see the [layout guide](../guides/layout.md).
 
-Eight runnable scripts in [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) form a progressive learning path --- from a minimal setup to a full-shift distribution hub, then traffic control, then a model with the warehouse holders, then the plant warehouse model, then the same plant with its built-in demand and its named policies, then with a policy of your own. The first three run under the default `FreeFlowController`, in which vehicles never wait for one another; the others use `ReservationController`. In the first five a `Coordinator` with a `Controller` of slots decides which vehicle takes which transport request and where idle vehicles rest; see [Decision slots](../guides/decisions.md). The plant example opens no transport request: its coordinator asks the plant's own slots.
+Nine runnable scripts in [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) form a progressive learning path --- from a minimal setup to a full-shift distribution hub, then traffic control, then a model with the warehouse holders, then a mini warehouse of the plant model that records its run for Studio, then the plant warehouse model in full, then the same plant with its built-in demand and its named policies, then with a policy of your own. The first three run under the default `FreeFlowController`, in which vehicles never wait for one another; the others use `ReservationController`. In the first five a `Coordinator` with a `Controller` of slots decides which vehicle takes which transport request and where idle vehicles rest; see [Decision slots](../guides/decisions.md). The plant example opens no transport request: its coordinator asks the plant's own slots.
 
 See also: [Intralogistics API](../api/intralogistics.md)
 
@@ -13,6 +13,7 @@ See also: [Intralogistics API](../api/intralogistics.md)
 | [Advanced](#advanced) | 16 nodes (manual) | 5 | 5 | 4 buffers, battery lifecycle, charging slot, replenishment process, `FleetKPIs`, plots |
 | [Traffic](#traffic) | 13 nodes (manual) | 3 | 1 | `ReservationController`, `FastestRouter`, a passing place, `TrafficKPIs` |
 | [Components](#components) | 54 nodes (manual) | 6 | 1 | `Stand`, `Rack` with levels, `StagingArea` rows as lanes, `Dock` and `Truck`, three fleets, `WaitOnly` |
+| [Plant mini](#plant-mini) | 124 nodes (generated) | 3 | 12 | `sr01_config()`, `Profiles.automatic()`, `plant_controller` with registry names, `TraceRecorder`, `simulatte view` |
 | [Plant warehouse](#plant-warehouse) | 124 nodes (generated) | 3 | 2 | `PlantConfig`, `size`, a policy for every plant slot, `DemandTrace`, `attach_kpis()`, `WaitOnly` |
 | [Plant reference](#plant-reference) | 124 nodes (generated) | 3 | 12 | `prepare_demand`, `builtin_demand()`, `DemandReport`, `plant_controller` with registry names |
 | [Plant user policy](#plant-user-policy) | 124 nodes (generated) | 3 | 12 | a retrieval policy of your own among named ones, a demand trace written and replayed |
@@ -1735,6 +1736,94 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+```
+
+---
+
+## Plant mini
+
+**File:** [`examples/plant_mini.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/plant_mini.py)
+
+A mini warehouse in one short script: SR-01 of the plant model (one production line, a rack block of 24 slots, a dock with two staging areas, one vehicle in each of the three fleets) with twelve SKUs in four automatic profiles and an order of 6 pallets about every 15 minutes, every slot filled by a named reference policy, run for three simulated hours. It is also the [plant guide's](../guides/plant.md#a-first-plant) first plant.
+
+**What it demonstrates:**
+
+- **A public reference configuration with a drawn demand** --- `sr01_config()` with its demand replaced through `with_overrides`, the profiles given by the short form `Profiles.automatic()` and constructed once by `prepare_demand`
+- **Policies by name** --- `plant_controller` with the reference set of the registry, the area assignment being `AssignAtRetrievalStart`
+- **The plant's KPIs** --- `attach_kpis()` before the run, then the orders completed, the late share and the utilisation of each fleet
+- **A recording for Studio** --- a `TraceRecorder` on the environment before `build_plant` and `env.close()` after the run write `plant_mini.simtrace` to the current directory; open it with `simulatte view plant_mini.simtrace` (the `studio` extra)
+
+**Output:**
+
+```
+t = 10800 s; 13 orders issued, 8 completed
+late share 0.0, mean lateness 0.0 s
+fleet A: utilisation 0.21
+fleet B: utilisation 0.33
+fleet C: utilisation 0.22
+```
+
+The orders are drawn, so on another platform the counts can differ. The script takes about a second.
+
+**Run it:**
+
+```bash
+uv run python examples/plant_mini.py
+uv run --extra studio simulatte view plant_mini.simtrace
+```
+
+The block below is the script as it stands. It has no Run button: the browser's Python cannot start the thread that writes the trace.
+
+```python
+"""A mini warehouse: SR-01's plant, a drawn demand, named policies, three hours, recorded for Studio."""
+
+from simulatte import TraceRecorder
+from simulatte.intralogistics.plant import (
+    Dist,
+    Profiles,
+    build_plant,
+    builtin_demand,
+    plant_controller,
+    plant_environment,
+    prepare_demand,
+    sr01_config,
+)
+
+# SR-01: one line, 24 rack slots, one dock, one vehicle per fleet. The demand is drawn instead of fixed: twelve SKUs in
+# four automatic profiles, an order of 6 pallets about every 15 minutes, due 20 minutes after it is issued.
+config = sr01_config().with_overrides(
+    {
+        "demand.skus": None,
+        "demand.sku_count": 12,
+        "demand.composition": Profiles.automatic(),
+        "demand.order_interarrival_time": Dist.exponential(900),
+        "run.observation_duration": 3 * 3600,
+    }
+)
+config = prepare_demand(config).config  # construct and calibrate the profiles once
+
+controller = plant_controller(
+    area_assignment="AssignAtRetrievalStart",
+    storage="RandomNearestSlot",
+    retrieval="FifoPallet",
+    missions_ab="OldestRequestNearestVehicle",
+    missions_c="ByAssignmentNearestVehicle",
+    rest="NearestParking",
+    traffic="WaitOnly",
+    routing="ShortestDistanceRouter",
+)
+env = plant_environment(config)
+TraceRecorder(env, "plant_mini.simtrace", level="full")  # before the build, to record the whole run
+plant = build_plant(env, config, controller=controller, demand=builtin_demand())
+collectors = plant.attach_kpis()
+plant.run()
+env.close()  # the trace file is complete only after this; open it with `simulatte view plant_mini.simtrace`
+
+kpis = collectors.plant.scalars()
+print(f"t = {env.now:.0f} s; {len(plant.orders())} orders issued, {kpis['coordinator/orders_completed']:.0f} completed")
+print(f"late share {kpis['coordinator/late_share']}, mean lateness {kpis['coordinator/lateness_mean']} s")
+for key, fleet in collectors.fleets.items():
+    print(f"fleet {key}: utilisation {fleet.scalars()[f'fleet-{key}/utilization']:.2f}")
 ```
 
 ---

@@ -22,6 +22,76 @@ from simulatte.intralogistics.plant import (
 
 Neither `import simulatte` nor `import simulatte.intralogistics` loads the plant package, and nothing in the generic layer imports it.
 
+## A first plant
+
+The script below is a whole plant run, copied and run as it stands. It builds SR-01 ([Reference configurations](#reference-configurations)): one production line, a longitudinal rack block of 24 slots (2 x 1 modules of 2 levels), one dock with two staging areas and one vehicle in each of the three fleets. Its listed orders are replaced by drawn ones, with the short form of [Automatic construction](#automatic-construction): twelve SKUs in four profiles and an order of 6 pallets about every 15 minutes. Every slot is filled by a name from the registry of [reference policies](#reference-policies), the plant is built and run for three simulated hours, and the script prints the orders issued and completed, the share of the completed orders that were late and the utilisation of each fleet. The model, its slots and its KPIs are explained in the sections that follow.
+
+Three lines record the run for Studio: the import of `TraceRecorder`, its construction on the environment before `build_plant`, so that it sees the whole run, and `env.close()` after `plant.run()`, which completes the file. The trace is written to `plant_mini.simtrace` in the current directory. Open it with `simulatte view plant_mini.simtrace`, the same command on Windows, which needs the `studio` extra (`pip install "simulatte[studio]"`, or `uv add "simulatte[studio]"`); [Recording a trace](events-and-traces.md#6-recording-a-trace) describes the recorder.
+
+```python
+"""A mini warehouse: SR-01's plant, a drawn demand, named policies, three hours, recorded for Studio."""
+
+from simulatte import TraceRecorder
+from simulatte.intralogistics.plant import (
+    Dist,
+    Profiles,
+    build_plant,
+    builtin_demand,
+    plant_controller,
+    plant_environment,
+    prepare_demand,
+    sr01_config,
+)
+
+# SR-01: one line, 24 rack slots, one dock, one vehicle per fleet. The demand is drawn instead of fixed: twelve SKUs in
+# four automatic profiles, an order of 6 pallets about every 15 minutes, due 20 minutes after it is issued.
+config = sr01_config().with_overrides(
+    {
+        "demand.skus": None,
+        "demand.sku_count": 12,
+        "demand.composition": Profiles.automatic(),
+        "demand.order_interarrival_time": Dist.exponential(900),
+        "run.observation_duration": 3 * 3600,
+    }
+)
+config = prepare_demand(config).config  # construct and calibrate the profiles once
+
+controller = plant_controller(
+    area_assignment="AssignAtRetrievalStart",
+    storage="RandomNearestSlot",
+    retrieval="FifoPallet",
+    missions_ab="OldestRequestNearestVehicle",
+    missions_c="ByAssignmentNearestVehicle",
+    rest="NearestParking",
+    traffic="WaitOnly",
+    routing="ShortestDistanceRouter",
+)
+env = plant_environment(config)
+TraceRecorder(env, "plant_mini.simtrace", level="full")  # before the build, to record the whole run
+plant = build_plant(env, config, controller=controller, demand=builtin_demand())
+collectors = plant.attach_kpis()
+plant.run()
+env.close()  # the trace file is complete only after this; open it with `simulatte view plant_mini.simtrace`
+
+kpis = collectors.plant.scalars()
+print(f"t = {env.now:.0f} s; {len(plant.orders())} orders issued, {kpis['coordinator/orders_completed']:.0f} completed")
+print(f"late share {kpis['coordinator/late_share']}, mean lateness {kpis['coordinator/lateness_mean']} s")
+for key, fleet in collectors.fleets.items():
+    print(f"fleet {key}: utilisation {fleet.scalars()[f'fleet-{key}/utilization']:.2f}")
+```
+
+It takes about a second and prints:
+
+```
+t = 10800 s; 13 orders issued, 8 completed
+late share 0.0, mean lateness 0.0 s
+fleet A: utilisation 0.21
+fleet B: utilisation 0.33
+fleet C: utilisation 0.22
+```
+
+`orders_completed` counts the orders whose deadline falls in the window (`O_W`, [The KPIs](#the-kpis)), so the 13 orders issued include 5 that are not due by three hours and are not counted. The orders are drawn, so on another platform the counts can differ ([the built-in demand generator](#the-built-in-demand-generator)). The block has no Run button in the browser: the browser's Python cannot start the thread that writes the trace. The [examples page](../examples/intralogistics.md) continues with larger plants.
+
 ## The model in outline
 
 Pallets flow from left to right. A **production line** makes the pallets of an order one at a time; fleet **A** takes each from its line's stand into a free **rack** slot; fleet **B** takes a pallet for an assigned order from a rack slot into a position of that order's **staging area**; fleet **C** takes it from the staging area into the order's **truck** at the dock. Parking areas and charging stations lie below the layout, and the **yard** where trucks wait is outside the network.
