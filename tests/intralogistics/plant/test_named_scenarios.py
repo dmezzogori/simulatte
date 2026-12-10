@@ -111,9 +111,9 @@ SCENARIOS: dict[str, tuple[Callable[[], PlantConfig], Callable[[], DemandFactory
 (:func:`drawn_config`), each with the named policies."""
 
 DIGESTS = {
-    "SR-01": "fa06488ca1b8e0e40364ae10250e1fae92f18f4527dc211b2058ba3a6bb378a5",
-    "SR-02": "7fce1a8f14bdfa1e40288cb52e356cd93281b28d72d0b78b11b375c0f2d0700b",
-    "SR-03A": "49d11a0579e1de6745b0410c64e3e34dc0d9189e873bd0553fc7821ce75fee5c",
+    "SR-01": "a388e35ec485b8a6fa5dbf759cec18532f704fab478b6faa8d38b1ddd9b5be59",
+    "SR-02": "b8a35b0094523c586ffc8d2c5fda5819c1f3a3470cb8f6e68b09c855f83b6bc3",
+    "SR-03A": "5e8ce30e1ede667a78487a75eff7ac249f3205a1181166ea351b2994f6d91fac",
 }
 """The digests of the three fixed-demand runs with the named policies, taken on CPython 3.14, again after W100's
 recorded yard and orders (R-05: equal on every supported interpreter). The drawn run's is not pinned: its demand is

@@ -357,7 +357,7 @@ def check_plant(frame: Plain) -> None:
     vehicles = sorted(k for k, fields in state.items() if fields["$kind"] == "agv")
     assert vehicles == ["A-1", "B-1", "C-1"], vehicles
     coordinator = state["coordinator"]
-    assert (coordinator["$kind"], coordinator["yard"], coordinator["orders_completed"]) == ("plant_coordinator", [], 0)
+    assert (coordinator["$kind"], coordinator["yard"], coordinator["completed"]) == ("plant_coordinator", [], 0)
     orders = coordinator["orders"]
     assert {order: record["state"] for order, record in orders.items()} == {
         "order-1": "at_dock",

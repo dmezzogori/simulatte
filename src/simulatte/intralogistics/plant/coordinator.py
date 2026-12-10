@@ -195,9 +195,10 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
       truck, ``order.loaded``), ``area`` and ``dock`` (ids, null before its assignment), ``area_freed`` (A-13),
       ``truck_arrival`` (null until its truck arrives in the yard) and ``truck`` (the truck entity's id from its
       admission, else null). Each change puts the whole record; the record is deleted at ``order.completed`` (T-07).
-    - ``orders_completed`` and ``orders_late``: the orders completed since the start of the run and, of those, the
-      ones whose ``loading_end`` is after their deadline. An open order past its deadline is late by what has happened;
-      a reader compares the deadline with the time, and no event marks the deadline.
+    - ``completed`` and ``completed_late``: the orders completed since the start of the run, warm-up included, and,
+      of those, the ones whose ``loading_end`` is after their deadline (not the KPI ``orders_completed``, which counts
+      the orders of the observation window). An open order past its deadline is late by what has happened; a reader
+      compares the deadline with the time, and no event marks the deadline.
     """
 
     state_schema: ClassVar[StateSchema] = StateSchema(
@@ -205,8 +206,8 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
             "requests": FieldSpec("str", collection="list"),
             "yard": FieldSpec("map", collection="list"),
             "orders": FieldSpec("map", collection="map"),
-            "orders_completed": FieldSpec("int"),
-            "orders_late": FieldSpec("int"),
+            "completed": FieldSpec("int"),
+            "completed_late": FieldSpec("int"),
         }
     )
 
@@ -305,8 +306,8 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         state = super().snapshot()
         state["yard"] = [{"order": order.id, "arrival": order.actual_arrival} for order in self._shown_yard]
         state["orders"] = {order: dict(record) for order, record in self._records.items()}
-        state["orders_completed"] = self._completed
-        state["orders_late"] = self._late
+        state["completed"] = self._completed
+        state["completed_late"] = self._late
         return state
 
     def _record(self, order: ShippingOrder, stage: str | None = None, **changes: Any) -> dict[str, Any]:
@@ -561,8 +562,9 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
         ``TRUCK_ADMITTED``)."""
         env = self.env
         self._yard.remove(order)  # first, so that the truck is never both in the yard and an entity
-        truck = OrderTruck(env=env, dock=dock, capacity=TRUCK_CAPACITY, name=f"{TRUCK_PREFIX}{order.sequence}")
-        truck._listener = self
+        truck = OrderTruck(
+            listener=self, env=env, dock=dock, capacity=TRUCK_CAPACITY, name=f"{TRUCK_PREFIX}{order.sequence}"
+        )
         self._trucks[truck] = order
         order._truck, order._entered_at = truck, float(env.now)
         arrival = {"order": order.id, "arrival": order.actual_arrival}
@@ -575,10 +577,9 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
 
     def truck_loaded(self, truck: Truck, position: Position, pallet: Pallet) -> None:
         """The end of the drop-off of `pallet` at `position` of `truck` (T-06): the order of the truck counts one more
-        pallet loaded (``order.loaded``, W100). Nothing for a truck the plant did not admit."""
-        order = self._trucks.get(truck)
-        if order is None:
-            return
+        pallet loaded (``order.loaded``, W100). Only the trucks the plant admits call it, and a truck takes no drop-off
+        once it has left (``Truck.depart``), so its order is open."""
+        order = self._trucks[truck]
         record = self._record(order, loaded=self._records[order.id]["loaded"] + 1)
         env = self.env
         if env.wants(OrderLoaded):
@@ -614,8 +615,8 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
             deltas = (
                 Deltas.build()
                 .delete(self.id, "orders", order.id)
-                .set(self.id, "orders_completed", self._completed)
-                .set(self.id, "orders_late", self._late)
+                .set(self.id, "completed", self._completed)
+                .set(self.id, "completed_late", self._late)
                 .done()
             )
             env.emit(OrderCompleted(order=order.id, loading_end=order._loading_end, truck=truck.id, deltas=deltas))

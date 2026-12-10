@@ -59,8 +59,8 @@ SCENARIOS: dict[str, tuple[Callable[[], PlantConfig], Sequence[Any]]] = {
 :data:`SR03A_ROWS` for SR-03A)."""
 
 DIGESTS = {
-    "SR-01": "067bbc9a93e7d2a116b155a6996d5081b8d829e05bc2f7b3ca3ff23a44b92241",
-    "SR-03A": "176480c69ca5392a6df02a922088ecb1cac4aecb5f47b6a7d8374f5946c69157",
+    "SR-01": "ba081d6e84517735584a484c787d13d9c9b1c8e278ed550a4050e9c16037782d",
+    "SR-03A": "ba09e1c8a163ef915b8b9f3b45248823be7c1df0c90fddcc4ccd1422d6af6b6e",
 }
 """The digests of SR-01 and SR-03A with ``test_controller`` (W77's aisle rule on) and their fixed demands, taken on
 CPython 3.14 after W72's aisle zones and again after W100's recorded yard and orders, which moved no event's time,
@@ -174,7 +174,7 @@ def test_w100_a_run_with_no_subscriber_records_what_a_traced_run_records(tmp_pat
     ended(traced, checked_run(traced, steps=STEPS)())
     traced.env.close()
     reference = final_state(plain)
-    assert reference["entities"]["coordinator"]["orders_completed"] > 0
+    assert reference["entities"]["coordinator"]["completed"] > 0
     assert final_state(traced) == reference
     trace = Trace.open(path)
     assert trace.verify() is True
