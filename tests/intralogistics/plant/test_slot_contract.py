@@ -53,10 +53,12 @@ from simulatte.intralogistics.plant import (
     Plant,
     PlantConfig,
     PlantTrigger,
+    REFERENCE_POLICIES,
     PlantView,
     ShippingOrder,
     build_plant,
     plant_environment,
+    policy,
 )
 from simulatte.intralogistics.policies import NearestParking, ThresholdThenFull
 from tests.intralogistics.plant.policies import ReleaseFirstFree, test_controller
@@ -148,8 +150,9 @@ def test_ac41_each_slot_decides_only_what_f24_lists() -> None:
     """AC-41, F-24 (SR-02 with the vehicles at 0.9; one order of two pallets): each slot answers every decision F-24
     gives it on a minimal live state, at an instant reached by its own ``Wait``, and each decision applied changes the
     state of no entity but those it names, compared on the registry's snapshot before the answer and at its
-    ``decision.applied``. Area assignment: ``AssignArea`` changes no entity (it reserves nothing, a vehicle is not
-    needed, A-10); the order gets the area. Charging: ``Charge`` the vehicle and the station. Missions A and B:
+    ``decision.applied``. Area assignment: ``AssignArea`` changes no entity but the coordinator, whose record of the
+    order gets the area and its dock (W100; it reserves nothing, a vehicle is not needed, A-10); the order gets the
+    area. Charging: ``Charge`` the vehicle and the station. Missions A and B:
     ``Assign`` and ``Revoke`` of an A mission the stand, the rack and the vehicle; ``Assign`` of a B mission the rack,
     the area and the vehicle; ``ReplacePallet`` the rack and the vehicle. Missions C: ``Assign`` and ``Revoke`` the
     area, the truck and the vehicle. Rest: ``Send`` the vehicle and its parking area; ``Stay`` nothing.
@@ -274,6 +277,51 @@ def test_ac41_each_slot_decides_only_what_f24_lists() -> None:
     coordinator = plant.coordinator
     assert coordinator.commitment(pallets[1]) is held["order"] and coordinator.commitment(pallets[0]) is None
     assert [coordinator.dedication(agv) for agv in plant.fleets["C"].vehicles] == [None]
+
+
+class RecordedArea:
+    """The named area-assignment policy `inner`, each ``AssignArea`` it answers logged with the entity registry's
+    snapshot before the question (`registry`, set once the plant is built)."""
+
+    def __init__(self, inner: Any, log: list[dict[str, Any]]) -> None:
+        self.inner, self.log, self.listens = inner, log, inner.listens
+        self.registry: Any = None
+
+    def decide(self, view: PlantView) -> Any:
+        before = self.registry.snapshot()
+        answer = self.inner.decide(view)
+        if isinstance(answer, AssignArea):
+            self.log.append({"answer": answer, "before": before})
+        return answer
+
+
+@pytest.mark.parametrize("name", sorted(REFERENCE_POLICIES["area_assignment"]))
+def test_ac41_each_named_area_assignment_changes_only_the_coordinator(name: str) -> None:
+    """AC-41, F-24, W100: the ``AssignArea`` of every named area-assignment policy, ``AssignAtRetrievalStart`` (W96)
+    as ``AssignAtRelease``, changes no entity but the coordinator (its record of the order gets the area and dock),
+    compared on the registry's snapshot before the question and at its ``decision.applied``; the order gets its area.
+    Its truck arrives at the appointment, after either policy assigns the order: a truck already in the yard would be
+    admitted to the dock within the decision's application by the fixed rule of admission, which changes the dock and
+    the truck as well (the case of :data:`ROWS` under ``AssignAtRetrievalStart``)."""
+    log: list[dict[str, Any]] = []
+    slot = RecordedArea(policy("area_assignment", name), log)
+    plant = plant_with(contract_config(SEED + 5), [timed_order(1, 600.0, (("S1", 2),))], area_assignment=slot)
+    stock(plant)
+    env = plant.env
+    slot.registry = env.entities
+
+    def applied(event: DecisionApplied) -> None:
+        if event.slot == "area_assignment":
+            assert log and "after" not in log[-1]
+            log[-1]["after"] = env.entities.snapshot()
+
+    env.bus.subscribe(applied, (DecisionApplied,))
+    checked_run(plant, steps=STEPS, until=2400.0)()
+    assert env.failure is None
+    assert len(log) == 1 and "after" in log[0]
+    assert changed(log[0]["before"], log[0]["after"]) == {"coordinator"}
+    (order,) = plant.orders()
+    assert log[0]["answer"].order is order and order.area is log[0]["answer"].area
 
 
 # --- AC-41: what each slot may not name -----------------------------------------------------------------------------
