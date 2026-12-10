@@ -2,13 +2,24 @@ import { describe, expect, it } from "vitest";
 import type { PreparedFrame } from "@simulatte/playback";
 import { Projector } from "../src/project";
 import { detailAt, type MapModel } from "../src/map/model";
+import { PALETTE } from "../src/draw/palette";
 import { describe as describeEntity, type DetailLine } from "../src/map/describe";
 import { overview } from "../src/map/overview";
 import { orderAtDock, orderOfArea, ordersOfDock, shippingOf } from "../src/map/shipping";
 import { DRAWN, facilityBox } from "../src/draw/facility";
 import { fitCamera } from "../src/draw/fit";
 import { estimateWidth, lineHeight, overlaps, type Box } from "../src/draw/labels";
-import { YARD_KEY, mapLabels, onCanvas, screenBox, yardCandidates, type MapText } from "../src/draw/map-labels";
+import {
+  MapLabelCache,
+  YARD_KEY,
+  mapLabels,
+  onCanvas,
+  screenBox,
+  textColour,
+  yardCandidates,
+  type MapLabelInput,
+  type MapText,
+} from "../src/draw/map-labels";
 import { footprintBox } from "../src/draw/holders";
 import type { MapCamera } from "../src/draw/pick";
 import { loadFrame, loadFrozen } from "./fixtures";
@@ -32,9 +43,10 @@ function beforeW100(): PreparedFrame {
 describe("the model's yard and orders", () => {
   it("reads the yard in its order, with each truck's wait, and the open orders with their lateness", () => {
     const shipping = mapOf(loadFrame("plant-yard")).shipping!;
+    // both trucks are past their order's appointment (1801 and 2400)
     expect(shipping.yard).toEqual([
-      { order: "order-2", arrival: 1401, waited: 1079 },
-      { order: "order-3", arrival: 1500, waited: 980 },
+      { order: "order-2", arrival: 1401, waited: 1079, pastAppointment: true },
+      { order: "order-3", arrival: 1500, waited: 980, pastAppointment: true },
     ]);
     expect(shipping.orders.map((o) => [o.id, o.state, o.late])).toEqual([
       ["order-1", "at_dock", true],
@@ -78,7 +90,7 @@ describe("the model's yard and orders", () => {
     };
     for (const time of [Number.NaN, Number.POSITIVE_INFINITY]) {
       const shipping = shippingOf(state, time)!;
-      expect(shipping.yard).toEqual([{ order: "order-2", arrival: 1401, waited: 0 }]);
+      expect(shipping.yard).toEqual([{ order: "order-2", arrival: 1401, waited: 0, pastAppointment: false }]);
       expect(shipping.orders[0]!.late).toBe(false);
     }
     const frame = loadFrame("plant-yard");
@@ -291,7 +303,7 @@ describe("the yard on the map", () => {
     const view = placed(loadFrame("plant-yard"));
     expect(view.detail).toBe("symbol");
     const yard = view.texts.find((t) => t.key === YARD_KEY)!;
-    expect(yard).toMatchObject({ kind: "yard", content: "yard · 2 trucks", bold: false });
+    expect(yard).toMatchObject({ kind: "yard", content: "yard · 2 trucks · 2 overdue", bold: false });
     expect(yard.mark).toBeUndefined();
     const dock = view.footprints.find((f) => f.id === "dock-D0")!.box;
     const box = view.rect(yard);
@@ -304,7 +316,8 @@ describe("the yard on the map", () => {
   });
 
   it("fitted on canvases of any shape, keeps the whole count on the canvas, beyond the dock", () => {
-    // the fit widens its margin on the yard's side: the count reaches about 160 px past the dock's end, the margin is 64
+    // the fit widens its margin on the yard's side: the count, `yard · 2 trucks · 2 overdue`, reaches about 200 px past
+    // the dock's end, the margin is 64
     for (const [width, height] of [
       [1200, 500],
       [900, 500],
@@ -321,7 +334,7 @@ describe("the yard on the map", () => {
       expect(box.right, `${width} x ${height}`).toBeLessThanOrEqual(width - 8 + 1e-6);
       expect(box.left).toBeGreaterThanOrEqual(0);
     }
-    // a narrow canvas: the widened margin is at most 0.3 of it, so the map keeps room inside (the text may be cut);
+    // a narrow canvas: the widened margin is at most a third of it, so the map keeps room inside (the text may be cut);
     // uncapped, the margins would pass the canvas's width and the floor would shrink to a pixel
     for (const width of [200, 234]) {
       const projection = new Projector(loadFrame("plant").state).project(loadFrame("plant"));
@@ -368,5 +381,94 @@ describe("the yard on the map", () => {
     expect(placed(loadFrame("plant")).texts.find((t) => t.key === YARD_KEY)!.content).toBe("yard · 0 trucks");
     expect(placed(beforeW100()).texts.some((t) => t.kind === "yard")).toBe(false);
     expect(placed(loadFrame("components")).texts.some((t) => t.kind === "yard")).toBe(false);
+  });
+});
+
+describe("a late order on the map", () => {
+  // plant-yard at 2480 s: order-1 (at dock-D0, deadline 2400) and order-2 (held by area-0.1, deadline 2401) are late,
+  // order-3 (held by area-0.0, deadline 3000) is not; the trucks of order-2 and order-3 wait in the yard past their
+  // appointments, 1801 and 2400
+  const COUNT = "\u0000count";
+  /** The map's texts of a frame at `time`, placed at true size over the whole map (every count is placed). */
+  function inputAt(projector: Projector, frame: PreparedFrame, time: number): MapLabelInput {
+    const map = projector.project({ ...frame, time }).map!;
+    const scale = 12,
+      detail = detailAt(map, scale);
+    const facilities = map.facilities.filter((f) => DRAWN.has(f.kind));
+    const nodesById = new Map(map.nodes.map((n) => [n.id, n]));
+    return {
+      map,
+      scale,
+      detail,
+      facilities,
+      boxes: facilities.map((f) => facilityBox(f, map, nodesById, scale, detail)),
+      nodesById,
+      selected: null,
+      outlined: new Set(),
+      nodes: [],
+      measure: estimateWidth,
+    };
+  }
+  const textsAt = (frame: PreparedFrame, time: number = frame.time): MapText[] =>
+    mapLabels(inputAt(new Projector(frame.initialState ?? frame.state), frame, time));
+  const yardOf = (texts: readonly MapText[]): string[] => texts.filter((t) => t.key === YARD_KEY).map((t) => t.content);
+  const colourOf = (texts: readonly MapText[], key: string): number | undefined => {
+    const text = texts.find((t) => t.key === key);
+    return text && textColour(text);
+  };
+
+  it("colours the count of a dock whose order is late and of a staging area holding a late order amber", () => {
+    const texts = textsAt(loadFrame("plant-yard"));
+    expect(colourOf(texts, "dock-D0" + COUNT)).toBe(PALETTE.waitingText);
+    expect(colourOf(texts, "area-0.1" + COUNT)).toBe(PALETTE.waitingText);
+    // area-0.0 holds order-3, on time (the late order-1 freed it); every other text keeps its colour
+    expect(colourOf(texts, "area-0.0" + COUNT)).toBe(PALETTE.text);
+    const amber = texts.filter((t) => textColour(t) === PALETTE.waitingText).map((t) => t.key);
+    expect(amber.sort()).toEqual(["area-0.1" + COUNT, "dock-D0" + COUNT, YARD_KEY].sort());
+    for (const t of texts) if (t.kind === "name") expect(textColour(t), t.key).toBe(PALETTE.text);
+  });
+
+  it("says how many trucks in the yard are past their appointment, in amber, and nothing in amber before", () => {
+    const frame = loadFrame("plant-yard");
+    expect(yardOf(textsAt(frame))).toEqual(["yard · 2 trucks · 2 overdue"]);
+    // at 2000 s order-2's appointment (1801) has passed and order-3's (2400) has not; no deadline has passed
+    const early = textsAt(frame, 2000);
+    expect(yardOf(early)).toEqual(["yard · 2 trucks · 1 overdue"]);
+    expect(colourOf(early, YARD_KEY)).toBe(PALETTE.waitingText);
+    expect(early.filter((t) => t.key !== YARD_KEY && textColour(t) === PALETTE.waitingText)).toEqual([]);
+    // at 1700 s no appointment has passed: the yard's text is as before, in the text colour
+    const earlier = textsAt(frame, 1700);
+    expect(yardOf(earlier)).toEqual(["yard · 2 trucks"]);
+    expect(earlier.filter((t) => textColour(t) !== PALETTE.text && t.kind !== "node")).toEqual([]);
+  });
+
+  it("colours nothing for orders on time, a frame without orders, or a model without a plant", () => {
+    for (const frame of [loadFrame("plant"), beforeW100(), loadFrame("components"), loadFrame("warehouse-sprites")])
+      expect(textsAt(frame).filter((t) => textColour(t) === PALETTE.waitingText)).toEqual([]);
+    expect(yardOf(textsAt(loadFrame("plant")))).toEqual(["yard · 0 trucks"]);
+  });
+
+  it("is picked up by the cached placement when an order turns late, at the same places", () => {
+    const frame = loadFrame("plant-yard");
+    const projector = new Projector(frame.initialState ?? frame.state),
+      cache = new MapLabelCache();
+    // between 2400.5 and 2401.5 s only order-2 (held by area-0.1, deadline 2401) turns late: every text is the same,
+    // the yard's too (both appointments have passed), and only that count's colour changes
+    const key = "area-0.1" + COUNT;
+    const before = cache.place(inputAt(projector, frame, 2400.5));
+    expect(colourOf(before, key)).toBe(PALETTE.text);
+    expect(yardOf(before)).toEqual(["yard · 2 trucks · 2 overdue"]);
+    const after = cache.place(inputAt(projector, frame, 2401.5));
+    expect(colourOf(after, key)).toBe(PALETTE.waitingText);
+    const strip = (list: readonly MapText[]) => list.map(({ late: _late, ...rest }) => rest);
+    expect(strip(after)).toEqual(strip(before));
+    expect(after).toEqual(mapLabels(inputAt(projector, frame, 2401.5)));
+  });
+
+  it("writes a node's id in its own colour", () => {
+    const text = { key: "n", kind: "node", content: "n", x: 0, y: 0, anchorY: 0, bold: false, width: 1, height: 1, late: false } as const;
+    expect(textColour(text)).toBe(PALETTE.nodeText);
+    expect(textColour({ ...text, kind: "count" })).toBe(PALETTE.text);
+    expect(textColour({ ...text, kind: "count", late: true })).toBe(PALETTE.waitingText);
   });
 });

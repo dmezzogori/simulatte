@@ -13,7 +13,7 @@ import {
   type StaticMap,
 } from "./model";
 import { clipLabel, finite, named, object, strings, text, type Fields } from "./read";
-import type { Shipping } from "./shipping";
+import { heldOrder, orderOfTruck, type Shipping } from "./shipping";
 
 /**
  * The kinds drawn as facilities; any other kind is left to the glyphs, but for the kinds a map skips (`UNPLACEABLE` in
@@ -83,7 +83,7 @@ function countOf(
   if (shape?.kind === "dock") {
     const truck = shape.truck;
     if (!truck) return "";
-    const order = shipping?.orders.find((o) => o.truck === truck.id);
+    const order = orderOfTruck(shipping, truck.id);
     if (order)
       return `${clipLabel(order.id)} · ${order.quantity !== null ? `${order.loaded} / ${order.quantity}` : order.loaded}`;
     const name = clipLabel(truck.label);
@@ -99,6 +99,17 @@ function countOf(
         : 0
       : (finite(fields["slots_in_use"]) ?? 0);
   return `${taken + strings(fields["reserved"]).length} / ${capacity}`;
+}
+
+/**
+ * The order the count of a dock or staging area is about is past its deadline (`FacilityItem.late`): the order of the
+ * dock's truck, as its count names it, or the order the area holds.
+ */
+function lateOf(id: string, kind: FacilityKind, shape: Shape | null, shipping: Shipping | null): boolean {
+  if (!shipping) return false;
+  if (shape?.kind === "dock") return shape.truck !== null && orderOfTruck(shipping, shape.truck.id)?.late === true;
+  if (kind === "staging_area") return heldOrder(shipping, id)?.late === true;
+  return false;
 }
 
 export interface FacilityInput {
@@ -170,6 +181,7 @@ export function buildFacilities(input: FacilityInput, cache?: StaticMap): Facili
       fills,
       fill,
       cache,
+      shipping: input.shipping ?? null,
     };
     const shape: Shape | null =
       kind === "rack"
@@ -192,6 +204,7 @@ export function buildFacilities(input: FacilityInput, cache?: StaticMap): Facili
       rotation: ((finite(place["rotation"]) ?? 0) * Math.PI) / 180,
       nodes: lists.get(id) ?? [],
       count: countOf(kind, fields, fill, shape, input.shipping ?? null),
+      late: lateOf(id, kind, shape, input.shipping ?? null),
       fill,
       shape,
       stock: fill?.skus ?? null,

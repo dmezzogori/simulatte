@@ -12,8 +12,10 @@ import {
   dockBracket,
   drawOutlinedFill,
   drawOutlinedFrame,
+  drawTruck,
   drawYardMark,
   mergeFactor,
+  YARD_MARK_PX,
   outlinedSignature,
   rackBands,
   rackGroups,
@@ -507,28 +509,75 @@ describe("the fill, drawn each frame", () => {
     expect(smaller.filled(PALETTE.outline)).toEqual([]);
   });
 
-  it("draws the yard's mark as an empty truck of 24 by 10 px, its front to the right", () => {
+  it("fills a plant's truck by its order's progress, loaded over required, and any other truck by its bed", () => {
+    // plant-yard: order-1's truck at dock-D0 holds 4 pallets in a bed of 33, and 4 of the order's 5 are loaded
+    const frame = loadFrame("plant-yard");
+    /** The share of the trailer's length that the load covers, drawn at true size. */
+    const loaded = (f: PreparedFrame): number => {
+      const plant = mapOf(f);
+      const r = new Recorder();
+      drawOutlinedFill(graphics(r), item(plant, "dock-D0"), 30, "true", new Map(plant.nodes.map((n) => [n.id, n])));
+      const body = bounds(r.filled(PALETTE.truck)[0]!),
+        bar = r.filled(PALETTE.pallet)[0];
+      if (!bar) return 0;
+      const b = bounds(bar);
+      return body.x1 - body.x0 >= body.y1 - body.y0 ? (b.x1 - b.x0) / (body.x1 - body.x0) : (b.y1 - b.y0) / (body.y1 - body.y0);
+    };
+    const edited = (change: (orders: Record<string, Record<string, unknown>>) => void): PreparedFrame => {
+      const state = structuredClone(frame.state);
+      change(state["coordinator"]!["orders"] as Record<string, Record<string, unknown>>);
+      return { ...frame, state };
+    };
+    expect(loaded(frame)).toBeCloseTo(4 / 5, 9);
+    // a complete order fills the trailer, whatever the bed holds; more than required is clamped
+    expect(loaded(edited((orders) => (orders["order-1"]!["loaded"] = 5)))).toBeCloseTo(1, 9);
+    expect(loaded(edited((orders) => (orders["order-1"]!["loaded"] = 9)))).toBeCloseTo(1, 9);
+    expect(loaded(edited((orders) => (orders["order-1"]!["loaded"] = 0)))).toBe(0);
+    // without a recorded quantity (or a quantity of 0), or without an order naming the truck: the bed's share
+    expect(loaded(edited((orders) => delete orders["order-1"]!["quantity"]))).toBeCloseTo(4 / 33, 9);
+    expect(loaded(edited((orders) => (orders["order-1"]!["quantity"] = 0)))).toBeCloseTo(4 / 33, 9);
+    expect(loaded(edited((orders) => delete orders["order-1"]))).toBeCloseTo(4 / 33, 9);
+  });
+
+  it("draws the yard's mark as a small truck in outline, 34 by 12 px, its front to the right: no filled block", () => {
     const r = new Recorder(),
       scale = 30;
+    expect(YARD_MARK_PX).toMatchObject({ width: 34, height: 12, cab: 8, hitch: 3 });
     drawYardMark(graphics(r), { x: 10, y: 5 }, scale);
-    const [body] = r.filled(PALETTE.truck).map(bounds),
-      [front] = r.filled(PALETTE.truckCab).map(bounds);
-    expect((body!.x0 - 10) * scale).toBeCloseTo(-12, 9);
-    expect((body!.y1 - body!.y0) * scale).toBeCloseTo(10, 9);
-    // the cab: 7 px at the right end, 0.8 of the height, with its windscreen
-    expect((front!.x1 - 10) * scale).toBeCloseTo(12, 9);
-    expect((front!.x1 - front!.x0) * scale).toBeCloseTo(7, 9);
-    expect((front!.y1 - front!.y0) * scale).toBeCloseTo(8, 9);
-    expect(r.filled(PALETTE.outline)).toHaveLength(1);
-    expect(front!.x0).toBeGreaterThan(body!.x1);
-    expect(r.filled(PALETTE.pallet)).toEqual([]);
+    // nothing is filled: a filled cab at the end of a small box reads as a battery's terminal
+    expect(r.painted.filter((p) => p.kind === "fill")).toEqual([]);
+    expect(new Set(r.painted.map((p) => p.style.color))).toEqual(new Set([PALETTE.truckOutline]));
+    const [body, front] = r.outlined(PALETTE.truckOutline).map(bounds);
+    // the trailer: from the left end, the mark's full width
+    expect((body!.x0 - 10) * scale).toBeCloseTo(-17, 9);
+    expect((body!.y1 - body!.y0) * scale).toBeCloseTo(12, 9);
+    // the cab: 8 px at the right end, 0.8 of the width, 3 px clear of the trailer
+    expect((front!.x1 - 10) * scale).toBeCloseTo(17, 9);
+    expect((front!.x1 - front!.x0) * scale).toBeCloseTo(8, 9);
+    expect((front!.y1 - front!.y0) * scale).toBeCloseTo(9.6, 9);
+    expect((front!.x0 - body!.x1) * scale).toBeCloseTo(3, 9);
+    // its windscreen, a line across the cab near its front
+    const [screen] = r.painted.flatMap((p) => p.lines).map(points).map(bounds);
+    expect(screen!.x0).toBeCloseTo(screen!.x1, 9);
+    expect(screen!.x0).toBeGreaterThan(front!.x0 + (front!.x1 - front!.x0) / 2);
+    expect(screen!.x0).toBeLessThan(front!.x1);
+    expect(screen!.y0).toBeGreaterThan(front!.y0);
+    expect(screen!.y1).toBeLessThan(front!.y1);
+  });
+
+  it("draws the yard's mark in amber when a truck in the yard is past its appointment", () => {
+    const r = new Recorder();
+    drawYardMark(graphics(r), { x: 0, y: 0 }, 30, true);
+    expect(r.painted.length).toBeGreaterThan(0);
+    expect(r.painted.filter((p) => p.kind === "fill")).toEqual([]);
+    expect(new Set(r.painted.map((p) => p.style.color))).toEqual(new Set([PALETTE.waiting]));
   });
 
   it("keeps the windscreen of a cab at its least at every scale (the threshold is compared in metres)", () => {
     // at these scales 7 / scale * scale is 6.999999999999999: compared in pixels, the windscreen would be lost
     for (const scale of [18, 24, 29, 35, 36, 48]) {
       const r = new Recorder();
-      drawYardMark(graphics(r), { x: 0, y: 0 }, scale);
+      drawTruck(graphics(r), { x: 0, y: 0, hw: 12 / scale, hh: 5 / scale, rotation: 0 }, 0, scale);
       expect(r.filled(PALETTE.outline), `${scale}`).toHaveLength(1);
     }
     // a dock's truck at 2.25 and 3 px per metre (29.5 and 39.4 px long) has a cab at its least, 7 px

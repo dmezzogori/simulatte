@@ -34,11 +34,15 @@ export interface OrderItem {
   late: boolean;
 }
 
-/** A truck waiting in the yard: its order, when it arrived and the whole seconds it has waited, at least 0. */
+/**
+ * A truck waiting in the yard: its order, when it arrived, the whole seconds it has waited (at least 0), and whether the
+ * frame's time is past its order's recorded appointment (false when the order or its appointment is not recorded).
+ */
 export interface YardTruck {
   order: string;
   arrival: number | null;
   waited: number | null;
+  pastAppointment: boolean;
 }
 
 export interface Shipping {
@@ -103,15 +107,24 @@ export function shippingOf(
   });
   if (id === undefined) return null;
   const fields = state[id]!;
-  const yard = (Array.isArray(fields["yard"]) ? fields["yard"] : []).flatMap((entry): YardTruck[] => {
-    const order = named(object(entry)["order"]);
-    if (order === null) return [];
-    const arrival = finite(object(entry)["arrival"]);
-    return [{ order, arrival, waited: arrival === null ? null : Math.max(0, Math.floor(time - arrival)) }];
-  });
   const orders = Object.entries(object(fields["orders"]))
     .map(([key, record]) => orderOf(key, record, time))
     .sort((a, b) => naturalCompare(a.id, b.id));
+  const appointments = new Map(orders.map((o) => [o.id, o.appointment]));
+  const yard = (Array.isArray(fields["yard"]) ? fields["yard"] : []).flatMap((entry): YardTruck[] => {
+    const order = named(object(entry)["order"]);
+    if (order === null) return [];
+    const arrival = finite(object(entry)["arrival"]),
+      appointment = appointments.get(order) ?? null;
+    return [
+      {
+        order,
+        arrival,
+        waited: arrival === null ? null : Math.max(0, Math.floor(time - arrival)),
+        pastAppointment: appointment !== null && time > appointment,
+      },
+    ];
+  });
   return { yard, orders, completed: finite(fields["completed"]), completedLate: finite(fields["completed_late"]) };
 }
 
@@ -124,8 +137,25 @@ export const ordersOfDock = (model: MapModel, dock: string): OrderItem[] =>
   model.shipping?.orders.filter((o) => o.dock === dock && o.area !== null) ?? [];
 
 /** The open order the staging area `area` holds: assigned to it and its area not freed; null when none. */
-export const orderOfArea = (model: MapModel, area: string): OrderItem | null =>
-  model.shipping?.orders.find((o) => o.area === area && !o.areaFreed) ?? null;
+export const orderOfArea = (model: MapModel, area: string): OrderItem | null => heldOrder(model.shipping, area);
+
+/** `orderOfArea` from the yard and orders alone. */
+export const heldOrder = (shipping: Shipping | null | undefined, area: string): OrderItem | null =>
+  shipping?.orders.find((o) => o.area === area && !o.areaFreed) ?? null;
+
+/** The open order whose truck is the entity `truck`, as a dock's count names it; null when none is, or nothing is recorded. */
+export const orderOfTruck = (shipping: Shipping | null | undefined, truck: string): OrderItem | null =>
+  shipping?.orders.find((o) => o.truck === truck) ?? null;
+
+/**
+ * The share of its order's pallets loaded in a truck, `loaded / quantity` from 0 to 1, by which the trailer fills; null
+ * when the quantity is not recorded or is not above 0.
+ */
+export const loadedShare = (order: OrderItem): number | null =>
+  order.quantity !== null && order.quantity > 0 ? Math.min(1, Math.max(0, order.loaded / order.quantity)) : null;
+
+/** The trucks in the yard past their order's appointment. */
+export const overdue = (shipping: Shipping): number => shipping.yard.filter((t) => t.pastAppointment).length;
 
 const STAGES: Readonly<Record<string, string>> = {
   issued: "issued",

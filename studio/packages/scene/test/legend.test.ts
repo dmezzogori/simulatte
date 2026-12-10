@@ -130,7 +130,12 @@ describe("the legend's entries", () => {
     expect(text).toContain("a band's rows are the rack's levels side by side, level 0 (the floor) by the aisle");
     expect(entry("lane").text).toContain("Its width is nominal");
     expect(text).toContain("over all its levels and both faces, so the two bands of a group show the same fill");
-    expect(entry("truck").text).toContain("In a plant the dock's count names the order it serves and its progress; otherwise the truck");
+    expect(entry("truck").text).toContain(
+      "In a plant the trailer fills by the order the truck serves, the pallets loaded over those the order requires, so a truck about to leave looks full",
+    );
+    expect(entry("truck").text).toContain("otherwise by the pallets in its bed over its capacity");
+    expect(entry("truck").text).toContain("A count in amber, at a dock or a staging area, names an order past its deadline");
+    expect(entry("yard").text).toContain("and how many of them are overdue, past their appointment: the text and its truck are then amber");
     expect(entry("moving").text).toContain("waiting for service or waiting to charge");
     expect(entry("fleets").text).toContain("the colours repeat after six fleets");
   });
@@ -178,7 +183,11 @@ describe("the swatches", () => {
       expect.arrayContaining([cssColour(PALETTE.dockBracket), cssColour(PALETTE.truck), cssColour(PALETTE.truckCab), cssColour(PALETTE.pallet)]),
     );
     expect(new Set(paint("dock").painted.map((p) => p.style))).toEqual(new Set([cssColour(PALETTE.dockBracket)]));
-    expect(paint("yard").painted.some((p) => p.style === cssColour(PALETTE.truck))).toBe(true);
+    // the yard's truck is drawn in outline: no filled block that reads as a battery's terminal
+    const yard = paint("yard").painted;
+    expect(yard.length).toBeGreaterThan(0);
+    expect(yard.filter((p) => p.kind === "fill")).toEqual([]);
+    expect(new Set(yard.map((p) => p.style))).toEqual(new Set([cssColour(PALETTE.truckOutline)]));
   });
 
   it("draw the rack's level 0 by the aisle and its higher levels further out, and label them so", () => {
