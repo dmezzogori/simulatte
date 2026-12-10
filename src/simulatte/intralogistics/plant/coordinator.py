@@ -196,8 +196,10 @@ class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
       ``truck_arrival`` (null until its truck arrives in the yard) and ``truck`` (the truck entity's id from its
       admission, else null). Each change puts the whole record; the record is deleted at ``order.completed`` (T-07).
     - ``completed`` and ``completed_late``: the orders completed since the start of the run, warm-up included, and,
-      of those, the ones whose ``loading_end`` is after their deadline (not the KPI ``orders_completed``, which counts
-      the orders of the observation window). An open order past its deadline is late by what has happened; a reader
+      of those, the ones whose ``loading_end`` is after their deadline. Neither is a KPI: ``orders_completed`` counts
+      the completed orders of ``O_W``, those whose deadline is in the observation window (M-02), and
+      ``orders_completed_in_window`` the orders whose ``loading_end`` is in the window, whatever their deadline (M-15).
+      An open order past its deadline is late by what has happened; a reader
       compares the deadline with the time, and no event marks the deadline.
     """
 
