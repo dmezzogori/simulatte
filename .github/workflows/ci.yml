@@ -205,12 +205,12 @@ jobs:
           MPLBACKEND: Agg
         run: uv run --python ${{ matrix.python }} --all-extras pytest ${{ matrix.tests }} --no-cov
       - name: Plant examples as scripts
-        # Each takes under 2 s on bigboss; the step is bounded by its own limit.
+        # Each takes under 2 s on bigboss, except plant_realistic, about 50 s; the step is bounded by its own limit.
         if: matrix.part == 'plant-layout-docs'
         timeout-minutes: 10
         shell: bash
         run: |
-          for example in plant_mini plant_warehouse plant_reference plant_user_policy; do
+          for example in plant_mini plant_warehouse plant_reference plant_user_policy plant_realistic; do
             echo "::group::$example"
             uv run --python ${{ matrix.python }} --all-extras python "examples/$example.py"
             echo "::endgroup::"
