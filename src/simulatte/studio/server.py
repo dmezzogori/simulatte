@@ -29,7 +29,7 @@ BUILD_COMMAND = "pnpm --dir studio build && uv run python studio/scripts/package
 def assets() -> Path:
     directory = Path(__file__).with_name("static")
     try:
-        manifest = json.loads((directory / "manifest.json").read_text())
+        manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
         from importlib.metadata import version
 
         if manifest["version"] != version("simulatte"):
@@ -82,7 +82,7 @@ class ViewerServer(SessionAuth):
             raise ValueError("Trace must be a readable regular file")
         super().__init__(port)
         self.static = static
-        self.allowed = set(json.loads((static / "manifest.json").read_text())["assets"])
+        self.allowed = set(json.loads((static / "manifest.json").read_text(encoding="utf-8"))["assets"])
         self.etag = '"' + secrets.token_hex(32) + '"'
         self.app = Starlette(routes=[Route("/{path:path}", self.request, methods=["GET", "HEAD"])])
 

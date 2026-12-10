@@ -20,7 +20,7 @@ from ..errors import LayoutError
 
 @lru_cache(maxsize=1)
 def _schema() -> dict[str, Any]:
-    return json.loads(files("simulatte.layout.schema").joinpath("layout-v1.schema.json").read_text())
+    return json.loads(files("simulatte.layout.schema").joinpath("layout-v1.schema.json").read_text(encoding="utf-8"))
 
 
 def schema() -> dict[str, Any]:

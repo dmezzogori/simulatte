@@ -44,9 +44,11 @@ Open a new PowerShell window so that `uv` is on the path, then make a project an
 ```powershell
 mkdir simulatte-project
 cd simulatte-project
-uv init --bare --python 3.12
+uv init --python 3.12
 uv add "simulatte[studio]"
 ```
+
+`uv init` also writes a sample `main.py` and a `README.md`, which the project does not need.
 
 `uv run` uses the project's virtual environment without activating it. To work with `pip` and an activated environment instead:
 
