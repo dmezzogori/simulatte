@@ -219,8 +219,9 @@ export interface FacilityItem extends Point {
   /** The nodes it is bound to: its `node`, `aisle`, `positions`, `access`, `input_bays` and `output_bays`, each by index, each once. */
   nodes: readonly string[];
   /**
-   * Occupancy as shown under the name: `<occupied> / <capacity>` for a rack, staging area and buffer, `<loaded> /
-   * <capacity>` of the truck for a dock, "" for the other kinds and when it is not recorded.
+   * Occupancy as shown under the name: `<occupied> / <capacity>` for a rack, staging area and buffer; for a dock with a
+   * truck, the order the truck serves (W100), else the truck's label, and its `<loaded> / <capacity>`
+   * (`order-1 · 4 / 33`); "" for the other kinds and when it is not recorded.
    */
   count: string;
   /**

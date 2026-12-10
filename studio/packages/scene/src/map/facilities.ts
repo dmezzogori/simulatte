@@ -13,6 +13,7 @@ import {
   type StaticMap,
 } from "./model";
 import { finite, named, object, strings, text, type Fields } from "./read";
+import type { Shipping } from "./shipping";
 
 /**
  * The kinds drawn as facilities; any other kind is left to the glyphs, but for the kinds a map skips (`UNPLACEABLE` in
@@ -66,13 +67,23 @@ function nodesOf(fields: FieldNodes): readonly string[] {
 
 /**
  * What is shown under the name: the occupancy `<used> / <capacity>`; "" when it is not recorded. A parking area and a
- * charging station count the places held, taken or reserved: a vehicle on its way holds its place (I6).
+ * charging station count the places held, taken or reserved: a vehicle on its way holds its place (I6). A dock with a
+ * truck names what the truck serves, the order whose truck it is when `shipping` records one (W100) and else the
+ * truck's label, then its load: `order-1 · 4 / 33`; "" without a truck.
  */
-function countOf(kind: FacilityKind, fields: Fields, fill: Fill | null, shape: Shape | null): string {
+function countOf(
+  kind: FacilityKind,
+  fields: Fields,
+  fill: Fill | null,
+  shape: Shape | null,
+  shipping: Shipping | null,
+): string {
   if (HOLDERS.has(kind) && kind !== "stand") return fill === null ? "" : `${fill.occupied} / ${fill.capacity}`;
   if (shape?.kind === "dock") {
     const truck = shape.truck;
-    return truck?.fill ? `${truck.fill.occupied} / ${truck.capacity}` : "";
+    if (!truck) return "";
+    const name = shipping?.orders.find((o) => o.truck === truck.id)?.id ?? truck.label;
+    return truck.fill ? `${name} · ${truck.fill.occupied} / ${truck.capacity}` : name;
   }
   if (kind !== "parking_area" && kind !== "charging_station") return "";
   const capacity = finite(kind === "parking_area" ? fields["capacity"] : fields["slots"]);
@@ -93,6 +104,8 @@ export interface FacilityInput {
   positions: ReadonlyMap<string, Point>;
   /** The fill cache of the projector; a fresh one (no reuse) without it. */
   fills?: HolderFills;
+  /** The plant's yard and open orders (W100), which name the order of a dock's truck in its count; absent without them. */
+  shipping?: Shipping | null;
 }
 
 /** The facilities of a frame, and the ids that are part of one of them with their owner (P11). */
@@ -174,7 +187,7 @@ export function buildFacilities(input: FacilityInput, cache?: StaticMap): Facili
       depth,
       rotation: ((finite(place["rotation"]) ?? 0) * Math.PI) / 180,
       nodes: lists.get(id) ?? [],
-      count: countOf(kind, fields, fill, shape),
+      count: countOf(kind, fields, fill, shape, input.shipping ?? null),
       fill,
       shape,
       stock: fill?.skus ?? null,

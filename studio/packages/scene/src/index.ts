@@ -85,6 +85,8 @@ export {
 export { renderDetail } from "./map/detail-view";
 export { scaleBar } from "./draw/scale-bar";
 export { PALETTE } from "./draw/palette";
+// a truck and an empty dock as the map draws them, for a legend
+export { drawBracket, drawTruck, drawYardMark, YARD_MARK_PX } from "./draw/holders";
 export { lineMark };
 export interface Camera {
   x: number;

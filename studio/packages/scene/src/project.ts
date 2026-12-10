@@ -282,8 +282,9 @@ export class Projector {
         )
       : null;
     if (layout && map) {
+      map.shipping = shippingOf(frame.state, frame.time);
       const { items, parts } = buildFacilities(
-        { layout, state: frame.state, positions: nodes, fills: this.#fills },
+        { layout, state: frame.state, positions: nodes, fills: this.#fills, shipping: map.shipping },
         cache,
       );
       map.facilities = items;
@@ -299,7 +300,6 @@ export class Projector {
       map.waitLines = buildWaitLines(map.vehicles);
       map.traffic = summarizeTraffic(map.vehicles, frame.state);
       map.requests = openRequests(frame.state);
-      map.shipping = shippingOf(frame.state, frame.time);
       this.#generation = cache!.generation;
       setStaticGeneration(map, cache!.generation);
     }

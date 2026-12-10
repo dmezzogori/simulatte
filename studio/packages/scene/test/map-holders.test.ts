@@ -127,7 +127,8 @@ describe("warehouse-sprites: the items", () => {
   it("gives a dock its truck, and none when it has none", () => {
     expect(item(map, "D1")).toMatchObject({ count: "", fill: null, stock: null, shape: { kind: "dock", truck: null } });
     const dock = item(map, "D2");
-    expect(dock).toMatchObject({ count: "4 / 6", fill: null });
+    // no order is recorded: the count names the truck
+    expect(dock).toMatchObject({ count: "T1 · 4 / 6", fill: null });
     const shape = dock.shape;
     if (shape?.kind !== "dock") throw new Error("not a dock");
     expect(shape).toMatchObject({ length: 13.6, width: 2.4 });

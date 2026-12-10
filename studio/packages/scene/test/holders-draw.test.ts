@@ -3,7 +3,7 @@ import type { Graphics } from "pixi.js";
 import type { PreparedFrame } from "@simulatte/playback";
 import { Projector, type Point } from "../src/project";
 import { BAY_PX } from "../src/draw/facility";
-import type { FacilityItem, LineShape, MapModel, RackShape } from "../src/map/model";
+import type { DockShape, FacilityItem, LineShape, MapModel, RackShape } from "../src/map/model";
 import { boundToSprite, drawBayLines, drawSmall, facilityBox, hitsFacility, lineMark, outputBox } from "../src/draw/facility";
 import {
   CELL_MIN_PX,
@@ -12,6 +12,7 @@ import {
   dockBracket,
   drawOutlinedFill,
   drawOutlinedFrame,
+  drawYardMark,
   mergeFactor,
   outlinedSignature,
   rackBands,
@@ -442,21 +443,96 @@ describe("the fill, drawn each frame", () => {
     expect(box.x1 - box.x0).toBeCloseTo((4.25 * 2) / 6, 9);
   });
 
-  it("draws D2's truck with a bar from its closed end to two thirds of its length; D1 has none", () => {
+  it("draws D2's truck at both levels: a trailer, a cab at the closed end, and its load from the cab; D1 has none", () => {
+    const nodes = new Map(map.nodes.map((n) => [n.id, n]));
+    // the truck's box is 13.12 m along the frame's x, which D2's placement turns upright
+    const box = truckBox(D2),
+      length = 2 * box.hw;
+    // the cab is 12 % of the truck's length, then a gap of a tenth of the cab
+    const cab = 0.12 * length,
+      trailer = length - cab * 1.1;
+    for (const [scale, detail] of [
+      [8, "symbol"],
+      [30, "true"],
+    ] as const) {
+      const r = new Recorder();
+      drawOutlinedFill(graphics(r), D2, scale, detail, nodes);
+      const [body] = r.filled(PALETTE.truck);
+      const t = bounds(body!);
+      // the dock's node is above it: the open end is the upper one, the front (the closed end) the lower one
+      expect(t.y1 - t.y0).toBeCloseTo(trailer, 9);
+      expect(t.x1 - t.x0).toBeCloseTo(1.92, 9);
+      expect(t.y1).toBeCloseTo(box.y + box.hw, 9);
+      // the trailer's fill is stroked right after it, in the outline's colour
+      const i = r.painted.findIndex((p) => p.kind === "fill" && p.style.color === PALETTE.truck);
+      expect(r.painted[i + 1]).toMatchObject({ kind: "stroke", style: { color: PALETTE.truckOutline } });
+      const [front] = r.filled(PALETTE.truckCab).map(bounds);
+      expect(front!.y0).toBeCloseTo(box.y - box.hw, 9);
+      expect(front!.y1 - front!.y0).toBeCloseTo(cab, 9);
+      expect(front!.x1 - front!.x0).toBeCloseTo(0.8 * 1.92, 9);
+      expect(front!.y1).toBeLessThan(t.y0);
+      // its windscreen, inside the cab: the cab is 12.6 px long at 8 px per metre
+      const [screen] = r.filled(PALETTE.outline).map(bounds);
+      expect(screen!.y0).toBeGreaterThan(front!.y0);
+      expect(screen!.y1).toBeLessThan(front!.y1);
+      const [bar] = r.filled(PALETTE.pallet);
+      const b = bounds(bar!);
+      expect(b.y1 - b.y0).toBeCloseTo((trailer * 4) / 6, 9);
+      expect(b.y0).toBeCloseTo(t.y0, 9);
+      const none = new Recorder();
+      drawOutlinedFill(graphics(none), D1, scale, detail, nodes);
+      expect(none.painted).toEqual([]);
+    }
+  });
+
+  it("draws an empty truck with no load, and a short one with a cab of at least 7 px, at most 0.35 of it", () => {
+    const nodes = new Map(map.nodes.map((n) => [n.id, n]));
+    const empty = { ...D2, shape: { ...D2.shape, truck: { ...(D2.shape as DockShape).truck!, fill: null } } } as FacilityItem;
+    const r = new Recorder();
+    drawOutlinedFill(graphics(r), empty, 8, "symbol", nodes);
+    expect(r.filled(PALETTE.truck)).toHaveLength(1);
+    expect(r.filled(PALETTE.truckCab)).toHaveLength(1);
+    expect(r.filled(PALETTE.pallet)).toEqual([]);
+    // at 2 px per metre the truck is 26.24 px long: its cab is its least, 7 px, with a windscreen; at 1 px per metre
+    // it is 13.12 px long and its cab 0.35 of that, 4.6 px, too short for a windscreen
+    const small = new Recorder();
+    drawOutlinedFill(graphics(small), D2, 2, "symbol", nodes);
+    const [front] = small.filled(PALETTE.truckCab).map(bounds);
+    expect((front!.y1 - front!.y0) * 2).toBeCloseTo(7, 9);
+    expect(small.filled(PALETTE.outline)).toHaveLength(1);
+    const smaller = new Recorder();
+    drawOutlinedFill(graphics(smaller), D2, 1, "symbol", nodes);
+    const [least] = smaller.filled(PALETTE.truckCab).map(bounds);
+    expect(least!.y1 - least!.y0).toBeCloseTo(0.35 * 13.12, 9);
+    expect(smaller.filled(PALETTE.outline)).toEqual([]);
+  });
+
+  it("draws the yard's mark as an empty truck of 24 by 10 px, its front to the right", () => {
+    const r = new Recorder(),
+      scale = 30;
+    drawYardMark(graphics(r), { x: 10, y: 5 }, scale);
+    const [body] = r.filled(PALETTE.truck).map(bounds),
+      [front] = r.filled(PALETTE.truckCab).map(bounds);
+    expect((body!.x0 - 10) * scale).toBeCloseTo(-12, 9);
+    expect((body!.y1 - body!.y0) * scale).toBeCloseTo(10, 9);
+    // the cab: 7 px at the right end, 0.8 of the height, with its windscreen
+    expect((front!.x1 - 10) * scale).toBeCloseTo(12, 9);
+    expect((front!.x1 - front!.x0) * scale).toBeCloseTo(7, 9);
+    expect((front!.y1 - front!.y0) * scale).toBeCloseTo(8, 9);
+    expect(r.filled(PALETTE.outline)).toHaveLength(1);
+    expect(front!.x0).toBeGreaterThan(body!.x1);
+    expect(r.filled(PALETTE.pallet)).toEqual([]);
+  });
+
+  it("strokes an empty dock's bracket alone, in the bracket's colour, into the static layer", () => {
     const nodes = new Map(map.nodes.map((n) => [n.id, n]));
     const r = new Recorder();
-    drawOutlinedFill(graphics(r), D2, 8, "symbol", nodes);
-    const [truck] = r.filled(PALETTE.truck);
-    const t = bounds(truck!);
-    expect(t.y1 - t.y0).toBeCloseTo(13.12, 9);
-    const [bar] = r.filled(PALETTE.pallet);
-    const b = bounds(bar!);
-    expect(b.y1 - b.y0).toBeCloseTo((13.12 * 4) / 6, 9);
-    // the dock's node is above it: the closed end is the lower one
-    expect(b.y0).toBeCloseTo(t.y0, 9);
-    const none = new Recorder();
-    drawOutlinedFill(graphics(none), D1, 8, "symbol", nodes);
-    expect(none.painted).toEqual([]);
+    drawOutlinedFrame(graphics(r), D1, 8, "symbol", nodes);
+    expect(r.painted).toHaveLength(1);
+    expect(r.painted[0]).toMatchObject({ kind: "stroke", style: { color: PALETTE.dockBracket } });
+    expect(r.painted[0]!.lines[0]).toHaveLength(8);
+    expect(PALETTE.dockBracket).not.toBe(PALETTE.truck);
+    expect(PALETTE.dockBracket).not.toBe(PALETTE.truckCab);
   });
 
   it("draws nothing for a fill that is not recorded", () => {

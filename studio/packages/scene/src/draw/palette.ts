@@ -73,8 +73,13 @@ export const PALETTE = {
   /** A staging area's dotted outline and its cells. */
   stagingOutline: 0x475569,
   stagingCell: 0x94a3b8,
-  /** A dock's bracket, and the truck at it with its outline (its load is a pallet colour). */
+  /**
+   * A dock's bracket (an empty dock is its bracket alone), and a truck: at a dock and as the yard's mark, a light
+   * violet trailer with a dark violet outline and a dark violet cab at its front, the dock's closed end; its load is a
+   * pallet colour and its windscreen the light outline's colour. Violet is no state, fleet or facility colour.
+   */
   dockBracket: 0x475569,
-  truck: 0xf8fafc,
-  truckOutline: 0x334155,
+  truck: 0xddd6fe,
+  truckOutline: 0x5b21b6,
+  truckCab: 0x5b21b6,
 } as const;

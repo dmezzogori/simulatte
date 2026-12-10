@@ -31,6 +31,17 @@ const EDGE_PX = 1.5;
 /** The share of a truck's bed width that is kept clear on every side of it, and of its width left beside its load bar. */
 const TRUCK_INSET = 0.1;
 const LOAD_INSET = 0.15;
+/**
+ * A truck's cab (`drawTruck`): its share of the truck's length, at least `CAB_MIN_PX` pixels and at most
+ * `CAB_MAX_SHARE` of the length; its share of the trailer's width; the gap before the trailer, a tenth of the cab and
+ * at least a pixel; and the least cab in pixels that carries a windscreen.
+ */
+const CAB_SHARE = 0.12;
+const CAB_MIN_PX = 7;
+const CAB_MAX_SHARE = 0.35;
+const CAB_WIDTH = 0.8;
+const CAB_GAP = 0.1;
+const WINDSCREEN_MIN_PX = 7;
 /** The most slots of a rack drawn one by one at true size; a larger one is drawn in groups, as at symbol level. */
 const MAX_STRIPES = 200_000;
 
@@ -283,23 +294,47 @@ export function dockBracket(item: FacilityItem, node?: Point | null, box?: Rect)
   };
 }
 
-/** Pixels of the yard's truck mark (`drawYardMark`), and of the gap between it and the yard's text. */
-export const YARD_MARK_PX = { width: 18, height: 10, gap: 4 } as const;
-
 /**
- * The yard's mark at true-size level (W100): a truck of fixed pixel size, its trailer and, to the right, its lower
- * cab, centred on `centre` in metres, in the colours of a truck at a dock.
+ * A truck in `rect` (metres), its length along the rectangle's x and its front at the end of that x, as a truck at a
+ * dock and the yard's mark draw it: a trailer filled with `PALETTE.truck` and outlined in `truckOutline`, a gap, and a
+ * cab in `truckCab`, `CAB_WIDTH` of the trailer's width, with a windscreen in `outline` when it is at least
+ * `WINDSCREEN_MIN_PX` long; `loaded` (0 to 1) of the trailer's length is filled with the pallet colour from its front.
+ * A legend can draw it at any size with `scale` its pixels per metre.
  */
-export function drawYardMark(g: Graphics, centre: Point, scale: number): void {
+export function drawTruck(g: Graphics, rect: Rect, loaded: number, scale: number): void {
   const px = 1 / scale,
-    { width, height } = YARD_MARK_PX,
-    cab = 5,
-    left = centre.x - (width / 2) * px,
-    bottom = centre.y - (height / 2) * px;
-  g.rect(left, bottom, (width - cab - 1) * px, height * px)
-    .rect(left + (width - cab) * px, bottom, cab * px, (height * 0.7) * px)
+    { hw, hh } = rect,
+    length = 2 * hw;
+  if (!(length > 0) || !(hh > 0)) return;
+  const o = originOf(rect),
+    cab = Math.min(Math.max(CAB_SHARE * length, CAB_MIN_PX * px), CAB_MAX_SHARE * length),
+    gap = Math.min(Math.max(CAB_GAP * cab, px), CAB_GAP * length),
+    // the trailer's front, in the rectangle's frame: it runs from -hw to here
+    front = hw - cab - gap;
+  g.poly(flat(quad(o, -hw, front, -hh, hh)))
     .fill(PALETTE.truck)
     .stroke({ color: PALETTE.truckOutline, width: EDGE_PX * px });
+  const across = hh * CAB_WIDTH;
+  g.poly(flat(quad(o, hw - cab, hw, -across, across))).fill(PALETTE.truckCab);
+  if (cab * scale >= WINDSCREEN_MIN_PX)
+    g.poly(flat(quad(o, hw - 0.35 * cab, hw - 0.15 * cab, -0.75 * across, 0.75 * across))).fill(PALETTE.outline);
+  const part = Math.min(1, Math.max(0, loaded));
+  if (!(part > 0)) return;
+  const clear = hh * LOAD_INSET;
+  g.poly(flat(quad(o, front - (front + hw) * part, front, -hh + clear, hh - clear))).fill(PALETTE.pallet);
+}
+
+/** Pixels of the yard's truck mark (`drawYardMark`), and of the gap between it and the yard's text. */
+export const YARD_MARK_PX = { width: 24, height: 10, gap: 4 } as const;
+
+/**
+ * The yard's mark at true-size level (W100): an empty truck (`drawTruck`) of fixed pixel size, its front to the right,
+ * centred on `centre` in metres.
+ */
+export function drawYardMark(g: Graphics, centre: Point, scale: number): void {
+  const px = 1 / scale;
+  const rect = { x: centre.x, y: centre.y, hw: (YARD_MARK_PX.width / 2) * px, hh: (YARD_MARK_PX.height / 2) * px, rotation: 0 };
+  drawTruck(g, rect, 0, scale);
 }
 
 /**
@@ -419,11 +454,8 @@ export function drawOutlinedFrame(
     px = 1 / scale;
   if (!shape) return;
   if (shape.kind === "dock") {
-    const box = footprintBox(item, scale),
-      bracket = dockBracket(item, nodeOf(item, nodes), tiny(item, scale) ? box : undefined);
-    g.moveTo(bracket.path[0]!.x, bracket.path[0]!.y);
-    for (const p of bracket.path.slice(1)) g.lineTo(p.x, p.y);
-    g.stroke({ color: PALETTE.dockBracket, width: BRACKET_PX * px, join: "miter", cap: "butt" });
+    const box = footprintBox(item, scale);
+    drawBracket(g, dockBracket(item, nodeOf(item, nodes), tiny(item, scale) ? box : undefined).path, scale);
     return;
   }
   if (tiny(item, scale)) {
@@ -440,6 +472,14 @@ export function drawOutlinedFrame(
   }
   if (shape.kind === "rack") frameRack(g, item, shape, scale, detail);
   else if (shape.kind === "staging_area") frameStaging(g, item, shape, scale, detail);
+}
+
+/** A dock's bracket: its three sides (`dockBracket(...).path`, in metres) stroked in `PALETTE.dockBracket`. An empty dock is this alone. */
+export function drawBracket(g: Graphics, path: readonly Point[], scale: number): void {
+  if (!path.length) return;
+  g.moveTo(path[0]!.x, path[0]!.y);
+  for (const p of path.slice(1)) g.lineTo(p.x, p.y);
+  g.stroke({ color: PALETTE.dockBracket, width: BRACKET_PX / scale, join: "miter", cap: "butt" });
 }
 
 function frameRack(g: Graphics, item: FacilityItem, shape: RackShape, scale: number, detail: Detail): void {
@@ -522,8 +562,8 @@ function frameStaging(g: Graphics, item: FacilityItem, shape: StagingShape, scal
 
 /**
  * What changes with the frame, drawn above the static layer: a rack's occupied and reserved slots (grouped bars at
- * symbol level), a staging area's cells, a dock's truck with its load bar. A slot that is occupied or leaving is
- * filled with the pallet colour, a reserved one outlined in it.
+ * symbol level), a staging area's cells, a dock's truck with its cab and load (`drawTruck`). A slot that is occupied
+ * or leaving is filled with the pallet colour, a reserved one outlined in it.
  */
 export function drawOutlinedFill(
   g: Graphics,
@@ -631,7 +671,30 @@ function fillStaging(g: Graphics, item: FacilityItem, shape: StagingShape, fill:
   paint(g, filled, reserved, px);
 }
 
-/** The truck of a dock, outlined, with its load bar from its closed end to `loaded / capacity` of its length. */
+/**
+ * The truck of a dock as `drawTruck` draws it: `truckBox`, turned so that its x runs along the truck's length toward
+ * its front, the dock's closed end (the side opposite the bracket's open one, where the yard lies).
+ */
+export function truckFrame(item: FacilityItem, scale: number, nodes?: ReadonlyMap<string, MapNode>): Rect {
+  const box = truckBox(item),
+    o = originOf(box);
+  const open = dockBracket(item, nodeOf(item, nodes), tiny(item, scale) ? footprintBox(item, scale) : undefined).open;
+  const mid = { x: (open[0].x + open[1].x) / 2, y: (open[0].y + open[1].y) / 2 },
+    a = (mid.x - o.x) * o.c + (mid.y - o.y) * o.s,
+    b = -(mid.x - o.x) * o.s + (mid.y - o.y) * o.c;
+  // the open side is an end of the box's x or of its y; the front is the other end of that axis
+  const along = Math.abs(a) >= Math.abs(b),
+    turn = along ? (a > 0 ? Math.PI : 0) : b > 0 ? -Math.PI / 2 : Math.PI / 2;
+  return {
+    x: box.x,
+    y: box.y,
+    hw: along ? box.hw : box.hh,
+    hh: along ? box.hh : box.hw,
+    rotation: box.rotation + turn,
+  };
+}
+
+/** The truck of a dock (`drawTruck` in `truckFrame`), loaded to `loaded / capacity`; nothing for an empty dock. */
 function fillDock(
   g: Graphics,
   item: FacilityItem,
@@ -641,33 +704,5 @@ function fillDock(
 ): void {
   const truck = shape.truck;
   if (!truck) return;
-  const px = 1 / scale,
-    box = truckBox(item),
-    o = originOf(box);
-  g.poly(flat(quad(o, -box.hw, box.hw, -box.hh, box.hh)))
-    .fill(PALETTE.truck)
-    .stroke({ color: PALETTE.truckOutline, width: EDGE_PX * px });
-  const loaded = share(truck.fill);
-  if (!(loaded > 0)) return;
-  // the closed end is opposite the open side of the bracket; the bar runs from it along the truck's length
-  const open = dockBracket(item, nodeOf(item, nodes), tiny(item, scale) ? footprintBox(item, scale) : undefined).open;
-  const mid = { x: (open[0].x + open[1].x) / 2, y: (open[0].y + open[1].y) / 2 },
-    a = (mid.x - o.x) * o.c + (mid.y - o.y) * o.s,
-    b = -(mid.x - o.x) * o.s + (mid.y - o.y) * o.c;
-  const along = Math.abs(a) >= Math.abs(b),
-    length = 2 * (along ? box.hw : box.hh),
-    sideways = along ? box.hh : box.hw,
-    clear = sideways * LOAD_INSET,
-    // the closed end is on the side away from the open one
-    toward = (along ? a : b) > 0 ? -1 : 1,
-    far = (toward === 1 ? 1 : -1) * (along ? box.hw : box.hh),
-    near = far - toward * length * loaded;
-  const [from, to] = far < near ? [far, near] : [near, far];
-  g.poly(
-    flat(
-      along
-        ? quad(o, from, to, -sideways + clear, sideways - clear)
-        : quad(o, -sideways + clear, sideways - clear, from, to),
-    ),
-  ).fill(PALETTE.pallet);
+  drawTruck(g, truckFrame(item, scale, nodes), share(truck.fill), scale);
 }

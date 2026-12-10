@@ -143,6 +143,28 @@ describe("the Overview's Yard and Orders", () => {
   });
 });
 
+describe("the order a truck at a dock serves", () => {
+  it("is named in its dock's count, else the truck's label", () => {
+    expect(mapOf(loadFrame("plant-yard")).facilities.find((f) => f.id === "dock-D0")!.count).toBe("order-1 · 4 / 33");
+    const old = beforeW100();
+    expect(mapOf(old).facilities.find((f) => f.id === "dock-D0")!.count).toBe("truck-order-1 · 2 / 33");
+  });
+
+  it("is named in the truck's detail, with its progress; none when no order names the truck", () => {
+    const frame = loadFrame("plant-yard");
+    expect(texts(describeEntity(mapOf(frame), frame.state, "truck-order-1")).slice(0, 3)).toEqual([
+      "truck-order-1 · truck at dock-D0",
+      "Order: order-1 · staged 5 / 5 · loaded 4 / 5 · late",
+      expect.stringMatching(/^Loaded 4 of 33: /),
+    ]);
+    const state = structuredClone(frame.state);
+    (state["coordinator"]!["orders"] as Record<string, unknown>) = {};
+    expect(texts(describeEntity(mapOf({ ...frame, state }), state, "truck-order-1"))[1]).toBe("Order: none");
+    const old = beforeW100();
+    expect(texts(describeEntity(mapOf(old), old.state, "truck-order-1")).filter((t) => t.startsWith("Order"))).toEqual([]);
+  });
+});
+
 describe("the click detail of a dock and a staging area", () => {
   const frame = loadFrame("plant-yard");
   const map = mapOf(frame);
