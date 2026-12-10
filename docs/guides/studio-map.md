@@ -9,7 +9,7 @@ The map needs a recording that carries a layout with a transport network. The fi
 The floor is drawn to scale, in metres.
 
 - **Lanes** are strips along the arcs of the network, centred on the straight line between the two nodes. The two directions between the same pair of nodes make one strip. A one-way strip carries chevrons along its direction; a strip travelled both ways carries none when zoomed out and one pair at its ends when zoomed in. A disabled arc is not drawn.
-- **Lane width is nominal.** The layout does not declare a lane width. The map draws a lane as wide as the widest vehicle of the recording plus a margin of 20 % of that width on each side, and twice as wide where the arc allows passing. It is a drawing aid, not a clearance: a real aisle may be much wider than its vehicles, and the simulation does not read it. The scene legend says so. A vehicle without a declared size has the default footprint of 1 m by 1 m, so a recording whose vehicles have no size draws lanes 1.4 m wide; a recording with no vehicle draws them 1 m wide.
+- **Lane width is nominal.** The layout does not declare a lane width. The map draws a lane as wide as the widest vehicle of the recording plus a margin of 20 % of that width on each side, and twice as wide where the arc allows passing. It is a drawing aid, not a clearance: a real aisle may be much wider than its vehicles, and the simulation does not read it. The map's legend says so (see [The legend](#the-legend)). A vehicle without a declared size has the default footprint of 1 m by 1 m, so a recording whose vehicles have no size draws lanes 1.4 m wide; a recording with no vehicle draws them 1 m wide.
 - **Zoomed out**, vehicles and facilities are symbols of a fixed size in pixels, so a lane would be thinner than them. A strip is therefore never drawn thinner than 10 pixels while the map is at symbol level. Zoomed in, it has its metric width.
 - **The scale bar** at the bottom left shows a round length in metres (1, 2 or 5 times a power of ten, at most 150 pixels long) for the current zoom. It is part of the scene, so PNG and video exports include it.
 
@@ -59,6 +59,22 @@ A side of an outlined kind is never drawn shorter than 8 pixels: a footprint sma
 
 **Everything else.** Servers, the pre-shop pool, jobs and kinds the map does not know are drawn as before. Fleets and coordinators have no place on the floor and are not drawn. A recording made by 0.18.0 has `warehouse` and `order` entities: the map draws neither and picks neither, and other kinds it does not know keep their glyph.
 
+## The legend
+
+The **Legend** button among the camera's buttons (Fit, Focus, the zoom) shows a legend over the bottom-right corner of the scene, and **Hide** in the legend, or the button again, hides it. It is hidden until you show it, and Studio remembers the choice in the browser, as it remembers the layout of the panels. It is not part of the scene: PNG and video exports do not include it.
+
+Each entry has a swatch drawn by the map's own drawing code, so the legend shows each mark as the map draws it. For a recording with a map it has:
+
+- **Vehicles:** the states as the table above draws them (moving, working, waiting for traffic, idle, charging, stranded), a vehicle carrying a pallet, and the six colours of the fleet stripes in the order of the fleets' ids.
+- **Pallets:** the pallet colour, which every SKU shares (the Overview and the click detail name the SKU), and a reservation, outlined in it and not filled.
+- **Traffic:** a lane, whose width is nominal, the held floor and a wait line.
+- **Warehouse:** a rack, a truck at a dock, an empty dock and the yard's count, `yard · N trucks`.
+- **Scene:** the fading dashed trail of a job moving between pieces of equipment, which is a decoration and not a recorded path.
+
+A recording without a map has the trail's entry alone.
+
+The rack's entry states how a rack is drawn: one rack is the two faces of one aisle, a band on each side of it. Seen from above, a band's rows are the rack's levels side by side, level 0 (the floor) by the aisle and the higher levels further out. Its swatch is a rack of four verticals and three levels with a vehicle in its aisle, the faces and levels named beside it. A rack's click detail says the same. Drawing the levels of a rack in a way that reads more naturally from above is [issue #117](https://github.com/dmezzogori/simulatte/issues/117).
+
 ## Three levels of detail
 
 1. **The map** carries very little text: facility names and their counts, and a short label for each vehicle. At symbol level the short label is the vehicle's label when it has at most four characters, otherwise the trailing digits of its id.
@@ -95,7 +111,7 @@ Selecting an element on the map, in the Overview panel or in the Inspector's ent
 - **Vehicle:** label, fleet and state; the pallet on board or "Empty", and its mission (`mission-<n>`, its state, origin and destination, as buttons to the holders); the node it is at or the arc it is on, its heading if it is known, its speed; its battery, with a percentage when the capacity is recorded; its route, with the next node in brackets; its wait (since when, for how long, the node it wants, the resources it needs and its blockers); what it holds; and its size, taken from its type.
 - **Buffer:** the pallets it holds out of its capacity, by SKU, the node it is bound to, the vehicles at it, and the missions from it and to it.
 - **Parking area, charging station:** the vehicles parked (`Parked 1 of 3: A-2`) or the slots in use; the vehicles a place is reserved for, on their way (`Reserved 1: A-1`), and at a station the queued requests, oldest first (`Queued 2: A-3, A-4`), each line only when it is not empty; the node it is bound to and the vehicles at it.
-- **Rack:** its occupied, reserved and leaving slots out of its capacity; its verticals, spans, sides and the heights of its levels; the occupied slots by level; which vehicle serves which vertical (`Serving: nobody` when none does); its aisle nodes (the first six, then `and <k> more`); and the vehicles at it.
+- **Rack:** its occupied, reserved and leaving slots out of its capacity; its verticals, spans, sides and the heights of its levels; how the map draws it, as the legend says: `One rack, two faces: its slots left and right of one aisle, drawn as a band on each side of it` (`One face: its slots left of its aisle, drawn as one band beside it` for a rack with one side) and `At true size a band's rows are its levels seen from above: level 0 (0.0 m) by the aisle, level 2 (3.0 m) furthest out`; the occupied slots by level; which vehicle serves which vertical (`Serving: nobody` when none does); its aisle nodes (the first six, then `and <k> more`); and the vehicles at it.
 - **Staging area:** its occupancy; in a plant, the order it holds (assigned to it and its area not freed), with the pallets staged and loaded for it and whether it is late, or `Order: none`; its rows and columns and the sides from which pallets are dropped off and picked up; one line for each row with its occupied and reserved positions; and the vehicles at it.
 - **Dock:** the length and width of its bed; its truck, with the pallets loaded out of its capacity, as a button; the vehicle inside, or `Inside: nobody`; in a plant, the order whose truck is at it (`Order at it: order-1 · staged 5 / 5 · loaded 4 / 5 · late`) and the orders assigned to its staging areas, each with its area as a button; its node; and the vehicles at it.
 - **Truck:** its dock, as a button; in a plant, the order it serves, with the pallets staged and loaded for it and whether it is late (`Order: order-1 · staged 5 / 5 · loaded 4 / 5 · late`), or `Order: none`; the pallets loaded out of its capacity by SKU; the vehicle inside; and the positions reserved.
@@ -126,7 +142,7 @@ Selecting a facility highlights its bays and the vehicles bound for it, and, for
 - A recording with a layout and no network, which is a production-only model, is drawn as before, with the scale bar added.
 - A recording with a network that lacks the fields this version records (`wait`, `route`, the capacities, the fleets' counters, vehicle sizes) still draws the map. Facilities sit in the layout's grid, joined to their bays by a line, vehicles are 1 m by 1 m and lanes 1.4 m wide, no vehicle is shown as waiting and the Traffic section shows only what it has.
 - The layout editor keeps its own glyphs.
-- HTML export and the offline player draw the same map and show the readable detail of a selection. They have no Overview panel. Video and PNG export have no camera: the export fits the scene, and whether it draws symbols or true size follows the fitted zoom.
+- HTML export and the offline player draw the same map and show the readable detail of a selection, and the player has the same legend behind its **Legend** button (hidden when the page opens, not remembered). They have no Overview panel. Video and PNG export have no camera: the export fits the scene, and whether it draws symbols or true size follows the fitted zoom.
 
 ## Giving the map sizes and positions
 
