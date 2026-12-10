@@ -2,6 +2,12 @@
 
 Run from the repository root:
   uv run --all-extras python benchmarks/plant_policy_safety.py --worlds 1000 --first 9961000
+  uv run --all-extras python benchmarks/plant_policy_safety.py --worlds 1000 --first 9961000 \
+      --area-assignment AssignAtRelease
+
+``--area-assignment NAME`` puts that registry name in every world's area assignment slot and leaves every other draw
+as it is (a choice among one or two names consumes the stream alike): with ``AssignAtRelease`` the worlds are those
+measured before W96 added ``AssignAtRetrievalStart`` to the registry, whose figures in the guide are that policy's.
 
 Each world of ``tests/intralogistics/plant/test_policy_legality.py`` (seeds ``--first`` to ``--first + --worlds - 1``:
 a plant drawn as plan 3's ``test_generated_networks_are_sound`` draws its network, 1 to 3 vehicles per fleet, both
@@ -15,16 +21,16 @@ interpreter's imports.
 
 The script prints the counts by outcome (``completed``; ``stood_still`` by the benchmarks' own rule, the guide's filter
 as first written (W82's two rules, with ``limit`` 600 s; the guide, as amended, reads the idle rule only while work is
-pending); and the ``RunFailure`` kinds); the deadlocks by shape (``test_policy_legality.shape_of``:
-``swap``, W84; ``residual``, W71's first residual; ``aisle_crossing``; ``other``; ``lane``, a defect); the worlds with
-``congestion`` on, the only ones with a traffic controller that controls occupancy and so the only evidence of F-34,
-with their deadlocks and depletions by traffic policy, and the worlds under free flow apart (their traffic slot is
-drawn but not used); the deadlocks and depletions by charging and rest policy; the waits for a row (``held``, ``gated``)
-and the waits for a junction whose claim names a free lane zone (``bundled``); each deadlock with its diagnosis; the
-runs that stood still; the worlds cut and the worlds that raised, with their seeds. The exit status is 1 exactly when a
-world ended ``invalid_decision`` or ``stalled``, met a wait for a row or a deadlock in which a vehicle holds a lane zone
-(F-34, P4-D16), or raised; 0 otherwise. The wall-clock limit uses ``SIGALRM``, so the script runs on POSIX only.
-"""
+pending); and the ``RunFailure`` kinds); the deadlocks by shape (``test_policy_legality.shape_of``: ``swap``, W84;
+``residual``, W71's first residual; ``aisle_crossing``; ``other``; ``lane``, a defect); the worlds with ``congestion``
+on, the only ones with a traffic controller that controls occupancy and so the only evidence of F-34, with their
+deadlocks and depletions by traffic policy, and the worlds under free flow apart (their traffic slot is drawn but not
+used); the deadlocks and depletions by area assignment, charging and rest policy; the waits for a row (``held``,
+``gated``) and the waits for a junction whose claim names a free lane zone (``bundled``); each deadlock with its
+diagnosis; the runs that stood still; the worlds cut and the worlds that raised, with their seeds. The exit status is 1
+exactly when a world ended ``invalid_decision`` or ``stalled``, met a wait for a row or a deadlock in which a vehicle
+holds a lane zone (F-34, P4-D16), or raised; 0 otherwise. The wall-clock limit uses ``SIGALRM``, so the script runs on
+POSIX only."""
 
 from __future__ import annotations
 
@@ -59,14 +65,14 @@ def _alarm(signum: int, frame: Any) -> None:
     raise _Cut
 
 
-def world(seed: int, limit: float, invariants: bool) -> dict[str, Any]:
-    """Run the world of `seed` in this process within `limit` wall-clock seconds: its outcome as a dictionary, or
-    ``{"seed", "cut"}`` or ``{"seed", "raised"}``."""
+def world(seed: int, limit: float, invariants: bool, area_assignment: str | None = None) -> dict[str, Any]:
+    """Run the world of `seed` in this process within `limit` wall-clock seconds, with `area_assignment` in place of
+    the drawn name when given: its outcome as a dictionary, or ``{"seed", "cut"}`` or ``{"seed", "raised"}``."""
     previous = signal.signal(signal.SIGALRM, _alarm)
     signal.setitimer(signal.ITIMER_REAL, limit)
     started = time.perf_counter()
     try:
-        outcome = run_world(seed, invariants=invariants)
+        outcome = run_world(seed, invariants=invariants, area_assignment=area_assignment)
     except _Cut:
         return {"seed": seed, "cut": True, "wall": time.perf_counter() - started}
     except Exception as exc:
@@ -132,7 +138,7 @@ def report(rows: list[dict[str, Any]], seeds: range) -> int:
         f"congestion off (free flow, the traffic slot unused): {len(free)} worlds; "
         f"deadlocks {sum(row in deadlocks for row in free)}; depletions {sum(row in depleted for row in free)}"
     )
-    for slot in ("charging", "rest"):
+    for slot in ("area_assignment", "charging", "rest"):
         print(
             f"by {slot}: worlds [{_by(runs, slot)}]; deadlocks [{_by(deadlocks, slot)}]; "
             f"depletions [{_by(depleted, slot)}]"
@@ -187,17 +193,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--limit", type=_positive, default=600.0, help="wall-clock seconds allowed to each world")
     parser.add_argument("--no-invariants", action="store_true", help="run without PlantInvariants")
+    parser.add_argument(
+        "--area-assignment",
+        choices=("AssignAtRelease", "AssignAtRetrievalStart"),
+        help="this name in every world's area assignment slot instead of the drawn one (W96)",
+    )
     args = parser.parse_args(argv)
     seeds = range(args.first, args.first + args.worlds)
     started = time.perf_counter()
     invariants = not args.no_invariants
     rows: list[dict[str, Any]] = []
     if args.jobs == 1:
-        rows = [world(seed, args.limit, invariants) for seed in seeds]
+        rows = [world(seed, args.limit, invariants, args.area_assignment) for seed in seeds]
     else:
         n = len(seeds)
         with ProcessPoolExecutor(max_workers=args.jobs) as pool:
-            rows = list(pool.map(world, seeds, [args.limit] * n, [invariants] * n))
+            rows = list(pool.map(world, seeds, [args.limit] * n, [invariants] * n, [args.area_assignment] * n))
     status = report(rows, seeds)
     print(
         f"wall-clock limit {args.limit:g} s per world, invariants {'on' if invariants else 'off'}, jobs {args.jobs}, "

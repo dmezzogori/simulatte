@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -190,8 +190,6 @@ def world(seed: int) -> World:
 
 
 def _with_target(composition: Profiles, target: Decimal) -> Profiles:
-    from dataclasses import replace
-
     return replace(composition, mono_sku_percentage=target)
 
 
@@ -312,10 +310,14 @@ def stood_still(kpis: dict[str, float], limit: float = LIMIT) -> bool:
     return open_wait >= limit or kpis.get("coordinator/time_since_last_mission", 0.0) >= limit
 
 
-def run_world(seed: int, *, invariants: bool = True) -> Outcome:
+def run_world(seed: int, *, invariants: bool = True, area_assignment: str | None = None) -> Outcome:
     """Run the world of `seed` to its horizon, with ``PlantInvariants`` after every event unless `invariants` is
-    false; a ``RunFailure`` is an outcome. Any other exception propagates."""
+    false; a ``RunFailure`` is an outcome. Any other exception propagates. With `area_assignment` that name replaces
+    the drawn one, and every other draw stays (a choice among one or two names consumes the stream alike), so
+    ``"AssignAtRelease"`` gives the world as drawn before W96 added a second name."""
     drawn = world(seed)
+    if area_assignment is not None:
+        drawn = replace(drawn, policies=drawn.policies | {"area_assignment": area_assignment})
     config = drawn.config
     env = plant_environment(config)
     controller = plant_controller(**drawn.policies)

@@ -196,7 +196,8 @@ class AssignAtRetrievalStart:
     order staged by its appointment and does not guarantee it, nor punctuality (companion §15).
 
     `margin` is in seconds, 0 by default: an ``int``, ``float``, ``Decimal`` or ``Fraction``, finite and at least 0. A
-    ``bool`` or a value of another type raises ``TypeError``, a negative or non-finite one ``ValueError``.
+    ``bool`` or a value of another type raises ``TypeError``; a negative one, or one that is not finite as a float (an
+    infinity, a NaN, an ``int`` or ``Fraction`` beyond the largest float), ``ValueError``.
 
     The network and the racks do not change during a run (W16), so ``N_B``, ``t_B`` and the distances behind it are
     computed at the first question a plant asks and kept, in a dict keyed by that plant's view (its coordinator's one
@@ -214,7 +215,10 @@ class AssignAtRetrievalStart:
                 f"AssignAtRetrievalStart: margin must be a real number of seconds (int, float, Decimal or Fraction), "
                 f"not {margin!r}"
             )
-        value = float(margin)
+        try:
+            value = float(margin)
+        except OverflowError:  # an int or Fraction beyond the floats: not finite as a float
+            value = math.inf
         if not math.isfinite(value) or value < 0:
             raise ValueError(f"AssignAtRetrievalStart: margin must be finite and at least 0, not {margin!r}")
         self.margin = value

@@ -237,10 +237,11 @@ def test_build_plant_attaches_the_policy_streams() -> None:
 
 
 def test_named_controller() -> None:
-    """``named_controller(config, **slots)``: SR-01's names, ``ThresholdThenFull`` as charging when the battery is
-    active, and a slot given replacing SR-01's."""
+    """``named_controller(config, **slots)``: the reference set's names (SR-01's with ``AssignAtRetrievalStart``, W96),
+    ``ThresholdThenFull`` as charging when the battery is active, and a slot given replacing the reference set's."""
     sr01 = named_controller(sr01_config())
     assert sr01.charging is None and isinstance(sr01.missions_ab, OldestRequestNearestVehicle)
+    assert isinstance(sr01.area_assignment, AssignAtRetrievalStart)
     sr02 = named_controller(sr02_config())
     assert isinstance(sr02.charging, ThresholdThenFull)
     replaced = named_controller(sr02_config(), charging="EnergyAware", retrieval=NearestPallet())

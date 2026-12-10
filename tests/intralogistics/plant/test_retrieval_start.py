@@ -210,8 +210,8 @@ def test_the_order_of_service_and_the_wait() -> None:
     assert assigned(decide(rule, HandView(860.0, (small, large)))) == (large, "area-a")
     assert assigned(decide(rule, HandView(905.0, (small,), free=("area-b", "area-c")))) == (small, "area-b")
     assert assigned(decide(rule, HandView(950.0, (large, small)))) == (small, "area-a")
-    later, earlier = order(3, 1000.0, 0.0), order(4, 1000.0, 0.0)
-    assert assigned(decide(rule, HandView(950.0, (earlier, later)))) == (later, "area-a")
+    third, fourth = order(3, 1000.0, 0.0), order(4, 1000.0, 0.0)
+    assert assigned(decide(rule, HandView(950.0, (fourth, third)))) == (third, "area-a")
     assert decide(rule, HandView(950.0, (large, small), free=())) is None
     assert decide(rule, HandView(950.0, ())) is None
 
@@ -222,7 +222,21 @@ def test_a_margin_that_is_not_a_real_number_is_a_type_error(margin: Any) -> None
         AssignAtRetrievalStart(margin=margin)
 
 
-@pytest.mark.parametrize("margin", [-1, -0.5, math.inf, math.nan, Decimal("-1"), Decimal("NaN")])
+@pytest.mark.parametrize(
+    "margin",
+    [
+        -1,
+        -0.5,
+        math.inf,
+        math.nan,
+        Decimal("-1"),
+        Decimal("NaN"),
+        Decimal("1e400"),
+        10**400,
+        -(10**400),
+        Fraction(10**400),
+    ],
+)
 def test_a_negative_or_infinite_margin_is_a_value_error(margin: Any) -> None:
     with pytest.raises(ValueError, match="AssignAtRetrievalStart: margin"):
         AssignAtRetrievalStart(margin=margin)
@@ -388,8 +402,10 @@ def test_the_rack_holds_stock_in_g7s_truckload_plant() -> None:
     fleet A fills it; under ``AssignAtRetrievalStart`` the pallets wait in the rack until each order's start. Over the
     same two hours and orders (``StandardTrafficPolicy``, as the review ran it), measured on macOS: rack occupancy
     maximum 6 against 17, mean 1.39 against 5.25; no order late under either (4 of 6 due completed under both). The
-    test asserts a maximum at least twice and a mean at least three times ``AssignAtRelease``'s, and a late share at
-    most 0.2 above it (the built-in demand's draws are not guaranteed across platforms, W91)."""
+    test asserts what W96 is about, a maximum at least twice ``AssignAtRelease``'s (17 against 6 here, and at 4 hours),
+    and a mean above it (the ratio of the means depends on the horizon: 3.8 at 2 hours, 2.8 at 4), and a late share at
+    most 0.2 above it, a share of 0 when no order is due (the built-in demand's draws are not guaranteed across
+    platforms, W91)."""
     config = g7_config()
     found: dict[str, dict[str, float]] = {}
     for name in ("AssignAtRelease", "AssignAtRetrievalStart"):
@@ -402,5 +418,6 @@ def test_the_rack_holds_stock_in_g7s_truckload_plant() -> None:
         found[name] = kpis.plant.scalars()
     release, start = found["AssignAtRelease"], found["AssignAtRetrievalStart"]
     assert start["coordinator/rack_occupancy_max"] >= 2 * release["coordinator/rack_occupancy_max"] > 0
-    assert start["coordinator/rack_occupancy_mean"] >= 3 * release["coordinator/rack_occupancy_mean"] > 0
-    assert start["coordinator/late_share"] <= release["coordinator/late_share"] + 0.2
+    assert start["coordinator/rack_occupancy_mean"] > release["coordinator/rack_occupancy_mean"] > 0
+    late = {name: kpis.get("coordinator/late_share", 0.0) for name, kpis in found.items()}  # absent with none due
+    assert late["AssignAtRetrievalStart"] <= late["AssignAtRelease"] + 0.2

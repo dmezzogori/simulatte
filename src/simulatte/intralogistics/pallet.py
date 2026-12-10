@@ -334,7 +334,8 @@ class Holder:
     env: Environment
     id: str
     positions: tuple[Position, ...] = ()
-    """The holder's positions in index order, made once it is attached: a rack's slots, a staging area's cells."""
+    """The holder's positions in index order, made by its constructor (after the holder is attached as an entity, so
+    that each position's id holds the holder's): a rack's slots, a staging area's cells."""
 
     def service_nodes(self) -> frozenset[Node]:
         """The nodes at which a vehicle serves the positions; no vehicle may rest on one (W56)."""
