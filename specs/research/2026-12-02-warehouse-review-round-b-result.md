@@ -226,7 +226,9 @@ panel outside `pnpm test:browser`'s viewer spec; the legend in presentation mode
   its constants, so only hand-built or older frames reach it.
 - W100 is in the design's decision table ("Decided by Davide on 2026-12-10"); W94 to W99 are round A's.
 
-## For the plant guide and the companion (round A's files)
+## For the plant guide and the companion
+
+Done after the rebase, when the files became this round's to edit (`a8fae23f`, `1f18a96e`, `23422677`).
 
 Not edited here. They should say:
 
@@ -245,24 +247,77 @@ Not edited here. They should say:
 - The companion's events (near T-01 to T-07 and A-30) gain the two events, and W44's "order events touch no entity" is
   amended: orders stay plain objects and the coordinator records them.
 
-## After the rebase onto round A
+## The rebase onto round A (2026-12-11)
 
-Several pins here depend on round A's files and must be refreshed on the rebased head:
+On the coordinator's instruction the branch was rebased onto round A's final commit `66a205f7` (W94 to W99 and W101;
+its note is `specs/research/2026-12-02-warehouse-review-round-a-result.md`) and pushed under a new name,
+`feature/warehouse-review-joined` (a force push is refused on this machine). The 30 commits of this round kept their
+messages, authors and dates and are signed; the rebase's review redid the three-way merge of every file both rounds
+changed and found each resolution equal to it.
 
-- `test_named_scenarios.py` digests under the named policies (W96 changes the reference area assignment).
-- `studio/fixtures/map/plant.json`, `example_plant.simtrace` and `.expected.json` come from
-  `examples/plant_warehouse.py`; the `plant-fit` stored image and `docs/assets/studio-map-warehouse.png` follow them.
-- `test_slot_contract.py`'s allowance for `AssignArea` (`{"coordinator"}`): a new area-assignment policy with its own
-  answer type needs the same.
-- Text conflicts are expected in the design's decision table (W100's row), `CHANGELOG.md` and `CLAUDE.md`.
-- Regenerate with `tests/fixtures/traces/generate.py` and `generate_map_frames.py`, restore the four unrelated traces,
-  and run every gate again.
+- **Conflicts.** `example_plant.simtrace` (binary: regenerated below) and `CLAUDE.md`'s plant paragraph (round A's text
+  with this round's `plant_coordinator` clause). `CHANGELOG.md`, `docs/api/intralogistics.md`,
+  `docs/development/studio.md`, the design spec, `plant/__init__.py` and the three plant test files merged without a
+  conflict. W100's row merged into the old decision table and was moved into the amendment's table, between W99 and
+  W101 (`e1d7140b`).
+- **No pin moved.** Round A names `AssignAtRelease` in every pinned run, and this round's W100 digests were computed
+  under the same policies; recomputed on the joined head, SR-01, SR-02 and SR-03A match (SR-01 under the reference set,
+  `AssignAtRetrievalStart`, gives another digest, which no test pins).
+- **Fixtures.** Only `example_plant.simtrace` moved (`9139f0a5` -> `98f53701`: W100's coordinator and W101's KPI
+  `orders_completed_in_window`; it verifies, its digest is this round's `6293b254...`) (`d27ab6cd`). The expected JSON,
+  every map frame and all thirteen stored images came out byte-identical (regenerated in the arm64 container and
+  compared), so none was committed; `docs/assets/studio-map-warehouse.png` did not move either.
+- **The slot contract.** A parametrized test runs every named area assignment, `AssignAtRetrievalStart` included, and
+  each changes only the coordinator (`fb1c8d0e`); a second case, with the truck already in the yard, changes exactly
+  the coordinator, the dock and the truck, through the fixed admission rule that the assignment runs (companion F-21;
+  `4d0509d1`). That admission inside the decision is the original plant's (`_assign_area` ends with `admit()`); round A
+  made it the ordinary case of an early truck and this round made it also write the coordinator's record.
+- **The realistic plant in Studio.** `examples/plant_realistic.py` (1,050 rack slots in seven racks, 22 vehicles 6/8/8,
+  4 lines, 6 docks; the coordinator's "21" is its count of trucks) recorded at `full` level: the trace verifies, and
+  `state_at` at 26,600 s shows `yard` with one truck (order-12, past its appointment) and 28 open orders. Renders in
+  `studio-renders/review/` (`realistic-fit-panel.png`, `realistic-fit-scene.png`, `realistic-true-docks.png`,
+  `realistic-true-dock.png`). Fitted (about 8 px/m), the docks, their trucks filled by their order's progress with
+  `order-N · k / 33`, and the amber `yard · 1 truck · 1 past appointment` read well; of the seven racks two show their
+  name and count, the others and most area names are hidden rather than overprinted; rack bands and staging cells show
+  their fill as texture; all 22 vehicles are drawn, a few labels lie over pallets in the busy staging aisle. At about
+  15.6 px/m cells and pallets are countable; at about 30 px/m node ids crowd the staging cells (the known limit). The
+  Overview carries what the fitted map cannot (every vehicle, the yard's waits, the orders). With seed 1 the yard holds
+  at most one truck for any stretch of time.
+- **Frame time**, `studio/bench` on the realistic trace at the fitted zoom, Chromium on ANGLE Metal, Apple M4 Pro,
+  three runs at a 1-minute load of 1.7 to 2.4: `renderP95` 6.2, 6.3 and 6.0 ms (`plant100`: 6.2 ms), cold seeks about
+  36 ms at the median (`0f83b096`, in `docs/guides/studio-map.md`).
+- **The documents.** The plant guide and the companion gained the sentences of the section above (`a8fae23f`; the
+  companion's new rule T-08 lists every event that changes the coordinator's record; W44 amended by W100); the
+  contrast of `completed` with both KPIs, `orders_completed` (orders due in the window) and round A's
+  `orders_completed_in_window` (completions in the window), in the coordinator's docstring, the events guide, W100's row,
+  the guide and the companion (`1f18a96e`); the design amendment's introduction now holds W94 to W101 (`ad06a02a`); the
+  changelog no longer lists the piped `simulatte view` link, which round A fixed (`d38bb25f`); the agent skill's
+  reference names `order.staged`, `order.loaded` and the `plant_coordinator` (`5d15f455`); the rebase review's
+  document fixes (`23422677`).
+
+Gates on the joined head, `23422677` (the code of the final commit; the amendment of this note adds a document only),
+bigboss (Apple M4 Pro), CPython 3.14.3, 2026-12-11:
+
+| Gate | Outcome |
+|---|---|
+| Python suite under coverage, `uv run --all-extras pytest -n 4 --ignore tests/execution/test_tmp_race_before.py` (round A's untracked scratch file, as its note does) | `9161 passed, 1 skipped, 12 warnings in 667.45s`; `Total coverage: 99.41%`; load 2.28 at the start, 2.58 at the end. Also on `5d15f455` (the same code before the last documents commit): `9161 passed, 1 skipped in 657.89s`, 99.41 % |
+| Invariance, `tests/core/test_invariance.py` and `tests/intralogistics/plant/test_determinism.py` | `20 passed` |
+| Lock, lint, format, types | `uv lock --check` `Resolved 79 packages`; `All checks passed!`; `597 files already formatted`; `All checks passed!` |
+| Docs | `zensical build`: `No issues found` |
+| `pnpm test`, `pnpm typecheck`, `pnpm build` | trace 405, playback 24, scene 492 (one is the untracked scratch file `tmp-reach.test.ts`), export 15, viewer 98: all passed; done; built |
+| `pnpm test:browser` (macOS) | `129 passed (2.0m)` |
+| Map shots in the arm64 Playwright container | `24 passed`: the thirteen shots compared |
+| Wheel | `Packaged 14 Studio assets`, `uv build --wheel`, a Python 3.14 venv with the wheel's `[studio]`: `"errors":0` in `installed-smoke.mjs` and in `studio-smoke.mjs` for chromium, firefox and webkit |
+
+Not run again on the joined head: the overhead gate and the plant's event path (round A changed no generic simulation
+code and nothing on the no-subscriber path, by its note; this round's measurements stand). Round B's plant tests get
+their first run on round A's Windows lane with this push.
 
 ## Open, for whom
 
 - Follow-ups (the coordinator, as issues if accepted): a subclass kind of `Coordinator` inheriting its base kind's
-  touches; a fixed widest yard text for the fit (more pressing now that the text grows with ` · K past appointment`); the plant
-  guide's and companion's sentences above (round A); the legend's presentation mode and its Firefox and WebKit checks;
+  touches; a fixed widest yard text for the fit (more pressing now that the text grows with ` · K past appointment`);
+  the legend's presentation mode and its Firefox and WebKit checks;
   the `test_determinism.py` assertion over four plant event types rather than every domain event; the stale catalogs of
   the four unrelated trace fixtures.
 - Deferred by the rulings: issues #115, #116, #117; the final review's C6, C7, C9, C10, C11 and C13.
