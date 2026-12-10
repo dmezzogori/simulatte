@@ -251,6 +251,16 @@ def test_no_route_between_the_rack_and_staging_is_a_value_error() -> None:
         decide(AssignAtRetrievalStart(), view)
 
 
+def test_a_configuration_without_n_b_is_a_value_error() -> None:
+    """``N_B`` absent (a configuration not sized) leaves the rounds without a value: the question raises ``ValueError``
+    naming the policy and ``N_B``, before any distance is asked."""
+    view = HandView(0.0, (order(1, 1000.0, 0.0),))
+    view.config.fleets.N_B = None
+    with pytest.raises(ValueError, match="AssignAtRetrievalStart: the configuration has no N_B"):
+        decide(AssignAtRetrievalStart(), view)
+    assert view.asked == 0
+
+
 def test_the_registry_names_it_and_its_module_reads_only_what_a_policy_may() -> None:
     assert REFERENCE_POLICIES["area_assignment"]["AssignAtRetrievalStart"] is AssignAtRetrievalStart
     assert AssignAtRetrievalStart.listens == AREA_ASSIGNMENT_TRIGGERS
