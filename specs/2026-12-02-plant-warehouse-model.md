@@ -1459,6 +1459,14 @@ P(mono)              = Σ_z w_z × P(mono | z)
   are undefined. `PlantKPIs` reports them as `<line id>:pickup_wait_share` and `pickup_wait_share`. (Added by W92,
   2026-12-08: the measure on which W88 was decided, and on which the mission policies differ in SR-04, was computed
   only by a benchmark.)
+- **M-15.** Orders completed in W: the number of orders whose `loading_end` is in W, whatever their deadline or
+  their issue time. It is a count of the same completions as M-05's trucks departed (an order is complete at its
+  truck's departure, T-07), kept as a count and not a rate; it differs from M-02's completed orders, which are those
+  of `O_W` and so count only the orders whose deadline is in W: M-15 counts an order completed in W whose deadline
+  is outside W, and leaves out an order of `O_W` that completed before `t_0`. After a failure W ends at `t_stop`
+  (R-08); over a window that was not observed the count is 0. `PlantKPIs` reports it as
+  `orders_completed_in_window`. (Added by W101, 2026-12-10: M-02's completed orders, `orders_completed`, read as
+  "orders completed in the run" and disagreed with a count of `plant.orders()`; M-02 is unchanged.)
 
 ## 15. Reference policies
 
@@ -2200,6 +2208,7 @@ there; each row says when Davide confirmed it.
 | G-36, G-38 | The rates measured with plan 3b's test policies (W85) | Measured again with the named policies: none in 401 runs of SR-03A-D, in the 450 runs and on SR-04 as given; failures with more vehicles a fleet, all resolved under `StandardTrafficPolicy` | Plan 4, Task 57 ("Amendments from plan 4") |
 | D-49 | This document as first written: the initial targets "as exact decimal text" | The targets and the code shares as the decimal when it terminates, else as the ratio `p/q` in lowest terms (a target of 1/3 has no finite decimal, and a rounded one would not equal D-42's target, which the check of a stale construction compares exactly); the record as plan 4 built it, unchanged | Final review, finding C3 (2026-12-08) |
 | M-14 | This document as first written: no measure of the production lines; the time a line waits for a pick-up computed only by a benchmark | M-14: per line, the fraction of W in which a finished pallet waits on the line's stand for its pick-up, and its mean over the lines (`PlantKPIs`' `<line id>:pickup_wait_share` and `pickup_wait_share`) | W92, the coordinator on Davide's delegation, 2026-12-08 (final review, finding I4) |
+| M-15 | This document as first written: the orders completed only as those of `O_W` (M-02), so a plain count of the orders completed in the window was not a KPI | M-15: the orders whose `loading_end` is in W, whatever their deadline (`PlantKPIs`' `orders_completed_in_window`); M-02 is unchanged | W101, the coordinator on Davide's delegation, 2026-12-10 (G3 of the interactive review) |
 
 ## Amendments from plan 3
 

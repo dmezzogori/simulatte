@@ -191,7 +191,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   which is not a `RunFailure`; the times are checked as a generator computes them, `appointment >= issue + k`, so
   that `issue + L` with `L = k` always passes) or a `DemandTrace`, a canonical JSON Lines file whose SHA-256 identifies it, which a run
   writes as it issues orders (under `env.artifacts_dir`) and another run replays with no generator. `Plant.attach_kpis()`
-  attaches `PlantKPIs` (orders and lateness, yard waits and dock stays, throughput, utilisation of docks, racks and
+  attaches `PlantKPIs` (orders and lateness, with `orders_completed_in_window`, a plain count of the orders completed in
+  the window beside `orders_completed`, which counts the orders whose deadline is in it (W101), yard waits and dock stays, throughput, utilisation of docks, racks and
   staging areas, missions by type, occupancy of the fleets, the time each production line waits for a pick-up as a share
   of the window, `<line id>:pickup_wait_share`, and their mean over the lines, `pickup_wait_share` (W92), and, to show a
   plant that stopped, the age of the oldest traffic wait open at the window's end and the time since the last mission

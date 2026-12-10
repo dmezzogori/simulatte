@@ -132,6 +132,11 @@ _FIXED: tuple[KPI, ...] = (
     _count("orders_due", "orders", "Orders whose deadline is in the window, whatever their issue (|O_W|, M-02)."),
     _count("orders_completed", "orders", "Orders of O_W completed (loading end before the window's end)."),
     _count("orders_incomplete", "orders", "Orders of O_W not completed at the window's end."),
+    _count(
+        "orders_completed_in_window",
+        "orders",
+        "Orders completed in the window, by the instant of their loading end, whatever their deadline (M-15).",
+    ),
     _kpi(
         "incomplete_share",
         "fraction",
@@ -368,7 +373,9 @@ class PlantKPIs(Collector):
       ``late_share`` (lateness ``max(0, loading_end - deadline)``); over the incomplete ones past their deadline at the
       window's end ``overdue_count``, ``overdue_delay_mean`` and ``overdue_delay_max`` (the window's end less the
       deadline, a minimum delay). After a failure the window's end is ``t_stop``: an order incomplete then is censored
-      there (R-08), not treated as incomplete at ``t_1``.
+      there (R-08), not treated as incomplete at ``t_1``. Over every order and not ``O_W``,
+      ``orders_completed_in_window`` (M-15) counts the orders whose ``loading_end`` is in the window, whatever their
+      deadline.
     - Backlog at the window's end (M-03), the issued orders not completed whatever their deadline:
       ``backlog_past_deadline`` (deadline before the end) and ``backlog_not_past_deadline``.
     - Trucks (M-04): yard waits from ``truck.yard_arrived`` to ``truck.admitted``, ``yard_wait_count`` and
@@ -791,6 +798,7 @@ class PlantKPIs(Collector):
         lateness, overdue = _Tally(), _Tally()
         due = late = 0
         incomplete: list[float] = []
+        finished = sum(loading_end in window for loading_end in completed.values())  # M-15
         for order, deadline in self._deadlines.items():
             if deadline not in window:
                 continue
@@ -809,6 +817,7 @@ class PlantKPIs(Collector):
             "orders_due": float(due),
             "orders_completed": float(lateness.count),
             "orders_incomplete": float(due - lateness.count),
+            "orders_completed_in_window": float(finished),
             "incomplete_share": (due - lateness.count) / due if due else None,
             "lateness_mean": lateness.mean(),
             "lateness_max": lateness.maximum(),

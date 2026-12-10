@@ -197,6 +197,7 @@ def test_ac19_clipping_and_separate_denominators() -> None:
         "orders_due": 2.0,
         "orders_completed": 1.0,
         "orders_incomplete": 1.0,
+        "orders_completed_in_window": 2.0,  # M-15: Y at 17 and Z at 15 (Z's deadline of 9 is outside O_W)
         "incomplete_share": 0.5,
         "lateness_mean": 3.0,
         "lateness_max": 3.0,
@@ -268,6 +269,7 @@ def test_the_window_boundaries() -> None:
     expected = {
         "orders_due": 2.0,
         "orders_completed": 1.0,
+        "orders_completed_in_window": 1.0,  # M-15: F at 10; D's completion at 20 is not processed
         "incomplete_share": 0.5,
         "lateness_mean": 0.0,
         "late_share": 0.0,
@@ -322,6 +324,7 @@ def test_r08_a_failure_inside_the_window() -> None:
         "orders_due": 2.0,
         "orders_completed": 0.0,
         "orders_incomplete": 2.0,
+        "orders_completed_in_window": 0.0,
         "incomplete_share": 1.0,
         "overdue_count": 1.0,
         "overdue_delay_mean": 3.0,
@@ -526,7 +529,7 @@ def test_kpis_attached_after_activation_are_refused() -> None:
     assert set(collectors.fleets) == set(collectors.traffic) == {"A", "B", "C"}
     assert all(isinstance(c, FleetKPIs) for c in collectors.fleets.values())
     assert all(isinstance(c, TrafficKPIs) for c in collectors.traffic.values())
-    with pytest.raises(ValueError, match="already produce 156 of these KPIs.*nothing was attached"):
+    with pytest.raises(ValueError, match="already produce 157 of these KPIs.*nothing was attached"):
         plant.attach_kpis()
     assert len(env.collectors) == 7
 
@@ -684,6 +687,9 @@ def expected_values(plant: Plant, events: list[DomainEvent]) -> dict[str, float]
             is_assigned[e.area] = float(isinstance(e, OrderAssigned))
             assigned[e.area].append((e.t, is_assigned[e.area]))
             empty[e.area].append((e.t, float(is_assigned[e.area] == 1.0 and counts[e.area] == 0)))
+    values["orders_completed_in_window"] = float(  # M-15: by the loading end, whatever the deadline
+        sum(isinstance(e, OrderCompleted) and start <= e.loading_end < end for e in events)
+    )
     slots = sum(len(rack.positions) for rack in plant.racks)
     occupancy = integral(rack_changes, start, end) / length
     reserved = integral(reserved_changes, start, end) / length
