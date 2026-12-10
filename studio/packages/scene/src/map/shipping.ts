@@ -1,7 +1,7 @@
 // The plant's yard and open orders (W100), read from its coordinator's recorded state. A plant recorded before W100,
 // and every other model, records neither: the map then has no `shipping`.
 import { naturalCompare, type MapModel } from "./model";
-import { finite, named, object, text, type Fields } from "./read";
+import { finite, finiteTime, named, object, text, type Fields } from "./read";
 
 /**
  * An open order of the plant (issued, not completed), as its coordinator records it. Lateness is not recorded: `late`
@@ -77,9 +77,11 @@ function orderOf(id: string, v: unknown, time: number): OrderItem {
 
 /**
  * The yard and the open orders of the frame: those of the first coordinator, in natural order of id, that records a
- * `yard` list or an `orders` map (the plant's, W100); null when none does, as in any recording made before W100.
+ * `yard` list or an `orders` map (the plant's, W100); null when none does, as in any recording made before W100. A
+ * time that is not finite is read as 0, as for the vehicles' waits.
  */
-export function shippingOf(state: Readonly<Record<string, Fields>>, time: number): Shipping | null {
+export function shippingOf(state: Readonly<Record<string, Fields>>, frameTime: number): Shipping | null {
+  const time = finiteTime(frameTime);
   const id = Object.keys(state)
     .filter((key) => {
       const fields = state[key]!;

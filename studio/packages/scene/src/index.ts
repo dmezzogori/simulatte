@@ -361,7 +361,13 @@ export class Scene {
   }
   fit(): void {
     const camera = this.#projection
-      ? fitCamera(this.#projection, this.app.screen.width, this.app.screen.height, (kind) => this.#renderers.has(kind))
+      ? fitCamera(
+          this.#projection,
+          this.app.screen.width,
+          this.app.screen.height,
+          (kind) => this.#renderers.has(kind),
+          this.#measure,
+        )
       : null;
     if (!camera) return;
     this.#camera = camera;

@@ -14,10 +14,8 @@ import {
   type Wait,
   type WaitLine,
 } from "./model";
-import { finite, named, object, quantitiesOf, strings, text, type Fields } from "./read";
+import { finite, finiteTime, named, object, quantitiesOf, strings, text, type Fields } from "./read";
 import { COORDINATORS } from "./shipping";
-
-const finiteTime = (t: number): number => (Number.isFinite(t) ? t : 0);
 
 /** Where a vehicle is on the map and the arc it is on, when it has a motion. */
 export interface VehiclePlace {

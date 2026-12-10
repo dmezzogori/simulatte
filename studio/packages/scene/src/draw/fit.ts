@@ -1,19 +1,27 @@
 import type { Projection } from "../project";
+import { DRAWN } from "./facility";
+import { estimateWidth, type Measure } from "./labels";
+import { yardReach } from "./map-labels";
 import { onMap, type MapCamera } from "./pick";
 
 /** Pixels kept around the map when it is fitted: a facility symbol moved clear of its bay, with its name. */
 const FIT_MARGIN_PX = 64;
+/** Pixels kept between the yard's text and the canvas's edge when the margin is widened for it. */
+const YARD_EDGE_PX = 8;
 
 /**
  * The camera that fits a projection on a canvas of `width` by `height` pixels, as `Scene.fit` sets it; null when
  * there is nothing to fit. On a map the placed glyphs drawn on it and the floor are fitted with a margin in pixels;
  * without one, the placed glyphs with a margin in metres. `custom` says whether a renderer is registered for a kind.
+ * On a map with a yard (W100) the margin on a side is widened to hold the yard's text in its first place beyond the
+ * docks (`yardReach`, with `measure`), `YARD_EDGE_PX` clear of the edge, so that the fitted view does not cut it.
  */
 export function fitCamera(
   projection: Projection,
   width: number,
   height: number,
   custom: (kind: string) => boolean = () => false,
+  measure: Measure = estimateWidth,
 ): MapCamera | null {
   const map = projection.map ?? null;
   const glyphs = projection.glyphs.filter((g) => !g.unplaced && (!map || onMap(g, custom)));
@@ -37,17 +45,27 @@ export function fitCamera(
         minY = Math.min(minY, end.y - strip.width / 2);
         maxY = Math.max(maxY, end.y + strip.width / 2);
       }
-  // On a map, symbols and their texts are a fixed number of pixels: the margin is in pixels.
-  const scale = map
-    ? Math.min(
-        Math.max(width - 2 * FIT_MARGIN_PX, 1) / (maxX - minX + 1),
-        Math.max(height - 2 * FIT_MARGIN_PX, 1) / (maxY - minY + 1),
-        120,
-      )
-    : Math.min(width / (maxX - minX + 4), height / (maxY - minY + 4), 120);
+  if (!map) {
+    const scale = Math.min(width / (maxX - minX + 4), height / (maxY - minY + 4), 120);
+    return { x: width / 2 - ((minX + maxX) / 2) * scale, y: height / 2 + ((minY + maxY) / 2) * scale, scale };
+  }
+  // On a map, symbols and their texts are a fixed number of pixels: the margin is in pixels. The docks' end lies
+  // within the fitted bounds, so a margin as wide as the yard's text reaches past it holds the text.
+  const margin = { left: FIT_MARGIN_PX, right: FIT_MARGIN_PX, top: FIT_MARGIN_PX, bottom: FIT_MARGIN_PX };
+  const docks = map.facilities.filter((f) => f.shape?.kind === "dock" && DRAWN.has(f.kind) && !custom(f.kind));
+  const yard = yardReach(map, docks, new Map(map.nodes.map((n) => [n.id, n])), measure);
+  if (yard)
+    for (const side of ["left", "right", "top", "bottom"] as const)
+      if (yard[side] > 0) margin[side] = Math.max(margin[side], yard[side] + YARD_EDGE_PX);
+  const inner = { width: width - margin.left - margin.right, height: height - margin.top - margin.bottom };
+  const scale = Math.min(
+    Math.max(inner.width, 1) / (maxX - minX + 1),
+    Math.max(inner.height, 1) / (maxY - minY + 1),
+    120,
+  );
   return {
-    x: width / 2 - ((minX + maxX) / 2) * scale,
-    y: height / 2 + ((minY + maxY) / 2) * scale,
+    x: margin.left + inner.width / 2 - ((minX + maxX) / 2) * scale,
+    y: margin.top + inner.height / 2 + ((minY + maxY) / 2) * scale,
     scale,
   };
 }
