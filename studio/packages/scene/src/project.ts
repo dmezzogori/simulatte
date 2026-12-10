@@ -6,7 +6,7 @@ import { HolderFills } from "./map/fill";
 import { buildFloor } from "./map/floor";
 import { setStaticGeneration, type MapModel, type StaticMap } from "./map/model";
 import { buildVehicles, buildWaitLines, openRequests, summarizeTraffic, type VehiclePlace } from "./map/vehicles";
-import { shippingOf } from "./map/shipping";
+import { coordinatorsOf, shippingOf } from "./map/shipping";
 export interface Point {
   x: number;
   y: number;
@@ -282,7 +282,9 @@ export class Projector {
         )
       : null;
     if (layout && map) {
-      map.shipping = shippingOf(frame.state, frame.time);
+      // the coordinators, found once for the yard and orders and for the open requests
+      const coordinators = coordinatorsOf(frame.state);
+      map.shipping = shippingOf(frame.state, frame.time, coordinators);
       const { items, parts } = buildFacilities(
         { layout, state: frame.state, positions: nodes, fills: this.#fills, shipping: map.shipping },
         cache,
@@ -299,7 +301,7 @@ export class Projector {
       });
       map.waitLines = buildWaitLines(map.vehicles);
       map.traffic = summarizeTraffic(map.vehicles, frame.state);
-      map.requests = openRequests(frame.state);
+      map.requests = openRequests(frame.state, coordinators);
       this.#generation = cache!.generation;
       setStaticGeneration(map, cache!.generation);
     }
