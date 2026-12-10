@@ -277,6 +277,16 @@ class ConstructionRecord(_Node):
     seed: int
 
 
+_AUTOMATIC_CODE_SHARES: Mapping[ABC, Real] = types.MappingProxyType(
+    {"A": Decimal("0.2"), "B": Decimal("0.3"), "C": Decimal("0.5")}
+)
+"""The code shares of :meth:`Profiles.automatic`: the shares of the classes A, B and C in the SKU codes."""
+_AUTOMATIC_PALLET_SHARES: Mapping[ABC, Real] = types.MappingProxyType(
+    {"A": Decimal("0.5"), "B": Decimal("0.3"), "C": Decimal("0.2")}
+)
+"""The pallet shares of :meth:`Profiles.automatic`: the shares of the classes A, B and C in the pallets."""
+
+
 @dataclass(frozen=True)
 class Profiles(_Node):
     """Composition by profiles: every field of §2.2 for ``profiles`` and of its technical table; None is absent."""
@@ -304,6 +314,44 @@ class Profiles(_Node):
     scale_alpha_max: Real | None = None
     max_iterations_alpha: int | None = None
     mono_tolerance: Real | None = None
+
+    @classmethod
+    def automatic(
+        cls,
+        *,
+        profile_count: int = 4,
+        code_shares: Mapping[ABC, Real] = _AUTOMATIC_CODE_SHARES,
+        pallet_shares: Mapping[ABC, Real] = _AUTOMATIC_PALLET_SHARES,
+        profiles_per_sku_min: int = 1,
+        profiles_per_sku_max: int = 2,
+        profile_seed: int = 9960710,
+        **fields: Any,
+    ) -> Profiles:
+        """The short form of the built-in demand's composition (W98): automatic profiles (D-40 to D-49) with every
+        parameter that §2.2 requires in automatic mode given a value here.
+
+        The values are those of ``examples/plant_reference.py``: four profiles; code shares A 0.2, B 0.3, C 0.5 (also
+        D-40's example) and pallet shares A 0.5, B 0.3, C 0.2, so that the first fifth of the SKUs carry half of the
+        pallets; each SKU in one or two profiles; ``profile_seed`` 9960710. They are written into the record, so their
+        origin is ``given`` and the configuration's file holds them; §2.2 keeps them required, and
+        ``Profiles(profile_mode="automatic")`` without them is refused as before (X-04). ``concentration_mode`` is
+        left absent and takes its default, ``simplified``, with ``mono_sku_percentage`` 45 and the other technical
+        parameters of §2.2 (origin ``default``). `fields` sets any other field of :class:`Profiles`, for instance
+        ``mono_sku_percentage=30`` or ``class_share_ratio=1``.
+
+        A demand needs SKUs: with ``DemandConfig(composition=Profiles.automatic())`` its 100 SKUs and the other demand
+        defaults of §2.2 apply. ``prepare_demand(config)`` then constructs and calibrates the profiles; nothing here
+        draws or validates."""
+        return cls(
+            profile_count=profile_count,
+            profile_mode="automatic",
+            code_shares=code_shares,
+            pallet_shares=pallet_shares,
+            profiles_per_sku_min=profiles_per_sku_min,
+            profiles_per_sku_max=profiles_per_sku_max,
+            profile_seed=profile_seed,
+            **fields,
+        )
 
 
 @dataclass(frozen=True)
@@ -524,6 +572,7 @@ _DEFAULTS: list[tuple[str, Any]] = [
     ("demand.arrival_deviation", Dist.constant(0)),
     ("demand.loading_time_allowance", Decimal(7200)),
     ("demand.composition.class_share_ratio", Decimal(2)),
+    ("demand.composition.concentration_mode", "simplified"),
     ("demand.composition.mono_sku_percentage", _default_mono_percentage),
     ("demand.composition.max_profile_attempts", 500),
     ("demand.composition.share_split_concentration", Decimal(2)),

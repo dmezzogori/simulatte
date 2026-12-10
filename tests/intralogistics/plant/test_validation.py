@@ -645,7 +645,9 @@ def test_manual_profiles() -> None:
     assert paths(validate(dup_skus.replace("demand.composition", manual_profiles()))) == ["demand.skus.1.id"]
     assert faults(profile_count=0) == ["demand.composition.profile_count"]
     assert faults(profile_mode=None) == ["demand.composition.profile_mode"]
-    assert faults(concentration_mode=None) == ["demand.composition.concentration_mode"]
+    # G1, W98: the mode defaults to simplified, which reads no alpha; a value that is neither mode is refused.
+    assert faults(concentration_mode=None) == []
+    assert faults(concentration_mode="balanced") == ["demand.composition.concentration_mode"]
     assert faults(profiles=None) == ["demand.composition.profiles"]
     assert faults(profiles=(one, ProfileSpec("p2", ("S1",), (1,), "0.5", alpha=1))) == ["demand.composition.profiles"]
     assert faults(profiles=(one, "p2")) == ["demand.composition.profiles.1"]

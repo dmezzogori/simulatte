@@ -543,8 +543,10 @@ def test_defaults_of_the_composition_by_profiles() -> None:
     advanced = sr01_config().replace("demand.composition", Profiles(concentration_mode="advanced")).with_defaults()
     assert advanced.get("demand.composition.mono_sku_percentage") is None
     assert advanced.get("demand.composition.class_share_ratio") == 2
-    other = sr01_config().replace("demand.composition", Profiles()).with_defaults()
-    assert other.get("demand.composition.mono_sku_percentage") is None
+    other = sr01_config().replace("demand.composition", Profiles()).with_defaults()  # G1, W98: simplified by default
+    assert other.get("demand.composition.concentration_mode") == "simplified"
+    assert other.origin("demand.composition.concentration_mode") == "default"
+    assert other.get("demand.composition.mono_sku_percentage") == 45
     custom = sr01_config().with_defaults()
     assert not any(p.startswith("demand.composition") for p in custom.origins)
 
