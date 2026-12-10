@@ -26,7 +26,7 @@ await mkdir(out, { recursive: true });
 
 /**
  * Shots: name, fixture, scale in px per metre (absent: fit), centre in metres (absent: the fit's), selection, and the
- * Overview panel (`panel: 1`), the click detail of an id (`detail`) or the map's legend (`legend`, over or beside)
+ * Overview panel (`panel: 1`), the click detail of an id (`detail`) or the map's legend (`legend`, panel or beside)
  * beside the canvas, in a page `width` pixels wide and `height` high (500 by default).
  */
 const SHOTS = [
@@ -64,10 +64,10 @@ const SHOTS = [
   { name: "plant-yard-true", frame: "plant-yard", scale: 30, x: 44, y: 2.8 },
   { name: "plant-yard-panel", frame: "plant-yard", panel: 1, width: 1640 },
   { name: "plant-yard-dock-detail", frame: "plant-yard", detail: "dock-D0", width: 1640 },
-  // the map's legend (D1): over the fitted plant as the viewer shows it, beside the plant with its yard at full height,
-  // and the click detail of the plant's rack at true size
-  { name: "plant-legend-over", frame: "plant", legend: "over" },
-  { name: "plant-legend", frame: "plant-yard", legend: "beside", width: 1600, height: 1500 },
+  // the map's legend (D1): beside the fitted plant as the viewer shows it (a panel that narrows the scene), beside the
+  // plant with its yard at full height, and the click detail of the plant's rack at true size
+  { name: "plant-legend-panel", frame: "plant", legend: "panel" },
+  { name: "plant-legend", frame: "plant-yard", legend: "beside", width: 1560, height: 1760 },
   { name: "plant-rack-detail", frame: "plant", scale: 30, x: 7.95, y: 2.8, detail: "rack-W0", width: 1640 },
   { name: "production", frame: "production" },
   { name: "no-layout", frame: "no-layout" },

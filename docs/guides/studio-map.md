@@ -61,7 +61,7 @@ A side of an outlined kind is never drawn shorter than 8 pixels: a footprint sma
 
 ## The legend
 
-The **Legend** button among the camera's buttons (Fit, Focus, the zoom) shows a legend over the bottom-right corner of the scene, and **Hide** in the legend, Escape inside it, or the button again, hides it; when the legend hides itself, the focus goes back to the button. It is hidden until you show it, and Studio remembers the choice in the browser, as it remembers the layout of the panels. It is not part of the scene: PNG and video exports do not include it.
+The **Legend** button among the camera's buttons (Fit, Focus, the zoom) shows a legend in a panel of its own, opened right of the Scene panel, which narrows to make room for it, so the legend covers nothing of the map. **Hide** in the legend, Escape inside it, closing its tab, or the button again, hides it; after **Hide** or Escape, the focus goes back to the button. It is hidden until you show it, and Studio remembers the choice in the browser, as it remembers the layout of the panels; like the other panels, it can be resized or moved. It is not part of the scene: PNG and video exports do not include it.
 
 Each entry has a swatch drawn by the map's own drawing code, so the legend shows each mark as the map draws it. For a recording with a map it has, in this order:
 
@@ -142,7 +142,7 @@ Selecting a facility highlights its bays and the vehicles bound for it, and, for
 - A recording with a layout and no network, which is a production-only model, is drawn as before, with the scale bar added.
 - A recording with a network that lacks the fields this version records (`wait`, `route`, the capacities, the fleets' counters, vehicle sizes) still draws the map. Facilities sit in the layout's grid, joined to their bays by a line, vehicles are 1 m by 1 m and lanes 1.4 m wide, no vehicle is shown as waiting and the Traffic section shows only what it has.
 - The layout editor keeps its own glyphs.
-- HTML export and the offline player draw the same map and show the readable detail of a selection, and the player has the same legend behind its **Legend** button (hidden when the page opens, not remembered; Escape inside it hides it). They have no Overview panel. Video and PNG export have no camera: the export fits the scene, and whether it draws symbols or true size follows the fitted zoom.
+- HTML export and the offline player draw the same map and show the readable detail of a selection, and the player has the same legend behind its **Legend** button, in a column right of the map, which narrows to make room for it (hidden when the page opens, not remembered; Escape inside it hides it). They have no Overview panel. Video and PNG export have no camera: the export fits the scene, and whether it draws symbols or true size follows the fitted zoom.
 
 ## Giving the map sizes and positions
 

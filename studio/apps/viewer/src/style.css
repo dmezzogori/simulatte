@@ -132,7 +132,7 @@ nav,
   position: relative;
   background: #f4f5f0;
 }
-/* the scene's own canvas only: the legend's swatches are canvases too */
+/* the scene's own canvas */
 .scene-host > canvas {
   display: block;
   max-width: 100%;
@@ -398,23 +398,13 @@ input[type="range"] {
   flex-wrap: wrap;
 }
 
-/* the map's legend (D1), bottom right of the scene: the scale bar of a map is drawn in the canvas's bottom-left
-   corner (16 px from its edges, at most 150 px long), which the legend's width keeps clear */
+/* the map's legend (D1): a dock panel of its own beside the scene, so that it covers nothing of the map */
 .map-legend {
-  position: absolute;
-  bottom: 8px;
-  right: 12px;
-  z-index: 1;
   box-sizing: border-box;
-  width: 360px;
-  max-width: calc(100% - 204px);
-  max-height: calc(100% - 16px);
+  height: 100%;
   overflow: auto;
   padding: 8px 10px 10px;
-  /* opaque: the map must not show through the swatches */
   background: #fafbf7;
-  border: 1px solid #ccd4c7;
-  border-radius: 5px;
   color: #334637;
   font-size: 12px;
 }

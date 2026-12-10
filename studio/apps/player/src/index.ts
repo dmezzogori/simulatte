@@ -15,6 +15,7 @@ const header = make("header"),
   legendButton = make("button", "Legend"),
   legend = make("aside"),
   host = make("main"),
+  stage = make("div"),
   aside = make("aside"),
   detail = make("div"),
   raw = make("pre"),
@@ -28,7 +29,9 @@ const header = make("header"),
   error = make("div"),
   diagnostics = make("div");
 detail.id = "detail";
-// the map's legend (D1), over the map's top-left corner; hidden until the button shows it, not remembered
+// the map's legend (D1), a column right of the map that narrows it and covers nothing of it; hidden until the button
+// shows it, not remembered
+stage.id = "stage";
 legend.id = "legend";
 legend.setAttribute("aria-label", "Map legend");
 legend.hidden = true;
@@ -57,7 +60,8 @@ header.append(
   legendButton,
 );
 footer.append(back, play, next, rate, time, slider);
-host.append(aside, legend);
+stage.append(aside);
+host.append(stage, legend);
 document.body.append(header, host, diagnostics, footer, error);
 const text = (value: unknown) => {
   let budget = 1000;
@@ -107,7 +111,7 @@ async function start() {
   session.setSeries(recording.seriesKeys.slice(0, 8));
   const playback = new Playback(session),
     scene = new Scene();
-  await scene.init(host);
+  await scene.init(stage);
   let selected: string | null = null,
     showMetadata = false,
     showLicenses = false;

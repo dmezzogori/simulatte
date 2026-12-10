@@ -383,7 +383,9 @@ the floor plan it is part of. Drawing is in `draw/holders.ts` (`rackBands`, `dra
 truck at a dock, turned by `truckFrame` so that its cab is at the closed end, and the yard's mark; `drawBracket` is
 an empty dock; both are drawn by the map's legend, `draw/legend.ts`, whose swatches the map's drawing functions
 draw on a 2D canvas through `draw/canvas-pen.ts`, the subset of Pixi's `Graphics` they call, and whose DOM is
-`map/legend-view.ts`, shared by the viewer and the offline player) and `draw/facility.ts` for the small kinds
+`map/legend-view.ts`, shared by the viewer and the offline player; the viewer shows it in a dock panel right of the
+Scene, which exists while the legend is shown, and the player in a column right of its map, so that it covers nothing
+of the map) and `draw/facility.ts` for the small kinds
 (`lineMark`, `outputBox`); `DRAWN` lists the kinds that have a sprite, and a kind that is not in it keeps the plain glyph.
 
 ### Fixtures and shots
