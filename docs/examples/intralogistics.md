@@ -2140,7 +2140,7 @@ The plant of the previous example with its orders drawn by the plant's **built-i
 
 ```
 SR-01 with the built-in demand generator
-Registry: 17 policies in 9 slots
+Registry: 18 policies in 9 slots
 Profiles: 4 constructed in 1 attempt(s)
 Calibration: simplified mode, target mono-SKU share 0.450, expected 0.450
 Notices: 0; warnings: 0

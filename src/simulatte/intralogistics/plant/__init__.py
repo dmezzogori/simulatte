@@ -134,6 +134,7 @@ from simulatte.intralogistics.plant.profiles import (
 from simulatte.intralogistics.plant.reference import (
     REFERENCE_POLICIES,
     AssignAtRelease,
+    AssignAtRetrievalStart,
     ByAssignmentNearestVehicle,
     FarthestPallet,
     FifoPallet,
@@ -187,6 +188,7 @@ __all__ = [
     "AreaGeometry",
     "AssignArea",
     "AssignAtRelease",
+    "AssignAtRetrievalStart",
     "Batch",
     "BatchAssigned",
     "BatchCompleted",

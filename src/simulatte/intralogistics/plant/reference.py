@@ -27,6 +27,8 @@ objects.
 from __future__ import annotations
 
 import math
+from decimal import Decimal
+from fractions import Fraction
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
@@ -62,6 +64,7 @@ __all__ = [
     "REFERENCE_POLICIES",
     "TIE_TOLERANCE",
     "AssignAtRelease",
+    "AssignAtRetrievalStart",
     "ByAssignmentNearestVehicle",
     "FarthestPallet",
     "FifoPallet",
@@ -164,6 +167,117 @@ class AssignAtRelease:
                 return AssignArea(order, free[0])
             later.append(order.release)
         return Wait(until=min(later)) if later else None
+
+
+class AssignAtRetrievalStart:
+    """Area assignment (§15, W96, A-10, A-11, F-24), no draw: as :class:`AssignAtRelease`, with each order's release
+    replaced by the instant at which its retrieval must start, so that its pallets wait in the rack until then.
+
+    For an eligible order ``o`` (``view.eligible()``)::
+
+        start(o)  = max(o.release, o.appointment - (T_B(o.quantity) + margin))
+        T_B(q)    = rounds(q) * t_B
+        rounds(q) = sum over the columns j = 1 .. ceil(q / 3) of ceil(min(3, q - 3 * (j - 1)) / N_B)
+        t_B       = d_empty / v_unloaded_B + d_load / v_loaded_B + t_pickup_base_B
+                    + h_max / v_lift_unloaded_B + h_max / v_descent_loaded_B + t_dropoff_base_B
+
+    ``d_load`` is the largest ``view.distance(s, p, loaded=True)`` over every rack slot ``s`` (the ``positions`` of
+    ``view.racks()``) and every staging position ``p`` (those of ``view.areas()``), ``d_empty`` the largest
+    ``view.distance(p, s, loaded=False)`` over the same pairs, a pair without a route left out, and ``h_max`` the
+    largest ``view.level_height(s)``; ``N_B`` and fleet B's parameters are read from ``view.config.fleets`` with
+    ``float(exact(...))``. ``rounds(q)`` is S-30's count of B missions made one after another and ``t_B`` S-23's B
+    mission time with each term at its largest. Each line is evaluated as written, in binary floats; every comparison
+    is exact.
+
+    At a question: with no free area, None; otherwise the first eligible order by (appointment, sequence) whose start
+    is not later than now gets the first free area by (dock, area) (``view.free_areas()``); otherwise, with eligible
+    orders, ``Wait`` until the least start, which is later than now (F-23); with none, None. The start is never before
+    the release, so no order is assigned before ``AssignAtRelease`` could assign it. The estimate aims at having the
+    order staged by its appointment and does not guarantee it, nor punctuality (companion §15).
+
+    `margin` is in seconds, 0 by default: an ``int``, ``float``, ``Decimal`` or ``Fraction``, finite and at least 0. A
+    ``bool`` or a value of another type raises ``TypeError``, a negative or non-finite one ``ValueError``.
+
+    The network and the racks do not change during a run (W16), so ``N_B``, ``t_B`` and the distances behind it are
+    computed at the first question a plant asks and kept, in a dict keyed by that plant's view (its coordinator's one
+    ``PlantView``, compared by identity): one instance may serve several plants, and keeps a reference to each plant's
+    view for its own life. Every pair without a route raises ``ValueError`` at the question. It is asked again when an
+    order is issued, an area is freed, a pallet is stored, and at its timer
+    (:data:`~simulatte.intralogistics.plant.control.AREA_ASSIGNMENT_TRIGGERS`); its answers are legal by construction,
+    as :class:`AssignAtRelease`'s are."""
+
+    listens: frozenset[StrEnum] = AREA_ASSIGNMENT_TRIGGERS
+
+    def __init__(self, margin: float | Decimal | Fraction = 0) -> None:
+        if isinstance(margin, bool) or not isinstance(margin, int | float | Decimal | Fraction):
+            raise TypeError(
+                f"AssignAtRetrievalStart: margin must be a real number of seconds (int, float, Decimal or Fraction), "
+                f"not {margin!r}"
+            )
+        value = float(margin)
+        if not math.isfinite(value) or value < 0:
+            raise ValueError(f"AssignAtRetrievalStart: margin must be finite and at least 0, not {margin!r}")
+        self.margin = value
+        self._kept: dict[PlantView, tuple[int, float]] = {}
+
+    def decide(self, view: PlantView) -> AssignArea | Wait | None:
+        free = view.free_areas()
+        if not free:
+            return None
+        now = view.now
+        later: list[float] = []
+        for order in sorted(view.eligible(), key=lambda order: (order.appointment, order.sequence)):
+            start = self.start(view, order)
+            if start <= now:
+                return AssignArea(order, free[0])
+            later.append(start)
+        return Wait(until=min(later)) if later else None
+
+    def start(self, view: PlantView, order: ShippingOrder) -> float:
+        """``start(o)`` of `order` in the plant of `view`: ``max(release, appointment - (T_B(quantity) + margin))``."""
+        n_b, t_b = self._terms(view)
+        rounds = 0
+        for column in range(-(-order.quantity // 3)):
+            rows = min(3, order.quantity - 3 * column)
+            rounds += -(-rows // n_b)
+        t_b_q = rounds * t_b
+        return max(order.release, order.appointment - (t_b_q + self.margin))
+
+    def _terms(self, view: PlantView) -> tuple[int, float]:
+        """``N_B`` and ``t_B`` of the plant of `view`, computed at its first question and kept."""
+        kept = self._kept.get(view)
+        if kept is None:
+            kept = self._kept[view] = self._measure(view)
+        return kept
+
+    @staticmethod
+    def _measure(view: PlantView) -> tuple[int, float]:
+        fleets = view.config.fleets
+        n_b = fleets.N_B
+        if n_b is None:
+            raise ValueError("AssignAtRetrievalStart: the configuration has no N_B")
+        b = fleets.B
+        # validation requires these speeds and base times of fleet B (§2.7, X-04)
+        v_unloaded = float(exact(b.v_unloaded))  # ty: ignore[invalid-argument-type]
+        v_loaded = float(exact(b.v_loaded))  # ty: ignore[invalid-argument-type]
+        t_pickup = float(exact(b.t_pickup_base))  # ty: ignore[invalid-argument-type]
+        v_lift = float(exact(b.v_lift_unloaded))  # ty: ignore[invalid-argument-type]
+        v_descent = float(exact(b.v_descent_loaded))  # ty: ignore[invalid-argument-type]
+        t_dropoff = float(exact(b.t_dropoff_base))  # ty: ignore[invalid-argument-type]
+        slots = [slot for rack in view.racks() for slot in rack.positions]
+        places = [position for area in view.areas() for position in area.positions]
+        loaded = [view.distance(slot, place, loaded=True) for slot in slots for place in places]
+        empty = [view.distance(place, slot, loaded=False) for slot in slots for place in places]
+        d_load = max((d for d in loaded if math.isfinite(d)), default=None)
+        d_empty = max((d for d in empty if math.isfinite(d)), default=None)
+        if d_load is None or d_empty is None:
+            raise ValueError(
+                "AssignAtRetrievalStart: no route between a rack slot and a staging position, so the B mission's "
+                "longest routes have no value"
+            )
+        h_max = max(view.level_height(slot) for slot in slots)
+        t_b = d_empty / v_unloaded + d_load / v_loaded + t_pickup + h_max / v_lift + h_max / v_descent + t_dropoff
+        return int(n_b), t_b
 
 
 # --- Storage (F-24, K-06) -------------------------------------------------------------------------------------------
@@ -548,7 +662,7 @@ class _NamedEnergyAware(EnergyAware):
 # --- The registry (P4-D13, W7, W57, W75) ----------------------------------------------------------------------------
 
 _BY_SLOT: tuple[tuple[str, tuple[tuple[str, type], ...]], ...] = (
-    ("area_assignment", (("AssignAtRelease", AssignAtRelease),)),
+    ("area_assignment", (("AssignAtRelease", AssignAtRelease), ("AssignAtRetrievalStart", AssignAtRetrievalStart))),
     ("storage", (("RandomFreeSlot", RandomFreeSlot), ("RandomNearestSlot", RandomNearestSlot))),
     (
         "retrieval",
@@ -578,14 +692,14 @@ REFERENCE_POLICIES: Mapping[str, Mapping[str, type]] = MappingProxyType(
     {slot: MappingProxyType(dict(entries)) for slot, entries in _BY_SLOT}
 )
 """The reference policies by slot, in the order of the plant's slots, each under its class name (P4-D13: one name per
-class, no alias), read-only: area assignment ``AssignAtRelease``; storage ``RandomFreeSlot``, ``RandomNearestSlot``;
-retrieval ``RandomPallet``, ``FifoPallet``, ``NearestPallet``, ``FarthestPallet``; missions A and B
-``OldestRequestNearestVehicle``; missions C ``ByAssignmentNearestVehicle``; rest ``NearestParking``; charging
-``ThresholdThenFull``, ``EnergyAware``; traffic ``WaitOnly``, ``StandardTrafficPolicy``; routing
-``ShortestDistanceRouter``, ``FastestRouter``, ``CongestionAwareRouter``. ``StayInPlace`` is plan 1's stock rest slot
-and not a named rest policy of the plant (W75): under a traffic controller that controls occupancy it sends a vehicle
-that ends a mission on a service node to the standard search's node, and under free flow it leaves vehicles on service
-nodes, where with the aisle rule retrieval stops; a user may still pass it as an object."""
+class, no alias), read-only: area assignment ``AssignAtRelease``, ``AssignAtRetrievalStart``; storage
+``RandomFreeSlot``, ``RandomNearestSlot``; retrieval ``RandomPallet``, ``FifoPallet``, ``NearestPallet``,
+``FarthestPallet``; missions A and B ``OldestRequestNearestVehicle``; missions C ``ByAssignmentNearestVehicle``; rest
+``NearestParking``; charging ``ThresholdThenFull``, ``EnergyAware``; traffic ``WaitOnly``, ``StandardTrafficPolicy``;
+routing ``ShortestDistanceRouter``, ``FastestRouter``, ``CongestionAwareRouter``. ``StayInPlace`` is plan 1's stock rest
+slot and not a named rest policy of the plant (W75): under a traffic controller that controls occupancy it sends a
+vehicle that ends a mission on a service node to the standard search's node, and under free flow it leaves vehicles on
+service nodes, where with the aisle rule retrieval stops; a user may still pass it as an object."""
 
 _HOME: tuple[tuple[type, str, str], ...] = tuple(
     (cls, slot, name) for slot, entries in _BY_SLOT for name, cls in entries

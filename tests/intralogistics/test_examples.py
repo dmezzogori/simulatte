@@ -192,7 +192,7 @@ def test_plant_reference_example_runs(capsys) -> None:
     runpy.run_path(str(example), run_name="__main__")
     output = capsys.readouterr().out
     assert "SR-01 with the built-in demand generator" in output
-    assert "Registry: 17 policies in 9 slots" in output
+    assert "Registry: 18 policies in 9 slots" in output
     assert "Profiles: 4 constructed in " in output
     assert "Calibration: simplified mode, target mono-SKU share 0.450, expected 0.450" in output
     assert "Expected class shares: A 0.500, B 0.300, C 0.200" in output

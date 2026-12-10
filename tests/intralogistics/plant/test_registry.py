@@ -21,6 +21,7 @@ import pytest
 from simulatte.intralogistics.plant import (
     REFERENCE_POLICIES,
     AssignAtRelease,
+    AssignAtRetrievalStart,
     ByAssignmentNearestVehicle,
     FarthestPallet,
     FifoPallet,
@@ -54,7 +55,7 @@ from tests.intralogistics.plant.support import (
 )
 
 REGISTRY = {
-    "area_assignment": {"AssignAtRelease": AssignAtRelease},
+    "area_assignment": {"AssignAtRelease": AssignAtRelease, "AssignAtRetrievalStart": AssignAtRetrievalStart},
     "storage": {"RandomFreeSlot": RandomFreeSlot, "RandomNearestSlot": RandomNearestSlot},
     "retrieval": {
         "RandomPallet": RandomPallet,

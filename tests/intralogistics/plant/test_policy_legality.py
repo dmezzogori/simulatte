@@ -366,6 +366,14 @@ def test_reference_policies_never_decide_illegally(seed: int) -> None:
     assert outcome.time > 0.0
 
 
+def test_every_registry_name_of_the_drawn_slots_is_drawn() -> None:
+    """The worlds of :data:`SEEDS` draw every registry name of every slot they draw, so that each name, W96's
+    ``AssignAtRetrievalStart`` among them, decides in some world of the suite."""
+    drawn = [world(seed).policies for seed in SEEDS]
+    for slot in SLOTS_DRAWN:
+        assert {policies[slot] for policies in drawn} == set(REFERENCE_POLICIES[slot]), slot
+
+
 def diagnosis(held: dict[str, tuple[str, ...]], requested: dict[str, tuple[str, ...]]) -> SimpleNamespace:
     """A deadlock's diagnosis as ``shape_of`` reads it."""
     return SimpleNamespace(held=tuple(held.items()), requested=tuple(requested.items()))
