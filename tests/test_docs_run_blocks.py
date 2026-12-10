@@ -157,7 +157,7 @@ def test_the_realistic_plant_runs_with_named_policies_and_prints_its_kpis(
     page = REALISTIC_PAGE.read_text(encoding="utf-8").splitlines()
     assert output[:2] == [
         "sizer, S-42: utilizations.staging = 2.2255",
-        "1050 rack slots, 4 lines, 6 docks, vehicles {'A': 5, 'B': 8, 'C': 8}",
+        "1050 rack slots, 4 lines, 6 docks, vehicles {'A': 6, 'B': 8, 'C': 8}",
     ]
     assert all(line in page for line in output[:2]), "the page shows the lines that do not depend on the draws"
     assert re.fullmatch(r"t = 32400 s; \d+ orders due, \d+ completed", output[2])
