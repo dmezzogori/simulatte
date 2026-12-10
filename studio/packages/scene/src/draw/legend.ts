@@ -292,7 +292,7 @@ export function legendSections(map: boolean): LegendSection[] {
     {
       title: "Vehicles",
       entries: [
-        { id: "moving", title: "Moving", text: "blue; also blue when at rest on its travel: stopped on its way, waiting for service or waiting to charge.", swatch: stateSwatch("moving") },
+        { id: "moving", title: "Moving", text: "blue; also when at rest on its travel: stopped on its way, waiting for service or waiting to charge.", swatch: stateSwatch("moving") },
         { id: "working", title: "Working", text: "blue, a square at the nose: in service at a holder.", swatch: stateSwatch("working") },
         { id: "waiting", title: "Waiting for traffic", text: "amber, pause bars and a dashed ring.", swatch: stateSwatch("waiting") },
         { id: "idle", title: "Idle", text: "grey.", swatch: stateSwatch("idle") },
