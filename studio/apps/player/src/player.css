@@ -101,6 +101,13 @@ output {
   max-height: calc(100% - 72px);
   font: 12px/1.35 system-ui;
   white-space: normal;
+  /* opaque: the map must not show through the swatches */
+  background: #fafbf7;
+  border: 1px solid #ccd4c7;
+}
+#legend:focus-visible {
+  outline: 2px solid #577d5b;
+  outline-offset: -2px;
 }
 #legend[hidden] {
   display: none;

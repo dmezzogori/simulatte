@@ -44,7 +44,8 @@ function App() {
     play = useRef<HTMLButtonElement>(null),
     controller = useRef<Controller | null>(null),
     file = useRef<HTMLInputElement>(null),
-    htmlAbort = useRef<AbortController | null>(null);
+    htmlAbort = useRef<AbortController | null>(null),
+    legendToggle = useRef<HTMLButtonElement>(null);
   const [name, setName] = useState("Open a recorded run"),
     [info, setInfo] = useState("Read-only simulation playback"),
     [error, setError] = useState(""),
@@ -69,6 +70,7 @@ function App() {
     };
     c.onError = setError;
     c.onLegend = setLegend;
+    c.legendToggle = legendToggle.current;
     setLegend(c.legendShown);
     let secret: string | null = null;
     try {
@@ -323,6 +325,7 @@ function App() {
             </button>
             <button onClick={() => controller.current?.focus()}>Focus</button>
             <button
+              ref={legendToggle}
               aria-pressed={legend}
               title="What the marks of the map mean"
               onClick={() => controller.current?.showLegend(!legend)}

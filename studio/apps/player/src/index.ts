@@ -32,6 +32,8 @@ detail.id = "detail";
 legend.id = "legend";
 legend.setAttribute("aria-label", "Map legend");
 legend.hidden = true;
+// it scrolls: it takes the focus so that the keyboard can scroll it, and Escape inside it hides it
+legend.tabIndex = 0;
 legendButton.setAttribute("aria-pressed", "false");
 raw.id = "raw";
 aside.append(detail, raw);
@@ -197,10 +199,19 @@ async function start() {
     playback.rate = Number(rate.value);
   };
   fit.onclick = () => scene.fit();
-  legendButton.onclick = () => {
-    legend.hidden = !legend.hidden;
-    legendButton.setAttribute("aria-pressed", String(!legend.hidden));
-    if (!legend.hidden) renderLegend(legend, !!scene.map);
+  // a hidden legend holds no swatch canvas
+  const showLegend = (on: boolean) => {
+    legend.hidden = !on;
+    legendButton.setAttribute("aria-pressed", String(on));
+    if (on) renderLegend(legend, !!scene.map);
+    else legend.replaceChildren();
+  };
+  legendButton.onclick = () => showLegend(legend.hidden);
+  legend.onkeydown = (event) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    showLegend(false);
+    legendButton.focus();
   };
   licenses.onclick = () => {
     showLicenses = !showLicenses;

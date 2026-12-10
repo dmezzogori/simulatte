@@ -1,13 +1,15 @@
 import type { Graphics } from "pixi.js";
 import type { Point } from "../project";
-import type {
-  Detail,
-  DockShape,
-  FacilityItem,
-  Fill,
-  MapNode,
-  RackShape,
-  StagingShape,
+import {
+  RACK_STRIPES_MAX,
+  rackBanded,
+  type Detail,
+  type DockShape,
+  type FacilityItem,
+  type Fill,
+  type MapNode,
+  type RackShape,
+  type StagingShape,
 } from "../map/model";
 import type { FacilityBox, Rect } from "./facility";
 import { PALETTE } from "./palette";
@@ -43,7 +45,6 @@ const CAB_WIDTH = 0.8;
 const CAB_GAP = 0.1;
 const WINDSCREEN_MIN_PX = 7;
 /** The most slots of a rack drawn one by one at true size; a larger one is drawn in groups, as at symbol level. */
-const MAX_STRIPES = 200_000;
 
 /** A verticals' range of a rack at symbol level: `[from, to)`, with its occupied slots and all of them. */
 export interface RackGroup {
@@ -178,7 +179,7 @@ interface RackLocal {
 function rackLocal(item: FacilityItem, shape: RackShape): RackLocal {
   const { bayWidth, depth, aisleWidth, sides } = shape;
   const half = item.width / 2;
-  if (bayWidth === null || depth === null || aisleWidth === null || sides.length === 0)
+  if (!rackBanded(shape) || bayWidth === null || depth === null || aisleWidth === null)
     return {
       known: false,
       half,
@@ -413,9 +414,9 @@ const barQuad = (o: Origin, hw: number, hh: number, px: number, fraction: number
 const slotOf = (shape: RackShape, vertical: number, side: number, level: number): number =>
   (vertical * shape.sides.length + side) * shape.levels.length + level;
 
-/** Rack slots are drawn one by one at true size, unless there are more than `MAX_STRIPES`. */
+/** Rack slots are drawn one by one at true size, unless there are more than `RACK_STRIPES_MAX`. */
 const stripesOf = (shape: RackShape, detail: Detail): boolean =>
-  detail === "true" && shape.verticals * shape.sides.length * shape.levels.length <= MAX_STRIPES;
+  detail === "true" && shape.verticals * shape.sides.length * shape.levels.length <= RACK_STRIPES_MAX;
 
 /** The rectangle of a slot's stripe in the frame: along its cell, across its level's share of the band. */
 function stripe(band: Band, depth: number, levels: number, level: number, cell: { a0: number; a1: number }) {

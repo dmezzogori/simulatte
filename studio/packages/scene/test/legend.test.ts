@@ -98,9 +98,13 @@ describe("the pen", () => {
 });
 
 describe("the legend's entries", () => {
-  it("cover the vehicles, pallets, traffic, the warehouse and the trail for a recording with a map", () => {
-    expect(legendSections(true).map((s) => s.title)).toEqual(["Vehicles", "Pallets", "Traffic", "Warehouse", "Scene"]);
+  it("cover the warehouse first (the rack's rule), then the vehicles, pallets, traffic and the trail, for a recording with a map", () => {
+    expect(legendSections(true).map((s) => s.title)).toEqual(["Warehouse", "Vehicles", "Pallets", "Traffic", "Scene"]);
     expect(ENTRIES.map((e) => e.id)).toEqual([
+      "rack",
+      "truck",
+      "dock",
+      "yard",
       "moving",
       "working",
       "waiting",
@@ -114,10 +118,6 @@ describe("the legend's entries", () => {
       "lane",
       "held",
       "wait",
-      "rack",
-      "truck",
-      "dock",
-      "yard",
       "trail",
     ]);
   });
@@ -129,6 +129,10 @@ describe("the legend's entries", () => {
     expect(text).toContain("one rack is the two faces of one aisle");
     expect(text).toContain("a band's rows are the rack's levels side by side, level 0 (the floor) by the aisle");
     expect(entry("lane").text).toContain("Its width is nominal");
+    expect(text).toContain("over all its levels and both faces, so the two bands of a group show the same fill");
+    expect(entry("truck").text).toContain("In a plant the dock's count names the order it serves and its progress; otherwise the truck");
+    expect(entry("moving").text).toContain("waiting for service or waiting to charge");
+    expect(entry("fleets").text).toContain("the colours repeat after six fleets");
   });
 });
 
@@ -201,7 +205,14 @@ describe("the swatches", () => {
     expect(at("aisle")).toEqual([0]);
     expect(Math.max(...at("level 0"))).toBeLessThan(Math.min(...at("level 1")));
     expect(Math.max(...at("level 1"))).toBeLessThan(Math.min(...at("level 2")));
-    expect(labels.map((l) => l.text)).toEqual(expect.arrayContaining(["left face", "right face"]));
+    // the one pallet at level 2 is a left slot (index 8 = (vertical 1 * 2 sides + side 0) * 3 levels + level 2): it is
+    // painted on the side that the label "left face" names, and nothing at level 2 is painted on the other
+    expect(LEGEND_RACK.slots[8]).toBe(1);
+    expect(LEGEND_RACK.slots.filter((state, i) => i % levels.length === 2 && state !== 0)).toEqual([1]);
+    const face = (text: string) => Math.sign(labels.find((l) => l.text === text)!.y);
+    expect(within(2, face("left face") as 1 | -1)).toBe(true);
+    expect(within(2, face("right face") as 1 | -1)).toBe(false);
+    expect(face("left face")).toBe(-face("right face"));
   });
 
   it("are drawn at the device's ratio, in the map's frame, with their labels in pixels", () => {

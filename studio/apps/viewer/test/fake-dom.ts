@@ -36,6 +36,8 @@ export class FakeElement {
   onclick: (() => void) | null = null;
   oninput: (() => void) | null = null;
   onchange: (() => void) | null = null;
+  onkeydown: ((event: { key: string; stopPropagation(): void }) => void) | null = null;
+  tabIndex = -1;
   constructor(tag: string) {
     this.tagName = tag.toUpperCase();
   }

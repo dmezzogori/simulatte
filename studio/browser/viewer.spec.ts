@@ -250,6 +250,15 @@ test("the map's legend is hidden until shown, keeps clear of the scale bar and i
   await page.getByRole("button", { name: "Hide the legend", exact: true }).click();
   await expect(legend).toBeHidden();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  // the focus goes back to the toolbar's toggle, and a hidden legend holds no swatch: the scene's canvas is alone
+  await expect(toggle).toBeFocused();
+  await expect(page.locator(".scene-host canvas")).toHaveCount(1);
+  // Escape inside the legend hides it too
+  await toggle.click();
+  await legend.focus();
+  await page.keyboard.press("Escape");
+  await expect(legend).toBeHidden();
+  await expect(toggle).toBeFocused();
 });
 
 test("the Overview panel written while it was hidden shows the current frame when its tab is chosen", async ({ page }) => {
@@ -350,6 +359,7 @@ test("a vehicle chosen in the entity list shows its readable detail, and the off
   await expect(offline.locator("#legend canvas").first()).toBeVisible();
   await offline.getByRole("button", { name: "Legend", exact: true }).click();
   await expect(offline.locator("#legend")).toBeHidden();
+  await expect(offline.locator("canvas")).toHaveCount(1);
   expect(requests).toEqual([]);
   expect(errors).toEqual([]);
 });

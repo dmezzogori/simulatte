@@ -100,6 +100,8 @@ export class Controller {
   onError: ((message: string) => void) | null = null;
   /** Told when the legend is shown or hidden, by the toolbar or by the legend's own button. */
   onLegend: ((shown: boolean) => void) | null = null;
+  /** The toolbar's legend button, which takes the focus back when the legend hides itself (its button, Escape). */
+  legendToggle: HTMLElement | null = null;
   constructor(
     host: HTMLElement,
     readonly timeline: HTMLInputElement,
@@ -110,7 +112,11 @@ export class Controller {
     const scene = el("div", undefined, "scene-host");
     this.#panels.set("scene", scene);
     // the map's legend (D1), over the scene; hidden until shown, then remembered
-    this.#legend = createMapLegend((shown) => this.onLegend?.(shown));
+    this.#legend = createMapLegend(
+      (shown) => this.onLegend?.(shown),
+      undefined,
+      () => this.legendToggle?.focus(),
+    );
     scene.append(this.#legend.element);
     this.#overview = createOverviewPanel(() => this.refreshOverview());
     this.#panels.set("overview", this.#overview.element);

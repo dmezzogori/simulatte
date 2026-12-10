@@ -259,16 +259,40 @@ const TRAIL: LegendEntry = {
 };
 
 /**
- * The sections of the legend: for a recording with a map, its vehicles, pallets, traffic and warehouse, then the
- * trail; without a map, the trail alone.
+ * The sections of the legend: for a recording with a map, the warehouse first (the rack's rule, D1), then its
+ * vehicles, pallets and traffic, then the trail; without a map, the trail alone.
  */
 export function legendSections(map: boolean): LegendSection[] {
   if (!map) return [{ title: "Scene", entries: [TRAIL] }];
   return [
     {
+      title: "Warehouse",
+      entries: [
+        {
+          id: "rack",
+          title: "Rack",
+          text: "one rack is the two faces of one aisle: a band on each side of it. Seen from above, a band's rows are the rack's levels side by side, level 0 (the floor) by the aisle and the higher levels further out. At true size each slot is drawn: filled when it holds a pallet, outlined when reserved. Zoomed out, neighbouring verticals are merged and each group fills from the back edge toward the aisle with its share of pallets over all its levels and both faces, so the two bands of a group show the same fill.",
+          swatch: rackSwatch(),
+        },
+        {
+          id: "truck",
+          title: "Truck at a dock",
+          text: "violet, its cab at the dock's closed end; the trailer fills with brown from the cab as pallets are loaded. In a plant the dock's count names the order it serves and its progress; otherwise the truck and the pallets in its bed.",
+          swatch: dockSwatch(true, 2 / 3),
+        },
+        { id: "dock", title: "Empty dock", text: "its bracket alone, open toward its node.", swatch: dockSwatch(false) },
+        {
+          id: "yard",
+          title: "yard · N trucks",
+          text: "in a plant, beyond the closed ends of the docks: the trucks waiting in the yard for a dock. At true size this truck stands beside it.",
+          swatch: yardSwatch(),
+        },
+      ],
+    },
+    {
       title: "Vehicles",
       entries: [
-        { id: "moving", title: "Moving", text: "blue; also a vehicle stopped on its way.", swatch: stateSwatch("moving") },
+        { id: "moving", title: "Moving", text: "blue; also blue when at rest on its travel: stopped on its way, waiting for service or waiting to charge.", swatch: stateSwatch("moving") },
         { id: "working", title: "Working", text: "blue, a square at the nose: in service at a holder.", swatch: stateSwatch("working") },
         { id: "waiting", title: "Waiting for traffic", text: "amber, pause bars and a dashed ring.", swatch: stateSwatch("waiting") },
         { id: "idle", title: "Idle", text: "grey.", swatch: stateSwatch("idle") },
@@ -283,7 +307,7 @@ export function legendSections(map: boolean): LegendSection[] {
         {
           id: "fleets",
           title: "Fleet stripe",
-          text: "a stripe at the tail in the colour of its fleet, these colours in the order of the fleets' ids; no stripe when the recording has one fleet.",
+          text: "a stripe at the tail in the colour of its fleet, these colours in the order of the fleets' ids; the colours repeat after six fleets; no stripe when the recording has one fleet.",
           swatch: fleetSwatch(),
         },
       ],
@@ -325,30 +349,6 @@ export function legendSections(map: boolean): LegendSection[] {
           title: "Wait line",
           text: "dashed amber, from a waiting vehicle to the first of its blockers known when the wait began; a cycle of them is a deadlock.",
           swatch: waitSwatch(),
-        },
-      ],
-    },
-    {
-      title: "Warehouse",
-      entries: [
-        {
-          id: "rack",
-          title: "Rack",
-          text: "one rack is the two faces of one aisle: a band on each side of it. Seen from above, a band's rows are the rack's levels side by side, level 0 (the floor) by the aisle and the higher levels further out. At true size each slot is drawn: filled when it holds a pallet, outlined when reserved. Zoomed out, neighbouring verticals are merged and each group fills from the back edge toward the aisle with its share of pallets over all its levels.",
-          swatch: rackSwatch(),
-        },
-        {
-          id: "truck",
-          title: "Truck at a dock",
-          text: "violet, its cab at the dock's closed end; the trailer fills with brown from the cab as pallets are loaded. The dock's count names the order it serves.",
-          swatch: dockSwatch(true, 2 / 3),
-        },
-        { id: "dock", title: "Empty dock", text: "its bracket alone, open toward its node.", swatch: dockSwatch(false) },
-        {
-          id: "yard",
-          title: "yard · N trucks",
-          text: "in a plant, beyond the closed ends of the docks: the trucks waiting in the yard for a dock. At true size this truck stands beside it.",
-          swatch: yardSwatch(),
         },
       ],
     },

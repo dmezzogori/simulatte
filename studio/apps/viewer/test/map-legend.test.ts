@@ -46,8 +46,12 @@ describe("the map's legend", () => {
     legend.show(true);
     expect(fake(legend.element).hidden).toBe(false);
     expect(storage.values.get(LEGEND_KEY)).toBe("1");
-    expect(sections(legend.element)).toEqual(["Vehicles", "Pallets", "Traffic", "Warehouse", "Scene"]);
+    expect(sections(legend.element)).toEqual(["Warehouse", "Vehicles", "Pallets", "Traffic", "Scene"]);
     expect(entries(legend.element)).toEqual([
+      "rack",
+      "truck",
+      "dock",
+      "yard",
       "moving",
       "working",
       "waiting",
@@ -61,10 +65,6 @@ describe("the map's legend", () => {
       "lane",
       "held",
       "wait",
-      "rack",
-      "truck",
-      "dock",
-      "yard",
       "trail",
     ]);
     const rack = body(legend.element).querySelector('.legend-entry[data-entry="rack"]')!;
@@ -76,6 +76,31 @@ describe("the map's legend", () => {
     expect(fake(legend.element).hidden).toBe(true);
     expect(storage.values.get(LEGEND_KEY)).toBe("0");
     expect(heard).toEqual([true, false]);
+  });
+
+  it("holds no swatch once hidden, and gives the focus back when it hides itself", () => {
+    let dismissed = 0;
+    const legend = createMapLegend(() => {}, memory(), () => dismissed++);
+    legend.setMap(true);
+    expect(fake(legend.element).tabIndex).toBe(0);
+    legend.show(true);
+    expect(body(legend.element).querySelectorAll("canvas").length).toBeGreaterThan(0);
+    // hidden from the toolbar: the focus stays where it is
+    legend.show(false);
+    expect(body(legend.element).childNodes).toEqual([]);
+    expect(dismissed).toBe(0);
+    // Escape inside the panel hides it and gives the focus back; another key does nothing
+    legend.show(true);
+    let stopped = false;
+    fake(legend.element).onkeydown!({ key: "a", stopPropagation: () => (stopped = true) });
+    expect([legend.shown, stopped]).toEqual([true, false]);
+    fake(legend.element).onkeydown!({ key: "Escape", stopPropagation: () => (stopped = true) });
+    expect([legend.shown, stopped, dismissed]).toEqual([false, true, 1]);
+    expect(body(legend.element).childNodes).toEqual([]);
+    // so does its own button
+    legend.show(true);
+    fake(legend.element).querySelector('button[aria-label="Hide the legend"]')!.onclick!();
+    expect([legend.shown, dismissed]).toEqual([false, 2]);
   });
 
   it("opens shown when it was left shown", () => {
