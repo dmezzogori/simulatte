@@ -1,8 +1,8 @@
 import type { Graphics } from "pixi.js";
 import type { Point } from "../project";
 import {
-  RACK_STRIPES_MAX,
   rackBanded,
+  rackStriped,
   type Detail,
   type DockShape,
   type FacilityItem,
@@ -44,8 +44,6 @@ const CAB_MAX_SHARE = 0.35;
 const CAB_WIDTH = 0.8;
 const CAB_GAP = 0.1;
 const WINDSCREEN_MIN_PX = 7;
-/** The most slots of a rack drawn one by one at true size; a larger one is drawn in groups, as at symbol level. */
-
 /** A verticals' range of a rack at symbol level: `[from, to)`, with its occupied slots and all of them. */
 export interface RackGroup {
   from: number;
@@ -414,9 +412,8 @@ const barQuad = (o: Origin, hw: number, hh: number, px: number, fraction: number
 const slotOf = (shape: RackShape, vertical: number, side: number, level: number): number =>
   (vertical * shape.sides.length + side) * shape.levels.length + level;
 
-/** Rack slots are drawn one by one at true size, unless there are more than `RACK_STRIPES_MAX`. */
-const stripesOf = (shape: RackShape, detail: Detail): boolean =>
-  detail === "true" && shape.verticals * shape.sides.length * shape.levels.length <= RACK_STRIPES_MAX;
+/** Rack slots are drawn one by one at true size, unless there are more than `RACK_STRIPES_MAX` (`rackStriped`). */
+const stripesOf = (shape: RackShape, detail: Detail): boolean => detail === "true" && rackStriped(shape);
 
 /** The rectangle of a slot's stripe in the frame: along its cell, across its level's share of the band. */
 function stripe(band: Band, depth: number, levels: number, level: number, cell: { a0: number; a1: number }) {
