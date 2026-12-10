@@ -179,7 +179,7 @@ def test_utilization_counts_the_five_busy_states() -> None:
 
 
 def _host_members() -> set[str]:
-    tree = ast.parse(Path(travel_module.__file__).read_text())
+    tree = ast.parse(Path(travel_module.__file__).read_text(encoding="utf-8"))
     (protocol,) = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name == "TravelHost"]
     return {node.name for node in protocol.body if isinstance(node, ast.FunctionDef)}
 
@@ -202,7 +202,7 @@ def test_the_executor_reads_its_host_only() -> None:
         "may_give_up",
         "give_ups",
     }
-    tree = ast.parse(Path(travel_module.__file__).read_text())
+    tree = ast.parse(Path(travel_module.__file__).read_text(encoding="utf-8"))
     read: set[str] = set()
     names: set[str] = set()
     for node in ast.walk(tree):
@@ -395,7 +395,7 @@ def test_a_travel_reads_the_cargo_only_through_load_weight_and_loaded(monkeypatc
     assert w.hooks("A").loaded() is True
     assert policy.loaded == [("A", True)]
     assert router.weights and set(router.weights) == {7.5}
-    tree = ast.parse(Path(travel_module.__file__).read_text())
+    tree = ast.parse(Path(travel_module.__file__).read_text(encoding="utf-8"))
     read = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
     assert "pallet" not in read
 

@@ -199,7 +199,7 @@ def compare(fixture: Path, found: Recorded, *, by_vertical: bool = False) -> Com
       equals the fixture's, each ``unordered`` pair in either order;
     - the counts agree (T-01 to T-07, A-13, A-33): missions by type, traffic waits, lane waits, operational and stuck
       waits during order 1's missions, the yard wait, the truck's pallets."""
-    chronology = json.loads(fixture.read_text())
+    chronology = json.loads(fixture.read_text(encoding="utf-8"))
     events = chronology["events"]
     plant = found.plant
     labels = labelled(found, chronology, by_vertical=by_vertical)
@@ -369,7 +369,7 @@ def test_ac55_sr01_order_1_matches_its_chronology() -> None:
       ``O_W`` is order 1 alone, gives ``orders_due`` 1, ``orders_completed`` 1, ``lateness_mean``, ``dock_stay_count``
       1 with ``dock_stay_mean``, ``c_missions`` 6 with ``c_mission_time_mean`` of the chronology, and the yard waits
       ended in that window (orders 1 and 2), each from the run's events."""
-    assert len(json.loads(FIXTURE.read_text())["events"]) == 171
+    assert len(json.loads(FIXTURE.read_text(encoding="utf-8"))["events"]) == 171
     found = run_sr01(aisle_rule=False, kpis=True)
     plant, env = found.plant, found.plant.env
     assert env.now == plant.horizon == 3600.0 and env.failure is None

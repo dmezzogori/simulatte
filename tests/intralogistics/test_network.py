@@ -627,7 +627,7 @@ class TestImports:
 
         import simulatte.intralogistics.network as module
 
-        tree = ast.parse(Path(module.__file__).read_text())
+        tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
         imported = {
             node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module is not None
         } | {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}

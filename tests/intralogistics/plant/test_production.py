@@ -630,7 +630,7 @@ def rng_calls() -> dict[str, list[str]]:
     argument."""
     found: dict[str, list[str]] = {}
     for path in sorted(PLANT_DIR.glob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text())):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "rng":
                 found.setdefault(path.name, []).append(ast.unparse(node.args[0]) if node.args else "")
     return found
@@ -645,7 +645,7 @@ def test_the_streams_are_drawn_in_three_modules_only() -> None:
     assert found.get("builder.py") == ["'policy.' + name"]  # each slot's own stream (R-02)
     others = {module: arguments for module, arguments in found.items() if module not in RNG_MODULES}
     assert others == {}  # every other module of the package calls none
-    sources = [path for path in PLANT_DIR.glob("*.py") if '"plant.line_choice"' in path.read_text()]
+    sources = [path for path in PLANT_DIR.glob("*.py") if '"plant.line_choice"' in path.read_text(encoding="utf-8")]
     assert [path.name for path in sources] == ["production.py"]
 
 

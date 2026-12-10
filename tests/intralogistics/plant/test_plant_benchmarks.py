@@ -88,7 +88,7 @@ def test_plant_deadlock_survey_runs_two_seeds(tmp_path: Path, capsys: pytest.Cap
     assert plant_deadlock_survey.main([*argv, "--trace", "20261129", "--trace-dir", str(traces)]) == 0
     printed = capsys.readouterr().out
     assert "a fresh process per run" in printed and printed.rstrip().endswith("exit status 0")
-    rows = [json.loads(line) for line in out.read_text().splitlines()]
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
     assert [(row["family"], row["part"], row["seed"], row["outcome"]) for row in rows] == [
         ("sr03a-d", "constant", 20261129, "completed"),
         ("sr03a-drawn", "random", 9960400, "completed"),
@@ -239,6 +239,7 @@ def test_a_deadlock_across_two_fleets_is_counted_once() -> None:
     assert (count.resolved, count.unresolved) == (1, 1)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="the caller's timer is ITIMER_REAL, which exists on POSIX only")
 def test_the_swap_runs_in_this_process_and_keeps_the_callers_timer(capsys: pytest.CaptureFixture[str]) -> None:
     """``--in-process`` runs W84's swap case here under ``StandardTrafficPolicy``: each of the three delays reaches its
     horizon with one deadlock resolved; the swap attaches no collector, so its waits print ``-`` and not 0. The caller's
@@ -268,7 +269,7 @@ def _load_row(tmp_path: Path, capsys: pytest.CaptureFixture[str], *flags: str) -
     assert plant_load.main([*argv, *flags]) == 0
     printed = capsys.readouterr().out
     assert "a fresh process per run" in printed and printed.rstrip().endswith("exit status 0")
-    (row,) = [json.loads(line) for line in out.read_text().splitlines()]
+    (row,) = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
     assert (row["seed"], row["outcome"], row["end"], row["invariants"]) == (20261129, "completed", 200000.0, True)
     assert row["horizon"] == 200000.0 and row["window"] == 200000.0 and row["traffic"] == "wait-only"
     assert row["standstill"] == {"stuck_and_open": False, "open_or_idle": False}
@@ -339,7 +340,7 @@ def test_plant_load_records_a_cut_run(tmp_path: Path, capsys: pytest.CaptureFixt
     cap) and the instant it reached, and both the batch's report and ``--summary`` print it."""
     out = tmp_path / "cut.jsonl"
     assert plant_load.main(["--seeds", "20261129", "--limit", "3", "--out", str(out)]) == 0
-    (row,) = [json.loads(line) for line in out.read_text().splitlines()]
+    (row,) = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
     assert row["outcome"] == "cut" and row["step_cap"] == plant_load.STEPS
     assert 0 < row["steps"] < row["step_cap"] and 0.0 < row["end"] < row["horizon"] == plant_load.T_1
     assert row["steps_per_second"] == pytest.approx(row["steps"] / row["wall"], rel=1e-12)
@@ -429,10 +430,10 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
     ]
     assert plant_reference_table.main(argv) == 0
     captured = capsys.readouterr()
-    assert captured.out == out.read_text() and "exit status 0" in captured.err
+    assert captured.out == out.read_text(encoding="utf-8") and "exit status 0" in captured.err
     for heading in ("**Runs**", "**Orders, missions and the lines' wait**", "**Fleets and traffic**"):
         assert heading in captured.out
-    rows = [json.loads(line) for line in runs.read_text().splitlines()]
+    rows = [json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines()]
     assert [(row["scenario"], row["outcome"], row["end"]) for row in rows] == [
         ("SR-01", "completed", 3600.0),
         ("SR-02", "completed", 3600.0),
@@ -449,7 +450,13 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
     )
     assert sr01.endswith("| 0 / 0 | - |") and not sr02.endswith("| - |")
     # W93: the rows of the two KPI tables (no platform column; fixed demand) are the guide's reference table's
-    guide = Path(plant_reference_table.__file__).resolve().parents[1].joinpath("docs/guides/plant.md").read_text()
+    guide = (
+        Path(plant_reference_table.__file__)
+        .resolve()
+        .parents[1]
+        .joinpath("docs/guides/plant.md")
+        .read_text(encoding="utf-8")
+    )
     kpi_rows = [line for line in captured.out.split("**Orders, missions")[1].splitlines() if line.startswith("| SR-0")]
     assert len(kpi_rows) == 4 and all(row in guide for row in kpi_rows)
 

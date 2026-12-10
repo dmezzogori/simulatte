@@ -124,7 +124,7 @@ PINNED_1_0 = {
 @pytest.mark.parametrize("name", sorted(PINNED_1_0))
 def test_1_0_file_loads_unchanged_and_keeps_its_hashes(name, tmp_path):
     path = FIXTURES / f"{name}.json"
-    result = Layout.from_dict(Environment(), json.loads(path.read_text())).prepare()
+    result = Layout.from_dict(Environment(), json.loads(path.read_text(encoding="utf-8"))).prepare()
     assert result.bundle.schema_version == "1.0"
     assert (result.physical_hash, result.full_hash, result.layers_hash) == PINNED_1_0[name]
     assert set(result.bundle["network"] or ()) <= {
@@ -141,7 +141,7 @@ def test_1_0_file_loads_unchanged_and_keeps_its_hashes(name, tmp_path):
     again = tmp_path / "again.json"
     save_layout(again, load_layout(saved))
     assert saved.read_bytes() == again.read_bytes()
-    assert json.loads(saved.read_text())["schema_version"] == "1.0"
+    assert json.loads(saved.read_text(encoding="utf-8"))["schema_version"] == "1.0"
 
 
 FIELD_FIXTURES = ("valid-traffic-lanes", "valid-traffic-explicit", "valid-traffic-lattice")
@@ -149,11 +149,11 @@ FIELD_FIXTURES = ("valid-traffic-lanes", "valid-traffic-explicit", "valid-traffi
 
 @pytest.mark.parametrize("name", FIELD_FIXTURES)
 def test_1_1_file_round_trips_through_save_and_load(name, tmp_path):
-    original = json.loads((FIXTURES / f"{name}.json").read_text())
+    original = json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
     layer = load_layout(FIXTURES / f"{name}.json")
     path = tmp_path / "layout.json"
     save_layout(path, layer)
-    saved = json.loads(path.read_text())
+    saved = json.loads(path.read_text(encoding="utf-8"))
     assert saved == original and saved["schema_version"] == "1.1"
     assert load_layout(path).to_dict() == original
 
@@ -181,21 +181,21 @@ def test_each_new_field_round_trips_alone(tmp_path):
     for label, patch in cases.items():
         path = tmp_path / "one.json"
         save_layout(path, FileLayer({"schema_version": "1.1", **patch}))
-        assert json.loads(path.read_text())["schema_version"] == "1.1", label
+        assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == "1.1", label
         assert load_layout(path).to_dict() == {"schema_version": "1.1", **patch}, label
 
 
 def test_save_writes_1_1_only_when_a_1_1_field_is_present(tmp_path):
     path = tmp_path / "layout.json"
     save_layout(path, FileLayer({"schema_version": "1.1", "network": {"type": "explicit"}}))
-    assert json.loads(path.read_text())["schema_version"] == "1.0"
+    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == "1.0"
     save_layout(path, FileLayer({"schema_version": "1.0", "network": {"type": "explicit"}}))
-    assert json.loads(path.read_text())["schema_version"] == "1.0"
+    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == "1.0"
     save_layout(path, FileLayer({"schema_version": "1.1", "network": {"type": "explicit", "block_length": 1}}))
-    assert json.loads(path.read_text())["schema_version"] == "1.1"
+    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == "1.1"
     layout = Layout.from_dict(Environment(), {"schema_version": "1.1", "network": {"type": "explicit", "zones": {}}})
     layout.save(path)
-    assert json.loads(path.read_text())["schema_version"] == "1.1"
+    assert json.loads(path.read_text(encoding="utf-8"))["schema_version"] == "1.1"
 
 
 USES_1_1 = {
@@ -234,7 +234,7 @@ USES_1_1 = {
 def test_1_0_file_with_a_1_1_field_fails_at_load_naming_the_field(label, tmp_path):
     patch, field = USES_1_1[label]
     path = tmp_path / "layout.json"
-    path.write_text(json.dumps({"schema_version": "1.0", **patch}))
+    path.write_text(json.dumps({"schema_version": "1.0", **patch}), encoding="utf-8")
     with pytest.raises(LayoutError, match=field) as caught:
         load_layout(path)
     assert "1.0" in str(caught.value) and "1.1" in str(caught.value)
@@ -1098,7 +1098,7 @@ def test_the_bundle_carries_the_generated_nodes():
     "name", ["invalid-zone-capacity", "invalid-zone-field", "invalid-block-length", "invalid-passing"]
 )
 def test_invalid_traffic_fields_are_schema_errors(name):
-    value = json.loads((FIXTURES / f"{name}.json").read_text())
+    value = json.loads((FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
     assert not Draft202012Validator(schema()).is_valid(value)
     with pytest.raises(LayoutError) as caught:
         parse_patch(value)

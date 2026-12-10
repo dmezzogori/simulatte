@@ -185,7 +185,7 @@ PINNED_BUNDLES = {
 def _pinned_model(name):
     if not name.startswith("code:"):
         path = Path(__file__).parents[1] / "fixtures" / "layout" / f"{name}.json"
-        return Layout.from_dict(Environment(), json.loads(path.read_text()))
+        return Layout.from_dict(Environment(), json.loads(path.read_text(encoding="utf-8")))
     if name == "code:line":
         return line(Environment())
     if name == "code:system":

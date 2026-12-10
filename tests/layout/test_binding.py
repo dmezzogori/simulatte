@@ -860,7 +860,7 @@ def test_a_kind_registered_by_a_test_is_bound_and_listed_as_a_target(monkeypatch
 
 
 def test_bind_components_has_no_isinstance_chain():
-    source = Path(binding.__file__).read_text()
+    source = Path(binding.__file__).read_text(encoding="utf-8")
     function = next(
         node
         for node in ast.walk(ast.parse(source))

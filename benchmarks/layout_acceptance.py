@@ -19,7 +19,6 @@ import math
 from pathlib import Path
 import platform
 import re
-import resource
 import sys
 import tempfile
 import time
@@ -52,7 +51,7 @@ def model(*, rotation=90, width=6, file=None, record=None):
     if file is None:
         layout = Layout.from_dict(env, patch)
     else:
-        file.write_text(json.dumps(patch))
+        file.write_text(json.dumps(patch), encoding="utf-8")
         layout = Layout(env, file=file)
     hall = Server(env=env, capacity=1, name="hall")
     # Remote obstacle tests transformed geometry without changing the transport path.
@@ -114,6 +113,7 @@ def fixture(*, rotation=90, width=6, file=None, record=None):
 
 def preparation(nodes, memory):
     """Exactly 1k/10k nodes in a 4-neighbor grid, no obstacles or consumers."""
+    import resource  # POSIX only, so imported here and not at the top of the module
     import tracemalloc  # CPython-only probe; PyPy fixtures need no tracemalloc extension.
 
     assert nodes in (1000, 10000)
@@ -175,12 +175,14 @@ def package_smoke(guide):
         assert importlib.util.find_spec(name) is None, f"unexpected optional package: {name}"
     assert str(Path(simulatte.__file__).resolve()).startswith(str(Path(sys.prefix).resolve()))
     schema = json.loads(
-        importlib.resources.files("simulatte.layout.schema").joinpath("layout-v1.schema.json").read_text()
+        importlib.resources.files("simulatte.layout.schema")
+        .joinpath("layout-v1.schema.json")
+        .read_text(encoding="utf-8")
     )
     assert schema["$schema"]
     with tempfile.TemporaryDirectory() as directory:
         result = fixture(record=Path(directory) / "roundtrip.simtrace")
-    blocks = re.findall(r"```python(?: \{ \.run \})?\n(.*?)\n```", guide.read_text(), re.DOTALL)
+    blocks = re.findall(r"```python(?: \{ \.run \})?\n(.*?)\n```", guide.read_text(encoding="utf-8"), re.DOTALL)
     assert len(blocks) == 8
     for block in blocks:
         exec(compile(block, str(guide), "exec"), {"__name__": "__main__"})

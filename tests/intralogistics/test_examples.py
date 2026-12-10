@@ -170,7 +170,7 @@ def test_the_plant_guide_builds_the_configuration_of_the_example() -> None:
     defaults filled: they differ only in what the example states and the guide leaves to the defaults (the custom
     composer, which a demand trace does not read, and ``replication_count``)."""
     root = Path(__file__).resolve().parents[2]
-    guide = (root / "docs" / "guides" / "plant.md").read_text()
+    guide = (root / "docs" / "guides" / "plant.md").read_text(encoding="utf-8")
     block = re.search(r"```python \{ \.run \}\n(.*?)\n```", guide, re.DOTALL)
     assert block is not None
     namespace: dict = {"__name__": "__main__"}

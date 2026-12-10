@@ -42,7 +42,7 @@ def test_the_constructor_on_a_fresh_environment_is_its_layout(tmp_path: Path) ->
     layout = Layout(env)
     assert env.layout is layout
     path = tmp_path / "layout.json"
-    path.write_text('{"schema_version": "1.0"}')
+    path.write_text('{"schema_version": "1.0"}', encoding="utf-8")
     from_file = Environment()
     layout = Layout(from_file, file=path)
     assert from_file.layout is layout
@@ -53,7 +53,7 @@ def test_the_constructor_on_a_fresh_environment_is_its_layout(tmp_path: Path) ->
 
 def test_constructor_after_first_use_raises(tmp_path: Path) -> None:
     path = tmp_path / "layout.json"
-    path.write_text('{"schema_version": "1.0"}')
+    path.write_text('{"schema_version": "1.0"}', encoding="utf-8")
     env = Environment()
     first = env.layout
     for create in (lambda: Layout(env, file=path), lambda: Layout.from_dict(env, {"schema_version": "1.0"})):

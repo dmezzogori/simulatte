@@ -321,7 +321,8 @@ def test_facade_file_roundtrip_load_once_flows_and_validation(tmp_path):
     server = Server(env=env, capacity=1, name="machine")
     path = tmp_path / "layout.json"
     path.write_text(
-        json.dumps({"schema_version": "1.0", "placements": {"machine": {"kind": "server", "position": [4, 5, 0]}}})
+        json.dumps({"schema_version": "1.0", "placements": {"machine": {"kind": "server", "position": [4, 5, 0]}}}),
+        encoding="utf-8",
     )
     layout = Layout(env, file=path)
     layout.flow([server, "future"])
@@ -330,11 +331,11 @@ def test_facade_file_roundtrip_load_once_flows_and_validation(tmp_path):
     layout.set_network(Lattice((0, 0, 1, 0)))
     layout.override(NetworkOverride("first", {"kind": "row", "j": 0}, {"capacity": 2}))
     layout.override(NetworkOverride("second", {"kind": "column", "i": 1}, {"capacity": 3}))
-    path.write_text('{"schema_version":"1.0"}')
+    path.write_text('{"schema_version":"1.0"}', encoding="utf-8")
     assert "machine" in layout.to_dict()["placements"]  # loaded once
     layout.save(path)
     layout.load(path)
-    assert json.loads(path.read_text()) == layout.to_dict()
+    assert json.loads(path.read_text(encoding="utf-8")) == layout.to_dict()
     result = layout.prepare()
     assert result.values.data["placements"]["machine"]["position"] == (4, 5, 0)
     assert result.auto.topology.flows == (("machine", "future"),)

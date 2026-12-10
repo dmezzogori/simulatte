@@ -164,7 +164,7 @@ def test_no_builtin_sum_of_floats() -> None:
     for name in DRAW_MODULES:
         path = PLANT_DIR / name
         assert path.exists(), f"{name} is listed in DRAW_MODULES and does not exist"
-        assert rule_violations(path.read_text(), name) == [], name
+        assert rule_violations(path.read_text(encoding="utf-8"), name) == [], name
 
 
 def test_w80_the_policy_modules_read_only_the_view_and_draw_by_random() -> None:
@@ -173,7 +173,7 @@ def test_w80_the_policy_modules_read_only_the_view_and_draw_by_random() -> None:
     for name in POLICY_MODULES:
         path = PLANT_DIR / name
         assert path.exists(), f"{name} is listed in POLICY_MODULES and does not exist"
-        assert policy_violations(path.read_text()) == [], name
+        assert policy_violations(path.read_text(encoding="utf-8")) == [], name
 
 
 def test_forbidden_reads_finds_an_environment_reached_through_a_holder() -> None:
@@ -187,7 +187,7 @@ def test_forbidden_reads_finds_an_environment_reached_through_a_holder() -> None
     ]
     examples = Path(__file__).resolve().parents[3] / "examples"
     for name in ("plant_warehouse.py", "plant_reference.py", "plant_user_policy.py"):
-        assert forbidden_reads((examples / name).read_text()) == [], name
+        assert forbidden_reads((examples / name).read_text(encoding="utf-8")) == [], name
 
 
 def test_the_draw_modules_that_exist() -> None:
@@ -204,7 +204,7 @@ def test_the_draw_modules_that_exist() -> None:
             continue
         calls = [
             node
-            for node in ast.walk(ast.parse(path.read_text()))
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
             and node.func.attr == "Random"

@@ -15,7 +15,7 @@ import pytest
 from simulatte.intralogistics import StayInPlace
 
 ROOT = Path(__file__).resolve().parents[3]
-GUIDE = (ROOT / "docs" / "guides" / "plant.md").read_text()
+GUIDE = (ROOT / "docs" / "guides" / "plant.md").read_text(encoding="utf-8")
 FENCE = re.compile(r"```(\w+)(?: \{ \.run \})?\n(.*?)\n```", re.DOTALL)
 
 
@@ -135,10 +135,10 @@ def test_the_experiment_project_of_the_guide_runs_from_an_untracked_git_project(
     root = tmp_path / "plantstudy"
     root.mkdir()
     subprocess.run(["git", "init", "-q", str(root)], check=True)
-    (root / "policies.py").write_text("\n".join([IMPORTS, POLICIES, FIVE_ORDERS]))
-    (root / "model.py").write_text(block("python", "# model.py"))
-    (root / "pyproject.toml").write_text(block("toml", "# pyproject.toml"))
-    (root / "plant.experiment.json").write_text(block("json", '"model": "model.py:build"'))
+    (root / "policies.py").write_text("\n".join([IMPORTS, POLICIES, FIVE_ORDERS]), encoding="utf-8")
+    (root / "model.py").write_text(block("python", "# model.py"), encoding="utf-8")
+    (root / "pyproject.toml").write_text(block("toml", "# pyproject.toml"), encoding="utf-8")
+    (root / "plant.experiment.json").write_text(block("json", '"model": "model.py:build"'), encoding="utf-8")
     monkeypatch.chdir(root)
     writer = block("python", 'config.with_overrides(\n    {\n        "run.warm_up": 300')
     exec(compile(writer, "plant.md", "exec"), {"config": guide["config"]})
@@ -172,9 +172,9 @@ def test_without_include_an_untracked_model_is_not_captured(tmp_path: Path) -> N
     root = tmp_path / "plantstudy"
     root.mkdir()
     subprocess.run(["git", "init", "-q", str(root)], check=True)
-    (root / "model.py").write_text(block("python", "# model.py"))
+    (root / "model.py").write_text(block("python", "# model.py"), encoding="utf-8")
     pyproject = block("toml", "# pyproject.toml")
-    (root / "pyproject.toml").write_text(pyproject[: pyproject.index("[tool.simulatte.bundle]")])
-    (root / "plant.experiment.json").write_text(block("json", '"model": "model.py:build"'))
+    (root / "pyproject.toml").write_text(pyproject[: pyproject.index("[tool.simulatte.bundle]")], encoding="utf-8")
+    (root / "plant.experiment.json").write_text(block("json", '"model": "model.py:build"'), encoding="utf-8")
     with pytest.raises(ValueError, match="missing from source membership"):
         run(root / "plant.experiment.json", project=root, slots=SlotConfig(local=1), timeout=60)

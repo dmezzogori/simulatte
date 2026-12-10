@@ -28,7 +28,7 @@ class TestImportAudit:
     def test_no_forbidden_imports(self) -> None:
         violations = []
         for py_file in sorted(INTRALOGISTICS_DIR.glob("*.py")):
-            tree = ast.parse(py_file.read_text())
+            tree = ast.parse(py_file.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
                 if isinstance(node, ast.ImportFrom) and node.module:
                     for forbidden in FORBIDDEN_IMPORTS:
@@ -39,7 +39,7 @@ class TestImportAudit:
     def test_future_annotations(self) -> None:
         missing = []
         for py_file in sorted(INTRALOGISTICS_DIR.glob("*.py")):
-            content = py_file.read_text()
+            content = py_file.read_text(encoding="utf-8")
             if "from __future__ import annotations" not in content:
                 missing.append(py_file.name)
         assert missing == [], "Missing future annotations:\n" + "\n".join(missing)
@@ -132,7 +132,7 @@ def test_no_module_outside_the_plant_package_names_it() -> None:
         if relative.parts[:3] == ("simulatte", "intralogistics", "plant"):
             continue
         package = relative.parts[:-1]
-        if _names_plant(_absolute_imports(py_file.read_text(), package)):
+        if _names_plant(_absolute_imports(py_file.read_text(encoding="utf-8"), package)):
             violations.append(str(py_file))
     assert violations == [], "Modules that name the plant package:\n" + "\n".join(violations)
 

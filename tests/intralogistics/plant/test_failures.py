@@ -470,7 +470,9 @@ def plant_project(root: Path) -> Path:
     here = Path(__file__).parent
     for name in ("plant_model.py", "policies.py"):
         shutil.copyfile(here / name, root / name)
-    (root / "pyproject.toml").write_text('[tool.simulatte.bundle]\ninclude = ["plant_model.py", "policies.py"]\n')
+    (root / "pyproject.toml").write_text(
+        '[tool.simulatte.bundle]\ninclude = ["plant_model.py", "policies.py"]\n', encoding="utf-8"
+    )
     run = {"run.warm_up": WARM_UP, "run.observation_duration": 3600.0 - WARM_UP, "run.seed": SEED + 8}
     sr01_config().with_overrides(run).write(root / "plant.json")
     return root
@@ -518,7 +520,7 @@ def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
         },
     }
     path = root / "plant-failures.experiment.json"
-    path.write_text(json.dumps(experiment))
+    path.write_text(json.dumps(experiment), encoding="utf-8")
     summary = run(path, project=root, slots=SlotConfig(local=1), timeout=240)
     assert summary["status"] == "completed"
     by_label = {item["label"]: item["counts"] for item in summary["configurations"]}

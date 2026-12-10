@@ -241,7 +241,9 @@ def named_project(root: Path) -> Path:
     here = Path(__file__).parent
     for name in ("plant_named_model.py", "named.py"):
         shutil.copyfile(here / name, root / name)
-    (root / "pyproject.toml").write_text('[tool.simulatte.bundle]\ninclude = ["plant_named_model.py", "named.py"]\n')
+    (root / "pyproject.toml").write_text(
+        '[tool.simulatte.bundle]\ninclude = ["plant_named_model.py", "named.py"]\n', encoding="utf-8"
+    )
     values = {
         "demand.order_interarrival_time": Dist.exponential(600),
         "run.warm_up": WARM_UP,
@@ -276,7 +278,7 @@ def test_an_experiment_by_policy_name(tmp_path: Path) -> None:
         },
     }
     path = root / "plant-retrieval.experiment.json"
-    path.write_text(json.dumps(experiment))
+    path.write_text(json.dumps(experiment), encoding="utf-8")
     summary = run(path, project=root, slots=SlotConfig(local=1), timeout=240)
     with RunStore.open(root / ".simulatte") as store:
         report = ExperimentReport(store, summary["run_id"])

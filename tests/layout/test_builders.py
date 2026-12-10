@@ -158,7 +158,8 @@ def test_file_network_patch_moves_named_endpoint(tmp_path):
                     ],
                 },
             }
-        )
+        ),
+        encoding="utf-8",
     )
     env = Environment()
     layout = Layout(env, file=path)
@@ -278,7 +279,7 @@ def test_file_unset_does_not_replace_existing_code_network(tmp_path, path):
     layout.set_network(Explicit(LayoutGraph(nodes, arcs)))
     file = tmp_path / "layout.json"
     network = {"type": {"$unset": True}} if path == "type" else {"$unset": True}
-    file.write_text(json.dumps({"schema_version": "1.0", "network": network}))
+    file.write_text(json.dumps({"schema_version": "1.0", "network": network}), encoding="utf-8")
     original = tuple(layout._coordinator._code)
     with pytest.raises(LayoutError, match="network"):
         layout.load(file)

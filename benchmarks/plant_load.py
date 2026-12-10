@@ -66,7 +66,6 @@ import multiprocessing
 import os
 import platform
 import pstats
-import resource
 import shutil
 import signal
 import subprocess
@@ -203,7 +202,10 @@ def machine() -> dict[str, Any]:
 
 
 def _max_rss() -> int:
-    """``ru_maxrss`` of this process in bytes (macOS reports bytes, Linux kibibytes)."""
+    """``ru_maxrss`` of this process in bytes (macOS reports bytes, Linux kibibytes). The module ``resource`` exists on
+    POSIX only, and is imported here so that the rest of the script can be imported anywhere."""
+    import resource
+
     found = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     return found if sys.platform == "darwin" else found * 1024
 
