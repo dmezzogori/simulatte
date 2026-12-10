@@ -503,13 +503,16 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   aisle's zone, while a vehicle whose A mission into that aisle had been confirmed before waited for the zone, loaded,
   on the one-place line node; the crossing vehicle, free on its rest move, was then given the next pallet of that
   line and waited at the aisle's entrance for the line node. Under `WaitOnly` the two deadlock (the shape
-  `aisle_crossing`, 2 of the 266 congested `WaitOnly` worlds of 1,000; no deadlock in the 258 congested worlds drawn
+  `aisle_crossing`, 2 of the 266 congested `WaitOnly` worlds of 1,000 run with `AssignAtRelease`; no deadlock in the 258 congested worlds drawn
   under `StandardTrafficPolicy`, but the two worlds were not run again under it, so the shape is not shown
   resolved there); the
   reference policies' aisle rule looks only at the aisle of the slot a mission serves and cannot keep the crossing
   out, and no rule is added for it in 0.19.0. Under shared management with four AB vehicles in a longitudinal
   warehouse its relative forms with three vehicles, two waiting on a backbone node that the aisle's occupant needs
-  (3 of 30 runs of the review's `sr04-shared` family under `WaitOnly`, none under the standard policy). This
+  (3 of 30 runs of the review's `sr04-shared` family under `WaitOnly`, none under the standard policy); the same
+  relative formed once in the 1,000 legality worlds run again with the area assignment drawn (seed 9961320, three B
+  vehicles, `AssignAtRetrievalStart`: two on the two-place node `B:1` wait for the zone of aisle `W0`, whose holder
+  waits for a place on `B:1` to leave by; the world completes under `AssignAtRelease`). This
   is infrastructure, not a rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock
   two vehicles inside an aisle, and `PlantInvariants` checks that no two vehicles are on the nodes of one aisle zone.
   `WaitOnly` stays the reference traffic policy (§15, W85); it does not make the plant free of deadlock, and the
@@ -1714,7 +1717,11 @@ h_max     = the largest view.level_height(s), over every rack slot s
   seeds, ran to the end with no failure under both. The gate holds. SR-04 under `AssignAtRetrievalStart` has stuck
   waits where `AssignAtRelease` has none (3 on seed 20261129 to `t_1`; 1 on seed 20261129 and 3 on seed 20261131 in the
   reference table's runs of 7 days); the runs completed and none was open at the end. The reference table (W93) was
-  regenerated with both policies and shows them side by side.
+  regenerated with both policies and shows them side by side. The legality benchmark's 1,000 worlds, run again with the
+  area assignment drawn (macOS arm64, CPython 3.14), had 4 `WaitOnly` deadlocks in the 456 worlds that draw
+  `AssignAtRetrievalStart` against 1 in the 544 that draw `AssignAtRelease`, none under `StandardTrafficPolicy` and no
+  illegal run; one of the four is a shape the first run did not meet (seed 9961320, described with G-38), a
+  count and not a rate.
 - **`EnergyAware` by its name (W97).** The missions slots give a mission to a free vehicle (F-14), and a vehicle on a
   rest or make-way move is free: its mission starts where the move ends with no decision point of the charging slot
   (E-04), so `EnergyAware`'s ready rule never sees it, nor the rest move that follows every mission. With the class's
@@ -2434,8 +2441,13 @@ reference policies, under `WaitOnly` and the aisle zones (the acceptance record 
   0.1 kWh, 1 of 30 (the swap of G-35). Under `StandardTrafficPolicy` none of the runs of these three families fails,
   nor any of the 943 runs of the 22 families measured under it.
 - The legality worlds (drawn plants of 1 to 3 vehicles a fleet, 4 hours): of the 266 with `congestion` under
-  `WaitOnly`, 5 deadlock (three of W71's first residual, two `aisle_crossing`); of the 258 under
-  `StandardTrafficPolicy`, none.
+  `WaitOnly`, 5 deadlock under `AssignAtRelease` in every world (three of W71's first residual, two `aisle_crossing`);
+  of the 258 under `StandardTrafficPolicy`, none. Run again on 2026-12-10 with the area assignment drawn (544 worlds
+  `AssignAtRelease`, 456 `AssignAtRetrievalStart`), the same congested worlds give 5 deadlocks under `WaitOnly`, none
+  under `StandardTrafficPolicy` and no illegal run: 1 in the worlds with `AssignAtRelease` (`aisle_crossing`) and 4 in
+  those with `AssignAtRetrievalStart` (two of W71's first residual, one `aisle_crossing`, and one of a shape not listed
+  above: two vehicles on a two-place backbone node wait for the zone of a rack aisle that a third holds while it waits
+  for a place on that node to leave by; seed 9961320, which completes under `AssignAtRelease`).
 
 `WaitOnly` stays the reference traffic policy of SR-01 to SR-04 (W85); a failed replication is reported apart and
 never averaged.

@@ -212,8 +212,12 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   station swap (two vehicles of one fleet with an active battery, one leaving its station to park while the other leaves
   the parking area to charge) deadlocks under `WaitOnly` at a low rate per charge and is resolved under
   `StandardTrafficPolicy` (W84, pinned); a route that crosses a rack aisle can deadlock under `WaitOnly` with a vehicle
-  waiting for that aisle (`aisle_crossing`: 2 of 266 congested `WaitOnly` worlds of the legality benchmark, 3 of 30
-  two-day runs of SR-04 with four shared AB vehicles; no rule is added for it); `StayInPlace` is not among the plant's
+  waiting for that aisle (`aisle_crossing`: 2 of 266 congested `WaitOnly` worlds of the legality benchmark run with
+  `AssignAtRelease`, 3 of 30 two-day runs of SR-04 with four shared AB vehicles; no rule is added for it); the same
+  1,000 worlds run with the area assignment drawn (456 draw the reference set's `AssignAtRetrievalStart`) had 5
+  `WaitOnly` deadlocks, none under `StandardTrafficPolicy` and none illegal, 4 of them under `AssignAtRetrievalStart`,
+  one of them of a third shape: two vehicles on a two-place backbone node waiting for a rack aisle that a third, which
+  waits for a place on that node to leave by, holds; `StayInPlace` is not among the plant's
   named rest policies (every plant mission ends on a service node, where a `Stay` is invalid under congestion; the
   stock slot sends the vehicle to the standard search's node instead, and under free flow the rule is not checked);
   the length of a vehicle against the rows' junctions and last legs is not checked.
