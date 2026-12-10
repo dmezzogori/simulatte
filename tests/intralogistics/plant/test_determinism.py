@@ -28,6 +28,7 @@ from simulatte.events import DomainEvent, RunFailed
 from simulatte.intralogistics.events import AgvRouted, DecisionApplied, TrafficWaitStarted
 from simulatte.intralogistics.plant import Plant, build_plant, plant_environment
 from simulatte.intralogistics.plant.config import PlantConfig
+from simulatte.intralogistics.plant.events import OrderIssued, OrderLoaded, OrderStaged, TruckYardArrived
 from simulatte.trace import Trace, TraceRecorder
 from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.support import (
@@ -162,12 +163,10 @@ def test_w100_a_run_with_no_subscriber_records_what_a_traced_run_records(tmp_pat
     the coordinator's recorded yard and orders included (W100), and the trace replays to that state."""
     plain = build("SR-03A")
     env = plain.env
-    assert not any(
-        issubclass(cls, DomainEvent) or issubclass(DomainEvent, cls)
-        for subscription in env.bus._subscriptions
-        for cls in subscription._classes
-    )
-    ended(plain, checked_run(plain, steps=STEPS)())
+    run = checked_run(plain, steps=STEPS)
+    # activated: nothing listens to W100's two new events or to the plant's existing ones, so none is built
+    assert not any(env.wants(cls) for cls in (OrderStaged, OrderLoaded, OrderIssued, TruckYardArrived))
+    ended(plain, run())
     traced = build("SR-03A")
     path = tmp_path / "sr03a.simtrace"
     TraceRecorder(traced.env, path)
