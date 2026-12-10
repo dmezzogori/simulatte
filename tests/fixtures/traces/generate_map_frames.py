@@ -17,9 +17,15 @@ Everything the map reads (spec §6: the vehicle size, the facilities' ``node_ids
 the capacities, the fleet counters, a buffer's ``pallets`` and a vehicle's ``pallet`` and ``mission``) is recorded;
 nothing is added by hand except in ``two-fleets`` (a second fleet), ``sprites`` and ``warehouse-sprites``, which are
 built by hand. The generator fails when an example no longer gives the measured facts the tests rely on
-(:func:`check_corridor`, :func:`check_advanced`, :func:`check_moving`, :func:`check_components`, :func:`check_plant`).
+(:func:`check_corridor`, :func:`check_advanced`, :func:`check_moving`, :func:`check_components`, :func:`check_plant`,
+:func:`check_yard`).
 ``plant`` is the plant at the first whole second at which its line is not free, a truck at its dock holds at least two
 pallets with a vehicle inside it, the rack at least four and both staging areas hold pallets (:func:`plant_frame`).
+``plant-yard`` is SR-01's plant with the test controller and three fixed orders, the scenario of
+``tests/intralogistics/plant/test_recorded_state.py`` (seed 9950200) with order 1 larger and later and order 3 later
+(:func:`record_yard`), at the first whole second at which two trucks wait in the yard, a truck is at the dock, an open
+order is past its deadline, one order's area is freed and each staging area holds an order (:func:`yard_frame`,
+2480 s).
 ``bare-layout`` stands for a trace recorded before Stage 2: the corridor example is recorded for it once more with the
 facilities' ``node_ids`` withheld (:func:`without_node_ids`, which leaves them in the grid), and the vehicle size,
 ``wait``, ``route``, capacities and counters it records are deleted from it (:func:`unsized`, :func:`unrouted`,
@@ -366,6 +372,78 @@ def check_plant(frame: Plain) -> None:
     }, orders
     first = orders["order-1"]
     assert (first["staged"], first["loaded"], first["truck"]) == (6, 2, "truck-order-1"), first
+
+
+YARD_SEED = 9950200
+"""The seed of ``tests/intralogistics/plant/test_recorded_state.py``."""
+YARD_HORIZON = 2700.0
+"""Every order of :func:`record_yard` is completed before it (the last at about 2650 s)."""
+
+
+def record_yard(path: Path) -> None:
+    """SR-01's plant with the test controller (``ReleaseFirstFree``) and three fixed orders of SR-01's times,
+    recorded to `path` until :data:`YARD_HORIZON`: order 1 (5 pallets of S1, appointment 1800, deadline 2400) whose
+    truck arrives at 2300; order 2 (1 pallet of S1, deadline 2401) whose truck arrives at 1401 and waits in the yard
+    until order 1's truck has left; order 3 (2 pallets of S2, appointment 2400, deadline 3000) whose truck arrives at
+    1500 and waits behind order 2's."""
+    sys.path.insert(0, str(ROOT))
+    from tests.intralogistics.plant.support import checked_run, plant_with, sr01_config, timed_order
+
+    rows = [
+        timed_order(1, 600.0, (("S1", 5),), arrival=2300.0),
+        timed_order(2, 601.0, (("S1", 1),), arrival=1401.0),
+        timed_order(3, 1200.0, (("S2", 2),), arrival=1500.0),
+    ]
+    plant = plant_with(sr01_config().replace("run.seed", YARD_SEED), rows)
+    TraceRecorder(plant.env, path, chunk_limits=ChunkLimits(max_events=200, max_bytes=1 << 30, max_latency_s=3600.0))
+    with generate.fixed_volatile_metadata():
+        checked_run(plant, steps=200_000, until=YARD_HORIZON)()
+        plant.env.close()
+    assert plant.env.failure is None, plant.env.failure
+
+
+def yard_filled(state: Plain, t: float) -> bool:
+    """Two trucks wait in the yard, a truck is at the dock, an open order is past its deadline at `t`, an open order's
+    area is freed and each staging area holds an open order (assigned to it, its area not freed)."""
+    coordinator = state["coordinator"]
+    orders = coordinator["orders"].values()
+    held = {order["area"] for order in orders if order["area"] is not None and not order["area_freed"]}
+    return (
+        len(coordinator["yard"]) == 2
+        and state["dock-D0"]["truck"] is not None
+        and any(order["deadline"] < t for order in orders)
+        and any(order["area_freed"] for order in orders)
+        and held == {"area-0.0", "area-0.1"}
+    )
+
+
+def yard_frame(recording: Recording) -> Plain:
+    """The frame of :func:`record_yard` at the first whole second at which :func:`yard_filled` holds."""
+    for second in range(math.floor(YARD_HORIZON) + 1):
+        if yard_filled(recording.state((float(second), LARGE_SEQ)), float(second)):
+            return frame_of(recording, float(second))
+    raise SystemExit("no whole second of the yard's run has two trucks waiting, one at the dock and a late order")
+
+
+def check_yard(frame: Plain) -> None:
+    """At 2480 s orders 2 and 3 wait in the yard since 1401 and 1500, order 1's truck is at the dock with 4 of its 5
+    pallets loaded, orders 1 and 2 are past their deadlines and order 3 is not, order 1's area is freed and holds order
+    3, and no order is completed."""
+    state = frame["state"]
+    assert frame["time"] == 2480.0, frame["time"]
+    coordinator = state["coordinator"]
+    assert coordinator["$kind"] == "plant_coordinator", coordinator
+    assert coordinator["yard"] == [{"order": "order-2", "arrival": 1401.0}, {"order": "order-3", "arrival": 1500.0}]
+    assert (coordinator["completed"], coordinator["completed_late"]) == (0, 0), coordinator
+    orders = coordinator["orders"]
+    keys = ("state", "area", "dock", "area_freed", "staged", "loaded", "quantity", "deadline")
+    shown = {order: tuple(record[key] for key in keys) for order, record in orders.items()}
+    assert shown == {
+        "order-1": ("at_dock", "area-0.0", "dock-D0", True, 5, 4, 5, 2400.0),
+        "order-2": ("in_yard", "area-0.1", "dock-D0", False, 1, 0, 1, 2401.0),
+        "order-3": ("in_yard", "area-0.0", "dock-D0", False, 0, 0, 2, 3000.0),
+    }, shown
+    assert (state["dock-D0"]["truck"], orders["order-1"]["truck"]) == ("truck-order-1", "truck-order-1")
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -1030,6 +1108,7 @@ def main(argv: list[str] | None = None) -> int:
         intermediate = Path(tmp) / "intermediate.simtrace"
         components = Path(tmp) / "components.simtrace"
         plant = Path(tmp) / "plant.simtrace"
+        yard = Path(tmp) / "yard.simtrace"
         record_main(corridor, "intralogistics_traffic", seed=19)
         with without_node_ids():
             record_main(bare, "intralogistics_traffic", seed=19)
@@ -1102,6 +1181,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"plant: t = {plant_warehouse['time']}")
         check_plant(plant_warehouse)
         frames["plant"] = plant_warehouse
+        # trucks waiting in the yard and an open order past its deadline (W100); recorded last, as it imports the tests'
+        # plant support
+        record_yard(yard)
+        plant_yard = yard_frame(Recording(yard))
+        print(f"plant-yard: t = {plant_yard['time']}")
+        check_yard(plant_yard)
+        frames["plant-yard"] = plant_yard
 
         for name in ("corridor-wait", "corridor-idle"):
             for vid, fields in sorted(frames[name]["state"].items()):

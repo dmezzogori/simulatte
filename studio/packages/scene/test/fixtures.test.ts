@@ -17,6 +17,7 @@ const NAMES = [
   "warehouse-sprites",
   "components",
   "plant",
+  "plant-yard",
 ];
 
 it("has exactly the documented fixtures", () => {
