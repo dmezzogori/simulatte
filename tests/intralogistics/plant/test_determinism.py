@@ -150,6 +150,7 @@ print(json.dumps(digests(sys.argv[1:])))
 """
 
 
+@pytest.mark.timeout(240)  # measured: at most 1.6 s with its two fresh processes; each is bounded by 50 s
 @pytest.mark.parametrize("name", sorted(DIGESTS))
 def test_the_digest_is_pinned_and_equal_across_hash_seeds(name: str) -> None:
     """R-05 (design §9): the digest of SR-01 and of SR-03A with ``test_controller`` and their fixed demands, each run

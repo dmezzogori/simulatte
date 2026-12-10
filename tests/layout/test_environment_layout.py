@@ -191,6 +191,7 @@ def test_a_production_model_and_a_transport_system_share_the_environments_layout
     assert {"wc-0", "shopfloor", "WH-A", "vehicle-0"} <= set(env.layout.prepare().values.targets)
 
 
+@pytest.mark.timeout(240)  # measured: 0.1 s with its fresh process, which is bounded by 60 s
 def test_a_layout_created_at_activation_imports_no_fleet_traffic_or_agv_module() -> None:
     """Spec §9 and L9: ``import simulatte`` and building a production model import no layout module; activating it
     imports the layout package and none of the fleet, traffic, reservation or AGV modules."""

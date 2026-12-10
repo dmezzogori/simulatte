@@ -362,6 +362,7 @@ def test_sr01_trace_is_pinned_and_written_as_orders_are_issued(tmp_path: Path) -
     assert FIXTURE.read_bytes().startswith(CANONICAL)
 
 
+@pytest.mark.timeout(180)  # measured: 0.8 s with its two fresh processes, each bounded by 25 s
 def test_sr01_trace_bytes_are_equal_in_two_processes() -> None:
     """The global constraint: a trace's bytes are a function of its orders alone. SR-01 run in two fresh processes
     with different ``PYTHONHASHSEED`` writes the pinned bytes in both."""

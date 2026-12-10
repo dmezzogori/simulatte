@@ -163,6 +163,7 @@ def test_the_experiment_project_of_the_guide_runs_from_an_untracked_git_project(
     assert json.dumps(document)  # plain data
 
 
+@pytest.mark.timeout(240)  # measured: 0.3 s with its run, which is bounded by 60 s
 def test_without_include_an_untracked_model_is_not_captured(tmp_path: Path) -> None:
     """The guide's warning: in a Git project a model that is untracked and not in ``include`` is not part of the
     snapshot."""
