@@ -263,7 +263,8 @@ These holders build on `Holder`; the guide describes each in [Pallets, positions
 ::: simulatte.intralogistics.Rack
     options:
       heading_level: 4
-      members: [slot, address, vertical, height, aisle_node, aisle, serving, service, service_time, service_lock, check_reachable]
+      members: [positions, slot, address, vertical, height, aisle_node, aisle, serving, service, service_time, service_lock, check_reachable]
+      inherited_members: [positions]
 
 ::: simulatte.intralogistics.RackSlot
     options:
@@ -273,7 +274,8 @@ These holders build on `Holder`; the guide describes each in [Pallets, positions
 ::: simulatte.intralogistics.StagingArea
     options:
       heading_level: 4
-      members: [position, address, side, lane, lanes, path, reachable, approach, check_reachable, service_nodes]
+      members: [positions, position, address, side, lane, lanes, path, reachable, approach, check_reachable, service_nodes]
+      inherited_members: [positions]
 
 ::: simulatte.intralogistics.Lane
     options:
@@ -1066,7 +1068,7 @@ The plant's slots are area assignment, storage, retrieval, missions A and B, mis
 
 ### Reference policies
 
-`REFERENCE_POLICIES` is the read-only registry of the named reference policies, by slot in the order of the plant's slots, each under its class name: area assignment `AssignAtRelease`; storage `RandomFreeSlot`, `RandomNearestSlot`; retrieval `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet`; missions A and B `OldestRequestNearestVehicle`; missions C `ByAssignmentNearestVehicle`; rest `NearestParking`; charging `ThresholdThenFull`, `EnergyAware`; traffic `WaitOnly`, `StandardTrafficPolicy`; routing `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`. `policy(slot, name, **params)` builds one (`EnergyAware` without a `reserve` takes one that `build_plant` derives from the plant, W97) and `plant_controller(...)` builds a `PlantController` from names and objects; a slot that is not given stays empty, and no slot has a default. The rest, charging, traffic and routing classes are the [fleet layer's](#slots). `StayInPlace` is not a named rest policy of the plant. See [Reference policies](../guides/plant.md#reference-policies).
+`REFERENCE_POLICIES` is the read-only registry of the named reference policies, by slot in the order of the plant's slots, each under its class name: area assignment `AssignAtRelease`, `AssignAtRetrievalStart`; storage `RandomFreeSlot`, `RandomNearestSlot`; retrieval `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet`; missions A and B `OldestRequestNearestVehicle`; missions C `ByAssignmentNearestVehicle`; rest `NearestParking`; charging `ThresholdThenFull`, `EnergyAware`; traffic `WaitOnly`, `StandardTrafficPolicy`; routing `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`. `policy(slot, name, **params)` builds one (`EnergyAware` without a `reserve` takes one that `build_plant` derives from the plant, W97) and `plant_controller(...)` builds a `PlantController` from names and objects; a slot that is not given stays empty, and no slot has a default. The rest, charging, traffic and routing classes are the [fleet layer's](#slots). `StayInPlace` is not a named rest policy of the plant. See [Reference policies](../guides/plant.md#reference-policies).
 
 ::: simulatte.intralogistics.plant.policy
     options:
@@ -1082,6 +1084,11 @@ The plant's slots are area assignment, storage, retrieval, missions A and B, mis
     options:
       heading_level: 3
       members: false
+
+::: simulatte.intralogistics.plant.AssignAtRetrievalStart
+    options:
+      heading_level: 3
+      members: [start]
 
 ::: simulatte.intralogistics.plant.RandomFreeSlot
     options:

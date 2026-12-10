@@ -1182,7 +1182,7 @@ across platforms (W91); a `DemandTrace` is portable, and its hash is the identit
 ### Reference policies
 
 ```python
-# read-only: slot -> class name -> class; 17 policies in 9 slots
+# read-only: slot -> class name -> class; 18 policies in 9 slots
 REFERENCE_POLICIES: Mapping[str, Mapping[str, type]]
 
 
@@ -1210,7 +1210,7 @@ filled by default, and `build_plant` raises `PreflightError`). A reference polic
 
 | Slot | Names |
 |---|---|
-| `area_assignment` | `AssignAtRelease` |
+| `area_assignment` | `AssignAtRelease`, `AssignAtRetrievalStart(margin=0)` (the reference set's, W96: assigns at `max(release, appointment - (T_B(q) + margin))`) |
 | `storage` | `RandomFreeSlot`, `RandomNearestSlot` (stream `policy.storage`) |
 | `retrieval` | `RandomPallet` (stream `policy.retrieval`), `FifoPallet`, `NearestPallet`, `FarthestPallet` |
 | `missions_ab` | `OldestRequestNearestVehicle` (one active mission per aisle and per row, oldest open request first, W88's reservation) |

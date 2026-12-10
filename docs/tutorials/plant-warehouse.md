@@ -245,11 +245,11 @@ The two lines `Same ...: True` are the point: the arrival and truck-time draws h
 
 ## 4. Policies by name, and no defaults
 
-A plant needs a policy for every slot: area assignment, storage and retrieval (the two helpers), the missions of fleets A and B and of fleet C, rest, charging when the battery is active, traffic and routing. The library selects none. `REFERENCE_POLICIES` is the registry of the named reference policies, 17 of them in 9 slots, each under its class name, and `plant_controller` builds a controller from names and objects. SR-01's set is a name for each slot it needs:
+A plant needs a policy for every slot: area assignment, storage and retrieval (the two helpers), the missions of fleets A and B and of fleet C, rest, charging when the battery is active, traffic and routing. The library selects none. `REFERENCE_POLICIES` is the registry of the named reference policies, 18 of them in 9 slots, each under its class name, and `plant_controller` builds a controller from names and objects. The reference set is a name for each slot SR-01 needs:
 
 ```python
-SR01_POLICIES = {
-    "area_assignment": "AssignAtRelease",
+REFERENCE_SET = {
+    "area_assignment": "AssignAtRetrievalStart",
     "storage": "RandomNearestSlot",
     "retrieval": "FifoPallet",
     "missions_ab": "OldestRequestNearestVehicle",
@@ -258,12 +258,15 @@ SR01_POLICIES = {
     "traffic": "WaitOnly",
     "routing": "ShortestDistanceRouter",
 }
-"""One registry name for each slot SR-01 needs; charging is left out because its battery is inactive."""
+"""The reference set: one registry name for each slot SR-01 needs; charging is left out because its battery is
+inactive. ``AssignAtRetrievalStart`` gives an order its staging area when its retrieval must start, so that its pallets
+wait in the rack until then; SR-01 as the companion lists it names ``AssignAtRelease``, which gives the area at the
+order's release."""
 
 
 def controller(**slots: object) -> PlantController:
-    """The controller of SR-01's named policies; a slot given here replaces its name, by another name or an object."""
-    return plant_controller(**(SR01_POLICIES | slots))
+    """The controller of the reference set; a slot given here replaces its name, by another name or an object."""
+    return plant_controller(**(REFERENCE_SET | slots))
 ```
 
 A slot that is not given stays empty, and `build_plant` refuses the controller before it builds anything, listing what is missing (W7). The script shows it once, with `controller(rest=None)`:
@@ -280,7 +283,7 @@ except PreflightError as error:
 Without a rest policy: build_plant: the controller leaves the required slots empty: rest (F-20); nothing was built
 ```
 
-Each name is a rule you can read in the guide's [registry table](../guides/plant.md#reference-policies): `FifoPallet` retrieves the pallet that entered the warehouse first, `RandomNearestSlot` stores a pallet in one of the nearest free slots at random (from the stream `policy.storage`), `OldestRequestNearestVehicle` serves the oldest open request with the nearest free vehicle, and `WaitOnly` is the reference traffic policy: a blocked vehicle waits. A name is built without parameters; `policy("charging", "ThresholdThenFull", threshold=0.3)` builds one with.
+Each name is a rule you can read in the guide's [registry table](../guides/plant.md#reference-policies): `AssignAtRetrievalStart` gives an order its staging area only when fleet B must start retrieving its pallets for them to be staged by the truck's appointment, by a nominal estimate, so that until then they wait in the rack (`AssignAtRelease`, the policy SR-01 lists, gives the area at the order's release), `FifoPallet` retrieves the pallet that entered the warehouse first, `RandomNearestSlot` stores a pallet in one of the nearest free slots at random (from the stream `policy.storage`), `OldestRequestNearestVehicle` serves the oldest open request with the nearest free vehicle, and `WaitOnly` is the reference traffic policy: a blocked vehicle waits. A name is built without parameters; `policy("charging", "ThresholdThenFull", threshold=0.3)` builds one with.
 
 ## 5. Running with KPIs
 
@@ -309,8 +312,8 @@ Horizon 3600 s; orders issued 5, completed 3
 ...
 Order 1: loading end 2130.3 s, deadline 2478.0 s
 Lateness of order 1: 0.0 s
-A missions: 25 concluded, mean 26.5 s from confirmation
-B missions: 24 concluded, mean 56.9 s from confirmation
+A missions: 26 concluded, mean 28.5 s from confirmation
+B missions: 18 concluded, mean 57.2 s from confirmation
 C missions: 18 concluded, mean 41.8 s from confirmation
 Demand trace: 5 orders, sha256:99395afec5c2f53c48c7f63e6e84db599c3d78c92a5fa680309a7d16404114ce
 Failures: none
@@ -427,20 +430,20 @@ The two traces are equal: True
 KPI over the window                   FifoPallet   LowestLevel
 orders due                                  17.0          17.0
 orders completed                            17.0          17.0
-mean lateness (s)                            6.6           8.2
+mean lateness (s)                           29.4          13.0
 A missions                                 126.0         126.0
-B missions                                 111.0         111.0
-C missions                                 108.0         108.0
-A mission time, mean (s)                    28.5          28.2
-B mission time, mean (s)                    54.3          54.5
-C mission time, mean (s)                    42.1          42.1
-B loaded distance, mean (m)                 23.0          23.1
-rack occupancy, mean (pallets)               6.8           6.9
+B missions                                 108.0         110.0
+C missions                                 107.0         108.0
+A mission time, mean (s)                    29.7          29.2
+B mission time, mean (s)                    53.7          53.2
+C mission time, mean (s)                    42.8          42.5
+B loaded distance, mean (m)                 22.4          22.3
+rack occupancy, mean (pallets)              10.9          10.3
 ```
 
 The runs last three hours here: in the first hour of SR-01 the racks hold a pallet or two of each SKU and no retrieval policy has anything to choose. The two hashes are equal, which says that the second run's orders are the first's. The numbers of the table come from the orders of this machine (the counts and means differ on another), but what the table shows does not: a difference between the columns is the effect of the policy and of nothing in the demand. A trace recorded on one machine and replayed on another gives two runs identical demand, which a generator does not guarantee across platforms: it draws with the methods of Python's `random.Random`, and a maths library can differ in the last place of a `log` (step 10).
 
-One run of each policy is one sample. The two columns differ in mean lateness by 1.6 s, which one run cannot tell from a difference due to chance. Step 8 repeats the comparison.
+One run of each policy is one sample. The two columns differ in mean lateness by 16.4 s, which one run cannot tell from a difference due to chance. Step 8 repeats the comparison.
 
 ## 8. Replications with policy names as parameters
 
@@ -528,7 +531,7 @@ uv run simulatte experiment run plant.experiment.json
 The 30 replications run on the local slots, which start up to four worker processes at a time (fewer on a machine with few cores; `--local-slots` sets the number), and take about twenty seconds on a workstation. It prints the run's id and a count of replications by configuration; copy the id, which is the second word of the first line:
 
 ```text
-plant-retrieval 030646cd6ae6ef6a7aca321dc95b5f932c163ef5bd603cad7353024cc70c08f7 completed
+plant-retrieval 8a9a64d8af88584e122d05dd319098bc5376134f41db06697de4bc6dd21580b1 completed
 configuration	pending	dispatched	succeeded	failed	lost	cancelled	reused
 FifoPallet/base	0	0	10	0	0	0	0
 NearestPallet/base	0	0	10	0	0	0	0
@@ -543,36 +546,36 @@ Write the id for `RUN_ID`. The labels of the configurations are the experiment's
 
 ```text
 pointwise 95 % t intervals
-configuration           kpi                                succeeded    n     mean    half-width     lower    upper  state
-----------------------  -------------------------------  -----------  ---  -------  ------------  --------  -------  -------
-FifoPallet/base         coordinator/b_mission_time_mean           10   10  55.9091      0.453352  55.4557   56.3624  ok
-FifoPallet/base         coordinator/lateness_mean                 10   10  11.7031     21.2328    -9.52968  32.9359  ok
-FifoPallet/base         coordinator/orders_completed              10   10  13           2.43175   10.5683   15.4317  ok
-NearestPallet/base      coordinator/b_mission_time_mean           10   10  55.5034      0.548527  54.9549   56.0519  ok
-NearestPallet/base      coordinator/lateness_mean                 10   10  10.0208     18.2078    -8.187    28.2285  ok
-NearestPallet/base      coordinator/orders_completed              10   10  13           2.43175   10.5683   15.4317  ok
-LowestLevelPallet/base  coordinator/b_mission_time_mean           10   10  55.8111      0.489075  55.322    56.3001  ok
-LowestLevelPallet/base  coordinator/lateness_mean                 10   10  10.2098     18.4618    -8.25197  28.6716  ok
-LowestLevelPallet/base  coordinator/orders_completed              10   10  13           2.43175   10.5683   15.4317  ok
+configuration           kpi                                succeeded    n     mean    half-width      lower    upper  state
+----------------------  -------------------------------  -----------  ---  -------  ------------  ---------  -------  -------
+FifoPallet/base         coordinator/b_mission_time_mean           10   10  55.3129      0.569949   54.743    55.8829  ok
+FifoPallet/base         coordinator/lateness_mean                 10   10  19.4804     30.8538    -11.3733   50.3342  ok
+FifoPallet/base         coordinator/orders_completed              10   10  13           2.43175    10.5683   15.4317  ok
+NearestPallet/base      coordinator/b_mission_time_mean           10   10  54.5123      0.778534   53.7337   55.2908  ok
+NearestPallet/base      coordinator/lateness_mean                 10   10  16.8853     27.4505    -10.5653   44.3358  ok
+NearestPallet/base      coordinator/orders_completed              10   10  13           2.43175    10.5683   15.4317  ok
+LowestLevelPallet/base  coordinator/b_mission_time_mean           10   10  55.1552      0.671078   54.4841   55.8262  ok
+LowestLevelPallet/base  coordinator/lateness_mean                 10   10  16.7922     26.6667     -9.87452  43.459   ok
+LowestLevelPallet/base  coordinator/orders_completed              10   10  13           2.43175    10.5683   15.4317  ok
 ```
 
 and the second follows it:
 
 ```text
 paired differences, configuration - FifoPallet/base: pointwise 95 % t intervals
-configuration           kpi                                n        mean    half-width      lower       upper  state         missing    removed_by_failure
-----------------------  -------------------------------  ---  ----------  ------------  ---------  ----------  ----------  ---------  --------------------
-NearestPallet/base      coordinator/b_mission_time_mean   10  -0.405688       0.244061  -0.649749  -0.161628   ok                  0                     0
-NearestPallet/base      coordinator/lateness_mean         10  -1.68234        3.20945   -4.89178    1.52711    ok                  0                     0
-NearestPallet/base      coordinator/orders_completed      10   0              0          0          0          degenerate          0                     0
-LowestLevelPallet/base  coordinator/b_mission_time_mean   10  -0.0980265      0.120459  -0.218485   0.0224324  ok                  0                     0
-LowestLevelPallet/base  coordinator/lateness_mean         10  -1.49327        3.02406   -4.51733    1.53079    ok                  0                     0
-LowestLevelPallet/base  coordinator/orders_completed      10   0              0          0          0          degenerate          0                     0
+configuration           kpi                                n       mean    half-width      lower       upper  state         missing    removed_by_failure
+----------------------  -------------------------------  ---  ---------  ------------  ---------  ----------  ----------  ---------  --------------------
+NearestPallet/base      coordinator/b_mission_time_mean   10  -0.800645      0.41691   -1.21756   -0.383735   ok                  0                     0
+NearestPallet/base      coordinator/lateness_mean         10  -2.59517       3.50748   -6.10265    0.912314   ok                  0                     0
+NearestPallet/base      coordinator/orders_completed      10   0             0          0          0          degenerate          0                     0
+LowestLevelPallet/base  coordinator/b_mission_time_mean   10  -0.157748      0.255824  -0.413572   0.0980762  ok                  0                     0
+LowestLevelPallet/base  coordinator/lateness_mean         10  -2.6882        4.24131   -6.92951    1.55311    ok                  0                     0
+LowestLevelPallet/base  coordinator/orders_completed      10   0             0          0          0          degenerate          0                     0
 ```
 
 After the two tables come the hashes of each replication's demand trace by replication index, ended by the line `demand-trace.jsonl: the same in every configuration at each index`: the three policies faced the same orders at each index, which is what makes the pairs comparable (the guide's [Experiments with a plant](../guides/plant.md#experiments-with-a-plant) says how to check it and why a published comparison names those hashes).
 
-(The numbers of this table are the ones of one machine and come from the drawn demand; yours differ, and so may the verdicts. The shapes do not: three configurations, three KPIs, ten pairs each.) A read of this table: the two other policies shorten the mean B mission by 0.4 s (nearest) and 0.1 s (lowest level) against FIFO, and the interval of the first excludes 0 while the second's does not; no policy changes the mean lateness beyond its interval (`lateness_mean` is a mean over the orders that completed, `max(0, loading_end - deadline)` for each, so a configuration or a difference can still have an interval that reaches below 0, as the paired table shows: the interval is on the replication means and is not clipped); and `orders_completed` is the same in every pair, so its difference is exactly 0 and the row is marked `degenerate` instead of given an interval. A mean over no observation (`lateness_mean` of a replication in which no order completed) is absent from that replication, and a count is 0 and never absent: the plant's `orders_completed` and the other counts of `PlantKPIs`, the fleets' `missions` and `charges` and their traffic counts (W81). The KPI names are those of the guide's [table of the KPIs](../guides/plant.md#the-kpis); list others under `"kpis"` in the experiment file.
+(The numbers of this table are the ones of one machine and come from the drawn demand; yours differ, and so may the verdicts. The shapes do not: three configurations, three KPIs, ten pairs each.) A read of this table: the two other policies shorten the mean B mission by 0.8 s (nearest) and 0.2 s (lowest level) against FIFO, and the interval of the first excludes 0 while the second's does not; no policy changes the mean lateness beyond its interval (`lateness_mean` is a mean over the orders that completed, `max(0, loading_end - deadline)` for each, so a configuration or a difference can still have an interval that reaches below 0, as the paired table shows: the interval is on the replication means and is not clipped); and `orders_completed` is the same in every pair, so its difference is exactly 0 and the row is marked `degenerate` instead of given an interval. A mean over no observation (`lateness_mean` of a replication in which no order completed) is absent from that replication, and a count is 0 and never absent: the plant's `orders_completed` and the other counts of `PlantKPIs`, the fleets' `missions` and `charges` and their traffic counts (W81). The KPI names are those of the guide's [table of the KPIs](../guides/plant.md#the-kpis); list others under `"kpis"` in the experiment file.
 
 **Read a replication that stood still before you average it.** A run that stops for good with no failure, a vehicle that waits behind another that nothing will move for instance, is not a failed replication and is averaged with the good ones. Three KPIs show it (`coordinator/traffic_wait_open_max`, `coordinator/time_since_last_mission` and the fleets' `stuck_waits`); the guide's [Failures](../guides/plant.md#failures) shows how to select such replications and exclude them (a long `time_since_last_mission` alone marks a lull of the demand, so the guide's filter reads it only while work is pending). The experiment file of step 8 lists three other KPIs, which the filter does not read: to use it on this experiment's replications, add to `"kpis"` the names it reads, `coordinator/traffic_wait_open_max`, `coordinator/time_since_last_mission`, `coordinator/orders_incomplete`, `coordinator/backlog_past_deadline`, `coordinator/yard_wait_open_count` and `fleet-A/stuck_waits`, `fleet-B/stuck_waits`, `fleet-C/stuck_waits`, or leave the list empty (the table is then long). A replication that does fail (`deadlock` and the other kinds) is listed apart with its kind and instant, never averaged and never replaced. With a failed replication, compare the policies through the paired rows: each pointwise row is over the replications that its configuration completed, so two of them can be over different replications (the results then say so under the first table), while a paired row is over the indices that both completed.
 
@@ -630,7 +633,7 @@ The first command writes `plant.simtrace` (about a megabyte, for the hour of SR-
 ## 10. What to trust, and what is known to fail
 
 - **The demand is not portable across platforms, the trace is.** The orders of a seed were equal across CPython 3.12 to 3.15 and PyPy 3.12 on one platform (macOS arm64) and differed between macOS and Linux in 3 of 42 streams of 400 orders, from one order on. Compare policies on one trace or on one machine, and name the hashes of the traces of a result you publish (the results of step 8 list them).
-- **`WaitOnly` is the reference traffic policy of SR-01 to SR-04 and a rate, not a guarantee.** With the named policies none of 450 runs of SR-01, SR-03A and SR-04 families failed (the seeds of an earlier investigation of the plant's aisles, not a sample), and none of 201 runs of SR-03A (whose four AB vehicles share a backbone) with a constant demand or of 200 under random demand. An earlier review measured about 1 run in 50 of SR-03A under random demand with the plant's own test policies, written before the reference policies existed, and that is not reproduced with the named ones; their rate is likely lower and a count of 0 in 200 does not show the failure absent. More vehicles through one gate fail more often, as the next item says.
+- **`WaitOnly` is the reference traffic policy of SR-01 to SR-04 and a rate, not a guarantee.** With the named policies none of 450 runs of SR-01, SR-03A and SR-04 families failed (the seeds of an earlier investigation of the plant's aisles, not a sample), and none of 201 runs of SR-03A (whose four AB vehicles share a backbone) with a constant demand or of 200 under random demand, under `AssignAtRelease` and again under the reference set's `AssignAtRetrievalStart`. An earlier review measured about 1 run in 50 of SR-03A under random demand with the plant's own test policies, written before the reference policies existed, and that is not reproduced with the named ones; their rate is likely lower and a count of 0 in 200 does not show the failure absent. More vehicles through one gate fail more often, as the next item says.
 - **Use `StandardTrafficPolicy` for larger fleets and for fleets that charge.** "Larger" is not a count of vehicles: it means the cases that were measured. Each is SR-04 (the load scenario of the companion specification, section 16.4; its configuration is `sr04_config()` of `simulatte.intralogistics.plant`) run for two days (`run.warm_up` 0, `run.observation_duration` 172800) with a drawn demand (`demand.order_lead_time` uniform between 7200 and 14400 s, and for the first case `demand.order_interarrival_time` exponential with a mean of 900 s) and changed by `config.with_overrides({...})` as outlined here; the exact definitions, which also draw each order's split of its pallets, are the entries `sr04x-drawn`, `sr04-shared` and `sr04-battery` of the table `FAMILIES` in `benchmarks/plant_deadlock_survey.py`, and the commands below are the reproducible form, not the outline: four vehicles in each fleet on six docks (`fleets.N_A`, `fleets.N_B` and `fleets.N_C` 4, `production.N_lines` 3, `docks.N_docks` 6, `network.parking_capacity.A`, `.B` and `.C` 4: `WaitOnly` failed 30 of 30 runs, the standard policy none); four AB vehicles sharing the aisles (`fleets.management_AB` set to `"shared"`: 4 of 30 against none); and a fleet with a battery (`energy.battery` `"active"`, `energy.E_max` 0.1, `energy.consumption_by_meter` 0.0001, `energy.charging_rate` 0.001, `energy.initial_charge` 1: 1 of 30 against none, a deadlock between a vehicle leaving its station to park and one leaving the parking area to charge, which also deadlocks at 123.1 s in SR-01 with two vehicles in fleet B and an active battery under `WaitOnly` and is resolved under the standard policy). Over the 943 runs of those and the other families, the standard policy failed none and `WaitOnly` 38. **The plant of this tutorial is not one of these cases**: SR-01 with one vehicle in each fleet, or with `fleets.N_B` 4, runs without failure under both policies, and so does SR-04 as given, where the two policies give the same run. To select the standard policy, name it, `controller(traffic="StandardTrafficPolicy")`; to compare the two in an experiment, give `Params` of step 8 a field `traffic: str = "WaitOnly"` and pass `traffic=params.traffic` to `controller(...)` in `model.py`, with `{"traffic": "StandardTrafficPolicy"}` in a configuration of the experiment file. The standard policy costs time where it acts (the 30 two-day runs of the larger fleets took a median of 506 s each). From a checkout, the survey that measured it reruns one family at a time (`--family sr04-shared` and `--family sr04-battery` are the other two; the swap's minimal case is `tests/intralogistics/plant/test_swap.py`), in about an hour on four processes for the first:
 
 ```bash

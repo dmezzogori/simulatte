@@ -225,7 +225,7 @@ def test_plant_user_policy_example_runs(capsys) -> None:
 def test_the_two_plant_examples_share_one_plant_and_one_set_of_policies() -> None:
     """``plant_user_policy.py`` repeats the configuration of ``plant_reference.py`` so that each runs alone and in the
     browser; the copies must stay equal, and the plant is AC-31's, the fourth determinism run of the plant's tests."""
-    from tests.intralogistics.plant.named import SR01_POLICIES
+    from tests.intralogistics.plant.named import REFERENCE_SET
     from tests.intralogistics.plant.test_generator import ac31_config
 
     root = Path(__file__).resolve().parents[2] / "examples"
@@ -233,7 +233,7 @@ def test_the_two_plant_examples_share_one_plant_and_one_set_of_policies() -> Non
     user = runpy.run_path(str(root / "plant_user_policy.py"), run_name="__headless__")
     forms = [config.with_defaults().to_dict() for config in (reference["reference_plant"](), user["reference_plant"]())]
     assert forms[0] == forms[1]
-    assert reference["SR01_POLICIES"] == user["SR01_POLICIES"] == dict(SR01_POLICIES)
+    assert reference["REFERENCE_SET"] == user["REFERENCE_SET"] == dict(REFERENCE_SET)
     expected = ac31_config().with_defaults().to_dict()
     for form in (*forms, expected):
         form.pop("origins")

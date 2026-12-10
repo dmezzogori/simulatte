@@ -601,12 +601,16 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   so to compare runs across machines record the demand trace and replay it; the trace's hash is the identity of a demand. An order that breaks D-02
   raises `DemandError`, which is not a `RunFailure`. The trace is canonical (`sha256`, `until(horizon)`, `TRACE_FILE` under
   `env.artifacts_dir`); a trace replayed gives the same orders and calls no generator.
-- **Reference policies, by name.** `REFERENCE_POLICIES` (17 policies in 9 slots, each under its class name: `AssignAtRelease`;
-  `RandomFreeSlot`, `RandomNearestSlot`; `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet`;
+- **Reference policies, by name.** `REFERENCE_POLICIES` (18 policies in 9 slots, each under its class name:
+  `AssignAtRelease`, `AssignAtRetrievalStart`; `RandomFreeSlot`, `RandomNearestSlot`; `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet`;
   `OldestRequestNearestVehicle`; `ByAssignmentNearestVehicle`; `NearestParking`; `ThresholdThenFull`, `EnergyAware`;
   `WaitOnly`, `StandardTrafficPolicy`; `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`),
   `policy(slot, name, **params)` and `plant_controller(area_assignment=, ...)` taking a name or an object per slot, so a
   policy of your own replaces one slot and the others stay names (`plant_controller(**(names | {"retrieval": MyPolicy()}))`; a keyword given twice is a `TypeError`).
+  The reference set is SR-01's names with `AssignAtRetrievalStart` for area assignment (W96: an order gets its area at
+  `max(release, appointment - (T_B(q) + margin))`, a nominal estimate of fleet B's retrieval, so its pallets wait in the
+  rack; not a bound, so an order can be staged after its appointment); SR-01 as listed (§16.1), its hand-derived
+  chronology and the tests that pin run values name `AssignAtRelease`.
   **No slot has a default**: one not given stays empty and `build_plant` raises `PreflightError`. `StayInPlace` is not in
   the registry. `EnergyAware` by its name (no `reserve`) takes the reserve `build_plant` derives from the network, the
   energy of `4 x (D + 2 x W) + 13.6` m over `E_max` (D the longest shortest route outside the rows, W the longest way from a row's junction to its farthest position) (W97; a reserve not below `until` raises `ValueError`); with
@@ -620,7 +624,7 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   `removed_by_failure`). An exception in a slot has no kind.
 
 Pitfalls: three or four vehicles on one backbone can deadlock under `WaitOnly` (none expected in SR-01, SR-02 and SR-04
-as given; none in 401 runs of SR-03A with the named policies, against about 1 run in 50 of one hour under random demand
+as given; none in 401 runs of SR-03A with the named policies, under either area assignment policy, against about 1 run in 50 of one hour under random demand
 with the older test policies; more with more vehicles through one gate; a failed replication is reported apart, never
 averaged), and a policy that sends several vehicles to one rack aisle or
 staging row meets it (the reference policies keep one active mission per aisle and per row, for fleet C too:

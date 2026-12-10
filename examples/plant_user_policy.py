@@ -1,9 +1,9 @@
 r"""A reference plant with one slot of your own, and a demand trace that makes the comparison fair.
 
 The plant and its demand are those of ``examples/plant_reference.py``: SR-01 with orders drawn from four automatic
-profiles over twelve SKUs, and the named reference policies in every slot. Here one slot, retrieval, is replaced by a
-policy written in this script, ``LowestLevelPallet``: of the pallets that a SKU has in the racks, the one on the lowest
-level, ties by the time it entered the warehouse. It reads the plant only through the view's queries.
+profiles over twelve SKUs, and the reference set of named policies in every slot. Here one slot, retrieval, is replaced
+by a policy written in this script, ``LowestLevelPallet``: of the pallets that a SKU has in the racks, the one on the
+lowest level, ties by the time it entered the warehouse. It reads the plant only through the view's queries.
 
 1. The first run uses the registry's retrieval policy, ``FifoPallet``, and the built-in demand. The orders it issues are
    written to a demand trace.
@@ -134,8 +134,8 @@ def reference_plant() -> PlantConfig:
 
 # --- The policies: names from the registry -------------------------------------------------------------------------
 
-SR01_POLICIES = {
-    "area_assignment": "AssignAtRelease",
+REFERENCE_SET = {
+    "area_assignment": "AssignAtRetrievalStart",
     "storage": "RandomNearestSlot",
     "retrieval": "FifoPallet",
     "missions_ab": "OldestRequestNearestVehicle",
@@ -144,12 +144,15 @@ SR01_POLICIES = {
     "traffic": "WaitOnly",
     "routing": "ShortestDistanceRouter",
 }
-"""One registry name for each slot SR-01 needs; charging is left out because its battery is inactive."""
+"""The reference set: one registry name for each slot SR-01 needs; charging is left out because its battery is
+inactive. ``AssignAtRetrievalStart`` gives an order its staging area when its retrieval must start, so that its pallets
+wait in the rack until then; SR-01 as the companion lists it names ``AssignAtRelease``, which gives the area at the
+order's release."""
 
 
 def controller(**slots: object) -> PlantController:
-    """The controller of SR-01's named policies; a slot given here replaces its name, by another name or an object."""
-    return plant_controller(**(SR01_POLICIES | slots))
+    """The controller of the reference set; a slot given here replaces its name, by another name or an object."""
+    return plant_controller(**(REFERENCE_SET | slots))
 
 
 # --- The policy of your own -----------------------------------------------------------------------------------------

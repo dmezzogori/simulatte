@@ -140,8 +140,8 @@ def reference_plant() -> PlantConfig:
 
 # --- The policies: names from the registry -------------------------------------------------------------------------
 
-SR01_POLICIES = {
-    "area_assignment": "AssignAtRelease",
+REFERENCE_SET = {
+    "area_assignment": "AssignAtRetrievalStart",
     "storage": "RandomNearestSlot",
     "retrieval": "FifoPallet",
     "missions_ab": "OldestRequestNearestVehicle",
@@ -150,12 +150,15 @@ SR01_POLICIES = {
     "traffic": "WaitOnly",
     "routing": "ShortestDistanceRouter",
 }
-"""One registry name for each slot SR-01 needs; charging is left out because its battery is inactive."""
+"""The reference set: one registry name for each slot SR-01 needs; charging is left out because its battery is
+inactive. ``AssignAtRetrievalStart`` gives an order its staging area when its retrieval must start, so that its pallets
+wait in the rack until then; SR-01 as the companion lists it names ``AssignAtRelease``, which gives the area at the
+order's release."""
 
 
 def controller(**slots: object) -> PlantController:
-    """The controller of SR-01's named policies; a slot given here replaces its name, by another name or an object."""
-    return plant_controller(**(SR01_POLICIES | slots))
+    """The controller of the reference set; a slot given here replaces its name, by another name or an object."""
+    return plant_controller(**(REFERENCE_SET | slots))
 
 
 def show(rows: tuple[dict, ...], label: str, *, every_sku: bool = False) -> None:
