@@ -253,7 +253,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     (the tutorial's experiment of ten replications: mean lateness 19.5, 16.9 and 16.8 s against 11.7, 10.0 and 10.2 s; SR-03A
     under random demand, the 197 runs paired by seed that complete an order, 2.5 s against 1.8 s); a `margin` in seconds
     starts each retrieval earlier. SR-03A's survey under it: 0 of 201 runs at constant demand and 0 of 200 under random
-    demand failed or stood still. The hand-derived chronology of SR-01 and the pinned regressions name `AssignAtRelease`,
+    demand failed or stood still. SR-04 under it has stuck waits where `AssignAtRelease` has none (3 on seed 20261129 to
+    `t_1`; 1 on seed 20261129 and 3 on seed 20261131 in the reference table's runs of 7 days); the runs completed and none
+    was open at the end. The hand-derived chronology of SR-01 and the pinned regressions name `AssignAtRelease`,
     figures measured before the policy are labelled as `AssignAtRelease`'s, and `plant_policy_safety.py`,
     `plant_deadlock_survey.py` and `plant_load.py` take `--area-assignment`.
   - `EnergyAware` by its registry name takes a reserve that `build_plant` derives from the plant's network (W97), the
@@ -317,8 +319,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `examples/intralogistics_components.py`, runs a model with a stand, a rack, a staging area and a dock, and a sixth,
   `examples/plant_warehouse.py`, runs the plant model with a policy of your own for every slot. A third guide,
   [The plant warehouse model](docs/guides/plant.md), writes out the plant's configuration, sizer, geometry, fixed rules,
-  slots, demand and trace, KPIs, failures, experiments and known limits, and opens with a first plant of a few lines that
-  prints what a first run shows and why two counts of completed orders differ; the API page has a plant section.
+  slots, demand and trace, KPIs, failures, experiments and known limits, and opens with a first plant of about 46 lines
+  that prints what a first run shows and why two counts of completed orders differ; the API page has a plant section.
 
 ### Changed
 
@@ -417,6 +419,12 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `exception` in `--json`); the paired table's `missing` column holds the number of missing indices, as Studio shows,
   where it held the indices (still listed in `--json`), and a `removed_by_failure` column follows it; and a line under
   the first table says when its rows are over different replications (`same_replications` false in `--json`).
+
+### Fixed
+
+- `simulatte view` and `simulatte studio` print their address, the line on how to stop them and, with `--no-browser`,
+  the one-use link at once when their output is a pipe; before, Python buffered those lines until the server stopped,
+  so a program that read the output through a pipe got nothing while the server ran.
 
 ### Removed
 
