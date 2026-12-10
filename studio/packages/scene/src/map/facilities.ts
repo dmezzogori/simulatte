@@ -12,7 +12,7 @@ import {
   type Shape,
   type StaticMap,
 } from "./model";
-import { finite, named, object, strings, text, type Fields } from "./read";
+import { clipLabel, finite, named, object, strings, text, type Fields } from "./read";
 import type { Shipping } from "./shipping";
 
 /**
@@ -68,8 +68,9 @@ function nodesOf(fields: FieldNodes): readonly string[] {
 /**
  * What is shown under the name: the occupancy `<used> / <capacity>`; "" when it is not recorded. A parking area and a
  * charging station count the places held, taken or reserved: a vehicle on its way holds its place (I6). A dock with a
- * truck names what the truck serves, the order whose truck it is when `shipping` records one (W100) and else the
- * truck's label, then its load: `order-1 · 4 / 33`; "" without a truck.
+ * truck names what the truck serves: the order whose truck it is when `shipping` records one (W100), with its progress
+ * `<loaded> / <quantity>` (`order-1 · 4 / 5`, the loaded count alone without a quantity), else the truck's label with
+ * the bed's `<loaded> / <capacity>` (`T1 · 4 / 6`); the name is clipped as a label (`clipLabel`); "" without a truck.
  */
 function countOf(
   kind: FacilityKind,
@@ -82,7 +83,10 @@ function countOf(
   if (shape?.kind === "dock") {
     const truck = shape.truck;
     if (!truck) return "";
-    const name = shipping?.orders.find((o) => o.truck === truck.id)?.id ?? truck.label;
+    const order = shipping?.orders.find((o) => o.truck === truck.id);
+    if (order)
+      return `${clipLabel(order.id)} · ${order.quantity !== null ? `${order.loaded} / ${order.quantity}` : order.loaded}`;
+    const name = clipLabel(truck.label);
     return truck.fill ? `${name} · ${truck.fill.occupied} / ${truck.capacity}` : name;
   }
   if (kind !== "parking_area" && kind !== "charging_station") return "";

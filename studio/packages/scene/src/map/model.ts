@@ -220,8 +220,9 @@ export interface FacilityItem extends Point {
   nodes: readonly string[];
   /**
    * Occupancy as shown under the name: `<occupied> / <capacity>` for a rack, staging area and buffer; for a dock with a
-   * truck, the order the truck serves (W100), else the truck's label, and its `<loaded> / <capacity>`
-   * (`order-1 · 4 / 33`); "" for the other kinds and when it is not recorded.
+   * truck, the order the truck serves (W100) and its progress `<loaded> / <quantity>` (`order-1 · 4 / 5`), else the
+   * truck's label and the bed's `<loaded> / <capacity>` (`T1 · 4 / 6`), the name clipped as a label; "" for the other
+   * kinds and when it is not recorded.
    */
   count: string;
   /**

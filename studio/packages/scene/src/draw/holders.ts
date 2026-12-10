@@ -316,7 +316,8 @@ export function drawTruck(g: Graphics, rect: Rect, loaded: number, scale: number
     .stroke({ color: PALETTE.truckOutline, width: EDGE_PX * px });
   const across = hh * CAB_WIDTH;
   g.poly(flat(quad(o, hw - cab, hw, -across, across))).fill(PALETTE.truckCab);
-  if (cab * scale >= WINDSCREEN_MIN_PX)
+  // in the clamp's units: a cab at its least is exactly `CAB_MIN_PX * px` (not so once multiplied back by `scale`)
+  if (cab >= WINDSCREEN_MIN_PX * px)
     g.poly(flat(quad(o, hw - 0.35 * cab, hw - 0.15 * cab, -0.75 * across, 0.75 * across))).fill(PALETTE.outline);
   const part = Math.min(1, Math.max(0, loaded));
   if (!(part > 0)) return;

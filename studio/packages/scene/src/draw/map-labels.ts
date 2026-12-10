@@ -133,8 +133,8 @@ const yardWidth = (content: string, measure: Measure, lead: number): number =>
 
 /**
  * What the fit keeps clear for the yard's text (`fitCamera`): how far the text's first place reaches past the docks'
- * mean closed end, in pixels, toward each edge of the canvas (0 toward the others), its mark counted as at true size. Null when the map shows no yard (no recorded yard or no dock among `docks`, the docks the
- * map draws).
+ * mean closed end, in pixels, toward each edge of the canvas (0 toward the others), its mark counted as at true size.
+ * Null when the map shows no yard (no recorded yard, or no dock among `docks`, the docks the map draws).
  */
 export function yardReach(
   map: MapModel,

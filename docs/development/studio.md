@@ -255,9 +255,9 @@ vehicles pass one another, and its text has no other place on the map. Labels st
 whenever the held place stops being free. Sweeping one vehicle 900 px along x, one pixel a frame, with
 `estimateWidth`, on six chosen strips (fitted: the plant's `A-1` and `C-1`, the components' `C-2`; at 30 px/m: the
 plant's `A-1`, the components' `C-2` and `A-1`), the label changed place 39 times without memory and 22 with it (24 to
-14 on the fitted three, 15 to 8 at 30 px/m), and stays shorter than 16 px fell from 9 to 1. Since the fit of a plant
-with a yard widens its margin for the yard's text and a dock's count names its order, the fitted three count 25 to 15
-(the test's bound). These are not worst cases:
+14 on the fitted three, the test's bound, and 15 to 8 at 30 px/m, measured again after the fit of a plant began to
+widen its margin for the yard's text and a dock's count to name its order), and stays shorter than 16 px fell from 8
+to 1 (9 to 1 before). These are not worst cases:
 a wider sweep by the reviewer, before the held place was also preferred in the fallbacks, counted 139 changes
 without memory and 119 with it on the components at 30 px/m.
 Placing the labels of 100 vehicles, measured in Node on bigboss (`estimateWidth` behind a cache, four

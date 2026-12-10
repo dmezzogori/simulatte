@@ -76,7 +76,8 @@ export const PALETTE = {
   /**
    * A dock's bracket (an empty dock is its bracket alone), and a truck: at a dock and as the yard's mark, a light
    * violet trailer with a dark violet outline and a dark violet cab at its front, the dock's closed end; its load is a
-   * pallet colour and its windscreen the light outline's colour. Violet is no state, fleet or facility colour.
+   * pallet colour and its windscreen the light outline's colour. Violet is no state or facility colour; the nearest
+   * colours are two fleet stripes (magenta and navy), drawn only as narrow stripes across vehicles.
    */
   dockBracket: 0x475569,
   truck: 0xddd6fe,

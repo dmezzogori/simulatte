@@ -524,6 +524,24 @@ describe("the fill, drawn each frame", () => {
     expect(r.filled(PALETTE.pallet)).toEqual([]);
   });
 
+  it("keeps the windscreen of a cab at its least at every scale (the threshold is compared in metres)", () => {
+    // at these scales 7 / scale * scale is 6.999999999999999: compared in pixels, the windscreen would be lost
+    for (const scale of [18, 24, 29, 35, 36, 48]) {
+      const r = new Recorder();
+      drawYardMark(graphics(r), { x: 0, y: 0 }, scale);
+      expect(r.filled(PALETTE.outline), `${scale}`).toHaveLength(1);
+    }
+    // a dock's truck at 2.25 and 3 px per metre (29.5 and 39.4 px long) has a cab at its least, 7 px
+    const nodes = new Map(map.nodes.map((n) => [n.id, n]));
+    for (const scale of [2.25, 3]) {
+      const r = new Recorder();
+      drawOutlinedFill(graphics(r), D2, scale, "symbol", nodes);
+      const [front] = r.filled(PALETTE.truckCab).map(bounds);
+      expect((front!.y1 - front!.y0) * scale).toBeCloseTo(7, 9);
+      expect(r.filled(PALETTE.outline), `${scale}`).toHaveLength(1);
+    }
+  });
+
   it("strokes an empty dock's bracket alone, in the bracket's colour, into the static layer", () => {
     const nodes = new Map(map.nodes.map((n) => [n.id, n]));
     const r = new Recorder();
