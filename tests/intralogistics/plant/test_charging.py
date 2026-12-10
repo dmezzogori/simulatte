@@ -751,7 +751,8 @@ def test_w97_g10_energy_aware_by_name_does_not_empty_a_battery() -> None:
 def test_w97_every_named_charging_policy_keeps_the_batteries(name: str) -> None:
     """W97's test: G10's plant with an active battery, run to its horizon of two hours under each named charging policy
     of the registry and ``StandardTrafficPolicy`` (the guide's traffic policy for fleets that charge: under ``WaitOnly``
-    the B vehicles of this plant meet the deadlock of charging traffic, as the guide's known limits say), ends with no
+    and ``EnergyAware`` the B vehicles of this plant met the deadlock of charging traffic in one of three seeds, W84's
+    swap, as the guide's known limits say; the other policies were not run under ``WaitOnly`` here), ends with no
     failure, and every fleet that spent more than the energy its vehicles started with (each of the three) has
     charged."""
     plant, collectors = run_truckload(2, name, "StandardTrafficPolicy")

@@ -1,5 +1,5 @@
-"""The plant's KPIs over the observation window (companion M-01 to M-14, R-05, R-08, AC-18, AC-19, AC-34; design §6.6;
-plan 3c Task 46; W82, W92).
+"""The plant's KPIs over the observation window (companion M-01 to M-15, R-05, R-08, AC-18, AC-19, AC-34; design §6.6;
+plan 3c Task 46; W82, W92, W101).
 
 The values of SR-01 are computed here from the run's events, independently of the collector: from the event payloads
 and the holders' id prefixes, never from the collector's tables.
@@ -295,7 +295,9 @@ def test_r08_a_failure_inside_the_window() -> None:
     ``planned_duration`` stays 3600. Orders issued by a script are due at 10, 13 (at ``t_stop``) and 20 (between
     ``t_stop`` and ``t_1``): ``O_W`` holds the first two, the third is censored at ``t_stop``; the order due at 10 is
     overdue by 3, the one due at 13 is not past its deadline. Each fleet's ``time_*`` shares are its vehicle's times in
-    [5, 13] over 8 s, from the events, and sum to 1.0."""
+    [5, 13] over 8 s, from the events, and sum to 1.0. Three orders the script does not issue complete at 4, 9 and 13:
+    ``orders_completed_in_window`` counts the last two (M-15: a completion before ``t_0`` is outside, one at ``t_stop``
+    is inside the closed window)."""
     config = sr02_config().with_overrides({"energy.E_max": 0.005, "run.warm_up": 5, "run.seed": SEED + 6})
     env = plant_environment(config)
     plant = build_plant(
@@ -313,6 +315,11 @@ def test_r08_a_failure_inside_the_window() -> None:
         )
         for n, deadline in ((1, 10.0), (2, 13.0), (3, 20.0))
     ]
+    # M-15: orders completed at 4 (before t_0, not counted), at 9 and at t_stop itself (the closed window, M-01)
+    script += [
+        (t, OrderCompleted(order=f"order-{n}", loading_end=t, truck=f"truck-order-{n}"))
+        for n, t in ((8, 4.0), (9, 9.0), (10, 13.0))
+    ]
     env.process(emitting(env, script))
     with pytest.raises(RunFailure) as failed:
         checked_run(plant, steps=STEPS)()
@@ -324,7 +331,7 @@ def test_r08_a_failure_inside_the_window() -> None:
         "orders_due": 2.0,
         "orders_completed": 0.0,
         "orders_incomplete": 2.0,
-        "orders_completed_in_window": 0.0,
+        "orders_completed_in_window": 2.0,
         "incomplete_share": 1.0,
         "overdue_count": 1.0,
         "overdue_delay_mean": 3.0,
@@ -495,6 +502,7 @@ def test_ac34_no_order_due() -> None:
     counts = ("orders_due", "orders_completed", "orders_incomplete", "overdue_count", "backlog_past_deadline")
     assert [kpis[name] for name in counts] == [0.0] * 5 and kpis["backlog_not_past_deadline"] == 2.0
     assert plant.orders()[0].loading_end == approx(2052.3)
+    assert kpis["orders_completed_in_window"] == 1.0  # M-15: order 1 completed in the window, whatever its deadline
     absent = ("incomplete_share", "lateness_mean", "lateness_max", "late_share", "overdue_delay_mean")
     assert not set(absent) & set(kpis) and "overdue_delay_max" not in kpis
 
