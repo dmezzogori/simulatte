@@ -284,3 +284,26 @@ def test_the_plant_tutorials_files_run_as_the_tutorial_says(tmp_path: Path) -> N
     for label in ("NearestPallet/base", "LowestLevelPallet/base"):
         for kpi in experiment["kpis"]:
             assert rows[label, kpi].paired.n == 10
+
+
+INSTALLATION = ROOT / "docs" / "introduction" / "installation.md"
+
+
+def test_the_installation_pages_record_script_runs_and_writes_its_trace(tmp_path: Path) -> None:
+    from simulatte.trace import Trace
+
+    (block,) = [
+        block
+        for block in PLAIN_BLOCK.findall(INSTALLATION.read_text(encoding="utf-8"))
+        if 'TraceRecorder(env, "run.simtrace")' in block
+    ]
+    (tmp_path / "record.py").write_text(block + "\n", encoding="utf-8")
+    done = subprocess.run(
+        [sys.executable, "record.py"], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=120
+    )
+    assert done.stdout == "full completed True\n", "the page's comment shows the script's output"
+    trace = tmp_path / "run.simtrace"
+    assert trace.is_file()
+    recorded = Trace.open(trace)
+    recorded.check()
+    assert recorded.verify()

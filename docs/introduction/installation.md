@@ -32,7 +32,7 @@ Collecting time series and KPIs does not require plotting dependencies.
 
 ## Windows
 
-Simulatte runs natively on Windows with CPython 3.12 or later: the intralogistics, layout and plant tests, the plant examples and the documented examples run on Windows in CI. The commands below are for PowerShell; the others on this page work in it unchanged. Remote workers are the exception: Windows is never a remote host, and SSH workers from a Windows coordinator are untested (see [Remote Workers](../guides/remote-workers.md)).
+Simulatte runs natively on Windows. CI runs there, with CPython 3.12, 3.14 and 3.15, the intralogistics tests (the plant's among them), the layout tests, the tests that execute the documentation's examples (`record.py` below among them), the plant examples as scripts and the PowerShell commands of the [plant tutorial](../tutorials/plant-warehouse.md#on-windows) for a checkout; the execution, experiment and Studio tests run there with CPython 3.14 and 3.15. The installer, `winget`, `py -3.12 -m venv` and `Set-ExecutionPolicy` commands below are not run in CI. The commands below are for PowerShell; the others on this page work in it unchanged. Remote workers are the exception: Windows is never a remote host, and SSH workers from a Windows coordinator are untested (see [Remote Workers](../guides/remote-workers.md)).
 
 Install [uv](https://docs.astral.sh/uv/), which also installs the Python interpreters it needs:
 
@@ -108,6 +108,6 @@ What differs from the POSIX commands in these pages:
 | a command continued with `\` at the end of a line | continued with a backtick `` ` `` at the end of a line, or written on one line |
 | `/tmp/file` | a relative path, or `$env:TEMP\file` |
 
-A path in a command accepts `/` or `\`. Python source that opens a text file should pass `encoding="utf-8"`: from Python 3.15 UTF-8 is the default encoding on Windows, and in 3.12 to 3.14 the default is the system's code page. Simulatte reads and writes its own files as UTF-8 or as bytes, and the scripts in `benchmarks/` that bound a run by wall-clock time (`plant_load.py`, `plant_deadlock_survey.py`, `plant_policy_safety.py`, `plant_reference_table.py`, `layout_safety.py` and `lane_safety.py`) run on POSIX only.
+A path in a command accepts `/` or `\`. Python source that opens a text file should pass `encoding="utf-8"`: from Python 3.15 UTF-8 is the default encoding on Windows, and in 3.12 to 3.14 the default is the system's code page. Simulatte reads and writes its own files as UTF-8 or as bytes, and the scripts in `benchmarks/` that bound a run by wall-clock time (`plant_load.py`, `plant_deadlock_survey.py`, `plant_policy_safety.py`, `plant_reference_table.py`, `plant_realistic_seeds.py`, `layout_safety.py` and `lane_safety.py`) run on POSIX only.
 
 Once installed, continue with [Basic Usage](basic-usage.md) for your first simulation.

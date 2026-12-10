@@ -179,11 +179,13 @@ jobs:
     # 23 min on CPython 3.15 and 44 min on 3.14, `plant-layout-docs` 38 min on 3.15 and 46 min on 3.14. The limit is 90
     # minutes, about twice the slowest part (46 min), and rests on that measurement. The per-test timeout of
     # `pyproject.toml` ends the whole pytest process when one test passes it, so the slow tests carry their own marks.
+    # CPython 3.12, the floor, was added after that run and has no measurement yet: the limit is set again from the
+    # times of its first run, by the same rule.
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.14", "3.15"]
+        python: ["3.12", "3.14", "3.15"]
         part: [intralogistics, plant-layout-docs]
         include:
           - part: intralogistics
@@ -215,6 +217,32 @@ jobs:
             uv run --python ${{ matrix.python }} --all-extras python "examples/$example.py"
             echo "::endgroup::"
           done
+      - name: PowerShell commands of the plant tutorial and the installation page
+        # The commands of the tutorial's "On Windows" section for a checkout, as written there with `<checkout>` replaced
+        # by the workspace: a project, the editable install, `UV_NO_SYNC`, `Copy-Item`, an example and the here-string
+        # piped to `uv run python -`. Not run here: the uv installer, winget and Set-ExecutionPolicy.
+        if: matrix.part == 'plant-layout-docs'
+        timeout-minutes: 10
+        shell: pwsh
+        working-directory: ${{ runner.temp }}
+        env:
+          UV_PYTHON: ${{ matrix.python }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          mkdir plant-tutorial
+          cd plant-tutorial
+          uv init --bare --python 3.12
+          uv venv
+          uv pip install --editable "${env:GITHUB_WORKSPACE}[studio]"
+          $env:UV_NO_SYNC = "1"
+          Copy-Item ${env:GITHUB_WORKSPACE}\examples\plant_reference.py, ${env:GITHUB_WORKSPACE}\examples\plant_user_policy.py .
+          uv run python plant_reference.py
+          @'
+          from simulatte.execution.store import RunStore
+          with RunStore.open('.simulatte') as store:
+              for item in store.replications('RUN_ID'):
+                  print(item['configuration'], item['index'], item['request_id'])
+          '@ | uv run python -
 
   # TypeScript conformance reader (gate G2): the studio trace package reads the committed trace fixtures
   # and must reproduce the states the Python reader wrote into their expected JSON.

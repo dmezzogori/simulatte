@@ -301,12 +301,15 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   - `plant_reference_table.py` shows each run's demand trace hash and does not write the traces, so a user on another
     platform cannot replay the table's demand; SR-04's drawn demand may differ there (W91).
 - **Windows (W95).** CI runs the intralogistics, layout and plant tests, the five plant examples as scripts and the docs'
-  runnable blocks on Windows with CPython 3.14 and 3.15 (the lane `release-windows`, two parts, no coverage, a limit of 90
-  minutes set from its first run). The installation page and the plant tutorial give the commands in PowerShell, with a
-  table of what differs from the POSIX ones. Text files are read and written as UTF-8: the layout schema and Studio's
+  runnable blocks on Windows with CPython 3.12, 3.14 and 3.15 (the lane `release-windows`, two parts, no coverage, a limit
+  of 90 minutes set from its first run on 3.14 and 3.15). The installation page and the plant tutorial give the commands
+  in PowerShell, with a table of what differs from the POSIX ones; a step of the lane in PowerShell runs the tutorial's
+  commands for a checkout (a project, the editable install, `Copy-Item`, an example and the here-string piped to
+  `uv run python -`), and the docs tests execute the installation page's `record.py`. Text files are read and written as UTF-8: the layout schema and Studio's
   bundled manifests, which Windows read in the system's code page on Python 3.12 to 3.14, and the tests' own files. The
   benchmarks that bound a run by wall-clock time (`plant_load.py`, `plant_deadlock_survey.py`, `plant_policy_safety.py`,
-  `plant_reference_table.py`, `layout_safety.py`, `lane_safety.py`) use `SIGALRM` and run on POSIX only.
+  `plant_reference_table.py`, `plant_realistic_seeds.py`, `layout_safety.py`, `lane_safety.py`) use `SIGALRM` and run
+  on POSIX only.
 - **Documentation.** Two guides, [Pallets, positions and missions](docs/guides/pallets-and-missions.md) and
   [Decision slots, the coordinator and the controller](docs/guides/decisions.md), the intralogistics guide and API
   revised, the four examples, the building tutorial and both agent skills rewritten for the new layer; the guides
