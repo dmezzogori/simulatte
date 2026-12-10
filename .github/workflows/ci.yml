@@ -217,7 +217,7 @@ jobs:
             uv run --python ${{ matrix.python }} --all-extras python "examples/$example.py"
             echo "::endgroup::"
           done
-      - name: PowerShell commands of the plant tutorial and the installation page
+      - name: PowerShell commands of the plant tutorial
         # The commands of the tutorial's "On Windows" section for a checkout, as written there with `<checkout>` replaced
         # by the workspace: a project, the editable install, `UV_NO_SYNC`, `Copy-Item`, an example and the here-string
         # piped to `uv run python -`. Not run here: the uv installer, winget and Set-ExecutionPolicy.
