@@ -7,7 +7,7 @@ plant's coordinator or production through it.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from simulatte.intralogistics.dock import Truck
 from simulatte.intralogistics.plant.network import AISLE_ZONE_PREFIX
@@ -115,13 +115,14 @@ class LoadingListener(Protocol):
 
 
 class OrderTruck(Truck):
-    """The truck of an order at its dock: the generic :class:`~simulatte.intralogistics.dock.Truck`, whose
+    """The truck of an order at its dock: the generic :class:`~simulatte.intralogistics.dock.Truck`, made by the
+    plant's coordinator at the order's admission with the coordinator as its `listener` (private, W80). Its
     ``dropped_off`` hook (the end of the base drop-off, just after its ``pallet.moved``, T-06) is forwarded to the
-    plant's coordinator, which counts the pallet among the order's pallets loaded (``order.loaded``, W100). Until a
-    coordinator listens (private, W80), it does nothing."""
+    coordinator, which counts the pallet among the order's pallets loaded (``order.loaded``, W100)."""
 
-    _listener: LoadingListener | None = None
+    def __init__(self, *, listener: LoadingListener, **kwargs: Any) -> None:
+        self._listener = listener
+        super().__init__(**kwargs)
 
     def dropped_off(self, position: Position, pallet: Pallet) -> None:
-        if self._listener is not None:
-            self._listener.truck_loaded(self, position, pallet)
+        self._listener.truck_loaded(self, position, pallet)

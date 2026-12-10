@@ -22,10 +22,27 @@ from simulatte.entities import KINDS
 from simulatte.events import DomainEvent
 from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.events import PalletMoved
-from simulatte.intralogistics.plant import OrderLoaded, OrderStaged, Plant, PlantCoordinator, ShippingOrder
+from simulatte.intralogistics.pallet import create_pallet
+from simulatte.intralogistics.plant import (
+    Order,
+    OrderCompleted,
+    OrderLoaded,
+    OrderReleased,
+    OrderStaged,
+    Plant,
+    PlantCoordinator,
+    ShippingOrder,
+)
 from simulatte.intralogistics.plant.coordinator import STAGES
 from simulatte.trace import Trace, TraceRecorder
-from tests.intralogistics.plant.support import PlantInvariants, checked_run, plant_with, sr01_config, timed_order
+from tests.intralogistics.plant.support import (
+    Assigning,
+    PlantInvariants,
+    checked_run,
+    plant_with,
+    sr01_config,
+    timed_order,
+)
 from tests.intralogistics.traffic_support import FullReplay
 
 SEED = 9950200
@@ -82,8 +99,8 @@ def _expected(plant: Plant) -> dict[str, Any]:
     return {
         "yard": [{"order": order.id, "arrival": order.actual_arrival} for order in coordinator.yard()],
         "orders": records,
-        "orders_completed": len(completed),
-        "orders_late": sum((order.loading_end or 0.0) > order.deadline for order in completed),
+        "completed": len(completed),
+        "completed_late": sum((order.loading_end or 0.0) > order.deadline for order in completed),
     }
 
 
@@ -142,7 +159,7 @@ def test_w100_the_yard_and_the_open_orders_at_chosen_instants(tmp_path: Path) ->
         2650.0: {"order-3": "at_dock"},
         3000.0: {},
     }
-    assert {until: (state["orders_completed"], state["orders_late"]) for until, state in shown.items()} == {
+    assert {until: (state["completed"], state["completed_late"]) for until, state in shown.items()} == {
         1000.0: (0, 0),
         1500.0: (0, 0),
         2120.0: (0, 0),
@@ -193,6 +210,30 @@ def test_w100_staged_and_loaded_follow_the_drop_offs() -> None:
     assert staged == loaded == ["order-1", "order-2", "order-3", "order-3"]
 
 
+def test_w100_an_order_completed_before_its_release_keeps_no_record() -> None:
+    """An order assigned at its issue (600), served from the rack's stock and whose truck arrives at 700 is completed
+    before its release (2000, appointment 3200 less ``k``): its record left ``orders`` at ``order.completed``, and its
+    ``order.released`` changes no state."""
+    config = sr01_config().replace("run.seed", SEED)
+    order = Order(
+        sequence=1, issue=600.0, composition=(("S1", 1),), appointment=3200.0, deviation=-2500.0, deadline=3800.0
+    )
+    plant: Plant
+    area = Assigning(lambda: plant, [("order-1", 0)], lambda view: len(view.orders()) == 1)
+    plant = plant_with(config, [order], area_assignment=area)
+    create_pallet(plant.racks[0].slot(1, 2, "right", 0), plant.coordinator.skus["S1"])
+    env = plant.env
+    replay = FullReplay(env, from_snapshot=True)
+    invariants = PlantInvariants(plant)
+    checked_run(plant, steps=STEPS, until=2400.0)()
+    assert env.failure is None and invariants.checked > 0
+    completed, released = replay.of(OrderCompleted), replay.of(OrderReleased)
+    assert [e.t for e in released] == [2000.0] and completed[0].t < 2000.0
+    assert released[0].deltas.ops == ()
+    state = env.entities.snapshot()["coordinator"]
+    assert (state["orders"], state["completed"], state["completed_late"]) == ({}, 1, 0)
+
+
 def test_w100_the_plant_coordinator_is_a_kind_of_its_own() -> None:
     """The plant's coordinator is the kind ``plant_coordinator``; the generic kind keeps ``requests`` alone, so a model
     without a plant records what it recorded before W100."""
@@ -202,8 +243,8 @@ def test_w100_the_plant_coordinator_is_a_kind_of_its_own() -> None:
         "requests",
         "yard",
         "orders",
-        "orders_completed",
-        "orders_late",
+        "completed",
+        "completed_late",
         "label",
     ]
     assert STAGES == ("issued", "released", "assigned", "in_yard", "at_dock")

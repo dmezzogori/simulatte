@@ -6,7 +6,7 @@ Orders are plain objects, not entities (P3-D8, W44). Since W100 the plant's coor
 issue, release, area assignment and completion of an order, the freeing of its area, a pallet dropped off for it in
 its area (``order.staged``) or loaded on its truck (``order.loaded``), and its truck's yard arrival and admission.
 Each puts the order's whole record (``orders``), changes the yard (``yard``) or, at the completion, deletes the record
-and counts the order (``orders_completed``, ``orders_late``). The four production events of a line change its
+and counts the order (``completed``, ``completed_late``). The four production events of a line change its
 recorded state (``state``, ``batch``, ``since``, ``until``, companion P-02). The opening and completion of an order's
 columns, the commitment of pallets and the dedication of a C vehicle to a truck (F-03) touch no entity state. The
 truck is a generic entity, whose creation and departure plan 2 records (``truck.arrived``, ``truck.departed``).
@@ -175,7 +175,8 @@ class TruckYardArrived(DomainEvent):
 class TruckAdmitted(DomainEvent):
     """The truck of the order `order` entered the dock `dock` from the yard (T-03) as the truck entity `truck`
     (``truck-order-<sequence>``), whose ``entity.created`` and ``truck.arrived`` come just before. The deltas remove
-    the truck from the coordinator's ``yard`` and put the order's record with ``truck`` and state ``at_dock``."""
+    the truck from the coordinator's ``yard`` and put the order's record with ``truck`` and state ``at_dock``; at the
+    truck's ``entity.created`` and ``truck.arrived`` the recorded state still shows the order in ``yard``."""
 
     order: str
     dock: str
@@ -201,11 +202,11 @@ class AreaFreed(DomainEvent):
     order: str
 
 
-@event_type("order.completed", touches={PLANT_COORDINATOR: ("orders", "orders_completed", "orders_late")})
+@event_type("order.completed", touches={PLANT_COORDINATOR: ("orders", "completed", "completed_late")})
 class OrderCompleted(DomainEvent):
     """The order `order` is complete (T-07): its truck `truck` left the dock with every pallet of the order, at
     `loading_end`, the instant of its departure. The deltas delete the order's record from the coordinator's
-    ``orders`` and set ``orders_completed`` and ``orders_late`` (late: `loading_end` after the deadline)."""
+    ``orders`` and set ``completed`` and ``completed_late`` (late: `loading_end` after the deadline)."""
 
     order: str
     loading_end: float
