@@ -6,12 +6,15 @@ Run from the repository root; the table goes to standard output and the progress
   uv run --all-extras python benchmarks/plant_reference_table.py --out table.md --json runs.jsonl
   uv run --all-extras python benchmarks/plant_reference_table.py --sr04-observation 2592000 --jobs 3
   uv run --all-extras python benchmarks/plant_reference_table.py --scenarios SR-01 SR-02 --seeds 20261129
+  uv run --all-extras python benchmarks/plant_reference_table.py --area-assignments AssignAtRelease
 
-What runs. Each scenario on each seed (``--seeds``, by default AC-54's three, 20261129 to 20261131), with the named
-policies of SR-01 (``tests/intralogistics/plant/named.py``'s ``named_controller(config, area_assignment=
-"AssignAtRelease")``: W77, W86, W88 and F-34, ``AssignAtRelease`` for area assignment, the policy of the guide's table,
+What runs. Each scenario on each seed (``--seeds``, by default AC-54's three, 20261129 to 20261131) under each area
+assignment policy (``--area-assignments``, both by default: ``AssignAtRelease``, which SR-01 lists (§16.1), and
+``AssignAtRetrievalStart``, the reference set's (W96)), with the named policies of SR-01
+(``tests/intralogistics/plant/named.py``'s ``named_controller(config, area_assignment=...)``: W77, W86, W88 and F-34,
 and ``ThresholdThenFull`` where the battery is active), under ``WaitOnly``, the reference traffic policy of SR-01 to
-SR-04 (W85), and ``builtin_demand(composer=FixedComposer())``. ``PlantInvariants`` are off.
+SR-04 (W85), and ``builtin_demand(composer=FixedComposer())``. ``PlantInvariants`` are off. The two policies run on the
+same configuration and seed, so a pair of rows differs by the area assignment alone.
 
 - SR-01 (§16.1) and SR-02 (§16.2, SR-01 with the battery active), 3,600 s from a warm-up of 0, with the interarrival
   time of 600 s of the companion: five orders issued, the same on every seed.
@@ -27,6 +30,7 @@ The table is a pure function of the runs: no wall time, load or commit is in it 
 two runs of the script on one machine print the same bytes, which ``--out`` writes to a file. It has three parts: the
 runs (the horizon, the window, the outcome, the demand trace's ``sha256``, the platform and the interpreter of the
 worker), the orders, the missions and the production line's wait for a pick-up (W92), and the fleets and the traffic.
+Each part has a column for the area assignment policy, and its rows are in the order scenario, seed, area assignment.
 
 Processes. Each run is one fresh worker process (a ``ProcessPoolExecutor`` with the ``spawn`` start method and
 ``max_tasks_per_child=1``), at most ``--jobs`` at once (3 by default, 3 at most), with a wall-clock limit per run
@@ -84,6 +88,9 @@ MAX_JOBS = 3
 
 SEEDS = (20261129, 20261130, 20261131)
 """AC-54's three replications (§16.4)."""
+
+AREA_ASSIGNMENTS = ("AssignAtRelease", "AssignAtRetrievalStart")
+"""The area assignment policies of the table, in its order: SR-01's (§16.1) and the reference set's (W96)."""
 
 SR04_OBSERVATION = 604800.0
 """The default observation window of SR-04, seven days (the companion's is 2,592,000 s)."""
@@ -149,11 +156,12 @@ NAMES = tuple(scenario.name for scenario in SCENARIOS)
 
 @dataclass(frozen=True)
 class RunSpec:
-    """One run, as sent to a worker: the scenario's name, the seed, SR-04's observation window, the limits and the log
-    level."""
+    """One run, as sent to a worker: the scenario's name, the seed, the area assignment policy, SR-04's observation
+    window, the limits and the log level."""
 
     scenario: str
     seed: int
+    area_assignment: str = AREA_ASSIGNMENTS[0]
     observation: float = SR04_OBSERVATION
     limit: float = LIMIT
     step_cap: int = STEPS
@@ -193,7 +201,7 @@ def _plant_run(spec: RunSpec, row: dict[str, Any]) -> None:
     plant = build_plant(
         env,
         config,
-        controller=named_controller(config, area_assignment="AssignAtRelease", traffic="WaitOnly"),
+        controller=named_controller(config, area_assignment=spec.area_assignment, traffic="WaitOnly"),
         demand=builtin_demand(composer=FixedComposer()),
     )
     collectors = plant.attach_kpis()
@@ -308,8 +316,11 @@ def _energy(kpis: Mapping[str, float]) -> str:
 
 
 def ordered(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
-    """`rows` in the table's order: scenario, then seed."""
-    return sorted(rows, key=lambda row: (NAMES.index(row["scenario"]), row["seed"]))
+    """`rows` in the table's order: scenario, seed, then area assignment policy."""
+    return sorted(
+        rows,
+        key=lambda row: (NAMES.index(row["scenario"]), row["seed"], AREA_ASSIGNMENTS.index(row["area_assignment"])),
+    )
 
 
 def _markdown(headers: Sequence[str], body: Sequence[Sequence[str]], right: Sequence[int] = ()) -> list[str]:
@@ -326,6 +337,7 @@ def table(rows: Sequence[Mapping[str, Any]]) -> str:
         [
             row["scenario"],
             str(row["seed"]),
+            row["area_assignment"],
             f"{row['end']:.0f}" if "end" in row else "-",
             _cell(row["kpis"].get("coordinator/observed_duration"), 0) if "kpis" in row else "-",
             row["outcome"],
@@ -343,6 +355,7 @@ def table(rows: Sequence[Mapping[str, Any]]) -> str:
             [
                 row["scenario"],
                 str(row["seed"]),
+                row["area_assignment"],
                 _count(kpis.get("coordinator/orders_due")),
                 _count(kpis.get("coordinator/orders_completed")),
                 _cell(kpis.get("coordinator/late_share"), 3),
@@ -357,6 +370,7 @@ def table(rows: Sequence[Mapping[str, Any]]) -> str:
             [
                 row["scenario"],
                 str(row["seed"]),
+                row["area_assignment"],
                 _by_fleet(kpis, "utilization", 3),
                 _count(_sum(kpis, "waits")),
                 _count(_sum(kpis, "stuck_waits")),
@@ -368,9 +382,19 @@ def table(rows: Sequence[Mapping[str, Any]]) -> str:
         "**Runs**",
         "",
         *_markdown(
-            ["Scenario", "Seed", "Run to (s)", "Window (s)", "Outcome", "Demand trace", "Platform", "Interpreter"],
+            [
+                "Scenario",
+                "Seed",
+                "Area assignment",
+                "Run to (s)",
+                "Window (s)",
+                "Outcome",
+                "Demand trace",
+                "Platform",
+                "Interpreter",
+            ],
             runs,
-            right=(1, 2, 3),
+            right=(1, 3, 4),
         ),
         "",
         "**Orders, missions and the lines' wait**",
@@ -379,6 +403,7 @@ def table(rows: Sequence[Mapping[str, Any]]) -> str:
             [
                 "Scenario",
                 "Seed",
+                "Area assignment",
                 "Orders due",
                 "Completed",
                 "Late share",
@@ -389,7 +414,7 @@ def table(rows: Sequence[Mapping[str, Any]]) -> str:
                 "Line's wait for a pick-up (share)",
             ],
             orders,
-            right=(1, 2, 3, 4, 5, 6, 8, 9),
+            right=(1, 3, 4, 5, 6, 7, 9, 10),
         ),
         "",
         "**Fleets and traffic**",
@@ -398,6 +423,7 @@ def table(rows: Sequence[Mapping[str, Any]]) -> str:
             [
                 "Scenario",
                 "Seed",
+                "Area assignment",
                 "Utilization by fleet",
                 "Traffic waits",
                 "Stuck waits",
@@ -405,7 +431,7 @@ def table(rows: Sequence[Mapping[str, Any]]) -> str:
                 "Energy consumed / charged (kWh)",
             ],
             fleets,
-            right=(1, 3, 4),
+            right=(1, 4, 5),
         ),
     ]
     return "\n".join(parts) + "\n"
@@ -414,7 +440,7 @@ def table(rows: Sequence[Mapping[str, Any]]) -> str:
 def problems(rows: Sequence[Mapping[str, Any]]) -> list[str]:
     """One line for each run that did not complete."""
     return [
-        f"{row['scenario']} seed {row['seed']}: {row['outcome']}"
+        f"{row['scenario']} seed {row['seed']} {row['area_assignment']}: {row['outcome']}"
         + (f" ({row['failure']['kind']})" if "failure" in row else "")
         + (f": {row['raised'].splitlines()[-1]}" if row["outcome"] == "raised" else "")
         for row in ordered(rows)
@@ -448,6 +474,13 @@ def parser() -> argparse.ArgumentParser:
     found.add_argument("--scenarios", nargs="+", choices=NAMES, default=list(NAMES), help="the scenarios to run")
     found.add_argument("--seeds", nargs="+", type=int, default=list(SEEDS), help="the seeds of every scenario")
     found.add_argument(
+        "--area-assignments",
+        nargs="+",
+        choices=AREA_ASSIGNMENTS,
+        default=list(AREA_ASSIGNMENTS),
+        help="the area assignment policies to run, each on every scenario and seed (default both)",
+    )
+    found.add_argument(
         "--sr04-observation",
         type=_positive,
         default=SR04_OBSERVATION,
@@ -466,9 +499,10 @@ def specs_of(args: argparse.Namespace) -> list[RunSpec]:
     """The runs the arguments ask for, the longest first (SR-04), so that the pool ends together."""
     names = [name for name in reversed(NAMES) if name in args.scenarios]
     return [
-        RunSpec(name, seed, args.sr04_observation, args.limit, args.steps, args.log_level)
+        RunSpec(name, seed, policy, args.sr04_observation, args.limit, args.steps, args.log_level)
         for name in names
         for seed in args.seeds
+        for policy in args.area_assignments
     ]
 
 
@@ -494,7 +528,8 @@ def main(argv: list[str] | None = None) -> int:
         for row in pool.map(run_one, specs):
             rows.append(row)
             _say(
-                f"{row['scenario']} seed {row['seed']}: {row['outcome']} at {row.get('end', 0.0):.0f} s, "
+                f"{row['scenario']} seed {row['seed']} {row['area_assignment']}: {row['outcome']} "
+                f"at {row.get('end', 0.0):.0f} s, "
                 f"wall {row['wall']:.1f} s, load {row['load_before'][0]:.2f} -> {row['load_after'][0]:.2f}"
             )
     finally:  # on an error too: cancel the runs not started, wait for those under way (each bounded by its limit)

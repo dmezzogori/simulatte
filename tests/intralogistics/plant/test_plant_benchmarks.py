@@ -435,11 +435,11 @@ def test_plant_load_reports_failures_and_profiles(capsys: pytest.CaptureFixture[
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
-@pytest.mark.timeout(60)  # measured: 2 s with its two fresh worker processes
+@pytest.mark.timeout(60)  # measured: 4 s with its four fresh worker processes
 def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """SR-01 and SR-02 on seed 20261129, each in a fresh worker process: the table goes to standard output and to
-    ``--out`` equal, in three parts, with the demand trace's hash, the platform and the interpreter of the worker, and
-    ``--json`` holds one record per run."""
+    """SR-01 and SR-02 on seed 20261129 under both area assignment policies, each run in a fresh worker process: the
+    table goes to standard output and to ``--out`` equal, in three parts, with the area assignment, the demand trace's
+    hash, the platform and the interpreter of the worker, and ``--json`` holds one record per run."""
     out, runs = tmp_path / "table.md", tmp_path / "runs.jsonl"
     argv = [
         "--scenarios",
@@ -460,22 +460,28 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
     for heading in ("**Runs**", "**Orders, missions and the lines' wait**", "**Fleets and traffic**"):
         assert heading in captured.out
     rows = [json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines()]
-    assert [(row["scenario"], row["outcome"], row["end"]) for row in rows] == [
-        ("SR-01", "completed", 3600.0),
-        ("SR-02", "completed", 3600.0),
+    assert [(row["scenario"], row["area_assignment"], row["outcome"], row["end"]) for row in rows] == [
+        ("SR-01", "AssignAtRelease", "completed", 3600.0),
+        ("SR-01", "AssignAtRetrievalStart", "completed", 3600.0),
+        ("SR-02", "AssignAtRelease", "completed", 3600.0),
+        ("SR-02", "AssignAtRetrievalStart", "completed", 3600.0),
     ]
     for row in rows:
         assert row["demand_trace"] in captured.out and row["demand_trace"].startswith("sha256:")
         assert row["interpreter"] in captured.out and row["platform"] in captured.out
         assert "coordinator/pickup_wait_share" in row["kpis"]
+        assert row["area_assignment"] in captured.out
     # SR-01 has no battery and no energy; SR-02 charges its three vehicles
     sr01, sr02 = (
         line
         for line in captured.out.splitlines()
-        if line.startswith(("| SR-01 | 20261129 | A ", "| SR-02 | 20261129 | A "))
+        if line.startswith(
+            ("| SR-01 | 20261129 | AssignAtRetrievalStart | A ", "| SR-02 | 20261129 | AssignAtRelease | A ")
+        )
     )
     assert sr01.endswith("| 0 / 0 | - |") and not sr02.endswith("| - |")
-    # W93: the rows of the two KPI tables (no platform column; fixed demand) are the guide's reference table's
+    # W93: the rows of the two KPI tables (no platform column; fixed demand) are the guide's reference table's, for both
+    # area assignment policies (W96)
     guide = (
         Path(plant_reference_table.__file__)
         .resolve()
@@ -484,7 +490,8 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
         .read_text(encoding="utf-8")
     )
     kpi_rows = [line for line in captured.out.split("**Orders, missions")[1].splitlines() if line.startswith("| SR-0")]
-    assert len(kpi_rows) == 4 and all(row in guide for row in kpi_rows)
+    assert len(kpi_rows) == 8 and all(row in guide for row in kpi_rows)
+    assert [row.split("|")[3].strip() for row in kpi_rows] == ["AssignAtRelease", "AssignAtRetrievalStart"] * 4
 
 
 def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
@@ -504,13 +511,28 @@ def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
         "fleet-A/stuck_waits": 0.0,
         "fleet-B/stuck_waits": 0.0,
     }
+    first, second = "AssignAtRelease", "AssignAtRetrievalStart"
     base = {"outcome": "completed", "platform": "P", "interpreter": "I", "end": 3600.0, "demand_trace": "sha256:ab"}
+
+    def completed(scenario: str, seed: int, area: str, resolved: int) -> dict[str, Any]:
+        return {
+            **base,
+            "scenario": scenario,
+            "seed": seed,
+            "area_assignment": area,
+            "kpis": kpis,
+            "deadlocks_resolved": resolved,
+            "deadlocks_unresolved": 0,
+        }
+
     rows = [
-        {**base, "scenario": "SR-04", "seed": 2, "kpis": kpis, "deadlocks_resolved": 1, "deadlocks_unresolved": 0},
-        {**base, "scenario": "SR-01", "seed": 9, "kpis": kpis, "deadlocks_resolved": 0, "deadlocks_unresolved": 0},
+        completed("SR-04", 2, first, 1),
+        completed("SR-01", 9, second, 0),
+        completed("SR-01", 9, first, 0),
         {
             "scenario": "SR-01",
             "seed": 1,
+            "area_assignment": first,
             "outcome": "raised",
             "raised": "x\nValueError: no",
             "platform": "P",
@@ -519,15 +541,20 @@ def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
     ]
     text = plant_reference_table.table(rows)
     lines = [line for line in text.splitlines() if line.startswith("| SR-")]
-    assert [line.split("|")[1:3] for line in lines[:3]] == [[" SR-01 ", " 1 "], [" SR-01 ", " 9 "], [" SR-04 ", " 2 "]]
-    assert "| SR-01 | 9 | 3600 | 3600 | completed | `sha256:ab` | P | I |" in text
-    assert "| SR-01 | 1 | - | - | raised | - | P | I |" in text
-    assert "| SR-01 | 9 | 2 | 2 | - | - | - | 26.0 / - / - | - | 0.259 |" in text
+    assert [line.split("|")[1:4] for line in lines[:4]] == [
+        [" SR-01 ", " 1 ", f" {first} "],
+        [" SR-01 ", " 9 ", f" {first} "],
+        [" SR-01 ", " 9 ", f" {second} "],
+        [" SR-04 ", " 2 ", f" {first} "],
+    ]
+    assert f"| SR-01 | 9 | {second} | 3600 | 3600 | completed | `sha256:ab` | P | I |" in text
+    assert f"| SR-01 | 1 | {first} | - | - | raised | - | P | I |" in text
+    assert f"| SR-01 | 9 | {first} | 2 | 2 | - | - | - | 26.0 / - / - | - | 0.259 |" in text
     assert (
-        "| SR-01 | 9 | A 0.250 / B 0.500 | 7 | 0 | 0 / 0 | - |" in text
-        and "| SR-04 | 2 | A 0.250 / B 0.500 | 7 | 0 | 1 / 0 | - |" in text
+        f"| SR-01 | 9 | {second} | A 0.250 / B 0.500 | 7 | 0 | 0 / 0 | - |" in text
+        and f"| SR-04 | 2 | {first} | A 0.250 / B 0.500 | 7 | 0 | 1 / 0 | - |" in text
     )
-    assert plant_reference_table.problems(rows) == ["SR-01 seed 1: raised: ValueError: no"]
+    assert plant_reference_table.problems(rows) == [f"SR-01 seed 1 {first}: raised: ValueError: no"]
     lull = {"coordinator/time_since_last_mission": 700.0}
     assert not plant_reference_table.stood_still(lull)
     assert plant_reference_table.stood_still(lull | {"coordinator/orders_incomplete": 1.0})
@@ -536,14 +563,18 @@ def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
 
 
 def test_plant_reference_table_arguments(capsys: pytest.CaptureFixture[str]) -> None:
-    """At most three worker processes; the runs come longest first (SR-04), one per scenario and seed."""
+    """At most three worker processes; the runs come longest first (SR-04), one per scenario, seed and policy."""
     with pytest.raises(SystemExit):
         plant_reference_table.parser().parse_args(["--jobs", "4"])
     capsys.readouterr()
     args = plant_reference_table.parser().parse_args(["--seeds", "1", "2"])
     specs = plant_reference_table.specs_of(args)
-    assert [(spec.scenario, spec.seed) for spec in specs][:3] == [("SR-04", 1), ("SR-04", 2), ("SR-03A-D", 1)]
-    assert len(specs) == 8 and args.jobs == 3 and args.sr04_observation == plant_reference_table.SR04_OBSERVATION
+    assert [(spec.scenario, spec.seed, spec.area_assignment) for spec in specs][:3] == [
+        ("SR-04", 1, "AssignAtRelease"),
+        ("SR-04", 1, "AssignAtRetrievalStart"),
+        ("SR-04", 2, "AssignAtRelease"),
+    ]
+    assert len(specs) == 16 and args.jobs == 3 and args.sr04_observation == plant_reference_table.SR04_OBSERVATION
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
