@@ -1521,7 +1521,7 @@ F-14.
   sixth B mission at 994.9 s against 1101.0 s).
 - **The registry (P4-D13, W57).** `REFERENCE_POLICIES` names, by slot, every class of the table and also
   `EnergyAware` (charging), `StandardTrafficPolicy` (traffic), `FastestRouter` and `CongestionAwareRouter` (routing):
-  seventeen names in nine slots (eighteen once W96's `AssignAtRetrievalStart` is built), each the class name, one per
+  eighteen names in nine slots (seventeen before W96's `AssignAtRetrievalStart`), each the class name, one per
   class. `policy(slot, name, **params)` builds one, and `plant_controller` takes a name or an object per slot and fills
   no slot it is not given (W7). `StayInPlace` is not in it (W75).
 - **`AssignAtRetrievalStart` (W96).** Under `AssignAtRelease` an order holds its area from its release, so fleet B takes
@@ -1548,9 +1548,9 @@ h_max     = the largest view.level_height(s), over every rack slot s
   that `view.eligible()` returns; `N_B` is `view.config.fleets.N_B`; `v_unloaded_B`, `v_loaded_B`, `t_pickup_base_B`,
   `v_lift_unloaded_B`, `v_descent_loaded_B` and `t_dropoff_base_B` are `view.config.fleets.B.v_unloaded`, `.v_loaded`,
   `.t_pickup_base`, `.v_lift_unloaded`, `.v_descent_loaded` and `.t_dropoff_base`; the rack slots are the `positions` of
-  the racks of `view.racks()`, and the staging positions those of the areas of `view.areas()` (`Holder.positions`; the
-  building task adds `positions` to the documented members of `Rack` and `StagingArea` in `docs/api/intralogistics.md`,
-  so that W80 lists it, and no view query is added); `view.distance` is the length over the plant's network, ignoring
+  the racks of `view.racks()`, and the staging positions those of the areas of `view.areas()` (`Holder.positions`; it is
+  among the documented members of `Rack` and `StagingArea` in `docs/api/intralogistics.md`, so that W80 lists it, and
+  no view query is added); `view.distance` is the length over the plant's network, ignoring
   vehicles (P4-D11), and a pair without a route is left out. If every pair is left out, the maximum has no value and the
   policy raises `ValueError` at the question, naming itself; the plant's generated networks join every slot to every
   staging position (G-30, checked by `test_network.py`), so it does not arise in a plant built by `build_plant`.
@@ -1565,11 +1565,17 @@ h_max     = the largest view.level_height(s), over every rack slot s
   Arithmetic: binary floats, as the view's lengths are. Each parameter is read once with `float(exact(value))`, the
   counts and `rounds(q)` are integers, and each line is evaluated as written, left to right. The network and the racks
   do not change during a run (W16), so `d_load`, `d_empty` and `h_max` are computed at the first question that needs
-  them and kept, and `start(o)` is the same value at every question: the instant of a `Wait` compares equal to it. Every
-  comparison is exact (X-05): an order is assignable when `start(o) ≤ now`. The kept values are keyed by the view that
-  asked (a plant's coordinator has one `PlantView` for its run), so a plant is told apart by its view object: an
-  instance given to a second plant computes that plant's values at its first question there and raises nothing. It draws
-  nothing and keeps nothing else, so, unlike a policy that draws (P4-D14), one instance may serve several plants.
+  them and kept (as built, `N_B` and `t_B` are kept, which are computed from them and the constant parameters), and
+  `start(o)` is the same value at every question: the instant of a `Wait` compares equal to it. Every comparison is
+  exact (X-05): an order is assignable when `start(o) ≤ now`. The kept values are keyed by the view that asked (a
+  plant's coordinator has one `PlantView` for its run), so a plant is told apart by its view object: they are held in a
+  plain dict keyed by the view object, which `View` and `PlantView` hash and compare by identity (they define no
+  `__eq__` or `__hash__`); they have no `__weakref__` slot, so no weak mapping is possible, and `id(view)` is not used,
+  since an id can be reused once its object is gone. The instance therefore keeps a strong reference to each plant's
+  view for its own life. An instance given to a second plant computes that plant's values at its first question there
+  and raises nothing. It draws nothing and keeps nothing else, so, unlike a policy that draws (P4-D14) and unlike
+  `EnergyAware` built by its name (W97), which draws nothing but takes its reserve from one plant and refuses a second,
+  one instance may serve several plants.
 
   The answer at a question: with no free area, None, and the slot is asked again when an area is freed; otherwise the
   first eligible order by (`appointment`, `sequence`) whose `start(o) ≤ now` gets the first free area by (dock, area),
@@ -1584,8 +1590,10 @@ h_max     = the largest view.level_height(s), over every rack slot s
   got its area at 10181.1 s, against 10665.7 s under `AssignAtRelease`). Since `release ≥ issue` (D-02), no order is
   assignable before it is issued.
 
-  `margin` is in seconds, default 0, converted once with `float(margin)` at construction: a bool or a value that is not
-  a real number (`None`, text) raises `TypeError`, and a negative or non-finite one `ValueError`. Each term of `t_B` is
+  `margin` is in seconds, default 0. At construction a bool, or a value that is not an `int`, `float`, `Decimal` or
+  `Fraction` (`None`, text such as `"3"`), raises `TypeError` before any conversion, since `float()` would accept a bool
+  and convert text; the configuration's numbers are `Decimal`s, so a `Decimal` is accepted. The value is then converted
+  once with `float(margin)`, and a negative or non-finite one raises `ValueError`. Each term of `t_B` is
   an upper bound of a B mission's time in free conditions (no waits, longest routes, top level); the window `T_B(q)` is
   not an upper bound of the time an order's staging takes, since it leaves out other orders' retrievals, the aisle rule
   and the travel to the first pallet (below). The buffer that absorbs the excess is the allowance less the loading, the
@@ -1608,7 +1616,13 @@ h_max     = the largest view.level_height(s), over every rack slot s
   against 394.8 s, no order of 4 staged after its appointment; SR-03A at most 211 s against 331.2 s, none of 8; SR-04
   over five days a mean of 2985 s and a maximum of 5473 s against 3278 s, 19 of 58 orders staged after their appointment
   (the latest by 2195 s), and every truck still left by its deadline, the allowance less the loading absorbing the
-  excess. The building task measures SR-04's count to its horizon and records it.
+  excess. Measured as built, SR-04 to `t_1` on the three seeds of AC-54 (`benchmarks/plant_load.py`, which records the
+  instant at which every expected position of an order (A-30) has received its drop-off): 201 of 778, 229 of 814 and
+  203 of 762 orders staged after their appointment, the latest by 3496.0, 6124.0 and 6708.5 s, against 8, 41 and 21
+  (at most 941.2, 3656.9 and 4668.5 s) under `AssignAtRelease`; no truck late under either policy (`late_share` 0), the
+  same orders completed (777, 814 and 762), and a mean yard wait of 81.0, 97.8 and 113.3 s against 51.5, 59.0 and
+  89.4 s. A truck is loaded while fleet B still stages (T-03), so an order staged late still leaves by its deadline
+  while the loading of its last pallets fits in the allowance.
 
   What the estimate ignores: a B vehicle's travel to its first pallet (from a parking area or from other work);
   acceleration and deceleration (S-03); the B missions of other orders; the A missions, which under shared management
@@ -1631,9 +1645,16 @@ h_max     = the largest view.level_height(s), over every rack slot s
   least S-30's `T_B` for `q = Q`, and `k − T_B(q)` is at most about the time of the order's production and A transport.
   In a plant sized at the default the rack therefore holds little under either policy; a larger `k` (`safety_factor_k`,
   or `k` given, bounded by `L_min`, S-33) is what lets the rack hold stock. Measured by the review's prototype on one
-  seed (rack occupancy, maximum and mean in pallets, `AssignAtRelease` against `AssignAtRetrievalStart`; the building
-  task measures them again): G7's plant 6 and 1.4 against 17 and 3.9; SR-04 84 and 8.4 against 151 and 27.2; SR-01 6 and
-  1.6 against 12 and 6.7. The racks hold more and the areas are held for less time than under `AssignAtRelease`; the
+  seed (rack occupancy, maximum and mean in pallets, `AssignAtRelease` against `AssignAtRetrievalStart`): G7's plant 6
+  and 1.4 against 17 and 3.9; SR-04 84 and 8.4 against 151 and 27.2; SR-01 6 and 1.6 against 12 and 6.7. Measured again
+  as built: G7's plant, seed 42, 4 hours, 6 and 1.41 against 17 and 3.91 (2 hours, the test's run: 6 and 1.39 against 17
+  and 5.25), with `late_share` 0.636 under both; SR-04 to `t_1`, seeds 20261129 to 20261131, 119, 134 and 166 and 13.7,
+  14.7 and 15.2 against 177, 200 and 227 and 45.6, 47.2 and 45.8; the plant of `examples/plant_user_policy.py` (SR-01
+  with drawn demand, three hours, `FifoPallet`) a mean of 6.8 against 10.9. Degenerate case: SR-04 as given has `k` =
+  7200 s (§16.4), so its start is 3278 s before the appointment; the same plant with `k` left to the sizer has `k` =
+  3202 s (S-30's `k_reference` 3201.3 s at `safety_factor_k` 1), and there `T_B(33)` = 3278 s exceeds `k`, `start(o)`
+  is the release of every order and the policy decides exactly as `AssignAtRelease`. SR-01 and SR-03A (`k` 1200 s,
+  `T_B` 394.8 and 331.2 s) are not degenerate. The racks hold more and the areas are held for less time than under `AssignAtRelease`; the
   sizer's coverage `lambda_p × k` (S-20) counts a pallet in the rack for up to `k`, and S-41's staging utilisation,
   which assumes `AssignAtRelease`, overstates the time an area is held under this policy. B retrieves from a fuller
   rack, so the rack aisles see more traffic, which is why W85's gate is measured again under it. Dock precedence follows
@@ -1660,7 +1681,12 @@ h_max     = the largest view.level_height(s), over every rack slot s
   pinned regressions of SR-01 to SR-04 name `AssignAtRelease` explicitly, so that no oracle derived by hand is set to a
   run. W85's gate is measured again under `AssignAtRetrievalStart`: SR-03A's survey with no failure of a shape other
   than W71's first residual and a rate of at most 5 %, and SR-04 to its horizon; if it does not hold, the building stops
-  with the evidence. (Worded on 2026-12-10, W96, before it is built.)
+  with the evidence. (Worded on 2026-12-10, W96, before it is built.) As built and measured on 2026-12-10, on one
+  platform (macOS arm64, CPython 3.14.3): SR-03A's survey under `AssignAtRetrievalStart` failed 0 of 201 runs at
+  constant demand (`--seeds 20261129 9960200:9960400`) and 0 of 200 under random demand (`--random 9960400:9960600`),
+  none standing still, as under `AssignAtRelease` on the same commit (0 of 201 and 0 of 200); SR-04 to `t_1`, three
+  seeds, ran to the end with no failure under both. The gate holds. The reference table (W93) still shows
+  `AssignAtRelease` alone until it is regenerated with both.
 - **`EnergyAware` by its name (W97).** The missions slots give a mission to a free vehicle (F-14), and a vehicle on a
   rest or make-way move is free: its mission starts where the move ends with no decision point of the charging slot
   (E-04), so `EnergyAware`'s ready rule never sees it, nor the rest move that follows every mission. With the class's
