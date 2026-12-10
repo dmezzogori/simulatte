@@ -67,6 +67,8 @@ The vehicles start parked at `N1` with a full battery. The default charging slot
 
 **Run it:**
 
+The commands under "Run it" on this page are written for a checkout of the repository, from its root: `examples/<name>.py` is a path in the checkout, and `uv run --extra plot` and `uv run --all-extras` select the checkout's own extras. With the package installed in your own project ([Installation](../introduction/installation.md)), download the script from `examples/` into the project and run `uv run python <name>.py`, after `uv add "simulatte[plot]"` for the scripts that plot; the viewer needs `uv add "simulatte[studio]"`, and then `uv run simulatte view <file>.simtrace` is the command (in a checkout, `uv sync --all-extras` installs the extras once).
+
 ```bash
 uv run python examples/intralogistics_simple.py
 ```
@@ -1771,7 +1773,7 @@ The script takes about a second. The orders of the next examples are drawn from 
 
 ```bash
 uv run python examples/plant_mini.py
-uv run --extra studio simulatte view plant_mini.simtrace
+uv run simulatte view plant_mini.simtrace
 ```
 
 The block below is the script as it stands. It has no Run button: the browser's Python cannot start the thread that writes the trace.

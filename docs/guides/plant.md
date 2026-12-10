@@ -28,6 +28,8 @@ The script below is a whole plant run, copied and run as it stands. It builds SR
 
 Three lines of the script record the run for Studio: the import of `TraceRecorder` (line 3), its construction on the environment before `build_plant`, so that it sees the whole run, and `env.close()` after `plant.run()`, which completes the file (`TraceRecorder(env, ...)` and `env.close()` carry comments). The trace is written to `plant_mini.simtrace` in the current directory. Open it with `simulatte view plant_mini.simtrace`, the same command on Windows, which needs the `studio` extra (`pip install "simulatte[studio]"`, or `uv add "simulatte[studio]"`); [Recording a trace](events-and-traces.md#6-recording-a-trace) describes the recorder.
 
+The plant is in 0.19.0 and later. A wheel built from a checkout before the release, or an editable install of one, contains the plant and reports its version as 0.18.0; `simulatte==0.18.0` in `uv pip list` is then the right package ([the tutorial's checkout note](../tutorials/plant-warehouse.md#0-before-you-start) says how to install it).
+
 ```python
 """A mini warehouse: SR-01's plant and orders, named policies, three hours, recorded for Studio."""
 

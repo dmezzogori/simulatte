@@ -544,9 +544,10 @@ LowestLevelPallet/base	0	0	10	0	0	0	0
 uv run simulatte experiment results RUN_ID --baseline "FifoPallet/base"
 ```
 
-Write the id for `RUN_ID`. The labels of the configurations are the experiment's labels with `/base` (the layout label) after them. The command prints two tables: a pointwise interval for each configuration and KPI (`n` is the number of replications used), and the paired differences from the baseline, configuration minus `FifoPallet`. The first begins at `pointwise 95 % t intervals`:
+Write the id for `RUN_ID`. The labels of the configurations are the experiment's labels with `/base` (the layout label) after them. The command prints a header line with the experiment's name, the run id and its status, `plant-retrieval <run id> completed`, and then two tables: a pointwise interval for each configuration and KPI (`n` is the number of replications used), and the paired differences from the baseline, configuration minus `FifoPallet`. The first begins at `pointwise 95 % t intervals`:
 
 ```text
+plant-retrieval <run id> completed
 pointwise 95 % t intervals
 configuration           kpi                                succeeded    n     mean    half-width      lower    upper  state
 ----------------------  -------------------------------  -----------  ---  -------  ------------  ---------  -------  -------
@@ -585,7 +586,7 @@ After the two tables come the hashes of each replication's demand trace by repli
 
 The replications of step 8 recorded their KPIs and a digest, not their events (the experiment's level is `kpi`), so there is nothing to watch in them yet. `simulatte replay` runs one replication again at `full` level, compares it with the original and keeps its trace, and `simulatte view` opens that trace in the viewer.
 
-The replay takes the replication's **request id**, which is neither the run id nor the attempt id that `results` shows. Read it from the store, once the experiment has ended (one process owns the store at a time); `RUN_ID` is the one of step 8, and the three values on each line are the configuration, the replication index and the request id:
+The replay takes the replication's **request id**, which is neither the run id nor the attempt id that `results` shows. Read it from the store, once the experiment has ended (one process owns the store at a time); `RUN_ID` is the one of step 8, and the three values on each line are the configuration, the replication index and the request id. The configuration prints as its index, 0, 1 or 2, in the order of the configurations in the experiment file (0 is `FifoPallet`, 1 `NearestPallet`, 2 `LowestLevelPallet`), not as its label:
 
 ```bash
 uv run python -c "

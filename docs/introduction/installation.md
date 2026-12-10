@@ -15,17 +15,20 @@ uv add simulatte
 ```
 
 The base install includes production and intralogistics simulation, collectors, traces, and `Runner`.
-Plotting and reinforcement learning are optional:
+Plotting, reinforcement learning and the Studio viewer are optional:
 
 ```bash
-pip install "simulatte[plot]"  # Collector plot_* methods and plotting examples
-pip install "simulatte[rl]"    # Experimental SimulatteEnv Gymnasium wrapper
-pip install "simulatte[all]"   # Both integrations
+pip install "simulatte[plot]"    # Collector plot_* methods and plotting examples
+pip install "simulatte[rl]"      # Experimental SimulatteEnv Gymnasium wrapper
+pip install "simulatte[studio]"  # The viewer: `simulatte view` opens a recorded trace in the browser
+pip install "simulatte[all]"     # plot, rl and studio
 ```
 
-With uv, use `uv add "simulatte[plot]"`, `uv add "simulatte[rl]"`, or `uv add "simulatte[all]"`.
+With uv, use `uv add "simulatte[plot]"`, `uv add "simulatte[rl]"`, `uv add "simulatte[studio]"`, or `uv add "simulatte[all]"`.
 Starting in 0.13, existing applications that plot or use `SimulatteEnv` must select the corresponding extra.
 Collecting time series and KPIs does not require plotting dependencies.
+
+**Run an example.** The example scripts are not part of the package. Download one from the `examples/` directory of the [repository](https://github.com/dmezzogori/simulatte/tree/main/examples) into your project, or copy it from a checkout, and run it with `python` (with uv, `uv run python plant_reference.py`). A trace that a script records opens with `uv run simulatte view <file>.simtrace` (`simulatte view <file>.simtrace` in an activated environment), which needs the `studio` extra.
 
 ## Windows
 
@@ -48,7 +51,7 @@ uv init --python 3.12
 uv add "simulatte[studio]"
 ```
 
-`uv init` also writes a sample `main.py` and a `README.md`, which the project does not need.
+`uv init` also writes a few starter files, which you can keep or delete: the project does not need them.
 
 `uv run` uses the project's virtual environment without activating it. To work with `pip` and an activated environment instead:
 
