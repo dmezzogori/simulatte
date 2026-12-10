@@ -10,12 +10,14 @@ keeps the dedication of C vehicles to trucks (F-03, E-08) and raises the first d
 
 from __future__ import annotations
 
+import bisect
 import math
 import weakref
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, NoReturn, cast
 
+from simulatte.entities import FieldSpec, StateSchema
 from simulatte.environment import deferrable
 from simulatte.events import Deltas
 from simulatte.intralogistics.control import Assign, InvalidDecision, ReplacePallet, Revoke, Trigger
@@ -37,6 +39,7 @@ from simulatte.intralogistics.plant.demand import (
     trace_line,
 )
 from simulatte.intralogistics.plant.events import (
+    PLANT_COORDINATOR,
     AreaFreed,
     ColumnDone,
     ColumnOpened,
@@ -47,11 +50,13 @@ from simulatte.intralogistics.plant.events import (
     OrderAssigned,
     OrderCompleted,
     OrderIssued,
+    OrderLoaded,
     OrderReleased,
+    OrderStaged,
     TruckAdmitted,
     TruckYardArrived,
 )
-from simulatte.intralogistics.plant.holders import ShippingArea, WarehouseRack
+from simulatte.intralogistics.plant.holders import OrderTruck, ShippingArea, WarehouseRack
 from simulatte.intralogistics.plant.orders import ShippingOrder
 from simulatte.intralogistics.plant.production import Batch, Production, ProductionLine, production_times
 from simulatte.intralogistics.plant.rules import mission_type
@@ -85,8 +90,14 @@ _SLOT_TYPES: Mapping[str, frozenset[str]] = MappingProxyType(
 )
 """The mission types each missions slot decides (F-24)."""
 
+STAGES: tuple[str, ...] = ("issued", "released", "assigned", "in_yard", "at_dock")
+"""The values of an open order's recorded ``state`` (W100), in the order of an order's life: the furthest it reached of
+issued, released (P-01), assigned to an area (A-11), its truck in the yard (T-01) and its truck at its dock (T-03)."""
 
-class PlantCoordinator(Coordinator):
+_RANK = MappingProxyType({stage: rank for rank, stage in enumerate(STAGES)})
+
+
+class PlantCoordinator(Coordinator, kind=PLANT_COORDINATOR):
     """The coordinator of a plant: the generic coordinator of `fleets` and `controller`, and the demand intake.
 
     **The intake** (D-03). When the environment activates, after the coordinator's own activation, `demand` is called
@@ -171,7 +182,33 @@ class PlantCoordinator(Coordinator):
     diagnosis of an invalid decision the companion id of the rule (``rule_id``), the mission's type, the order of an
     area assignment and the answers of the helper slots asked in the round. `roles` maps ``"A"``, ``"B"`` and ``"C"``
     to the fleet that serves each (:meth:`fleet_of`); `config` is the configuration with its defaults.
+
+    **The recorded state** (W100). The entity kind is ``plant_coordinator``: the generic coordinator's ``requests``,
+    and what has happened to the orders and the trucks, never a realisation before its event (W76):
+
+    - ``yard``: the trucks in the yard, as :meth:`yard` orders them (by arrival, then order sequence), each the map
+      ``{"order": <order id>, "arrival": <the instant it arrived>}``; inserted at ``truck.yard_arrived`` (T-01) and
+      removed at ``truck.admitted`` (T-03).
+    - ``orders``: the open orders, issued and not completed, by order id, each the map of ``appointment``,
+      ``deadline`` and ``release`` (floats), ``state`` (one of :data:`STAGES`), ``quantity`` (the pallets required),
+      ``staged`` (the drop-offs made for it in its area, ``order.staged``), ``loaded`` (the pallets dropped off in its
+      truck, ``order.loaded``), ``area`` and ``dock`` (ids, null before its assignment), ``area_freed`` (A-13),
+      ``truck_arrival`` (null until its truck arrives in the yard) and ``truck`` (the truck entity's id from its
+      admission, else null). Each change puts the whole record; the record is deleted at ``order.completed`` (T-07).
+    - ``orders_completed`` and ``orders_late``: the orders completed since the start of the run and, of those, the
+      ones whose ``loading_end`` is after their deadline. An open order past its deadline is late by what has happened;
+      a reader compares the deadline with the time, and no event marks the deadline.
     """
+
+    state_schema: ClassVar[StateSchema] = StateSchema(
+        {
+            "requests": FieldSpec("str", collection="list"),
+            "yard": FieldSpec("map", collection="list"),
+            "orders": FieldSpec("map", collection="map"),
+            "orders_completed": FieldSpec("int"),
+            "orders_late": FieldSpec("int"),
+        }
+    )
 
     def __init__(
         self,
@@ -238,6 +275,12 @@ class PlantCoordinator(Coordinator):
         self._error: InvalidDecision | None = None  # the error of the invalid decision being diagnosed
         self._dedications: dict[AGV, Truck] = {}  # each dedicated C vehicle and its truck (F-03)
         self._dedicated: dict[Truck, AGV] = {}  # each truck with a dedicated vehicle and that vehicle
+        # The recorded state (W100), changed only where its event is emitted, so that it equals the replay of the deltas
+        # at every event: the yard as recorded and each open order's record by id; the counts of completed orders.
+        self._shown_yard: list[ShippingOrder] = []
+        self._records: dict[str, dict[str, Any]] = {}
+        self._completed = 0
+        self._late = 0
         super().__init__(
             env=env,
             fleets=fleets,
@@ -256,6 +299,28 @@ class PlantCoordinator(Coordinator):
         self._production = Production(self, self._lines, self._production_times)
         self._start_intake()
         self._start_vehicles()
+
+    def snapshot(self) -> dict[str, Any]:
+        """Current entity state: the generic coordinator's, the yard, the open orders and the counts (W100)."""
+        state = super().snapshot()
+        state["yard"] = [{"order": order.id, "arrival": order.actual_arrival} for order in self._shown_yard]
+        state["orders"] = {order: dict(record) for order, record in self._records.items()}
+        state["orders_completed"] = self._completed
+        state["orders_late"] = self._late
+        return state
+
+    def _record(self, order: ShippingOrder, stage: str | None = None, **changes: Any) -> dict[str, Any]:
+        """W100: the record of `order` with `changes`, its state advanced to `stage` when that is further on; kept as
+        the order's record and returned."""
+        record = self._records[order.id]
+        if stage is not None and _RANK[stage] > _RANK[record["state"]]:
+            changes["state"] = stage
+        record = self._records[order.id] = {**record, **changes}
+        return record
+
+    def _put(self, order: ShippingOrder, record: dict[str, Any]) -> Deltas:
+        """The deltas that put `record` as the record of `order` in ``orders``."""
+        return Deltas.build().put(self.id, "orders", order.id, record).done()
 
     @property
     def demand_trace(self) -> DemandTrace:
@@ -394,11 +459,22 @@ class PlantCoordinator(Coordinator):
             return  # a pallet of no order this area holds (a mission under other rules): no history
         before = order.open_column
         order._drop(position, pallet)
+        record = self._record(order, staged=self._records[order.id]["staged"] + 1)
+        env = self.env
+        area = cast("StagingArea", position.holder)
+        if env.wants(OrderStaged):
+            env.emit(
+                OrderStaged(
+                    order=order.id,
+                    area=area.id,
+                    position=position.id,
+                    pallet=pallet.id,
+                    deltas=self._put(order, record),
+                )
+            )
         column = order.open_column
         if column is not None and column != before:
-            env = self.env
             if env.wants(ColumnOpened):
-                area = cast("StagingArea", position.holder)
                 env.emit(ColumnOpened(order=order.id, area=area.id, column=column, deltas=Deltas.EMPTY))
             self.raise_trigger(PlantTrigger.COLUMN_OPENED, order)
 
@@ -422,8 +498,9 @@ class PlantCoordinator(Coordinator):
             self.raise_trigger(PlantTrigger.COLUMN_DONE, order)
         if column is None:
             self._holding[area] = None
+            record = self._record(order, area_freed=True)
             if env.wants(AreaFreed):
-                env.emit(AreaFreed(area=area.id, order=order.id, deltas=Deltas.EMPTY))
+                env.emit(AreaFreed(area=area.id, order=order.id, deltas=self._put(order, record)))
             self.raise_trigger(PlantTrigger.AREA_FREED, area)
 
     def access_area(self, node: Node) -> StagingArea | None:
@@ -484,12 +561,36 @@ class PlantCoordinator(Coordinator):
         ``TRUCK_ADMITTED``)."""
         env = self.env
         self._yard.remove(order)  # first, so that the truck is never both in the yard and an entity
-        truck = Truck(env=env, dock=dock, capacity=TRUCK_CAPACITY, name=f"{TRUCK_PREFIX}{order.sequence}")
+        truck = OrderTruck(env=env, dock=dock, capacity=TRUCK_CAPACITY, name=f"{TRUCK_PREFIX}{order.sequence}")
+        truck._listener = self
         self._trucks[truck] = order
         order._truck, order._entered_at = truck, float(env.now)
+        arrival = {"order": order.id, "arrival": order.actual_arrival}
+        self._shown_yard.remove(order)
+        record = self._record(order, "at_dock", truck=truck.id)
         if env.wants(TruckAdmitted):
-            env.emit(TruckAdmitted(order=order.id, dock=dock.id, truck=truck.id, deltas=Deltas.EMPTY))
+            deltas = Deltas.build().remove(self.id, "yard", arrival).put(self.id, "orders", order.id, record).done()
+            env.emit(TruckAdmitted(order=order.id, dock=dock.id, truck=truck.id, deltas=deltas))
         self.raise_trigger(PlantTrigger.TRUCK_ADMITTED, order)
+
+    def truck_loaded(self, truck: Truck, position: Position, pallet: Pallet) -> None:
+        """The end of the drop-off of `pallet` at `position` of `truck` (T-06): the order of the truck counts one more
+        pallet loaded (``order.loaded``, W100). Nothing for a truck the plant did not admit."""
+        order = self._trucks.get(truck)
+        if order is None:
+            return
+        record = self._record(order, loaded=self._records[order.id]["loaded"] + 1)
+        env = self.env
+        if env.wants(OrderLoaded):
+            env.emit(
+                OrderLoaded(
+                    order=order.id,
+                    truck=truck.id,
+                    position=position.id,
+                    pallet=pallet.id,
+                    deltas=self._put(order, record),
+                )
+            )
 
     def loaded(self, truck: Truck) -> None:
         """A C mission into `truck` concluded, its vehicle out of the truck (T-06): when the truck holds the ``q``
@@ -506,10 +607,18 @@ class PlantCoordinator(Coordinator):
         dock = truck.dock
         self._queues[dock].remove(order)
         order._truck, order._loading_end = None, float(env.now)
+        del self._records[order.id]
+        self._completed += 1
+        self._late += order._loading_end > order.deadline
         if env.wants(OrderCompleted):
-            env.emit(
-                OrderCompleted(order=order.id, loading_end=order._loading_end, truck=truck.id, deltas=Deltas.EMPTY)
+            deltas = (
+                Deltas.build()
+                .delete(self.id, "orders", order.id)
+                .set(self.id, "orders_completed", self._completed)
+                .set(self.id, "orders_late", self._late)
+                .done()
             )
+            env.emit(OrderCompleted(order=order.id, loading_end=order._loading_end, truck=truck.id, deltas=deltas))
         self.raise_trigger(PlantTrigger.DOCK_FREED, dock)
         self.raise_trigger(PlantTrigger.ORDER_COMPLETED, order)
         agv = self._dedicated.get(truck)
@@ -591,11 +700,16 @@ class PlantCoordinator(Coordinator):
         order._assign(area, dock, self._assignments, float(self.env.now))
         self._holding[area] = order
         self._queues.setdefault(dock, []).append(order)
+        record = self._record(order, "assigned", area=area.id, dock=dock.id)
         env = self.env
         if env.wants(OrderAssigned):
             env.emit(
                 OrderAssigned(
-                    order=order.id, area=area.id, dock=dock.id, sequence=self._assignments, deltas=Deltas.EMPTY
+                    order=order.id,
+                    area=area.id,
+                    dock=dock.id,
+                    sequence=self._assignments,
+                    deltas=self._put(order, record),
                 )
             )
         self.raise_trigger(PlantTrigger.COLUMN_OPENED, order)
@@ -809,6 +923,20 @@ class PlantCoordinator(Coordinator):
             quantity=order.quantity,
         )
         self._orders.append(shipping)
+        record = self._records[shipping.id] = {
+            "appointment": shipping.appointment,
+            "deadline": shipping.deadline,
+            "release": shipping.release,
+            "state": "issued",
+            "quantity": shipping.quantity,
+            "staged": 0,
+            "loaded": 0,
+            "area": None,
+            "dock": None,
+            "area_freed": False,
+            "truck_arrival": None,
+            "truck": None,
+        }
         env = self.env
         if env.wants(OrderIssued):
             env.emit(
@@ -819,7 +947,7 @@ class PlantCoordinator(Coordinator):
                     composition=tuple((sku, quantity) for sku, quantity in order.composition),
                     appointment=shipping.appointment,
                     deadline=shipping.deadline,
-                    deltas=Deltas.EMPTY,
+                    deltas=self._put(shipping, record),
                 )
             )
         self.raise_trigger(PlantTrigger.ORDER_ISSUED, shipping)
@@ -847,21 +975,40 @@ class PlantCoordinator(Coordinator):
         """T-01: the truck of `order` arrives in the yard now, at its actual arrival: the order's ``actual_arrival``
         becomes visible (D-72), ``truck.yard_arrived`` and ``TRUCK_IN_YARD``."""
         env = self.env
-        order._actual_arrival = float(self._sources.pop(order).actual_arrival)
+        arrival = order._actual_arrival = float(self._sources.pop(order).actual_arrival)
         self._yard.append(order)
+        shown = self._shown_yard
+        index = bisect.bisect(shown, (arrival, order.sequence), key=_yard_key)
+        shown.insert(index, order)
+        record = self._record(order, "in_yard", truck_arrival=arrival)
         if env.wants(TruckYardArrived):
             dock = order.dock
-            env.emit(TruckYardArrived(order=order.id, dock=None if dock is None else dock.id, deltas=Deltas.EMPTY))
+            deltas = (
+                Deltas.build()
+                .insert(self.id, "yard", index, {"order": order.id, "arrival": arrival})
+                .put(self.id, "orders", order.id, record)
+                .done()
+            )
+            env.emit(TruckYardArrived(order=order.id, dock=None if dock is None else dock.id, deltas=deltas))
         self.raise_trigger(PlantTrigger.TRUCK_IN_YARD, order)
 
     def _release(self, order: ShippingOrder) -> None:
         """P-01: `order` is releasable now: ``order.released``, its batches are pending and ``ORDER_RELEASED`` is
         raised."""
         env = self.env
+        # an order assigned before its release is further on, and one completed before it has no record: neither changes
+        current = self._records.get(order.id)
+        record = self._record(order, "released") if current is not None and current["state"] == "issued" else None
         if env.wants(OrderReleased):
-            env.emit(OrderReleased(order=order.id, release=order.release, deltas=Deltas.EMPTY))
+            deltas = Deltas.EMPTY if record is None else self._put(order, record)
+            env.emit(OrderReleased(order=order.id, release=order.release, deltas=deltas))
         self._production.release(order)
         self.raise_trigger(PlantTrigger.ORDER_RELEASED, order)
+
+
+def _yard_key(order: ShippingOrder) -> tuple[float, int]:
+    """The order of the yard (T-01): by arrival, then sequence."""
+    return (cast("float", order.actual_arrival), order.sequence)
 
 
 def _shown(value: object) -> str:

@@ -273,9 +273,13 @@ export function summarizeTraffic(vehicles: readonly VehicleItem[], state: Readon
   };
 }
 
+/** The kinds of a coordinator: the generic one and, from W100, a plant's (a plant recorded before W100 has a `coordinator`). */
+const COORDINATORS = new Set(["coordinator", "plant_coordinator"]);
+
 /** The open transport requests of the frame (W64): the ids of the `requests` of every coordinator, each once, in natural order. */
 export function openRequests(state: Readonly<Record<string, Fields>>): string[] {
   const ids = new Set<string>();
-  for (const fields of Object.values(state)) if (fields["$kind"] === "coordinator") for (const id of strings(fields["requests"])) ids.add(id);
+  for (const fields of Object.values(state))
+    if (COORDINATORS.has(String(fields["$kind"]))) for (const id of strings(fields["requests"])) ids.add(id);
   return [...ids].sort(naturalCompare);
 }

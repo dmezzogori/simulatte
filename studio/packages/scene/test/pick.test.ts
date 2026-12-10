@@ -137,6 +137,7 @@ describe("what a map draws and picks (M24)", () => {
     expect(onMap(glyph("fleet"))).toBe(false);
     expect(onMap(glyph("coordinator"))).toBe(false);
     expect(onMap(glyph("coordinator"), (kind) => kind === "coordinator")).toBe(true);
+    expect(onMap(glyph("plant_coordinator"))).toBe(false);
     expect(onMap(glyph("agv"))).toBe(true);
     expect(onMap(glyph("server"))).toBe(true);
     expect(onMap(glyph("order"), (kind) => kind === "order")).toBe(true);

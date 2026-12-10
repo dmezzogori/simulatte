@@ -241,7 +241,7 @@ def test_ac41_each_slot_decides_only_what_f24_lists() -> None:
         (f"{entry['slot']}:{type(entry['answer']).__name__}", changed(entry["before"], entry["after"])) for entry in log
     ]
     allowed = {
-        "area_assignment:AssignArea": set(),
+        "area_assignment:AssignArea": {"coordinator"},  # W100: the order's record, its area and dock
         "charging:Charge": {"C-1", "station-C"},
         "missions_ab:Assign": {"stand-L1", "rack-W0", "A-1", "area-0.0", "B-1"},
         "missions_ab:Revoke": {"stand-L1", "rack-W0", "A-1"},

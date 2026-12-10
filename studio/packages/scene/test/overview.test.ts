@@ -197,6 +197,10 @@ describe("transport requests nobody has taken (W64)", () => {
     ]);
     expect(value.goods.counts).toEqual({ loaded_travel: 2, picking_up: 1 });
   });
+  it("reads a plant's coordinator (W100) as it reads a generic one", () => {
+    const value = overview(withRequests(["request-7"], "plant_coordinator"), none);
+    expect(value.goods.requests.map((l) => l.id)).toEqual(["request-7"]);
+  });
   it("shows no line for a coordinator without open requests, and ignores a value that is not a list of ids", () => {
     expect(overview(withRequests([]), none).goods.requests).toEqual([]);
     expect(overview(withRequests(null), none).goods.requests).toEqual([]);
