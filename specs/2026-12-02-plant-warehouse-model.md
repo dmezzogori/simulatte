@@ -80,7 +80,11 @@ fixed and checked by the simulator; every decision they leave open is taken by a
   value computed from parameters before the run, by the sizer or the builder) or **S** (a value set during the
   simulation, per order or per event). A count marked **P/C** is either given by hand or computed by the sizer.
 - **X-04.** "Required" means that the parameter has no default: validation lists it as missing. A default value
-  never selects a policy.
+  never selects a policy. (Amended on 2026-12-10, W98.) A default never discards a value the user gave: manual
+  profiles that give an `alpha` (origin given) while `concentration_mode` is absent are refused, naming
+  `concentration_mode`, since its default, `simplified`, would replace those concentrations by a calibration; the user
+  names `advanced` to use them or `simplified` to have them calibrated. An `alpha` that `prepare_demand` wrote (origin
+  computed) is not the user's.
 - **X-05.** Simulation time is the engine's time in seconds. Two instants are simultaneous only when they are
   equal; no comparison within an epsilon merges instants, and boundaries of the measurement window (M-01) are
   compared exactly. Exact fractions are used only inside the sizer (S-02).
@@ -145,7 +149,7 @@ fixed and checked by the simulator; every decision they leave open is taken by a
 | `profiles_per_sku_min`, `profiles_per_sku_max` | P | int | 1 ≤ min ≤ max ≤ `profile_count` | required with `automatic`; one limit is written min = max |
 | `class_share_ratio` | P | real | ≥ 1 | 2 |
 | `profile_seed` | P | int | — | required with `automatic` |
-| `concentration_mode` | P | `simplified` or `advanced` | — | `simplified`, with `profiles` (W98; was required) |
+| `concentration_mode` | P | `simplified` or `advanced` | — | `simplified`, with `profiles` (W98; was required); must be named when manual profiles give `alpha` (X-04) |
 | `mono_sku_percentage` | P | real, % | [0, 100] | 45, with `simplified` |
 | concentration per profile `alpha_z` | P (advanced) / C (simplified) | real | > 0 | required with `advanced` |
 | custom composer: identity, version, parameters | P | serialisable record | — | required with `custom` |
