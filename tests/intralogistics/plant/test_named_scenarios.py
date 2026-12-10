@@ -1,9 +1,11 @@
 """SR-01, SR-02 and SR-03A with the named reference policies (plan 4, Task 57; companion §16; design W85, W86, W88;
 P4-D15, P4-D16, P4-D18; the acceptance record's "Scenario runs").
 
-Every run uses ``plant_controller`` with registry names only (``named_controller(config)``: SR-01's names, and
-``ThresholdThenFull`` for SR-02's active battery) and ``builtin_demand(composer=FixedComposer())``, with
-``PlantInvariants`` after every event (and so, under ``congestion``, plan 3's lane checks and W72's aisle check). The
+Every run uses ``plant_controller`` with registry names only (``named_controller(config,
+area_assignment="AssignAtRelease")``: SR-01's names, and ``ThresholdThenFull`` for SR-02's active battery; each run's
+values were derived by hand or measured under ``AssignAtRelease``, which these pinned runs name explicitly, W96) and
+``builtin_demand(composer=FixedComposer())``, with ``PlantInvariants`` after every event (and so, under
+``congestion``, plan 3's lane checks and W72's aisle check). The
 missions slots of SR-02 and SR-03A are Task 56's recording subclasses (``Checked``, ``CheckedC``), which decide as the
 registry's classes do and record each question.
 
@@ -144,7 +146,8 @@ def run_named(
     record: bool = True,
     before: Callable[[Named], None] | None = None,
 ) -> Named:
-    """The scenario `name` of :data:`SCENARIOS` with `controller` (``named_controller(config)`` by default) and its
+    """The scenario `name` of :data:`SCENARIOS` with `controller` (by default ``named_controller(config,
+    area_assignment="AssignAtRelease")``, W96) and its
     demand, to its horizon within :data:`STEPS`; ``PlantInvariants`` after every event unless `invariants` is false;
     with `trace` a full trace recorded there and closed, with `kpis` the plant's KPIs attached, with `digest` the
     semantic digest enabled; with `record` every event and confirmed mission kept; `before` is called with the run
@@ -152,7 +155,7 @@ def run_named(
     config_of, demand_of = SCENARIOS[name]
     config = config_of()
     env = plant_environment(config)
-    controller = named_controller(config) if controller is None else controller
+    controller = named_controller(config, area_assignment="AssignAtRelease") if controller is None else controller
     plant = build_plant(env, config, controller=controller, demand=demand_of())
     if digest:
         env.enable_digest()
@@ -202,7 +205,10 @@ def named_sr01(*, until: float | None = None) -> Recorded:
     if until is not None:
         config = config.replace("run.observation_duration", until)
     return run_sr01(
-        kpis=True, config=config, controller=named_controller(config), demand=builtin_demand(composer=FixedComposer())
+        kpis=True,
+        config=config,
+        controller=named_controller(config, area_assignment="AssignAtRelease"),
+        demand=builtin_demand(composer=FixedComposer()),
     )
 
 
@@ -293,7 +299,7 @@ def test_sr02_runs_to_its_horizon_with_named_policies() -> None:
 
         found.plant.env.bus.subscribe(started, (ChargingStarted,))
 
-    controller = named_controller(config, missions_ab=ab, missions_c=CheckedC())
+    controller = named_controller(config, area_assignment="AssignAtRelease", missions_ab=ab, missions_c=CheckedC())
     found = run_named("SR-02", controller=controller, before=watch, digest=True)
     ran_to_the_horizon(found)
     # the recording slots decide as the registry's: the run is the names-only run of R-05, digest for digest
@@ -355,7 +361,11 @@ def test_ac53_sr03a_d_with_named_policies() -> None:
     missions slots names a held aisle or a held row."""
     config = sr03a_d_config()
     ab, c = Checked(), CheckedC()
-    found = run_named("SR-03A", controller=named_controller(config, missions_ab=ab, missions_c=c), digest=True)
+    found = run_named(
+        "SR-03A",
+        controller=named_controller(config, area_assignment="AssignAtRelease", missions_ab=ab, missions_c=c),
+        digest=True,
+    )
     ran_to_the_horizon(found)
     # the recording slots decide as the registry's: the run is the names-only run of R-05, digest for digest
     assert found.plant.env.fingerprint().digest == DIGESTS["SR-03A"]

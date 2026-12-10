@@ -13,7 +13,9 @@ Run from the repository root, one run at a time for the timings:
 
 What runs. SR-04 (``sr04_config()`` of ``simulatte.intralogistics.plant``, its ``run.seed`` the seed) with the
 built-in demand and ``FixedComposer`` (every order [(S1, 22), (S2, 11)]), the named policies of SR-01
-(``named_controller(config)``: W77, W86, W88 and F-34) under ``WaitOnly`` or, with ``--traffic standard``,
+(``named_controller(config)``: W77, W86, W88 and F-34) with the area assignment policy of ``--area-assignment``, the
+reference set's ``AssignAtRetrievalStart`` by default or ``AssignAtRelease`` (W96; the measurements of W85 and AC-54
+before W96 ran ``AssignAtRelease``), under ``WaitOnly`` or, with ``--traffic standard``,
 ``StandardTrafficPolicy``; ``--policy as-first-worded`` puts ``AsFirstWorded`` in the missions A and B slot (W88's
 reservation off). Each run goes to ``t_1 = warm_up + observation_duration = 3,196,800 s``; ``--horizon H`` sets
 ``run.warm_up`` 0 and ``run.observation_duration`` H instead. ``PlantInvariants`` are off, as the aisle investigation
@@ -41,7 +43,10 @@ build: the interpreter and the imports); bytes written by kind (the events trace
 the window), the missions concluded in the run and by type in the window (``PlantKPIs``); the semantic digest where the
 run computes one (a traced run: the trace recorder enables it); the count of ``PlantInvariants`` checks with
 ``--invariants on``; the final state (orders issued and completed, backlog past and not past its deadline, trucks in the
-yard and at the docks, ready pallets waiting on the lines' stands, rack slots occupied, pallets in staging); every KPI
+yard and at the docks, ready pallets waiting on the lines' stands, rack slots occupied, pallets in staging); the orders'
+staging (W96): the orders whose every expected position (A-30) received its drop-off, the instant of the last of those
+drop-offs, and how many were staged after their appointment, by how much at most, and how many orders past their
+appointment at the run's end were not staged; every KPI
 of ``Plant.attach_kpis`` (mission times from ``PlantKPIs``, which splits them by mission phase: ``FleetKPIs`` counts the
 time on a truck bed as service time, W87); the deadlocks resolved and unresolved, each counted once; and the time the
 production lines wait for a pick-up (W88), read from ``PlantKPIs`` (W92) as ``plant_deadlock_survey.py`` reads it. With
@@ -98,11 +103,18 @@ from benchmarks.plant_deadlock_survey import (  # noqa: E402
     standstill,
 )
 from simulatte.failures import RunFailure  # noqa: E402
-from simulatte.intralogistics.events import MissionConcluded, PalletCreated, TrafficDeadlock  # noqa: E402
+from simulatte.intralogistics.events import (  # noqa: E402
+    MissionConcluded,
+    PalletCreated,
+    PalletMoved,
+    TrafficDeadlock,
+)
 from simulatte.intralogistics.plant import (  # noqa: E402
     TRACE_FILE,
     FixedComposer,
+    OrderAssigned,
     Plant,
+    ShippingOrder,
     build_plant,
     builtin_demand,
     plant_environment,
@@ -136,13 +148,14 @@ PACKAGES = ("simulatte", "simpy", "msgpack", "tabulate", "tqdm")
 @dataclass(frozen=True)
 class LoadSpec:
     """One run, as sent to a worker: the seed, the horizon (None for ``t_1``), the traffic policy, the missions A and B
-    policy, whether ``PlantInvariants`` run, whether a trace is recorded, whether the run is profiled, where to keep
-    the trace and the profile (None: removed once measured), the limits and the log level."""
+    policy, the area assignment policy, whether ``PlantInvariants`` run, whether a trace is recorded, whether the run
+    is profiled, where to keep the trace and the profile (None: removed once measured), the limits and the log level."""
 
     seed: int
     horizon: float | None = None
     traffic: str = "wait-only"
     policy: str = "named"
+    area_assignment: str = "AssignAtRetrievalStart"
     invariants: bool = False
     trace: bool = False
     profile: bool = False
@@ -380,6 +393,36 @@ class Counts:
             self.missions += 1
 
 
+class Staging:
+    """When each assigned order was staged (W96): the first instant at which a drop-off has happened at every one of its
+    expected positions (A-30), checked at each ``pallet.moved`` and ``mission.concluded`` (a B mission concludes at the
+    end of its drop-off) while the order is assigned and not yet staged."""
+
+    def __init__(self, plant: Plant) -> None:
+        self.plant = plant
+        self.pending: list[ShippingOrder] = []
+        self.at: dict[str, tuple[float, float]] = {}  # order id -> (staged at, appointment)
+        plant.env.bus.subscribe(self, (OrderAssigned, PalletMoved, MissionConcluded))
+
+    def __call__(self, event: OrderAssigned | PalletMoved | MissionConcluded) -> None:
+        if isinstance(event, OrderAssigned):
+            self.pending.append(next(order for order in reversed(self.plant.orders()) if order.id == event.order))
+        for order in list(self.pending):
+            if all(order.dropped(position) for position in order.expected):
+                self.at[order.id] = (float(event.t), order.appointment)
+                self.pending.remove(order)
+
+    def summary(self, end: float) -> dict[str, Any]:
+        late = [staged - appointment for staged, appointment in self.at.values() if staged > appointment]
+        unstaged = [order for order in self.plant.orders() if order.id not in self.at and order.appointment < end]
+        return {
+            "orders_staged": len(self.at),
+            "staged_after_appointment": len(late),
+            "staged_after_appointment_max": max(late, default=0.0),
+            "past_appointment_not_staged": len(unstaged),
+        }
+
+
 def _final(plant: Plant, kpis: Mapping[str, float]) -> dict[str, Any]:
     """The state at the run's end: the backlog and the trucks from the KPIs of the window (0 when absent, W81), the
     pallets from the holders."""
@@ -403,7 +446,10 @@ def _plant_run(spec: LoadSpec, directory: Path, row: dict[str, Any]) -> None:
     `directory`."""
     started = time.perf_counter()
     config = config_of(spec)
-    slots: dict[str, Any] = {"traffic": "StandardTrafficPolicy" if spec.traffic == "standard" else "WaitOnly"}
+    slots: dict[str, Any] = {
+        "traffic": "StandardTrafficPolicy" if spec.traffic == "standard" else "WaitOnly",
+        "area_assignment": spec.area_assignment,
+    }
     if spec.policy == "as-first-worded":
         slots["missions_ab"] = AsFirstWorded()
     env = plant_environment(config, log_level=spec.log_level, artifacts_dir=directory)
@@ -417,6 +463,7 @@ def _plant_run(spec: LoadSpec, directory: Path, row: dict[str, Any]) -> None:
     deadlocks = DeadlockCount(start)
     env.bus.subscribe(deadlocks, (TrafficDeadlock,))
     counts = Counts(plant, start)
+    staging = Staging(plant)
     trace = directory / f"sr04-{spec.seed}.simtrace"
     if spec.trace:
         TraceRecorder(env, trace)  # level "full"
@@ -478,6 +525,7 @@ def _plant_run(spec: LoadSpec, directory: Path, row: dict[str, Any]) -> None:
     row["missions_concluded"] = counts.missions
     row["missions_by_type"] = {kind: kpis.get(f"coordinator/{kind}_missions", 0.0) for kind in "abc"}
     row["final"] = _final(plant, kpis)
+    row["staging"] = staging.summary(end)
     window = max(0.0, end - start)
     row["window"] = window
     row["line_wait"], row["line_wait_share"] = line_waits(plant, kpis, window)
@@ -523,7 +571,7 @@ def run_one(spec: LoadSpec) -> dict[str, Any]:
             keep = Path(spec.keep)
             keep.mkdir(parents=True, exist_ok=True)
             kept: dict[str, str] = {}
-            name = f"sr04-{spec.seed}-{spec.traffic}-{spec.policy}"
+            name = f"sr04-{spec.seed}-{spec.traffic}-{spec.policy}-{spec.area_assignment}"
             trace = directory / f"sr04-{spec.seed}.simtrace"
             if trace.exists():
                 kept["events_trace"] = str(shutil.copy2(trace, keep / f"{name}.simtrace"))
@@ -545,7 +593,8 @@ TO_HORIZON = ("completed", "stood_still")
 
 def _mode(row: Mapping[str, Any]) -> str:
     return (
-        f"{row['traffic']}, {row['policy']}, {'trace' if row['trace'] else 'no trace'}"
+        f"{row['traffic']}, {row['policy']}, {row.get('area_assignment', 'AssignAtRelease')}, "
+        f"{'trace' if row['trace'] else 'no trace'}"
         f"{', profiled' if row['profile'] else ''}, invariants {'on' if row['invariants'] else 'off'}"
     )
 
@@ -634,6 +683,14 @@ def _print_row(row: Mapping[str, Any]) -> None:
         f"{line} {total:.1f} s ({row['line_wait_share'][line]:.4f})" for line, total in row["line_wait"].items()
     )
     print(f"  lines' wait for a pick-up (W88): {waits}")
+    staging = row.get("staging")
+    if staging is not None:
+        print(
+            f"  staging (W96): orders staged {staging['orders_staged']}, after their appointment "
+            f"{staging['staged_after_appointment']} (at most {staging['staged_after_appointment_max']:.1f} s after), "
+            f"past their appointment and not staged {staging['past_appointment_not_staged']}; rack occupancy max "
+            f"{_kpi(kpis, 'coordinator/rack_occupancy_max', '.0f')}"
+        )
 
 
 def _print_profile(row: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) -> None:
@@ -645,6 +702,7 @@ def _print_profile(row: Mapping[str, Any], rows: Sequence[Mapping[str, Any]]) ->
         if not other["profile"]
         and other["seed"] == row["seed"]
         and all(other[key] == row[key] for key in ("traffic", "policy", "trace"))
+        and other.get("area_assignment") == row.get("area_assignment")
         and other.get("wall")
     ]
     ratio = row["wall"] / plain[-1]["wall"] if plain else 0.0
@@ -703,6 +761,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--horizon", type=_positive, help="run to H with warm-up 0 and observation H (default t_1)")
     parser.add_argument("--traffic", choices=("wait-only", "standard"), default="wait-only")
     parser.add_argument("--policy", choices=("named", "as-first-worded"), default="named")
+    parser.add_argument(
+        "--area-assignment",
+        choices=("AssignAtRetrievalStart", "AssignAtRelease"),
+        default="AssignAtRetrievalStart",
+        help="the area assignment policy (default the reference set's, W96)",
+    )
     parser.add_argument("--invariants", choices=("on", "off"), default="off")
     parser.add_argument("--trace", action="store_true", help="record a full events trace")
     parser.add_argument("--profile", action="store_true", help="run under cProfile")
@@ -726,6 +790,7 @@ def main(argv: list[str] | None = None) -> int:
             horizon=args.horizon,
             traffic=args.traffic,
             policy=args.policy,
+            area_assignment=args.area_assignment,
             invariants=args.invariants == "on",
             trace=args.trace,
             profile=args.profile,

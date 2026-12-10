@@ -8,9 +8,10 @@ Run from the repository root; the table goes to standard output and the progress
   uv run --all-extras python benchmarks/plant_reference_table.py --scenarios SR-01 SR-02 --seeds 20261129
 
 What runs. Each scenario on each seed (``--seeds``, by default AC-54's three, 20261129 to 20261131), with the named
-policies of SR-01 (``tests/intralogistics/plant/named.py``'s ``named_controller(config)``: W77, W86, W88 and F-34, and
-``ThresholdThenFull`` where the battery is active), under ``WaitOnly``, the reference traffic policy of SR-01 to SR-04
-(W85), and ``builtin_demand(composer=FixedComposer())``. ``PlantInvariants`` are off.
+policies of SR-01 (``tests/intralogistics/plant/named.py``'s ``named_controller(config, area_assignment=
+"AssignAtRelease")``: W77, W86, W88 and F-34, ``AssignAtRelease`` for area assignment, the policy of the guide's table,
+and ``ThresholdThenFull`` where the battery is active), under ``WaitOnly``, the reference traffic policy of SR-01 to
+SR-04 (W85), and ``builtin_demand(composer=FixedComposer())``. ``PlantInvariants`` are off.
 
 - SR-01 (§16.1) and SR-02 (§16.2, SR-01 with the battery active), 3,600 s from a warm-up of 0, with the interarrival
   time of 600 s of the companion: five orders issued, the same on every seed.
@@ -192,7 +193,7 @@ def _plant_run(spec: RunSpec, row: dict[str, Any]) -> None:
     plant = build_plant(
         env,
         config,
-        controller=named_controller(config, traffic="WaitOnly"),
+        controller=named_controller(config, area_assignment="AssignAtRelease", traffic="WaitOnly"),
         demand=builtin_demand(composer=FixedComposer()),
     )
     collectors = plant.attach_kpis()

@@ -121,7 +121,10 @@ def test_plant_deadlock_survey_runs_two_seeds(tmp_path: Path, capsys: pytest.Cap
     assert Path(rows[0]["trace"]).parent == traces and trace.fingerprint is not None
     assert plant_deadlock_survey.main(["--summary", str(out)]) == 0
     summary = capsys.readouterr().out
-    assert "family sr03a-d (part constant, traffic wait-only, policy named, invariants True; commit " in summary
+    assert (
+        "family sr03a-d (part constant, traffic wait-only, policy named, area assignment AssignAtRetrievalStart, "
+        "invariants True; commit " in summary
+    )
     assert summary.count("failure rate 0/1 (0.0 %); W71's first residual 0, other 0") == 2
     assert "REPEATED" not in summary and f"traces: {rows[0]['trace']}" in summary
     # --out appends: a second file read with the first repeats every row, which the summary flags
@@ -169,7 +172,8 @@ def test_plant_deadlock_survey_reports_failures_and_defects(capsys: pytest.Captu
     ]
     assert plant_deadlock_survey.summarize(rows) == 1
     out = capsys.readouterr().out
-    assert "REPEATED 2 rows of ('f', None, 'seed=3', 3, 'wait-only', 'named')" in out
+    # rows without an area assignment were written before W96 and ran AssignAtRelease
+    assert "REPEATED 2 rows of ('f', None, 'seed=3', 3, 'wait-only', 'named', 'AssignAtRelease')" in out
     assert "failures by kind and shape: deadlock/residual 1, stalled 1" in out
     assert "failure rate 2/5 (40.0 %); W71's first residual 1, other 1" in out
     assert "seed=1 (seed 1) deadlock residual at 3512.100" in out and "stood still (W82, limit 600 s): 1" in out
@@ -256,7 +260,10 @@ def test_the_swap_runs_in_this_process_and_keeps_the_callers_timer(capsys: pytes
     assert status == 0 and fired == [] and 900.0 < remaining < 1000.0
     out = capsys.readouterr().out
     assert out.count("completed at 1200.000") == 3 and "in this process" in out
-    assert "family swap (part -, traffic standard, policy test_swap, invariants False; commit " in out
+    assert (
+        "family swap (part -, traffic standard, policy test_swap, area assignment test_swap, invariants False; commit "
+        in out
+    )
     assert "traffic waits -, stuck waits -, give-ups - (summed over fleets); deadlocks resolved 1.000" in out
 
 
@@ -287,6 +294,9 @@ def _load_row(tmp_path: Path, capsys: pytest.CaptureFixture[str], *flags: str) -
         assert final[name] >= 0, name
     assert final["ready_pallets_waiting"] >= 0 and final["rack_slots"] == 960
     assert 0 <= final["rack_occupied"] <= final["rack_slots"]
+    staging = row["staging"]  # W96: the orders' staging against their appointments
+    assert staging["orders_staged"] >= 0 and 0 <= staging["staged_after_appointment"] <= staging["orders_staged"]
+    assert staging["staged_after_appointment_max"] >= 0.0 and staging["past_appointment_not_staged"] >= 0
     kpis = row["kpis"]
     for name in (
         "coordinator/orders_completed",
@@ -330,7 +340,10 @@ def test_plant_load_runs_sr04_with_a_trace(tmp_path: Path, capsys: pytest.Captur
     assert row["digest"] == trace.fingerprint.digest and len(row["digest"]) > 0  # the run's identity in one field
     assert plant_load.main(["--summary", str(tmp_path / "load.jsonl")]) == 0
     summary = capsys.readouterr().out
-    assert "seed 20261129 (wait-only, named, trace, invariants on): completed at 200000.000" in summary
+    assert (
+        "seed 20261129 (wait-only, named, AssignAtRetrievalStart, trace, invariants on): completed at 200000.000"
+        in summary
+    )
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
@@ -346,7 +359,10 @@ def test_plant_load_records_a_cut_run(tmp_path: Path, capsys: pytest.CaptureFixt
     assert row["steps_per_second"] == pytest.approx(row["steps"] / row["wall"], rel=1e-12)
     assert "standstill" not in row and row["kpis"]
     printed = capsys.readouterr().out
-    assert f"seed 20261129 (wait-only, named, no trace, invariants off): cut at {row['end']:.3f}" in printed
+    assert (
+        f"seed 20261129 (wait-only, named, AssignAtRetrievalStart, no trace, invariants off): cut at {row['end']:.3f}"
+        in printed
+    )
     assert plant_load.main(["--summary", str(out)]) == 0
     assert f"steps {row['steps']:,}," in capsys.readouterr().out
 
@@ -398,10 +414,13 @@ def test_plant_load_reports_failures_and_profiles(capsys: pytest.CaptureFixture[
     ]
     assert plant_load.summarize(rows) == 1
     out = capsys.readouterr().out
-    assert "seed 1 (wait-only, named, no trace, invariants off): deadlock at 5.000" in out
+    assert "seed 1 (wait-only, named, AssignAtRelease, no trace, invariants off): deadlock at 5.000" in out
     assert "FAILURE deadlock residual at 5.000: vehicles ['C-1']; d" in out
     assert "STOOD STILL by stuck_and_open" in out
-    assert "seed 3 (wait-only, named, no trace, invariants off): raised" in out and "RAISED ValueError: bad log" in out
+    assert (
+        "seed 3 (wait-only, named, AssignAtRelease, no trace, invariants off): raised" in out
+        and "RAISED ValueError: bad log" in out
+    )
     assert "DEFECT seed 3: raised" in out
     assert "profile of seed 2: 30.000 s profiled, wall 25.0 s against 10.0 s unprofiled (x2.50)" in out
     assert "routing 20.0 %" in out and "reference decide 30.0 %" in out and "reference.py:choose" in out

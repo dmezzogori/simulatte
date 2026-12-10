@@ -2,9 +2,10 @@
 W83, W86, W88; plan 4's P4-D8, P4-D11, P4-D12, P4-D16, P4-D18; Task 56): ``OldestRequestNearestVehicle`` for missions
 A and B and ``ByAssignmentNearestVehicle`` for missions C.
 
-The states are SR-01's and SR-03A's, run with the named policies (``named_controller``) under ``WaitOnly``, some set by
-scripted commands: pallets created in rack slots before the run, areas assigned by the coordinator's ``apply`` at a
-chosen instant (outside the round a decision is any code's command, W25), missions given by the fleets' commands.
+The states are SR-01's and SR-03A's, run with the named policies (``named_controller``, with ``AssignAtRelease`` for
+area assignment, W96) under ``WaitOnly``, some set by scripted commands: pallets created in rack slots before the run,
+areas assigned by the coordinator's ``apply`` at a chosen instant (outside the round a decision is any code's command,
+W25), missions given by the fleets' commands.
 Every answer of the mission slots is checked against the aisle and row rules when it is made (:class:`Checked`).
 """
 
@@ -196,11 +197,14 @@ def named_run(
     lanes: bool | None = None,
     **slots: Any,
 ) -> Run:
-    """`config` with the named policies of ``named_controller`` (`slots` replacing them), the recorded mission slots
+    """`config` with the named policies of ``named_controller`` and ``AssignAtRelease``, under which the states of these
+    tests were set (W96; `slots` replacing them), the recorded mission slots
     and the fixed demand `orders` (or `demand`), ``PlantInvariants`` after every event."""
     ab, c = slots.pop("missions_ab", Checked()), slots.pop("missions_c", CheckedC())
     env = plant_environment(config)
-    controller = named_controller(config, missions_ab=ab, missions_c=c, **slots)
+    controller = named_controller(
+        config, missions_ab=ab, missions_c=c, **({"area_assignment": "AssignAtRelease"} | slots)
+    )
     plant = build_plant(env, config, controller=controller, demand=demand or fixed_demand(list(orders or ())))
     run = Run(plant, ab, c, PlantInvariants(plant, lanes=lanes))
     env.bus.subscribe(run.events.append, "*")
@@ -261,9 +265,10 @@ def pallet_of(plant: Plant, pallet_id: str) -> Pallet:
 
 
 def quiet(config: PlantConfig, orders: Any = (), **slots: Any) -> Plant:
-    """`config` with the named policies, its mission slots deciding nothing (``IdleSlot``) unless given in `slots`, and
-    the fixed demand `orders`: a state set by script, at which the test asks a policy itself (:func:`ask`)."""
-    slots = {"missions_ab": IdleSlot(), "missions_c": IdleSlot(), **slots}
+    """`config` with the named policies and ``AssignAtRelease`` (W96), its mission slots deciding nothing (``IdleSlot``)
+    unless given in `slots`, and the fixed demand `orders`: a state set by script, at which the test asks a policy
+    itself (:func:`ask`)."""
+    slots = {"area_assignment": "AssignAtRelease", "missions_ab": IdleSlot(), "missions_c": IdleSlot(), **slots}
     env = plant_environment(config)
     plant = build_plant(env, config, controller=named_controller(config, **slots), demand=fixed_demand(list(orders)))
     PlantInvariants(plant)
@@ -493,7 +498,9 @@ def test_no_helper_draw_without_a_free_vehicle_and_one_ask_per_request() -> None
             found.append((a_free, b_free, states[0] != after[0], states[1] != after[1]))
             return answer
 
-    controller = named_controller(config, missions_ab=Watched(), storage=storage, retrieval=retrieval)
+    controller = named_controller(
+        config, area_assignment="AssignAtRelease", missions_ab=Watched(), storage=storage, retrieval=retrieval
+    )
     plant = build_plant(env, config, controller=controller, demand=builtin_demand(composer=FixedComposer()))
     checked_run(plant, steps=STEPS)()
     assert env.failure is None and repeated == []
