@@ -339,7 +339,8 @@ def plant_frame(recording: Recording) -> Plain:
 
 def check_plant(frame: Plain) -> None:
     """At 1912 s the line awaits pick-up, the first truck holds 2 pallets with C-1 inside it, the rack 4 of 24 and the
-    staging areas 3 and 6 of 33; every kind of the plant is in the state."""
+    staging areas 3 and 6 of 33; every kind of the plant is in the state; the plant's coordinator (W100) records three
+    open orders, order 1 at its dock with 6 staged and 2 loaded, and an empty yard."""
     state = frame["state"]
     assert frame["time"] == 1912.0, frame["time"]
     kinds = {fields["$kind"] for fields in state.values()}
@@ -355,6 +356,16 @@ def check_plant(frame: Plain) -> None:
     assert [(len(area["pallets"]), area["capacity"]) for area in areas] == [(3, 33), (6, 33)], areas
     vehicles = sorted(k for k, fields in state.items() if fields["$kind"] == "agv")
     assert vehicles == ["A-1", "B-1", "C-1"], vehicles
+    coordinator = state["coordinator"]
+    assert (coordinator["$kind"], coordinator["yard"], coordinator["orders_completed"]) == ("plant_coordinator", [], 0)
+    orders = coordinator["orders"]
+    assert {order: record["state"] for order, record in orders.items()} == {
+        "order-1": "at_dock",
+        "order-2": "assigned",
+        "order-3": "released",
+    }, orders
+    first = orders["order-1"]
+    assert (first["staged"], first["loaded"], first["truck"]) == (6, 2, "truck-order-1"), first
 
 
 # ---------------------------------------------------------------------------------------------------------
