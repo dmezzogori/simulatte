@@ -197,12 +197,15 @@ def serve(trace: str, *, port: int = 0, no_browser: bool = False) -> None:
         sock.listen(128)
         viewer = ViewerServer(Path(trace), sock.getsockname()[1], static)
         try:
-            print(f"Simulatte viewer: {viewer.origin}\nCtrl-C to stop. Enter link for a fresh one-time browser link.")
+            print(
+                f"Simulatte viewer: {viewer.origin}\nCtrl-C to stop. Enter link for a fresh one-time browser link.",
+                flush=True,
+            )
             link = viewer.link()
             if no_browser:
-                print(link)
+                print(link, flush=True)
             elif not webbrowser.open(link):
-                print("Browser could not open. Enter link below, or restart with --no-browser.")
+                print("Browser could not open. Enter link below, or restart with --no-browser.", flush=True)
 
             def terminal():
                 for line in sys.stdin:

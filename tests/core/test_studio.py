@@ -248,6 +248,50 @@ def test_serve_lifetime(viewer, monkeypatch, capsys, no_browser, opened, tty):
     assert ("/bootstrap?token=" in output) == (no_browser or tty)
 
 
+def test_view_prints_its_link_at_once_when_stdout_is_a_pipe(tmp_path):
+    import os
+    import queue
+    import subprocess
+    import sys
+    import threading
+
+    trace = tmp_path / "recording.simtrace"
+    trace.write_bytes(b"0123456789")
+    environment = {key: value for key, value in os.environ.items() if key != "PYTHONUNBUFFERED"}
+    process = subprocess.Popen(
+        [sys.executable, "-m", "simulatte", "view", str(trace), "--no-browser"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        env=environment,
+    )
+    lines: queue.Queue[str] = queue.Queue()
+
+    def read():
+        for line in process.stdout:
+            lines.put(line)
+
+    reader = threading.Thread(target=read, daemon=True)
+    reader.start()
+    try:
+        # The viewer is still serving when its lines arrive: they are flushed, not left for its exit.
+        origin = lines.get(timeout=60)
+        assert origin.startswith("Simulatte viewer: http://127.0.0.1:")
+        assert "Ctrl-C" in lines.get(timeout=60)
+        assert "/bootstrap?token=" in lines.get(timeout=60)
+        assert process.poll() is None
+    finally:
+        process.terminate()
+        try:
+            process.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+        reader.join(timeout=10)
+        process.stdout.close()
+
+
 def test_fifo_and_portable_read(viewer, tmp_path, monkeypatch):
     import os
 
