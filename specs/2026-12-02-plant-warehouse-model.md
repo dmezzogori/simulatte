@@ -1113,6 +1113,9 @@ P(mono)              = Σ_z w_z × P(mono | z)
 - **A-30.** The expected positions of an order of quantity q are the first q of the sequence: columns 11, 10, …, 1,
   and in each column rows 3, 2, 1. The last column used may be partial. Each expected position records, apart from
   its occupancy, its destination mission, whether its drop-off has happened and whether its pick-up has happened.
+  Each drop-off for the order in its area is recorded by `order.staged`, just after the drop-off's `pallet.moved`
+  and before a column it completes opens the next, and counted in the order's `staged`, which never decreases; the
+  area's own count says what stands in it now. (Added on 2026-12-10, W100.)
 - **A-31.** The open column for drop-offs is column 11 from the assignment; each next column of the sequence opens
   when every expected drop-off of the previous column has happened, by the order's history and not by current
   occupancy: reserved positions and pallets on the way do not count, and pallets already picked up by C do. A B
@@ -1154,6 +1157,24 @@ P(mono)              = Σ_z w_z × P(mono | z)
   order is complete, `loading_end` is the departure instant, and the dock is free, all at that instant, with no
   manoeuvring time. At the end of the run a truck holding all its pallets whose vehicle has not exited is not
   complete.
+- **T-08.** What is recorded of the orders and the yard (W100). Orders and trucks in the yard stay plain objects,
+  not entities; the plant's coordinator, the entity `coordinator` of kind `plant_coordinator`, records them in its
+  state, and the events of an order's life and of its truck in the yard change that state (design W44, which had
+  every order event touch no entity, amended by W100). Besides the open transport `requests` the state holds `yard`,
+  the trucks waiting for a dock (T-01), each `{order, arrival}`, by arrival, then order sequence; `orders`, the open
+  orders by id, each with its `state` (the furthest of `issued`, `released`, `assigned`, `in_yard`, `at_dock`),
+  `appointment`, `deadline`, `release`, `quantity`, `staged` (A-30) and `loaded` so far, `area`, `dock`, `area_freed`
+  (A-13), `truck_arrival` and `truck`; and the counts `completed` and `completed_late`. `truck.yard_arrived` (T-01)
+  puts the order's record and inserts the truck into `yard`; `truck.admitted` (T-03) puts the record with its truck
+  and removes it from `yard`; `order.loaded` follows the `pallet.moved` of each drop-off into the order's truck (T-06)
+  and counts it in `loaded`; `order.completed` (T-07) deletes the record and sets the counts. Only what has happened is
+  recorded (W76): a truck's arrival is not in the state before the truck reaches the yard, and no event marks a
+  deadline, so an open order is late when the time is past its deadline. `completed` counts the orders completed
+  since the start of the run, warm-up included, and `completed_late` those of them whose `loading_end` is after their
+  deadline; neither is a measure of §14: `orders_completed` counts the completed orders of `O_W`, whose deadline is in
+  W (M-02), and `orders_completed_in_window` the orders whose `loading_end` is in W, whatever their deadline (M-15).
+  Studio shows the yard, the open orders and a legend of the map's marks; a plant recorded before W100 has neither
+  yard nor orders. (Added on 2026-12-10, W100.)
 
 ## 11. Fleets, missions and decisions
 
@@ -2218,6 +2239,7 @@ there; each row says when Davide confirmed it.
 | D-49 | This document as first written: the initial targets "as exact decimal text" | The targets and the code shares as the decimal when it terminates, else as the ratio `p/q` in lowest terms (a target of 1/3 has no finite decimal, and a rounded one would not equal D-42's target, which the check of a stale construction compares exactly); the record as plan 4 built it, unchanged | Final review, finding C3 (2026-12-08) |
 | M-14 | This document as first written: no measure of the production lines; the time a line waits for a pick-up computed only by a benchmark | M-14: per line, the fraction of W in which a finished pallet waits on the line's stand for its pick-up, and its mean over the lines (`PlantKPIs`' `<line id>:pickup_wait_share` and `pickup_wait_share`) | W92, the coordinator on Davide's delegation, 2026-12-08 (final review, finding I4) |
 | M-15 | This document as first written: the orders completed only as those of `O_W` (M-02), so a plain count of the orders completed in the window was not a KPI | M-15: the orders whose `loading_end` is in W, whatever their deadline (`PlantKPIs`' `orders_completed_in_window`); M-02 is unchanged | W101, the coordinator on Davide's delegation, 2026-12-10 (G3 of the interactive review) |
+| A-30, T-08 | Design W44: orders, the yard and their events recorded by events that touch no entity, so a trace's state held no order and no truck in the yard | T-08: the plant's coordinator (kind `plant_coordinator`) records the yard, the open orders and the counts `completed` and `completed_late`; `order.staged` and `order.loaded` added; orders stay plain objects | W100, Davide, 2026-12-10 (D6 and G9 of the interactive review); built by review round B |
 
 ## Amendments from plan 3
 
