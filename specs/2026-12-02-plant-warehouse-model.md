@@ -124,11 +124,11 @@ fixed and checked by the simulator; every decision they leave open is taken by a
   docks of AC-13 and of 200 random plants strongly connected). No rule proves it for every configuration. "The
   compatibility of vehicles, services, parking areas and stations (F-04)": the builder sets it from each fleet's role
   and no parameter changes it. Severities: a problem has a severity, `error`, `warning` or `notice`, and `validate`
-  returns errors only in 0.19.0 as plan 3 builds it; the warnings of S-40 are problems of severity `warning` in the
-  sizing report, not in `validate`'s result, and the notices of D-32 and D-47 belong to the built-in generator of plan
-  4. (Amended in the fix round after the review of stage 5, 2026-12-07: `validate` also returns the G-36 warning for a
-  transverse warehouse under `congestion` with `cross_aisle_capacity` 1; `size` carries it into the sizing report's
-  warnings with the other non-errors of its base.))
+  returns errors only in 0.19.0 as plan 3 builds it; the warnings of S-40 and S-42 are problems of severity `warning`
+  in the sizing report, not in `validate`'s result, and the notices of D-32 and D-47 belong to the built-in generator
+  of plan 4. (Amended in the fix round after the review of stage 5, 2026-12-07: `validate` also returns the G-36
+  warning for a transverse warehouse under `congestion` with `cross_aisle_capacity` 1; `size` carries it into the
+  sizing report's warnings with the other non-errors of its base.))
 - **X-13.** Parameters of a mode that is not selected need not be supplied, and are not checked.
 - **X-14.** Changing a count recomputes the geometry and estimates that depend on it without overwriting any other
   count given by hand.
@@ -1468,6 +1468,7 @@ area, station or parking area).
 | Slot | Name | Behaviour |
 |---|---|---|
 | Area assignment | `AssignAtRelease` | Eligible orders ordered by (appointment, sequence number); an order is assigned once `t ≥ appointment − k`, to the first free area by (dock, area) index; it answers `Wait(until=next release)` for orders not yet releasable. The use of `k` belongs to this policy, not to the model (S-34) |
+| Area assignment | `AssignAtRetrievalStart(margin=0)` | Eligible orders ordered by (appointment, sequence number), as `AssignAtRelease`; an order is assigned once `t ≥ start(o)`, the later of its release and the instant at which its retrieval must start, by a nominal estimate of fleet B's work, for its pallets to be staged by its appointment (W96, below the table), to the first free area by (dock, area) index; it answers `Wait(until=least start)` for orders not yet assignable. The reference set's area-assignment policy from W96 |
 | Storage | `RandomFreeSlot` | Uniform among all free, unreserved slots |
 | Storage | `RandomNearestSlot` | Uniform among the free, unreserved slots with the least nominal time from the pallet's line: route distance to the slot's node divided by `v_loaded_A`, plus `level_height / v_lift_loaded_A` |
 | Retrieval | `RandomPallet` | Uniform among the available pallets of the SKU |
@@ -1519,9 +1520,113 @@ F-14.
   sixth B mission at 994.9 s against 1101.0 s).
 - **The registry (P4-D13, W57).** `REFERENCE_POLICIES` names, by slot, every class of the table and also
   `EnergyAware` (charging), `StandardTrafficPolicy` (traffic), `FastestRouter` and `CongestionAwareRouter` (routing):
-  seventeen names in nine slots, each the class name, one per class. `policy(slot, name, **params)` builds one, and
-  `plant_controller` takes a name or an object per slot and fills no slot it is not given (W7). `StayInPlace` is not
-  in it (W75).
+  seventeen names in nine slots (eighteen once W96's `AssignAtRetrievalStart` is built), each the class name, one per
+  class. `policy(slot, name, **params)` builds one, and `plant_controller` takes a name or an object per slot and fills
+  no slot it is not given (W7). `StayInPlace` is not in it (W75).
+- **`AssignAtRetrievalStart` (W96).** Under `AssignAtRelease` an order holds its area from its release, so fleet B takes
+  each of its pallets out of the rack as soon as it is stored there, and the stock stands in the staging areas (G7 of
+  the interactive review: in a plant the sizer computed for a truckload, the racks never held more than 6 of 96
+  pallets). `AssignAtRetrievalStart` gives an order its area only when its retrieval must start, by a nominal estimate
+  of fleet B's work, for its pallets to be in the area when its truck is due, so that they wait in the rack until then.
+  It draws nothing and listens to `AREA_ASSIGNMENT_TRIGGERS` (an order issued, an area freed, a pallet stored, its
+  timer; F-24), as `AssignAtRelease` does. For an order `o` of `view.eligible()` (A-11):
+
+```text
+start(o)  = max(o.release, o.appointment − (T_B(o.quantity) + margin))
+T_B(q)    = rounds(q) × t_B
+rounds(q) = Σ_{j = 1 … ceil(q / 3)} ceil(min(3, q − 3 × (j − 1)) / N_B)
+t_B       = d_empty / v_unloaded_B + d_load / v_loaded_B + t_pickup_base_B
+            + h_max / v_lift_unloaded_B + h_max / v_descent_loaded_B + t_dropoff_base_B
+d_load    = the largest view.distance(s, p, loaded=True), over every rack slot s and every staging position p
+d_empty   = the largest view.distance(p, s, loaded=False), over the same pairs
+h_max     = the largest view.level_height(s), over every rack slot s
+```
+
+  Sources: `o.release` (`appointment − k`, D-01), `o.appointment` and `o.quantity` are fields of the `ShippingOrder`s
+  that `view.eligible()` returns; `N_B` is `view.config.fleets.N_B`; `v_unloaded_B`, `v_loaded_B`, `t_pickup_base_B`,
+  `v_lift_unloaded_B`, `v_descent_loaded_B` and `t_dropoff_base_B` are `view.config.fleets.B.v_unloaded`, `.v_loaded`,
+  `.t_pickup_base`, `.v_lift_unloaded`, `.v_descent_loaded` and `.t_dropoff_base`; the rack slots are the `positions`
+  of the racks of `view.racks()`, and the staging positions those of the areas of `view.areas()`; `view.distance` is
+  the length over the plant's network, ignoring vehicles (P4-D11), and a pair without a route is left out;
+  `view.level_height` is the height of the slot's level (K-02). `rounds(q)` is S-30's count of B missions made one
+  after another, with the order's `q` for `Q`: fleet B fills an order column by column (A-31), three rows to a column,
+  with at most `N_B` missions of a column at once. `t_B` is S-23's `t_mission_B` with each term at its largest: the
+  longest loaded route from a slot to a staging position, the longest unloaded route back, and the top level (K-04: a B
+  pick-up lifts unloaded and descends loaded; the drop-off in staging is at height 0). Under shared management `N_B` is
+  the part of the AB fleet that the sizer counts for B (S-30 sizes A and B apart too), and fleet B's parameters are
+  fleet A's (F-02).
+
+  Arithmetic: binary floats, as the view's lengths are. Each parameter is read once with `float(exact(value))`, the
+  counts and `rounds(q)` are integers, and each line is evaluated as written, left to right. The network and the racks
+  do not change during a run (W16), so `d_load`, `d_empty` and `h_max` are computed at the first question that needs
+  them and kept, and `start(o)` is the same value at every question: the instant of a `Wait` compares equal to it. Every
+  comparison is exact (X-05): an order is assignable when `start(o) ≤ now`. The policy keeps the three values for the
+  plant whose view first asked it, and asked with the view of another plant it raises `RuntimeError` and answers
+  nothing: one instance serves one plant (P4-D14).
+
+  The answer at a question: with no free area, None, and the slot is asked again when an area is freed; otherwise the
+  first eligible order by (`appointment`, `sequence`) whose `start(o) ≤ now` gets the first free area by (dock, area),
+  as an `AssignArea`; otherwise, with eligible orders, `Wait(until=the least start(o))`, which is later than now (F-23);
+  with no eligible order, None. An order whose start passes while every area is held gets an area at the first question
+  with a free area, in that order, as under `AssignAtRelease`, and its retrieval then begins after its start.
+  `start(o)` is never before the release: an order whose estimate reaches back to its release or earlier (`T_B(q) +
+  margin ≥ k`, a short production lead) is assignable from its release, as under `AssignAtRelease`, so the policy never
+  gives an area earlier than `AssignAtRelease` would. Since `release ≥ issue` (D-02), no order is assignable before it
+  is issued.
+
+  `margin` is in seconds, a finite number ≥ 0 (`ValueError` at construction otherwise), default 0. The estimate already
+  takes every mission at its longest routes and at the top level; a margin for what it ignores is the user's to add.
+
+  "On time" is a departure by the deadline (D-11, M-02); the start is counted back from the appointment, not from the
+  deadline, for this reason. A truck enters its dock only once its order holds an area of that dock (T-02, T-03), and
+  is loaded only once it is there; a slot expects it at its appointment, since it does not see the deviation before the
+  arrival (D-72). An order staged by its appointment lets a truck that arrives then enter and be loaded at once: in the
+  estimate it leaves at its arrival plus its loading, the earliest that any area assignment lets it leave, and so by its
+  deadline whenever its loading fits in `loading_time_allowance`. A start counted back from the deadline (the deadline
+  less the loading and `T_B`) would be later, keep a punctual truck in the yard and spend the allowance there, leaving
+  none for the queues and traffic that the estimate ignores. Fleet C's loading and the dock therefore do not enter
+  `start(o)`.
+
+  What the estimate ignores: a B vehicle's travel to its first pallet (from a parking area or from other work);
+  acceleration and deceleration (S-03); the B missions of other orders and, under shared management, the A missions;
+  traffic waits, and the reference policies' rules of one active mission per staging row and per rack aisle (F-34,
+  W77), under which B missions whose pallets share an aisle are made one after another (SR-01 has one aisle); pallets
+  not yet produced or stored at the start; a dock held by an earlier truck of its queue; charging; and the deviation. A
+  truck that arrives before its order's assignment waits in the yard until it, and one that arrives after it can enter
+  and be loaded while B still stages (T-03); for a deviation law whose lower bound (X-23) is negative, a `margin` of
+  minus that bound covers early trucks in the estimate.
+
+  What it guarantees: an order gets its area no earlier than under `AssignAtRelease`, and at its start when an area is
+  free then. What it does not: punctuality (S-03; the queues, traffic and production above), nor that the order's
+  pallets are in the rack at its start. The stock waits in the rack: each order's pallets from their storage until
+  `start(o)`, at most `k − T_B(q) − margin` after the release (production is released at `appointment − k`, P-01, so
+  the rack holds about the production lead less the retrieval window, not the order's lead time `L`). The racks hold
+  more and the areas are held for less time than under `AssignAtRelease`; the sizer's coverage `lambda_p × k` (S-20)
+  counts a pallet in the rack for up to `k`, and S-41's staging utilisation, which assumes `AssignAtRelease`, overstates
+  the time an area is held under this policy. B retrieves from a fuller rack, so the rack aisles see more traffic,
+  which is why W85's gate is measured again under it. Dock precedence follows the assignments (T-02): with orders of one
+  quantity (the built-in generator's `q = Q`, D-02) `start(o)` follows the appointments; with different quantities a
+  larger order due later can get its area before a smaller one due earlier and, at a dock they share, its truck goes
+  first (T-03).
+
+  Worked values, with the lengths measured on the built networks with `view.distance`. SR-01 (`q` 6, `N_B` 1, one
+  aisle): `d_load` = `d_empty` = 25.5 m (from the aisle's first service node, x = 5.6, to a position of column 11 in an
+  outer row: 7.8 m along the aisle, 2.4 m along backbone B and 15.3 m into the row), `h_max` = 1.7 m; `t_B` = 25.5 +
+  25.5 + 4 + 3.4 + 3.4 + 4 = 65.8 s; `rounds(6)` = 6; `T_B` = 394.8 s (394.79999999999995 in floats); order 1
+  (appointment 1800 s, release 600 s) has its start at 1405.2 s, against 600 s under `AssignAtRelease`, and orders 2 to
+  4 at 2005.2, 2605.2 and 3205.2 s. SR-03A (`q` 6, `N_B` 2): 34.0 m, 1.7 m, `t_B` = 82.8 s, `rounds(6)` = 4, `T_B` =
+  331.2 s. SR-04 (`q` 33, `N_B` 2): 60.3 m, 5.1 m, `t_B` = 149.0 s, `rounds(33)` = 22, `T_B` = 3278 s: an order gets
+  its area 3278 s before its appointment, against 7200 s (`k`) under `AssignAtRelease`.
+
+  The registry and the reference set: `REFERENCE_POLICIES` names it in the area-assignment slot, and
+  `policy("area_assignment", "AssignAtRetrievalStart", margin=...)` builds one with a margin. It is the reference set's
+  area-assignment policy: the guide, the tutorial, the realistic example (W94) and the reference table (W93), which
+  shows the scenarios under both policies, name it. `AssignAtRelease` stays a named policy. The scenarios of §16 keep
+  the policies they list (SR-01's include `AssignAtRelease`), and SR-01's chronology derived by hand (AC-55) and the
+  pinned regressions of SR-01 to SR-04 name `AssignAtRelease` explicitly, so that no oracle derived by hand is set to a
+  run. W85's gate is measured again under `AssignAtRetrievalStart`: SR-03A's survey with no failure of a shape other
+  than W71's first residual and a rate of at most 5 %, and SR-04 to its horizon; if it does not hold, the building
+  stops with the evidence. (Worded on 2026-12-10, W96, before it is built.)
 - **`EnergyAware` by its name (W97).** The missions slots give a mission to a free vehicle (F-14), and a vehicle on a
   rest or make-way move is free: its mission starts where the move ends with no decision point of the charging slot
   (E-04), so `EnergyAware`'s ready rule never sees it, nor the rest move that follows every mission. With the class's
@@ -2148,9 +2253,9 @@ Each was contradicted by what was built, and is corrected where it stands, with 
 - **X-12: what validation checks.** `validate` makes neither the connectivity check (G-30) nor the compatibility check
   (F-04). The network is generated, and that it is connected is a property of the generator, checked by tests (SR-01,
   SR-03A, AC-13 and 200 random plants in `test_network.py`) and not by `validate`; the compatibility is set by the
-  builder. It returns errors only; the warnings of S-40 are in the sizing report, and the notices of D-32 and D-47 are
-  the built-in generator's. (Amended in the fix round after the review of stage 5, 2026-12-07: it also returns the
-  G-36 warning for a transverse warehouse under `congestion` with `cross_aisle_capacity` 1.)
+  builder. It returns errors only; the warnings of S-40 and S-42 are in the sizing report, and the notices of D-32 and
+  D-47 are the built-in generator's. (Amended in the fix round after the review of stage 5, 2026-12-07: it also
+  returns the G-36 warning for a transverse warehouse under `congestion` with `cross_aisle_capacity` 1.)
 - **F-24: the rest slot's triggers.** The stock rest slots answer no `Wait` and listen to no timer; they listen also to
   `WAY_FREED`, raised for a vehicle they kept when another vehicle releases what blocks it (W68). A rest slot that
   answers `Wait` adds the timer to its own triggers.
