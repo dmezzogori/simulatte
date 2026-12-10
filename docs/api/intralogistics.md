@@ -1146,7 +1146,7 @@ The plant's slots are area assignment, storage, retrieval, missions A and B, mis
 
 ### Events
 
-The plant adds the events `order.issued`, `order.released`, `order.assigned`, `order.completed`, `batch.assigned`, `production.started`, `production.finished`, `batch.completed`, `column.opened`, `column.done`, `area.freed`, `commitment.made`, `commitment.released`, `truck.yard_arrived`, `truck.admitted`, `dedication.started` and `dedication.ended`, with the classes below; see [the plant's events](../guides/events-and-traces.md#the-plants-events).
+The plant adds the events `order.issued`, `order.released`, `order.assigned`, `order.staged`, `order.loaded`, `order.completed`, `batch.assigned`, `production.started`, `production.finished`, `batch.completed`, `column.opened`, `column.done`, `area.freed`, `commitment.made`, `commitment.released`, `truck.yard_arrived`, `truck.admitted`, `dedication.started` and `dedication.ended`, with the classes below; see [the plant's events](../guides/events-and-traces.md#the-plants-events).
 
 ::: simulatte.intralogistics.plant.OrderIssued
     options:
@@ -1159,6 +1159,16 @@ The plant adds the events `order.issued`, `order.released`, `order.assigned`, `o
       members: false
 
 ::: simulatte.intralogistics.plant.OrderAssigned
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.OrderStaged
+    options:
+      heading_level: 3
+      members: false
+
+::: simulatte.intralogistics.plant.OrderLoaded
     options:
       heading_level: 3
       members: false
