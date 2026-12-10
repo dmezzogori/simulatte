@@ -83,6 +83,46 @@ def test_the_run_blocks_of_the_fleet_layer_guides_execute() -> None:
             exec(compile(block, f"{name}:block-{index + 1}", "exec"), {"__name__": "__main__"})
 
 
+# The plant guide's first plant and the examples page's plant mini are `examples/plant_mini.py`, written as plain
+# `python` blocks: the script records a trace, which needs the thread that the browser's Python cannot start, so neither
+# block has a Run button. Both are equal to the file, and the guide's block runs here in a directory of its own.
+PLAIN_BLOCK = re.compile(r"```python\n(.*?)\n```", re.DOTALL)
+MINI_PAGES = (ROOT / "docs" / "guides" / "plant.md", DOCS / "intralogistics.md")
+
+
+def mini_blocks(page: Path) -> list[str]:
+    return [block for block in PLAIN_BLOCK.findall(page.read_text(encoding="utf-8")) if block.startswith('"""A mini')]
+
+
+def test_the_plant_mini_example_is_equal_in_the_guide_and_on_the_examples_page() -> None:
+    script = (EXAMPLES / "plant_mini.py").read_text(encoding="utf-8")
+    for page in MINI_PAGES:
+        blocks = mini_blocks(page)
+        assert len(blocks) == 1, f"{page.name}: expected one plant mini block, found {len(blocks)}"
+        assert blocks[0].strip("\n") == script.strip("\n"), f"{page.name}: the block has drifted from plant_mini.py"
+
+
+def test_the_plant_guides_first_plant_runs_and_records_its_trace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from simulatte.trace import Trace
+
+    (block,) = mini_blocks(MINI_PAGES[0])
+    monkeypatch.chdir(tmp_path)
+    exec(compile(block, "plant.md:a-first-plant", "exec"), {"__name__": "__main__"})
+    output = capsys.readouterr().out.splitlines()
+    assert re.fullmatch(r"t = 10800 s; \d+ orders issued, \d+ completed", output[0])
+    assert output[1].startswith("late share ")
+    assert [line.split(":")[0] for line in output[2:]] == ["fleet A", "fleet B", "fleet C"]
+    shown = MINI_PAGES[0].read_text(encoding="utf-8")
+    assert all(line.split(" ")[0] in shown for line in output), "the guide shows the output of the script"
+    trace = tmp_path / "plant_mini.simtrace"
+    assert trace.is_file(), "the script writes its trace to the current directory"
+    recorded = Trace.open(trace)
+    recorded.check()
+    assert recorded.verify()
+
+
 # The plant tutorial: its code excerpts are slices of the two example scripts it is written around, and the files it
 # tells the reader to write run as written.
 TUTORIAL = ROOT / "docs" / "tutorials" / "plant-warehouse.md"

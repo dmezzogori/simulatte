@@ -210,7 +210,7 @@ jobs:
         timeout-minutes: 10
         shell: bash
         run: |
-          for example in plant_warehouse plant_reference plant_user_policy; do
+          for example in plant_mini plant_warehouse plant_reference plant_user_policy; do
             echo "::group::$example"
             uv run --python ${{ matrix.python }} --all-extras python "examples/$example.py"
             echo "::endgroup::"

@@ -207,6 +207,28 @@ def test_plant_reference_example_runs(capsys) -> None:
     assert "Failures: none" in output
 
 
+def test_plant_mini_example_runs_with_the_reference_set_and_writes_its_trace(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The lines that do not depend on the draws (W91); the example runs in a directory of its own, writes its trace
+    there and names the reference set's policies."""
+    from tests.intralogistics.plant.named import REFERENCE_SET
+
+    example = Path(__file__).resolve().parents[2] / "examples" / "plant_mini.py"
+    monkeypatch.chdir(tmp_path)
+    scope = runpy.run_path(str(example), run_name="__main__")
+    output = capsys.readouterr().out.splitlines()
+    assert re.fullmatch(r"t = 10800 s; \d+ orders issued, \d+ completed", output[0])
+    assert output[1].startswith("late share ")
+    assert [line.split(":")[0] for line in output[2:]] == ["fleet A", "fleet B", "fleet C"]
+    controller = scope["controller"]
+    for slot, name in REFERENCE_SET.items():
+        assert type(getattr(controller, slot)).__name__ == name, slot
+    trace = Trace.open(tmp_path / "plant_mini.simtrace")
+    trace.check()
+    assert trace.verify()
+
+
 def test_plant_user_policy_example_runs(capsys) -> None:
     example = Path(__file__).resolve().parents[2] / "examples" / "plant_user_policy.py"
     runpy.run_path(str(example), run_name="__main__")
