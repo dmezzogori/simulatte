@@ -23,6 +23,7 @@ import { drawOutlinedFill, drawOutlinedFrame, drawYardMark, outlinedSignature, t
 import { LABEL, drawVehicle, vehicleFrame } from "./draw/vehicle";
 import { onMap, pickMap } from "./draw/pick";
 import { drawHeld, drawWaitLine } from "./draw/traffic";
+import { TRAIL_ALPHA, drawTrail } from "./draw/trail";
 import {
   drawOverlay,
   drawRouteAhead,
@@ -83,6 +84,10 @@ export {
   type YardTruck,
 } from "./map/shipping";
 export { renderDetail } from "./map/detail-view";
+// the map's legend (D1): its entries, and its DOM, whose swatches the map's drawing functions draw on a 2D canvas
+export { legendSections, SWATCH_PX, type LegendEntry, type LegendSection, type Swatch, type SwatchLabel } from "./draw/legend";
+export { drawSwatch, renderLegend } from "./map/legend-view";
+export { CanvasPen, cssColour, type PenContext } from "./draw/canvas-pen";
 export { scaleBar } from "./draw/scale-bar";
 export { PALETTE } from "./draw/palette";
 // a truck and an empty dock as the map draws them, for a legend
@@ -856,24 +861,8 @@ export class Scene {
   };
   /** The decorative trails of a map, as the scene draws them without one. */
   #drawTrails(g: Graphics, scale: number): void {
-    for (const trail of this.#trails) {
-      const dx = trail.to.x - trail.from.x,
-        dy = trail.to.y - trail.from.y,
-        length = Math.hypot(dx, dy),
-        dash = 6 / scale;
-      for (let d = 0; d < length; d += dash * 2) {
-        const stop = Math.min(length, d + dash);
-        g.moveTo(trail.from.x + (dx * d) / length, trail.from.y + (dy * d) / length).lineTo(
-          trail.from.x + (dx * stop) / length,
-          trail.from.y + (dy * stop) / length,
-        );
-      }
-      g.stroke({
-        color: PALETTE.trail,
-        width: 2 / scale,
-        alpha: 0.35 * Math.max(0, 1 - (this.#transferClock - trail.born) / trail.lifetime),
-      });
-    }
+    for (const trail of this.#trails)
+      drawTrail(g, trail.from, trail.to, scale, TRAIL_ALPHA * Math.max(0, 1 - (this.#transferClock - trail.born) / trail.lifetime));
   }
   private glyph(g: Graphics, item: Glyph, scale: number): void {
     const custom = this.#renderers.get(item.kind);

@@ -405,6 +405,8 @@ describe("the holders of warehouse-sprites", () => {
       "R1 · rack",
       "Occupied 4 of 24 · reserved 1 · leaving 1",
       "4 verticals · 2 spans of 2 · sides left, right · levels 0.0, 1.5, 3.0 m",
+      "One rack, two faces: its slots left and right of one aisle, drawn as a band on each side of it",
+      "At true size a band's rows are its levels seen from above: level 0 (0.0 m) by the aisle, level 2 (3.0 m) furthest out",
       "By level: 0.0 m 2 of 8 · 1.5 m 1 of 8 · 3.0 m 1 of 8",
       "Serving: vertical 2 by A12",
       "Aisle nodes R1a0, R1a1, R1a2, R1a3",
@@ -413,6 +415,14 @@ describe("the holders of warehouse-sprites", () => {
     expect(line(lines, "Serving").refs).toEqual(["A12"]);
     expect(line(lines, "Aisle nodes").refs).toEqual(["R1a0", "R1a1", "R1a2", "R1a3"]);
     expect(line(lines, "Vehicles at it").refs).toEqual(["A12"]);
+  });
+  it("says how the map draws a rack of one face, and of one level (D1)", () => {
+    const oneFace = { ...frame.state["R1"]!, sides: ["right"] };
+    const faces = texts(detail("warehouse-sprites", "R1", { ...frame, state: { ...frame.state, R1: oneFace } }));
+    expect(faces).toContain("One face: its slots right of its aisle, drawn as one band beside it");
+    const oneLevel = { ...frame.state["R1"]!, levels: [0] };
+    const rows = texts(detail("warehouse-sprites", "R1", { ...frame, state: { ...frame.state, R1: oneLevel } }));
+    expect(rows).toContain("At true size a band is its one level, 0.0 m");
   });
   it("names the first six aisle nodes of a rack and counts the others", () => {
     const aisle = Object.fromEntries(
@@ -448,6 +458,8 @@ describe("the holders of warehouse-sprites", () => {
     const none = texts(detail("warehouse-sprites", "R1", { ...frame, state: { ...frame.state, R1: bare } }));
     expect(none.some((t) => /verticals|spans|sides|levels/.test(t) && !t.startsWith("By level"))).toBe(false);
     expect(none[1]).toMatch(/^Occupied /);
+    // without sides and levels the map's rule of faces and rows has nothing to say
+    expect(none.some((t) => /face|At true size/.test(t))).toBe(false);
     const part = { ...frame.state["R1"]!, sides: [] };
     expect(texts(detail("warehouse-sprites", "R1", { ...frame, state: { ...frame.state, R1: part } }))).toContain(
       "4 verticals · 2 spans of 2 · levels 0.0, 1.5, 3.0 m",
