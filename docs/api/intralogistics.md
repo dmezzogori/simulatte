@@ -620,7 +620,7 @@ A `PlantConfig` is a frozen tree of the dataclasses below, read from and written
 ::: simulatte.intralogistics.plant.Profiles
     options:
       heading_level: 3
-      members: false
+      members: [automatic]
 
 ::: simulatte.intralogistics.plant.ProfileSpec
     options:
@@ -651,6 +651,35 @@ A `PlantConfig` is a frozen tree of the dataclasses below, read from and written
     options:
       heading_level: 3
       members: false
+
+### Reference configurations
+
+`sr01_config()`, `sr02_config()`, `sr03a_config()`, `sr03b_config()` and `sr04_config()` return the reference scenarios SR-01 to SR-04 of the companion's section 16 as configurations, every count given and no policy chosen (W98). Their orders come from the custom composer `fixed`: build them with `builtin_demand(composer=FixedComposer())`. See [Reference configurations](../guides/plant.md#reference-configurations).
+
+::: simulatte.intralogistics.plant.sr01_config
+    options:
+      heading_level: 3
+
+::: simulatte.intralogistics.plant.sr02_config
+    options:
+      heading_level: 3
+
+::: simulatte.intralogistics.plant.sr03a_config
+    options:
+      heading_level: 3
+
+::: simulatte.intralogistics.plant.sr03b_config
+    options:
+      heading_level: 3
+
+::: simulatte.intralogistics.plant.sr04_config
+    options:
+      heading_level: 3
+
+::: simulatte.intralogistics.plant.FixedComposer
+    options:
+      heading_level: 3
+      members: [record]
 
 ### Sizer
 

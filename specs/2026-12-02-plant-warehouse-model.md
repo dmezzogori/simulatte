@@ -145,7 +145,7 @@ fixed and checked by the simulator; every decision they leave open is taken by a
 | `profiles_per_sku_min`, `profiles_per_sku_max` | P | int | 1 ≤ min ≤ max ≤ `profile_count` | required with `automatic`; one limit is written min = max |
 | `class_share_ratio` | P | real | ≥ 1 | 2 |
 | `profile_seed` | P | int | — | required with `automatic` |
-| `concentration_mode` | P | `simplified` or `advanced` | — | required with `profiles` |
+| `concentration_mode` | P | `simplified` or `advanced` | — | `simplified`, with `profiles` (W98; was required) |
 | `mono_sku_percentage` | P | real, % | [0, 100] | 45, with `simplified` |
 | concentration per profile `alpha_z` | P (advanced) / C (simplified) | real | > 0 | required with `advanced` |
 | custom composer: identity, version, parameters | P | serialisable record | — | required with `custom` |
@@ -1603,6 +1603,12 @@ given here.) `StandardTrafficPolicy` and `EnergyAware` (design §5.4) may be cho
 The scenarios are test data, not defaults and not a real plant. Their coordinates and numbers are oracles for the
 one parametric builder and sizer: no network or value is entered by hand or selected by scenario name. Fractions
 are exact; decimals with "…" are for reading only.
+
+The configurations are public (W98): `simulatte.intralogistics.plant` exports `sr01_config()`, `sr02_config()`,
+`sr03a_config()`, `sr03b_config()` and `sr04_config()`, each returning the `PlantConfig` of its scenario with every count
+given, and `FixedComposer`, the composer of their custom composition (identity `fixed`, version `1`; its `record(*pairs)`
+writes the record). The plant's tests import them from there. A configuration names no policy: the policies of §16.1
+and the charging policy of §16.2 are chosen when the plant is built. (Added on 2026-12-10, W98.)
 
 ### 16.1 SR-01: functional scenario
 
