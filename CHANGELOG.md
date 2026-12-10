@@ -136,7 +136,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `service.started`, `service.phase`, `service.ended` (only for a service with a phase or a lock), `request.opened`,
   `request.closed`, `decision.applied`, `charging.reserved`, `charging.requested`, `charging.left`, `parking.reserved`,
   `parking.released`, `run.failed`. The state of a vehicle records its `pallet`, `mission` and `queue`; a buffer records its
-  `pallets`, `skus`, `reserved`, `exits` and `capacity`; a coordinator records its open `requests`.
+  `pallets`, `skus`, `reserved`, `exits` and `capacity`; a coordinator records its open `requests`. The plant model adds
+  `order.staged` and `order.loaded` (a pallet dropped off in an order's staging area, and into its truck), and
+  `request.opened` and `request.closed` touch the `requests` of both coordinator kinds.
 - **`build_simple_system`** returns a `SimpleSystem` (`coordinator`, `fleet`, `agvs`, `source`, `sink`,
   `charging_station`, `parking_area`, `graph`) built on two buffers; `system.transfer(sku)` opens a request and raises
   `ValueError` naming the SKU and the source when the source has no pallet of it left.
@@ -146,7 +148,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   still opens recordings of 0.18.0 and skips their warehouses and orders. A rack, a staging area and a dock are drawn
   to scale at their footprint with their fill (a rack per vertical and, at true size, per slot; a dock with the
   truck inside it), a stand and a production line as small footprints (a line's stand as its output square), and a
-  truck is drawn only inside its dock. The Overview has a line and the click detail a description for each of them,
+  truck is drawn only inside its dock, as a truck seen from above: a violet trailer that fills with brown from the cab
+  as pallets are loaded, and a cab at the dock's closed end; an empty dock is its bracket alone. The Overview has a line and the click detail a description for each of them,
   and a selection relates the vehicles whose mission starts or ends at one of a holder's positions. A frame budget for
   100 vehicles and 2,000 rack slots is measured (about 6 ms at the 95th percentile of the scene's work, against 16.7 ms).
   A recorded frame of the reference plant (SR-01) is a fixture and a compared screenshot; a rack whose verticals stand
@@ -158,6 +161,16 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   none free, as long as it is still the best left), and are never hidden. A parking area and a charging station count
   the places held, taken or reserved for a vehicle on its way, on the map and in the Overview; their Overview line gives
   the count of reserved places and the click detail names the vehicles that hold them and a station's queued requests.
+  A plant's yard and orders are shown: the count `yard · N trucks` beyond the closed ends of the docks (and a small
+  truck beside it at true size), a dock's count that names the order its truck serves and its progress
+  (`order-1 · 4 / 5`), and in the Overview a Yard section (the trucks waiting and for how long) and an Orders section
+  (the open orders with their state, appointment, area, dock, pallets staged and loaded and whether they are late, and
+  the orders completed so far); the click detail of a dock, a staging area and a truck names their orders. The map has a
+  **Legend**, a panel that the toolbar's button shows and hides (remembered by the viewer; the offline player has it
+  too), whose swatches are drawn by the map's own code: the rack and its two faces, a truck at a dock, an empty dock,
+  the yard, the vehicle states, the fleet stripes, pallets and reservations, lanes, held floor, wait lines and the dashed
+  trail. A rack's detail says how it is drawn (one rack, two faces, a band on each side of its aisle, whose rows are the
+  levels seen from above) and, where the map draws its bands and rows, its occupancy by level.
 - **The plant warehouse model** (`simulatte.intralogistics.plant`; neither `import simulatte` nor `import simulatte.intralogistics`
   loads it). The finished-goods warehouse of a production plant, built from one configuration, run with the policies you
   write, and measured by one set of KPIs: production lines, a block of multi-level racks, staging areas whose rows are
@@ -174,7 +187,11 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   over it, every aisle node a service node). `build_plant(env, config, controller=, demand=)` runs a preflight that
   refuses, naming the slot, a class given instead of an instance and an object without the slot's interface
   (`TypeError`), lists every required slot the controller leaves empty (`PreflightError`), builds the components, the fleets and the
-  plant coordinator, and returns a `Plant`; it uses the environment's seed, and `plant_environment(config)` makes an
+  plant coordinator (the entity kind `plant_coordinator`, id `coordinator`, which records the open `requests`, the
+  trucks in the `yard` with their arrivals, the open `orders` with their state, appointment, area, dock, truck and the
+  pallets `staged` and `loaded` so far, and the counts `completed` and `completed_late`, so that a trace shows the yard and
+  the orders at any instant, W100; only what has happened is recorded, never a truck's arrival before it
+  happens), and returns a `Plant`; it uses the environment's seed, and `plant_environment(config)` makes an
   environment with the configuration's seed and warm-up. The plant applies the fixed rules (production of each batch on a
   free line chosen at random, the columns of a staging area, the yard and the dock's admission in the order of
   assignment, commitment at the confirmation of a B mission, departure) and leaves every other decision to a slot:
@@ -242,13 +259,12 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   135 s; SR-04 to 1,209,600 s, the companion's warm-up and a window of seven days, `--sr04-observation 2592000` for its
   window) so that it can be regenerated.
 - Known limits of this release, deferred to the one after it:
-  - Studio's map draws a vehicle at rest like a moving one, has no legend for pallets, reservations, held floor and fleet
-    stripes, and at true size covers the staging cells with node ids and chevrons, prints a line's `L1` inside its output
-    square and sets a parking area's `P` on its corner (fitted to the window, the plant reads well).
+  - Studio's map draws a vehicle at rest like a moving one (the legend says so), and at true size covers the staging
+    cells with node ids and chevrons, prints a line's `L1` inside its output square and sets a parking area's `P` on its
+    corner (fitted to the window, the plant reads well).
   - Studio's results panel shows neither `failures_by_kind` nor `removed_by_failure`, and its "Missing pairs (n)" counts
-    replications; the Overview shows no order (neither the order an area holds nor its truck nor the yard); the Events
-    panel does not follow the cursor; every `simulatte studio` start runs the model again; `simulatte view` prints its
-    link block-buffered when its output is piped.
+    replications; the Events panel does not follow the cursor; every `simulatte studio` start runs the model again;
+    `simulatte view` prints its link block-buffered when its output is piped.
   - A stuck wait that lasts to the horizon is not a `stalled` failure, and M6's triggers are not reviewed: no measured
     criterion tells a stuck wait that would clear from one that would not (W82).
   - `benchmarks/layout_safety.py` reports 163 of 600 reservation runs of the generic random worlds in an unresolved

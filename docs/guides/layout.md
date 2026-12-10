@@ -464,7 +464,7 @@ is drawn as an outline), and `relocate=True` binds a vehicle's `node` through it
 by a layer above is registered in one place on the Python side, with a placement that agrees with
 `simulatte.layout.kinds.PLACEMENTS`; an equal registration again is a no-op, and a different one raises `ValueError`.
 
-The kinds in this release (the coordinator and the truck are listed for their entity kinds and register nothing: they have no node field; `production_line` is a schema 1.2 kind that the plant model registers; the readers know it already):
+The kinds in this release (the coordinators and the truck are listed for their entity kinds and register nothing: they have no node field; `production_line` is a schema 1.2 kind that the plant model registers; the readers know it already):
 
 | Kind | Component | Bound to | Placed |
 |---|---|---|---|
@@ -480,6 +480,7 @@ The kinds in this release (the coordinator and the truck are listed for their en
 | `agv` | `AGV` | its initial node, set through `current_node` | footprint from its type's `size` |
 | `fleet` | `Fleet` | the network's graph | no place on the floor; Studio does not draw it |
 | `coordinator` | `Coordinator` | nothing: it registers no node field | no place on the floor; Studio does not draw it. Its recorded state is the open transport requests |
+| `plant_coordinator` | the plant's coordinator | nothing: it registers no node field | no place on the floor; Studio does not draw it. Its recorded state is the open transport requests, the trucks in the yard, the open orders and the counts of orders completed and completed late |
 
 The plant model of [the plant guide](plant.md) declares its own network on `env.layout` (`Explicit` with the zones of its staging rows and rack aisles), places its racks and staging areas at their boxes and its docks by their outlines, and gives each production line the kind `production_line`, whose presence makes a bundle schema 1.2; it needs no layout file.
 

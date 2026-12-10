@@ -48,8 +48,8 @@ selected to navigate. The entity list provides selection without canvas picking.
 
 From 0.18 a recording of an intralogistics model is drawn as a map: the floor to scale with a scale bar,
 a sprite for each kind of element, the floor held by traffic and the vehicles that wait. The **Overview**
-panel, docked with the Inspector, lists the vehicles by fleet, the open orders, the traffic counters and the
-facilities, one line each. Selecting an element shows a readable description in the Inspector, with the
+panel, docked with the Inspector, lists the vehicles by fleet, the missions under way and the open transport requests, a plant's yard and open orders,
+the traffic counters and the facilities, one line each. Selecting an element shows a readable description in the Inspector, with the
 raw recorded fields below it. See [the Studio map](../guides/studio-map.md) for how to read the map, what
 older recordings show, and how to give vehicles sizes and facilities positions.
 
@@ -407,7 +407,7 @@ fourth, fifth and seventh are among the twelve compared canvases of `browser/map
 
 `plant100` in `studio/bench/glyphs.py` is a plant of four racks (2,000 slots), four staging areas, four docks, eight
 stands (line outputs) and 100 vehicles on a network declared by `Explicit` under `ReservationController`, recorded
-for 1,800 s. Its scene p95 on bigboss (Apple M4 Pro, ANGLE on Metal) is 5.8 ms in three runs against the budget of 16.7 ms, and
+for 1,800 s. Its scene p95 on bigboss (Apple M4 Pro, ANGLE on Metal) is 6.2 to 6.4 ms in three runs (2026-12-10, `d6887ebf`, load 2.4 to 2.8, with the yard and the trucks drawn; 5.8 ms before them) against the budget of 16.7 ms, and
 `fleet100` 4.4 to 4.6 ms (with the vehicle labels placed too, `51b41de7`, 1-minute load 3.8 to 4.2; 5.9 and 4.4 to 4.5
 with the facility labels only, `78bef16e`; 5.8 to 5.9 and 4.5 to 4.7 before any placement); the figures and the shot are in the acceptance record, and the commands in `studio/bench/README.md`.
 
