@@ -64,11 +64,15 @@ def test_generated_fixtures_canonically_up_to_date(tmp_path: Path) -> None:
         # Text, not parsed values: in Python -0.0 == 0.0 and 1 == 1.0, so only the canonical text can tell a reader
         # that collapses them from one that does not (ruling R12). The generated fixtures are RNG-free, so their
         # content does not depend on the interpreter or the platform.
+        # The comparisons are made before the assert: the texts are megabytes long, and pytest would diff them.
         fresh = generate.dump(generate.canonical_content(tmp_path / name))
-        assert fresh == generate.dump(generate.canonical_content(GENERATED / name)), name
+        same = fresh == generate.dump(generate.canonical_content(GENERATED / name))
+        assert same, f"{name} is stale: regenerate with tests/fixtures/traces/generate.py"
         expected = name.removesuffix(".simtrace") + ".expected.json"
-        assert _text(tmp_path / expected) == _text(GENERATED / expected), expected
-        assert generate.dump(generate.expected_document(GENERATED / name)) == _text(GENERATED / expected), expected
+        same = _text(tmp_path / expected) == _text(GENERATED / expected)
+        assert same, f"{expected} is stale: regenerate with tests/fixtures/traces/generate.py"
+        same = generate.dump(generate.expected_document(GENERATED / name)) == _text(GENERATED / expected)
+        assert same, f"{expected} does not match {name}: regenerate with tests/fixtures/traces/generate.py"
 
 
 def test_generated_fixtures_use_explicit_seeds() -> None:
@@ -94,7 +98,8 @@ def test_frozen_fixtures_match_the_reference_reader() -> None:
     for name in names:
         document = generate.expected_document(FROZEN / name)
         expected = FROZEN / (name.removesuffix(".simtrace") + ".expected.json")
-        assert generate.dump(document) == _text(expected), name  # text: -0.0 and 1.0 must not collapse
+        same = generate.dump(document) == _text(expected)  # text: -0.0 and 1.0 must not collapse
+        assert same, f"{name} no longer matches {expected.name}"
 
 
 def test_frozen_fixtures_cover_the_hard_cases() -> None:
