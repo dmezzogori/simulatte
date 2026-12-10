@@ -1,5 +1,6 @@
 import type { Point } from "../project";
 import { positionIndex } from "./fill";
+import type { Shipping } from "./shipping";
 
 /** How the scene draws vehicles and facilities: a symbol of fixed pixel size, or the true footprint. */
 export type Detail = "symbol" | "true";
@@ -276,6 +277,8 @@ export interface MapModel {
   requests: readonly string[];
   /** The ids that are part of another item, with their owner: the stand of a production line (P11). */
   parts: readonly { id: string; of: string }[];
+  /** The plant's yard and open orders (W100); null for a recording without them (any made before W100). */
+  shipping: Shipping | null;
 }
 
 /** The strips of a floor without what a frame decides (`held`). */

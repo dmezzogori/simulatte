@@ -25,6 +25,8 @@ import {
 import { NODE_PX } from "./node";
 import { clipLabel, ringPx, vehicleFrame, vehicleText } from "./vehicle";
 import { OUTLINE_REACH_PX, outlinedBox } from "./overlay";
+import { YARD_MARK_PX, dockOutside } from "./holders";
+import type { Point } from "../project";
 
 /** Pixels between a facility's name and its count when the count goes beside it. */
 const BESIDE_GAP_PX = 6;
@@ -58,7 +60,8 @@ export interface MapLabelInput {
 /** A text the map draws, centred on `x` in metres, above (`anchorY` 1) or below (0) `y`, `width` by `height` pixels. */
 export interface MapText {
   key: string;
-  kind: "name" | "count" | "node";
+  /** A facility's name or count, a node's id, or the count of the plant's yard (W100). */
+  kind: "name" | "count" | "node" | "yard";
   content: string;
   x: number;
   y: number;
@@ -66,6 +69,48 @@ export interface MapText {
   bold: boolean;
   width: number;
   height: number;
+  /** The centre of the mark drawn left of the text, in metres: the yard's truck at true-size level. */
+  mark?: Point;
+}
+
+/** The key of the yard's text: no entity id holds a NUL. */
+export const YARD_KEY = "\u0000yard";
+/** Pixels between the closed end of the docks and the yard's text. */
+const YARD_GAP_PX = 6;
+
+/** The yard's text: `yard · <n> trucks` (`1 truck`), the trucks waiting in it, 0 included. */
+export const yardText = (waiting: number): string => `yard · ${waiting} ${waiting === 1 ? "truck" : "trucks"}`;
+
+/**
+ * Where the yard's text may go, in pixels from the world's origin at `scale`, for a text `w` by `h` pixels: beyond the
+ * closed ends of the docks (their mean, along their mean outward direction, else the first dock's), `YARD_GAP_PX`
+ * clear of it, then a line to one side of that place and to the other. None without a dock.
+ */
+export function yardCandidates(
+  docks: readonly { item: FacilityItem; box: FacilityBox }[],
+  nodesById: ReadonlyMap<string, MapNode>,
+  scale: number,
+  w: number,
+  h: number,
+): Candidate[] {
+  if (!docks.length) return [];
+  const outsides = docks.map(({ item, box }) => dockOutside(item, nodesById, box));
+  const mean = (pick: (o: { end: Point; out: Point }) => Point): Point => ({
+    x: outsides.reduce((t, o) => t + pick(o).x, 0) / outsides.length,
+    y: outsides.reduce((t, o) => t + pick(o).y, 0) / outsides.length,
+  });
+  const end = mean((o) => o.end),
+    summed = mean((o) => o.out),
+    length = Math.hypot(summed.x, summed.y);
+  // docks that face opposite ways have no mean direction: the first dock's
+  const out = length > 1e-6 ? { x: summed.x / length, y: summed.y / length } : outsides[0]!.out;
+  // in pixels, y down; the centre is as far beyond the end as the text's half-extent along the direction
+  const d = { x: out.x, y: -out.y };
+  const reach = YARD_GAP_PX + (w / 2) * Math.abs(d.x) + (h / 2) * Math.abs(d.y);
+  const centre = { x: end.x * scale + d.x * reach, y: -end.y * scale + d.y * reach };
+  const side = { x: -d.y, y: d.x },
+    step = w * Math.abs(side.x) + h * Math.abs(side.y) + 2;
+  return [0, -1, 1].map((k) => ({ x: centre.x + side.x * step * k, y: centre.y + side.y * step * k - h / 2, anchorY: 0 }));
 }
 
 /** The axis-aligned canvas rectangle of a rectangle in metres; with the camera at (0, 0), pixels from the origin. */
@@ -139,7 +184,8 @@ const NAME = "\u0000name",
  * input's scale, so that where the camera looks changes nothing. Priority: the selected node's id (always shown); the
  * name, then the count, of the selected facility, or of the dock or line that owns a selected truck or stand (the name
  * always shown); the names, then the counts, of the other facilities, in model order, which is natural id order; the
- * ids of the other nodes, in model order. Names and counts avoid placed labels and the boxes of the other facilities
+ * count of the plant's yard (W100), beyond the docks (`yardCandidates`); the ids of the other nodes, in model order.
+ * Names, counts and the yard avoid placed labels and the boxes of the facilities other than their own
  * (`facilityObstacles`); a node's id avoids placed labels only, since it is drawn inside what holds the node. Vehicle
  * labels are placed after these, on every frame, by `vehicleLabels`.
  */
@@ -207,17 +253,41 @@ function layoutMap(input: MapLabelInput): { texts: MapText[]; field: LabelField 
         ]);
     });
   }
+  // the plant's yard (W100), after the facilities' texts: beyond the docks, hidden when no place is free
+  const shipping = map.shipping;
+  const lead = input.detail === "true" ? YARD_MARK_PX.width + YARD_MARK_PX.gap : 0;
+  if (shipping) {
+    const content = yardText(shipping.yard.length),
+      w = input.measure(content, false, SIZE) + 2 * LABEL_PAD_PX + lead;
+    const docks = items.filter(({ facility }) => facility.shape?.kind === "dock").map(({ facility, box }) => ({ item: facility, box }));
+    const candidates = yardCandidates(docks, input.nodesById, scale, w, lineHeight(SIZE));
+    if (candidates.length) {
+      request(YARD_KEY, "yard", content, null, candidates);
+      if (lead) requests.at(-1)!.lead = lead;
+    }
+  }
   for (const node of input.nodes)
     if (node !== selectedNode) request(node.id, "node", clipLabel(node.id), null, [nodeAnchor(node)], { obstacles: false });
   const field = new LabelField(obstacles);
-  const texts = field.place(requests, input.measure).map((p) => ({
-    ...contents.get(p.key)!,
-    x: p.x / scale,
-    y: -p.y / scale,
-    anchorY: p.anchorY,
-    width: p.right - p.left - 2 * LABEL_PAD_PX,
-    height: p.bottom - p.top,
-  }));
+  const texts = field.place(requests, input.measure).map((p): MapText => {
+    const text = {
+      ...contents.get(p.key)!,
+      x: p.x / scale,
+      y: -p.y / scale,
+      anchorY: p.anchorY,
+      width: p.right - p.left - 2 * LABEL_PAD_PX,
+      height: p.bottom - p.top,
+    };
+    if (p.key !== YARD_KEY || !lead) return text;
+    // the text right of the mark: the rectangle's centre moves by half the lead, the mark is centred in the lead
+    const markX = p.left + LABEL_PAD_PX + YARD_MARK_PX.width / 2;
+    return {
+      ...text,
+      x: (p.x + lead / 2) / scale,
+      width: text.width - lead,
+      mark: { x: markX / scale, y: -(p.top + (p.bottom - p.top) / 2) / scale },
+    };
+  });
   // the marks are added after the facility texts are placed, which they do not move: only vehicle labels avoid them
   field.add(facilities.flatMap((facility, i) => markObstacles(facility, boxes[i]!, scale)));
   return { texts, field };
@@ -251,6 +321,7 @@ export class MapLabelCache {
             input.selected,
             [...input.outlined],
             input.nodes.length,
+            input.map.shipping?.yard.length ?? null,
             input.facilities.map((f, i) => {
               const b = input.boxes[i]!;
               return [f.id, f.label, f.count, b.x, b.y, b.hw, b.hh, b.rotation];

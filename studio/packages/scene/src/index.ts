@@ -19,7 +19,7 @@ import { DRAWN, boundToSprite, drawBayLines, drawFacility, facilityBox, lineMark
 import { MapLabelCache, onCanvas, vehicleLabels } from "./draw/map-labels";
 import { lineHeight } from "./draw/labels";
 import { fitCamera } from "./draw/fit";
-import { drawOutlinedFill, drawOutlinedFrame, outlinedSignature, truckBox } from "./draw/holders";
+import { drawOutlinedFill, drawOutlinedFrame, drawYardMark, outlinedSignature, truckBox } from "./draw/holders";
 import { LABEL, drawVehicle, vehicleFrame } from "./draw/vehicle";
 import { onMap, pickMap } from "./draw/pick";
 import { drawHeld, drawWaitLine } from "./draw/traffic";
@@ -66,9 +66,22 @@ export {
   type Overview,
   type OverviewGroup,
   type OverviewLine,
+  type OverviewList,
   type OverviewOptions,
 } from "./map/overview";
 export { describe, type DetailLine } from "./map/describe";
+export {
+  orderAtDock,
+  orderBrief,
+  orderOfArea,
+  orderProgress,
+  ordersOfDock,
+  punctuality,
+  stageWords,
+  type OrderItem,
+  type Shipping,
+  type YardTruck,
+} from "./map/shipping";
 export { renderDetail } from "./map/detail-view";
 export { scaleBar } from "./draw/scale-bar";
 export { PALETTE } from "./draw/palette";
@@ -699,11 +712,14 @@ export class Scene {
         measure: this.#measure,
       });
       for (const text of texts)
-        if (onCanvas(text, this.#camera, width, height))
+        if (onCanvas(text, this.#camera, width, height)) {
           this.#text(visible, text.key, text.content, text.x, text.y, text.kind === "node" ? PALETTE.nodeText : PALETTE.text, {
             anchorY: text.anchorY,
             bold: text.bold,
           });
+          // the yard's truck, left of its text at true-size level
+          if (text.mark) drawYardMark(dynamic, text.mark, scale);
+        }
     }
     const context: OverlayContext = {
       map,

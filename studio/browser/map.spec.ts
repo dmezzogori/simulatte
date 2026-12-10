@@ -173,6 +173,39 @@ test("the detail of a dock names its truck, and a click on the ref shows the tru
   expect(problems).toEqual([]);
 });
 
+test("the Overview lists the plant's yard and open orders (W100), and an older recording has neither", async ({ page }) => {
+  const problems = await open(page, "frame=plant-yard&panel=1");
+  const sections = page.locator("#overview .ov-section h3");
+  await expect(sections).toHaveText(["Vehicles", "Goods", "Yard", "Orders", "Traffic", "Facilities"]);
+  const yard = page.locator("#overview .ov-section").nth(2);
+  await expect(yard.locator(".ov-counts")).toHaveText("2 trucks waiting");
+  await expect(yard.locator(".ov-order")).toHaveText(["order-2 · waiting 1079 s", "order-3 · waiting 980 s"]);
+  const orders = page.locator("#overview .ov-section").nth(3);
+  await expect(orders.locator(".ov-counts")).toHaveText("3 open (2 late) · 0 completed");
+  await expect(orders.locator(".ov-order").first()).toHaveText(
+    "order-1 · at the dock · appointment 1800 s · area-0.0 (freed), dock-D0 · staged 5 / 5 · loaded 4 / 5 · late",
+  );
+  await expect(orders.locator(".ov-order")).toHaveCount(3);
+  // a frame without a plant's coordinator: the four sections of before
+  const older = await open(page, "frame=components&panel=1");
+  await expect(sections).toHaveText(["Vehicles", "Goods", "Traffic", "Facilities"]);
+  expect([...problems, ...older]).toEqual([]);
+});
+
+test("the detail of the plant's dock names the order at it and the orders of its areas", async ({ page }) => {
+  const problems = await open(page, "frame=plant-yard&detail=dock-D0");
+  const detail = page.locator("#detail");
+  await expect(detail.locator(".detail-line").filter({ hasText: /^Order at it/ })).toHaveText(
+    "Order at it: order-1 · staged 5 / 5 · loaded 4 / 5 · late",
+  );
+  await detail.getByRole("button", { name: "area-0.1", exact: true }).click();
+  await expect(detail.locator(".detail-line").first()).toHaveText("area-0.1 · staging area");
+  await expect(detail.locator(".detail-line").filter({ hasText: /^Order:/ })).toHaveText(
+    "Order: order-2 · staged 1 / 1 · loaded 0 / 1 · late",
+  );
+  expect(problems).toEqual([]);
+});
+
 test("the click detail shows a hostile label as text", async ({ page }) => {
   const problems = await open(page, `frame=sprites&detail=${hostileVehicle}`);
   await expect(page.locator("#detail .detail-line").first()).toContainText(hostile);

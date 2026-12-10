@@ -6,6 +6,7 @@ import { HolderFills } from "./map/fill";
 import { buildFloor } from "./map/floor";
 import { setStaticGeneration, type MapModel, type StaticMap } from "./map/model";
 import { buildVehicles, buildWaitLines, openRequests, summarizeTraffic, type VehiclePlace } from "./map/vehicles";
+import { shippingOf } from "./map/shipping";
 export interface Point {
   x: number;
   y: number;
@@ -298,6 +299,7 @@ export class Projector {
       map.waitLines = buildWaitLines(map.vehicles);
       map.traffic = summarizeTraffic(map.vehicles, frame.state);
       map.requests = openRequests(frame.state);
+      map.shipping = shippingOf(frame.state, frame.time);
       this.#generation = cache!.generation;
       setStaticGeneration(map, cache!.generation);
     }

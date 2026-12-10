@@ -13,6 +13,7 @@ import {
   type VehicleItem,
 } from "./model";
 import { finite, named, object, strings, type Fields } from "./read";
+import { orderAtDock, orderBrief, orderOfArea, ordersOfDock } from "./shipping";
 
 /** One line of the click detail; `refs` are the ids named in it that can be selected, in order of appearance. */
 export interface DetailLine {
@@ -227,6 +228,11 @@ function stagingLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[
   const fill = f.fill,
     shape = f.shape?.kind === "staging_area" ? f.shape : null;
   if (fill) lines.push(make(occupancy(fill)));
+  if (model.shipping) {
+    // the order the area holds (W100): assigned to it and its area not freed
+    const held = orderOfArea(model, f.id);
+    lines.push(make(`Order: ${held ? orderBrief(held) : "none"}`));
+  }
   if (shape) {
     const facts = [
       ...(shape.rows > 0 && shape.columns > 0 ? [`${shape.rows} rows × ${shape.columns} columns`] : []),
@@ -264,6 +270,14 @@ function dockLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[] {
     lines.push(
       truck?.inside ? make(`Inside: ${nameOf(model, truck.inside)}`, [truck.inside]) : make("Inside: nobody"),
     );
+  }
+  if (model.shipping) {
+    // the order whose truck is at the dock, and the orders assigned to its areas (W100), freed areas included
+    const at = orderAtDock(model, f.id);
+    lines.push(make(`Order at it: ${at ? orderBrief(at) : "none"}`));
+    const assigned = ordersOfDock(model, f.id);
+    const where = assigned.map((o) => `${o.id} (${nameOf(model, o.area!)}${o.areaFreed ? ", freed" : ""})`);
+    lines.push(make(`Orders of its areas: ${joined(where, "none")}`, assigned.map((o) => o.area!)));
   }
   if (f.nodes.length) {
     lines.push(make(`${f.nodes.length > 1 ? "Nodes" : "Node"} ${f.nodes.join(", ")}`, f.nodes));
