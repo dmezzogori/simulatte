@@ -20,8 +20,11 @@ one Fable review of the whole branch, whose findings were fixed in one wave and 
 | 4 | D1, C8: the legend, the rack's detail; tests of the Overview's new sections | `0d315e8c`, `0c21f23f`, `50ac2b84`, `b15a616a` | one fix round (two legend sentences, a CSS rule, accessibility) |
 | 5 | Stored images, renders, bench, documents | `f1b621f8`, `d6887ebf`, `064414c8` | approved with minor findings |
 | Final | Whole-branch review fixes | `8d054535`, `1bac2dc3`, `f17b769b`, `f1ed215e` | re-review approved |
+| 6 | The coordinator's follow-up of 2026-12-10: the trailer fills by its order's progress, the yard's mark an outlined trailer, late orders in amber on the map | `0a578cba`, `c90f1064` | approved (Fable) with minor findings, carried into Task 7 |
+| 7 | Task 6's follow-ups: "past appointment", the stored shot `plant-yard-true`, stored images, renders | `f8224504`, `805a4be0`, `682dbe62` | one fix round (stale shot counts, the fit test against the cap) |
 
-The plan is `a4b23ff8`; this note is the last commit.
+The plan is `a4b23ff8`. The note was first committed as `f509d48b` and pushed; Tasks 6 and 7 followed, and this
+amendment is the last commit.
 
 ## What the recorded state now holds (W100)
 
@@ -187,6 +190,20 @@ The suite also ran after Task 1 (`735c9878`): `9089 passed, 1 skipped`, 99.41 %,
 Frame time (`studio/bench`, `plant100` at the fitted zoom, ANGLE on Metal): `renderP95` 6.2 to 6.4 ms on `d6887ebf`
 (load 2.4 to 2.8) and 6.2 ms on the final fixes (load 2.6 to 3.1), against 5.8 to 6.0 ms before this round; inside the
 16.7 ms budget. The documents give the new figure.
+
+Gates after Tasks 6 and 7, on `682dbe62` (the code of the final commit; the amendment of this note adds a document
+only), bigboss, CPython 3.14.3. No Python source or test changed after `f1ed215e`, so the overhead gate and the plant's
+event path were not run again.
+
+| Gate | Outcome |
+|---|---|
+| Python suite under coverage, `uv run --all-extras pytest -n 4` | `9089 passed, 1 skipped, 12 warnings in 601.17s`; `Total coverage: 99.41%` (load 2.84 at the start, 5.66 at the end). A first run on the same code, started at load 8.71, failed one test, `tests/execution/test_replay.py::test_kpi_replication_replayed_at_full_is_verified` (9088 passed); the file passed alone (6 passed) and the rerun above passed whole. No Python changed after `f1ed215e`, where the suite passed; read as intermittent under load, as the execution tests' known flakiness under xdist, not investigated further |
+| Lint, format, types | `All checks passed!`, `590 files already formatted`, `All checks passed!` |
+| `pnpm test` | trace 405, playback 24, scene 492, export 15, viewer 98: all passed (scene 492 counts one untracked probe file a subagent left in the worktree, `studio/packages/scene/test/tmp-reach.test.ts`, which is not committed; 491 without it) |
+| `pnpm typecheck`, `pnpm build` | done; built |
+| `pnpm test:browser` (macOS) | `129 passed (2.0m)` |
+| Map shots in the arm64 Playwright container | `24 passed`: the thirteen shots compared, `plant-yard-true` included |
+| Wheel (as above, a fresh build) | `Packaged 14 Studio assets`; `"errors":0` in `installed-smoke.mjs` and in `studio-smoke.mjs` for chromium, firefox and webkit |
 
 Not verified: the stored images on x86_64 (the README's residual risk, as before); Firefox and WebKit for the legend's
 panel outside `pnpm test:browser`'s viewer spec; the legend in presentation mode.
