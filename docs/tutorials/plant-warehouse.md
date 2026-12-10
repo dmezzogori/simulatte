@@ -52,6 +52,40 @@ uv run python plant_reference.py
 
 It prints about forty lines, and the rest of the tutorial reads them in pieces. The excerpts that follow are taken from the body of its `main()`, so a name that an excerpt uses (`config`, `report`, `plant`) is defined above it in the script. Some of the lines are the same on every machine and are shown exactly below. Others are computed from the orders that the generator drew, and **those orders are equal for a seed across the Python versions that were measured, on one platform, and not guaranteed to be equal on another platform** (a maths library can differ in the last place of a `log`, and then a stream differs from one order on): the numbers you see on the draws can differ from the ones printed here, and nothing is wrong when they do. Step 7 shows how to give two runs the same orders across machines.
 
+### On Windows
+
+The tutorial runs on Windows in PowerShell, with [uv](https://docs.astral.sh/uv/) installed as the [installation page](../introduction/installation.md#windows) describes. The `uv run ...` commands of every step are the same there; what differs is written below. A path accepts `/` or `\`.
+
+```powershell
+mkdir plant-tutorial
+cd plant-tutorial
+uv init --bare --python 3.12
+uv add "simulatte[studio]"
+Copy-Item <checkout>\examples\plant_reference.py, <checkout>\examples\plant_user_policy.py .
+uv run python plant_reference.py
+```
+
+The checkout route differs in the variable only. Set it in the PowerShell window that you use for the whole tutorial:
+
+```powershell
+uv venv
+uv pip install --editable "<checkout>[studio]"
+$env:UV_NO_SYNC = "1"
+```
+
+In step 9 the multi-line `python -c` command is written with a here-string, whose closing `'@` starts a line:
+
+```powershell
+@'
+from simulatte.execution.store import RunStore
+with RunStore.open('.simulatte') as store:
+    for item in store.replications('RUN_ID'):
+        print(item['configuration'], item['index'], item['request_id'])
+'@ | uv run python -
+```
+
+Step 9 also records a run directly and opens it with `uv run simulatte view plant.simtrace`, which is the same on Windows. The commands that step 10 gives for the benchmarks in `benchmarks/` run on POSIX only.
+
 ## 1. The plant and its configuration
 
 SR-01 is the first reference scenario of the plant: one production line, a longitudinal block of racks with 24 slots, a dock with two staging areas and one vehicle in each of the three fleets (A from the lines into the racks, B from the racks into the staging areas, C from the staging areas into the trucks). A `PlantConfig` describes it completely: a frozen tree of `demand`, `production`, `docks`, `warehouse`, `network`, `fleets`, `energy` and `run`, with every count given by hand here. `config.write(path)` and `PlantConfig.read(path)` give its JSON form, which an experiment declares as an input file (step 8).
@@ -568,6 +602,30 @@ uv run simulatte view .simulatte/results/ATTEMPT_ID/run.simtrace
 ```
 
 The viewer serves `127.0.0.1` until you stop it with Ctrl-C and opens your browser; `--no-browser` prints a one-use link instead, to paste into one. It draws the plant as a map, with its racks, staging areas, docks and trucks, the vehicles and the traffic waits, and a panel that lists them (the [Studio page](../development/studio.md) describes it). Without the `studio` extra the command stops with `Studio requires optional dependencies: pip install "simulatte[studio]"` (exit code 2), which is why step 0 installs it. From a checkout, whose package carries no built viewer, it stops with `Studio assets missing or stale. Run pnpm --dir studio build && uv run python studio/scripts/package_assets.py` (exit code 2); the release's wheel contains them.
+
+A replay is not the only way to a trace. To record a run as it happens, attach a `TraceRecorder` to the plant's environment before the plant runs, and close the environment afterwards (the `with` block does it; the [guide to events and traces](../guides/events-and-traces.md#6-recording-a-trace) describes the recording). The script imports the configuration and the named policies of `plant_reference.py`, which is in the same directory:
+
+```python
+# file: record_plant.py
+from plant_reference import controller, reference_plant
+from simulatte import Trace, TraceRecorder
+from simulatte.intralogistics.plant import build_plant, builtin_demand, plant_environment, prepare_demand
+
+config = prepare_demand(reference_plant()).config
+with plant_environment(config) as env:
+    TraceRecorder(env, "plant.simtrace")
+    plant = build_plant(env, config, controller=controller(), demand=builtin_demand())
+    plant.run()
+trace = Trace.open("plant.simtrace")
+print(trace.level, trace.outcome, trace.verify())
+```
+
+```bash
+uv run python record_plant.py
+uv run simulatte view plant.simtrace
+```
+
+The first command writes `plant.simtrace` (about a megabyte, for the hour of SR-01) and prints `full completed True`: the recording is complete and its digest verifies. The second opens it as above.
 
 ## 10. What to trust, and what is known to fail
 

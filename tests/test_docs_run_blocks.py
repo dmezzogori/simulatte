@@ -30,8 +30,8 @@ RUN_BLOCK = re.compile(r"```python \{ \.run \}\n(.*?)\n```", re.DOTALL)
 
 def test_run_blocks_match_example_files() -> None:
     for doc_name, script_name in PAIRS.items():
-        doc = (DOCS / doc_name).read_text()
-        script = (EXAMPLES / script_name).read_text()
+        doc = (DOCS / doc_name).read_text(encoding="utf-8")
+        script = (EXAMPLES / script_name).read_text(encoding="utf-8")
         blocks = RUN_BLOCK.findall(doc)
         assert blocks, f"{doc_name}: no `python {{ .run }}` block found"
         assert len(blocks) == 1, f"{doc_name}: expected exactly one `python {{ .run }}` block, found {len(blocks)}"
@@ -58,14 +58,14 @@ INTRALOGISTICS_BLOCKS = [
 
 
 def test_intralogistics_run_blocks_match_example_files() -> None:
-    doc = (DOCS / "intralogistics.md").read_text()
+    doc = (DOCS / "intralogistics.md").read_text(encoding="utf-8")
     blocks = RUN_BLOCK.findall(doc)
     # The exact count is the escape guard: adding/removing an embedded block forces a test update.
     assert len(blocks) == len(INTRALOGISTICS_BLOCKS), (
         f"intralogistics.md: expected {len(INTRALOGISTICS_BLOCKS)} run blocks, found {len(blocks)}"
     )
     for block, script_name in zip(blocks, INTRALOGISTICS_BLOCKS, strict=True):
-        script = (EXAMPLES / script_name).read_text()
+        script = (EXAMPLES / script_name).read_text(encoding="utf-8")
         assert block.strip("\n") == script.strip("\n"), f"intralogistics.md block has drifted from {script_name}"
 
 
@@ -76,7 +76,7 @@ FLEET_LAYER_GUIDES = {"pallets-and-missions.md": 4, "decisions.md": 2, "plant.md
 
 def test_the_run_blocks_of_the_fleet_layer_guides_execute() -> None:
     for name, count in FLEET_LAYER_GUIDES.items():
-        guide = (ROOT / "docs" / "guides" / name).read_text()
+        guide = (ROOT / "docs" / "guides" / name).read_text(encoding="utf-8")
         blocks = RUN_BLOCK.findall(guide)
         assert len(blocks) == count, f"{name}: expected {count} run blocks, found {len(blocks)}"
         for index, block in enumerate(blocks):
@@ -106,7 +106,7 @@ def tutorial_files() -> dict[str, str]:
     """The files that the tutorial has its reader write: a python or toml block whose first line is ``# file: NAME``,
     and the experiment's json."""
     files: dict[str, str] = {}
-    for language, text in FENCE.findall(TUTORIAL.read_text()):
+    for language, text in FENCE.findall(TUTORIAL.read_text(encoding="utf-8")):
         header = FILE_HEADER.match(text)
         if language in ("python", "toml") and header is not None:
             files[header.group(1)] = text + "\n"
@@ -116,10 +116,10 @@ def tutorial_files() -> dict[str, str]:
 
 
 def test_the_plant_tutorials_excerpts_are_slices_of_its_two_scripts() -> None:
-    scripts = [(EXAMPLES / name).read_text() for name in TUTORIAL_SCRIPTS]
+    scripts = [(EXAMPLES / name).read_text(encoding="utf-8") for name in TUTORIAL_SCRIPTS]
     excerpts = [
         text
-        for language, text in FENCE.findall(TUTORIAL.read_text())
+        for language, text in FENCE.findall(TUTORIAL.read_text(encoding="utf-8"))
         if language == "python" and FILE_HEADER.match(text) is None
     ]
     assert len(excerpts) == 10, "the tutorial's excerpts changed: check each against its script, then change the count"
@@ -131,6 +131,7 @@ def test_the_plant_tutorials_excerpts_are_slices_of_its_two_scripts() -> None:
         "model.py",
         "plant.experiment.json",
         "pyproject.toml",
+        "record_plant.py",
     ]
 
 
@@ -148,19 +149,21 @@ def test_the_plant_tutorials_files_run_as_the_tutorial_says(tmp_path: Path) -> N
     for name in TUTORIAL_SCRIPTS:
         shutil.copyfile(EXAMPLES / name, root / name)
     for name, text in tutorial_files().items():
-        (root / name).write_text(text)
+        (root / name).write_text(text, encoding="utf-8")
 
     def script(name: str) -> str:
         done = subprocess.run([sys.executable, name], cwd=root, capture_output=True, text=True, check=True, timeout=300)
         return done.stdout
 
     composer = script("composer.py").splitlines()
-    shown = TUTORIAL.read_text()
+    shown = TUTORIAL.read_text(encoding="utf-8")
     assert composer[1:] == ["Same issue times: True", "Same appointments: True", "Orders of one SKU in the run: True"]
     assert all(line in shown for line in composer[1:]), "the tutorial shows the output of the composer script"
     assert script("make_plant_json.py") == "plant.json written\n"
+    assert script("record_plant.py") == "full completed True\n"
+    assert (root / "plant.simtrace").is_file()
 
-    experiment = json.loads((root / "plant.experiment.json").read_text())
+    experiment = json.loads((root / "plant.experiment.json").read_text(encoding="utf-8"))
     summary = run(root / "plant.experiment.json", project=root, slots=SlotConfig(local=2), timeout=500)
     assert summary["status"] == "completed"
     labels = [f"{item['label']}/base" for item in experiment["configurations"]["explicit"]]

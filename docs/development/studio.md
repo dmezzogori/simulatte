@@ -33,9 +33,9 @@ layout, which every model has.
 The repository includes two small examples:
 
 ```bash
-uv run python examples/studio_recording.py /tmp/shop.simtrace --model shop
-uv run python examples/studio_recording.py /tmp/fleet.simtrace --model fleet
-uv run --extra studio simulatte view /tmp/fleet.simtrace
+uv run python examples/studio_recording.py shop.simtrace --model shop
+uv run python examples/studio_recording.py fleet.simtrace --model fleet
+uv run --extra studio simulatte view fleet.simtrace
 ```
 
 ## Navigate and inspect
