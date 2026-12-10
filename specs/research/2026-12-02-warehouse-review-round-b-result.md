@@ -129,8 +129,9 @@ label}`; Studio shows its open requests and no yard or orders.
   text no longer fitted whole on the 640 x 360 canvas of the fit test, cut 6 px past the edge) and then 1/3 -> 1/2 (this
   follow-up: `past appointment` makes the text reach 307 px past the dock, against about 220, which a third of a canvas
   800 or 640 px wide no longer holds; the share binds only on canvases narrow enough to cut the text). With the half,
-  the narrow-canvas check of `shipping.test.ts` (200 and 234 px) keeps the map's floor at more than a tenth of the width
-  instead of a fifth (23.7 px of 200 px at the half), still not a pixel. And the vehicle-label sweep bound in
+  the narrow-canvas check of `shipping.test.ts` (200, 234 and 640 px, with `plant`'s short text and `plant-yard`'s long
+  one) now asserts against the cap, that the strips' span is more than 60 % of `width - 64 - YARD_MARGIN_SHARE * width`
+  (the constants are exported from `fit.ts` for it), instead of a fifth of the width (23.7 px of 200 px at the half). And the vehicle-label sweep bound in
   `studio/packages/scene/test/map-labels.test.ts` 14 -> 15 (Task 6: the fit reserves the yard mark's width even at
   symbol level, so the wider mark changes the fitted plant's scale; measured 26 changes without memory and 15 with, the
   memory still roughly halves them). Open as follow-ups: the yard mark's look at true size (an outlined truck of 34 x

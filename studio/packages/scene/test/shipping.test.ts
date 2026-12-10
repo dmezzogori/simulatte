@@ -7,7 +7,7 @@ import { describe as describeEntity, type DetailLine } from "../src/map/describe
 import { overview } from "../src/map/overview";
 import { orderAtDock, orderOfArea, ordersOfDock, shippingOf } from "../src/map/shipping";
 import { DRAWN, facilityBox } from "../src/draw/facility";
-import { fitCamera } from "../src/draw/fit";
+import { FIT_MARGIN_PX, YARD_MARGIN_SHARE, fitCamera } from "../src/draw/fit";
 import { estimateWidth, lineHeight, overlaps, type Box } from "../src/draw/labels";
 import {
   MapLabelCache,
@@ -316,8 +316,8 @@ describe("the yard on the map", () => {
   });
 
   it("fitted on canvases of any shape, keeps the whole count on the canvas, beyond the dock", () => {
-    // the fit widens its margin on the yard's side: the count, `yard · 2 trucks · 2 past appointment`, reaches about 307 px past
-    // the dock's end (it was about 220 with `overdue`), the margin is 64
+    // the fit widens its margin on the yard's side: the count, `yard · 2 trucks · 2 past appointment`, reaches about
+    // 307 px past the dock's end (about 220 with `overdue`), where the margin otherwise is 64
     for (const [width, height] of [
       [1200, 500],
       [900, 500],
@@ -334,18 +334,25 @@ describe("the yard on the map", () => {
       expect(box.right, `${width} x ${height}`).toBeLessThanOrEqual(width - 8 + 1e-6);
       expect(box.left).toBeGreaterThanOrEqual(0);
     }
-    // a narrow canvas: the widened margin is at most half of it, so the map keeps room inside (the text may be cut; the floor keeps a tenth of the width at 200 px, 0.2 under a third);
-    // uncapped, the margins would pass the canvas's width and the floor would shrink to a pixel
-    for (const width of [200, 234]) {
-      const projection = new Projector(loadFrame("plant").state).project(loadFrame("plant"));
-      const camera = fitCamera(projection, width, 500)!;
-      const xs = projection.map!.strips.flatMap((s) => [s.a.x, s.b.x]);
-      const left = camera.x + Math.min(...xs) * camera.scale,
-        right = camera.x + Math.max(...xs) * camera.scale;
-      expect(right - left, `${width}`).toBeGreaterThan(0.1 * width);
-      expect(left, `${width}`).toBeGreaterThan(0);
-      expect(right, `${width}`).toBeLessThan(width);
-    }
+    // What is checked: the margin widened for the yard is capped at YARD_MARGIN_SHARE of the canvas, so on a narrow
+    // canvas the map keeps its room. With the other margin at FIT_MARGIN_PX, the strips' span is more than 60 % of
+    // the width left (the strips are about two thirds of the fitted bounds, which also hold the docks), for the short
+    // text of `plant` (`yard · 0 trucks`) and the long one of `plant-yard` (`yard · 2 trucks · 2 past appointment`).
+    // Without the cap the margins would pass the canvas's width and the span would shrink to a pixel. At 640 px the
+    // long text fits whole under the cap; at 200 and 234 px the cap binds and the text may be cut.
+    for (const name of ["plant", "plant-yard"])
+      for (const width of [200, 234, 640]) {
+        const frame = loadFrame(name);
+        const projection = new Projector(frame.initialState ?? frame.state).project(frame);
+        const camera = fitCamera(projection, width, 500)!;
+        const xs = projection.map!.strips.flatMap((s) => [s.a.x, s.b.x]);
+        const left = camera.x + Math.min(...xs) * camera.scale,
+          right = camera.x + Math.max(...xs) * camera.scale;
+        const room = width - FIT_MARGIN_PX - YARD_MARGIN_SHARE * width;
+        expect(right - left, `${name} ${width}`).toBeGreaterThan(0.6 * room);
+        expect(left, `${name} ${width}`).toBeGreaterThan(0);
+        expect(right, `${name} ${width}`).toBeLessThan(width);
+      }
     // the same plant recorded before W100 has no yard: its fit keeps the margin of 64 px and a larger scale
     const project = (f: PreparedFrame) => new Projector(f.initialState ?? f.state).project(f);
     expect(fitCamera(project(loadFrame("plant")), 1200, 500)!.scale).toBeLessThan(

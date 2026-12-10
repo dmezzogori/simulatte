@@ -302,10 +302,11 @@ The page also takes query parameters (`frame`, `scale`, `x`, `y`, `select`, `lab
 
 ### The screenshot comparison
 
-`studio/browser/map.spec.ts` opens the harness for twelve shots with labels hidden (the corridor at symbol level
+`studio/browser/map.spec.ts` opens the harness for thirteen shots with labels hidden (the corridor at symbol level
 and at true size, a selection, the advanced example, a recording without a layout, a production model, the
 sprite row, and for the warehouse kinds the hand-built row at symbol level, a rack at true size, a selected
-vehicle, the components example and the reference plant). Every browser checks that the canvas holds at least 20 pixels of each palette colour the shot
+vehicle, the components example, the reference plant, and the plant's yard and dock at true size,
+`plant-yard-true`). Every browser checks that the canvas holds at least 20 pixels of each palette colour the shot
 must show. On Chromium on Linux the canvas is also compared with a stored image in
 `studio/browser/map.spec.ts-snapshots/`, with `maxDiffPixels: 300`, which is fewer than one vehicle symbol, so a
 missing sprite fails and antialiasing does not. When the stored image is absent the comparison is skipped with a
@@ -402,7 +403,8 @@ one staging area was freed and holds the next order. The harness shots are `ware
 `warehouse-true-dock`, `warehouse-select-vehicle`, `components-fit`, `components-true`, `plant-fit`, `plant-true`,
 `plant-yard-fit`, `plant-yard-true`, `plant-yard-panel` and `plant-yard-dock-detail` (the last two with the Overview
 panel or the dock's detail beside the canvas, in a wider page); the first, second,
-fourth, fifth and seventh are among the twelve compared canvases of `browser/map.spec.ts`, and
+fourth, fifth, seventh and tenth (`plant-yard-true`) are among the thirteen compared canvases of
+`browser/map.spec.ts`, and
 `docs/assets/studio-map-warehouse.png` is the `warehouse-symbol` render with labels on.
 
 ### The `plant100` bench

@@ -5,14 +5,14 @@ import { yardReach } from "./map-labels";
 import { onMap, type MapCamera } from "./pick";
 
 /** Pixels kept around the map when it is fitted: a facility symbol moved clear of its bay, with its name. */
-const FIT_MARGIN_PX = 64;
+export const FIT_MARGIN_PX = 64;
 /** Pixels kept between the yard's text and the canvas's edge when the margin is widened for it. */
 const YARD_EDGE_PX = 8;
 /**
  * The most of the canvas's width (or height) a margin widened for the yard takes: a narrow canvas keeps room inside. A
  * half holds `yard · 2 trucks · 2 past appointment` whole on a canvas 640 pixels wide.
  */
-const YARD_MARGIN_SHARE = 1 / 2;
+export const YARD_MARGIN_SHARE = 1 / 2;
 
 /**
  * The camera that fits a projection on a canvas of `width` by `height` pixels, as `Scene.fit` sets it; null when
