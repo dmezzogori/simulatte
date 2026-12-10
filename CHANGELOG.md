@@ -148,7 +148,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   still opens recordings of 0.18.0 and skips their warehouses and orders. A rack, a staging area and a dock are drawn
   to scale at their footprint with their fill (a rack per vertical and, at true size, per slot; a dock with the
   truck inside it), a stand and a production line as small footprints (a line's stand as its output square), and a
-  truck is drawn only inside its dock, as a truck seen from above: a violet trailer that fills with brown from the cab
+  truck entity is drawn only inside its dock (the yard's small truck at true size is a symbol, not a truck entity), as
+  a truck seen from above: a violet trailer that fills with brown from the cab
   as pallets are loaded, and a cab at the dock's closed end; an empty dock is its bracket alone. The Overview has a line and the click detail a description for each of them,
   and a selection relates the vehicles whose mission starts or ends at one of a holder's positions. A frame budget for
   100 vehicles and 2,000 rack slots is measured (about 6 ms at the 95th percentile of the scene's work, against 16.7 ms).

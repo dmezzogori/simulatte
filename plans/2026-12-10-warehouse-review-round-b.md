@@ -22,7 +22,8 @@ Branch `feature/warehouse-review-studio` from `16f7bc1f`, worktree
   made with `SKIP=pytest` in the environment, no attribution or session trailer, linear history. Before every commit
   run `uv run --all-extras ruff check src tests benchmarks examples docs`,
   `uv run --all-extras ruff format --check src tests benchmarks examples docs` and `uv run --all-extras ty check src`
-  by hand (the pre-commit hooks are not installed; do not install them). No push, merge, tag or version change.
+  by hand (the pre-commit hooks are not installed; do not install them). No merge, tag or version change; the controller
+  pushes the branch once, at the end.
 - Tests: before a commit, the test files the task names and the test files of every module it touched pass. Python:
   `uv run --all-extras pytest <files> -n 4 --no-cov` (at most 4 workers). Studio: from `studio/`, `pnpm test` and,
   when a canvas or the viewer changed, `pnpm build`.
