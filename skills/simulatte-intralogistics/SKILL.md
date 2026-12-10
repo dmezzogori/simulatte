@@ -521,9 +521,11 @@ lines, a rack block, staging areas of three lane rows, docks with trucks, three 
 B from the racks into staging, C from staging into the trucks), parking areas and stations below. `import simulatte` and
 `import simulatte.intralogistics` do not load it. The library fixes the physical rules and the network; every decision they
 leave open is a slot you fill. Guide: `docs/guides/plant.md`; reference: `specs/2026-12-02-plant-warehouse-model.md`; example:
+`examples/plant_mini.py` (a short first plant: SR-01's plant and orders, named policies, recorded for Studio),
 `examples/plant_warehouse.py` (SR-01 with a policy of your own for every slot), `examples/plant_reference.py` (the built-in
-demand generator and the named reference policies) and `examples/plant_user_policy.py` (one slot of your own among
-named ones, a demand trace replayed); tutorial: `docs/tutorials/plant-warehouse.md`.
+demand generator and the named reference policies), `examples/plant_user_policy.py` (one slot of your own among
+named ones, a demand trace replayed) and `examples/plant_realistic.py` (a sized plant tuned by hand, with an active battery);
+tutorial: `docs/tutorials/plant-warehouse.md`.
 
 ```python
 from simulatte.intralogistics.plant import (
@@ -532,6 +534,13 @@ from simulatte.intralogistics.plant import (
     size,
     DemandSummary,
     Targets,  # configuration, validation, sizer
+    Profiles,
+    FixedComposer,
+    sr01_config,
+    sr02_config,
+    sr03a_config,
+    sr03b_config,
+    sr04_config,  # the short form of the demand and the reference configurations
     build_plant,
     plant_environment,
     preflight,  # builder
@@ -564,8 +573,15 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   other number a `Decimal` (a float through its `repr`). `config.get("fleets.A.v_loaded")`, `replace`, `with_overrides`
   (a key may write `__` for `.`), `with_defaults`, `origin(path)`. A dependent default (`skus`, `parking_capacity`,
   `aspect_ratio`, `mono_sku_percentage`) with origin `default` is recomputed: a hand edit of it needs its entry removed from `origins`.
+  The companion's reference scenarios are public (W98): `sr01_config()`, `sr02_config()`, `sr03a_config()`, `sr03b_config()` and
+  `sr04_config()` each return a new `PlantConfig` (test data, not a recommended plant; none names a policy), and their orders
+  come from `builtin_demand(composer=FixedComposer())`. A first plant is a few dozen lines: one of them, `with_overrides` for
+  what you change, every slot named through `plant_controller`, `plant.run()` (`examples/plant_mini.py`).
 - **Sizer.** `size(DemandSummary.from_config(base), Targets.from_config(base), base)` computes the counts the base leaves out
   and `k` in exact fractions; a count given is left alone. `report.ok`, `report.config`, `report.values`, `report.candidates`.
+  The report warns (S-42, `report.warnings`, never an error) for each nominal utilisation at or above 0.85
+  (`sizing.UTILIZATION_WARNING_THRESHOLD`): the formulas guarantee neither punctuality nor the absence of queues, so
+  simulate such a plant, or lower the targets (SR-01's staging, 1.25 by design, is warned).
 - **Network ids** use `:`: `L<i>`, backbones `A:<j>`, `B:<j>`, `C:<j>`, `P<f>`, `S<f>`, aisles `W<k>:<v>`, `W<k>:in`, rows
   `SA<g>.<a>:<r>.<c>` with `.in` and `.out`, docks `D<g>`. Backbone nodes hold 2 vehicles (two lanes); each row is the zone
   `lane:SA<g>.<a>:<r>` and each rack aisle the zone `aisle:W<k>`, capacity 1 with hold-back; every aisle node is a service node.
@@ -585,7 +601,11 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
 - **Demand.** The built-in generator, `builtin_demand(composer=None)`, a factory that draws each order from the
   configuration's profiles (weighted SKU supports with a concentration per profile) on the streams `demand.interarrival`,
   `demand.composition`, `demand.lead_time` and `demand.deviation`; or a factory of your own `(DemandContext) -> generator with
-  next_order()`; or a `DemandTrace`. `prepare_demand(config)` constructs automatic profiles from the shares of three SKU
+  next_order()`; or a `DemandTrace`. The short form is `Profiles.automatic(**fields)` (four profiles, the code and pallet
+  shares of `plant_reference.py`, `profile_seed` 9960710, each a keyword you may change), written into the configuration
+  with origin given; `Profiles(profile_mode="automatic")` alone is refused. `concentration_mode` defaults to
+  `simplified` (calibrated to `mono_sku_percentage`, 45 by default); `advanced` must be named, and manual profiles that
+  give an `alpha` with no mode named are refused (X-04). `prepare_demand(config)` constructs automatic profiles from the shares of three SKU
   classes (`profile_mode="automatic"`), calibrates the share of mono-SKU orders (`mono_sku_percentage`, simplified mode, or
   an `alpha` per profile in advanced mode) **once** and returns `PreparedDemand(config, report)`; a run uses the saved
   profiles, and `build_plant` refuses unsaved profiles, a stale calibration (profiles, `Q`, target or a parameter of the
@@ -607,9 +627,10 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   `WaitOnly`, `StandardTrafficPolicy`; `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`),
   `policy(slot, name, **params)` and `plant_controller(area_assignment=, ...)` taking a name or an object per slot, so a
   policy of your own replaces one slot and the others stay names (`plant_controller(**(names | {"retrieval": MyPolicy()}))`; a keyword given twice is a `TypeError`).
-  The reference set is SR-01's names with `AssignAtRetrievalStart` for area assignment (W96: an order gets its area at
+  The reference set is SR-01's names with `AssignAtRetrievalStart(margin=0)` for area assignment (W96: an order gets its area at
   `max(release, appointment - (T_B(q) + margin))`, a nominal estimate of fleet B's retrieval, so its pallets wait in the
-  rack; not a bound, so an order can be staged after its appointment); SR-01 as listed (§16.1), its hand-derived
+  rack; not a bound, so an order can be staged after its appointment, and where lateness is not zero it rises with
+  `margin` 0, so name a `margin` in seconds to start retrievals earlier); SR-01 as listed (§16.1), its hand-derived
   chronology and the tests that pin run values name `AssignAtRelease`.
   **No slot has a default**: one not given stays empty and `build_plant` raises `PreflightError`. `StayInPlace` is not in
   the registry. `EnergyAware` by its name (no `reserve`) takes the reserve `build_plant` derives from the network, the
@@ -747,13 +768,15 @@ it.
 
 ## Examples
 
-Eight progressive examples in `examples/`:
+Ten progressive examples in `examples/`:
 
 - `intralogistics_simple.py`: `build_simple_system`, 2 AGVs, four transfers, text output
 - `intralogistics_intermediate.py`: 10-node custom layout, 3 AGVs, 3 SKUs, staggered batches, `FleetTimeSeries`
 - `intralogistics_advanced.py`: 16-node hub, 5 AGVs, 5 SKUs, four buffers, battery, charging slot, replenishment process, `FleetKPIs`
 - `intralogistics_traffic.py`: two-way corridor with a siding, 3 AGVs, `ReservationController`, `FastestRouter`, `TrafficKPIs`
 - `intralogistics_components.py`: a stand, a rack, a staging area whose rows are lanes and a dock with trucks, three fleets, one dispatch slot for each, `WaitOnly`
+- `plant_mini.py`: a short first plant: `sr01_config()` with two overrides, `plant_controller` with registry names (the reference set), `FixedComposer`, `TraceRecorder` for `simulatte view`, `orders_completed` against `orders_completed_in_window`
 - `plant_warehouse.py`: the plant model, SR-01: `PlantConfig` through a JSON file, `size`, a policy of your own for every plant slot, five orders as a `DemandTrace`, `attach_kpis()`, `WaitOnly`
 - `plant_reference.py`: SR-01 with twelve SKUs, automatic profiles, `prepare_demand` and its report, `plant_controller` with registry names, `builtin_demand()`, expected against observed demand
 - `plant_user_policy.py`: the same plant with a retrieval policy of your own among named ones; the demand trace of the first run replayed in the second
+- `plant_realistic.py`: a sized plant tuned by hand (1,050 rack slots, 22 vehicles, six docks, trucks of 33 pallets, an active battery with `EnergyAware` by name, `AssignAtRetrievalStart(margin=900)`) and the sizer's S-42 warning, a day of orders; `benchmarks/plant_realistic_seeds.py` runs it on ten seeds

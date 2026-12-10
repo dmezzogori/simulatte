@@ -981,6 +981,15 @@ A count is an `int` (a bool or a decimal is kept as given and reported by `valid
 through its `repr`. The part classes, `Dist` (`constant`, `exponential`, `uniform`, `gamma`, `triangular`), `SkuRecord`,
 `CustomComposer` and `Profiles` are importable from the package.
 
+The companion's reference scenarios are public (W98): `sr01_config()`, `sr02_config()`, `sr03a_config()`, `sr03b_config()` and
+`sr04_config()` each return a new `PlantConfig` with every count given (test data, not a recommended plant; none names a policy),
+and `FixedComposer` (with `FixedComposer.record(*pairs)`, the record of a fixed composition) is the composer they name, used as
+`builtin_demand(composer=FixedComposer())`. `Profiles.automatic(*, profile_count=4, code_shares=..., pallet_shares=...,
+profiles_per_sku_min=1, profiles_per_sku_max=2, profile_seed=9960710, **fields)` is the short form of the demand: a composition
+in automatic mode with those values written into the record (origin given); `Profiles(profile_mode="automatic")` alone is refused.
+`concentration_mode` defaults to `simplified` (origin default); `advanced` must be named, and manual profiles that give an
+`alpha` with no mode named are refused by `validate` (X-04; an `alpha` written by `prepare_demand` is exempt).
+
 ```python
 def validate(config: PlantConfig, *, complete: bool = True) -> tuple[Problem, ...]: ...  # errors, and one warning: G-36, a transverse warehouse under `congestion` with `cross_aisle_capacity` 1 (severity error | warning | notice; the sizer's warnings are Problems); never corrects
 @dataclass(frozen=True)
@@ -990,6 +999,8 @@ class ConfigError(ValueError): problems: tuple[Problem, ...]
 def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingReport: ...
 DemandSummary.from_config(config, *, pallet_shares=None); Targets.from_config(config)
 class SizingReport:  # config (None after an error), inputs, values, candidates, iterations, k_mode, utilizations, warnings, errors; ok, to_dict()
+# S-42 (W99): after S-40's warnings, one warning (path `utilizations.<lines|A|B|C|docks|staging>`) for each nominal utilisation at or
+# above `sizing.UTILIZATION_WARNING_THRESHOLD` (0.85, exact): the formulas guarantee neither punctuality nor the absence of queues
 
 def plant_geometry(config: PlantConfig) -> PlantGeometry: ...  # exact fractions; ConfigError for an invalid configuration
 def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lanes: Literal[1, 2] = 2) -> PlantNetwork: ...
@@ -1210,13 +1221,13 @@ filled by default, and `build_plant` raises `PreflightError`). A reference polic
 
 | Slot | Names |
 |---|---|
-| `area_assignment` | `AssignAtRelease`, `AssignAtRetrievalStart(margin=0)` (the reference set's, W96: assigns at `max(release, appointment - (T_B(q) + margin))`) |
+| `area_assignment` | `AssignAtRelease`, `AssignAtRetrievalStart(margin=0)` (the reference set's, W96: assigns at `max(release, appointment - (T_B(q) + margin))`, a nominal estimate and not a bound; where lateness is not zero it rises with `margin` 0, and a `margin` in seconds is the remedy) |
 | `storage` | `RandomFreeSlot`, `RandomNearestSlot` (stream `policy.storage`) |
 | `retrieval` | `RandomPallet` (stream `policy.retrieval`), `FifoPallet`, `NearestPallet`, `FarthestPallet` |
 | `missions_ab` | `OldestRequestNearestVehicle` (one active mission per aisle and per row, oldest open request first, W88's reservation) |
 | `missions_c` | `ByAssignmentNearestVehicle` (one active mission per row) |
 | `rest` | `NearestParking` (not `StayInPlace`, W75) |
-| `charging` | `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(reserve=0.0, until=1.0)` |
+| `charging` | `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(until=1.0)` by name, which takes the reserve `build_plant` derives from the plant (W97: the energy of `4 x (D + 2 x W)` m plus the truck's bed over `E_max`, refused with `ValueError` when not below `until`); `EnergyAware(reserve=0.0)` as an object keeps the class's reserve of 0 |
 | `traffic` | `WaitOnly`, `StandardTrafficPolicy` |
 | `routing` | `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter` |
 
@@ -1228,7 +1239,8 @@ an id, except in the fleet layer's stock rest and charging slots, which use the 
 
 `PlantKPIs(plant)` is a `Collector` scoped to the coordinator: keys `coordinator/<name>`. `PlantCollectors(plant, fleets, traffic)`
 is what `Plant.attach_kpis()` returns. Names: `planned_duration`, `observed_duration`, `orders_due`, `orders_completed`,
-`orders_incomplete`, `incomplete_share`, `lateness_mean`, `lateness_max`, `late_share`, `overdue_count`, `overdue_delay_mean`,
+`orders_incomplete`, `orders_completed_in_window` (a plain count of the orders whose `loading_end` is in the window, whatever their deadline,
+M-15, W101; `orders_completed` counts those of `O_W`, the orders whose deadline is in it), `incomplete_share`, `lateness_mean`, `lateness_max`, `late_share`, `overdue_count`, `overdue_delay_mean`,
 `overdue_delay_max`, `backlog_past_deadline`, `backlog_not_past_deadline`, `yard_wait_*` and `dock_stay_*` (`count`, `mean`,
 `open_count`, `open_mean`), `truck_throughput`, `pallet_throughput`, `dock_utilization`, `rack_occupancy_mean`, `rack_occupancy_max`,
 `rack_occupancy_relative`, `rack_free_mean`, `rack_reserved_mean`, `staging_pallets_mean`, `staging_assigned_share`,
