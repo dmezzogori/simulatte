@@ -409,7 +409,9 @@ class DockConfig(_Node):
 
 @dataclass(frozen=True)
 class WarehouseConfig(_Node):
-    """§2.5."""
+    """§2.5. ``search_radius`` has no default: it is required when the sizer computes ``N_x`` and ``N_y`` (X-04) and
+    is the number of modules the sizer's search examines on each side of its estimate of each (S-21); 0 examines the
+    floor and the ceiling only."""
 
     warehouse_layout: Literal["longitudinal", "transverse"] | None = None
     rack_span_positions: int | None = None

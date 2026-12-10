@@ -2,7 +2,7 @@
 
 For generated lattices, lanes, ports and handles, see the [layout guide](../guides/layout.md).
 
-Ten runnable scripts in [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) form a progressive learning path --- from a minimal setup to a full-shift distribution hub, then traffic control, then a model with the warehouse holders, then a mini warehouse of the plant model that records its run for Studio, then the plant warehouse model in full, then the same plant with its built-in demand and its named policies, then with a policy of your own, then a realistic plant of 1,050 rack slots and 22 vehicles whose trucks left on time in every measured run. The first three run under the default `FreeFlowController`, in which vehicles never wait for one another; the others use `ReservationController`. In the first five a `Coordinator` with a `Controller` of slots decides which vehicle takes which transport request and where idle vehicles rest; see [Decision slots](../guides/decisions.md). The plant example opens no transport request: its coordinator asks the plant's own slots.
+Ten runnable scripts in [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) form a progressive learning path --- from a minimal setup to a full-shift distribution hub, then traffic control, then a model with the warehouse holders, then a mini warehouse of the plant model that records its run for Studio, then the plant warehouse model in full, then the same plant with its built-in demand and its named policies, then with a policy of your own, then a realistic plant of 1,050 rack slots and 22 vehicles whose trucks left on time in every measured run. The first three run under the default `FreeFlowController`, in which vehicles never wait for one another; the others use `ReservationController`. In the first five a `Coordinator` with a `Controller` of slots decides which vehicle takes which transport request and where idle vehicles rest; see [Decision slots](../guides/decisions.md). The plant examples open no transport request: their coordinator asks the plant's own slots. Only the realistic plant has an active battery and charges; the other plant examples are SR-01, whose battery is inactive, so no vehicle charges in them although the map shows the charging stations.
 
 See also: [Intralogistics API](../api/intralogistics.md)
 
@@ -1751,13 +1751,14 @@ A mini warehouse in one short script: SR-01 of the plant model (one production l
 
 - **A public reference configuration** --- `sr01_config()` with two overrides (`with_overrides`: the interarrival time and the length of the run) and its orders from `builtin_demand(composer=FixedComposer())`
 - **Policies by name** --- `plant_controller` with the reference set of the registry, the area assignment being `AssignAtRetrievalStart`
-- **The plant's KPIs** --- `attach_kpis()` before the run, then the orders completed, the late share and the utilisation of each fleet
+- **The plant's KPIs** --- `attach_kpis()` before the run, then the orders completed as `plant.orders()` lists them beside the KPIs `orders_completed` (of the orders whose deadline is in the window) and `orders_completed_in_window` (completed in it), which count other orders ([why](../guides/plant.md#a-first-plant)), the late share and the utilisation of each fleet
 - **A recording for Studio** --- a `TraceRecorder` on the environment before `build_plant` and `env.close()` after the run write `plant_mini.simtrace` to the current directory; open it with `simulatte view plant_mini.simtrace` (the `studio` extra)
 
 **Output:**
 
 ```
-t = 10800 s; 11 orders issued, 9 completed
+t = 10800 s; 11 orders issued, 10 completed
+orders_completed 9 of 9 due in the window, orders_completed_in_window 10
 late share 0.0, mean lateness 0.0 s
 fleet A: utilisation 0.23
 fleet B: utilisation 0.35
@@ -1812,7 +1813,13 @@ plant.run()
 env.close()  # the trace file is complete only after this; open it with `simulatte view plant_mini.simtrace`
 
 kpis = collectors.plant.scalars()
-print(f"t = {env.now:.0f} s; {len(plant.orders())} orders issued, {kpis['coordinator/orders_completed']:.0f} completed")
+orders = plant.orders()
+print(f"t = {env.now:.0f} s; {len(orders)} orders issued, {sum(order.completed for order in orders)} completed")
+completed, due = kpis["coordinator/orders_completed"], kpis["coordinator/orders_due"]
+print(
+    f"orders_completed {completed:.0f} of {due:.0f} due in the window, "
+    f"orders_completed_in_window {kpis['coordinator/orders_completed_in_window']:.0f}"
+)
 print(f"late share {kpis['coordinator/late_share']}, mean lateness {kpis['coordinator/lateness_mean']} s")
 for key, fleet in collectors.fleets.items():
     print(f"fleet {key}: utilisation {fleet.scalars()[f'fleet-{key}/utilization']:.2f}")
@@ -3011,4 +3018,4 @@ for key, fleet in collectors.fleets.items():
 | Simulation duration | 2 min | 2 hours | 8 hours (full shift) | Until the last order is delivered (~15 min) | 1 hour | 1 hour |
 | Traffic control | Free flow | Free flow | Free flow | `ReservationController` + `FastestRouter` | `ReservationController` + `WaitOnly` | `ReservationController` + `WaitOnly` |
 
-The two plant examples after `plant_warehouse.py` build the same plant as its Plant column, with twelve SKUs and orders drawn by the built-in generator (an order about every 600 s, `Q` of 6) instead of five listed ones, the named reference policies in every slot but the retrieval slot of the last (a policy of your own), and the KPIs of `PlantKPIs`.
+The first two plant examples after `plant_warehouse.py`, `plant_reference.py` and `plant_user_policy.py`, build the same plant as its Plant column, with twelve SKUs and orders drawn by the built-in generator (an order about every 600 s, `Q` of 6) instead of five listed ones, the named reference policies in every slot but the retrieval slot of the second (a policy of your own), and the KPIs of `PlantKPIs`. `plant_mini.py` is the same plant with SR-01's own orders (4 pallets of S1 and 2 of S2, every 900 s) and the named policies, and `plant_realistic.py` is a larger plant of its own, which the table does not describe.

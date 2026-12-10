@@ -1,6 +1,6 @@
 # Intralogistics
 
-For generated lattices, lanes, ports and handles, see the [layout guide](../guides/layout.md). Pallets, positions, holders, missions and the fleet's commands are in [Pallets, positions and missions](pallets-and-missions.md); the slots that decide what the vehicles do are in [Decision slots, the coordinator and the controller](decisions.md). This guide covers the layout's network, the vehicles, traffic control, motion, routing and the fleet's KPIs. A whole warehouse built from one configuration, with its production lines, racks, staging areas, docks and three fleets, is the [plant warehouse model](plant.md).
+For generated lattices, lanes, ports and handles, see the [layout guide](../guides/layout.md). Pallets, positions, holders, missions and the fleet's commands are in [Pallets, positions and missions](pallets-and-missions.md); the slots that decide what the vehicles do are in [Decision slots, the coordinator and the controller](decisions.md). This guide covers the layout's network, the vehicles, traffic control, motion, routing and the fleet's KPIs. A whole warehouse built from one configuration, with its production lines, racks, staging areas, docks and three fleets, is the [plant warehouse model](plant.md); its [first plant](plant.md#a-first-plant) is a short script that you can copy, run and record for Studio.
 
 Simulatte's intralogistics subpackage models the transport of individual pallets between holders (buffers, stands, racks, staging areas and docks with trucks) by AGV (Automated Guided Vehicle) fleets. It provides a complete toolkit for building, running, and analyzing intralogistics simulations.
 
@@ -704,7 +704,7 @@ Two limits of the route: a give-up and a one-node route clear it at the next `ag
 
 Ten runnable examples in the [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) folder provide a progressive learning path:
 
-- [Examples walkthrough](../examples/intralogistics.md): layout diagrams, feature progression, and annotated output for all ten examples, including traffic control on a two-way corridor, a model with a stand, a rack, a staging area and a dock, and the plant warehouse model with a policy of your own for every slot and as a realistic plant of 1,050 rack slots and 22 vehicles.
+- [Examples walkthrough](../examples/intralogistics.md): layout diagrams, feature progression, and annotated output for all ten examples, including traffic control on a two-way corridor, a model with a stand, a rack, a staging area and a dock, a mini warehouse of the plant model that records its run for Studio, and the plant warehouse model with a policy of your own for every slot and as a realistic plant of 1,050 rack slots and 22 vehicles.
 
 ## Next
 

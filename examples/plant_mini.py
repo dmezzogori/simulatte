@@ -34,7 +34,13 @@ plant.run()
 env.close()  # the trace file is complete only after this; open it with `simulatte view plant_mini.simtrace`
 
 kpis = collectors.plant.scalars()
-print(f"t = {env.now:.0f} s; {len(plant.orders())} orders issued, {kpis['coordinator/orders_completed']:.0f} completed")
+orders = plant.orders()
+print(f"t = {env.now:.0f} s; {len(orders)} orders issued, {sum(order.completed for order in orders)} completed")
+completed, due = kpis["coordinator/orders_completed"], kpis["coordinator/orders_due"]
+print(
+    f"orders_completed {completed:.0f} of {due:.0f} due in the window, "
+    f"orders_completed_in_window {kpis['coordinator/orders_completed_in_window']:.0f}"
+)
 print(f"late share {kpis['coordinator/late_share']}, mean lateness {kpis['coordinator/lateness_mean']} s")
 for key, fleet in collectors.fleets.items():
     print(f"fleet {key}: utilisation {fleet.scalars()[f'fleet-{key}/utilization']:.2f}")
