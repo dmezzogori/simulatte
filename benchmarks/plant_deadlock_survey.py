@@ -97,17 +97,21 @@ if str(ROOT) not in sys.path:
 from simulatte.failures import RunFailure  # noqa: E402
 from simulatte.intralogistics.events import TrafficDeadlock  # noqa: E402
 from simulatte.intralogistics.plant import (  # noqa: E402
+    FixedComposer,
     Plant,
     build_plant,
     builtin_demand,
     plant_environment,
+    sr01_config,
+    sr03a_config,
+    sr04_config,
 )
 from simulatte.intralogistics.plant.config import Dist, PlantConfig  # noqa: E402
 from simulatte.intralogistics.plant.demand import Order  # noqa: E402
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly  # noqa: E402
 from simulatte.trace import TraceRecorder  # noqa: E402
 from tests.intralogistics.lane_worlds import StepLimit  # noqa: E402
-from tests.intralogistics.plant.named import AsFirstWorded, FixedComposer, named_controller  # noqa: E402
+from tests.intralogistics.plant.named import AsFirstWorded, named_controller  # noqa: E402
 from tests.intralogistics.plant.support import (  # noqa: E402
     SR03A_ROWS,
     DrawnDemand,
@@ -115,9 +119,6 @@ from tests.intralogistics.plant.support import (  # noqa: E402
     checked_run,
     fixed_demand,
     orders_of,
-    sr01_config,
-    sr03a_config,
-    sr04_config,
 )
 from tests.intralogistics.plant.test_policy_legality import LIMIT, shape_of  # noqa: E402
 

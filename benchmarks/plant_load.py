@@ -11,7 +11,7 @@ Run from the repository root, one run at a time for the timings:
       --jobs 3 --out load.jsonl
   uv run --all-extras python benchmarks/plant_load.py --summary load.jsonl
 
-What runs. SR-04 (``tests/intralogistics/plant/support.py``'s ``sr04_config()``, its ``run.seed`` the seed) with the
+What runs. SR-04 (``sr04_config()`` of ``simulatte.intralogistics.plant``, its ``run.seed`` the seed) with the
 built-in demand and ``FixedComposer`` (every order [(S1, 22), (S2, 11)]), the named policies of SR-01
 (``named_controller(config)``: W77, W86, W88 and F-34) under ``WaitOnly`` or, with ``--traffic standard``,
 ``StandardTrafficPolicy``; ``--policy as-first-worded`` puts ``AsFirstWorded`` in the missions A and B slot (W88's
@@ -99,12 +99,20 @@ from benchmarks.plant_deadlock_survey import (  # noqa: E402
 )
 from simulatte.failures import RunFailure  # noqa: E402
 from simulatte.intralogistics.events import MissionConcluded, PalletCreated, TrafficDeadlock  # noqa: E402
-from simulatte.intralogistics.plant import TRACE_FILE, Plant, build_plant, builtin_demand, plant_environment  # noqa: E402
+from simulatte.intralogistics.plant import (  # noqa: E402
+    TRACE_FILE,
+    FixedComposer,
+    Plant,
+    build_plant,
+    builtin_demand,
+    plant_environment,
+    sr04_config,
+)
 from simulatte.intralogistics.plant.config import PlantConfig  # noqa: E402
 from simulatte.trace import TraceRecorder  # noqa: E402
 from tests.intralogistics.lane_worlds import StepLimit, bounded  # noqa: E402
-from tests.intralogistics.plant.named import AsFirstWorded, FixedComposer, named_controller  # noqa: E402
-from tests.intralogistics.plant.support import PlantInvariants, sr04_config  # noqa: E402
+from tests.intralogistics.plant.named import AsFirstWorded, named_controller  # noqa: E402
+from tests.intralogistics.plant.support import PlantInvariants  # noqa: E402
 
 SEEDS = (20261129, 20261130, 20261131)
 """AC-54's three replications (§16.4)."""

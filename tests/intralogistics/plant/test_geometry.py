@@ -433,7 +433,13 @@ def test_geometry_calls_no_float_ceil_or_floor() -> None:
 
 
 def test_no_plant_source_names_a_scenario() -> None:
-    """Global Constraint (AC-52, one procedure): no source file of the plant package contains ``SR-0``."""
+    """Global Constraint (AC-52, one procedure): no source file of the plant package contains ``SR-0``, except
+    ``scenarios.py``, which holds the public reference configurations since W98 and which no module of the package
+    imports but ``__init__.py``, to export them: no procedure reads a scenario."""
     sources = sorted(Path(plant.__file__).parent.rglob("*.py"))
     assert Path(geometry.__file__) in sources
-    assert [str(path) for path in sources if "SR-0" in path.read_text(encoding="utf-8")] == []
+    data = Path(plant.__file__).with_name("scenarios.py")
+    assert data in sources
+    assert [str(path) for path in sources if path != data and "SR-0" in path.read_text(encoding="utf-8")] == []
+    importers = [path.name for path in sources if "plant.scenarios" in path.read_text(encoding="utf-8")]
+    assert importers == ["__init__.py"]

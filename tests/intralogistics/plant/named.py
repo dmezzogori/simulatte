@@ -1,42 +1,28 @@
 """Named set-ups of the plant's tests that an experiment's project can bundle beside its model: this module imports only
 ``simulatte`` and the standard library, never pytest or ``tests`` (plan 4, Tasks 54 and 56).
 
-:class:`FixedComposer` is the composer of the ``CustomComposer`` records ``fixed`` version ``1`` that SR-01 and SR-04
-carry (``sr01_config()``, ``sr04_config()``). :data:`SR01_POLICIES` names SR-01's policies in the registry and
+:class:`FixedComposer`, the composer of the ``CustomComposer`` records ``fixed`` version ``1`` that SR-01 and SR-04
+carry (``sr01_config()``, ``sr04_config()``), is the package's (W98) and is re-exported here for the models that take it
+from this module. :data:`SR01_POLICIES` names SR-01's policies in the registry and
 :func:`named_controller` builds a controller from them; :class:`AsFirstWorded` is the missions A and B policy with W88's
 reservation off.
 """
 
 from __future__ import annotations
 
-import random
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from types import MappingProxyType
 from typing import Any
 
-from simulatte.intralogistics.plant import OldestRequestNearestVehicle, PlantConfig, PlantController, plant_controller
+from simulatte.intralogistics.plant import (
+    FixedComposer,
+    OldestRequestNearestVehicle,
+    PlantConfig,
+    PlantController,
+    plant_controller,
+)
 
 __all__ = ["SR01_POLICIES", "AsFirstWorded", "FixedComposer", "named_controller"]
-
-
-class FixedComposer:
-    """A custom composer (companion D-60) that returns its record's ``parameters["composition"]``, a list of
-    ``[SKU, quantity]`` lists, for every order, and draws nothing."""
-
-    identity = "fixed"
-    version = "1"
-
-    def compose(
-        self,
-        *,
-        skus: tuple[str, ...],
-        Q: int,
-        sequence: int,
-        issue: float,
-        parameters: Mapping[str, Any],
-        rng: random.Random,
-    ) -> Sequence[Any]:
-        return parameters["composition"]
 
 
 SR01_POLICIES: Mapping[str, str] = MappingProxyType(

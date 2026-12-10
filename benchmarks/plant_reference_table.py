@@ -64,11 +64,19 @@ from benchmarks.plant_deadlock_survey import (  # noqa: E402
 )
 from simulatte.failures import RunFailure  # noqa: E402
 from simulatte.intralogistics.events import TrafficDeadlock  # noqa: E402
-from simulatte.intralogistics.plant import build_plant, builtin_demand, plant_environment  # noqa: E402
+from simulatte.intralogistics.plant import (  # noqa: E402
+    FixedComposer,
+    build_plant,
+    builtin_demand,
+    plant_environment,
+    sr01_config,
+    sr02_config,
+    sr03a_config,
+    sr04_config,
+)
 from simulatte.intralogistics.plant.config import Dist, PlantConfig  # noqa: E402
 from tests.intralogistics.lane_worlds import StepLimit, bounded  # noqa: E402
-from tests.intralogistics.plant.named import FixedComposer, named_controller  # noqa: E402
-from tests.intralogistics.plant.support import sr01_config, sr02_config, sr03a_config, sr04_config  # noqa: E402
+from tests.intralogistics.plant.named import named_controller  # noqa: E402
 
 MAX_JOBS = 3
 """At most three worker processes."""
