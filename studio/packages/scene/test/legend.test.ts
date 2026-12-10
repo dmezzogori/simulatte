@@ -134,8 +134,8 @@ describe("the legend's entries", () => {
       "In a plant the trailer fills by the order the truck serves, the pallets loaded over those the order requires, so a truck about to leave looks full",
     );
     expect(entry("truck").text).toContain("otherwise by the pallets in its bed over its capacity");
-    expect(entry("truck").text).toContain("A count in amber, at a dock or a staging area, names an order past its deadline");
-    expect(entry("yard").text).toContain("and how many of them are overdue, past their appointment: the text and its truck are then amber");
+    expect(entry("truck").text).toContain("An amber count at a dock names an order past its deadline, and one at a staging area marks that it holds such an order");
+    expect(entry("yard").text).toContain("and how many of them are past their order's appointment: the text and its truck are then amber");
     expect(entry("moving").text).toContain("waiting for service or waiting to charge");
     expect(entry("fleets").text).toContain("the colours repeat after six fleets");
   });

@@ -112,9 +112,30 @@ label}`; Studio shows its open requests and no yard or orders.
   `loaded / quantity` clamped to 0..1, so a truck whose order is complete looks full; by its bed without an order or a
   recorded quantity. The yard's mark is a truck in outline, 34 by 12 px (a long trailer, a 3 px gap, a cab of 8 px with
   a windscreen line), nothing filled. A dock's count is amber (`PALETTE.waitingText`) while its truck's order is past
-  its deadline, a staging area's while the order it holds is; the yard's text adds ` · K overdue` for the trucks past
-  their order's appointment and is then amber, its mark too (`PALETTE.waiting`). All from the recorded state and the
-  frame's time (`time > deadline`, `time > appointment`).
+  its deadline, a staging area's while the order it holds is; the yard's text adds ` · K past appointment` for the trucks
+  past their order's appointment and is then amber, its mark too (`PALETTE.waiting`). All from the recorded state and
+  the frame's time (`time > deadline`, `time > appointment`). The first wording of the yard's text, `overdue`, could be
+  read as the Overview's `late` (past the deadline) or as a truck that has not arrived; `past appointment` is the term
+  the map, the legend, the guide, `CLAUDE.md` and the changelog now use. An amber count at a dock names an order past
+  its deadline; at a staging area it marks that it holds such an order (its count is its occupancy), and the legend and
+  the guide say so.
+- **Task 6 follow-up** (review of Task 6, 2026-12-10). A stored shot, `plant-yard-true` (`frame=plant-yard` at 30 px
+  per metre, centred on dock-D0 and the yard's mark), pins the trailer filled by its order's progress (pallet brown) and
+  the truck's cab (dark violet); `map.spec.ts` compares thirteen canvases now. With labels hidden the yard's text and
+  its mark, and the amber counts, are not drawn, so the shot cannot pin them: the harness render `plant-yard-true`
+  shows them. Regenerated in the Playwright container (`linux/arm64`): `plant-fit` (moved by Task 6's wider fitted
+  scale) and the new `plant-yard-true`; the other eleven images are byte-identical. Constants changed, both from Task 6
+  and with their reasons: `YARD_MARGIN_SHARE` in `studio/packages/scene/src/draw/fit.ts` 0.3 -> 1/3 (Task 6: the longer
+  text no longer fitted whole on the 640 x 360 canvas of the fit test, cut 6 px past the edge) and then 1/3 -> 1/2 (this
+  follow-up: `past appointment` makes the text reach 307 px past the dock, against about 220, which a third of a canvas
+  800 or 640 px wide no longer holds; the share binds only on canvases narrow enough to cut the text). With the half,
+  the narrow-canvas check of `shipping.test.ts` (200 and 234 px) keeps the map's floor at more than a tenth of the width
+  instead of a fifth (23.7 px of 200 px at the half), still not a pixel. And the vehicle-label sweep bound in
+  `studio/packages/scene/test/map-labels.test.ts` 14 -> 15 (Task 6: the fit reserves the yard mark's width even at
+  symbol level, so the wider mark changes the fitted plant's scale; measured 26 changes without memory and 15 with, the
+  memory still roughly halves them). Open as follow-ups: the yard mark's look at true size (an outlined truck of 34 x
+  12 px, not judged by a first-time user yet), and the amber's contrast on a floor strip, about 3.4:1, as the labels of
+  waiting vehicles already have; a fixed widest yard text for the fit remains the better cure for the margin.
 - **Details**: a dock names the order at it and the orders of its areas; a staging area the order it holds; a truck
   its order; a rack says that it is the two faces of one aisle and that at true size a band's rows are its levels,
   level 0 by the aisle (only where the map draws it so).
@@ -135,7 +156,7 @@ rack's detail; the legend beside the plant. What still looks wrong to a first-ti
 - The yard's truck mark at true size (24 x 10 px) reads more like a battery than a truck. (Changed by Task 6: a truck
   in outline, 34 x 12 px.)
 - Lateness is in the Overview and the details only; nothing on the map marks a late order. (Changed by Task 6: amber
-  counts and the yard's overdue trucks.)
+  counts and the yard's trucks past their appointment.)
 - Zoomed out, a rack group fills from its back edge; at true size level 0 is by the aisle, so the same pallets change
   side at the detail threshold (issue #117).
 - At true size the plant's labels are crowded (node ids over staging cells; final review C9, deferred).
@@ -222,7 +243,7 @@ Several pins here depend on round A's files and must be refreshed on the rebased
 ## Open, for whom
 
 - Follow-ups (the coordinator, as issues if accepted): a subclass kind of `Coordinator` inheriting its base kind's
-  touches; a fixed widest yard text for the fit (more pressing now that the text grows with ` · K overdue`); the plant
+  touches; a fixed widest yard text for the fit (more pressing now that the text grows with ` · K past appointment`); the plant
   guide's and companion's sentences above (round A); the legend's presentation mode and its Firefox and WebKit checks;
   the `test_determinism.py` assertion over four plant event types rather than every domain event; the stale catalogs of
   the four unrelated trace fixtures.

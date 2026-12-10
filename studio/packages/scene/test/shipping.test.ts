@@ -303,7 +303,7 @@ describe("the yard on the map", () => {
     const view = placed(loadFrame("plant-yard"));
     expect(view.detail).toBe("symbol");
     const yard = view.texts.find((t) => t.key === YARD_KEY)!;
-    expect(yard).toMatchObject({ kind: "yard", content: "yard · 2 trucks · 2 overdue", bold: false });
+    expect(yard).toMatchObject({ kind: "yard", content: "yard · 2 trucks · 2 past appointment", bold: false });
     expect(yard.mark).toBeUndefined();
     const dock = view.footprints.find((f) => f.id === "dock-D0")!.box;
     const box = view.rect(yard);
@@ -316,8 +316,8 @@ describe("the yard on the map", () => {
   });
 
   it("fitted on canvases of any shape, keeps the whole count on the canvas, beyond the dock", () => {
-    // the fit widens its margin on the yard's side: the count, `yard · 2 trucks · 2 overdue`, reaches about 200 px past
-    // the dock's end, the margin is 64
+    // the fit widens its margin on the yard's side: the count, `yard · 2 trucks · 2 past appointment`, reaches about 307 px past
+    // the dock's end (it was about 220 with `overdue`), the margin is 64
     for (const [width, height] of [
       [1200, 500],
       [900, 500],
@@ -334,7 +334,7 @@ describe("the yard on the map", () => {
       expect(box.right, `${width} x ${height}`).toBeLessThanOrEqual(width - 8 + 1e-6);
       expect(box.left).toBeGreaterThanOrEqual(0);
     }
-    // a narrow canvas: the widened margin is at most a third of it, so the map keeps room inside (the text may be cut);
+    // a narrow canvas: the widened margin is at most half of it, so the map keeps room inside (the text may be cut; the floor keeps a tenth of the width at 200 px, 0.2 under a third);
     // uncapped, the margins would pass the canvas's width and the floor would shrink to a pixel
     for (const width of [200, 234]) {
       const projection = new Projector(loadFrame("plant").state).project(loadFrame("plant"));
@@ -342,7 +342,7 @@ describe("the yard on the map", () => {
       const xs = projection.map!.strips.flatMap((s) => [s.a.x, s.b.x]);
       const left = camera.x + Math.min(...xs) * camera.scale,
         right = camera.x + Math.max(...xs) * camera.scale;
-      expect(right - left, `${width}`).toBeGreaterThan(0.2 * width);
+      expect(right - left, `${width}`).toBeGreaterThan(0.1 * width);
       expect(left, `${width}`).toBeGreaterThan(0);
       expect(right, `${width}`).toBeLessThan(width);
     }
@@ -430,10 +430,10 @@ describe("a late order on the map", () => {
 
   it("says how many trucks in the yard are past their appointment, in amber, and nothing in amber before", () => {
     const frame = loadFrame("plant-yard");
-    expect(yardOf(textsAt(frame))).toEqual(["yard · 2 trucks · 2 overdue"]);
+    expect(yardOf(textsAt(frame))).toEqual(["yard · 2 trucks · 2 past appointment"]);
     // at 2000 s order-2's appointment (1801) has passed and order-3's (2400) has not; no deadline has passed
     const early = textsAt(frame, 2000);
-    expect(yardOf(early)).toEqual(["yard · 2 trucks · 1 overdue"]);
+    expect(yardOf(early)).toEqual(["yard · 2 trucks · 1 past appointment"]);
     expect(colourOf(early, YARD_KEY)).toBe(PALETTE.waitingText);
     expect(early.filter((t) => t.key !== YARD_KEY && textColour(t) === PALETTE.waitingText)).toEqual([]);
     // at 1700 s no appointment has passed: the yard's text is as before, in the text colour
@@ -457,7 +457,7 @@ describe("a late order on the map", () => {
     const key = "area-0.1" + COUNT;
     const before = cache.place(inputAt(projector, frame, 2400.5));
     expect(colourOf(before, key)).toBe(PALETTE.text);
-    expect(yardOf(before)).toEqual(["yard · 2 trucks · 2 overdue"]);
+    expect(yardOf(before)).toEqual(["yard · 2 trucks · 2 past appointment"]);
     const after = cache.place(inputAt(projector, frame, 2401.5));
     expect(colourOf(after, key)).toBe(PALETTE.waitingText);
     const strip = (list: readonly MapText[]) => list.map(({ late: _late, ...rest }) => rest);

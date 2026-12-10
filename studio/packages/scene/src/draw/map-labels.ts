@@ -91,11 +91,11 @@ export const YARD_KEY = "\u0000yard";
 const YARD_GAP_PX = 6;
 
 /**
- * The yard's text: `yard · <n> trucks` (`1 truck`), the trucks waiting in it, 0 included, then ` · <k> overdue` when `k`
+ * The yard's text: `yard · <n> trucks` (`1 truck`), the trucks waiting in it, 0 included, then ` · <k> past appointment` when `k`
  * of them are past their order's appointment.
  */
 export const yardText = (waiting: number, late = 0): string =>
-  `yard · ${waiting} ${waiting === 1 ? "truck" : "trucks"}${late > 0 ? ` · ${late} overdue` : ""}`;
+  `yard · ${waiting} ${waiting === 1 ? "truck" : "trucks"}${late > 0 ? ` · ${late} past appointment` : ""}`;
 
 /**
  * Where the yard lies, in metres: the mean of the closed ends of the docks and their mean outward direction (unit), or
@@ -360,7 +360,7 @@ function layoutMap(input: MapLabelInput): { texts: MapText[]; field: LabelField 
 /**
  * The placement of a map kept while nothing it depends on changes: the scale, the level of detail, the selection and
  * its outline, the static geometry (`staticGeneration`), the nodes labelled, the plant's yard (its text: the trucks in
- * it and how many are overdue), and each facility's label, count, lateness and box. Lateness changes the colour of a
+ * it and how many are past their appointment), and each facility's label, count, lateness and box. Lateness changes the colour of a
  * count and not its place: it is in the signature so that a count turns amber on the frame its order turns late. A
  * model not made by a projector (generation 0) is placed on every call.
  */

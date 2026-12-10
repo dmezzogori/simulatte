@@ -285,14 +285,14 @@ export function legendSections(map: boolean): LegendSection[] {
         {
           id: "truck",
           title: "Truck at a dock",
-          text: "violet, its cab at the dock's closed end; the trailer fills with brown from the cab as pallets are loaded. In a plant the trailer fills by the order the truck serves, the pallets loaded over those the order requires, so a truck about to leave looks full, and the dock's count names that order and its progress; otherwise by the pallets in its bed over its capacity, and the count names the truck and those pallets. A count in amber, at a dock or a staging area, names an order past its deadline.",
+          text: "violet, its cab at the dock's closed end; the trailer fills with brown from the cab as pallets are loaded. In a plant the trailer fills by the order the truck serves, the pallets loaded over those the order requires, so a truck about to leave looks full, and the dock's count names that order and its progress; otherwise by the pallets in its bed over its capacity, and the count names the truck and those pallets. An amber count at a dock names an order past its deadline, and one at a staging area marks that it holds such an order.",
           swatch: dockSwatch(true, 2 / 3),
         },
         { id: "dock", title: "Empty dock", text: "its bracket alone, open toward its node.", swatch: dockSwatch(false) },
         {
           id: "yard",
           title: "yard · N trucks",
-          text: "in a plant, beyond the closed ends of the docks: the trucks waiting in the yard for a dock, and how many of them are overdue, past their appointment: the text and its truck are then amber. At true size this truck, in outline, stands beside it.",
+          text: "in a plant, beyond the closed ends of the docks: the trucks waiting in the yard for a dock, and how many of them are past their order's appointment: the text and its truck are then amber. At true size this truck, in outline, stands beside it.",
           swatch: yardSwatch(),
         },
       ],
