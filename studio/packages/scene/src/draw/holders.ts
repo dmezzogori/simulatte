@@ -295,10 +295,10 @@ export function dockBracket(item: FacilityItem, node?: Point | null, box?: Rect)
 
 /**
  * A truck in `rect` (metres), its length along the rectangle's x and its front at the end of that x, as a truck at a
- * dock and the yard's mark draw it: a trailer filled with `PALETTE.truck` and outlined in `truckOutline`, a gap, and a
- * cab in `truckCab`, `CAB_WIDTH` of the trailer's width, with a windscreen in `outline` when it is at least
- * `WINDSCREEN_MIN_PX` long; `loaded` (0 to 1) of the trailer's length is filled with the pallet colour from its front.
- * A legend can draw it at any size with `scale` its pixels per metre.
+ * dock is drawn (the yard's mark is drawn in outline, `drawYardMark`): a trailer filled with `PALETTE.truck` and
+ * outlined in `truckOutline`, a gap, and a cab in `truckCab`, `CAB_WIDTH` of the trailer's width, with a windscreen in
+ * `outline` when it is at least `WINDSCREEN_MIN_PX` long; `loaded` (0 to 1) of the trailer's length is filled with the
+ * pallet colour from its front. A legend can draw it at any size with `scale` its pixels per metre.
  */
 export function drawTruck(g: Graphics, rect: Rect, loaded: number, scale: number): void {
   const px = 1 / scale,
@@ -324,17 +324,35 @@ export function drawTruck(g: Graphics, rect: Rect, loaded: number, scale: number
   g.poly(flat(quad(o, front - (front + hw) * part, front, -hh + clear, hh - clear))).fill(PALETTE.pallet);
 }
 
-/** Pixels of the yard's truck mark (`drawYardMark`), and of the gap between it and the yard's text. */
-export const YARD_MARK_PX = { width: 24, height: 10, gap: 4 } as const;
+/**
+ * Pixels of the yard's truck mark (`drawYardMark`): its length and width, its cab's length and the gap between its
+ * trailer and its cab; and the gap between the mark and the yard's text.
+ */
+export const YARD_MARK_PX = { width: 34, height: 12, cab: 8, hitch: 3, gap: 4 } as const;
 
 /**
- * The yard's mark at true-size level (W100): an empty truck (`drawTruck`) of fixed pixel size, its front to the right,
- * centred on `centre` in metres.
+ * The yard's mark at true-size level (W100): a truck seen from above as at a dock, of fixed pixel size, its front to
+ * the right, centred on `centre` in metres, drawn in outline: a long trailer, a clear gap, and a cab `CAB_WIDTH` of
+ * the trailer's width with a windscreen line near its front. Nothing is filled: a filled cab at the end of a small box
+ * reads as a battery's terminal. In `truckOutline`, or in the amber of waits (`PALETTE.waiting`) when `overdue`: a
+ * truck in the yard is past its order's appointment.
  */
-export function drawYardMark(g: Graphics, centre: Point, scale: number): void {
-  const px = 1 / scale;
-  const rect = { x: centre.x, y: centre.y, hw: (YARD_MARK_PX.width / 2) * px, hh: (YARD_MARK_PX.height / 2) * px, rotation: 0 };
-  drawTruck(g, rect, 0, scale);
+export function drawYardMark(g: Graphics, centre: Point, scale: number, overdue = false): void {
+  const px = 1 / scale,
+    hw = (YARD_MARK_PX.width / 2) * px,
+    hh = (YARD_MARK_PX.height / 2) * px,
+    cab = YARD_MARK_PX.cab * px,
+    front = hw - cab - YARD_MARK_PX.hitch * px,
+    across = hh * CAB_WIDTH,
+    screen = hw - 0.3 * cab,
+    o = originOf({ x: centre.x, y: centre.y, rotation: 0 });
+  const a = at(o, screen, -0.6 * across),
+    b = at(o, screen, 0.6 * across);
+  g.poly(flat(quad(o, -hw, front, -hh, hh)))
+    .poly(flat(quad(o, hw - cab, hw, -across, across)))
+    .moveTo(a.x, a.y)
+    .lineTo(b.x, b.y)
+    .stroke({ color: overdue ? PALETTE.waiting : PALETTE.truckOutline, width: EDGE_PX * px });
 }
 
 /**
@@ -693,7 +711,11 @@ export function truckFrame(item: FacilityItem, scale: number, nodes?: ReadonlyMa
   };
 }
 
-/** The truck of a dock (`drawTruck` in `truckFrame`), loaded to `loaded / capacity`; nothing for an empty dock. */
+/**
+ * The truck of a dock (`drawTruck` in `truckFrame`), loaded to its order's progress, `loaded / quantity`, when the
+ * order it serves is recorded with its quantity (W100: a truck whose order is complete looks full), else to its bed's
+ * `loaded / capacity`; nothing for an empty dock.
+ */
 function fillDock(
   g: Graphics,
   item: FacilityItem,
@@ -703,5 +725,5 @@ function fillDock(
 ): void {
   const truck = shape.truck;
   if (!truck) return;
-  drawTruck(g, truckFrame(item, scale, nodes), share(truck.fill), scale);
+  drawTruck(g, truckFrame(item, scale, nodes), truck.progress ?? share(truck.fill), scale);
 }

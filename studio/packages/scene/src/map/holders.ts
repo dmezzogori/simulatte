@@ -14,6 +14,7 @@ import {
   type TruckItem,
 } from "./model";
 import { finite, named, object, text, type Fields } from "./read";
+import { loadedShare, orderOfTruck, type Shipping } from "./shipping";
 
 /** The most verticals, rows and columns taken from a recording: a count beyond it is a malformed one. */
 const MAX_COUNT = 65536;
@@ -48,6 +49,8 @@ export interface HolderContext {
   fill: Fill | null;
   /** The static geometry cache of the projector's layout. */
   cache: StaticMap | undefined;
+  /** The plant's yard and open orders (W100): a dock's truck fills by the order it serves; absent without them. */
+  shipping?: Shipping | null;
 }
 
 /** The nodes bound under `field`, by index, as points; null where a node is not bound or not placed. */
@@ -183,7 +186,10 @@ export function dockShape(ctx: HolderContext, width: number, depth: number): Doc
       capacity: capacity !== null && capacity >= 0 ? capacity : 0,
       inside: named(recorded["inside"]),
       fill: fills.fill(id, recorded),
+      progress: null,
     };
+    const order = orderOfTruck(ctx.shipping, id);
+    if (order) truck.progress = loadedShare(order);
   }
   return { kind: "dock", length: metres(fields["length"]) ?? width, width: metres(fields["width"]) ?? depth, truck };
 }

@@ -176,6 +176,11 @@ export interface TruckItem {
   /** The vehicle inside the truck; null when none is. */
   inside: string | null;
   fill: Fill | null;
+  /**
+   * The share of the pallets of the order it serves that are loaded in it (`loadedShare`, W100), by which its trailer
+   * fills; null without such an order or without its quantity, when the trailer fills by its bed (`fill`).
+   */
+  progress: number | null;
 }
 export interface DockShape {
   kind: "dock";
@@ -225,6 +230,11 @@ export interface FacilityItem extends Point {
    * kinds and when it is not recorded.
    */
   count: string;
+  /**
+   * The order its count is about is past its deadline at the frame's time (W100): the order a dock's truck serves, or
+   * the order a staging area holds (assigned to it and not freed). False for the other kinds and without orders.
+   */
+  late: boolean;
   /**
    * The positions of a buffer, stand, rack or staging area: the keys of its recorded `pallets`, `reserved` and `exits`
    * that are positions `"<id>/<n>"` with `n` a decimal integer below the capacity; null for the other kinds, and

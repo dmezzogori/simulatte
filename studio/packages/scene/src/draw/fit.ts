@@ -8,8 +8,11 @@ import { onMap, type MapCamera } from "./pick";
 const FIT_MARGIN_PX = 64;
 /** Pixels kept between the yard's text and the canvas's edge when the margin is widened for it. */
 const YARD_EDGE_PX = 8;
-/** The most of the canvas's width (or height) a margin widened for the yard takes: a narrow canvas keeps room inside. */
-const YARD_MARGIN_SHARE = 0.3;
+/**
+ * The most of the canvas's width (or height) a margin widened for the yard takes: a narrow canvas keeps room inside. A
+ * third holds `yard · 2 trucks · 2 overdue` whole on a canvas 640 pixels wide.
+ */
+const YARD_MARGIN_SHARE = 1 / 3;
 
 /**
  * The camera that fits a projection on a canvas of `width` by `height` pixels, as `Scene.fit` sets it; null when

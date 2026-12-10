@@ -26,6 +26,8 @@ import { NODE_PX } from "./node";
 import { clipLabel, ringPx, vehicleFrame, vehicleText } from "./vehicle";
 import { OUTLINE_REACH_PX, outlinedBox } from "./overlay";
 import { YARD_MARK_PX, dockOutside } from "./holders";
+import { PALETTE } from "./palette";
+import { overdue } from "../map/shipping";
 import type { Point } from "../project";
 
 /** Pixels between a facility's name and its count when the count goes beside it. */
@@ -69,17 +71,31 @@ export interface MapText {
   bold: boolean;
   width: number;
   height: number;
+  /**
+   * The text marks a late order (W100), drawn in the amber of waits (`textColour`): the count of a dock or staging area
+   * whose order is past its deadline (`FacilityItem.late`), or the yard's text when a truck in it is past its
+   * appointment.
+   */
+  late: boolean;
   /** The centre of the mark drawn left of the text, in metres: the yard's truck at true-size level. */
   mark?: Point;
 }
+
+/** The colour of a map text: a node's id in its own colour, a text marking a late order amber, the others the text's. */
+export const textColour = (text: Pick<MapText, "kind" | "late">): number =>
+  text.kind === "node" ? PALETTE.nodeText : text.late ? PALETTE.waitingText : PALETTE.text;
 
 /** The key of the yard's text: no entity id holds a NUL. */
 export const YARD_KEY = "\u0000yard";
 /** Pixels between the closed end of the docks and the yard's text. */
 const YARD_GAP_PX = 6;
 
-/** The yard's text: `yard · <n> trucks` (`1 truck`), the trucks waiting in it, 0 included. */
-export const yardText = (waiting: number): string => `yard · ${waiting} ${waiting === 1 ? "truck" : "trucks"}`;
+/**
+ * The yard's text: `yard · <n> trucks` (`1 truck`), the trucks waiting in it, 0 included, then ` · <k> overdue` when `k`
+ * of them are past their order's appointment.
+ */
+export const yardText = (waiting: number, late = 0): string =>
+  `yard · ${waiting} ${waiting === 1 ? "truck" : "trucks"}${late > 0 ? ` · ${late} overdue` : ""}`;
 
 /**
  * Where the yard lies, in metres: the mean of the closed ends of the docks and their mean outward direction (unit), or
@@ -144,7 +160,8 @@ export function yardReach(
 ): { left: number; right: number; top: number; bottom: number } | null {
   const yard = map.shipping ? yardSide(docks.map((item) => ({ item })), nodesById) : null;
   if (!yard || !map.shipping) return null;
-  const w = yardWidth(yardText(map.shipping.yard.length), measure, YARD_MARK_PX.width + YARD_MARK_PX.gap),
+  const content = yardText(map.shipping.yard.length, overdue(map.shipping)),
+    w = yardWidth(content, measure, YARD_MARK_PX.width + YARD_MARK_PX.gap),
     h = lineHeight(SIZE),
     c = beyond({ x: yard.out.x, y: -yard.out.y }, w, h);
   return {
@@ -254,9 +271,9 @@ function layoutMap(input: MapLabelInput): { texts: MapText[]; field: LabelField 
     content: string,
     owner: string | null,
     candidates: Candidate[],
-    options: { bold?: boolean; force?: boolean; obstacles?: boolean } = {},
+    options: { bold?: boolean; force?: boolean; obstacles?: boolean; late?: boolean } = {},
   ): void => {
-    contents.set(key, { key, kind, content, bold: options.bold ?? false });
+    contents.set(key, { key, kind, content, bold: options.bold ?? false, late: options.late ?? false });
     requests.push({
       key,
       content,
@@ -289,22 +306,27 @@ function layoutMap(input: MapLabelInput): { texts: MapText[]; field: LabelField 
     );
     group.forEach(({ facility }, i) => {
       if (facility.count)
-        request(facility.id + COUNT, "count", facility.count, facility.id, [
-          ...anchors[i]!.count.map(toPixels),
-          { beside: facility.id + NAME, gap: BESIDE_GAP_PX },
-        ]);
+        request(
+          facility.id + COUNT,
+          "count",
+          facility.count,
+          facility.id,
+          [...anchors[i]!.count.map(toPixels), { beside: facility.id + NAME, gap: BESIDE_GAP_PX }],
+          { late: facility.late },
+        );
     });
   }
   // the plant's yard (W100), after the facilities' texts: beyond the docks, hidden when no place is free
   const shipping = map.shipping;
   const lead = input.detail === "true" ? YARD_MARK_PX.width + YARD_MARK_PX.gap : 0;
   if (shipping) {
-    const content = yardText(shipping.yard.length),
+    const late = overdue(shipping),
+      content = yardText(shipping.yard.length, late),
       w = yardWidth(content, input.measure, lead);
     const docks = items.filter(({ facility }) => facility.shape?.kind === "dock").map(({ facility, box }) => ({ item: facility, box }));
     const candidates = yardCandidates(docks, input.nodesById, scale, w, lineHeight(SIZE));
     if (candidates.length) {
-      request(YARD_KEY, "yard", content, null, candidates);
+      request(YARD_KEY, "yard", content, null, candidates, { late: late > 0 });
       if (lead) requests.at(-1)!.lead = lead;
     }
   }
@@ -337,9 +359,10 @@ function layoutMap(input: MapLabelInput): { texts: MapText[]; field: LabelField 
 
 /**
  * The placement of a map kept while nothing it depends on changes: the scale, the level of detail, the selection and
- * its outline, the static geometry (`staticGeneration`), the nodes labelled, the number of trucks in the plant's yard
- * (its text), and each facility's label, count and box. A model not made by a projector (generation 0) is placed on
- * every call.
+ * its outline, the static geometry (`staticGeneration`), the nodes labelled, the plant's yard (its text: the trucks in
+ * it and how many are overdue), and each facility's label, count, lateness and box. Lateness changes the colour of a
+ * count and not its place: it is in the signature so that a count turns amber on the frame its order turns late. A
+ * model not made by a projector (generation 0) is placed on every call.
  */
 export class MapLabelCache {
   #signature: string | null = null;
@@ -364,10 +387,10 @@ export class MapLabelCache {
             input.selected,
             [...input.outlined],
             input.nodes.length,
-            input.map.shipping?.yard.length ?? null,
+            input.map.shipping ? yardText(input.map.shipping.yard.length, overdue(input.map.shipping)) : null,
             input.facilities.map((f, i) => {
               const b = input.boxes[i]!;
-              return [f.id, f.label, f.count, b.x, b.y, b.hw, b.hh, b.rotation];
+              return [f.id, f.label, f.count, f.late, b.x, b.y, b.hw, b.hh, b.rotation];
             }),
           ]);
     if (signature === null || signature !== this.#signature) {

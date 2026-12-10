@@ -16,7 +16,7 @@ import { drawNode } from "./draw/node";
 import { PALETTE } from "./draw/palette";
 import { SCALE_BAR_TEXT, drawScaleBar } from "./draw/scale-bar";
 import { DRAWN, boundToSprite, drawBayLines, drawFacility, facilityBox, lineMark, type FacilityBox } from "./draw/facility";
-import { MapLabelCache, onCanvas, vehicleLabels } from "./draw/map-labels";
+import { MapLabelCache, onCanvas, textColour, vehicleLabels } from "./draw/map-labels";
 import { lineHeight } from "./draw/labels";
 import { fitCamera } from "./draw/fit";
 import { drawOutlinedFill, drawOutlinedFrame, drawYardMark, outlinedSignature, truckBox } from "./draw/holders";
@@ -726,12 +726,13 @@ export class Scene {
       });
       for (const text of texts)
         if (onCanvas(text, this.#camera, width, height)) {
-          this.#text(visible, text.key, text.content, text.x, text.y, text.kind === "node" ? PALETTE.nodeText : PALETTE.text, {
+          // a text marking a late order (a dock's or staging area's count, the yard's) is amber, as its mark is
+          this.#text(visible, text.key, text.content, text.x, text.y, textColour(text), {
             anchorY: text.anchorY,
             bold: text.bold,
           });
           // the yard's truck, left of its text at true-size level
-          if (text.mark) drawYardMark(dynamic, text.mark, scale);
+          if (text.mark) drawYardMark(dynamic, text.mark, scale, text.late);
         }
     }
     const context: OverlayContext = {
