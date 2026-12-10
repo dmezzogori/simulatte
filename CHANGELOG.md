@@ -167,8 +167,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   (`order-1 · 4 / 5`), and in the Overview a Yard section (the trucks waiting and for how long) and an Orders section
   (the open orders with their state, appointment, area, dock, pallets staged and loaded and whether they are late, and
   the orders completed so far); the click detail of a dock, a staging area and a truck names their orders. The map has a
-  **Legend**, a panel that the toolbar's button shows and hides (remembered by the viewer; the offline player has it
-  too), whose swatches are drawn by the map's own code: the rack and its two faces, a truck at a dock, an empty dock,
+  **Legend**, a panel beside the map that the toolbar's button shows and hides (remembered by the viewer; the offline
+  player has it too), whose swatches are drawn by the map's own code: the rack and its two faces, a truck at a dock, an empty dock,
   the yard, the vehicle states, the fleet stripes, pallets and reservations, lanes, held floor, wait lines and the dashed
   trail. A rack's detail says how it is drawn (one rack, two faces, a band on each side of its aisle, whose rows are the
   levels seen from above) and, where the map draws its bands and rows, its occupancy by level.

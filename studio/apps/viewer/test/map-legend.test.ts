@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LEGEND_KEY, createMapLegend, legendRemembered } from "../src/map-legend";
 import { fake, install, type FakeElement } from "./fake-dom";
 
-// The map's legend over the scene (D1): hidden until shown, remembered in storage, written only while shown, and the
+// The map's legend beside the scene (D1): hidden until shown, remembered in storage, written only while shown, and the
 // trail's entry alone for a recording without a map.
 
 let uninstall: () => void = () => {};

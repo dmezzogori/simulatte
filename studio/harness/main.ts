@@ -2,8 +2,9 @@
 // harness/render.mjs. Query parameters: frame, scale, x, y, select, labels, panel (1: the Overview panel beside the
 // canvas, with default options), detail (an id: its click detail beside the canvas; a ref re-renders it for that id
 // and selects it in the scene), then (a second fixture: once the page is ready, `globalThis.renderThen()` renders the
-// scene, the panel and the detail again with it, and sets the title to "then"), legend (`over`: the viewer's map
-// legend shown over the canvas, as the viewer places it; `beside`: shown beside the canvas, at its full height).
+// scene, the panel and the detail again with it, and sets the title to "then"), legend (`panel`: the viewer's map
+// legend shown as the viewer places it, a panel of 320 px right of the scene, which narrows by that much; `beside`:
+// shown beside the canvas, at its full height).
 // Unknown parameters are ignored.
 import { Scene, describe, overview, renderDetail } from "@simulatte/scene";
 import type { PreparedFrame } from "@simulatte/playback";
@@ -12,6 +13,8 @@ import { createMapLegend } from "../apps/viewer/src/map-legend";
 
 const WIDTH = 1200;
 const HEIGHT = 500;
+/** The width of the viewer's Legend panel (`LEGEND_WIDTH` in apps/viewer/src/controller.ts). */
+const LEGEND_PANEL = 320;
 // the map's fixtures, and the frozen frame of a 0.18.0 recording (`corridor-wait-0.18.0`)
 const fixtures = import.meta.glob(["../fixtures/map/*.json", "../fixtures/frozen/*.json"], {
   eager: true,
@@ -47,26 +50,28 @@ const refreshers: ((frame: PreparedFrame) => void)[] = [];
 async function main(): Promise<void> {
   const params = new URLSearchParams(location.search);
   const frame = frameOf(params.get("frame") ?? "");
+  const legend = params.get("legend");
+  // the viewer's Legend panel takes its room from the scene
+  const width = legend === "panel" ? WIDTH - LEGEND_PANEL : WIDTH;
   const scene = new Scene();
   scene.decorativeTransfers = false;
   scene.labels = params.get("labels") !== "0";
-  await scene.init(document.getElementById("host")!, WIDTH, HEIGHT);
+  await scene.init(document.getElementById("host")!, width, HEIGHT);
   scene.render(frame); // the first render fits the camera
   const scale = number(params, "scale");
   if (scale !== null) {
     // the centre defaults to the centre of the fit
     const fit = scene.camera;
-    const x = number(params, "x") ?? (WIDTH / 2 - fit.x) / fit.scale;
+    const x = number(params, "x") ?? (width / 2 - fit.x) / fit.scale;
     const y = number(params, "y") ?? (fit.y - HEIGHT / 2) / fit.scale;
-    scene.camera = { x: WIDTH / 2 - x * scale, y: HEIGHT / 2 + y * scale, scale };
+    scene.camera = { x: width / 2 - x * scale, y: HEIGHT / 2 + y * scale, scale };
   }
   const select = params.get("select");
   if (select) scene.select(select);
   if (params.get("panel") === "1") await mountPanel(scene, frame);
   const detail = params.get("detail");
   if (detail) await mountDetail(scene, frame, detail);
-  const legend = params.get("legend");
-  if (legend === "over" || legend === "beside") await mountLegend(scene, legend);
+  if (legend === "panel" || legend === "beside") await mountLegend(scene, legend);
   const then = params.get("then");
   if (then) {
     const second = frameOf(then);
@@ -126,21 +131,20 @@ async function mountDetail(scene: Scene, frame: PreparedFrame, id: string): Prom
   });
 }
 
-/** The viewer's map legend, shown (in memory, nothing remembered): over the canvas as the viewer places it, or beside it. */
-async function mountLegend(scene: Scene, where: "over" | "beside"): Promise<void> {
+/**
+ * The viewer's map legend, shown (in memory, nothing remembered): as the viewer places it, a panel right of the
+ * narrowed scene at the scene's height, or beside the canvas at its full height.
+ */
+async function mountLegend(scene: Scene, where: "panel" | "beside"): Promise<void> {
   await import("../apps/viewer/src/style.css");
   const legend = createMapLegend(() => {}, null);
   legend.show(true);
   legend.setMap(!!scene.map);
-  const host = document.getElementById("host")!;
-  if (where === "over") {
-    host.classList.add("scene-host");
-    host.style.cssText = `width:${WIDTH}px;height:${HEIGHT}px`;
-    host.append(legend.element);
-  } else {
-    legend.element.style.cssText = `position:absolute;left:${WIDTH + 10}px;top:0;max-height:none;max-width:none;right:auto;bottom:auto`;
-    document.body.append(legend.element);
-  }
+  legend.element.style.cssText =
+    where === "panel"
+      ? `position:absolute;left:${WIDTH - LEGEND_PANEL}px;top:0;width:${LEGEND_PANEL}px;height:${HEIGHT}px`
+      : `position:absolute;left:${WIDTH + 10}px;top:0;width:${LEGEND_PANEL}px;height:auto`;
+  document.body.append(legend.element);
 }
 
 main().catch((error: unknown) => {

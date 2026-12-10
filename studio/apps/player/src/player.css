@@ -30,8 +30,15 @@ select {
   cursor: pointer;
 }
 main {
+  display: flex;
   height: calc(100vh - 145px);
+}
+/* the map and the selection's detail over it; it narrows when the legend is shown beside it */
+#stage {
   position: relative;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
 }
 canvas {
   display: block;
@@ -92,18 +99,18 @@ output {
   white-space: pre-wrap;
 }
 
-/* the map's legend (D1): top left of the map, clear of the detail at the top right and of the scale bar drawn in the
-   canvas's bottom-left corner */
+/* the map's legend (D1): a column right of the map, which narrows to make room for it, so that it covers nothing */
 #legend {
-  left: 12px;
-  right: auto;
-  max-width: min(360px, calc(100% - 24px));
-  max-height: calc(100% - 72px);
+  position: static;
+  flex: none;
+  width: 340px;
+  max-width: 45%;
+  max-height: none;
   font: 12px/1.35 system-ui;
   white-space: normal;
-  /* opaque: the map must not show through the swatches */
   background: #fafbf7;
-  border: 1px solid #ccd4c7;
+  border-left: 1px solid #ccd4c7;
+  border-radius: 0;
 }
 #legend:focus-visible {
   outline: 2px solid #577d5b;

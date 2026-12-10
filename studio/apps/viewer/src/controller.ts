@@ -47,6 +47,8 @@ import {LiveSession} from "./live-session";
 import { createMapLegend, type MapLegend } from "./map-legend";
 /** While playing, the Overview panel is rewritten at most this often (spec section 5.6). */
 const OVERVIEW_INTERVAL_MS = 250;
+/** The width the Legend panel opens at, beside the Scene. */
+const LEGEND_WIDTH = 320;
 export class Controller {
   playback: Playback | LiveSession | null = null;
   recording: RecordingView | null = null;
@@ -94,6 +96,8 @@ export class Controller {
   #retiredKey: string | null = null;
   #overview: ReturnType<typeof createOverviewPanel>;
   #legend: MapLegend;
+  /** Set while the controller itself adds or removes dock panels, so that the removal of the Legend is not a hide. */
+  #arranging = false;
   #overviewAt = -Infinity;
   #overviewStatus = "";
   onInfo: ((name: string, info: string) => void) | null = null;
@@ -111,13 +115,17 @@ export class Controller {
   ) {
     const scene = el("div", undefined, "scene-host");
     this.#panels.set("scene", scene);
-    // the map's legend (D1), over the scene; hidden until shown, then remembered
+    // the map's legend (D1), a dock panel beside the scene that takes its own room and covers nothing of the map: the
+    // panel exists while the legend is shown; hidden until shown, then remembered
     this.#legend = createMapLegend(
-      (shown) => this.onLegend?.(shown),
+      (shown) => {
+        this.#placeLegend();
+        this.onLegend?.(shown);
+      },
       undefined,
       () => this.legendToggle?.focus(),
     );
-    scene.append(this.#legend.element);
+    this.#panels.set("legend", this.#legend.element);
     this.#overview = createOverviewPanel(() => this.refreshOverview());
     this.#panels.set("overview", this.#overview.element);
     const inspector = el("div", undefined, "inspector panel-padding");
@@ -255,6 +263,12 @@ export class Controller {
       });
     });
     this.#clean.push(() => added.dispose());
+    // the Legend's tab closed by the user hides the legend, as its own button does
+    const closed = this.dock.onDidRemovePanel((panel) => {
+      if (panel.id !== "legend" || this.#arranging || !this.#legend.shown) return;
+      this.#arrange(() => this.#legend.show(false));
+    });
+    this.#clean.push(() => closed.dispose());
     this.resetLayout();
     try {
       const saved = localStorage.getItem("simulatte-panel-layout-v1");
@@ -265,9 +279,13 @@ export class Controller {
           Object.keys(layout.panels ?? {}).some((key) => !this.#panels.has(key))
         )
           throw new Error("Unknown saved panel");
-        this.dock.fromJSON(layout);
+        this.#arrange(() => this.dock.fromJSON(layout));
         if (!this.dock.getPanel("scene")) this.resetLayout();
-        else this.#addOverview();
+        else {
+          this.#addOverview();
+          // the saved layout follows the remembered legend: its panel is added or removed to match
+          this.#placeLegend();
+        }
       }
     } catch {
       this.resetLayout();
@@ -297,7 +315,7 @@ export class Controller {
     );
   }
   resetLayout(): void {
-    this.dock.clear();
+    this.#arrange(() => this.dock.clear());
     this.dock.addPanel({ id: "scene", component: "scene", title: "Scene" });
     this.dock.addPanel({
       id: "inspector",
@@ -320,6 +338,33 @@ export class Controller {
       position: { referencePanel: "kpis", direction: "within" },
     });
     this.#addOverview();
+    this.#placeLegend();
+  }
+  /** Runs `change` to the dock as the controller's own arrangement: a Legend panel it removes is not a hide. */
+  #arrange(change: () => void): void {
+    const outer = this.#arranging;
+    this.#arranging = true;
+    try {
+      change();
+    } finally {
+      this.#arranging = outer;
+    }
+  }
+  /** The Legend panel exists exactly while the legend is shown: it opens right of the Scene, in a group of its own. */
+  #placeLegend(): void {
+    if (this.#arranging) return;
+    const panel = this.dock.getPanel("legend");
+    if (this.#legend.shown && !panel)
+      this.#arrange(() =>
+        this.dock.addPanel({
+          id: "legend",
+          component: "legend",
+          title: "Legend",
+          ...(this.dock.getPanel("scene") ? { position: { referencePanel: "scene", direction: "right" as const } } : {}),
+          initialWidth: LEGEND_WIDTH,
+        }),
+      );
+    else if (!this.#legend.shown && panel) this.#arrange(() => this.dock.removePanel(panel));
   }
   /** The Overview panel always exists (spec decision M27): beside the Inspector, which stays the active tab. */
   #addOverview(): void {

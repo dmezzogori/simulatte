@@ -1,7 +1,7 @@
 import { renderLegend } from "@simulatte/scene";
 
-// The map's legend over the scene (D1): hidden until the user shows it, then remembered, as the panel layout is, in
-// local storage. Its entries and swatches come from `@simulatte/scene` (`renderLegend`), which draws each swatch with
+// The map's legend (D1), a dock panel beside the scene that covers nothing of the map: hidden until the user shows it,
+// then remembered, as the panel layout is, in local storage. Its entries and swatches come from `@simulatte/scene` (`renderLegend`), which draws each swatch with
 // the map's own drawing functions.
 
 /** The key of the remembered choice: "1" shown, "0" hidden. */
@@ -27,7 +27,7 @@ export function legendRemembered(storage: Store | null = local()): boolean {
 }
 
 export interface MapLegend {
-  /** The panel, placed over the scene by its host. */
+  /** The panel's content, placed beside the scene by its host (the controller's Legend dock panel). */
   readonly element: HTMLElement;
   readonly shown: boolean;
   /** Shows or hides it and remembers the choice; `onChange` is told. */

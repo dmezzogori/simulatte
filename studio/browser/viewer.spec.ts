@@ -208,16 +208,21 @@ test("the Overview panel is docked with the Inspector, which stays the active ta
   await expect(page.getByRole("tab", { name: "Overview", exact: true })).toHaveAttribute("aria-selected", "false");
 });
 
-test("the map's legend is hidden until shown, keeps clear of the scale bar and is remembered", async ({ page }) => {
+test("the map's legend is hidden until shown, takes its own room beside the map and is remembered", async ({ page }) => {
   await page.goto("/");
   await page.locator("input[type=file]").setInputFiles(traffic);
   await expect(page.locator(".status")).toHaveText("paused");
   const legend = page.locator(".map-legend");
   const toggle = page.getByRole("button", { name: "Legend", exact: true });
+  const tab = page.getByRole("tab", { name: "Legend", exact: true });
+  const scene = page.locator(".scene-host > canvas");
   await expect(legend).toBeHidden();
+  await expect(tab).toHaveCount(0);
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  const alone = (await scene.boundingBox())!;
   await toggle.click();
   await expect(legend).toBeVisible();
+  await expect(tab).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(legend).toContainText("Its width is nominal");
   await expect(legend).toContainText("one rack is the two faces of one aisle");
@@ -227,21 +232,11 @@ test("the map's legend is hidden until shown, keeps clear of the scale bar and i
     return data.some((value, i) => i % 4 === 3 && value > 0);
   });
   expect(painted).toBe(true);
+  // a panel of its own right of the map: the scene's canvas narrows to make room, and nothing of it is covered
+  await expect.poll(async () => (await scene.boundingBox())!.width).toBeLessThan(alone.width - 200);
   const box = (await legend.boundingBox())!;
-  const canvas = (await page.locator(".scene-host > canvas").boundingBox())!;
-  // the scale bar and its length: 16 px from the left and bottom edges, at most 150 px long
-  const corner = { left: canvas.x, right: canvas.x + 180, top: canvas.y + canvas.height - 40, bottom: canvas.y + canvas.height };
-  const intersects =
-    box.x < corner.right && box.x + box.width > corner.left && box.y < corner.bottom && box.y + box.height > corner.top;
-  expect(intersects, JSON.stringify({ legend: box, canvas })).toBe(false);
-  // inside the canvas, so that it cannot reach the dock's tab strip
-  expect(
-    box.x >= canvas.x && box.y >= canvas.y && box.x + box.width <= canvas.x + canvas.width && box.y + box.height <= canvas.y + canvas.height,
-    JSON.stringify({ legend: box, canvas }),
-  ).toBe(true);
-  const tab = (await page.getByRole("tab", { name: "Scene", exact: true }).boundingBox())!;
-  const overTab = box.x < tab.x + tab.width && box.x + box.width > tab.x && box.y < tab.y + tab.height && box.y + box.height > tab.y;
-  expect(overTab, JSON.stringify({ legend: box, tab })).toBe(false);
+  const canvas = (await scene.boundingBox())!;
+  expect(box.x >= canvas.x + canvas.width, JSON.stringify({ legend: box, canvas })).toBe(true);
   // remembered across a reload, and hidden again by the legend's own button
   await page.reload();
   await page.locator("input[type=file]").setInputFiles(traffic);
@@ -249,16 +244,31 @@ test("the map's legend is hidden until shown, keeps clear of the scale bar and i
   await expect(legend).toBeVisible();
   await page.getByRole("button", { name: "Hide the legend", exact: true }).click();
   await expect(legend).toBeHidden();
+  await expect(tab).toHaveCount(0);
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  // the focus goes back to the toolbar's toggle, and a hidden legend holds no swatch: the scene's canvas is alone
+  // the focus goes back to the toolbar's toggle, a hidden legend holds no swatch, and the map has its room back
   await expect(toggle).toBeFocused();
+  await expect(page.locator(".map-legend canvas")).toHaveCount(0);
   await expect(page.locator(".scene-host canvas")).toHaveCount(1);
+  await expect.poll(async () => (await scene.boundingBox())!.width).toBeCloseTo(alone.width, 0);
   // Escape inside the legend hides it too
   await toggle.click();
   await legend.focus();
   await page.keyboard.press("Escape");
   await expect(legend).toBeHidden();
   await expect(toggle).toBeFocused();
+  // and so does closing its tab, which the toolbar's toggle and a reload follow
+  await toggle.click();
+  await expect(legend).toBeVisible();
+  await tab.hover();
+  await tab.locator(".dv-default-tab-action").click();
+  await expect(legend).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.reload();
+  await page.locator("input[type=file]").setInputFiles(traffic);
+  await expect(page.locator(".status")).toHaveText("paused");
+  await expect(legend).toBeHidden();
+  await expect(tab).toHaveCount(0);
 });
 
 test("the Overview panel written while it was hidden shows the current frame when its tab is chosen", async ({ page }) => {
@@ -352,14 +362,22 @@ test("a vehicle chosen in the entity list shows its readable detail, and the off
   expect(buffer).not.toBeNull();
   await offline.mouse.click(buffer!.x, buffer!.y);
   await expect(offline.locator("#detail .detail-line").first()).toHaveText(/^(?:West|East)-In · buffer$/);
-  // the player's legend (D1): hidden until its button shows it, drawn under the player's CSP
+  // the player's legend (D1): hidden until its button shows it, drawn under the player's CSP, in a column right of the
+  // map, which narrows to make room for it
   await expect(offline.locator("#legend")).toBeHidden();
+  const map = offline.locator("#stage > canvas");
+  const alone = (await map.boundingBox())!;
   await offline.getByRole("button", { name: "Legend", exact: true }).click();
   await expect(offline.locator("#legend")).toContainText("one rack is the two faces of one aisle");
   await expect(offline.locator("#legend canvas").first()).toBeVisible();
+  await expect.poll(async () => (await map.boundingBox())!.width).toBeLessThan(alone.width - 200);
+  const column = (await offline.locator("#legend").boundingBox())!,
+    narrowed = (await map.boundingBox())!;
+  expect(column.x >= narrowed.x + narrowed.width, JSON.stringify({ legend: column, map: narrowed })).toBe(true);
   await offline.getByRole("button", { name: "Legend", exact: true }).click();
   await expect(offline.locator("#legend")).toBeHidden();
   await expect(offline.locator("canvas")).toHaveCount(1);
+  await expect.poll(async () => (await map.boundingBox())!.width).toBeCloseTo(alone.width, 0);
   expect(requests).toEqual([]);
   expect(errors).toEqual([]);
 });
