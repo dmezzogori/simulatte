@@ -21,7 +21,13 @@ from typing import Any
 
 import pytest
 
-from benchmarks import plant_deadlock_survey, plant_load, plant_policy_safety, plant_reference_table
+from benchmarks import (
+    plant_deadlock_survey,
+    plant_load,
+    plant_policy_safety,
+    plant_realistic_seeds,
+    plant_reference_table,
+)
 from simulatte.intralogistics.events import TrafficDeadlock
 from simulatte.trace import Trace
 from tests.intralogistics.plant.support import SR01_ROWS, SR03A_ROWS, plant_with, sr01_config
@@ -538,3 +544,47 @@ def test_plant_reference_table_arguments(capsys: pytest.CaptureFixture[str]) -> 
     specs = plant_reference_table.specs_of(args)
     assert [(spec.scenario, spec.seed) for spec in specs][:3] == [("SR-04", 1), ("SR-04", 2), ("SR-03A-D", 1)]
     assert len(specs) == 8 and args.jobs == 3 and args.sr04_observation == plant_reference_table.SR04_OBSERVATION
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
+@pytest.mark.timeout(300)  # measured: 25.7 s with its fresh worker process
+def test_plant_realistic_seeds_runs_the_example_on_one_seed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """``examples/plant_realistic.py`` for one hour after its warm-up, on seed 11, in a fresh worker process: a row of
+    the seed and the two rows of totals, the seed out of the screening seeds, and one JSON record."""
+    runs = tmp_path / "runs.jsonl"
+    assert plant_realistic_seeds.main(["--seeds", "11", "--hours", "1", "--jobs", "1", "--json", str(runs)]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("examples/plant_realistic.py, HOURS = 1 after a warm-up of 5 h\n")
+    assert "| 11 | completed |" in out
+    assert "| all | 1 |" in out and "| out of the screening seeds 1, 2, 3, 4, 6 | 1 |" in out
+    (row,) = (json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines())
+    assert row["seed"] == 11 and row["outcome"] == "completed" and row["due"] >= row["completed"]
+
+
+def test_plant_realistic_seeds_reads_the_scripts_constants_and_formats_the_totals() -> None:
+    text = plant_realistic_seeds.script_text(24, 7)
+    assert "HOURS = 24  #" in text and "SEED = 7\n" in text and "SEED = 1\n" not in text
+    assert "HOURS = 2.5  #" in plant_realistic_seeds.script_text(2.5, 1)
+    record = {
+        "seed": 5,
+        "outcome": "completed",
+        "due": 140,
+        "completed": 140,
+        "late": 1,
+        "lateness_mean": 2.0,
+        "lateness_max": 280.0,
+        "yard_wait_mean": 150.0,
+        "yard_wait_count": 140,
+        "yard_wait_max": 2000.0,
+        "rack_occupancy_mean": 400.0,
+        "rack_occupancy_max": 700.0,
+        "dock_stay_mean": 1000.0,
+        **{f"utilization_{k}": 0.5 for k in "ABC"},
+        **{f"charges_{k}": 20.0 for k in "ABC"},
+    }
+    cut = {"seed": 1, "outcome": "cut"}
+    table = plant_realistic_seeds.table([record, cut], 24, (1, 2, 3, 4, 6))
+    assert "| 1 | cut |" in table
+    assert "| 5 | completed | 140 | 140 | 1 | 0.007 | 2.0 (280) | 150 (140, 2,000) | 400 (700) | 1,000 |" in table
+    assert "| all | 1 | 140 | 140 | 1 | 0.007 | 150 | 140 | 2,000 | 400 |" in table
+    assert "| out of the screening seeds 1, 2, 3, 4, 6 | 1 | 140 |" in table
