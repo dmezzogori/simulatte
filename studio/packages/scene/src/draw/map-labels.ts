@@ -82,6 +82,29 @@ const YARD_GAP_PX = 6;
 export const yardText = (waiting: number): string => `yard · ${waiting} ${waiting === 1 ? "truck" : "trucks"}`;
 
 /**
+ * Where the yard lies, in metres: the mean of the closed ends of the docks and their mean outward direction (unit), or
+ * the first dock's direction when they face opposite ways; null without a dock.
+ */
+function yardSide(docks: readonly { item: FacilityItem; box?: FacilityBox }[], nodesById: ReadonlyMap<string, MapNode>) {
+  if (!docks.length) return null;
+  const outsides = docks.map(({ item, box }) => dockOutside(item, nodesById, box));
+  const mean = (pick: (o: { end: Point; out: Point }) => Point): Point => ({
+    x: outsides.reduce((t, o) => t + pick(o).x, 0) / outsides.length,
+    y: outsides.reduce((t, o) => t + pick(o).y, 0) / outsides.length,
+  });
+  const end = mean((o) => o.end),
+    summed = mean((o) => o.out),
+    length = Math.hypot(summed.x, summed.y);
+  return { end, out: length > 1e-6 ? { x: summed.x / length, y: summed.y / length } : outsides[0]!.out };
+}
+
+/** The centre of the yard's text `w` by `h` pixels beyond the end, in pixels from the end along `d` (pixels, y down). */
+function beyond(d: Point, w: number, h: number): Point {
+  const reach = YARD_GAP_PX + (w / 2) * Math.abs(d.x) + (h / 2) * Math.abs(d.y);
+  return { x: d.x * reach, y: d.y * reach };
+}
+
+/**
  * Where the yard's text may go, in pixels from the world's origin at `scale`, for a text `w` by `h` pixels: beyond the
  * closed ends of the docks (their mean, along their mean outward direction, else the first dock's), `YARD_GAP_PX`
  * clear of it, then a line to one side of that place and to the other. None without a dock.
@@ -93,24 +116,43 @@ export function yardCandidates(
   w: number,
   h: number,
 ): Candidate[] {
-  if (!docks.length) return [];
-  const outsides = docks.map(({ item, box }) => dockOutside(item, nodesById, box));
-  const mean = (pick: (o: { end: Point; out: Point }) => Point): Point => ({
-    x: outsides.reduce((t, o) => t + pick(o).x, 0) / outsides.length,
-    y: outsides.reduce((t, o) => t + pick(o).y, 0) / outsides.length,
-  });
-  const end = mean((o) => o.end),
-    summed = mean((o) => o.out),
-    length = Math.hypot(summed.x, summed.y);
-  // docks that face opposite ways have no mean direction: the first dock's
-  const out = length > 1e-6 ? { x: summed.x / length, y: summed.y / length } : outsides[0]!.out;
+  const yard = yardSide(docks, nodesById);
+  if (!yard) return [];
   // in pixels, y down; the centre is as far beyond the end as the text's half-extent along the direction
-  const d = { x: out.x, y: -out.y };
-  const reach = YARD_GAP_PX + (w / 2) * Math.abs(d.x) + (h / 2) * Math.abs(d.y);
-  const centre = { x: end.x * scale + d.x * reach, y: -end.y * scale + d.y * reach };
+  const d = { x: yard.out.x, y: -yard.out.y },
+    offset = beyond(d, w, h);
+  const centre = { x: yard.end.x * scale + offset.x, y: -yard.end.y * scale + offset.y };
   const side = { x: -d.y, y: d.x },
     step = w * Math.abs(side.x) + h * Math.abs(side.y) + 2;
   return [0, -1, 1].map((k) => ({ x: centre.x + side.x * step * k, y: centre.y + side.y * step * k - h / 2, anchorY: 0 }));
+}
+
+/** The pixels of the yard's text, its mark included (`lead`): the measured text, its padding and the lead. */
+const yardWidth = (content: string, measure: Measure, lead: number): number =>
+  measure(content, false, SIZE) + 2 * LABEL_PAD_PX + lead;
+
+/**
+ * What the fit keeps clear for the yard's text (`fitCamera`): how far the text's first place reaches past the docks'
+ * mean closed end, in pixels, toward each edge of the canvas (0 toward the others), its mark counted as at true size. Null when the map shows no yard (no recorded yard or no dock among `docks`, the docks the
+ * map draws).
+ */
+export function yardReach(
+  map: MapModel,
+  docks: readonly FacilityItem[],
+  nodesById: ReadonlyMap<string, MapNode>,
+  measure: Measure,
+): { left: number; right: number; top: number; bottom: number } | null {
+  const yard = map.shipping ? yardSide(docks.map((item) => ({ item })), nodesById) : null;
+  if (!yard || !map.shipping) return null;
+  const w = yardWidth(yardText(map.shipping.yard.length), measure, YARD_MARK_PX.width + YARD_MARK_PX.gap),
+    h = lineHeight(SIZE),
+    c = beyond({ x: yard.out.x, y: -yard.out.y }, w, h);
+  return {
+    left: Math.max(0, w / 2 - c.x),
+    right: Math.max(0, c.x + w / 2),
+    top: Math.max(0, h / 2 - c.y),
+    bottom: Math.max(0, c.y + h / 2),
+  };
 }
 
 /** The axis-aligned canvas rectangle of a rectangle in metres; with the camera at (0, 0), pixels from the origin. */
@@ -258,7 +300,7 @@ function layoutMap(input: MapLabelInput): { texts: MapText[]; field: LabelField 
   const lead = input.detail === "true" ? YARD_MARK_PX.width + YARD_MARK_PX.gap : 0;
   if (shipping) {
     const content = yardText(shipping.yard.length),
-      w = input.measure(content, false, SIZE) + 2 * LABEL_PAD_PX + lead;
+      w = yardWidth(content, input.measure, lead);
     const docks = items.filter(({ facility }) => facility.shape?.kind === "dock").map(({ facility, box }) => ({ item: facility, box }));
     const candidates = yardCandidates(docks, input.nodesById, scale, w, lineHeight(SIZE));
     if (candidates.length) {
@@ -295,8 +337,9 @@ function layoutMap(input: MapLabelInput): { texts: MapText[]; field: LabelField 
 
 /**
  * The placement of a map kept while nothing it depends on changes: the scale, the level of detail, the selection and
- * its outline, the static geometry (`staticGeneration`), the nodes labelled, and each facility's label, count and box.
- * A model not made by a projector (generation 0) is placed on every call.
+ * its outline, the static geometry (`staticGeneration`), the nodes labelled, the number of trucks in the plant's yard
+ * (its text), and each facility's label, count and box. A model not made by a projector (generation 0) is placed on
+ * every call.
  */
 export class MapLabelCache {
   #signature: string | null = null;

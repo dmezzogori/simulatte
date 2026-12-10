@@ -8,6 +8,8 @@ export const object = (v: unknown): Fields =>
   v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Fields) : {};
 /** A finite number, else null. */
 export const finite = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+/** A frame's time as the map reads it: 0 when it is not finite, so that no wait or lateness is computed from NaN. */
+export const finiteTime = (t: number): number => (Number.isFinite(t) ? t : 0);
 /** A string, else null. */
 export const text = (v: unknown): string | null => (typeof v === "string" ? v : null);
 /** A non-empty string, else null. */

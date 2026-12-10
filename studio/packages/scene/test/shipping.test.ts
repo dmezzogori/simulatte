@@ -72,6 +72,20 @@ describe("the model's yard and orders", () => {
     expect(shippingOf(state, 100)).toMatchObject({ yard: [], completed: null, completedLate: null });
   });
 
+  it("reads a time that is not finite as 0, as the vehicles' waits do: no wait or lateness from NaN", () => {
+    const state = {
+      c: { $kind: "plant_coordinator", yard: [{ order: "order-2", arrival: 1401 }], orders: { "order-2": { deadline: 100 } } },
+    };
+    for (const time of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      const shipping = shippingOf(state, time)!;
+      expect(shipping.yard).toEqual([{ order: "order-2", arrival: 1401, waited: 0 }]);
+      expect(shipping.orders[0]!.late).toBe(false);
+    }
+    const frame = loadFrame("plant-yard");
+    const panel = overview(mapOf({ ...frame, time: Number.NaN }), none);
+    expect(panel.shipping!.yard.lines.map((l) => l.text).join(" ")).not.toContain("NaN");
+  });
+
   it("names the order at a dock, the orders of its areas and the order an area holds", () => {
     const map = mapOf(loadFrame("plant-yard"));
     expect(orderAtDock(map, "dock-D0")!.id).toBe("order-1");
@@ -207,15 +221,20 @@ describe("the click detail of a dock and a staging area", () => {
 });
 
 /** The texts the scene places on a fixture's map, as `Scene` places them (see map-labels.test.ts). */
-function placed(frame: PreparedFrame, view: { scale?: number; x?: number; y?: number } = {}) {
+function placed(
+  frame: PreparedFrame,
+  view: { scale?: number; x?: number; y?: number; width?: number; height?: number } = {},
+) {
   const projection = new Projector(frame.initialState ?? frame.state).project(frame);
   const map = projection.map!;
-  const fit = fitCamera(projection, 1200, 500)!;
+  const W = view.width ?? 1200,
+    H = view.height ?? 500;
+  const fit = fitCamera(projection, W, H)!;
   let camera: MapCamera = fit;
   if (view.scale !== undefined) {
-    const x = view.x ?? (600 - fit.x) / fit.scale,
-      y = view.y ?? (fit.y - 250) / fit.scale;
-    camera = { x: 600 - x * view.scale, y: 250 + y * view.scale, scale: view.scale };
+    const x = view.x ?? (W / 2 - fit.x) / fit.scale,
+      y = view.y ?? (fit.y - H / 2) / fit.scale;
+    camera = { x: W / 2 - x * view.scale, y: H / 2 + y * view.scale, scale: view.scale };
   }
   const detail = detailAt(map, camera.scale);
   const facilities = map.facilities.filter((f) => DRAWN.has(f.kind));
@@ -243,7 +262,7 @@ function placed(frame: PreparedFrame, view: { scale?: number; x?: number; y?: nu
     return { left, right: sx + w / 2, top, bottom: top + h };
   };
   const footprints = facilities.map((f, i) => ({ id: f.id, box: screenBox(boxes[i]!, camera) }));
-  return { map, camera, detail, texts: texts.filter((t) => onCanvas(t, camera, 1200, 500)), rect, footprints };
+  return { map, camera, detail, texts: texts.filter((t) => onCanvas(t, camera, W, H)), rect, footprints };
 }
 
 describe("the yard on the map", () => {
@@ -261,6 +280,31 @@ describe("the yard on the map", () => {
     expect(box.bottom).toBeGreaterThan(dock.top);
     for (const other of view.texts) if (other !== yard) expect(overlaps(box, view.rect(other)), other.key).toBe(false);
     for (const f of view.footprints) expect(overlaps(box, f.box), f.id).toBe(false);
+  });
+
+  it("fitted on canvases of any shape, keeps the whole count on the canvas, beyond the dock", () => {
+    // the fit widens its margin on the yard's side: the count reaches about 160 px past the dock's end, the margin is 64
+    for (const [width, height] of [
+      [1200, 500],
+      [900, 500],
+      [1600, 400],
+      [800, 800],
+      [640, 360],
+    ] as const) {
+      const view = placed(loadFrame("plant-yard"), { width, height });
+      const yard = view.texts.find((t) => t.key === YARD_KEY);
+      expect(yard, `${width} x ${height}`).toBeDefined();
+      const box = view.rect(yard!),
+        dock = view.footprints.find((f) => f.id === "dock-D0")!.box;
+      expect(box.left, `${width} x ${height}`).toBeGreaterThan(dock.right);
+      expect(box.right, `${width} x ${height}`).toBeLessThanOrEqual(width - 8 + 1e-6);
+      expect(box.left).toBeGreaterThanOrEqual(0);
+    }
+    // the same plant recorded before W100 has no yard: its fit keeps the margin of 64 px and a larger scale
+    const project = (f: PreparedFrame) => new Projector(f.initialState ?? f.state).project(f);
+    expect(fitCamera(project(loadFrame("plant")), 1200, 500)!.scale).toBeLessThan(
+      fitCamera(project(beforeW100()), 1200, 500)!.scale,
+    );
   });
 
   it("at true size, draws the truck mark left of the count", () => {
