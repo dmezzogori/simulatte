@@ -15,9 +15,9 @@ jobs:
   build-and-test:
     name: Build and test package
     runs-on: ubuntu-latest
-    # The manual run 47997010932 on 02f4e4a3 passed with its test step at 68 min 22 s, serial under coverage on CPython
-    # 3.14 (2,208 s on bigboss; CI about 1.6 times slower, a lane up to 1.45 times between runs). The limit is 120 minutes.
-    timeout-minutes: 120
+    # As test (3.14) in ci.yml: serial under coverage on CPython 3.14, 90.1 minutes in run 48641830089 and 93 at most in
+    # the round, times 1.45 between runs (135). The limit is 140 minutes.
+    timeout-minutes: 140
     steps:
       - name: Checkout code
         uses: actions/checkout@v7

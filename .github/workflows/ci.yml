@@ -12,12 +12,13 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
-    # Measured on CPython 3.14 under coverage, serially: 2,208 s on bigboss at 02f4e4a3 (9066 passed, 1 skipped), and
-    # 68 min 22 s for the test step of the manual publish.yml run 47997010932 on the same commit. CI ran about 1.6 times
-    # slower than bigboss on main at 814bde89 (1431.52 s in run 46880822469 against 883 s locally), and one lane varies
-    # by up to 1.45 times between runs. No lane uses xdist: three tests/execution tests fail intermittently under it on
-    # 3.12 and 3.13. The limit is 120 minutes.
-    timeout-minutes: 120
+    # Measured job wall times, set-up included, on Linux in this round: test (3.14), the lane under coverage and the
+    # slowest, 60, 70, 93 and 90.1 minutes on 78c1fa4b, da95c5d1, 45ba6e25 and 897487d2 (run 48641830089, whose "Run
+    # tests" step took 89.6); in that run test (3.12) took 65.2, (3.13) 77.0 and (3.15) 88.4, and the other lanes of the
+    # round 49 to 91. The suite takes 2,208 s serially under coverage on bigboss at 02f4e4a3, and one lane varies by up
+    # to 1.45 times between runs. No lane uses xdist: three tests/execution tests fail intermittently under it on 3.12
+    # and 3.13. The limit is the slowest lane, 93 minutes, times 1.45 (135), rounded up: 140 minutes.
+    timeout-minutes: 140
     strategy:
       fail-fast: false
       matrix:
@@ -83,9 +84,9 @@ jobs:
   test-pypy:
     name: test (pypy-3.12)
     runs-on: ubuntu-latest
-    # 36 minutes in CI at 814bde89 (run 46880822469) for a lane that took about 23 minutes on bigboss; the branch adds
-    # tests (1,878 s serial on bigboss), so about 41 to 50 minutes plus set-up, and a lane varies by up to 1.45 times.
-    # The limit is 120 minutes, as for the test lanes.
+    # 46.7 minutes in CI, set-up included, in run 48641830089 (897487d2), for a lane that took 36 minutes at 814bde89
+    # (run 46880822469) and about 23 minutes on bigboss then (1,878 s serial on bigboss later). A lane varies by up to
+    # 1.45 times between runs: 46.7 x 1.45 is 68 minutes. The limit stays 120 minutes.
     timeout-minutes: 120
 
     steps:
