@@ -309,8 +309,7 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     cells with node ids and chevrons, prints a line's `L1` inside its output square and sets a parking area's `P` on its
     corner (fitted to the window, the plant reads well).
   - Studio's results panel shows neither `failures_by_kind` nor `removed_by_failure`, and its "Missing pairs (n)" counts
-    replications; the Events panel does not follow the cursor; every `simulatte studio` start runs the model again;
-    `simulatte view` prints its link block-buffered when its output is piped.
+    replications; the Events panel does not follow the cursor; every `simulatte studio` start runs the model again.
   - A stuck wait that lasts to the horizon is not a `stalled` failure, and M6's triggers are not reviewed: no measured
     criterion tells a stuck wait that would clear from one that would not (W82).
   - `benchmarks/layout_safety.py` reports 163 of 600 reservation runs of the generic random worlds in an unresolved
