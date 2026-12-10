@@ -10,9 +10,11 @@ import pytest
 
 import simulatte.intralogistics.plant as plant
 from simulatte.intralogistics.plant import (
+    ConfigError,
     DemandConfig,
     Dist,
     PlantConfig,
+    ProfileSpec,
     Profiles,
     builtin_demand,
     prepare_demand,
@@ -121,3 +123,39 @@ def test_concentration_mode_defaults_to_simplified() -> None:
     advanced = short_plant(concentration_mode="advanced").with_defaults()
     assert advanced.origin("demand.composition.concentration_mode") == "given"
     assert advanced.get("demand.composition.mono_sku_percentage") is None
+
+
+def manual(*alphas: Any, **fields: Any) -> PlantConfig:
+    """SR-01 with two manual profiles over S1 and S2, the first with `alphas[0]`, the second with `alphas[1]`."""
+    specs = (
+        ProfileSpec("p1", ("S1", "S2"), (2, 1), "0.5", alpha=alphas[0]),
+        ProfileSpec("p2", ("S2",), (1,), "0.5", alpha=alphas[1]),
+    )
+    composition = Profiles(profile_count=2, profile_mode="manual", profiles=specs, **fields)
+    return plant.sr01_config().replace("demand.composition", composition)
+
+
+def test_a_given_alpha_needs_the_mode_named() -> None:
+    """X-04 as amended by W98: manual profiles that give ``alpha`` with no ``concentration_mode`` are refused, since
+    the default (simplified) would calibrate them away; the message says how to name the mode."""
+    config = manual(3, None)
+    problems = validate(config)
+    assert [(p.path, p.rule) for p in problems] == [("demand.composition.concentration_mode", "X-04")]
+    assert "'p1'" in problems[0].constraint and "'advanced'" in problems[0].constraint
+    with pytest.raises(ConfigError) as refused:
+        prepare_demand(config)
+    assert [p.rule for p in refused.value.problems] == ["X-04"]
+
+
+def test_a_named_mode_or_a_computed_alpha_is_accepted() -> None:
+    """W98: with the mode named the given alphas are accepted as before (simplified calibrates them, advanced uses
+    them); the alphas ``prepare_demand`` computes under the default mode are not the user's, so the prepared
+    configuration validates, also from its file form; the short form is not concerned."""
+    assert validate(manual(3, 1, concentration_mode="simplified")) == ()
+    assert validate(manual(3, 1, concentration_mode="advanced")) == ()
+    prepared = prepare_demand(manual(None, None, mono_sku_percentage=60)).config
+    assert prepared.origin("demand.composition.profiles.0.alpha") == "computed"
+    assert validate(prepared) == ()
+    assert validate(PlantConfig.from_json(prepared.to_json())) == ()
+    builtin_demand().check(prepared)
+    assert validate(prepare_demand(short_plant()).config) == ()

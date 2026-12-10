@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 
 from simulatte.intralogistics.plant import config as cfg
+from simulatte.intralogistics.plant import sr01_config, sr02_config, sr03a_config, sr03b_config, sr04_config
 from simulatte.intralogistics.plant.config import (
     CalibrationRecord,
     ConstructionRecord,
@@ -33,15 +34,7 @@ from simulatte.intralogistics.plant.config import (
 )
 from simulatte.intralogistics.plant.sizing import DemandSummary, Targets, size
 from simulatte.intralogistics.plant.validation import validate
-from tests.intralogistics.plant.support import (
-    fixed_composer,
-    sr01_config,
-    sr01_sizing_base,
-    sr02_config,
-    sr03a_config,
-    sr03b_config,
-    sr04_config,
-)
+from tests.intralogistics.plant.support import fixed_composer, sr01_sizing_base
 
 
 def empty() -> PlantConfig:

@@ -4,12 +4,14 @@ X-20 to X-23, D-12, G-10, G-35, F-02, S-33)."""
 from __future__ import annotations
 
 import copy
+import dataclasses
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
 import pytest
 
+from simulatte.intralogistics.plant import sr01_config, sr02_config, sr03a_config, sr03b_config, sr04_config
 from simulatte.intralogistics.plant.config import (
     CustomComposer,
     Dist,
@@ -19,14 +21,7 @@ from simulatte.intralogistics.plant.config import (
     SkuRecord,
 )
 from simulatte.intralogistics.plant.validation import ConfigError, Problem, validate
-from tests.intralogistics.plant.support import (
-    sr01_config,
-    sr01_sizing_base,
-    sr02_config,
-    sr03a_config,
-    sr03b_config,
-    sr04_config,
-)
+from tests.intralogistics.plant.support import sr01_sizing_base
 
 
 def paths(problems: tuple[Problem, ...]) -> list[str]:
@@ -645,8 +640,11 @@ def test_manual_profiles() -> None:
     assert paths(validate(dup_skus.replace("demand.composition", manual_profiles()))) == ["demand.skus.1.id"]
     assert faults(profile_count=0) == ["demand.composition.profile_count"]
     assert faults(profile_mode=None) == ["demand.composition.profile_mode"]
-    # G1, W98: the mode defaults to simplified, which reads no alpha; a value that is neither mode is refused.
-    assert faults(concentration_mode=None) == []
+    # G1, W98: the mode defaults to simplified, but not over the alphas these profiles give (X-04 as amended by W98);
+    # without them the default applies, and a value that is neither mode is refused.
+    assert faults(concentration_mode=None) == ["demand.composition.concentration_mode"]
+    bare = tuple(dataclasses.replace(spec, alpha=None) for spec in manual_profiles().profiles or ())
+    assert faults(concentration_mode=None, profiles=bare) == []
     assert faults(concentration_mode="balanced") == ["demand.composition.concentration_mode"]
     assert faults(profiles=None) == ["demand.composition.profiles"]
     assert faults(profiles=(one, ProfileSpec("p2", ("S1",), (1,), "0.5", alpha=1))) == ["demand.composition.profiles"]

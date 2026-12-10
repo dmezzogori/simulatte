@@ -364,6 +364,8 @@ class _Validator(_Checker):
         concentration = self.one_of(f"{base}.concentration_mode", p.concentration_mode, ("simplified", "advanced"))
         if mode == "manual":
             self.manual_profiles(p.profiles, known, advanced=concentration == "advanced")
+            if concentration == "simplified" and self.config.origin(f"{base}.concentration_mode") == "default":
+                self.unnamed_mode(p.profiles)
         if mode == "automatic":
             self.shares(f"{base}.code_shares", p.code_shares)
             self.shares(f"{base}.pallet_shares", p.pallet_shares)
@@ -375,6 +377,31 @@ class _Validator(_Checker):
         if concentration == "simplified":
             self.num(f"{base}.mono_sku_percentage", p.mono_sku_percentage, "real", ge=0, le=100)
             self.alpha_search(p)
+
+    def unnamed_mode(self, profiles: Any) -> None:
+        """X-04 as amended by W98: the default of ``concentration_mode`` (simplified) never discards a concentration
+        the user gave. Manual profiles with an ``alpha`` of origin ``given`` and no mode named are refused, so that the
+        mode is named; an ``alpha`` written by ``prepare_demand`` (origin ``computed``) is not the user's."""
+        if not isinstance(profiles, tuple):
+            return
+        base = "demand.composition"
+        given = [
+            spec.id
+            for i, spec in enumerate(profiles)
+            if isinstance(spec, ProfileSpec)
+            and spec.alpha is not None
+            and self.config.origin(f"{base}.profiles.{i}.alpha") != "computed"
+        ]
+        if given:
+            self.add(
+                f"{base}.concentration_mode",
+                None,
+                f"the profiles {', '.join(repr(g) for g in given)} give alpha and no concentration mode is named: "
+                "name concentration_mode 'advanced' to use these alphas, or 'simplified' to have them calibrated "
+                "(the default, simplified, would replace them)",
+                "X-04",
+                text="absent (default 'simplified')",
+            )
 
     def manual_profiles(self, profiles: Any, known: set[str] | None, *, advanced: bool) -> None:
         """§2.2, D-20, X-04, X-06: the profiles of the manual mode, their support, probabilities and alpha."""

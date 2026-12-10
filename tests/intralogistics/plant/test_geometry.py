@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import dataclasses
 import itertools
+import re
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -432,14 +433,38 @@ def test_geometry_calls_no_float_ceil_or_floor() -> None:
             assert "math" not in {a.name for a in node.names}
 
 
+def _names(tree: ast.AST) -> set[str]:
+    """Every name a module mentions: imported modules and names, plain names and attributes."""
+    found: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            found.update(part for part in (node.module or "").split(".") if part)
+            found.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.Import):
+            found.update(part for alias in node.names for part in alias.name.split("."))
+        elif isinstance(node, ast.Name):
+            found.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            found.add(node.attr)
+    return found
+
+
 def test_no_plant_source_names_a_scenario() -> None:
     """Global Constraint (AC-52, one procedure): no source file of the plant package contains ``SR-0``, except
-    ``scenarios.py``, which holds the public reference configurations since W98 and which no module of the package
-    imports but ``__init__.py``, to export them: no procedure reads a scenario."""
+    ``scenarios.py``, which holds the public reference configurations since W98. No other module but ``__init__.py``,
+    which exports them, names that module, ``FixedComposer`` or an ``sr0...`` function, in any form of import or use
+    (read with ``ast``): no procedure reads a scenario."""
     sources = sorted(Path(plant.__file__).parent.rglob("*.py"))
     assert Path(geometry.__file__) in sources
     data = Path(plant.__file__).with_name("scenarios.py")
+    init = Path(plant.__file__).with_name("__init__.py")
     assert data in sources
     assert [str(path) for path in sources if path != data and "SR-0" in path.read_text(encoding="utf-8")] == []
-    importers = [path.name for path in sources if "plant.scenarios" in path.read_text(encoding="utf-8")]
-    assert importers == ["__init__.py"]
+
+    def scenario_names(path: Path) -> set[str]:
+        names = _names(ast.parse(path.read_text(encoding="utf-8")))
+        return {n for n in names if n in ("scenarios", "FixedComposer") or re.fullmatch(r"sr0\d\w*", n)}
+
+    others = [path for path in sources if path not in (data, init)]
+    assert {path.name: scenario_names(path) for path in others} == {path.name: set() for path in others}
+    assert "scenarios" in scenario_names(init)
