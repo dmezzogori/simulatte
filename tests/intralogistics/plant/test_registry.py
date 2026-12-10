@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import random
 import shutil
+from decimal import Decimal
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -38,6 +39,7 @@ from simulatte.intralogistics.plant import (
     plant_environment,
     policy,
 )
+from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.plant.config import Dist
 from simulatte.intralogistics.policies import EnergyAware, NearestParking, StayInPlace, ThresholdThenFull
 from simulatte.intralogistics.routing import CongestionAwareRouter, FastestRouter, ShortestDistanceRouter
@@ -76,14 +78,16 @@ REGISTRY = {
 
 def test_every_name_of_the_registry_resolves_to_its_class() -> None:
     """P4-D13: the registry holds, by slot in ``SLOT_NAMES`` order, each policy's class under its class name, one name
-    per class; ``policy(slot, name)`` builds an instance of it with no parameters. The registry is read-only, and
-    ``StayInPlace`` is not in it (W75)."""
+    per class; ``policy(slot, name)`` builds an instance of it with no parameters, ``EnergyAware`` an instance of a
+    subclass whose reserve ``build_plant`` sets (W97). The registry is read-only, and ``StayInPlace`` is not in it
+    (W75)."""
     assert {slot: dict(names) for slot, names in REFERENCE_POLICIES.items()} == REGISTRY
     assert list(REFERENCE_POLICIES) == list(REGISTRY)
     for slot, names in REGISTRY.items():
         for name, cls in names.items():
             assert cls.__name__ == name
-            assert type(policy(slot, name)) is cls
+            built = policy(slot, name)
+            assert type(built) is cls if cls is not EnergyAware else isinstance(built, cls) and type(built) is not cls
     assert isinstance(REFERENCE_POLICIES, MappingProxyType)
     assert all(isinstance(names, MappingProxyType) for names in REFERENCE_POLICIES.values())
     with pytest.raises(TypeError):
@@ -96,6 +100,61 @@ def test_policy_takes_parameters() -> None:
     charging = policy("charging", "ThresholdThenFull", threshold=0.3)
     assert isinstance(charging, ThresholdThenFull) and charging.threshold == 0.3
     assert policy("routing", "ShortestDistanceRouter", algorithm="astar").algorithm == "astar"
+
+
+def test_w97_energy_aware_by_name_takes_the_plants_reserve() -> None:
+    """W97: ``EnergyAware`` by its name takes the reserve ``build_plant`` derives from the plant, the energy of
+    ``4 * (D + 2 * L) + truck_bed_length`` metres over ``E_max``. In SR-02 D is 49.1 m (station A to station C), L
+    13.6 m and E_max 1 kWh at 0.0001 kWh a metre: 0.0001 * (4 * (49.1 + 27.2) + 13.6) = 0.03188. Asked before, or built
+    into a second plant, it raises; with a reserve given, ``policy`` builds the class itself, which keeps it; with an
+    inactive battery the reserve is 0."""
+    named = policy("charging", "EnergyAware", until=0.9)
+    assert isinstance(named, EnergyAware) and named.until == 0.9
+    with pytest.raises(RuntimeError, match="asked before build_plant set its reserve"):
+        named.decide(None)  # type: ignore[arg-type]
+    config = sr02_config()
+    controller = named_controller(config, charging=named)
+    build_plant(
+        plant_environment(config), config, controller=controller, demand=builtin_demand(composer=FixedComposer())
+    )
+    assert named.reserve == pytest.approx(0.03188, abs=1e-12)
+    with pytest.raises(RuntimeError, match="one instance serves one plant"):
+        build_plant(
+            plant_environment(config), config, controller=controller, demand=builtin_demand(composer=FixedComposer())
+        )
+    given = policy("charging", "EnergyAware", reserve=0.1)
+    assert type(given) is EnergyAware and given.reserve == 0.1
+    build_plant(
+        plant_environment(config),
+        config,
+        controller=named_controller(config, charging=given),
+        demand=builtin_demand(composer=FixedComposer()),
+    )
+    assert given.reserve == 0.1
+    inactive = named_controller(sr01_config(), charging="EnergyAware")
+    build_plant(
+        plant_environment(sr01_config()),
+        sr01_config(),
+        controller=inactive,
+        demand=builtin_demand(composer=FixedComposer()),
+    )
+    assert inactive.charging.reserve == 0.0  # type: ignore[union-attr]
+
+
+def test_w97_a_battery_too_small_for_the_reserve_is_refused() -> None:
+    """W97: a reserve not below ``until`` cannot keep its bound (a vehicle charged to ``until`` would need another
+    charge), so ``build_plant`` refuses EnergyAware by its name, before it builds anything: SR-02 with 0.03 kWh needs
+    0.03188 / 0.03 = 1.063 of the capacity."""
+    config = sr02_config().with_overrides({"energy.E_max": Decimal("0.03")})
+    env = plant_environment(config)
+    with pytest.raises(ValueError, match=r"needs a reserve of 1\.063 of E_max .* not below its until=1\.0"):
+        build_plant(
+            env,
+            config,
+            controller=named_controller(config, charging="EnergyAware"),
+            demand=builtin_demand(composer=FixedComposer()),
+        )
+    assert Coordinator.of(env) is None and not env.entities.is_named("fleet-A")
 
 
 def test_an_unknown_name_lists_the_slots_names() -> None:

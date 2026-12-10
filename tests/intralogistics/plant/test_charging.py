@@ -40,16 +40,38 @@ from simulatte.intralogistics.pallet import Pallet, create_pallet
 from simulatte.intralogistics.plant import (
     MISSIONS_AB_TRIGGERS,
     MISSIONS_C_TRIGGERS,
+    REFERENCE_POLICIES,
     DedicationEnded,
     DedicationStarted,
+    DemandConfig,
+    DemandSummary,
+    Dist,
+    DockConfig,
+    EnergyConfig,
+    FleetsConfig,
+    NetworkConfig,
     Plant,
+    PlantCollectors,
+    PlantConfig,
     PlantView,
+    ProductionConfig,
+    Profiles,
+    RunConfig,
+    Targets,
+    VehicleConfig,
+    WarehouseConfig,
     build_plant,
+    builtin_demand,
+    demand_shares,
     mission_type,
+    plant_controller,
     plant_environment,
+    prepare_demand,
+    size,
 )
 from tests.intralogistics.plant.policies import test_controller
 from tests.intralogistics.plant.support import (
+    SR01_POLICIES,
     SR01_ROWS,
     IdleSlot,
     PlantInvariants,
@@ -624,3 +646,109 @@ def test_e08_an_a_vehicle_sent_to_charge_keeps_its_queued_mission() -> None:
     leg = next(e for e in events if isinstance(e, AgvRouted) and e.seq > started.seq)
     ended = next(e for e in events if isinstance(e, ChargingEnded))
     assert started.t == ended.t and (leg.origin, leg.reason) == ("SA", "travel") and left.seq > started.seq
+
+
+# --- W97: EnergyAware by its registry name ----------------------------------------------------------------------------
+
+
+def truckload_battery_config(hours: int) -> PlantConfig:
+    """G10's plant of the interactive review: orders of a truckload (33 pallets over 12 SKUs, automatic profiles) about
+    every 15 minutes, every count left to the sizer, and a battery of 0.1 kWh at 0.0001 kWh a metre (1,000 m of
+    range), charged at 0.001 kWh a second; `hours` of observation, no warm-up."""
+    vehicle = {
+        "v_loaded": 1,
+        "v_unloaded": 1,
+        "acceleration": 0.5,
+        "deceleration": 0.5,
+        "t_pickup_base": 4,
+        "t_dropoff_base": 4,
+        "vehicle_length": 0,
+        "min_gap": 0,
+    }
+    lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
+    config = PlantConfig(
+        demand=DemandConfig(
+            sku_count=12,
+            Q=33,
+            composition=Profiles(
+                profile_count=4,
+                profile_mode="automatic",
+                code_shares={"A": 0.2, "B": 0.3, "C": 0.5},
+                pallet_shares={"A": 0.5, "B": 0.3, "C": 0.2},
+                profiles_per_sku_min=1,
+                profiles_per_sku_max=2,
+                profile_seed=1,
+                concentration_mode="simplified",
+            ),
+            order_interarrival_time=Dist.exponential(900),
+            order_lead_time=Dist.constant(2400),
+            arrival_deviation=Dist.constant(0),
+            loading_time_allowance=1800,
+        ),
+        production=ProductionConfig(pallet_production_time=20),
+        docks=DockConfig(staging_areas_by_dock=2),
+        warehouse=WarehouseConfig(warehouse_layout="longitudinal", rack_span_positions=3, n_levels=4, search_radius=1),
+        network=NetworkConfig(d_1=5, d_2=5, d_3=5),
+        fleets=FleetsConfig(
+            A=VehicleConfig(**vehicle, **lift),
+            B=VehicleConfig(**vehicle, **lift),
+            C=VehicleConfig(**vehicle),
+            management_AB="separate",
+            management_C="shared",
+        ),
+        energy=EnergyConfig(
+            battery="active", E_max=0.1, consumption_by_meter=0.0001, charging_rate=0.001, initial_charge=1
+        ),
+        run=RunConfig(warm_up=0, observation_duration=hours * 3600, seed=42),
+    )
+    config = prepare_demand(config).config
+    report = size(
+        DemandSummary.from_config(config, pallet_shares=demand_shares(config)), Targets.from_config(config), config
+    )
+    assert report.ok, report.errors
+    return report.config
+
+
+def run_truckload(hours: int, charging: object, traffic: str) -> tuple[Plant, PlantCollectors]:
+    """G10's plant (:func:`truckload_battery_config`) with SR-01's named policies but `charging` and `traffic`, the
+    built-in demand and the plant's KPIs, run to its horizon (bounded by :data:`STEPS` per hour)."""
+    config = truckload_battery_config(hours)
+    controller = plant_controller(**{**SR01_POLICIES, "charging": charging, "traffic": traffic})
+    plant = build_plant(plant_environment(config), config, controller=controller, demand=builtin_demand())
+    collectors = plant.attach_kpis()
+    checked_run(plant, steps=STEPS * hours)()
+    return plant, collectors
+
+
+def test_w97_g10_energy_aware_by_name_does_not_empty_a_battery() -> None:
+    """W97 (G10 of the interactive review): G10's plant with ``charging="EnergyAware"`` and ``StandardTrafficPolicy``
+    failed ``battery_depleted`` at 2750.7 s, B-1 sent to charge from a staging row with 0.00023 kWh left, 0 charges in
+    fleet B. Two of B-1's last missions were given to it on a rest move (F-14), which starts them with no
+    ``VEHICLE_READY``, so the ready rule never saw them, and the registry's reserve was 0. By its name the policy now
+    takes the plant's reserve: the run reaches its hour with every fleet that spent more than its initial energy
+    charged."""
+    plant, collectors = run_truckload(1, "EnergyAware", "StandardTrafficPolicy")
+    env = plant.env
+    assert env.failure is None and env.now == plant.horizon == 3600.0
+    for key, kpis in collectors.fleets.items():
+        scalars = kpis.scalars()
+        if scalars[f"fleet-{key}/energy_consumed"] > 0.1 * len(plant.fleets[key].vehicles):
+            assert scalars[f"fleet-{key}/charges"] >= 1, key
+    assert collectors.fleets["B"].scalars()["fleet-B/charges"] >= 1
+
+
+@pytest.mark.parametrize("name", sorted(REFERENCE_POLICIES["charging"]))
+def test_w97_every_named_charging_policy_keeps_the_batteries(name: str) -> None:
+    """W97's test: G10's plant with an active battery, run to its horizon of two hours under each named charging policy
+    of the registry, ends with no failure, and every fleet that spent more than the energy its vehicles started with
+    (each of the three) has charged."""
+    plant, collectors = run_truckload(2, name, "WaitOnly")
+    env = plant.env
+    assert env.failure is None and env.now == plant.horizon == 7200.0
+    needed = []
+    for key, kpis in collectors.fleets.items():
+        scalars = kpis.scalars()
+        if scalars[f"fleet-{key}/energy_consumed"] > 0.1 * len(plant.fleets[key].vehicles):
+            needed.append(key)
+            assert scalars[f"fleet-{key}/charges"] >= 1, key
+    assert needed == ["A", "B", "C"]

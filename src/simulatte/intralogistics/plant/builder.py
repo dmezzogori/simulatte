@@ -11,6 +11,8 @@ coordinator on the node ids of :mod:`simulatte.intralogistics.plant.network`. En
 
 from __future__ import annotations
 
+import heapq
+import math
 from dataclasses import dataclass
 from fractions import Fraction
 from types import MappingProxyType
@@ -42,6 +44,7 @@ from simulatte.intralogistics.plant.holders import LineStand, ShippingArea, Ware
 from simulatte.intralogistics.plant.kpis import PlantCollectors, PlantKPIs
 from simulatte.intralogistics.plant.network import PlantNetwork, plant_network
 from simulatte.intralogistics.plant.production import ProductionLine
+from simulatte.intralogistics.plant.reference import _NamedEnergyAware
 from simulatte.intralogistics.plant.rules import PlantRules
 from simulatte.intralogistics.plant.validation import ConfigError, validate
 from simulatte.intralogistics.rack import Rack
@@ -56,6 +59,7 @@ from simulatte.layout import Footprint, LayoutError, Point
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
+    from simulatte.intralogistics.graph import Node
     from simulatte.intralogistics.plant.demand import DemandFactory
     from simulatte.intralogistics.plant.geometry import AisleGeometry
     from simulatte.intralogistics.plant.orders import ShippingOrder
@@ -319,8 +323,10 @@ def build_plant(
     (D-71); else ``TypeError`` when `demand` is not callable and what the factory's own ``check(config)`` raises, when
     it defines one; and ``ValueError`` naming every entity of `env` whose name is one the plant gives to a
     component, a node, or under ``congestion`` a zone or a segment (they share one namespace), or starts
-    with ``truck-order-``, the prefix of the trucks the plant admits during the run (T-03). The environment's seed is
-    used, never ``run.seed`` (W51).
+    with ``truck-order-``, the prefix of the trucks the plant admits during the run (T-03); and, for the charging
+    slot ``EnergyAware`` by its registry name (built with no ``reserve``), ``ValueError`` when the reserve this plant
+    needs is not below the slot's ``until``, else the slot takes that reserve (W97, :func:`_named_reserve`; 0 with an
+    inactive battery). The environment's seed is used, never ``run.seed`` (W51).
 
     Then it declares the network (``plant_network(...).explicit()``) and builds, every component before activation:
 
@@ -397,6 +403,17 @@ def build_plant(
             "plant gives to its components, nodes, zones or segments, or to its trucks (truck-order-*); nothing was "
             "built"
         )
+    charging = controller.charging
+    if isinstance(charging, _NamedEnergyAware):  # W97: EnergyAware by its name takes the plant's reserve
+        reserve = _named_reserve(builder.network, c) if c.energy.battery == "active" else 0.0
+        if not reserve < charging.until:
+            raise ValueError(
+                f"build_plant: EnergyAware by its name needs a reserve of {reserve:.4g} of E_max in this plant (W97), "
+                f"not below its until={charging.until}: the battery is too small for a move, a mission and the way to "
+                "a station over this network; give EnergyAware a reserve of your own or a larger E_max; nothing was "
+                "built"
+            )
+        charging._derive(reserve)
     return builder.build()
 
 
@@ -661,6 +678,49 @@ def _loading(item: Pallet | Position) -> bool:
 def _holder(item: Pallet | Position) -> object:
     position = item.holder if isinstance(item, Pallet) else item
     return position.holder if isinstance(position, Position) else None
+
+
+def _named_reserve(network: PlantNetwork, c: PlantConfig) -> float:
+    """The reserve of ``EnergyAware`` by its registry name in the plant of `network` (W97), a share of ``E_max``: the
+    energy of ``4 * (D + 2 * L) + truck_bed_length`` metres, D the longest of the shortest routes between two nodes of
+    the network and L the length of its longest staging row, both by arc length.
+
+    Between two decision points of the charging slot a vehicle travels at most the rest of a rest or make-way move, a
+    mission's unloaded and loaded travels (the ready rule does not see a mission given during a move, F-14) and then
+    the way from the destination to a station, and inside a truck its bed's length (E-02). Each of the four travels,
+    on the routes of ``ShortestDistanceRouter``, is at most D plus a way out of the row it starts in and a way into
+    the row it ends in (a vehicle leaves a row by the side it entered). So a vehicle the slot leaves uncharged with
+    more than the way to a station plus this reserve still has the way to a station at the next decision point."""
+    graph = network.graph
+    diameter = 0.0
+    for source in graph.nodes:
+        reached = {source: 0.0}
+        heap: list[tuple[float, int, Node]] = [(0.0, 0, source)]
+        pushed = 0
+        while heap:
+            length, _, node = heapq.heappop(heap)
+            if length > reached[node]:
+                continue
+            diameter = max(diameter, length)
+            for target, arc in graph.outgoing(node):
+                further = length + cast("float", arc.length)
+                if further < reached.get(target, math.inf):
+                    reached[target] = further
+                    pushed += 1
+                    heapq.heappush(heap, (further, pushed, target))
+    by_id = {node.id: node for node in graph.nodes}
+    row = max(
+        (
+            graph.path_length([by_id[member] for member in zone["members"] if isinstance(member, str)])
+            for zone_id, zone in network.zones.items()
+            if zone_id.startswith("lane:")
+        ),
+        default=0.0,
+    )
+    energy = c.energy
+    per_metre = float(exact(energy.consumption_by_meter))  # ty: ignore[invalid-argument-type]
+    capacity = float(exact(energy.E_max))  # ty: ignore[invalid-argument-type]
+    return per_metre * (4.0 * (diameter + 2.0 * row) + float(TRUCK_BED_LENGTH)) / capacity
 
 
 def _vehicle_type(key: str, vehicle: VehicleConfig, c: PlantConfig, *, lifts: bool) -> AGVType:

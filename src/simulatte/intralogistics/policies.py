@@ -447,10 +447,13 @@ class EnergyAware:
     the way to a station: the move, plus the way from its target to the nearest station, less the way from where it
     started. The default 0.0 covers a model without such moves only: after a mission that leaves just the way to the
     station, a move away from it can empty the battery. The charging slot is asked again at the ``VEHICLE_IDLE`` that
-    ends a move. A ``Charge`` answered in a round at a station with a place makes the vehicle busy, so the rest slot
-    asked after it in the same round does not move it. At a full station the request is queued and the vehicle, in
-    ``CHARGING_WAIT`` where it stands, is not busy: the stock rest slots then make only the move off a service node,
-    under a traffic controller that controls occupancy, and never send it to a parking area.
+    ends a move. A mission given to a vehicle on a rest or make-way move starts where the move ends with no
+    ``VEHICLE_READY`` (W47), so the ready rule does not see it either: the stock dispatch slots give missions to idle
+    vehicles only, and with a dispatch slot that gives them to moving vehicles the reserve must cover such a mission
+    too (the plant's registry derives it, W97). A ``Charge`` answered in a round at a station with a place makes the
+    vehicle busy, so the rest slot asked after it in the same round does not move it. At a full station the request is
+    queued and the vehicle, in ``CHARGING_WAIT`` where it stands, is not busy: the stock rest slots then make only the
+    move off a service node, under a traffic controller that controls occupancy, and never send it to a parking area.
 
     `reserve` lies in ``[0, 1]`` and `until` in ``(0, 1]``, else ``ValueError``.
     """

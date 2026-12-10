@@ -30,7 +30,7 @@ import math
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
-from simulatte.intralogistics.control import Assign, Wait
+from simulatte.intralogistics.control import Assign, Charge, Wait
 from simulatte.intralogistics.pallet import Position
 from simulatte.intralogistics.plant.control import (
     AREA_ASSIGNMENT_TRIGGERS,
@@ -56,6 +56,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.plant.orders import ShippingOrder
     from simulatte.intralogistics.plant.view import PlantView
     from simulatte.intralogistics.sku import SKU
+    from simulatte.intralogistics.view import View
 
 __all__ = [
     "REFERENCE_POLICIES",
@@ -504,6 +505,41 @@ def _assignment(order: ShippingOrder) -> int:
     return 0 if assignment is None else assignment
 
 
+class _NamedEnergyAware(EnergyAware):
+    """``EnergyAware`` as :func:`policy` builds it by its name with no `reserve` (W97): ``build_plant`` sets its
+    :attr:`reserve` from the plant before the run, and it then decides as ``EnergyAware(reserve=...)`` with that value.
+
+    A mission that a missions slot gives to a vehicle on a rest or make-way move starts where the move ends with no
+    ``VEHICLE_READY`` (F-14), so the ready rule does not see it: the reserve covers it. ``build_plant`` derives it as
+    the energy of ``4 * (D + 2 * L) + truck_bed_length`` metres over ``E_max``, D the longest of the shortest routes
+    between two nodes of the plant's network and L its longest staging row: the rest of a rest or make-way move, a
+    mission's unloaded and loaded travels and the way from its destination to a station, each at most D plus a way out
+    of a row and a way into one, and the travel inside a truck. Asked before ``build_plant`` set the reserve, or set a
+    second time, it raises ``RuntimeError``: one instance serves one plant."""
+
+    def __init__(self, until: float = 1.0) -> None:
+        super().__init__(reserve=0.0, until=until)
+        self._derived = False
+
+    def _derive(self, reserve: float) -> None:
+        """Take `reserve`, the share of ``E_max`` that ``build_plant`` derived from the plant (W97)."""
+        if self._derived:
+            raise RuntimeError(
+                "EnergyAware: a plant has set its reserve already; one instance serves one plant, so give each plant "
+                "its own (W97)"
+            )
+        self.reserve = reserve
+        self._derived = True
+
+    def decide(self, view: View) -> Charge | None:
+        if not self._derived:
+            raise RuntimeError(
+                "EnergyAware: asked before build_plant set its reserve from the plant (W97); build the plant with this "
+                "controller, or give EnergyAware a reserve of your own"
+            )
+        return super().decide(view)
+
+
 # --- The registry (P4-D13, W7, W57, W75) ----------------------------------------------------------------------------
 
 _BY_SLOT: tuple[tuple[str, tuple[tuple[str, type], ...]], ...] = (
@@ -563,7 +599,8 @@ def _home(cls: type) -> tuple[str, str] | None:
 def policy(slot: str, name: str, /, **params: Any) -> object:
     """The reference policy `name` of `slot`, built with `params` (P4-D13): ``policy("charging", "ThresholdThenFull",
     threshold=0.3)``. ``KeyError`` for an unknown slot (listing the slots) and for a name the slot does not have
-    (listing the slot's names, or naming the slot of a name of another slot)."""
+    (listing the slot's names, or naming the slot of a name of another slot). ``EnergyAware`` without a `reserve` is
+    an ``EnergyAware`` whose reserve ``build_plant`` derives from the plant (W97); with one, it is the class itself."""
     names = REFERENCE_POLICIES.get(slot)
     if names is None:
         raise KeyError(f"policy: no slot {slot!r}; the slots are {', '.join(REFERENCE_POLICIES)}")
@@ -573,6 +610,8 @@ def policy(slot: str, name: str, /, **params: Any) -> object:
             if name in entries:
                 raise KeyError(f"policy: {name!r} is a policy of the slot {other!r}, not of {slot!r}")
         raise KeyError(f"policy: the slot {slot!r} has no policy {name!r}; its policies are {', '.join(names)}")
+    if cls is EnergyAware and "reserve" not in params:  # W97: the reserve is the plant's, set by build_plant
+        return _NamedEnergyAware(**params)
     return cls(**params)
 
 
