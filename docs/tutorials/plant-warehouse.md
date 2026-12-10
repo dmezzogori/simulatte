@@ -18,7 +18,7 @@ cd plant-tutorial
 uv init --bare --python 3.12
 ```
 
-`--bare` is the one difference from the [installation page](../introduction/installation.md)'s `uv init`: it writes `pyproject.toml` alone, with no starter files. A plain `uv init` (current uv) also makes a `src` package, which `uv add` installs, and step 8's replications then stop until that package is tracked by Git or listed in `include` ([Experiments with a plant](../guides/plant.md#experiments-with-a-plant) gives the rule).
+`--bare` writes `pyproject.toml` alone, with no starter files, as on the [installation page](../introduction/installation.md#windows). A plain `uv init` (current uv) also makes a `src` package, which `uv add` installs, and step 8's replications then stop until that package is tracked by Git or listed in `include` ([Experiments with a plant](../guides/plant.md#experiments-with-a-plant) gives the rule).
 
 Current uv writes the interpreter it selects into `requires-python` (`>=3.15` with uv 0.13), and every `uv run` then warns that the interpreter in use does not satisfy it; `--python 3.12` writes `requires-python = ">=3.12"`, which is what Simulatte needs. If your project already has the wrong value, edit that line of `pyproject.toml`.
 

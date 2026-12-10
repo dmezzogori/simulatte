@@ -47,11 +47,11 @@ Open a new PowerShell window so that `uv` is on the path, then make a project an
 ```powershell
 mkdir simulatte-project
 cd simulatte-project
-uv init --python 3.12
+uv init --bare --python 3.12
 uv add "simulatte[studio]"
 ```
 
-`uv init` also writes a few starter files, which you can keep or delete: the project does not need them.
+`--bare` makes `pyproject.toml` alone. A plain `uv init` (current uv) also makes a `src` package with a build system, and a project that deletes that package no longer runs.
 
 `uv run` uses the project's virtual environment without activating it. To work with `pip` and an activated environment instead:
 
