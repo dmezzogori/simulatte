@@ -9,6 +9,7 @@ import {
   type Fill,
   type LineShape,
   type MapModel,
+  type RackShape,
   type TruckItem,
   type VehicleItem,
 } from "./model";
@@ -189,6 +190,22 @@ const vehiclesAt = (model: MapModel, nodes: readonly string[], make: Make): Deta
 /** The most aisle nodes a rack's detail names. */
 const NODES_SHOWN = 6;
 
+/** The faces of a rack as the map draws them: one band on each side of its aisle that has slots; null without sides. */
+function rackFaces(shape: RackShape): string | null {
+  if (shape.sides.length >= 2) return "One rack, two faces: its slots left and right of one aisle, drawn as a band on each side of it";
+  if (shape.sides.length === 1) return `One face: its slots ${shape.sides[0]} of its aisle, drawn as one band beside it`;
+  return null;
+}
+
+/** The rows of a rack's band as the map draws them at true size: its levels, level 0 by the aisle; null without levels. */
+function rackRows(shape: RackShape): string | null {
+  const levels = shape.levels,
+    last = levels.length - 1;
+  if (levels.length === 0) return null;
+  if (levels.length === 1) return `At true size a band is its one level, ${one(levels[0]!)} m`;
+  return `At true size a band's rows are its levels seen from above: level 0 (${one(levels[0]!)} m) by the aisle, level ${last} (${one(levels[last]!)} m) furthest out`;
+}
+
 function rackLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[] {
   const lines: DetailLine[] = [];
   const fill = f.fill,
@@ -204,6 +221,11 @@ function rackLines(model: MapModel, f: FacilityItem, make: Make): DetailLine[] {
       ...(shape.levels.length > 0 ? [`levels ${shape.levels.map(one).join(", ")} m`] : []),
     ];
     if (facts.length > 0) lines.push(make(facts.join(" · ")));
+    // how the map draws it (D1): one rack is the faces of one aisle, and a band's rows are its levels
+    const face = rackFaces(shape);
+    if (face) lines.push(make(face));
+    const rows = rackRows(shape);
+    if (rows) lines.push(make(rows));
     if (fill && shape.levels.length > 0) {
       // the slot of a vertical, a side and a level is `(vertical * sides + side) * levels + level`
       const per = shape.verticals * shape.sides.length;

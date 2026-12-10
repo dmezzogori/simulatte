@@ -26,7 +26,8 @@ await mkdir(out, { recursive: true });
 
 /**
  * Shots: name, fixture, scale in px per metre (absent: fit), centre in metres (absent: the fit's), selection, and the
- * Overview panel (`panel: 1`) or the click detail of an id (`detail`) beside the canvas, in a page `width` pixels wide.
+ * Overview panel (`panel: 1`), the click detail of an id (`detail`) or the map's legend (`legend`, over or beside)
+ * beside the canvas, in a page `width` pixels wide and `height` high (500 by default).
  */
 const SHOTS = [
   { name: "corridor-symbol", frame: "corridor-wait", scale: 8 },
@@ -63,6 +64,11 @@ const SHOTS = [
   { name: "plant-yard-true", frame: "plant-yard", scale: 30, x: 44, y: 2.8 },
   { name: "plant-yard-panel", frame: "plant-yard", panel: 1, width: 1640 },
   { name: "plant-yard-dock-detail", frame: "plant-yard", detail: "dock-D0", width: 1640 },
+  // the map's legend (D1): over the fitted plant as the viewer shows it, beside the plant with its yard at full height,
+  // and the click detail of the plant's rack at true size
+  { name: "plant-legend-over", frame: "plant", legend: "over" },
+  { name: "plant-legend", frame: "plant-yard", legend: "beside", width: 1600, height: 1500 },
+  { name: "plant-rack-detail", frame: "plant", scale: 30, x: 7.95, y: 2.8, detail: "rack-W0", width: 1640 },
   { name: "production", frame: "production" },
   { name: "no-layout", frame: "no-layout" },
   // a frame recorded by 0.18.0: its warehouses and orders are not drawn
@@ -97,9 +103,9 @@ try {
   const context = await browser.newContext({ viewport: { width: 1200, height: 500 }, deviceScaleFactor: 2 });
   for (const shot of SHOTS) {
     const query = new URLSearchParams({ frame: shot.frame, labels: "1" });
-    for (const key of ["scale", "x", "y", "select", "panel", "detail"]) if (shot[key] !== undefined) query.set(key, String(shot[key]));
+    for (const key of ["scale", "x", "y", "select", "panel", "detail", "legend"]) if (shot[key] !== undefined) query.set(key, String(shot[key]));
     const page = await context.newPage();
-    if (shot.width) await page.setViewportSize({ width: shot.width, height: 500 });
+    if (shot.width) await page.setViewportSize({ width: shot.width, height: shot.height ?? 500 });
     const problems = [];
     page.on("pageerror", (error) => problems.push(String(error)));
     page.on("console", (message) => message.type() === "error" && problems.push(message.text()));

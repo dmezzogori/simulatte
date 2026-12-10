@@ -1,7 +1,7 @@
 import notices from "../../../THIRD_PARTY_NOTICES.md?raw";
 import { openRecording } from "@simulatte/trace";
 import { Session, Playback } from "@simulatte/playback";
-import { Scene, describe, renderDetail } from "@simulatte/scene";
+import { Scene, describe, renderDetail, renderLegend } from "@simulatte/scene";
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, text?: string) => {
   const e = document.createElement(tag);
   if (text) e.textContent = text;
@@ -12,6 +12,8 @@ const header = make("header"),
   metadata = make("button", "Run information"),
   licenses = make("button", "Licenses"),
   fit = make("button", "Fit"),
+  legendButton = make("button", "Legend"),
+  legend = make("aside"),
   host = make("main"),
   aside = make("aside"),
   detail = make("div"),
@@ -26,6 +28,11 @@ const header = make("header"),
   error = make("div"),
   diagnostics = make("div");
 detail.id = "detail";
+// the map's legend (D1), over the map's top-left corner; hidden until the button shows it, not remembered
+legend.id = "legend";
+legend.setAttribute("aria-label", "Map legend");
+legend.hidden = true;
+legendButton.setAttribute("aria-pressed", "false");
 raw.id = "raw";
 aside.append(detail, raw);
 diagnostics.id = "diagnostics";
@@ -45,10 +52,10 @@ header.append(
   metadata,
   licenses,
   fit,
-  make("small", "Dashed trails: transfer decoration"),
+  legendButton,
 );
 footer.append(back, play, next, rate, time, slider);
-host.append(aside);
+host.append(aside, legend);
 document.body.append(header, host, diagnostics, footer, error);
 const text = (value: unknown) => {
   let budget = 1000;
@@ -169,6 +176,7 @@ async function start() {
       diagnostics.textContent = frame.diagnostics.join(" · ");
       diagnostics.hidden = !frame.diagnostics.length;
       scene.render(frame);
+      if (!legend.hidden) renderLegend(legend, !!scene.map);
       time.textContent = `t = ${frame.time.toLocaleString("en", { maximumFractionDigits: 4 })}${frame.mode === "exact" ? " · seq " + frame.cursor?.[1] : ""}`;
       slider.value = String(frame.time);
       update();
@@ -189,6 +197,11 @@ async function start() {
     playback.rate = Number(rate.value);
   };
   fit.onclick = () => scene.fit();
+  legendButton.onclick = () => {
+    legend.hidden = !legend.hidden;
+    legendButton.setAttribute("aria-pressed", String(!legend.hidden));
+    if (!legend.hidden) renderLegend(legend, !!scene.map);
+  };
   licenses.onclick = () => {
     showLicenses = !showLicenses;
     update();

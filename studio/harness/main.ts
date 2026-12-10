@@ -2,10 +2,13 @@
 // harness/render.mjs. Query parameters: frame, scale, x, y, select, labels, panel (1: the Overview panel beside the
 // canvas, with default options), detail (an id: its click detail beside the canvas; a ref re-renders it for that id
 // and selects it in the scene), then (a second fixture: once the page is ready, `globalThis.renderThen()` renders the
-// scene, the panel and the detail again with it, and sets the title to "then"). Unknown parameters are ignored.
+// scene, the panel and the detail again with it, and sets the title to "then"), legend (`over`: the viewer's map
+// legend shown over the canvas, as the viewer places it; `beside`: shown beside the canvas, at its full height).
+// Unknown parameters are ignored.
 import { Scene, describe, overview, renderDetail } from "@simulatte/scene";
 import type { PreparedFrame } from "@simulatte/playback";
 import { createOverviewPanel, renderOverview } from "../apps/viewer/src/overview-panel";
+import { createMapLegend } from "../apps/viewer/src/map-legend";
 
 const WIDTH = 1200;
 const HEIGHT = 500;
@@ -62,6 +65,8 @@ async function main(): Promise<void> {
   if (params.get("panel") === "1") await mountPanel(scene, frame);
   const detail = params.get("detail");
   if (detail) await mountDetail(scene, frame, detail);
+  const legend = params.get("legend");
+  if (legend === "over" || legend === "beside") await mountLegend(scene, legend);
   const then = params.get("then");
   if (then) {
     const second = frameOf(then);
@@ -119,6 +124,23 @@ async function mountDetail(scene: Scene, frame: PreparedFrame, id: string): Prom
     current = { ...current, frame: next };
     show(current.target);
   });
+}
+
+/** The viewer's map legend, shown (in memory, nothing remembered): over the canvas as the viewer places it, or beside it. */
+async function mountLegend(scene: Scene, where: "over" | "beside"): Promise<void> {
+  await import("../apps/viewer/src/style.css");
+  const legend = createMapLegend(() => {}, null);
+  legend.show(true);
+  legend.setMap(!!scene.map);
+  const host = document.getElementById("host")!;
+  if (where === "over") {
+    host.classList.add("scene-host");
+    host.style.cssText = `width:${WIDTH}px;height:${HEIGHT}px`;
+    host.append(legend.element);
+  } else {
+    legend.element.style.cssText = `position:absolute;left:${WIDTH + 10}px;top:0;max-height:none;max-width:none;right:auto;bottom:auto`;
+    document.body.append(legend.element);
+  }
 }
 
 main().catch((error: unknown) => {

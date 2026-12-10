@@ -397,17 +397,66 @@ input[type="range"] {
   flex-wrap: wrap;
 }
 
-/* bottom right of the scene: the scale bar of a map is drawn in the canvas's bottom-left corner */
-.scene-legend {
+/* the map's legend (D1), bottom right of the scene: the scale bar of a map is drawn in the canvas's bottom-left
+   corner (16 px from its edges, at most 150 px long), which the legend's width keeps clear */
+.map-legend {
   position: absolute;
-  top: auto;
   bottom: 8px;
   right: 12px;
-  left: auto;
-  text-align: right;
   z-index: 1;
+  box-sizing: border-box;
+  width: 360px;
+  max-width: calc(100% - 204px);
+  max-height: calc(100% - 16px);
+  overflow: auto;
+  padding: 8px 10px 10px;
+  /* opaque: the map must not show through the swatches */
+  background: #fafbf7;
+  border: 1px solid #ccd4c7;
+  border-radius: 5px;
+  color: #334637;
+  font-size: 12px;
+}
+.map-legend[hidden] {
+  display: none;
+}
+.map-legend-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.map-legend-header h3 {
+  margin: 0;
+}
+.map-legend-header button {
+  padding: 2px 8px;
+}
+.legend-section {
+  margin: 10px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
   color: #516158;
-  pointer-events: none;
+}
+.legend-entry {
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  margin: 4px 0;
+}
+.legend-entry.legend-wide {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.legend-swatch {
+  display: block;
+}
+.legend-text {
+  margin: 0;
+  line-height: 1.35;
 }
 
 .sample-source {
@@ -595,4 +644,8 @@ input[type="range"] {
   font-size: 12px;
   color: #516158;
   margin: 4px 0;
+}
+.camera button[aria-pressed="true"] {
+  background: #e1eadc;
+  border-color: #7f957c;
 }

@@ -44,7 +44,7 @@ const el = <K extends keyof HTMLElementTagNameMap>(
   return node;
 };
 import {LiveSession} from "./live-session";
-const LEGEND = "Dashed trails: transfer decoration";
+import { createMapLegend, type MapLegend } from "./map-legend";
 /** While playing, the Overview panel is rewritten at most this often (spec section 5.6). */
 const OVERVIEW_INTERVAL_MS = 250;
 export class Controller {
@@ -93,11 +93,13 @@ export class Controller {
   #retiredGeneration = 0;
   #retiredKey: string | null = null;
   #overview: ReturnType<typeof createOverviewPanel>;
-  #legend: HTMLElement;
+  #legend: MapLegend;
   #overviewAt = -Infinity;
   #overviewStatus = "";
   onInfo: ((name: string, info: string) => void) | null = null;
   onError: ((message: string) => void) | null = null;
+  /** Told when the legend is shown or hidden, by the toolbar or by the legend's own button. */
+  onLegend: ((shown: boolean) => void) | null = null;
   constructor(
     host: HTMLElement,
     readonly timeline: HTMLInputElement,
@@ -107,9 +109,9 @@ export class Controller {
   ) {
     const scene = el("div", undefined, "scene-host");
     this.#panels.set("scene", scene);
-    const legend = el("small", LEGEND, "scene-legend");
-    this.#legend = legend;
-    scene.append(legend);
+    // the map's legend (D1), over the scene; hidden until shown, then remembered
+    this.#legend = createMapLegend((shown) => this.onLegend?.(shown));
+    scene.append(this.#legend.element);
     this.#overview = createOverviewPanel(() => this.refreshOverview());
     this.#panels.set("overview", this.#overview.element);
     const inspector = el("div", undefined, "inspector panel-padding");
@@ -326,6 +328,14 @@ export class Controller {
       inactive: true,
     });
   }
+  /** Whether the map's legend is shown. */
+  get legendShown(): boolean {
+    return this.#legend.shown;
+  }
+  /** Shows or hides the map's legend, and remembers it. */
+  showLegend(on: boolean): void {
+    this.#legend.show(on);
+  }
   present(enabled: boolean): void {
     const panel = this.dock.getPanel("scene");
     if (enabled && panel) this.dock.maximizeGroup(panel);
@@ -534,8 +544,7 @@ export class Controller {
     const statusChanged = status !== this.#overviewStatus;
     this.#overviewStatus = status;
     if (statusChanged || changed) this.refreshOverview(throttled(status, statusChanged));
-    const legend = scene.map ? `${LEGEND}. Lane width is nominal.` : LEGEND;
-    if (this.#legend.textContent !== legend) this.#legend.textContent = legend;
+    this.#legend.setMap(!!scene.map);
   }
   /** The one place that sets the selection: the scene, the entity list and the Overview panel come here. */
   select(id: string | null): void {
@@ -572,8 +581,8 @@ export class Controller {
     this.#overviewStatus = "";
     renderOverview(this.#overview.body, null, () => {}, null);
     this.#showDetail(false);
-    // "Lane width is nominal." belongs to the trace that had a map
-    this.#legend.textContent = LEGEND;
+    // the map's entries belong to the trace that had a map
+    this.#legend.setMap(false);
   }
   /**
    * The Inspector's readable detail of the selection, with the raw fields below it in a collapsed section. An entity
