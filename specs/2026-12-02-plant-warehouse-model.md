@@ -1711,8 +1711,10 @@ h_max     = the largest view.level_height(s), over every rack slot s
   none standing still; under `AssignAtRelease` on the same commit 0 of 201 and 0 of 200, one run under random demand
   (seed 9960534) labelled as standing still by the survey's rule as first written, a lull that W82 as amended does not
   count; SR-04 to `t_1`, three
-  seeds, ran to the end with no failure under both. The gate holds. The reference table (W93) still shows
-  `AssignAtRelease` alone until it is regenerated with both.
+  seeds, ran to the end with no failure under both. The gate holds. SR-04 under `AssignAtRetrievalStart` has stuck
+  waits where `AssignAtRelease` has none (3 on seed 20261129 to `t_1`; 1 on seed 20261129 and 3 on seed 20261131 in the
+  reference table's runs of 7 days); the runs completed and none was open at the end. The reference table (W93) was
+  regenerated with both policies and shows them side by side.
 - **`EnergyAware` by its name (W97).** The missions slots give a mission to a free vehicle (F-14), and a vehicle on a
   rest or make-way move is free: its mission starts where the move ends with no decision point of the charging slot
   (E-04), so `EnergyAware`'s ready rule never sees it, nor the rest move that follows every mission. With the class's
