@@ -617,7 +617,7 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   `reserve=` it is the plain class. The missions policies keep one active mission per row and per aisle and serve the oldest open request
   (W88 reserves the aisle of a request passed over). The stock rest and charging slots break ties by the text of the
   vehicle's id. `WaitOnly` is the reference traffic policy; use `StandardTrafficPolicy` for larger fleets and fleets that
-  charge (0 of 943 measured runs failed, `WaitOnly` 38).
+  charge (0 of 943 measured runs failed, `WaitOnly` 38, under `AssignAtRelease`).
 - **Failures.** `RunFailure` with the kinds above, diagnosis `inputs` with `rule_id`, `type`, `order`, `area`, `dedication` and
   the order's `residual`, columns, `drop_position`, `truck`, `dock`. KPIs of a failed run cover the window up to the failure
   (`observed_duration` absent before the warm-up); experiments keep it out of means (`failures()`, `missing()`,

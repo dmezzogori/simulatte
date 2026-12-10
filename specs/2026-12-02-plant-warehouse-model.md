@@ -1540,7 +1540,7 @@ rounds(q) = Σ_{j = 1 … ceil(q / 3)} ceil(min(3, q − 3 × (j − 1)) / N_B)
 t_B       = d_empty / v_unloaded_B + d_load / v_loaded_B + t_pickup_base_B
             + h_max / v_lift_unloaded_B + h_max / v_descent_loaded_B + t_dropoff_base_B
 d_load    = the largest view.distance(s, p, loaded=True), over every rack slot s and every staging position p
-d_empty   = the largest view.distance(p, s, loaded=False), over the same pairs
+d_empty   = the largest view.distance(p, s, loaded=False), over every slot s and staging position p
 h_max     = the largest view.level_height(s), over every rack slot s
 ```
 
@@ -1551,8 +1551,9 @@ h_max     = the largest view.level_height(s), over every rack slot s
   the racks of `view.racks()`, and the staging positions those of the areas of `view.areas()` (`Holder.positions`; it is
   among the documented members of `Rack` and `StagingArea` in `docs/api/intralogistics.md`, so that W80 lists it, and
   no view query is added); `view.distance` is the length over the plant's network, ignoring
-  vehicles (P4-D11), and a pair without a route is left out. If every pair is left out, the maximum has no value and the
-  policy raises `ValueError` at the question, naming itself; the plant's generated networks join every slot to every
+  vehicles (P4-D11), and each maximum leaves out the pairs without that route (a pair may have a loaded route and no
+  unloaded one, or the reverse). If a maximum leaves out every pair, it has no value and the policy raises `ValueError`
+  at the question, naming itself; the plant's generated networks join every slot to every
   staging position (G-30, checked by `test_network.py`), so it does not arise in a plant built by `build_plant`.
   `view.level_height` is the height of the slot's level (K-02). `rounds(q)` is S-30's count of B missions made one after
   another, with the order's `q` for `Q`: fleet B fills an order column by column (A-31), three rows to a column, with at
@@ -1593,7 +1594,8 @@ h_max     = the largest view.level_height(s), over every rack slot s
   `margin` is in seconds, default 0. At construction a bool, or a value that is not an `int`, `float`, `Decimal` or
   `Fraction` (`None`, text such as `"3"`), raises `TypeError` before any conversion, since `float()` would accept a bool
   and convert text; the configuration's numbers are `Decimal`s, so a `Decimal` is accepted. The value is then converted
-  once with `float(margin)`, and a negative or non-finite one raises `ValueError`. Each term of `t_B` is
+  once with `float(margin)`, and a negative one, or one that is not finite as a float (an infinity, a NaN, or an `int`
+  or `Fraction` beyond the largest float, for which `float()` raises `OverflowError`), raises `ValueError`. Each term of `t_B` is
   an upper bound of a B mission's time in free conditions (no waits, longest routes, top level); the window `T_B(q)` is
   not an upper bound of the time an order's staging takes, since it leaves out other orders' retrievals, the aisle rule
   and the travel to the first pallet (below). The buffer that absorbs the excess is the allowance less the loading, the
@@ -1621,8 +1623,21 @@ h_max     = the largest view.level_height(s), over every rack slot s
   203 of 762 orders staged after their appointment, the latest by 3496.0, 6124.0 and 6708.5 s, against 8, 41 and 21
   (at most 941.2, 3656.9 and 4668.5 s) under `AssignAtRelease`; no truck late under either policy (`late_share` 0), the
   same orders completed (777, 814 and 762), and a mean yard wait of 81.0, 97.8 and 113.3 s against 51.5, 59.0 and
-  89.4 s. A truck is loaded while fleet B still stages (T-03), so an order staged late still leaves by its deadline
-  while the loading of its last pallets fits in the allowance.
+  89.4 s: about a quarter of SR-04's orders are staged after their appointment. A truck is loaded while fleet B still
+  stages (T-03), so an order staged late still leaves by its deadline while the loading of its last pallets fits in the
+  allowance; the worst order (seed 20261131) was staged 6708.5 s after its appointment, 491.5 s before its deadline, and
+  seed 20261130 ends with one order past its appointment and not staged.
+
+  The cost where lateness is not zero (SR-04's allowance of 7200 s hides it): with `margin` 0 lateness rises. In the
+  plant of `examples/plant_user_policy.py` (SR-01 with drawn demand, three hours, the same 17 orders) the mean lateness
+  is 29.4 s with `FifoPallet` and 13.0 s with `LowestLevelPallet`, against 6.6 and 8.2 s under `AssignAtRelease`; in
+  the tutorial's experiment (ten replications of three hours) `lateness_mean` is 19.48, 16.89 and 16.79 s for
+  `FifoPallet`, `NearestPallet` and `LowestLevelPallet`, against 11.70, 10.02 and 10.21 s; in SR-03A's survey under
+  random demand, over the 197 runs paired by seed that complete an order, 2.54 s against 1.82 s (a paired difference of
+  0.73 s, 95 % interval about ± 0.55 s; higher in 15 runs, lower in 2), the late share 0.019 against 0.017 (not
+  distinguishable), and the B mission time 59.8 s against 53.1 s (longer in 199 of 200 runs). The reference set keeps
+  `margin` 0 as worded (the controller's ruling of the review of the build, 2026-12-10); a `margin` in seconds starts
+  each retrieval that much earlier and is the remedy a user applies, at the cost of less time in the rack.
 
   What the estimate ignores: a B vehicle's travel to its first pallet (from a parking area or from other work);
   acceleration and deceleration (S-03); the B missions of other orders; the A missions, which under shared management
@@ -1670,7 +1685,8 @@ h_max     = the largest view.level_height(s), over every rack slot s
   (appointment 1800 s, release 600 s) has its start at 1405.2 s, against 600 s under `AssignAtRelease`, and orders 2 to
   4 at 2005.2, 2605.2 and 3205.2 s. SR-03A (`q` 6, `N_B` 2): 34.0 m, 1.7 m, `t_B` = 82.8 s, `rounds(6)` = 4, `T_B` =
   331.2 s (82.80000000000001 and 331.20000000000005 in floats). SR-04 (`q` 33, `N_B` 2): 60.3 m, 5.1 m, `t_B` = 149.0 s,
-  `rounds(33)` = 22, `T_B` = 3278 s: an order's start is 3278 s before its appointment, against its release 7200 s (`k`)
+  `rounds(33)` = 22, `T_B` = 3278 s (the lengths 60.300000000000004 in floats, `t_B` and `T_B` 149.0 and 3278.0
+  exactly): an order's start is 3278 s before its appointment, against its release 7200 s (`k`)
   before it under `AssignAtRelease`.
 
   The registry and the reference set: `REFERENCE_POLICIES` names it in the area-assignment slot, and
@@ -1684,7 +1700,9 @@ h_max     = the largest view.level_height(s), over every rack slot s
   with the evidence. (Worded on 2026-12-10, W96, before it is built.) As built and measured on 2026-12-10, on one
   platform (macOS arm64, CPython 3.14.3): SR-03A's survey under `AssignAtRetrievalStart` failed 0 of 201 runs at
   constant demand (`--seeds 20261129 9960200:9960400`) and 0 of 200 under random demand (`--random 9960400:9960600`),
-  none standing still, as under `AssignAtRelease` on the same commit (0 of 201 and 0 of 200); SR-04 to `t_1`, three
+  none standing still; under `AssignAtRelease` on the same commit 0 of 201 and 0 of 200, one run under random demand
+  (seed 9960534) labelled as standing still by the survey's rule as first written, a lull that W82 as amended does not
+  count; SR-04 to `t_1`, three
   seeds, ran to the end with no failure under both. The gate holds. The reference table (W93) still shows
   `AssignAtRelease` alone until it is regenerated with both.
 - **`EnergyAware` by its name (W97).** The missions slots give a mission to a free vehicle (F-14), and a vehicle on a
