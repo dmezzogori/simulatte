@@ -1,4 +1,4 @@
-"""The sizer of the plant, in exact fractions, and its report (companion S-01 to S-41, AC-24, AC-50)."""
+"""The sizer of the plant, in exact fractions, and its report (companion S-01 to S-42, AC-24, AC-50)."""
 
 from __future__ import annotations
 
@@ -120,7 +120,8 @@ def test_sr01_worked_sizing() -> None:
         "docks": F(123, 250),
         "staging": F(623, 500),
     }
-    assert report.warnings == ()
+    # SR-01 keeps its staging areas saturated (1.246, §16.1), which S-42 warns about; nothing else is warned.
+    assert [(p.rule, p.path, p.value) for p in report.warnings] == [("S-42", "utilizations.staging", "1.246")]
     config = report.config
     assert config is not None
     for name, path in COUNT_PATHS.items():
@@ -150,7 +151,7 @@ def test_sizing_carries_the_non_errors_of_validate_into_its_warnings() -> None:
     assert report.ok
     (warning,) = [p for p in report.warnings if p.rule == "G-36"]
     assert (warning.path, warning.severity) == ("network.cross_aisle_capacity", "warning")
-    assert run(sr01_sizing_base()).warnings == ()
+    assert {p.rule for p in run(sr01_sizing_base()).warnings} == {"S-42"}
 
 
 def test_ac50_sr01_from_decimal_text_and_the_float_control(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -319,7 +320,8 @@ def test_a_count_given_by_hand_below_its_estimate_is_kept_and_warned() -> None:
     config = sr01_config().replace("demand.order_interarrival_time", Dist.constant(60))
     report = run(config)
     assert report.ok
-    warned = {p.path: p for p in report.warnings}
+    # The nominal utilisations of this demand are above the threshold too (S-42, below); these are the S-40 ones.
+    warned = {p.path: p for p in report.warnings if p.rule == "S-40"}
     assert set(warned) == {
         "docks.N_docks",
         "production.N_lines",
@@ -328,13 +330,76 @@ def test_a_count_given_by_hand_below_its_estimate_is_kept_and_warned() -> None:
         "fleets.N_C",
         "warehouse.N_x",
     }
-    assert all(p.rule == "S-40" and p.severity == "warning" for p in report.warnings)
+    assert all(p.severity == "warning" for p in report.warnings)
     assert report.values["N_A_auto"] == 4
     assert "N_A_auto = 4" in warned["fleets.N_A"].constraint
     assert "required_capacity 150" in warned["warehouse.N_x"].constraint
     assert report.config is not None
     assert report.config.fleets.N_A == 1
     assert report.config.origin("fleets.N_A") == "given"
+
+
+def test_w99_a_utilisation_at_or_above_the_threshold_is_warned_with_its_value_and_the_threshold() -> None:
+    """S-42: SR-01's staging areas are at 623/500 (§16.1); the warning names the resource, the value, the threshold and
+    what the formulas do not guarantee, and changes neither the configuration nor the success of the sizing."""
+    report = run(sr01_sizing_base())
+    assert report.ok and report.config is not None
+    assert sizing.UTILIZATION_WARNING_THRESHOLD == F(17, 20)
+    [warning] = report.warnings
+    assert (warning.rule, warning.severity, warning.path, warning.value) == (
+        "S-42",
+        "warning",
+        "utilizations.staging",
+        "1.246",
+    )
+    assert "staging areas is 1.246" in warning.constraint
+    assert "at or above 0.85" in warning.constraint
+    assert "guarantee neither punctuality nor the absence of queues" in warning.constraint
+    assert report.config == run(sr01_sizing_base()).config  # a pure function of its inputs
+    assert report.config.origin("production.k") == "given"
+
+
+def test_w99_one_warning_for_each_utilisation_at_or_above_the_threshold_in_the_order_of_s41() -> None:
+    """The values of the sized plant that was measured late: C 0.98, docks 0.90, staging 0.91; the others are below."""
+    utilizations = {
+        "lines": F(1, 5),
+        "A": F(66, 100),
+        "B": F(61, 100),
+        "C": F(49, 50),
+        "docks": F(9, 10),
+        "staging": F(91, 100),
+    }
+    warnings = sizing._utilization_warnings(utilizations)
+    assert [(p.path, p.value) for p in warnings] == [
+        ("utilizations.C", "0.98"),
+        ("utilizations.docks", "0.9"),
+        ("utilizations.staging", "0.91"),
+    ]
+    assert all(p.rule == "S-42" and p.severity == "warning" for p in warnings)
+    assert "fleet C is 0.98" in warnings[0].constraint and "the docks is 0.9," in warnings[1].constraint
+    # A value with no finite decimal text is shown as the ratio and as three digits.
+    [third] = sizing._utilization_warnings({"A": F(8, 9)})
+    assert third.value == "8/9" and "is 8/9, about 0.889, at or above" in third.constraint
+
+
+def test_w99_a_utilisation_below_the_threshold_is_not_warned() -> None:
+    report = run(sr04_config())
+    assert report.ok
+    assert max(report.utilizations.values()) < sizing.UTILIZATION_WARNING_THRESHOLD
+    assert report.warnings == ()
+    assert sizing._utilization_warnings({"A": F(17, 20) - F(1, 1000), "docks": F(0)}) == []
+
+
+def test_w99_the_boundary_is_at_or_above(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A utilisation exactly at the threshold is warned, one a hair below is not (exact fractions, no rounding)."""
+    assert [p.value for p in sizing._utilization_warnings({"A": F(17, 20)})] == ["0.85"]
+    base = sr01_sizing_base()
+    staging = run(base).utilizations["staging"]
+    assert staging == F(623, 500)
+    monkeypatch.setattr(sizing, "UTILIZATION_WARNING_THRESHOLD", staging)
+    assert [p.path for p in run(base).warnings] == ["utilizations.staging"]
+    monkeypatch.setattr(sizing, "UTILIZATION_WARNING_THRESHOLD", staging + F(1, 10**9))
+    assert run(base).warnings == ()
 
 
 def test_k_above_l_min_after_sizing_is_an_error() -> None:
@@ -530,7 +595,7 @@ def test_a_sized_configuration_sized_again_names_the_origin_of_what_it_keeps() -
     )
     report = run(again)
     assert report.k_mode == "given"
-    warned = {p.path: p.constraint for p in report.warnings}
+    warned = {p.path: p.constraint for p in report.warnings if p.rule == "S-40"}
     assert {"production.k", "warehouse.N_x", "docks.N_docks", "fleets.N_A"} <= set(warned)
     for path, text in warned.items():
         assert "computed by an earlier sizing" in text, path
@@ -643,7 +708,7 @@ def test_distinct_parameters_per_fleet_with_mixed_counts() -> None:
     assert counts == {"N_docks": 3, "N_x": 2, "N_y": 1, "N_lines": 1, "N_A": 2, "N_B": 1, "N_C": 3}
     origins = {name: report.config.origin(path) for name, path in COUNT_PATHS.items()}
     assert {n for n, o in origins.items() if o == "computed"} == {"N_docks", "N_A", "N_C"}
-    assert {p.path for p in report.warnings} == {"fleets.N_B", "warehouse.N_x"}
+    assert {p.path for p in report.warnings if p.rule == "S-40"} == {"fleets.N_B", "warehouse.N_x"}
 
 
 def test_targets_and_demand_read_floats_through_exact() -> None:

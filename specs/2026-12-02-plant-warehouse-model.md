@@ -676,6 +676,15 @@ fail if the limit is reached
   assumes that an area is held from the release of its order until the end of loading, as under the reference
   policy `AssignAtRelease` (§15); the model itself frees an area at its last C pick-up (A-13). None of these values
   guarantees stability or the absence of backlogs.
+- **S-42.** (Added by W99, 2026-12-10.) The report warns, with severity `warning`, for each nominal utilisation of S-41
+  (`lines`, `A`, `B`, `C`, `docks`, `staging`) that is at or above 0.85 (the threshold, a constant of the sizer,
+  `UTILIZATION_WARNING_THRESHOLD`; the comparison is exact, so a value equal to it is warned). The warning is a
+  `Problem` with path `utilizations.<name>` and the value as decimal text, and its text gives the resource, the value
+  (also to three digits when it has no finite decimal text), the threshold, and that the formulas guarantee neither
+  punctuality nor the absence of queues (S-03). It is in the report's warnings after those of S-40, in the order of
+  S-41; it never changes the configuration and is never an error. The threshold is below the 0.90 (docks) and 0.98
+  (fleet C) of a sized plant that was late under the named policies, and it is a prompt to look at the plant, not a
+  boundary between plants that queue and plants that do not: SR-01's staging areas, 1.246 by design (§16.1), are warned.
 
 ## 5. Demand
 
@@ -1678,7 +1687,7 @@ defect S-02 excludes. Nominal values ignore acceleration, congestion and moves t
 not expected simulated times.
 
 **Staging areas are saturated.** The nominal staging utilisation of S-41 is (1200 + 295.2) / (600 × 2) = 623/500 =
-1.246: under `AssignAtRelease` an area is held for about `k` plus the loading time, while an order arrives every
+1.246 (S-42 warns of it): under `AssignAtRelease` an area is held for about `k` plus the loading time, while an order arrives every
 600 s and there are two areas. SR-01 keeps these values because it is a functional scenario of one hour, not a
 steady state: orders 1 and 2 get areas at their release (600 s and 1200 s) without waiting, and orders 3 to 5 wait
 for an area. Its acceptance rests on order 1 (AC-55); its horizon must not be extended without new values.

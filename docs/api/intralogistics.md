@@ -683,7 +683,7 @@ A `PlantConfig` is a frozen tree of the dataclasses below, read from and written
 
 ### Sizer
 
-`size(demand, targets, base)` computes the counts a configuration leaves out and an estimate of `k` in exact fractions (S-01 to S-41); `SizingReport` holds the configuration it completes and every intermediate value.
+`size(demand, targets, base)` computes the counts a configuration leaves out and an estimate of `k` in exact fractions (S-01 to S-42); `SizingReport` holds the configuration it completes and every intermediate value, and its warnings include one for each nominal utilisation at or above `UTILIZATION_WARNING_THRESHOLD` (0.85, S-42).
 
 ::: simulatte.intralogistics.plant.size
     options:

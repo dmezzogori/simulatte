@@ -1,8 +1,8 @@
-"""The sizer of the plant, in exact fractions, with its report (companion §4, S-01 to S-41; design W9).
+"""The sizer of the plant, in exact fractions, with its report (companion §4, S-01 to S-42; design W9).
 
 ``size(demand, targets, base)`` is a pure function: it fills the counts that ``base`` does not give and ``k`` when it is
 omitted, and reports every input, every intermediate value, the warehouse candidates, the iterations of ``k``, the
-nominal utilisations, the warnings and the errors (S-40, S-41). Every decimal is read through ``exact`` (S-02), looked
+nominal utilisations, the warnings and the errors (S-40 to S-42). Every decimal is read through ``exact`` (S-02), looked
 up at each call in this module and, for the warehouse dimensions, in ``geometry``; every ceiling, floor and square root
 is taken on a ``Fraction``. No float decides a count, a comparison or a search bound.
 
@@ -246,7 +246,7 @@ class Targets:
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# The report (S-40, S-41)
+# The report (S-40 to S-42)
 
 
 @dataclass(frozen=True)
@@ -285,7 +285,7 @@ def _jsonable(value: Any) -> Any:
 
 @dataclass(frozen=True)
 class SizingReport:
-    """What the sizer did (S-40, S-41). ``config`` is None when an error leaves no configuration; ``inputs`` holds
+    """What the sizer did (S-40 to S-42). ``config`` is None when an error leaves no configuration; ``inputs`` holds
     every input as decimal text by dotted path; ``values`` every intermediate value by the companion's name (integer
     results as ``Fraction``s of denominator 1)."""
 
@@ -600,6 +600,45 @@ _ORIGIN_TEXT = {"given": "given by hand", "computed": "computed by an earlier si
 """How a warning names the origin of a value it keeps (X-10): a value already in the configuration is kept whatever
 its origin (P3-D5), and the text says where it came from."""
 
+UTILIZATION_WARNING_THRESHOLD = Fraction(17, 20)
+"""A nominal utilisation at or above this value is warned about (S-42, W99): 0.85. The formulas are nominal, so no
+value of it separates a plant that queues from one that does not; 0.85 is below the 0.90 and 0.98 of a sized plant
+that was measured late under the reference policies."""
+
+_UTILIZATION_NAMES = {
+    "lines": "the production lines",
+    "A": "fleet A",
+    "B": "fleet B",
+    "C": "fleet C",
+    "docks": "the docks",
+    "staging": "the staging areas",
+}
+
+
+def _utilization_warnings(utilizations: Mapping[str, Fraction]) -> list[Problem]:
+    """One warning for each nominal utilisation at or above ``UTILIZATION_WARNING_THRESHOLD`` (S-42), in the order of
+    S-41; the configuration is not changed."""
+    threshold = decimal_text(UTILIZATION_WARNING_THRESHOLD)
+    warnings: list[Problem] = []
+    for name, value in utilizations.items():
+        if value < UTILIZATION_WARNING_THRESHOLD:
+            continue
+        text = decimal_text(value)
+        thousandths = (value * 1000 + Fraction(1, 2)) // 1  # the display rounds, the comparison above is exact
+        shown = text if "/" not in text else f"{text}, about {thousandths // 1000}.{thousandths % 1000:03d}"
+        warnings.append(
+            Problem(
+                f"utilizations.{name}",
+                text,
+                f"the nominal utilisation of {_UTILIZATION_NAMES[name]} is {shown}, at or above {threshold}, the "
+                "threshold of this warning; the formulas are nominal and guarantee neither punctuality nor the "
+                "absence of queues; the configuration is not changed",
+                "S-42",
+                "warning",
+            )
+        )
+    return warnings
+
 
 def _problem(path: str, value: Any, constraint: str, rule: str) -> Problem:
     return Problem(path, "missing" if value is None else _text(value), constraint, rule, "error")
@@ -652,7 +691,7 @@ def _k_mode(base: PlantConfig) -> KMode:
 
 
 def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingReport:
-    """Size ``base`` for ``demand`` against ``targets`` (S-01 to S-41).
+    """Size ``base`` for ``demand`` against ``targets`` (S-01 to S-42).
 
     ``base`` is validated with the counts and ``k`` allowed absent; its errors are returned without sizing, and so
     are a missing ``search_radius`` when the warehouse is computed (X-04, S-21) and a ``demand.Q`` that differs from
@@ -660,7 +699,8 @@ def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingRe
     below its nominal estimate (S-40); an absent one is computed (``N_x`` and ``N_y`` together). ``k`` (S-30, S-31,
     S-32) is used as present; omitted with the warehouse given, it is estimated once; omitted with the warehouse
     computed, it is iterated to a fixed point from ``k_initial`` and a failure reports the iterations and no ``k``.
-    ``L_min >= k`` is checked after (S-33). The returned configuration has every count and ``k`` filled, the computed
+    ``L_min >= k`` is checked after (S-33). Each nominal utilisation at or above ``UTILIZATION_WARNING_THRESHOLD`` is
+    warned (S-42). The returned configuration has every count and ``k`` filled, the computed
     ones with origin ``computed``, the targets that differ from the configuration written back as given, and its
     defaults filled (X-10, X-14; a parking capacity takes its computed vehicle count, §2.6); it is None after any
     error.
@@ -743,6 +783,7 @@ def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingRe
         "docks": val["t_dock_nominal"] / (demand.T * counts["N_docks"]),
         "staging": (k + demand.Q * val["t_cycle_C"]) / (demand.T * sizer.p * counts["N_docks"]),
     }
+    warnings += _utilization_warnings(utilizations)
     config = None if errors else _configured(base, sizer, counts, k, targets)
     return SizingReport(
         config,
