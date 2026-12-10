@@ -163,8 +163,10 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   the places held, taken or reserved for a vehicle on its way, on the map and in the Overview; their Overview line gives
   the count of reserved places and the click detail names the vehicles that hold them and a station's queued requests.
   A plant's yard and orders are shown: the count `yard · N trucks` beyond the closed ends of the docks (and a small
-  truck beside it at true size), a dock's count that names the order its truck serves and its progress
-  (`order-1 · 4 / 5`), and in the Overview a Yard section (the trucks waiting and for how long) and an Orders section
+  truck in outline beside it at true size), with how many of its trucks are past their order's appointment
+  (`yard · 2 trucks · 2 overdue`, then in amber), a dock's count that names the order its truck serves and its progress
+  (`order-1 · 4 / 5`), a trailer that fills by that progress, so a truck whose order is complete looks full, a dock's
+  or staging area's count in amber while its order is past its deadline, and in the Overview a Yard section (the trucks waiting and for how long) and an Orders section
   (the open orders with their state, appointment, area, dock, pallets staged and loaded and whether they are late, and
   the orders completed so far); the click detail of a dock, a staging area and a truck names their orders. The map has a
   **Legend**, a panel beside the map that the toolbar's button shows and hides (remembered by the viewer; the offline

@@ -108,6 +108,13 @@ label}`; Studio shows its open requests and no yard or orders.
   entity); the fit reserves room for it on that side. A truck at a dock is a violet trailer with a dark cab and a
   windscreen at the dock's closed end, filling with brown from the cab; an empty dock is its bracket alone. The dock's
   count is the order's progress, `order-1 · 4 / 5`, or the truck's label and bed count without an order.
+- **Map, after Task 6** (the coordinator's follow-up of 2026-12-10): the trailer fills by its order's progress,
+  `loaded / quantity` clamped to 0..1, so a truck whose order is complete looks full; by its bed without an order or a
+  recorded quantity. The yard's mark is a truck in outline, 34 by 12 px (a long trailer, a 3 px gap, a cab of 8 px with
+  a windscreen line), nothing filled. A dock's count is amber (`PALETTE.waitingText`) while its truck's order is past
+  its deadline, a staging area's while the order it holds is; the yard's text adds ` · K overdue` for the trucks past
+  their order's appointment and is then amber, its mark too (`PALETTE.waiting`). All from the recorded state and the
+  frame's time (`time > deadline`, `time > appointment`).
 - **Details**: a dock names the order at it and the orders of its areas; a staging area the order it holds; a truck
   its order; a rack says that it is the two faces of one aisle and that at true size a band's rows are its levels,
   level 0 by the aisle (only where the map draws it so).
@@ -124,9 +131,11 @@ rack's detail; the legend beside the plant. What still looks wrong to a first-ti
 
 - The trailer fills by the bed (4 of 33 positions) while the count beside it says `order-1 · 4 / 5`: a truck about to
   leave looks nearly empty. This is the controller's ruling (the trailer is drawn to scale); the guide and the legend
-  say it.
-- The yard's truck mark at true size (24 x 10 px) reads more like a battery than a truck.
-- Lateness is in the Overview and the details only; nothing on the map marks a late order.
+  say it. (Changed by Task 6: the trailer fills by the order's progress.)
+- The yard's truck mark at true size (24 x 10 px) reads more like a battery than a truck. (Changed by Task 6: a truck
+  in outline, 34 x 12 px.)
+- Lateness is in the Overview and the details only; nothing on the map marks a late order. (Changed by Task 6: amber
+  counts and the yard's overdue trucks.)
 - Zoomed out, a rack group fills from its back edge; at true size level 0 is by the aisle, so the same pallets change
   side at the detail threshold (issue #117).
 - At true size the plant's labels are crowded (node ids over staging cells; final review C9, deferred).
@@ -171,6 +180,7 @@ panel outside `pnpm test:browser`'s viewer spec; the legend in presentation mode
 - The counts are named `completed` and `completed_late`, not `orders_completed`, which is a windowed KPI.
 - `staged` counts drop-offs since the assignment (progress), not what stands in the area now.
 - The dock's count with an order is the order's progress; the trailer's fill stays the bed's, drawn to scale.
+  Superseded by the coordinator's follow-up of 2026-12-10 (Task 6): the trailer fills by the order's progress.
 - The legend is a panel beside the map, not over it (the overlay hid the docks it explains).
 - `stripesOf` calls `rackStriped`: for a rack without its recorded constants at true size with a merge factor above 1,
   `frameRack` now marks group boundaries rather than every vertical, as its fill already did. Every 0.19.0 rack records
@@ -212,7 +222,7 @@ Several pins here depend on round A's files and must be refreshed on the rebased
 ## Open, for whom
 
 - Follow-ups (the coordinator, as issues if accepted): a subclass kind of `Coordinator` inheriting its base kind's
-  touches; a fixed widest yard text for the fit; the yard mark's look; marking a late order on the map; the plant
+  touches; a fixed widest yard text for the fit (more pressing now that the text grows with ` · K overdue`); the plant
   guide's and companion's sentences above (round A); the legend's presentation mode and its Firefox and WebKit checks;
   the `test_determinism.py` assertion over four plant event types rather than every domain event; the stale catalogs of
   the four unrelated trace fixtures.
