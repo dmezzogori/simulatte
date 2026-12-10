@@ -1102,9 +1102,9 @@ generator's acceptance cases AC-15, AC-27 to AC-29, AC-31, AC-35, AC-39 and AC-4
 
 Davide reviewed the release interactively on 2026-12-10, running the plant from the guide in scripts of his own. The
 rulings that followed are recorded in `ruling-2026-12-10-interactive-review.md`, the maintainer's file kept outside the
-repository with the review's notes and scripts, which is the source of this section: its rulings are W94 to W100,
-entered here in id order as each is built, with what was found and what was built. W100 (the trace records the yard
-and the orders) is built by another session (round B, Studio) and its row is entered with that build.
+repository with the review's notes and scripts, which is the source of this section: its rulings are W94 to W101,
+entered here in id order, each with what was found and what was built. W100 (the trace records the yard and the
+orders) was built by review round B, with Studio's yard, orders and legend, and its row entered with that build.
 
 | Decision | As built |
 |---|---|
