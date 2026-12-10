@@ -15,7 +15,7 @@ import {
   type WaitLine,
 } from "./model";
 import { finite, finiteTime, named, object, quantitiesOf, strings, text, type Fields } from "./read";
-import { COORDINATORS } from "./shipping";
+import { coordinatorsOf } from "./shipping";
 
 /** Where a vehicle is on the map and the arc it is on, when it has a motion. */
 export interface VehiclePlace {
@@ -272,10 +272,15 @@ export function summarizeTraffic(vehicles: readonly VehicleItem[], state: Readon
   };
 }
 
-/** The open transport requests of the frame (W64): the ids of the `requests` of every coordinator, each once, in natural order. */
-export function openRequests(state: Readonly<Record<string, Fields>>): string[] {
+/**
+ * The open transport requests of the frame (W64): the ids of the `requests` of every coordinator, each once, in natural
+ * order. `coordinators` are the frame's coordinators (`coordinatorsOf`).
+ */
+export function openRequests(
+  state: Readonly<Record<string, Fields>>,
+  coordinators: readonly string[] = coordinatorsOf(state),
+): string[] {
   const ids = new Set<string>();
-  for (const fields of Object.values(state))
-    if (COORDINATORS.has(String(fields["$kind"]))) for (const id of strings(fields["requests"])) ids.add(id);
+  for (const coordinator of coordinators) for (const id of strings(state[coordinator]!["requests"])) ids.add(id);
   return [...ids].sort(naturalCompare);
 }

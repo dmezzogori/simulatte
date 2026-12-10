@@ -54,6 +54,16 @@ export interface Shipping {
 /** The kinds of a coordinator: the generic one and, from W100, a plant's (a plant recorded before W100 has a `coordinator`). */
 export const COORDINATORS: ReadonlySet<string> = new Set(["coordinator", "plant_coordinator"]);
 
+/**
+ * The ids of the frame's coordinators, in natural order: found once per frame by the projector and handed to
+ * `shippingOf` and `openRequests`, so that the state is scanned for them once.
+ */
+export function coordinatorsOf(state: Readonly<Record<string, Fields>>): string[] {
+  const ids: string[] = [];
+  for (const id in state) if (COORDINATORS.has(String(state[id]!["$kind"]))) ids.push(id);
+  return ids.sort(naturalCompare);
+}
+
 function orderOf(id: string, v: unknown, time: number): OrderItem {
   const r = object(v);
   const deadline = finite(r["deadline"]);
@@ -78,18 +88,19 @@ function orderOf(id: string, v: unknown, time: number): OrderItem {
 /**
  * The yard and the open orders of the frame: those of the first coordinator, in natural order of id, that records a
  * `yard` list or an `orders` map (the plant's, W100); null when none does, as in any recording made before W100. A
- * time that is not finite is read as 0, as for the vehicles' waits.
+ * time that is not finite is read as 0, as for the vehicles' waits. `coordinators` are the frame's coordinators in
+ * natural order (`coordinatorsOf`).
  */
-export function shippingOf(state: Readonly<Record<string, Fields>>, frameTime: number): Shipping | null {
+export function shippingOf(
+  state: Readonly<Record<string, Fields>>,
+  frameTime: number,
+  coordinators: readonly string[] = coordinatorsOf(state),
+): Shipping | null {
   const time = finiteTime(frameTime);
-  const id = Object.keys(state)
-    .filter((key) => {
-      const fields = state[key]!;
-      return (
-        COORDINATORS.has(String(fields["$kind"])) && (Array.isArray(fields["yard"]) || Object.hasOwn(fields, "orders"))
-      );
-    })
-    .sort(naturalCompare)[0];
+  const id = coordinators.find((key) => {
+    const fields = state[key]!;
+    return Array.isArray(fields["yard"]) || Object.hasOwn(fields, "orders");
+  });
   if (id === undefined) return null;
   const fields = state[id]!;
   const yard = (Array.isArray(fields["yard"]) ? fields["yard"] : []).flatMap((entry): YardTruck[] => {
