@@ -168,6 +168,58 @@ jobs:
           test "$code" -eq 2
           echo "$output" | grep -qF "SSH workers from a Windows coordinator are untested in 0.17"
 
+  # The release on Windows: the intralogistics, layout and plant tests, the plant examples as scripts and the docs'
+  # runnable blocks, on the interpreters of the Windows entries of `execution-native` (3.14 and 3.15). It is a lane of
+  # its own because these tests are most of the suite, and it runs them in two parts. No coverage is measured here
+  # (`--no-cov`): the Linux lanes enforce the floor on the same lines. The per-test timeout of `pyproject.toml` applies.
+  release-windows:
+    name: release on Windows (${{ matrix.part }}, Python ${{ matrix.python }})
+    runs-on: windows-latest
+    # Measured on CPython 3.14 with `--no-cov`, serially, on bigboss at 16f7bc1f plus the Windows changes of this lane
+    # (the load average was 3 to 7, another session was running tests): the whole set of 6,649 tests took 1,732 s,
+    # `tests/intralogistics/plant` 834 s (1,402 tests), `tests/layout` and `tests/test_docs_run_blocks.py` 47 s, so
+    # `tests/intralogistics` without `plant/` is about 850 s by difference and the longer part about 880 s. CI ran about
+    # 1.6 times slower than bigboss on Linux (see `test`) and one lane varies by up to 1.45 times, which makes 880 x 1.6
+    # x 1.45 = 2,040 s (34 minutes) on Linux. A Windows runner is slower than a Linux one in process starts and file
+    # work, and the lane has not run yet, so the margin is 2 times: 68 minutes, plus about 7 minutes of set-up and the
+    # examples. The limit is 90 minutes. Revise it when the lane has run.
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.14", "3.15"]
+        part: [intralogistics, plant-layout-docs]
+        include:
+          - part: intralogistics
+            tests: tests/intralogistics --ignore=tests/intralogistics/plant
+          - part: plant-layout-docs
+            tests: tests/intralogistics/plant tests/layout tests/test_docs_run_blocks.py
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          enable-cache: true
+      - name: Install Python and every extra
+        run: uv sync --dev --all-extras --python ${{ matrix.python }} --frozen
+      - name: Tests
+        shell: bash
+        env:
+          MPLBACKEND: Agg
+        run: uv run --python ${{ matrix.python }} --all-extras pytest ${{ matrix.tests }} --no-cov
+      - name: Plant examples as scripts
+        # Each takes under 2 s on bigboss; the step is bounded by its own limit.
+        if: matrix.part == 'plant-layout-docs'
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          for example in plant_warehouse plant_reference plant_user_policy; do
+            echo "::group::$example"
+            uv run --python ${{ matrix.python }} --all-extras python "examples/$example.py"
+            echo "::endgroup::"
+          done
+
   # TypeScript conformance reader (gate G2): the studio trace package reads the committed trace fixtures
   # and must reproduce the states the Python reader wrote into their expected JSON.
   trace-ts:
