@@ -1113,7 +1113,7 @@ P(mono)              = Σ_z w_z × P(mono | z)
 - **A-30.** The expected positions of an order of quantity q are the first q of the sequence: columns 11, 10, …, 1,
   and in each column rows 3, 2, 1. The last column used may be partial. Each expected position records, apart from
   its occupancy, its destination mission, whether its drop-off has happened and whether its pick-up has happened.
-  Each drop-off for the order in its area is recorded by `order.staged`, just after the drop-off's `pallet.moved`
+  Each drop-off of a pallet committed to the order in its area is recorded by `order.staged`, just after the drop-off's `pallet.moved`
   and before a column it completes opens the next, and counted in the order's `staged`, which never decreases; the
   area's own count says what stands in it now. (Added on 2026-12-10, W100.)
 - **A-31.** The open column for drop-offs is column 11 from the assignment; each next column of the sequence opens
@@ -1164,10 +1164,13 @@ P(mono)              = Σ_z w_z × P(mono | z)
   the trucks waiting for a dock (T-01), each `{order, arrival}`, by arrival, then order sequence; `orders`, the open
   orders by id, each with its `state` (the furthest of `issued`, `released`, `assigned`, `in_yard`, `at_dock`),
   `appointment`, `deadline`, `release`, `quantity`, `staged` (A-30) and `loaded` so far, `area`, `dock`, `area_freed`
-  (A-13), `truck_arrival` and `truck`; and the counts `completed` and `completed_late`. `truck.yard_arrived` (T-01)
-  puts the order's record and inserts the truck into `yard`; `truck.admitted` (T-03) puts the record with its truck
-  and removes it from `yard`; `order.loaded` follows the `pallet.moved` of each drop-off into the order's truck (T-06)
-  and counts it in `loaded`; `order.completed` (T-07) deletes the record and sets the counts. Only what has happened is
+  (A-13), `truck_arrival` and `truck`; and the counts `completed` and `completed_late`. Each of these events changes
+  that state: `order.issued`, `order.released` and `order.assigned` put the order's record; `area.freed` (A-13) puts
+  it with `area_freed` true; `order.staged` (A-30) puts it with `staged` one higher; `truck.yard_arrived` (T-01) puts
+  it and inserts the truck into `yard`; `truck.admitted` (T-03) puts it with its truck and removes the truck from
+  `yard`; `order.loaded` follows the `pallet.moved` of each drop-off into the order's truck (T-06) and puts it with
+  `loaded` one higher; `order.completed` (T-07) deletes it and sets the counts. `request.opened` and
+  `request.closed` change `requests`. Only what has happened is
   recorded (W76): a truck's arrival is not in the state before the truck reaches the yard, and no event marks a
   deadline, so an open order is late when the time is past its deadline. `completed` counts the orders completed
   since the start of the run, warm-up included, and `completed_late` those of them whose `loading_end` is after their
