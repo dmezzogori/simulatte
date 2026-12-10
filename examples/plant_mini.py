@@ -1,30 +1,21 @@
-"""A mini warehouse: SR-01's plant, a drawn demand, named policies, three hours, recorded for Studio."""
+"""A mini warehouse: SR-01's plant and orders, named policies, three hours, recorded for Studio."""
 
 from simulatte import TraceRecorder
 from simulatte.intralogistics.plant import (
     Dist,
-    Profiles,
+    FixedComposer,
     build_plant,
     builtin_demand,
     plant_controller,
     plant_environment,
-    prepare_demand,
     sr01_config,
 )
 
-# SR-01: one line, 24 rack slots, one dock, one vehicle per fleet. The demand is drawn instead of fixed: twelve SKUs in
-# four automatic profiles, an order of 6 pallets about every 15 minutes, due 20 minutes after it is issued.
+# SR-01: one line, 24 rack slots, one dock, one vehicle per fleet, an order of 6 pallets (4 of S1, 2 of S2) per arrival.
+# Two overrides: an order every 900 s, not 600 s, which saturates the staging areas, and a run of three hours.
 config = sr01_config().with_overrides(
-    {
-        "demand.skus": None,
-        "demand.sku_count": 12,
-        "demand.composition": Profiles.automatic(),
-        "demand.order_interarrival_time": Dist.exponential(900),
-        "run.observation_duration": 3 * 3600,
-    }
+    {"demand.order_interarrival_time": Dist.constant(900), "run.observation_duration": 3 * 3600}
 )
-config = prepare_demand(config).config  # construct and calibrate the profiles once
-
 controller = plant_controller(
     area_assignment="AssignAtRetrievalStart",
     storage="RandomNearestSlot",
@@ -37,7 +28,7 @@ controller = plant_controller(
 )
 env = plant_environment(config)
 TraceRecorder(env, "plant_mini.simtrace", level="full")  # before the build, to record the whole run
-plant = build_plant(env, config, controller=controller, demand=builtin_demand())
+plant = build_plant(env, config, controller=controller, demand=builtin_demand(composer=FixedComposer()))
 collectors = plant.attach_kpis()
 plant.run()
 env.close()  # the trace file is complete only after this; open it with `simulatte view plant_mini.simtrace`

@@ -13,7 +13,7 @@ See also: [Intralogistics API](../api/intralogistics.md)
 | [Advanced](#advanced) | 16 nodes (manual) | 5 | 5 | 4 buffers, battery lifecycle, charging slot, replenishment process, `FleetKPIs`, plots |
 | [Traffic](#traffic) | 13 nodes (manual) | 3 | 1 | `ReservationController`, `FastestRouter`, a passing place, `TrafficKPIs` |
 | [Components](#components) | 54 nodes (manual) | 6 | 1 | `Stand`, `Rack` with levels, `StagingArea` rows as lanes, `Dock` and `Truck`, three fleets, `WaitOnly` |
-| [Plant mini](#plant-mini) | 124 nodes (generated) | 3 | 12 | `sr01_config()`, `Profiles.automatic()`, `plant_controller` with registry names, `TraceRecorder`, `simulatte view` |
+| [Plant mini](#plant-mini) | 124 nodes (generated) | 3 | 2 | `sr01_config()`, `FixedComposer`, `plant_controller` with registry names, `TraceRecorder`, `simulatte view` |
 | [Plant warehouse](#plant-warehouse) | 124 nodes (generated) | 3 | 2 | `PlantConfig`, `size`, a policy for every plant slot, `DemandTrace`, `attach_kpis()`, `WaitOnly` |
 | [Plant reference](#plant-reference) | 124 nodes (generated) | 3 | 12 | `prepare_demand`, `builtin_demand()`, `DemandReport`, `plant_controller` with registry names |
 | [Plant user policy](#plant-user-policy) | 124 nodes (generated) | 3 | 12 | a retrieval policy of your own among named ones, a demand trace written and replayed |
@@ -1744,11 +1744,11 @@ if __name__ == "__main__":
 
 **File:** [`examples/plant_mini.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/plant_mini.py)
 
-A mini warehouse in one short script: SR-01 of the plant model (one production line, a rack block of 24 slots, a dock with two staging areas, one vehicle in each of the three fleets) with twelve SKUs in four automatic profiles and an order of 6 pallets about every 15 minutes, every slot filled by a named reference policy, run for three simulated hours. It is also the [plant guide's](../guides/plant.md#a-first-plant) first plant.
+A mini warehouse in one short script: SR-01 of the plant model (one production line, a rack block of 24 slots, a dock with two staging areas, one vehicle in each of the three fleets) with its own orders (4 pallets of S1 and 2 of S2) one every 900 s, every slot filled by a named reference policy, run for three simulated hours. It is also the [plant guide's](../guides/plant.md#a-first-plant) first plant.
 
 **What it demonstrates:**
 
-- **A public reference configuration with a drawn demand** --- `sr01_config()` with its demand replaced through `with_overrides`, the profiles given by the short form `Profiles.automatic()` and constructed once by `prepare_demand`
+- **A public reference configuration** --- `sr01_config()` with two overrides (`with_overrides`: the interarrival time and the length of the run) and its orders from `builtin_demand(composer=FixedComposer())`
 - **Policies by name** --- `plant_controller` with the reference set of the registry, the area assignment being `AssignAtRetrievalStart`
 - **The plant's KPIs** --- `attach_kpis()` before the run, then the orders completed, the late share and the utilisation of each fleet
 - **A recording for Studio** --- a `TraceRecorder` on the environment before `build_plant` and `env.close()` after the run write `plant_mini.simtrace` to the current directory; open it with `simulatte view plant_mini.simtrace` (the `studio` extra)
@@ -1756,14 +1756,14 @@ A mini warehouse in one short script: SR-01 of the plant model (one production l
 **Output:**
 
 ```
-t = 10800 s; 13 orders issued, 8 completed
+t = 10800 s; 11 orders issued, 9 completed
 late share 0.0, mean lateness 0.0 s
-fleet A: utilisation 0.21
-fleet B: utilisation 0.33
-fleet C: utilisation 0.22
+fleet A: utilisation 0.23
+fleet B: utilisation 0.35
+fleet C: utilisation 0.24
 ```
 
-The orders are drawn, so on another platform the counts can differ. The script takes about a second.
+The script takes about a second. The orders of the next examples are drawn from profiles.
 
 **Run it:**
 
@@ -1775,33 +1775,24 @@ uv run --extra studio simulatte view plant_mini.simtrace
 The block below is the script as it stands. It has no Run button: the browser's Python cannot start the thread that writes the trace.
 
 ```python
-"""A mini warehouse: SR-01's plant, a drawn demand, named policies, three hours, recorded for Studio."""
+"""A mini warehouse: SR-01's plant and orders, named policies, three hours, recorded for Studio."""
 
 from simulatte import TraceRecorder
 from simulatte.intralogistics.plant import (
     Dist,
-    Profiles,
+    FixedComposer,
     build_plant,
     builtin_demand,
     plant_controller,
     plant_environment,
-    prepare_demand,
     sr01_config,
 )
 
-# SR-01: one line, 24 rack slots, one dock, one vehicle per fleet. The demand is drawn instead of fixed: twelve SKUs in
-# four automatic profiles, an order of 6 pallets about every 15 minutes, due 20 minutes after it is issued.
+# SR-01: one line, 24 rack slots, one dock, one vehicle per fleet, an order of 6 pallets (4 of S1, 2 of S2) per arrival.
+# Two overrides: an order every 900 s, not 600 s, which saturates the staging areas, and a run of three hours.
 config = sr01_config().with_overrides(
-    {
-        "demand.skus": None,
-        "demand.sku_count": 12,
-        "demand.composition": Profiles.automatic(),
-        "demand.order_interarrival_time": Dist.exponential(900),
-        "run.observation_duration": 3 * 3600,
-    }
+    {"demand.order_interarrival_time": Dist.constant(900), "run.observation_duration": 3 * 3600}
 )
-config = prepare_demand(config).config  # construct and calibrate the profiles once
-
 controller = plant_controller(
     area_assignment="AssignAtRetrievalStart",
     storage="RandomNearestSlot",
@@ -1814,7 +1805,7 @@ controller = plant_controller(
 )
 env = plant_environment(config)
 TraceRecorder(env, "plant_mini.simtrace", level="full")  # before the build, to record the whole run
-plant = build_plant(env, config, controller=controller, demand=builtin_demand())
+plant = build_plant(env, config, controller=controller, demand=builtin_demand(composer=FixedComposer()))
 collectors = plant.attach_kpis()
 plant.run()
 env.close()  # the trace file is complete only after this; open it with `simulatte view plant_mini.simtrace`
