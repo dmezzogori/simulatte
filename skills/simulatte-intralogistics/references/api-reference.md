@@ -1258,8 +1258,14 @@ ends every duration-based KPI is absent.
 
 ### Events
 
-`order.issued`, `order.released`, `order.assigned`, `order.completed`, `batch.assigned`, `production.started`,
-`production.finished`, `batch.completed`, `column.opened`, `column.done`, `area.freed`, `commitment.made`,
-`commitment.released`, `truck.yard_arrived`, `truck.admitted`, `dedication.started`, `dedication.ended` (classes in
-`simulatte.intralogistics.plant.events`, exported by the package). The four production events change the state of the
-`production_line` entity (`state`, `batch`, `since`, `until`).
+`order.issued`, `order.released`, `order.assigned`, `order.staged`, `order.loaded`, `order.completed`,
+`batch.assigned`, `production.started`, `production.finished`, `batch.completed`, `column.opened`, `column.done`,
+`area.freed`, `commitment.made`, `commitment.released`, `truck.yard_arrived`, `truck.admitted`, `dedication.started`,
+`dedication.ended` (classes in `simulatte.intralogistics.plant.events`, exported by the package). The four production
+events change the state of the `production_line` entity (`state`, `batch`, `since`, `until`). The plant's coordinator,
+id `coordinator`, is of kind `plant_coordinator` (W100): besides the open transport `requests` it records `yard` (the
+trucks waiting, each `{order, arrival}`), `orders` (the open orders by id, each with its `state`, times, `quantity`,
+`staged`, `loaded`, `area`, `dock`, `truck`) and the counts `completed` and `completed_late` since the start of the
+run. The order events, `area.freed`, `truck.yard_arrived` and `truck.admitted` change that state; `order.staged` and
+`order.loaded` follow the `pallet.moved` of a drop-off for the order in its area and into its truck. Orders stay plain
+objects.
