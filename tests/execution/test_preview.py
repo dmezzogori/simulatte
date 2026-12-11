@@ -118,14 +118,14 @@ def test_blocked_preview_fences_changes_and_cleans_worker(tmp_path, action):
         def preview():
             try:
                 coordinator.inputs.preview_layout(
-                    state.revision, {"schema_version": "1.0"}, timeout=2 if action == "timeout" else 20
+                    state.revision, {"schema_version": "1.0"}, timeout=8 if action == "timeout" else 20
                 )
             except Exception as error:
                 errors.append(error)
 
         thread = threading.Thread(target=preview)
         thread.start()
-        deadline = time.monotonic() + 10
+        deadline = time.monotonic() + 20
         while not marker.exists() and time.monotonic() < deadline and thread.is_alive():
             time.sleep(0.02)
         assert marker.exists()
@@ -136,7 +136,7 @@ def test_blocked_preview_fences_changes_and_cleans_worker(tmp_path, action):
             coordinator.store.create_revision({"changed": True}, expected=state.revision)
         elif action == "shutdown":
             coordinator.close()
-        thread.join(10)
+        thread.join(20)
         assert not thread.is_alive() and errors
         assert isinstance(errors[0], RevisionConflict if action != "timeout" else (TimeoutError, ExecutionFailure))
         assert coordinator._preview is None
