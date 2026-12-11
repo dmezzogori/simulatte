@@ -395,6 +395,11 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     fitted zoom, the yard is text and cannot be clicked, the Orders list is sorted by id, the legend does not show
     staging areas, parking areas, charging stations, stands and production lines, and the offline player draws a box
     for a trace with no KPIs (`{"kpis": {}}`).
+  - Ctrl-C on `simulatte view` ends with a traceback instead of a quiet exit (`cli.py`, around the call of `serve`).
+  - Some exports have no API directive in `docs/api/`: 10 of `simulatte.intralogistics` (among them `BUSY_STATES`,
+    `Operation`, `create_pallet`, `remove_pallet`, `live_pallets` and `register_rules`) and 22 of
+    `simulatte.intralogistics.plant` (its trigger, slot and trace constants such as `PERMITTED` and `REFERENCE_POLICIES`,
+    and `BatchState`, `LineState`, `MissionType` and `NodeRole`).
 - **Windows (W95).** CI runs the intralogistics, layout and plant tests, the five plant examples as scripts and the docs'
   runnable blocks on Windows with CPython 3.12, 3.14 and 3.15 (the lane `release-windows`, two parts, no coverage, a limit
   of 90 minutes, the longest part measured in the five runs that have the 3.12 jobs, 58 min 43 s, times 1.45). The installation page and the plant tutorial give the commands

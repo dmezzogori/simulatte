@@ -2571,7 +2571,7 @@ Trace hash, second run: sha256:fdf8658fcc897912697cbf778ee396ee9f5c65f3a4eb5e9e5
 The two traces are equal: True
 KPI over the window                   FifoPallet   LowestLevel
 orders due                                  17.0          17.0
-orders completed                            17.0          17.0
+due orders completed                        17.0          17.0
 mean lateness (s)                           11.3          10.9
 A missions                                 126.0         127.0
 B missions                                 110.0         111.0
@@ -2810,7 +2810,7 @@ def main() -> None:
     print(f"{'KPI over the window':<34}{'FifoPallet':>14}{'LowestLevel':>14}")
     for name, label in (
         ("orders_due", "orders due"),
-        ("orders_due_completed", "orders completed"),
+        ("orders_due_completed", "due orders completed"),
         ("lateness_mean", "mean lateness (s)"),
         ("a_missions", "A missions"),
         ("b_missions", "B missions"),

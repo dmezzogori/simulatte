@@ -214,7 +214,7 @@ def main() -> None:
     print(f"{'KPI over the window':<34}{'FifoPallet':>14}{'LowestLevel':>14}")
     for name, label in (
         ("orders_due", "orders due"),
-        ("orders_due_completed", "orders completed"),
+        ("orders_due_completed", "due orders completed"),
         ("lateness_mean", "mean lateness (s)"),
         ("a_missions", "A missions"),
         ("b_missions", "B missions"),
