@@ -338,9 +338,12 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   commands for a checkout (a project, the editable install, `Copy-Item`, an example and the here-string piped to
   `uv run python -`), and the docs tests execute the installation page's `record.py`. Text files are read and written as UTF-8: the layout schema and Studio's
   bundled manifests, which Windows read in the system's code page on Python 3.12 to 3.14, and the tests' own files. The
-  benchmarks that bound a run by wall-clock time (`plant_load.py`, `plant_deadlock_survey.py`, `plant_policy_safety.py`,
-  `plant_reference_table.py`, `plant_realistic_seeds.py`, `layout_safety.py`, `lane_safety.py`) use `SIGALRM` and run
-  on POSIX only.
+  benchmarks that bound a run by wall-clock time in its own process (`plant_load.py`, `plant_deadlock_survey.py`,
+  `plant_policy_safety.py`, `layout_safety.py`, `lane_safety.py`) use `SIGALRM` and run on POSIX only;
+  `plant_reference_table.py` and `plant_realistic_seeds.py` run each seed in a spawned process that the parent
+  terminates at its limit (`benchmarks/bounded_runs.py`), so they run on Windows too, and their tests no longer skip
+  there. A run cut by the limit is listed as `cut` with no figures, since its process is stopped with what it had
+  computed.
 - **Documentation.** Two guides, [Pallets, positions and missions](docs/guides/pallets-and-missions.md) and
   [Decision slots, the coordinator and the controller](docs/guides/decisions.md), the intralogistics guide and API
   revised, the four examples, the building tutorial and both agent skills rewritten for the new layer; the guides

@@ -8,13 +8,18 @@ process, and its summary; the families' rows checked against the test support's.
 worker process with ``PlantInvariants``, and its report.
 ``benchmarks/plant_reference_table.py`` (Task 10 of the final fix round, W93): SR-01 and SR-02 on one seed in fresh
 worker processes, and the table's format from rows made by hand.
+``benchmarks/bounded_runs.py`` (W106): the parent's bound of a run, with the standard library's functions as targets,
+and a run of each of the reference table and the realistic-seeds benchmark that the limit cuts.
 """
 
 from __future__ import annotations
 
 import json
+import multiprocessing
+import os
 import signal
 import sys
+import time
 from collections.abc import Generator
 from pathlib import Path
 from typing import Any
@@ -22,6 +27,7 @@ from typing import Any
 import pytest
 
 from benchmarks import (
+    bounded_runs,
     plant_deadlock_survey,
     plant_load,
     plant_policy_safety,
@@ -434,7 +440,6 @@ def test_plant_load_reports_failures_and_profiles(capsys: pytest.CaptureFixture[
     assert "DEFECT seed 4: stalled" in out
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
 @pytest.mark.timeout(60)  # measured: 4 s with its four fresh worker processes
 def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """SR-01 and SR-02 on seed 20261129 under both area assignment policies, each run in a fresh worker process: the
@@ -562,6 +567,21 @@ def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
     assert plant_reference_table.stood_still({"coordinator/traffic_wait_open_max": 5.0, "fleet-A/stuck_waits": 1.0})
 
 
+@pytest.mark.timeout(60)
+def test_plant_reference_table_lists_a_run_the_limit_cuts(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    """A limit shorter than the run: the parent stops the worker, the run is listed as ``cut`` with no figures, and the
+    exit status is 1."""
+    runs = tmp_path / "runs.jsonl"
+    argv = ["--scenarios", "SR-02", "--seeds", "1", "--area-assignments", "AssignAtRelease", "--jobs", "1"]
+    assert plant_reference_table.main([*argv, "--limit", "0.01", "--json", str(runs)]) == 1
+    captured = capsys.readouterr()
+    assert "SR-02 seed 1 AssignAtRelease: cut at 0 s" in captured.err
+    assert "NOT COMPLETED SR-02 seed 1 AssignAtRelease: cut" in captured.err and "exit status 1" in captured.err
+    assert "| SR-02 | 1 | AssignAtRelease | - | - | cut | - |" in captured.out
+    (row,) = (json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines())
+    assert row["outcome"] == "cut" and "kpis" not in row and row["limit"] == 0.01
+
+
 def test_plant_reference_table_arguments(capsys: pytest.CaptureFixture[str]) -> None:
     """At most three worker processes; the runs come longest first (SR-04), one per scenario, seed and policy."""
     with pytest.raises(SystemExit):
@@ -577,7 +597,6 @@ def test_plant_reference_table_arguments(capsys: pytest.CaptureFixture[str]) -> 
     assert len(specs) == 16 and args.jobs == 3 and args.sr04_observation == plant_reference_table.SR04_OBSERVATION
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the wall-clock limit uses SIGALRM (POSIX only)")
 @pytest.mark.timeout(300)  # measured: 25.7 s with its fresh worker process
 def test_plant_realistic_seeds_runs_the_example_on_one_seed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     """``examples/plant_realistic.py`` for one hour after its warm-up, on seed 11, in a fresh worker process: a row of
@@ -590,6 +609,15 @@ def test_plant_realistic_seeds_runs_the_example_on_one_seed(tmp_path: Path, caps
     assert "| all | 1 |" in out and "| out of the screening seeds 1, 2, 3, 4, 6 | 1 |" in out
     (row,) = (json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines())
     assert row["seed"] == 11 and row["outcome"] == "completed" and row["due"] >= row["completed"]
+
+
+@pytest.mark.timeout(120)
+def test_plant_realistic_seeds_lists_a_run_the_limit_cuts(capsys: pytest.CaptureFixture[str]) -> None:
+    """A limit of 0.5 s on a run of a minute: the parent stops the worker and the seed's row says ``cut``."""
+    assert plant_realistic_seeds.main(["--seeds", "11", "--hours", "1", "--jobs", "1", "--limit", "0.5"]) == 1
+    captured = capsys.readouterr()
+    assert "seed 11: cut," in captured.err
+    assert "| 11 | cut |" in captured.out and "| all | no run |" in captured.out
 
 
 def test_plant_realistic_seeds_reads_the_scripts_constants_and_formats_the_totals() -> None:
@@ -619,3 +647,45 @@ def test_plant_realistic_seeds_reads_the_scripts_constants_and_formats_the_total
     assert "| 5 | completed | 140 | 140 | 1 | 0.007 | 2.0 (280) | 150 (140, 2,000) | 400 (700) | 1,000 |" in table
     assert "| all | 1 | 140 | 140 | 1 | 0.007 | 150 | 140 | 2,000 | 400 |" in table
     assert "| out of the screening seeds 1, 2, 3, 4, 6 | 1 | 140 |" in table
+
+
+@pytest.mark.timeout(120)
+def test_bounded_runs_yield_in_order_stop_a_run_at_its_limit_and_report_a_worker_that_fails() -> None:
+    """The standard library's functions as targets, in spawned processes: results come in the order of the arguments
+    whichever ends first, a run past its limit is stopped (the clock starts at the call, so the process's start is not
+    in it) with the status ``cut``, a raised exception comes back as its traceback, and a process that ends with no
+    result is ``crashed``. The ``sleep`` of a minute is stopped well before it ends."""
+    ends = list(
+        bounded_runs.run_bounded(
+            time.sleep,
+            [(60.0,), (0.0,), (0.0,), (60.0,)],
+            [0.3, 30.0, 30.0, 0.3],
+            jobs=3,
+        )
+    )
+    assert [end.status for end in ends] == [bounded_runs.CUT, bounded_runs.DONE, bounded_runs.DONE, bounded_runs.CUT]
+    assert [end.value for end in ends] == [None] * 4
+    assert 0.3 <= ends[0].wall < 20 and 0.3 <= ends[3].wall < 20
+    ends = list(bounded_runs.run_bounded(int, [("x",), ("12",)], [30.0, 30.0], jobs=2))
+    assert [end.status for end in ends] == [bounded_runs.RAISED, bounded_runs.DONE]
+    assert "ValueError" in ends[0].value and ends[1].value == 12
+    (end,) = bounded_runs.run_bounded(os._exit, [(3,)], [30.0], jobs=1)
+    assert end.status == bounded_runs.CRASHED and "exit code 3" in end.value
+    with pytest.raises(ValueError, match="same length"):
+        list(bounded_runs.run_bounded(abs, [(1,)], [], jobs=1))
+
+
+@pytest.mark.timeout(120)
+def test_bounded_runs_stop_the_processes_still_running_when_the_caller_stops() -> None:
+    """Closing the generator before the last run ends terminates the processes under way: none outlives the call."""
+    runs = bounded_runs.run_bounded(time.sleep, [(0.0,), (60.0,), (60.0,)], [30.0] * 3, jobs=3)
+    assert next(runs).status == bounded_runs.DONE
+    started = time.perf_counter()
+    runs.close()
+    assert time.perf_counter() - started < 20
+    assert not multiprocessing.active_children()
+
+
+def test_load_averages_are_those_of_the_machine_or_empty() -> None:
+    found = bounded_runs.load_averages()
+    assert found == (tuple(os.getloadavg()) if hasattr(os, "getloadavg") else ())

@@ -17,9 +17,10 @@ every seed and over the seeds that were not used to tune the plant (``--screenin
 seeds of 1 to 10 that tuned it: the page calls the rest out of sample). The wall time and the load go to standard
 error. The orders are drawn, so another platform can give other numbers (W91).
 
-Processes. Each run is one fresh worker process (a ``ProcessPoolExecutor`` with the ``spawn`` start method and
-``max_tasks_per_child=1``), at most ``--jobs`` at once (4 by default, 4 at most), with a wall-clock limit per run
-(``--limit``, 1,200 s by default, by ``SIGALRM``: POSIX only). A run of a full day takes about 4 minutes on a
+Processes. Each run is one fresh worker process (the ``spawn`` start method, ``benchmarks/bounded_runs.py``), at most
+``--jobs`` at once (4 by default, 4 at most), with a wall-clock limit per run (``--limit``, 1,200 s by default) that
+the parent enforces by terminating the process, so the script runs on Windows as on POSIX; a run it cuts is listed as
+``cut`` with no figures. A run of a full day takes about 4 minutes on a
 workstation, 5 when four run at once. The exit status is 1 when a run did not complete (a ``RunFailure``, a cut run or
 an exception) and 0 otherwise.
 """
@@ -30,14 +31,10 @@ import argparse
 import contextlib
 import io
 import json
-import multiprocessing
-import os
-import signal
 import sys
 import time
 import traceback
 from collections.abc import Sequence
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -45,7 +42,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from benchmarks.plant_deadlock_survey import _alarm, _Cut  # noqa: E402
+from benchmarks.bounded_runs import CUT, DONE, load_averages, run_bounded  # noqa: E402
 from simulatte.failures import RunFailure  # noqa: E402
 
 SCRIPT = ROOT / "examples" / "plant_realistic.py"
@@ -97,26 +94,20 @@ def measure(scope: dict[str, Any]) -> dict[str, Any]:
     return record
 
 
-def run_one(seed: int, hours: float, limit: float) -> dict[str, Any]:
-    """One seed in this process: the script's text executed with its output discarded, bounded by `limit` seconds."""
+def run_one(seed: int, hours: float) -> dict[str, Any]:
+    """One seed in this process: the script's text executed with its output discarded. The limit is the parent's
+    (``run_bounded``)."""
     record: dict[str, Any] = {"seed": seed, "outcome": "completed"}
     started = time.perf_counter()
-    previous = signal.signal(signal.SIGALRM, _alarm)
-    signal.setitimer(signal.ITIMER_REAL, limit)
     scope: dict[str, Any] = {"__name__": "__main__"}
     try:
         with contextlib.redirect_stdout(io.StringIO()):
             exec(compile(script_text(hours, seed), str(SCRIPT), "exec"), scope)
-    except _Cut:
-        record["outcome"] = "cut"
     except RunFailure as failure:
         record["outcome"] = f"failure {failure.kind} at {float(failure.diagnosis.time):.1f} s"
     except Exception:
         record["outcome"] = "exception"
         record["traceback"] = traceback.format_exc()
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
     record["wall"] = time.perf_counter() - started
     if record["outcome"] == "completed" or record["outcome"].startswith("failure"):
         record.update(measure(scope))
@@ -184,25 +175,33 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--hours", type=float, default=24.0, help="HOURS of the script: observed after the warm-up")
     parser.add_argument("--screening", type=int, nargs="*", default=list(SCREENING), help="the seeds used to tune")
     parser.add_argument("--jobs", type=int, default=MAX_JOBS, help=f"worker processes at once, at most {MAX_JOBS}")
-    parser.add_argument("--limit", type=float, default=1200.0, help="wall-clock seconds a run, by SIGALRM")
+    parser.add_argument("--limit", type=float, default=1200.0, help="wall-clock seconds a run, enforced by the parent")
     parser.add_argument("--json", type=Path, help="write one JSON record a run to this file")
     args = parser.parse_args(argv)
     if not 1 <= args.jobs <= MAX_JOBS:
         parser.error(f"--jobs must be between 1 and {MAX_JOBS}")
     script_text(args.hours, args.seeds[0])  # the script still has its two constants
     started = time.perf_counter()
-    print(f"load averages at the start: {os.getloadavg()}", file=sys.stderr)
-    context = multiprocessing.get_context("spawn")
-    with ProcessPoolExecutor(max_workers=args.jobs, mp_context=context, max_tasks_per_child=1) as pool:
-        futures = [pool.submit(run_one, seed, args.hours, args.limit) for seed in args.seeds]
-        records = []
-        for future in futures:
-            record = future.result()
-            print(f"seed {record['seed']}: {record['outcome']}, {record['wall']:.1f} s", file=sys.stderr)
-            if "traceback" in record:
-                print(record["traceback"], file=sys.stderr)
-            records.append(record)
-    print(f"{time.perf_counter() - started:.1f} s; load averages at the end: {os.getloadavg()}", file=sys.stderr)
+    print(f"load averages at the start: {load_averages() or 'unavailable'}", file=sys.stderr)
+    records = []
+    ends = run_bounded(
+        run_one, [(seed, args.hours) for seed in args.seeds], [args.limit] * len(args.seeds), jobs=args.jobs
+    )
+    for seed, end in zip(args.seeds, ends, strict=True):
+        if end.status == DONE:
+            record = end.value
+        elif end.status == CUT:
+            record = {"seed": seed, "outcome": "cut", "wall": end.wall}
+        else:  # the run raised outside its own handler, or its process ended with no result
+            record = {"seed": seed, "outcome": "exception", "traceback": end.value, "wall": end.wall}
+        print(f"seed {record['seed']}: {record['outcome']}, {record['wall']:.1f} s", file=sys.stderr)
+        if "traceback" in record:
+            print(record["traceback"], file=sys.stderr)
+        records.append(record)
+    print(
+        f"{time.perf_counter() - started:.1f} s; load averages at the end: {load_averages() or 'unavailable'}",
+        file=sys.stderr,
+    )
     if args.json is not None:
         args.json.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
     sys.stdout.write(table(records, args.hours, args.screening))

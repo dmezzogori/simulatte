@@ -32,26 +32,24 @@ runs (the horizon, the window, the outcome, the demand trace's ``sha256``, the p
 worker), the orders, the missions and the production line's wait for a pick-up (W92), and the fleets and the traffic.
 Each part has a column for the area assignment policy, and its rows are in the order scenario, seed, area assignment.
 
-Processes. Each run is one fresh worker process (a ``ProcessPoolExecutor`` with the ``spawn`` start method and
-``max_tasks_per_child=1``), at most ``--jobs`` at once (3 by default, 3 at most), with a wall-clock limit per run
-(``--limit``, by ``SIGALRM``: POSIX only) and a cap of SimPy steps (``STEPS``) a run; a run cut by either is listed with
-that outcome and counted as no result. The exit status is 1 when a run did not complete (a failure, a standstill by the
-guide's filter at 600 s (W82 as amended), a cut run, a raised exception) and 0 otherwise.
+Processes. Each run is one fresh worker process (the ``spawn`` start method, ``benchmarks/bounded_runs.py``), at most
+``--jobs`` at once (3 by default, 3 at most), with a wall-clock limit per run (``--limit``) that the parent enforces by
+terminating the process, so the script runs on Windows as on POSIX, and a cap of SimPy steps (``STEPS``) a run. A run
+stopped by the limit is listed as ``cut`` with no figures (what it had computed is lost with its process); one past the
+cap is listed as ``step_cap`` with its figures to there. Either is counted as no result. The exit status is 1 when a
+run did not complete (a failure, a standstill by the guide's filter at 600 s (W82 as amended), a cut run, a raised
+exception) and 0 otherwise.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
-import multiprocessing
-import os
 import platform
-import signal
 import sys
 import time
 import traceback
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -60,13 +58,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from benchmarks.plant_deadlock_survey import (  # noqa: E402
-    DeadlockCount,
-    _alarm,
-    _commit,
-    _Cut,
-    _failure,
-)
+from benchmarks.bounded_runs import CUT, DONE, load_averages, run_bounded  # noqa: E402
+from benchmarks.plant_deadlock_survey import DeadlockCount, _commit, _failure  # noqa: E402
 from simulatte.failures import RunFailure  # noqa: E402
 from simulatte.intralogistics.events import TrafficDeadlock  # noqa: E402
 from simulatte.intralogistics.plant import (  # noqa: E402
@@ -224,8 +217,6 @@ def _plant_run(spec: RunSpec, row: dict[str, Any]) -> None:
         row["failure"] = _failure(failure, nodes)
     except StepLimit:
         row["outcome"] = "step_cap"
-    except _Cut:  # the wall-clock limit ran out: what the run did up to there is recorded
-        row["outcome"] = "cut"
     row["end"] = float(env.now)
     row["steps"] = min(counted[0], spec.step_cap)
     row["deadlocks_resolved"] = deadlocks.resolved
@@ -246,27 +237,35 @@ def _plant_run(spec: RunSpec, row: dict[str, Any]) -> None:
 
 
 def run_one(spec: RunSpec) -> dict[str, Any]:
-    """Run `spec` in this process within its wall-clock limit: its record (the spec, the platform and interpreter, the
-    outcome, the KPIs, the deadlocks counted once each, the demand trace's hash and the wall seconds)."""
+    """Run `spec` in this process: its record (the spec, the platform and interpreter, the outcome, the KPIs, the
+    deadlocks counted once each, the demand trace's hash and the wall seconds). Its wall-clock limit is the parent's."""
     row: dict[str, Any] = asdict(spec)
     row["platform"] = platform_name()
     row["interpreter"] = interpreter_name()
-    row["load_before"] = list(os.getloadavg())
-    previous = signal.signal(signal.SIGALRM, _alarm)
-    signal.setitimer(signal.ITIMER_REAL, spec.limit)
+    row["load_before"] = list(load_averages())
     started = time.perf_counter()
     try:
         _plant_run(spec, row)
-    except _Cut:
-        row["outcome"] = "cut"
     except Exception as exc:
         row["outcome"] = "raised"
         row["raised"] = "".join(traceback.format_exception(exc)).strip()[-4000:]
-    finally:
-        signal.setitimer(signal.ITIMER_REAL, 0)
-        signal.signal(signal.SIGALRM, previous)
     row["wall"] = time.perf_counter() - started
-    row["load_after"] = list(os.getloadavg())
+    row["load_after"] = list(load_averages())
+    return row
+
+
+def ended_row(spec: RunSpec, status: str, value: Any, wall: float) -> dict[str, Any]:
+    """The record of a run that did not return one: the limit ran out (``cut``, with no figures), or the worker raised
+    outside `run_one`'s handler or ended without a result (``raised``)."""
+    row: dict[str, Any] = asdict(spec)
+    row["platform"] = platform_name()
+    row["interpreter"] = interpreter_name()
+    row["wall"] = wall
+    if status == CUT:
+        row["outcome"] = "cut"
+    else:
+        row["outcome"] = "raised"
+        row["raised"] = str(value).strip()[-4000:]
     return row
 
 
@@ -511,8 +510,14 @@ def _say(message: str) -> None:
 
 
 def _uptime() -> str:
-    load = os.getloadavg()
-    return f"load averages {load[0]:.2f} {load[1]:.2f} {load[2]:.2f}"
+    load = load_averages()
+    return "load averages " + (" ".join(f"{value:.2f}" for value in load) if load else "unavailable")
+
+
+def _load_text(row: Mapping[str, Any]) -> str:
+    """The first load average before and after a run, or ``unavailable`` (a cut run, or a platform with none)."""
+    before, after = row.get("load_before"), row.get("load_after")
+    return f"{before[0]:.2f} -> {after[0]:.2f}" if before and after else "unavailable"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -522,18 +527,14 @@ def main(argv: list[str] | None = None) -> int:
     commit = _commit()
     _say(f"{len(specs)} runs, jobs {args.jobs}, a fresh process per run; commit {commit}; {_uptime()}")
     rows: list[dict[str, Any]] = []
-    context = multiprocessing.get_context("spawn")
-    pool = ProcessPoolExecutor(max_workers=args.jobs, mp_context=context, max_tasks_per_child=1)
-    try:
-        for row in pool.map(run_one, specs):
-            rows.append(row)
-            _say(
-                f"{row['scenario']} seed {row['seed']} {row['area_assignment']}: {row['outcome']} "
-                f"at {row.get('end', 0.0):.0f} s, "
-                f"wall {row['wall']:.1f} s, load {row['load_before'][0]:.2f} -> {row['load_after'][0]:.2f}"
-            )
-    finally:  # on an error too: cancel the runs not started, wait for those under way (each bounded by its limit)
-        pool.shutdown(wait=True, cancel_futures=True)
+    ends = run_bounded(run_one, [(spec,) for spec in specs], [spec.limit for spec in specs], jobs=args.jobs)
+    for spec, end in zip(specs, ends, strict=True):  # on an error the generator stops the runs under way
+        row = end.value if end.status == DONE else ended_row(spec, end.status, end.value, end.wall)
+        rows.append(row)
+        _say(
+            f"{row['scenario']} seed {row['seed']} {row['area_assignment']}: {row['outcome']} "
+            f"at {row.get('end', 0.0):.0f} s, wall {row['wall']:.1f} s, load {_load_text(row)}"
+        )
     text = table(rows)
     print(text, end="")
     if args.out is not None:
