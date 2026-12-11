@@ -171,6 +171,12 @@ export class Scene {
   #disposed = false;
   #lost = false;
   #resize: ResizeObserver | null = null;
+  /** The element the canvas fills when it follows its host's size (`init` without a width), else null. */
+  #host: HTMLElement | null = null;
+  /** The camera is the fit's: set by `fit`, cleared by a pan, a zoom, a focus or a camera set from outside. */
+  #fitted = false;
+  /** A refit asked for by `refit`, made again at the next resize of the canvas if the view is still fitted. */
+  #refit = false;
   #cleanup: (() => void)[] = [];
   onSelect: ((id: string | null) => void) | null = null;
   onEditorPointer: ((event: EditorPointer) => boolean) | null = null;
@@ -203,6 +209,7 @@ export class Scene {
     )
       throw new RangeError("Invalid camera");
     this.#camera = { ...value };
+    this.#fitted = false;
     this.draw();
   }
   async init(
@@ -319,10 +326,13 @@ export class Scene {
       this.canvas.removeEventListener("webglcontextrestored", restored);
     });
     if (width === undefined) {
+      this.#host = host;
       this.#resize = new ResizeObserver(() => {
         if (host.clientWidth && host.clientHeight) {
           this.app.renderer.resize(host.clientWidth, host.clientHeight);
-          this.draw();
+          if (this.#refit && this.#fitted) this.fit();
+          else this.draw();
+          this.#refit = false;
         }
       });
       this.#resize.observe(host);
@@ -371,18 +381,37 @@ export class Scene {
           this.app.screen.width,
           this.app.screen.height,
           (kind) => this.#renderers.has(kind),
-          this.#measure,
         )
       : null;
     if (!camera) return;
     this.#camera = camera;
+    this.#fitted = true;
+    this.#refit = false;
     this.draw();
+  }
+  /** Whether the camera is the fit's: nothing has panned, zoomed or focused the view since `fit`. */
+  get fitted(): boolean {
+    return this.#fitted;
+  }
+  /**
+   * Fits a fitted view again, at the canvas's size now, for a change of the room around the canvas (the map's legend
+   * shown or hidden); a view panned, zoomed or focused since its fit is kept. When the canvas follows its host, its size
+   * is read from the host first, and the fit is made again at the host's next resize, for a layout that settles later.
+   */
+  refit(): void {
+    if (!this.#fitted || this.#disposed) return;
+    const host = this.#host;
+    if (host?.clientWidth && host.clientHeight && this.app.renderer)
+      this.app.renderer.resize(host.clientWidth, host.clientHeight);
+    this.fit();
+    this.#refit = this.#host !== null;
   }
   /** Centres on an element: on a map, a vehicle or a facility where its symbol is drawn. */
   focus(id: string): void {
     const map = this.#projection?.map ?? null;
     const point = (map && focusPoint(map, id, this.#camera.scale)) ?? this.#projection?.glyphs.find((g) => g.id === id);
     if (point) {
+      this.#fitted = false;
       this.#camera.x = this.app.screen.width / 2 - point.x * this.#camera.scale;
       this.#camera.y =
         this.app.screen.height / 2 + point.y * this.#camera.scale;
@@ -390,6 +419,7 @@ export class Scene {
     }
   }
   pan(dx: number, dy: number): void {
+    if (dx || dy) this.#fitted = false;
     this.#camera.x += dx;
     this.#camera.y += dy;
     this.draw();
@@ -401,6 +431,7 @@ export class Scene {
   ): void {
     const scale = Math.max(2, Math.min(400, this.#camera.scale * factor)),
       ratio = scale / this.#camera.scale;
+    this.#fitted = false;
     this.#camera = {
       x: x - (x - this.#camera.x) * ratio,
       y: y - (y - this.#camera.y) * ratio,

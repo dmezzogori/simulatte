@@ -290,6 +290,18 @@ jobs:
         working-directory: studio
         run: pnpm test:browser
 
+      # A failed browser step leaves Playwright's output (a failed shot's actual, expected and diff images) in
+      # studio/test-results, and its HTML report in studio/playwright-report when one is made: uploaded to be read.
+      - name: Upload browser test results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-results
+          path: |
+            studio/test-results/
+            studio/playwright-report/
+          if-no-files-found: ignore
+
       - name: Install uv for asset manifest
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
 

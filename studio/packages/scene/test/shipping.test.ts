@@ -8,7 +8,7 @@ import { overview } from "../src/map/overview";
 import { orderAtDock, orderOfArea, ordersOfDock, shippingOf } from "../src/map/shipping";
 import { DRAWN, facilityBox } from "../src/draw/facility";
 import { FIT_MARGIN_PX, YARD_MARGIN_SHARE, fitCamera } from "../src/draw/fit";
-import { estimateWidth, lineHeight, overlaps, type Box } from "../src/draw/labels";
+import { estimateWidth, lineHeight, overlaps, type Box, type Measure } from "../src/draw/labels";
 import {
   MapLabelCache,
   YARD_KEY,
@@ -253,16 +253,27 @@ describe("the click detail of a dock and a staging area", () => {
   });
 });
 
+/** The canvases the fitted yard is checked on, the narrowest at which its text must be whole last. */
+const CANVASES = [
+  [1200, 500],
+  [900, 500],
+  [1600, 400],
+  [800, 800],
+  [640, 360],
+] as const;
+
 /** The texts the scene places on a fixture's map, as `Scene` places them (see map-labels.test.ts). */
 function placed(
   frame: PreparedFrame,
-  view: { scale?: number; x?: number; y?: number; width?: number; height?: number } = {},
+  view: { scale?: number; x?: number; y?: number; width?: number; height?: number; fittedAt?: PreparedFrame } = {},
 ) {
-  const projection = new Projector(frame.initialState ?? frame.state).project(frame);
+  const project = (f: PreparedFrame) => new Projector(f.initialState ?? f.state).project(f);
+  const projection = project(frame);
   const map = projection.map!;
   const W = view.width ?? 1200,
     H = view.height ?? 500;
-  const fit = fitCamera(projection, W, H)!;
+  // the camera of the fit, made at `fittedAt` when the view was fitted at another frame and then sought to this one
+  const fit = fitCamera(view.fittedAt ? project(view.fittedAt) : projection, W, H)!;
   let camera: MapCamera = fit;
   if (view.scale !== undefined) {
     const x = view.x ?? (W / 2 - fit.x) / fit.scale,
@@ -318,13 +329,7 @@ describe("the yard on the map", () => {
   it("fitted on canvases of any shape, keeps the whole count on the canvas, beyond the dock", () => {
     // the fit widens its margin on the yard's side: the count, `yard · 2 trucks · 2 past appointment`, reaches about
     // 307 px past the dock's end (about 220 with `overdue`), where the margin otherwise is 64
-    for (const [width, height] of [
-      [1200, 500],
-      [900, 500],
-      [1600, 400],
-      [800, 800],
-      [640, 360],
-    ] as const) {
+    for (const [width, height] of CANVASES) {
       const view = placed(loadFrame("plant-yard"), { width, height });
       const yard = view.texts.find((t) => t.key === YARD_KEY);
       expect(yard, `${width} x ${height}`).toBeDefined();
@@ -358,6 +363,52 @@ describe("the yard on the map", () => {
     expect(fitCamera(project(loadFrame("plant")), 1200, 500)!.scale).toBeLessThan(
       fitCamera(project(beforeW100()), 1200, 500)!.scale,
     );
+  });
+
+  it("fits by the estimate of the text, not by the host's fonts: the same camera whatever measures it", () => {
+    // The scene measures its texts with the host's fonts; the fit must not, or the fitted scale and every fitted
+    // image change with the fonts installed (a CI host against the container of the stored images). Two hosts whose
+    // fonts are narrower and wider than the estimate get the camera of the estimate. A fit given a measure ignores it.
+    const fit = fitCamera as (...args: unknown[]) => MapCamera | null;
+    const narrow: Measure = (content, bold, size) => 0.8 * estimateWidth(content, bold, size),
+      wide: Measure = (content, bold, size) => 1.25 * estimateWidth(content, bold, size);
+    for (const name of ["plant", "plant-yard"]) {
+      const frame = loadFrame(name);
+      const projection = new Projector(frame.initialState ?? frame.state).project(frame);
+      for (const [width, height] of CANVASES) {
+        const estimated = fitCamera(projection, width, height);
+        expect(fit(projection, width, height, () => false, narrow), `${name} ${width} x ${height}`).toEqual(estimated);
+        expect(fit(projection, width, height, () => false, wide), `${name} ${width} x ${height}`).toEqual(estimated);
+      }
+    }
+  });
+
+  it("fitted at an empty yard, keeps a longer yard text whole after a seek", () => {
+    // The automatic fit is made at the first frame, `yard · 0 trucks`; a seek then shows a longer text at the same
+    // camera. The fit keeps room for the widest text (`yardReserve`), so the text is whole on every canvas of the
+    // check above, and the widest one, `yard · 99 trucks · 99 past appointment`, on those at least 660 px wide.
+    const at = (yard: readonly { arrival: number; order: string }[]): PreparedFrame => {
+      const frame = loadFrame("plant-yard");
+      const state = structuredClone(frame.state);
+      state["coordinator"] = { ...state["coordinator"], yard };
+      return { ...frame, state };
+    };
+    const empty = at([]),
+      widest = at(Array.from({ length: 99 }, () => ({ arrival: 1401, order: "order-2" })));
+    expect(placed(empty).texts.find((t) => t.key === YARD_KEY)!.content).toBe("yard · 0 trucks");
+    for (const [frame, content, canvases] of [
+      [loadFrame("plant-yard"), "yard · 2 trucks · 2 past appointment", CANVASES],
+      [widest, "yard · 99 trucks · 99 past appointment", CANVASES.filter(([width]) => width >= 660)],
+    ] as const)
+      for (const [width, height] of canvases) {
+        const view = placed(frame, { width, height, fittedAt: empty });
+        const yard = view.texts.find((t) => t.key === YARD_KEY);
+        expect(yard?.content, `${content} ${width} x ${height}`).toBe(content);
+        const box = view.rect(yard!),
+          dock = view.footprints.find((f) => f.id === "dock-D0")!.box;
+        expect(box.left, `${content} ${width} x ${height}`).toBeGreaterThan(dock.right);
+        expect(box.right, `${content} ${width} x ${height}`).toBeLessThanOrEqual(width - 8 + 1e-6);
+      }
   });
 
   it("at true size, draws the truck mark left of the count", () => {

@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 const fixture = resolve(
@@ -7,6 +7,28 @@ const fixture = resolve(
 const traffic = resolve(
   "../tests/fixtures/traces/generated/example_traffic.simtrace",
 );
+/**
+ * The first and last columns of a canvas where the floor's strips are drawn (`PALETTE.strip`, 0xcbd5e1, within 6 per
+ * channel), and its width, in canvas pixels; -1 for no strip. The canvas keeps its drawing buffer.
+ */
+const strips = (canvas: Locator) =>
+  canvas.evaluate((source: HTMLCanvasElement) => {
+    const copy = document.createElement("canvas");
+    copy.width = source.width;
+    copy.height = source.height;
+    const context = copy.getContext("2d")!;
+    context.drawImage(source, 0, 0);
+    const { data } = context.getImageData(0, 0, copy.width, copy.height);
+    let left = -1,
+      right = -1;
+    for (let i = 0; i < data.length; i += 4)
+      if (Math.abs(data[i]! - 0xcb) <= 6 && Math.abs(data[i + 1]! - 0xd5) <= 6 && Math.abs(data[i + 2]! - 0xe1) <= 6) {
+        const x = (i / 4) % copy.width;
+        if (left < 0 || x < left) left = x;
+        if (x > right) right = x;
+      }
+    return { left, right, width: copy.width };
+  });
 const csp =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'";
 test("production viewer loads, steps, seeks and presents under CSP", async ({
@@ -271,6 +293,42 @@ test("the map's legend is hidden until shown, takes its own room beside the map 
   await expect(tab).toHaveCount(0);
 });
 
+test("the map's legend refits a fitted map to the room it leaves, and keeps a map the user has moved", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("input[type=file]").setInputFiles(traffic);
+  await expect(page.locator(".status")).toHaveText("paused");
+  const toggle = page.getByRole("button", { name: "Legend", exact: true });
+  const scene = page.locator(".scene-host > canvas");
+  // fitted when opened: the floor stands clear of both edges of the canvas
+  const fitted = await strips(scene);
+  expect(fitted.left, JSON.stringify(fitted)).toBeGreaterThan(20);
+  expect(fitted.right, JSON.stringify(fitted)).toBeLessThan(fitted.width - 20);
+  // the legend narrows the canvas, and the fitted map is fitted again to it: still clear of the right edge
+  await toggle.click();
+  await expect.poll(async () => (await strips(scene)).width).toBeLessThan(fitted.width - 200);
+  await expect.poll(async () => {
+    const now = await strips(scene);
+    return now.width - now.right;
+  }).toBeGreaterThan(20);
+  // hidden again, the map is fitted to the whole canvas as at first
+  await toggle.click();
+  await expect.poll(async () => (await strips(scene)).width).toBe(fitted.width);
+  await expect.poll(async () => strips(scene)).toEqual(fitted);
+  // a map dragged 40 pixels to the right is not fitted again: the legend leaves its camera, and so its left side, alone
+  const box = (await scene.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 40, box.y + box.height / 2, { steps: 4 });
+  await page.mouse.up();
+  const moved = await strips(scene);
+  expect(Math.abs(moved.left - fitted.left - 40), JSON.stringify({ moved, fitted })).toBeLessThanOrEqual(1);
+  await toggle.click();
+  await expect.poll(async () => (await strips(scene)).width).toBeLessThan(fitted.width - 200);
+  const narrowed = await strips(scene);
+  expect(narrowed.left).toBe(moved.left);
+  expect(narrowed.right).toBe(narrowed.width - 1);
+});
+
 test("the Overview panel written while it was hidden shows the current frame when its tab is chosen", async ({ page }) => {
   await page.goto("/");
   await page.locator("input[type=file]").setInputFiles(traffic);
@@ -371,6 +429,11 @@ test("a vehicle chosen in the entity list shows its readable detail, and the off
   await expect(offline.locator("#legend")).toContainText("one rack is the two faces of one aisle");
   await expect(offline.locator("#legend canvas").first()).toBeVisible();
   await expect.poll(async () => (await map.boundingBox())!.width).toBeLessThan(alone.width - 200);
+  // the fitted map is fitted again to the narrower canvas: the legend hides nothing of it
+  await expect.poll(async () => {
+    const now = await strips(map);
+    return now.width - now.right;
+  }).toBeGreaterThan(20);
   const column = (await offline.locator("#legend").boundingBox())!,
     narrowed = (await map.boundingBox())!;
   expect(column.x >= narrowed.x + narrowed.width, JSON.stringify({ legend: column, map: narrowed })).toBe(true);

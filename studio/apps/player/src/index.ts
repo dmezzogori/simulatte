@@ -203,12 +203,14 @@ async function start() {
     playback.rate = Number(rate.value);
   };
   fit.onclick = () => scene.fit();
-  // a hidden legend holds no swatch canvas
+  // a hidden legend holds no swatch canvas; a fitted map is fitted again to the room the legend leaves it, a map the
+  // user has moved is kept
   const showLegend = (on: boolean) => {
     legend.hidden = !on;
     legendButton.setAttribute("aria-pressed", String(on));
     if (on) renderLegend(legend, !!scene.map);
     else legend.replaceChildren();
+    scene.refit();
   };
   legendButton.onclick = () => showLegend(legend.hidden);
   legend.onkeydown = (event) => {

@@ -14,6 +14,7 @@ import {
 import {
   LABEL_PAD_PX,
   LabelField,
+  estimateWidth,
   lineHeight,
   type LabelObstacles,
   type Box,
@@ -27,7 +28,7 @@ import { clipLabel, ringPx, vehicleFrame, vehicleText } from "./vehicle";
 import { OUTLINE_REACH_PX, outlinedBox } from "./overlay";
 import { YARD_MARK_PX, dockOutside } from "./holders";
 import { PALETTE } from "./palette";
-import { overdue } from "../map/shipping";
+import { overdue, type Shipping } from "../map/shipping";
 import type { Point } from "../project";
 
 /** Pixels between a facility's name and its count when the count goes beside it. */
@@ -97,6 +98,22 @@ const YARD_GAP_PX = 6;
 export const yardText = (waiting: number, late = 0): string =>
   `yard · ${waiting} ${waiting === 1 ? "truck" : "trucks"}${late > 0 ? ` · ${late} past appointment` : ""}`;
 
+/** The most trucks, waiting and past their appointment, whose yard text the fit keeps room for: two digits each. */
+export const YARD_RESERVED_TRUCKS = 99;
+
+/**
+ * The yard's text the fit keeps room for (`yardReach`): `yardText` with `YARD_RESERVED_TRUCKS` trucks waiting and as
+ * many past their appointment, `yard · 99 trucks · 99 past appointment`, or the frame's own counts where they are
+ * higher. It is the widest text the map draws for a yard of up to 99 trucks, so a seek to a frame whose text is longer
+ * than the text of the fit's frame does not cut it. It is made by `yardText`, so a change of the wording needs no
+ * change here.
+ */
+export const yardReserve = (shipping: Shipping): string =>
+  yardText(
+    Math.max(YARD_RESERVED_TRUCKS, shipping.yard.length),
+    Math.max(YARD_RESERVED_TRUCKS, overdue(shipping)),
+  );
+
 /**
  * Where the yard lies, in metres: the mean of the closed ends of the docks and their mean outward direction (unit), or
  * the first dock's direction when they face opposite ways; null without a dock.
@@ -148,20 +165,21 @@ const yardWidth = (content: string, measure: Measure, lead: number): number =>
   measure(content, false, SIZE) + 2 * LABEL_PAD_PX + lead;
 
 /**
- * What the fit keeps clear for the yard's text (`fitCamera`): how far the text's first place reaches past the docks'
- * mean closed end, in pixels, toward each edge of the canvas (0 toward the others), its mark counted as at true size.
+ * What the fit keeps clear for the yard's text (`fitCamera`): how far the first place of the widest text
+ * (`yardReserve`) reaches past the docks' mean closed end, in pixels, toward each edge of the canvas (0 toward the
+ * others), its mark counted as at true size. The text is measured by `estimateWidth`, never by the host's fonts, so the
+ * fitted scale is the same on every host; the estimate (0.6 of the size per character) is wider than `system-ui` at
+ * 12 px in Chromium on macOS and on Linux (217 and 202 pixels against 274 for the widest text).
  * Null when the map shows no yard (no recorded yard, or no dock among `docks`, the docks the map draws).
  */
 export function yardReach(
   map: MapModel,
   docks: readonly FacilityItem[],
   nodesById: ReadonlyMap<string, MapNode>,
-  measure: Measure,
 ): { left: number; right: number; top: number; bottom: number } | null {
   const yard = map.shipping ? yardSide(docks.map((item) => ({ item })), nodesById) : null;
   if (!yard || !map.shipping) return null;
-  const content = yardText(map.shipping.yard.length, overdue(map.shipping)),
-    w = yardWidth(content, measure, YARD_MARK_PX.width + YARD_MARK_PX.gap),
+  const w = yardWidth(yardReserve(map.shipping), estimateWidth, YARD_MARK_PX.width + YARD_MARK_PX.gap),
     h = lineHeight(SIZE),
     c = beyond({ x: yard.out.x, y: -yard.out.y }, w, h);
   return {

@@ -116,10 +116,12 @@ export class Controller {
     const scene = el("div", undefined, "scene-host");
     this.#panels.set("scene", scene);
     // the map's legend (D1), a dock panel beside the scene that takes its own room and covers nothing of the map: the
-    // panel exists while the legend is shown; hidden until shown, then remembered
+    // panel exists while the legend is shown; hidden until shown, then remembered. A fitted map is fitted again to the
+    // room the legend leaves it, so that the legend hides nothing of it; a map the user has moved is kept.
     this.#legend = createMapLegend(
       (shown) => {
         this.#placeLegend();
+        this.scene?.refit();
         this.onLegend?.(shown);
       },
       undefined,
