@@ -21,7 +21,7 @@ from simpy.core import StopSimulation
 
 from simulatte._wire import FrozenMap, Wire, freeze
 from simulatte.digest import Fingerprint, SemanticDigest
-from simulatte.entities import KINDS, EntityRegistry
+from simulatte.entities import KINDS, EntityRegistry, base_kinds
 from simulatte.events import DomainEvent, Event, EventBus, LogEvent, Op, RunFailed, validate_event
 from simulatte.failures import Diagnosis, RunFailure, fail
 from simulatte.logsinks import LEVELS, HistorySink, JsonSink, LogSink, SQLiteSink, TextSink
@@ -227,6 +227,7 @@ class Environment(simpy.Environment):
                 entity_kind=self._entity_kind,
                 check_lifecycle=self._check_lifecycle_op,
                 collection_of=self._field_collection,
+                base_kinds=base_kinds,
             )
         object.__setattr__(event, "t", self._now)
         object.__setattr__(event, "seq", self._seq)

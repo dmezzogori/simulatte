@@ -9,11 +9,16 @@ tested on hand-built worlds in ``test_decision_round.py``; the fleet's missions,
 
 from __future__ import annotations
 
+import dataclasses
+from typing import Any, ClassVar
 
 import pytest
 
+from simulatte.entities import FieldSpec, StateSchema
 from simulatte.environment import Environment
 from simulatte.intralogistics.agv import AGVState
+from simulatte.intralogistics.control import Controller
+from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.intralogistics.events import (
     AgvStateChanged,
     DecisionApplied,
@@ -24,6 +29,7 @@ from simulatte.intralogistics.events import (
 )
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
 from simulatte.intralogistics.mission import MissionState
+from simulatte.intralogistics.policies import NearestIdle
 from simulatte.intralogistics.reservation import ReservationController
 from simulatte.intralogistics.routing import RouteRequest
 from simulatte.intralogistics.traffic import TrafficView
@@ -113,6 +119,39 @@ def test_an_open_request_is_cancelled() -> None:
     assert [(e.request, e.mission, e.reason) for e in m.of(RequestClosed)][-1] == (second.id, None, "cancelled")
     env.run()
     assert len(concluded(m)) == 1
+
+
+class _OwnKindCoordinator(Coordinator, kind="test_own_kind_coordinator"):
+    """A coordinator of a layer above with an entity kind of its own, as the plant's is (W109)."""
+
+    state_schema: ClassVar[StateSchema] = StateSchema(
+        {"requests": FieldSpec("str", collection="list"), "note": FieldSpec("str")}
+    )
+
+    def __init__(self, **kwargs: Any) -> None:
+        self.note = "own"
+        super().__init__(**kwargs)
+
+    def snapshot(self) -> dict[str, Any]:
+        return {**super().snapshot(), "note": self.note}
+
+
+def test_a_coordinator_of_a_kind_of_its_own_opens_and_closes_requests_in_debug_mode() -> None:
+    """W109: the request events declare the touches of the kinds ``coordinator`` and ``plant_coordinator``; a subclass
+    of :class:`Coordinator` with a kind of its own takes its base kind's touches, so debug mode accepts its
+    ``request.opened`` and ``request.closed`` (assigned and cancelled), and the replayed state equals the live one."""
+    env = Environment(debug=True)
+    m = model(env, line(*SIMPLE), vehicles={"AGV-1": "WH_A_OUT"}, controller=False)
+    own = _OwnKindCoordinator(env=env, fleets=[m.fleet], controller=Controller(dispatch=NearestIdle()))
+    m = dataclasses.replace(m, coordinator=own)
+    env.activate()
+    first, second = m.request(), m.request()
+    env.run(until=0.5)
+    own.cancel(second)
+    env.run()
+    assert own.kind == "test_own_kind_coordinator" and own.requests == ()
+    assert [(e.request, e.reason) for e in m.of(RequestClosed)] == [(first.id, "assigned"), (second.id, "cancelled")]
+    assert len(m.of(RequestOpened)) == 2 and len(concluded(m)) == 1
 
 
 def test_a_closed_request_cannot_be_cancelled() -> None:

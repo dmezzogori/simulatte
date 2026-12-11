@@ -461,7 +461,9 @@ def event_type(
 
     The decorated class (a subclass of :class:`DomainEvent` or :class:`ObserverEvent`) becomes a frozen,
     slotted, keyword-only dataclass. `touches` maps entity kinds to the state fields the type's deltas
-    may change; `presentation` names payload fields excluded from the semantic projection.
+    may change; a field declared for a kind may also be changed on an entity whose class derives, with a kind of its
+    own, from that kind's class (:func:`simulatte.entities.base_kinds`). `presentation` names payload fields excluded
+    from the semantic projection.
     """
     if not name:
         raise ValueError("event type name must be a non-empty string")
@@ -553,14 +555,16 @@ def validate_event(
     entity_kind: Callable[[str], str | None],
     check_lifecycle: Callable[[Op], None],
     collection_of: Callable[[str, str], str | None] | None = None,
+    base_kinds: Callable[[str], tuple[str, ...]] | None = None,
 ) -> None:
     """Validate `event` against the catalog (debug mode).
 
     Checks that the type is registered, that each payload value matches its declared wire type and
     nullability, that payload values and delta operations are deep-immutable wire values (tuples and
     :class:`FrozenMap`, never lists, dicts or other mutable containers; global C1.2, ruling R30), that field
-    operations target ``(kind, field)`` pairs declared in ``touches`` (skipped when `entity_kind` does not know
-    the addressed entity), that every operation has the shape the trace writer's replay requires
+    operations target ``(kind, field)`` pairs declared in ``touches`` for the addressed entity's kind or for one of
+    the kinds `base_kinds` gives for it (the kinds its entity class derives from, W109; skipped when `entity_kind`
+    does not know the addressed entity), that every operation has the shape the trace writer's replay requires
     (:func:`check_op_shape`, with `collection_of` telling list, map and scalar fields apart), and that
     ``create``/``retire`` are carried only by ``entity.created``/``entity.retired``. `check_lifecycle` is called for
     each lifecycle operation so that the entity registry can check it against kind schemas and live entities.
@@ -585,7 +589,9 @@ def validate_event(
         if op_name in FIELD_OPS:
             kind = entity_kind(op[1])
             if kind is not None and op[2] not in touches.get(kind, ()):
-                raise ValueError(f"{name}: {op_name} on {kind}.{op[2]} is outside the declared touches")
+                bases = () if base_kinds is None else base_kinds(kind)
+                if not any(op[2] in touches.get(base, ()) for base in bases):
+                    raise ValueError(f"{name}: {op_name} on {kind}.{op[2]} is outside the declared touches")
         else:  # create or retire: check_op_shape rejected unknown operations
             owner = LIFECYCLE_OWNERS[op_name]
             if name != owner:

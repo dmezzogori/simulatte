@@ -71,7 +71,7 @@ Build the payload from data you already have; building an event must not call us
 
 ### The event catalog
 
-Every `@event_type` is registered in a global catalog with its payload fields, their wire types and the entity fields its deltas may touch. The built-in types are:
+Every `@event_type` is registered in a global catalog with its payload fields, their wire types and the entity fields its deltas may touch. A field declared for a kind may also be changed on an entity whose class derives from that kind's class with a kind of its own (`simulatte.entities.base_kinds`): a subclass of `Coordinator` with its own kind takes the touches of `coordinator` in the request events, and debug mode accepts them. The built-in types are:
 
 | Area | Types | Defined in |
 |---|---|---|

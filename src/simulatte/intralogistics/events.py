@@ -546,7 +546,8 @@ class TruckDeparted(DomainEvent):
 @event_type("request.opened", touches={"coordinator": ("requests",), "plant_coordinator": ("requests",)})
 class RequestOpened(DomainEvent):
     """A transport request opened: `pallet` to `destination` (a position or a holder). The deltas append it to the
-    coordinator's ``requests`` (kind ``coordinator``, or ``plant_coordinator`` for a plant's, W100)."""
+    coordinator's ``requests`` (kind ``coordinator``, or ``plant_coordinator`` for a plant's, W100; a subclass of the
+    coordinator with a kind of its own takes these touches through its base kinds, W109)."""
 
     request: str
     pallet: str

@@ -80,6 +80,11 @@ Components that appear in events are entities with an id and a declared state sc
       heading_level: 3
       members: false
 
+::: simulatte.entities.base_kinds
+    options:
+      heading_level: 3
+      members: false
+
 ## Randomness
 
 Named RNG streams and sampler binding (`simulatte.rng`); see `Environment.rng` and `Environment.bind`.
