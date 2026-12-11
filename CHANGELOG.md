@@ -396,6 +396,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     staging areas, parking areas, charging stations, stands and production lines, and the offline player draws a box
     for a trace with no KPIs (`{"kpis": {}}`).
   - Ctrl-C on `simulatte view` ends with a traceback instead of a quiet exit (`cli.py`, around the call of `serve`).
+  - The layout knows the kinds that are not placed (the coordinators among them) by name, so a `Coordinator` subclass of
+    a kind of its own is placeable, with a 1 x 1 m footprint where a file or code layer places it; a rule by the kind's
+    bases would depend on the classes a process has imported, and the layout is also resolved where no model is.
   - Some exports have no API directive in `docs/api/`: 10 of `simulatte.intralogistics` (among them `BUSY_STATES`,
     `Operation`, `create_pallet`, `remove_pallet`, `live_pallets` and `register_rules`) and 22 of
     `simulatte.intralogistics.plant` (its trigger, slot and trace constants such as `PERMITTED` and `REFERENCE_POLICIES`,
