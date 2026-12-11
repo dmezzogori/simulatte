@@ -720,7 +720,7 @@ fail if the limit is reached
   (fleet C) of a sized plant that was late under the named policies, and it is a prompt to look at the plant, not a
   boundary between plants that queue and plants that do not. `staging` is reported and not warned (W107): it is 1 or
   more in SR-01 by design (1.246, §16.1, a functional scenario whose acceptance rests on its first order) and in the
-  realistic plant of `examples/plant_realistic.py` (2.2255), which the scoped review of 2026-12-11 measured under
+  realistic plant of `examples/plant_realistic.py` as first written (2.2255; 2.2713 as it now stands), which the scoped review of 2026-12-11 measured under
   `AssignAtRelease`, the policy the value assumes, on seeds 101 to 505, a day each: 1 late order of 707, a yard wait of
   94 s on average; and it is below 0.85 in the plant that was measured to collapse (the same plant with `k` left to the
   sizer, 0.4565), so no threshold on it separates them. That plant's `aisles` is 2.471 (two aisles for every A and B

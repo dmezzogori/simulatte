@@ -623,8 +623,9 @@ _UTILIZATION_NAMES = {
 
 _UTILIZATION_NOT_WARNED = frozenset({"staging"})
 """The utilisations of S-41 that S-42 reports and does not warn about (W107): ``staging``, the staging areas from the
-release, is 1.246 in the first reference scenario by design and 2.2255 in the realistic example, which had 1 late order
-of 707 under ``AssignAtRelease`` on five seeds of a day, and below 0.85 in the plant measured to collapse."""
+release, is 1.246 in the first reference scenario by design and 2.2255 in the realistic example as first written
+(2.2713 as it now stands), which had 1 late order of 707 under ``AssignAtRelease`` on five seeds of a day, and below
+0.85 in the plant measured to collapse."""
 
 _UTILIZATION_ASSUMPTIONS = {
     "staging_from_retrieval": (
