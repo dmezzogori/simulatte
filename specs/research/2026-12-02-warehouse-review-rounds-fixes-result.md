@@ -200,7 +200,8 @@ All on bigboss, CPython 3.14.3, with the whole-suite command of the assignment, 
 CI evidence so far, on pull request #110:
 
 - Run 48703773256 on `e12dd42d` (Task 1's last commit, pushed first as ruling 1 asks): `trace-ts` succeeded, and `bench` on 3.14 and PyPy succeeded; `trace-ts` runs the browser acceptance, so the arm64-made `plant-fit` image of Task 1 compared within tolerance on CI's x86_64 Chromium. Its `release-windows` jobs also completed.
-- Run 48780211650 on `ef83d2bf` (pushed for interim evidence): in progress when this was written.
+- Run 48780211650 on `ef83d2bf` (pushed for interim evidence): every lane passed that had ended when this was amended (`trace-ts`, both `bench` jobs, the four `execution-native` lanes, the six Windows lanes, `test (3.12)`, `test (3.15)` and PyPy); `test (3.13)` and `test (3.14)` were still running.
+- Run 48789752750 on `b523ad13` (this note as first committed): `local execution (windows-latest, Python 3.15)` failed `tests/execution/test_preview.py::test_blocked_preview_fences_changes_and_cleans_worker[timeout]` (`assert marker.exists()`, 1 failed, 1008 passed): the case's preview timed out after 2 s before the worker, slow to start on the runner, wrote its marker, so the wait loop ended early. The test is not this round's and passed on the two runs before. `7f577369` gives that case 8 s and the waits 20 s (10 passed locally; the whole suite with coverage on `7f577369`: `9211 passed, 1 skipped, 12 warnings in 700.72s`, 99.41 %, load 2.6 at the start, 3.1 at the end); the run on this note's amended commit is read after the push and reported in the handoff.
 - The run on this note's commit is read after the push and reported in the handoff; a note cannot state the CI of its own commit. The stored image `plant-fit` moved once more in Task 9 (`1ccb518a...`, after the run above); its CI comparison is the run on `ef83d2bf` or a later one.
 
 ## Left open, and for whom
