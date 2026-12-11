@@ -489,9 +489,14 @@ class _Sizer:
             + B("t_dropoff_base")
         )
         t_mission["C"] = t_cycle_C + (Y_layout / 3) / self.num("fleets.C.v_unloaded")
+        # S-41's rack aisles (W107): t_mission_B without its loaded travel and drop-off, and one service aisle across
+        # the spans of each unit module (G-20).
+        t_aisle_B = d_B / B("v_unloaded") + B("t_pickup_base") + h / B("v_lift_unloaded") + h / B("v_descent_loaded")
+        n_aisles = N_y if w.layout == "longitudinal" else N_x
         auto = {f: ceil(lambda_p * t_mission[f] / (t.fleet_utilization[f] * t.fleet_availability[f])) for f in _FLEETS}
         val.update(d_A=d_A, t_line_occupancy=t_line_occupancy, N_lines_auto=Fraction(N_lines_auto))
         val.update(t_mission_A=t_mission["A"], d_B=d_B, t_mission_B=t_mission["B"], t_mission_C=t_mission["C"])
+        val.update(t_aisle_B=t_aisle_B, n_aisles=Fraction(n_aisles))
         val.update({f"N_{f}_auto": Fraction(auto[f]) for f in _FLEETS})
         N_lines = self.count(out, "N_lines", N_lines_auto)
         N = {f: self.count(out, f"N_{f}", auto[f]) for f in _FLEETS}
@@ -614,14 +619,19 @@ _UTILIZATION_NAMES = {
     "staging_from_retrieval": "the staging areas from the retrieval start",
     "aisles": "the rack aisles",
 }
-"""The utilisations S-42 warns about, by name, and how its text names each. ``staging``, the staging areas from the
-release, is reported and not warned (W107): plants measured to keep up with their demand have it above 1, and the
-plant measured to collapse has it below 0.85."""
+"""How the text of S-42 names each utilisation it warns about."""
+
+_UTILIZATION_NOT_WARNED = frozenset({"staging"})
+"""The utilisations of S-41 that S-42 reports and does not warn about (W107): ``staging``, the staging areas from the
+release, is 1.246 in SR-01 by design and 2.2255 in the realistic example, which had 1 late order of 707 under
+``AssignAtRelease`` on five seeds of a day, and below 0.85 in the plant measured to collapse."""
 
 _UTILIZATION_ASSUMPTIONS = {
     "staging_from_retrieval": (
-        "it counts an area from min(k, T_B) before the appointment, when the retrieval of its order must start, to the "
-        "end of loading, the least an area-assignment policy can hold it (AssignAtRetrievalStart with margin 0)"
+        "it counts an area from min(k, T_B) before the appointment, with S-30's nominal T_B, to the end of loading, a "
+        "lower bound of the time an order holds an area under an area-assignment policy that stages it by its "
+        "appointment; AssignAtRetrievalStart starts at its own T_B(q) plus its margin, and its T_B(q) is 1.47 to 1.97 "
+        "times this T_B in SR-01, SR-04 and the realistic example, so it holds an area longer"
     ),
     "aisles": (
         "it counts an aisle as held by each A mission from its confirmation to its end and by each B mission until its "
@@ -637,7 +647,7 @@ def _utilization_warnings(utilizations: Mapping[str, Fraction]) -> list[Problem]
     threshold = decimal_text(UTILIZATION_WARNING_THRESHOLD)
     warnings: list[Problem] = []
     for name, value in utilizations.items():
-        if name not in _UTILIZATION_NAMES or value < UTILIZATION_WARNING_THRESHOLD:
+        if name in _UTILIZATION_NOT_WARNED or value < UTILIZATION_WARNING_THRESHOLD:
             continue
         text = decimal_text(value)
         thousandths = (value * 1000 + Fraction(1, 2)) // 1  # the display rounds, the comparison above is exact
@@ -793,25 +803,16 @@ def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingRe
                 "S-33",
             )
         )
-    # S-41; staging_from_retrieval and aisles (W107): t_aisle_B is t_mission_B without its loaded travel and drop-off,
-    # and a unit module has one service aisle across its spans (G-20).
+    # S-41 (staging_from_retrieval and aisles, W107)
     counts, lambda_p = final.counts, val["lambda_p"]
     areas_time = demand.T * sizer.p * counts["N_docks"]
-    B = lambda name: sizer.num(f"fleets.B.{name}")  # noqa: E731
-    t_aisle_B = (
-        val["d_B"] / B("v_unloaded")
-        + B("t_pickup_base")
-        + val["h"] / B("v_lift_unloaded")
-        + val["h"] / B("v_descent_loaded")
-    )
-    n_aisles = counts["N_y"] if sizer.warehouse.layout == "longitudinal" else counts["N_x"]
     utilizations = {
         "lines": lambda_p * val["t_line_occupancy"] / counts["N_lines"],
         **{f: lambda_p * val[f"t_mission_{f}"] / counts[f"N_{f}"] for f in _FLEETS},
         "docks": val["t_dock_nominal"] / (demand.T * counts["N_docks"]),
         "staging": (k + demand.Q * val["t_cycle_C"]) / areas_time,
         "staging_from_retrieval": (min(k, val["T_B"]) + demand.Q * val["t_cycle_C"]) / areas_time,
-        "aisles": lambda_p * (val["t_mission_A"] + t_aisle_B) / n_aisles,
+        "aisles": lambda_p * (val["t_mission_A"] + val["t_aisle_B"]) / val["n_aisles"],
     }
     warnings += _utilization_warnings(utilizations)
     config = None if errors else _configured(base, sizer, counts, k, targets)

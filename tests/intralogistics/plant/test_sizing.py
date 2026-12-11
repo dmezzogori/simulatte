@@ -102,6 +102,8 @@ SR01_SIZING = {
     "d_B": F(997, 60),
     "t_mission_B": F(1339, 30),
     "t_mission_C": F(766, 15),
+    "t_aisle_B": F(1441, 60),  # S-41's rack aisles (W107): 997/60 + 4 + 2 x (17/20) / (1/2)
+    "n_aisles": 1,
     "N_A_auto": 1,
     "N_B_auto": 1,
     "N_C_auto": 1,
@@ -404,7 +406,8 @@ def test_w99_one_warning_for_each_utilisation_at_or_above_the_threshold_in_the_o
     # Only the two values with an assumption of their own say it.
     assert "the staging areas from the retrieval start is 0.87" in warnings[2].constraint
     assert "min(k, T_B) before the appointment" in warnings[2].constraint
-    assert "AssignAtRetrievalStart with margin 0" in warnings[2].constraint
+    assert "a lower bound of the time an order holds an area" in warnings[2].constraint
+    assert "AssignAtRetrievalStart starts at its own T_B(q) plus its margin" in warnings[2].constraint
     assert "the rack aisles is 2" in warnings[3].constraint
     assert "one active mission per rack aisle" in warnings[3].constraint
     assert "min(k, T_B)" not in warnings[1].constraint and "rack aisle" not in warnings[1].constraint
@@ -480,12 +483,15 @@ def test_w107_no_reference_configuration_is_warned(config: Any) -> None:
 
 def test_w107_staging_from_the_release_is_reported_and_not_warned() -> None:
     """The staging areas from the release (the ``AssignAtRelease`` assumption) stay in the report and are never warned:
-    on-time plants have them above 1 (§16.1, SR-01 1.246; the realistic plant 2.2255)."""
+    SR-01 has them at 1.246 by design (§16.1) and the realistic plant at 2.2255."""
     report = run(realistic_base())
     assert report.ok
     assert report.utilizations["staging"] == F(4451, 2000)
     assert "utilizations.staging" not in [p.path for p in report.warnings]
     assert sizing._utilization_warnings({"staging": F(5)}) == []
+    # The names are looked up strictly: a utilisation S-41 does not define is an error, not skipped.
+    with pytest.raises(KeyError):
+        sizing._utilization_warnings({"rack": F(1)})
 
 
 def test_w107_the_plant_that_collapses_is_warned_on_its_rack_aisles() -> None:
@@ -501,6 +507,10 @@ def test_w107_the_plant_that_collapses_is_warned_on_its_rack_aisles() -> None:
     assert (variant.config.warehouse.N_x, variant.config.warehouse.N_y, variant.values["capacity"]) == (2, 2, 120)
     assert variant.config.production.N_lines == 3
     assert variant.values["k"] == 1663
+    # The report holds what re-derives the aisles' value (S-41): two aisles, N_y of a longitudinal rack.
+    assert variant.values["n_aisles"] == 2
+    values = variant.values
+    assert variant.utilizations["aisles"] == values["lambda_p"] * (values["t_mission_A"] + values["t_aisle_B"]) / 2
     assert variant.utilizations["staging"] == F(16433, 36000)
     assert variant.utilizations["staging_from_retrieval"] == F(73843, 216000)
     assert [(p.rule, p.path, p.value) for p in variant.warnings] == [("S-42", "utilizations.aisles", "2.470875")]
@@ -521,7 +531,7 @@ def test_w107_staging_from_the_retrieval_start_counts_the_lesser_of_k_and_t_b() 
     assert value == (min(F(1200), sized.values["T_B"]) + 6 * sized.values["t_cycle_C"]) / 600
     warning = next(p for p in sized.warnings if p.path == "utilizations.staging_from_retrieval")
     assert warning.rule == "S-42"
-    assert "AssignAtRetrievalStart with margin 0" in warning.constraint
+    assert "a lower bound of the time an order holds an area" in warning.constraint
 
 
 def test_k_above_l_min_after_sizing_is_an_error() -> None:

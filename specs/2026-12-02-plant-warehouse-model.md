@@ -677,42 +677,45 @@ fail if the limit is reached
   iterated), `safety_factor_k`, `k_reference` with its components, `k_estimated`, `k` and `margin_k`, and these
   warnings: a count given by hand below its nominal estimate; `k` below `k_reference`. Errors: automatic warehouse
   with `k = 0`; no admissible warehouse pair; `k > L_min`; a failed iteration.
-- **S-41.** The report also gives the nominal utilisations on the final counts, in this order:
-  lines `lambda_p × t_line_occupancy / N_lines`; fleet f `lambda_p × t_mission_f / N_f`; docks
-  `t_dock_nominal / (T × N_docks)`; staging areas from the release `staging`, `(k + Q × t_cycle_C) /
-  (T × n_staging_areas)`; staging areas from the retrieval start `staging_from_retrieval`,
-  `(min(k, T_B) + Q × t_cycle_C) / (T × n_staging_areas)`, with S-30's `T_B`; rack aisles `aisles`,
-  `lambda_p × (t_mission_A + t_aisle_B) / n_aisles`, where `t_aisle_B = d_B / v_unloaded_B + t_pickup_base_B +
-  h / v_lift_unloaded_B + h / v_descent_loaded_B` (S-23's `t_mission_B` without its loaded travel and its drop-off)
-  and `n_aisles` is the number of service aisles, one per unit module across the spans (G-20): `N_y` in a
+- **S-41.** The report also gives the nominal utilisations on the final counts, in this order: lines `lambda_p ×
+  t_line_occupancy / N_lines`; fleet f `lambda_p × t_mission_f / N_f`; docks `t_dock_nominal / (T × N_docks)`; staging
+  areas from the release `staging`, `(k + Q × t_cycle_C) / (T × n_staging_areas)`; staging areas from the retrieval
+  start `staging_from_retrieval`, `(min(k, T_B) + Q × t_cycle_C) / (T × n_staging_areas)`, with S-30's `T_B`; rack
+  aisles `aisles`, `lambda_p × (t_mission_A + t_aisle_B) / n_aisles`, where `t_aisle_B = d_B / v_unloaded_B +
+  t_pickup_base_B + h / v_lift_unloaded_B + h / v_descent_loaded_B` (S-23's `t_mission_B` without its loaded travel and
+  its drop-off) and `n_aisles` is the number of service aisles, one per unit module across the spans (G-20): `N_y` in a
   longitudinal warehouse, `N_x` in a transverse one. `staging` assumes that an area is held from the release of its
-  order until the end of loading, as under the named policy `AssignAtRelease` (§15). `staging_from_retrieval` counts
-  an area from `min(k, T_B)` before the appointment, when the retrieval of its order must start, until the end of
-  loading: the least time an order holds an area under any area-assignment policy that has its pallets staged by the
-  appointment, and the time it holds one under `AssignAtRetrievalStart` with `margin` 0 (whose estimate of `T_B` is
-  at least S-30's, so it holds a little longer). Under `AssignAtRelease` a `staging` of 1 or more does not mean that
-  the areas cannot keep up: orders wait for an area in the order of their appointments, and an order assigned later
-  holds its area for less, down to the time `staging_from_retrieval` counts. `aisles` counts an aisle as held by an A
-  mission from its confirmation to its end and by a B mission until its pick-up and the descent after it, as the named
-  missions policies keep at most one active mission per rack aisle (W77); it leaves out the B vehicle's way out of the
-  aisle and the moves that cross an aisle. The model itself frees an area at its last C pick-up (A-13). None of these
-  values guarantees stability or the absence of backlogs. (`staging_from_retrieval` and `aisles` added by W107,
-  2026-12-11.)
-- **S-42.** (Added by W99, 2026-12-10; amended by W107, 2026-12-11.) The report warns, with severity `warning`, for
-  each nominal utilisation of S-41 but `staging` (`lines`, `A`, `B`, `C`, `docks`, `staging_from_retrieval`, `aisles`)
-  that is at or above 0.85 (the threshold, a constant of the sizer, `UTILIZATION_WARNING_THRESHOLD`; the comparison is
-  exact, so a value equal to it is warned). The warning is a `Problem` with path `utilizations.<name>` and the value as
-  decimal text, and its text gives the resource, the value (also to three digits when it has no finite decimal text),
-  the threshold, for `staging_from_retrieval` and `aisles` what the value assumes (S-41), and that the formulas
-  guarantee neither punctuality nor the absence of queues (S-03). It is in the report's warnings after those of S-40,
-  in the order of S-41; it never changes the configuration and is never an error. The threshold is below the 0.90
-  (docks) and 0.98 (fleet C) of a sized plant that was late under the named policies, and it is a prompt to look at
-  the plant, not a boundary between plants that queue and plants that do not. `staging` is reported and not warned
-  (W107): it is 1 or more in plants that were measured to keep up with their demand (SR-01 1.246 by design, §16.1; the
-  realistic plant of `examples/plant_realistic.py` 2.2255, which had 13 and 8 late orders of 138 and 156 due on two of
-  seven fresh seeds of a day and none on the five others) and below 0.85 in the plant that was measured to collapse
-  (the same plant with `k` left to the sizer, 0.4565), so no threshold on it separates them. That plant's `aisles` is 2.471 (two aisles for
-  every A and B mission) against 0.959 for the plant as given (seven aisles); W107's row of the design gives the table.
+  order until the end of loading, as under the named policy `AssignAtRelease` (§15). `staging_from_retrieval` counts an
+  area from `min(k, T_B)` before the appointment, with S-30's nominal `T_B`, until the end of loading: a lower bound of
+  the time an order holds an area under an area-assignment policy that has its pallets staged by the appointment, not
+  the time a named policy holds one. `AssignAtRetrievalStart` starts at its own `T_B(q)` plus its `margin` (§15), and
+  its `T_B(q)` takes each term at its largest: 394.8 s against S-30's 267.8 s in SR-01, 3278 s against 5665/3 ≈ 1888.3 s
+  in SR-04 and 1,861 s against 945.3 s in the realistic plant of `examples/plant_realistic.py` (1.47 to 1.97 times), so
+  under it an area is held longer than this value counts, by that difference and the margin. Under `AssignAtRelease` a
+  `staging` of 1 or more does not mean that the areas cannot keep up: orders wait for an area in the order of their
+  appointments, and an order assigned later holds its area for less, down to the time `staging_from_retrieval` counts.
+  `aisles` counts an aisle as held by an A mission from its confirmation to its end and by a B mission until its pick-up
+  and the descent after it, as the named missions policies keep at most one active mission per rack aisle (W77); it
+  leaves out the B vehicle's way out of the aisle, the A vehicle's stay in the aisle after its mission concludes (the
+  aisle is held while a vehicle is in it, until it moves off), and the moves that cross an aisle. The model itself frees
+  an area at its last C pick-up (A-13). None of these values guarantees stability or the absence of backlogs.
+  (`staging_from_retrieval` and `aisles` added by W107, 2026-12-11.)
+- **S-42.** (Added by W99, 2026-12-10; amended by W107, 2026-12-11.) The report warns, with severity `warning`, for each
+  nominal utilisation of S-41 but `staging` (`lines`, `A`, `B`, `C`, `docks`, `staging_from_retrieval`, `aisles`) that
+  is at or above 0.85 (the threshold, a constant of the sizer, `UTILIZATION_WARNING_THRESHOLD`; the comparison is exact,
+  so a value equal to it is warned). The warning is a `Problem` with path `utilizations.<name>` and the value as decimal
+  text, and its text gives the resource, the value (also to three digits when it has no finite decimal text), the
+  threshold, for `staging_from_retrieval` and `aisles` what the value assumes (S-41), and that the formulas guarantee
+  neither punctuality nor the absence of queues (S-03). It is in the report's warnings after those of S-40, in the order
+  of S-41; it never changes the configuration and is never an error. The threshold is below the 0.90 (docks) and 0.98
+  (fleet C) of a sized plant that was late under the named policies, and it is a prompt to look at the plant, not a
+  boundary between plants that queue and plants that do not. `staging` is reported and not warned (W107): it is 1 or
+  more in SR-01 by design (1.246, §16.1, a functional scenario whose acceptance rests on its first order) and in the
+  realistic plant of `examples/plant_realistic.py` (2.2255), which the scoped review of 2026-12-11 measured under
+  `AssignAtRelease`, the policy the value assumes, on seeds 101 to 505, a day each: 1 late order of 707, a yard wait of
+  94 s on average; and it is below 0.85 in the plant that was measured to collapse (the same plant with `k` left to the
+  sizer, 0.4565), so no threshold on it separates them. That plant's `aisles` is 2.471 (two aisles for every A and B
+  mission) against 0.959 for the plant as given (seven aisles); W107's row of the design gives the table.
 
 ## 5. Demand
 
@@ -1938,13 +1941,14 @@ The same computation in binary floats, `h = (1.5+0.1+0.1)/2`, `A = 2*(5+5.6/3+5.
 defect S-02 excludes. Nominal values ignore acceleration, congestion and moves to parking and stations, and are
 not expected simulated times.
 
-**Staging areas are saturated.** The nominal staging utilisation of S-41 from the release is (1200 + 295.2) /
-(600 × 2) = 623/500 = 1.246 (S-42 warned of it until W107; since then it is reported and not warned): under
-`AssignAtRelease` an area is held for about `k` plus the loading time, while an order arrives every 600 s and there are
-two areas. Counted from the retrieval start, (1339/5 + 295.2) / (600 × 2) = 563/1200 ≈ 0.469; the rack aisle, the one
-aisle of SR-01, is at 1101/2000 = 0.5505 (S-41, W107), so S-42 warns of nothing in SR-01. SR-01 keeps these values because it is a functional scenario of one hour, not a
-steady state: orders 1 and 2 get areas at their release (600 s and 1200 s) without waiting, and orders 3 to 5 wait
-for an area. Its acceptance rests on order 1 (AC-55); its horizon must not be extended without new values.
+**Staging areas are saturated.** The nominal staging utilisation of S-41 from the release is (1200 + 295.2) / (600 × 2)
+= 623/500 = 1.246 (S-42 warned of it until W107; since then it is reported and not warned): under `AssignAtRelease` an
+area is held for about `k` plus the loading time, while an order arrives every 600 s and there are two areas. Counted
+from the retrieval start, (1339/5 + 295.2) / (600 × 2) = 563/1200 ≈ 0.469; the rack aisle, the one aisle of SR-01, is at
+1101/2000 = 0.5505 (S-41, W107), so S-42 warns of nothing in SR-01. SR-01 keeps these values because it is a functional
+scenario of one hour, not a steady state: orders 1 and 2 get areas at their release (600 s and 1200 s) without waiting,
+and orders 3 to 5 wait for an area. Its acceptance rests on order 1 (AC-55); its horizon must not be extended without
+new values.
 
 ### 16.2 SR-02: energy
 
@@ -2271,7 +2275,7 @@ there; each row says when Davide confirmed it.
 | M-14 | This document as first written: no measure of the production lines; the time a line waits for a pick-up computed only by a benchmark | M-14: per line, the fraction of W in which a finished pallet waits on the line's stand for its pick-up, and its mean over the lines (`PlantKPIs`' `<line id>:pickup_wait_share` and `pickup_wait_share`) | W92, the coordinator on Davide's delegation, 2026-12-08 (final review, finding I4) |
 | M-15 | This document as first written: the orders completed only as those of `O_W` (M-02), so a plain count of the orders completed in the window was not a KPI | M-15: the orders whose `loading_end` is in W, whatever their deadline (`PlantKPIs`' `orders_completed`); M-02's completed orders are `orders_due_completed`, its definition unchanged | W101 and W108 (the rename), the coordinator on Davide's delegation, 2026-12-10 and 2026-12-11 (G3 of the interactive review; A14 of the scoped review) |
 | A-30, T-08 | Design W44: orders, the yard and their events recorded by events that touch no entity, so a trace's state held no order and no truck in the yard | T-08: the plant's coordinator (kind `plant_coordinator`) records the yard, the open orders and the counts `completed` and `completed_late`; `order.staged` and `order.loaded` added; orders stay plain objects | W100, Davide, 2026-12-10 (D6 and G9 of the interactive review); built by review round B |
-| S-41, S-42 | W99: S-42 warned on every utilisation of S-41 at 0.85, the staging areas counted from the release among them; that value is above 1 in plants measured to keep up with their demand and below 0.85 in the plant measured to collapse | `staging` reported and not warned; two values added and warned at 0.85: the staging areas from the retrieval start (`min(k, T_B)` before the appointment) and the rack aisles (one active mission per aisle, W77); each warning of the two says what it assumes | W107, the coordinator on Davide's delegation, 2026-12-11 (I8 of the scoped review) |
+| S-41, S-42 | W99: S-42 warned on every utilisation of S-41 at 0.85, the staging areas counted from the release among them; that value is above 1 in SR-01 by design and in the realistic example, with 1 late order of 707 under `AssignAtRelease`, and below 0.85 in the plant measured to collapse | `staging` reported and not warned; two values added and warned at 0.85: the staging areas from the retrieval start (`min(k, T_B)` before the appointment) and the rack aisles (one active mission per aisle, W77); each warning of the two says what it assumes | W107, the coordinator on Davide's delegation, 2026-12-11 (I8 of the scoped review) |
 
 ## Amendments from plan 3
 
