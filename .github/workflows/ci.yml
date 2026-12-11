@@ -170,19 +170,24 @@ jobs:
           echo "$output" | grep -qF "SSH workers from a Windows coordinator are untested in 0.17"
 
   # The release on Windows: the intralogistics, layout and plant tests, the plant examples as scripts and the docs'
-  # runnable blocks, on the interpreters of the Windows entries of `execution-native` (3.14 and 3.15). It is a lane of
-  # its own because these tests are most of the suite, and it runs them in two parts. No coverage is measured here
-  # (`--no-cov`): the Linux lanes enforce the floor on the same lines. The per-test timeout of `pyproject.toml` applies.
+  # runnable blocks, on CPython 3.12, 3.14 and 3.15 (the Windows entries of `execution-native` run 3.14 and 3.15). It is
+  # a lane of its own because these tests are most of the suite, and it runs them in two parts. No coverage is measured
+  # here (`--no-cov`): the Linux lanes enforce the floor on the same lines. The per-test timeout of `pyproject.toml`
+  # applies.
   release-windows:
     name: release on Windows (${{ matrix.part }}, Python ${{ matrix.python }})
     runs-on: windows-latest
-    # Measured on the first run of this lane (run 48551147037, commit 78c1fa4b), set-up included: `intralogistics` took
-    # 23 min on CPython 3.15 and 44 min on 3.14, `plant-layout-docs` 38 min on 3.15 and 46 min on 3.14. The limit is 90
-    # minutes, about twice the slowest part (46 min), and rests on that measurement. The per-test timeout of
-    # `pyproject.toml` ends the whole pytest process when one test passes it, so the slow tests carry their own marks.
-    # CPython 3.12, the floor, was added after that run and has no measurement yet: the limit is set again from the
-    # times of its first run, by the same rule.
-    timeout-minutes: 90
+    # Measured on the three completed runs of this lane on the release branch, set-up included (the whole job). Run
+    # 48662653318 (commit 66a205f7): `intralogistics` 45 min 44 s on CPython 3.12, 23 min 40 s on 3.14 and 37 min 40 s on
+    # 3.15; `plant-layout-docs` 56 min 45 s on 3.12, 35 min 15 s on 3.14 and 34 min on 3.15. Run 48674752089 (commit
+    # 47b397a2): `intralogistics` 43 min 22 s, 44 min 27 s and 22 min 41 s; `plant-layout-docs` 37 min 54 s, 48 min 53 s
+    # and 46 min 25 s. Run 48703773256 (commit e12dd42d): `intralogistics` 43 min 35 s, 41 min 21 s and 37 min 43 s;
+    # `plant-layout-docs` 45 min 37 s, 53 min 56 s and 44 min 47 s (3.12, 3.14, 3.15 in each). The same part varies by up
+    # to a factor of two between runs on the shared runners. The limit is the longest measured time, 56 min 45 s
+    # (`plant-layout-docs` on 3.12, run 48662653318), times 1.45, 82.3 minutes, rounded up to 5 minutes: 85. The
+    # per-test timeout of `pyproject.toml` ends the whole pytest process when one test passes it, so the slow tests carry
+    # their own marks. The limit is set again from the longest time measured when a new run passes it.
+    timeout-minutes: 85
     strategy:
       fail-fast: false
       matrix:
