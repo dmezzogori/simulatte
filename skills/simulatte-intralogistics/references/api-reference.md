@@ -1069,7 +1069,7 @@ rule names, `PLANT_RULE_IDS` the companion id of every rule name it can meet (th
 `vehicle_aisle(agv)`, `held_aisles(agv)`, `row_of(position)`, `vehicle_row(agv)`, `held_rows(agv)` (F-34, W83),
 `stock(sku)`, `commitment(pallet)`, `commitment_states(order, sku=None)`,
 `ordinal(pallet)`, `areas()`, `free_areas()`, `order_of(area)`, `drop_position(order)`, `pick_pallets(order)`, `docks()`,
-`dock_queue(dock)`, `yard()`, `truck_position(order)`, `fleet_of(role)`, `free_vehicles(fleet)`, `dedication(agv)`,
+`dock_of(area)`, `dock_queue(dock)`, `yard()`, `truck_position(order)`, `fleet_of(role)`, `free_vehicles(fleet)`, `dedication(agv)`,
 `dedicated_to(truck)`, `start_node(agv, pick_up=)`, `distance(origin, destination, loaded=)`, `route_length(...)`, `storage(pallet)`,
 `retrieval(order, sku)`. A `ShippingOrder` has `id`, `sequence`, `issue`, `appointment`, `deadline`, `release`, `composition`,
 `quantity`, `residual(sku)`, `committed(sku)`, `area`, `dock`, `assignment`, `assigned_at`, `actual_arrival` (None until the
@@ -1225,7 +1225,7 @@ filled by default, and `build_plant` raises `PreflightError`). A reference polic
 
 | Slot | Names |
 |---|---|
-| `area_assignment` | `AssignAtRelease`, `AssignAtRetrievalStart(margin=0)` (the reference set's, W96: assigns at `max(release, appointment - (T_B(q) + margin))`, a nominal estimate and not a bound; where lateness is not zero it rises with `margin` 0, and a `margin` in seconds is the remedy) |
+| `area_assignment` | `AssignAtRelease` (first free area by (dock, area)), `AssignAtRetrievalStart(margin_factor=1, margin=0)` (the reference set's, W96, W103, W111: assigns at `max(release, appointment - ((1 + margin_factor) x T_B(q) + margin))`, a nominal estimate and not a bound, to a free area of the dock with the fewest orders assigned and not departed) |
 | `storage` | `RandomFreeSlot`, `RandomNearestSlot` (stream `policy.storage`) |
 | `retrieval` | `RandomPallet` (stream `policy.retrieval`), `FifoPallet`, `NearestPallet`, `FarthestPallet` |
 | `missions_ab` | `OldestRequestNearestVehicle` (one active mission per aisle and per row, oldest open request first, W88's reservation) |

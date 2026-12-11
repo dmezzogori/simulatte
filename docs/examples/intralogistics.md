@@ -1762,8 +1762,8 @@ A mini warehouse in one short script: SR-01 of the plant model (one production l
 t = 10800 s; 11 orders issued, 10 completed
 orders_due_completed 9 of 9 due in the window, orders_completed 10
 late share 0.0, mean lateness 0.0 s
-fleet A: utilisation 0.23
-fleet B: utilisation 0.35
+fleet A: utilisation 0.17
+fleet B: utilisation 0.37
 fleet C: utilisation 0.24
 ```
 

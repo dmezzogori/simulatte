@@ -630,11 +630,13 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   `WaitOnly`, `StandardTrafficPolicy`; `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`),
   `policy(slot, name, **params)` and `plant_controller(area_assignment=, ...)` taking a name or an object per slot, so a
   policy of your own replaces one slot and the others stay names (`plant_controller(**(names | {"retrieval": MyPolicy()}))`; a keyword given twice is a `TypeError`).
-  The reference set is SR-01's names with `AssignAtRetrievalStart(margin=0)` for area assignment (W96: an order gets its area at
-  `max(release, appointment - (T_B(q) + margin))`, a nominal estimate of fleet B's retrieval, so its pallets wait in the
-  rack; not a bound, so an order can be staged after its appointment, and where lateness is not zero it rises with
-  `margin` 0, so name a `margin` in seconds to start retrievals earlier); SR-01 as listed (§16.1), its hand-derived
-  chronology and the tests that pin run values name `AssignAtRelease`.
+  The reference set is SR-01's names with `AssignAtRetrievalStart(margin_factor=1)` for area assignment (W96, W103,
+  W111: an order gets its area at `max(release, appointment - ((1 + margin_factor) x T_B(q) + margin))`, `T_B(q)` a
+  nominal estimate of fleet B's retrieval of its `q` pallets and the margin one more `T_B(q)`, so its pallets wait in
+  the rack; the area is a free one of the dock with the fewest orders assigned and not departed, so orders spread over
+  the docks; not a bound, so an order can be staged after its appointment; `margin` in seconds adds to it);
+  `AssignAtRelease` takes the first free area by (dock, area); SR-01 as listed (§16.1), its hand-derived chronology and
+  the tests that pin run values name `AssignAtRelease`.
   **No slot has a default**: one not given stays empty and `build_plant` raises `PreflightError`. `StayInPlace` is not in
   the registry. `EnergyAware` by its name (no `reserve`) takes the reserve `build_plant` derives from the network, the
   energy of `4 x (D + 2 x W) + 13.6` m over `E_max` (D the longest shortest route outside the rows, W the longest way from a row's junction to its farthest position) (W97; a reserve not below `until` raises `ValueError`, whose message gives the bound's terms and the least `E_max` that passes, or the `until` to raise; a reserve above half of `until` warns before the build, `BatteryWarning`: the battery is too small to run at, W105); with

@@ -1073,7 +1073,7 @@ The plant's slots are area assignment, storage, retrieval, missions A and B, mis
 
 ### Reference policies
 
-`REFERENCE_POLICIES` is the read-only registry of the named reference policies, by slot in the order of the plant's slots, each under its class name: area assignment `AssignAtRelease`, `AssignAtRetrievalStart`; storage `RandomFreeSlot`, `RandomNearestSlot`; retrieval `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet`; missions A and B `OldestRequestNearestVehicle`; missions C `ByAssignmentNearestVehicle`; rest `NearestParking`; charging `ThresholdThenFull`, `EnergyAware`; traffic `WaitOnly`, `StandardTrafficPolicy`; routing `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`. `policy(slot, name, **params)` builds one (`EnergyAware` without a `reserve` takes one that `build_plant` derives from the plant, W97) and `plant_controller(...)` builds a `PlantController` from names and objects; a slot that is not given stays empty, and no slot has a default. The rest, charging, traffic and routing classes are the [fleet layer's](#slots). `StayInPlace` is not a named rest policy of the plant. See [Reference policies](../guides/plant.md#reference-policies).
+`REFERENCE_POLICIES` is the read-only registry of the named reference policies, by slot in the order of the plant's slots, each under its class name: area assignment `AssignAtRelease`, `AssignAtRetrievalStart` (by its name with `margin_factor` 1, W103); storage `RandomFreeSlot`, `RandomNearestSlot`; retrieval `RandomPallet`, `FifoPallet`, `NearestPallet`, `FarthestPallet`; missions A and B `OldestRequestNearestVehicle`; missions C `ByAssignmentNearestVehicle`; rest `NearestParking`; charging `ThresholdThenFull`, `EnergyAware`; traffic `WaitOnly`, `StandardTrafficPolicy`; routing `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter`. `policy(slot, name, **params)` builds one (`EnergyAware` without a `reserve` takes one that `build_plant` derives from the plant, W97) and `plant_controller(...)` builds a `PlantController` from names and objects; a slot that is not given stays empty, and no slot has a default. The rest, charging, traffic and routing classes are the [fleet layer's](#slots). `StayInPlace` is not a named rest policy of the plant. See [Reference policies](../guides/plant.md#reference-policies).
 
 ::: simulatte.intralogistics.plant.policy
     options:
@@ -1093,7 +1093,7 @@ The plant's slots are area assignment, storage, retrieval, missions A and B, mis
 ::: simulatte.intralogistics.plant.AssignAtRetrievalStart
     options:
       heading_level: 3
-      members: [start]
+      members: [start, area]
 
 ::: simulatte.intralogistics.plant.RandomFreeSlot
     options:

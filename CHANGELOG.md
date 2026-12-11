@@ -201,8 +201,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   order of 707 under `AssignAtRelease` on five seeds of a day (2.2713 in the example as it now stands). Two utilisations are
   added and warned, each warning saying what it assumes: the staging areas from the retrieval start
   (`staging_from_retrieval`, a lower bound of the time an area is held; `AssignAtRetrievalStart` holds one longer, from
-  its own `T_B(q)`, 1.47 to 1.97 times the sizer's `T_B` in SR-01, SR-04 and the realistic example as first written,
-  plus its margin)
+  its own `T_B(q)`, 1.47 to 1.93 times the sizer's `T_B` in SR-01, SR-04 and the realistic example,
+  plus its margin, one more `T_B(q)` in the reference set)
   and the rack aisles (`aisles`, one active mission per aisle as the named missions policies keep). The realistic
   example as first written with `k` left to the sizer, whose rack of 120 slots has two aisles and which completed 59 of
   138 orders due in a day on seed 101, 56 late, is at 2.471 on its aisles and warned, that example as given at 0.959
@@ -290,19 +290,33 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     younger requests (W88): under `AssignAtRelease` SR-01's single line waits about 77 % longer for a pick-up (1529.3 s
     against 865.9 s over 50 runs; `coordinator/line-L1:pickup_wait_share` 0.425 against 0.241) while completing slightly more orders; it costs
     nothing measurable on SR-04.
-  - `AssignAtRetrievalStart(margin=0)`, the reference set's area assignment (W96; `AssignAtRelease` stays named, so the
-    registry holds eighteen names in nine slots). An order gets its area once `now >= max(release, appointment - ((1 + margin_factor) x
-    T_B(q) + margin))` (both 0 by default), `T_B(q)` being a nominal estimate of fleet B's work for the order's pallets, so that the pallets wait in the
+  - `AssignAtRetrievalStart(margin_factor=1)`, the reference set's area assignment (W96, W103, W111; `AssignAtRelease`
+    stays named, so the registry holds eighteen names in nine slots). An order gets its area once `now >= max(release,
+    appointment - ((1 + margin_factor) x T_B(q) + margin))` (`margin_factor` 1 and `margin` 0 by default and by the
+    registry's name), `T_B(q)` being a nominal estimate of fleet B's work for the order's pallets, so that the pallets wait in the
     rack and not in the staging areas: under `AssignAtRelease` the racks of a plant the sizer computed for a truckload never
-    held more than 6 of 96 pallets, and SR-04 under the new policy holds a mean of 45.6, 47.2 and 45.8 pallets against 13.7,
-    14.7 and 15.2 over its three seeds. The estimate is not a bound: about a quarter of SR-04's orders are staged after their
-    appointment (201 of the 778 staged on its first seed), none is late because its allowance is two hours, and where lateness is not zero it rises under `margin` 0
+    held more than 6 of 96 pallets. The estimate is not a bound: with no margin (W96 as first built) SR-04's rack held a
+    mean of 45.6, 47.2 and 45.8 pallets against 13.7, 14.7 and 15.2 over its three seeds, but about a quarter of its orders
+    were staged after their appointment (201 of the 778 staged on its first seed; none late, its allowance being two
+    hours), and where lateness is not zero it rose
     (the tutorial's experiment of ten replications: mean lateness 19.5, 16.9 and 16.8 s against 11.7, 10.0 and 10.2 s; in SR-03A
-    under random demand no rise is established: +0.13 ± 0.61 s of mean lateness over 200 paired seeds); a `margin` in seconds
-    starts each retrieval earlier. SR-03A's survey under it: 0 of 201 runs at constant demand and 0 of 200 under random
-    demand failed or stood still. SR-04 under it has stuck waits where `AssignAtRelease` has none (3 on seed 20261129 to
-    `t_1`; 1 on seed 20261129 and 3 on seed 20261131 in the reference table's runs of 7 days); the runs completed and none
-    was open at the end. The hand-derived chronology of SR-01 and the pinned regressions name `AssignAtRelease`,
+    under random demand no rise is established: +0.13 ± 0.61 s of mean lateness over 200 paired seeds). So the reference
+    set has a margin of one more `T_B(q)` (W103): of the factors 0, 0.25, 0.5 and 1, measured against `AssignAtRelease`
+    on ten seeds, 1 is the smallest whose yard wait in SR-04 is within noise (+2.9 s [-2.8, 8.6], 95 % interval of the
+    paired difference), and it keeps a rack-stock gain there; `margin` in seconds adds to it. In the realistic plant no
+    factor up to 3 was within noise, and the cause was the area chosen, not the margin: with the first free area by
+    (dock, area), a late assignment finds many areas free and gives order after order to the lowest dock, whose trucks
+    queue in the yard. So `AssignAtRetrievalStart` takes a free area of the dock with the fewest orders assigned and not
+    departed (W111; the new query `PlantView.dock_of(area)`); `AssignAtRelease`, which assigns at the release when the
+    areas are scarce, keeps the first free area. At factor 1 with the dock rule, against `AssignAtRelease` on the same
+    seeds (ten for the choice and ten others to confirm), the late share is the same and the mean yard wait shorter:
+    SR-04 by 28.7 and 34.3 s, the realistic plant by 12.9 s (interval [-7.1, 32.9], within noise) and 32.5 s; the rack
+    holds 25 % to 40 % more on average. W85's gate under it: SR-03A's survey failed 0 of 201 runs at constant demand and
+    0 of 200 under random demand; SR-04 to `t_1` ran to the end on its three seeds with no failure and no stuck wait
+    (with no margin there were 3 on the first seed), 8, 42 and 22 orders staged after their appointment against 8, 41
+    and 21 under `AssignAtRelease`, and a mean yard wait of 37.0, 32.5 and 48.9 s against 51.5, 59.0 and 89.4 s.
+    `benchmarks/plant_reference_table.py`, `plant_deadlock_survey.py`, `plant_load.py` and `plant_realistic_seeds.py`
+    take `AssignAtRetrievalStart:F` for that factor, and the reference table gives the rack stock. The hand-derived chronology of SR-01 and the pinned regressions name `AssignAtRelease`,
     figures measured before the policy are labelled as `AssignAtRelease`'s, and `plant_policy_safety.py`,
     `plant_deadlock_survey.py` and `plant_load.py` take `--area-assignment`.
   - `EnergyAware` by its registry name takes a reserve that `build_plant` derives from the plant's network (W97), the
