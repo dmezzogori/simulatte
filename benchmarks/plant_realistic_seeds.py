@@ -7,15 +7,17 @@ Run from the repository root; the table goes to standard output and the progress
   uv run --all-extras python benchmarks/plant_realistic_seeds.py --area-assignment AssignAtRelease --interarrival 654.5
 
 What runs. The text of ``examples/plant_realistic.py``, with its constants ``HOURS`` and ``SEED`` replaced (``--hours``,
-24 by default, a full day after the script's warm-up; ``--seeds``, 1 to 10 by default), executed in a fresh
-process for each seed, so that the table is the script's own and not a copy of its configuration. A change of the
-script's first lines that removes either constant stops this script before any run.
+24 by default, a full day after the script's warm-up; ``--seeds``, 3001 to 3010 by default, the seeds of the examples
+page's table, which tuned nothing), executed in a fresh process for each seed, so that the table is the script's own and
+not a copy of its configuration. A change of the script's first lines that removes either constant stops this script
+before any run.
 
 The table is a pure function of the runs: a row for each seed (the orders due and completed, the late orders and the
 late share, the mean and the largest lateness, the yard wait's mean, count and maximum, the rack occupancy's mean and
 maximum, the mean dock stay, the utilisation and the charges of each fleet, and the run's outcome), then the totals over
-every seed and over the seeds that were not used to tune the plant (``--screening``, 1 to 4 and 6 by default, the
-seeds of 1 to 10 that tuned it: the page calls the rest out of sample). The wall time and the load go to standard
+every seed and over the seeds that were not used to tune the plant (``--screening``; by default the seeds that tuned
+the script as it stands: 2001 to 2005 for its counts, under ``AssignAtRelease`` (W104), and 5101 to 5110 and 5211 to
+5220 for the reference set's margin factor and its confirmation (W111)). The wall time and the load go to standard
 error. The orders are drawn, so another platform can give other numbers (W91).
 
 Variants (W104). ``--area-assignment NAME`` replaces the script's area assignment policy by the registry name
@@ -38,9 +40,10 @@ and largest over the lines; the JSON records give each line's.
 Processes. Each run is one fresh worker process (the ``spawn`` start method, ``benchmarks/bounded_runs.py``), at most
 ``--jobs`` at once (4 by default, 4 at most), with a wall-clock limit per run (``--limit``, 1,200 s by default) that
 the parent enforces by terminating the process, so the script runs on Windows as on POSIX; a run it cuts is listed as
-``cut`` with no figures. A run of a full day of the example as it stands took 1.7 to 2.7 minutes on a workstation
-with four at once (under ``AssignAtRelease``, load about 2 to 3). The exit status is 1 when a run did not complete (a
-``RunFailure``, a cut run or an exception) and 0 otherwise.
+``cut`` with no figures. A run of a full day of the example as it stands took 109 to 150 s on a workstation with four
+at once, under the reference set and under ``AssignAtRelease``, and 119 to 172 s with 10 % more orders (load averages
+2.6 to 9.9, from other work too). The exit status is 1 when a run did not complete (a ``RunFailure``, a cut run or an
+exception) and 0 otherwise.
 """
 
 from __future__ import annotations
@@ -68,7 +71,7 @@ SCRIPT = ROOT / "examples" / "plant_realistic.py"
 HOURS_LINE = "HOURS = 4  #"
 SEED_LINE = "SEED = 1\n"
 MAX_JOBS = 4
-SCREENING = (1, 2, 3, 4, 6)
+SCREENING = (*range(2001, 2006), *range(5101, 5111), *range(5211, 5221))
 
 
 def script_text(hours: float, seed: int) -> str:
@@ -270,6 +273,18 @@ def _spread(values: dict[str, float | None] | None) -> str:
     return "absent" if not known else f"{min(known):.2f} to {max(known):.2f}"
 
 
+def seed_ranges(seeds: Sequence[int]) -> str:
+    """The seeds in increasing order, each run of consecutive seeds as ``first-last``: ``1-4, 6``."""
+    parts: list[str] = []
+    ordered = sorted(set(seeds))
+    for i, seed in enumerate(ordered):
+        if i and seed == ordered[i - 1] + 1:
+            parts[-1] = f"{parts[-1].split('-')[0]}-{seed}"
+        else:
+            parts.append(str(seed))
+    return ", ".join(parts)
+
+
 def _totals(label: str, records: Sequence[dict[str, Any]]) -> str:
     done = [r for r in records if "due" in r]
     if not done:
@@ -333,14 +348,14 @@ def table(
         "| Rack mean of the seeds |",
         "|---|---|---|---|---|---|---|---|---|---|",
         _totals("all", records),
-        _totals("out of the screening seeds " + ", ".join(str(s) for s in screening), others),
+        _totals("out of the screening seeds " + seed_ranges(screening), others),
     ]
     return "\n".join(lines) + "\n"
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--seeds", type=int, nargs="+", default=list(range(1, 11)))
+    parser.add_argument("--seeds", type=int, nargs="+", default=list(range(3001, 3011)))
     parser.add_argument("--hours", type=float, default=24.0, help="HOURS of the script: observed after the warm-up")
     parser.add_argument("--screening", type=int, nargs="*", default=list(SCREENING), help="the seeds used to tune")
     parser.add_argument("--jobs", type=int, default=MAX_JOBS, help=f"worker processes at once, at most {MAX_JOBS}")

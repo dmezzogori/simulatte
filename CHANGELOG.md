@@ -299,7 +299,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     mean of 45.6, 47.2 and 45.8 pallets against 13.7, 14.7 and 15.2 over its three seeds, but about a quarter of its orders
     were staged after their appointment (201 of the 778 staged on its first seed; none late, its allowance being two
     hours), and where lateness is not zero it rose
-    (the tutorial's experiment of ten replications: mean lateness 19.5, 16.9 and 16.8 s against 11.7, 10.0 and 10.2 s; in SR-03A
+    (the tutorial's experiment of ten replications: mean lateness 19.5, 16.9 and 16.8 s against 11.7, 10.0 and 10.2 s, and
+    11.8, 11.0 and 10.7 s with the margin below; in SR-03A
     under random demand no rise is established: +0.13 ± 0.61 s of mean lateness over 200 paired seeds). So the reference
     set has a margin of one more `T_B(q)` (W103): of the factors 0, 0.25, 0.5 and 1, measured against `AssignAtRelease`
     on ten seeds, 1 is the smallest whose yard wait in SR-04 is within noise (+2.9 s [-2.8, 8.6], 95 % interval of the
@@ -338,8 +339,14 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   targets that gave the counts it once had by hand (0.7, 0.6 and 0.45 for fleets A, B and C, 0.5 for the docks), each
   one step of 0.05 lower, the lines' target 0.85, a rack of nine aisles (`aspect_ratio=4`, `search_radius=0`) and an
   order every 720 s, so that the sizer counts 4 lines, 6, 8 and 8 vehicles and 6 docks, with `k` of 5 hours given (left
-  to the sizer, `k` gives a rack of two aisles) and `margin` 900. `benchmarks/plant_realistic_seeds.py`
-  runs the script on seeds and prints the examples page's table, with each line's idle share and wait for a pick-up;
+  to the sizer, `k` gives a rack of two aisles) and the reference set by name, `AssignAtRetrievalStart` with its margin
+  factor 1 and dock rule; it prints the sizer's warnings in full. Measured on seeds 3001 to 3010, which tuned nothing, a
+  day each: no order late of 1,169 due under the reference set or under `AssignAtRelease`, nor of 1,275 with 10 % more
+  orders; against `AssignAtRelease` on the same seeds, the reference set kept 179 more pallets in the rack on average
+  [170, 189] and its trucks waited 23.7 s less in the yard [-44.5, -3.0] (-13.1 s [-28.0, 1.9] with 10 % more orders),
+  its lines waiting about 0.03 of the day longer for a pick-up; the examples page gives the table and the three lines
+  that record the run for Studio. `benchmarks/plant_realistic_seeds.py` runs the script on seeds (3001 to 3010 by
+  default) and prints the examples page's table, with each line's idle share and wait for a pick-up;
   `--area-assignment NAME` and `--interarrival MEAN` run it with another area assignment or with more orders.
 - A reference table of the named policies in the plant guide (W93): SR-01, SR-02, SR-03A-D and SR-04 on the three seeds of
   the companion, under `AssignAtRelease` and under `AssignAtRetrievalStart` (W96; a column of each part, one pair of rows

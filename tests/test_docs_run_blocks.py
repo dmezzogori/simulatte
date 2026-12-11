@@ -125,7 +125,7 @@ def test_the_plant_guides_first_plant_runs_and_records_its_trace(
     assert recorded.verify()
 
 
-# The examples page's realistic plant is `examples/plant_realistic.py`, a plain `python` block (its run takes about 25 s
+# The examples page's realistic plant is `examples/plant_realistic.py`, a plain `python` block (its run takes about 27 s
 # on bigboss, too long for a Run button). Its orders are drawn, so the numbers it prints depend on the platform (W91):
 # the test compares only what does not depend on the draws, the plant's counts (and that the sizer warns of nothing).
 REALISTIC_PAGE = DOCS / "intralogistics.md"
@@ -156,12 +156,12 @@ def test_the_realistic_plant_runs_with_named_policies_and_prints_its_kpis(
     exec(compile(block, "intralogistics.md:plant-realistic", "exec"), scope)
     output = capsys.readouterr().out.splitlines()
     page = REALISTIC_PAGE.read_text(encoding="utf-8").splitlines()
-    # The counts are the sizer's from the script's targets (W104); it warns of nothing, so no line of the sizer's.
-    assert output[0] == "1080 rack slots, 4 lines, 6 docks, vehicles {'A': 6, 'B': 8, 'C': 8}"
-    assert output[0] in page, "the page shows the line that does not depend on the draws"
-    assert re.fullmatch(r"t = 39600 s; \d+ orders due, \d+ completed", output[1])
-    assert [line.split(" ")[0] for line in output[2:5]] == ["late", "yard", "rack"]
-    assert [line.split(":")[0] for line in output[5:]] == ["fleet A", "fleet B", "fleet C"]
+    # The counts are the sizer's from the script's targets (W104); it warns of nothing, and says so.
+    assert output[:2] == ["sizer: no warning", "1080 rack slots, 4 lines, 6 docks, vehicles {'A': 6, 'B': 8, 'C': 8}"]
+    assert all(line in page for line in output[:2]), "the page shows the lines that do not depend on the draws"
+    assert re.fullmatch(r"t = 39600 s; \d+ orders due, \d+ completed", output[2])
+    assert [line.split(" ")[0] for line in output[3:6]] == ["late", "yard", "rack"]
+    assert [line.split(":")[0] for line in output[6:]] == ["fleet A", "fleet B", "fleet C"]
     assert scope["report"].warnings == ()
     controller = scope["controller"]
     names = {
@@ -180,9 +180,39 @@ def test_the_realistic_plant_runs_with_named_policies_and_prints_its_kpis(
         slot: next(c.__name__ for c in type(getattr(controller, slot)).__mro__ if not c.__name__.startswith("_"))
         for slot in names
     } == names
-    assert controller.area_assignment.margin == 900
+    # The reference set by name: margin_factor 1 and no margin in seconds (W103, W111).
+    assert (controller.area_assignment.margin_factor, controller.area_assignment.margin) == (1, 0)
     assert scope["config"].energy.battery == "active"
     assert list(tmp_path.iterdir()) == [], "the script writes no file"
+
+
+@pytest.mark.timeout(300)
+def test_the_realistic_plant_says_when_a_kpi_is_absent(capsys: pytest.CaptureFixture[str]) -> None:
+    """The script's block with a window of one hour after a warm-up of one hour: no order is due before 6 h (an
+    appointment 5 to 6 h after the order, then an hour to load) and no truck arrives before 5 h, whatever the draws, so
+    the late share and the yard wait are absent and the script says so instead of printing a number."""
+    (block,) = realistic_blocks()
+    for line, short in (("HOURS = 4  #", "HOURS = 1  #"), ("warm_up=7 * 3600", "warm_up=3600")):
+        assert block.count(line) == 1, f"the script's line {line!r} changed: update this test"
+        block = block.replace(line, short)
+    exec(compile(block, "intralogistics.md:plant-realistic", "exec"), {"__name__": "__main__"})
+    output = capsys.readouterr().out.splitlines()
+    assert output[2] == "t = 7200 s; 0 orders due, 0 completed"
+    assert output[3] == "late share: no order due in the window was completed"
+    assert output[4] == "yard wait: no truck left the yard in the window"
+    assert output[5].startswith("rack occupancy ")
+
+
+def test_the_realistic_plant_prints_the_sizers_warnings_in_full(capsys: pytest.CaptureFixture[str]) -> None:
+    """The script's block up to the sizer, with the lines' target of 1: the sizer counts 3 lines at a nominal 0.94 and
+    warns (S-42), and the script prints the warning's text, not only its rule, path and value."""
+    (block,) = realistic_blocks()
+    assert block.count("LINE_TARGET = 0.85\n") == 1 and block.count("config = report.config\n") == 1
+    prefix = block.replace("LINE_TARGET = 0.85\n", "LINE_TARGET = 1\n").split("config = report.config\n")[0]
+    exec(compile(prefix, "intralogistics.md:plant-realistic", "exec"), {"__name__": "__main__"})
+    (line,) = capsys.readouterr().out.splitlines()
+    assert line.startswith("sizer, warning: utilizations.lines = ")
+    assert "the nominal utilisation of" in line and line.endswith("[S-42]")
 
 
 # The plant tutorial: its code excerpts are slices of the two example scripts it is written around, and the files it

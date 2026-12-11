@@ -622,7 +622,7 @@ def test_plant_realistic_seeds_runs_the_example_on_one_seed(tmp_path: Path, caps
         "interarrival exponential of mean 654.5 s\n"
     )
     assert "| 11 | completed |" in out
-    assert "| all | 1 |" in out and "| out of the screening seeds 1, 2, 3, 4, 6 | 1 |" in out
+    assert "| all | 1 |" in out and "| out of the screening seeds 2001-2005, 5101-5110, 5211-5220 | 1 |" in out
     (row,) = (json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines())
     assert row["seed"] == 11 and row["outcome"] == "completed" and row["due"] >= row["completed"]
     assert row["applied"]["area_assignment"]["policy"] == "AssignAtRetrievalStart"
@@ -717,7 +717,8 @@ def test_plant_realistic_seeds_reads_the_scripts_constants_and_formats_the_total
     assert "| 1 | cut |" in table
     assert "| 5 | completed | 140 | 140 | 1 | 0.007 | 2.0 (280) | 150 (140, 2,000) | 400 (700) | 1,000 |" in table
     assert "| all | 1 | 140 | 140 | 1 | 0.007 | 150 | 140 | 2,000 | 400 |" in table
-    assert "| out of the screening seeds 1, 2, 3, 4, 6 | 1 | 140 |" in table
+    assert "| out of the screening seeds 1-4, 6 | 1 | 140 |" in table
+    assert plant_realistic_seeds.seed_ranges([5, 3, 1, 2, 9, 10]) == "1-3, 5, 9-10"
 
 
 @pytest.mark.timeout(120)

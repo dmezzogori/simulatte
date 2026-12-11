@@ -20,7 +20,6 @@ from simulatte.intralogistics.plant import (
     demand_shares,
     plant_controller,
     plant_environment,
-    policy,
     prepare_demand,
     size,
 )
@@ -77,8 +76,9 @@ config = PlantConfig(
     ),
     # 1 kWh at 0.0001 kWh per metre is 10 km of travel; a charge from empty takes 1,000 s.
     energy=EnergyConfig(battery="active", E_max=1, consumption_by_meter=0.0001, charging_rate=0.001),
-    # A warm-up of 7 h: an order's appointment is 5 to 6 h after it, and its truck has an hour to load, so the first
-    # trucks leave after 6 to 7 h; the window opens once they can have left.
+    # A warm-up of 7 h: an order's appointment is 5 to 6 h after it and its truck then has an hour to load, so no
+    # deadline falls before 6 h, and a truck leaves once loaded (the first at 6.8 h with seed 1); the window opens at
+    # 7 h.
     run=RunConfig(warm_up=7 * 3600, observation_duration=HOURS * 3600, seed=SEED),
 )
 
@@ -87,13 +87,16 @@ config = prepare_demand(config).config
 report = size(
     DemandSummary.from_config(config, pallet_shares=demand_shares(config)), Targets.from_config(config), config
 )
-for warning in report.warnings:
-    print(f"sizer, {warning.rule}: {warning.path} = {warning.value}")
+if not report.warnings:
+    print("sizer: no warning")
+for warning in report.warnings:  # each warning in full: its path, value, text and rule
+    print(f"sizer, {warning}")
 config = report.config
 
-# The reference policies by name; the retrieval starts 900 s before the estimate (margin) and fleets charge by need.
+# The reference set by name, with an active battery: an order's retrieval starts two estimates of it, 2 x T_B(q),
+# before its appointment, in an area of the dock with the least committed work, and the fleets charge by need.
 controller = plant_controller(
-    area_assignment=policy("area_assignment", "AssignAtRetrievalStart", margin=900),
+    area_assignment="AssignAtRetrievalStart",
     storage="RandomNearestSlot",
     retrieval="FifoPallet",
     missions_ab="OldestRequestNearestVehicle",
