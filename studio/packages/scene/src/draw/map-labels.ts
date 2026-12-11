@@ -169,7 +169,7 @@ const yardWidth = (content: string, measure: Measure, lead: number): number =>
  * (`yardReserve`) reaches past the docks' mean closed end, in pixels, toward each edge of the canvas (0 toward the
  * others), its mark counted as at true size. The text is measured by `estimateWidth`, never by the host's fonts, so the
  * fitted scale is the same on every host; the estimate (0.6 of the size per character) is wider than `system-ui` at
- * 12 px in Chromium on macOS and on Linux (217 and 202 pixels against 274 for the widest text).
+ * 12 px in Chromium on macOS and on Linux.
  * Null when the map shows no yard (no recorded yard, or no dock among `docks`, the docks the map draws).
  */
 export function yardReach(

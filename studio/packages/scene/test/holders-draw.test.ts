@@ -565,7 +565,7 @@ describe("the fill, drawn each frame", () => {
     expect(screen!.y1).toBeLessThan(front!.y1);
   });
 
-  it("draws the yard's mark in amber when a truck in the yard is past its appointment", () => {
+  it("draws the yard's mark in amber when a truck in the yard serves a late order", () => {
     const r = new Recorder();
     drawYardMark(graphics(r), { x: 0, y: 0 }, 30, true);
     expect(r.painted.length).toBeGreaterThan(0);
