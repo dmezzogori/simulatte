@@ -695,10 +695,12 @@ fail if the limit is reached
   order until the end of loading, as under the named policy `AssignAtRelease` (§15). `staging_from_retrieval` counts an
   area from `min(k, T_B)` before the appointment, with S-30's nominal `T_B`, until the end of loading: a lower bound of
   the time an order holds an area under an area-assignment policy that has its pallets staged by the appointment, not
-  the time a named policy holds one. `AssignAtRetrievalStart` starts at its own `T_B(q)` plus its `margin` (§15), and
-  its `T_B(q)` takes each term at its largest: 394.8 s against S-30's 267.8 s in SR-01, 3278 s against 5665/3 ≈ 1888.3 s
-  in SR-04 and 1,861 s against 945.3 s in the realistic plant of `examples/plant_realistic.py` (1.47 to 1.97 times), so
-  under it an area is held longer than this value counts, by that difference and the margin. Under `AssignAtRelease` a
+  the time a named policy holds one. `AssignAtRetrievalStart` starts at its own `T_B(q)` plus its margin,
+  `margin_factor × T_B(q) + margin` (§15; one more `T_B(q)` in the reference set, W103), and its `T_B(q)` takes each
+  term at its largest: 394.8 s against S-30's 267.8 s in SR-01, 3278 s against 5665/3 ≈ 1888.3 s in SR-04 and 1,920.6 s
+  against 995.5 s in the realistic plant of `examples/plant_realistic.py` as it now stands (1.47 to 1.93 times; with
+  the reference set's margin its window is 2.95 to 3.86 times S-30's `T_B`), so under it an area is held longer than
+  this value counts, by that difference and the margin. Under `AssignAtRelease` a
   `staging` of 1 or more does not mean that the areas cannot keep up: orders wait for an area in the order of their
   appointments, and an order assigned later holds its area for less, down to the time `staging_from_retrieval` counts.
   `aisles` counts an aisle as held by an A mission from its confirmation to its end and by a B mission until its pick-up
@@ -1537,7 +1539,7 @@ area, station or parking area).
 | Slot | Name | Behaviour |
 |---|---|---|
 | Area assignment | `AssignAtRelease` | Eligible orders ordered by (appointment, sequence number); an order is assigned once `t ≥ appointment − k`, to the first free area by (dock, area) index; it answers `Wait(until=next release)` for orders not yet releasable. The use of `k` belongs to this policy, not to the model (S-34) |
-| Area assignment | `AssignAtRetrievalStart(margin_factor=F)` | Eligible orders ordered by (appointment, sequence number), as `AssignAtRelease`; an order is assigned once `t ≥ start(o)`, the later of its release and the instant at which its retrieval must start, by a nominal estimate of fleet B's work with a margin of `margin_factor` times that estimate (W103), aiming to have its pallets staged by its appointment, which it does not guarantee (W96, below the table), to the first free area by (dock, area) index; it answers `Wait(until=least start)` for orders not yet assignable. The reference set's area-assignment policy from W96 |
+| Area assignment | `AssignAtRetrievalStart(margin_factor=1)` | Eligible orders ordered by (appointment, sequence number), as `AssignAtRelease`; an order is assigned once `t ≥ start(o)`, the later of its release and the instant at which its retrieval must start, by a nominal estimate of fleet B's work with a margin of `margin_factor` times that estimate (W103), aiming to have its pallets staged by its appointment, which it does not guarantee (W96, below the table), to a free area of the dock with the least committed work, ties by (dock, area) index (W111, below the table); it answers `Wait(until=least start)` for orders not yet assignable. The reference set's area-assignment policy from W96 |
 | Storage | `RandomFreeSlot` | Uniform among all free, unreserved slots |
 | Storage | `RandomNearestSlot` | Uniform among the free, unreserved slots with the least nominal time from the pallet's line: route distance to the slot's node divided by `v_loaded_A`, plus `level_height / v_lift_loaded_A` |
 | Retrieval | `RandomPallet` | Uniform among the available pallets of the SKU |
@@ -1647,8 +1649,8 @@ h_max     = the largest view.level_height(s), over every rack slot s
   one instance may serve several plants.
 
   The answer at a question: with no free area, None, and the slot is asked again when an area is freed; otherwise the
-  first eligible order by (`appointment`, `sequence`) whose `start(o) ≤ now` gets the first free area by (dock, area),
-  as an `AssignArea`; otherwise, with eligible orders, `Wait(until=the least start(o))`, which is later than now (F-23);
+  first eligible order by (`appointment`, `sequence`) whose `start(o) ≤ now` gets a free area of the dock with the
+  least committed work (W111, below), as an `AssignArea`; otherwise, with eligible orders, `Wait(until=the least start(o))`, which is later than now (F-23);
   with no eligible order, None. An order whose start passes while every area is held gets an area at the first question
   with a free area, in that order, as under `AssignAtRelease`, and its retrieval then begins after its start. `start(o)`
   is never before the release: an order whose estimate reaches back to its release or earlier
@@ -1660,7 +1662,7 @@ h_max     = the largest view.level_height(s), over every rack slot s
   got its area at 10181.1 s, against 10665.7 s under `AssignAtRelease`). Since `release ≥ issue` (D-02), no order is
   assignable before it is issued.
 
-  The margin (W103, amending W96, which had none). `margin_factor` is a dimensionless factor, default F (the
+  The margin (W103, amending W96, which had none). `margin_factor` is a dimensionless factor, default 1 (the
   reference set's, chosen by measurement, below); the order's margin is `margin_factor × T_B(q)`, so that it scales
   with the plant and the order as the estimate does, not a number of seconds tuned on one scenario. `margin` is an
   absolute term in seconds added to it, default 0, for a user who wants one (an early truck, below). The two terms
@@ -1693,12 +1695,13 @@ h_max     = the largest view.level_height(s), over every rack slot s
   against 394.8 s, no order of 4 staged after its appointment; SR-03A at most 211 s against 331.2 s, none of 8; SR-04
   over five days a mean of 2985 s and a maximum of 5473 s against 3278 s, 19 of 58 orders staged after their appointment
   (the latest by 2195 s), and every truck still left by its deadline, the allowance less the loading absorbing the
-  excess. Measured as built, SR-04 to `t_1` on the three seeds of AC-54 (`benchmarks/plant_load.py`, which records the
+  excess. Measured as W96 built it (no margin, the first free area), SR-04 to `t_1` on the three seeds of AC-54 (`benchmarks/plant_load.py`, which records the
   instant at which every expected position of an order (A-30) has received its drop-off): 201 of 778, 229 of 814 and
   203 of 762 orders staged after their appointment, the latest by 3496.0, 6124.0 and 6708.5 s, against 8, 41 and 21
   (at most 941.2, 3656.9 and 4668.5 s) under `AssignAtRelease`; no truck late under either policy (`late_share` 0), the
   same orders completed (777, 814 and 762), and a mean yard wait of 81.0, 97.8 and 113.3 s against 51.5, 59.0 and
-  89.4 s: about a quarter of SR-04's orders are staged after their appointment. A truck is loaded while fleet B still
+  89.4 s: with no margin about a quarter of SR-04's orders are staged after their appointment (under the reference
+  set's factor 1 and the dock rule, W111's gate below). A truck is loaded while fleet B still
   stages (T-03), so an order staged late still leaves by its deadline while the loading of its last pallets fits in the
   allowance; the worst order (seed 20261131) was staged 6708.5 s after its appointment, 491.5 s before its deadline, and
   seed 20261130 ends with one order past its appointment and not staged.
@@ -1719,14 +1722,68 @@ h_max     = the largest view.level_height(s), over every rack slot s
   The reference set's margin (W103, amending W96). Stock held in the rack until closer to the appointment is the aim,
   not lateness, so the reference set has a margin: `margin_factor × T_B(q)`, a multiple of the order's own nominal
   retrieval time, which starts each retrieval that much earlier at the cost of that much less time in the rack. The
-  factor F is chosen by measurement, from the list 0, 0.25, 0.5 and 1: over SR-01, SR-03A (AC-53's set-up), SR-04 (to
+  factor was to be chosen by measurement, from the list 0, 0.25, 0.5 and 1: over SR-01, SR-03A (AC-53's set-up), SR-04 (to
   `warm_up` + 7 days, as the reference table runs it) and the realistic plant of `examples/plant_realistic.py` (a day),
   each on five seeds, each factor against `AssignAtRelease` on the same seeds; a factor is within noise of
   `AssignAtRelease` in a scenario when the paired difference by seed (the factor's run less `AssignAtRelease`'s) of the
   late share and of the mean yard wait each has a 95 % t interval (`simulatte.statistics.paired`) that contains 0 or
-  lies below it. F is the smallest factor of the list within noise in every scenario, confirmed on five other seeds per
-  scenario. Until F is chosen the class's default is 0, W96's start, and the registry's name builds that (measured so
-  far, 2026-12-11: SR-01, SR-03A and SR-04; the realistic plant pending).
+  lies below it, the smallest factor of the list within noise in every scenario to be taken. Measured on 2026-12-11
+  (macOS arm64, CPython 3.14.3; `benchmarks/plant_reference_table.py --area-assignments AssignAtRelease
+  AssignAtRetrievalStart:F ...` and `benchmarks/plant_realistic_seeds.py --area-assignment AssignAtRetrievalStart:F`,
+  seeds 5101 to 5105 in SR-01 and SR-03A and 5101 to 5110 in SR-04 and the realistic plant, with the first free area):
+  SR-01 and SR-03A do not tell the factors apart (no order late and no truck waiting in the yard under any policy on
+  any seed). In SR-04 the yard wait's paired difference was +34.5 s [11.1, 57.9] at factor 0, +19.5 [4.5, 34.5] at 0.25,
+  +15.2 [8.2, 22.2] at 0.5 and +2.9 [-2.8, 8.6] at 1, and at 1.5, 2 and 3 the policy decided as `AssignAtRelease`
+  (above, degenerate case); the rack held a mean of 46.5, 39.4, 32.3 and 18.8 pallets against 14.4. In the realistic
+  plant no factor up to 3 was within noise: +118.4 s [99.7, 137.1] at 0, +69.1 [48.9, 89.3] at 1, +32.6 [11.2, 54.0] at
+  3 (rack mean 737.5, 648.3 and 520.7 against 486.6). A probe of that plant (one seed, a day) found the cause not in the
+  estimate (orders staged in 0.87 of `T_B(q)` on average, none after its appointment, about 2.3 orders in retrieval at
+  once under either policy) but in the docks: every yard wait was a truck waiting for its dock, the late assignments
+  having gone to the lowest docks (W111, below). The coordinator ruled on 2026-12-11 (W111): the reference set's factor
+  is 1, the smallest within noise in SR-04, which keeps a rack-stock gain there, with the dock rule below.
+
+  The area of the dock with the least committed work (W111, amending W96, which took the first free area by (dock,
+  area) as `AssignAtRelease` does). At an answer, the order gets the first area by (dock, area) of `view.free_areas()`
+  whose dock `view.dock_of(area)` has the least committed work: the number of orders of `view.orders()` (issued, not
+  completed, so not departed) whose `dock` is that dock, which counts every order assigned to the dock's areas and not
+  departed, those whose truck waits in the yard for the dock among them; ties by dock order and then area order. It is
+  what a dock scheduler does: the next order goes to the least loaded dock. A dock with no free area is not a
+  candidate, so the answer is legal by construction (a free area, an eligible order). The reason (measured, below):
+  under first-free, a policy that assigns late, when many areas are free, gives order after order to the lowest dock,
+  whose trucks then queue at it (T-03: one truck at a dock) while other docks stand empty. `AssignAtRelease` keeps the
+  first free area by (dock, area), which the hand-derived chronology of SR-01 and the pinned runs fix: it assigns at
+  the release, when the areas are scarce, so its orders spread over the docks without a rule (measured in the realistic
+  plant on one seed, a day: 20, 20, 19, 19, 21 and 20 trucks at its six docks, against 31, 27, 23, 21, 12 and 6 under
+  `AssignAtRetrievalStart` with first-free and `margin_factor` 1; every yard wait in the window was a truck waiting for
+  its dock, none an order waiting for an area). In a plant of one dock (SR-01) the rule is first-free; SR-03A has two
+  docks of one area each and SR-04 two docks of two areas each.
+  Measured with the dock rule at factor 1, the reference set's policy by its name, against `AssignAtRelease` on the same
+  seeds (2026-12-11, macOS arm64, CPython 3.14.3; the commands above; paired difference of the policy less
+  `AssignAtRelease`, 95 % t interval; rack stock the mean of the runs' time-weighted means and the largest maximum):
+
+  | Scenario, seeds | Late, `AssignAtRelease` / policy | Yard wait mean (s) | Yard wait difference (s) | Rack mean / max | Line's wait |
+  |---|---|---|---|---|---|
+  | SR-04, 5101 to 5110 (choice) | 0 / 0 of 1,615 due | 70.7 / 42.0 | −28.7 [−43.2, −14.3] | 14.4 / 219 against 18.8 / 219 | 0.119 / 0.120 |
+  | SR-04, 5211 to 5220 (confirmation) | 1 / 1 of 1,701 due (seed 5211) | 105.8 / 71.4 | −34.3 [−47.0, −21.7] | 17.3 / 252 against 21.7 / 250 | 0.127 / 0.128 |
+  | Realistic, 5101 to 5110 (choice) | 0 / 0 of 1,241 due | 54.7 / 41.7 | −12.9 [−32.9, 7.1] | 486.6 / 821 against 647.0 / 904 | 0.358 / 0.388 |
+  | Realistic, 5211 to 5220 (confirmation) | 0 / 0 of 1,195 due | 57.3 / 24.8 | −32.5 [−43.9, −21.1] | 435.5 / 820 against 610.3 / 891 | 0.329 / 0.359 |
+
+  SR-01 and SR-03A (seeds 5101 to 5105 and 5211 to 5215): no order late and no yard wait under either policy; rack mean
+  3.6 against 1.6 (SR-01) and 11.2 against 9.7 (SR-03A). The late share is the same as `AssignAtRelease`'s in every
+  scenario and the yard wait is shorter in SR-04 and in the realistic plant (within noise on the realistic plant's
+  choice seeds, below 0 on its confirmation seeds), so the rule is accepted (W111). The rack holds more under the policy
+  (on average 31 % and 25 % more in SR-04's two sets of seeds, 33 % and 40 % more in the realistic plant's), and the lines wait a little longer
+  for a pick-up in the realistic plant (0.03 of the window). W85's gate under the final policy (the reference set by
+  name, 2026-12-11, same platform): SR-03A's survey (`benchmarks/plant_deadlock_survey.py --seeds 20261129
+  9960200:9960400` and `--random 9960400:9960600`) failed 0 of 201 runs at constant demand and 0 of 200 under random
+  demand; one random run (seed 9960483) ends with a stuck wait and a wait open for 12.6 s, a mission having concluded
+  0.8 s before the end, which the guide's filter lists and which is not a standstill. SR-04 to `t_1`
+  (`benchmarks/plant_load.py --seeds 20261129 20261130 20261131`) ran to the end on the three seeds with no failure, no
+  deadlock and no stuck wait (with no margin there were 3 on the first seed); 777, 814 and 762 orders completed, none
+  late; 8, 42 and 22 orders staged after their appointment (at most 859.3, 3658.6 and 4570.3 s), against 8, 41 and 21
+  under `AssignAtRelease` and 201, 229 and 203 with no margin; a mean yard wait of 37.0, 32.5 and 48.9 s against 51.5,
+  59.0 and 89.4 s; rack occupancy mean 18.2, 19.2 and 19.3 and maximum 123, 138 and 173 pallets, against 13.7, 14.7
+  and 15.2 and 119, 134 and 166. The gate holds.
 
   What the estimate ignores: a B vehicle's travel to its first pallet (from a parking area or from other work);
   acceleration and deceleration (S-03); the B missions of other orders; the A missions, which under shared management
@@ -1751,14 +1808,18 @@ h_max     = the largest view.level_height(s), over every rack slot s
   or `k` given, bounded by `L_min`, S-33) is what lets the rack hold stock. Measured by the review's prototype on one
   seed (rack occupancy, maximum and mean in pallets, `AssignAtRelease` against `AssignAtRetrievalStart`): G7's plant 6
   and 1.4 against 17 and 3.9; SR-04 84 and 8.4 against 151 and 27.2; SR-01 6 and 1.6 against 12 and 6.7. Measured again
-  as built: G7's plant, seed 42, 4 hours, 6 and 1.41 against 17 and 3.91 (2 hours, the test's run: 6 and 1.39 against 17
+  as W96 built it (no margin, the first free area): G7's plant, seed 42, 4 hours, 6 and 1.41 against 17 and 3.91 (2 hours, the test's run: 6 and 1.39 against 17
   and 5.25), with `late_share` 0.636 under both; SR-04 to `t_1`, seeds 20261129 to 20261131, 119, 134 and 166 and 13.7,
   14.7 and 15.2 against 177, 200 and 227 and 45.6, 47.2 and 45.8; the plant of `examples/plant_user_policy.py` (SR-01
-  with drawn demand, three hours, `FifoPallet`) a mean of 6.8 against 10.9. Degenerate case: SR-04 as given has `k` =
-  7200 s (§16.4), so its start is 3278 s before the appointment; the same plant with `k` left to the sizer has `k` =
-  3202 s (S-30's `k_reference` 3201.3 s at `safety_factor_k` 1), and there `T_B(33)` = 3278 s exceeds `k`, `start(o)`
-  is the release of every order and the policy decides exactly as `AssignAtRelease`. SR-01 and SR-03A (`k` 1200 s,
-  `T_B` 394.8 and 331.2 s) are not degenerate. The racks hold more and the areas are held for less time than under `AssignAtRelease`; the
+  with drawn demand, three hours, `FifoPallet`) a mean of 6.8 against 10.9. Under the reference set's factor 1 and the
+  dock rule (W103, W111) the figures are those of the reference table and of W111's measurement below. Degenerate case:
+  SR-04 as given has `k` = 7200 s (§16.4), so with the reference set's factor 1 its start is `2 × T_B(33)` = 6556 s
+  before the appointment (3278 s with no margin); a factor of 1.5 or more reaches back past `k` (`2.5 × 3278` = 8195 s),
+  and the policy then decides as `AssignAtRelease` but for the dock rule (measured: SR-04 on ten seeds at factors 1.5, 2
+  and 3 gave `AssignAtRelease`'s figures run for run, with the first free area). The same plant with `k` left to the
+  sizer has `k` = 3202 s (S-30's `k_reference` 3201.3 s at `safety_factor_k` 1), and there `T_B(33)` = 3278 s alone
+  exceeds `k`, `start(o)` is the release of every order and the policy decides as `AssignAtRelease`, the dock rule
+  aside. SR-01 and SR-03A (`k` 1200 s, `T_B` 394.8 and 331.2 s, `2 × T_B` 789.6 and 662.4 s) are not degenerate. The racks hold more and the areas are held for less time than under `AssignAtRelease`; the
   sizer's coverage `lambda_p × k` (S-20) counts a pallet in the rack for up to `k`, and S-41's staging utilisation
   `staging`, which assumes `AssignAtRelease`, overstates the time an area is held under this policy
   (`staging_from_retrieval` counts it from the start, W107). B retrieves from a fuller
@@ -1793,7 +1854,8 @@ h_max     = the largest view.level_height(s), over every rack slot s
   none standing still; under `AssignAtRelease` on the same commit 0 of 201 and 0 of 200, one run under random demand
   (seed 9960534) labelled as standing still by the survey's rule as first written, a lull that W82 as amended does not
   count; SR-04 to `t_1`, three
-  seeds, ran to the end with no failure under both. The gate holds. SR-04 under `AssignAtRetrievalStart` has stuck
+  seeds, ran to the end with no failure under both. The gate held, with no margin and the first free area (it is
+  measured again under the final policy, W111, above). SR-04 under that first build has stuck
   waits where `AssignAtRelease` has none (3 on seed 20261129 to `t_1`; 1 on seed 20261129 and 3 on seed 20261131 in the
   reference table's runs of 7 days); the runs completed and none was open at the end. The reference table (W93) was
   regenerated with both policies and shows them side by side. The legality benchmark's 1,000 worlds, run again with the
