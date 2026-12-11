@@ -227,6 +227,7 @@ class Environment(simpy.Environment):
                 entity_kind=self._entity_kind,
                 check_lifecycle=self._check_lifecycle_op,
                 collection_of=self._field_collection,
+                in_schema=self._in_schema,
                 base_kinds=base_kinds,
             )
         object.__setattr__(event, "t", self._now)
@@ -245,6 +246,12 @@ class Environment(simpy.Environment):
     def _entity_kind(self, entity_id: str) -> str | None:
         """Kind of the live entity `entity_id`, or None when unknown (debug validation of touches)."""
         return self.entities.kind_of(entity_id)
+
+    def _in_schema(self, entity_id: str, field: str) -> bool:
+        """Whether `field` is declared in the state schema of the live entity's kind, whatever its wire type (debug)."""
+        kind = self.entities.kind_of(entity_id)
+        schema = None if kind is None else KINDS.get(kind)
+        return schema is not None and field in schema
 
     def _field_collection(self, entity_id: str, field: str) -> str | None:
         """``"list"``, ``"map"`` or ``"scalar"`` for a declared field of a live entity; None otherwise (debug)."""

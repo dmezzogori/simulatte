@@ -555,6 +555,7 @@ def validate_event(
     entity_kind: Callable[[str], str | None],
     check_lifecycle: Callable[[Op], None],
     collection_of: Callable[[str, str], str | None] | None = None,
+    in_schema: Callable[[str, str], bool] | None = None,
     base_kinds: Callable[[str], tuple[str, ...]] | None = None,
 ) -> None:
     """Validate `event` against the catalog (debug mode).
@@ -563,8 +564,9 @@ def validate_event(
     nullability, that payload values and delta operations are deep-immutable wire values (tuples and
     :class:`FrozenMap`, never lists, dicts or other mutable containers; global C1.2, ruling R30), that field
     operations target ``(kind, field)`` pairs declared in ``touches`` for the addressed entity's kind or, for a field
-    of that kind's schema (`collection_of` knows it), for one of the kinds `base_kinds` gives for it (the kinds its
-    entity class derives from, W109; skipped when `entity_kind` does not know the addressed entity), that every
+    of that kind's schema (`in_schema` tells; a field of wire type ``any`` is in it), for one of the kinds `base_kinds`
+    gives for it (the kinds its entity class derives from, W109; skipped when `entity_kind` does not know the addressed
+    entity), that every
     operation has the shape the trace writer's replay requires (:func:`check_op_shape`, with `collection_of` telling
     list, map and scalar fields apart), and that ``create``/``retire`` are carried only by
     ``entity.created``/``entity.retired``. `check_lifecycle` is called for each lifecycle operation so that the entity
@@ -590,7 +592,7 @@ def validate_event(
         if op_name in FIELD_OPS:
             kind = entity_kind(op[1])
             if kind is not None and op[2] not in touches.get(kind, ()):
-                own = collection_of is not None and collection_of(op[1], op[2]) is not None  # in the kind's schema
+                own = in_schema is not None and in_schema(op[1], op[2])  # a field of the entity's own schema
                 bases = base_kinds(kind) if base_kinds is not None and own else ()
                 if not any(op[2] in touches.get(base, ()) for base in bases):
                     raise ValueError(f"{name}: {op_name} on {kind}.{op[2]} is outside the declared touches")
