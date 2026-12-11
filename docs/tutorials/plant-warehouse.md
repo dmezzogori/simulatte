@@ -316,8 +316,8 @@ Horizon 3600 s; orders issued 5, completed 3
 ...
 Order 1: loading end 2130.3 s, deadline 2478.0 s
 Lateness of order 1: 0.0 s
-A missions: 26 concluded, mean 28.5 s from confirmation
-B missions: 18 concluded, mean 57.2 s from confirmation
+A missions: 25 concluded, mean 27.1 s from confirmation
+B missions: 24 concluded, mean 56.1 s from confirmation
 C missions: 18 concluded, mean 41.8 s from confirmation
 Demand trace: 5 orders, sha256:99395afec5c2f53c48c7f63e6e84db599c3d78c92a5fa680309a7d16404114ce
 Failures: none

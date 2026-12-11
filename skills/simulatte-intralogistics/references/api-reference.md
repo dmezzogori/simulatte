@@ -1225,7 +1225,7 @@ filled by default, and `build_plant` raises `PreflightError`). A reference polic
 
 | Slot | Names |
 |---|---|
-| `area_assignment` | `AssignAtRelease` (first free area by (dock, area)), `AssignAtRetrievalStart(margin_factor=1, margin=0)` (the reference set's, W96, W103, W111: assigns at `max(release, appointment - ((1 + margin_factor) x T_B(q) + margin))`, a nominal estimate and not a bound, to a free area of the dock with the fewest orders assigned and not departed) |
+| `area_assignment` | `AssignAtRelease` (first free area by (dock, area)), `AssignAtRetrievalStart(margin_factor=1, margin=0)` (the reference set's, W96, W103, W111: assigns at `max(release, appointment - (T_B(q) + margin_factor x T_B(q) + margin))`, evaluated left to right, a nominal estimate and not a bound, to a free area of the dock with the fewest orders assigned and not departed) |
 | `storage` | `RandomFreeSlot`, `RandomNearestSlot` (stream `policy.storage`) |
 | `retrieval` | `RandomPallet` (stream `policy.retrieval`), `FifoPallet`, `NearestPallet`, `FarthestPallet` |
 | `missions_ab` | `OldestRequestNearestVehicle` (one active mission per aisle and per row, oldest open request first, W88's reservation) |

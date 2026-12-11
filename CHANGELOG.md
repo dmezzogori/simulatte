@@ -253,12 +253,14 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `StandardTrafficPolicy` (W84, pinned); a route that crosses a rack aisle can deadlock under `WaitOnly` with a vehicle
   waiting for that aisle (`aisle_crossing`: 2 of 266 congested `WaitOnly` worlds of the legality benchmark run with
   `AssignAtRelease`, 3 of 30 two-day runs of SR-04 with four shared AB vehicles; no rule is added for it); the same
-  1,000 worlds run with the area assignment drawn (456 draw the reference set's `AssignAtRetrievalStart`) had 5
+  1,000 worlds run with the area assignment drawn (456 draw `AssignAtRetrievalStart` as the reference set then had it, with no
+  margin and the first free area) had 5
   `WaitOnly` deadlocks, none under `StandardTrafficPolicy` and none illegal, 4 of them under `AssignAtRetrievalStart`,
   one of them `aisle_crossing` at a two-place node: two vehicles on a two-place backbone node waiting for a rack aisle
   that a third, which waits for a place on that node to leave by, holds (it deadlocks under `AssignAtRelease` too, in
   another world, and completes under `StandardTrafficPolicy`; in the review's run over 300 fresh worlds `WaitOnly` deadlocked in 2 of 66
-  congested worlds under `AssignAtRelease` and 3 of 66 under `AssignAtRetrievalStart`, the standard policy in 0 of 82);
+  congested worlds under `AssignAtRelease` and 3 of 66 under `AssignAtRetrievalStart` with no margin and the first free
+  area, the standard policy in 0 of 82);
   `StayInPlace` is not among the plant's
   named rest policies (every plant mission ends on a service node, where a `Stay` is invalid under congestion; the
   stock slot sends the vehicle to the standard search's node instead, and under free flow the rule is not checked);
@@ -292,8 +294,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     nothing measurable on SR-04.
   - `AssignAtRetrievalStart(margin_factor=1)`, the reference set's area assignment (W96, W103, W111; `AssignAtRelease`
     stays named, so the registry holds eighteen names in nine slots). An order gets its area once `now >= max(release,
-    appointment - ((1 + margin_factor) x T_B(q) + margin))` (`margin_factor` 1 and `margin` 0 by default and by the
-    registry's name), `T_B(q)` being a nominal estimate of fleet B's work for the order's pallets, so that the pallets wait in the
+    appointment - (T_B(q) + margin_factor x T_B(q) + margin))`, evaluated left to right (`margin_factor` 1 and `margin` 0
+    by default and by the registry's name), `T_B(q)` being a nominal estimate of fleet B's work for the order's pallets, so that the pallets wait in the
     rack and not in the staging areas: under `AssignAtRelease` the racks of a plant the sizer computed for a truckload never
     held more than 6 of 96 pallets. The estimate is not a bound: with no margin (W96 as first built) SR-04's rack held a
     mean of 45.6, 47.2 and 45.8 pallets against 13.7, 14.7 and 15.2 over its three seeds, but about a quarter of its orders
@@ -303,13 +305,15 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     11.8, 11.0 and 10.7 s with the margin below; in SR-03A
     under random demand no rise is established: +0.13 ± 0.61 s of mean lateness over 200 paired seeds). So the reference
     set has a margin of one more `T_B(q)` (W103): of the factors 0, 0.25, 0.5 and 1, measured against `AssignAtRelease`
-    on ten seeds, 1 is the smallest whose yard wait in SR-04 is within noise (+2.9 s [-2.8, 8.6], 95 % interval of the
-    paired difference), and it keeps a rack-stock gain there; `margin` in seconds adds to it. In the realistic plant no
+    on ten seeds with the first free area (before the dock rule below, the factors below 1 not measured with it), 1 is
+    the smallest whose yard wait in SR-04 is within noise (+2.9 s [-2.8, 8.6], 95 % interval of the paired difference),
+    and it keeps a rack-stock gain there; `margin` in seconds adds to it. In the realistic plant no
     factor up to 3 was within noise, and the cause was the area chosen, not the margin: with the first free area by
     (dock, area), a late assignment finds many areas free and gives order after order to the lowest dock, whose trucks
     queue in the yard. So `AssignAtRetrievalStart` takes a free area of the dock with the fewest orders assigned and not
     departed (W111; the new query `PlantView.dock_of(area)`); `AssignAtRelease`, which assigns at the release when the
-    areas are scarce, keeps the first free area. At factor 1 with the dock rule, against `AssignAtRelease` on the same
+    areas are scarcer, keeps the first free area by ruling, though its use of SR-04's two docks is uneven and costs it
+    yard wait. At factor 1 with the dock rule, against `AssignAtRelease` on the same
     seeds (ten for the choice and ten others to confirm), the late share is the same and the mean yard wait shorter:
     SR-04 by 28.7 and 34.3 s, the realistic plant by 12.9 s (interval [-7.1, 32.9], within noise) and 32.5 s; the rack
     holds 25 % to 40 % more on average. W85's gate under it: SR-03A's survey failed 0 of 201 runs at constant demand and

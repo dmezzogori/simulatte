@@ -631,10 +631,11 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   `policy(slot, name, **params)` and `plant_controller(area_assignment=, ...)` taking a name or an object per slot, so a
   policy of your own replaces one slot and the others stay names (`plant_controller(**(names | {"retrieval": MyPolicy()}))`; a keyword given twice is a `TypeError`).
   The reference set is SR-01's names with `AssignAtRetrievalStart(margin_factor=1)` for area assignment (W96, W103,
-  W111: an order gets its area at `max(release, appointment - ((1 + margin_factor) x T_B(q) + margin))`, `T_B(q)` a
-  nominal estimate of fleet B's retrieval of its `q` pallets and the margin one more `T_B(q)`, so its pallets wait in
-  the rack; the area is a free one of the dock with the fewest orders assigned and not departed, so orders spread over
-  the docks; not a bound, so an order can be staged after its appointment; `margin` in seconds adds to it);
+  W111: an order gets its area at `max(release, appointment - (T_B(q) + margin_factor x T_B(q) + margin))`, evaluated
+  left to right, `T_B(q)` a nominal estimate of fleet B's retrieval of its `q` pallets and the margin one more
+  `T_B(q)`, so its pallets wait in the rack; the area is a free one of the dock with the fewest orders assigned and not
+  departed (factor 1 was chosen with the first free area; the dock rule then cut SR-04's yard wait below
+  `AssignAtRelease`'s, whose first-free use of SR-04's two docks is uneven); not a bound, so an order can be staged after its appointment; `margin` in seconds adds to it);
   `AssignAtRelease` takes the first free area by (dock, area); SR-01 as listed (§16.1), its hand-derived chronology and
   the tests that pin run values name `AssignAtRelease`.
   **No slot has a default**: one not given stays empty and `build_plant` raises `PreflightError`. `StayInPlace` is not in

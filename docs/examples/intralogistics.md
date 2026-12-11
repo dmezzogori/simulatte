@@ -2262,8 +2262,8 @@ Demand, expected against observed over 2000 orders drawn alone:
   orders of one SKU: 0.450 against 0.436
 Order 1: loading end 2130.3 s, deadline 2478.0 s
 Lateness of order 1: 0.0 s
-A missions: 26 concluded, mean 28.5 s from confirmation
-B missions: 18 concluded, mean 57.2 s from confirmation
+A missions: 25 concluded, mean 27.1 s from confirmation
+B missions: 24 concluded, mean 56.1 s from confirmation
 C missions: 18 concluded, mean 41.8 s from confirmation
 Demand trace: 5 orders, sha256:99395afec5c2f53c48c7f63e6e84db599c3d78c92a5fa680309a7d16404114ce
 Failures: none
@@ -2572,15 +2572,15 @@ The two traces are equal: True
 KPI over the window                   FifoPallet   LowestLevel
 orders due                                  17.0          17.0
 orders completed                            17.0          17.0
-mean lateness (s)                           29.4          13.0
-A missions                                 126.0         126.0
-B missions                                 108.0         110.0
+mean lateness (s)                           11.3          10.9
+A missions                                 126.0         127.0
+B missions                                 110.0         111.0
 C missions                                 107.0         108.0
-A mission time, mean (s)                    29.7          29.2
-B mission time, mean (s)                    53.7          53.2
-C mission time, mean (s)                    42.8          42.5
-B loaded distance, mean (m)                 22.4          22.3
-rack occupancy, mean (pallets)              10.9          10.3
+A mission time, mean (s)                    29.0          28.7
+B mission time, mean (s)                    53.6          53.6
+C mission time, mean (s)                    42.4          42.3
+B loaded distance, mean (m)                 22.6          22.6
+rack occupancy, mean (pallets)               8.4           8.4
 ```
 
 The counts and the means come from the drawn orders and differ on another machine; the two hashes are equal everywhere.
