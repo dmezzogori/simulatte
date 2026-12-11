@@ -12,7 +12,21 @@ from typing import Any
 import pytest
 
 from simulatte.intralogistics.plant import geometry, sizing
-from simulatte.intralogistics.plant.config import Dist, PlantConfig, SkuRecord
+from simulatte.intralogistics.plant.config import (
+    DemandConfig,
+    Dist,
+    DockConfig,
+    EnergyConfig,
+    FleetsConfig,
+    NetworkConfig,
+    PlantConfig,
+    ProductionConfig,
+    Profiles,
+    RunConfig,
+    SkuRecord,
+    VehicleConfig,
+    WarehouseConfig,
+)
 from simulatte.intralogistics.plant.geometry import WarehouseDimensions, docks_height
 from simulatte.intralogistics.plant.sizing import (
     Candidate,
@@ -23,6 +37,7 @@ from simulatte.intralogistics.plant.sizing import (
     size,
 )
 from simulatte.intralogistics.plant.validation import ConfigError
+from simulatte.intralogistics.plant.scenarios import sr02_config, sr03a_config, sr03b_config
 from tests.intralogistics.plant.support import sr01_config, sr01_cycling_base, sr01_sizing_base, sr04_config
 
 F = Fraction
@@ -119,9 +134,14 @@ def test_sr01_worked_sizing() -> None:
         "C": F(383, 750),
         "docks": F(123, 250),
         "staging": F(623, 500),
+        # (min(k, T_B) + Q x t_cycle_C) / (T x 2 areas) = (1339/5 + 1476/5) / 1200 (S-41, W107)
+        "staging_from_retrieval": F(563, 1200),
+        # lambda_p x (t_mission_A + t_aisle_B) / 1 aisle, t_aisle_B = 997/60 + 4 + 2 x (17/20) / (1/2) = 1441/60
+        "aisles": F(1101, 2000),
     }
-    # SR-01 keeps its staging areas saturated (1.246, §16.1), which S-42 warns about; nothing else is warned.
-    assert [(p.rule, p.path, p.value) for p in report.warnings] == [("S-42", "utilizations.staging", "1.246")]
+    # SR-01's staging areas from the release are at 1.246 by design (§16.1); S-42 does not warn on them (W107), and
+    # no other utilisation reaches 0.85.
+    assert report.warnings == ()
     config = report.config
     assert config is not None
     for name, path in COUNT_PATHS.items():
@@ -151,7 +171,7 @@ def test_sizing_carries_the_non_errors_of_validate_into_its_warnings() -> None:
     assert report.ok
     (warning,) = [p for p in report.warnings if p.rule == "G-36"]
     assert (warning.path, warning.severity) == ("network.cross_aisle_capacity", "warning")
-    assert {p.rule for p in run(sr01_sizing_base()).warnings} == {"S-42"}
+    assert run(sr01_sizing_base()).warnings == ()
 
 
 def test_ac50_sr01_from_decimal_text_and_the_float_control(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -212,6 +232,8 @@ def test_sr04_nominal_values() -> None:
         "C": F(187, 720),
         "docks": F(451, 2000),
         "staging": F(2451, 4000),
+        "staging_from_retrieval": F(52679, 216000),  # (5665/3 + 33 x 246/5) / (3600 x 4), T_B below k
+        "aisles": F(5291, 19200),  # 11/1200 x (2167/30 + 2881/60) / 4 aisles (N_y, longitudinal)
     }
     assert all(u < F("0.65") for u in report.utilizations.values())
     assert report.k_mode == "given"
@@ -340,27 +362,26 @@ def test_a_count_given_by_hand_below_its_estimate_is_kept_and_warned() -> None:
 
 
 def test_w99_a_utilisation_at_or_above_the_threshold_is_warned_with_its_value_and_the_threshold() -> None:
-    """S-42: SR-01's staging areas are at 623/500 (§16.1); the warning names the resource, the value, the threshold and
-    what the formulas do not guarantee, and changes neither the configuration nor the success of the sizing."""
-    report = run(sr01_sizing_base())
+    """S-42: SR-01, its counts given, with an order every 300 s puts its one rack aisle at 1101/1000 (twice SR-01's
+    1101/2000); the warning names the resource, the value, the threshold, what the value assumes and what the formulas
+    do not guarantee, and changes neither the configuration nor the success of the sizing."""
+    base = sr01_config().replace("demand.order_interarrival_time", Dist.constant(300))
+    report = run(base)
     assert report.ok and report.config is not None
     assert sizing.UTILIZATION_WARNING_THRESHOLD == F(17, 20)
-    [warning] = report.warnings
-    assert (warning.rule, warning.severity, warning.path, warning.value) == (
-        "S-42",
-        "warning",
-        "utilizations.staging",
-        "1.246",
-    )
-    assert "staging areas is 1.246" in warning.constraint
+    warning = next(p for p in report.warnings if p.path == "utilizations.aisles")
+    assert (warning.rule, warning.severity, warning.value) == ("S-42", "warning", "1.101")
+    assert "the rack aisles is 1.101" in warning.constraint
     assert "at or above 0.85" in warning.constraint
+    assert "from its confirmation to its end and by each B mission until its pick-up" in warning.constraint
     assert "guarantee neither punctuality nor the absence of queues" in warning.constraint
-    assert report.config == run(sr01_sizing_base()).config  # a pure function of its inputs
+    assert report.config == run(base).config  # a pure function of its inputs
     assert report.config.origin("production.k") == "given"
 
 
 def test_w99_one_warning_for_each_utilisation_at_or_above_the_threshold_in_the_order_of_s41() -> None:
-    """The values of the sized plant that was measured late: C 0.98, docks 0.90, staging 0.91; the others are below."""
+    """The values of the sized plant that was measured late: C 0.98, docks 0.90, staging 0.91; the others are below.
+    Since W107 its staging from the release is not warned; the two values W107 added are, in the order of S-41."""
     utilizations = {
         "lines": F(1, 5),
         "A": F(66, 100),
@@ -368,15 +389,25 @@ def test_w99_one_warning_for_each_utilisation_at_or_above_the_threshold_in_the_o
         "C": F(49, 50),
         "docks": F(9, 10),
         "staging": F(91, 100),
+        "staging_from_retrieval": F(87, 100),
+        "aisles": F(2),
     }
     warnings = sizing._utilization_warnings(utilizations)
     assert [(p.path, p.value) for p in warnings] == [
         ("utilizations.C", "0.98"),
         ("utilizations.docks", "0.9"),
-        ("utilizations.staging", "0.91"),
+        ("utilizations.staging_from_retrieval", "0.87"),
+        ("utilizations.aisles", "2"),
     ]
     assert all(p.rule == "S-42" and p.severity == "warning" for p in warnings)
     assert "fleet C is 0.98" in warnings[0].constraint and "the docks is 0.9," in warnings[1].constraint
+    # Only the two values with an assumption of their own say it.
+    assert "the staging areas from the retrieval start is 0.87" in warnings[2].constraint
+    assert "min(k, T_B) before the appointment" in warnings[2].constraint
+    assert "AssignAtRetrievalStart with margin 0" in warnings[2].constraint
+    assert "the rack aisles is 2" in warnings[3].constraint
+    assert "one active mission per rack aisle" in warnings[3].constraint
+    assert "min(k, T_B)" not in warnings[1].constraint and "rack aisle" not in warnings[1].constraint
     # A value with no finite decimal text is shown as the ratio and as three digits.
     [third] = sizing._utilization_warnings({"A": F(8, 9)})
     assert third.value == "8/9" and "is 8/9, about 0.889, at or above" in third.constraint
@@ -394,12 +425,103 @@ def test_w99_the_boundary_is_at_or_above(monkeypatch: pytest.MonkeyPatch) -> Non
     """A utilisation exactly at the threshold is warned, one a hair below is not (exact fractions, no rounding)."""
     assert [p.value for p in sizing._utilization_warnings({"A": F(17, 20)})] == ["0.85"]
     base = sr01_sizing_base()
-    staging = run(base).utilizations["staging"]
-    assert staging == F(623, 500)
-    monkeypatch.setattr(sizing, "UTILIZATION_WARNING_THRESHOLD", staging)
-    assert [p.path for p in run(base).warnings] == ["utilizations.staging"]
-    monkeypatch.setattr(sizing, "UTILIZATION_WARNING_THRESHOLD", staging + F(1, 10**9))
+    aisles = run(base).utilizations["aisles"]
+    assert aisles == F(1101, 2000)
+    monkeypatch.setattr(sizing, "UTILIZATION_WARNING_THRESHOLD", aisles)
+    assert [p.path for p in run(base).warnings] == ["utilizations.aisles"]
+    monkeypatch.setattr(sizing, "UTILIZATION_WARNING_THRESHOLD", aisles + F(1, 10**9))
     assert run(base).warnings == ()
+
+
+def realistic_base() -> PlantConfig:
+    """The realistic plant of ``examples/plant_realistic.py`` as it stood at W107 (k of 4 hours, the counts by hand, the
+    rack left to the sizer), the plant of W107's check; its production time is one value, so no shares are needed."""
+    motion = {"v_loaded": 1, "v_unloaded": 1, "acceleration": "0.5", "deceleration": "0.5"}
+    motion |= {"t_pickup_base": 4, "t_dropoff_base": 4}
+    lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), "0.5")
+    return PlantConfig(
+        demand=DemandConfig(
+            sku_count=40,
+            Q=33,
+            composition=Profiles.automatic(),
+            order_interarrival_time=Dist.exponential(600),
+            order_lead_time=Dist.uniform(4 * 3600, 5 * 3600),
+            arrival_deviation=Dist.constant(0),
+            loading_time_allowance=3600,
+        ),
+        production=ProductionConfig(pallet_production_time=30, k=4 * 3600),
+        docks=DockConfig(N_docks=6, staging_areas_by_dock=2),
+        warehouse=WarehouseConfig(warehouse_layout="longitudinal", rack_span_positions=3, n_levels=5, search_radius=1),
+        network=NetworkConfig(),
+        fleets=FleetsConfig(
+            A=VehicleConfig(**motion, **lift),
+            B=VehicleConfig(**motion, **lift),
+            C=VehicleConfig(**motion),
+            N_A=6,
+            N_B=8,
+            N_C=8,
+            management_AB="separate",
+            management_C="shared",
+        ),
+        energy=EnergyConfig(battery="active", E_max=1, consumption_by_meter="0.0001", charging_rate="0.001"),
+        run=RunConfig(warm_up=5 * 3600, observation_duration=4 * 3600, seed=1),
+    )
+
+
+@pytest.mark.parametrize("config", [sr01_config, sr02_config, sr03a_config, sr03b_config, sr04_config])
+def test_w107_no_reference_configuration_is_warned(config: Any) -> None:
+    """S-42 since W107: SR-01 to SR-04 as given are warned of nothing, though SR-01, SR-02 and SR-03A have their staging
+    areas from the release above 1 (1.246, 1.246, 1.238), which S-42 no longer warns on."""
+    report = run(config())
+    assert report.ok
+    assert [p for p in report.warnings if p.rule == "S-42"] == []
+    assert report.utilizations["staging"] >= 1 or config in (sr03b_config, sr04_config)
+
+
+def test_w107_staging_from_the_release_is_reported_and_not_warned() -> None:
+    """The staging areas from the release (the ``AssignAtRelease`` assumption) stay in the report and are never warned:
+    on-time plants have them above 1 (§16.1, SR-01 1.246; the realistic plant 2.2255)."""
+    report = run(realistic_base())
+    assert report.ok
+    assert report.utilizations["staging"] == F(4451, 2000)
+    assert "utilizations.staging" not in [p.path for p in report.warnings]
+    assert sizing._utilization_warnings({"staging": F(5)}) == []
+
+
+def test_w107_the_plant_that_collapses_is_warned_on_its_rack_aisles() -> None:
+    """The realistic plant with ``k`` left to the sizer (the review's collapsing variant: 59 of 138 due orders completed
+    over a day on seed 101, 56 of them late) gets two rack aisles for 0.055 pallets/s: its aisles are at 19767/8000,
+    about 2.471, and warned; its staging areas, from the release or from the retrieval start, are below 0.85. The plant
+    as given (seven aisles) is at 13431/14000, about 0.959."""
+    given = run(realistic_base())
+    assert [(p.path, p.value) for p in given.warnings if p.rule == "S-42"] == [("utilizations.aisles", "13431/14000")]
+    variant = run(realistic_base().replace("production.k", None))
+    assert variant.ok
+    assert variant.config is not None
+    assert (variant.config.warehouse.N_x, variant.config.warehouse.N_y, variant.values["capacity"]) == (2, 2, 120)
+    assert variant.config.production.N_lines == 3
+    assert variant.values["k"] == 1663
+    assert variant.utilizations["staging"] == F(16433, 36000)
+    assert variant.utilizations["staging_from_retrieval"] == F(73843, 216000)
+    assert [(p.rule, p.path, p.value) for p in variant.warnings] == [("S-42", "utilizations.aisles", "2.470875")]
+    assert "the rack aisles is 2.470875, at or above 0.85" in variant.warnings[0].constraint
+
+
+def test_w107_staging_from_the_retrieval_start_counts_the_lesser_of_k_and_t_b() -> None:
+    """``min(k, T_B)``: SR-01 with ``k`` 200 s, below its ``T_B`` of 267.8 s, holds an area from the release; SR-03A
+    with its docks sized (one dock of one area for an order every 600 s) is at 1.042 and warned."""
+    low = run(sr01_config().replace("production.k", 200))
+    assert low.values["T_B"] == F(1339, 5)
+    assert low.utilizations["staging_from_retrieval"] == (200 + 6 * F(246, 5)) / 1200 == F(619, 1500)
+    sized = run(sr03a_config().with_overrides({**dict.fromkeys(COUNT_PATHS.values()), "warehouse.search_radius": 0}))
+    assert sized.ok, sized.errors
+    assert sized.config is not None
+    assert (sized.config.docks.N_docks, sized.config.docks.staging_areas_by_dock) == (1, 1)
+    value = sized.utilizations["staging_from_retrieval"]
+    assert value == (min(F(1200), sized.values["T_B"]) + 6 * sized.values["t_cycle_C"]) / 600
+    warning = next(p for p in sized.warnings if p.path == "utilizations.staging_from_retrieval")
+    assert warning.rule == "S-42"
+    assert "AssignAtRetrievalStart with margin 0" in warning.constraint
 
 
 def test_k_above_l_min_after_sizing_is_an_error() -> None:
@@ -702,6 +824,9 @@ def test_distinct_parameters_per_fleet_with_mixed_counts() -> None:
         "C": lambda_p * t_mission_C / N_C,
         "docks": t_dock_nominal / (T * N_docks),
         "staging": (k + Q * t_cycle_C) / (T * 1 * N_docks),
+        "staging_from_retrieval": (min(k, T_B) + Q * t_cycle_C) / (T * 1 * N_docks),
+        # unloaded B, pick-up B, lift unloaded B, descent loaded B, over N_y = 1 aisle (W107)
+        "aisles": lambda_p * (t_mission_A + d_B / F("0.8") + 6 + h / F("0.85") + h / F("0.34")) / 1,
     }
     assert report.config is not None
     counts = {name: report.config.get(path) for name, path in COUNT_PATHS.items()}

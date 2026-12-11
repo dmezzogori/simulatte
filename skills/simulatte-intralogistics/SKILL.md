@@ -581,7 +581,10 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   and `k` in exact fractions; a count given is left alone. `report.ok`, `report.config`, `report.values`, `report.candidates`.
   The report warns (S-42, `report.warnings`, never an error) for each nominal utilisation at or above 0.85
   (`sizing.UTILIZATION_WARNING_THRESHOLD`): the formulas guarantee neither punctuality nor the absence of queues, so
-  simulate such a plant, or lower the targets (SR-01's staging, 1.25 by design, is warned).
+  simulate such a plant, or lower the targets. `utilizations["staging"]` (areas held from the release, the
+  `AssignAtRelease` assumption; SR-01 1.246 by design) is reported and not warned; `staging_from_retrieval` (from the
+  retrieval start) and `aisles` (the rack aisles, one active mission per aisle) are warned and say what they assume. A
+  rack sized for a small `k` has few aisles: the realistic plant with `k` left to the sizer has two, `aisles` 2.471.
 - **Network ids** use `:`: `L<i>`, backbones `A:<j>`, `B:<j>`, `C:<j>`, `P<f>`, `S<f>`, aisles `W<k>:<v>`, `W<k>:in`, rows
   `SA<g>.<a>:<r>.<c>` with `.in` and `.out`, docks `D<g>`. Backbone nodes hold 2 vehicles (two lanes); each row is the zone
   `lane:SA<g>.<a>:<r>` and each rack aisle the zone `aisle:W<k>`, capacity 1 with hold-back; every aisle node is a service node.
@@ -779,4 +782,4 @@ Ten progressive examples in `examples/`:
 - `plant_warehouse.py`: the plant model, SR-01: `PlantConfig` through a JSON file, `size`, a policy of your own for every plant slot, five orders as a `DemandTrace`, `attach_kpis()`, `WaitOnly`
 - `plant_reference.py`: SR-01 with twelve SKUs, automatic profiles, `prepare_demand` and its report, `plant_controller` with registry names, `builtin_demand()`, expected against observed demand
 - `plant_user_policy.py`: the same plant with a retrieval policy of your own among named ones; the demand trace of the first run replayed in the second
-- `plant_realistic.py`: a sized plant tuned by hand (1,050 rack slots, 22 vehicles, six docks, trucks of 33 pallets, an active battery with `EnergyAware` by name, `AssignAtRetrievalStart(margin=900)`) and the sizer's S-42 warning, a day of orders; `benchmarks/plant_realistic_seeds.py` runs it on ten seeds
+- `plant_realistic.py`: a sized plant tuned by hand (1,050 rack slots, 22 vehicles, six docks, trucks of 33 pallets, an active battery with `EnergyAware` by name, `AssignAtRetrievalStart(margin=900)`) and the sizer's S-42 warning on its rack aisles, a day of orders; `benchmarks/plant_realistic_seeds.py` runs it on ten seeds

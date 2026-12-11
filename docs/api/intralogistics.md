@@ -685,7 +685,7 @@ A `PlantConfig` is a frozen tree of the dataclasses below, read from and written
 
 ### Sizer
 
-`size(demand, targets, base)` computes the counts a configuration leaves out and an estimate of `k` in exact fractions (S-01 to S-42); `SizingReport` holds the configuration it completes and every intermediate value, and its warnings include one for each nominal utilisation at or above `UTILIZATION_WARNING_THRESHOLD` (0.85, S-42). A configuration that leaves `N_x` and `N_y` to the sizer must give `warehouse.search_radius` (X-04, S-21), which the [guide's sizing section](../guides/plant.md#sizing) explains.
+`size(demand, targets, base)` computes the counts a configuration leaves out and an estimate of `k` in exact fractions (S-01 to S-42); `SizingReport` holds the configuration it completes and every intermediate value, and its warnings include one for each nominal utilisation at or above `sizing.UTILIZATION_WARNING_THRESHOLD` (0.85, S-42), the staging areas counted from the release (`utilizations["staging"]`) excepted: they are reported and not warned, and `staging_from_retrieval` (the areas from the retrieval start) and `aisles` (the rack aisles under one active mission per aisle) are warned with what they assume. A configuration that leaves `N_x` and `N_y` to the sizer must give `warehouse.search_radius` (X-04, S-21), which the [guide's sizing section](../guides/plant.md#sizing) explains.
 
 ::: simulatte.intralogistics.plant.size
     options:

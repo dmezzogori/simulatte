@@ -189,7 +189,13 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   the counts and `k` the configuration leaves out in exact fractions, reports every intermediate value, and warns (S-42,
   never an error; `sizing.UTILIZATION_WARNING_THRESHOLD`, 0.85) for each nominal utilisation at or above 0.85 that the
   formulas guarantee neither punctuality nor the absence of queues, as a plant sized with 0.90 for its docks and 0.98 for
-  fleet C was late under the named policies (SR-01's staging, 1.25 by design, is warned too, W99);
+  fleet C was late under the named policies (W99). The staging areas counted from the release (`staging`, the
+  `AssignAtRelease` assumption) are reported and not warned, since plants measured to keep up with their demand have them
+  above 1 (SR-01 1.246 by design, the realistic example 2.2255); two utilisations are added and warned, the staging areas from the
+  retrieval start (`staging_from_retrieval`) and the rack aisles (`aisles`, one active mission per aisle as the named
+  missions policies keep), each warning saying what it assumes: the realistic example with `k` left to the sizer, whose
+  rack of 120 slots has two aisles and which completed 59 of 138 orders due in a day on seed 101, 56 late, is at 2.471 on its aisles
+  and warned, the example as given at 0.959 (W107);
   `plant_geometry` and `plant_network` give the geometry and the network by one procedure for both orientations (node ids with `:`,
   two-lane backbones, each staging row a lane zone and each rack aisle one capacity-1 hold-back zone with no corridor
   over it, every aisle node a service node). `build_plant(env, config, controller=, demand=)` runs a preflight that
@@ -326,9 +332,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   - The `stood_still` label of `plant_deadlock_survey.py`, `plant_policy_safety.py` and `plant_load.py` follows W82's
     standstill rule as first written and labels demand lulls (71 of the 72 labelled runs of the survey); only the
     guide's filter and `plant_reference_table.py` use the amended rule.
-  - The sizer counts each staging area as held from its order's release, `k` before the appointment, as `AssignAtRelease`
-    does: its staging utilisation and the S-42 warning for it do not describe a plant that runs `AssignAtRetrievalStart`,
-    which holds its areas for less time (the realistic example's warning of 2.23 does not apply under it).
+  - The sizer's utilisations are nominal and a warning is a prompt, not a boundary: the rack aisles' value leaves out the
+    B vehicle's way out of the aisle and the moves that cross an aisle, and the staging areas' values take S-30's
+    nominal `T_B` (W107).
   - `plant_reference_table.py` shows each run's demand trace hash and does not write the traces, so a user on another
     platform cannot replay the table's demand; SR-04's drawn demand may differ there (W91).
 - **Windows (W95).** CI runs the intralogistics, layout and plant tests, the five plant examples as scripts and the docs'

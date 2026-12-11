@@ -1000,8 +1000,11 @@ class ConfigError(ValueError): problems: tuple[Problem, ...]
 def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingReport: ...
 DemandSummary.from_config(config, *, pallet_shares=None); Targets.from_config(config)
 class SizingReport:  # config (None after an error), inputs, values, candidates, iterations, k_mode, utilizations, warnings, errors; ok, to_dict()
-# S-42 (W99): after S-40's warnings, one warning (path `utilizations.<lines|A|B|C|docks|staging>`) for each nominal utilisation at or
-# above `sizing.UTILIZATION_WARNING_THRESHOLD` (0.85, exact): the formulas guarantee neither punctuality nor the absence of queues
+# S-41: utilizations lines, A, B, C, docks, staging (from the release), staging_from_retrieval (from min(k, T_B) before the
+# appointment), aisles (lambda_p x (t_mission_A + t_aisle_B) / n_aisles, one active mission per aisle)
+# S-42 (W99, W107): after S-40's warnings, one warning (path `utilizations.<lines|A|B|C|docks|staging_from_retrieval|aisles>`)
+# for each nominal utilisation at or above `sizing.UTILIZATION_WARNING_THRESHOLD` (0.85, exact); `staging` is never warned:
+# the formulas guarantee neither punctuality nor the absence of queues
 
 def plant_geometry(config: PlantConfig) -> PlantGeometry: ...  # exact fractions; ConfigError for an invalid configuration
 def plant_network(geometry: PlantGeometry, config: PlantConfig, *, backbone_lanes: Literal[1, 2] = 2) -> PlantNetwork: ...

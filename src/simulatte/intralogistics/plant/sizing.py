@@ -611,28 +611,45 @@ _UTILIZATION_NAMES = {
     "B": "fleet B",
     "C": "fleet C",
     "docks": "the docks",
-    "staging": "the staging areas",
+    "staging_from_retrieval": "the staging areas from the retrieval start",
+    "aisles": "the rack aisles",
 }
+"""The utilisations S-42 warns about, by name, and how its text names each. ``staging``, the staging areas from the
+release, is reported and not warned (W107): plants measured to keep up with their demand have it above 1, and the
+plant measured to collapse has it below 0.85."""
+
+_UTILIZATION_ASSUMPTIONS = {
+    "staging_from_retrieval": (
+        "it counts an area from min(k, T_B) before the appointment, when the retrieval of its order must start, to the "
+        "end of loading, the least an area-assignment policy can hold it (AssignAtRetrievalStart with margin 0)"
+    ),
+    "aisles": (
+        "it counts an aisle as held by each A mission from its confirmation to its end and by each B mission until its "
+        "pick-up and the descent after it, one active mission per rack aisle as the named missions policies keep"
+    ),
+}
+"""What a warned utilisation assumes, said in its warning (S-41, W107)."""
 
 
 def _utilization_warnings(utilizations: Mapping[str, Fraction]) -> list[Problem]:
-    """One warning for each nominal utilisation at or above ``UTILIZATION_WARNING_THRESHOLD`` (S-42), in the order of
-    S-41; the configuration is not changed."""
+    """One warning for each nominal utilisation that S-42 warns about at or above ``UTILIZATION_WARNING_THRESHOLD``,
+    in the order of S-41; ``staging`` is not warned (W107), and the configuration is not changed."""
     threshold = decimal_text(UTILIZATION_WARNING_THRESHOLD)
     warnings: list[Problem] = []
     for name, value in utilizations.items():
-        if value < UTILIZATION_WARNING_THRESHOLD:
+        if name not in _UTILIZATION_NAMES or value < UTILIZATION_WARNING_THRESHOLD:
             continue
         text = decimal_text(value)
         thousandths = (value * 1000 + Fraction(1, 2)) // 1  # the display rounds, the comparison above is exact
         shown = text if "/" not in text else f"{text}, about {thousandths // 1000}.{thousandths % 1000:03d}"
+        assumption = f"; {_UTILIZATION_ASSUMPTIONS[name]}" if name in _UTILIZATION_ASSUMPTIONS else ""
         warnings.append(
             Problem(
                 f"utilizations.{name}",
                 text,
                 f"the nominal utilisation of {_UTILIZATION_NAMES[name]} is {shown}, at or above {threshold}, the "
-                "threshold of this warning; the formulas are nominal and guarantee neither punctuality nor the "
-                "absence of queues; the configuration is not changed",
+                f"threshold of this warning{assumption}; the formulas are nominal and guarantee neither punctuality "
+                "nor the absence of queues; the configuration is not changed",
                 "S-42",
                 "warning",
             )
@@ -699,11 +716,11 @@ def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingRe
     below its nominal estimate (S-40); an absent one is computed (``N_x`` and ``N_y`` together). ``k`` (S-30, S-31,
     S-32) is used as present; omitted with the warehouse given, it is estimated once; omitted with the warehouse
     computed, it is iterated to a fixed point from ``k_initial`` and a failure reports the iterations and no ``k``.
-    ``L_min >= k`` is checked after (S-33). Each nominal utilisation at or above ``UTILIZATION_WARNING_THRESHOLD`` is
-    warned (S-42). The returned configuration has every count and ``k`` filled, the computed
-    ones with origin ``computed``, the targets that differ from the configuration written back as given, and its
-    defaults filled (X-10, X-14; a parking capacity takes its computed vehicle count, §2.6); it is None after any
-    error.
+    ``L_min >= k`` is checked after (S-33). Each nominal utilisation of S-41 but ``staging`` at or above
+    ``UTILIZATION_WARNING_THRESHOLD`` is warned (S-42, W107). The returned configuration has every count and ``k``
+    filled, the computed ones with origin ``computed``, the targets that differ from the configuration written back as
+    given, and its defaults filled (X-10, X-14; a parking capacity takes its computed vehicle count, §2.6); it is None
+    after any error.
     """
     mode = _k_mode(base)
     problems = validate(base, complete=False)
@@ -776,12 +793,25 @@ def size(demand: DemandSummary, targets: Targets, base: PlantConfig) -> SizingRe
                 "S-33",
             )
         )
+    # S-41; staging_from_retrieval and aisles (W107): t_aisle_B is t_mission_B without its loaded travel and drop-off,
+    # and a unit module has one service aisle across its spans (G-20).
     counts, lambda_p = final.counts, val["lambda_p"]
+    areas_time = demand.T * sizer.p * counts["N_docks"]
+    B = lambda name: sizer.num(f"fleets.B.{name}")  # noqa: E731
+    t_aisle_B = (
+        val["d_B"] / B("v_unloaded")
+        + B("t_pickup_base")
+        + val["h"] / B("v_lift_unloaded")
+        + val["h"] / B("v_descent_loaded")
+    )
+    n_aisles = counts["N_y"] if sizer.warehouse.layout == "longitudinal" else counts["N_x"]
     utilizations = {
         "lines": lambda_p * val["t_line_occupancy"] / counts["N_lines"],
         **{f: lambda_p * val[f"t_mission_{f}"] / counts[f"N_{f}"] for f in _FLEETS},
         "docks": val["t_dock_nominal"] / (demand.T * counts["N_docks"]),
-        "staging": (k + demand.Q * val["t_cycle_C"]) / (demand.T * sizer.p * counts["N_docks"]),
+        "staging": (k + demand.Q * val["t_cycle_C"]) / areas_time,
+        "staging_from_retrieval": (min(k, val["T_B"]) + demand.Q * val["t_cycle_C"]) / areas_time,
+        "aisles": lambda_p * (val["t_mission_A"] + t_aisle_B) / n_aisles,
     }
     warnings += _utilization_warnings(utilizations)
     config = None if errors else _configured(base, sizer, counts, k, targets)

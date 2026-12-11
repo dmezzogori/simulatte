@@ -132,7 +132,10 @@ def test_plant_warehouse_example_runs(capsys) -> None:
     output = capsys.readouterr().out
     assert "SR-01 plant warehouse" in output
     assert "Sizer: the counts it computes equal the given ones: True; k_reference 484 s" in output
-    assert "Nominal utilisation: lines 0.19, A 0.31, B 0.45, C 0.51, docks 0.49, staging 1.25" in output
+    assert (
+        "Nominal utilisation: lines 0.19, A 0.31, B 0.45, C 0.51, docks 0.49, staging 1.25, "
+        "staging_from_retrieval 0.47, aisles 0.55"
+    ) in output
     assert "Horizon 3600 s; orders issued 5, completed 3" in output
     assert "Order 1: loading end 2052.3 s, deadline 2400.0 s" in output
     assert "Lateness of order 1: 0.0 s" in output
