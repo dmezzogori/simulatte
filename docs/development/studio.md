@@ -271,7 +271,9 @@ the field over a base, the `inside` point, `clearOfLabels` and `prefer`, and the
 changes no text's place, the vehicle labels on the plant, the components and the warehouse row, and the sweep of a
 moving vehicle with and without memory. `draw/fit.ts` holds the fit of
 `Scene.fit`, which those tests share; on a map with a yard it widens the margin on the yard's side to what the yard's
-text reaches past the docks' closed end (`yardReach` in `draw/map-labels.ts`, measured with the scene's `measure`).
+text reaches past the docks' closed end (`yardReach` in `draw/map-labels.ts`). The text is `yardReserve`, the widest
+the yard shows for up to 99 trucks (`yard · 99 trucks · 99 past appointment`), measured by `estimateWidth` and never
+with the host's fonts, so the fitted camera is the same on every host and a seek from the fit's frame cuts no yard text.
 
 ### The per-layout cache
 
@@ -316,7 +318,8 @@ browsers.
 The images were made in the Playwright container of the pinned version, on the native linux/arm64 image,
 because amd64 emulation crashes Chromium on Apple Silicon. CI runs on x86_64 and has not been verified against
 them, so the first CI run may find differences in antialiasing and need them refreshed (from the CI run's
-`playwright-report` artifact). To regenerate the baselines, and for the container recipe, the files to commit and
+`playwright-results` artifact, which the `trace-ts` job uploads from `studio/test-results` when a step fails: each
+failed shot's actual, expected and diff images). To regenerate the baselines, and for the container recipe, the files to commit and
 what to do when CI differs, see `studio/browser/README-baselines.md`.
 
 ### The bench
