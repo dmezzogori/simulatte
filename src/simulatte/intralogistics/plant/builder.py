@@ -484,18 +484,19 @@ class _Sizes:
             advice += (
                 f", and to {_text(running)} or more to build without a BatteryWarning"
                 if running <= 1
-                else ", though with any until up to 1 the build warns that the battery is too small to run at"
+                else ", though with any until up to 1 the build warns (BatteryWarning)"
             )
             advice += f"; with until={until} the least E_max that passes is {passing} kWh"
+            closing = "build_plant warns (BatteryWarning)"  # `until` is the small term, so no word on the battery
         else:
             advice = (
                 f"the battery is too small for this plant: the least E_max that passes with until={until} is {passing} "
                 "kWh"
             )
+            closing = "build_plant warns that the battery is too small to run at (BatteryWarning)"
         return (
             f"{advice}; a battery that only passes is not a size to run at: with until={until}, below "
-            f"{_text(self.running_e_max())} kWh build_plant warns that the battery is too small to run at "
-            "(BatteryWarning)"
+            f"{_text(self.running_e_max())} kWh {closing}"
         )
 
     def warning_advice(self, e_max: object) -> str:

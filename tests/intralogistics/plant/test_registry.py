@@ -239,6 +239,7 @@ def test_w97_the_refusal_names_until_when_it_is_the_small_term() -> None:
     assert "and to 0.0516 or more to build without a BatteryWarning" in message
     assert "with until=0.02 the least E_max that passes is 1.291 kWh" in message
     assert "the battery is too small for this plant" not in message
+    assert "build_plant warns (BatteryWarning)" in message and "too small to run at" not in message
 
 
 def test_i4_a_derived_reserve_above_half_of_until_warns_that_the_battery_is_too_small() -> None:
