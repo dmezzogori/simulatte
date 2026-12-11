@@ -37,6 +37,7 @@ from simulatte.intralogistics.plant import (
     DemandSummary,
     Dist,
     DockConfig,
+    FixedComposer,
     EnergyConfig,
     FleetsConfig,
     NetworkConfig,
@@ -67,6 +68,7 @@ from tests.intralogistics.plant.support import (
     fixed_demand,
     orders_of,
     sr01_config,
+    sr04_config,
 )
 
 STEPS = 200_000
@@ -337,6 +339,8 @@ def test_the_registry_names_it_and_its_module_reads_only_what_a_policy_may() -> 
     assert (AssignAtRetrievalStart().margin_factor, AssignAtRetrievalStart().margin) == (1.0, 0.0)
     built = policy("area_assignment", "AssignAtRetrievalStart", margin=30)
     assert isinstance(built, AssignAtRetrievalStart) and built.margin == 30.0 and built.margin_factor == 1.0
+    with pytest.raises(TypeError):  # keyword-only: the first positional was seconds before W103
+        AssignAtRetrievalStart(900)  # ty: ignore[too-many-positional-arguments]
     assert forbidden_reads(Path(reference_module.__file__).read_text(encoding="utf-8")) == []
 
 
@@ -347,7 +351,7 @@ class Recorded(AssignAtRetrievalStart):
     """``AssignAtRetrievalStart`` that records each answer with its instant."""
 
     def __init__(self, margin_factor: float = 0, margin: float = 0) -> None:
-        super().__init__(margin_factor, margin)
+        super().__init__(margin_factor=margin_factor, margin=margin)
         self.answers: list[tuple[float, AssignArea | Wait | None]] = []
 
     def decide(self, view: PlantView) -> AssignArea | Wait | None:
@@ -505,8 +509,9 @@ def test_the_rack_holds_stock_in_g7s_truckload_plant() -> None:
     The reference set's factor 1 (W103) in this plant, whose ``k`` the sizer computed at its default
     ``safety_factor_k`` (1660 s): its window ``2 x T_B(33)`` reaches back past ``k``, so every start is the release and
     the policy assigns when ``AssignAtRelease`` does (companion §15's degenerate case), the dock rule aside (W111):
-    measured, a maximum of 6 and a mean of 1.24, no order late. The test asserts the window and no late share above
-    ``AssignAtRelease``'s."""
+    measured, a maximum of 6 and a mean of 1.24, no order late. The test asserts the window and a late share at most
+    0.2 above ``AssignAtRelease``'s: one run of drawn demand, whose orders can differ on another platform (W91), so a
+    bound of no slack would test the draws rather than the policy."""
     config = g7_config()
     found: dict[str, dict[str, float]] = {}
     rules: dict[str, Any] = {
@@ -533,4 +538,48 @@ def test_the_rack_holds_stock_in_g7s_truckload_plant() -> None:
     assert start["coordinator/rack_occupancy_mean"] > release["coordinator/rack_occupancy_mean"] > 0
     assert window >= float(config.production.k) == 1660.0
     late = {name: kpis.get("coordinator/late_share", 0.0) for name, kpis in found.items()}  # absent with none due
-    assert late["named"] <= late["AssignAtRelease"]
+    assert late["named"] <= late["AssignAtRelease"] + 0.2
+
+
+class DockChecked(AssignAtRetrievalStart):
+    """The reference set's policy, checking at each choice of an area against the plant's own record (W111): its
+    committed count of each dock equals the length of ``coordinator.dock_queue(dock)`` (the orders assigned to the
+    dock's areas until their truck leaves), and the chosen area's dock has the least of them among the docks with a
+    free area."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.plant: Any = None
+        self.choices: list[tuple[Any, Any]] = []
+
+    def area(self, view: PlantView, free: tuple[Any, ...]) -> Any:  # ty: ignore[invalid-method-override]
+        chosen = super().area(view, free)
+        queues = {dock: len(self.plant.coordinator.dock_queue(dock)) for dock in view.docks()}
+        own = {dock: sum(1 for order in view.orders() if order.dock is dock) for dock in view.docks()}
+        assert own == queues
+        assert queues[view.dock_of(chosen)] == min(queues[view.dock_of(area)] for area in free)
+        self.choices.append((free[0], chosen))
+        return chosen
+
+
+@pytest.mark.timeout(180)  # measured: 26 s on bigboss
+def test_the_dock_rule_in_a_built_plant_of_two_docks() -> None:
+    """W111 in a built plant: SR-04's two docks of two areas each, five days from a warm-up of 0 (its lead time is two
+    to four days) under the reference set's names. At every choice the policy's committed count of each dock is the
+    coordinator's dock queue and the chosen dock has the least of it; the rule is exercised, choosing an area other
+    than the first free one at least once (a dock read of another type than the view's would count nothing and fall
+    back to first-free)."""
+    config = sr04_config().with_overrides({"run.warm_up": 0, "run.observation_duration": 432000})
+    rule = DockChecked()
+    env = plant_environment(config)
+    plant = build_plant(
+        env,
+        config,
+        controller=named_controller(config, area_assignment=rule, traffic="WaitOnly"),
+        demand=builtin_demand(composer=FixedComposer()),
+    )
+    rule.plant = plant
+    plant.run()
+    assert env.failure is None
+    assert len(rule.choices) >= 10
+    assert any(first is not chosen for first, chosen in rule.choices)

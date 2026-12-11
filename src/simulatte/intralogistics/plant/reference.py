@@ -218,9 +218,10 @@ class AssignAtRetrievalStart:
 
     `margin_factor` is dimensionless, 1.0 by default, the reference set's (W103, W111, companion §15): the order's
     margin is ``margin_factor * T_B(q)``, a multiple of its own nominal retrieval time. `margin` is an absolute term in
-    seconds added to it, 0 by default. Each is an ``int``, ``float``, ``Decimal`` or ``Fraction``, finite and at least
-    0: a ``bool`` or a value of another type raises ``TypeError``; a negative one, or one that is not finite as a float
-    (an infinity, a NaN, an ``int`` or ``Fraction`` beyond the largest float), ``ValueError``.
+    seconds added to it, 0 by default. Both are keyword-only. Each is an ``int``, ``float``, ``Decimal`` or
+    ``Fraction``, finite and at least 0: a ``bool`` or a value of another type raises ``TypeError``; a negative one, or
+    one that is not finite as a float (an infinity, a NaN, an ``int`` or ``Fraction`` beyond the largest float),
+    ``ValueError``.
 
     The network and the racks do not change during a run (W16), so ``N_B``, ``t_B`` and the distances behind it are
     computed at the first question a plant asks and kept, in a dict keyed by that plant's view (its coordinator's one
@@ -233,7 +234,9 @@ class AssignAtRetrievalStart:
 
     listens: frozenset[StrEnum] = AREA_ASSIGNMENT_TRIGGERS
 
-    def __init__(self, margin_factor: float | Decimal | Fraction = 1.0, margin: float | Decimal | Fraction = 0) -> None:
+    def __init__(
+        self, *, margin_factor: float | Decimal | Fraction = 1.0, margin: float | Decimal | Fraction = 0
+    ) -> None:
         self.margin_factor = _non_negative("margin_factor", "a real number", margin_factor)
         self.margin = _non_negative("margin", "a real number of seconds", margin)
         self._kept: dict[PlantView, tuple[int, float]] = {}
