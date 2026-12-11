@@ -39,8 +39,9 @@ def read(path: Path) -> dict[int, dict[str, Any]]:
     return {r["seed"]: r for r in records if r.get("outcome") == "completed"}
 
 
-def _late_share(r: dict[str, Any]) -> float:
-    return r["late"] / r["completed"] if r["completed"] else 0.0
+def _late_share(r: dict[str, Any]) -> float | None:
+    """The late share of a run, absent when no due order was completed (a record's ``late`` is then absent)."""
+    return r["late"] / r["completed"] if r["late"] is not None and r["completed"] else None
 
 
 def difference(estimate: Estimate, digits: int, unit: str = "") -> str:
@@ -48,7 +49,10 @@ def difference(estimate: Estimate, digits: int, unit: str = "") -> str:
     if estimate.mean is None:
         return "none"
     if estimate.state == "degenerate":
-        return f"{estimate.mean:+.{digits}f}{unit} (the same on every seed, no interval)".replace("+0", "0", 1)
+        text = f"{estimate.mean:+.{digits}f}{unit}"
+        if estimate.mean == 0:  # an exact zero has no sign; a small non-zero difference keeps its own
+            text = text.removeprefix("+")
+        return f"{text} (the same on every seed, no interval)"
     if estimate.state != "ok":
         return f"{estimate.mean:+.{digits}f}{unit} (one seed, no interval)"
     return f"{estimate.mean:+.{digits}f}{unit} [{estimate.lower:.{digits}f}, {estimate.upper:.{digits}f}]"
@@ -77,6 +81,8 @@ def compare(
 ) -> str:
     """The Markdown of the comparison, second minus first, over the seeds that completed in both."""
     seeds = sorted(set(first) & set(second))
+    if not seeds:
+        raise ValueError("the two files have no completed seed in common")
     a = {s: first[s] for s in seeds}
     b = {s: second[s] for s in seeds}
     lines = sorted({name for r in (*a.values(), *b.values()) for name in r.get("line_idle", {})})
@@ -194,7 +200,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--labels", nargs=2, default=None, help="the two columns' names, first then second")
     args = parser.parse_args(argv)
     labels = args.labels or [args.first.stem, args.second.stem]
-    sys.stdout.write(compare(read(args.first), read(args.second), labels))
+    try:
+        text = compare(read(args.first), read(args.second), labels)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
+    sys.stdout.write(text)
     return 0
 
 

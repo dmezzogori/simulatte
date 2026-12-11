@@ -219,7 +219,8 @@ def measure(scope: dict[str, Any]) -> dict[str, Any]:
         "warm_up": t_0,
         "due": int(kpis["orders_due"]),
         "completed": int(completed),
-        "late": round(kpis.get("late_share", 0.0) * completed),
+        # absent, not 0, when no due order was completed (``late_share`` is then absent): no order was late or on time
+        "late": round(kpis["late_share"] * completed) if kpis.get("late_share") is not None else None,
         "lateness_mean": kpis.get("lateness_mean"),
         "lateness_max": kpis.get("lateness_max"),
         "yard_wait_mean": kpis.get("yard_wait_mean"),
@@ -291,13 +292,17 @@ def _totals(label: str, records: Sequence[dict[str, Any]]) -> str:
     done = [r for r in records if "due" in r]
     if not done:
         return f"| {label} | no run |"
-    due, completed, late = (sum(r[key] for r in done) for key in ("due", "completed", "late"))
+    due, completed = (sum(r[key] for r in done) for key in ("due", "completed"))
+    judged = [r for r in done if r["late"] is not None]  # a run with no due order completed has no late count
+    late = sum(r["late"] for r in judged)
+    judged_completed = sum(r["completed"] for r in judged)
     trucks = sum(r["yard_wait_count"] for r in done)
     yard = sum((r["yard_wait_mean"] or 0.0) * r["yard_wait_count"] for r in done) / trucks if trucks else None
     yard_max = max((r["yard_wait_max"] for r in done if r["yard_wait_max"] is not None), default=None)
     rack = sum(r["rack_occupancy_mean"] for r in done) / len(done)
     return (
-        f"| {label} | {len(done)} | {due:,} | {completed:,} | {late} | {late / completed if completed else 0:.3f} "
+        f"| {label} | {len(done)} | {due:,} | {completed:,} | {late if judged else 'absent'} "
+        f"| {f'{late / judged_completed:.3f}' if judged_completed else 'no due order completed'} "
         f"| {_number(yard)} | {trucks:,} | {_number(yard_max)} | {_number(rack)} |"
     )
 
@@ -332,11 +337,13 @@ def table(
         if "due" not in r:
             lines.append(f"| {r['seed']} | {r['outcome']} |" + " |" * 12)
             continue
-        share = r["late"] / r["completed"] if r["completed"] else 0.0
+        late = "absent" if r["late"] is None else r["late"]
+        judged = r["late"] is not None and r["completed"]
+        share = f"{r['late'] / r['completed']:.3f}" if judged else "no due order completed"
         utilization = ", ".join(_number(r[f"utilization_{k}"], 2) for k in keys)
         charges = ", ".join(_number(r[f"charges_{k}"]) for k in keys)
         lines.append(
-            f"| {r['seed']} | {r['outcome']} | {r['due']} | {r['completed']} | {r['late']} | {share:.3f} "
+            f"| {r['seed']} | {r['outcome']} | {r['due']} | {r['completed']} | {late} | {share} "
             f"| {_number(r['lateness_mean'], 1)} ({_number(r['lateness_max'])}) "
             f"| {_number(r['yard_wait_mean'])} ({r['yard_wait_count']}, {_number(r['yard_wait_max'])}) "
             f"| {_number(r['rack_occupancy_mean'])} ({_number(r['rack_occupancy_max'])}) "

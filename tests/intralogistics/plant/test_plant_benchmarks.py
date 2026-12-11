@@ -42,6 +42,7 @@ from benchmarks import (
 from simulatte.intralogistics.events import TrafficDeadlock
 from simulatte.intralogistics.plant import Dist, builtin_demand, plant_environment, policy
 from simulatte.intralogistics.plant.reference import AssignAtRelease, AssignAtRetrievalStart
+from simulatte.statistics import Estimate
 from simulatte.trace import Trace
 from tests.intralogistics.plant.named import REFERENCE_SET, FixedComposer, area_assignment, area_assignment_text
 from tests.intralogistics.plant.support import SR01_ROWS, SR03A_ROWS, plant_with, sr01_config
@@ -776,6 +777,41 @@ def test_plant_realistic_compare_prints_both_sets_and_the_paired_differences(
     assert "Line idle (share of the window), lines L1, L2 | 0.32, 0.42 (0.28 to 0.46 on a line and seed) |" in out
 
 
+def test_plant_realistic_compare_keeps_the_sign_of_a_small_difference_and_refuses_files_with_no_common_seed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A difference that is the same on every seed loses its ``+`` only when it is exactly 0, a run with no due order
+    completed has no late count (absent, not 0), and files with no seed in common are an error, not an empty table."""
+
+    def same_on_every_seed(mean: float) -> Estimate:
+        return Estimate(2, mean, 0.0, None, None, None, "degenerate", 0.95)
+
+    assert plant_realistic_compare.difference(same_on_every_seed(0.0), 1).startswith("0.0 (the same")
+    assert plant_realistic_compare.difference(same_on_every_seed(0.5), 1).startswith("+0.5 (the same")
+    assert plant_realistic_compare.difference(same_on_every_seed(-0.5), 1).startswith("-0.5 (the same")
+    unjudged = _realistic_record(1, 0, 40.0, 400.0, 0.30) | {
+        "due": 0,
+        "completed": 0,
+        "late": None,
+        "lateness_mean": None,
+        "lateness_max": None,
+        "dock_stay_mean": None,
+    }
+    assert plant_realistic_compare._late_share(unjudged) is None
+    row = plant_realistic_seeds.table([unjudged], 24, (2,)).splitlines()
+    assert "| 1 | completed | 0 | 0 | absent | no due order completed |" in row[4]
+    assert "| all | 1 | 0 | 0 | absent | no due order completed |" in plant_realistic_seeds.table([unjudged], 24, (2,))
+    paths = []
+    for name, seed in (("one", 1), ("two", 2)):
+        path = tmp_path / f"{name}.jsonl"
+        path.write_text(json.dumps(_realistic_record(seed, 0, 40.0, 400.0, 0.30)) + "\n", encoding="utf-8")
+        paths.append(str(path))
+    capsys.readouterr()
+    assert plant_realistic_compare.main(paths) == 1
+    captured = capsys.readouterr()
+    assert captured.out == "" and "no completed seed in common" in captured.err
+
+
 @pytest.mark.timeout(120)
 def test_bounded_runs_yield_in_order_stop_a_run_at_its_limit_and_report_a_worker_that_fails() -> None:
     """The standard library's functions as targets, in spawned processes: results come in the order of the arguments
@@ -862,6 +898,10 @@ def test_a_bounded_run_ends_with_its_parent_when_the_parent_is_killed(tmp_path: 
     finally:
         parent.kill()
         parent.wait(30)
+        try:  # a child that outlived its parent (the watch regressed) would loop for ten minutes: stop it here too
+            os.kill(int(beat.read_text()), getattr(signal, "SIGKILL", signal.SIGTERM))
+        except (OSError, ValueError):  # no beat yet, a partial write, or the child is gone, which is the expected case
+            pass
 
 
 def test_load_averages_are_those_of_the_machine_or_empty() -> None:
