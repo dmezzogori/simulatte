@@ -76,9 +76,9 @@ config = PlantConfig(
     ),
     # 1 kWh at 0.0001 kWh per metre is 10 km of travel; a charge from empty takes 1,000 s.
     energy=EnergyConfig(battery="active", E_max=1, consumption_by_meter=0.0001, charging_rate=0.001),
-    # A warm-up of 7 h: an order's appointment is 5 to 6 h after it and its truck then has an hour to load, so no
-    # deadline falls before 6 h, and a truck leaves once loaded (the first at 6.8 h with seed 1); the window opens at
-    # 7 h.
+    # A warm-up of 7 h: an order's appointment is 5 to 6 h after it and its truck then has an hour to load, so an order
+    # issued at the start is due 6 to 7 h later; the window opens at 7 h, once every deadline of those orders has
+    # passed, rather than at 6 h, among them.
     run=RunConfig(warm_up=7 * 3600, observation_duration=HOURS * 3600, seed=SEED),
 )
 
@@ -93,8 +93,10 @@ for warning in report.warnings:  # each warning in full: its path, value, text a
     print(f"sizer, {warning}")
 config = report.config
 
-# The reference set by name, with an active battery: an order's retrieval starts two estimates of it, 2 x T_B(q),
-# before its appointment, in an area of the dock with the least committed work, and the fleets charge by need.
+# Policies by registry name: the reference set's for area assignment, storage, retrieval, the missions, rest and
+# routing; StandardTrafficPolicy and EnergyAware where the reference set names WaitOnly and no charging, for 22
+# vehicles with an active battery. An order's retrieval starts 2 x T_B(q) before its appointment, two estimates of it,
+# in an area of the dock with the least committed work; the fleets charge by need.
 controller = plant_controller(
     area_assignment="AssignAtRetrievalStart",
     storage="RandomNearestSlot",

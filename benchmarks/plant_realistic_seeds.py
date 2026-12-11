@@ -1,5 +1,7 @@
-"""The ten-seed table of the realistic plant: ``examples/plant_realistic.py`` as written, on several seeds, as Markdown
-(W94; the examples page's "Plant realistic").
+"""The realistic plant on several seeds: ``examples/plant_realistic.py`` as written, a Markdown row a seed and totals.
+
+W94, W104. The examples page's tables of "Plant realistic" compare two sets of these runs, written with ``--json``,
+through ``benchmarks/plant_realistic_compare.py``.
 
 Run from the repository root; the table goes to standard output and the progress to standard error:
   uv run --all-extras python benchmarks/plant_realistic_seeds.py
@@ -274,15 +276,15 @@ def _spread(values: dict[str, float | None] | None) -> str:
 
 
 def seed_ranges(seeds: Sequence[int]) -> str:
-    """The seeds in increasing order, each run of consecutive seeds as ``first-last``: ``1-4, 6``."""
-    parts: list[str] = []
-    ordered = sorted(set(seeds))
-    for i, seed in enumerate(ordered):
-        if i and seed == ordered[i - 1] + 1:
-            parts[-1] = f"{parts[-1].split('-')[0]}-{seed}"
+    """The seeds in increasing order, each run of consecutive seeds as ``first to last``: ``1 to 4, 6``; ``none`` for
+    no seed."""
+    runs: list[list[int]] = []
+    for seed in sorted(set(seeds)):
+        if runs and seed == runs[-1][1] + 1:
+            runs[-1][1] = seed
         else:
-            parts.append(str(seed))
-    return ", ".join(parts)
+            runs.append([seed, seed])
+    return ", ".join(str(a) if a == b else f"{a} to {b}" for a, b in runs) or "none"
 
 
 def _totals(label: str, records: Sequence[dict[str, Any]]) -> str:

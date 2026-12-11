@@ -35,6 +35,7 @@ from benchmarks import (
     plant_deadlock_survey,
     plant_load,
     plant_policy_safety,
+    plant_realistic_compare,
     plant_realistic_seeds,
     plant_reference_table,
 )
@@ -622,7 +623,7 @@ def test_plant_realistic_seeds_runs_the_example_on_one_seed(tmp_path: Path, caps
         "interarrival exponential of mean 654.5 s\n"
     )
     assert "| 11 | completed |" in out
-    assert "| all | 1 |" in out and "| out of the screening seeds 2001-2005, 5101-5110, 5211-5220 | 1 |" in out
+    assert "| all | 1 |" in out and "| out of the screening seeds 2001 to 2005, 5101 to 5110, 5211 to 5220 | 1 |" in out
     (row,) = (json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines())
     assert row["seed"] == 11 and row["outcome"] == "completed" and row["due"] >= row["completed"]
     assert row["applied"]["area_assignment"]["policy"] == "AssignAtRetrievalStart"
@@ -717,8 +718,62 @@ def test_plant_realistic_seeds_reads_the_scripts_constants_and_formats_the_total
     assert "| 1 | cut |" in table
     assert "| 5 | completed | 140 | 140 | 1 | 0.007 | 2.0 (280) | 150 (140, 2,000) | 400 (700) | 1,000 |" in table
     assert "| all | 1 | 140 | 140 | 1 | 0.007 | 150 | 140 | 2,000 | 400 |" in table
-    assert "| out of the screening seeds 1-4, 6 | 1 | 140 |" in table
-    assert plant_realistic_seeds.seed_ranges([5, 3, 1, 2, 9, 10]) == "1-3, 5, 9-10"
+    assert "| out of the screening seeds 1 to 4, 6 | 1 | 140 |" in table
+    assert plant_realistic_seeds.seed_ranges([5, 3, 1, 2, 9, 10]) == "1 to 3, 5, 9 to 10"
+    assert plant_realistic_seeds.seed_ranges([-3, -2, -1, 1]) == "-3 to -1, 1"
+    assert plant_realistic_seeds.seed_ranges([]) == "none"
+
+
+def _realistic_record(seed: int, late: int, yard: float, rack: float, idle: float, **extra: Any) -> dict[str, Any]:
+    return {
+        "seed": seed,
+        "outcome": "completed",
+        "due": 100,
+        "completed": 100,
+        "late": late,
+        "yard_wait_mean": yard,
+        "yard_wait_count": 100,
+        "yard_wait_max": 10 * yard,
+        "rack_occupancy_mean": rack,
+        "rack_occupancy_max": 2 * rack,
+        **{f"utilization_{k}": 0.5 for k in "ABC"},
+        **{f"charges_{k}": 20.0 for k in "ABC"},
+        "line_idle": {"line-L1": idle, "line-L2": idle + 0.1},
+        "pickup_wait": {"line-L1": 0.3, "line-L2": 0.3},
+        **extra,
+    }
+
+
+def test_plant_realistic_compare_prints_both_sets_and_the_paired_differences(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two files of three seeds each, one seed cut in the second: the two seeds completed in both are compared, each
+    KPI's difference is the second minus the first paired by seed with its 95 % t interval, and a difference that is
+    the same on every seed says it has no interval."""
+    first = [_realistic_record(1, 0, 40.0, 400.0, 0.30), _realistic_record(2, 0, 60.0, 420.0, 0.40)]
+    first.append(_realistic_record(3, 0, 50.0, 410.0, 0.35))
+    second = [_realistic_record(1, 0, 20.0, 600.0, 0.28), _realistic_record(2, 1, 50.0, 610.0, 0.36)]
+    second.append({"seed": 3, "outcome": "cut"})
+    files = []
+    for name, records in (("release", first), ("reference", second)):
+        path = tmp_path / f"{name}.jsonl"
+        path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+        files.append(str(path))
+    assert plant_realistic_compare.main([*files, "--labels", "Release", "Reference"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("Seeds 1 to 2 (2 completed in both); difference: Reference minus Release, paired by seed")
+    assert "| KPI | Reference | Release | Difference [95 % interval] |" in out
+    # Yard wait: second 20, 50 against 40, 60: differences -20 and -10, mean -15, t(0.975, 1) x 5 = 63.5 around it.
+    assert (
+        "| Yard wait, mean | 35 s over 200 trucks; 20 to 50 s on a seed | 50 s over 200 trucks; 40 to 60 s on a seed "
+        in out
+    )
+    assert "| -15.0 s [-78.5, 48.5] |" in out
+    assert "| Rack stock, mean (pallets) | 605; 600 to 610 on a seed | 410; 400 to 420 on a seed | +195 [" in out
+    assert "| Late orders (difference: of the late share) | 1 (0 to 1 on a seed) | 0 on every seed |" in out
+    assert "| Orders due, completed | 200, 200 (100 to 100 due on a seed) |" in out
+    assert "0 (the same on every seed, no interval)" in out
+    assert "Line idle (share of the window), lines L1, L2 | 0.32, 0.42 (0.28 to 0.46 on a line and seed) |" in out
 
 
 @pytest.mark.timeout(120)

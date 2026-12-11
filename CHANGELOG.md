@@ -302,7 +302,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     were staged after their appointment (201 of the 778 staged on its first seed; none late, its allowance being two
     hours), and where lateness is not zero it rose
     (the tutorial's experiment of ten replications: mean lateness 19.5, 16.9 and 16.8 s against 11.7, 10.0 and 10.2 s, and
-    11.8, 11.0 and 10.7 s with the margin below; in SR-03A
+    11.8, 11.0 and 10.7 s with the margin below, a rise not established: +0.08 s [-0.34, 0.51], +1.02 s [-1.19, 3.24]
+    and +0.53 s [-1.14, 2.20] paired by replication; in SR-03A
     under random demand no rise is established: +0.13 ± 0.61 s of mean lateness over 200 paired seeds). So the reference
     set has a margin of one more `T_B(q)` (W103): of the factors 0, 0.25, 0.5 and 1, measured against `AssignAtRelease`
     on ten seeds with the first free area (before the dock rule below, the factors below 1 not measured with it), 1 is
@@ -343,15 +344,18 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   targets that gave the counts it once had by hand (0.7, 0.6 and 0.45 for fleets A, B and C, 0.5 for the docks), each
   one step of 0.05 lower, the lines' target 0.85, a rack of nine aisles (`aspect_ratio=4`, `search_radius=0`) and an
   order every 720 s, so that the sizer counts 4 lines, 6, 8 and 8 vehicles and 6 docks, with `k` of 5 hours given (left
-  to the sizer, `k` gives a rack of two aisles) and the reference set by name, `AssignAtRetrievalStart` with its margin
-  factor 1 and dock rule; it prints the sizer's warnings in full. Measured on seeds 3001 to 3010, which tuned nothing, a
-  day each: no order late of 1,169 due under the reference set or under `AssignAtRelease`, nor of 1,275 with 10 % more
-  orders; against `AssignAtRelease` on the same seeds, the reference set kept 179 more pallets in the rack on average
+  to the sizer, `k` gives a rack of two aisles) and the reference set's area assignment by name, `AssignAtRetrievalStart`
+  with its margin factor 1 and dock rule (with `StandardTrafficPolicy` and `EnergyAware` where the reference set names
+  `WaitOnly` and no charging); it prints the sizer's warnings in full. Measured on seeds 3001 to 3010, which tuned
+  nothing, a day each: no order late of 1,169 due under the script or with `AssignAtRelease` in its place, nor of 1,275
+  with 10 % more orders; against `AssignAtRelease` on the same seeds, the script kept 179 more pallets in the rack on average
   [170, 189] and its trucks waited 23.7 s less in the yard [-44.5, -3.0] (-13.1 s [-28.0, 1.9] with 10 % more orders),
   its lines waiting about 0.03 of the day longer for a pick-up; the examples page gives the table and the three lines
   that record the run for Studio. `benchmarks/plant_realistic_seeds.py` runs the script on seeds (3001 to 3010 by
-  default) and prints the examples page's table, with each line's idle share and wait for a pick-up;
+  default) and prints a Markdown row a seed and totals, with each line's idle share and wait for a pick-up;
   `--area-assignment NAME` and `--interarrival MEAN` run it with another area assignment or with more orders.
+  `benchmarks/plant_realistic_compare.py` prints the examples page's tables from two `--json` files of those runs: each
+  KPI of both and their difference paired by seed with its 95 % t interval (`simulatte.statistics.paired`).
 - A reference table of the named policies in the plant guide (W93): SR-01, SR-02, SR-03A-D and SR-04 on the three seeds of
   the companion, under `AssignAtRelease` and under `AssignAtRetrievalStart` (W96; a column of each part, one pair of rows
   for each scenario and seed), with each run's demand trace `sha256`, platform and interpreter, the orders and lateness,

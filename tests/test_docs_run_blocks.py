@@ -203,6 +203,22 @@ def test_the_realistic_plant_says_when_a_kpi_is_absent(capsys: pytest.CaptureFix
     assert output[5].startswith("rack occupancy ")
 
 
+def test_the_realistic_plants_recording_block_is_the_script_with_three_lines_added() -> None:
+    """The page's block that records the run for Studio is the script's four lines from
+    ``env = plant_environment(config)`` to ``plant.run()``, with the import, the ``TraceRecorder`` before the build and
+    ``env.close()`` after the run."""
+    (block,) = [
+        b for b in PLAIN_BLOCK.findall(REALISTIC_PAGE.read_text(encoding="utf-8")) if "plant_realistic.simtrace" in b
+    ]
+    added = ("from simulatte import TraceRecorder", 'TraceRecorder(env, "plant_realistic.simtrace"', "env.close()")
+    lines = [line for line in block.splitlines() if line.strip()]
+    assert [line for line in lines if line.startswith(added)] == [lines[0], lines[2], lines[-1]]
+    kept = [line for line in lines if not line.startswith(added)]
+    script = (EXAMPLES / "plant_realistic.py").read_text(encoding="utf-8").splitlines()
+    start = script.index("env = plant_environment(config)")
+    assert kept == script[start : start + 4] and kept[-1] == "plant.run()"
+
+
 def test_the_realistic_plant_prints_the_sizers_warnings_in_full(capsys: pytest.CaptureFixture[str]) -> None:
     """The script's block up to the sizer, with the lines' target of 1: the sizer counts 3 lines at a nominal 0.94 and
     warns (S-42), and the script prints the warning's text, not only its rule, path and value."""
