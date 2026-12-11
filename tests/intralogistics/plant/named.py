@@ -6,16 +6,20 @@ carry (``sr01_config()``, ``sr04_config()``), is the package's (W98) and is re-e
 from this module. :data:`SR01_POLICIES` names SR-01's policies in the registry (§16.1, with ``AssignAtRelease``),
 :data:`REFERENCE_SET` the reference set (the same with W96's ``AssignAtRetrievalStart`` for area assignment) and
 :func:`named_controller` builds a controller from the reference set; :class:`AsFirstWorded` is the missions A and B
-policy with W88's reservation off.
+policy with W88's reservation off. :func:`area_assignment` reads the benchmarks' ``--area-assignment`` text, a name or
+``AssignAtRetrievalStart:F`` (W103).
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from decimal import Decimal, InvalidOperation
 from types import MappingProxyType
 from typing import Any
 
 from simulatte.intralogistics.plant import (
+    REFERENCE_POLICIES,
+    AssignAtRetrievalStart,
     FixedComposer,
     OldestRequestNearestVehicle,
     PlantConfig,
@@ -23,7 +27,15 @@ from simulatte.intralogistics.plant import (
     plant_controller,
 )
 
-__all__ = ["REFERENCE_SET", "SR01_POLICIES", "AsFirstWorded", "FixedComposer", "named_controller"]
+__all__ = [
+    "REFERENCE_SET",
+    "SR01_POLICIES",
+    "AsFirstWorded",
+    "FixedComposer",
+    "area_assignment",
+    "area_assignment_text",
+    "named_controller",
+]
 
 
 SR01_POLICIES: Mapping[str, str] = MappingProxyType(
@@ -52,6 +64,32 @@ def named_controller(config: PlantConfig, **slots: Any) -> PlantController:
     fills it), and each slot of `slots` (a name or an object) in place of the reference set's."""
     charging = {"charging": "ThresholdThenFull"} if config.with_defaults().energy.battery == "active" else {}
     return plant_controller(**(dict(REFERENCE_SET) | charging | slots))
+
+
+def area_assignment(text: str) -> str | AssignAtRetrievalStart:
+    """The area assignment slot that `text` names, for the benchmarks' ``--area-assignment``: a registry name of the
+    slot, returned as it is (the registry builds it, ``AssignAtRetrievalStart`` with the reference set's factor), or
+    ``AssignAtRetrievalStart:F``, an ``AssignAtRetrievalStart(margin_factor=Decimal(F))`` (W103). Any other text, or a
+    factor the policy refuses, raises ``ValueError``."""
+    name, colon, factor = text.partition(":")
+    if name not in REFERENCE_POLICIES["area_assignment"]:
+        raise ValueError(f"not an area assignment policy of the registry: {name!r}")
+    if not colon:
+        return name
+    if name != "AssignAtRetrievalStart":
+        raise ValueError(f"only AssignAtRetrievalStart takes a factor, not {name!r}")
+    try:
+        value = Decimal(factor)
+    except InvalidOperation:
+        raise ValueError(f"not a decimal factor: {factor!r}") from None
+    return AssignAtRetrievalStart(margin_factor=value)
+
+
+def area_assignment_text(text: str) -> str:
+    """`text` once :func:`area_assignment` has accepted it: the type of the benchmarks' ``--area-assignment`` options,
+    which keep the text (a worker process builds the policy)."""
+    area_assignment(text)
+    return text
 
 
 class AsFirstWorded(OldestRequestNearestVehicle):

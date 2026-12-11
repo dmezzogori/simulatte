@@ -123,7 +123,12 @@ from simulatte.intralogistics.plant import (  # noqa: E402
 from simulatte.intralogistics.plant.config import PlantConfig  # noqa: E402
 from simulatte.trace import TraceRecorder  # noqa: E402
 from tests.intralogistics.lane_worlds import StepLimit, bounded  # noqa: E402
-from tests.intralogistics.plant.named import AsFirstWorded, named_controller  # noqa: E402
+from tests.intralogistics.plant.named import (  # noqa: E402
+    AsFirstWorded,
+    area_assignment,
+    area_assignment_text,
+    named_controller,
+)
 from tests.intralogistics.plant.support import PlantInvariants  # noqa: E402
 
 SEEDS = (20261129, 20261130, 20261131)
@@ -448,7 +453,7 @@ def _plant_run(spec: LoadSpec, directory: Path, row: dict[str, Any]) -> None:
     config = config_of(spec)
     slots: dict[str, Any] = {
         "traffic": "StandardTrafficPolicy" if spec.traffic == "standard" else "WaitOnly",
-        "area_assignment": spec.area_assignment,
+        "area_assignment": area_assignment(spec.area_assignment),
     }
     if spec.policy == "as-first-worded":
         slots["missions_ab"] = AsFirstWorded()
@@ -763,9 +768,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--policy", choices=("named", "as-first-worded"), default="named")
     parser.add_argument(
         "--area-assignment",
-        choices=("AssignAtRetrievalStart", "AssignAtRelease"),
+        type=area_assignment_text,
         default="AssignAtRetrievalStart",
-        help="the area assignment policy (default the reference set's, W96)",
+        help="the area assignment policy (default the reference set's, W96): a name, or AssignAtRetrievalStart:F for "
+        "its margin_factor F (W103)",
     )
     parser.add_argument("--invariants", choices=("on", "off"), default="off")
     parser.add_argument("--trace", action="store_true", help="record a full events trace")

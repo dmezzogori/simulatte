@@ -19,7 +19,8 @@ seeds of 1 to 10 that tuned it: the page calls the rest out of sample). The wall
 error. The orders are drawn, so another platform can give other numbers (W91).
 
 Variants (W104). ``--area-assignment NAME`` replaces the script's area assignment policy by the registry name
-``NAME`` with no parameters (``AssignAtRelease`` or ``AssignAtRetrievalStart``), and ``--interarrival MEAN`` runs the
+``NAME`` with no parameters (``AssignAtRelease`` or ``AssignAtRetrievalStart``), or by ``AssignAtRetrievalStart:F``,
+with ``margin_factor`` F (W103), and ``--interarrival MEAN`` runs the
 plant as the script sized it with its orders arriving at an exponential interarrival of mean ``MEAN`` seconds (540 for
 about 10 % more orders than the script's 600): the sizer is not run again, so the counts, the rack and ``k`` are the
 script's. Both are made in the worker process before the script's text runs, by replacing ``plant_controller`` and
@@ -58,14 +59,13 @@ if str(ROOT) not in sys.path:
 
 from benchmarks.bounded_runs import CUT, DONE, load_averages, run_bounded  # noqa: E402
 from simulatte.failures import RunFailure  # noqa: E402
-from simulatte.intralogistics.plant import REFERENCE_POLICIES  # noqa: E402
+from tests.intralogistics.plant.named import area_assignment, area_assignment_text  # noqa: E402
 
 SCRIPT = ROOT / "examples" / "plant_realistic.py"
 HOURS_LINE = "HOURS = 4  #"
 SEED_LINE = "SEED = 1\n"
 MAX_JOBS = 4
 SCREENING = (1, 2, 3, 4, 6)
-AREA_ASSIGNMENTS = tuple(REFERENCE_POLICIES["area_assignment"])
 
 
 def script_text(hours: float, seed: int) -> str:
@@ -120,18 +120,19 @@ class LineStates:
         return {name: (times.get("free", 0.0) / window if window > 0 else 0.0) for name, times in self.time.items()}
 
 
-def _install_variant(area_assignment: str | None, interarrival: float | None, observed: list[LineStates]) -> Any:
+def _install_variant(area_assignment_name: str | None, interarrival: float | None, observed: list[LineStates]) -> Any:
     """Replace ``plant_controller`` and ``build_plant`` of ``simulatte.intralogistics.plant`` by wrappers: the first
-    puts `area_assignment` in its slot (when given), the second gives the configuration the exponential interarrival
-    of mean `interarrival` (when given) and observes the built plant's lines into `observed`. Returns the undo."""
+    puts the policy `area_assignment_name` names (:func:`area_assignment`) in its slot (when given), the second gives
+    the configuration the exponential interarrival of mean `interarrival` (when given) and observes the built plant's
+    lines into `observed`. Returns the undo."""
     import simulatte.intralogistics.plant as package
     from simulatte.intralogistics.plant import Dist
 
     plant_controller, build_plant = package.plant_controller, package.build_plant
 
     def controller(**slots: Any) -> Any:
-        if area_assignment is not None:
-            slots["area_assignment"] = area_assignment
+        if area_assignment_name is not None:
+            slots["area_assignment"] = area_assignment(area_assignment_name)
         return plant_controller(**slots)
 
     def build(env: Any, config: Any, **kwargs: Any) -> Any:
@@ -296,8 +297,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", type=Path, help="write one JSON record a run to this file")
     parser.add_argument(
         "--area-assignment",
-        choices=AREA_ASSIGNMENTS,
-        help="replace the script's area assignment policy by this registry name, with no parameters",
+        type=area_assignment_text,
+        help="replace the script's area assignment policy by this registry name, with no parameters, or by "
+        "AssignAtRetrievalStart:F, with margin_factor F (W103)",
     )
     parser.add_argument(
         "--interarrival",

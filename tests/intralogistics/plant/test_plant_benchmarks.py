@@ -40,7 +40,7 @@ from simulatte.intralogistics.events import TrafficDeadlock
 from simulatte.intralogistics.plant import Dist, builtin_demand, plant_environment, policy
 from simulatte.intralogistics.plant.reference import AssignAtRelease, AssignAtRetrievalStart
 from simulatte.trace import Trace
-from tests.intralogistics.plant.named import REFERENCE_SET, FixedComposer
+from tests.intralogistics.plant.named import REFERENCE_SET, FixedComposer, area_assignment, area_assignment_text
 from tests.intralogistics.plant.support import SR01_ROWS, SR03A_ROWS, plant_with, sr01_config
 
 # The lines these tests run are the library's, covered by the rest of the suite: they run without coverage's tracer
@@ -506,14 +506,16 @@ def test_plant_reference_table_runs_two_scenarios(tmp_path: Path, capsys: pytest
 
 def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
     """The table is a pure function of the rows: it orders them by scenario and seed, writes ``-`` for a KPI that is
-    absent, sums the traffic counts over the fleets and lists a run that did not complete; the guide's filter of a
-    standstill reads the idle rule only while work is pending."""
+    absent, gives the rack stock's mean and maximum (W103), sums the traffic counts over the fleets and lists a run
+    that did not complete; the guide's filter of a standstill reads the idle rule only while work is pending."""
     kpis = {
         "coordinator/observed_duration": 3600.0,
         "coordinator/orders_due": 2.0,
         "coordinator/orders_due_completed": 2.0,
         "coordinator/a_mission_time_mean": 26.04,
         "coordinator/pickup_wait_share": 0.2593,
+        "coordinator/rack_occupancy_mean": 1.62,
+        "coordinator/rack_occupancy_max": 6.0,
         "fleet-A/utilization": 0.25,
         "fleet-B/utilization": 0.5,
         "fleet-A/waits": 3.0,
@@ -559,7 +561,7 @@ def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
     ]
     assert f"| SR-01 | 9 | {second} | 3600 | 3600 | completed | `sha256:ab` | P | I |" in text
     assert f"| SR-01 | 1 | {first} | - | - | raised | - | P | I |" in text
-    assert f"| SR-01 | 9 | {first} | 2 | 2 | - | - | - | 26.0 / - / - | - | 0.259 |" in text
+    assert f"| SR-01 | 9 | {first} | 2 | 2 | - | - | - | 26.0 / - / - | - | 1.6 / 6 | 0.259 |" in text
     assert (
         f"| SR-01 | 9 | {second} | A 0.250 / B 0.500 | 7 | 0 | 0 / 0 | - |" in text
         and f"| SR-04 | 2 | {first} | A 0.250 / B 0.500 | 7 | 0 | 1 / 0 | - |" in text
@@ -743,3 +745,42 @@ def test_bounded_runs_stop_the_processes_still_running_when_the_caller_stops() -
 def test_load_averages_are_those_of_the_machine_or_empty() -> None:
     found = bounded_runs.load_averages()
     assert found == (tuple(os.getloadavg()) if hasattr(os, "getloadavg") else ())
+
+
+def test_the_area_assignment_options_take_a_factor(capsys: pytest.CaptureFixture[str]) -> None:
+    """W103: the benchmarks' area assignment options take a registry name or ``AssignAtRetrievalStart:F``, the policy
+    with ``margin_factor`` F; the text is kept for the worker, which builds the policy. Another text, a factor for
+    another policy or a factor the policy refuses is an argument error. The reference table orders a name before the
+    same name with a factor, and the factors in increasing order; the realistic plant's variant puts the policy in its
+    slot."""
+    assert area_assignment("AssignAtRelease") == "AssignAtRelease"
+    assert area_assignment("AssignAtRetrievalStart") == "AssignAtRetrievalStart"
+    built = area_assignment("AssignAtRetrievalStart:0.25")
+    assert isinstance(built, AssignAtRetrievalStart) and built.margin_factor == 0.25 and built.margin == 0.0
+    for text in ("AssignAtRelease:1", "Nearest", "AssignAtRetrievalStart:x", "AssignAtRetrievalStart:-1"):
+        with pytest.raises(ValueError):
+            area_assignment(text)
+    assert area_assignment_text("AssignAtRetrievalStart:1") == "AssignAtRetrievalStart:1"
+    texts = ["AssignAtRetrievalStart:0.5", "AssignAtRelease", "AssignAtRetrievalStart:0", "AssignAtRetrievalStart"]
+    args = plant_reference_table.parser().parse_args(["--area-assignments", *texts])
+    assert args.area_assignments == texts
+    assert sorted(texts, key=plant_reference_table.policy_key) == [
+        "AssignAtRelease",
+        "AssignAtRetrievalStart",
+        "AssignAtRetrievalStart:0",
+        "AssignAtRetrievalStart:0.5",
+    ]
+    for module in (plant_deadlock_survey, plant_load, plant_realistic_seeds):
+        with pytest.raises(SystemExit):
+            module.main(["--area-assignment", "AssignAtRelease:1"])
+    with pytest.raises(SystemExit):
+        plant_reference_table.parser().parse_args(["--area-assignments", "AssignAtRetrievalStart:inf"])
+    capsys.readouterr()
+    import simulatte.intralogistics.plant as package
+
+    undo = plant_realistic_seeds._install_variant("AssignAtRetrievalStart:1", None, [])
+    try:
+        slot = package.plant_controller(**dict(REFERENCE_SET)).area_assignment
+    finally:
+        undo()
+    assert isinstance(slot, AssignAtRetrievalStart) and slot.margin_factor == 1.0

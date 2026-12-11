@@ -114,7 +114,12 @@ from simulatte.intralogistics.plant.demand import Order  # noqa: E402
 from simulatte.intralogistics.traffic_policy import StandardTrafficPolicy, WaitOnly  # noqa: E402
 from simulatte.trace import TraceRecorder  # noqa: E402
 from tests.intralogistics.lane_worlds import StepLimit  # noqa: E402
-from tests.intralogistics.plant.named import AsFirstWorded, named_controller  # noqa: E402
+from tests.intralogistics.plant.named import (  # noqa: E402
+    AsFirstWorded,
+    area_assignment,
+    area_assignment_text,
+    named_controller,
+)
 from tests.intralogistics.plant.support import (  # noqa: E402
     SR03A_ROWS,
     DrawnDemand,
@@ -593,7 +598,7 @@ def _plant_run(spec: RunSpec, family: Family) -> dict[str, Any]:
     config, demand = family.build(spec)
     slots: dict[str, Any] = {
         "traffic": "StandardTrafficPolicy" if spec.traffic == "standard" else "WaitOnly",
-        "area_assignment": spec.area_assignment,
+        "area_assignment": area_assignment(spec.area_assignment),
     }
     if spec.policy == "as-first-worded":
         slots["missions_ab"] = AsFirstWorded()
@@ -943,9 +948,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--policy", choices=("named", "as-first-worded"), default="named")
     parser.add_argument(
         "--area-assignment",
-        choices=("AssignAtRetrievalStart", "AssignAtRelease"),
+        type=area_assignment_text,
         default="AssignAtRetrievalStart",
-        help="the area assignment policy (default the reference set's, W96)",
+        help="the area assignment policy (default the reference set's, W96): a name, or AssignAtRetrievalStart:F for "
+        "its margin_factor F (W103)",
     )
     parser.add_argument("--invariants", choices=("default", "on", "off"), default="default")
     parser.add_argument("--jobs", type=_jobs, default=min(MAX_JOBS, os.cpu_count() or 1), help="1 to 4 processes")

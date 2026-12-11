@@ -29,7 +29,8 @@ same configuration and seed, so a pair of rows differs by the area assignment al
 The table is a pure function of the runs: no wall time, load or commit is in it (those go to standard error), so that
 two runs of the script on one machine print the same bytes, which ``--out`` writes to a file. It has three parts: the
 runs (the horizon, the window, the outcome, the demand trace's ``sha256``, the platform and the interpreter of the
-worker), the orders, the missions and the production line's wait for a pick-up (W92), and the fleets and the traffic.
+worker), the orders, the missions, the rack stock (W103) and the production line's wait for a pick-up (W92), and the
+fleets and the traffic.
 Each part has a column for the area assignment policy, and its rows are in the order scenario, seed, area assignment.
 
 Processes. Each run is one fresh worker process (the ``spawn`` start method, ``benchmarks/bounded_runs.py``), at most
@@ -51,6 +52,7 @@ import time
 import traceback
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -74,7 +76,7 @@ from simulatte.intralogistics.plant import (  # noqa: E402
 )
 from simulatte.intralogistics.plant.config import Dist, PlantConfig  # noqa: E402
 from tests.intralogistics.lane_worlds import StepLimit, bounded  # noqa: E402
-from tests.intralogistics.plant.named import named_controller  # noqa: E402
+from tests.intralogistics.plant.named import area_assignment, area_assignment_text, named_controller  # noqa: E402
 
 MAX_JOBS = 3
 """At most three worker processes."""
@@ -194,7 +196,7 @@ def _plant_run(spec: RunSpec, row: dict[str, Any]) -> None:
     plant = build_plant(
         env,
         config,
-        controller=named_controller(config, area_assignment=spec.area_assignment, traffic="WaitOnly"),
+        controller=named_controller(config, area_assignment=area_assignment(spec.area_assignment), traffic="WaitOnly"),
         demand=builtin_demand(composer=FixedComposer()),
     )
     collectors = plant.attach_kpis()
@@ -307,6 +309,12 @@ def _line_wait(row: Mapping[str, Any]) -> str:
     return _cell(row["kpis"].get("coordinator/pickup_wait_share"), 3)
 
 
+def _rack(kpis: Mapping[str, float]) -> str:
+    """The pallets in the racks over the window, time-weighted mean and maximum (W103)."""
+    mean, peak = kpis.get("coordinator/rack_occupancy_mean"), kpis.get("coordinator/rack_occupancy_max")
+    return f"{_cell(mean, 1)} / {_count(peak)}"
+
+
 def _energy(kpis: Mapping[str, float]) -> str:
     consumed, charged = _sum(kpis, "energy_consumed"), _sum(kpis, "energy_charged")
     if consumed is None and charged is None:
@@ -314,11 +322,18 @@ def _energy(kpis: Mapping[str, float]) -> str:
     return f"{_cell(consumed, 4)} / {_cell(charged, 4)}"
 
 
+def policy_key(text: str) -> tuple[int, bool, Decimal]:
+    """The order of an area assignment in the table: by :data:`AREA_ASSIGNMENTS`, a name before the same name with a
+    factor (``AssignAtRetrievalStart:F``, W103), the factors in increasing order."""
+    name, colon, factor = text.partition(":")
+    return AREA_ASSIGNMENTS.index(name), bool(colon), Decimal(factor) if colon else Decimal(0)
+
+
 def ordered(rows: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
     """`rows` in the table's order: scenario, seed, then area assignment policy."""
     return sorted(
         rows,
-        key=lambda row: (NAMES.index(row["scenario"]), row["seed"], AREA_ASSIGNMENTS.index(row["area_assignment"])),
+        key=lambda row: (NAMES.index(row["scenario"]), row["seed"], policy_key(row["area_assignment"])),
     )
 
 
@@ -362,6 +377,7 @@ def table(rows: Sequence[Mapping[str, Any]]) -> str:
                 _cell(kpis.get("coordinator/lateness_max"), 1),
                 " / ".join(_cell(kpis.get(f"coordinator/{kind}_mission_time_mean"), 1) for kind in "abc"),
                 _cell(kpis.get("coordinator/yard_wait_mean"), 1),
+                _rack(kpis),
                 _line_wait(row) if kpis else "-",
             ]
         )
@@ -410,10 +426,11 @@ def table(rows: Sequence[Mapping[str, Any]]) -> str:
                 "Lateness max (s)",
                 "Mission time A / B / C (s)",
                 "Yard wait mean (s)",
+                "Rack stock mean / max (pallets)",
                 "Line's wait for a pick-up (share)",
             ],
             orders,
-            right=(1, 3, 4, 5, 6, 7, 9, 10),
+            right=(1, 3, 4, 5, 6, 7, 9, 10, 11),
         ),
         "",
         "**Fleets and traffic**",
@@ -475,9 +492,10 @@ def parser() -> argparse.ArgumentParser:
     found.add_argument(
         "--area-assignments",
         nargs="+",
-        choices=AREA_ASSIGNMENTS,
+        type=area_assignment_text,
         default=list(AREA_ASSIGNMENTS),
-        help="the area assignment policies to run, each on every scenario and seed (default both)",
+        help="the area assignment policies to run, each on every scenario and seed (default both): a name, or "
+        "AssignAtRetrievalStart:F for its margin_factor F (W103)",
     )
     found.add_argument(
         "--sr04-observation",
