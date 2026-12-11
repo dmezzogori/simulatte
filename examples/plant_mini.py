@@ -36,10 +36,10 @@ env.close()  # the trace file is complete only after this; open it with `simulat
 kpis = collectors.plant.scalars()
 orders = plant.orders()
 print(f"t = {env.now:.0f} s; {len(orders)} orders issued, {sum(order.completed for order in orders)} completed")
-completed, due = kpis["coordinator/orders_completed"], kpis["coordinator/orders_due"]
+completed, due = kpis["coordinator/orders_due_completed"], kpis["coordinator/orders_due"]
 print(
-    f"orders_completed {completed:.0f} of {due:.0f} due in the window, "
-    f"orders_completed_in_window {kpis['coordinator/orders_completed_in_window']:.0f}"
+    f"orders_due_completed {completed:.0f} of {due:.0f} due in the window, "
+    f"orders_completed {kpis['coordinator/orders_completed']:.0f}"
 )
 print(f"late share {kpis['coordinator/late_share']}, mean lateness {kpis['coordinator/lateness_mean']} s")
 for key, fleet in collectors.fleets.items():

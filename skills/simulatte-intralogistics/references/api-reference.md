@@ -1238,9 +1238,9 @@ an id, except in the fleet layer's stock rest and charging slots, which use the 
 ### KPIs
 
 `PlantKPIs(plant)` is a `Collector` scoped to the coordinator: keys `coordinator/<name>`. `PlantCollectors(plant, fleets, traffic)`
-is what `Plant.attach_kpis()` returns. Names: `planned_duration`, `observed_duration`, `orders_due`, `orders_completed`,
-`orders_incomplete`, `orders_completed_in_window` (a plain count of the orders whose `loading_end` is in the window, whatever their deadline,
-M-15, W101; `orders_completed` counts those of `O_W`, the orders whose deadline is in it), `incomplete_share`, `lateness_mean`, `lateness_max`, `late_share`, `overdue_count`, `overdue_delay_mean`,
+is what `Plant.attach_kpis()` returns. Names: `planned_duration`, `observed_duration`, `orders_due`, `orders_due_completed`,
+`orders_incomplete`, `orders_completed` (a plain count of the orders whose `loading_end` is in the window, whatever their deadline,
+M-15, W101, W108; `orders_due_completed` counts those of `O_W`, the orders whose deadline is in it), `incomplete_share`, `lateness_mean`, `lateness_max`, `late_share`, `overdue_count`, `overdue_delay_mean`,
 `overdue_delay_max`, `backlog_past_deadline`, `backlog_not_past_deadline`, `yard_wait_*` and `dock_stay_*` (`count`, `mean`,
 `open_count`, `open_mean`), `truck_throughput`, `pallet_throughput`, `dock_utilization`, `rack_occupancy_mean`, `rack_occupancy_max`,
 `rack_occupancy_relative`, `rack_free_mean`, `rack_reserved_mean`, `staging_pallets_mean`, `staging_assigned_share`,

@@ -167,7 +167,7 @@ def report(rows: list[dict[str, Any]], seeds: range) -> int:
             f"  seed {row['seed']}: traffic_wait_open_max {kpis.get('coordinator/traffic_wait_open_max', 0.0):.1f}, "
             f"time_since_last_mission {kpis.get('coordinator/time_since_last_mission', 0.0):.1f}, "
             f"stuck waits {sum(v for k, v in kpis.items() if k.endswith('/stuck_waits')):.0f}, "
-            f"missions A/B/C {missions}, orders completed {kpis.get('coordinator/orders_completed', 0.0):.0f}, "
+            f"missions A/B/C {missions}, orders completed {kpis.get('coordinator/orders_due_completed', 0.0):.0f}, "
             f"mean interarrival {row['drawn']['T']} s; traffic {row['policies']['traffic']}, "
             f"congestion {row['drawn']['congestion']}"
         )

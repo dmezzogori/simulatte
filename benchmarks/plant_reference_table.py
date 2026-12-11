@@ -357,7 +357,7 @@ def table(rows: Sequence[Mapping[str, Any]]) -> str:
                 str(row["seed"]),
                 row["area_assignment"],
                 _count(kpis.get("coordinator/orders_due")),
-                _count(kpis.get("coordinator/orders_completed")),
+                _count(kpis.get("coordinator/orders_due_completed")),
                 _cell(kpis.get("coordinator/late_share"), 3),
                 _cell(kpis.get("coordinator/lateness_mean"), 1),
                 _cell(kpis.get("coordinator/lateness_max"), 1),

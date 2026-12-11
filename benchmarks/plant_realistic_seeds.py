@@ -76,7 +76,7 @@ def measure(scope: dict[str, Any]) -> dict[str, Any]:
         for order in plant.orders()
         if order.entered_at is not None and t_0 <= order.entered_at < t_1
     ]
-    completed = kpis["orders_completed"]
+    completed = kpis["orders_due_completed"]
     record: dict[str, Any] = {
         "due": int(kpis["orders_due"]),
         "completed": int(completed),

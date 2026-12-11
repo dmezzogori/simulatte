@@ -88,7 +88,7 @@ def test_the_guides_rest_slot_moves_the_vehicles_that_have_charged(guide: dict) 
     naive = run_plant(guide, battery, ParkIdle())
     slot = run_plant(guide, battery, guide["ParkIdleAndCharged"]())
     assert (naive["ended"], slot["ended"]) == (None, None)
-    assert (naive["coordinator/orders_completed"], slot["coordinator/orders_completed"]) == (1.0, 2.0)
+    assert (naive["coordinator/orders_due_completed"], slot["coordinator/orders_due_completed"]) == (1.0, 2.0)
     assert slot["coordinator/orders_due"] == 2.0
 
 
@@ -115,9 +115,9 @@ def test_free_flow_with_stay_in_place_stops_the_whole_plant_silently(
     stopped = run_plant(guide, free, StayInPlace())
     assert stopped["ended"] is None and not recwarn.list
     assert [stopped[f"coordinator/{kind}_missions"] for kind in "abc"] == [24.0, 0.0, 0.0]
-    assert (stopped["coordinator/orders_completed"], stopped["coordinator/orders_due"]) == (0.0, 2.0)
+    assert (stopped["coordinator/orders_due_completed"], stopped["coordinator/orders_due"]) == (0.0, 2.0)
     parked = run_plant(guide, free, guide["NearestParking"]())
-    assert parked["coordinator/orders_completed"] == 2.0
+    assert parked["coordinator/orders_due_completed"] == 2.0
 
 
 @pytest.mark.timeout(300)

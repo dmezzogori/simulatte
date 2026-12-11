@@ -1174,8 +1174,8 @@ P(mono)              = Σ_z w_z × P(mono | z)
   recorded (W76): a truck's arrival is not in the state before the truck reaches the yard, and no event marks a
   deadline, so an open order is late when the time is past its deadline. `completed` counts the orders completed
   since the start of the run, warm-up included, and `completed_late` those of them whose `loading_end` is after their
-  deadline; neither is a measure of §14: `orders_completed` counts the completed orders of `O_W`, whose deadline is in
-  W (M-02), and `orders_completed_in_window` the orders whose `loading_end` is in W, whatever their deadline (M-15).
+  deadline; neither is a measure of §14: `orders_due_completed` counts the completed orders of `O_W`, whose deadline is in
+  W (M-02), and `orders_completed` the orders whose `loading_end` is in W, whatever their deadline (M-15).
   Studio shows the yard, the open orders and a legend of the map's marks; a plant recorded before W100 has neither
   yard nor orders. (Added on 2026-12-10, W100.)
 
@@ -1432,7 +1432,8 @@ P(mono)              = Σ_z w_z × P(mono | z)
   activity still open uses `b = t_1` for this sum only and is not declared complete. A mean over no observations is
   undefined, with sample size 0. Every KPI states its unit, its population and its size.
 - **M-02.** `O_W` is the set of orders whose deadline is in W, whatever their issue time. An order is completed if
-  `loading_end < t_1`. Reported: completed and incomplete counts and the incomplete share `incomplete / |O_W|`;
+  `loading_end < t_1`. Reported: completed and incomplete counts (`PlantKPIs`' `orders_due_completed` and
+  `orders_incomplete`) and the incomplete share `incomplete / |O_W|`;
   for completed orders, lateness `max(0, loading_end − deadline)` with its mean, its maximum and the late share
   (denominator: completed orders); for incomplete orders already past their deadline, the minimum delay
   `t_1 − deadline` with count, mean and maximum, kept apart and never called a final delay.
@@ -1492,8 +1493,10 @@ P(mono)              = Σ_z w_z × P(mono | z)
   of `O_W` and so count only the orders whose deadline is in W: M-15 counts an order completed in W whose deadline
   is outside W, and leaves out an order of `O_W` that completed before `t_0`. After a failure W ends at `t_stop`
   (R-08); over a window that was not observed the count is 0. `PlantKPIs` reports it as
-  `orders_completed_in_window`. (Added by W101, 2026-12-10: M-02's completed orders, `orders_completed`, read as
-  "orders completed in the run" and disagreed with a count of `plant.orders()`; M-02 is unchanged.)
+  `orders_completed`. (Added by W101, 2026-12-10, beside M-02's completed orders, which were then named
+  `orders_completed`, read as "orders completed in the run" and disagreed with a count of `plant.orders()`; W108,
+  2026-12-11, gave this count that name and M-02's completed orders the name `orders_due_completed`, with no alias;
+  M-02's definition is unchanged.)
 
 ## 15. Reference policies
 
@@ -2241,7 +2244,7 @@ there; each row says when Davide confirmed it.
 | G-36, G-38 | The rates measured with plan 3b's test policies (W85) | Measured again with the named policies: none in 401 runs of SR-03A-D, in the 450 runs and on SR-04 as given; failures with more vehicles a fleet, all resolved under `StandardTrafficPolicy` | Plan 4, Task 57 ("Amendments from plan 4") |
 | D-49 | This document as first written: the initial targets "as exact decimal text" | The targets and the code shares as the decimal when it terminates, else as the ratio `p/q` in lowest terms (a target of 1/3 has no finite decimal, and a rounded one would not equal D-42's target, which the check of a stale construction compares exactly); the record as plan 4 built it, unchanged | Final review, finding C3 (2026-12-08) |
 | M-14 | This document as first written: no measure of the production lines; the time a line waits for a pick-up computed only by a benchmark | M-14: per line, the fraction of W in which a finished pallet waits on the line's stand for its pick-up, and its mean over the lines (`PlantKPIs`' `<line id>:pickup_wait_share` and `pickup_wait_share`) | W92, the coordinator on Davide's delegation, 2026-12-08 (final review, finding I4) |
-| M-15 | This document as first written: the orders completed only as those of `O_W` (M-02), so a plain count of the orders completed in the window was not a KPI | M-15: the orders whose `loading_end` is in W, whatever their deadline (`PlantKPIs`' `orders_completed_in_window`); M-02 is unchanged | W101, the coordinator on Davide's delegation, 2026-12-10 (G3 of the interactive review) |
+| M-15 | This document as first written: the orders completed only as those of `O_W` (M-02), so a plain count of the orders completed in the window was not a KPI | M-15: the orders whose `loading_end` is in W, whatever their deadline (`PlantKPIs`' `orders_completed`); M-02's completed orders are `orders_due_completed`, its definition unchanged | W101 and W108 (the rename), the coordinator on Davide's delegation, 2026-12-10 and 2026-12-11 (G3 of the interactive review; A14 of the scoped review) |
 | A-30, T-08 | Design W44: orders, the yard and their events recorded by events that touch no entity, so a trace's state held no order and no truck in the yard | T-08: the plant's coordinator (kind `plant_coordinator`) records the yard, the open orders and the counts `completed` and `completed_late`; `order.staged` and `order.loaded` added; orders stay plain objects | W100, Davide, 2026-12-10 (D6 and G9 of the interactive review); built by review round B |
 
 ## Amendments from plan 3

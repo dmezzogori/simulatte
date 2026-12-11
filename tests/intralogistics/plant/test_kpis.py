@@ -195,9 +195,9 @@ def test_ac19_clipping_and_separate_denominators() -> None:
         "planned_duration": 10.0,
         "observed_duration": 10.0,
         "orders_due": 2.0,
-        "orders_completed": 1.0,
+        "orders_due_completed": 1.0,
         "orders_incomplete": 1.0,
-        "orders_completed_in_window": 2.0,  # M-15: Y at 17 and Z at 15 (Z's deadline of 9 is outside O_W)
+        "orders_completed": 2.0,  # M-15: Y at 17 and Z at 15 (Z's deadline of 9 is outside O_W)
         "incomplete_share": 0.5,
         "lateness_mean": 3.0,
         "lateness_max": 3.0,
@@ -268,8 +268,8 @@ def test_the_window_boundaries() -> None:
     kpis = plant_kpis(plant)
     expected = {
         "orders_due": 2.0,
-        "orders_completed": 1.0,
-        "orders_completed_in_window": 1.0,  # M-15: F at 10; D's completion at 20 is not processed
+        "orders_due_completed": 1.0,
+        "orders_completed": 1.0,  # M-15: F at 10; D's completion at 20 is not processed
         "incomplete_share": 0.5,
         "lateness_mean": 0.0,
         "late_share": 0.0,
@@ -296,7 +296,7 @@ def test_r08_a_failure_inside_the_window() -> None:
     ``t_stop`` and ``t_1``): ``O_W`` holds the first two, the third is censored at ``t_stop``; the order due at 10 is
     overdue by 3, the one due at 13 is not past its deadline. Each fleet's ``time_*`` shares are its vehicle's times in
     [5, 13] over 8 s, from the events, and sum to 1.0. Three orders the script does not issue complete at 4, 9 and 13:
-    ``orders_completed_in_window`` counts the last two (M-15: a completion before ``t_0`` is outside, one at ``t_stop``
+    ``orders_completed`` counts the last two (M-15: a completion before ``t_0`` is outside, one at ``t_stop``
     is inside the closed window)."""
     config = sr02_config().with_overrides({"energy.E_max": 0.005, "run.warm_up": 5, "run.seed": SEED + 6})
     env = plant_environment(config)
@@ -329,9 +329,9 @@ def test_r08_a_failure_inside_the_window() -> None:
         "planned_duration": 3600.0,
         "observed_duration": 8.0,
         "orders_due": 2.0,
-        "orders_completed": 0.0,
+        "orders_due_completed": 0.0,
         "orders_incomplete": 2.0,
-        "orders_completed_in_window": 2.0,
+        "orders_completed": 2.0,
         "incomplete_share": 1.0,
         "overdue_count": 1.0,
         "overdue_delay_mean": 3.0,
@@ -499,10 +499,10 @@ def test_ac34_no_order_due() -> None:
     else; ``FleetKPIs`` and ``TrafficKPIs`` report nothing over the empty window."""
     plant, _ = sr01_run(attach=True)
     kpis = plant_kpis(plant)
-    counts = ("orders_due", "orders_completed", "orders_incomplete", "overdue_count", "backlog_past_deadline")
+    counts = ("orders_due", "orders_due_completed", "orders_incomplete", "overdue_count", "backlog_past_deadline")
     assert [kpis[name] for name in counts] == [0.0] * 5 and kpis["backlog_not_past_deadline"] == 2.0
     assert plant.orders()[0].loading_end == approx(2052.3)
-    assert kpis["orders_completed_in_window"] == 1.0  # M-15: order 1 completed in the window, whatever its deadline
+    assert kpis["orders_completed"] == 1.0  # M-15: order 1 completed in the window, whatever its deadline
     absent = ("incomplete_share", "lateness_mean", "lateness_max", "late_share", "overdue_delay_mean")
     assert not set(absent) & set(kpis) and "overdue_delay_max" not in kpis
 
@@ -695,7 +695,7 @@ def expected_values(plant: Plant, events: list[DomainEvent]) -> dict[str, float]
             is_assigned[e.area] = float(isinstance(e, OrderAssigned))
             assigned[e.area].append((e.t, is_assigned[e.area]))
             empty[e.area].append((e.t, float(is_assigned[e.area] == 1.0 and counts[e.area] == 0)))
-    values["orders_completed_in_window"] = float(  # M-15: by the loading end, whatever the deadline
+    values["orders_completed"] = float(  # M-15: by the loading end, whatever the deadline
         sum(isinstance(e, OrderCompleted) and start <= e.loading_end < end for e in events)
     )
     slots = sum(len(rack.positions) for rack in plant.racks)
@@ -1082,7 +1082,7 @@ def test_w82_free_flow_with_stay_in_place_stops_the_plant() -> None:
     checked_run(plant, steps=STEPS)()
     assert env.failure is None and env.now == 3600.0
     kpis = plant_kpis(plant)
-    assert [kpis[f"{t}_missions"] for t in "abc"] == [24.0, 0.0, 0.0] and kpis["orders_completed"] == 0.0
+    assert [kpis[f"{t}_missions"] for t in "abc"] == [24.0, 0.0, 0.0] and kpis["orders_due_completed"] == 0.0
     last = concluded[-1].t
     assert kpis["time_since_last_mission"] == approx(3600.0 - last) and kpis["time_since_last_mission"] > 900.0
     assert kpis["traffic_wait_open_max"] == 0.0

@@ -219,7 +219,7 @@ def test_plant_mini_example_runs_with_the_reference_set_and_writes_its_trace(
     scope = runpy.run_path(str(example), run_name="__main__")
     output = capsys.readouterr().out.splitlines()
     assert re.fullmatch(r"t = 10800 s; \d+ orders issued, \d+ completed", output[0])
-    assert re.fullmatch(r"orders_completed \d+ of \d+ due in the window, orders_completed_in_window \d+", output[1])
+    assert re.fullmatch(r"orders_due_completed \d+ of \d+ due in the window, orders_completed \d+", output[1])
     assert output[2].startswith("late share ")
     assert [line.split(":")[0] for line in output[3:]] == ["fleet A", "fleet B", "fleet C"]
     controller = scope["controller"]

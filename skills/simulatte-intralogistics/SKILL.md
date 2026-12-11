@@ -775,7 +775,7 @@ Ten progressive examples in `examples/`:
 - `intralogistics_advanced.py`: 16-node hub, 5 AGVs, 5 SKUs, four buffers, battery, charging slot, replenishment process, `FleetKPIs`
 - `intralogistics_traffic.py`: two-way corridor with a siding, 3 AGVs, `ReservationController`, `FastestRouter`, `TrafficKPIs`
 - `intralogistics_components.py`: a stand, a rack, a staging area whose rows are lanes and a dock with trucks, three fleets, one dispatch slot for each, `WaitOnly`
-- `plant_mini.py`: a short first plant: `sr01_config()` with two overrides, `plant_controller` with registry names (the reference set), `FixedComposer`, `TraceRecorder` for `simulatte view`, `orders_completed` against `orders_completed_in_window`
+- `plant_mini.py`: a short first plant: `sr01_config()` with two overrides, `plant_controller` with registry names (the reference set), `FixedComposer`, `TraceRecorder` for `simulatte view`, `orders_due_completed` against `orders_completed`
 - `plant_warehouse.py`: the plant model, SR-01: `PlantConfig` through a JSON file, `size`, a policy of your own for every plant slot, five orders as a `DemandTrace`, `attach_kpis()`, `WaitOnly`
 - `plant_reference.py`: SR-01 with twelve SKUs, automatic profiles, `prepare_demand` and its report, `plant_controller` with registry names, `builtin_demand()`, expected against observed demand
 - `plant_user_policy.py`: the same plant with a retrieval policy of your own among named ones; the demand trace of the first run replayed in the second

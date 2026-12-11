@@ -323,7 +323,7 @@ Demand trace: 5 orders, sha256:99395afec5c2f53c48c7f63e6e84db599c3d78c92a5fa6803
 Failures: none
 ```
 
-Five orders arrive in the hour and three of them are complete by its end, as in the hand-listed SR-01. That count is of the orders that `plant.orders()` lists. The KPI `coordinator/orders_completed` counts only the orders of the window whose *deadline* falls in it, so it can be smaller (in the hand-listed SR-01 of `plant_warehouse.py`: 2, against 3 completed orders), and `coordinator/orders_completed_in_window` counts every order completed in the window, 3 here: the guide's [first plant](../guides/plant.md#a-first-plant) shows the three counts of one run. The trace hash is the identity of the five orders, and is the hash of this machine's draws. Only `Failures: none` and the shape of the lines are the same everywhere.
+Five orders arrive in the hour and three of them are complete by its end, as in the hand-listed SR-01. That count is of the orders that `plant.orders()` lists. The KPI `coordinator/orders_due_completed` counts only the orders of the window whose *deadline* falls in it, so it can be smaller (in the hand-listed SR-01 of `plant_warehouse.py`: 2, against 3 completed orders), and `coordinator/orders_completed` counts every order completed in the window, 3 here: the guide's [first plant](../guides/plant.md#a-first-plant) shows the three counts of one run. The trace hash is the identity of the five orders, and is the hash of this machine's draws. Only `Failures: none` and the shape of the lines are the same everywhere.
 
 **What the orders show against what the profiles expect.** The generator knows the shares its profiles lead one to expect, and `report.versus(observed)` sets them beside the shares of the orders that a run issued:
 
@@ -524,7 +524,7 @@ include = ["model.py", "plant_reference.py", "plant_user_policy.py"]
       {"label": "LowestLevelPallet", "parameters": {"retrieval": "LowestLevelPallet"}}
     ]
   },
-  "kpis": ["coordinator/orders_completed", "coordinator/lateness_mean", "coordinator/b_mission_time_mean"]
+  "kpis": ["coordinator/orders_due_completed", "coordinator/lateness_mean", "coordinator/b_mission_time_mean"]
 }
 ```
 
@@ -551,36 +551,36 @@ Write the id for `RUN_ID`. The labels of the configurations are the experiment's
 ```text
 plant-retrieval <run id> completed
 pointwise 95 % t intervals
-configuration           kpi                                succeeded    n     mean    half-width      lower    upper  state
-----------------------  -------------------------------  -----------  ---  -------  ------------  ---------  -------  -------
-FifoPallet/base         coordinator/b_mission_time_mean           10   10  55.3129      0.569949   54.743    55.8829  ok
-FifoPallet/base         coordinator/lateness_mean                 10   10  19.4804     30.8538    -11.3733   50.3342  ok
-FifoPallet/base         coordinator/orders_completed              10   10  13           2.43175    10.5683   15.4317  ok
-NearestPallet/base      coordinator/b_mission_time_mean           10   10  54.5123      0.778534   53.7337   55.2908  ok
-NearestPallet/base      coordinator/lateness_mean                 10   10  16.8853     27.4505    -10.5653   44.3358  ok
-NearestPallet/base      coordinator/orders_completed              10   10  13           2.43175    10.5683   15.4317  ok
-LowestLevelPallet/base  coordinator/b_mission_time_mean           10   10  55.1552      0.671078   54.4841   55.8262  ok
-LowestLevelPallet/base  coordinator/lateness_mean                 10   10  16.7922     26.6667     -9.87452  43.459   ok
-LowestLevelPallet/base  coordinator/orders_completed              10   10  13           2.43175    10.5683   15.4317  ok
+configuration           kpi                                 succeeded    n     mean    half-width      lower    upper  state
+----------------------  --------------------------------  -----------  ---  -------  ------------  ---------  -------  -------
+FifoPallet/base         coordinator/b_mission_time_mean            10   10  55.3129      0.569949   54.743    55.8829  ok
+FifoPallet/base         coordinator/lateness_mean                  10   10  19.4804     30.8538    -11.3733   50.3342  ok
+FifoPallet/base         coordinator/orders_due_completed           10   10  13           2.43175    10.5683   15.4317  ok
+NearestPallet/base      coordinator/b_mission_time_mean            10   10  54.5123      0.778534   53.7337   55.2908  ok
+NearestPallet/base      coordinator/lateness_mean                  10   10  16.8853     27.4505    -10.5653   44.3358  ok
+NearestPallet/base      coordinator/orders_due_completed           10   10  13           2.43175    10.5683   15.4317  ok
+LowestLevelPallet/base  coordinator/b_mission_time_mean            10   10  55.1552      0.671078   54.4841   55.8262  ok
+LowestLevelPallet/base  coordinator/lateness_mean                  10   10  16.7922     26.6667     -9.87452  43.459   ok
+LowestLevelPallet/base  coordinator/orders_due_completed           10   10  13           2.43175    10.5683   15.4317  ok
 ```
 
 and the second follows it:
 
 ```text
 paired differences, configuration - FifoPallet/base: pointwise 95 % t intervals
-configuration           kpi                                n       mean    half-width      lower       upper  state         missing    removed_by_failure
-----------------------  -------------------------------  ---  ---------  ------------  ---------  ----------  ----------  ---------  --------------------
-NearestPallet/base      coordinator/b_mission_time_mean   10  -0.800645      0.41691   -1.21756   -0.383735   ok                  0                     0
-NearestPallet/base      coordinator/lateness_mean         10  -2.59517       3.50748   -6.10265    0.912314   ok                  0                     0
-NearestPallet/base      coordinator/orders_completed      10   0             0          0          0          degenerate          0                     0
-LowestLevelPallet/base  coordinator/b_mission_time_mean   10  -0.157748      0.255824  -0.413572   0.0980762  ok                  0                     0
-LowestLevelPallet/base  coordinator/lateness_mean         10  -2.6882        4.24131   -6.92951    1.55311    ok                  0                     0
-LowestLevelPallet/base  coordinator/orders_completed      10   0             0          0          0          degenerate          0                     0
+configuration           kpi                                 n       mean    half-width      lower       upper  state         missing    removed_by_failure
+----------------------  --------------------------------  ---  ---------  ------------  ---------  ----------  ----------  ---------  --------------------
+NearestPallet/base      coordinator/b_mission_time_mean    10  -0.800645      0.41691   -1.21756   -0.383735   ok                  0                     0
+NearestPallet/base      coordinator/lateness_mean          10  -2.59517       3.50748   -6.10265    0.912314   ok                  0                     0
+NearestPallet/base      coordinator/orders_due_completed   10   0             0          0          0          degenerate          0                     0
+LowestLevelPallet/base  coordinator/b_mission_time_mean    10  -0.157748      0.255824  -0.413572   0.0980762  ok                  0                     0
+LowestLevelPallet/base  coordinator/lateness_mean          10  -2.6882        4.24131   -6.92951    1.55311    ok                  0                     0
+LowestLevelPallet/base  coordinator/orders_due_completed   10   0             0          0          0          degenerate          0                     0
 ```
 
 After the two tables come the hashes of each replication's demand trace by replication index, ended by the line `demand-trace.jsonl: the same in every configuration at each index`: the three policies faced the same orders at each index, which is what makes the pairs comparable (the guide's [Experiments with a plant](../guides/plant.md#experiments-with-a-plant) says how to check it and why a published comparison names those hashes).
 
-(The numbers of this table are the ones of one machine and come from the drawn demand; yours differ, and so may the verdicts. The shapes do not: three configurations, three KPIs, ten pairs each.) A read of this table: the two other policies shorten the mean B mission by 0.8 s (nearest) and 0.2 s (lowest level) against FIFO, and the interval of the first excludes 0 while the second's does not; no policy changes the mean lateness beyond its interval (`lateness_mean` is a mean over the orders that completed, `max(0, loading_end - deadline)` for each, so a configuration or a difference can still have an interval that reaches below 0, as the paired table shows: the interval is on the replication means and is not clipped); and `orders_completed` is the same in every pair, so its difference is exactly 0 and the row is marked `degenerate` instead of given an interval. A mean over no observation (`lateness_mean` of a replication in which no order completed) is absent from that replication, and a count is 0 and never absent: the plant's `orders_completed` and the other counts of `PlantKPIs`, the fleets' `missions` and `charges` and their traffic counts (W81). The KPI names are those of the guide's [table of the KPIs](../guides/plant.md#the-kpis); list others under `"kpis"` in the experiment file.
+(The numbers of this table are the ones of one machine and come from the drawn demand; yours differ, and so may the verdicts. The shapes do not: three configurations, three KPIs, ten pairs each.) A read of this table: the two other policies shorten the mean B mission by 0.8 s (nearest) and 0.2 s (lowest level) against FIFO, and the interval of the first excludes 0 while the second's does not; no policy changes the mean lateness beyond its interval (`lateness_mean` is a mean over the orders that completed, `max(0, loading_end - deadline)` for each, so a configuration or a difference can still have an interval that reaches below 0, as the paired table shows: the interval is on the replication means and is not clipped); and `orders_due_completed` is the same in every pair, so its difference is exactly 0 and the row is marked `degenerate` instead of given an interval. A mean over no observation (`lateness_mean` of a replication in which no order completed) is absent from that replication, and a count is 0 and never absent: the plant's `orders_due_completed` and the other counts of `PlantKPIs`, the fleets' `missions` and `charges` and their traffic counts (W81). The KPI names are those of the guide's [table of the KPIs](../guides/plant.md#the-kpis); list others under `"kpis"` in the experiment file.
 
 **Read a replication that stood still before you average it.** A run that stops for good with no failure, a vehicle that waits behind another that nothing will move for instance, is not a failed replication and is averaged with the good ones. Three KPIs show it (`coordinator/traffic_wait_open_max`, `coordinator/time_since_last_mission` and the fleets' `stuck_waits`); the guide's [Failures](../guides/plant.md#failures) shows how to select such replications and exclude them (a long `time_since_last_mission` alone marks a lull of the demand, so the guide's filter reads it only while work is pending). The experiment file of step 8 lists three other KPIs, which the filter does not read: to use it on this experiment's replications, add to `"kpis"` the names it reads, `coordinator/traffic_wait_open_max`, `coordinator/time_since_last_mission`, `coordinator/orders_incomplete`, `coordinator/backlog_past_deadline`, `coordinator/yard_wait_open_count` and `fleet-A/stuck_waits`, `fleet-B/stuck_waits`, `fleet-C/stuck_waits`, or leave the list empty (the table is then long). A replication that does fail (`deadlock` and the other kinds) is listed apart with its kind and instant, never averaged and never replaced. With a failed replication, compare the policies through the paired rows: each pointwise row is over the replications that its configuration completed, so two of them can be over different replications (the results then say so under the first table), while a paired row is over the indices that both completed.
 

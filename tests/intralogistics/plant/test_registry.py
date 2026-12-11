@@ -360,5 +360,5 @@ def test_an_experiment_by_policy_name(tmp_path: Path) -> None:
         assert {(item["configuration"], item["index"]): item["artifacts"][TRACE_FILE] for item in listed} == traces
         paired = report.paired("FifoPallet/base", 0.95)
         rows = {(row.label, row.kpi): row for row in paired}
-        completed = rows["NearestPallet/base", "coordinator/orders_completed"]
+        completed = rows["NearestPallet/base", "coordinator/orders_due_completed"]
         assert completed.paired.n == 2 and completed.removed_by_failure == 0

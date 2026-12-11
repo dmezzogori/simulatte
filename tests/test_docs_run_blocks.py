@@ -112,7 +112,7 @@ def test_the_plant_guides_first_plant_runs_and_records_its_trace(
     exec(compile(block, "plant.md:a-first-plant", "exec"), {"__name__": "__main__"})
     output = capsys.readouterr().out.splitlines()
     assert re.fullmatch(r"t = 10800 s; \d+ orders issued, \d+ completed", output[0])
-    assert re.fullmatch(r"orders_completed \d+ of \d+ due in the window, orders_completed_in_window \d+", output[1])
+    assert re.fullmatch(r"orders_due_completed \d+ of \d+ due in the window, orders_completed \d+", output[1])
     assert output[2].startswith("late share ")
     assert [line.split(":")[0] for line in output[3:]] == ["fleet A", "fleet B", "fleet C"]
     # The orders are SR-01's own at a fixed interval, so the guide's output is the script's, line for line.

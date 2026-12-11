@@ -1753,14 +1753,14 @@ A mini warehouse in one short script: SR-01 of the plant model (one production l
 
 - **A public reference configuration** --- `sr01_config()` with two overrides (`with_overrides`: the interarrival time and the length of the run) and its orders from `builtin_demand(composer=FixedComposer())`
 - **Policies by name** --- `plant_controller` with the reference set of the registry, the area assignment being `AssignAtRetrievalStart`
-- **The plant's KPIs** --- `attach_kpis()` before the run, then the orders completed as `plant.orders()` lists them beside the KPIs `orders_completed` (of the orders whose deadline is in the window) and `orders_completed_in_window` (completed in it), which count other orders ([why](../guides/plant.md#a-first-plant)), the late share and the utilisation of each fleet
+- **The plant's KPIs** --- `attach_kpis()` before the run, then the orders completed as `plant.orders()` lists them beside the KPIs `orders_due_completed` (of the orders whose deadline is in the window) and `orders_completed` (completed in it), which count other orders ([why](../guides/plant.md#a-first-plant)), the late share and the utilisation of each fleet
 - **A recording for Studio** --- a `TraceRecorder` on the environment before `build_plant` and `env.close()` after the run write `plant_mini.simtrace` to the current directory; open it with `simulatte view plant_mini.simtrace` (the `studio` extra)
 
 **Output:**
 
 ```
 t = 10800 s; 11 orders issued, 10 completed
-orders_completed 9 of 9 due in the window, orders_completed_in_window 10
+orders_due_completed 9 of 9 due in the window, orders_completed 10
 late share 0.0, mean lateness 0.0 s
 fleet A: utilisation 0.23
 fleet B: utilisation 0.35
@@ -1817,10 +1817,10 @@ env.close()  # the trace file is complete only after this; open it with `simulat
 kpis = collectors.plant.scalars()
 orders = plant.orders()
 print(f"t = {env.now:.0f} s; {len(orders)} orders issued, {sum(order.completed for order in orders)} completed")
-completed, due = kpis["coordinator/orders_completed"], kpis["coordinator/orders_due"]
+completed, due = kpis["coordinator/orders_due_completed"], kpis["coordinator/orders_due"]
 print(
-    f"orders_completed {completed:.0f} of {due:.0f} due in the window, "
-    f"orders_completed_in_window {kpis['coordinator/orders_completed_in_window']:.0f}"
+    f"orders_due_completed {completed:.0f} of {due:.0f} due in the window, "
+    f"orders_completed {kpis['coordinator/orders_completed']:.0f}"
 )
 print(f"late share {kpis['coordinator/late_share']}, mean lateness {kpis['coordinator/lateness_mean']} s")
 for key, fleet in collectors.fleets.items():
@@ -2810,7 +2810,7 @@ def main() -> None:
     print(f"{'KPI over the window':<34}{'FifoPallet':>14}{'LowestLevel':>14}")
     for name, label in (
         ("orders_due", "orders due"),
-        ("orders_completed", "orders completed"),
+        ("orders_due_completed", "orders completed"),
         ("lateness_mean", "mean lateness (s)"),
         ("a_missions", "A missions"),
         ("b_missions", "B missions"),
@@ -2988,7 +2988,7 @@ plant.run()
 vehicles = {key: len(fleet.vehicles) for key, fleet in plant.fleets.items()}
 print(f"{plant.geometry.capacity} rack slots, {len(plant.lines)} lines, {len(plant.docks)} docks, vehicles {vehicles}")
 kpis = {name.split("/")[1]: value for name, value in collectors.plant.scalars().items()}
-print(f"t = {env.now:.0f} s; {kpis['orders_due']:.0f} orders due, {kpis['orders_completed']:.0f} completed")
+print(f"t = {env.now:.0f} s; {kpis['orders_due']:.0f} orders due, {kpis['orders_due_completed']:.0f} completed")
 print(f"late share {kpis['late_share']:.3f}, mean lateness {kpis['lateness_mean']:.0f} s")
 print(f"yard wait {kpis['yard_wait_mean']:.0f} s on average over {kpis['yard_wait_count']:.0f} trucks")
 print(f"rack occupancy {kpis['rack_occupancy_mean']:.0f} pallets on average, {kpis['rack_occupancy_max']:.0f} at most")

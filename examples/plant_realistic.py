@@ -95,7 +95,7 @@ plant.run()
 vehicles = {key: len(fleet.vehicles) for key, fleet in plant.fleets.items()}
 print(f"{plant.geometry.capacity} rack slots, {len(plant.lines)} lines, {len(plant.docks)} docks, vehicles {vehicles}")
 kpis = {name.split("/")[1]: value for name, value in collectors.plant.scalars().items()}
-print(f"t = {env.now:.0f} s; {kpis['orders_due']:.0f} orders due, {kpis['orders_completed']:.0f} completed")
+print(f"t = {env.now:.0f} s; {kpis['orders_due']:.0f} orders due, {kpis['orders_due_completed']:.0f} completed")
 print(f"late share {kpis['late_share']:.3f}, mean lateness {kpis['lateness_mean']:.0f} s")
 print(f"yard wait {kpis['yard_wait_mean']:.0f} s on average over {kpis['yard_wait_count']:.0f} trucks")
 print(f"rack occupancy {kpis['rack_occupancy_mean']:.0f} pallets on average, {kpis['rack_occupancy_max']:.0f} at most")

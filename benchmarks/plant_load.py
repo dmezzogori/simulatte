@@ -658,7 +658,7 @@ def _print_row(row: Mapping[str, Any]) -> None:
     print(
         f"  orders issued {row['orders_issued']}, completed {row['orders_completed']} (window: due "
         f"{kpis.get('coordinator/orders_due', 0.0):.0f}, completed "
-        f"{kpis.get('coordinator/orders_completed', 0.0):.0f}); final state: backlog past deadline "
+        f"{kpis.get('coordinator/orders_due_completed', 0.0):.0f}); final state: backlog past deadline "
         f"{final['backlog_past_deadline']:.0f}, not past "
         f"{final['backlog_not_past_deadline']:.0f}; trucks in the yard {final['trucks_in_yard']:.0f}, at docks "
         f"{final['trucks_at_docks']:.0f}; ready pallets waiting {final['ready_pallets_waiting']}; rack "

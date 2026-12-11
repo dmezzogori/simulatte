@@ -46,8 +46,9 @@ message and, for a deadlock, its shape (``test_policy_legality.shape_of``: ``res
 reported and a wait open at the end; ``open_or_idle``: a wait open, or no mission concluded, for at least the last
 600 s); the orders issued and completed (by the end of the run) and every KPI of ``Plant.attach_kpis`` (``PlantKPIs``,
 ``FleetKPIs``, ``TrafficKPIs``: among them ``fleet-<key>/stuck_waits``, ``coordinator/traffic_wait_open_max``,
-``coordinator/time_since_last_mission``, ``coordinator/orders_completed``, ``coordinator/<a|b|c>_mission_time_mean``,
-``fleet-<key>/waits``, ``give_ups``), over the window up to a failure after one; ``deadlocks_resolved`` and
+``coordinator/time_since_last_mission``, ``coordinator/orders_due_completed``,
+``coordinator/<a|b|c>_mission_time_mean``, ``fleet-<key>/waits``, ``give_ups``), over the window up to a failure after
+one; ``deadlocks_resolved`` and
 ``deadlocks_unresolved``, each ``traffic.deadlock`` in the window counted once (``TrafficKPIs`` counts one in every
 fleet with a vehicle in it, so its per-fleet counts are not summed); the commit (``git rev-parse HEAD`` at the start of
 the batch, ``+dirty`` when the tree has changes), the interpreter and the demand trace's ``sha256``; with ``--trace
@@ -800,8 +801,8 @@ def summarize(rows: Sequence[Mapping[str, Any]]) -> int:
         with_orders = [row for row in horizon if "orders_completed" in row]
         print(
             f"    orders completed {_mean([row['orders_completed'] for row in with_orders])} (of "
-            f"{_mean([row['orders_issued'] for row in with_orders])} issued; coordinator/orders_completed "
-            f"{_mean([row['kpis'].get('coordinator/orders_completed', 0.0) for row in with_orders])})"
+            f"{_mean([row['orders_issued'] for row in with_orders])} issued; coordinator/orders_due_completed "
+            f"{_mean([row['kpis'].get('coordinator/orders_due_completed', 0.0) for row in with_orders])})"
         )
         times = " / ".join(
             _mean(

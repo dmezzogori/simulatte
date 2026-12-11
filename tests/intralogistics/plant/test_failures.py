@@ -579,7 +579,7 @@ def test_r08_failed_replications_in_an_experiment(tmp_path: Path) -> None:
         rows = {(row.label, row.kpi): row for row in report.table(0.95)}
         sr01 = rows["sr01/base", "coordinator/observed_duration"]
         assert (sr01.n_succeeded, sr01.estimate.n, sr01.estimate.mean) == (2, 2, 3600.0 - WARM_UP)
-        completed = rows["sr01/base", "coordinator/orders_completed"]
+        completed = rows["sr01/base", "coordinator/orders_due_completed"]
         assert (completed.estimate.n, completed.estimate.mean) == (2, 2.0)  # O_W = orders 1 and 2
         stays = rows["sr01/base", "coordinator/dock_stay_mean"].estimate
         assert stays.mean == approx((252.3 + 253.9 + 252.3) / 3)  # the trucks of orders 1 to 3, §16.1's run

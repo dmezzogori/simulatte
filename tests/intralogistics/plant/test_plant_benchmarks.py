@@ -109,7 +109,7 @@ def test_plant_deadlock_survey_runs_two_seeds(tmp_path: Path, capsys: pytest.Cap
             "fleet-C/stuck_waits",
             "coordinator/traffic_wait_open_max",
             "coordinator/time_since_last_mission",
-            "coordinator/orders_completed",
+            "coordinator/orders_due_completed",
             "coordinator/a_mission_time_mean",
             "fleet-AB/waits",
             "fleet-AB/deadlocks_resolved",
@@ -306,7 +306,7 @@ def _load_row(tmp_path: Path, capsys: pytest.CaptureFixture[str], *flags: str) -
     assert staging["staged_after_appointment_max"] >= 0.0 and staging["past_appointment_not_staged"] >= 0
     kpis = row["kpis"]
     for name in (
-        "coordinator/orders_completed",
+        "coordinator/orders_due_completed",
         "coordinator/a_mission_time_mean",
         "coordinator/traffic_wait_open_max",
         "coordinator/time_since_last_mission",
@@ -501,7 +501,7 @@ def test_plant_reference_table_formats_rows_and_flags_runs() -> None:
     kpis = {
         "coordinator/observed_duration": 3600.0,
         "coordinator/orders_due": 2.0,
-        "coordinator/orders_completed": 2.0,
+        "coordinator/orders_due_completed": 2.0,
         "coordinator/a_mission_time_mean": 26.04,
         "coordinator/pickup_wait_share": 0.2593,
         "fleet-A/utilization": 0.25,

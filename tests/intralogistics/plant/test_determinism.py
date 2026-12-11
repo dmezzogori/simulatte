@@ -139,7 +139,7 @@ def test_ac47_a_subscriber_changes_nothing(tmp_path: Path) -> None:
     assert decisions(traced) == decisions(plain) and len(decisions(plain)) == 96
     kpis = plain.plant.env.fingerprint().kpis
     assert traced.plant.env.fingerprint().kpis == kpis
-    assert kpis["coordinator/orders_completed"] == 2.0 and kpis["coordinator/c_missions"] == 18.0
+    assert kpis["coordinator/orders_due_completed"] == 2.0 and kpis["coordinator/c_missions"] == 18.0
     trace = Trace.open(path)
     assert trace.fingerprint is not None
     assert (trace.fingerprint.digest, trace.fingerprint.kpis) == (reference[0], kpis)

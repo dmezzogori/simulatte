@@ -307,13 +307,13 @@ def assert_run_kpis(found: Recorded, compared: Compared, expected: dict[str, flo
     } == {name: approx(expected[name]) for name in ("lateness", "yard_wait", "dock_stay", "c_mission_time")}
     assert found.collectors is not None
     kpis = plant.env.fingerprint().kpis
-    assert (kpis["coordinator/orders_due"], kpis["coordinator/orders_completed"]) == (2.0, 2.0)
+    assert (kpis["coordinator/orders_due"], kpis["coordinator/orders_due_completed"]) == (2.0, 2.0)
     assert [order.completed for order in plant.orders()[:2]] == [True, True]
 
 
 def assert_window_kpis(short: Recorded, expected: dict[str, float]) -> None:
     """The run `short` to :data:`KPI_HORIZON`, in which ``O_W`` is order 1 alone, reaches it with no failure and gives
-    ``orders_due`` 1, ``orders_completed`` 1, ``lateness_mean``, ``dock_stay_count`` 1 with ``dock_stay_mean``,
+    ``orders_due`` 1, ``orders_due_completed`` 1, ``lateness_mean``, ``dock_stay_count`` 1 with ``dock_stay_mean``,
     ``c_missions`` 6 with ``c_mission_time_mean`` of `expected`, and the yard waits ended in that window (orders 1 and
     2), each from the run's events."""
     short_env = short.plant.env
@@ -326,7 +326,7 @@ def assert_window_kpis(short: Recorded, expected: dict[str, float]) -> None:
         name: windowed[f"coordinator/{name}"]
         for name in (
             "orders_due",
-            "orders_completed",
+            "orders_due_completed",
             "lateness_mean",
             "dock_stay_count",
             "dock_stay_mean",
@@ -337,7 +337,7 @@ def assert_window_kpis(short: Recorded, expected: dict[str, float]) -> None:
         )
     } == {
         "orders_due": 1.0,
-        "orders_completed": 1.0,
+        "orders_due_completed": 1.0,
         "lateness_mean": approx(expected["lateness"]),
         "dock_stay_count": 1.0,
         "dock_stay_mean": approx(expected["dock_stay"]),
@@ -368,9 +368,9 @@ def test_ac55_sr01_order_1_matches_its_chronology() -> None:
     - KPIs (M-02, M-04, M-09): order 1's lateness ``max(0, loading_end - 2400)``, yard wait ``entry - 1800``, dock stay
       ``departure - entry`` and its six C missions' mean time, computed from the run's events, equal the chronology's;
       both orders of ``O_W`` complete in the run to 3600. A second run of the same set-up to 2400.5 s, in which
-      ``O_W`` is order 1 alone, gives ``orders_due`` 1, ``orders_completed`` 1, ``lateness_mean``, ``dock_stay_count``
-      1 with ``dock_stay_mean``, ``c_missions`` 6 with ``c_mission_time_mean`` of the chronology, and the yard waits
-      ended in that window (orders 1 and 2), each from the run's events."""
+      ``O_W`` is order 1 alone, gives ``orders_due`` 1, ``orders_due_completed`` 1, ``lateness_mean``,
+      ``dock_stay_count`` 1 with ``dock_stay_mean``, ``c_missions`` 6 with ``c_mission_time_mean`` of the chronology,
+      and the yard waits ended in that window (orders 1 and 2), each from the run's events."""
     assert len(json.loads(FIXTURE.read_text(encoding="utf-8"))["events"]) == 171
     found = run_sr01(aisle_rule=False, kpis=True)
     plant, env = found.plant, found.plant.env

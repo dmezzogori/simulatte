@@ -214,8 +214,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   which is not a `RunFailure`; the times are checked as a generator computes them, `appointment >= issue + k`, so
   that `issue + L` with `L = k` always passes) or a `DemandTrace`, a canonical JSON Lines file whose SHA-256 identifies it, which a run
   writes as it issues orders (under `env.artifacts_dir`) and another run replays with no generator. `Plant.attach_kpis()`
-  attaches `PlantKPIs` (orders and lateness, with `orders_completed_in_window`, a plain count of the orders completed in
-  the window beside `orders_completed`, which counts the orders whose deadline is in it (W101), yard waits and dock stays, throughput, utilisation of docks, racks and
+  attaches `PlantKPIs` (orders and lateness, with `orders_completed`, a plain count of the orders completed in
+  the window beside `orders_due_completed`, which counts the orders whose deadline is in it (W101, W108), yard waits and dock stays, throughput, utilisation of docks, racks and
   staging areas, missions by type, occupancy of the fleets, the time each production line waits for a pick-up as a share
   of the window, `<line id>:pickup_wait_share`, and their mean over the lines, `pickup_wait_share` (W92), and, to show a
   plant that stopped, the age of the oldest traffic wait open at the window's end and the time since the last mission
@@ -291,7 +291,7 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     vehicles make rest or make-way moves between charges.
 - Plant examples and the plant tutorial (W94). `plant_mini.py` is a first plant that is copied and run as it stands: SR-01's
   plant and orders, the reference set by name, three hours, recorded for Studio; the plant guide's first plant is the same
-  script and prints `orders_completed` beside `orders_completed_in_window`. `plant_reference.py` runs the built-in demand
+  script and prints `orders_due_completed` beside `orders_completed`. `plant_reference.py` runs the built-in demand
   with named policies, `plant_user_policy.py` one slot of your own among named ones with a demand trace replayed, and
   `plant_realistic.py` a plant of 1,050 rack slots and 22 vehicles with an active battery: the sizer's plant tuned by
   hand (more B and C vehicles, six docks, a sixth A vehicle, `k` of 4 hours, `margin` 900) until its trucks leave on time,

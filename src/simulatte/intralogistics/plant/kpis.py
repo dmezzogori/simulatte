@@ -130,10 +130,10 @@ _FIXED: tuple[KPI, ...] = (
     ),
     # M-02, population O_W: the orders whose deadline is in the window
     _count("orders_due", "orders", "Orders whose deadline is in the window, whatever their issue (|O_W|, M-02)."),
-    _count("orders_completed", "orders", "Orders of O_W completed (loading end before the window's end)."),
+    _count("orders_due_completed", "orders", "Orders of O_W completed (loading end before the window's end)."),
     _count("orders_incomplete", "orders", "Orders of O_W not completed at the window's end."),
     _count(
-        "orders_completed_in_window",
+        "orders_completed",
         "orders",
         "Orders completed in the window, by the instant of their loading end, whatever their deadline (M-15).",
     ),
@@ -156,7 +156,7 @@ _FIXED: tuple[KPI, ...] = (
         "late_share",
         "fraction",
         "order",
-        "Completed orders of O_W with a positive lateness over orders_completed.",
+        "Completed orders of O_W with a positive lateness over orders_due_completed.",
         aggregation="ratio",
     ),
     _count("overdue_count", "orders", "Incomplete orders of O_W past their deadline at the window's end."),
@@ -369,13 +369,13 @@ class PlantKPIs(Collector):
 
     - Run (R-08): ``planned_duration`` (s, ``observation_duration``), ``observed_duration`` (s, `D`).
     - Orders (M-02), over ``O_W``, the orders (``order.issued``) whose deadline is in the window whatever their issue:
-      ``orders_due``, ``orders_completed`` (an ``order.completed`` processed, so ``loading_end < t_1``),
+      ``orders_due``, ``orders_due_completed`` (an ``order.completed`` processed, so ``loading_end < t_1``),
       ``orders_incomplete``, ``incomplete_share``; over the completed ones ``lateness_mean``, ``lateness_max`` and
       ``late_share`` (lateness ``max(0, loading_end - deadline)``); over the incomplete ones past their deadline at the
       window's end ``overdue_count``, ``overdue_delay_mean`` and ``overdue_delay_max`` (the window's end less the
       deadline, a minimum delay). After a failure the window's end is ``t_stop``: an order incomplete then is censored
       there (R-08), not treated as incomplete at ``t_1``. Over every order and not ``O_W``,
-      ``orders_completed_in_window`` (M-15) counts the orders whose ``loading_end`` is in the window, whatever their
+      ``orders_completed`` (M-15) counts the orders whose ``loading_end`` is in the window, whatever their
       deadline.
     - Backlog at the window's end (M-03), the issued orders not completed whatever their deadline:
       ``backlog_past_deadline`` (deadline before the end) and ``backlog_not_past_deadline``.
@@ -816,9 +816,9 @@ class PlantKPIs(Collector):
         past = sum(deadline < end for deadline in backlog)
         return {
             "orders_due": float(due),
-            "orders_completed": float(lateness.count),
+            "orders_due_completed": float(lateness.count),
             "orders_incomplete": float(due - lateness.count),
-            "orders_completed_in_window": float(finished),
+            "orders_completed": float(finished),
             "incomplete_share": (due - lateness.count) / due if due else None,
             "lateness_mean": lateness.mean(),
             "lateness_max": lateness.maximum(),
