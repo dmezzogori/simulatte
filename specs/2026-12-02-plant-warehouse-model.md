@@ -1530,7 +1530,7 @@ area, station or parking area).
 | Slot | Name | Behaviour |
 |---|---|---|
 | Area assignment | `AssignAtRelease` | Eligible orders ordered by (appointment, sequence number); an order is assigned once `t ≥ appointment − k`, to the first free area by (dock, area) index; it answers `Wait(until=next release)` for orders not yet releasable. The use of `k` belongs to this policy, not to the model (S-34) |
-| Area assignment | `AssignAtRetrievalStart(margin=0)` | Eligible orders ordered by (appointment, sequence number), as `AssignAtRelease`; an order is assigned once `t ≥ start(o)`, the later of its release and the instant at which its retrieval must start, by a nominal estimate of fleet B's work, aiming to have its pallets staged by its appointment, which it does not guarantee (W96, below the table), to the first free area by (dock, area) index; it answers `Wait(until=least start)` for orders not yet assignable. The reference set's area-assignment policy from W96 |
+| Area assignment | `AssignAtRetrievalStart(margin_factor=F)` | Eligible orders ordered by (appointment, sequence number), as `AssignAtRelease`; an order is assigned once `t ≥ start(o)`, the later of its release and the instant at which its retrieval must start, by a nominal estimate of fleet B's work with a margin of `margin_factor` times that estimate (W103), aiming to have its pallets staged by its appointment, which it does not guarantee (W96, below the table), to the first free area by (dock, area) index; it answers `Wait(until=least start)` for orders not yet assignable. The reference set's area-assignment policy from W96 |
 | Storage | `RandomFreeSlot` | Uniform among all free, unreserved slots |
 | Storage | `RandomNearestSlot` | Uniform among the free, unreserved slots with the least nominal time from the pallet's line: route distance to the slot's node divided by `v_loaded_A`, plus `level_height / v_lift_loaded_A` |
 | Retrieval | `RandomPallet` | Uniform among the available pallets of the SKU |
@@ -1595,7 +1595,7 @@ F-14.
   `AssignAtRelease` does. For an order `o` of `view.eligible()` (A-11):
 
 ```text
-start(o)  = max(o.release, o.appointment − (T_B(o.quantity) + margin))
+start(o)  = max(o.release, o.appointment − (T_B(q) + margin_factor × T_B(q) + margin)),   q = o.quantity
 T_B(q)    = rounds(q) × t_B
 rounds(q) = Σ_{j = 1 … ceil(q / 3)} ceil(min(3, q − 3 × (j − 1)) / N_B)
 t_B       = d_empty / v_unloaded_B + d_load / v_loaded_B + t_pickup_base_B
@@ -1644,7 +1644,8 @@ h_max     = the largest view.level_height(s), over every rack slot s
   as an `AssignArea`; otherwise, with eligible orders, `Wait(until=the least start(o))`, which is later than now (F-23);
   with no eligible order, None. An order whose start passes while every area is held gets an area at the first question
   with a free area, in that order, as under `AssignAtRelease`, and its retrieval then begins after its start. `start(o)`
-  is never before the release: an order whose estimate reaches back to its release or earlier (`T_B(q) + margin ≥ k`, a
+  is never before the release: an order whose estimate reaches back to its release or earlier
+  (`T_B(q) + margin_factor × T_B(q) + margin ≥ k`, a
   short production lead) is assignable from its release, as under `AssignAtRelease`. So no order is assigned before its
   release, the earliest instant at which `AssignAtRelease` can assign it; in a run, though, an order may get its area
   earlier than in the run of the same demand under `AssignAtRelease`, since areas are freed sooner (measured by the
@@ -1652,15 +1653,21 @@ h_max     = the largest view.level_height(s), over every rack slot s
   got its area at 10181.1 s, against 10665.7 s under `AssignAtRelease`). Since `release ≥ issue` (D-02), no order is
   assignable before it is issued.
 
-  `margin` is in seconds, default 0. At construction a bool, or a value that is not an `int`, `float`, `Decimal` or
-  `Fraction` (`None`, text such as `"3"`), raises `TypeError` before any conversion, since `float()` would accept a bool
-  and convert text; the configuration's numbers are `Decimal`s, so a `Decimal` is accepted. The value is then converted
-  once with `float(margin)`, and a negative one, or one that is not finite as a float (an infinity, a NaN, or an `int`
-  or `Fraction` beyond the largest float, for which `float()` raises `OverflowError`), raises `ValueError`. Each term of `t_B` is
+  The margin (W103, amending W96, which had none). `margin_factor` is a dimensionless factor, default F (the
+  reference set's, chosen by measurement, below); the order's margin is `margin_factor × T_B(q)`, so that it scales
+  with the plant and the order as the estimate does, not a number of seconds tuned on one scenario. `margin` is an
+  absolute term in seconds added to it, default 0, for a user who wants one (an early truck, below). The two terms
+  are evaluated with the window as written, left to right: `(T_B(q) + margin_factor × T_B(q)) + margin`, so that with
+  `margin_factor` 0 and `margin` 0 the start is W96's to the last bit. Each is checked the same way at construction:
+  a bool, or a value that is not an `int`, `float`, `Decimal` or `Fraction` (`None`, text such as `"3"`), raises
+  `TypeError` before any conversion, since `float()` would accept a bool and convert text; the configuration's numbers
+  are `Decimal`s, so a `Decimal` is accepted. The value is then converted once with `float(...)`, and a negative one,
+  or one that is not finite as a float (an infinity, a NaN, or an `int` or `Fraction` beyond the largest float, for
+  which `float()` raises `OverflowError`), raises `ValueError`, naming the policy and the parameter. Each term of `t_B` is
   an upper bound of a B mission's time in free conditions (no waits, longest routes, top level); the window `T_B(q)` is
   not an upper bound of the time an order's staging takes, since it leaves out other orders' retrievals, the aisle rule
   and the travel to the first pallet (below). The buffer that absorbs the excess is the allowance less the loading, the
-  time between a punctual truck's loading and its deadline; a margin is the user's to add.
+  time between a punctual truck's loading and its deadline, and the margin.
 
   "On time" is a departure by the deadline (D-11, M-02); the start is counted back from the appointment, not from the
   deadline, for this reason. A truck enters its dock only once its order holds an area of that dock (T-02, T-03), and is
@@ -1689,16 +1696,28 @@ h_max     = the largest view.level_height(s), over every rack slot s
   allowance; the worst order (seed 20261131) was staged 6708.5 s after its appointment, 491.5 s before its deadline, and
   seed 20261130 ends with one order past its appointment and not staged.
 
-  The cost where lateness is not zero (SR-04's allowance of 7200 s hides it): with `margin` 0 lateness rises. In the
+  The cost where lateness is not zero (SR-04's allowance of 7200 s hides it), measured as W96 built it, with no margin
+  (`margin_factor` 0, `margin` 0): lateness rises. In the
   plant of `examples/plant_user_policy.py` (SR-01 with drawn demand, three hours, the same 17 orders) the mean lateness
   is 29.4 s with `FifoPallet` and 13.0 s with `LowestLevelPallet`, against 6.6 and 8.2 s under `AssignAtRelease`; in
   the tutorial's experiment (ten replications of three hours) `lateness_mean` is 19.48, 16.89 and 16.79 s for
   `FifoPallet`, `NearestPallet` and `LowestLevelPallet`, against 11.70, 10.02 and 10.21 s; in SR-03A's survey under
   random demand, over the 197 runs paired by seed that complete an order, 2.54 s against 1.82 s (a paired difference of
   0.73 s, 95 % interval about ± 0.55 s; higher in 15 runs, lower in 2), the late share 0.019 against 0.017 (not
-  distinguishable), and the B mission time 59.8 s against 53.1 s (longer in 199 of 200 runs). The reference set keeps
-  `margin` 0 as worded (the controller's ruling of the review of the build, 2026-12-10); a `margin` in seconds starts
-  each retrieval that much earlier and is the remedy a user applies, at the cost of less time in the rack.
+  distinguishable), and the B mission time 59.8 s against 53.1 s (longer in 199 of 200 runs). W96 kept no margin (the
+  controller's ruling of the review of the build, 2026-12-10).
+
+  The reference set's margin (W103, amending W96). Stock held in the rack until closer to the appointment is the aim,
+  not lateness, so the reference set has a margin: `margin_factor × T_B(q)`, a multiple of the order's own nominal
+  retrieval time, which starts each retrieval that much earlier at the cost of that much less time in the rack. The
+  factor F is chosen by measurement, from the list 0, 0.25, 0.5 and 1: over SR-01, SR-03A (AC-53's set-up), SR-04 (to
+  `warm_up` + 7 days, as the reference table runs it) and the realistic plant of `examples/plant_realistic.py` (a day),
+  each on five seeds, each factor against `AssignAtRelease` on the same seeds; a factor is within noise of
+  `AssignAtRelease` in a scenario when the paired difference by seed (the factor's run less `AssignAtRelease`'s) of the
+  late share and of the mean yard wait each has a 95 % t interval (`simulatte.statistics.paired`) that contains 0 or
+  lies below it. F is the smallest factor of the list within noise in every scenario, confirmed on five other seeds per
+  scenario. Until F is chosen the class's default is 0, W96's start, and the registry's name builds that (measured so
+  far, 2026-12-11: SR-01, SR-03A and SR-04; the realistic plant pending).
 
   What the estimate ignores: a B vehicle's travel to its first pallet (from a parking area or from other work);
   acceleration and deceleration (S-03); the B missions of other orders; the A missions, which under shared management
@@ -1714,7 +1733,7 @@ h_max     = the largest view.level_height(s), over every rack slot s
   then and no order before it by (`appointment`, `sequence`) takes it. What it does not: punctuality (S-03; the queues,
   traffic and production above), that the order is staged by its appointment (the window above), nor that the order's
   pallets are in the rack at its start. The stock waits in the rack: each order's pallets from their storage until
-  `start(o)`, at most `k − T_B(q) − margin` after the release: about the production lead less the retrieval window, not
+  `start(o)`, at most `k − (1 + margin_factor) × T_B(q) − margin` after the release: about the production lead less the retrieval window, not
   the order's lead time `L`. Production is released at `appointment − k` (P-01), so no area-assignment policy holds more
   stock than `k` allows. With the sizer's default `safety_factor_k` of 1, `k` is about `T_production_A` plus S-30's
   nominal `T_B` (`k_reference`); `T_B(q)` takes each term at its largest where S-30 takes nominal means, so it is at
