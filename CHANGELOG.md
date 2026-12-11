@@ -291,9 +291,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     before a mission, and with the class's reserve of 0 it emptied a battery in 9 of the 278 legality worlds that drew
     it, against none with the derived reserve. A battery too small for that reserve is refused by `build_plant`
     (`ValueError`, whose message gives `E_max`, the bound's metres with D, W and the bed, and the least `E_max` that
-    passes, or the `until` to raise when that is the small term, W109). The threshold of refusal is not a size to run at:
-    a derived reserve above half of `until` builds the plant and warns with a `BatteryWarning` that the battery is too
-    small to run at (W105; in the realistic plant, 0.05 kWh, a reserve of 0.79, deadlocked under
+    passes, or the `until` to raise when that is the small term, each checked against the refusal's own test, W109). The
+    threshold of refusal is not a size to run at, and the refusal says so: a derived reserve above half of `until` warns
+    with a `BatteryWarning`, before the build, that the battery is too small to run at (W105; in the realistic plant, 0.05 kWh, a reserve of 0.79, deadlocked under
     `StandardTrafficPolicy`). `EnergyAware()` given as an object keeps the reserve of 0; give it a reserve of your own when
     vehicles make rest or make-way moves between charges.
 - Plant examples and the plant tutorial (W94). `plant_mini.py` is a first plant that is copied and run as it stands: SR-01's

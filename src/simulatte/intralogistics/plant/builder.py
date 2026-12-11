@@ -330,9 +330,11 @@ def build_plant(
     slot ``EnergyAware`` by its registry name (built with no ``reserve``), ``RuntimeError`` when a plant has set its
     reserve already and ``ValueError`` when the reserve this plant needs is not below the slot's ``until`` (its message
     gives ``E_max``, the bound's metres with D, W and the bed, and the least ``E_max`` that passes, or the ``until`` to
-    raise when that is the small term, W109); the slot takes that reserve once the plant is built (W97,
-    :func:`_named_reserve`; 0 with an inactive battery), and a reserve above half of ``until`` builds the plant and
-    warns with a :class:`BatteryWarning` (W105). The environment's seed is used, never ``run.seed`` (W51).
+    raise when that is the small term, each the least of four significant digits that this test accepts, and the size
+    below which the build warns, W109); the slot takes that reserve once the plant is built (W97,
+    :func:`_named_reserve`; 0 with an inactive battery). A reserve above half of ``until`` warns with a
+    :class:`BatteryWarning` before anything is built, then the build goes on (W105). The environment's seed is used,
+    never ``run.seed`` (W51).
 
     Then it declares the network (``plant_network(...).explicit()``) and builds, every component before activation:
 
@@ -416,35 +418,25 @@ def build_plant(
     charging._check_unset()
     reserve = _named_reserve(builder.network, c) if c.energy.battery == "active" else 0.0
     until = charging.until
-    if not reserve < until:
-        raise ValueError(
-            f"build_plant: EnergyAware by its name needs a reserve of {reserve:.4g} of E_max in this plant (W97), "
-            f"not below its until={until}: {_reserve_terms(builder.network, c)}; "
-            + (
-                f"until={until} is the small term: raise until to {_least_above(reserve)} or more (at most 1); "
-                f"with until={until} the least E_max that passes is {_least_above(reserve * _e_max(c) / until)} kWh"
-                if reserve < 1.0
-                else "the battery is too small for this plant: the least E_max that passes with "
-                f"until={until} is {_least_above(reserve * _e_max(c) / until)} kWh"
+    if not reserve < until or reserve > until / 2:
+        sizes = _Sizes(_reserve_energy(builder.network, c), reserve, until)
+        terms = _reserve_terms(builder.network, c)
+        if not reserve < until:
+            raise ValueError(
+                f"build_plant: EnergyAware by its name needs a reserve of {reserve:.4g} of E_max in this plant (W97), "
+                f"not below its until={until}: {terms}; {sizes.refusal_advice()}; or give EnergyAware a reserve of "
+                "your own; nothing was built"
             )
-            + "; or give EnergyAware a reserve of your own; nothing was built"
-        )
-    plant = builder.build()
-    charging._derive(reserve)
-    if reserve > until / 2:  # W105, I4: built, but a battery too small to run at
+        # W105, I4: a battery too small to run at; warned before the build, so that an error filter builds nothing
         warnings.warn(
             f"build_plant: EnergyAware by its name derived a reserve of {reserve:.4g} of E_max, more than half of "
-            f"its until={until} (W97): {_reserve_terms(builder.network, c)}; the vehicles keep more of each charge "
-            "in reserve than they work with, and their traffic to and from the stations can deadlock: "
-            + (
-                f"until={until} is the small term: raise until to {_least_above(2 * reserve)} or more (at most 1)"
-                if 2 * reserve < 1.0
-                else f"the battery of {c.energy.E_max} kWh is too small to run at; the least E_max that keeps the "
-                f"reserve at half of until or below is {_least_above(2 * reserve * _e_max(c) / until)} kWh"
-            ),
+            f"its until={until} (W97): {terms}; the vehicles keep more of each charge in reserve than they work with, "
+            f"and their traffic to and from the stations can deadlock: {sizes.warning_advice(c.energy.E_max)}",
             BatteryWarning,
             stacklevel=2,
         )
+    plant = builder.build()
+    charging._derive(reserve)
     return plant
 
 
@@ -453,21 +445,86 @@ class BatteryWarning(UserWarning):
     its name derives from the plant (W97) is more than half of its ``until``. The threshold of refusal, a reserve not
     below ``until``, is not a size to run at: in the plant of ``examples/plant_realistic.py`` a battery of 0.05 kWh,
     whose reserve is 0.79 of ``until``, deadlocked under ``StandardTrafficPolicy`` in the runs measured (the plant
-    guide). The warning names the least ``E_max`` that keeps
-    the reserve at half of ``until`` or below, or ``until`` when it is the small term; filter it by its category."""
+    guide). The warning is raised before the build, so that an error filter on its category builds nothing; it names
+    the least ``E_max`` that keeps the reserve at half of ``until`` or below, or the ``until`` to raise when that is the
+    small term; filter it by its category."""
 
 
-def _e_max(c: PlantConfig) -> float:
-    return float(exact(c.energy.E_max))  # ty: ignore[invalid-argument-type]
+@dataclass(frozen=True)
+class _Sizes:
+    """The sizes the refusal and the warning of the named reserve suggest (W105, W109), each the least value with four
+    significant digits that the build's own test accepts: `energy`, the bound's energy in kWh, over ``E_max`` is the
+    reserve, refused when not below ``until`` and warned of when above half of it."""
+
+    energy: float
+    reserve: float
+    until: float
+
+    def passing_e_max(self) -> Decimal:
+        return _least_on_grid(self.energy / self.until, lambda e_max: self.energy / float(e_max) < self.until)
+
+    def running_e_max(self) -> Decimal:
+        return _least_on_grid(
+            2 * self.energy / self.until, lambda e_max: not self.energy / float(e_max) > self.until / 2
+        )
+
+    def passing_until(self) -> Decimal:
+        return _least_on_grid(self.reserve, lambda until: self.reserve < float(until))
+
+    def running_until(self) -> Decimal:
+        return _least_on_grid(2 * self.reserve, lambda until: not self.reserve > float(until) / 2)
+
+    def refusal_advice(self) -> str:
+        until, passing = self.until, _text(self.passing_e_max())
+        if self.passing_until() <= 1:
+            running = self.running_until()
+            advice = (
+                f"until={until} is the small term: raise until to {_text(self.passing_until())} or more (at most 1)"
+            )
+            advice += (
+                f", and to {_text(running)} or more to build without a BatteryWarning"
+                if running <= 1
+                else ", though with any until up to 1 the build warns that the battery is too small to run at"
+            )
+            advice += f"; with until={until} the least E_max that passes is {passing} kWh"
+        else:
+            advice = (
+                f"the battery is too small for this plant: the least E_max that passes with until={until} is {passing} "
+                "kWh"
+            )
+        return (
+            f"{advice}; a battery that only passes is not a size to run at: with until={until}, below "
+            f"{_text(self.running_e_max())} kWh build_plant warns that the battery is too small to run at "
+            "(BatteryWarning)"
+        )
+
+    def warning_advice(self, e_max: object) -> str:
+        running = self.running_until()
+        if running <= 1:
+            return f"until={self.until} is the small term: raise until to {_text(running)} or more (at most 1)"
+        return (
+            f"the battery of {e_max} kWh is too small to run at; the least E_max that keeps the reserve at half of "
+            f"until or below is {_text(self.running_e_max())} kWh"
+        )
 
 
-def _least_above(value: float) -> str:
-    """The least number of four significant digits above `value` (positive), as text: the least ``E_max`` or ``until``
-    that passes a strict bound, printed."""
-    exact_value = Decimal(value)  # the float's exact binary value
+def _least_on_grid(estimate: float, passes: Callable[[Decimal], bool]) -> Decimal:
+    """The least number with the four significant digits of `estimate` (positive) for which `passes`, a test monotone
+    in its argument, holds: from the grid point at or below `estimate`, down while the point below passes, then up while
+    it does not. Each candidate is tested as the decimal a user would write, so a float round trip that lands one ulp
+    off the bound cannot suggest a refused value (W109)."""
+    exact_value = Decimal(estimate)  # the float's exact binary value
     step = Decimal(1).scaleb(exact_value.adjusted() - 3)
-    least = ((exact_value / step).to_integral_value(rounding=ROUND_FLOOR) + 1) * step
-    return f"{least.normalize():f}"
+    value = (exact_value / step).to_integral_value(rounding=ROUND_FLOOR) * step
+    while value - step > 0 and passes(value - step):
+        value -= step
+    while not passes(value):
+        value += step
+    return value
+
+
+def _text(value: Decimal) -> str:
+    return f"{value.normalize():f}"
 
 
 def _reserve_terms(network: PlantNetwork, c: PlantConfig) -> str:
@@ -747,6 +804,13 @@ def _holder(item: Pallet | Position) -> object:
     return position.holder if isinstance(position, Position) else None
 
 
+def _reserve_energy(network: PlantNetwork, c: PlantConfig) -> float:
+    """The energy of the named reserve's bound in kWh (W97): ``consumption_by_meter`` times ``4 * T +
+    truck_bed_length`` metres, T :func:`_travel_bound`."""
+    per_metre = float(exact(c.energy.consumption_by_meter))  # ty: ignore[invalid-argument-type]
+    return per_metre * (4.0 * _travel_bound(network) + float(TRUCK_BED_LENGTH))
+
+
 def _named_reserve(network: PlantNetwork, c: PlantConfig) -> float:
     """The reserve of ``EnergyAware`` by its registry name in the plant of `network` (W97), a share of ``E_max``: the
     energy of ``4 * T + truck_bed_length`` metres, T :func:`_travel_bound`.
@@ -756,10 +820,8 @@ def _named_reserve(network: PlantNetwork, c: PlantConfig) -> float:
     F-14) and then the way from the destination to a station; and inside a truck it travels the bed's length (E-02).
     So a vehicle the slot leaves uncharged with more than the way to a station plus this reserve still has the way to a
     station at the next decision point."""
-    energy = c.energy
-    per_metre = float(exact(energy.consumption_by_meter))  # ty: ignore[invalid-argument-type]
-    capacity = float(exact(energy.E_max))  # ty: ignore[invalid-argument-type]
-    return per_metre * (4.0 * _travel_bound(network) + float(TRUCK_BED_LENGTH)) / capacity
+    capacity = float(exact(c.energy.E_max))  # ty: ignore[invalid-argument-type]
+    return _reserve_energy(network, c) / capacity
 
 
 def _travel_bound(network: PlantNetwork) -> float:

@@ -182,9 +182,11 @@ def base_kinds(kind: str) -> tuple[str, ...]:
     """The kinds of the entity classes `kind`'s class derives from, nearest first (empty for a kind declared on a
     class with no kind above it, and for an unknown kind).
 
-    Debug mode accepts a field operation on an entity when the event type declares the field for its kind or for one
-    of these (W109): a subclass of :class:`~simulatte.intralogistics.coordinator.Coordinator` with a kind of its own
-    takes the request events' touches of ``coordinator``.
+    Debug mode accepts a field operation on an entity when the event type declares the field for its kind, or for one
+    of these and the entity's own schema has the field (W109): a subclass of
+    :class:`~simulatte.intralogistics.coordinator.Coordinator` with a kind of its own takes the request events'
+    touches of ``coordinator``. A kind declared again must have the same bases (``ValueError``), as it must have the
+    same schema.
     """
     return _BASES.get(kind, ())
 
@@ -239,9 +241,15 @@ class Entity:
             schema = StateSchema({**schema, "label": LABEL_FIELD})
         elif schema["label"] != LABEL_FIELD:
             raise ValueError(f"entity kind {kind!r}: the label field must be {LABEL_FIELD!r}")
+        found = dict.fromkeys(base.__dict__["kind"] for base in cls.__mro__[1:] if "kind" in base.__dict__)
+        bases = tuple(base for base in found if base != kind)
+        known = _BASES.get(kind)
+        if known is not None and known != bases:
+            raise ValueError(
+                f"entity kind {kind!r} is already registered with the base kinds {list(known)}, not {list(bases)}"
+            )
         _register_kind(kind, schema)
-        bases = tuple(dict.fromkeys(base.__dict__["kind"] for base in cls.__mro__[1:] if "kind" in base.__dict__))
-        _BASES[kind] = tuple(base for base in bases if base != kind)
+        _BASES[kind] = bases
         cls.kind = kind
         cls.state_schema = schema
 

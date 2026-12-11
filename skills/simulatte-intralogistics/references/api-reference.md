@@ -1228,7 +1228,7 @@ filled by default, and `build_plant` raises `PreflightError`). A reference polic
 | `missions_ab` | `OldestRequestNearestVehicle` (one active mission per aisle and per row, oldest open request first, W88's reservation) |
 | `missions_c` | `ByAssignmentNearestVehicle` (one active mission per row) |
 | `rest` | `NearestParking` (not `StayInPlace`, W75) |
-| `charging` | `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(until=1.0)` by name, which takes the reserve `build_plant` derives from the plant (W97: the energy of `4 x (D + 2 x W)` m plus the truck's bed over `E_max`, refused with `ValueError` when not below `until`, with the bound's terms and the least `E_max` that passes; above half of `until` it builds and warns with `BatteryWarning`, W105); `EnergyAware(reserve=0.0)` as an object keeps the class's reserve of 0 |
+| `charging` | `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(until=1.0)` by name, which takes the reserve `build_plant` derives from the plant (W97: the energy of `4 x (D + 2 x W)` m plus the truck's bed over `E_max`, refused with `ValueError` when not below `until`, with the bound's terms and the least `E_max` that passes; above half of `until` it warns with `BatteryWarning` before the build, W105); `EnergyAware(reserve=0.0)` as an object keeps the class's reserve of 0 |
 | `traffic` | `WaitOnly`, `StandardTrafficPolicy` |
 | `routing` | `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter` |
 

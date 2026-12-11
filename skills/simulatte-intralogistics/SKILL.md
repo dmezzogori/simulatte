@@ -634,7 +634,7 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   chronology and the tests that pin run values name `AssignAtRelease`.
   **No slot has a default**: one not given stays empty and `build_plant` raises `PreflightError`. `StayInPlace` is not in
   the registry. `EnergyAware` by its name (no `reserve`) takes the reserve `build_plant` derives from the network, the
-  energy of `4 x (D + 2 x W) + 13.6` m over `E_max` (D the longest shortest route outside the rows, W the longest way from a row's junction to its farthest position) (W97; a reserve not below `until` raises `ValueError`, whose message gives the bound's terms and the least `E_max` that passes, or the `until` to raise; a reserve above half of `until` builds the plant and warns, `BatteryWarning`: the battery is too small to run at, W105); with
+  energy of `4 x (D + 2 x W) + 13.6` m over `E_max` (D the longest shortest route outside the rows, W the longest way from a row's junction to its farthest position) (W97; a reserve not below `until` raises `ValueError`, whose message gives the bound's terms and the least `E_max` that passes, or the `until` to raise; a reserve above half of `until` warns before the build, `BatteryWarning`: the battery is too small to run at, W105); with
   `reserve=` it is the plain class. The missions policies keep one active mission per row and per aisle and serve the oldest open request
   (W88 reserves the aisle of a request passed over). The stock rest and charging slots break ties by the text of the
   vehicle's id. `WaitOnly` is the reference traffic policy; use `StandardTrafficPolicy` for larger fleets and fleets that

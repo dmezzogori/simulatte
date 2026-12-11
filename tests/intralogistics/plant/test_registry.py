@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import random
+import re
 import shutil
 import warnings
 from decimal import Decimal
@@ -161,47 +162,90 @@ def test_w97_a_battery_too_small_for_the_reserve_is_refused() -> None:
     assert Coordinator.of(env) is None and not env.entities.is_named("fleet-A")
 
 
-def _refusal(config: Any, charging: Any) -> str:
-    with pytest.raises(ValueError) as refused:
+def _build(e_max: str, charging: Any = "EnergyAware", *, error: bool = False) -> Any:
+    """SR-02 with ``E_max`` `e_max` built with `charging`; with `error`, a ``BatteryWarning`` raises."""
+    config = sr02_config().with_overrides({"energy.E_max": Decimal(e_max)})
+    env = plant_environment(config)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error" if error else "ignore", BatteryWarning)
         build_plant(
-            plant_environment(config),
+            env,
             config,
             controller=named_controller(config, charging=charging),
             demand=builtin_demand(composer=FixedComposer()),
         )
+    return env
+
+
+def _refusal(e_max: str, charging: Any = "EnergyAware") -> str:
+    with pytest.raises(ValueError) as refused:
+        _build(e_max, charging)
     return str(refused.value)
 
 
 def test_w97_the_refusal_gives_the_bound_and_the_least_battery_that_passes() -> None:
     """W109: the refusal gives ``E_max``, the metres of the bound, ``4 x (D + 2 x W) + bed`` with its terms (SR-02: D
     30.5 m, W 15.3 m, the bed 13.6 m, 258 m in all, 0.0258 kWh at 0.0001 kWh a metre) and the least ``E_max`` with four
-    significant digits that passes; with ``until`` 1 the battery is what to change."""
-    config = sr02_config().with_overrides({"energy.E_max": Decimal("0.025")})
-    message = _refusal(config, "EnergyAware")
+    significant digits that passes; with ``until`` 1 the battery is what to change. It adds that a battery that only
+    passes is not a size to run at, with the size below which the build warns."""
+    message = _refusal("0.025")
     assert "the energy of 258.0 m, 4 x (D + 2 x W) + bed with D 30.5 m, W 15.3 m and the bed 13.6 m" in message
     assert "0.0258 kWh at 0.0001 kWh a metre, against E_max 0.025 kWh" in message
     assert "the battery is too small for this plant: the least E_max that passes with until=1.0 is 0.02581 kWh" in (
         message
     )
+    assert "not a size to run at: with until=1.0, below 0.0516 kWh build_plant warns" in message
     assert "raise until" not in message
+
+
+@pytest.mark.parametrize(("e_max", "until"), [("0.0127", None), ("0.0007", None), ("0.03", 0.05), ("1", 0.02)])
+def test_w97_every_size_the_refusal_suggests_builds_as_it_says(e_max: str, until: float | None) -> None:
+    """W109: each suggested value is the least of four significant digits that the build's own test accepts, tested
+    as the decimal a user writes: the ``E_max`` that passes builds and the one below it on that grid is refused; the
+    ``until`` that passes builds; the ``E_max`` and ``until`` named as sizes to run at build without a warning. A float
+    round trip of the bound once suggested 0.0258 kWh from 0.0127 and ``until`` 0.86 from SR-02 at 0.03 kWh with
+    ``until`` 0.05, both refused."""
+    charging = "EnergyAware" if until is None else policy("charging", "EnergyAware", until=until)
+    message = _refusal(e_max, charging)
+    current = until if until is not None else 1.0
+
+    def named(value: float) -> Any:
+        return policy("charging", "EnergyAware", until=value)
+
+    passing = re.search(r"the least E_max that passes (?:with until=\S+ )?is (\S+) kWh", message)
+    running = re.search(r"below (\S+) kWh build_plant warns", message)
+    assert passing is not None and running is not None
+    _build(passing.group(1), named(current))
+    grid = Decimal(passing.group(1))
+    below = grid - Decimal(1).scaleb(grid.adjusted() - 3)
+    with pytest.raises(ValueError):
+        _build(str(below), named(current))
+    _build(running.group(1), named(current), error=True)
+    raised = re.search(r"raise until to (\S+) or more", message)
+    if raised is not None:
+        _build(e_max, named(float(raised.group(1))))
+        quiet = re.search(r"to (\S+) or more to build without a BatteryWarning", message)
+        if quiet is not None:
+            _build(e_max, named(float(quiet.group(1))), error=True)
 
 
 def test_w97_the_refusal_names_until_when_it_is_the_small_term() -> None:
     """W109: SR-02 with its 1 kWh needs a reserve of 0.0258, which ``until`` 0.02 does not exceed: the refusal says to
-    raise ``until`` above the reserve and does not blame the battery, and gives the ``E_max`` that this ``until``
-    would need."""
-    message = _refusal(sr02_config(), policy("charging", "EnergyAware", until=0.02))
+    raise ``until`` above the reserve, and to 0.0516 to build without a warning, does not blame the battery, and gives
+    the ``E_max`` that this ``until`` would need."""
+    message = _refusal("1", policy("charging", "EnergyAware", until=0.02))
     assert "needs a reserve of 0.0258 of E_max" in message and "not below its until=0.02" in message
     assert "until=0.02 is the small term: raise until to 0.02581 or more (at most 1)" in message
+    assert "and to 0.0516 or more to build without a BatteryWarning" in message
     assert "with until=0.02 the least E_max that passes is 1.291 kWh" in message
-    assert "battery is too small" not in message
+    assert "the battery is too small for this plant" not in message
 
 
 def test_i4_a_derived_reserve_above_half_of_until_warns_that_the_battery_is_too_small() -> None:
-    """W105, I4: a derived reserve above half of ``until`` builds the plant and warns (``BatteryWarning``) that the
-    battery is too small to run at: SR-02 with 0.05 kWh needs 0.516 of it, and an ``E_max`` above 0.0516 kWh keeps the
-    reserve at half of ``until`` or below (0.05161 kWh with four digits). 0.06 kWh (0.43) does not warn, nor does a
-    reserve of your own."""
+    """W105, I4: a derived reserve above half of ``until`` warns (``BatteryWarning``) that the battery is too small to
+    run at, before the build: SR-02 with 0.05 kWh needs 0.516 of it, and 0.0516 kWh, the least ``E_max`` that the
+    warning names, keeps the reserve at exactly half of ``until`` and builds without it. 0.06 kWh (0.43) does not warn,
+    nor does a reserve of your own. With the warning made an error, nothing is built."""
     config = sr02_config().with_overrides({"energy.E_max": Decimal("0.05")})
     named = named_controller(config, charging="EnergyAware")
     with pytest.warns(BatteryWarning) as caught:
@@ -213,33 +257,38 @@ def test_i4_a_derived_reserve_above_half_of_until_warns_that_the_battery_is_too_
     message = str(caught[0].message)
     assert "derived a reserve of 0.516 of E_max, more than half of its until=1.0" in message
     assert "the battery of 0.05 kWh is too small to run at" in message
-    assert "the least E_max that keeps the reserve at half of until or below is 0.05161 kWh" in message
-    larger = sr02_config().with_overrides({"energy.E_max": Decimal("0.06")})
-    for quiet, charging in ((larger, "EnergyAware"), (config, policy("charging", "EnergyAware", reserve=0.9))):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", BatteryWarning)
+    assert "the least E_max that keeps the reserve at half of until or below is 0.0516 kWh" in message
+    for e_max, charging in (
+        ("0.0516", "EnergyAware"),
+        ("0.06", "EnergyAware"),
+        ("0.05", policy("charging", "EnergyAware", reserve=0.9)),
+    ):
+        _build(e_max, charging, error=True)
+    env = plant_environment(config)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", BatteryWarning)
+        with pytest.raises(BatteryWarning):
             build_plant(
-                plant_environment(quiet),
-                quiet,
-                controller=named_controller(quiet, charging=charging),
+                env,
+                config,
+                controller=named_controller(config, charging="EnergyAware"),
                 demand=builtin_demand(composer=FixedComposer()),
             )
+    assert Coordinator.of(env) is None and not env.entities.is_named("fleet-A")
 
 
 def test_i4_a_small_until_is_named_in_the_warning() -> None:
-    """W105, I4: with SR-02's 1 kWh (reserve 0.0258) and ``until`` 0.05 the warning says to raise ``until``, not that
-    the battery is too small."""
-    config = sr02_config()
-    with pytest.warns(
-        BatteryWarning, match=r"until=0\.05 is the small term: raise until to 0\.05161 or more"
-    ) as caught:
+    """W105, I4: with SR-02's 1 kWh (reserve 0.0258) and ``until`` 0.05 the warning says to raise ``until`` to
+    0.0516, which builds without it, not that the battery is too small."""
+    with pytest.warns(BatteryWarning, match=r"until=0\.05 is the small term: raise until to 0\.0516 or more") as caught:
         build_plant(
-            plant_environment(config),
-            config,
-            controller=named_controller(config, charging=policy("charging", "EnergyAware", until=0.05)),
+            plant_environment(sr02_config()),
+            sr02_config(),
+            controller=named_controller(sr02_config(), charging=policy("charging", "EnergyAware", until=0.05)),
             demand=builtin_demand(composer=FixedComposer()),
         )
     assert "too small to run at" not in str(caught[0].message)
+    _build("1", policy("charging", "EnergyAware", until=0.0516), error=True)
 
 
 def test_an_unknown_name_lists_the_slots_names() -> None:

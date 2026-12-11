@@ -489,6 +489,14 @@ class _PlainLamp(_OwnLamp):  # no kind of its own: the kind of _OwnLamp
     pass
 
 
+class _DarkLamp(_BaseLamp, kind="test_dark_lamp"):  # a kind of its own whose schema drops the base's ``lit``
+    state_schema: ClassVar[StateSchema] = StateSchema({"hue": FieldSpec("str")})
+
+    def __init__(self, env: Environment, name: str) -> None:
+        self.hue = "none"
+        super().__init__(env, name)
+
+
 @event_type("test.lamp_switched", touches={"test_base_lamp": ("lit",)})
 class _LampSwitched(DomainEvent):
     pass
@@ -509,6 +517,9 @@ def test_debug_accepts_the_touches_of_a_base_kind_for_a_kind_of_its_own() -> Non
     with pytest.raises(ValueError, match=r"set on test_own_lamp\.hue is outside the declared touches"):
         env.emit(_LampSwitched(deltas=Deltas.build().set(own.id, "hue", "blue").done()))
     assert CATALOG.get("test.lamp_switched").touches == {"test_base_lamp": ("lit",)}  # the catalog is unchanged
+    dark = _DarkLamp(env, "dark")  # a base kind's touch counts only for a field the entity's own schema declares
+    with pytest.raises(ValueError, match=r"set on test_dark_lamp\.lit is outside the declared touches"):
+        env.emit(_LampSwitched(deltas=Deltas.build().set(dark.id, "lit", True).done()))
 
 
 class _ShapeCell(Entity, kind="test_shape_cell"):
