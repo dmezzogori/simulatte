@@ -45,6 +45,7 @@ exception) and 0 otherwise.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import platform
 import sys
@@ -546,13 +547,14 @@ def main(argv: list[str] | None = None) -> int:
     _say(f"{len(specs)} runs, jobs {args.jobs}, a fresh process per run; commit {commit}; {_uptime()}")
     rows: list[dict[str, Any]] = []
     ends = run_bounded(run_one, [(spec,) for spec in specs], [spec.limit for spec in specs], jobs=args.jobs)
-    for spec, end in zip(specs, ends, strict=True):  # on an error the generator stops the runs under way
-        row = end.value if end.status == DONE else ended_row(spec, end.status, end.value, end.wall)
-        rows.append(row)
-        _say(
-            f"{row['scenario']} seed {row['seed']} {row['area_assignment']}: {row['outcome']} "
-            f"at {row.get('end', 0.0):.0f} s, wall {row['wall']:.1f} s, load {_load_text(row)}"
-        )
+    with contextlib.closing(ends):  # on an error or an interrupt the runs under way are stopped
+        for spec, end in zip(specs, ends, strict=True):
+            row = end.value if end.status == DONE else ended_row(spec, end.status, end.value, end.wall)
+            rows.append(row)
+            _say(
+                f"{row['scenario']} seed {row['seed']} {row['area_assignment']}: {row['outcome']} "
+                f"at {row.get('end', 0.0):.0f} s, wall {row['wall']:.1f} s, load {_load_text(row)}"
+            )
     text = table(rows)
     print(text, end="")
     if args.out is not None:

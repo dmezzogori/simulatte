@@ -372,17 +372,18 @@ def main(argv: list[str] | None = None) -> int:
         [args.limit] * len(args.seeds),
         jobs=args.jobs,
     )
-    for seed, end in zip(args.seeds, ends, strict=True):
-        if end.status == DONE:
-            record = end.value
-        elif end.status == CUT:
-            record = {"seed": seed, "outcome": "cut", "wall": end.wall}
-        else:  # the run raised outside its own handler, or its process ended with no result
-            record = {"seed": seed, "outcome": "exception", "traceback": end.value, "wall": end.wall}
-        print(f"seed {record['seed']}: {record['outcome']}, {record['wall']:.1f} s", file=sys.stderr)
-        if "traceback" in record:
-            print(record["traceback"], file=sys.stderr)
-        records.append(record)
+    with contextlib.closing(ends):  # on an error or an interrupt the runs under way are stopped
+        for seed, end in zip(args.seeds, ends, strict=True):
+            if end.status == DONE:
+                record = end.value
+            elif end.status == CUT:
+                record = {"seed": seed, "outcome": "cut", "wall": end.wall}
+            else:  # the run raised outside its own handler, or its process ended with no result
+                record = {"seed": seed, "outcome": "exception", "traceback": end.value, "wall": end.wall}
+            print(f"seed {record['seed']}: {record['outcome']}, {record['wall']:.1f} s", file=sys.stderr)
+            if "traceback" in record:
+                print(record["traceback"], file=sys.stderr)
+            records.append(record)
     print(
         f"{time.perf_counter() - started:.1f} s; load averages at the end: {load_averages() or 'unavailable'}",
         file=sys.stderr,

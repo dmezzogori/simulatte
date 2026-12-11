@@ -12,12 +12,18 @@ or ``ITIMER_REAL`` is needed and the limit holds in code that does not return to
 not say that it began within ``STARTUP`` seconds of its start is stopped as well, as a run that is cut. The runs of the
 benchmarks start no processes of their own, so no process group is made; a child that did would have to be stopped by
 its parent. Whatever a run was computing when it was stopped is lost: the status is ``cut`` and there is no value.
+
+A process also bounds itself by its parent: a thread of the process waits on the parent's sentinel and ends the
+process with ``os._exit`` when the parent is gone, so a parent that is killed (``SIGKILL``, or the end of a console on
+Windows) leaves no run behind to go on, or to run for ever. The thread needs the interpreter's lock, so a target that
+holds it for seconds on end in extension code ends later.
 """
 
 from __future__ import annotations
 
 import multiprocessing
 import os
+import threading
 import time
 import traceback
 from collections import deque
@@ -57,8 +63,17 @@ def load_averages() -> tuple[float, ...]:
     return tuple(getter()) if getter is not None else ()
 
 
+def _exit_with_parent() -> None:
+    """Wait for the parent process to end, whatever the way, and then end this process at once."""
+    parent = multiprocessing.parent_process()
+    if parent is not None:
+        wait([parent.sentinel])
+        os._exit(1)
+
+
 def _worker(target: Callable[..., Any], arguments: tuple[Any, ...], connection: Connection) -> None:
-    """The body of a process: say that it began, then send the result or the traceback."""
+    """The body of a process: watch the parent, say that it began, then send the result or the traceback."""
+    threading.Thread(target=_exit_with_parent, name="bounded-runs-parent-watch", daemon=True).start()
     try:
         connection.send((BEGUN, None))  # the parent starts the limit's clock on it
         try:
@@ -142,6 +157,8 @@ def run_bounded(
     stopped."""
     if len(arguments) != len(limits):
         raise ValueError("arguments and limits must have the same length")
+    if jobs < 1:
+        raise ValueError(f"jobs must be at least 1, not {jobs}")
     context = multiprocessing.get_context("spawn")
     waiting = deque(range(len(arguments)))
     running: dict[int, _Child] = {}

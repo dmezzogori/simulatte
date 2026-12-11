@@ -21,6 +21,7 @@ from decimal import Decimal
 import multiprocessing
 import os
 import signal
+import subprocess
 import sys
 import time
 from collections.abc import Generator
@@ -743,6 +744,8 @@ def test_bounded_runs_yield_in_order_stop_a_run_at_its_limit_and_report_a_worker
     assert end.status == bounded_runs.CRASHED and "exit code 3" in end.value
     with pytest.raises(ValueError, match="same length"):
         list(bounded_runs.run_bounded(abs, [(1,)], [], jobs=1))
+    with pytest.raises(ValueError, match="jobs must be at least 1"):
+        list(bounded_runs.run_bounded(abs, [(1,)], [30.0], jobs=0))
 
 
 @pytest.mark.timeout(120)
@@ -754,6 +757,55 @@ def test_bounded_runs_stop_the_processes_still_running_when_the_caller_stops() -
     runs.close()
     assert time.perf_counter() - started < 20
     assert not multiprocessing.active_children()
+
+
+PARENT_SCRIPT = """
+import os, sys, time
+from pathlib import Path
+from benchmarks import bounded_runs
+
+
+def beat(path):
+    while True:
+        Path(path).write_text(str(os.getpid()))  # a write each 0.05 s, so that the file's time shows a process alive
+        time.sleep(0.05)
+
+
+if __name__ == "__main__":
+    list(bounded_runs.run_bounded(beat, [(sys.argv[1],)], [600.0], jobs=1))
+"""
+
+
+@pytest.mark.timeout(120)
+def test_a_bounded_run_ends_with_its_parent_when_the_parent_is_killed(tmp_path: Path) -> None:
+    """A parent that is killed leaves no run behind: its child, which would run for ten minutes, ends within seconds.
+    The child writes a file each 0.05 s; the file stops changing once the child is gone."""
+    script, beat = tmp_path / "parent.py", tmp_path / "beat"
+    script.write_text(PARENT_SCRIPT)
+    root = str(Path(bounded_runs.__file__).resolve().parent.parent)
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([root, os.environ.get("PYTHONPATH", "")])}
+    parent = subprocess.Popen([sys.executable, str(script), str(beat)], cwd=root, env=env)
+    try:
+        deadline = time.perf_counter() + 60
+        while not beat.exists() and time.perf_counter() < deadline:
+            time.sleep(0.1)
+        assert beat.exists(), "the child never began"
+        time.sleep(0.5)
+        beat_before = beat.stat().st_mtime_ns
+        assert beat_before > 0 and parent.poll() is None
+        parent.kill()
+        parent.wait(30)
+        killed = time.perf_counter()
+        while time.perf_counter() - killed < 15:
+            last = beat.stat().st_mtime_ns
+            time.sleep(1.0)
+            if beat.stat().st_mtime_ns == last:
+                break
+        else:
+            pytest.fail("the child was still running 15 s after its parent was killed")
+    finally:
+        parent.kill()
+        parent.wait(30)
 
 
 def test_load_averages_are_those_of_the_machine_or_empty() -> None:
