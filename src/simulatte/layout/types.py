@@ -10,6 +10,8 @@ from functools import lru_cache
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
+from simulatte.entities import base_kinds
+
 from .errors import LayoutError
 from .kinds import PLACEMENTS
 from .refs import Address, NodeRef
@@ -450,9 +452,19 @@ class PlacementDefaults:
     visual: Mapping[str, str] = field(default_factory=lambda: MappingProxyType({}))
 
 
-@lru_cache(maxsize=256)  # a pure function of its arguments, called once per target and per placement
+_NOT_PLACEABLE = frozenset({"shopfloor", "router", "fleet", "coordinator", "plant_coordinator", "job", "truck"})
+
+
 def placement_defaults(kind: str, *, explicitly_placed: bool = False) -> PlacementDefaults:
-    if kind in ("shopfloor", "router", "fleet", "coordinator", "plant_coordinator", "job", "truck"):
+    """The placement rules of `kind`. A kind that is not placeable makes the kinds of the classes derived from its class
+    not placeable, so a subclass of a coordinator with a kind of its own is not given a footprint (the bases are read
+    from the entity layer at each call and are part of the cache's key)."""
+    return _placement_defaults(kind, base_kinds(kind), explicitly_placed)
+
+
+@lru_cache(maxsize=256)  # a pure function of its arguments, called once per target and per placement
+def _placement_defaults(kind: str, bases: tuple[str, ...], explicitly_placed: bool) -> PlacementDefaults:
+    if _NOT_PLACEABLE.intersection((kind, *bases)):
         return PlacementDefaults(False, False, None)
     return PlacementDefaults(
         True,

@@ -1,10 +1,13 @@
 from dataclasses import FrozenInstanceError
+from typing import ClassVar
 from fractions import Fraction
 from collections.abc import Mapping
 import math
 
 import pytest
 
+from simulatte.entities import Entity, FieldSpec, StateSchema
+from simulatte.intralogistics.coordinator import Coordinator
 from simulatte.layout import Connector, Explicit, Footprint, Grid, Lanes, Lattice, LayoutLimits, Point, Port
 from simulatte.layout.types import placement_defaults, normalize_rotation
 from simulatte.intralogistics.graph import Arc, LayoutGraph, Node
@@ -72,6 +75,22 @@ def test_defaults_normalization_and_immutability():
     assert not placement_defaults("custom").auto_position
     with pytest.raises(FrozenInstanceError):
         Point(0, 0).x = 2  # ty: ignore[invalid-assignment]  # Frozen assignment must fail.
+
+
+class _OwnKindCoordinator(Coordinator, kind="test_layout_own_kind_coordinator"):
+    state_schema: ClassVar[StateSchema] = StateSchema({"requests": FieldSpec("str", collection="list")})
+
+
+class _PlainKind(Entity, kind="test_layout_plain_kind"):
+    state_schema: ClassVar[StateSchema] = StateSchema({"size": FieldSpec("float")})
+
+
+def test_a_kind_derived_from_a_kind_that_is_not_placeable_is_not_placeable():
+    """A subclass of the coordinator with a kind of its own is not given a footprint; a kind of no such class is."""
+    for explicitly_placed in (False, True):
+        defaults = placement_defaults("test_layout_own_kind_coordinator", explicitly_placed=explicitly_placed)
+        assert not defaults.placeable and not defaults.auto_position and defaults.footprint is None
+        assert placement_defaults("test_layout_plain_kind", explicitly_placed=explicitly_placed).placeable
 
 
 def test_networks_copy_caller_data_and_effective_graph():
