@@ -524,7 +524,7 @@ leave open is a slot you fill. Guide: `docs/guides/plant.md`; reference: `specs/
 `examples/plant_mini.py` (a short first plant: SR-01's plant and orders, named policies, recorded for Studio),
 `examples/plant_warehouse.py` (SR-01 with a policy of your own for every slot), `examples/plant_reference.py` (the built-in
 demand generator and the named reference policies), `examples/plant_user_policy.py` (one slot of your own among
-named ones, a demand trace replayed) and `examples/plant_realistic.py` (a sized plant tuned by hand, with an active battery);
+named ones, a demand trace replayed) and `examples/plant_realistic.py` (a plant sized from target utilisations with headroom, with an active battery);
 tutorial: `docs/tutorials/plant-warehouse.md`.
 
 ```python
@@ -584,7 +584,7 @@ kpis = collectors.plant.scalars()  # "coordinator/<name>"; fleets "fleet-<key>/<
   simulate such a plant, or lower the targets. `utilizations["staging"]` (areas held from the release, the
   `AssignAtRelease` assumption; SR-01 1.246 by design) is reported and not warned; `staging_from_retrieval` (from the
   retrieval start) and `aisles` (the rack aisles, one active mission per aisle) are warned and say what they assume. A
-  rack sized for a small `k` has few aisles: the realistic plant with `k` left to the sizer has two, `aisles` 2.471.
+  rack sized for a small `k` has few aisles: the realistic plant (as first written, seven aisles) with `k` left to the sizer has two, `aisles` 2.471; as now written, three, 1.755.
 - **Network ids** use `:`: `L<i>`, backbones `A:<j>`, `B:<j>`, `C:<j>`, `P<f>`, `S<f>`, aisles `W<k>:<v>`, `W<k>:in`, rows
   `SA<g>.<a>:<r>.<c>` with `.in` and `.out`, docks `D<g>`. Backbone nodes hold 2 vehicles (two lanes); each row is the zone
   `lane:SA<g>.<a>:<r>` and each rack aisle the zone `aisle:W<k>`, capacity 1 with hold-back; every aisle node is a service node.
@@ -782,4 +782,4 @@ Ten progressive examples in `examples/`:
 - `plant_warehouse.py`: the plant model, SR-01: `PlantConfig` through a JSON file, `size`, a policy of your own for every plant slot, five orders as a `DemandTrace`, `attach_kpis()`, `WaitOnly`
 - `plant_reference.py`: SR-01 with twelve SKUs, automatic profiles, `prepare_demand` and its report, `plant_controller` with registry names, `builtin_demand()`, expected against observed demand
 - `plant_user_policy.py`: the same plant with a retrieval policy of your own among named ones; the demand trace of the first run replayed in the second
-- `plant_realistic.py`: a sized plant tuned by hand (1,050 rack slots, 22 vehicles, six docks, trucks of 33 pallets, an active battery with `EnergyAware` by name, `AssignAtRetrievalStart(margin=900)`) and the sizer's S-42 warning on its rack aisles, a day of orders; `benchmarks/plant_realistic_seeds.py` runs it on ten seeds
+- `plant_realistic.py`: a plant sized from target utilisations, one step of 0.05 below those that give its earlier hand counts (1,080 rack slots in nine aisles by `aspect_ratio=4`, 7, 10 and 10 vehicles, seven docks, `k` of 4 hours given, trucks of 33 pallets, an active battery with `EnergyAware` by name, `AssignAtRetrievalStart(margin=900)`) and the sizer's S-42 warning on its rack aisles, a day of orders; `benchmarks/plant_realistic_seeds.py` runs it on ten seeds

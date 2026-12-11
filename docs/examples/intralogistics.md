@@ -2,7 +2,7 @@
 
 For generated lattices, lanes, ports and handles, see the [layout guide](../guides/layout.md).
 
-Ten runnable scripts in [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) form a progressive learning path --- from a minimal setup to a full-shift distribution hub, then traffic control, then a model with the warehouse holders, then a mini warehouse of the plant model that records its run for Studio, then the plant warehouse model in full, then the same plant with its built-in demand and its named policies, then with a policy of your own, then a realistic plant of 1,050 rack slots and 22 vehicles whose trucks left on time in every measured run. The first three run under the default `FreeFlowController`, in which vehicles never wait for one another; the others use `ReservationController`. In the first five a `Coordinator` with a `Controller` of slots decides which vehicle takes which transport request and where idle vehicles rest; see [Decision slots](../guides/decisions.md). The plant examples open no transport request: their coordinator asks the plant's own slots. Only the realistic plant has an active battery and charges; the other plant examples are SR-01, whose battery is inactive, so no vehicle charges in them although the map shows the charging stations.
+Ten runnable scripts in [`examples/`](https://github.com/dmezzogori/simulatte/tree/main/examples) form a progressive learning path --- from a minimal setup to a full-shift distribution hub, then traffic control, then a model with the warehouse holders, then a mini warehouse of the plant model that records its run for Studio, then the plant warehouse model in full, then the same plant with its built-in demand and its named policies, then with a policy of your own, then a realistic plant of 1,080 rack slots whose docks and vehicles the sizer counts from target utilisations with headroom. The first three run under the default `FreeFlowController`, in which vehicles never wait for one another; the others use `ReservationController`. In the first five a `Coordinator` with a `Controller` of slots decides which vehicle takes which transport request and where idle vehicles rest; see [Decision slots](../guides/decisions.md). The plant examples open no transport request: their coordinator asks the plant's own slots. Only the realistic plant has an active battery and charges; the other plant examples are SR-01, whose battery is inactive, so no vehicle charges in them although the map shows the charging stations.
 
 See also: [Intralogistics API](../api/intralogistics.md)
 
@@ -17,7 +17,7 @@ See also: [Intralogistics API](../api/intralogistics.md)
 | [Plant warehouse](#plant-warehouse) | 124 nodes (generated) | 3 | 2 | `PlantConfig`, `size`, a policy for every plant slot, `DemandTrace`, `attach_kpis()`, `WaitOnly` |
 | [Plant reference](#plant-reference) | 124 nodes (generated) | 3 | 12 | `prepare_demand`, `builtin_demand()`, `DemandReport`, `plant_controller` with registry names |
 | [Plant user policy](#plant-user-policy) | 124 nodes (generated) | 3 | 12 | a retrieval policy of your own among named ones, a demand trace written and replayed |
-| [Plant realistic](#plant-realistic) | 708 nodes (generated) | 22 | 40 | `Profiles.automatic()`, `size` then counts tuned by hand, `k` above `k_reference`, an active battery with `EnergyAware`, `StandardTrafficPolicy` |
+| [Plant realistic](#plant-realistic) | 811 nodes (generated) | 27 | 40 | `Profiles.automatic()`, `size` from target utilisations with headroom, a rack of nine aisles, `k` above `k_reference`, an active battery with `EnergyAware`, `StandardTrafficPolicy` |
 
 ---
 
@@ -2835,12 +2835,12 @@ if __name__ == "__main__":
 
 **File:** [`examples/plant_realistic.py`](https://github.com/dmezzogori/simulatte/blob/main/examples/plant_realistic.py)
 
-A plant of a realistic size with drawn orders, whose trucks left on time in every measured run: none of the 1,407 orders due over ten seeds of a day was late. Four production lines make pallets for 40 SKUs; fleet A (6 vehicles) stores them in a longitudinal rack block of 1,050 slots (5 x 7 modules of 3 places, two sides and 5 levels); fleet B (8 vehicles) takes them into the 12 staging areas of 6 docks; fleet C (8 vehicles) loads them into the trucks. A truck of 33 pallets is ordered about every 10 minutes (exponential interarrival with a mean of 600 s), its appointment is 4 to 5 hours after the order and it has an hour to load (`loading_time_allowance`). The battery is active, 1 kWh at 0.0001 kWh per metre (10 km of travel) charged at 0.001 kWh/s, and the vehicles charge under `EnergyAware` by its registry name. Traffic is `StandardTrafficPolicy`, the policy the [plant guide](../guides/plant.md#traffic-policies-under-the-reference-policies) names for larger fleets and for fleets that charge. The network has 708 nodes. The other slots are the reference set, with `AssignAtRetrievalStart` for area assignment given a margin (below).
+A plant of a realistic size with drawn orders, whose docks and vehicles the sizer counts from target utilisations. Four production lines make pallets for 40 SKUs; fleet A (7 vehicles) stores them in a longitudinal rack block of 1,080 slots (4 x 9 modules of 3 places, two sides and 5 levels, so nine aisles); fleet B (10 vehicles) takes them into the 14 staging areas of 7 docks; fleet C (10 vehicles) loads them into the trucks. A truck of 33 pallets is ordered about every 10 minutes (exponential interarrival with a mean of 600 s), its appointment is 4 to 5 hours after the order and it has an hour to load (`loading_time_allowance`); every truck arrives exactly at its appointment (`arrival_deviation` is 0). The battery is active, 1 kWh at 0.0001 kWh per metre (10 km of travel) charged at 0.001 kWh/s, and the vehicles charge under `EnergyAware` by its registry name. Traffic is `StandardTrafficPolicy`, the policy the [plant guide](../guides/plant.md#traffic-policies-under-the-reference-policies) names for larger fleets and for fleets that charge. The network has 811 nodes. The other slots are the reference set, with `AssignAtRetrievalStart` for area assignment given a margin (below).
 
 **What it demonstrates:**
 
 - **Drawn demand in its short form** --- `Profiles.automatic()` over 40 SKUs, `prepare_demand`, `builtin_demand()`
-- **The sizer, then tuning by hand** --- `size` computes what is not given (the lines and the rack); the counts and `k` that the script gives are the tuning described below
+- **The sizer from target utilisations** --- the script gives the targets and `k`; `size` counts the lines, the docks and the vehicles and sizes the rack, as described below
 - **A rack that holds stock** --- `k` of 4 hours, far above the sizer's estimate, with `AssignAtRetrievalStart`
 - **An active battery with a named charging policy** --- `EnergyAware` by its name, and the charges of each fleet
 - **The KPIs of punctuality** --- orders due and completed, the late share, the mean lateness, the trucks' wait in the yard and the rack's occupancy
@@ -2848,27 +2848,29 @@ A plant of a realistic size with drawn orders, whose trucks left on time in ever
 **Output:**
 
 ```
-sizer, S-42: utilizations.aisles = 13431/14000
-1050 rack slots, 4 lines, 6 docks, vehicles {'A': 6, 'B': 8, 'C': 8}
+1080 rack slots, 4 lines, 7 docks, vehicles {'A': 7, 'B': 10, 'C': 10}
 t = 32400 s; 15 orders due, 15 completed
 late share 0.000, mean lateness 0 s
-yard wait 121 s on average over 21 trucks
-rack occupancy 545 pallets on average, 628 at most
-fleet A: utilisation 0.57, 4 charges
-fleet B: utilisation 0.57, 2 charges
-fleet C: utilisation 0.48, 0 charges
+yard wait 159 s on average over 21 trucks
+rack occupancy 548 pallets on average, 625 at most
+fleet A: utilisation 0.49, 4 charges
+fleet B: utilisation 0.47, 3 charges
+fleet C: utilisation 0.40, 0 charges
 ```
 
-The script observes 4 hours after a warm-up of 5 hours and takes about 50 s on the workstation of the measurements below. `HOURS = 24` observes a full day: that run takes 227 s there (CPython 3.14.3 on macOS, arm64, a 29-hour run in all; load averages 1.57 at its start and 1.76 at its end, from other work). The orders are drawn with the methods of `random.Random`, which are not guaranteed to give the same draws on another platform ([W91](../guides/plant.md#the-built-in-demand-generator)), so the counts and means it prints can differ on another machine; the line of counts and the sizer's warning do not depend on the draws.
+The script observes 4 hours after a warm-up of 5 hours and takes about 32 s on an Apple M4 Pro (CPython 3.14.3 on macOS, arm64; load averages 1.88 at its start and 1.63 at its end, from other work). `HOURS = 24` observes a full day. The orders are drawn with the methods of `random.Random`, which are not guaranteed to give the same draws on another platform ([W91](../guides/plant.md#the-built-in-demand-generator)), so the counts and means it prints can differ on another machine; the line of counts does not depend on the draws, and the sizer warns of nothing for this plant.
 
-**What was tuned, and why.** The script starts from what the sizer computes and gives by hand what the sizer's plant did not do well (G8). Each change was chosen on screening runs, whose seeds are named with it; the ten-seed table below gives apart the seeds that no change was chosen on.
+**How it is sized.** The script gives the sizer `k`, its target utilisations and the shape of the rack, and the sizer computes every count that the script does not give (`size`, S-01 to S-42; the plant guide's [sizing](../guides/plant.md#sizing)). The counts the script prints are the sizer's, so the method can be redone with other targets by changing the lines that hold them.
 
-- *`k` of 4 hours.* The sizer's estimate of `k`, `k_reference`, is 1,866 s for this plant (the production of an order and its retrieval by fleet B, at nominal times); with a `k` near it the rack would hold little, since production would start barely in time for the retrieval. A larger `k` starts production earlier, so the pallets wait in the rack until the order's retrieval starts (W96). `k` must not exceed the least lead time (S-33, `L_min >= k`), so the lead time is 4 to 5 hours. The sizer sizes the rack for the stock that `k` implies: 0.055 pallets/s x 14,400 s = 792 pallets, 990 slots at the target occupancy of 0.8, and 1,050 by the modules of 30 slots.
-- *6 docks, and 8 B and 8 C vehicles.* With `k` given and its default target utilisations, the sizer computes 3 docks and 4, 5 and 4 vehicles, and warns (S-42) that the nominal utilisations of fleets A, B and C, of the docks and of the rack aisles are 0.99, 0.95, 0.86, 0.90 and 0.96. That plant, with these policies and `margin=0`, was late: over a day on seeds 1 to 4, 351 of the 518 orders completed were late (a late share of 0.68), the mean lateness of a seed was 954 to 5,493 s, a truck waited 4,711 s in the yard on average, and 34 orders due were not completed; the fleets' measured utilisations were 0.79 to 0.93. More B and C vehicles were the first change, more docks the second, both on runs of 12 hours on seeds 1 to 4: an order holds its staging area from its retrieval start, about 46 minutes before the appointment here, until its truck leaves, and with 5 docks, 8 B and 8 C vehicles, 4 of the 78 orders due on seed 3 were late, each given its area 690 to 1,790 s before its appointment instead of at its start, because no area was free then; with 6 docks none was. The sizer's staging utilisation from the release (`staging`, 2.23 here) counts each area as held from the order's release, `k` before the appointment, which is what `AssignAtRelease` does, and is not warned; counted from the retrieval start (`staging_from_retrieval`) it is 0.36. The warning the script prints is the rack aisles' (S-42): seven aisles at a nominal 0.96, counting each A mission as holding its aisle for the whole mission and each B mission until its pick-up, as the named policies keep one active mission per aisle.
-- *`margin=900`.* `AssignAtRetrievalStart` starts an order's retrieval `T_B(q)` before its appointment, an estimate of fleet B working for that order alone (1,861 s here for 33 pallets); here fleet B serves several orders at once. On the same runs of 12 hours (seeds 1 to 4) starting 900 s earlier left no order late, against one of the 65 due on seed 1 without it. The rule decides as `AssignAtRelease` only when `T_B(q) + margin` reaches `k`, which is far from the case here.
-- *6 A vehicles.* With 5, a first measurement over ten seeds of a day had 7 late orders of 1,407 (0.005), 6 on seed 3 and 1 on seed 6. Each of seed 3's was produced late: released 4 hours before its appointment, its production began 249 to 1,581 s before the appointment and ended 613 to 1,761 s after it, and 69 of the 163 orders of that day ended their production after their retrieval start. A line starts its next pallet only when fleet A has picked up the last one, and the lines waited for a pick-up for about 60 % of the window (`pickup_wait_share`), which fits production falling behind in bursts of orders. Seed 6's late order was produced in time and waited 2,916 s in the yard before its dock admitted it. A sixth A vehicle left no order late on runs of a day on seeds 3, 6, 11 and 12. It does not remove the lag: on seed 3, 67 of the 163 orders still end their production after their retrieval start, and their pallets reach the truck within the hour of loading. The cause is not isolated: the lines' wait for a pick-up did not fall with the sixth vehicle (`pickup_wait_share` about 0.59 of the window, against about 60 % with 5), and the plant with 5 A vehicles was also on time on seeds 5, 7, 8, 9 and 10, so fleet A's pick-ups are the likely limit on production and not shown to be it. The sixth vehicle is kept because it is the change after which no order was late on the seeds measured.
+- *The targets.* With `k` given, the default targets (1 for each fleet and for the docks) and the sizer's own rack (5 x 7 modules, 1,050 slots, seven aisles), the sizer counts 3 docks and 4, 5 and 4 vehicles, and warns (S-42) that the nominal utilisations of fleets A, B and C, of the docks and of the rack aisles are 0.99, 0.95, 0.86, 0.90 and 0.96. With that rack, the targets 0.7, 0.6 and 0.45 for fleets A, B and C and 0.5 for the docks give 6, 8 and 8 vehicles and 6 docks, the counts this plant had when they were chosen by hand on screening runs. The script sets each of these targets one step of 0.05 lower, to 0.65, 0.55, 0.40 and 0.45. With the rack below the sizer then counts 7, 10 and 10 vehicles and 7 docks, at nominal utilisations of 0.60, 0.50, 0.36 and 0.39. A nominal utilisation grows in proportion to the orders, so fleet A, the first to reach its earlier target, reaches it with 16 % more orders (0.7 / 0.6042 = 1.16), fleet B with 21 %, fleet C with 24 % and the docks with 29 %. The lines keep the sizer's default target of 1: 4 lines at a nominal 0.85, a value that counts the time a finished pallet waits for an A vehicle.
+- *A rack of nine aisles.* `aspect_ratio=4` and `search_radius=0` make the sizer choose 4 x 9 modules (1,080 slots) instead of 5 x 7. The named missions policies keep one active mission per rack aisle, and the nominal utilisation of the aisles (S-41's `aisles`) is 0.79 with nine against 0.97 with seven. The rack was changed on measurement: with seven aisles and 10 % more orders, the lines waited for their pick-ups most of the day and trucks were late on some seeds, while the fleets were busy about half of it.
+- *`k` of 4 hours.* The sizer's estimate of `k`, `k_reference`, is 1,957.6 s for this plant (the production of an order and its retrieval by fleet B, at nominal times); with a `k` near it the rack would hold little, since production would start barely in time for the retrieval. A larger `k` starts production earlier, so the pallets wait in the rack until the order's retrieval starts (W96). `k` must not exceed the least lead time (S-33, `L_min >= k`), so the lead time is 4 to 5 hours. The sizer sizes the rack for the stock that `k` implies: 0.055 pallets/s x 14,400 s = 792 pallets, 990 slots at the target occupancy of 0.8, and 1,080 by the modules of 30 slots. With `k` left to the sizer, it iterates `k` to 1,751 s and sizes a rack of 2 x 3 modules, 180 slots: three aisles then carry every storage and retrieval, at a nominal 1.75, and the sizer warns of them and of the lines.
+- *No warning.* The sizer warns of nothing for this plant: its largest nominal utilisations are the lines' 0.848, just below the threshold of 0.85, and the aisles' 0.79. The staging utilisation from the release (`staging`, 1.91 here) counts each area as held from the order's release, `k` before the appointment, and is not warned; counted from the retrieval start (`staging_from_retrieval`) it is 0.31.
+- *`margin=900`.* `AssignAtRetrievalStart` starts an order's retrieval `T_B(q)` before its appointment, an estimate of fleet B working for that order alone; here fleet B serves several orders at once. The margin was chosen on the plant with its earlier counts (6, 8 and 8 vehicles, 6 docks, seven aisles): on runs of 12 hours on seeds 1 to 4, starting 900 s earlier left no order late, against one of the 65 due on seed 1 without it. The rule decides as `AssignAtRelease` only when `T_B(q) + margin` reaches `k`, which is far from the case here.
 
-**Over ten seeds.** Seeds 1 to 10 (`SEED`), each observing a full day (`HOURS = 24`) after the warm-up of 5 hours, on the platform above, at most four runs at a time. Seeds 1 to 4 and 6 were screening seeds of the changes above; seeds 5, 7, 8, 9 and 10 were not, and their figures are given apart. [`benchmarks/plant_realistic_seeds.py`](https://github.com/dmezzogori/simulatte/blob/main/benchmarks/plant_realistic_seeds.py) of a checkout runs the script itself on these seeds and prints this table's figures, a row a seed (`uv run --all-extras python benchmarks/plant_realistic_seeds.py`, 15 minutes there).
+<!-- The measurement of this configuration on seeds not used to size it, and the table that replaces the one below, are pending (W104). -->
+
+**Over ten seeds, with the earlier counts.** The table below was measured on this plant with the counts it had before they were derived from targets: 6, 8 and 8 vehicles, 6 docks and a rack of 1,050 slots in seven aisles, with the same `k`, policies and margin. Seeds 1 to 10 (`SEED`), each observing a full day (`HOURS = 24`) after the warm-up of 5 hours, on the platform above, at most four runs at a time. Seeds 1 to 4 and 6 were screening seeds of those counts; seeds 5, 7, 8, 9 and 10 were not, and their figures are given apart. [`benchmarks/plant_realistic_seeds.py`](https://github.com/dmezzogori/simulatte/blob/main/benchmarks/plant_realistic_seeds.py) of a checkout runs the script itself on seeds and prints a table of these figures, a row a seed (`uv run --all-extras python benchmarks/plant_realistic_seeds.py`; it took 15 minutes there for these ten seeds).
 
 | KPI | Over the ten seeds | Seeds 5, 7, 8, 9, 10 | Range of a seed |
 |---|---|---|---|
@@ -2880,7 +2882,7 @@ The script observes 4 hours after a warm-up of 5 hours and takes about 50 s on t
 | Utilisation A, B, C | 0.62, 0.68, 0.54 | | 0.55 to 0.63, 0.60 to 0.73, 0.46 to 0.58 |
 | Charges in a day, fleets A, B, C | 24.7, 36.5, 17.3 | | 21 to 26, 31 to 40, 16 to 19 |
 
-No run failed, and every order due was completed by its deadline. The rack holds 372 pallets on average: at 0.055 pallets/s, by Little's law a pallet stays in it about 1.9 hours on average. A rack that pallets only pass through holds a few: in the truckload plant that the sizer computed with `AssignAtRelease` (the plant guide's [reference policies](../guides/plant.md#reference-policies)), the racks never held more than 6 pallets of 96. The rack holds less on the seeds whose production falls behind (234 and 243 pallets on seeds 6 and 3). Ten seeds are a sample: a late order on another seed or another platform is possible, and a truck's wait in the yard reached 2,625 s. The plant has little room above this demand: production takes 0.4125 of a line's time, the lines wait for a pick-up 0.54 to 0.59 of it and stand idle 0 to 5 %; two runs of 48 hours on seeds 1 and 3 completed 261 of 261 and 279 of 279 orders, none late, with a truck's mean slack before its deadline steady at about 2,500 s from one 12 hours to the next (1,967 s in the busiest 12 hours).
+No run failed, and every order due was completed by its deadline. The rack holds 372 pallets on average: at 0.055 pallets/s, by Little's law a pallet stays in it about 1.9 hours on average. A rack that pallets only pass through holds a few: in the truckload plant that the sizer computed with `AssignAtRelease` (the plant guide's [reference policies](../guides/plant.md#reference-policies)), the racks never held more than 6 pallets of 96. The rack holds less on the seeds whose production falls behind (234 and 243 pallets on seeds 6 and 3). Ten seeds are a sample: a late order on another seed or another platform is possible, and a truck's wait in the yard reached 2,625 s. The plant has little room above this demand: production takes 0.4125 of a line's time, the lines wait for a pick-up 0.54 to 0.59 of it; two runs of 48 hours on seeds 1 and 3 completed 261 of 261 and 279 of 279 orders, none late, with a truck's mean slack before its deadline steady at about 2,500 s from one 12 hours to the next (1,967 s in the busiest 12 hours).
 
 **Run it:**
 
@@ -2888,10 +2890,10 @@ No run failed, and every order due was completed by its deadline. The rack holds
 uv run python examples/plant_realistic.py
 ```
 
-The block below is the script as it stands. It has no Run button: its run takes about 50 s here and longer in the browser.
+The block below is the script as it stands. It has no Run button: its run takes about 32 s here and longer in the browser.
 
 ```python
-"""A realistic plant: 1,050 rack slots, 22 vehicles, four lines, six docks, trucks of 33 pallets, an active battery."""
+"""A realistic plant sized from target utilisations: 1,080 rack slots, trucks of 33 pallets, an active battery."""
 
 from simulatte.intralogistics.plant import (
     DemandConfig,
@@ -2921,6 +2923,12 @@ from simulatte.intralogistics.plant import (
 HOURS = 4  # the hours observed after the warm-up of 5 h; HOURS = 24 is a full day
 SEED = 1
 
+# The sizer computes every count that is not given from target utilisations. The targets 0.7, 0.6 and 0.45 for fleets
+# A, B and C and 0.5 for the docks give 6, 8 and 8 vehicles and 6 docks with the sizer's own rack of seven aisles; each
+# is set one step of 0.05 lower, for room above the demand. The rack is given nine aisles (below).
+FLEET_TARGETS = {"A": 0.65, "B": 0.55, "C": 0.40}
+DOCK_TARGET = 0.45
+
 # Vehicles of 1 m/s; fleets A and B lift and lower at 0.5 m/s, fleet C works on the floor.
 motion = dict(v_loaded=1, v_unloaded=1, acceleration=0.5, deceleration=0.5, t_pickup_base=4, t_dropoff_base=4)
 lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
@@ -2936,21 +2944,24 @@ config = PlantConfig(
         arrival_deviation=Dist.constant(0),
         loading_time_allowance=3600,
     ),
-    # A pallet every 30 s on a line. Production starts k = 4 h before the appointment, well above the sizer's estimate
-    # of about 31 min, so that the pallets wait in the rack; the sizer sizes the rack for the stock k holds.
+    # A pallet every 30 s on a line. k is given: production starts 4 h before the appointment, so that the pallets wait
+    # in the rack, and the sizer sizes the rack for the stock k holds. Left to the sizer, k is 29 min and the rack 180
+    # slots in three aisles, which carry every storage and retrieval (a nominal utilisation of 1.75).
     production=ProductionConfig(pallet_production_time=30, k=4 * 3600),
-    # Tuned by hand: six docks of two staging areas each, against the sizer's three.
-    docks=DockConfig(N_docks=6, staging_areas_by_dock=2),
-    warehouse=WarehouseConfig(warehouse_layout="longitudinal", rack_span_positions=3, n_levels=5, search_radius=1),
+    # The docks and the vehicles are counted by the sizer against the targets above, the lines against its default.
+    docks=DockConfig(dock_utilization=DOCK_TARGET),
+    # Nine aisles: an aspect ratio of 4 and a search radius of 0 make the sizer choose 4 x 9 modules (1,080 slots)
+    # rather than 5 x 7 (1,050). The named policies keep one active mission per rack aisle; with seven aisles at a
+    # nominal 0.97, 10 % more orders left the lines waiting for pick-ups and trucks late on two of four seeds.
+    warehouse=WarehouseConfig(
+        warehouse_layout="longitudinal", rack_span_positions=3, n_levels=5, aspect_ratio=4, search_radius=0
+    ),
     network=NetworkConfig(),
-    # Tuned by hand: 6, 8 and 8 vehicles against the sizer's 4, 5 and 4.
     fleets=FleetsConfig(
         A=VehicleConfig(**motion, **lift),
         B=VehicleConfig(**motion, **lift),
         C=VehicleConfig(**motion),
-        N_A=6,
-        N_B=8,
-        N_C=8,
+        fleet_utilization=FLEET_TARGETS,
         management_AB="separate",
         management_C="shared",
     ),
@@ -2959,7 +2970,7 @@ config = PlantConfig(
     run=RunConfig(warm_up=5 * 3600, observation_duration=HOURS * 3600, seed=SEED),
 )
 
-# The profiles of the demand, then the sizer: it computes what is not given, the lines and the rack.
+# The profiles of the demand, then the sizer: it computes what is not given, the counts and the rack.
 config = prepare_demand(config).config
 report = size(
     DemandSummary.from_config(config, pallet_shares=demand_shares(config)), Targets.from_config(config), config

@@ -125,9 +125,9 @@ def test_the_plant_guides_first_plant_runs_and_records_its_trace(
     assert recorded.verify()
 
 
-# The examples page's realistic plant is `examples/plant_realistic.py`, a plain `python` block (its run takes about 50 s
+# The examples page's realistic plant is `examples/plant_realistic.py`, a plain `python` block (its run takes about 30 s
 # on bigboss, too long for a Run button). Its orders are drawn, so the numbers it prints depend on the platform (W91):
-# the test compares only what does not depend on the draws, the sizer's warning and the plant's counts.
+# the test compares only what does not depend on the draws, the plant's counts (and that the sizer warns of nothing).
 REALISTIC_PAGE = DOCS / "intralogistics.md"
 
 
@@ -156,14 +156,13 @@ def test_the_realistic_plant_runs_with_named_policies_and_prints_its_kpis(
     exec(compile(block, "intralogistics.md:plant-realistic", "exec"), scope)
     output = capsys.readouterr().out.splitlines()
     page = REALISTIC_PAGE.read_text(encoding="utf-8").splitlines()
-    assert output[:2] == [
-        "sizer, S-42: utilizations.aisles = 13431/14000",
-        "1050 rack slots, 4 lines, 6 docks, vehicles {'A': 6, 'B': 8, 'C': 8}",
-    ]
-    assert all(line in page for line in output[:2]), "the page shows the lines that do not depend on the draws"
-    assert re.fullmatch(r"t = 32400 s; \d+ orders due, \d+ completed", output[2])
-    assert [line.split(" ")[0] for line in output[3:6]] == ["late", "yard", "rack"]
-    assert [line.split(":")[0] for line in output[6:]] == ["fleet A", "fleet B", "fleet C"]
+    # The counts are the sizer's from the script's targets (W104); it warns of nothing, so no line of the sizer's.
+    assert output[0] == "1080 rack slots, 4 lines, 7 docks, vehicles {'A': 7, 'B': 10, 'C': 10}"
+    assert output[0] in page, "the page shows the line that does not depend on the draws"
+    assert re.fullmatch(r"t = 32400 s; \d+ orders due, \d+ completed", output[1])
+    assert [line.split(" ")[0] for line in output[2:5]] == ["late", "yard", "rack"]
+    assert [line.split(":")[0] for line in output[5:]] == ["fleet A", "fleet B", "fleet C"]
+    assert scope["report"].warnings == ()
     controller = scope["controller"]
     names = {
         "area_assignment": "AssignAtRetrievalStart",

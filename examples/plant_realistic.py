@@ -1,4 +1,4 @@
-"""A realistic plant: 1,050 rack slots, 22 vehicles, four lines, six docks, trucks of 33 pallets, an active battery."""
+"""A realistic plant sized from target utilisations: 1,080 rack slots, trucks of 33 pallets, an active battery."""
 
 from simulatte.intralogistics.plant import (
     DemandConfig,
@@ -28,6 +28,12 @@ from simulatte.intralogistics.plant import (
 HOURS = 4  # the hours observed after the warm-up of 5 h; HOURS = 24 is a full day
 SEED = 1
 
+# The sizer computes every count that is not given from target utilisations. The targets 0.7, 0.6 and 0.45 for fleets
+# A, B and C and 0.5 for the docks give 6, 8 and 8 vehicles and 6 docks with the sizer's own rack of seven aisles; each
+# is set one step of 0.05 lower, for room above the demand. The rack is given nine aisles (below).
+FLEET_TARGETS = {"A": 0.65, "B": 0.55, "C": 0.40}
+DOCK_TARGET = 0.45
+
 # Vehicles of 1 m/s; fleets A and B lift and lower at 0.5 m/s, fleet C works on the floor.
 motion = dict(v_loaded=1, v_unloaded=1, acceleration=0.5, deceleration=0.5, t_pickup_base=4, t_dropoff_base=4)
 lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
@@ -43,21 +49,24 @@ config = PlantConfig(
         arrival_deviation=Dist.constant(0),
         loading_time_allowance=3600,
     ),
-    # A pallet every 30 s on a line. Production starts k = 4 h before the appointment, well above the sizer's estimate
-    # of about 31 min, so that the pallets wait in the rack; the sizer sizes the rack for the stock k holds.
+    # A pallet every 30 s on a line. k is given: production starts 4 h before the appointment, so that the pallets wait
+    # in the rack, and the sizer sizes the rack for the stock k holds. Left to the sizer, k is 29 min and the rack 180
+    # slots in three aisles, which carry every storage and retrieval (a nominal utilisation of 1.75).
     production=ProductionConfig(pallet_production_time=30, k=4 * 3600),
-    # Tuned by hand: six docks of two staging areas each, against the sizer's three.
-    docks=DockConfig(N_docks=6, staging_areas_by_dock=2),
-    warehouse=WarehouseConfig(warehouse_layout="longitudinal", rack_span_positions=3, n_levels=5, search_radius=1),
+    # The docks and the vehicles are counted by the sizer against the targets above, the lines against its default.
+    docks=DockConfig(dock_utilization=DOCK_TARGET),
+    # Nine aisles: an aspect ratio of 4 and a search radius of 0 make the sizer choose 4 x 9 modules (1,080 slots)
+    # rather than 5 x 7 (1,050). The named policies keep one active mission per rack aisle; with seven aisles at a
+    # nominal 0.97, 10 % more orders left the lines waiting for pick-ups and trucks late on two of four seeds.
+    warehouse=WarehouseConfig(
+        warehouse_layout="longitudinal", rack_span_positions=3, n_levels=5, aspect_ratio=4, search_radius=0
+    ),
     network=NetworkConfig(),
-    # Tuned by hand: 6, 8 and 8 vehicles against the sizer's 4, 5 and 4.
     fleets=FleetsConfig(
         A=VehicleConfig(**motion, **lift),
         B=VehicleConfig(**motion, **lift),
         C=VehicleConfig(**motion),
-        N_A=6,
-        N_B=8,
-        N_C=8,
+        fleet_utilization=FLEET_TARGETS,
         management_AB="separate",
         management_C="shared",
     ),
@@ -66,7 +75,7 @@ config = PlantConfig(
     run=RunConfig(warm_up=5 * 3600, observation_duration=HOURS * 3600, seed=SEED),
 )
 
-# The profiles of the demand, then the sizer: it computes what is not given, the lines and the rack.
+# The profiles of the demand, then the sizer: it computes what is not given, the counts and the rack.
 config = prepare_demand(config).config
 report = size(
     DemandSummary.from_config(config, pallet_shares=demand_shares(config)), Targets.from_config(config), config
