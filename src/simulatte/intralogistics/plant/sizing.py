@@ -630,8 +630,9 @@ _UTILIZATION_ASSUMPTIONS = {
     "staging_from_retrieval": (
         "it counts an area from min(k, T_B) before the appointment, with S-30's nominal T_B, to the end of loading, a "
         "lower bound of the time an order holds an area under an area-assignment policy that stages it by its "
-        "appointment; AssignAtRetrievalStart starts at its own T_B(q) plus its margin, and its T_B(q) is 1.47 to 1.97 "
-        "times this T_B in the reference scenarios measured and the realistic example, so it holds an area longer"
+        "appointment; AssignAtRetrievalStart starts at its own T_B(q) plus its margin, one more T_B(q) by default, "
+        "and its T_B(q) is 1.47 to 1.93 times this T_B in the reference scenarios measured and the realistic example, "
+        "so it holds an area longer"
     ),
     "aisles": (
         "it counts an aisle as held by each A mission from its confirmation to its end and by each B mission until its "

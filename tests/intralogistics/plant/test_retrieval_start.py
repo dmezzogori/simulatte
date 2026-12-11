@@ -106,10 +106,21 @@ class HandView:
     """The reads ``AssignAtRetrievalStart`` makes, answered from the tables above: one rack of slots s1 and s2, one area
     of positions p1 and p2, fleet B's parameters as ``Decimal``s and ``N_B`` 2. It counts the distances asked."""
 
-    def __init__(self, now: float, eligible: tuple[Any, ...], *, free: tuple[Any, ...] = ("area-a",), n_b: int = 2):
+    def __init__(
+        self,
+        now: float,
+        eligible: tuple[Any, ...],
+        *,
+        free: tuple[Any, ...] = ("area-a",),
+        n_b: int = 2,
+        orders: tuple[Any, ...] = (),
+        docks: dict[str, str] | None = None,
+    ):
         self.now = now
         self._eligible = eligible
         self._free = free
+        self._orders = orders
+        self._docks = docks or {}
         self.config = SimpleNamespace(fleets=SimpleNamespace(N_B=n_b, B=FLEET_B))
         self.asked = 0
 
@@ -118,6 +129,12 @@ class HandView:
 
     def free_areas(self) -> tuple[Any, ...]:
         return self._free
+
+    def orders(self) -> tuple[Any, ...]:
+        return self._orders
+
+    def dock_of(self, area: Any) -> str:
+        return self._docks.get(area, "dock-0")
 
     def racks(self) -> tuple[Any, ...]:
         return (SimpleNamespace(positions=(S1, S2)),)
@@ -213,6 +230,26 @@ def test_the_margin_factor_scales_the_window() -> None:
     )
 
 
+def test_the_area_is_of_the_dock_with_the_least_committed_work() -> None:
+    """W111: of the free areas (by dock, then area), the first whose dock has the fewest orders of ``view.orders()``
+    (issued, not departed) assigned to it. Dock 0 holds one order not departed (its truck waiting in the yard, say) and
+    has a free area, dock 1 none and has one: the order goes to dock 1, where first-free (``AssignAtRelease``'s choice)
+    gives dock 0. Equal counts: the first by (dock, area); an order without a dock (not assigned) counts nowhere."""
+    first = order(1, 1000.0, 0.0)
+    first.dock = None  # not assigned: it counts nowhere
+    docks = {"a0.1": "dock-0", "a1.0": "dock-1", "a1.1": "dock-1"}
+    waiting = SimpleNamespace(dock="dock-0")
+    view = HandView(900.0, (first,), free=("a0.1", "a1.0", "a1.1"), orders=(waiting, first), docks=docks)
+    rule = AssignAtRetrievalStart(margin_factor=0)
+    assert assigned(decide(rule, view)) == (first, "a1.0")
+    assert AssignAtRelease().decide(view).area == "a0.1"  # ty: ignore[invalid-argument-type, unresolved-attribute]
+    tied = HandView(900.0, (first,), free=("a0.1", "a1.0"), orders=(first,), docks=docks)
+    assert assigned(decide(rule, tied)) == (first, "a0.1")
+    busy = HandView(900.0, (first,), free=("a0.1", "a1.0"), orders=(waiting, waiting, SimpleNamespace(dock="dock-1")))
+    busy._docks = docks
+    assert assigned(decide(rule, busy)) == (first, "a1.0")
+
+
 def test_a_start_before_the_release_is_the_release() -> None:
     """The fallback: order (appointment 1000, release 900, q 6) has ``1000 - 190 = 810`` before its release, so its
     start is its release: ``Wait`` until 900 at 0, assigned at 900 (assignable at once from its release, as under
@@ -292,10 +329,14 @@ def test_a_configuration_without_n_b_is_a_value_error() -> None:
 
 
 def test_the_registry_names_it_and_its_module_reads_only_what_a_policy_may() -> None:
+    """The registry's name builds the reference set's factor, 1 (W103), with no margin in seconds."""
     assert REFERENCE_POLICIES["area_assignment"]["AssignAtRetrievalStart"] is AssignAtRetrievalStart
     assert AssignAtRetrievalStart.listens == AREA_ASSIGNMENT_TRIGGERS
+    named = policy("area_assignment", "AssignAtRetrievalStart")
+    assert isinstance(named, AssignAtRetrievalStart) and (named.margin_factor, named.margin) == (1.0, 0.0)
+    assert (AssignAtRetrievalStart().margin_factor, AssignAtRetrievalStart().margin) == (1.0, 0.0)
     built = policy("area_assignment", "AssignAtRetrievalStart", margin=30)
-    assert isinstance(built, AssignAtRetrievalStart) and built.margin == 30.0
+    assert isinstance(built, AssignAtRetrievalStart) and built.margin == 30.0 and built.margin_factor == 1.0
     assert forbidden_reads(Path(reference_module.__file__).read_text(encoding="utf-8")) == []
 
 
@@ -356,6 +397,21 @@ def test_sr01_order_1_gets_its_area_when_its_retrieval_must_start() -> None:
     assert all(until in (start_1, start_2) for _, until in waits)
     # the pallets of order 1 are produced and stored from 600 on and wait in the rack until 1405.2
     assert plant.orders()[0].assigned_at == start_1
+
+
+def test_sr01_the_reference_factor_starts_a_window_of_twice_t_b_earlier() -> None:
+    """The reference set's factor 1 (W103), term by term: ``t_B`` = 25.5 / 1 + 25.5 / 1 + 4 + 1.7 / 0.5 + 1.7 / 0.5 + 4
+    = 65.8 s; ``rounds(6)`` = 6 (``N_B`` 1); ``T_B(6)`` = 394.8 s; the margin 1 x 394.8 s; order 1 (appointment 1800,
+    release 600) starts at 1800 - (394.8 + 394.8 + 0) = 1010.4 s, order 2 (appointment 2400, release 1200) at 1610.4 s.
+    The registry's name builds it; SR-01 has one dock, so the area is the first free one."""
+    t_b_6 = 6 * SR01_T_B
+    start_1 = max(600.0, 1800.0 - (t_b_6 + 1.0 * t_b_6 + 0.0))
+    start_2 = max(1200.0, 2400.0 - (t_b_6 + 1.0 * t_b_6 + 0.0))
+    assert start_1 == pytest.approx(1010.4, abs=1e-9) and start_2 == pytest.approx(1610.4, abs=1e-9)
+    named = policy("area_assignment", "AssignAtRetrievalStart")
+    assert isinstance(named, AssignAtRetrievalStart)
+    _, areas = sr01_run(named, SR01_ROWS[:2], until=1700.0)
+    assert areas == [(start_1, ("order-1", "area-0.0")), (start_2, ("order-2", "area-0.1"))]
 
 
 def test_sr01_a_margin_past_the_release_assigns_at_once() -> None:
@@ -439,25 +495,42 @@ def g7_config() -> PlantConfig:
 @pytest.mark.timeout(120)  # measured: 6 s on bigboss
 def test_the_rack_holds_stock_in_g7s_truckload_plant() -> None:
     """G7: under ``AssignAtRelease`` an order holds its area from its release and fleet B empties the rack as fast as
-    fleet A fills it; under ``AssignAtRetrievalStart`` the pallets wait in the rack until each order's start. Over the
-    same two hours and orders (``StandardTrafficPolicy``, as the review ran it), measured on macOS: rack occupancy
-    maximum 6 against 17, mean 1.39 against 5.25; no order late under either (4 of 6 due completed under both). The
-    test asserts what W96 is about, a maximum at least twice ``AssignAtRelease``'s (17 against 6 here, and at 4 hours),
-    and a mean above it (the ratio of the means depends on the horizon: 3.8 at 2 hours, 2.8 at 4), and a late share at
-    most 0.2 above it, a share of 0 when no order is due (the built-in demand's draws are not guaranteed across
-    platforms, W91)."""
+    fleet A fills it; under ``AssignAtRetrievalStart`` with no margin (W96's rule, ``margin_factor`` 0) the pallets
+    wait in the rack until each order's start. Over the same two hours and orders (``StandardTrafficPolicy``, as the
+    review ran it), measured on macOS: rack occupancy maximum 6 against 17, mean 1.39 against 5.38 (5.25 with W96's
+    first free area, before W111); one of the 4 orders due late under no margin, none under ``AssignAtRelease``. The
+    test asserts what W96 is about, a maximum at least twice ``AssignAtRelease``'s and a mean above it (the built-in
+    demand's draws are not guaranteed across platforms, W91).
+
+    The reference set's factor 1 (W103) in this plant, whose ``k`` the sizer computed at its default
+    ``safety_factor_k`` (1660 s): its window ``2 x T_B(33)`` reaches back past ``k``, so every start is the release and
+    the policy assigns when ``AssignAtRelease`` does (companion §15's degenerate case), the dock rule aside (W111):
+    measured, a maximum of 6 and a mean of 1.24, no order late. The test asserts the window and no late share above
+    ``AssignAtRelease``'s."""
     config = g7_config()
     found: dict[str, dict[str, float]] = {}
-    for name in ("AssignAtRelease", "AssignAtRetrievalStart"):
+    rules: dict[str, Any] = {
+        "AssignAtRelease": "AssignAtRelease",
+        "no margin": AssignAtRetrievalStart(margin_factor=0),
+        "named": "AssignAtRetrievalStart",
+    }
+    window = 0.0
+    for name, rule in rules.items():
         env = plant_environment(config)
-        controller = named_controller(config, area_assignment=name, traffic="StandardTrafficPolicy")
+        controller = named_controller(config, area_assignment=rule, traffic="StandardTrafficPolicy")
         plant = build_plant(env, config, controller=controller, demand=builtin_demand())
         kpis = plant.attach_kpis()
         plant.run()
         assert env.failure is None
         found[name] = kpis.plant.scalars()
-    release, start = found["AssignAtRelease"], found["AssignAtRetrievalStart"]
+        if name == "named":
+            named = controller.area_assignment
+            assert isinstance(named, AssignAtRetrievalStart) and named.margin_factor == 1.0
+            n_b, t_b = AssignAtRetrievalStart._measure(plant.coordinator.view)
+            window = 2 * (33 // 3) * -(-3 // n_b) * t_b
+    release, start = found["AssignAtRelease"], found["no margin"]
     assert start["coordinator/rack_occupancy_max"] >= 2 * release["coordinator/rack_occupancy_max"] > 0
     assert start["coordinator/rack_occupancy_mean"] > release["coordinator/rack_occupancy_mean"] > 0
+    assert window >= float(config.production.k) == 1660.0
     late = {name: kpis.get("coordinator/late_share", 0.0) for name, kpis in found.items()}  # absent with none due
-    assert late["AssignAtRetrievalStart"] <= late["AssignAtRelease"] + 0.2
+    assert late["named"] <= late["AssignAtRelease"]

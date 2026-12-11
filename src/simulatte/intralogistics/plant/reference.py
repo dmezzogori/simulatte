@@ -27,6 +27,7 @@ objects.
 from __future__ import annotations
 
 import math
+from collections import Counter
 from decimal import Decimal
 from fractions import Fraction
 from types import MappingProxyType
@@ -58,6 +59,7 @@ if TYPE_CHECKING:
     from simulatte.intralogistics.plant.orders import ShippingOrder
     from simulatte.intralogistics.plant.view import PlantView
     from simulatte.intralogistics.sku import SKU
+    from simulatte.intralogistics.staging import StagingArea
     from simulatte.intralogistics.view import View
 
 __all__ = [
@@ -207,18 +209,18 @@ class AssignAtRetrievalStart:
     is exact.
 
     At a question: with no free area, None; otherwise the first eligible order by (appointment, sequence) whose start
-    is not later than now gets the first free area by (dock, area) (``view.free_areas()``); otherwise, with eligible
+    is not later than now gets a free area of the dock with the least committed work (W111): of ``view.free_areas()``,
+    by (dock, area), the first whose dock (``view.dock_of(area)``) has the fewest orders of ``view.orders()`` (issued,
+    not departed) assigned to it, the orders whose truck waits in the yard for it among them; otherwise, with eligible
     orders, ``Wait`` until the least start, which is later than now (F-23); with none, None. The start is never before
     the release, so no order is assigned before ``AssignAtRelease`` could assign it. The estimate aims at having the
     order staged by its appointment and does not guarantee it, nor punctuality (companion §15).
 
-    `margin_factor` is dimensionless, 0.0 by default, the reference set's (W103: the smallest factor of 0, 0.25, 0.5
-    and 1 whose late share and mean yard wait are within noise of :class:`AssignAtRelease`'s in the reference
-    scenarios and the realistic plant, companion §15): the order's margin is ``margin_factor * T_B(q)``, a multiple of
-    its own nominal retrieval time. `margin` is an absolute term in seconds added to it, 0 by default. Each is an
-    ``int``, ``float``, ``Decimal`` or ``Fraction``, finite and at least 0: a ``bool`` or a value of another type
-    raises ``TypeError``; a negative one, or one that is not finite as a float (an infinity, a NaN, an ``int`` or
-    ``Fraction`` beyond the largest float), ``ValueError``.
+    `margin_factor` is dimensionless, 1.0 by default, the reference set's (W103, W111, companion §15): the order's
+    margin is ``margin_factor * T_B(q)``, a multiple of its own nominal retrieval time. `margin` is an absolute term in
+    seconds added to it, 0 by default. Each is an ``int``, ``float``, ``Decimal`` or ``Fraction``, finite and at least
+    0: a ``bool`` or a value of another type raises ``TypeError``; a negative one, or one that is not finite as a float
+    (an infinity, a NaN, an ``int`` or ``Fraction`` beyond the largest float), ``ValueError``.
 
     The network and the racks do not change during a run (W16), so ``N_B``, ``t_B`` and the distances behind it are
     computed at the first question a plant asks and kept, in a dict keyed by that plant's view (its coordinator's one
@@ -231,7 +233,7 @@ class AssignAtRetrievalStart:
 
     listens: frozenset[StrEnum] = AREA_ASSIGNMENT_TRIGGERS
 
-    def __init__(self, margin_factor: float | Decimal | Fraction = 0.0, margin: float | Decimal | Fraction = 0) -> None:
+    def __init__(self, margin_factor: float | Decimal | Fraction = 1.0, margin: float | Decimal | Fraction = 0) -> None:
         self.margin_factor = _non_negative("margin_factor", "a real number", margin_factor)
         self.margin = _non_negative("margin", "a real number of seconds", margin)
         self._kept: dict[PlantView, tuple[int, float]] = {}
@@ -245,9 +247,16 @@ class AssignAtRetrievalStart:
         for order in sorted(view.eligible(), key=lambda order: (order.appointment, order.sequence)):
             start = self.start(view, order)
             if start <= now:
-                return AssignArea(order, free[0])
+                return AssignArea(order, self.area(view, free))
             later.append(start)
         return Wait(until=min(later)) if later else None
+
+    @staticmethod
+    def area(view: PlantView, free: tuple[StagingArea, ...]) -> StagingArea:
+        """Of the free areas `free` (by dock, then area), the first whose dock has the least committed work: the fewest
+        orders of ``view.orders()`` (issued, not departed) assigned to it (W111)."""
+        committed = Counter(order.dock for order in view.orders() if order.dock is not None)
+        return min(free, key=lambda area: committed[view.dock_of(area)])
 
     def start(self, view: PlantView, order: ShippingOrder) -> float:
         """``start(o)`` of `order` in the plant of `view`:

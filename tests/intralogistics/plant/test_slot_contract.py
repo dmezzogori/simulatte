@@ -567,6 +567,7 @@ def _answers(view: PlantView) -> Iterator[tuple[str, Any]]:
         yield "stock", view.stock(sku)
     for area in areas:
         yield "order_of", view.order_of(area)
+        yield "dock_of", view.dock_of(area)
     for dock in docks:
         yield "dock_queue", view.dock_queue(dock)
     for truck in trucks:

@@ -357,6 +357,10 @@ class PlantView(View):
         """The order `area` holds, or None for a free area."""
         return self._plant.order_of(area)
 
+    def dock_of(self, area: StagingArea) -> Dock:
+        """The dock `area` belongs to (A-01, W111)."""
+        return self._plant.dock_of(area)
+
     def drop_position(self, order: ShippingOrder) -> Position | None:
         """The position the next B mission of `order` may drop off at (A-31): the first expected position of its
         sequence, in its open column, whose drop-off for the order has not happened (so neither used nor holding its
