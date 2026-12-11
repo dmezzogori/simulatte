@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import heapq
 import math
+import warnings
 from dataclasses import dataclass
+from decimal import ROUND_FLOOR, Decimal
 from fractions import Fraction
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, cast
@@ -326,9 +328,11 @@ def build_plant(
     component, a node, or under ``congestion`` a zone or a segment (they share one namespace), or starts
     with ``truck-order-``, the prefix of the trucks the plant admits during the run (T-03); and, for the charging
     slot ``EnergyAware`` by its registry name (built with no ``reserve``), ``RuntimeError`` when a plant has set its
-    reserve already and ``ValueError`` when the reserve this plant needs is not below the slot's ``until``; the slot
-    takes that reserve once the plant is built (W97, :func:`_named_reserve`; 0 with an inactive battery). The
-    environment's seed is used, never ``run.seed`` (W51).
+    reserve already and ``ValueError`` when the reserve this plant needs is not below the slot's ``until`` (its message
+    gives ``E_max``, the bound's metres with D, W and the bed, and the least ``E_max`` that passes, or the ``until`` to
+    raise when that is the small term, W109); the slot takes that reserve once the plant is built (W97,
+    :func:`_named_reserve`; 0 with an inactive battery), and a reserve above half of ``until`` builds the plant and
+    warns with a :class:`BatteryWarning` (W105). The environment's seed is used, never ``run.seed`` (W51).
 
     Then it declares the network (``plant_network(...).explicit()``) and builds, every component before activation:
 
@@ -411,16 +415,73 @@ def build_plant(
     # W97: EnergyAware by its name takes the plant's reserve, checked before the build and taken once it succeeded
     charging._check_unset()
     reserve = _named_reserve(builder.network, c) if c.energy.battery == "active" else 0.0
-    if not reserve < charging.until:
+    until = charging.until
+    if not reserve < until:
         raise ValueError(
             f"build_plant: EnergyAware by its name needs a reserve of {reserve:.4g} of E_max in this plant (W97), "
-            f"not below its until={charging.until}: the battery is too small for a move, a mission and the way to "
-            "a station over this network; give EnergyAware a reserve of your own or a larger E_max; nothing was "
-            "built"
+            f"not below its until={until}: {_reserve_terms(builder.network, c)}; "
+            + (
+                f"until={until} is the small term: raise until to {_least_above(reserve)} or more (at most 1); "
+                f"with until={until} the least E_max that passes is {_least_above(reserve * _e_max(c) / until)} kWh"
+                if reserve < 1.0
+                else "the battery is too small for this plant: the least E_max that passes with "
+                f"until={until} is {_least_above(reserve * _e_max(c) / until)} kWh"
+            )
+            + "; or give EnergyAware a reserve of your own; nothing was built"
         )
     plant = builder.build()
     charging._derive(reserve)
+    if reserve > until / 2:  # W105, I4: built, but a battery too small to run at
+        warnings.warn(
+            f"build_plant: EnergyAware by its name derived a reserve of {reserve:.4g} of E_max, more than half of "
+            f"its until={until} (W97): {_reserve_terms(builder.network, c)}; the vehicles keep more of each charge "
+            "in reserve than they work with, and their traffic to and from the stations can deadlock: "
+            + (
+                f"until={until} is the small term: raise until to {_least_above(2 * reserve)} or more (at most 1)"
+                if 2 * reserve < 1.0
+                else f"the battery of {c.energy.E_max} kWh is too small to run at; the least E_max that keeps the "
+                f"reserve at half of until or below is {_least_above(2 * reserve * _e_max(c) / until)} kWh"
+            ),
+            BatteryWarning,
+            stacklevel=2,
+        )
     return plant
+
+
+class BatteryWarning(UserWarning):
+    """``build_plant`` built a plant whose battery is too small to run at (W105): the reserve that ``EnergyAware`` by
+    its name derives from the plant (W97) is more than half of its ``until``. The threshold of refusal, a reserve not
+    below ``until``, is not a size to run at: in the plant of ``examples/plant_realistic.py`` a battery of 0.05 kWh,
+    whose reserve is 0.79 of ``until``, deadlocked under ``StandardTrafficPolicy`` in the runs measured (the plant
+    guide). The warning names the least ``E_max`` that keeps
+    the reserve at half of ``until`` or below, or ``until`` when it is the small term; filter it by its category."""
+
+
+def _e_max(c: PlantConfig) -> float:
+    return float(exact(c.energy.E_max))  # ty: ignore[invalid-argument-type]
+
+
+def _least_above(value: float) -> str:
+    """The least number of four significant digits above `value` (positive), as text: the least ``E_max`` or ``until``
+    that passes a strict bound, printed."""
+    exact_value = Decimal(value)  # the float's exact binary value
+    step = Decimal(1).scaleb(exact_value.adjusted() - 3)
+    least = ((exact_value / step).to_integral_value(rounding=ROUND_FLOOR) + 1) * step
+    return f"{least.normalize():f}"
+
+
+def _reserve_terms(network: PlantNetwork, c: PlantConfig) -> str:
+    """The derivation of the named reserve in words (W97, W109): the metres of the bound and their terms, the energy
+    at the plant's consumption, and ``E_max``."""
+    outside, way = _travel_terms(network)
+    bed = float(TRUCK_BED_LENGTH)
+    metres = 4.0 * (outside + 2.0 * way) + bed
+    per_metre = c.energy.consumption_by_meter
+    return (
+        f"the energy of {metres:.1f} m, 4 x (D + 2 x W) + bed with D {outside:.1f} m, W {way:.1f} m and the bed "
+        f"{bed:.1f} m, {float(exact(per_metre)) * metres:.4g} kWh at {per_metre} kWh a metre, "  # ty: ignore[invalid-argument-type]
+        f"against E_max {c.energy.E_max} kWh"
+    )
 
 
 class _Builder:
@@ -703,7 +764,13 @@ def _named_reserve(network: PlantNetwork, c: PlantConfig) -> float:
 
 def _travel_bound(network: PlantNetwork) -> float:
     """The longest travel of a vehicle over `network` on the routes of ``ShortestDistanceRouter`` (W97), in metres:
-    ``D + 2 * W``, by arc length.
+    ``D + 2 * W``, by arc length (:func:`_travel_terms`)."""
+    outside, way = _travel_terms(network)
+    return outside + 2.0 * way
+
+
+def _travel_terms(network: PlantNetwork) -> tuple[float, float]:
+    """``(D, W)`` of the longest travel over `network` (W97), in metres, by arc length.
 
     A travel is composed by ``lane_route``: the way out of the row the vehicle stands in, by the side it entered, a
     route outside the rows, which avoids every node of a row but the travel's own way out and way in, and the way into
@@ -743,7 +810,7 @@ def _travel_bound(network: PlantNetwork) -> float:
                     reached[target] = further
                     pushed += 1
                     heapq.heappush(heap, (further, pushed, target))
-    return outside + 2.0 * way
+    return outside, way
 
 
 def _vehicle_type(key: str, vehicle: VehicleConfig, c: PlantConfig, *, lifts: bool) -> AGVType:

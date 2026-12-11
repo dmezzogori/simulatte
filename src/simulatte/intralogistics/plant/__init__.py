@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from simulatte.intralogistics.plant.builder import (
     SLOT_NAMES,
+    BatteryWarning,
     Plant,
     Preflight,
     PreflightError,
@@ -195,6 +196,7 @@ __all__ = [
     "BatchAssigned",
     "BatchCompleted",
     "BatchState",
+    "BatteryWarning",
     "Box",
     "BuiltinDemand",
     "BuiltinGenerator",

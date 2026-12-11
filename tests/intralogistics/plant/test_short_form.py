@@ -64,8 +64,18 @@ def test_the_short_form_writes_the_documented_values() -> None:
     changed = Profiles.automatic(profile_count=3, profile_seed=7, mono_sku_percentage=30, class_share_ratio=1)
     assert (changed.profile_count, changed.profile_seed) == (3, 7)
     assert (changed.mono_sku_percentage, changed.class_share_ratio) == (30, 1)
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match=r"^Profiles\.automatic\(\) sets profile_mode to 'automatic'"):
         Profiles.automatic(profile_mode="manual")
+
+
+def test_the_short_form_names_itself_in_its_errors() -> None:
+    """W98, W109: a keyword that is no field of :class:`Profiles` is refused by ``Profiles.automatic``, which names
+    itself and not the constructor it calls (``Profiles.__init__``)."""
+    unexpected = r"^Profiles\.automatic\(\) got an unexpected keyword argument 'profile_cuont'"
+    with pytest.raises(TypeError, match=unexpected + r"; did you mean 'profile_count'\?$"):
+        Profiles.automatic(profile_cuont=3)
+    with pytest.raises(TypeError, match=r"^Profiles\.automatic\(\) got an unexpected keyword argument 'colour'$"):
+        Profiles.automatic(colour="red")
 
 
 def test_the_short_form_is_given_and_the_rest_default() -> None:

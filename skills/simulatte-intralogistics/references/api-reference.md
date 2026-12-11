@@ -986,7 +986,8 @@ The companion's reference scenarios are public (W98): `sr01_config()`, `sr02_con
 and `FixedComposer` (with `FixedComposer.record(*pairs)`, the record of a fixed composition) is the composer they name, used as
 `builtin_demand(composer=FixedComposer())`. `Profiles.automatic(*, profile_count=4, code_shares=..., pallet_shares=...,
 profiles_per_sku_min=1, profiles_per_sku_max=2, profile_seed=9960710, **fields)` is the short form of the demand: a composition
-in automatic mode with those values written into the record (origin given); `Profiles(profile_mode="automatic")` alone is refused.
+in automatic mode with those values written into the record (origin given; a keyword that is no field of `Profiles`, or
+`profile_mode`, raises `TypeError` naming `Profiles.automatic()`); `Profiles(profile_mode="automatic")` alone is refused.
 `concentration_mode` defaults to `simplified` (origin default); `advanced` must be named, and manual profiles that give an
 `alpha` with no mode named are refused by `validate` (X-04; an `alpha` written by `prepare_demand` is exempt).
 
@@ -1227,7 +1228,7 @@ filled by default, and `build_plant` raises `PreflightError`). A reference polic
 | `missions_ab` | `OldestRequestNearestVehicle` (one active mission per aisle and per row, oldest open request first, W88's reservation) |
 | `missions_c` | `ByAssignmentNearestVehicle` (one active mission per row) |
 | `rest` | `NearestParking` (not `StayInPlace`, W75) |
-| `charging` | `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(until=1.0)` by name, which takes the reserve `build_plant` derives from the plant (W97: the energy of `4 x (D + 2 x W)` m plus the truck's bed over `E_max`, refused with `ValueError` when not below `until`); `EnergyAware(reserve=0.0)` as an object keeps the class's reserve of 0 |
+| `charging` | `ThresholdThenFull(threshold=0.2, until=1.0)`, `EnergyAware(until=1.0)` by name, which takes the reserve `build_plant` derives from the plant (W97: the energy of `4 x (D + 2 x W)` m plus the truck's bed over `E_max`, refused with `ValueError` when not below `until`, with the bound's terms and the least `E_max` that passes; above half of `until` it builds and warns with `BatteryWarning`, W105); `EnergyAware(reserve=0.0)` as an object keeps the class's reserve of 0 |
 | `traffic` | `WaitOnly`, `StandardTrafficPolicy` |
 | `routing` | `ShortestDistanceRouter`, `FastestRouter`, `CongestionAwareRouter` |
 
@@ -1263,7 +1264,8 @@ ends every duration-based KPI is absent.
 `area.freed`, `commitment.made`, `commitment.released`, `truck.yard_arrived`, `truck.admitted`, `dedication.started`,
 `dedication.ended` (classes in `simulatte.intralogistics.plant.events`, exported by the package). The four production
 events change the state of the `production_line` entity (`state`, `batch`, `since`, `until`). The plant's coordinator,
-id `coordinator`, is of kind `plant_coordinator` (W100): besides the open transport `requests` it records `yard` (the
+id `coordinator`, is of kind `plant_coordinator` (W100; a `Coordinator` subclass of a kind of its own takes the request
+events' touches of `coordinator` through `simulatte.entities.base_kinds`, W109): besides the open transport `requests` it records `yard` (the
 trucks waiting, each `{order, arrival}`), `orders` (the open orders by id, each with its `state`, times, `quantity`,
 `staged`, `loaded`, `area`, `dock`, `truck`) and the counts `completed` and `completed_late` since the start of the
 run. The order events, `area.freed`, `truck.yard_arrived` and `truck.admitted` change that state; `order.staged` and

@@ -138,7 +138,9 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `parking.released`, `run.failed`. The state of a vehicle records its `pallet`, `mission` and `queue`; a buffer records its
   `pallets`, `skus`, `reserved`, `exits` and `capacity`; a coordinator records its open `requests`. The plant model adds
   `order.staged` and `order.loaded` (a pallet dropped off in an order's staging area, and into its truck), and
-  `request.opened` and `request.closed` touch the `requests` of both coordinator kinds.
+  `request.opened` and `request.closed` touch the `requests` of both coordinator kinds. An entity class with a kind of its own
+  takes the touches declared for the kinds of the classes it derives from (`simulatte.entities.base_kinds`), so a
+  `Coordinator` subclass of its own kind opens and closes requests in debug mode (W109); the catalog is unchanged.
 - **`build_simple_system`** returns a `SimpleSystem` (`coordinator`, `fleet`, `agvs`, `source`, `sink`,
   `charging_station`, `parking_area`, `graph`) built on two buffers; `system.transfer(sku)` opens a request and raises
   `ValueError` naming the SKU and the source when the source has no pallet of it left.
@@ -248,7 +250,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
 - A short form of the built-in demand and public reference configurations (W98). `Profiles.automatic(...)` is a composition
   in automatic mode with every value it needs given (four profiles, code shares 0.2, 0.3 and 0.5, pallet shares 0.5, 0.3 and
   0.2, `profile_seed` 9960710, each a keyword), written into the record with origin given; `Profiles(profile_mode=
-  "automatic")` alone is refused as before. `concentration_mode` defaults to `simplified`; `advanced` must be named, and
+  "automatic")` alone is refused as before; a keyword that is no field of `Profiles`, or `profile_mode`, raises `TypeError`
+  naming `Profiles.automatic()` (W109). `concentration_mode` defaults to `simplified`; `advanced` must be named, and
   profiles of your own that give an `alpha` with no mode named are refused by validation (X-04), so that the default never
   discards a concentration you gave. The companion's reference scenarios are importable: `sr01_config()`, `sr02_config()`,
   `sr03a_config()`, `sr03b_config()` and `sr04_config()` return a new `PlantConfig` each (test data, not a recommended
@@ -287,7 +290,11 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     bounded on the network, with the truck's bed: a mission given to a vehicle on a rest move is not seen by its check
     before a mission, and with the class's reserve of 0 it emptied a battery in 9 of the 278 legality worlds that drew
     it, against none with the derived reserve. A battery too small for that reserve is refused by `build_plant`
-    (`ValueError`). `EnergyAware()` given as an object keeps the reserve of 0; give it a reserve of your own when
+    (`ValueError`, whose message gives `E_max`, the bound's metres with D, W and the bed, and the least `E_max` that
+    passes, or the `until` to raise when that is the small term, W109). The threshold of refusal is not a size to run at:
+    a derived reserve above half of `until` builds the plant and warns with a `BatteryWarning` that the battery is too
+    small to run at (W105; in the realistic plant, 0.05 kWh, a reserve of 0.79, deadlocked under
+    `StandardTrafficPolicy`). `EnergyAware()` given as an object keeps the reserve of 0; give it a reserve of your own when
     vehicles make rest or make-way moves between charges.
 - Plant examples and the plant tutorial (W94). `plant_mini.py` is a first plant that is copied and run as it stands: SR-01's
   plant and orders, the reference set by name, three hours, recorded for Studio; the plant guide's first plant is the same

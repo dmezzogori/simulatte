@@ -14,6 +14,7 @@ estimates, station capacities) is never stored (X-14).
 from __future__ import annotations
 
 import dataclasses
+import difflib
 import functools
 import json
 import types
@@ -341,7 +342,18 @@ class Profiles(_Node):
 
         A demand needs SKUs: with ``DemandConfig(composition=Profiles.automatic())`` its 100 SKUs and the other demand
         defaults of §2.2 apply. ``prepare_demand(config)`` then constructs and calibrates the profiles; nothing here
-        draws or validates."""
+        draws or validates. A keyword that is no field of :class:`Profiles`, or ``profile_mode``, raises ``TypeError``
+        naming this method."""
+        for name in fields:
+            if name == "profile_mode":
+                raise TypeError(
+                    "Profiles.automatic() sets profile_mode to 'automatic'; for manual profiles, build "
+                    "Profiles(profile_mode='manual', ...)"
+                )
+            if name not in _PROFILES_FIELDS:
+                close = difflib.get_close_matches(name, sorted(_PROFILES_FIELDS), n=1)
+                hint = f"; did you mean {close[0]!r}?" if close else ""
+                raise TypeError(f"Profiles.automatic() got an unexpected keyword argument {name!r}{hint}")
         return cls(
             profile_count=profile_count,
             profile_mode="automatic",
@@ -352,6 +364,9 @@ class Profiles(_Node):
             profile_seed=profile_seed,
             **fields,
         )
+
+
+_PROFILES_FIELDS = frozenset(f.name for f in dataclasses.fields(Profiles))
 
 
 @dataclass(frozen=True)

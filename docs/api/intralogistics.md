@@ -785,6 +785,11 @@ A `PlantConfig` is a frozen tree of the dataclasses below, read from and written
       heading_level: 3
       members: false
 
+::: simulatte.intralogistics.plant.BatteryWarning
+    options:
+      heading_level: 3
+      members: false
+
 ::: simulatte.intralogistics.plant.Plant
     options:
       heading_level: 3
