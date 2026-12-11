@@ -153,7 +153,7 @@ def test_the_start_counts_rounds_of_b_missions_column_by_column(quantity: int, r
     release 0) is assignable from ``2000 - rounds x 47.5``: at that instant, not one ulp before."""
     start = 2000.0 - (rounds * T_B + 0.0)
     first = order(1, 2000.0, 0.0, quantity)
-    rule = AssignAtRetrievalStart()
+    rule = AssignAtRetrievalStart(margin_factor=0)
     before = decide(rule, HandView(math.nextafter(start, -math.inf), (first,)))
     assert before == Wait(until=start)
     assert assigned(decide(rule, HandView(start, (first,)))) == (first, "area-a")
@@ -163,7 +163,7 @@ def test_the_terms_are_the_longest_routes_and_the_top_level_and_are_kept() -> No
     """``t_B`` = 47.5 s (:data:`T_B`); with ``N_B`` 1 an order of 6 takes 6 rounds, 285 s. The distances are asked once,
     at the first question, and kept for the view: a second question asks none; another view is a plant of its own and
     is asked again (its ``N_B`` read again too)."""
-    rule = AssignAtRetrievalStart()
+    rule = AssignAtRetrievalStart(margin_factor=0)
     first = order(1, 1000.0, 0.0)
     view = HandView(0.0, (first,), n_b=1)
     assert decide(rule, view) == Wait(until=1000.0 - (6 * T_B + 0.0))
@@ -180,9 +180,37 @@ def test_the_terms_are_the_longest_routes_and_the_top_level_and_are_kept() -> No
 def test_the_margin_moves_the_start_earlier() -> None:
     """``margin`` 100: order (appointment 1000, release 0, q 6, ``N_B`` 2) starts at 1000 - (190 + 100) = 710."""
     first = order(1, 1000.0, 0.0)
-    assert decide(AssignAtRetrievalStart(margin=100), HandView(0.0, (first,))) == Wait(until=1000.0 - (4 * T_B + 100.0))
-    assert decide(AssignAtRetrievalStart(margin=Decimal("100")), HandView(0.0, (first,))) == Wait(until=710.0)
-    assert decide(AssignAtRetrievalStart(margin=Fraction(200, 2)), HandView(0.0, (first,))) == Wait(until=710.0)
+    assert decide(AssignAtRetrievalStart(margin_factor=0, margin=100), HandView(0.0, (first,))) == Wait(
+        until=1000.0 - (4 * T_B + 100.0)
+    )
+    assert decide(AssignAtRetrievalStart(margin_factor=0, margin=Decimal("100")), HandView(0.0, (first,))) == Wait(
+        until=710.0
+    )
+    assert decide(AssignAtRetrievalStart(margin_factor=0, margin=Fraction(200, 2)), HandView(0.0, (first,))) == Wait(
+        until=710.0
+    )
+
+
+def test_the_margin_factor_scales_the_window() -> None:
+    """W103: the margin is ``margin_factor x T_B(q)``, evaluated with the window as written,
+    ``(T_B(q) + margin_factor x T_B(q)) + margin``. ``N_B`` 2, appointment 1000, release 0: q 6 (4 rounds, 190 s) with
+    factor 0.5 starts at 1000 - (190 + 95) = 715, and 705 with ``margin`` 10 more; q 3 (2 rounds, 95 s) at
+    1000 - (95 + 47.5) = 857.5; a ``Decimal`` or ``Fraction`` factor is the same float. Factor 0 is W96's start."""
+    six, three = order(1, 1000.0, 0.0), order(2, 1000.0, 0.0, 3)
+    for factor in (0.5, Decimal("0.5"), Fraction(1, 2)):
+        rule = AssignAtRetrievalStart(margin_factor=factor)
+        assert rule.margin_factor == 0.5 and rule.margin == 0.0
+        assert (
+            decide(rule, HandView(0.0, (six,)))
+            == Wait(until=1000.0 - (4 * T_B + 0.5 * (4 * T_B) + 0.0))
+            == Wait(until=715.0)
+        )
+        assert decide(rule, HandView(0.0, (three,))) == Wait(until=857.5)
+    both = AssignAtRetrievalStart(margin_factor=0.5, margin=10)
+    assert decide(both, HandView(0.0, (six,))) == Wait(until=705.0)
+    assert decide(AssignAtRetrievalStart(margin_factor=0), HandView(0.0, (six,))) == Wait(
+        until=1000.0 - (4 * T_B + 0.0)
+    )
 
 
 def test_a_start_before_the_release_is_the_release() -> None:
@@ -190,7 +218,7 @@ def test_a_start_before_the_release_is_the_release() -> None:
     start is its release: ``Wait`` until 900 at 0, assigned at 900 (assignable at once from its release, as under
     ``AssignAtRelease``)."""
     first = order(1, 1000.0, 900.0)
-    rule = AssignAtRetrievalStart()
+    rule = AssignAtRetrievalStart(margin_factor=0)
     assert decide(rule, HandView(0.0, (first,))) == Wait(until=900.0)
     released = AssignAtRelease().decide(HandView(900.0, (first,)))  # ty: ignore[invalid-argument-type]
     assert assigned(decide(rule, HandView(900.0, (first,)))) == assigned(released) == (first, "area-a")
@@ -205,7 +233,7 @@ def test_the_order_of_service_and_the_wait() -> None:
     - Two orders past their start at once: the earlier appointment first; equal appointments, the smaller sequence.
     - No free area: None, whatever the orders; no eligible order: None."""
     small, large = order(1, 1000.0, 0.0, 3), order(2, 1050.0, 0.0, 6)
-    rule = AssignAtRetrievalStart()
+    rule = AssignAtRetrievalStart(margin_factor=0)
     assert decide(rule, HandView(0.0, (large, small))) == Wait(until=860.0)
     assert assigned(decide(rule, HandView(860.0, (small, large)))) == (large, "area-a")
     assert assigned(decide(rule, HandView(905.0, (small,), free=("area-b", "area-c")))) == (small, "area-b")
@@ -216,10 +244,11 @@ def test_the_order_of_service_and_the_wait() -> None:
     assert decide(rule, HandView(950.0, ())) is None
 
 
+@pytest.mark.parametrize("parameter", ["margin", "margin_factor"])
 @pytest.mark.parametrize("margin", [True, None, "3", 1j])
-def test_a_margin_that_is_not_a_real_number_is_a_type_error(margin: Any) -> None:
-    with pytest.raises(TypeError, match="AssignAtRetrievalStart: margin"):
-        AssignAtRetrievalStart(margin=margin)
+def test_a_margin_that_is_not_a_real_number_is_a_type_error(parameter: str, margin: Any) -> None:
+    with pytest.raises(TypeError, match=f"AssignAtRetrievalStart: {parameter} must be"):
+        AssignAtRetrievalStart(**{parameter: margin})
 
 
 @pytest.mark.parametrize(
@@ -237,9 +266,10 @@ def test_a_margin_that_is_not_a_real_number_is_a_type_error(margin: Any) -> None
         Fraction(10**400),
     ],
 )
-def test_a_negative_or_infinite_margin_is_a_value_error(margin: Any) -> None:
-    with pytest.raises(ValueError, match="AssignAtRetrievalStart: margin"):
-        AssignAtRetrievalStart(margin=margin)
+@pytest.mark.parametrize("parameter", ["margin", "margin_factor"])
+def test_a_negative_or_infinite_margin_is_a_value_error(parameter: str, margin: Any) -> None:
+    with pytest.raises(ValueError, match=f"AssignAtRetrievalStart: {parameter} must be finite"):
+        AssignAtRetrievalStart(**{parameter: margin})
 
 
 def test_no_route_between_the_rack_and_staging_is_a_value_error() -> None:
@@ -248,7 +278,7 @@ def test_no_route_between_the_rack_and_staging_is_a_value_error() -> None:
     view = HandView(0.0, (order(1, 1000.0, 0.0),))
     view.distance = lambda origin, destination, *, loaded=False: math.inf  # ty: ignore[invalid-assignment]
     with pytest.raises(ValueError, match="AssignAtRetrievalStart: no route"):
-        decide(AssignAtRetrievalStart(), view)
+        decide(AssignAtRetrievalStart(margin_factor=0), view)
 
 
 def test_a_configuration_without_n_b_is_a_value_error() -> None:
@@ -257,7 +287,7 @@ def test_a_configuration_without_n_b_is_a_value_error() -> None:
     view = HandView(0.0, (order(1, 1000.0, 0.0),))
     view.config.fleets.N_B = None
     with pytest.raises(ValueError, match="AssignAtRetrievalStart: the configuration has no N_B"):
-        decide(AssignAtRetrievalStart(), view)
+        decide(AssignAtRetrievalStart(margin_factor=0), view)
     assert view.asked == 0
 
 
@@ -275,8 +305,8 @@ def test_the_registry_names_it_and_its_module_reads_only_what_a_policy_may() -> 
 class Recorded(AssignAtRetrievalStart):
     """``AssignAtRetrievalStart`` that records each answer with its instant."""
 
-    def __init__(self, margin: float = 0) -> None:
-        super().__init__(margin)
+    def __init__(self, margin_factor: float = 0, margin: float = 0) -> None:
+        super().__init__(margin_factor, margin)
         self.answers: list[tuple[float, AssignArea | Wait | None]] = []
 
     def decide(self, view: PlantView) -> AssignArea | Wait | None:

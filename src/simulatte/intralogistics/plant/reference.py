@@ -169,13 +169,30 @@ class AssignAtRelease:
         return Wait(until=min(later)) if later else None
 
 
+def _non_negative(name: str, kind: str, value: object) -> float:
+    """`value` as a float: an ``int``, ``float``, ``Decimal`` or ``Fraction`` (``TypeError`` otherwise, and for a
+    ``bool``), finite as a float and at least 0 (``ValueError`` otherwise)."""
+    if isinstance(value, bool) or not isinstance(value, int | float | Decimal | Fraction):
+        raise TypeError(
+            f"AssignAtRetrievalStart: {name} must be {kind} (int, float, Decimal or Fraction), not {value!r}"
+        )
+    try:
+        found = float(value)
+    except OverflowError:  # an int or Fraction beyond the floats: not finite as a float
+        found = math.inf
+    if not math.isfinite(found) or found < 0:
+        raise ValueError(f"AssignAtRetrievalStart: {name} must be finite and at least 0, not {value!r}")
+    return found
+
+
 class AssignAtRetrievalStart:
-    """Area assignment (§15, W96, A-10, A-11, F-24), no draw: as :class:`AssignAtRelease`, with each order's release
-    replaced by the instant at which its retrieval must start, so that its pallets wait in the rack until then.
+    """Area assignment (§15, W96, W103, A-10, A-11, F-24), no draw: as :class:`AssignAtRelease`, with each order's
+    release replaced by the instant at which its retrieval must start, with a margin, so that its pallets wait in the
+    rack until then.
 
-    For an eligible order ``o`` (``view.eligible()``)::
+    For an eligible order ``o`` (``view.eligible()``) of ``q = o.quantity`` pallets::
 
-        start(o)  = max(o.release, o.appointment - (T_B(o.quantity) + margin))
+        start(o)  = max(o.release, o.appointment - (T_B(q) + margin_factor * T_B(q) + margin))
         T_B(q)    = rounds(q) * t_B
         rounds(q) = sum over the columns j = 1 .. ceil(q / 3) of ceil(min(3, q - 3 * (j - 1)) / N_B)
         t_B       = d_empty / v_unloaded_B + d_load / v_loaded_B + t_pickup_base_B
@@ -195,9 +212,13 @@ class AssignAtRetrievalStart:
     the release, so no order is assigned before ``AssignAtRelease`` could assign it. The estimate aims at having the
     order staged by its appointment and does not guarantee it, nor punctuality (companion §15).
 
-    `margin` is in seconds, 0 by default: an ``int``, ``float``, ``Decimal`` or ``Fraction``, finite and at least 0. A
-    ``bool`` or a value of another type raises ``TypeError``; a negative one, or one that is not finite as a float (an
-    infinity, a NaN, an ``int`` or ``Fraction`` beyond the largest float), ``ValueError``.
+    `margin_factor` is dimensionless, 0.0 by default, the reference set's (W103: the smallest factor of 0, 0.25, 0.5
+    and 1 whose late share and mean yard wait are within noise of :class:`AssignAtRelease`'s in SR-01, SR-03A, SR-04
+    and the realistic plant, companion §15): the order's margin is ``margin_factor * T_B(q)``, a multiple of its own
+    nominal retrieval time. `margin` is an absolute term in
+    seconds added to it, 0 by default. Each is an ``int``, ``float``, ``Decimal`` or ``Fraction``, finite and at least
+    0: a ``bool`` or a value of another type raises ``TypeError``; a negative one, or one that is not finite as a float
+    (an infinity, a NaN, an ``int`` or ``Fraction`` beyond the largest float), ``ValueError``.
 
     The network and the racks do not change during a run (W16), so ``N_B``, ``t_B`` and the distances behind it are
     computed at the first question a plant asks and kept, in a dict keyed by that plant's view (its coordinator's one
@@ -210,19 +231,9 @@ class AssignAtRetrievalStart:
 
     listens: frozenset[StrEnum] = AREA_ASSIGNMENT_TRIGGERS
 
-    def __init__(self, margin: float | Decimal | Fraction = 0) -> None:
-        if isinstance(margin, bool) or not isinstance(margin, int | float | Decimal | Fraction):
-            raise TypeError(
-                f"AssignAtRetrievalStart: margin must be a real number of seconds (int, float, Decimal or Fraction), "
-                f"not {margin!r}"
-            )
-        try:
-            value = float(margin)
-        except OverflowError:  # an int or Fraction beyond the floats: not finite as a float
-            value = math.inf
-        if not math.isfinite(value) or value < 0:
-            raise ValueError(f"AssignAtRetrievalStart: margin must be finite and at least 0, not {margin!r}")
-        self.margin = value
+    def __init__(self, margin_factor: float | Decimal | Fraction = 0.0, margin: float | Decimal | Fraction = 0) -> None:
+        self.margin_factor = _non_negative("margin_factor", "a real number", margin_factor)
+        self.margin = _non_negative("margin", "a real number of seconds", margin)
         self._kept: dict[PlantView, tuple[int, float]] = {}
 
     def decide(self, view: PlantView) -> AssignArea | Wait | None:
@@ -239,14 +250,15 @@ class AssignAtRetrievalStart:
         return Wait(until=min(later)) if later else None
 
     def start(self, view: PlantView, order: ShippingOrder) -> float:
-        """``start(o)`` of `order` in the plant of `view`: ``max(release, appointment - (T_B(quantity) + margin))``."""
+        """``start(o)`` of `order` in the plant of `view`:
+        ``max(release, appointment - (T_B(q) + margin_factor * T_B(q) + margin))``."""
         n_b, t_b = self._terms(view)
         rounds = 0
         for column in range(-(-order.quantity // 3)):
             rows = min(3, order.quantity - 3 * column)
             rounds += -(-rows // n_b)
         t_b_q = rounds * t_b
-        return max(order.release, order.appointment - (t_b_q + self.margin))
+        return max(order.release, order.appointment - (t_b_q + self.margin_factor * t_b_q + self.margin))
 
     def _terms(self, view: PlantView) -> tuple[int, float]:
         """``N_B`` and ``t_B`` of the plant of `view`, computed at its first question and kept."""
