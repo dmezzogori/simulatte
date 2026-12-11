@@ -109,7 +109,7 @@ For example:
                                            capacity 2
 ```
 
-Here `J~C1`, `C1~C2` and `C2~K` with the interior nodes `C1` and `C2` form `corridor:C1`, between the ports `J` (three neighbours) and `K` (capacity 2). `BAY` and `X` form a branch with root `J`; `PARK` and `OUT` are branches of one node, with roots `J` and `K`. For an AGV at `C2` travelling to `BAY`, the claim for the leg from `C1` to `J` also covers the legs to `X` and `BAY`, because `J` is the root of their branch: the AGV does not leave the corridor until the branch is free.
+Here `C1~J`, `C1~C2` and `C2~K` with the interior nodes `C1` and `C2` form `corridor:C1`, between the ports `J` (three neighbours) and `K` (capacity 2). `BAY` and `X` form a branch with root `J`; `PARK` and `OUT` are branches of one node, with roots `J` and `K`. For an AGV at `C2` travelling to `BAY`, the claim for the leg from `C1` to `J` also covers the legs to `X` and `BAY`, because `J` is the root of their branch: the AGV does not leave the corridor until the branch is free.
 
 The same layout with two carts, the parking area, an explicit capacity on `K` and a zone that admits one vehicle at a time around `J`:
 

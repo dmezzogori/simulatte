@@ -255,8 +255,11 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `AssignAtRelease`, 3 of 30 two-day runs of SR-04 with four shared AB vehicles; no rule is added for it); the same
   1,000 worlds run with the area assignment drawn (456 draw the reference set's `AssignAtRetrievalStart`) had 5
   `WaitOnly` deadlocks, none under `StandardTrafficPolicy` and none illegal, 4 of them under `AssignAtRetrievalStart`,
-  one of them of a third shape: two vehicles on a two-place backbone node waiting for a rack aisle that a third, which
-  waits for a place on that node to leave by, holds; `StayInPlace` is not among the plant's
+  one of them `aisle_crossing` at a two-place node: two vehicles on a two-place backbone node waiting for a rack aisle
+  that a third, which waits for a place on that node to leave by, holds (it deadlocks under `AssignAtRelease` too, in
+  another world, and completes under `StandardTrafficPolicy`; over 300 fresh worlds `WaitOnly` deadlocked in 2 of 66
+  congested worlds under `AssignAtRelease` and 3 of 66 under `AssignAtRetrievalStart`, the standard policy in 0 of 82);
+  `StayInPlace` is not among the plant's
   named rest policies (every plant mission ends on a service node, where a `Stay` is invalid under congestion; the
   stock slot sends the vehicle to the standard search's node instead, and under free flow the rule is not checked);
   the length of a vehicle against the rows' junctions and last legs is not checked.
@@ -294,8 +297,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     held more than 6 of 96 pallets, and SR-04 under the new policy holds a mean of 45.6, 47.2 and 45.8 pallets against 13.7,
     14.7 and 15.2 over its three seeds. The estimate is not a bound: about a quarter of SR-04's orders are staged after their
     appointment (201 of the 778 staged on its first seed), none is late because its allowance is two hours, and where lateness is not zero it rises under `margin` 0
-    (the tutorial's experiment of ten replications: mean lateness 19.5, 16.9 and 16.8 s against 11.7, 10.0 and 10.2 s; SR-03A
-    under random demand, the 197 runs paired by seed that complete an order, 2.5 s against 1.8 s); a `margin` in seconds
+    (the tutorial's experiment of ten replications: mean lateness 19.5, 16.9 and 16.8 s against 11.7, 10.0 and 10.2 s; in SR-03A
+    under random demand no rise is established: +0.13 ± 0.61 s of mean lateness over 200 paired seeds); a `margin` in seconds
     starts each retrieval earlier. SR-03A's survey under it: 0 of 201 runs at constant demand and 0 of 200 under random
     demand failed or stood still. SR-04 under it has stuck waits where `AssignAtRelease` has none (3 on seed 20261129 to
     `t_1`; 1 on seed 20261129 and 3 on seed 20261131 in the reference table's runs of 7 days); the runs completed and none
@@ -351,9 +354,21 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     aisle, and the staging areas' values take S-30's nominal `T_B` (W107).
   - `plant_reference_table.py` shows each run's demand trace hash and does not write the traces, so a user on another
     platform cannot replay the table's demand; SR-04's drawn demand may differ there (W91).
+  - The reference policies' aisle rule counts a vehicle that stands on a cross-aisle node inside an aisle as out of it
+    (`PlantView.vehicle_aisle` reads the node a motion goes to), so a second mission can be given into an aisle that is
+    still occupied; it is the cause of the `aisle_crossing` deadlock of seed 9961320 under `WaitOnly`, and it predates
+    the reference set. The first question of `AssignAtRetrievalStart` computes `T_B(q)` and takes about 2.5 s in the
+    realistic plant; an instance that has been asked a question cannot be pickled, so build one for each run.
+  - `initial_charge=0.01` of a vehicle empties its battery at 13 s and is neither refused nor warned of; two of X-04's
+    messages do not name the cause well (a filled file whose origin is `default` with an `alpha` added by hand, and an
+    edited computed alpha).
+  - Studio's map: a vehicle's label can lie over a truck's filled trailer, a late staging area is not marked at the
+    fitted zoom, the yard is text and cannot be clicked, the Orders list is sorted by id, the legend does not show
+    staging areas, parking areas, charging stations, stands and production lines, and the offline player draws a box
+    for a trace with no KPIs (`{"kpis": {}}`).
 - **Windows (W95).** CI runs the intralogistics, layout and plant tests, the five plant examples as scripts and the docs'
   runnable blocks on Windows with CPython 3.12, 3.14 and 3.15 (the lane `release-windows`, two parts, no coverage, a limit
-  of 90 minutes set from its first run on 3.14 and 3.15). The installation page and the plant tutorial give the commands
+  of 85 minutes, the longest part measured in three runs times 1.45). The installation page and the plant tutorial give the commands
   in PowerShell, with a table of what differs from the POSIX ones; a step of the lane in PowerShell runs the tutorial's
   commands for a checkout (a project, the editable install, `Copy-Item`, an example and the here-string piped to
   `uv run python -`), and the docs tests execute the installation page's `record.py`. Text files are read and written as UTF-8: the layout schema and Studio's
@@ -361,7 +376,7 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   benchmarks that bound a run by wall-clock time in its own process (`plant_load.py`, `plant_deadlock_survey.py`,
   `plant_policy_safety.py`, `layout_safety.py`, `lane_safety.py`) use `SIGALRM` and run on POSIX only;
   `plant_reference_table.py` and `plant_realistic_seeds.py` run each seed in a spawned process that the parent
-  terminates at its limit (`benchmarks/bounded_runs.py`), so they run on Windows too, and their tests no longer skip
+  terminates at its limit and that ends itself when the parent is gone (`benchmarks/bounded_runs.py`), so they run on Windows too, and their tests no longer skip
   there. A run cut by the limit is listed as `cut` with no figures, since its process is stopped with what it had
   computed.
 - **Documentation.** Two guides, [Pallets, positions and missions](docs/guides/pallets-and-missions.md) and

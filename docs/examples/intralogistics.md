@@ -1793,7 +1793,7 @@ from simulatte.intralogistics.plant import (
 )
 
 # SR-01: one line, 24 rack slots, one dock, one vehicle per fleet, an order of 6 pallets (4 of S1, 2 of S2) per arrival.
-# Two overrides: an order every 900 s, not 600 s, which saturates the staging areas, and a run of three hours.
+# Two overrides: an order every 900 s, not 600 s (nominal staging utilisation 1.246), and a run of three hours.
 config = sr01_config().with_overrides(
     {"demand.order_interarrival_time": Dist.constant(900), "run.observation_duration": 3 * 3600}
 )
@@ -1859,7 +1859,7 @@ Demand trace: 5 orders, sha256:8f699a661d4af5e02f35504029f7be1f82d29e7a683255b43
 Failures: none
 ```
 
-Three of the five orders are complete at 3600 s. The nominal staging utilisation of 1.25 is SR-01's design: its two staging areas are saturated, so orders 3 to 5 wait for an area, and the scenario is accepted on its first order. Order 1 leaves at 2052.3 s, 347.7 s before its deadline. The 30 A and 30 B missions are the 30 pallets of the five orders, all of them produced and stored by the end; the 18 C missions are the pallets of the three trucks that were loaded.
+Three of the five orders are complete at 3600 s. The nominal staging utilisation of 1.25 is SR-01's design, counted with each area held from the release, and the scenario is accepted on its first order. Order 1 leaves at 2052.3 s, 347.7 s before its deadline. The 30 A and 30 B missions are the 30 pallets of the five orders, all of them produced and stored by the end; the 18 C missions are the pallets of the three trucks that were loaded.
 
 **Run it:**
 

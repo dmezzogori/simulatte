@@ -512,7 +512,14 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   (3 of 30 runs of the review's `sr04-shared` family under `WaitOnly`, none under the standard policy); the same
   relative formed once in the 1,000 legality worlds run again with the area assignment drawn (seed 9961320, three B
   vehicles, `AssignAtRetrievalStart`: two on the two-place node `B:1` wait for the zone of aisle `W0`, whose holder
-  waits for a place on `B:1` to leave by; the world completes under `AssignAtRelease`). This
+  waits for a place on `B:1` to leave by; the world completes under `AssignAtRelease` and under
+  `StandardTrafficPolicy`). It is the same mechanism under both area assignments: seed 7340110 forms it under
+  `AssignAtRelease` (a shared fleet of six; two vehicles on the two-place node `B:12` wait for the zone of aisle `W2`,
+  whose holder waits for a place on `B:12` to leave by; a deadlock at 1,422.65 s) and completes under
+  `AssignAtRetrievalStart` and under the standard policy; over 300 fresh worlds run under each policy
+  (`benchmarks/plant_policy_safety.py --worlds 300 --first 7340000 --no-invariants`, `--area-assignment` named) `WaitOnly`
+  deadlocked in 2 of 66 congested worlds under `AssignAtRelease` and 3 of 66 under `AssignAtRetrievalStart`, the
+  standard policy in 0 of 82 under either. This
   is infrastructure, not a rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock
   two vehicles inside an aisle, and `PlantInvariants` checks that no two vehicles are on the nodes of one aisle zone.
   `WaitOnly` stays the reference traffic policy (§15, W85); it does not make the plant free of deadlock, and the
@@ -1704,7 +1711,9 @@ h_max     = the largest view.level_height(s), over every rack slot s
   `FifoPallet`, `NearestPallet` and `LowestLevelPallet`, against 11.70, 10.02 and 10.21 s; in SR-03A's survey under
   random demand, over the 197 runs paired by seed that complete an order, 2.54 s against 1.82 s (a paired difference of
   0.73 s, 95 % interval about ± 0.55 s; higher in 15 runs, lower in 2), the late share 0.019 against 0.017 (not
-  distinguishable), and the B mission time 59.8 s against 53.1 s (longer in 199 of 200 runs). W96 kept no margin (the
+  distinguishable), and the B mission time 59.8 s against 53.1 s (longer in 199 of 200 runs); the scoped review's survey
+  on other seeds (`--random 5160000:5160200` under each policy, 200 paired runs) did not reproduce the lateness: +0.13 ±
+  0.61 s, not distinguishable from 0 (B missions +6.2 ± 0.7 s), so a rise in SR-03A is not established. W96 kept no margin (the
   controller's ruling of the review of the build, 2026-12-10).
 
   The reference set's margin (W103, amending W96). Stock held in the rack until closer to the appointment is the aim,
@@ -1790,8 +1799,8 @@ h_max     = the largest view.level_height(s), over every rack slot s
   regenerated with both policies and shows them side by side. The legality benchmark's 1,000 worlds, run again with the
   area assignment drawn (macOS arm64, CPython 3.14), had 4 `WaitOnly` deadlocks in the 456 worlds that draw
   `AssignAtRetrievalStart` against 1 in the 544 that draw `AssignAtRelease`, none under `StandardTrafficPolicy` and no
-  illegal run; one of the four is a shape the first run did not meet (seed 9961320, described with G-38), a
-  count and not a rate.
+  illegal run; one of the four is the `aisle_crossing` mechanism at a two-place node, with three vehicles (seed 9961320, described with
+  G-38; the same shape deadlocks under `AssignAtRelease` in seed 7340110), a count and not a rate.
 - **`EnergyAware` by its name (W97).** The missions slots give a mission to a free vehicle (F-14), and a vehicle on a
   rest or make-way move is free: its mission starts where the move ends with no decision point of the charging slot
   (E-04), so `EnergyAware`'s ready rule never sees it, nor the rest move that follows every mission. With the class's
@@ -2522,9 +2531,10 @@ reference policies, under `WaitOnly` and the aisle zones (the acceptance record 
   of the 258 under `StandardTrafficPolicy`, none. Run again on 2026-12-10 with the area assignment drawn (544 worlds
   `AssignAtRelease`, 456 `AssignAtRetrievalStart`), the same congested worlds give 5 deadlocks under `WaitOnly`, none
   under `StandardTrafficPolicy` and no illegal run: 1 in the worlds with `AssignAtRelease` (`aisle_crossing`) and 4 in
-  those with `AssignAtRetrievalStart` (two of W71's first residual, one `aisle_crossing`, and one of a shape not listed
-  above: two vehicles on a two-place backbone node wait for the zone of a rack aisle that a third holds while it waits
-  for a place on that node to leave by; seed 9961320, which completes under `AssignAtRelease`).
+  those with `AssignAtRetrievalStart` (two of W71's first residual, one `aisle_crossing`, and one of three vehicles, the
+  same mechanism at a two-place node: two vehicles on a two-place backbone node wait for the zone of a rack aisle that a
+  third holds while it waits for a place on that node to leave by; seed 9961320, which completes under `AssignAtRelease`
+  and under `StandardTrafficPolicy`, and which has its counterpart under `AssignAtRelease` in seed 7340110).
 
 `WaitOnly` stays the reference traffic policy of SR-01 to SR-04 (W85); a failed replication is reported apart and
 never averaged.

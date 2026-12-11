@@ -12,7 +12,7 @@ from simulatte.intralogistics.plant import (
 )
 
 # SR-01: one line, 24 rack slots, one dock, one vehicle per fleet, an order of 6 pallets (4 of S1, 2 of S2) per arrival.
-# Two overrides: an order every 900 s, not 600 s, which saturates the staging areas, and a run of three hours.
+# Two overrides: an order every 900 s, not 600 s (nominal staging utilisation 1.246), and a run of three hours.
 config = sr01_config().with_overrides(
     {"demand.order_interarrival_time": Dist.constant(900), "run.observation_duration": 3 * 3600}
 )
