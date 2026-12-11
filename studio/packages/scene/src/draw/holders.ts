@@ -334,10 +334,10 @@ export const YARD_MARK_PX = { width: 34, height: 12, cab: 8, hitch: 3, gap: 4 } 
  * The yard's mark at true-size level (W100): a truck seen from above as at a dock, of fixed pixel size, its front to
  * the right, centred on `centre` in metres, drawn in outline: a long trailer, a clear gap, and a cab `CAB_WIDTH` of
  * the trailer's width with a windscreen line near its front. Nothing is filled: a filled cab at the end of a small box
- * reads as a battery's terminal. In `truckOutline`, or in the amber of waits (`PALETTE.waiting`) when `overdue`: a
- * truck in the yard is past its order's appointment.
+ * reads as a battery's terminal. In `truckOutline`, or in the amber of waits (`PALETTE.waiting`) when `late`: a
+ * truck in the yard serves a late order.
  */
-export function drawYardMark(g: Graphics, centre: Point, scale: number, overdue = false): void {
+export function drawYardMark(g: Graphics, centre: Point, scale: number, late = false): void {
   const px = 1 / scale,
     hw = (YARD_MARK_PX.width / 2) * px,
     hh = (YARD_MARK_PX.height / 2) * px,
@@ -352,7 +352,7 @@ export function drawYardMark(g: Graphics, centre: Point, scale: number, overdue 
     .poly(flat(quad(o, hw - cab, hw, -across, across)))
     .moveTo(a.x, a.y)
     .lineTo(b.x, b.y)
-    .stroke({ color: overdue ? PALETTE.waiting : PALETTE.truckOutline, width: EDGE_PX * px });
+    .stroke({ color: late ? PALETTE.waiting : PALETTE.truckOutline, width: EDGE_PX * px });
 }
 
 /**

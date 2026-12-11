@@ -52,7 +52,7 @@ const SHOTS: Shot[] = [
   { name: "plant-fit", query: "frame=plant", colours: { pallet, rackBand, stagingCell } },
   // the plant's yard at true size, centred on dock-D0 and the yard's mark: the trailer filled by its order's progress
   // (pallet brown) and the cab (violet). With labels hidden the yard's text and its mark, and the amber of a count or
-  // a truck past its appointment, are not drawn, so the amber is not among the colours.
+  // a truck serving a late order, are not drawn, so the amber is not among the colours.
   { name: "plant-yard-true", query: "frame=plant-yard&scale=30&x=44&y=2.8", colours: { pallet, truckViolet } },
 ];
 
@@ -184,8 +184,8 @@ test("the Overview lists the plant's yard and open orders (W100), and an older r
   const sections = page.locator("#overview .ov-section h3");
   await expect(sections).toHaveText(["Vehicles", "Goods", "Yard", "Orders", "Traffic", "Facilities"]);
   const yard = page.locator("#overview .ov-section").nth(2);
-  await expect(yard.locator(".ov-counts")).toHaveText("2 trucks waiting");
-  await expect(yard.locator(".ov-order")).toHaveText(["order-2 · waiting 1079 s", "order-3 · waiting 980 s"]);
+  await expect(yard.locator(".ov-counts")).toHaveText("2 trucks waiting (1 late)");
+  await expect(yard.locator(".ov-order")).toHaveText(["order-2 · waiting 1079 s · late", "order-3 · waiting 980 s"]);
   const orders = page.locator("#overview .ov-section").nth(3);
   await expect(orders.locator(".ov-counts")).toHaveText("3 open (2 late) · 0 completed");
   await expect(orders.locator(".ov-order").first()).toHaveText(

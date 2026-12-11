@@ -272,8 +272,10 @@ changes no text's place, the vehicle labels on the plant, the components and the
 moving vehicle with and without memory. `draw/fit.ts` holds the fit of
 `Scene.fit`, which those tests share; on a map with a yard it widens the margin on the yard's side to what the yard's
 text reaches past the docks' closed end (`yardReach` in `draw/map-labels.ts`). The text is `yardReserve`, the widest
-the yard shows for up to 99 trucks (`yard · 99 trucks · 99 past appointment`), measured by `estimateWidth` and never
-with the host's fonts, so the fitted camera is the same on every host and a seek from the fit's frame cuts no yard text.
+the yard shows for up to 99 trucks (`yard · 99 trucks · 99 late`), measured by `estimateWidth` and never
+with the host's fonts, so the fitted camera is the same on every host and a seek from the fit's frame cuts no yard text,
+except on a canvas under about 487 pixels wide (the widened margin is at most half the canvas) and with 100 or more
+trucks waiting.
 
 ### The per-layout cache
 

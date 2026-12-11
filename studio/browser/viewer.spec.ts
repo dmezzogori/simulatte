@@ -1,4 +1,4 @@
-import { test, expect, type Locator } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 const fixture = resolve(
@@ -327,6 +327,63 @@ test("the map's legend refits a fitted map to the room it leaves, and keeps a ma
   const narrowed = await strips(scene);
   expect(narrowed.left).toBe(moved.left);
   expect(narrowed.right).toBe(narrowed.width - 1);
+});
+
+/** Opens the traffic trace, fitted, and gives its canvas, its fitted strips and its centre. */
+async function fittedScene(page: Page) {
+  await page.goto("/");
+  await page.locator("input[type=file]").setInputFiles(traffic);
+  await expect(page.locator(".status")).toHaveText("paused");
+  const scene = page.locator(".scene-host > canvas");
+  const fitted = await strips(scene);
+  const box = (await scene.boundingBox())!;
+  return { scene, fitted, centre: { x: box.x + box.width / 2, y: box.y + box.height / 2 } };
+}
+
+/** The legend narrows the canvas, and a map still fitted is fitted again to it: clear of the right edge. */
+async function expectRefitByLegend(page: Page, scene: Locator, fitted: { width: number }) {
+  await page.getByRole("button", { name: "Legend", exact: true }).click();
+  await expect.poll(async () => (await strips(scene)).width).toBeLessThan(fitted.width - 200);
+  await expect.poll(async () => {
+    const now = await strips(scene);
+    return now.width - now.right;
+  }).toBeGreaterThan(20);
+}
+
+test("a click that jitters a pixel is a selection, not a pan: the legend still refits the map", async ({ page }) => {
+  const { scene, fitted, centre } = await fittedScene(page);
+  await page.mouse.move(centre.x, centre.y);
+  await page.mouse.down();
+  await page.mouse.move(centre.x + 1, centre.y + 1);
+  await page.mouse.up();
+  expect(await strips(scene)).toEqual(fitted);
+  await expectRefitByLegend(page, scene, fitted);
+});
+
+test("a wheel of no delta zooms by 1 and leaves the map fitted: the legend still refits it", async ({ page }) => {
+  const { scene, fitted, centre } = await fittedScene(page);
+  await scene.dispatchEvent("wheel", { deltaY: 0, clientX: centre.x, clientY: centre.y });
+  expect(await strips(scene)).toEqual(fitted);
+  await expectRefitByLegend(page, scene, fitted);
+});
+
+test("a wheel that zooms keeps the map's camera from the legend", async ({ page }) => {
+  await page.goto("/");
+  await page.locator("input[type=file]").setInputFiles(traffic);
+  await expect(page.locator(".status")).toHaveText("paused");
+  const toggle = page.getByRole("button", { name: "Legend", exact: true });
+  const scene = page.locator(".scene-host > canvas");
+  const fitted = await strips(scene);
+  const box = (await scene.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // a zoom out by about a third, about the centre
+  await page.mouse.wheel(0, 200);
+  await expect.poll(async () => (await strips(scene)).left).toBeGreaterThan(fitted.left + 20);
+  const zoomed = await strips(scene);
+  await toggle.click();
+  await expect.poll(async () => (await strips(scene)).width).toBeLessThan(fitted.width - 200);
+  const narrowed = await strips(scene);
+  expect(narrowed.left, JSON.stringify({ narrowed, zoomed })).toBe(zoomed.left);
 });
 
 test("the Overview panel written while it was hidden shows the current frame when its tab is chosen", async ({ page }) => {

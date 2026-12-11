@@ -36,13 +36,14 @@ export interface OrderItem {
 
 /**
  * A truck waiting in the yard: its order, when it arrived, the whole seconds it has waited (at least 0), and whether the
- * frame's time is past its order's recorded appointment (false when the order or its appointment is not recorded).
+ * frame's time is past its order's recorded deadline, as the Overview calls an order late (false when the order or its
+ * deadline is not recorded). Not whether it is past its appointment: with no deviation in the arrivals every truck is.
  */
 export interface YardTruck {
   order: string;
   arrival: number | null;
   waited: number | null;
-  pastAppointment: boolean;
+  late: boolean;
 }
 
 export interface Shipping {
@@ -110,18 +111,17 @@ export function shippingOf(
   const orders = Object.entries(object(fields["orders"]))
     .map(([key, record]) => orderOf(key, record, time))
     .sort((a, b) => naturalCompare(a.id, b.id));
-  const appointments = new Map(orders.map((o) => [o.id, o.appointment]));
+  const lateOrders = new Set(orders.filter((o) => o.late).map((o) => o.id));
   const yard = (Array.isArray(fields["yard"]) ? fields["yard"] : []).flatMap((entry): YardTruck[] => {
     const order = named(object(entry)["order"]);
     if (order === null) return [];
-    const arrival = finite(object(entry)["arrival"]),
-      appointment = appointments.get(order) ?? null;
+    const arrival = finite(object(entry)["arrival"]);
     return [
       {
         order,
         arrival,
         waited: arrival === null ? null : Math.max(0, Math.floor(time - arrival)),
-        pastAppointment: appointment !== null && time > appointment,
+        late: lateOrders.has(order),
       },
     ];
   });
@@ -154,8 +154,8 @@ export const orderOfTruck = (shipping: Shipping | null | undefined, truck: strin
 export const loadedShare = (order: OrderItem): number | null =>
   order.quantity !== null && order.quantity > 0 ? Math.min(1, Math.max(0, order.loaded / order.quantity)) : null;
 
-/** The trucks in the yard past their order's appointment. */
-export const overdue = (shipping: Shipping): number => shipping.yard.filter((t) => t.pastAppointment).length;
+/** The trucks in the yard whose order is late (past its deadline). */
+export const lateTrucks = (shipping: Shipping): number => shipping.yard.filter((t) => t.late).length;
 
 const STAGES: Readonly<Record<string, string>> = {
   issued: "issued",
@@ -174,7 +174,9 @@ const outOf = (n: number, quantity: number | null): string => (quantity !== null
  * truck, against its quantity.
  */
 export const orderProgress = (order: OrderItem): string =>
-  `staged ${outOf(order.staged, order.quantity)} · loaded ${outOf(order.loaded, order.quantity)}`;
+  `staged ${outOf(order.staged, order.quantity)} · ${loadedOf(order)}`;
+/** `loaded <l> / <q>` (`loaded <l>` without a quantity): the pallets in the order's truck against what it requires. */
+export const loadedOf = (order: OrderItem): string => `loaded ${outOf(order.loaded, order.quantity)}`;
 /** `late` past the deadline, `on time` otherwise; "" when no deadline is recorded. */
 export const punctuality = (order: OrderItem): string => (order.deadline === null ? "" : order.late ? "late" : "on time");
 

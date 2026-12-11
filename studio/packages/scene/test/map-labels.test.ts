@@ -123,13 +123,13 @@ describe("map labels on the plant", () => {
     expect(overlapping(view, ["name", "count"])).toEqual([]);
     expect(onOthers(view)).toEqual([]);
     // every name shows; the counts that met a name or a footprint went beside their name. At the fitted scale (about
-    // 15.4 px/m, the fit keeping room for the widest yard text) parking-A's count finds no free place and is hidden.
+    // 17.0 px/m, the fit keeping room for the widest yard text, `yard · 99 trucks · 99 late`) parking-A's count finds a
+    // place beside its name (at 15.4 px/m, with the wording `past appointment`, it found none and was hidden).
     const names = view.texts.filter((t) => t.kind === "name").map(owner);
     expect(names).toEqual(view.map.facilities.map((f) => f.id));
     const keys = shownKeys(view);
-    for (const id of ["area-0.0", "area-0.1", "parking-B", "parking-C", "station-A", "rack-W0", "dock-D0"])
+    for (const id of ["area-0.0", "area-0.1", "parking-A", "parking-B", "parking-C", "station-A", "rack-W0", "dock-D0"])
       expect(keys).toContain(`${id}:count`);
-    expect(keys).not.toContain("parking-A:count");
     const count = view.texts.find((t) => t.key === "area-0.1\u0000count")!,
       name = view.texts.find((t) => t.key === "area-0.1\u0000name")!;
     expect(view.rect(count).left).toBeGreaterThan(view.rect(name).right);
@@ -525,11 +525,12 @@ describe("vehicle labels", () => {
       held = runs.map(([name, id]) => sweep(name, id, true));
     const total = (r: { changes: number }[]) => r.reduce((sum, x) => sum + x.changes, 0),
       shortStays = (r: { short: number }[]) => r.reduce((sum, x) => sum + x.short, 0);
-    // measured: 33 changes without memory, 21 with; 8 stays shorter than 16 px without, 2 with (the plant's yard text,
+    // measured: 30 changes without memory, 20 with; 7 stays shorter than 16 px without, 1 with (the plant's yard text,
     // beyond its dock, is one of the texts C-1's label meets). The bound is on the count with memory, which is what
     // the memory is for; the count without it only shows that the sweeps meet obstacles. (The fitted plant's scale
     // follows the room the fit keeps for the yard's widest text, `yardReserve`: when it kept room for the text of the
-    // frame, `yard · 0 trucks`, the counts were 26 and 15, and 7 and 1.)
+    // frame, `yard · 0 trucks`, the counts were 26 and 15, and 7 and 1; with the wording `past appointment`, 33 and 21,
+    // and 8 and 2.)
     expect(total(without)).toBeGreaterThanOrEqual(20);
     expect(total(held)).toBeLessThanOrEqual(21);
     expect(shortStays(held)).toBeLessThan(shortStays(without));

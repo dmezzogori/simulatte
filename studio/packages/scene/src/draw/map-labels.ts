@@ -28,7 +28,7 @@ import { clipLabel, ringPx, vehicleFrame, vehicleText } from "./vehicle";
 import { OUTLINE_REACH_PX, outlinedBox } from "./overlay";
 import { YARD_MARK_PX, dockOutside } from "./holders";
 import { PALETTE } from "./palette";
-import { overdue, type Shipping } from "../map/shipping";
+import { lateTrucks, type Shipping } from "../map/shipping";
 import type { Point } from "../project";
 
 /** Pixels between a facility's name and its count when the count goes beside it. */
@@ -74,8 +74,8 @@ export interface MapText {
   height: number;
   /**
    * The text marks a late order (W100), drawn in the amber of waits (`textColour`): the count of a dock or staging area
-   * whose order is past its deadline (`FacilityItem.late`), or the yard's text when a truck in it is past its
-   * appointment.
+   * whose order is past its deadline (`FacilityItem.late`), or the yard's text when a truck in it serves a
+   * late order.
    */
   late: boolean;
   /** The centre of the mark drawn left of the text, in metres: the yard's truck at true-size level. */
@@ -93,17 +93,17 @@ const YARD_GAP_PX = 6;
 
 /**
  * The yard's text: `yard · <n> trucks` (`1 truck`), the trucks waiting in it, 0 included, then
- * ` · <k> past appointment` when `k` of them are past their order's appointment.
+ * ` · <k> late` when `k` of them serve an order past its deadline (the Overview's word for it).
  */
 export const yardText = (waiting: number, late = 0): string =>
-  `yard · ${waiting} ${waiting === 1 ? "truck" : "trucks"}${late > 0 ? ` · ${late} past appointment` : ""}`;
+  `yard · ${waiting} ${waiting === 1 ? "truck" : "trucks"}${late > 0 ? ` · ${late} late` : ""}`;
 
-/** The most trucks, waiting and past their appointment, whose yard text the fit keeps room for: two digits each. */
+/** The most trucks, waiting and late, whose yard text the fit keeps room for: two digits each. */
 export const YARD_RESERVED_TRUCKS = 99;
 
 /**
  * The yard's text the fit keeps room for (`yardReach`): `yardText` with `YARD_RESERVED_TRUCKS` trucks waiting and as
- * many past their appointment, `yard · 99 trucks · 99 past appointment`, or the frame's own counts where they are
+ * many late, `yard · 99 trucks · 99 late`, or the frame's own counts where they are
  * higher. It is the widest text the map draws for a yard of up to 99 trucks, so a seek to a frame whose text is longer
  * than the text of the fit's frame does not cut it. It is made by `yardText`, so a change of the wording needs no
  * change here.
@@ -111,7 +111,7 @@ export const YARD_RESERVED_TRUCKS = 99;
 export const yardReserve = (shipping: Shipping): string =>
   yardText(
     Math.max(YARD_RESERVED_TRUCKS, shipping.yard.length),
-    Math.max(YARD_RESERVED_TRUCKS, overdue(shipping)),
+    Math.max(YARD_RESERVED_TRUCKS, lateTrucks(shipping)),
   );
 
 /**
@@ -338,7 +338,7 @@ function layoutMap(input: MapLabelInput): { texts: MapText[]; field: LabelField 
   const shipping = map.shipping;
   const lead = input.detail === "true" ? YARD_MARK_PX.width + YARD_MARK_PX.gap : 0;
   if (shipping) {
-    const late = overdue(shipping),
+    const late = lateTrucks(shipping),
       content = yardText(shipping.yard.length, late),
       w = yardWidth(content, input.measure, lead);
     const docks = items.filter(({ facility }) => facility.shape?.kind === "dock").map(({ facility, box }) => ({ item: facility, box }));
@@ -378,7 +378,7 @@ function layoutMap(input: MapLabelInput): { texts: MapText[]; field: LabelField 
 /**
  * The placement of a map kept while nothing it depends on changes: the scale, the level of detail, the selection and
  * its outline, the static geometry (`staticGeneration`), the nodes labelled, the plant's yard (its text: the trucks in
- * it and how many are past their appointment), and each facility's label, count, lateness and box. Lateness changes
+ * it and how many are late), and each facility's label, count, lateness and box. Lateness changes
  * the colour of a count and not its place: it is in the signature so that a count turns amber on the frame its order
  * turns late. A model not made by a projector (generation 0) is placed on every call.
  */
@@ -405,7 +405,7 @@ export class MapLabelCache {
             input.selected,
             [...input.outlined],
             input.nodes.length,
-            input.map.shipping ? yardText(input.map.shipping.yard.length, overdue(input.map.shipping)) : null,
+            input.map.shipping ? yardText(input.map.shipping.yard.length, lateTrucks(input.map.shipping)) : null,
             input.facilities.map((f, i) => {
               const b = input.boxes[i]!;
               return [f.id, f.label, f.count, f.late, b.x, b.y, b.hw, b.hh, b.rotation];

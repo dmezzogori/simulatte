@@ -292,7 +292,7 @@ export function legendSections(map: boolean): LegendSection[] {
         {
           id: "yard",
           title: "yard · N trucks",
-          text: "in a plant, beyond the closed ends of the docks: the trucks waiting in the yard for a dock, and how many of them are past their order's appointment: the text and its truck are then amber. At true size this truck, in outline, stands beside it.",
+          text: "in a plant, beyond the closed ends of the docks: the trucks waiting in the yard for a dock, then `· K late` for those whose order is past its deadline: the text and its truck are then amber. At true size this truck, in outline, stands beside it.",
           swatch: yardSwatch(),
         },
       ],

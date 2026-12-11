@@ -1,7 +1,7 @@
 import { palletText, standHolds, statusWords } from "./describe";
 import { nameOf, naturalCompare, underWay, type FacilityItem, type MapModel, type Shown, type VehicleItem } from "./model";
 import { strings, type Fields } from "./read";
-import { orderProgress, punctuality, seconds, stageWords, type OrderItem, type Shipping } from "./shipping";
+import { lateTrucks, loadedOf, orderOfTruck, orderProgress, punctuality, seconds, stageWords, type OrderItem, type Shipping } from "./shipping";
 
 /** One line of the panel: the id to select, the state mark of a vehicle (else null) and the text. */
 export interface OverviewLine {
@@ -106,7 +106,14 @@ function facilityText(model: MapModel, f: FacilityItem, state: Readonly<Record<s
   if (shape?.kind === "dock") {
     const truck = shape.truck;
     if (!truck) return `${f.label} · no truck`;
-    const loaded = truck.fill ? ` ${truck.fill.occupied} / ${truck.capacity} loaded` : "";
+    // a truck that serves an order is loaded against the order's quantity, as the map's count and the dock's detail say it;
+    // the bed's capacity is the measure only where there is no order (or none is recorded)
+    const order = orderOfTruck(model.shipping, truck.id);
+    const loaded = order
+      ? ` · ${order.id} · ${loadedOf(order)}`
+      : truck.fill
+        ? ` ${truck.fill.occupied} / ${truck.capacity} loaded`
+        : "";
     return `${f.label} · ${truck.label}${loaded}${truck.inside !== null ? ` · ${nameOf(model, truck.inside)} inside` : ""}`;
   }
   if (f.kind === "stand" && fill) {
@@ -165,11 +172,13 @@ function shippingLists(model: MapModel, shipping: Shipping, cap: number): { yard
   });
   const n = shipping.yard.length;
   const yard = list(
-    n === 0 ? "No truck waiting" : `${plural(n, "truck", "trucks")} waiting`,
+    n === 0
+      ? "No truck waiting"
+      : `${plural(n, "truck", "trucks")} waiting${lateTrucks(shipping) ? ` (${lateTrucks(shipping)} late)` : ""}`,
     shipping.yard.map((t) => ({
       id: t.order,
       shown: null,
-      text: `${t.order} · ${t.waited !== null ? `waiting ${t.waited} s` : "waiting"}`,
+      text: `${t.order} · ${t.waited !== null ? `waiting ${t.waited} s` : "waiting"}${t.late ? " · late" : ""}`,
     })),
   );
   const open = shipping.orders.length,

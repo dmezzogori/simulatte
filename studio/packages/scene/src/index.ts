@@ -177,6 +177,8 @@ export class Scene {
   #fitted = false;
   /** A refit asked for by `refit`, made again at the next resize of the canvas if the view is still fitted. */
   #refit = false;
+  /** Identifies the last `refit`, so that the frames it asked for drop only its own mark. */
+  #refitToken = 0;
   #cleanup: (() => void)[] = [];
   onSelect: ((id: string | null) => void) | null = null;
   onEditorPointer: ((event: EditorPointer) => boolean) | null = null;
@@ -249,7 +251,9 @@ export class Scene {
       this.canvas.addEventListener(name, fn, options);
       this.#cleanup.push(() => this.canvas.removeEventListener(name, fn));
     };
+    // `drag` is the last pointer position the camera was panned to; `origin` where the pointer went down
     let drag: Point | null = null,
+      origin: Point | null = null,
       moved = false;
     let editing = false;
     const editorEvent = (phase: EditorPointer['phase'], e: PointerEvent): boolean => {
@@ -260,16 +264,20 @@ export class Scene {
       if (e.button !== 0 && this.onEditorPointer) return;
       editing = editorEvent('start', e);
       drag = editing ? null : { x: e.clientX, y: e.clientY };
+      origin = drag;
       moved = false;
       this.canvas.setPointerCapture(e.pointerId);
     });
     listen("pointermove", (e) => {
       if (editing) {editorEvent('move', e); return;}
-      if (!drag) return;
-      const dx = e.clientX - drag.x,
-        dy = e.clientY - drag.y;
-      if (Math.abs(dx) + Math.abs(dy) > 2) moved = true;
-      this.pan(dx, dy);
+      if (!drag || !origin) return;
+      // a press that has not left a 2 pixel dead zone is a click, whatever the jitter: it pans nothing, so a fitted
+      // view stays fitted and the selection it makes leaves the camera alone
+      if (!moved) {
+        if (Math.abs(e.clientX - origin.x) + Math.abs(e.clientY - origin.y) <= 2) return;
+        moved = true;
+      }
+      this.pan(e.clientX - drag.x, e.clientY - drag.y);
       drag = { x: e.clientX, y: e.clientY };
     });
     listen("pointerup", (e) => {
@@ -405,6 +413,17 @@ export class Scene {
       this.app.renderer.resize(host.clientWidth, host.clientHeight);
     this.fit();
     this.#refit = this.#host !== null;
+    if (this.#refit) {
+      // the mark outlives the toggle that set it only if the layout settles later: dropped after two frames, so that a
+      // toggle that does not resize the host leaves no mark for a later resize to find
+      const token = ++this.#refitToken;
+      const frames = globalThis.requestAnimationFrame?.bind(globalThis);
+      frames?.(() =>
+        frames(() => {
+          if (this.#refitToken === token) this.#refit = false;
+        }),
+      );
+    }
   }
   /** Centres on an element: on a map, a vehicle or a facility where its symbol is drawn. */
   focus(id: string): void {
@@ -431,6 +450,9 @@ export class Scene {
   ): void {
     const scale = Math.max(2, Math.min(400, this.#camera.scale * factor)),
       ratio = scale / this.#camera.scale;
+    // a zoom that leaves the scale as it is (a wheel of no delta, the clamp reached) changes nothing, and a fitted view
+    // stays fitted
+    if (ratio === 1) return;
     this.#fitted = false;
     this.#camera = {
       x: x - (x - this.#camera.x) * ratio,

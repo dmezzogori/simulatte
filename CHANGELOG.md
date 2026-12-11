@@ -165,17 +165,23 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   the places held, taken or reserved for a vehicle on its way, on the map and in the Overview; their Overview line gives
   the count of reserved places and the click detail names the vehicles that hold them and a station's queued requests.
   A plant's yard and orders are shown: the count `yard · N trucks` beyond the closed ends of the docks (and a small
-  truck in outline beside it at true size), with how many of its trucks are past their order's appointment
-  (`yard · 2 trucks · 2 past appointment`, then in amber; the fit keeps room for the widest yard text, estimated rather than measured with the host's fonts, so a seek cuts none and the fitted view is the same on every host), a dock's count that names the order its truck serves and its progress
-  (`order-1 · 4 / 5`), a trailer that fills by that progress, so a truck whose order is complete looks full, a dock's
-  or staging area's count in amber while its order is past its deadline, and in the Overview a Yard section (the trucks waiting and for how long) and an Orders section
-  (the open orders with their state, appointment, area, dock, pallets staged and loaded and whether they are late, and
-  the orders completed so far); the click detail of a dock, a staging area and a truck names their orders. The map has a
-  **Legend**, a panel beside the map that the toolbar's button shows and hides (remembered by the viewer; the offline
-  player has it too; a map fitted to the window is fitted again when it is shown or hidden, so it hides nothing of the map), whose swatches are drawn by the map's own code: the rack and its two faces, a truck at a dock, an empty dock,
-  the yard, the vehicle states, the fleet stripes, pallets and reservations, lanes, held floor, wait lines and the dashed
-  trail. A rack's detail says how it is drawn (one rack, two faces, a band on each side of its aisle, whose rows are the
-  levels seen from above) and, where the map draws its bands and rows, its occupancy by level.
+  truck in outline beside it at true size), with how many of its trucks serve a late order, one past its deadline
+  (`yard · 2 trucks · 1 late`, then in amber; the fit keeps room for the widest yard text, estimated rather than
+  measured with the host's fonts, so the fitted view is the same on every host, and a seek cuts no yard text except on
+  a canvas under about 487 pixels wide, where the widened margin is at most half the canvas, or with 100 or more
+  trucks waiting), a dock's count that names the order its truck serves and its progress (`order-1 · 4 / 5`; the
+  Overview's line of the dock gives the same, `D2 · T1 · order-1 · loaded 4 / 5`, and the truck's bed capacity only
+  for a truck that serves no order), a trailer that fills by that progress, so a truck whose order is complete looks
+  full, a dock's or staging area's count in amber while its order is past its deadline, and in the Overview a Yard
+  section (the trucks waiting, for how long, and which are late) and an Orders section (the open orders with their
+  state, appointment, area, dock, pallets staged and loaded and whether they are late, and the orders completed so
+  far); the click detail of a dock, a staging area and a truck names their orders. The map has a **Legend**, a panel
+  beside the map that the toolbar's button shows and hides (remembered by the viewer; the offline player has it too; a
+  map fitted to the window is fitted again when it is shown or hidden, so it hides nothing of the map), whose swatches
+  are drawn by the map's own code: the rack and its two faces, a truck at a dock, an empty dock, the yard, the vehicle
+  states, the fleet stripes, pallets and reservations, lanes, held floor, wait lines and the dashed trail. A rack's
+  detail says how it is drawn (one rack, two faces, a band on each side of its aisle, whose rows are the levels seen
+  from above) and, where the map draws its bands and rows, its occupancy by level.
 - **The plant warehouse model** (`simulatte.intralogistics.plant`; neither `import simulatte` nor `import simulatte.intralogistics`
   loads it). The finished-goods warehouse of a production plant, built from one configuration, run with the policies you
   write, and measured by one set of KPIs: production lines, a block of multi-level racks, staging areas whose rows are

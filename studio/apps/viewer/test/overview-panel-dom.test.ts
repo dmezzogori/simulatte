@@ -86,7 +86,7 @@ describe("the Yard and Orders sections", () => {
     const yard = section(root, "Yard"),
       orders = section(root, "Orders");
     // two trucks wait (orders 2 and 3): one line, and one more not shown
-    expect(texts(yard, ".ov-counts")).toEqual(["2 trucks waiting"]);
+    expect(texts(yard, ".ov-counts")).toEqual(["2 trucks waiting (1 late)"]);
     expect(texts(yard, ".ov-order")).toHaveLength(1);
     expect(texts(yard, ".ov-more")).toEqual(["1 more not shown."]);
     expect(texts(orders, ".ov-order")).toHaveLength(1);

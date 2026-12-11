@@ -9,8 +9,8 @@ export const FIT_MARGIN_PX = 64;
 const YARD_EDGE_PX = 8;
 /**
  * The most of the canvas's width (or height) a margin widened for the yard takes: a narrow canvas keeps room inside. A
- * half holds the widest text kept room for (`yardReserve`, about 322 pixels past the docks by the estimate) whole on a
- * canvas 660 pixels wide or wider, and `yard · 2 trucks · 2 past appointment` on one 640 pixels wide.
+ * half holds the widest text kept room for (`yardReserve`, about 235 pixels past the docks by the estimate) whole on a
+ * canvas 487 pixels wide or wider, and `yard · 2 trucks · 1 late` on one 480 pixels wide.
  */
 export const YARD_MARGIN_SHARE = 1 / 2;
 
