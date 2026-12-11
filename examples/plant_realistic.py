@@ -1,4 +1,4 @@
-"""A realistic plant sized from target utilisations: 1,080 rack slots, trucks of 33 pallets, an active battery."""
+"""A realistic plant sized from target utilisations: 1,080 rack slots, 22 vehicles, trucks of 33 pallets."""
 
 from simulatte.intralogistics.plant import (
     DemandConfig,
@@ -28,36 +28,40 @@ from simulatte.intralogistics.plant import (
 HOURS = 4  # the hours observed after the warm-up of 5 h; HOURS = 24 is a full day
 SEED = 1
 
-# The sizer computes every count that is not given from target utilisations. The targets 0.7, 0.6 and 0.45 for fleets
-# A, B and C and 0.5 for the docks give 6, 8 and 8 vehicles and 6 docks with the sizer's own rack of seven aisles; each
-# is set one step of 0.05 lower, for room above the demand. The rack is given nine aisles (below).
+# How the plant is sized. The demand is given (below), and the sizer computes every count that is not given from
+# target utilisations: 0.65, 0.55 and 0.40 for fleets A, B and C and 0.45 for the docks, each one step of 0.05 below
+# 0.7, 0.6, 0.45 and 0.5, the targets that reproduce the counts once chosen by hand for this plant at an order every
+# 600 s, so that the plant has room above its demand. The lines' target is 0.85, the threshold of the sizer's warning
+# (S-42): with the default of 1 the sizer counts 3 lines at a nominal 0.94 and warns.
 FLEET_TARGETS = {"A": 0.65, "B": 0.55, "C": 0.40}
 DOCK_TARGET = 0.45
+LINE_TARGET = 0.85
 
 # Vehicles of 1 m/s; fleets A and B lift and lower at 0.5 m/s, fleet C works on the floor.
 motion = dict(v_loaded=1, v_unloaded=1, acceleration=0.5, deceleration=0.5, t_pickup_base=4, t_dropoff_base=4)
 lift = dict.fromkeys(("v_lift_loaded", "v_lift_unloaded", "v_descent_loaded", "v_descent_unloaded"), 0.5)
 
 config = PlantConfig(
-    # 40 SKUs; a truck of 33 pallets about every 10 minutes, due 4 to 5 hours after its order, with an hour to load.
+    # 40 SKUs; a truck of 33 pallets about every 12 minutes, due 5 to 6 hours after its order, with an hour to load.
     demand=DemandConfig(
         sku_count=40,
         Q=33,
         composition=Profiles.automatic(),
-        order_interarrival_time=Dist.exponential(600),
-        order_lead_time=Dist.uniform(4 * 3600, 5 * 3600),
+        order_interarrival_time=Dist.exponential(720),
+        order_lead_time=Dist.uniform(5 * 3600, 6 * 3600),
         arrival_deviation=Dist.constant(0),
         loading_time_allowance=3600,
     ),
-    # A pallet every 30 s on a line. k is given: production starts 4 h before the appointment, so that the pallets wait
-    # in the rack, and the sizer sizes the rack for the stock k holds. Left to the sizer, k is 29 min and the rack 180
-    # slots in three aisles, which carry every storage and retrieval (a nominal utilisation of 1.75).
-    production=ProductionConfig(pallet_production_time=30, k=4 * 3600),
-    # The docks and the vehicles are counted by the sizer against the targets above, the lines against its default.
+    # A pallet every 30 s on a line. k is given: production starts 5 h before the appointment, so that the pallets wait
+    # in the rack, and the sizer sizes the rack for the stock k holds, about 1,000 slots; k may not exceed the least
+    # lead time (S-33). Left to the sizer, k is 28 min and the rack 120 slots in two aisles, which carry every storage
+    # and retrieval (a nominal utilisation of 2.06).
+    production=ProductionConfig(pallet_production_time=30, k=5 * 3600, line_utilization=LINE_TARGET),
+    # The lines, the docks and the vehicles are counted by the sizer against the targets above.
     docks=DockConfig(dock_utilization=DOCK_TARGET),
     # Nine aisles: an aspect ratio of 4 and a search radius of 0 make the sizer choose 4 x 9 modules (1,080 slots)
-    # rather than 5 x 7 (1,050). The named policies keep one active mission per rack aisle; with seven aisles at a
-    # nominal 0.97, 10 % more orders left the lines waiting for pick-ups and trucks late on two of four seeds.
+    # rather than 5 x 7 (1,050). The named policies keep one active mission per rack aisle, so the aisles' nominal
+    # utilisation (S-41's aisles) is kept well below 1: 0.66 with nine aisles, 0.80 with seven.
     warehouse=WarehouseConfig(
         warehouse_layout="longitudinal", rack_span_positions=3, n_levels=5, aspect_ratio=4, search_radius=0
     ),

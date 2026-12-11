@@ -604,16 +604,17 @@ def test_plant_reference_table_arguments(capsys: pytest.CaptureFixture[str]) -> 
 
 @pytest.mark.timeout(300)  # measured: 25.7 s with its fresh worker process
 def test_plant_realistic_seeds_runs_the_example_on_one_seed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """``examples/plant_realistic.py`` for one hour after its warm-up, on seed 11, in a fresh worker process, with
+    """``examples/plant_realistic.py`` for two hours after its warm-up (in the first hour no order of the example is
+    due, and the script prints the late share of the completed ones), on seed 11, in a fresh worker process, with
     both variants: a row of the seed and the two rows of totals, the seed out of the screening seeds, the variant
     named, and one JSON record with each line's idle share and wait for a pick-up."""
     runs = tmp_path / "runs.jsonl"
     variant = ["--area-assignment", "AssignAtRelease", "--interarrival", "540"]
-    argv = ["--seeds", "11", "--hours", "1", "--jobs", "1", "--json", str(runs), *variant]
+    argv = ["--seeds", "11", "--hours", "2", "--jobs", "1", "--json", str(runs), *variant]
     assert plant_realistic_seeds.main(argv) == 0
     out = capsys.readouterr().out
     assert out.startswith(
-        "examples/plant_realistic.py, HOURS = 1 after a warm-up of 5 h, area assignment AssignAtRelease, "
+        "examples/plant_realistic.py, HOURS = 2 after a warm-up of 5 h, area assignment AssignAtRelease, "
         "interarrival exponential of mean 540 s\n"
     )
     assert "| 11 | completed |" in out

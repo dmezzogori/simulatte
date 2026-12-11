@@ -443,10 +443,10 @@ def build_plant(
 class BatteryWarning(UserWarning):
     """``build_plant`` built a plant whose battery is too small to run at (W105): the reserve that ``EnergyAware`` by
     its name derives from the plant (W97) is more than half of its ``until``. The threshold of refusal, a reserve not
-    below ``until``, is not a size to run at: in the plant of ``examples/plant_realistic.py`` with its earlier counts
-    (22 vehicles, 6 docks) a battery of 0.05 kWh, whose reserve is 0.79 of ``until``, deadlocked under
-    ``StandardTrafficPolicy`` in the runs measured (the plant guide). The warning is raised before the build, so that
-    an error filter on its category builds nothing; it names the least ``E_max`` that keeps the reserve at half of
+    below ``until``, is not a size to run at: in the plant of ``examples/plant_realistic.py`` as first written (an
+    order every 600 s, a rack of seven aisles) a battery of 0.05 kWh, whose reserve is 0.79 of ``until``, deadlocked
+    under ``StandardTrafficPolicy`` in the runs measured (the plant guide). The warning is raised before the build, so
+    that an error filter on its category builds nothing; it names the least ``E_max`` that keeps the reserve at half of
     ``until`` or below, or the ``until`` to raise when that is the small term; filter it by its category."""
 
 

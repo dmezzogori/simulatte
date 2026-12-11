@@ -315,10 +315,10 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   script and prints `orders_due_completed` beside `orders_completed`. `plant_reference.py` runs the built-in demand
   with named policies, `plant_user_policy.py` one slot of your own among named ones with a demand trace replayed, and
   `plant_realistic.py` a plant of 1,080 rack slots with an active battery, sized from target utilisations (W104): the
-  targets that give the counts it once had by hand (0.7, 0.6 and 0.45 for fleets A, B and C, 0.5 for the docks: 6, 8 and
-  8 vehicles, 6 docks), each one step of 0.05 lower, and a rack of nine aisles (`aspect_ratio=4`, `search_radius=0`)
-  instead of seven, so that the sizer counts 7, 10 and 10 vehicles and 7 docks, with `k` of 4 hours given (left to the
-  sizer, `k` gives a rack of three aisles) and `margin` 900. `benchmarks/plant_realistic_seeds.py`
+  targets that gave the counts it once had by hand (0.7, 0.6 and 0.45 for fleets A, B and C, 0.5 for the docks), each
+  one step of 0.05 lower, the lines' target 0.85, a rack of nine aisles (`aspect_ratio=4`, `search_radius=0`) and an
+  order every 720 s, so that the sizer counts 4 lines, 6, 8 and 8 vehicles and 6 docks, with `k` of 5 hours given (left
+  to the sizer, `k` gives a rack of two aisles) and `margin` 900. `benchmarks/plant_realistic_seeds.py`
   runs the script on seeds and prints the examples page's table, with each line's idle share and wait for a pick-up;
   `--area-assignment NAME` and `--interarrival MEAN` run it with another area assignment or with more orders.
 - A reference table of the named policies in the plant guide (W93): SR-01, SR-02, SR-03A-D and SR-04 on the three seeds of

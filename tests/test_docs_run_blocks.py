@@ -125,7 +125,7 @@ def test_the_plant_guides_first_plant_runs_and_records_its_trace(
     assert recorded.verify()
 
 
-# The examples page's realistic plant is `examples/plant_realistic.py`, a plain `python` block (its run takes about 30 s
+# The examples page's realistic plant is `examples/plant_realistic.py`, a plain `python` block (its run takes about 20 s
 # on bigboss, too long for a Run button). Its orders are drawn, so the numbers it prints depend on the platform (W91):
 # the test compares only what does not depend on the draws, the plant's counts (and that the sizer warns of nothing).
 REALISTIC_PAGE = DOCS / "intralogistics.md"
@@ -157,7 +157,7 @@ def test_the_realistic_plant_runs_with_named_policies_and_prints_its_kpis(
     output = capsys.readouterr().out.splitlines()
     page = REALISTIC_PAGE.read_text(encoding="utf-8").splitlines()
     # The counts are the sizer's from the script's targets (W104); it warns of nothing, so no line of the sizer's.
-    assert output[0] == "1080 rack slots, 4 lines, 7 docks, vehicles {'A': 7, 'B': 10, 'C': 10}"
+    assert output[0] == "1080 rack slots, 4 lines, 6 docks, vehicles {'A': 6, 'B': 8, 'C': 8}"
     assert output[0] in page, "the page shows the line that does not depend on the draws"
     assert re.fullmatch(r"t = 32400 s; \d+ orders due, \d+ completed", output[1])
     assert [line.split(" ")[0] for line in output[2:5]] == ["late", "yard", "rack"]

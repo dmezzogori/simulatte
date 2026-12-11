@@ -34,9 +34,9 @@ and largest over the lines; the JSON records give each line's.
 Processes. Each run is one fresh worker process (the ``spawn`` start method, ``benchmarks/bounded_runs.py``), at most
 ``--jobs`` at once (4 by default, 4 at most), with a wall-clock limit per run (``--limit``, 1,200 s by default) that
 the parent enforces by terminating the process, so the script runs on Windows as on POSIX; a run it cuts is listed as
-``cut`` with no figures. A run of a full day takes about 4 minutes on a
-workstation, 5 when four run at once. The exit status is 1 when a run did not complete (a ``RunFailure``, a cut run or
-an exception) and 0 otherwise.
+``cut`` with no figures. A run of a full day of the example as it stands took 1.7 to 2.7 minutes on a workstation
+with four at once (under ``AssignAtRelease``, load about 2 to 3). The exit status is 1 when a run did not complete (a
+``RunFailure``, a cut run or an exception) and 0 otherwise.
 """
 
 from __future__ import annotations
