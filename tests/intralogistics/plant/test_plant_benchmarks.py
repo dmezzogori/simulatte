@@ -17,6 +17,7 @@ and the variants' wrappers and the lines' states in this process on SR-01.
 from __future__ import annotations
 
 import json
+from decimal import Decimal
 import multiprocessing
 import os
 import signal
@@ -606,23 +607,27 @@ def test_plant_reference_table_arguments(capsys: pytest.CaptureFixture[str]) -> 
 
 @pytest.mark.timeout(300)  # measured: 25.7 s with its fresh worker process
 def test_plant_realistic_seeds_runs_the_example_on_one_seed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """``examples/plant_realistic.py`` for two hours after its warm-up (in the first hour no order of the example is
-    due, and the script prints the late share of the completed ones), on seed 11, in a fresh worker process, with
-    both variants: a row of the seed and the two rows of totals, the seed out of the screening seeds, the variant
-    named, and one JSON record with each line's idle share and wait for a pick-up."""
+    """``examples/plant_realistic.py`` for one hour after its warm-up, on seed 11, in a fresh worker process, with
+    both variants: a row of the seed and the two rows of totals, the seed out of the screening seeds, the variant and
+    the script's warm-up named, and one JSON record with what was applied (the policy with its factor, the
+    interarrival) and each line's idle share and wait for a pick-up."""
     runs = tmp_path / "runs.jsonl"
-    variant = ["--area-assignment", "AssignAtRelease", "--interarrival", "540"]
-    argv = ["--seeds", "11", "--hours", "2", "--jobs", "1", "--json", str(runs), *variant]
+    variant = ["--area-assignment", "AssignAtRetrievalStart:0.25", "--interarrival", "654.5"]
+    argv = ["--seeds", "11", "--hours", "1", "--jobs", "1", "--json", str(runs), *variant]
     assert plant_realistic_seeds.main(argv) == 0
     out = capsys.readouterr().out
     assert out.startswith(
-        "examples/plant_realistic.py, HOURS = 2 after a warm-up of 5 h, area assignment AssignAtRelease, "
-        "interarrival exponential of mean 540 s\n"
+        "examples/plant_realistic.py, HOURS = 1 after a warm-up of 7 h, area assignment AssignAtRetrievalStart:0.25, "
+        "interarrival exponential of mean 654.5 s\n"
     )
     assert "| 11 | completed |" in out
     assert "| all | 1 |" in out and "| out of the screening seeds 1, 2, 3, 4, 6 | 1 |" in out
     (row,) = (json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines())
     assert row["seed"] == 11 and row["outcome"] == "completed" and row["due"] >= row["completed"]
+    assert row["applied"]["area_assignment"]["policy"] == "AssignAtRetrievalStart"
+    assert Decimal(row["applied"]["area_assignment"]["margin_factor"]) == Decimal("0.25")
+    assert row["applied"]["interarrival"]["form"] == "exponential"
+    assert Decimal(row["applied"]["interarrival"]["mean"]) == Decimal("654.5")
     assert row["line_idle"].keys() == row["pickup_wait"].keys() and len(row["line_idle"]) >= 1
     assert all(0 <= share <= 1 for share in [*row["line_idle"].values(), *row["pickup_wait"].values()])
 
@@ -650,6 +655,15 @@ def test_plant_realistic_seeds_variants_replace_one_argument_each_and_observe_th
         plant.run()
     finally:
         undo()
+    # What was applied is checked against the request: a variant that the script did not take raises.
+    record = plant_realistic_seeds.applied(observed, "AssignAtRelease", 450.0)
+    assert record["area_assignment"] == {"policy": "AssignAtRelease", "margin_factor": None, "margin": None}
+    with pytest.raises(RuntimeError, match="area assignment asked"):
+        plant_realistic_seeds.applied(observed, "AssignAtRetrievalStart:0.5", 450.0)
+    with pytest.raises(RuntimeError, match="interarrival asked"):
+        plant_realistic_seeds.applied(observed, "AssignAtRelease", 451.0)
+    with pytest.raises(RuntimeError, match="did not build one plant"):
+        plant_realistic_seeds.applied([], None, None)
     assert (package.plant_controller, package.build_plant) == functions
     assert type(plant_controller_default().area_assignment) is AssignAtRetrievalStart
     t_0, t_1 = float(config.run.warm_up), float(config.run.warm_up + config.run.observation_duration)

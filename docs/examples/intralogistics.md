@@ -2849,21 +2849,21 @@ A plant of a realistic size with drawn orders, whose docks and vehicles the size
 
 ```
 1080 rack slots, 4 lines, 6 docks, vehicles {'A': 6, 'B': 8, 'C': 8}
-t = 32400 s; 6 orders due, 6 completed
+t = 39600 s; 18 orders due, 18 completed
 late share 0.000, mean lateness 0 s
-yard wait 60 s on average over 13 trucks
-rack occupancy 626 pallets on average, 673 at most
-fleet A: utilisation 0.50, 2 charges
-fleet B: utilisation 0.41, 0 charges
-fleet C: utilisation 0.27, 0 charges
+yard wait 79 s on average over 19 trucks
+rack occupancy 611 pallets on average, 754 at most
+fleet A: utilisation 0.59, 3 charges
+fleet B: utilisation 0.50, 3 charges
+fleet C: utilisation 0.45, 0 charges
 ```
 
-The script observes 4 hours after a warm-up of 5 hours and takes about 19 s on an Apple M4 Pro (CPython 3.14.3 on macOS, arm64; load averages 1.83 at its start and 1.67 at its end, from other work). An order's deadline is 6 to 7 hours after it is issued (its appointment 5 to 6 hours after, then an hour to load), so few orders fall due in the 4 hours after the warm-up of 5 hours. `HOURS = 24` observes a full day. The orders are drawn with the methods of `random.Random`, which are not guaranteed to give the same draws on another platform ([W91](../guides/plant.md#the-built-in-demand-generator)), so the counts and means it prints can differ on another machine; the line of counts does not depend on the draws, and the sizer warns of nothing for this plant.
+The script observes 4 hours after a warm-up of 7 hours and takes about 25 s on an Apple M4 Pro (CPython 3.14.3 on macOS, arm64; load averages 1.63 at its start and 1.61 at its end, from other work). The warm-up is the time the first trucks need to leave: an order's appointment is 5 to 6 hours after it, and its truck then has an hour to load. A KPI of a window in which no order due was completed, or no truck left the yard, is absent, and the script says so instead of printing a number. `HOURS = 24` observes a full day. The orders are drawn with the methods of `random.Random`, which are not guaranteed to give the same draws on another platform ([W91](../guides/plant.md#the-built-in-demand-generator)), so the counts and means it prints can differ on another machine; the line of counts does not depend on the draws, and the sizer warns of nothing for this plant.
 
 **How it is sized.** The script gives the demand, `k`, the target utilisations and the shape of the rack, and the sizer computes every count that the script does not give (`size`, S-01 to S-42; the plant guide's [sizing](../guides/plant.md#sizing)). The counts the script prints are the sizer's, so the method can be redone with another demand or other targets by changing the lines that hold them.
 
-- *The targets.* This plant was first written with an order every 600 s, `k` of 4 hours and counts chosen by hand, 6, 8 and 8 vehicles and 6 docks, which are what the sizer gives there for the targets 0.7, 0.6 and 0.45 for fleets A, B and C and 0.5 for the docks. The script sets each of these targets one step of 0.05 lower, to 0.65, 0.55, 0.40 and 0.45, so that the plant has room above its demand, and gives an order every 720 s, so that the plant keeps about 20 vehicles: the sizer counts 6, 8 and 8 vehicles and 6 docks, at nominal utilisations of 0.59, 0.52, 0.38 and 0.38. A nominal utilisation grows in proportion to the orders, so fleet B, the first to reach its earlier target, reaches it with 16 % more orders (0.6 / 0.5185 = 1.16), fleets A and C with 19 % and the docks with 33 %. The lines' target is 0.85, the threshold of the sizer's warning: with the default of 1 the sizer counts 3 lines at a nominal 0.94 and warns (S-42); with 0.85 it counts 4, at 0.71, a value that counts the time a finished pallet waits for an A vehicle.
-- *A rack of nine aisles.* `aspect_ratio=4` and `search_radius=0` make the sizer choose 4 x 9 modules (1,080 slots) instead of the 5 x 7 (1,050) that it chooses with its defaults and a radius of 1. The named missions policies keep one active mission per rack aisle, and the nominal utilisation of the aisles (S-41's `aisles`) is 0.66 with nine against 0.80 with seven. The aisles are what saturated first in this plant as first written: with seven aisles at a nominal 0.97 and 10 % more orders, the lines waited for their pick-ups most of the day and trucks were late on some seeds, while the fleets were busy about half of it.
+- *The targets.* This plant was first written with an order every 600 s, `k` of 4 hours and counts chosen by hand, 6, 8 and 8 vehicles and 6 docks. Their nominal utilisations there are 0.663, 0.591, 0.428 and 0.451; rounded up to the next multiple of 0.05 they are the targets 0.7, 0.6 and 0.45 for fleets A, B and C and 0.5 for the docks, for which the sizer gives those counts (other targets give them too: the step is taken from these). The script sets each of these targets one step of 0.05 lower, to 0.65, 0.55, 0.40 and 0.45, so that the plant has room above its demand, and gives an order every 720 s, so that the plant keeps about 20 vehicles: the sizer counts 6, 8 and 8 vehicles and 6 docks, at nominal utilisations of 0.59, 0.52, 0.38 and 0.38. A nominal utilisation grows in proportion to the orders, so fleet B, the first to reach its earlier target, reaches it with 16 % more orders (0.6 / 0.5185 = 1.16), fleets A and C with 19 % and the docks with 33 %. The lines' target is 0.85, the threshold of the sizer's warning: with the default of 1 the sizer counts 3 lines at a nominal 0.94 and warns (S-42); with 0.85 it counts 4, at 0.71, a value that counts the time a finished pallet waits for an A vehicle.
+- *A rack of nine aisles.* `aspect_ratio=4` and `search_radius=0` make the sizer choose 4 x 9 modules (1,080 slots) instead of the 5 x 7 (1,050) that it chooses with its defaults and a radius of 1; the other counts are the same with either. The named missions policies keep one active mission per rack aisle, and the nominal utilisation of the aisles (S-41's `aisles`) is 0.66 with nine against 0.80 with seven. The choice comes from a measurement on an intermediate configuration of this example (an order every 600 s, `k` of 4 hours, the targets above, 7, 9 and 9 vehicles, 7 docks and the sizer's 5 x 7 rack, `aisles` 0.97) under `AssignAtRelease` with 10 % more orders (`benchmarks/plant_realistic_seeds.py --area-assignment AssignAtRelease --interarrival 540`, a day each on four seeds): 79 of the 646 orders completed of the 658 due were late and 12 were not completed, while the lines waited for a pick-up 0.54 to 0.64 of the day and fleets A, B and C were busy 0.50 to 0.53, 0.64 to 0.70 and 0.54 to 0.59; with nine aisles, and 7, 10 and 10 vehicles, none was late. That is consistent with the aisles limiting the pick-ups, not a proof of it, since the vehicles changed too. At this demand, on the same five seeds under `AssignAtRelease`, the two racks were both on time, at the demand given and with 10 % more orders (624 and 689 orders due), and the lines waited for a pick-up 0.26 to 0.49 of the day with nine aisles against 0.33 to 0.62 with seven.
 - *`k` of 5 hours.* The sizer's estimate of `k`, `k_reference`, is 1,957.6 s for this plant (the production of an order and its retrieval by fleet B, at nominal times); with a `k` near it the rack would hold little, since production would start barely in time for the retrieval. A larger `k` starts production earlier, so the pallets wait in the rack until the order's retrieval starts (W96). `k` must not exceed the least lead time (S-33, `L_min >= k`), so the lead time is 5 to 6 hours. The sizer sizes the rack for the stock that `k` implies: 33 / 720 = 0.0458 pallets/s x 18,000 s = 825 pallets, 1,032 slots at the target occupancy of 0.8, and 1,080 by the modules of 30 slots. With `k` left to the sizer, it iterates `k` to 1,663 s and sizes a rack of 2 x 2 modules, 120 slots: two aisles then carry every storage and retrieval, at a nominal 2.06, and the sizer warns of them.
 - *No warning.* The sizer warns of nothing for this plant: its largest nominal utilisations are the lines' 0.71 and the aisles' 0.66. The staging utilisation from the release (`staging`, 2.27 here) counts each area as held from the order's release, `k` before the appointment, and is not warned; counted from the retrieval start (`staging_from_retrieval`) it is 0.30.
 - *`margin=900`.* `AssignAtRetrievalStart` starts an order's retrieval `T_B(q)` before its appointment, an estimate of fleet B working for that order alone; here fleet B serves several orders at once. The margin was chosen on the plant as first written (an order every 600 s, `k` of 4 hours, seven aisles): on runs of 12 hours on seeds 1 to 4, starting 900 s earlier left no order late, against one of the 65 due on seed 1 without it. The rule decides as `AssignAtRelease` only when `T_B(q) + margin` reaches `k`, which is far from the case here.
@@ -2890,7 +2890,7 @@ No run failed, and every order due was completed by its deadline. The rack holds
 uv run python examples/plant_realistic.py
 ```
 
-The block below is the script as it stands. It has no Run button: its run takes about 19 s here and longer in the browser.
+The block below is the script as it stands. It has no Run button: its run takes about 25 s here and longer in the browser.
 
 ```python
 """A realistic plant sized from target utilisations: 1,080 rack slots, 22 vehicles, trucks of 33 pallets."""
@@ -2920,14 +2920,15 @@ from simulatte.intralogistics.plant import (
     size,
 )
 
-HOURS = 4  # the hours observed after the warm-up of 5 h; HOURS = 24 is a full day
+HOURS = 4  # the hours observed after the warm-up of 7 h; HOURS = 24 is a full day
 SEED = 1
 
 # How the plant is sized. The demand is given (below), and the sizer computes every count that is not given from
 # target utilisations: 0.65, 0.55 and 0.40 for fleets A, B and C and 0.45 for the docks, each one step of 0.05 below
-# 0.7, 0.6, 0.45 and 0.5, the targets that reproduce the counts once chosen by hand for this plant at an order every
-# 600 s, so that the plant has room above its demand. The lines' target is 0.85, the threshold of the sizer's warning
-# (S-42): with the default of 1 the sizer counts 3 lines at a nominal 0.94 and warns.
+# 0.7, 0.6, 0.45 and 0.5, so that the plant has room above its demand. Those are the nominal utilisations of the counts
+# once chosen by hand for this plant at an order every 600 s (6, 8 and 8 vehicles and 6 docks: 0.663, 0.591, 0.428 and
+# 0.451), each rounded up to the next multiple of 0.05; the sizer gives those counts for them. The lines' target is
+# 0.85, the threshold of the sizer's warning (S-42): with the default of 1 the sizer counts 3 lines at a nominal 0.94.
 FLEET_TARGETS = {"A": 0.65, "B": 0.55, "C": 0.40}
 DOCK_TARGET = 0.45
 LINE_TARGET = 0.85
@@ -2971,7 +2972,9 @@ config = PlantConfig(
     ),
     # 1 kWh at 0.0001 kWh per metre is 10 km of travel; a charge from empty takes 1,000 s.
     energy=EnergyConfig(battery="active", E_max=1, consumption_by_meter=0.0001, charging_rate=0.001),
-    run=RunConfig(warm_up=5 * 3600, observation_duration=HOURS * 3600, seed=SEED),
+    # A warm-up of 7 h: an order's appointment is 5 to 6 h after it, and its truck has an hour to load, so the first
+    # trucks leave after 6 to 7 h; the window opens once they can have left.
+    run=RunConfig(warm_up=7 * 3600, observation_duration=HOURS * 3600, seed=SEED),
 )
 
 # The profiles of the demand, then the sizer: it computes what is not given, the counts and the rack.
@@ -3004,8 +3007,14 @@ vehicles = {key: len(fleet.vehicles) for key, fleet in plant.fleets.items()}
 print(f"{plant.geometry.capacity} rack slots, {len(plant.lines)} lines, {len(plant.docks)} docks, vehicles {vehicles}")
 kpis = {name.split("/")[1]: value for name, value in collectors.plant.scalars().items()}
 print(f"t = {env.now:.0f} s; {kpis['orders_due']:.0f} orders due, {kpis['orders_due_completed']:.0f} completed")
-print(f"late share {kpis['late_share']:.3f}, mean lateness {kpis['lateness_mean']:.0f} s")
-print(f"yard wait {kpis['yard_wait_mean']:.0f} s on average over {kpis['yard_wait_count']:.0f} trucks")
+if kpis.get("late_share") is None:  # absent when no order due in the window was completed
+    print("late share: no order due in the window was completed")
+else:
+    print(f"late share {kpis['late_share']:.3f}, mean lateness {kpis['lateness_mean']:.0f} s")
+if kpis.get("yard_wait_mean") is None:  # absent when no truck left the yard in the window
+    print("yard wait: no truck left the yard in the window")
+else:
+    print(f"yard wait {kpis['yard_wait_mean']:.0f} s on average over {kpis['yard_wait_count']:.0f} trucks")
 print(f"rack occupancy {kpis['rack_occupancy_mean']:.0f} pallets on average, {kpis['rack_occupancy_max']:.0f} at most")
 for key, fleet in collectors.fleets.items():
     own = {name.split("/")[1]: value for name, value in fleet.scalars().items()}

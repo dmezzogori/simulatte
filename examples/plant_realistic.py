@@ -25,14 +25,15 @@ from simulatte.intralogistics.plant import (
     size,
 )
 
-HOURS = 4  # the hours observed after the warm-up of 5 h; HOURS = 24 is a full day
+HOURS = 4  # the hours observed after the warm-up of 7 h; HOURS = 24 is a full day
 SEED = 1
 
 # How the plant is sized. The demand is given (below), and the sizer computes every count that is not given from
 # target utilisations: 0.65, 0.55 and 0.40 for fleets A, B and C and 0.45 for the docks, each one step of 0.05 below
-# 0.7, 0.6, 0.45 and 0.5, the targets that reproduce the counts once chosen by hand for this plant at an order every
-# 600 s, so that the plant has room above its demand. The lines' target is 0.85, the threshold of the sizer's warning
-# (S-42): with the default of 1 the sizer counts 3 lines at a nominal 0.94 and warns.
+# 0.7, 0.6, 0.45 and 0.5, so that the plant has room above its demand. Those are the nominal utilisations of the counts
+# once chosen by hand for this plant at an order every 600 s (6, 8 and 8 vehicles and 6 docks: 0.663, 0.591, 0.428 and
+# 0.451), each rounded up to the next multiple of 0.05; the sizer gives those counts for them. The lines' target is
+# 0.85, the threshold of the sizer's warning (S-42): with the default of 1 the sizer counts 3 lines at a nominal 0.94.
 FLEET_TARGETS = {"A": 0.65, "B": 0.55, "C": 0.40}
 DOCK_TARGET = 0.45
 LINE_TARGET = 0.85
@@ -76,7 +77,9 @@ config = PlantConfig(
     ),
     # 1 kWh at 0.0001 kWh per metre is 10 km of travel; a charge from empty takes 1,000 s.
     energy=EnergyConfig(battery="active", E_max=1, consumption_by_meter=0.0001, charging_rate=0.001),
-    run=RunConfig(warm_up=5 * 3600, observation_duration=HOURS * 3600, seed=SEED),
+    # A warm-up of 7 h: an order's appointment is 5 to 6 h after it, and its truck has an hour to load, so the first
+    # trucks leave after 6 to 7 h; the window opens once they can have left.
+    run=RunConfig(warm_up=7 * 3600, observation_duration=HOURS * 3600, seed=SEED),
 )
 
 # The profiles of the demand, then the sizer: it computes what is not given, the counts and the rack.
@@ -109,8 +112,14 @@ vehicles = {key: len(fleet.vehicles) for key, fleet in plant.fleets.items()}
 print(f"{plant.geometry.capacity} rack slots, {len(plant.lines)} lines, {len(plant.docks)} docks, vehicles {vehicles}")
 kpis = {name.split("/")[1]: value for name, value in collectors.plant.scalars().items()}
 print(f"t = {env.now:.0f} s; {kpis['orders_due']:.0f} orders due, {kpis['orders_due_completed']:.0f} completed")
-print(f"late share {kpis['late_share']:.3f}, mean lateness {kpis['lateness_mean']:.0f} s")
-print(f"yard wait {kpis['yard_wait_mean']:.0f} s on average over {kpis['yard_wait_count']:.0f} trucks")
+if kpis.get("late_share") is None:  # absent when no order due in the window was completed
+    print("late share: no order due in the window was completed")
+else:
+    print(f"late share {kpis['late_share']:.3f}, mean lateness {kpis['lateness_mean']:.0f} s")
+if kpis.get("yard_wait_mean") is None:  # absent when no truck left the yard in the window
+    print("yard wait: no truck left the yard in the window")
+else:
+    print(f"yard wait {kpis['yard_wait_mean']:.0f} s on average over {kpis['yard_wait_count']:.0f} trucks")
 print(f"rack occupancy {kpis['rack_occupancy_mean']:.0f} pallets on average, {kpis['rack_occupancy_max']:.0f} at most")
 for key, fleet in collectors.fleets.items():
     own = {name.split("/")[1]: value for name, value in fleet.scalars().items()}

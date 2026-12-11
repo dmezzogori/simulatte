@@ -197,13 +197,16 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   formulas guarantee neither punctuality nor the absence of queues, as a plant sized with 0.90 for its docks and 0.98 for
   fleet C was late under the named policies (W99). The staging areas counted from the release (`staging`, the
   `AssignAtRelease` assumption) are reported and not warned: the value is 1.246 in SR-01 by design and 2.2255 in the
-  realistic example, which had 1 late order of 707 under `AssignAtRelease` on five seeds of a day. Two utilisations are
+  realistic example as first written (an order every 600 s, `k` of 4 hours, counts chosen by hand), which had 1 late
+  order of 707 under `AssignAtRelease` on five seeds of a day (2.2713 in the example as it now stands). Two utilisations are
   added and warned, each warning saying what it assumes: the staging areas from the retrieval start
   (`staging_from_retrieval`, a lower bound of the time an area is held; `AssignAtRetrievalStart` holds one longer, from
-  its own `T_B(q)`, 1.47 to 1.97 times the sizer's `T_B` in SR-01, SR-04 and the realistic example, plus its margin)
+  its own `T_B(q)`, 1.47 to 1.97 times the sizer's `T_B` in SR-01, SR-04 and the realistic example as first written,
+  plus its margin)
   and the rack aisles (`aisles`, one active mission per aisle as the named missions policies keep). The realistic
-  example with `k` left to the sizer, whose rack of 120 slots has two aisles and which completed 59 of 138 orders due
-  in a day on seed 101, 56 late, is at 2.471 on its aisles and warned, the example as given at 0.959 (W107);
+  example as first written with `k` left to the sizer, whose rack of 120 slots has two aisles and which completed 59 of
+  138 orders due in a day on seed 101, 56 late, is at 2.471 on its aisles and warned, that example as given at 0.959
+  (W107; the example as it now stands is at 0.657, and at 2.06 with `k` left to the sizer);
   `plant_geometry` and `plant_network` give the geometry and the network by one procedure for both orientations (node ids with `:`,
   two-lane backbones, each staging row a lane zone and each rack aisle one capacity-1 hold-back zone with no corridor
   over it, every aisle node a service node). `build_plant(env, config, controller=, demand=)` runs a preflight that
@@ -307,8 +310,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     (`ValueError`, whose message gives `E_max`, the bound's metres with D, W and the bed, and the least `E_max` that
     passes, or the `until` to raise when that is the small term, each checked against the refusal's own test, W109). The
     threshold of refusal is not a size to run at, and the refusal says so: a derived reserve above half of `until` warns
-    with a `BatteryWarning`, before the build, that the battery is too small to run at (W105; in the realistic plant, 0.05 kWh, a reserve of 0.79, deadlocked under
-    `StandardTrafficPolicy`). `EnergyAware()` given as an object keeps the reserve of 0; give it a reserve of your own when
+    with a `BatteryWarning`, before the build, that the battery is too small to run at (W105; in the realistic plant as first written, with an order every 600 s and a rack of
+    seven aisles, 0.05 kWh, a reserve of 0.79, deadlocked under `StandardTrafficPolicy`). `EnergyAware()` given as an object keeps the reserve of 0; give it a reserve of your own when
     vehicles make rest or make-way moves between charges.
 - Plant examples and the plant tutorial (W94). `plant_mini.py` is a first plant that is copied and run as it stands: SR-01's
   plant and orders, the reference set by name, three hours, recorded for Studio; the plant guide's first plant is the same

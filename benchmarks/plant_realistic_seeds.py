@@ -4,10 +4,10 @@
 Run from the repository root; the table goes to standard output and the progress to standard error:
   uv run --all-extras python benchmarks/plant_realistic_seeds.py
   uv run --all-extras python benchmarks/plant_realistic_seeds.py --seeds 1 2 3 --hours 4 --json runs.jsonl
-  uv run --all-extras python benchmarks/plant_realistic_seeds.py --area-assignment AssignAtRelease --interarrival 540
+  uv run --all-extras python benchmarks/plant_realistic_seeds.py --area-assignment AssignAtRelease --interarrival 654.5
 
 What runs. The text of ``examples/plant_realistic.py``, with its constants ``HOURS`` and ``SEED`` replaced (``--hours``,
-24 by default, a full day after the script's warm-up of 5 hours; ``--seeds``, 1 to 10 by default), executed in a fresh
+24 by default, a full day after the script's warm-up; ``--seeds``, 1 to 10 by default), executed in a fresh
 process for each seed, so that the table is the script's own and not a copy of its configuration. A change of the
 script's first lines that removes either constant stops this script before any run.
 
@@ -20,12 +20,15 @@ error. The orders are drawn, so another platform can give other numbers (W91).
 
 Variants (W104). ``--area-assignment NAME`` replaces the script's area assignment policy by the registry name
 ``NAME`` with no parameters (``AssignAtRelease`` or ``AssignAtRetrievalStart``), or by ``AssignAtRetrievalStart:F``,
-with ``margin_factor`` F (W103), and ``--interarrival MEAN`` runs the
-plant as the script sized it with its orders arriving at an exponential interarrival of mean ``MEAN`` seconds (540 for
-about 10 % more orders than the script's 600): the sizer is not run again, so the counts, the rack and ``k`` are the
-script's. Both are made in the worker process before the script's text runs, by replacing ``plant_controller`` and
-``build_plant`` of ``simulatte.intralogistics.plant`` with wrappers that change that one argument; the script's text
-is not edited. The table's first line names a variant.
+with ``margin_factor`` F (W103), and ``--interarrival MEAN`` runs the plant as the script sized it with its orders
+arriving at an exponential interarrival of mean ``MEAN`` seconds (the script's mean over 1.1 for 10 % more orders):
+the sizer is not run again, so the counts, the rack and ``k`` are the script's. Both are made in the worker process
+before the script's text runs, by replacing ``plant_controller`` and ``build_plant`` of
+``simulatte.intralogistics.plant`` with wrappers that change that one argument; the script's text is not edited. After
+the run the plant that was built is checked against the request (the area assignment policy's class, ``margin_factor``
+and ``margin``, and the interarrival), so a script that no longer builds through those two functions stops the run with
+an exception instead of running unchanged; each JSON record gives what was applied (``applied``). The table's first
+line names a variant and the warm-up read from the script's configuration.
 
 Lines. Every run also observes its production lines' states (P-02: ``free``, ``producing``, ``awaiting_pickup``) from
 the four bus events that change them, as an observer that changes nothing (``LineStates``): each line's idle share is
@@ -92,6 +95,8 @@ class LineStates:
         )
 
         self.env, self.lines, self.t_0, self.t_1 = plant.env, plant.lines, t_0, t_1
+        self.plant = plant
+        self.controller: Any = None  # the controller given to build_plant, set by the wrapper
         now = float(self.env.now)
         self._last = {line.id: (now, line.state) for line in self.lines}
         self.time: dict[str, dict[str, float]] = {line.id: {} for line in self.lines}
@@ -140,7 +145,9 @@ def _install_variant(area_assignment_name: str | None, interarrival: float | Non
             config = config.replace("demand.order_interarrival_time", Dist.exponential(interarrival))
         plant = build_plant(env, config, **kwargs)
         t_0 = float(config.run.warm_up)
-        observed.append(LineStates(plant, t_0, t_0 + float(config.run.observation_duration)))
+        lines = LineStates(plant, t_0, t_0 + float(config.run.observation_duration))
+        lines.controller = kwargs.get("controller")
+        observed.append(lines)
         return plant
 
     package.plant_controller, package.build_plant = controller, build  # ty: ignore[invalid-assignment]
@@ -149,6 +156,46 @@ def _install_variant(area_assignment_name: str | None, interarrival: float | Non
         package.plant_controller, package.build_plant = plant_controller, build_plant
 
     return undo
+
+
+def _policy_name(policy: object) -> str:
+    """The public class name of a slot's policy (the registry may build a private subclass, as for ``EnergyAware``)."""
+    return next(c.__name__ for c in type(policy).__mro__ if not c.__name__.startswith("_"))
+
+
+def describe_area_assignment(policy: object) -> dict[str, str | None]:
+    """The area assignment policy's class and, for ``AssignAtRetrievalStart``, its ``margin_factor`` and ``margin``."""
+    factor, margin = getattr(policy, "margin_factor", None), getattr(policy, "margin", None)
+    return {
+        "policy": _policy_name(policy),
+        "margin_factor": None if factor is None else str(factor),
+        "margin": None if margin is None else str(margin),
+    }
+
+
+def applied(observed: list[LineStates], area_assignment_name: str | None, interarrival: float | None) -> dict[str, Any]:
+    """What the run applied: the area assignment of the controller given to ``build_plant`` and the plant's
+    interarrival. ``RuntimeError`` when the script built no plant through the wrapped ``build_plant``, or when either
+    differs from the request: a variant is never ignored in silence."""
+    from simulatte.intralogistics.plant import Dist, policy
+
+    if len(observed) != 1 or observed[0].controller is None:
+        raise RuntimeError("the script did not build one plant with a controller through build_plant: no variant")
+    plant_config = observed[0].plant.config
+    area = describe_area_assignment(observed[0].controller.area_assignment)
+    arrivals = plant_config.demand.order_interarrival_time
+    record = {
+        "area_assignment": area,
+        "interarrival": {"form": arrivals.form, **{k: str(v) for k, v in arrivals.params.items()}},
+    }
+    if area_assignment_name is not None:
+        wanted = area_assignment(area_assignment_name)
+        wanted = policy("area_assignment", wanted) if isinstance(wanted, str) else wanted
+        if describe_area_assignment(wanted) != area:
+            raise RuntimeError(f"area assignment asked {describe_area_assignment(wanted)}, applied {area}")
+    if interarrival is not None and arrivals != Dist.exponential(interarrival):
+        raise RuntimeError(f"interarrival asked exponential({interarrival}), applied {record['interarrival']}")
+    return record
 
 
 def measure(scope: dict[str, Any]) -> dict[str, Any]:
@@ -164,6 +211,7 @@ def measure(scope: dict[str, Any]) -> dict[str, Any]:
     ]
     completed = kpis["orders_due_completed"]
     record: dict[str, Any] = {
+        "warm_up": t_0,
         "due": int(kpis["orders_due"]),
         "completed": int(completed),
         "late": round(kpis.get("late_share", 0.0) * completed),
@@ -206,6 +254,7 @@ def run_one(
         undo()
     record["wall"] = time.perf_counter() - started
     if record["outcome"] == "completed" or record["outcome"].startswith("failure"):
+        record["applied"] = applied(observed, area_assignment, interarrival)
         record.update(measure(scope))
         record["line_idle"] = observed[0].idle_shares()
     return record
@@ -252,8 +301,10 @@ def table(
             f", interarrival exponential of mean {interarrival:g} s" if interarrival is not None else "",
         ]
     )
+    warm_up = next((r["warm_up"] for r in records if "warm_up" in r), None)
+    after = "the script's warm-up" if warm_up is None else f"a warm-up of {warm_up / 3600:g} h"
     lines = [
-        f"examples/plant_realistic.py, HOURS = {hours:g} after a warm-up of 5 h{variant}",
+        f"examples/plant_realistic.py, HOURS = {hours:g} after {after}{variant}",
         "",
         "| Seed | Outcome | Due | Completed | Late | Late share | Lateness mean (max) s "
         "| Yard wait mean (count, max) s | Rack mean (max) | Dock stay s | Utilisation A, B, C | Charges A, B, C "
