@@ -10,6 +10,8 @@ worker process with ``PlantInvariants``, and its report.
 worker processes, and the table's format from rows made by hand.
 ``benchmarks/bounded_runs.py`` (W106): the parent's bound of a run, with the standard library's functions as targets,
 and a run of each of the reference table and the realistic-seeds benchmark that the limit cuts.
+``benchmarks/plant_realistic_seeds.py`` (W104): one seed of the example in a fresh worker process with both variants,
+and the variants' wrappers and the lines' states in this process on SR-01.
 """
 
 from __future__ import annotations
@@ -35,7 +37,10 @@ from benchmarks import (
     plant_reference_table,
 )
 from simulatte.intralogistics.events import TrafficDeadlock
+from simulatte.intralogistics.plant import Dist, builtin_demand, plant_environment, policy
+from simulatte.intralogistics.plant.reference import AssignAtRelease, AssignAtRetrievalStart
 from simulatte.trace import Trace
+from tests.intralogistics.plant.named import REFERENCE_SET, FixedComposer
 from tests.intralogistics.plant.support import SR01_ROWS, SR03A_ROWS, plant_with, sr01_config
 
 # The lines these tests run are the library's, covered by the rest of the suite: they run without coverage's tracer
@@ -599,16 +604,64 @@ def test_plant_reference_table_arguments(capsys: pytest.CaptureFixture[str]) -> 
 
 @pytest.mark.timeout(300)  # measured: 25.7 s with its fresh worker process
 def test_plant_realistic_seeds_runs_the_example_on_one_seed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    """``examples/plant_realistic.py`` for one hour after its warm-up, on seed 11, in a fresh worker process: a row of
-    the seed and the two rows of totals, the seed out of the screening seeds, and one JSON record."""
+    """``examples/plant_realistic.py`` for one hour after its warm-up, on seed 11, in a fresh worker process, with
+    both variants: a row of the seed and the two rows of totals, the seed out of the screening seeds, the variant
+    named, and one JSON record with each line's idle share and wait for a pick-up."""
     runs = tmp_path / "runs.jsonl"
-    assert plant_realistic_seeds.main(["--seeds", "11", "--hours", "1", "--jobs", "1", "--json", str(runs)]) == 0
+    variant = ["--area-assignment", "AssignAtRelease", "--interarrival", "540"]
+    argv = ["--seeds", "11", "--hours", "1", "--jobs", "1", "--json", str(runs), *variant]
+    assert plant_realistic_seeds.main(argv) == 0
     out = capsys.readouterr().out
-    assert out.startswith("examples/plant_realistic.py, HOURS = 1 after a warm-up of 5 h\n")
+    assert out.startswith(
+        "examples/plant_realistic.py, HOURS = 1 after a warm-up of 5 h, area assignment AssignAtRelease, "
+        "interarrival exponential of mean 540 s\n"
+    )
     assert "| 11 | completed |" in out
     assert "| all | 1 |" in out and "| out of the screening seeds 1, 2, 3, 4, 6 | 1 |" in out
     (row,) = (json.loads(line) for line in runs.read_text(encoding="utf-8").splitlines())
     assert row["seed"] == 11 and row["outcome"] == "completed" and row["due"] >= row["completed"]
+    assert row["line_idle"].keys() == row["pickup_wait"].keys() and len(row["line_idle"]) >= 1
+    assert all(0 <= share <= 1 for share in [*row["line_idle"].values(), *row["pickup_wait"].values()])
+
+
+def test_plant_realistic_seeds_variants_replace_one_argument_each_and_observe_the_lines() -> None:
+    """In this process, on SR-01 with the reference set (``AssignAtRetrievalStart`` with a margin): the wrapped
+    ``plant_controller`` puts ``AssignAtRelease`` in the area assignment slot and nothing else, the wrapped
+    ``build_plant`` gives the plant the interarrival asked and observes its line, whose idle share and production and
+    pick-up wait add up to its time in the window; the undo restores the package's functions."""
+    import simulatte.intralogistics.plant as package
+
+    functions = (package.plant_controller, package.build_plant)
+    observed: list[plant_realistic_seeds.LineStates] = []
+    undo = plant_realistic_seeds._install_variant("AssignAtRelease", 450.0, observed)
+    try:
+        slots = dict(REFERENCE_SET) | {"area_assignment": policy("area_assignment", "AssignAtRetrievalStart", margin=9)}
+        controller = package.plant_controller(**slots)
+        assert type(controller.area_assignment) is AssignAtRelease
+        assert type(package.plant_controller(**dict(REFERENCE_SET)).area_assignment) is AssignAtRelease
+        config = sr01_config()
+        env = plant_environment(config)
+        plant = package.build_plant(env, config, controller=controller, demand=builtin_demand(composer=FixedComposer()))
+        assert plant.config.demand.order_interarrival_time == Dist.exponential(450)
+        (lines,) = observed
+        plant.run()
+    finally:
+        undo()
+    assert (package.plant_controller, package.build_plant) == functions
+    assert type(plant_controller_default().area_assignment) is AssignAtRetrievalStart
+    t_0, t_1 = float(config.run.warm_up), float(config.run.warm_up + config.run.observation_duration)
+    idle = lines.idle_shares()
+    (line,) = plant.lines
+    assert idle.keys() == {line.id}
+    assert sum(lines.time[line.id].values()) == pytest.approx(t_1 - t_0)
+    assert 0 < idle[line.id] < 1 and set(lines.time[line.id]) <= {"free", "producing", "awaiting_pickup"}
+
+
+def plant_controller_default() -> Any:
+    """The reference set by name, through the package's own ``plant_controller``."""
+    from simulatte.intralogistics.plant import plant_controller
+
+    return plant_controller(**dict(REFERENCE_SET))
 
 
 @pytest.mark.timeout(120)

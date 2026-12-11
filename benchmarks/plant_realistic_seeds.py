@@ -4,6 +4,7 @@
 Run from the repository root; the table goes to standard output and the progress to standard error:
   uv run --all-extras python benchmarks/plant_realistic_seeds.py
   uv run --all-extras python benchmarks/plant_realistic_seeds.py --seeds 1 2 3 --hours 4 --json runs.jsonl
+  uv run --all-extras python benchmarks/plant_realistic_seeds.py --area-assignment AssignAtRelease --interarrival 540
 
 What runs. The text of ``examples/plant_realistic.py``, with its constants ``HOURS`` and ``SEED`` replaced (``--hours``,
 24 by default, a full day after the script's warm-up of 5 hours; ``--seeds``, 1 to 10 by default), executed in a fresh
@@ -16,6 +17,19 @@ maximum, the mean dock stay, the utilisation and the charges of each fleet, and 
 every seed and over the seeds that were not used to tune the plant (``--screening``, 1 to 4 and 6 by default, the
 seeds of 1 to 10 that tuned it: the page calls the rest out of sample). The wall time and the load go to standard
 error. The orders are drawn, so another platform can give other numbers (W91).
+
+Variants (W104). ``--area-assignment NAME`` replaces the script's area assignment policy by the registry name
+``NAME`` with no parameters (``AssignAtRelease`` or ``AssignAtRetrievalStart``), and ``--interarrival MEAN`` runs the
+plant as the script sized it with its orders arriving at an exponential interarrival of mean ``MEAN`` seconds (540 for
+about 10 % more orders than the script's 600): the sizer is not run again, so the counts, the rack and ``k`` are the
+script's. Both are made in the worker process before the script's text runs, by replacing ``plant_controller`` and
+``build_plant`` of ``simulatte.intralogistics.plant`` with wrappers that change that one argument; the script's text
+is not edited. The table's first line names a variant.
+
+Lines. Every run also observes its production lines' states (P-02: ``free``, ``producing``, ``awaiting_pickup``) from
+the four bus events that change them, as an observer that changes nothing (``LineStates``): each line's idle share is
+its time ``free`` in the window over the window, beside its ``pickup_wait_share`` (W92). The table gives their least
+and largest over the lines; the JSON records give each line's.
 
 Processes. Each run is one fresh worker process (the ``spawn`` start method, ``benchmarks/bounded_runs.py``), at most
 ``--jobs`` at once (4 by default, 4 at most), with a wall-clock limit per run (``--limit``, 1,200 s by default) that
@@ -44,12 +58,14 @@ if str(ROOT) not in sys.path:
 
 from benchmarks.bounded_runs import CUT, DONE, load_averages, run_bounded  # noqa: E402
 from simulatte.failures import RunFailure  # noqa: E402
+from simulatte.intralogistics.plant import REFERENCE_POLICIES  # noqa: E402
 
 SCRIPT = ROOT / "examples" / "plant_realistic.py"
 HOURS_LINE = "HOURS = 4  #"
 SEED_LINE = "SEED = 1\n"
 MAX_JOBS = 4
 SCREENING = (1, 2, 3, 4, 6)
+AREA_ASSIGNMENTS = tuple(REFERENCE_POLICIES["area_assignment"])
 
 
 def script_text(hours: float, seed: int) -> str:
@@ -60,6 +76,78 @@ def script_text(hours: float, seed: int) -> str:
             raise ValueError(f"{SCRIPT.name}: expected the line {line.strip()!r} once; update this benchmark")
     hours_text = str(int(hours)) if float(hours).is_integer() else str(hours)
     return text.replace(HOURS_LINE, f"HOURS = {hours_text}  #").replace(SEED_LINE, f"SEED = {seed}\n")
+
+
+class LineStates:
+    """The time each production line of `plant` spends in each of its states within ``[t_0, t_1]``, from the events
+    that change them (P-02: ``batch.assigned``, ``production.started``, ``production.finished``, ``batch.completed``).
+    A subscriber of the bus that reads the lines and changes nothing (observers never change results)."""
+
+    def __init__(self, plant: Any, t_0: float, t_1: float) -> None:
+        from simulatte.intralogistics.plant.events import (
+            BatchAssigned,
+            BatchCompleted,
+            ProductionFinished,
+            ProductionStarted,
+        )
+
+        self.env, self.lines, self.t_0, self.t_1 = plant.env, plant.lines, t_0, t_1
+        now = float(self.env.now)
+        self._last = {line.id: (now, line.state) for line in self.lines}
+        self.time: dict[str, dict[str, float]] = {line.id: {} for line in self.lines}
+        types = (BatchAssigned, ProductionStarted, ProductionFinished, BatchCompleted)
+        self.env.bus.subscribe(self._changed, types)
+
+    def _add(self, name: str, until: float) -> None:
+        since, state = self._last[name]
+        span = min(until, self.t_1) - max(since, self.t_0)
+        if span > 0:
+            self.time[name][state] = self.time[name].get(state, 0.0) + span
+
+    def _changed(self, event: Any) -> None:
+        now = float(self.env.now)
+        for line in self.lines:
+            self._add(line.id, now)
+            self._last[line.id] = (now, line.state)
+
+    def idle_shares(self) -> dict[str, float]:
+        """Each line's time ``free`` in the window up to now over the window up to now (up to ``t_1``)."""
+        end = min(float(self.env.now), self.t_1)
+        for line in self.lines:
+            self._add(line.id, end)
+            self._last[line.id] = (end, line.state)
+        window = end - self.t_0
+        return {name: (times.get("free", 0.0) / window if window > 0 else 0.0) for name, times in self.time.items()}
+
+
+def _install_variant(area_assignment: str | None, interarrival: float | None, observed: list[LineStates]) -> Any:
+    """Replace ``plant_controller`` and ``build_plant`` of ``simulatte.intralogistics.plant`` by wrappers: the first
+    puts `area_assignment` in its slot (when given), the second gives the configuration the exponential interarrival
+    of mean `interarrival` (when given) and observes the built plant's lines into `observed`. Returns the undo."""
+    import simulatte.intralogistics.plant as package
+    from simulatte.intralogistics.plant import Dist
+
+    plant_controller, build_plant = package.plant_controller, package.build_plant
+
+    def controller(**slots: Any) -> Any:
+        if area_assignment is not None:
+            slots["area_assignment"] = area_assignment
+        return plant_controller(**slots)
+
+    def build(env: Any, config: Any, **kwargs: Any) -> Any:
+        if interarrival is not None:
+            config = config.replace("demand.order_interarrival_time", Dist.exponential(interarrival))
+        plant = build_plant(env, config, **kwargs)
+        t_0 = float(config.run.warm_up)
+        observed.append(LineStates(plant, t_0, t_0 + float(config.run.observation_duration)))
+        return plant
+
+    package.plant_controller, package.build_plant = controller, build  # ty: ignore[invalid-assignment]
+
+    def undo() -> None:
+        package.plant_controller, package.build_plant = plant_controller, build_plant
+
+    return undo
 
 
 def measure(scope: dict[str, Any]) -> dict[str, Any]:
@@ -91,13 +179,18 @@ def measure(scope: dict[str, Any]) -> dict[str, Any]:
         own = {name.split("/")[1]: value for name, value in fleet.scalars().items()}
         record[f"utilization_{key}"] = own.get("utilization")
         record[f"charges_{key}"] = own.get("charges")
+    record["pickup_wait"] = {line.id: kpis.get(f"{line.id}:pickup_wait_share") for line in plant.lines}
     return record
 
 
-def run_one(seed: int, hours: float) -> dict[str, Any]:
-    """One seed in this process: the script's text executed with its output discarded. The limit is the parent's
-    (``run_bounded``)."""
+def run_one(
+    seed: int, hours: float, area_assignment: str | None = None, interarrival: float | None = None
+) -> dict[str, Any]:
+    """One seed in this process: the script's text executed with its output discarded, in the variant that
+    `area_assignment` and `interarrival` give (None: the script's own). The limit is the parent's (``run_bounded``)."""
     record: dict[str, Any] = {"seed": seed, "outcome": "completed"}
+    observed: list[LineStates] = []
+    undo = _install_variant(area_assignment, interarrival, observed)
     started = time.perf_counter()
     scope: dict[str, Any] = {"__name__": "__main__"}
     try:
@@ -108,14 +201,23 @@ def run_one(seed: int, hours: float) -> dict[str, Any]:
     except Exception:
         record["outcome"] = "exception"
         record["traceback"] = traceback.format_exc()
+    finally:
+        undo()
     record["wall"] = time.perf_counter() - started
     if record["outcome"] == "completed" or record["outcome"].startswith("failure"):
         record.update(measure(scope))
+        record["line_idle"] = observed[0].idle_shares()
     return record
 
 
 def _number(value: float | None, digits: int = 0) -> str:
     return "absent" if value is None else f"{value:,.{digits}f}"
+
+
+def _spread(values: dict[str, float | None] | None) -> str:
+    """The least and the largest of a line's shares, ``0.02 to 0.08``; ``absent`` when there is none."""
+    known = [v for v in (values or {}).values() if v is not None]
+    return "absent" if not known else f"{min(known):.2f} to {max(known):.2f}"
 
 
 def _totals(label: str, records: Sequence[dict[str, Any]]) -> str:
@@ -133,19 +235,33 @@ def _totals(label: str, records: Sequence[dict[str, Any]]) -> str:
     )
 
 
-def table(records: Sequence[dict[str, Any]], hours: float, screening: Sequence[int]) -> str:
-    """The Markdown of the runs: a row for each seed, then the totals over every seed and out of the screening seeds."""
+def table(
+    records: Sequence[dict[str, Any]],
+    hours: float,
+    screening: Sequence[int],
+    area_assignment: str | None = None,
+    interarrival: float | None = None,
+) -> str:
+    """The Markdown of the runs: a row for each seed, then the totals over every seed and out of the screening seeds.
+    The first line names the variant, if any."""
     keys = ("A", "B", "C")
+    variant = "".join(
+        [
+            f", area assignment {area_assignment}" if area_assignment is not None else "",
+            f", interarrival exponential of mean {interarrival:g} s" if interarrival is not None else "",
+        ]
+    )
     lines = [
-        f"examples/plant_realistic.py, HOURS = {hours:g} after a warm-up of 5 h",
+        f"examples/plant_realistic.py, HOURS = {hours:g} after a warm-up of 5 h{variant}",
         "",
         "| Seed | Outcome | Due | Completed | Late | Late share | Lateness mean (max) s "
-        "| Yard wait mean (count, max) s | Rack mean (max) | Dock stay s | Utilisation A, B, C | Charges A, B, C |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| Yard wait mean (count, max) s | Rack mean (max) | Dock stay s | Utilisation A, B, C | Charges A, B, C "
+        "| Line idle | Line pick-up wait |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in sorted(records, key=lambda r: r["seed"]):
         if "due" not in r:
-            lines.append(f"| {r['seed']} | {r['outcome']} |" + " |" * 10)
+            lines.append(f"| {r['seed']} | {r['outcome']} |" + " |" * 12)
             continue
         share = r["late"] / r["completed"] if r["completed"] else 0.0
         utilization = ", ".join(_number(r[f"utilization_{k}"], 2) for k in keys)
@@ -155,7 +271,8 @@ def table(records: Sequence[dict[str, Any]], hours: float, screening: Sequence[i
             f"| {_number(r['lateness_mean'], 1)} ({_number(r['lateness_max'])}) "
             f"| {_number(r['yard_wait_mean'])} ({r['yard_wait_count']}, {_number(r['yard_wait_max'])}) "
             f"| {_number(r['rack_occupancy_mean'])} ({_number(r['rack_occupancy_max'])}) "
-            f"| {_number(r['dock_stay_mean'])} | {utilization} | {charges} |"
+            f"| {_number(r['dock_stay_mean'])} | {utilization} | {charges} "
+            f"| {_spread(r.get('line_idle'))} | {_spread(r.get('pickup_wait'))} |"
         )
     others = [r for r in records if r["seed"] not in screening]
     lines += [
@@ -177,7 +294,19 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=MAX_JOBS, help=f"worker processes at once, at most {MAX_JOBS}")
     parser.add_argument("--limit", type=float, default=1200.0, help="wall-clock seconds a run, enforced by the parent")
     parser.add_argument("--json", type=Path, help="write one JSON record a run to this file")
+    parser.add_argument(
+        "--area-assignment",
+        choices=AREA_ASSIGNMENTS,
+        help="replace the script's area assignment policy by this registry name, with no parameters",
+    )
+    parser.add_argument(
+        "--interarrival",
+        type=float,
+        help="run the plant as the script sized it with an exponential interarrival of this mean, in seconds",
+    )
     args = parser.parse_args(argv)
+    if args.interarrival is not None and not args.interarrival > 0:
+        parser.error("--interarrival must be positive")
     if not 1 <= args.jobs <= MAX_JOBS:
         parser.error(f"--jobs must be between 1 and {MAX_JOBS}")
     script_text(args.hours, args.seeds[0])  # the script still has its two constants
@@ -185,7 +314,10 @@ def main(argv: list[str] | None = None) -> int:
     print(f"load averages at the start: {load_averages() or 'unavailable'}", file=sys.stderr)
     records = []
     ends = run_bounded(
-        run_one, [(seed, args.hours) for seed in args.seeds], [args.limit] * len(args.seeds), jobs=args.jobs
+        run_one,
+        [(seed, args.hours, args.area_assignment, args.interarrival) for seed in args.seeds],
+        [args.limit] * len(args.seeds),
+        jobs=args.jobs,
     )
     for seed, end in zip(args.seeds, ends, strict=True):
         if end.status == DONE:
@@ -204,7 +336,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     if args.json is not None:
         args.json.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
-    sys.stdout.write(table(records, args.hours, args.screening))
+    sys.stdout.write(table(records, args.hours, args.screening, args.area_assignment, args.interarrival))
     return 0 if all(r["outcome"] == "completed" for r in records) else 1
 
 
