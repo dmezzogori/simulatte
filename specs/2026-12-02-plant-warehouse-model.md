@@ -516,9 +516,9 @@ The charging threshold is a parameter of the charging policy, not of the plant (
   `StandardTrafficPolicy`). It is the same mechanism under both area assignments: seed 7340110 forms it under
   `AssignAtRelease` (a shared fleet of six; two vehicles on the two-place node `B:12` wait for the zone of aisle `W2`,
   whose holder waits for a place on `B:12` to leave by; a deadlock at 1,422.65 s) and completes under
-  `AssignAtRetrievalStart` and under the standard policy; over 300 fresh worlds run under each policy
-  (`benchmarks/plant_policy_safety.py --worlds 300 --first 7340000 --no-invariants`, `--area-assignment` named) `WaitOnly`
-  deadlocked in 2 of 66 congested worlds under `AssignAtRelease` and 3 of 66 under `AssignAtRetrievalStart`, the
+  `AssignAtRetrievalStart` and under the standard policy; in the review's run over 300 fresh worlds (seeds 7340000 to
+  7340299) forced to each policy in turn, for which `benchmarks/plant_policy_safety.py --worlds 300 --first 7340000
+  --no-invariants --area-assignment NAME` is the equivalent command, `WaitOnly` deadlocked in 2 of 66 congested worlds under `AssignAtRelease` and 3 of 66 under `AssignAtRetrievalStart`, the
   standard policy in 0 of 82 under either. This
   is infrastructure, not a rule of any policy: it holds whatever the slots decide, so that a policy cannot deadlock
   two vehicles inside an aisle, and `PlantInvariants` checks that no two vehicles are on the nodes of one aisle zone.
@@ -1711,9 +1711,9 @@ h_max     = the largest view.level_height(s), over every rack slot s
   `FifoPallet`, `NearestPallet` and `LowestLevelPallet`, against 11.70, 10.02 and 10.21 s; in SR-03A's survey under
   random demand, over the 197 runs paired by seed that complete an order, 2.54 s against 1.82 s (a paired difference of
   0.73 s, 95 % interval about ± 0.55 s; higher in 15 runs, lower in 2), the late share 0.019 against 0.017 (not
-  distinguishable), and the B mission time 59.8 s against 53.1 s (longer in 199 of 200 runs); the scoped review's survey
-  on other seeds (`--random 5160000:5160200` under each policy, 200 paired runs) did not reproduce the lateness: +0.13 ±
-  0.61 s, not distinguishable from 0 (B missions +6.2 ± 0.7 s), so a rise in SR-03A is not established. W96 kept no margin (the
+  distinguishable), and the B mission time 59.8 s against 53.1 s (longer in 199 of 200 runs); the scoped review's runs of
+  the survey on other seeds (`--random 5160000:5160200` under each policy), paired by seed over 200 runs, did not
+  reproduce the lateness: +0.13 ± 0.61 s, not distinguishable from 0 (B missions +6.2 ± 0.7 s), so a rise in SR-03A is not established. W96 kept no margin (the
   controller's ruling of the review of the build, 2026-12-10).
 
   The reference set's margin (W103, amending W96). Stock held in the rack until closer to the appointment is the aim,

@@ -257,7 +257,7 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
   `WaitOnly` deadlocks, none under `StandardTrafficPolicy` and none illegal, 4 of them under `AssignAtRetrievalStart`,
   one of them `aisle_crossing` at a two-place node: two vehicles on a two-place backbone node waiting for a rack aisle
   that a third, which waits for a place on that node to leave by, holds (it deadlocks under `AssignAtRelease` too, in
-  another world, and completes under `StandardTrafficPolicy`; over 300 fresh worlds `WaitOnly` deadlocked in 2 of 66
+  another world, and completes under `StandardTrafficPolicy`; in the review's run over 300 fresh worlds `WaitOnly` deadlocked in 2 of 66
   congested worlds under `AssignAtRelease` and 3 of 66 under `AssignAtRetrievalStart`, the standard policy in 0 of 82);
   `StayInPlace` is not among the plant's
   named rest policies (every plant mission ends on a service node, where a `Stay` is invalid under congestion; the
@@ -291,8 +291,8 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     against 865.9 s over 50 runs; `coordinator/line-L1:pickup_wait_share` 0.425 against 0.241) while completing slightly more orders; it costs
     nothing measurable on SR-04.
   - `AssignAtRetrievalStart(margin=0)`, the reference set's area assignment (W96; `AssignAtRelease` stays named, so the
-    registry holds eighteen names in nine slots). An order gets its area once `now >= max(release, appointment - (T_B(q) +
-    margin))`, `T_B(q)` being a nominal estimate of fleet B's work for the order's pallets, so that the pallets wait in the
+    registry holds eighteen names in nine slots). An order gets its area once `now >= max(release, appointment - ((1 + margin_factor) x
+    T_B(q) + margin))` (both 0 by default), `T_B(q)` being a nominal estimate of fleet B's work for the order's pallets, so that the pallets wait in the
     rack and not in the staging areas: under `AssignAtRelease` the racks of a plant the sizer computed for a truckload never
     held more than 6 of 96 pallets, and SR-04 under the new policy holds a mean of 45.6, 47.2 and 45.8 pallets against 13.7,
     14.7 and 15.2 over its three seeds. The estimate is not a bound: about a quarter of SR-04's orders are staged after their
@@ -368,7 +368,7 @@ minimum Python is 3.12. This section is unreleased: its heading takes the day of
     for a trace with no KPIs (`{"kpis": {}}`).
 - **Windows (W95).** CI runs the intralogistics, layout and plant tests, the five plant examples as scripts and the docs'
   runnable blocks on Windows with CPython 3.12, 3.14 and 3.15 (the lane `release-windows`, two parts, no coverage, a limit
-  of 85 minutes, the longest part measured in three runs times 1.45). The installation page and the plant tutorial give the commands
+  of 90 minutes, the longest part measured in the five runs that have the 3.12 jobs, 58 min 43 s, times 1.45). The installation page and the plant tutorial give the commands
   in PowerShell, with a table of what differs from the POSIX ones; a step of the lane in PowerShell runs the tutorial's
   commands for a checkout (a project, the editable install, `Copy-Item`, an example and the here-string piped to
   `uv run python -`), and the docs tests execute the installation page's `record.py`. Text files are read and written as UTF-8: the layout schema and Studio's

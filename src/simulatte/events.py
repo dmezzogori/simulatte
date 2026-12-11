@@ -566,9 +566,8 @@ def validate_event(
     operations target ``(kind, field)`` pairs declared in ``touches`` for the addressed entity's kind or, for a field
     of that kind's schema (`in_schema` tells; a field of wire type ``any`` is in it), for one of the kinds `base_kinds`
     gives for it (the kinds its entity class derives from, W109; skipped when `entity_kind` does not know the addressed
-    entity), that every
-    operation has the shape the trace writer's replay requires (:func:`check_op_shape`, with `collection_of` telling
-    list, map and scalar fields apart), and that ``create``/``retire`` are carried only by
+    entity), that every operation has the shape the trace writer's replay requires (:func:`check_op_shape`, with
+    `collection_of` telling list, map and scalar fields apart), and that ``create``/``retire`` are carried only by
     ``entity.created``/``entity.retired``. `check_lifecycle` is called for each lifecycle operation so that the entity
     registry can check it against kind schemas and live entities.
     Errors name the event type.

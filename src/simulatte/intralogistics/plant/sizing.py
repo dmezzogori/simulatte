@@ -623,15 +623,15 @@ _UTILIZATION_NAMES = {
 
 _UTILIZATION_NOT_WARNED = frozenset({"staging"})
 """The utilisations of S-41 that S-42 reports and does not warn about (W107): ``staging``, the staging areas from the
-release, is 1.246 in SR-01 by design and 2.2255 in the realistic example, which had 1 late order of 707 under
-``AssignAtRelease`` on five seeds of a day, and below 0.85 in the plant measured to collapse."""
+release, is 1.246 in the first reference scenario by design and 2.2255 in the realistic example, which had 1 late order
+of 707 under ``AssignAtRelease`` on five seeds of a day, and below 0.85 in the plant measured to collapse."""
 
 _UTILIZATION_ASSUMPTIONS = {
     "staging_from_retrieval": (
         "it counts an area from min(k, T_B) before the appointment, with S-30's nominal T_B, to the end of loading, a "
         "lower bound of the time an order holds an area under an area-assignment policy that stages it by its "
         "appointment; AssignAtRetrievalStart starts at its own T_B(q) plus its margin, and its T_B(q) is 1.47 to 1.97 "
-        "times this T_B in SR-01, SR-04 and the realistic example, so it holds an area longer"
+        "times this T_B in the reference scenarios measured and the realistic example, so it holds an area longer"
     ),
     "aisles": (
         "it counts an aisle as held by each A mission from its confirmation to its end and by each B mission until its "

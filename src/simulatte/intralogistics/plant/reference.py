@@ -213,12 +213,12 @@ class AssignAtRetrievalStart:
     order staged by its appointment and does not guarantee it, nor punctuality (companion §15).
 
     `margin_factor` is dimensionless, 0.0 by default, the reference set's (W103: the smallest factor of 0, 0.25, 0.5
-    and 1 whose late share and mean yard wait are within noise of :class:`AssignAtRelease`'s in SR-01, SR-03A, SR-04
-    and the realistic plant, companion §15): the order's margin is ``margin_factor * T_B(q)``, a multiple of its own
-    nominal retrieval time. `margin` is an absolute term in
-    seconds added to it, 0 by default. Each is an ``int``, ``float``, ``Decimal`` or ``Fraction``, finite and at least
-    0: a ``bool`` or a value of another type raises ``TypeError``; a negative one, or one that is not finite as a float
-    (an infinity, a NaN, an ``int`` or ``Fraction`` beyond the largest float), ``ValueError``.
+    and 1 whose late share and mean yard wait are within noise of :class:`AssignAtRelease`'s in the reference
+    scenarios and the realistic plant, companion §15): the order's margin is ``margin_factor * T_B(q)``, a multiple of
+    its own nominal retrieval time. `margin` is an absolute term in seconds added to it, 0 by default. Each is an
+    ``int``, ``float``, ``Decimal`` or ``Fraction``, finite and at least 0: a ``bool`` or a value of another type
+    raises ``TypeError``; a negative one, or one that is not finite as a float (an infinity, a NaN, an ``int`` or
+    ``Fraction`` beyond the largest float), ``ValueError``.
 
     The network and the racks do not change during a run (W16), so ``N_B``, ``t_B`` and the distances behind it are
     computed at the first question a plant asks and kept, in a dict keyed by that plant's view (its coordinator's one

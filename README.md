@@ -100,6 +100,7 @@ pip install simulatte
 or with [uv](https://docs.astral.sh/uv/):
 
 ```bash
+uv init --bare   # `uv add` needs a project: this makes a pyproject.toml, skip it in an existing one
 uv add simulatte
 ```
 
