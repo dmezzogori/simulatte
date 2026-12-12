@@ -2,14 +2,14 @@
 
 All notable changes to Simulatte are documented here.
 
-## 0.19.0 — unreleased
+## 0.19.0 — 2026-12-12
 
 The intralogistics package moves individual pallets with missions, and every decision of the fleet is taken by a slot
 that you fill and that the library checks. Stock is pallets in the positions of holders; a `Fleet` carries out missions
 and takes no decision; a `Coordinator` asks a `Controller` of three slots at the end of each instant. Nothing of
 0.18.0's aggregate model remains. The times of travels, motion and routing do not change by the move to buffers, but
 results, digests, fixtures, KPIs and traces of intralogistics models do; see "Changed", "Removed" and "Migration". The
-minimum Python is 3.12. This section is unreleased: its heading takes the day of the tag when the release is made.
+minimum Python is 3.12.
 
 ### Added
 
